@@ -38,9 +38,11 @@ static EZPopButtonWindow *_instance;
 }
 
 - (instancetype)init {
-    NSWindowStyleMask style = NSWindowStyleMaskBorderless;
+    // Keep the source app active until the button finishes handling the click.
+    NSWindowStyleMask style = NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel;
 
     if (self = [super initWithContentRect:CGRectZero styleMask:style backing:NSBackingStoreBuffered defer:YES]) {
+        self.hidesOnDeactivate = NO;
         self.movableByWindowBackground = YES;
         self.level = NSNormalWindowLevel; // NSModalPanelWindowLevel;
         self.titlebarAppearsTransparent = YES;

@@ -650,7 +650,10 @@ extension EventMonitor {
     @objc
     private func dismissPopButton() {
         guard !popButtonController.shouldIgnoreDismiss() else { return }
-        forceDismissPopButton()
+        // Activation clears the visibility flag before closing the window. The next
+        // ordinary dismissal must still reach the window so it can be shown again.
+        resetPopButtonState()
+        dismissPopButtonBlock?()
     }
 
     private func delayDismissPopButton() {
