@@ -291,24 +291,33 @@ final class WordSuggestionProvider {
     private func spellCheck(for input: String) -> SpellCheck {
         let range = NSRange(location: 0, length: (input as NSString).length)
         let isCorrect = isCorrectlySpelled(input)
-        // The spell checker capitalizes completions to match capitalized input
-        // (`Anne` → `Annex`); use the ordinary lowercase word when there is one.
+        // The spell checker capitalizes completions and corrections to match capitalized input
+        // (`Anne` → `Annex`, `Idempoten` → `Idempotent`); use the ordinary lowercase word when
+        // there is one, or Youdao's lowercase answer would add the same word again. Spellings of
+        // the input itself, such as `polish` for `Polish`, stay as they are.
         let isCapitalized = input.first?.isUppercase == true && input.dropFirst() == input.dropFirst().lowercased()
-        let completions = (spellChecker.completions(
+        let key = input.lowercased()
+        let normalize = { (words: [String]) -> [String] in
+            var seen = Set<String>()
+            return words.map { word in
+                let lowercased = word.lowercased()
+                guard isCapitalized, lowercased != key, self.isCorrectlySpelled(lowercased) else { return word }
+                return lowercased
+            }
+            .filter { seen.insert($0).inserted }
+        }
+        let completions = normalize(spellChecker.completions(
             forPartialWordRange: range,
             in: input,
             language: language,
             inSpellDocumentWithTag: 0
-        ) ?? []).map { word in
-            let lowercased = word.lowercased()
-            return isCapitalized && isCorrectlySpelled(lowercased) ? lowercased : word
-        }
-        let guesses = spellChecker.guesses(
+        ) ?? [])
+        let guesses = normalize(spellChecker.guesses(
             forWordRange: range,
             in: input,
             language: language,
             inSpellDocumentWithTag: 0
-        ) ?? []
+        ) ?? [])
         return SpellCheck(isCorrect: isCorrect, completions: completions, guesses: guesses, input: input)
     }
 
