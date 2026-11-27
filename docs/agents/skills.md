@@ -28,15 +28,15 @@ Easydict 直接从仓库运行共享 Skills，安装内容需要可离线审查�
 ## 来源基线：tisfeng/skills
 
 - 核对日期：2026-11-27；来源：`https://github.com/tisfeng/skills`；安装器 `skills@1.5.25`。
-- 采用版本：`v0.10.0`；annotated tag `6d2ef6453e37ba6fc0957831b21f6e7be3d22b72`（unsigned），
-  peeled commit `f75f348da80ee320db207c4047fdf2eb5d48e38c`；核验时同时固定 tag 和 peeled
+- 采用版本：`v0.11.0`；annotated tag `df8f2402d184a75a95b57c69ffdcc907169be851`（unsigned），
+  peeled commit `f486462e811f76181e3a4dfa13a995c58501f066`；核验时同时固定 tag 和 peeled
   commit。
 - 采用范围：`code-maintenance`、`git-commit`、`review`、`review-pr`、`submit-pr`、
   `worktree-rebase-merge` 六个完整 Skill 目录，不采用其他上游内容。
 
 ```bash
 npx -y skills@1.5.25 add \
-  https://github.com/tisfeng/skills/tree/v0.10.0 \
+  https://github.com/tisfeng/skills/tree/v0.11.0 \
   --skill code-maintenance git-commit review review-pr submit-pr worktree-rebase-merge \
   --agent codex --yes --copy --full-depth
 ```
@@ -50,7 +50,7 @@ npx -y skills@1.5.25 add \
   [统一规范](../../.agents/skills/git-commit/references/branch-naming.md)维护。
 - v0.6.3 强制双语提交的本地语言与英文标题分别使用对应语言，并保持相同的 Angular
   type、scope 与 breaking 语义，避免两个区块复用同一英文标题。
-- 上游仓库级格式校验不随安装器复制，升级时另行核对 frontmatter、`agents/openai.yaml` 和
+- 上游仓库级格式校验不随安装器复制，升级时另行核对 frontmatter 和
   相对链接。
 - `code-maintenance` 同时包含 Electron 与 Swift 条件规则，不删减不适用部分，任务中按 Skill
   路由读取适用内容。
