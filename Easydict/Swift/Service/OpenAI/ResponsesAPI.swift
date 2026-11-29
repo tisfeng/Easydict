@@ -63,7 +63,10 @@ extension ResponsesResponse {
            status != "completed" {
             throw QueryError(
                 type: .api,
-                message: "Responses status \(status)",
+                message: String(
+                    format: NSLocalizedString("service.openai.responses.error.status", comment: ""),
+                    status
+                ),
                 errorDataMessage: error?.message ?? incompleteDetails?.reason
             )
         }
@@ -164,18 +167,17 @@ struct ResponsesAPITransport {
 
     // MARK: Private
 
-    private static let maximumErrorBodySize = 64 * 1024
-
     /// Official Responses storage keeps request text for 30 days unless `store` is false.
     private func disablesStorage(for url: URL) -> Bool {
         url.host?.lowercased() == "api.openai.com"
     }
 
     private func appendErrorBody(_ data: Data, to body: inout Data) {
-        guard body.count < Self.maximumErrorBodySize else {
+        let maximumErrorBodySize = 64 * 1024
+        guard body.count < maximumErrorBodySize else {
             return
         }
-        body.append(data.prefix(Self.maximumErrorBodySize - body.count))
+        body.append(data.prefix(maximumErrorBodySize - body.count))
     }
 
     private func throwIfHTTPError(data: Data, statusCode: Int?) throws {
@@ -187,7 +189,10 @@ struct ResponsesAPITransport {
         }
         throw QueryError(
             type: .api,
-            message: "HTTP \(statusCode)",
+            message: String(
+                format: NSLocalizedString("service.openai.responses.error.http_status", comment: ""),
+                statusCode
+            ),
             errorDataMessage: String(data: data, encoding: .utf8)
         )
     }
@@ -211,11 +216,30 @@ struct ResponsesAPITransport {
         reducer: inout ResponsesStreamTextReducer,
         onText: @Sendable (String) -> ()
     ) throws {
-        if case let .failure(message, details) = classification {
-            throw QueryError(type: .api, message: message, errorDataMessage: details)
+        if case let .failure(reason, details) = classification {
+            throw QueryError(type: .api, message: streamFailureMessage(reason), errorDataMessage: details)
         }
         for text in reducer.texts(from: classification) {
             onText(text)
+        }
+    }
+
+    private func streamFailureMessage(_ reason: ResponsesStreamClassification.FailureReason) -> String {
+        switch reason {
+        case let .providerMessage(message):
+            return message
+        case let .incomplete(reason):
+            return String(
+                format: NSLocalizedString("service.openai.responses.error.incomplete", comment: ""),
+                reason
+            )
+        case let .eventType(type):
+            return String(
+                format: NSLocalizedString("service.openai.responses.error.stream_event", comment: ""),
+                type
+            )
+        case .undecodableEvent:
+            return NSLocalizedString("service.openai.responses.error.undecodable_event", comment: "")
         }
     }
 

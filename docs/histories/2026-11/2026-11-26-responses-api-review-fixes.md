@@ -40,3 +40,9 @@
 ### 后续事项
 
 - 需要在 macOS 上运行 `EasydictTests/OpenAI Responses API`。
+
+### 2026-11-29 | 后续审查修复
+
+- 将 Responses API 自行生成的五条错误提示补齐七种语言。SSE 解析器返回结构化失败原因，由应用层本地化；服务端消息和错误详情直接传递。
+- 将 64 KiB 错误响应体上限移到追加函数内部。缺少 `output_index` 时按 `item_id` 和 `content_index` 区分片段，并增加 SSE 回归测试。
+- Linux SwiftPM harness 的 29 项测试通过。变更的应用层逻辑通过 Swift 类型检查，String Catalog 通过 JSON、语言和占位符校验。当前环境没有 Xcode，未执行 macOS 构建、界面实测或截图。

@@ -332,6 +332,20 @@ struct ResponsesAPITests {
         #expect(texts == ["First", " second"])
     }
 
+    @Test("Item IDs distinguish parts with the same content index and no output index")
+    func preservesPartsWithOnlyContentIndicesAndItemIDs() {
+        let texts = streamTexts([
+            #"data: {"type":"response.output_text.done","content_index":0,"item_id":"msg_1","text":"First"}"#,
+            "",
+            #"data: {"type":"response.output_text.done","content_index":0,"item_id":"msg_2","text":" second"}"#,
+            "",
+            #"data: {"type":"response.output_text.done","content_index":0,"item_id":"msg_2","text":" second"}"#,
+            "",
+        ])
+
+        #expect(texts == ["First", " second"])
+    }
+
     @Test("An item-level done does not repeat deltas already streamed for that item")
     func skipsItemLevelDoneAfterIndexedDeltas() {
         let streamed = ResponsesOutputPartKey(outputIndex: 0, contentIndex: 0, itemID: "msg_1")
@@ -367,10 +381,10 @@ struct ResponsesAPITests {
             payload: #"{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}"#
         )
 
-        #expect(failed == .failure(message: "boom", details: #"{"type":"response.failed","response":{"error":{"message":"boom"}}}"#))
+        #expect(failed == .failure(reason: .providerMessage("boom"), details: #"{"type":"response.failed","response":{"error":{"message":"boom"}}}"#))
         #expect(
             incomplete == .failure(
-                message: "Responses status incomplete: max_output_tokens",
+                reason: .incomplete("max_output_tokens"),
                 details: #"{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}"#
             )
         )
@@ -477,7 +491,7 @@ struct ResponsesAPITests {
         {"error":{"message":"boom"}}}
         """
 
-        #expect(events == [.failure(message: "boom", details: details)])
+        #expect(events == [.failure(reason: .providerMessage("boom"), details: details)])
     }
 
     @Test("An undecodable delta surfaces a failure between valid stream events")
@@ -494,7 +508,7 @@ struct ResponsesAPITests {
 
         #expect(events == [
             .delta("First", part: ResponsesOutputPartKey()),
-            .failure(message: "Could not decode Responses stream event", details: payload),
+            .failure(reason: .undecodableEvent, details: payload),
             completed("First second"),
         ])
     }
@@ -506,7 +520,7 @@ struct ResponsesAPITests {
     func failsForUndecodableFailurePayload(_ payload: String) {
         let events = classifications(["event: response.failed", "data: \(payload)", ""])
 
-        #expect(events == [.failure(message: "Could not decode Responses stream event", details: payload)])
+        #expect(events == [.failure(reason: .undecodableEvent, details: payload)])
     }
 
     @Test("CR-only streams decode both deltas")

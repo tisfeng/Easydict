@@ -84,15 +84,20 @@ struct ResponsesOutputPartKey: Hashable, Equatable, Sendable {
 
     /// Identity used to tell a repeated full-text event from a different part.
     ///
-    /// Indices win when either is present, so a done event matches deltas that
-    /// carry the same indices even if only one of them includes `item_id`.
-    /// Otherwise `item_id` distinguishes messages. A payload with neither is anonymous.
+    /// An output index identifies the item even when only one event includes `item_id`.
+    /// Without it, use `item_id` to distinguish parts with the same content index.
     var identity: Identity {
-        if outputIndex != nil || contentIndex != nil {
+        if let outputIndex {
             return .indexed(outputIndex: outputIndex, contentIndex: contentIndex)
         }
         if let itemID = normalizedItemID {
+            if let contentIndex {
+                return .itemPart(itemID, contentIndex: contentIndex)
+            }
             return .item(itemID)
+        }
+        if let contentIndex {
+            return .indexed(outputIndex: nil, contentIndex: contentIndex)
         }
         return .anonymous
     }
@@ -107,6 +112,7 @@ struct ResponsesOutputPartKey: Hashable, Equatable, Sendable {
     enum Identity: Hashable, Equatable, Sendable {
         case indexed(outputIndex: Int?, contentIndex: Int?)
         case item(String)
+        case itemPart(String, contentIndex: Int)
         case anonymous
     }
 }
@@ -117,8 +123,15 @@ enum ResponsesStreamClassification: Equatable {
     case delta(String, part: ResponsesOutputPartKey)
     case terminalPart(String, part: ResponsesOutputPartKey)
     case completedText(String)
-    case failure(message: String, details: String)
+    case failure(reason: FailureReason, details: String)
     case ignored
+
+    enum FailureReason: Equatable {
+        case providerMessage(String)
+        case incomplete(String)
+        case eventType(String)
+        case undecodableEvent
+    }
 }
 
 // MARK: - ResponsesStreamClassifier
@@ -139,7 +152,7 @@ struct ResponsesStreamClassifier {
         guard let data = trimmedPayload.data(using: .utf8),
               let decoded = try? JSONDecoder().decode(ResponsesStreamPayload.self, from: data)
         else {
-            return .failure(message: "Could not decode Responses stream event", details: trimmedPayload)
+            return .failure(reason: .undecodableEvent, details: trimmedPayload)
         }
 
         let type = decoded.type ?? eventName
@@ -154,7 +167,7 @@ struct ResponsesStreamClassifier {
         }
         if isFailure(type) {
             return .failure(
-                message: failureMessage(type: type, payload: decoded),
+                reason: failureReason(type: type, payload: decoded),
                 details: trimmedPayload
             )
         }
@@ -167,17 +180,17 @@ struct ResponsesStreamClassifier {
         type == "response.failed" || type == "response.incomplete" || type == "error" || type == "response.error"
     }
 
-    private func failureMessage(type: String, payload: ResponsesStreamPayload) -> String {
-        if let message = payload.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty {
-            return message
+    private func failureReason(type: String, payload: ResponsesStreamPayload) -> ResponsesStreamClassification.FailureReason {
+        if let message = payload.message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .providerMessage(message)
         }
         if let message = payload.response?.error?.message, !message.isEmpty {
-            return message
+            return .providerMessage(message)
         }
         if let reason = payload.response?.incompleteDetails?.reason, !reason.isEmpty {
-            return "Responses status incomplete: \(reason)"
+            return .incomplete(reason)
         }
-        return "Responses stream \(type)"
+        return .eventType(type)
     }
 }
 
@@ -295,7 +308,7 @@ struct ResponsesStreamTextReducer {
             emittedIdentifiedTerminal = true
             emittedText = true
             return true
-        case .indexed:
+        case .indexed, .itemPart:
             if let itemID = part.normalizedItemID, unindexedDeltaItems.contains(itemID) {
                 return false
             }
