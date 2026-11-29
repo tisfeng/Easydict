@@ -102,6 +102,14 @@ struct ResponsesOutputPartKey: Hashable, Equatable, Sendable {
         return .anonymous
     }
 
+    /// A gateway may omit the output index on one event for the same content part.
+    var identities: [Identity] {
+        guard outputIndex != nil, let itemID = normalizedItemID, let contentIndex else {
+            return [identity]
+        }
+        return [identity, .itemPart(itemID, contentIndex: contentIndex)]
+    }
+
     var normalizedItemID: String? {
         guard let itemID, !itemID.isEmpty else {
             return nil
@@ -279,7 +287,7 @@ struct ResponsesStreamTextReducer {
     private mutating func recordDelta(_ part: ResponsesOutputPartKey) {
         sawDelta = true
         emittedText = true
-        covered.insert(part.identity)
+        covered.formUnion(part.identities)
         guard let itemID = part.normalizedItemID else {
             return
         }
@@ -312,9 +320,11 @@ struct ResponsesStreamTextReducer {
             if let itemID = part.normalizedItemID, unindexedDeltaItems.contains(itemID) {
                 return false
             }
-            guard covered.insert(part.identity).inserted else {
+            let identities = part.identities
+            guard covered.isDisjoint(with: identities) else {
                 return false
             }
+            covered.formUnion(identities)
             if let itemID = part.normalizedItemID {
                 covered.insert(.item(itemID))
             }

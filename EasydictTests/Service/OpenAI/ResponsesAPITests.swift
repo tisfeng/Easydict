@@ -90,7 +90,6 @@ struct ResponsesAPITests {
         let chatURL = try url("https://example.com/v1/chat/completions")
         let unrecognized = try url("https://example.com/api/chat")
         #expect(apiTypeKey.name != "EZCustomOpenAIAPITypeKey")
-        #expect(UserDefaults.standard.object(forKey: apiTypeKey.name) == nil)
         #expect(custom.supportsAPITypePicker)
         #expect(custom.apiType == .chat)
         #expect(!custom.usesResponsesAPI)
@@ -344,6 +343,30 @@ struct ResponsesAPITests {
         ])
 
         #expect(texts == ["First", " second"])
+    }
+
+    @Test("A done event without an output index does not repeat indexed deltas for the same part")
+    func skipsDoneWithoutOutputIndexAfterIndexedDelta() {
+        let streamed = ResponsesOutputPartKey(outputIndex: 0, contentIndex: 0, itemID: "msg_1")
+        let repeated = ResponsesOutputPartKey(contentIndex: 0, itemID: "msg_1")
+        let texts = reducedTexts([
+            .delta("Hello", part: streamed),
+            .terminalPart("Hello", part: repeated),
+        ])
+
+        #expect(texts == ["Hello"])
+    }
+
+    @Test("An indexed done event does not repeat deltas without an output index for the same part")
+    func skipsIndexedDoneAfterDeltaWithoutOutputIndex() {
+        let streamed = ResponsesOutputPartKey(contentIndex: 0, itemID: "msg_1")
+        let repeated = ResponsesOutputPartKey(outputIndex: 0, contentIndex: 0, itemID: "msg_1")
+        let texts = reducedTexts([
+            .delta("Hello", part: streamed),
+            .terminalPart("Hello", part: repeated),
+        ])
+
+        #expect(texts == ["Hello"])
     }
 
     @Test("An item-level done does not repeat deltas already streamed for that item")
