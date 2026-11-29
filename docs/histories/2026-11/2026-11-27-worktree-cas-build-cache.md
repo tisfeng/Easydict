@@ -31,6 +31,10 @@
   （Swift 4）提示边界，修正 `$HOME` 外路径的 `checkout_id` 前导斜杠处理，完善
   `COMPILATION_CACHE_LIMIT_PERCENT`、`-onlyUsePackageVersionsFromResolvedFile` 以及原子 CoW 预热加
   `workspace-state.json` 路径重写脚本。
+- 按 Codex CLI 审查发现继续加固：在 `prefix_maps` 为每个条目保留字面双引号以兼容含空格路径；
+  CoW 预热同步重写 `checkouts/*/.git/{config,objects/info/alternates}` 避免种子清理后 Git
+  元数据悬空；`Format` 脚本启用 `--only-use-versions-from-resolved-file` 锁定 `swiftformat`
+  缓存键与实际版本一致；`checkout_id` 追加完整路径 8 位哈希消除目录碰撞。
 
 ### 设计意图
 
@@ -54,6 +58,10 @@ Xcode 27.2 开启 Prefix Mapping 后，`#filePath` 会在编译期被改写为 `
 - 双 worktree 并发 `xcodebuild build`（共享同一 CAS 目录）：两个进程均成功完成（62s，exit 0）。
 - 后续复核验证：原子 CoW 预热与 `workspace-state.json` 路径重写脚本通过 `jq -e .` 且 13 处原路径
   已全部改写；精简 `cas_flags` 后的增量 `xcodebuild build` 成功。
+- Codex 审查修复验证：`plutil -lint` 与 `Format` 脚本 `sh -n` 通过；`BuildTools`
+  `--only-use-versions-from-resolved-file` 正反用例（锁定命中与过期 `Package.resolved` 拦截）
+  通过；CoW 重写后 133 个文件零 `$seed_dd` 残留且 `git rev-parse HEAD` 正常；带引号 `prefix_maps`
+  经实测编译与含空格路径探测验证正确；`checkout_id` 5 组碰撞用例均唯一。
 - 只读代码审查：无 P0–P3 finding。
 
 ### 受影响文件
