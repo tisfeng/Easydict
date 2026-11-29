@@ -61,10 +61,7 @@ final class AccountFixture {
             at: directory.appendingPathComponent("work"),
             withIntermediateDirectories: true
         )
-        let catalog = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("scripts/codex-runtime/\(release.rawValue)/translation-models.json")
+        let catalog = try CodexRuntimeDescriptor.load(release: release).catalogURL
         try FileManager.default.copyItem(at: catalog, to: directory.appendingPathComponent("translation-models.json"))
         if initiallySignedIn { FileManager.default.createFile(atPath: stateFile.path, contents: Data()) }
         let scriptOptions = ScriptOptions(

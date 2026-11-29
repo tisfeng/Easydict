@@ -43,6 +43,23 @@
 - 每次运行 `xcodebuild` 均显式指定 `-derivedDataPath`，使用当前 checkout 专属的
   `~/Library/Developer/Xcode/DerivedData/Easydict-Agent/<checkout-id>`。并行构建须使用不同
   DerivedData。目录损坏时只删除当前 checkout 的 `agent_dd` 并重建。
+- 本地 Debug `build`、`test` 与 `build-for-testing` 统一开启全局共享 CAS 缓存
+  （`COMPILATION_CACHE_ENABLE_CACHING=YES`、`SWIFT_ENABLE_EXPLICIT_MODULES=YES`），指向
+  `$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/CompilationCache.noindex`（用 `$HOME`
+  展开，避免未展开的 `~`），同步开启 Swift/Clang Prefix Mapping（映射 `$worktree_root=/^wt` 与
+  `$agent_dd=/^dd`）并关闭 CLI Index Store（`COMPILER_INDEX_STORE_ENABLE=NO`、
+  `INDEX_ENABLE_DATA_STORE=NO`）。
+- 共享 CAS 与 Prefix Mapping 不用于 `test-without-building`、Release Archive、CodeQL
+  或需要真实源码路径的 dSYM/调试排查。需要核验命中率时可附加
+  `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES`，控制磁盘上限可设置
+  `COMPILATION_CACHE_LIMIT_SIZE`；清理 `CompilationCache.noindex` 前确认无并发 `xcodebuild`。
+- 新 worktree 的 `$agent_dd/SourcePackages` 尚未存在时，若已有与当前
+  `Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved` 一致的 `Easydict-Agent/<other>`
+  目录，可用 `cp -cR` 通过 APFS copy-on-write 预热 `SourcePackages`，并按需附加
+  `-onlyUsePackageVersionsFromResolvedFile` 保持包隔离与 SwiftLint 路径有效。`BuildTools`
+  （`swiftformat`）按 `Package.resolved` 哈希自动缓存在 `~/Library/Caches/Easydict/BuildTools/`。
+- 新 worktree 不含被 `.gitignore` 忽略的 `Easydict-debug.local.xcconfig`，Debug 构建前可从
+  主工作树复制该文件，或在无需签名的构建中附加 `CODE_SIGNING_ALLOWED=NO`。
 - 构建、运行和测试沿用项目 bundle ID，除非用户明确要求覆盖 `PRODUCT_BUNDLE_IDENTIFIER`。
   构建、测试和归档由 Xcode 管理 `ENABLE_PREVIEWS`，Agent 不通过命令行或环境变量设置。
   常规构建和测试按项目配置运行 SwiftFormat。
@@ -73,28 +90,54 @@
 ## 常用命令
 
 ```bash
-# 每个 checkout 一个 agent 专用 DerivedData，与 Xcode 默认目录互不相交
+# 每个 checkout 独立 DerivedData，全局共享 CAS 编译缓存并映射路径前缀
 set -o pipefail
-checkout_id="$(git rev-parse --show-toplevel | sed -e "s|^$HOME/||" -e 's|^\.||' -e 's|/|_|g')"
+worktree_root="$(git rev-parse --show-toplevel)"
+checkout_id="$(printf '%s' "$worktree_root" | sed -e "s|^$HOME/||" -e 's|^\.||' -e 's|/|_|g')"
 agent_dd="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/$checkout_id"
+cas_path="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/CompilationCache.noindex"
+prefix_maps="$worktree_root=/^wt $agent_dd=/^dd"
+
+# 可选：新 worktree 首次构建前，用同版本 SourcePackages 通过 APFS CoW 预热依赖
+# seed_dd="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/<seed-checkout-id>"
+# if [ ! -d "$agent_dd/SourcePackages" ] && [ -d "$seed_dd/SourcePackages" ]; then
+#   mkdir -p "$agent_dd" && cp -cR "$seed_dd/SourcePackages" "$agent_dd/SourcePackages"
+# fi
+
+cas_flags=(
+  "COMPILATION_CACHE_ENABLE_CACHING=YES"
+  "COMPILATION_CACHE_CAS_PATH=$cas_path"
+  "SWIFT_ENABLE_EXPLICIT_MODULES=YES"
+  "SWIFT_ENABLE_PREFIX_MAPPING=YES"
+  "SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES"
+  "CLANG_ENABLE_PREFIX_MAPPING=YES"
+  "CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES"
+  "SWIFT_OTHER_PREFIX_MAPPINGS=$prefix_maps"
+  "CLANG_OTHER_PREFIX_MAPPINGS=$prefix_maps"
+  "COMPILER_INDEX_STORE_ENABLE=NO"
+  "INDEX_ENABLE_DATA_STORE=NO"
+)
 
 # 构建
 xcodebuild build \
   -workspace Easydict.xcworkspace \
   -scheme Easydict \
-  -derivedDataPath "$agent_dd" | xcbeautify
+  -derivedDataPath "$agent_dd" \
+  "${cas_flags[@]}" | xcbeautify
 
 # 运行测试
 xcodebuild test \
   -workspace Easydict.xcworkspace \
   -scheme Easydict \
-  -derivedDataPath "$agent_dd" | xcbeautify
+  -derivedDataPath "$agent_dd" \
+  "${cas_flags[@]}" | xcbeautify
 
 # 构建可复用的测试产物
 xcodebuild build-for-testing \
   -workspace Easydict.xcworkspace \
   -scheme Easydict \
-  -derivedDataPath "$agent_dd" | xcbeautify
+  -derivedDataPath "$agent_dd" \
+  "${cas_flags[@]}" | xcbeautify
 
 # 复用已构建产物运行指定 suite 或方法，-only-testing 支持 <Suite> 与 <Suite>/<test>
 xcodebuild test-without-building \
