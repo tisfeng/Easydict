@@ -44,7 +44,7 @@
   `~/Library/Developer/Xcode/DerivedData/Easydict-Agent/<checkout-id>`。并行构建须使用不同
   DerivedData。目录损坏时只删除当前 checkout 的 `agent_dd` 并重建。
 - 本地 Debug `build`、`test` 与 `build-for-testing` 统一开启全局共享 CAS 缓存
-  （`COMPILATION_CACHE_ENABLE_CACHING=YES`、`SWIFT_ENABLE_EXPLICIT_MODULES=YES`），指向
+  （`COMPILATION_CACHE_ENABLE_CACHING=YES`），指向
   `$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/CompilationCache.noindex`（用 `$HOME`
   展开，避免未展开的 `~`），同步开启 Swift/Clang Prefix Mapping（映射 `$worktree_root=/^wt` 与
   `$agent_dd=/^dd`）并关闭 CLI Index Store（`COMPILER_INDEX_STORE_ENABLE=NO`、
@@ -52,12 +52,15 @@
 - 共享 CAS 与 Prefix Mapping 不用于 `test-without-building`、Release Archive、CodeQL
   或需要真实源码路径的 dSYM/调试排查。需要核验命中率时可附加
   `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES`，控制磁盘上限可设置
-  `COMPILATION_CACHE_LIMIT_SIZE`；清理 `CompilationCache.noindex` 前确认无并发 `xcodebuild`。
+  `COMPILATION_CACHE_LIMIT_SIZE` 或 `COMPILATION_CACHE_LIMIT_PERCENT`；`AXSwift`
+  （`swift-tools-version:4.0`）输出的 `swift compiler caching requires explicit module build`
+  属预期提示，不影响 Swift 5+ 目标缓存命中。清理 `CompilationCache.noindex` 前确认无并发。
 - 新 worktree 的 `$agent_dd/SourcePackages` 尚未存在时，若已有与当前
   `Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved` 一致的 `Easydict-Agent/<other>`
-  目录，可用 `cp -cR` 通过 APFS copy-on-write 预热 `SourcePackages`，并按需附加
-  `-onlyUsePackageVersionsFromResolvedFile` 保持包隔离与 SwiftLint 路径有效。`BuildTools`
-  （`swiftformat`）按 `Package.resolved` 哈希自动缓存在 `~/Library/Caches/Easydict/BuildTools/`。
+  目录，可用 `cp -cR` 拷入临时目录、重写 `workspace-state.json` 内的 `$seed_dd/SourcePackages`
+  为 `$agent_dd/SourcePackages` 后原子移入，并按需附加 `-onlyUsePackageVersionsFromResolvedFile`
+  保持隔离与 SwiftLint 路径有效。`BuildTools`（`swiftformat`）按 `Package.resolved`
+  哈希自动缓存在 `~/Library/Caches/Easydict/BuildTools/`。
 - 新 worktree 不含被 `.gitignore` 忽略的 `Easydict-debug.local.xcconfig`，Debug 构建前可从
   主工作树复制该文件，或在无需签名的构建中附加 `CODE_SIGNING_ALLOWED=NO`。
 - 构建、运行和测试沿用项目 bundle ID，除非用户明确要求覆盖 `PRODUCT_BUNDLE_IDENTIFIER`。
@@ -93,21 +96,34 @@
 # 每个 checkout 独立 DerivedData，全局共享 CAS 编译缓存并映射路径前缀
 set -o pipefail
 worktree_root="$(git rev-parse --show-toplevel)"
-checkout_id="$(printf '%s' "$worktree_root" | sed -e "s|^$HOME/||" -e 's|^\.||' -e 's|/|_|g')"
+checkout_id="$(printf '%s' "$worktree_root" | sed -e "s|^$HOME/||" -e 's|^/||' -e 's|^\.||' -e 's|/|_|g')"
 agent_dd="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/$checkout_id"
 cas_path="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/CompilationCache.noindex"
 prefix_maps="$worktree_root=/^wt $agent_dd=/^dd"
 
-# 可选：新 worktree 首次构建前，用同版本 SourcePackages 通过 APFS CoW 预热依赖
+# 可选：新 worktree 首次构建前，原子 CoW 预热同版本 SourcePackages 并重写二进制产物路径
+# 预热后如未改依赖，可在 xcodebuild 中附加 -onlyUsePackageVersionsFromResolvedFile
 # seed_dd="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/<seed-checkout-id>"
 # if [ ! -d "$agent_dd/SourcePackages" ] && [ -d "$seed_dd/SourcePackages" ]; then
-#   mkdir -p "$agent_dd" && cp -cR "$seed_dd/SourcePackages" "$agent_dd/SourcePackages"
+#   mkdir -p "$agent_dd"
+#   tmp_sp="$agent_dd/SourcePackages.tmp.$$"
+#   if cp -cR "$seed_dd/SourcePackages" "$tmp_sp"; then
+#     if [ -f "$tmp_sp/workspace-state.json" ]; then
+#       python3 -c '
+#         import pathlib, sys
+#         p = pathlib.Path(sys.argv[1])
+#         p.write_text(p.read_text().replace(sys.argv[2], sys.argv[3]))
+#       ' "$tmp_sp/workspace-state.json" "$seed_dd/SourcePackages" "$agent_dd/SourcePackages"
+#     fi
+#     mv "$tmp_sp" "$agent_dd/SourcePackages"
+#   else
+#     rm -rf "$tmp_sp"
+#   fi
 # fi
 
 cas_flags=(
   "COMPILATION_CACHE_ENABLE_CACHING=YES"
   "COMPILATION_CACHE_CAS_PATH=$cas_path"
-  "SWIFT_ENABLE_EXPLICIT_MODULES=YES"
   "SWIFT_ENABLE_PREFIX_MAPPING=YES"
   "SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES"
   "CLANG_ENABLE_PREFIX_MAPPING=YES"

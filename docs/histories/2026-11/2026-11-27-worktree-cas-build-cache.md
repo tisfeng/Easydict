@@ -1,6 +1,6 @@
 ## 2026-11-29 | 任务：优化多工作树 Xcode CAS 编译缓存与冷构建
 
-**Links:** [执行计划](../../exec-plans/completed/2026-11/2026-11-27-worktree-cas-build-cache.md)
+**Links:** [执行计划](../../exec-plans/completed/2026-11/2026-11-27-worktree-cas-build-cache.md), [多工作树 Xcode CAS 编译缓存经验分享](https://x.com/waylybaye/status/2125881503905460570)
 
 ### 执行上下文
 
@@ -27,6 +27,10 @@
   与 [`CodexComponentStoreTests.swift`](../../../EasydictTests/Service/Codex/ChatGPTSignIn/CodexComponentStoreTests.swift)
   中依赖 `#filePath` 回溯工作树目录读取 `translation-models.json` 的做法，改为通过
   `CodexRuntimeDescriptor.load(release:).catalogURL` 读取已打包资源。
+- 后续复核精简 `cas_flags` 中的冗余 `SWIFT_ENABLE_EXPLICIT_MODULES=YES` 并注明 `AXSwift`
+  （Swift 4）提示边界，修正 `$HOME` 外路径的 `checkout_id` 前导斜杠处理，完善
+  `COMPILATION_CACHE_LIMIT_PERCENT`、`-onlyUsePackageVersionsFromResolvedFile` 以及原子 CoW 预热加
+  `workspace-state.json` 路径重写脚本。
 
 ### 设计意图
 
@@ -48,6 +52,8 @@ Xcode 27.2 开启 Prefix Mapping 后，`#filePath` 会在编译期被改写为 `
   `CompilationCacheMetrics: 3255 hits / 3284 cacheable tasks (99%)`，共享 CAS 目录占用 `2.3G`，且未
   生成 `BuildTools/.build`。
 - 双 worktree 并发 `xcodebuild build`（共享同一 CAS 目录）：两个进程均成功完成（62s，exit 0）。
+- 后续复核验证：原子 CoW 预热与 `workspace-state.json` 路径重写脚本通过 `jq -e .` 且 13 处原路径
+  已全部改写；精简 `cas_flags` 后的增量 `xcodebuild build` 成功。
 - 只读代码审查：无 P0–P3 finding。
 
 ### 受影响文件
