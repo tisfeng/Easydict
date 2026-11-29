@@ -25,7 +25,10 @@ final class AnalyticsService: NSObject {
         SentrySDK.start { options in
             options.dsn = SecretKeyManager.keyValues["sentryDSN"]
             options.debug = true
+            options.sampleRate = NSNumber(value: 1.0)
             options.tracesSampleRate = NSNumber(value: 0.1)
+            options.enableCaptureFailedRequests = false
+            options.appHangTimeoutInterval = 5.0
             options.swiftAsyncStacktraces = true
         }
     }
