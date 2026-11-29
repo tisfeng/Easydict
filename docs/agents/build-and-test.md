@@ -50,16 +50,17 @@
   `$agent_dd=/^dd`）并关闭 CLI Index Store（`COMPILER_INDEX_STORE_ENABLE=NO`、
   `INDEX_ENABLE_DATA_STORE=NO`）。
 - 共享 CAS 与 Prefix Mapping 不用于 `test-without-building`、Release Archive、CodeQL
-  或需要真实源码路径的 dSYM/调试排查。需要核验命中率时可附加
-  `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES`，控制磁盘上限可设置
+  或需要真实源码路径的 dSYM/调试排查；若路径含 `=`、`"` 等特殊字符或处于受限沙盒无法使用
+  CAS，去掉 `"${cas_flags[@]}"`、仅保留 `-derivedDataPath "$agent_dd"` 回退构建。需要核验命中率时
+  可附加 `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES`，控制磁盘上限可设置
   `COMPILATION_CACHE_LIMIT_SIZE` 或 `COMPILATION_CACHE_LIMIT_PERCENT`；`AXSwift`
   （`swift-tools-version:4.0`）输出的 `swift compiler caching requires explicit module build`
   属预期提示，不影响 Swift 5+ 目标缓存命中。清理 `CompilationCache.noindex` 前确认无并发。
 - 新 worktree 的 `$agent_dd/SourcePackages` 尚未存在时，若已有与当前
   `Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved` 一致的 `Easydict-Agent/<other>`
-  目录，可用 `cp -cR` 拷入临时目录，同步重写 `workspace-state.json` 与
-  `checkouts/*/.git/{config,objects/info/alternates}` 中的 `$seed_dd/SourcePackages`
-  为 `$agent_dd/SourcePackages` 后原子移入，并按需附加
+  目录，须对同一目标 `agent_dd` 串行执行预热：用 `cp -cR` 拷入临时目录，按解析后的物理路径
+  同步重写 `workspace-state.json` 与 `checkouts/*/.git/{config,objects/info/alternates}` 为
+  `$agent_dd/SourcePackages` 后以非嵌套重命名发布，并按需附加
   `-onlyUsePackageVersionsFromResolvedFile` 保持隔离与 SwiftLint 路径有效。`BuildTools`
   （`swiftformat`）按 `Package.resolved` 哈希自动缓存在 `~/Library/Caches/Easydict/BuildTools/`。
 - 新 worktree 不含被 `.gitignore` 忽略的 `Easydict-debug.local.xcconfig`，Debug 构建前可从
@@ -97,34 +98,40 @@
 # 每个 checkout 独立 DerivedData，全局共享 CAS 编译缓存并映射路径前缀
 set -o pipefail
 worktree_root="$(git rev-parse --show-toplevel)"
-checkout_hash="$(printf '%s' "$worktree_root" | shasum -a 256 | cut -c1-8)"
+checkout_hash="$(printf '%s' "$worktree_root" | shasum -a 256 | cut -c1-12)"
 checkout_slug="$(printf '%s' "$worktree_root" \
-  | sed -e "s|^$HOME/||" -e 's|^/||' -e 's|^\.||' -e 's|[^A-Za-z0-9._-]|_|g')"
+  | sed -e "s|^$HOME/||" -e 's|^/||' -e 's|^\.||' -e 's|[^A-Za-z0-9._-]|_|g' | cut -c1-64)"
 checkout_id="${checkout_slug}-${checkout_hash}"
 agent_dd="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/$checkout_id"
 cas_path="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/CompilationCache.noindex"
 prefix_maps="\"$worktree_root=/^wt\" \"$agent_dd=/^dd\""
 
-# 可选：新 worktree 首次构建前，原子 CoW 预热同版本 SourcePackages 并重写内部路径
+# 可选：新 worktree 首次构建前，串行执行原子 CoW 预热同版本 SourcePackages 并重写内部路径
 # 预热后如未改依赖，可在 xcodebuild 中附加 -onlyUsePackageVersionsFromResolvedFile
 # seed_dd="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/<seed-checkout-id>"
 # if [ ! -d "$agent_dd/SourcePackages" ] && [ -d "$seed_dd/SourcePackages" ]; then
 #   mkdir -p "$agent_dd"
 #   tmp_sp="$agent_dd/SourcePackages.tmp.$$"
 #   if cp -cR "$seed_dd/SourcePackages" "$tmp_sp" && python3 -c '
-#     import pathlib, sys
-#     root, old, new = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-#     targets = [root / "workspace-state.json"]
-#     targets += list(root.glob("checkouts/*/.git/config"))
-#     targets += list(root.glob("checkouts/*/.git/objects/info/alternates"))
-#     for p in targets:
-#         if p.is_file():
-#             text = p.read_text()
-#             if old in text:
-#                 p.chmod(p.stat().st_mode | 0o200)
-#                 p.write_text(text.replace(old, new))
-#   ' "$tmp_sp" "$seed_dd/SourcePackages" "$agent_dd/SourcePackages"; then
-#     mv "$tmp_sp" "$agent_dd/SourcePackages"
+# import os, pathlib, sys
+# root = pathlib.Path(sys.argv[1])
+# dst = pathlib.Path(sys.argv[3]).resolve()
+# olds = sorted({sys.argv[2], str(pathlib.Path(sys.argv[2]).resolve())}, key=len, reverse=True)
+# targets = [root / "workspace-state.json"]
+# targets += list(root.glob("checkouts/*/.git/config"))
+# targets += list(root.glob("checkouts/*/.git/objects/info/alternates"))
+# for p in targets:
+#     if p.is_file():
+#         text = p.read_text()
+#         updated = text
+#         for old in olds:
+#             updated = updated.replace(old, str(dst))
+#         if updated != text:
+#             p.chmod(p.stat().st_mode | 0o200)
+#             p.write_text(updated)
+# os.rename(root, dst)
+# ' "$tmp_sp" "$seed_dd/SourcePackages" "$agent_dd/SourcePackages"; then
+#     :
 #   else
 #     rm -rf "$tmp_sp"
 #   fi

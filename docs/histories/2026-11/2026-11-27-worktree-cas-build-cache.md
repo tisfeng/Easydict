@@ -35,6 +35,9 @@
   CoW 预热同步重写 `checkouts/*/.git/{config,objects/info/alternates}` 避免种子清理后 Git
   元数据悬空；`Format` 脚本启用 `--only-use-versions-from-resolved-file` 锁定 `swiftformat`
   缓存键与实际版本一致；`checkout_id` 追加完整路径 8 位哈希消除目录碰撞。
+- 联合复核收口：`Format` 缓存键加入 `v2-locked` 前缀隔离旧未锁定条目；CoW 预热改用顶格代码兼容
+  系统 `/usr/bin/python3`（3.9），解析符号链接种子物理路径并通过 `os.rename` 非嵌套发布；
+  `checkout_slug` 限长 64 字符且哈希扩至 12 位，并在文档补充特殊路径与受限沙盒无 CAS 回退说明。
 
 ### 设计意图
 
@@ -62,6 +65,10 @@ Xcode 27.2 开启 Prefix Mapping 后，`#filePath` 会在编译期被改写为 `
   `--only-use-versions-from-resolved-file` 正反用例（锁定命中与过期 `Package.resolved` 拦截）
   通过；CoW 重写后 133 个文件零 `$seed_dd` 残留且 `git rev-parse HEAD` 正常；带引号 `prefix_maps`
   经实测编译与含空格路径探测验证正确；`checkout_id` 5 组碰撞用例均唯一。
+- 联合复核收口验证：`/usr/bin/python3`（3.9.6）在符号链接种子下执行 CoW 预热后完全删除种子，
+  `git cat-file -e 'HEAD^{commit}'`、`jq -e .` 与 `os.rename` 非嵌套失败校验均通过；主工作树增量
+  `xcodebuild build` 生成并命中 `v2-locked` 新哈希缓存；超 260 字节路径的 `checkout_id`
+  长度 ≤77 字节。
 - 只读代码审查：无 P0–P3 finding。
 
 ### 受影响文件
