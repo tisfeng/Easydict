@@ -73,11 +73,10 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
         let output = Pipe()
         let errors = Pipe()
         process.executableURL = URL(fileURLWithPath: binary)
-        process.arguments = [
-            "--server", "--stdio", "--no-auto-update", "--no-custom-instructions",
-            "--disable-builtin-mcps", "--no-remote", "--no-remote-export",
-            "--log-dir", logDirectory.path,
-        ]
+        let isolation = try GitHubCopilotEnvironment.isolationArguments(
+            binary: binary, workingDirectory: workingDirectory, environment: environment
+        )
+        process.arguments = ["--server", "--stdio", "--log-dir", logDirectory.path] + isolation
         process.currentDirectoryURL = workingDirectory
         process.environment = environment
         process.standardInput = input
@@ -136,7 +135,9 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
                         throw parseGitHubCopilotError(fromStdout: "", stderr: error.message)
                     }
                     if reply.id == 1, !connected {
-                        guard reply.result?.ok == true, reply.result?.protocolVersion == 3 else {
+                        // Protocols 3 and 4 use the same connect and models.list payloads.
+                        guard reply.result?.ok == true, let version = reply.result?.protocolVersion,
+                              (3 ... 4).contains(version) else {
                             throw GitHubCopilotError.catalogUnavailable
                         }
                         connected = true

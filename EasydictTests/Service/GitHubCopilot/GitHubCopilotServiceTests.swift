@@ -36,6 +36,41 @@ struct GitHubCopilotServiceTests {
         #expect(service is GitHubCopilotService)
     }
 
+    @Test("translation and catalog isolation follow the installed CLI options")
+    func sessionArguments() {
+        let common = ["--no-auto-update", "--no-custom-instructions", "--disable-builtin-mcps"]
+        let legacy = GitHubCopilotEnvironment.isolationArguments(help: "  --no-remote\n  --no-remote-export")
+        let current = GitHubCopilotEnvironment.isolationArguments(help: "  --sync-session[=<on|off>]")
+        #expect(legacy == common + ["--no-remote", "--no-remote-export"])
+        #expect(current == common + ["--sync-session=off"])
+        for isolation in [legacy, current] {
+            let arguments = GitHubCopilotRunner.buildArguments(
+                prompt: "hello", model: "", effort: nil, isolationArguments: isolation, logDirectoryPath: "/tmp"
+            )
+            #expect(arguments.suffix(2) == ["--available-tools", GitHubCopilotRunner.disabledToolsSentinel])
+            #expect(isolation.allSatisfy(arguments.contains))
+        }
+    }
+
+    @Test("only model and reasoning selection errors suggest refreshing models")
+    func modelRecoveryHint() {
+        let startup = "error: --no-remote was removed."
+        #expect(parseGitHubCopilotError(fromStdout: "", stderr: startup).errorDescription == startup)
+        for message in [
+            #"Error: Model "example" from --model flag is not available."#,
+            #"Execution failed: Model "example" is not available."#,
+            "error: invalid value 'invalid' for '--reasoning-effort <level>'",
+        ] {
+            #expect(parseGitHubCopilotError(fromStdout: "", stderr: message) == .modelUnavailable(message: message))
+        }
+    }
+
+    @Test("local Copilot CLI returns available models through the catalog", .tags(.requiresLocalEnvironment))
+    func validatesLocalCopilotCatalog() async throws {
+        let snapshot = try await GitHubCopilotModelCatalog.load()
+        #expect(snapshot.models.contains { !$0.id.isEmpty && $0.isAvailable })
+    }
+
     @Test("local Copilot CLI translates through the real service path", .tags(.requiresLocalEnvironment))
     func validatesLocalCopilotTranslation() async {
         let service = GitHubCopilotService()
