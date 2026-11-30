@@ -40,29 +40,23 @@
   修复 bug 或修改可测试行为、测试源码及其 target 引用时，用 `xcodebuild test` 覆盖相关行为。
   同配置测试通过即可覆盖构建检查，Release、Archive、签名等未覆盖项另行验证。
 - 重复运行兼容测试时，先 `build-for-testing` 生成产物，再用 `test-without-building` 验证结果。
-- 每次运行 `xcodebuild` 均显式指定 `-derivedDataPath`，使用当前 checkout 专属的
-  `~/Library/Developer/Xcode/DerivedData/Easydict-Agent/<checkout-id>`。并行构建须使用不同
-  DerivedData。目录损坏时只删除当前 checkout 的 `agent_dd` 并重建。
-- 本地 Debug `build`、`test` 与 `build-for-testing` 统一开启全局共享 CAS 缓存
-  （`COMPILATION_CACHE_ENABLE_CACHING=YES`），指向
-  `$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/CompilationCache.noindex`（用 `$HOME`
-  展开，避免未展开的 `~`），同步开启 Swift/Clang Prefix Mapping（映射 `$worktree_root=/^wt` 与
-  `$agent_dd=/^dd`）并关闭 CLI Index Store（`COMPILER_INDEX_STORE_ENABLE=NO`、
-  `INDEX_ENABLE_DATA_STORE=NO`）。
-- 共享 CAS 与 Prefix Mapping 不用于 `test-without-building`、Release Archive、CodeQL
-  或需要真实源码路径的 dSYM/调试排查；若路径含 `=`、`"` 等特殊字符或处于受限沙盒无法使用
-  CAS，去掉 `"${cas_flags[@]}"`、仅保留 `-derivedDataPath "$agent_dd"` 回退构建。需要核验命中率时
-  可附加 `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES`，控制磁盘上限可设置
-  `COMPILATION_CACHE_LIMIT_SIZE` 或 `COMPILATION_CACHE_LIMIT_PERCENT`；`AXSwift`
-  （`swift-tools-version:4.0`）输出的 `swift compiler caching requires explicit module build`
-  属预期提示，不影响 Swift 5+ 目标缓存命中。清理 `CompilationCache.noindex` 前确认无并发。
-- 新 worktree 的 `$agent_dd/SourcePackages` 尚未存在时，若已有与当前
-  `Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved` 一致的 `Easydict-Agent/<other>`
-  目录，须对同一目标 `agent_dd` 串行执行预热：用 `cp -cR` 拷入临时目录，按解析后的物理路径
-  同步重写 `workspace-state.json` 与 `checkouts/*/.git/{config,objects/info/alternates}` 为
-  `$agent_dd/SourcePackages` 后以非嵌套重命名发布，并按需附加
-  `-onlyUsePackageVersionsFromResolvedFile` 保持隔离与 SwiftLint 路径有效。`BuildTools`
-  （`swiftformat`）按 `Package.resolved` 哈希自动缓存在 `~/Library/Caches/Easydict/BuildTools/`。
+- 本地 Debug 的 `build`、`test`、`build-for-testing`、`test-without-building` 使用
+  [Agent 构建脚本](../../scripts/agent-xcodebuild.sh)。脚本沿用 checkout 路径派生的独立
+  DerivedData，构建时开启共享 CAS、Swift/Clang 前缀映射和 CLI 索引关闭设置。测试产物复用
+  使用相同 DerivedData。并行操作同一 checkout 时，为每个构建指定独立的
+  `EASYDICT_AGENT_DERIVED_DATA_PATH`（绝对路径）。
+- 默认目录位于 `~/Library/Developer/Xcode/DerivedData/Easydict-Agent/<checkout-id>`。若需重建
+  损坏的产物，只清理对应 checkout；清理同级共享 CAS 前确认没有并发构建。缓存容量可通过
+  `COMPILATION_CACHE_LIMIT_SIZE` 或 `COMPILATION_CACHE_LIMIT_PERCENT` 控制。
+- 新目录首次构建时，脚本对照当前 `Package.resolved`，从匹配的 Agent 或 Easydict IDE 目录
+  克隆 `SourcePackages`。克隆中各依赖的 Git 修订必须匹配且工作树干净。脚本重写绝对路径后
+  原子发布，缺少可用种子时由 Xcode 解析依赖。锁定版本可传入 `-onlyUsePackageVersionsFromResolvedFile`。
+- 构建结束会报告 Xcode 耗时和缓存命中；纯增量构建可能没有缓存指标。需要逐任务诊断时附加
+  `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES`。`AXSwift` 的 Swift 4 目标可能提示需要
+  explicit modules。BuildTools 的 SwiftFormat 二进制按锁定依赖缓存在本机。
+- 用真实源码路径排查调试问题或沙盒无法使用 CAS 时，设置 `EASYDICT_AGENT_DISABLE_CAS=1`。
+  含引号、反斜杠或等号的映射路径会自动回退。自定义缓存使用绝对路径 `EASYDICT_AGENT_CAS_PATH`。
+  Release、Archive 与 CodeQL 沿用各自入口。单独调用 xcodebuild 时显式指定目标 DerivedData。
 - 新 worktree 不含被 `.gitignore` 忽略的 `Easydict-debug.local.xcconfig`，Debug 构建前可从
   主工作树复制该文件，或在无需签名的构建中附加 `CODE_SIGNING_ALLOWED=NO`。
 - 构建、运行和测试沿用项目 bundle ID，除非用户明确要求覆盖 `PRODUCT_BUNDLE_IDENTIFIER`。
@@ -95,88 +89,26 @@
 ## 常用命令
 
 ```bash
-# 每个 checkout 独立 DerivedData，全局共享 CAS 编译缓存并映射路径前缀
-set -o pipefail
-worktree_root="$(git rev-parse --show-toplevel)"
-checkout_hash="$(printf '%s' "$worktree_root" | shasum -a 256 | cut -c1-12)"
-checkout_slug="$(printf '%s' "$worktree_root" \
-  | sed -e "s|^$HOME/||" -e 's|^/||' -e 's|^\.||' -e 's|[^A-Za-z0-9._-]|_|g' | cut -c1-64)"
-checkout_id="${checkout_slug}-${checkout_hash}"
-agent_dd="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/$checkout_id"
-cas_path="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/CompilationCache.noindex"
-prefix_maps="\"$worktree_root=/^wt\" \"$agent_dd=/^dd\""
-
-# 可选：新 worktree 首次构建前，串行执行原子 CoW 预热同版本 SourcePackages 并重写内部路径
-# 预热后如未改依赖，可在 xcodebuild 中附加 -onlyUsePackageVersionsFromResolvedFile
-# seed_dd="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/<seed-checkout-id>"
-# if [ ! -d "$agent_dd/SourcePackages" ] && [ -d "$seed_dd/SourcePackages" ]; then
-#   mkdir -p "$agent_dd"
-#   tmp_sp="$agent_dd/SourcePackages.tmp.$$"
-#   if cp -cR "$seed_dd/SourcePackages" "$tmp_sp" && python3 -c '
-# import os, pathlib, sys
-# root = pathlib.Path(sys.argv[1])
-# dst = pathlib.Path(sys.argv[3]).resolve()
-# olds = sorted({sys.argv[2], str(pathlib.Path(sys.argv[2]).resolve())}, key=len, reverse=True)
-# targets = [root / "workspace-state.json"]
-# targets += list(root.glob("checkouts/*/.git/config"))
-# targets += list(root.glob("checkouts/*/.git/objects/info/alternates"))
-# for p in targets:
-#     if p.is_file():
-#         text = p.read_text()
-#         updated = text
-#         for old in olds:
-#             updated = updated.replace(old, str(dst))
-#         if updated != text:
-#             p.chmod(p.stat().st_mode | 0o200)
-#             p.write_text(updated)
-# os.rename(root, dst)
-# ' "$tmp_sp" "$seed_dd/SourcePackages" "$agent_dd/SourcePackages"; then
-#     :
-#   else
-#     rm -rf "$tmp_sp"
-#   fi
-# fi
-
-cas_flags=(
-  "COMPILATION_CACHE_ENABLE_CACHING=YES"
-  "COMPILATION_CACHE_CAS_PATH=$cas_path"
-  "SWIFT_ENABLE_PREFIX_MAPPING=YES"
-  "SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES"
-  "CLANG_ENABLE_PREFIX_MAPPING=YES"
-  "CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES"
-  "SWIFT_OTHER_PREFIX_MAPPINGS=$prefix_maps"
-  "CLANG_OTHER_PREFIX_MAPPINGS=$prefix_maps"
-  "COMPILER_INDEX_STORE_ENABLE=NO"
-  "INDEX_ENABLE_DATA_STORE=NO"
-)
-
-# 构建
-xcodebuild build \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -derivedDataPath "$agent_dd" \
-  "${cas_flags[@]}" | xcbeautify
-
-# 运行测试
-xcodebuild test \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -derivedDataPath "$agent_dd" \
-  "${cas_flags[@]}" | xcbeautify
-
-# 构建可复用的测试产物
-xcodebuild build-for-testing \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -derivedDataPath "$agent_dd" \
-  "${cas_flags[@]}" | xcbeautify
-
-# 复用已构建产物运行指定 suite 或方法，-only-testing 支持 <Suite> 与 <Suite>/<test>
-xcodebuild test-without-building \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -derivedDataPath "$agent_dd" \
-  -only-testing:EasydictTests/UtilityFunctionsTests | xcbeautify
+scripts/agent-xcodebuild.sh build
+scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/UtilityFunctionsTests
+scripts/agent-xcodebuild.sh build-for-testing
+scripts/agent-xcodebuild.sh test-without-building -only-testing:EasydictTests/UtilityFunctionsTests
 ```
 
-保留 `set -o pipefail`，以便通过 `xcbeautify` 输出时仍能发现 `xcodebuild` 失败。
+接入 `xcbeautify` 等管道时设置 `set -o pipefail`，以保留构建或测试失败的退出码。
+
+## 在 Xcode IDE 使用本机共享缓存
+
+要在本机 Debug 中使用 Agent 的 CAS，在 Git 忽略的 `Easydict-debug.local.xcconfig` 追加：
+
+```xcconfig
+COMPILATION_CACHE_ENABLE_CACHING = YES
+COMPILATION_CACHE_CAS_PATH = $(HOME)/Library/Developer/Xcode/DerivedData/Easydict-Agent/CompilationCache.noindex
+```
+
+IDE 保留自己的 DerivedData、索引和调试参数。Xcode 27.2 实测：主模块使用配置的 CAS；
+SwiftPM 的 Swift 模块可以启用缓存，但仍使用 IDE 的 DerivedData 根目录下的
+`CompilationCache.noindex`。Pods 也有自己的工程设置。此次空缓存和 Agent 预热后的 IDE 构建
+均为 0/1213；同一 IDE 恢复缺失的目标文件时命中 1/1。核对复用效果时，检查编译命令中的
+`-cas-path` 和日志中的 `CompilationCacheMetrics`，并为每轮对照准备独立的空 IDE 默认缓存。
+详见[本机对照记录](../histories/2026-11/2026-11-30-agent-xcodebuild.md)。
