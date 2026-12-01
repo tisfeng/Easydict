@@ -12,7 +12,8 @@ case "$action" in
     *) usage; exit 2 ;;
 esac
 
-cd "$(dirname "$0")/.."
+script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+cd "$script_dir/../.."
 worktree=$(pwd -P)
 checkout_hash=$(printf '%s' "$worktree" | shasum -a 256 | cut -c1-12)
 slug=${worktree#"$HOME/"}
@@ -25,6 +26,11 @@ if [[ "$derived_data" != /* || "$cache" != /* ]]; then
     exit 2
 fi
 
+if [[ -n "${ENABLE_PREVIEWS:-}" ]]; then
+    echo "Leave ENABLE_PREVIEWS managed by Xcode; do not set it via environment variables or arguments." >&2
+    exit 2
+fi
+
 options=(-workspace Easydict.xcworkspace -scheme Easydict -configuration Debug -derivedDataPath "$derived_data")
 for arg in "$@"; do
     case "$arg" in
@@ -34,13 +40,16 @@ for arg in "$@"; do
         COMPILATION_CACHE_CAS_PATH=*|COMPILATION_CACHE_ENABLE_CACHING=*)
             echo "Configure the cache with EASYDICT_AGENT_CAS_PATH or EASYDICT_AGENT_DISABLE_CAS." >&2
             exit 2 ;;
+        ENABLE_PREVIEWS=*)
+            echo "Leave ENABLE_PREVIEWS managed by Xcode; do not pass ENABLE_PREVIEWS on the command line." >&2
+            exit 2 ;;
     esac
 done
 
 cache_summary="reusing test products"
 if [[ "$action" != test-without-building ]]; then
     mkdir -p "$derived_data"
-    /usr/bin/python3 scripts/prewarm-source-packages.py "$derived_data" "$agent_root" \
+    /usr/bin/python3 "$script_dir/prewarm-source-packages.py" "$derived_data" "$agent_root" \
         Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved
     disable_cache=${EASYDICT_AGENT_DISABLE_CAS:-0}
     case "$worktree$derived_data" in
