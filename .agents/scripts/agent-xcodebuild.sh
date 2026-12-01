@@ -26,6 +26,11 @@ if [[ "$derived_data" != /* || "$cache" != /* ]]; then
     exit 2
 fi
 
+if [[ -n "${ENABLE_PREVIEWS:-}" ]]; then
+    echo "Leave ENABLE_PREVIEWS managed by Xcode; do not set it via environment variables or arguments." >&2
+    exit 2
+fi
+
 options=(-workspace Easydict.xcworkspace -scheme Easydict -configuration Debug -derivedDataPath "$derived_data")
 for arg in "$@"; do
     case "$arg" in
@@ -34,6 +39,9 @@ for arg in "$@"; do
             exit 2 ;;
         COMPILATION_CACHE_CAS_PATH=*|COMPILATION_CACHE_ENABLE_CACHING=*)
             echo "Configure the cache with EASYDICT_AGENT_CAS_PATH or EASYDICT_AGENT_DISABLE_CAS." >&2
+            exit 2 ;;
+        ENABLE_PREVIEWS=*)
+            echo "Leave ENABLE_PREVIEWS managed by Xcode; do not pass ENABLE_PREVIEWS on the command line." >&2
             exit 2 ;;
     esac
 done
