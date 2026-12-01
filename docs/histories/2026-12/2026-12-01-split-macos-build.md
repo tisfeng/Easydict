@@ -1,6 +1,6 @@
 ## 2026-12-01 | 任务：拆分 PR 构建与 Swift 安全扫描
 
-**Links:** [执行计划](../../exec-plans/active/2026-12-01-split-macos-build.md) · [GitHub 的工具链支持说明](https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/)
+**Links:** [执行计划](../../exec-plans/completed/2026-12/2026-12-01-split-macos-build.md) · [GitHub 的工具链支持说明](https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/)
 
 ### 执行上下文
 
@@ -25,7 +25,9 @@
 
 - YAML 事件断言、构建任务及权限检查、两个工作流中的 shell 语法检查通过。
 - 对照原工作流，CodeQL 从 checkout 到结果上传的步骤、参数和操作版本均保留。
-- `git diff --check` 通过。
+- `git diff --check` 和本机 Xcode 27.2 无签名 arm64 Debug 构建通过。
+- [PR #1427 的托管构建](https://github.com/tisfeng/Easydict/actions/runs/46616200947/job/142533833393) 于 2026-12-01 17:37（上海时间）成功，完整编译步骤通过。
+- 17:38 切换 dev 的必需检查，随后读回 GitGuardian Security Checks（App 46505）和 Build (macOS)（GitHub Actions，App 15368），严格模式启用。
 
 ### 受影响文件
 
@@ -34,4 +36,4 @@
 
 ### 后续事项
 
-- 以本次 PR 的真实构建结果为切换依据，读回 dev 的必需检查及严格模式。
+- GitHub 正式支持 Swift 免构建扫描后可重新评估 PR 安全扫描频率。此次验收覆盖 PR 构建，定时扫描等待下一个执行窗口。

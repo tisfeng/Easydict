@@ -1,9 +1,9 @@
 # 将 PR 构建与 Swift CodeQL 分开
 
-- 状态：active
+- 状态：completed
 - 创建日期：2026-12-01
 - 负责人：Codex
-- 关联 Issue/PR：待创建迁移 PR
+- 关联 Issue/PR：[PR #1427](https://github.com/tisfeng/Easydict/pull/1427)
 
 ## 执行上下文
 
@@ -37,12 +37,14 @@ dev 的必需检查 Analyze (swift) 同时承担编译与安全扫描。CodeQL �
 
 ## 进度
 
-- [ ] 在 PR 上运行独立构建。
-- [ ] 核实线上构建及分支保护切换。
+- [x] 在 PR 上运行独立构建。
+- [x] 核实线上构建及分支保护切换。
 
 ## 验证
 
-- 分别验证 PR 构建与 CodeQL 的触发器，再核对 GitHub 运行结果。
+- 两个工作流的事件和内嵌 shell 校验通过，本机 Xcode 27.2 的 arm64 Debug 构建通过。
+- [PR 构建](https://github.com/tisfeng/Easydict/actions/runs/46616200947/job/142533833393) 的 Build Easydict 步骤通过，任务耗时 12 分 42 秒。
+- 更新后独立读取 dev 分支保护，确认严格模式启用，必需检查为 GitGuardian Security Checks 和 Build (macOS)。
 
 ## 完成条件
 
