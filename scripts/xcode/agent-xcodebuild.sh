@@ -12,7 +12,8 @@ case "$action" in
     *) usage; exit 2 ;;
 esac
 
-cd "$(dirname "$0")/.."
+script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
+cd "$script_dir/../.."
 worktree=$(pwd -P)
 checkout_hash=$(printf '%s' "$worktree" | shasum -a 256 | cut -c1-12)
 slug=${worktree#"$HOME/"}
@@ -40,7 +41,7 @@ done
 cache_summary="reusing test products"
 if [[ "$action" != test-without-building ]]; then
     mkdir -p "$derived_data"
-    /usr/bin/python3 scripts/prewarm-source-packages.py "$derived_data" "$agent_root" \
+    /usr/bin/python3 "$script_dir/prewarm-source-packages.py" "$derived_data" "$agent_root" \
         Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved
     disable_cache=${EASYDICT_AGENT_DISABLE_CAS:-0}
     case "$worktree$derived_data" in
