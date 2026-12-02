@@ -201,6 +201,7 @@ struct MenuItemView: View {
             }
             Button("Log Directory") {
                 logInfo("Open Log Directory")
+                CrashReportArchiver.shared.archiveSystemCrashReports()
                 let pathManager = AppPathManager.current
                 let directoryURL = pathManager.appLogDirectory
                 try? pathManager.ensureDirectoryExists(at: directoryURL)
@@ -211,6 +212,7 @@ struct MenuItemView: View {
 
     private func exportLogAction() {
         logInfo("Export Log")
+        CrashReportArchiver.shared.archiveSystemCrashReports()
         let pathManager = AppPathManager.current
         let directoryURL = pathManager.logsDirectory
         try? pathManager.ensureDirectoryExists(at: directoryURL)

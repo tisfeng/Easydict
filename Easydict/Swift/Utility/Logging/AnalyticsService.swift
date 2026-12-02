@@ -6,6 +6,7 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+import Defaults
 import FirebaseAnalytics
 import FirebaseCore
 import Foundation
@@ -22,23 +23,18 @@ final class AnalyticsService: NSObject {
     static func setupCrashService() {
         guard !BuildConfig.isDebug else { return }
         configureFirebaseIfNeeded()
-        SentrySDK.start { options in
-            options.dsn = SecretKeyManager.keyValues["sentryDSN"]
-            options.debug = true
-            options.sampleRate = NSNumber(value: 1.0)
-            options.tracesSampleRate = NSNumber(value: 0.1)
-            options.enableCaptureFailedRequests = false
-            options.appHangTimeoutInterval = 5.0
-            options.swiftAsyncStacktraces = true
-        }
+        guard Defaults[.allowCrashLog] else { return }
+        startSentryIfNeeded()
     }
 
     /// Enables or disables crash logging, and always disables it in debug builds.
     static func setCrashEnabled(_ enabled: Bool) {
-        if !BuildConfig.isDebug, enabled {
-            setupCrashService()
+        guard !BuildConfig.isDebug else { return }
+        if enabled {
+            configureFirebaseIfNeeded()
+            startSentryIfNeeded()
         } else {
-            SentrySDK.close()
+            stopSentryIfNeeded()
         }
     }
 
@@ -108,6 +104,9 @@ final class AnalyticsService: NSObject {
 
     // MARK: Private
 
+    private static let sentryStateLock = NSLock()
+    private static var isSentryStarted = false
+
     private static let firebaseConfigurationToken: () = {
         if FirebaseApp.app() == nil {
             FirebaseApp.configure()
@@ -117,5 +116,29 @@ final class AnalyticsService: NSObject {
     /// Ensures Firebase is configured only once.
     private static func configureFirebaseIfNeeded() {
         _ = firebaseConfigurationToken
+    }
+
+    private static func startSentryIfNeeded() {
+        sentryStateLock.withLock {
+            guard !isSentryStarted else { return }
+            isSentryStarted = true
+            SentrySDK.start { options in
+                options.dsn = SecretKeyManager.keyValues["sentryDSN"]
+                options.debug = true
+                options.sampleRate = NSNumber(value: 1.0)
+                options.tracesSampleRate = NSNumber(value: 0.1)
+                options.enableCaptureFailedRequests = false
+                options.appHangTimeoutInterval = 5.0
+                options.swiftAsyncStacktraces = true
+            }
+        }
+    }
+
+    private static func stopSentryIfNeeded() {
+        sentryStateLock.withLock {
+            guard isSentryStarted else { return }
+            SentrySDK.close()
+            isSentryStarted = false
+        }
     }
 }
