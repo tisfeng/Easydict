@@ -255,6 +255,25 @@ enum CodexCLIInstallation {
         try? detectCodexBinary()
     }
 
+    /// Reads configured MCP server names from `config.toml` so local App Server
+    /// cold starts can disable them on the first launch without a restart.
+    static func configuredMCPServerNames(
+        environment: [String: String] = buildProcessEnvironment(),
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    )
+        -> [String] {
+        let codexHomeURL: URL
+        if let codexHomePath = environment["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !codexHomePath.isEmpty {
+            codexHomeURL = URL(fileURLWithPath: codexHomePath, isDirectory: true)
+        } else {
+            codexHomeURL = homeDirectory.appendingPathComponent(".codex", isDirectory: true)
+        }
+        let configURL = codexHomeURL.appendingPathComponent("config.toml", isDirectory: false)
+        guard let contents = try? String(contentsOf: configURL, encoding: .utf8) else { return [] }
+        return CodexMCPIsolation().configuredServerNames(in: contents)
+    }
+
     /// Reuse the installed CLI's account, provider and environment.
     static func configureAppServer(_ process: Process, disablingMCPServers serverNames: [String] = []) throws {
         let executable = try detectCodexBinary()
@@ -270,6 +289,13 @@ enum CodexCLIInstallation {
             "-c", "project_doc_max_bytes=0",
             "-c", "analytics.enabled=false",
             "-c", "feedback.enabled=false",
+            "-c", "skills.bundled.enabled=false",
+            "-c", "skills.include_instructions=false",
+            "-c", "check_for_update_on_startup=false",
+            "-c", "features.memories=false",
+            "-c", "features.goals=false",
+            "-c", "features.skill_search=false",
+            "-c", "features.remote_plugin=false",
         ] + (try CodexMCPIsolation().disablingArguments(for: serverNames))
             + disabledToolFeatures.flatMap { ["--disable", $0] }
     }
