@@ -102,7 +102,7 @@ final class QueryUsageStore {
         if let recordDict = dict[serviceType.rawValue],
            let queryCount = (recordDict["queryCount"] as? NSNumber)?.intValue ?? recordDict["queryCount"] as? Int,
            let queryCharacterCount = (recordDict["queryCharacterCount"] as? NSNumber)?
-           .intValue ?? recordDict["queryCharacterCount"] as? Int {
+               .intValue ?? recordDict["queryCharacterCount"] as? Int {
             return QueryServiceRecord(
                 serviceType: serviceType,
                 queryCount: queryCount,

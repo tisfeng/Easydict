@@ -5,9 +5,8 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
-import Testing
-
 @testable import Easydict
+import Testing
 
 @Suite("TokenHubService", .serialized)
 struct TokenHubServiceTests {

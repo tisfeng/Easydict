@@ -6,11 +6,10 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+@testable import Easydict
 import Foundation
 import Testing
 import zlib
-
-@testable import Easydict
 
 // MARK: - MDictReaderTests
 

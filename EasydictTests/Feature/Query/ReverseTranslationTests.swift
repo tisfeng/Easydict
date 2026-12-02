@@ -6,10 +6,9 @@
 //
 
 import AppKit
+@testable import Easydict
 import ObjectiveC
 import Testing
-
-@testable import Easydict
 
 // MARK: - ReverseTranslationTests
 

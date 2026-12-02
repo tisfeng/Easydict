@@ -5,10 +5,9 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+@testable import Easydict
 import Foundation
 import Testing
-
-@testable import Easydict
 
 // MARK: - QianfanServiceTests
 

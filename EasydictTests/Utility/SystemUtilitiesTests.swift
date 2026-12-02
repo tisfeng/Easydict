@@ -6,10 +6,9 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+@testable import Easydict
 import SelectedTextKit
 import Testing
-
-@testable import Easydict
 
 /// Tests for system utilities and macOS integrations
 @Suite("System Utilities", .tags(.system, .integration))

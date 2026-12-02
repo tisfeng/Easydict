@@ -6,9 +6,8 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
-import Testing
-
 @testable import Easydict
+import Testing
 
 /// Tests for String comment handling extensions
 @Suite("String Comment Handling", .tags(.utilities, .unit))

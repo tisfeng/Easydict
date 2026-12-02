@@ -6,11 +6,10 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+@testable import Easydict
 import Foundation
 import RegexBuilder
 import Testing
-
-@testable import Easydict
 
 /// Unit tests for common regex patterns defined in Regex+Common.swift
 @Suite("Regex Common Patterns Tests", .tags(.utilities, .unit))

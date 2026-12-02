@@ -6,11 +6,10 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+@testable import Easydict
 import Foundation
 import RegexBuilder
 import Testing
-
-@testable import Easydict
 
 /// Unit tests for list-related regex patterns defined in Regex+List.swift
 @Suite("List Regex Patterns Tests", .tags(.utilities, .unit))

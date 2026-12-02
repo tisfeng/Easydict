@@ -6,9 +6,8 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
-import Testing
-
 @testable import Easydict
+import Testing
 
 /// Tests for OCR punctuation normalization across different languages
 @Suite("OCR Punctuation", .tags(.ocr, .unit))
