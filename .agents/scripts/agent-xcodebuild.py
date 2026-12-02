@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import math
 import os
 from pathlib import Path
 import re
@@ -29,9 +30,11 @@ FORBIDDEN_OPTIONS = {
     "installsrc",
     "analyze",
 }
-CAS_LIMIT_RE = re.compile(r"^(0|[1-9][0-9]*[KMGT]?)$")
+CAS_LIMIT_RE = re.compile(r"^(0|[1-9][0-9]*)([KMGT]?)$")
+CAS_SUFFIX_MULTIPLIERS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
+INT64_MAX = (1 << 63) - 1
 CACHE_METRIC_RE = re.compile(rb"^note: (\d+ hits? / \d+ cacheable tasks?(?: \(\d+%\))?)")
-DEFAULT_CAS_LIMIT = "4G"
+DEFAULT_CAS_LIMIT = "16G"
 DEFAULT_PRUNE_DAYS = "3"
 
 
@@ -57,16 +60,21 @@ def parse_prune_days(raw: str) -> float:
         days = float(raw)
     except ValueError as error:
         raise ValueError(f"Invalid EASYDICT_AGENT_PRUNE_DAYS: {raw!r}") from error
-    if days < 0:
+    if not math.isfinite(days) or days < 0:
         raise ValueError(f"Invalid EASYDICT_AGENT_PRUNE_DAYS: {raw!r}")
     return days
 
 
 def validate_cas_limit(raw: str) -> str:
-    if not CAS_LIMIT_RE.fullmatch(raw):
+    match = CAS_LIMIT_RE.fullmatch(raw)
+    if not match:
         raise ValueError(
-            f"Invalid EASYDICT_AGENT_CAS_LIMIT_SIZE: {raw!r}. Expected 0 or integer with K/M/G/T suffix."
+            f"Invalid COMPILATION_CACHE_LIMIT_SIZE: {raw!r}. "
+            "Expected 0 or positive integer in bytes or with uppercase K/M/G/T suffix."
         )
+    limit_bytes = int(match.group(1)) * CAS_SUFFIX_MULTIPLIERS[match.group(2)]
+    if limit_bytes > INT64_MAX:
+        raise ValueError(f"Invalid COMPILATION_CACHE_LIMIT_SIZE: {raw!r}. Exceeds Int64 maximum.")
     return raw
 
 
@@ -90,6 +98,7 @@ def main(argv: list[str] | None = None) -> int:
 
     packages = _load_packages_module(script_dir)
     agent_root = Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent"
+    lockfile = worktree / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 
     if action == "prune":
         if rest:
@@ -106,11 +115,13 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as error:
             print(str(error), file=sys.stderr)
             return 2
-        packages.prune_derived_data(agent_root, worktree, max_age_days=prune_days)
+        packages.prune_derived_data(agent_root, worktree, max_age_days=prune_days, lockfile=lockfile)
         return 0
 
     derived_override = os.environ.get("EASYDICT_AGENT_DERIVED_DATA_PATH")
-    derived_data = Path(derived_override) if derived_override else agent_root / packages.checkout_dir_name(worktree)
+    derived_data = (
+        Path(derived_override) if derived_override else agent_root / packages.checkout_dir_name(worktree)
+    )
     cache_path = Path(
         os.environ.get("EASYDICT_AGENT_CAS_PATH")
         or (Path.home() / "Library/Caches/Easydict/CompilationCache.noindex")
@@ -146,7 +157,14 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
-        if arg.startswith(("COMPILATION_CACHE_LIMIT_SIZE=", "COMPILATION_CACHE_LIMIT_PERCENT=")):
+        if arg.startswith("COMPILATION_CACHE_LIMIT_SIZE="):
+            try:
+                validate_cas_limit(arg.split("=", 1)[1])
+            except ValueError as error:
+                print(str(error), file=sys.stderr)
+                return 2
+            has_limit_override = True
+        elif arg.startswith("COMPILATION_CACHE_LIMIT_PERCENT="):
             has_limit_override = True
 
     try:
@@ -176,18 +194,16 @@ def main(argv: list[str] | None = None) -> int:
     derived_data.mkdir(parents=True, exist_ok=True)
     try:
         with packages.checkout_lock(derived_data) as lock:
+            packages.record_checkout_metadata(derived_data, worktree)
             if action != "test-without-building":
-                packages.prewarm(
-                    derived_data.resolve(),
-                    agent_root,
-                    worktree / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved",
-                )
+                packages.prewarm(derived_data.resolve(), agent_root, lockfile)
                 if not derived_override and prune_days > 0:
                     packages.prune_derived_data(
                         agent_root,
                         worktree,
                         current_directory=derived_data,
                         max_age_days=prune_days,
+                        lockfile=lockfile,
                     )
                 disable_cache = os.environ.get("EASYDICT_AGENT_DISABLE_CAS") == "1"
                 if any(ch in f"{worktree}{derived_data}{cache_path}" for ch in ('=', '"', '\\', '$', '\n')):
@@ -219,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
                     worktree,
                     current_directory=derived_data,
                     max_age_days=prune_days,
+                    lockfile=lockfile,
                 )
 
             cmd = ["xcodebuild", action, *options, *rest]

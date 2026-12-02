@@ -43,22 +43,22 @@
 
 ## 风险与决策
 
-- Xcode 27.2 `SWBCore.CASOptions.parseSizeLimit` 仅接受纯整数或单个大写后缀 `K`/`M`/`G`/`T`，脚本在传入前按 `^(0|[1-9][0-9]*[KMGT]?)$` 校验。
-- 清理操作先加 `LOCK_EX | LOCK_NB` 再重命名到同目录 `.pruning-*` 临时目录后删除，避免与并发构建或种子读取冲突。
-- 审查期间补充了 Python 3.9.6 兼容导入 `from __future__ import annotations` 与 `_active_worktree_names` 的目录存在性检查，均已复验。
+- Xcode 27.2 `SWBCore.CASOptions.parseSizeLimit` 仅接受 `0`、纯正整数字节数或单个大写后缀 `K`/`M`/`G`/`T`，脚本在传入前按 `^(0|[1-9][0-9]*)([KMGT]?)$` 与 `<= Int64.max` 校验；因 LLVM 按两代滚动（单代超 `LIMIT_SIZE / 2` 换代），默认上限由 `4G` 调整为 `16G`。
+- 清理操作先对已有非软链锁文件加 `LOCK_EX | LOCK_NB`（不新建锁、不刷新 mtime），记录 `.checkout-meta.json` 区分同仓库孤儿与独立 clone，并在锁内复核条件后再重命名至严格匹配的 `.pruning-*` 临时目录后删除。
+- 审查期间补充了 Python 3.9.6 兼容导入 `from __future__ import annotations` 与 `_active_worktree_names` 的目录存在性检查、`relocate` 的 `packages.resolve()` 路径校验、重定位后再做 Git 校验及 `parse_prune_days` 的 `math.isfinite` 校验，均已复验。
 
 ## 进度
 
 - [x] 更新 `.agents/scripts/prewarm-source-packages.py`
 - [x] 新增 `.agents/scripts/agent-xcodebuild.py` 并更新 `.agents/scripts/agent-xcodebuild.sh`
 - [x] 更新 `.agents/scripts/README.md`
-- [x] 完成验证与审查并归档
+- [x] 完成验证、审查整改、16G 上限调整与归档
 
 ## 验证
 
 - `bash -n .agents/scripts/agent-xcodebuild.sh`、`/usr/bin/python3 -B -m py_compile .agents/scripts/agent-xcodebuild.py .agents/scripts/prewarm-source-packages.py`、`git diff --check` 全部通过。
-- 沙盒单元测试（CAS 上限校验、`ENABLE_PREVIEWS=YES` 拒绝、`checkout_lock` 互斥/共享锁冲突、`prune_derived_data` 孤儿/超 3 天/锁跳过/种子保底）全部通过。
-- `.agents/scripts/agent-xcodebuild.sh build CODE_SIGNING_ALLOWED=NO` 真实构建通过（`561s`, `exit 0`, `765 hits / 3301 cacheable tasks (23%)`, CAS 位于 `~/Library/Caches/Easydict/CompilationCache.noindex` 当前 `1.8G`）；`.agents/scripts/agent-xcodebuild.sh prune` 复跑通过。
+- 沙盒单元测试（CAS `16G` 默认值、Int64 溢出与 CLI 非法 `COMPILATION_CACHE_LIMIT_SIZE` 拒绝、`nan`/`inf` 保留天数拒绝、`ENABLE_PREVIEWS=YES` 拒绝、`checkout_lock` 无新建/不改 mtime/互斥/共享锁、`prune_derived_data` 旧无锁保护/独立 clone 区分/TOCTOU 复核/严格暂存清理/真实 pins+锁种子保底、隔离重定位预热及缺失 artifact 拒绝）全部通过。
+- `.agents/scripts/agent-xcodebuild.sh build CODE_SIGNING_ALLOWED=NO` 真实构建通过（首轮 `561s`, `765 hits / 3301 cacheable tasks (23%)`, CAS 位于 `~/Library/Caches/Easydict/CompilationCache.noindex` `1.8G`；`16G` 与加固改造后增量构建 `43s`, `exit 0`）；`.agents/scripts/agent-xcodebuild.sh prune` 复跑通过。
 
 ## 完成条件
 

@@ -26,14 +26,14 @@
 | --- | --- | --- |
 | `EASYDICT_AGENT_DERIVED_DATA_PATH` | 产物位于 `~/Library/Developer/Xcode/DerivedData/Easydict-Agent/<checkout-id>`，标识由工作树路径派生 | 同一工作树并发构建时，为每个构建指定独立的绝对路径 |
 | `EASYDICT_AGENT_CAS_PATH` | 工作树共用 `~/Library/Caches/Easydict/CompilationCache.noindex` | 隔离编译缓存时指定绝对路径 |
-| `EASYDICT_AGENT_CAS_LIMIT_SIZE` | 默认传入 `COMPILATION_CACHE_LIMIT_SIZE=4G` | 需要调整容量上限时设为 `0` 或带 `K`/`M`/`G`/`T` 后缀的值（如 `8G`） |
+| `EASYDICT_AGENT_CAS_LIMIT_SIZE` | 默认传入 `COMPILATION_CACHE_LIMIT_SIZE=16G` | 需要调整容量上限时设为 `0`（不限）、纯正整数（单位字节）或带大写 `K`/`M`/`G`/`T` 后缀的值，且不超过 `Int64` 上限 |
 | `EASYDICT_AGENT_DISABLE_CAS` | 构建启用共享 CAS、Swift/Clang 前缀映射并关闭 CLI 索引 | 设为 `1` 可使用真实源码路径调试，或在沙盒无法使用 CAS 时回退 |
-| `EASYDICT_AGENT_PRUNE_DAYS` | 默认构建时自动清理孤儿 worktree 及闲置超过 `3` 天的空闲 checkout 目录 | 需要调整保留天数时设置；设为 `0` 可关闭自动清理 |
-| `EASYDICT_AGENT_DISABLE_PRUNE` | 自动清理开启（至少保留一份可用 `SourcePackages` 种子，跳过持锁目录） | 设为 `1` 可跳过清理 |
+| `EASYDICT_AGENT_PRUNE_DAYS` | 默认构建时自动清理同仓库孤儿 worktree、原路径已消失的独立 clone 及闲置超过 `3` 天的空闲 checkout 目录 | 需要调整保留天数时设置；设为 `0` 可关闭自动清理 |
+| `EASYDICT_AGENT_DISABLE_PRUNE` | 自动清理开启（跳过无锁旧目录与持锁目录，且至少保留一份校验通过的 `SourcePackages` 种子） | 设为 `1` 可跳过清理 |
 
-首次构建时，[依赖预热脚本](prewarm-source-packages.py) 按 `Package.resolved` 查找匹配的本机空闲 Agent（带共享锁）或 IDE 依赖，在支持克隆的卷上复制 `SourcePackages`，核对实际 Git 修订及工作树状态，重写路径后原子发布。缺少可用种子时由 Xcode 解析依赖。
+首次构建时，[依赖预热脚本](prewarm-source-packages.py) 按 `Package.resolved` 查找匹配的本机空闲 Agent（带共享锁）或 IDE 依赖，在支持克隆的卷上复制 `SourcePackages`，先将副本内部路径重定位至暂存树并核对实际 Git 修订及工作树状态，再重写目标路径并校验远端产物与 alternates 后原子发布。缺少可用种子时由 Xcode 解析依赖。
 
-- 缓存命中以编译日志为准，纯增量构建可能没有指标。逐任务诊断附加 `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES`，容量上限默认 `4G`，也可按需附加 `COMPILATION_CACHE_LIMIT_PERCENT`。清理损坏产物时只清理对应 checkout 并确认目录没有在用；清理共享 CAS 前确认各工作树及 Xcode 调试会话均已结束。
+- 缓存命中以编译日志为准，纯增量构建可能没有指标。逐任务诊断附加 `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES`，容量上限默认 `16G`（由 LLVM 按两代滚动，单代约在 `LIMIT_SIZE / 2` 时换代）。`COMPILATION_CACHE_LIMIT_SIZE` 优先级高于 `COMPILATION_CACHE_LIMIT_PERCENT`，推荐只配置 `SIZE`；如要测试百分比模式，需同时将命令行与 `.local.xcconfig` 中的 `COMPILATION_CACHE_LIMIT_SIZE` 设为空值。使用第三方缓存清理工具时建议排除 `~/Library/Caches/Easydict/CompilationCache.noindex`。清理损坏产物时只清理对应 checkout 并确认目录没有在用；清理共享 CAS 前确认各工作树及 Xcode 调试会话均已结束。
 - 工作树、DerivedData 或 CAS 路径含等号、双引号、美元符号、反斜杠或换行时，脚本自动关闭 CAS。`AXSwift` 的 Swift 4 target 可能提示需要 explicit modules。SwiftFormat 随项目构建运行，工具二进制按锁定依赖缓存在本机。
 - 新工作树需要本机签名时，可从主工作树复制 Git 忽略的 `Easydict-debug.local.xcconfig`。无需签名的构建可附加 `CODE_SIGNING_ALLOWED=NO`。沿用项目 bundle ID，除非用户要求覆盖。Release、Archive 和 CodeQL 使用各自的入口，直接调用 xcodebuild 时显式指定 DerivedData。
 
@@ -44,7 +44,7 @@
 ```xcconfig
 COMPILATION_CACHE_ENABLE_CACHING = YES
 COMPILATION_CACHE_CAS_PATH = $(HOME)/Library/Caches/Easydict/CompilationCache.noindex
-COMPILATION_CACHE_LIMIT_SIZE = 4G
+COMPILATION_CACHE_LIMIT_SIZE = 16G
 SWIFT_ENABLE_PREFIX_MAPPING = YES
 CLANG_ENABLE_PREFIX_MAPPING = YES
 SWIFT_ENABLE_PROJECT_PREFIX_MAPPING = NO

@@ -18,8 +18,10 @@ import tempfile
 import time
 
 LOCK_FILENAME = ".easydict-build.lock"
+META_FILENAME = ".checkout-meta.json"
 CHECKOUT_DIR_RE = re.compile(r"-[0-9a-f]{12}$")
 PRUNE_STAGE_PREFIX = ".pruning-"
+PRUNE_STAGE_RE = re.compile(r"^\.pruning-.+-[0-9a-f]{12}-\d+$")
 
 
 def checkout_dir_name(worktree: Path) -> str:
@@ -36,20 +38,68 @@ def checkout_dir_name(worktree: Path) -> str:
 
 
 @contextlib.contextmanager
-def checkout_lock(directory: Path, *, seed: bool = False):
+def checkout_lock(directory: Path, *, seed: bool = False, create: bool = True, touch: bool = True):
     """Acquire an exclusive build lock or shared seed lock on a checkout directory."""
     path = directory / LOCK_FILENAME
-    with path.open("rb" if seed else "a+b") as handle:
+    if seed:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        mode = "rb"
+    elif create:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+        mode = "r+b"
+    else:
+        fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+        mode = "r+b"
+    with os.fdopen(fd, mode) as handle:
         fcntl.flock(handle, (fcntl.LOCK_SH if seed else fcntl.LOCK_EX) | fcntl.LOCK_NB)
-        if not seed:
+        if not seed and touch:
             os.utime(path, None)
         yield handle
+
+
+def git_common_dir(repo_root: Path) -> str | None:
+    """Return the resolved git common directory path for a repository checkout."""
+    try:
+        raw = subprocess.check_output(
+            ["git", "--no-optional-locks", "-C", str(repo_root), "rev-parse", "--git-common-dir"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    if not raw:
+        return None
+    common_path = Path(raw)
+    if not common_path.is_absolute():
+        common_path = repo_root / common_path
+    return str(common_path.resolve())
+
+
+def record_checkout_metadata(directory: Path, worktree: Path) -> None:
+    """Atomically record worktree and git common directory metadata for orphan detection."""
+    payload = {
+        "worktree": str(worktree.resolve()),
+        "git_common_dir": git_common_dir(worktree),
+    }
+    meta_path = directory / META_FILENAME
+    with tempfile.NamedTemporaryFile(
+        dir=directory, prefix=".meta-", suffix=".tmp", delete=False, mode="w", encoding="utf-8"
+    ) as stream:
+        json.dump(payload, stream)
+        stream.write("\n")
+        tmp_path = Path(stream.name)
+    os.replace(tmp_path, meta_path)
 
 
 def filesystem_call(operation, source, destination, flags):
     if operation(os.fsencode(source), os.fsencode(destination), flags):
         number = ctypes.get_errno()
         raise OSError(number, os.strerror(number), str(destination))
+
+
+def resolved_pins(lockfile: Path):
+    pins = json.loads(lockfile.read_bytes())["pins"]
+    return {pin["identity"]: (pin["location"], pin["state"]) for pin in pins}
 
 
 def matches_lockfile(packages, pins, verify_checkout=False):
@@ -76,6 +126,7 @@ def relocate(packages, seed, destination):
     state = packages / "workspace-state.json"
     metadata = list(packages.glob("checkouts/*/.git/config"))
     metadata.extend(packages.glob("checkouts/*/.git/objects/info/alternates"))
+    packages_resolved = packages.resolve()
     for path in [state, *metadata]:
         contents = path.read_text()
         updated = contents
@@ -86,7 +137,7 @@ def relocate(packages, seed, destination):
                 new = json.dumps(new, ensure_ascii=False)[1:-1]
             updated = updated.replace(old + "/", new + "/")
         if updated != contents:
-            if packages not in path.resolve().parents:
+            if packages_resolved not in path.resolve().parents:
                 raise ValueError(f"Package metadata points outside the clone: {path}")
             path.chmod(path.stat().st_mode | 0o200)
             path.write_text(updated)
@@ -98,7 +149,7 @@ def relocate(packages, seed, destination):
         if artifact["source"]["type"] == "remote"
     ]
     for alternate in packages.glob("checkouts/*/.git/objects/info/alternates"):
-        referenced_paths.extend(Path(line) for line in alternate.read_text().splitlines())
+        referenced_paths.extend(Path(line) for line in alternate.read_text().splitlines() if line)
     for path in referenced_paths:
         if not (packages / path.relative_to(destination)).exists():
             raise ValueError(f"Missing package data for {path}")
@@ -116,9 +167,10 @@ def _clone_and_publish(seed: Path, derived_data: Path, destination: Path, pins, 
         # cp -c silently falls back to a full copy on incompatible volumes.
         filesystem_call(libc.clonefile, seed / "workspace-state.json", Path(temp) / "probe", 0)
         subprocess.run(["/bin/cp", "-cR", seed.resolve(), clone], check=True)
+        relocate(clone, seed, clone)
         if not matches_lockfile(clone, pins, verify_checkout=True):
             return False
-        relocate(clone, seed, destination)
+        relocate(clone, clone, destination)
         # RENAME_EXCL also protects a newly-created, still-empty Xcode directory.
         rename_excl = 0x00000004
         filesystem_call(libc.renamex_np, clone, destination, rename_excl)
@@ -131,10 +183,7 @@ def prewarm(derived_data, agent_root, lockfile):
     if os.path.lexists(destination):
         return
     try:
-        pins = {
-            pin["identity"]: (pin["location"], pin["state"])
-            for pin in json.loads(lockfile.read_bytes())["pins"]
-        }
+        pins = resolved_pins(lockfile)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"Cannot match package revisions: {error}. Xcode will resolve dependencies.", file=sys.stderr)
         return
@@ -156,9 +205,9 @@ def prewarm(derived_data, agent_root, lockfile):
                 with checkout_lock(peer, seed=True):
                     if _clone_and_publish(seed, derived_data, destination, pins, libc):
                         return
-            except (FileNotFoundError, BlockingIOError):
+            except (FileNotFoundError, BlockingIOError, OSError):
                 continue
-            except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+            except (ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
                 if os.path.lexists(destination):
                     return
                 print(f"Skipping package seed {seed}: {error}", file=sys.stderr)
@@ -197,6 +246,7 @@ def _active_worktree_names(repo_root: Path) -> set[str] | None:
 def _last_used_timestamp(entry: Path) -> float:
     candidates = [
         entry / LOCK_FILENAME,
+        entry / META_FILENAME,
         entry / "Build",
         entry / "Logs",
         entry / "SourcePackages" / "workspace-state.json",
@@ -212,22 +262,83 @@ def _last_used_timestamp(entry: Path) -> float:
     return max(mtimes) if mtimes else 0.0
 
 
-def _has_valid_seed(directory: Path) -> bool:
+def _read_checkout_metadata(entry: Path) -> dict | None:
+    meta_path = entry / META_FILENAME
+    if meta_path.is_symlink() or not meta_path.is_file():
+        return None
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _classify_prune_reason(
+    entry: Path,
+    *,
+    current_common_dir: str | None,
+    active_names: set[str] | None,
+    now_ts: float,
+    max_age_days: float,
+) -> tuple[str | None, float]:
+    last_used = _last_used_timestamp(entry)
+    meta = _read_checkout_metadata(entry)
+    if meta is not None:
+        entry_common = meta.get("git_common_dir")
+        entry_worktree = meta.get("worktree")
+        if current_common_dir is not None and entry_common == current_common_dir:
+            if active_names is not None and entry.name not in active_names:
+                return ("orphaned worktree", last_used)
+        elif isinstance(entry_common, str) and entry_common and isinstance(entry_worktree, str) and entry_worktree:
+            if not Path(entry_worktree).exists():
+                return ("orphaned worktree", last_used)
+
+    cutoff = now_ts - max_age_days * 86400.0
+    if last_used < cutoff:
+        age_label = int(max_age_days) if float(max_age_days).is_integer() else max_age_days
+        return (f"idle > {age_label}d", last_used)
+    return (None, last_used)
+
+
+def _load_wanted_pins(lockfile: Path | None):
+    if lockfile is None:
+        return None
+    try:
+        return resolved_pins(lockfile)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _has_valid_seed(directory: Path, *, is_agent_peer: bool, wanted) -> bool:
+    if directory.is_symlink() or not directory.is_dir():
+        return False
     sp = directory / "SourcePackages"
     state = sp / "workspace-state.json"
-    return not directory.is_symlink() and not sp.is_symlink() and state.is_file()
+    if sp.is_symlink() or not sp.is_dir() or state.is_symlink() or not state.is_file():
+        return False
+    if is_agent_peer:
+        lock_path = directory / LOCK_FILENAME
+        if lock_path.is_symlink() or not lock_path.is_file():
+            return False
+    if wanted is not None:
+        try:
+            if not matches_lockfile(sp, wanted, verify_checkout=False):
+                return False
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            return False
+    return True
 
 
 def _cleanup_leftover_staging(agent_root: Path, agent_resolved: Path) -> None:
     for entry in sorted(agent_root.iterdir()):
-        if not entry.name.startswith(PRUNE_STAGE_PREFIX) or entry.is_symlink() or not entry.is_dir():
+        if not PRUNE_STAGE_RE.fullmatch(entry.name) or entry.is_symlink() or not entry.is_dir():
             continue
         if entry.resolve().parent != agent_resolved:
             continue
         try:
-            with checkout_lock(entry, seed=False):
+            with checkout_lock(entry, seed=False, create=False, touch=False):
                 shutil.rmtree(entry)
-        except (OSError, BlockingIOError):
+        except (FileNotFoundError, OSError, BlockingIOError):
             continue
 
 
@@ -238,6 +349,7 @@ def prune_derived_data(
     current_directory: Path | None = None,
     max_age_days: float = 3.0,
     now: float | None = None,
+    lockfile: Path | None = None,
 ) -> list[str]:
     """Prune orphaned or idle agent DerivedData directories safely."""
     if max_age_days <= 0 or not agent_root.is_dir() or agent_root.is_symlink():
@@ -247,9 +359,10 @@ def prune_derived_data(
     _cleanup_leftover_staging(agent_root, agent_resolved)
 
     current_resolved = current_directory.resolve() if current_directory is not None else None
+    current_common_dir = git_common_dir(repo_root)
     active_names = _active_worktree_names(repo_root)
     now_ts = time.time() if now is None else now
-    cutoff = now_ts - max_age_days * 86400.0
+    wanted = _load_wanted_pins(lockfile)
 
     candidates: list[tuple[Path, str, float]] = []
     kept_peers: list[Path] = []
@@ -266,15 +379,17 @@ def prune_derived_data(
         if not CHECKOUT_DIR_RE.search(entry.name):
             kept_peers.append(entry)
             continue
+        lock_path = entry / LOCK_FILENAME
+        if lock_path.is_symlink() or not lock_path.is_file():
+            continue
 
-        last_used = _last_used_timestamp(entry)
-        reason = None
-        if active_names is not None and entry.name not in active_names:
-            reason = "orphaned worktree"
-        elif last_used < cutoff:
-            age_label = int(max_age_days) if float(max_age_days).is_integer() else max_age_days
-            reason = f"idle > {age_label}d"
-
+        reason, last_used = _classify_prune_reason(
+            entry,
+            current_common_dir=current_common_dir,
+            active_names=active_names,
+            now_ts=now_ts,
+            max_age_days=max_age_days,
+        )
         if reason is not None:
             candidates.append((entry, reason, last_used))
         else:
@@ -283,33 +398,55 @@ def prune_derived_data(
     if not candidates:
         return []
 
-    has_kept_seed = current_directory is not None and _has_valid_seed(current_directory)
+    has_kept_seed = current_directory is not None and _has_valid_seed(
+        current_directory, is_agent_peer=True, wanted=wanted
+    )
     if not has_kept_seed:
-        has_kept_seed = any(_has_valid_seed(peer) for peer in kept_peers)
+        has_kept_seed = any(
+            _has_valid_seed(peer, is_agent_peer=True, wanted=wanted) for peer in kept_peers
+        )
     if not has_kept_seed and agent_root.parent.is_dir():
         for ide_dir in sorted(agent_root.parent.glob("Easydict-*")):
-            if ide_dir != agent_root and _has_valid_seed(ide_dir):
+            if ide_dir != agent_root and _has_valid_seed(ide_dir, is_agent_peer=False, wanted=wanted):
                 has_kept_seed = True
                 break
 
     spared: Path | None = None
     if not has_kept_seed:
-        seed_candidates = [(entry, last_used) for entry, _, last_used in candidates if _has_valid_seed(entry)]
+        seed_candidates = [
+            (entry, last_used)
+            for entry, _, last_used in candidates
+            if _has_valid_seed(entry, is_agent_peer=True, wanted=wanted)
+        ]
         if seed_candidates:
             spared = max(seed_candidates, key=lambda item: item[1])[0]
 
     pruned: list[str] = []
-    for entry, reason, _ in candidates:
+    for entry, _, _ in candidates:
         if entry == spared:
             continue
         try:
-            with checkout_lock(entry, seed=False):
+            with checkout_lock(entry, seed=False, create=False, touch=False):
+                if not entry.exists() or entry.is_symlink() or not entry.is_dir():
+                    continue
+                if entry.resolve().parent != agent_resolved:
+                    continue
+                recheck_now = time.time() if now is None else now
+                reason, _ = _classify_prune_reason(
+                    entry,
+                    current_common_dir=current_common_dir,
+                    active_names=active_names,
+                    now_ts=recheck_now,
+                    max_age_days=max_age_days,
+                )
+                if reason is None:
+                    continue
                 staged = agent_root / f"{PRUNE_STAGE_PREFIX}{entry.name}-{os.getpid()}"
                 os.rename(entry, staged)
                 shutil.rmtree(staged)
             print(f"Pruned agent DerivedData ({reason}): {entry.name}", flush=True)
             pruned.append(entry.name)
-        except BlockingIOError:
+        except (FileNotFoundError, BlockingIOError):
             continue
         except OSError as error:
             print(f"Warning: failed to prune {entry.name}: {error}", file=sys.stderr)
