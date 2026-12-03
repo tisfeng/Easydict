@@ -149,7 +149,8 @@ class MDictService: QueryService, @unchecked Sendable {
           color: var(--mdict-text);
           background-color: var(--mdict-summary-bg);
           text-align: center;
-          font-size: 18px;
+          /* Matches the 13pt Service title bar in EZResultView. */
+          font-size: 13px;
           font-weight: 400;
         }
         .mdict-entry {
