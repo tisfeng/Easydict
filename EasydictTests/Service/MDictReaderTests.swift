@@ -33,6 +33,46 @@ struct MDictReaderTests {
             #expect(MDictReader.parseEncryptedValue(raw) == expected)
         }
 
+    // MARK: - Compact stylesheet
+
+    @Test("StyleSheet attribute parses number and tag triples")
+    func testParseStyleSheetTriples() {
+        let raw = "1\n&lt;b&gt;\n&lt;/b&gt;\n2\n&lt;/br&gt;\n\n3\n&lt;font color=gray&gt;\n&lt;/font&gt;\n"
+
+        let styleSheet = MDictReader.parseStyleSheet(raw)
+
+        #expect(styleSheet["1"] == MDictStyleTagPair(open: "<b>", close: "</b>"))
+        // An empty third line is a valid empty closing tag, not a missing entry.
+        #expect(styleSheet["2"] == MDictStyleTagPair(open: "</br>", close: ""))
+        #expect(styleSheet["3"] == MDictStyleTagPair(open: "<font color=gray>", close: "</font>"))
+        #expect(styleSheet.count == 3)
+    }
+
+    @Test("StyleSheet attribute keeps blank opening and closing tags")
+    func testParseStyleSheetBlankTags() {
+        // A style whose opening and closing tags are both blank expands to nothing.
+        let styleSheet = MDictReader.parseStyleSheet("12\n\n\n13\n&lt;com&gt;\n&lt;/com&gt;\n")
+
+        #expect(styleSheet["12"] == MDictStyleTagPair(open: "", close: ""))
+        #expect(styleSheet["13"] == MDictStyleTagPair(open: "<com>", close: "</com>"))
+        #expect(styleSheet.count == 2)
+    }
+
+    @Test("StyleSheet attribute is empty for non-compact dictionaries")
+    func testParseStyleSheetMissing() {
+        #expect(MDictReader.parseStyleSheet(nil).isEmpty)
+        #expect(MDictReader.parseStyleSheet("").isEmpty)
+    }
+
+    @Test("Header entities unescape without double decoding")
+    func testUnescapeXMLAttribute() {
+        #expect(MDictReader.unescapeXMLAttribute("&lt;b style=&quot;x&quot;&gt;") == "<b style=\"x\">")
+        #expect(MDictReader.unescapeXMLAttribute("&amp;nbsp;") == "&nbsp;")
+        #expect(MDictReader.unescapeXMLAttribute("plain") == "plain")
+    }
+
+    @Test("Resource text decoder uses preferred header encoding")
+    func testDecodeResourceTextUsesPreferredEncoding() throws {
         let encoding = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
             CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
         ))
@@ -93,6 +133,65 @@ struct MDictReaderTests {
     }
 
     // MARK: - Decompression, Digest, Search & Binary Reading
+    @Test("Compact dictionary expands placeholders using the stylesheet")
+    func testCompactPlaceholdersExpanded() throws {
+        let mdxURL = try Self.makeTemporaryMDX(
+            orderedRecords: [
+                (key: "mighty", value: "`1`mighty`2``2`\n`3`[maiti] `4`-2`2``2`"),
+            ],
+            extraHeaderAttributes: Self.compactHeaderAttributes
+        )
+        defer { try? FileManager.default.removeItem(at: mdxURL) }
+
+        let dictionary = try MDictDictionary(mdxURL: mdxURL)
+
+        #expect(
+            try dictionary.lookup("mighty")
+                == "<b>mighty</b></br></br>\n<font color=dodgerblue>[maiti] </font>"
+                + "<font color=gray>-2</font></br></br>"
+        )
+    }
+
+    @Test("Compact placeholders keep unknown numbers verbatim")
+    func testCompactPlaceholdersKeepUnknownNumbers() throws {
+        let mdxURL = try Self.makeTemporaryMDX(
+            orderedRecords: [
+                (key: "word", value: "prefix `9`body`1` styled"),
+            ],
+            extraHeaderAttributes: Self.compactHeaderAttributes
+        )
+        defer { try? FileManager.default.removeItem(at: mdxURL) }
+
+        let dictionary = try MDictDictionary(mdxURL: mdxURL)
+
+        // `9` is absent from the stylesheet so it stays as literal text, while the
+        // `1` marker wraps everything after it.
+        #expect(try dictionary.lookup("word") == "prefix `9`body<b> styled</b>")
+    }
+
+    @Test("Compact placeholder with blank tags expands to nothing")
+    func testCompactPlaceholdersBlankTags() throws {
+        let mdxURL = try Self.makeTemporaryMDX(
+            orderedRecords: [(key: "word", value: "`2``2`body")],
+            extraHeaderAttributes: Self.blankStyleHeaderAttributes
+        )
+        defer { try? FileManager.default.removeItem(at: mdxURL) }
+
+        let dictionary = try MDictDictionary(mdxURL: mdxURL)
+
+        #expect(try dictionary.lookup("word") == "body")
+    }
+
+    @Test("Non-compact dictionary leaves backtick markers untouched")
+    func testNonCompactDictionaryKeepsMarkers() throws {
+        let mdxURL = try Self.makeTemporaryMDX(records: ["word": "`1`body`1`"])
+        defer { try? FileManager.default.removeItem(at: mdxURL) }
+
+        let dictionary = try MDictDictionary(mdxURL: mdxURL)
+
+        #expect(try dictionary.lookup("word") == "`1`body`1`")
+    }
+
     // MARK: - Sidecar resources
 
     @Test("External stylesheet and script fall back to the MDX directory")
@@ -262,6 +361,21 @@ struct MDictReaderTests {
 
     // MARK: Private
 
+    /// Header attributes with a style whose opening and closing tags are both blank.
+    private static let blankStyleHeaderAttributes = " "
+        + #"Compact="Yes" Compat="Yes" "#
+        + "StyleSheet=\"2" + "\n\n\n" + "\""
+
+    /// Header attributes for a `Compact` dictionary with four style triples.
+    /// Style `2` has an empty closing tag, matching real-world MDX headers.
+    private static let compactHeaderAttributes = " "
+        + #"Compact="Yes" Compat="Yes" "#
+        + "StyleSheet=\"1" + "\n" + "&lt;b&gt;" + "\n" + "&lt;/b&gt;" + "\n"
+        + "2" + "\n" + "&lt;/br&gt;" + "\n\n"
+        + "3" + "\n" + "&lt;font color=dodgerblue&gt;" + "\n" + "&lt;/font&gt;" + "\n"
+        + "4" + "\n" + "&lt;font color=gray&gt;" + "\n" + "&lt;/font&gt;" + "\n"
+        + "\""
+
     private static var externalDictionaryURLs: (mdx: URL, mdd: URL)? {
         let env = ProcessInfo.processInfo.environment
         guard let mdx = env["EASYDICT_MDICT_INTEGRATION_MDX"], !mdx.isEmpty,
@@ -397,9 +511,20 @@ struct MDictReaderTests {
         orderedRecords: [(key: String, value: String)]
     ) throws
         -> URL {
+        try makeTemporaryMDX(
+            orderedRecords: orderedRecords,
+            extraHeaderAttributes: ""
+        )
+    }
+
+    private static func makeTemporaryMDX(
+        orderedRecords: [(key: String, value: String)],
+        extraHeaderAttributes: String
+    ) throws
+        -> URL {
         let header = """
         <Dictionary GeneratedByEngineVersion="2.0" Format="Html" \
-        KeyCaseSensitive="No" Encoding="utf-8" Title="Test Dict" />
+        KeyCaseSensitive="No" Encoding="utf-8" Title="Test Dict"\(extraHeaderAttributes) />
         """
         let headerData = Data(header.utf16LittleEndianBytes)
         var data = Data()
