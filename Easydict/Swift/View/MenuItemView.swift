@@ -212,7 +212,7 @@ struct MenuItemView: View {
             CrashReportArchiver.shared.archiveSystemCrashReports()
             try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
             await MainActor.run {
-                NSWorkspace.shared.open(directoryURL)
+                _ = NSWorkspace.shared.open(directoryURL)
             }
         }
     }

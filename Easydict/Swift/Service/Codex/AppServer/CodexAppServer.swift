@@ -115,8 +115,9 @@ actor CodexAppServer {
                 let configuration = try await request(
                     session: session,
                     method: "config/read",
-                    params: ["cwd": (translation.runtime?.workingDirectory ?? FileManager.default.temporaryDirectory)
-                        .path],
+                    params: [
+                        "cwd": (translation.runtime?.workingDirectory ?? FileManager.default.temporaryDirectory).path,
+                    ],
                     translationIdentifier: translation.identifier
                 )
                 guard let enabledServers = CodexMCPIsolation().enabledServers(in: configuration.object),
@@ -633,7 +634,7 @@ extension CodexAppServer {
                 state.completedText = item["text"] as? String
             }
         case "thread/tokenUsage/updated":
-            state.usage = tokenUsage(from: params, durationMs: elapsedMilliseconds(state))
+            state.usage = CodexTokenUsage(appServerNotification: params, durationMs: elapsedMilliseconds(state))
         case "turn/completed":
             completeTurn(state, params: params, session: session)
         default:
@@ -878,19 +879,6 @@ extension CodexAppServer {
     private func validate(item: [String: Any]) -> Bool {
         guard let type = item["type"] as? String else { return false }
         return Self.allowedItemTypes.contains(type)
-    }
-
-    private func tokenUsage(from params: [String: Any], durationMs: Int) -> CodexTokenUsage? {
-        guard let tokenUsage = params["tokenUsage"] as? [String: Any],
-              let last = tokenUsage["last"] as? [String: Any]
-        else { return nil }
-        return CodexTokenUsage(
-            inputTokens: (last["inputTokens"] as? NSNumber)?.intValue ?? 0,
-            cachedInputTokens: (last["cachedInputTokens"] as? NSNumber)?.intValue ?? 0,
-            outputTokens: (last["outputTokens"] as? NSNumber)?.intValue ?? 0,
-            reasoningOutputTokens: (last["reasoningOutputTokens"] as? NSNumber)?.intValue ?? 0,
-            durationMs: durationMs
-        )
     }
 
     private func elapsedMilliseconds(_ state: TranslationState) -> Int {
