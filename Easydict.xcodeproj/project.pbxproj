@@ -572,8 +572,6 @@
 		A1D1807B2F8D100100B1C0D1 /* ThrottleGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D1807A2F8D100100B1C0D1 /* ThrottleGate.swift */; };
 		A1D1807E2F8D100100B1C0D1 /* ThrottleGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D1807D2F8D100100B1C0D1 /* ThrottleGateTests.swift */; };
 		A2016EDA90ED45B5B66FA986 /* AnalyticsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14921B68C1D645268F93668E /* AnalyticsService.swift */; };
-		A77009162026000000000001 /* CrashReportArchiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009162026000000000002 /* CrashReportArchiver.swift */; };
-		A77009172026000000000001 /* CrashReportArchiverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009172026000000000002 /* CrashReportArchiverTests.swift */; };
 		A20908010000000000000001 /* OpenAIStreamTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20908010000000000000002 /* OpenAIStreamTransport.swift */; };
 		A20908020000000000000004 /* OpenAIStreamTaskControlTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20908020000000000000014 /* OpenAIStreamTaskControlTests.swift */; };
 		A3963A91D1E14EA7A29881E1 /* GitHubCopilotServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2BDD519F8FC435085E73F8F /* GitHubCopilotServiceTests.swift */; };
@@ -586,6 +584,8 @@
 		A74B55A1C000000000000001 /* QianfanService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A74B55A1C000000000000002 /* QianfanService.swift */; };
 		A74B55A1C000000000000004 /* QianfanServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A74B55A1C000000000000005 /* QianfanServiceTests.swift */; };
 		A77009152026000000000001 /* AppPathMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009152026000000000002 /* AppPathMigration.swift */; };
+		A77009162026000000000001 /* CrashReportArchiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009162026000000000002 /* CrashReportArchiver.swift */; };
+		A77009172026000000000001 /* CrashReportArchiverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009172026000000000002 /* CrashReportArchiverTests.swift */; };
 		A7D6B2E1F1104D91840C3001 /* QRCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7D6B2E1F1104D91840C3002 /* QRCode.swift */; };
 		A92011200000000000000002 /* CodexMCPIsolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A92011200000000000000001 /* CodexMCPIsolation.swift */; };
 		A94F9CB9D704426DB91B25D3 /* DeviceSystemInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54300FF4F544CC2A180FE53 /* DeviceSystemInfo.swift */; };
@@ -1273,8 +1273,6 @@
 		0EE2835086A04913BCD93989 /* CodexServiceConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexServiceConfig.swift; sourceTree = "<group>"; };
 		13DB7B7B4B9BCB76E7824231 /* CodexRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexRuntime.swift; sourceTree = "<group>"; };
 		14921B68C1D645268F93668E /* AnalyticsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsService.swift; sourceTree = "<group>"; };
-		A77009162026000000000002 /* CrashReportArchiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportArchiver.swift; sourceTree = "<group>"; };
-		A77009172026000000000002 /* CrashReportArchiverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportArchiverTests.swift; sourceTree = "<group>"; };
 		17AE7AD5399D75282830A203 /* OCRTranslationProgressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTranslationProgressTests.swift; sourceTree = "<group>"; };
 		223DDDB5B2984382B5744C3C /* ClaudeCodeRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeRunner.swift; sourceTree = "<group>"; };
 		22A43B01567C41CA8CF4109B /* ClaudeCodeEffort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeEffort.swift; sourceTree = "<group>"; };
@@ -1400,6 +1398,8 @@
 		A74B55A1C000000000000002 /* QianfanService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QianfanService.swift; sourceTree = "<group>"; };
 		A74B55A1C000000000000005 /* QianfanServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QianfanServiceTests.swift; sourceTree = "<group>"; };
 		A77009152026000000000002 /* AppPathMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPathMigration.swift; sourceTree = "<group>"; };
+		A77009162026000000000002 /* CrashReportArchiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportArchiver.swift; sourceTree = "<group>"; };
+		A77009172026000000000002 /* CrashReportArchiverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportArchiverTests.swift; sourceTree = "<group>"; };
 		A7D6B2E1F1104D91840C3002 /* QRCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCode.swift; sourceTree = "<group>"; };
 		A92011200000000000000001 /* CodexMCPIsolation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexMCPIsolation.swift; sourceTree = "<group>"; };
 		AA0000022E00000000000001 /* QueryRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryRecord.swift; sourceTree = "<group>"; };
