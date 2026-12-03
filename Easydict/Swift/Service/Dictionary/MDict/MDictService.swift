@@ -239,6 +239,21 @@ class MDictService: QueryService, @unchecked Sendable {
         html body .mdict-entry a[href^="mdict-entry://"] {
           cursor: pointer;
         }
+        /*
+         COCA measures the widest `.pos` with jQuery `.width()` on load and freezes
+         it as an inline px width (48.83px -> "width: 49px") so that every `RANK`
+         column lines up. This app scales the page afterwards via
+         `changeWebViewBodyFontSize`, so the enlarged `.pos:after { content: "." }`
+         no longer fits and the dot wraps onto its own line, which reads as a stray
+         red dot. Releasing the width fixes the wrap, and the em-based `min-width`
+         restores the column alignment the dictionary wanted without pinning it to
+         a px value that stops matching once the font size changes. `!important` is
+         required because the value to beat is an inline style.
+         */
+        html body .mdict-entry .coca .pos {
+          width: auto !important;
+          min-width: 3em;
+        }
         @media (prefers-color-scheme: dark) {
           html:root,
           html body,
