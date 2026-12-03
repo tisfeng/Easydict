@@ -45,6 +45,9 @@ final class MDictDictionary: @unchecked Sendable {
 
     var description: String { mdxReader.header.description }
 
+    /// Parsed MDX header, including the `Compact` flag and `StyleSheet` expansion table.
+    var header: MDictHeader { mdxReader.header }
+
     static func decodeResourceText(_ data: Data, preferredEncoding: String.Encoding) -> String? {
         let encodings: [String.Encoding] = [
             preferredEncoding,
@@ -128,6 +131,8 @@ final class MDictDictionary: @unchecked Sendable {
     )
     private static let cssURLRegex = makeRegex("(?i)(url\\([\"']?)([^\"')]+)([\"']?\\))")
     private static let audioConstructorRegex = makeRegex("(?i)new\\s+Audio\\((.*?)\\)")
+    /// `` `n` `` placeholders used by `Compact` dictionaries.
+    private static let compactPlaceholderRegex = makeRegex("`(\\d+)`")
 
     private let mdxReader: MDictReader
     private let mddURLs: [URL]
@@ -560,7 +565,7 @@ extension MDictDictionary {
         resolvedDataURICount = 0
         dataURIBudgetMissCount = 0
 
-        var result = html
+        var result = expandCompactPlaceholders(in: html)
         result = result.replacingOccurrences(
             of: "entry://",
             with: "mdict-entry://"
@@ -575,6 +580,47 @@ extension MDictDictionary {
         if let localStylesheet = localStylesheetText() {
             result = "<style>\(localStylesheet)</style>\(result)"
         }
+        return result
+    }
+
+    /// Expands `` `n` `` placeholders emitted by `Compact` dictionaries.
+    ///
+    /// A record is split on placeholder markers, and each text segment is wrapped by the
+    /// tag pair of the marker that precedes it. Text before the first marker stays
+    /// unwrapped. Placeholders with no matching style entry, and records from
+    /// dictionaries that are not compact, are returned unchanged.
+    ///
+    /// Expansion runs before resource rewriting because a placeholder may wrap markup
+    /// that carries a resource attribute; expanding first keeps those attributes
+    /// visible to the `src` / `srcset` / `sound://` inlining passes.
+    func expandCompactPlaceholders(in html: String) -> String {
+        let styleSheet = header.styleSheet
+        guard header.isCompact, !styleSheet.isEmpty, html.contains("`") else { return html }
+
+        let markers = Self.compactPlaceholderRegex.matches(
+            in: html,
+            range: NSRange(html.startIndex..., in: html)
+        )
+        guard !markers.isEmpty else { return html }
+
+        var result = ""
+        var cursor = html.startIndex
+        var pendingPair: MDictStyleTagPair?
+
+        for marker in markers {
+            guard let markerRange = Range(marker.range, in: html),
+                  let numberRange = Range(marker.range(at: 1), in: html),
+                  let pair = styleSheet[String(html[numberRange])]
+            else { continue }
+
+            let segment = html[cursor ..< markerRange.lowerBound]
+            result += pendingPair.map { $0.open + segment + $0.close } ?? segment
+            pendingPair = pair
+            cursor = markerRange.upperBound
+        }
+
+        let tail = html[cursor...]
+        result += pendingPair.map { $0.open + tail + $0.close } ?? tail
         return result
     }
 
