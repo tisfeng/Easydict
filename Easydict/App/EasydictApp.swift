@@ -141,7 +141,7 @@ struct EasydictApp: App {
         GitHubCopilotModelStore.shared.startAutomaticRefresh()
         Task.detached(priority: .utility) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(20))
             CrashReportArchiver.shared.archiveSystemCrashReports()
         }
     }

@@ -16,22 +16,39 @@ final class CrashReportArchiver: @unchecked Sendable {
 
     init(
         sourceDirectories: [URL]? = nil,
-        destinationDirectory: URL = AppPathManager.current.crashLogDirectory,
+        trustedSourceRoot: URL? = nil,
+        destinationDirectory: URL? = nil,
+        trustedDestinationRoot: URL? = nil,
         bundleIdentifier: String = AppPathManager.current.bundleIdentifier,
         maxRetainedReports: Int = 30,
         fileManager: FileManager = .default
     ) {
         if let sourceDirectories {
             self.sourceDirectories = sourceDirectories
+            self.trustedSourceRoot = trustedSourceRoot
         } else {
-            let diagnosticReports = fileManager.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Logs/DiagnosticReports", isDirectory: true)
+            let resolvedLogsRoot = fileManager.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Logs", isDirectory: true)
+                .resolvingSymlinksInPath()
+            let diagnosticReports = resolvedLogsRoot
+                .appendingPathComponent("DiagnosticReports", isDirectory: true)
             self.sourceDirectories = [
                 diagnosticReports,
                 diagnosticReports.appendingPathComponent("Retired", isDirectory: true),
             ]
+            self.trustedSourceRoot = trustedSourceRoot ?? resolvedLogsRoot
         }
-        self.destinationDirectory = destinationDirectory
+
+        if let destinationDirectory {
+            self.destinationDirectory = destinationDirectory
+            self.trustedDestinationRoot = trustedDestinationRoot
+        } else {
+            let pathManager = AppPathManager.current
+            self.destinationDirectory = pathManager.crashLogDirectory
+            self.trustedDestinationRoot = trustedDestinationRoot
+                ?? pathManager.appSupportDirectory.deletingLastPathComponent().resolvingSymlinksInPath()
+        }
+
         self.bundleIdentifier = bundleIdentifier
         self.maxRetainedReports = max(0, maxRetainedReports)
         self.fileManager = fileManager
@@ -64,7 +81,9 @@ final class CrashReportArchiver: @unchecked Sendable {
     }
 
     private let sourceDirectories: [URL]
+    private let trustedSourceRoot: URL?
     private let destinationDirectory: URL
+    private let trustedDestinationRoot: URL?
     private let bundleIdentifier: String
     private let maxRetainedReports: Int
     private let fileManager: FileManager
@@ -72,20 +91,36 @@ final class CrashReportArchiver: @unchecked Sendable {
     private let maxHeaderLineBytes = 65_536
 
     private func archiveReportsLocked() -> Int {
-        guard !bundleIdentifier.isEmpty, !isSymbolicLink(at: destinationDirectory) else {
+        guard !bundleIdentifier.isEmpty,
+              !hasSymbolicLink(in: destinationDirectory, under: trustedDestinationRoot) else {
             return 0
         }
 
-        let candidates = collectNewestMatchingReports()
+        let existingReports = collectExistingArchivedReports()
+        let sourceCandidates = collectMatchingSourceReports()
         var archivedCount = 0
 
-        for candidate in candidates {
-            let destinationURL = destinationDirectory.appendingPathComponent(
-                candidate.url.lastPathComponent,
-                isDirectory: false
+        if maxRetainedReports > 0 {
+            var combined = existingReports
+            for (filename, entry) in sourceCandidates where combined[filename] == nil {
+                combined[filename] = entry
+            }
+
+            let desiredFilenames = Set(
+                sortReportsNewestFirst(Array(combined.values))
+                    .prefix(maxRetainedReports)
+                    .map { $0.url.lastPathComponent }
             )
-            if copyReportAtomically(from: candidate.url, to: destinationURL) {
-                archivedCount += 1
+
+            for candidate in sortReportsNewestFirst(Array(sourceCandidates.values)) {
+                let filename = candidate.url.lastPathComponent
+                guard desiredFilenames.contains(filename), existingReports[filename] == nil else {
+                    continue
+                }
+                let destinationURL = destinationDirectory.appendingPathComponent(filename, isDirectory: false)
+                if copyReportAtomically(from: candidate.url, to: destinationURL) {
+                    archivedCount += 1
+                }
             }
         }
 
@@ -93,14 +128,37 @@ final class CrashReportArchiver: @unchecked Sendable {
         return archivedCount
     }
 
-    private func collectNewestMatchingReports() -> [ReportEntry] {
-        guard maxRetainedReports > 0 else { return [] }
+    private func collectExistingArchivedReports() -> [String: ReportEntry] {
+        guard !hasSymbolicLink(in: destinationDirectory, under: trustedDestinationRoot),
+              let items = try? fileManager.contentsOfDirectory(
+                  at: destinationDirectory,
+                  includingPropertiesForKeys: [
+                      .isRegularFileKey,
+                      .isSymbolicLinkKey,
+                      .fileSizeKey,
+                      .contentModificationDateKey,
+                  ],
+                  options: [.skipsSubdirectoryDescendants, .skipsHiddenFiles]
+              ) else {
+            return [:]
+        }
 
-        var seenFilenames = Set<String>()
-        var matchingReports: [ReportEntry] = []
+        var existing: [String: ReportEntry] = [:]
+        for url in items {
+            guard url.pathExtension.lowercased() == "ips" else { continue }
+            guard !isSymbolicLink(at: url), isNonEmptyRegularFile(at: url) else { continue }
+            let values = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+            let modificationDate = values?.contentModificationDate ?? .distantPast
+            existing[url.lastPathComponent] = ReportEntry(url: url, modificationDate: modificationDate)
+        }
+        return existing
+    }
+
+    private func collectMatchingSourceReports() -> [String: ReportEntry] {
+        var matchingReports: [String: ReportEntry] = [:]
 
         for sourceDirectory in sourceDirectories {
-            guard !isSymbolicLink(at: sourceDirectory) else { continue }
+            guard !hasSymbolicLink(in: sourceDirectory, under: trustedSourceRoot) else { continue }
             guard let candidates = try? fileManager.contentsOfDirectory(
                 at: sourceDirectory,
                 includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey],
@@ -110,24 +168,29 @@ final class CrashReportArchiver: @unchecked Sendable {
             }
 
             for sourceURL in candidates {
+                guard shouldArchiveReport(at: sourceURL) else { continue }
                 let filename = sourceURL.lastPathComponent
-                guard !seenFilenames.contains(filename), shouldArchiveReport(at: sourceURL) else {
-                    continue
-                }
-                seenFilenames.insert(filename)
                 let values = try? sourceURL.resourceValues(forKeys: [.contentModificationDateKey])
                 let modificationDate = values?.contentModificationDate ?? .distantPast
-                matchingReports.append(ReportEntry(url: sourceURL, modificationDate: modificationDate))
+                let entry = ReportEntry(url: sourceURL, modificationDate: modificationDate)
+
+                if let existing = matchingReports[filename], existing.modificationDate >= entry.modificationDate {
+                    continue
+                }
+                matchingReports[filename] = entry
             }
         }
 
-        let sortedReports = matchingReports.sorted { lhs, rhs in
+        return matchingReports
+    }
+
+    private func sortReportsNewestFirst(_ reports: [ReportEntry]) -> [ReportEntry] {
+        reports.sorted { lhs, rhs in
             if lhs.modificationDate != rhs.modificationDate {
                 return lhs.modificationDate > rhs.modificationDate
             }
             return lhs.url.lastPathComponent > rhs.url.lastPathComponent
         }
-        return Array(sortedReports.prefix(maxRetainedReports))
     }
 
     private func shouldArchiveReport(at url: URL) -> Bool {
@@ -178,18 +241,21 @@ final class CrashReportArchiver: @unchecked Sendable {
                 at: destinationDirectory,
                 withIntermediateDirectories: true
             )
-            let tempURL = destinationDirectory.appendingPathComponent(
-                ".\(sourceURL.lastPathComponent).\(UUID().uuidString).tmp",
+            let stagingDirectory = try fileManager.url(
+                for: .itemReplacementDirectory,
+                in: .userDomainMask,
+                appropriateFor: destinationDirectory,
+                create: true
+            )
+            defer { try? fileManager.removeItem(at: stagingDirectory) }
+
+            let stagedURL = stagingDirectory.appendingPathComponent(
+                sourceURL.lastPathComponent,
                 isDirectory: false
             )
-            do {
-                try fileManager.copyItem(at: sourceURL, to: tempURL)
-                try fileManager.moveItem(at: tempURL, to: destinationURL)
-                return true
-            } catch {
-                try? fileManager.removeItem(at: tempURL)
-                return false
-            }
+            try fileManager.copyItem(at: sourceURL, to: stagedURL)
+            try fileManager.moveItem(at: stagedURL, to: destinationURL)
+            return true
         } catch {
             NSLog(
                 "[CrashReportArchiver] Failed to archive %@: %@",
@@ -201,7 +267,7 @@ final class CrashReportArchiver: @unchecked Sendable {
     }
 
     private func pruneArchivedReports() {
-        guard !isSymbolicLink(at: destinationDirectory) else { return }
+        guard !hasSymbolicLink(in: destinationDirectory, under: trustedDestinationRoot) else { return }
         guard let items = try? fileManager.contentsOfDirectory(
             at: destinationDirectory,
             includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey],
@@ -220,15 +286,44 @@ final class CrashReportArchiver: @unchecked Sendable {
 
         guard reports.count > maxRetainedReports else { return }
 
-        let sortedReports = reports.sorted { lhs, rhs in
-            if lhs.modificationDate != rhs.modificationDate {
-                return lhs.modificationDate > rhs.modificationDate
-            }
-            return lhs.url.lastPathComponent > rhs.url.lastPathComponent
-        }
-
+        let sortedReports = sortReportsNewestFirst(reports)
         for obsoleteReport in sortedReports.dropFirst(maxRetainedReports) {
             try? fileManager.removeItem(at: obsoleteReport.url)
+        }
+    }
+
+    private func hasSymbolicLink(in targetURL: URL, under trustedRoot: URL?) -> Bool {
+        let standardizedTarget = targetURL.standardizedFileURL
+
+        if let root = trustedRoot?.standardizedFileURL {
+            let rootPath = root.path
+            let targetPath = standardizedTarget.path
+            if targetPath == rootPath {
+                return false
+            }
+            let prefix = rootPath == "/" ? "/" : rootPath + "/"
+            guard targetPath.hasPrefix(prefix) else {
+                return true
+            }
+
+            let relativePath = String(targetPath.dropFirst(prefix.count))
+            var currentURL = root
+            for component in relativePath.split(separator: "/") {
+                currentURL.appendPathComponent(String(component), isDirectory: false)
+                if isSymbolicLink(at: currentURL) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        var ancestor = standardizedTarget
+        while true {
+            if isSymbolicLink(at: ancestor) {
+                return true
+            }
+            guard ancestor.path != "/" else { return false }
+            ancestor.deleteLastPathComponent()
         }
     }
 

@@ -55,24 +55,24 @@
 
 ## 风险与决策
 
-- `ReportCrash` 写入 `.ips` 存在短暂异步延迟（本次实机触发 `SIGABRT` 后约 16 秒落盘）：采用“启动后立即扫描 + 延迟 5 秒补扫 + 打开日志目录/导出日志前同步补扫”三点触发，并用原子临时文件写入和文件锁保证并发安全。
+- `ReportCrash` 写入 `.ips` 存在短暂异步延迟（本次实机触发 `SIGABRT` 后约 16 秒落盘）：采用“启动后立即扫描 + 延迟 20 秒补扫 + 打开日志目录/导出日志前后台补扫”三点触发；共享 archiver 实例通过 `NSLock` 串行执行归档，并在可信根目录下逐段校验父级符号链接、合并目标与源端后取前 N、经 `.itemReplacementDirectory` 同卷暂存原子移入目标并记录复制失败日志。
 - `CrashReportArchiver` 通过读取文件第一行 JSON 头的 `bundleID` 精确过滤，自动区分 `com.izual.Easydict` 与 `com.izual.Easydict-debug`，避免误收其他应用报告，也避免加载整份 `.ips` 大文件。
-- `signal(SIGPIPE, SIG_IGN)` 必须在 `AnalyticsService.setupCrashService()` 之前调用，确保 Sentry 检测到 `SIG_IGN` 后自动保留而不是接管；关闭 `allowCrashLog` 时仅停用 Sentry，不阻断 Firebase 初始化。
+- `signal(SIGPIPE, SIG_IGN)` 必须在 `AnalyticsService.setupCrashService()` 之前调用，确保 Sentry 检测到 `SIG_IGN` 后自动保留而不是接管；Sentry 启停固定在主线程以 `SentrySDK.isEnabled` 判重并在失败时清理状态；关闭 `allowCrashLog` 时仅停用 Sentry，不阻断 Firebase 初始化。
 
 ## 进度
 
 - [x] 创建活跃执行计划。
 - [x] 完成源码实现与 `MMCrash` 清理。
-- [x] 完成单元测试与实机 Debug 验证。
-- [x] 完成审查、归档、history 记录与本地提交准备。
+- [x] 完成单元测试、实机 Debug 验证与双模型交叉代码审查。
+- [x] 完成审查发现项修复、复验、归档、history 记录与本地提交。
 
 ## 验证
 
 - `plutil -lint Easydict.xcodeproj/project.pbxproj`：通过（`OK`）。
 - `rg -n "MMCrash" Easydict/ EasydictTests/ Easydict.xcodeproj/project.pbxproj`：0 处匹配。
-- `DEVELOPER_DIR=/Applications/Xcode-27.2.0.app/Contents/Developer .agents/scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/CrashReportArchiverTests`：通过（6 项测试全部通过，耗时 0.016s；修改文件零编译与 SwiftLint 警告）。
-- 实机 Debug 产物验证（`Easydict-debug.app`）：向运行中进程发送 `SIGPIPE` 后保持存活；发送 `SIGABRT` 后系统在 `~/Library/Logs/DiagnosticReports/` 生成 `Easydict-debug-2026-12-03-011028.ips`（21,377 字节，`bundleID: "com.izual.Easydict-debug"`）；重启后 `CrashReportArchiver` 自动将该 `.ips` 归档至 `~/Library/Application Support/com.izual.Easydict-debug/logs/app/Crash/` 且内容与源文件逐字节一致，历史 `.log` 文件保留未受影响；验证后已清理临时测试 `.ips` 并退出测试进程。
-- 未运行项：未在 Release 构建触发模拟崩溃上报，避免向线上 Sentry 写入测试事件。
+- `.agents/scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/CrashReportArchiverTests`（设置本机对应 `DEVELOPER_DIR`）：通过（审查修复后 10 项测试全部通过，耗时 0.022s；修改文件零编译与 SwiftLint 警告）。
+- 实机 Debug 产物验证（`Easydict-debug.app`，提交 `c8d43fb03` 前执行）：向运行中进程发送 `SIGPIPE` 后保持存活；发送 `SIGABRT` 后系统在用户 `DiagnosticReports` 生成 `Easydict-debug-2026-12-03-011028.ips`（21,377 字节，`bundleID: "com.izual.Easydict-debug"`）；重启后 `CrashReportArchiver` 自动将该 `.ips` 归档至 `logs/app/Crash/` 且内容与源文件逐字节一致，历史 `.log` 文件保留未受影响；验证后已清理临时测试 `.ips` 并退出测试进程。
+- 未运行项：未在 Release 构建触发模拟崩溃上报，避免向线上 Sentry 写入测试事件；菜单异步化与 Sentry 初始化失败恢复为源码检查，未另行跑 UI 自动化或 Release 隔离复测。
 - `git diff --check`：通过，无空白或冲突标记错误。
 
 ## 完成条件

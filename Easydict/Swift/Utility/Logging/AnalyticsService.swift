@@ -104,9 +104,6 @@ final class AnalyticsService: NSObject {
 
     // MARK: Private
 
-    private static let sentryStateLock = NSLock()
-    private static var isSentryStarted = false
-
     private static let firebaseConfigurationToken: () = {
         if FirebaseApp.app() == nil {
             FirebaseApp.configure()
@@ -118,10 +115,17 @@ final class AnalyticsService: NSObject {
         _ = firebaseConfigurationToken
     }
 
+    private static func performOnMainThread(_ block: () -> ()) {
+        if Thread.isMainThread {
+            block()
+        } else {
+            DispatchQueue.main.sync(execute: block)
+        }
+    }
+
     private static func startSentryIfNeeded() {
-        sentryStateLock.withLock {
-            guard !isSentryStarted else { return }
-            isSentryStarted = true
+        performOnMainThread {
+            guard !SentrySDK.isEnabled else { return }
             SentrySDK.start { options in
                 options.dsn = SecretKeyManager.keyValues["sentryDSN"]
                 options.debug = true
@@ -131,14 +135,16 @@ final class AnalyticsService: NSObject {
                 options.appHangTimeoutInterval = 5.0
                 options.swiftAsyncStacktraces = true
             }
+            if !SentrySDK.isEnabled {
+                SentrySDK.close()
+            }
         }
     }
 
     private static func stopSentryIfNeeded() {
-        sentryStateLock.withLock {
-            guard isSentryStarted else { return }
+        performOnMainThread {
+            guard SentrySDK.isEnabled else { return }
             SentrySDK.close()
-            isSentryStarted = false
         }
     }
 }
