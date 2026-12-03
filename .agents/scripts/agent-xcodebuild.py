@@ -31,6 +31,7 @@ FORBIDDEN_OPTIONS = {
     "analyze",
 }
 CAS_LIMIT_RE = re.compile(r"^(0|[1-9][0-9]*)([KMGT]?)$")
+CAS_PERCENT_RE = re.compile(r"^(0|[1-9][0-9]*)$")
 CAS_SUFFIX_MULTIPLIERS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
 INT64_MAX = (1 << 63) - 1
 CACHE_METRIC_RE = re.compile(rb"^note: (\d+ hits? / \d+ cacheable tasks?(?: \(\d+%\))?)")
@@ -65,7 +66,9 @@ def parse_prune_days(raw: str) -> float:
     return days
 
 
-def validate_cas_limit(raw: str) -> str:
+def validate_cas_limit(raw: str, *, allow_empty: bool = False) -> str:
+    if allow_empty and raw == "":
+        return ""
     match = CAS_LIMIT_RE.fullmatch(raw)
     if not match:
         raise ValueError(
@@ -75,6 +78,14 @@ def validate_cas_limit(raw: str) -> str:
     limit_bytes = int(match.group(1)) * CAS_SUFFIX_MULTIPLIERS[match.group(2)]
     if limit_bytes > INT64_MAX:
         raise ValueError(f"Invalid COMPILATION_CACHE_LIMIT_SIZE: {raw!r}. Exceeds Int64 maximum.")
+    return raw
+
+
+def validate_cas_percent(raw: str) -> str:
+    if not CAS_PERCENT_RE.fullmatch(raw) or not (0 <= int(raw) <= 100):
+        raise ValueError(
+            f"Invalid COMPILATION_CACHE_LIMIT_PERCENT: {raw!r}. Expected integer between 0 and 100."
+        )
     return raw
 
 
@@ -137,7 +148,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    has_limit_override = False
+    has_size_override = False
+    has_percent_override = False
     for arg in rest:
         if arg in FORBIDDEN_OPTIONS:
             print(
@@ -159,16 +171,25 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if arg.startswith("COMPILATION_CACHE_LIMIT_SIZE="):
             try:
-                validate_cas_limit(arg.split("=", 1)[1])
+                validate_cas_limit(arg.split("=", 1)[1], allow_empty=True)
             except ValueError as error:
                 print(str(error), file=sys.stderr)
                 return 2
-            has_limit_override = True
+            has_size_override = True
         elif arg.startswith("COMPILATION_CACHE_LIMIT_PERCENT="):
-            has_limit_override = True
+            try:
+                validate_cas_percent(arg.split("=", 1)[1])
+            except ValueError as error:
+                print(str(error), file=sys.stderr)
+                return 2
+            has_percent_override = True
 
     try:
-        cas_limit = validate_cas_limit(os.environ.get("EASYDICT_AGENT_CAS_LIMIT_SIZE", DEFAULT_CAS_LIMIT))
+        cas_limit = (
+            None
+            if has_size_override or has_percent_override
+            else validate_cas_limit(os.environ.get("EASYDICT_AGENT_CAS_LIMIT_SIZE", DEFAULT_CAS_LIMIT))
+        )
         prune_days = (
             0.0
             if os.environ.get("EASYDICT_AGENT_DISABLE_PRUNE") == "1"
@@ -226,8 +247,11 @@ def main(argv: list[str] | None = None) -> int:
                         "COMPILER_INDEX_STORE_ENABLE=NO",
                         "INDEX_ENABLE_DATA_STORE=NO",
                     ])
-                    if not has_limit_override:
-                        options.append(f"COMPILATION_CACHE_LIMIT_SIZE={cas_limit}")
+                    if not has_size_override:
+                        if has_percent_override:
+                            options.append("COMPILATION_CACHE_LIMIT_SIZE=")
+                        else:
+                            options.append(f"COMPILATION_CACHE_LIMIT_SIZE={cas_limit}")
                     cache_summary = str(cache_path)
             elif not derived_override and prune_days > 0:
                 packages.prune_derived_data(

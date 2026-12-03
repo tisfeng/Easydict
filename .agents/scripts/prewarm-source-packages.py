@@ -22,6 +22,7 @@ META_FILENAME = ".checkout-meta.json"
 CHECKOUT_DIR_RE = re.compile(r"-[0-9a-f]{12}$")
 PRUNE_STAGE_PREFIX = ".pruning-"
 PRUNE_STAGE_RE = re.compile(r"^\.pruning-.+-[0-9a-f]{12}-\d+$")
+DISALLOWED_SEED_PATH_CHARS = '"\\#;\n\r\t'
 
 
 def checkout_dir_name(worktree: Path) -> str:
@@ -97,28 +98,84 @@ def filesystem_call(operation, source, destination, flags):
         raise OSError(number, os.strerror(number), str(destination))
 
 
+def _has_supported_path_chars(*paths: Path) -> bool:
+    """Return whether all paths avoid characters that break unquoted SwiftPM/Git metadata."""
+    joined = "".join(str(path) for path in paths)
+    return not any(character in joined for character in DISALLOWED_SEED_PATH_CHARS)
+
+
 def resolved_pins(lockfile: Path):
     pins = json.loads(lockfile.read_bytes())["pins"]
     return {pin["identity"]: (pin["location"], pin["state"]) for pin in pins}
 
 
 def matches_lockfile(packages, pins, verify_checkout=False):
+    packages_resolved = packages.resolve()
     state = json.loads((packages / "workspace-state.json").read_bytes())["object"]
     checkouts = {}
+    checkout_entries = []
     for dependency in state["dependencies"]:
         ref = dependency["packageRef"]
-        checkouts[ref["identity"]] = (ref["location"], dependency["state"]["checkoutState"])
+        checkout_state = dependency["state"]["checkoutState"]
+        checkouts[ref["identity"]] = (ref["location"], checkout_state)
         checkout = packages / "checkouts" / dependency["subpath"]
-        if not (checkout / ".git").is_dir():
+        if checkout.is_symlink() or not (checkout / ".git").is_dir():
             return False
-        if verify_checkout:
+        if packages_resolved not in checkout.resolve().parents:
+            return False
+        checkout_entries.append((checkout, checkout_state))
+    if checkouts != pins:
+        return False
+    if verify_checkout:
+        for checkout, checkout_state in checkout_entries:
             git = ["git", "--no-optional-locks", "-C", str(checkout)]
-            revision = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
-            if revision != dependency["state"]["checkoutState"]["revision"]:
+            revision = subprocess.check_output(
+                [*git, "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL
+            ).strip()
+            if revision != checkout_state["revision"]:
                 return False
-            if subprocess.check_output([*git, "status", "--porcelain", "--untracked-files=normal"]):
+            if subprocess.check_output(
+                [*git, "status", "--porcelain", "--untracked-files=normal"], stderr=subprocess.DEVNULL
+            ):
                 return False
-    return checkouts == pins
+    return True
+
+
+def _validate_seed_references(packages: Path, expected_roots: tuple[Path, ...]) -> None:
+    """Ensure SwiftPM metadata, remote artifacts, and Git alternates stay within packages."""
+    packages_resolved = packages.resolve()
+    state = packages / "workspace-state.json"
+    metadata = list(packages.glob("checkouts/*/.git/config"))
+    metadata.extend(packages.glob("checkouts/*/.git/objects/info/alternates"))
+    for path in [state, *metadata]:
+        if packages_resolved not in path.resolve().parents:
+            raise ValueError(f"Package metadata points outside the clone: {path}")
+
+    referenced_paths = [
+        Path(artifact["path"])
+        for artifact in json.loads(state.read_bytes())["object"].get("artifacts", [])
+        if artifact["source"]["type"] == "remote"
+    ]
+    for alternate in packages.glob("checkouts/*/.git/objects/info/alternates"):
+        referenced_paths.extend(Path(line) for line in alternate.read_text().splitlines() if line)
+
+    roots = list(dict.fromkeys(expected_roots))
+    for path in referenced_paths:
+        relative = None
+        for root in roots:
+            try:
+                relative = path.relative_to(root)
+                break
+            except ValueError:
+                continue
+        if relative is None:
+            raise ValueError(f"Package reference points outside {roots[0]}: {path}")
+        target = packages / relative
+        target_resolved = target.resolve()
+        if not target.exists() or (
+            target_resolved != packages_resolved and packages_resolved not in target_resolved.parents
+        ):
+            raise ValueError(f"Missing package data for {path}")
 
 
 def relocate(packages, seed, destination):
@@ -143,22 +200,12 @@ def relocate(packages, seed, destination):
             path.write_text(updated)
 
     # Check the published paths against the staged tree before making it visible to Xcode.
-    referenced_paths = [
-        Path(artifact["path"])
-        for artifact in json.loads(state.read_bytes())["object"].get("artifacts", [])
-        if artifact["source"]["type"] == "remote"
-    ]
-    for alternate in packages.glob("checkouts/*/.git/objects/info/alternates"):
-        referenced_paths.extend(Path(line) for line in alternate.read_text().splitlines() if line)
-    for path in referenced_paths:
-        if not (packages / path.relative_to(destination)).exists():
-            raise ValueError(f"Missing package data for {path}")
+    _validate_seed_references(packages, (destination, destination.resolve()))
 
 
 def _clone_and_publish(seed: Path, derived_data: Path, destination: Path, pins, libc) -> bool:
     # SwiftPM's Git config contains unquoted URLs; let Git create these if quoting is needed.
-    paths = str(seed) + str(seed.resolve()) + str(destination)
-    if any(character in paths for character in '"\\#;\n\r\t'):
+    if not _has_supported_path_chars(seed, seed.resolve(), destination):
         return False
     if not matches_lockfile(seed, pins):
         return False
@@ -309,24 +356,47 @@ def _load_wanted_pins(lockfile: Path | None):
         return None
 
 
-def _has_valid_seed(directory: Path, *, is_agent_peer: bool, wanted) -> bool:
+def _has_valid_seed(
+    directory: Path,
+    *,
+    is_agent_peer: bool,
+    wanted,
+    acquire_lock: bool = False,
+) -> bool:
     if directory.is_symlink() or not directory.is_dir():
         return False
     sp = directory / "SourcePackages"
     state = sp / "workspace-state.json"
     if sp.is_symlink() or not sp.is_dir() or state.is_symlink() or not state.is_file():
         return False
+    if not _has_supported_path_chars(sp, sp.resolve()):
+        return False
     if is_agent_peer:
         lock_path = directory / LOCK_FILENAME
         if lock_path.is_symlink() or not lock_path.is_file():
             return False
-    if wanted is not None:
-        try:
-            if not matches_lockfile(sp, wanted, verify_checkout=False):
-                return False
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+
+    def _check_contents() -> bool:
+        _validate_seed_references(sp, (sp, sp.resolve()))
+        if wanted is not None and not matches_lockfile(sp, wanted, verify_checkout=True):
             return False
-    return True
+        return True
+
+    try:
+        if acquire_lock:
+            with checkout_lock(directory, seed=True):
+                return _check_contents()
+        return _check_contents()
+    except (
+        FileNotFoundError,
+        BlockingIOError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ):
+        return False
 
 
 def _cleanup_leftover_staging(agent_root: Path, agent_resolved: Path) -> None:
@@ -399,27 +469,27 @@ def prune_derived_data(
         return []
 
     has_kept_seed = current_directory is not None and _has_valid_seed(
-        current_directory, is_agent_peer=True, wanted=wanted
+        current_directory, is_agent_peer=True, wanted=wanted, acquire_lock=False
     )
     if not has_kept_seed:
         has_kept_seed = any(
-            _has_valid_seed(peer, is_agent_peer=True, wanted=wanted) for peer in kept_peers
+            _has_valid_seed(peer, is_agent_peer=True, wanted=wanted, acquire_lock=True)
+            for peer in kept_peers
         )
     if not has_kept_seed and agent_root.parent.is_dir():
         for ide_dir in sorted(agent_root.parent.glob("Easydict-*")):
-            if ide_dir != agent_root and _has_valid_seed(ide_dir, is_agent_peer=False, wanted=wanted):
+            if ide_dir != agent_root and _has_valid_seed(
+                ide_dir, is_agent_peer=False, wanted=wanted, acquire_lock=False
+            ):
                 has_kept_seed = True
                 break
 
     spared: Path | None = None
     if not has_kept_seed:
-        seed_candidates = [
-            (entry, last_used)
-            for entry, _, last_used in candidates
-            if _has_valid_seed(entry, is_agent_peer=True, wanted=wanted)
-        ]
-        if seed_candidates:
-            spared = max(seed_candidates, key=lambda item: item[1])[0]
+        for entry, _, _ in sorted(candidates, key=lambda item: item[2], reverse=True):
+            if _has_valid_seed(entry, is_agent_peer=True, wanted=wanted, acquire_lock=True):
+                spared = entry
+                break
 
     pruned: list[str] = []
     for entry, _, _ in candidates:

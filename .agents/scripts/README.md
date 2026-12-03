@@ -16,6 +16,9 @@
 
 # 手动触发过期 Agent DerivedData 清理（孤儿 worktree 或闲置超过 3 天）
 .agents/scripts/agent-xcodebuild.sh prune
+
+# 运行构建与预热脚本的沙盒单元测试
+/usr/bin/python3 -B .agents/scripts/test_agent_xcodebuild.py
 ```
 
 脚本固定使用 `Easydict.xcworkspace`、`Easydict` scheme 和 Debug 配置，其他 Xcode 参数跟在动作后。需要锁定依赖时加 `-onlyUsePackageVersionsFromResolvedFile`。同一 checkout 通过 `.easydict-build.lock` 串行互斥，日志末尾显示耗时、DerivedData、CAS 和退出码。接入 `xcbeautify` 等管道时先设置 `set -o pipefail`。
@@ -33,7 +36,7 @@
 
 首次构建时，[依赖预热脚本](prewarm-source-packages.py) 按 `Package.resolved` 查找匹配的本机空闲 Agent（带共享锁）或 IDE 依赖，在支持克隆的卷上复制 `SourcePackages`，先将副本内部路径重定位至暂存树并核对实际 Git 修订及工作树状态，再重写目标路径并校验远端产物与 alternates 后原子发布。缺少可用种子时由 Xcode 解析依赖。
 
-- 缓存命中以编译日志为准，纯增量构建可能没有指标。逐任务诊断附加 `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES`，容量上限默认 `16G`（由 LLVM 按两代滚动，单代约在 `LIMIT_SIZE / 2` 时换代）。`COMPILATION_CACHE_LIMIT_SIZE` 优先级高于 `COMPILATION_CACHE_LIMIT_PERCENT`，推荐只配置 `SIZE`；如要测试百分比模式，需同时将命令行与 `.local.xcconfig` 中的 `COMPILATION_CACHE_LIMIT_SIZE` 设为空值。使用第三方缓存清理工具时建议排除 `~/Library/Caches/Easydict/CompilationCache.noindex`。清理损坏产物时只清理对应 checkout 并确认目录没有在用；清理共享 CAS 前确认各工作树及 Xcode 调试会话均已结束。
+- 缓存命中以编译日志为准，纯增量构建可能没有指标。逐任务诊断附加 `COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES`，容量上限默认 `16G`（由 LLVM 按两代滚动，单代约在 `LIMIT_SIZE / 2` 时换代）。`COMPILATION_CACHE_LIMIT_SIZE` 优先级高于 `COMPILATION_CACHE_LIMIT_PERCENT`，推荐只配置 `SIZE`；如要测试百分比模式，经由 `agent-xcodebuild.sh` 可直接传入 `COMPILATION_CACHE_LIMIT_PERCENT=<0..100>`（脚本会自动注入空值 `COMPILATION_CACHE_LIMIT_SIZE=` 覆盖默认值和 `.local.xcconfig`）或同时显式传入 `COMPILATION_CACHE_LIMIT_SIZE= COMPILATION_CACHE_LIMIT_PERCENT=<0..100>`，而在 IDE 中测试需清空或移除 `.local.xcconfig` 里的 `COMPILATION_CACHE_LIMIT_SIZE`。使用第三方缓存清理工具时建议排除 `~/Library/Caches/Easydict/CompilationCache.noindex`。清理损坏产物时只清理对应 checkout 并确认目录没有在用；清理共享 CAS 前确认各工作树及 Xcode 调试会话均已结束。
 - 工作树、DerivedData 或 CAS 路径含等号、双引号、美元符号、反斜杠或换行时，脚本自动关闭 CAS。`AXSwift` 的 Swift 4 target 可能提示需要 explicit modules。SwiftFormat 随项目构建运行，工具二进制按锁定依赖缓存在本机。
 - 新工作树需要本机签名时，可从主工作树复制 Git 忽略的 `Easydict-debug.local.xcconfig`。无需签名的构建可附加 `CODE_SIGNING_ALLOWED=NO`。沿用项目 bundle ID，除非用户要求覆盖。Release、Archive 和 CodeQL 使用各自的入口，直接调用 xcodebuild 时显式指定 DerivedData。
 
