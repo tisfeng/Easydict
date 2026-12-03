@@ -138,7 +138,15 @@ class MDictService: QueryService, @unchecked Sendable {
           color: var(--mdict-text);
           background-color: var(--mdict-bg);
           font-family: system-ui;
-          font-size: 16px;
+          /*
+           Matches the 14pt body text of the app's own result views instead of the
+           dictionary's usual 16px root. Dictionary headwords are sized relatively
+           (`<b style="font-size:180%">`, `h1.headword { font-size: 2.125rem }`), so
+           a 16px base made them look oversized at the same time as the body text.
+           `html:root` also means `rem`-based rules follow this value, which is why
+           OALD10's headword drops along with everything else.
+           */
+          font-size: 14px;
           line-height: normal;
         }
         @media (prefers-color-scheme: dark) {
