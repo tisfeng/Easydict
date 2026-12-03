@@ -10,7 +10,15 @@ import Foundation
 
 private let maxMDictCachedDataURIBytes = 32 * 1024 * 1024
 private let maxMDictCachedSingleDataURIBytes = 8 * 1024 * 1024
-private let maxMDictResolvedDataURIBytesPerLookup = 1536 * 1024
+/// Per-media data URI budgets.
+///
+/// Dictionaries put images and audio in one entry, and the resolution pipeline
+/// reaches images before `sound://` links. A single shared pool let a page of
+/// illustrations consume the whole allowance, which left audio anchors with an
+/// unplayable `sound://` href. Images and audio now hold separate allowances.
+private let imageDataURIBytesPerLookup = 1536 * 1024
+private let audioDataURIBytesPerLookup = 2048 * 1024
+private let otherDataURIBytesPerLookup = 512 * 1024
 private let maxMDictResolvedDataURICountPerLookup = 96
 private let maxMDictCachedCSSBytes = 4 * 1024 * 1024
 private let maxMDictCachedCSSEntryBytes = 2 * 1024 * 1024
@@ -147,9 +155,16 @@ final class MDictDictionary: @unchecked Sendable {
     private var missingResourceKeys = Set<String>()
     private var missingResourceOrder: [String] = []
     private var searchIndex: MDictSearchIndex?
-    private var resolvedDataURIBytes = 0
-    private var resolvedDataURICount = 0
     private var dataURIBudgetMissCount = 0
+    /// Charged budgets per media kind, keyed by ``dataURIBudgetKind(for:)``.
+    ///
+    /// A single shared pool let whichever media kind the pipeline reaches first
+    /// consume the whole allowance. LDOCE6 resolves the speaker icons of all 39
+    /// `challenge` anchors before `replaceSoundLinks` runs, so images exhausted the
+    /// budget and 10 anchors kept an unplayable `sound://` href. Each kind now has
+    /// its own count and byte allowance.
+    private var chargedCounts: [String: Int] = [:]
+    private var chargedBytes: [String: Int] = [:]
     private var cachedLocalStylesheet: String?
     private var didLoadLocalStylesheet = false
     /// Sidecar paths already inlined through a `<link>` or `<script src>` reference.
@@ -313,7 +328,10 @@ final class MDictDictionary: @unchecked Sendable {
     private func dataURI(for key: String) -> String? {
         let cacheKey = resourceCacheKey(for: key)
         if let cached = cachedDataURIs[cacheKey] {
-            guard reserveDataURIBudget(bytes: cached.utf8.count) else {
+            guard reserveDataURIBudget(
+                bytes: cached.utf8.count,
+                mimeType: mimeType(for: key)
+            ) else {
                 dataURIBudgetMissCount += 1
                 return nil
             }
@@ -330,7 +348,7 @@ final class MDictDictionary: @unchecked Sendable {
 
         let mimeType = mimeType(for: key)
         let bytes = dataURIByteCount(dataByteCount: data.count, mimeType: mimeType)
-        guard reserveDataURIBudget(bytes: bytes) else {
+        guard reserveDataURIBudget(bytes: bytes, mimeType: mimeType) else {
             dataURIBudgetMissCount += 1
             return nil
         }
@@ -340,14 +358,35 @@ final class MDictDictionary: @unchecked Sendable {
         return dataURI
     }
 
-    private func reserveDataURIBudget(bytes: Int) -> Bool {
+    /// Groups resources so that one media kind cannot starve another.
+    private func dataURIBudgetKind(for mimeType: String) -> String {
+        if mimeType.hasPrefix("image/") { return "image" }
+        if mimeType.hasPrefix("audio/") || mimeType.hasPrefix("video/") { return "audio" }
+        return "other"
+    }
+
+    private func dataURIBudgetLimit(for kind: String) -> Int {
+        switch kind {
+        case "image": return imageDataURIBytesPerLookup
+        case "audio": return audioDataURIBytesPerLookup
+        default: return otherDataURIBytesPerLookup
+        }
+    }
+
+    /// Reserves budget for one data URI reference within its media kind.
+    ///
+    /// Budgets are per media kind so that a page of illustrations cannot starve the
+    /// audio anchors resolved after them. References are charged individually, which
+    /// keeps the rendered HTML bounded even when an entry repeats one resource.
+    private func reserveDataURIBudget(bytes: Int, mimeType: String) -> Bool {
+        let kind = dataURIBudgetKind(for: mimeType)
         guard bytes <= maxMDictCachedSingleDataURIBytes,
-              resolvedDataURICount < maxMDictResolvedDataURICountPerLookup,
-              resolvedDataURIBytes + bytes <= maxMDictResolvedDataURIBytesPerLookup
+              (chargedCounts[kind] ?? 0) < maxMDictResolvedDataURICountPerLookup,
+              (chargedBytes[kind] ?? 0) + bytes <= dataURIBudgetLimit(for: kind)
         else { return false }
 
-        resolvedDataURICount += 1
-        resolvedDataURIBytes += bytes
+        chargedCounts[kind, default: 0] += 1
+        chargedBytes[kind, default: 0] += bytes
         return true
     }
 
@@ -561,9 +600,9 @@ final class MDictDictionary: @unchecked Sendable {
 extension MDictDictionary {
     /// Rewrites MDict links so WebKit can render local resources without a scheme handler.
     func resolveLinks(in html: String) -> String {
-        resolvedDataURIBytes = 0
-        resolvedDataURICount = 0
         dataURIBudgetMissCount = 0
+        chargedCounts.removeAll(keepingCapacity: true)
+        chargedBytes.removeAll(keepingCapacity: true)
 
         var result = expandCompactPlaceholders(in: html)
         result = result.replacingOccurrences(
