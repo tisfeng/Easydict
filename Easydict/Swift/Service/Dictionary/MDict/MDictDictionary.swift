@@ -147,6 +147,9 @@ final class MDictDictionary: @unchecked Sendable {
     private var dataURIBudgetMissCount = 0
     private var cachedLocalStylesheet: String?
     private var didLoadLocalStylesheet = false
+    /// Sidecar paths already inlined through a `<link>` or `<script src>` reference.
+    /// Prevents the base-name fallback from injecting the same stylesheet twice.
+    private var inlinedSidecarPaths = Set<String>()
 
     private static func javaScriptStringLiteral(_ value: String) -> String {
         let escaped = value
@@ -348,6 +351,46 @@ final class MDictDictionary: @unchecked Sendable {
         return "data:\(mimeType);base64,".utf8.count + base64ByteCount
     }
 
+    /// Returns resource bytes, preferring the MDD archives and falling back to a
+    /// sidecar file stored next to the MDX.
+    ///
+    /// Some dictionaries reference their stylesheet or script as a plain relative
+    /// path while shipping it beside the MDX instead of inside the MDD.
+    private func resourceData(for key: String) -> Data? {
+        if let data = try? lookupResource(key), !data.isEmpty {
+            return data
+        }
+        return sidecarResource(for: key)
+    }
+
+    /// Reads a sidecar file referenced by an entry from the MDX directory.
+    ///
+    /// Keys that resolve outside the directory are rejected, including absolute
+    /// paths and symlinks that point elsewhere, so a dictionary cannot use a
+    /// resource reference to read arbitrary local files.
+    private func sidecarResource(for key: String) -> Data? {
+        let decoded = (key.removingPercentEncoding ?? key)
+            .components(separatedBy: CharacterSet(charactersIn: "?#"))
+            .first ?? key
+        let relativePath = decoded.replacingOccurrences(of: "\\", with: "/")
+        guard !relativePath.isEmpty, !relativePath.hasPrefix("/") else { return nil }
+
+        let directory = mdxURL.deletingLastPathComponent().resolvingSymlinksInPath()
+        let candidate = directory
+            .appendingPathComponent(relativePath)
+            .standardizedFileURL
+            .resolvingSymlinksInPath()
+        guard candidate.path.hasPrefix(directory.path + "/") else { return nil }
+
+        guard let size = try? candidate.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, size <= maxMDictCachedSingleDataURIBytes
+        else { return nil }
+
+        guard let data = try? Data(contentsOf: candidate), !data.isEmpty else { return nil }
+        inlinedSidecarPaths.insert(candidate.path)
+        return data
+    }
+
     private func stylesheetText(for key: String) -> String? {
         let cacheKey = resourceCacheKey(for: key)
         if let cached = cachedStylesheets[cacheKey] {
@@ -355,8 +398,7 @@ final class MDictDictionary: @unchecked Sendable {
             return cached
         }
         guard !missingResourceKeys.contains(cacheKey),
-              let data = try? lookupResource(key),
-              !data.isEmpty,
+              let data = resourceData(for: key),
               let css = Self.decodeResourceText(data, preferredEncoding: mdxReader.header.encoding)
         else {
             markMissingResource(cacheKey)
@@ -381,6 +423,12 @@ final class MDictDictionary: @unchecked Sendable {
             didLoadLocalStylesheet = true
             return nil
         }
+        // The entry already referenced this file through `<link href>`; injecting it
+        // again as a base-name fallback would duplicate every rule in the stylesheet.
+        guard !inlinedSidecarPaths.contains(cssURL.resolvingSymlinksInPath().path) else {
+            didLoadLocalStylesheet = true
+            return nil
+        }
         guard let data = try? Data(contentsOf: cssURL),
               let css = Self.decodeResourceText(data, preferredEncoding: mdxReader.header.encoding)
         else {
@@ -398,7 +446,7 @@ final class MDictDictionary: @unchecked Sendable {
     }
 
     private func scriptText(for key: String) -> String? {
-        guard let data = try? lookupResource(key), !data.isEmpty else { return nil }
+        guard let data = resourceData(for: key) else { return nil }
         return Self.decodeResourceText(data, preferredEncoding: mdxReader.header.encoding)
     }
 

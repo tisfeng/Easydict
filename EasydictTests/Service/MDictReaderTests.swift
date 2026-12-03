@@ -126,6 +126,99 @@ struct MDictReaderTests {
         #expect(MDictDictionary.linkedKeyword(in: "<div>book</div>") == nil)
     }
 
+    // MARK: - Sidecar resources
+
+    @Test("External stylesheet and script fall back to the MDX directory")
+    func testSidecarResourcesInlined() throws {
+        let css = "body{color:red}"
+        let script = "var sidecar=1;"
+        let fixture = try Self.makeSidecarFixture(
+            entries: [
+                ("word", #"<link rel="stylesheet" href="style.css"><script src="entry.js"></script>"#),
+            ],
+            files: ["style.css": css, "entry.js": script]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(html.contains("<style>\(css)</style>"))
+        #expect(html.contains(script))
+        #expect(!html.contains("<link"))
+        #expect(!html.contains("<script src"))
+    }
+
+    @Test("Sidecar lookup keeps MDD resources as the first choice")
+    func testSidecarResourcePrefersMDD() throws {
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<link rel="stylesheet" href="style.css">"#)],
+            files: ["style.css": "body{color:sidecar}"]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        // Same key inside an MDD archive must win over the sidecar file.
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        try Self.makeTemporaryMDD(records: ["style.css": "body{color:mdd}"]).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(html.contains("body{color:mdd}"))
+        #expect(!html.contains("body{color:sidecar}"))
+    }
+
+    @Test("Sidecar lookup rejects paths outside the MDX directory")
+    func testSidecarRejectsEscapingPaths() throws {
+        let fixture = try Self.makeSidecarFixture(
+            entries: [
+                ("parent", #"<link rel="stylesheet" href="../leak/secret.css">"#),
+                ("absolute", #"<link rel="stylesheet" href="/etc/hosts">"#),
+                ("dotted", #"<link rel="stylesheet" href="sub/../../leak/secret.css">"#),
+                ("symlink", #"<link rel="stylesheet" href="link.css">"#),
+            ],
+            files: [:]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        // Fixture: secret.css lives outside the dictionary directory and link.css
+        // is a symlink from inside it, so both escapes must be rejected.
+        let outside = fixture.container.appendingPathComponent("leak")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let secretCSS = "body{color:leaked}"
+        try secretCSS.write(
+            to: outside.appendingPathComponent("secret.css"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try FileManager.default.createSymbolicLink(
+            at: fixture.root.appendingPathComponent("link.css"),
+            withDestinationURL: outside.appendingPathComponent("secret.css")
+        )
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+
+        for word in ["parent", "absolute", "dotted", "symlink"] {
+            let html = try #require(try dictionary.lookup(word))
+            #expect(!html.contains("leaked"), "\(word) must not read files outside the MDX directory")
+        }
+    }
+
+    @Test("Sidecar stylesheet is inlined once when the file matches the MDX base name")
+    func testSidecarStylesheetNotDuplicatedByBaseNameFallback() throws {
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<link rel="stylesheet" href="Fixture.css">"#)],
+            files: ["Fixture.css": "body{color:dup}"]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+        let html = try #require(try dictionary.lookup("word"))
+
+        let occurrences = html.components(separatedBy: "body{color:dup}").count - 1
+        #expect(occurrences == 1)
+    }
+
     // MARK: - Decompression
 
     @Test("Zlib decompression round-trip")
@@ -319,6 +412,88 @@ struct MDictReaderTests {
         let orderedRecords = records.map { (key: $0.key, value: $0.value) }
             .sorted { $0.key < $1.key }
         return try makeTemporaryMDX(orderedRecords: orderedRecords)
+    }
+
+    /// Builds an MDX plus sidecar files inside one temporary directory.
+    ///
+    /// Returns the MDX directory (`root`) and its parent (`container`) so tests can
+    /// place escaping fixtures outside the dictionary directory.
+    private static func makeSidecarFixture(
+        entries: [(String, String)],
+        files: [String: String]
+    ) throws
+        -> (container: URL, root: URL, mdxURL: URL) {
+        let container = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent(UUID().uuidString)
+        let root = container.appendingPathComponent("Fixture", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        for (name, contents) in files {
+            try contents.write(
+                to: root.appendingPathComponent(name),
+                atomically: true,
+                encoding: .utf8
+            )
+        }
+
+        let mdxURL = root.appendingPathComponent("Fixture.mdx")
+        try FileManager.default.moveItem(
+            at: try makeTemporaryMDX(records: entries),
+            to: mdxURL
+        )
+        return (container, root, mdxURL)
+    }
+
+    /// Builds an MDD archive with `Encrypted="0"` so no key decryption is needed.
+    private static func makeTemporaryMDD(records: [String: String]) throws -> Data {
+        let ordered = records.map { (key: $0.key, value: $0.value) }.sorted { $0.key < $1.key }
+        let header = """
+        <Library_Data GeneratedByEngineVersion="2.0" Format="" KeyCaseSensitive="No" \
+        Encoding="utf-8" Encrypted="0" Title="Fixture" />
+        """
+        let headerData = Data(header.utf16LittleEndianBytes)
+
+        var data = Data()
+        data.appendUInt32BE(UInt32(headerData.count))
+        data.append(headerData)
+        data.append(Data([0x00, 0x00, 0x00, 0x00]))
+
+        var keyBlock = Data()
+        var recordBlock = Data()
+        for record in ordered {
+            keyBlock.appendUInt64BE(UInt64(recordBlock.count))
+            keyBlock.append(Data(("\\" + record.key).utf8))
+            keyBlock.append(0)
+            recordBlock.append(Data(record.value.utf8))
+        }
+
+        let keyBlockBytes = uncompressedBlock(keyBlock)
+        var keyInfo = Data()
+        keyInfo.appendUInt64BE(UInt64(ordered.count))
+        keyInfo.appendBoundary("\\" + ordered[0].key)
+        keyInfo.appendBoundary("\\" + ordered[ordered.count - 1].key)
+        keyInfo.appendUInt64BE(UInt64(keyBlockBytes.count))
+        keyInfo.appendUInt64BE(UInt64(keyBlock.count))
+        let keyInfoBytes = uncompressedBlock(keyInfo)
+
+        data.appendUInt64BE(1)
+        data.appendUInt64BE(UInt64(ordered.count))
+        data.appendUInt64BE(UInt64(keyInfo.count))
+        data.appendUInt64BE(UInt64(keyInfoBytes.count))
+        data.appendUInt64BE(UInt64(keyBlockBytes.count))
+        data.append(Data([0x00, 0x00, 0x00, 0x00]))
+        data.append(keyInfoBytes)
+        data.append(keyBlockBytes)
+
+        let recordBlockBytes = uncompressedBlock(recordBlock)
+        data.appendUInt64BE(1)
+        data.appendUInt64BE(UInt64(ordered.count))
+        data.appendUInt64BE(16)
+        data.appendUInt64BE(UInt64(recordBlockBytes.count))
+        data.appendUInt64BE(UInt64(recordBlockBytes.count))
+        data.appendUInt64BE(UInt64(recordBlock.count))
+        data.append(recordBlockBytes)
+        return data
     }
 
     private static func makeTemporaryMDX(records: [(String, String)]) throws -> URL {
