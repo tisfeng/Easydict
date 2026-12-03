@@ -29,10 +29,71 @@ function audioSource(link, href) {
 
 function playAudio(source) {
   if (!source) {
+    logAudio('ignored empty audio source');
     return;
   }
-  window.__mdictAudio = new Audio(source);
-  window.__mdictAudio.play();
+
+  var audio;
+  try {
+    audio = new Audio(source);
+  } catch (error) {
+    logAudio('new Audio() threw: ' + error.name + ': ' + error.message + ' ' + describeSource(source));
+    return;
+  }
+  window.__mdictAudio = audio;
+
+  // A broken payload or unsupported codec reports here rather than through play(),
+  // so both paths need reporting to explain a silent click.
+  audio.addEventListener('error', function() {
+    var mediaError = audio.error;
+    logAudio('media error: code=' + (mediaError ? mediaError.code : '?') +
+      ' message=' + (mediaError && mediaError.message ? mediaError.message : '(none)') +
+      ' readyState=' + audio.readyState +
+      ' ' + describeSource(source));
+  }, { once: true });
+
+  var playback = audio.play();
+  if (!playback || !playback.then) {
+    logAudio('playback started (no promise) ' + describeSource(source));
+    return;
+  }
+  playback.then(function() {
+    logAudio('playback started: duration=' + formatDuration(audio.duration) + ' ' + describeSource(source));
+  }, function(error) {
+    logAudio('play() rejected: ' + (error && error.name) + ': ' + (error && error.message) +
+      ' readyState=' + audio.readyState +
+      ' ' + describeSource(source));
+  });
+}
+
+// Reports to the app log. Audio payloads are summarised so a base64 URI never floods the log.
+function logAudio(message) {
+  var fullMessage = '[mdict-audio] ' + message;
+  if (window.console && window.console.log) {
+    window.console.log(fullMessage);
+  }
+  if (!window.webkit ||
+      !window.webkit.messageHandlers ||
+      !window.webkit.messageHandlers.objcHandler) {
+    return;
+  }
+  window.webkit.messageHandlers.objcHandler.postMessage({
+    method: 'consoleLog',
+    message: fullMessage
+  });
+}
+
+function formatDuration(value) {
+  return isFinite(value) ? value.toFixed(2) + 's' : 'unknown';
+}
+
+function describeSource(source) {
+  var commaIndex = source.indexOf(',');
+  if (commaIndex < 0) {
+    var plain = source.slice(0, 32);
+    return '(' + plain + (source.length > 32 ? '...' : '') + ')';
+  }
+  return '(' + source.slice(0, commaIndex) + ', ' + (source.length - commaIndex - 1) + ' chars)';
 }
 
 function handleAnchorLink(link, href) {

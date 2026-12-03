@@ -316,6 +316,75 @@ struct MDictReaderTests {
         #expect(occurrences == 1)
     }
 
+    // MARK: - Data URI budgets
+
+    @Test("Audio anchors stay playable when one image is repeated many times")
+    func testRepeatedImagesDoNotStarveAudio() throws {
+        // Mirrors LDOCE6: every audio anchor carries the same speaker icon, and icons
+        // are resolved before `sound://` links. A shared budget let the repeated icon
+        // consume the whole allowance and left anchors with raw `sound://` hrefs that
+        // WebKit cannot play. 90 anchors stay under the per-lookup reference cap, and
+        // the 40 KB icon repeated 90 times blows the old shared budget while the audio
+        // still fits once the pools are separate. This is the LDOCE6 shape.
+        let anchorCount = 90
+        let icon = String(repeating: "A", count: 40 * 1024)
+        let audio = String(repeating: "B", count: 4 * 1024)
+
+        let anchors = (0 ..< anchorCount)
+            .map { #"<a href="sound://audio\#($0).mp3"><img src="spkr.png"></a>"# }
+            .joined()
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", anchors)],
+            files: [:]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        var records = ["spkr.png": icon]
+        for index in 0 ..< anchorCount {
+            records["audio\(index).mp3"] = audio
+        }
+        try Self.makeTemporaryMDD(records: records).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(!html.contains("sound://"), "audio anchors must resolve to data URIs")
+        #expect(html.components(separatedBy: "data:audio").count - 1 == anchorCount)
+    }
+
+    @Test("Image budget does not consume the audio allowance")
+    func testImageBudgetIsSeparateFromAudio() throws {
+        // Enough images to exceed the image allowance on their own; audio must still
+        // resolve because each media kind holds its own budget.
+        let perKindLimit = 40
+        let anchors = (0 ..< perKindLimit)
+            .map { index in
+                #"<img src="pic\#(index).png"><a href="sound://audio\#(index).mp3">x</a>"#
+            }
+            .joined()
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", anchors)],
+            files: [:]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        let image = String(repeating: "C", count: 60 * 1024)
+        var records: [String: String] = [:]
+        for index in 0 ..< perKindLimit {
+            records["pic\(index).png"] = image
+            records["audio\(index).mp3"] = String(repeating: "D", count: 4 * 1024)
+        }
+        try Self.makeTemporaryMDD(records: records).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(!html.contains("sound://"), "audio must resolve despite heavy image usage")
+        #expect(html.components(separatedBy: "data:audio").count - 1 == perKindLimit)
+    }
+
     // MARK: - Decompression
 
     @Test("Zlib decompression round-trip")
