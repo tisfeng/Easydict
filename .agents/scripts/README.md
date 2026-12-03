@@ -16,9 +16,6 @@
 
 # 手动触发过期 Agent DerivedData 清理（孤儿 worktree 或闲置超过 3 天）
 .agents/scripts/agent-xcodebuild.sh prune
-
-# 运行构建与预热脚本的沙盒单元测试
-/usr/bin/python3 -B .agents/scripts/test_agent_xcodebuild.py
 ```
 
 脚本固定使用 `Easydict.xcworkspace`、`Easydict` scheme 和 Debug 配置，其他 Xcode 参数跟在动作后。需要锁定依赖时加 `-onlyUsePackageVersionsFromResolvedFile`。同一 checkout 通过 `.easydict-build.lock` 串行互斥，日志末尾显示耗时、DerivedData、CAS 和退出码。接入 `xcbeautify` 等管道时先设置 `set -o pipefail`。
