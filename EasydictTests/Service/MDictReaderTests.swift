@@ -389,6 +389,124 @@ struct MDictReaderTests {
         #expect(!html.contains(#"src="pic.png""#))
     }
 
+    @Test("Stylesheet url() targets resolve against the stylesheet directory")
+    func testSidecarStylesheetResolvesURLsFromItsOwnDirectory() throws {
+        // `css/theme.css` referencing `url(flag.png)` must look in `css/`, not in the
+        // MDX root. Both the asset and the escape are checked, because the directory
+        // adjustment must not weaken the path guard.
+        let css = "body{background:url(flag.png)}"
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<link rel="stylesheet" href="css/theme.css">"#)],
+            files: ["css/theme.css": css]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let image = "FLAGDATA"
+        try image.write(
+            to: fixture.root.appendingPathComponent("css/flag.png"),
+            atomically: true,
+            encoding: .utf8
+        )
+        // A sibling copy in the MDX root proves the lookup does not fall back to it.
+        try "ROOTDATA".write(
+            to: fixture.root.appendingPathComponent("flag.png"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(html.contains("data:image/png;base64,"))
+        #expect(!html.contains("url(flag.png)"))
+    }
+
+    @Test("Stylesheet url() escape from a subdirectory is rejected")
+    func testSidecarStylesheetRejectsEscapingURL() throws {
+        let css = "body{background:url(../../secret.png)}"
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<link rel="stylesheet" href="css/theme.css">"#)],
+            files: ["css/theme.css": css]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let outside = fixture.container.appendingPathComponent("secret.png")
+        try "LEAKED".write(to: outside, atomically: true, encoding: .utf8)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(!html.contains("data:image/png;base64,"))
+    }
+
+    @Test("MDD stylesheet does not suppress the sidecar base-name fallback")
+    func testMDDStylesheetKeepsBaseNameFallback() throws {
+        // An MDD record and the base-name sidecar share the key. The first lookup
+        // caches the MDD stylesheet; the cache-hit path must not fabricate a sidecar
+        // reference, or the base-name fallback would be suppressed from then on and
+        // identical queries would render differently once the cache warms.
+        let sidecarCSS = "body{color:sidecar}"
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("linked", #"<link rel="stylesheet" href="Fixture.css">"#)],
+            files: ["Fixture.css": sidecarCSS]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        try Self.makeTemporaryMDD(records: ["Fixture.css": "body{color:mdd}"]).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+
+        // Warm the stylesheet cache from the MDD.
+        let first = try #require(try dictionary.lookup("linked"))
+        #expect(first.contains("body{color:mdd}"))
+
+        // A second identical lookup must not start suppressing the sidecar fallback.
+        let second = try #require(try dictionary.lookup("linked"))
+        #expect(second.contains("body{color:mdd}"))
+        #expect(second.contains(sidecarCSS))
+    }
+
+    @Test("Video resources use the media allowance, not the small one")
+    func testVideoUsesMediaBudget() throws {
+        // `mimeType(for:)` must map video extensions, otherwise `<video src>` falls into
+        // `application/octet-stream` and is charged to the 512 KB `other` pool.
+        let clip = String(repeating: "V", count: 600 * 1024)
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<video src="clip.mp4"></video>"#)],
+            files: [:]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        try Self.makeTemporaryMDD(records: ["clip.mp4": clip]).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(html.contains("data:video/mp4;base64,"))
+    }
+
+    @Test("Fonts keep a large enough allowance to stay inlined")
+    func testFontUsesItsOwnBudget() throws {
+        // A webfont used to fit the former shared 1.5 MB allowance. Charging fonts to
+        // `other` would cap them at 512 KB and drop fonts that previously loaded.
+        let font = String(repeating: "F", count: 700 * 1024)
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<style>@font-face{src:url(f.woff2)}</style>"#)],
+            files: [:]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        try Self.makeTemporaryMDD(records: ["f.woff2": font]).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(html.contains("data:font/woff2;base64,"))
+    }
+
     // MARK: - Data URI budgets
 
     @Test("Audio anchors stay playable when one image is repeated many times")
@@ -683,11 +801,12 @@ struct MDictReaderTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
         for (name, contents) in files {
-            try contents.write(
-                to: root.appendingPathComponent(name),
-                atomically: true,
-                encoding: .utf8
+            let fileURL = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
             )
+            try contents.write(to: fileURL, atomically: true, encoding: .utf8)
         }
 
         let mdxURL = root.appendingPathComponent("Fixture.mdx")
