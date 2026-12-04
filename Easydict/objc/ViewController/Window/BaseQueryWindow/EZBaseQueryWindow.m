@@ -137,6 +137,7 @@
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
+    self.resultGrowthAnchor = nil;
     [self.queryViewController cancelAutoQuery];
 }
 

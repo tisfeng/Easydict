@@ -34,6 +34,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)resetTableView:(nullable void (^)(void))completion;
 
+/// Height of the current content with the configured limit, before applying placement constraints.
+- (CGFloat)preferredContentWindowHeight;
+
+/// Predict whether the current selection will automatically query a service that publishes text incrementally.
+- (BOOL)expectsAutomaticIncrementalResults;
+
 /// Recreate the query model and rebind dependent managers for background OCR.
 - (void)resetQueryModelForBackgroundOCR;
 

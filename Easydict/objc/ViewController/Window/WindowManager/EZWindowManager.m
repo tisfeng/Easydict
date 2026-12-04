@@ -327,6 +327,7 @@ static EZWindowManager *_instance;
                     actionType:(EZActionType)actionType
                        atPoint:(CGPoint)point
              completionHandler:(nullable void (^)(void))completionHandler {
+    BOOL isSelectionQuery = actionType == EZActionTypeShortcutQuery || actionType == EZActionTypeAutoSelectQuery;
     
     /**
      Clear query if text is nil and user don't want to keep the last result.
@@ -335,7 +336,6 @@ static EZWindowManager *_instance;
      */
     queryText = [[queryText ns_removeInvisibleChar] ns_trim];
     if (queryText.length == 0) {
-        BOOL isSelectionQuery = actionType == EZActionTypeShortcutQuery || actionType == EZActionTypeAutoSelectQuery;
         if (isSelectionQuery) {
             queryText = MyConfiguration.shared.keepPrevResultWhenEmpty ? nil : @"";
         }
@@ -361,6 +361,7 @@ static EZWindowManager *_instance;
     if (!window.pin) {
         window.pin = MyConfiguration.shared.pinWindowWhenDisplayed;
     }
+    window.resultGrowthAnchor = nil;
 
     EZBaseQueryViewController *queryViewController = window.queryViewController;
 
@@ -368,7 +369,7 @@ static EZWindowManager *_instance;
     if (!queryText) {
         // !!!: location is top-left point, so we need to change it to bottom-left point.
         CGPoint newPoint = CGPointMake(point.x, point.y - window.height);
-        [self showFloatingWindow:window atPoint:newPoint];
+        [self showFloatingWindow:window atPoint:newPoint allowsResultGrowthToMoveWindow:NO];
 
         if (completionHandler) {
             completionHandler();
@@ -380,9 +381,10 @@ static EZWindowManager *_instance;
     // Log selected text when querying.
     [self logSelectedTextEvent];
 
-    void (^updateQueryTextAndStartQueryBlock)(BOOL) = ^(BOOL needFocus) {
-        // Update input text and detect.
+    void (^updateQueryText)(void) = ^{
         [queryViewController updateQueryTextAndParagraphStyle:queryText actionType:self.actionType];
+    };
+    void (^startQueryBlock)(BOOL) = ^(BOOL needFocus) {
         [queryViewController detectQueryText:nil];
 
         if (needFocus) {
@@ -405,17 +407,38 @@ static EZWindowManager *_instance;
     };
 
     if (!window.isPin) {
+        BOOL usesMousePosition = (windowType == EZWindowTypeFixed && MyConfiguration.shared.fixedWindowPosition == EZShowWindowPositionMouse) ||
+            (windowType == EZWindowTypeMini && MyConfiguration.shared.miniWindowPosition == EZShowWindowPositionMouse);
+        BOOL isMousePositionedSelection = isSelectionQuery && queryText.length > 0 && usesMousePosition;
+        NSScreen *targetScreen = isMousePositionedSelection ? [EZCoordinateUtils screenOfMousePosition] : nil;
         // Reset tableView and window height first, avoid being affected by previous window height.
         [queryViewController resetTableView:^{
-            // !!!: window height has changed, so we need to update location again.
-            CGPoint newPoint = CGPointMake(point.x, point.y - window.height);
-            [queryViewController updateActionType:self.actionType];
-            [self showFloatingWindow:window atPoint:newPoint];
-            updateQueryTextAndStartQueryBlock(NO);
+            CGPoint topLeft = point;
+            BOOL allowsResultGrowthToMoveWindow = NO;
+            if (targetScreen) {
+                [EZLayoutManager.shared updateScreen:targetScreen];
+                self.screenVisibleFrame = targetScreen.visibleFrame;
+                updateQueryText();
+                BOOL expectsIncrementalResults = autoQuery && [queryViewController expectsAutomaticIncrementalResults];
+                if (expectsIncrementalResults) {
+                    topLeft.y = [self topForStreamingWindow:window requestedTop:point.y visibleFrame:self.screenVisibleFrame];
+                }
+                allowsResultGrowthToMoveWindow = !expectsIncrementalResults;
+            } else {
+                [queryViewController updateActionType:self.actionType];
+            }
+            // Convert the top-left placement using the actual height after resetting the results.
+            CGPoint newPoint = CGPointMake(topLeft.x, topLeft.y - window.height);
+            [self showFloatingWindow:window atPoint:newPoint allowsResultGrowthToMoveWindow:allowsResultGrowthToMoveWindow];
+            if (!targetScreen) {
+                updateQueryText();
+            }
+            startQueryBlock(NO);
         }];
     } else {
         // If window is pinned, we don't need to reset tableView.
-        updateQueryTextAndStartQueryBlock(YES);
+        updateQueryText();
+        startQueryBlock(YES);
     }
 }
 
@@ -481,7 +504,20 @@ static EZWindowManager *_instance;
     [viewController detectQueryText:completion];
 }
 
-- (void)showFloatingWindow:(EZBaseQueryWindow *)window atPoint:(CGPoint)point {
+/// Leave up to half the visible display below the window for incremental results.
+- (CGFloat)topForStreamingWindow:(EZBaseQueryWindow *)window
+                    requestedTop:(CGFloat)requestedTop
+                    visibleFrame:(NSRect)visibleFrame {
+    CGFloat visibleHeight = NSHeight(visibleFrame);
+    CGFloat maxWindowHeight = MIN(visibleHeight, [EZLayoutManager.shared maximumWindowSize:window.windowType].height);
+    CGFloat initialContentHeight = [window.queryViewController preferredContentWindowHeight];
+    CGFloat placementHeight = MIN(maxWindowHeight, MAX(initialContentHeight, visibleHeight / 2));
+    return MIN(NSMaxY(visibleFrame), MAX(requestedTop, NSMinY(visibleFrame) + placementHeight));
+}
+
+- (void)showFloatingWindow:(EZBaseQueryWindow *)window
+                   atPoint:(CGPoint)point
+allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
     //    MMLogInfo(@"show floating window: %@, %@", window, @(point));
 
     // Hide pop button window when showing floating window.
@@ -503,6 +539,9 @@ static EZWindowManager *_instance;
                                                     moveToPoint:point
                                            inScreenVisibleFrame:self.screenVisibleFrame];
     [window setFrameOrigin:safeLocation];
+    if (allowsResultGrowthToMoveWindow && !window.isPin) {
+        window.resultGrowthAnchor = [NSValue valueWithPoint:[EZCoordinateUtils getFrameTopLeftPoint:window.frame]];
+    }
     window.level = EZFloatingWindowLevel;
 
     // FIXME: need to optimize. We have to remove main window temporarily, and `orderBack:` when closed floating window.
