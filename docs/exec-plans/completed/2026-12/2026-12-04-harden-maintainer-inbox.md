@@ -43,13 +43,13 @@
 - [x] 对齐工作树并创建执行计划
 - [x] 实现 `inbox.py` P1/P2 修复及 Codex 两轮审查反馈修复
 - [x] 更新技能文档与 `docs/agents/skills.md`
-- [x] 沉淀常驻单测与并发测试（13 项用例）
+- [x] 沉淀 3 项核心防线常驻测试（写入安全与回执恢复、`GONE` 同步与批准作废、角色互斥与 `flock` 并发）
 - [x] 验证、Codex 最终只读复核、归档与提交
 
 ## 验证
 
 - `python3 -m py_compile .agents/skills/maintainer-inbox/scripts/inbox.py`：通过。
-- `python3 -m unittest discover -s .agents/skills/maintainer-inbox/tests -v`：13/13 全部通过（含磁盘 SQLite 多进程 `flock` 并发测试与离线模拟测试）。
+- `python3 -m unittest discover -s .agents/skills/maintainer-inbox/tests -v`：3/3 全部通过（聚焦写入安全与恢复、`GONE` 同步与批准作废、角色互斥与磁盘 SQLite 多进程 `flock` 并发；其余一次性验收测试已按精简原则删除）。
 - `git diff --check`：通过。
 - CLI `--help` / `list --help` / `sync --help`：通过。
 - Codex（`gpt-6.2-sol`）多轮交叉审查与最终只读复核：全部 finding 已关闭，无剩余 P0/P1/P2 阻塞项。

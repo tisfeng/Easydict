@@ -16,7 +16,7 @@
 
 - 加固 `.agents/skills/maintainer-inbox/scripts/inbox.py`：修复精确 `NOT_FOUND` 标记 `GONE` 并作废 `pending` 批准、新增 `sync --numbers`/`--full` 与自动刷新已关闭 `evidence.members`、`list --queue`/`--states` 与已关闭 `shown`/`inflight`/`pending_manual` 跨轮恢复、统一正整数编号校验、通过 `gh api --include` 外层 HTTP 状态行识别确定 4xx 拒绝并解锁重试、`label` 预览规范化、Issue `close` `state_reason`（`completed`/`not_planned`）及 `MERGED` 防护、评论恢复回执 `url`、`group` 空名删键、`chat` `migrate-primary`/`unbind` 显式校验与角色互斥。
 - 更新 `.agents/skills/maintainer-inbox/SKILL.md`、`references/triage.md`、`references/chats.md` 与 `docs/agents/skills.md`：拉黑改为人工一步确认并标明 `pending_manual` 恢复与当轮预授权边界，补齐非桌面宿主降级说明、最小 stdin JSON 样例及专属技能登记。
-- 新增常驻单元测试与并发测试 `.agents/skills/maintainer-inbox/tests/test_inbox.py`。
+- 沉淀 3 项核心防线常驻测试 `.agents/skills/maintainer-inbox/tests/test_inbox.py`（写入安全与回执恢复、`GONE` 同步与旧批准作废、角色互斥与 `flock` 并发去重）。
 
 ### 设计意图
 
@@ -25,7 +25,7 @@
 ### 验证
 
 - `python3 -m py_compile .agents/skills/maintainer-inbox/scripts/inbox.py`：通过
-- `python3 -m unittest discover -s .agents/skills/maintainer-inbox/tests -v`：13/13 用例通过（包含磁盘 SQLite 多进程 `flock` 并发测试）
+- `python3 -m unittest discover -s .agents/skills/maintainer-inbox/tests -v`：3/3 核心防线用例通过（包含磁盘 SQLite 多进程 `flock` 并发测试；早期 13 项扩展验收测试已精简移除）
 - `git diff --check` 与 CLI `--help`/`list --help`/`sync --help`：通过
 - Codex 只读复核：经两轮复核关闭全部 P1/P2 finding 后最终通过（未执行真实 GitHub 写入与桌面多对话 API）
 
