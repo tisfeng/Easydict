@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -175,7 +176,7 @@ def summary(db, number):
     return dict(number=number, title=item["title"], kind=item["kind"], created=item["createdAt"],
                 labels=[v["name"] for v in item["labels"]], version=fingerprint(item, True),
                 references=sorted({int("".join(ref)) for ref in refs}),
-                group=get(db, f"group{number}"), decision=decision.get("state"),
+                chat=get(db, f"chat{number}"), group=get(db, f"group{number}"), decision=decision.get("state"),
                 active=bool(active), changed=get(db, f"delta{number}"),
                 evidence_current=bool(evidence and evidence["version"] == fingerprint(item, True)
                                       and all(get(db, n) and fingerprint(get(db, n), True) == version
@@ -285,6 +286,70 @@ def apply_one(db, token):
     return record
 
 
+def chat(db, entry):
+    """Reserve before calling the desktop API. Never expire an ambiguous creation."""
+    primary = get(db, "primaryChat")
+    operation = entry["op"]
+    if operation == "lookup":
+        return {"primary": primary, "routes": {
+            n: get(db, f"chat{int(n)}") for n in entry.get("numbers", [])
+        }}
+    if operation == "primary":
+        identity = {k: entry[k].strip() for k in ("hostId", "threadId", "projectId")}
+        if not all(identity.values()) or (primary and primary != identity):
+            raise ValueError("Missing identity or another primary chat already registered")
+        put(db, "primaryChat", identity)
+        return identity
+    if not primary or entry["caller"] != primary["threadId"]:
+        raise ValueError("Dispatch from the registered primary chat")
+    if operation == "reserve":
+        numbers = list(dict.fromkeys(int(n) for n in entry["numbers"]))
+        if not numbers or any(n <= 0 or not get(db, n) for n in numbers):
+            raise ValueError("Expected known issue or PR numbers")
+        existing = [get(db, f"chat{n}") for n in numbers if get(db, f"chat{n}")]
+        if existing:
+            route = existing[0]
+            if any(other != route for other in existing):
+                raise ValueError("Conflicting chats. Recheck problem boundaries.")
+            action = "reuse" if "threadId" in route else "wait"
+        else:
+            main = numbers[0]
+            kind = "PR" if get(db, main)["kind"] == "pullRequest" else "Issue"
+            topic = entry["topic"].strip()
+            if not topic or len(topic) > 30 or not topic.isprintable():
+                raise ValueError("Expected a short single-line topic")
+            route = dict(main=main, title=f"Easydict · {kind} #{main} · {topic}",
+                         token=secrets.token_hex(16))
+            action = "create"
+        for n in numbers:
+            put(db, f"chat{n}", route)
+        return dict(action=action, route=route)
+    if operation not in ("bind", "cancel"):
+        raise ValueError("Unknown chat operation")
+    routes = {key: json.loads(value) for key, value in db.execute(
+        "SELECT key,value FROM records WHERE key GLOB 'chat[0-9]*'")}
+    token = entry["token"]
+    pending = [key for key, route in routes.items() if route.get("token") == token]
+    if not token or not pending:
+        raise ValueError("Unknown reservation. Look up the current route.")
+    if operation == "cancel":
+        if entry.get("confirmedAbsent") is not True:
+            raise ValueError("Confirm that no chat was created")
+        db.executemany("DELETE FROM records WHERE key=?", [(key,) for key in pending])
+        return {"cancelled": pending}
+    target = entry["threadId"].strip()
+    if not target or target == primary["threadId"] or entry["hostId"] != primary["hostId"]:
+        raise ValueError("Invalid target chat")
+    if any(route.get("threadId") == target for route in routes.values()):
+        raise ValueError("Already bound. Reserve with the existing main number.")
+    route = routes[pending[0]]
+    del route["token"]
+    route.update(hostId=primary["hostId"], threadId=target)
+    for key in pending:
+        put(db, key, route)
+    return route
+
+
 def run(db, args):
     command = args.command
     if command == "sync":
@@ -319,6 +384,8 @@ def run(db, args):
                 db.rollback()
                 results.append(dict(token=token, error=str(error)))
         return results
+    if command == "chat":
+        return chat(db, json.load(sys.stdin))
     entries = json.load(sys.stdin)
     if command == "preview":
         return preview(db, entries)
@@ -328,7 +395,7 @@ def run(db, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("sync", "group", "decide", "evidence", "preview"):
+    for name in ("chat", "sync", "group", "decide", "evidence", "preview"):
         commands.add_parser(name)
     commands.add_parser("list").add_argument("--all", action="store_true")
     commands.add_parser("show").add_argument("numbers", type=int, nargs="+")
