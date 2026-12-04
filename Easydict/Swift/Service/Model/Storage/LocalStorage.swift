@@ -425,10 +425,11 @@ final class LocalStorage: NSObject {
     ///   - windowType: Window the service belongs to.
     private func updateServiceInfo(_ service: QueryService, windowType: EZWindowType) {
         let info = serviceInfo(withType: service.serviceType(), serviceId: service.uuid, windowType: windowType)
-        service.enabled = info?.enabled ?? true
-        service.enabledQuery = info?.enabledQuery ?? true
         service.windowType = windowType
         service.uuid = info?.uuid ?? service.uuid
+        service.enabled = info?.enabled ?? true
+        // The enabledQuery setter persists the value using the service's window and UUID.
+        service.enabledQuery = info?.enabledQuery ?? true
     }
 
     /// Builds the UserDefaults key for a service instance.
