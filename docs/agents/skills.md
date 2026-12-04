@@ -20,7 +20,9 @@ Easydict 直接从仓库运行共享 Skills，安装内容需要可离线审查�
 
 - 普通任务不得修改受管快照或手工调整 hash；只有用户明确要求升级时才使用安装器同步。
 - 不同来源分别同步，并按下方来源基线的版本和命令核验，不递归复制上游工作目录。
-- `fireworks-tech-graph` 保持独立来源；`release-easydict` 是不进入 lock 的项目专属 Skill。
+- `fireworks-tech-graph` 保持独立来源；`release-easydict` 与 `maintainer-inbox` 是不进入
+  lock 的项目专属 Skill（其中 `maintainer-inbox` 保留 `agents/openai.yaml` 作为 Codex
+  Desktop 快捷入口）。
 - `.claude/skills` 指向 `.agents/skills`，不是独立副本。
 - 同步后核对来源 tree、目录 hash、lock、项目专属 Skill 和符号链接，并运行风险匹配的静态
   检查与 Skill 测试。
