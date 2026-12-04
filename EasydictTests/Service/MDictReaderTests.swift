@@ -192,6 +192,25 @@ struct MDictReaderTests {
         #expect(try dictionary.lookup("word") == "`1`body`1`")
     }
 
+    @Test("Compact styles do not leak across records of one entry")
+    func testCompactPlaceholdersDoNotLeakAcrossRecords() throws {
+        // Two records under one key are joined with a newline before rendering. A
+        // marker left open at the end of the first record must not wrap the text of
+        // the record that follows it.
+        let mdxURL = try Self.makeTemporaryMDX(
+            orderedRecords: [
+                (key: "word", value: "`1`first"),
+                (key: "word", value: "plain"),
+            ],
+            extraHeaderAttributes: Self.compactHeaderAttributes
+        )
+        defer { try? FileManager.default.removeItem(at: mdxURL) }
+
+        let dictionary = try MDictDictionary(mdxURL: mdxURL)
+
+        #expect(try dictionary.lookup("word") == "<b>first</b>\nplain")
+    }
+
     // MARK: - Sidecar resources
 
     @Test("External stylesheet and script fall back to the MDX directory")
@@ -283,6 +302,60 @@ struct MDictReaderTests {
 
         let occurrences = html.components(separatedBy: "body{color:dup}").count - 1
         #expect(occurrences == 1)
+    }
+
+    @Test("Sidecar base-name fallback stays available on later lookups")
+    func testSidecarBaseNameFallbackIsNotDisabledByEarlierEntry() throws {
+        // One entry references the stylesheet through `<link>`; another does not. The
+        // fallback decision belongs to a single lookup, so an entry that carries the
+        // link must not disable the fallback for every entry looked up afterwards.
+        let css = "body{color:fallback}"
+        let fixture = try Self.makeSidecarFixture(
+            entries: [
+                ("linked", #"<link rel="stylesheet" href="Fixture.css">"#),
+                ("plain", "<div>plain</div>"),
+            ],
+            files: ["Fixture.css": css]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+
+        let linkedHTML = try #require(try dictionary.lookup("linked"))
+        #expect(linkedHTML.components(separatedBy: css).count - 1 == 1)
+
+        let plainHTML = try #require(try dictionary.lookup("plain"))
+        #expect(
+            plainHTML.contains(css),
+            "the base-name fallback must still inject the stylesheet"
+        )
+        #expect(plainHTML.components(separatedBy: css).count - 1 == 1)
+    }
+
+    @Test("Sidecar image and audio are inlined through data URIs")
+    func testSidecarBinaryResourcesInlined() throws {
+        // The rendered page has no base URL and a CSP that only allows `data:` and
+        // `blob:`, so a binary resource that lives beside the MDX must be inlined just
+        // like a stylesheet. Both kinds are covered because images resolve before
+        // audio and a shared code path must not skip either.
+        let fixture = try Self.makeSidecarFixture(
+            entries: [
+                ("word", #"<img src="pic.png"><a href="sound://clip.mp3">x</a>"#),
+            ],
+            files: [
+                "pic.png": "PNGDATA",
+                "clip.mp3": "MP3DATA",
+            ]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(html.contains("data:image/png;base64,"))
+        #expect(html.contains("data:audio/mpeg;base64,"))
+        #expect(!html.contains("sound://"))
+        #expect(!html.contains(#"src="pic.png""#))
     }
 
     // MARK: - Data URI budgets
