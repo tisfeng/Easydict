@@ -201,36 +201,48 @@ struct MenuItemView: View {
             }
             Button("Log Directory") {
                 logInfo("Open Log Directory")
-                let pathManager = AppPathManager.current
-                let directoryURL = pathManager.appLogDirectory
-                try? pathManager.ensureDirectoryExists(at: directoryURL)
-                NSWorkspace.shared.open(directoryURL)
+                openLogDirectoryAction()
+            }
+        }
+    }
+
+    private func openLogDirectoryAction() {
+        let directoryURL = AppPathManager.current.appLogDirectory
+        Task.detached(priority: .userInitiated) {
+            CrashReportArchiver.shared.archiveSystemCrashReports()
+            try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+            await MainActor.run {
+                _ = NSWorkspace.shared.open(directoryURL)
             }
         }
     }
 
     private func exportLogAction() {
         logInfo("Export Log")
-        let pathManager = AppPathManager.current
-        let directoryURL = pathManager.logsDirectory
-        try? pathManager.ensureDirectoryExists(at: directoryURL)
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd HH-mm-ss-SSS"
-        let dataString = dateFormatter.string(from: Date())
-        let downloadDirectory = FileManager.default.urls(
-            for: .downloadsDirectory, in: .userDomainMask
-        )[0]
-        let zipPath = downloadDirectory.appendingPathComponent("Easydict log \(dataString).zip")
-            .path(percentEncoded: false)
-        let success = SSZipArchive.createZipFile(
-            atPath: zipPath,
-            withContentsOfDirectory: directoryURL.path(percentEncoded: false),
-            keepParentDirectory: false
-        )
-        if success {
-            NSWorkspace.shared.selectFile(zipPath, inFileViewerRootedAtPath: "")
-        } else {
-            logError("Export log failed")
+        let directoryURL = AppPathManager.current.logsDirectory
+        Task.detached(priority: .userInitiated) {
+            CrashReportArchiver.shared.archiveSystemCrashReports()
+            try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+            let dateFormatter = DateFormatter()
+            dateFormatter.dateFormat = "yyyy-MM-dd HH-mm-ss-SSS"
+            let dataString = dateFormatter.string(from: Date())
+            let downloadDirectory = FileManager.default.urls(
+                for: .downloadsDirectory, in: .userDomainMask
+            )[0]
+            let zipPath = downloadDirectory.appendingPathComponent("Easydict log \(dataString).zip")
+                .path(percentEncoded: false)
+            let success = SSZipArchive.createZipFile(
+                atPath: zipPath,
+                withContentsOfDirectory: directoryURL.path(percentEncoded: false),
+                keepParentDirectory: false
+            )
+            await MainActor.run {
+                if success {
+                    NSWorkspace.shared.selectFile(zipPath, inFileViewerRootedAtPath: "")
+                } else {
+                    logError("Export log failed")
+                }
+            }
         }
     }
 }
