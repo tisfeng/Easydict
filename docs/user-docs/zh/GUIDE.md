@@ -161,16 +161,17 @@ macOS 13 及以上使用固定的 0.153.4 组件，默认 `gpt-5.6-luna`，可�
 
 ### GitHub Copilot 翻译
 
-GitHub Copilot 服务使用你本机安装的官方 `copilot` CLI，因此需要先自行安装并登录：
+GitHub Copilot 服务使用你本机安装的官方 `copilot` CLI，因此需要先完成安装和授权：
 
 1. 通过 Homebrew 安装（`brew install --cask copilot-cli`），或使用官方其他安装方式；
-2. 在终端执行 `copilot login` 完成 GitHub 授权；
+2. 默认在终端执行 `copilot login` 完成 GitHub 授权，或改用导出受支持的 GitHub token 环境变量；
 3. 在“设置 → 服务”添加 GitHub Copilot，确认状态行显示已检测到 CLI 路径。
 
-Easydict 将认证交给官方 CLI。使用 `copilot login` 时，CLI 从系统钥匙串读取登录凭据。
-Easydict 也可以将应用环境或登录 Shell 中已导出的 `COPILOT_GITHUB_TOKEN`、`GH_TOKEN`
-或 `GITHUB_TOKEN` 传给 CLI。从登录 Shell 读取的值会在应用运行期间缓存在内存中。
-使用权限和额度取决于你的 Copilot 订阅方案。
+Easydict 将认证交给官方 CLI。默认情况下，`copilot login` 从系统钥匙串读取登录凭据；
+由于每次请求都会使用仅包含账号标识的一次性配置目录，CLI 原有 `config.json` 中保存的
+明文凭据不会被带入。此外，Easydict 也可以将应用环境或登录 Shell 中已导出的
+`COPILOT_GITHUB_TOKEN`、`GH_TOKEN` 或 `GITHUB_TOKEN` 传给 CLI，并将从登录 Shell
+读取的值在应用运行期间缓存在内存中。使用权限和额度取决于你的 Copilot 订阅方案。
 
 翻译请求每次都会启动一个独立的 CLI 进程，因此不保留会话上下文。为降低误操作风险，
 Easydict 会以隔离参数运行它：不提供任何工具、关闭内置 MCP、不加载工作目录的自定义指令、
