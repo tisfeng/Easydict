@@ -17,14 +17,9 @@ enum GitHubCopilotEnvironment {
     static func resolve() -> [String: String] {
         var environment = ProcessInfo.processInfo.environment
         let shellEnvironment = loginShellEnvironment()
-        var paths: [String] = []
-        for path in [environment["PATH"], shellEnvironment?["PATH"]].compactMap({ $0 }) {
-            for entry in path.split(separator: ":").map(String.init) where !paths.contains(entry) {
-                paths.append(entry)
-            }
-        }
-        if !paths.isEmpty {
-            environment["PATH"] = paths.joined(separator: ":")
+        let merged = CLIEnvironment.mergePathEntries(environment["PATH"], shellEnvironment?["PATH"])
+        if !merged.isEmpty {
+            environment["PATH"] = merged
         }
         for key in shellKeys where key != "PATH" && environment[key] == nil {
             if let value = shellEnvironment?[key], !value.isEmpty {

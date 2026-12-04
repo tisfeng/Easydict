@@ -18,7 +18,7 @@
 .agents/scripts/agent-xcodebuild.sh prune
 ```
 
-脚本固定使用 `Easydict.xcworkspace`、`Easydict` scheme 和 Debug 配置，其他 Xcode 参数跟在动作后。需要锁定依赖时加 `-onlyUsePackageVersionsFromResolvedFile`。同一 checkout 通过 `.easydict-build.lock` 串行互斥，日志末尾显示耗时、DerivedData、CAS 和退出码。接入 `xcbeautify` 等管道时先设置 `set -o pipefail`。
+脚本固定使用 `Easydict.xcworkspace`、`Easydict` scheme 和 Debug 配置，其他 Xcode 参数跟在动作后。需要锁定依赖时加 `-onlyUsePackageVersionsFromResolvedFile`。每个 DerivedData 目录使用自己的 `.easydict-build.lock`，锁被占用时脚本立即以状态码 `1` 退出，待占用结束后可重试。构建日志末尾显示耗时、DerivedData、CAS 和退出码。接入 `xcbeautify` 等管道时先设置 `set -o pipefail`。
 
 ## 工作树与编译缓存
 
@@ -28,8 +28,10 @@
 | `EASYDICT_AGENT_CAS_PATH` | 工作树共用 `~/Library/Caches/Easydict/CompilationCache.noindex` | 隔离编译缓存时指定绝对路径 |
 | `EASYDICT_AGENT_CAS_LIMIT_SIZE` | 默认传入 `COMPILATION_CACHE_LIMIT_SIZE=16G` | 需要调整容量上限时设为 `0`（不限）、纯正整数（单位字节）或带大写 `K`/`M`/`G`/`T` 后缀的值，且不超过 `Int64` 上限 |
 | `EASYDICT_AGENT_DISABLE_CAS` | 构建启用共享 CAS、Swift/Clang 前缀映射并关闭 CLI 索引 | 设为 `1` 可使用真实源码路径调试，或在沙盒无法使用 CAS 时回退 |
-| `EASYDICT_AGENT_PRUNE_DAYS` | 默认构建时自动清理同仓库孤儿 worktree、原路径已消失的独立 clone 及闲置超过 `3` 天的空闲 checkout 目录 | 需要调整保留天数时设置；设为 `0` 可关闭自动清理 |
+| `EASYDICT_AGENT_PRUNE_DAYS` | 使用默认 DerivedData 路径时，脚本会自动清理同仓库孤儿 worktree、原路径已消失的独立 clone 及闲置超过 `3` 天的空闲 checkout 目录 | 需要调整保留天数时设置。设为 `0` 可关闭清理 |
 | `EASYDICT_AGENT_DISABLE_PRUNE` | 自动清理开启（跳过无锁旧目录与持锁目录，且至少保留一份校验通过的 `SourcePackages` 种子） | 设为 `1` 可跳过清理 |
+
+设置 `EASYDICT_AGENT_DERIVED_DATA_PATH` 后，构建和测试会跳过自动清理。手动运行 `prune` 时，扫描范围仍是默认的 Agent DerivedData 根目录。
 
 首次构建时，[依赖预热脚本](prewarm-source-packages.py) 按 `Package.resolved` 查找匹配的本机空闲 Agent（带共享锁）或 IDE 依赖，在支持克隆的卷上复制 `SourcePackages`，先将副本内部路径重定位至暂存树并核对实际 Git 修订及工作树状态，再重写目标路径并校验远端产物与 alternates 后原子发布。缺少可用种子时由 Xcode 解析依赖。
 

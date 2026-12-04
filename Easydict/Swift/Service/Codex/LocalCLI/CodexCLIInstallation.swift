@@ -85,7 +85,7 @@ enum CodexCLIInstallation {
     )
         -> [String: String] {
         var environment = inheritedEnvironment
-        let merged = mergePathEntries(environment["PATH"], loginShellEnvironment?["PATH"])
+        let merged = CLIEnvironment.mergePathEntries(environment["PATH"], loginShellEnvironment?["PATH"])
         if !merged.isEmpty {
             environment["PATH"] = merged
         }
@@ -230,22 +230,6 @@ enum CodexCLIInstallation {
             return path
         }
         throw CodexCLIError.notInstalled
-    }
-
-    /// Merges two colon-separated `PATH` strings, preserving order and removing duplicates.
-    static func mergePathEntries(_ first: String?, _ second: String?) -> String {
-        var seen = Set<String>()
-        var result: [String] = []
-        for source in [first, second] {
-            guard let source else { continue }
-            for entry in source.split(separator: ":", omittingEmptySubsequences: true) {
-                let value = String(entry)
-                if seen.insert(value).inserted {
-                    result.append(value)
-                }
-            }
-        }
-        return result.joined(separator: ":")
     }
 
     /// Returns the detected `codex` binary path, or `nil` if not found.

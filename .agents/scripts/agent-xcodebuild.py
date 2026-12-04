@@ -211,21 +211,23 @@ def main(argv: list[str] | None = None) -> int:
     ]
 
     cache_summary = "reusing test products"
+    builds_products = action != "test-without-building"
     started = time.monotonic()
     derived_data.mkdir(parents=True, exist_ok=True)
     try:
         with packages.checkout_lock(derived_data) as lock:
             packages.record_checkout_metadata(derived_data, worktree)
-            if action != "test-without-building":
+            if builds_products:
                 packages.prewarm(derived_data.resolve(), agent_root, lockfile)
-                if not derived_override and prune_days > 0:
-                    packages.prune_derived_data(
-                        agent_root,
-                        worktree,
-                        current_directory=derived_data,
-                        max_age_days=prune_days,
-                        lockfile=lockfile,
-                    )
+            if not derived_override and prune_days > 0:
+                packages.prune_derived_data(
+                    agent_root,
+                    worktree,
+                    current_directory=derived_data,
+                    max_age_days=prune_days,
+                    lockfile=lockfile,
+                )
+            if builds_products:
                 disable_cache = os.environ.get("EASYDICT_AGENT_DISABLE_CAS") == "1"
                 if any(ch in f"{worktree}{derived_data}{cache_path}" for ch in ('=', '"', '\\', '$', '\n')):
                     disable_cache = True
@@ -253,15 +255,6 @@ def main(argv: list[str] | None = None) -> int:
                         else:
                             options.append(f"COMPILATION_CACHE_LIMIT_SIZE={cas_limit}")
                     cache_summary = str(cache_path)
-            elif not derived_override and prune_days > 0:
-                packages.prune_derived_data(
-                    agent_root,
-                    worktree,
-                    current_directory=derived_data,
-                    max_age_days=prune_days,
-                    lockfile=lockfile,
-                )
-
             cmd = ["xcodebuild", action, *options, *rest]
             metrics = None
             with subprocess.Popen(
