@@ -97,12 +97,11 @@ final class MDictDictionary: @unchecked Sendable {
         let definitions = try lookupDefinitions(for: trimmed)
 
         guard !definitions.isEmpty else { return nil }
-        let raw = definitions.joined(separator: "\n")
 
         if isHTML {
-            return resolveLinks(in: raw)
+            return resolveLinks(in: definitions)
         }
-        return raw
+        return definitions.joined(separator: "\n")
     }
 
     /// Returns raw binary data for a resource key (used by MDD files).
@@ -166,9 +165,17 @@ final class MDictDictionary: @unchecked Sendable {
     private var chargedCounts: [String: Int] = [:]
     private var chargedBytes: [String: Int] = [:]
     private var cachedLocalStylesheet: String?
-    private var didLoadLocalStylesheet = false
-    /// Sidecar paths already inlined through a `<link>` or `<script src>` reference.
-    /// Prevents the base-name fallback from injecting the same stylesheet twice.
+    /// Base-name stylesheet URL, resolved once. File existence is a property of the
+    /// dictionary rather than of one lookup, so it is safe to keep across lookups and
+    /// saves a file system probe on every entry.
+    private var localStylesheetURL: URL?
+    private var didProbeLocalStylesheet = false
+    /// Sidecar paths inlined during the current lookup, either through a `<link>` / `<script src>` reference
+    /// or through a binary resource attribute. Reset by `resolveLinks(in:)`.
+    ///
+    /// Prevents the base-name stylesheet fallback from injecting a file that the entry
+    /// already referenced. The scope is one lookup because whether an entry carries the
+    /// `<link>` varies per record.
     private var inlinedSidecarPaths = Set<String>()
 
     private static func javaScriptStringLiteral(_ value: String) -> String {
@@ -339,7 +346,7 @@ final class MDictDictionary: @unchecked Sendable {
             return cached
         }
         guard !missingResourceKeys.contains(cacheKey),
-              let data = try? lookupResource(key),
+              let data = resourceData(for: key),
               !data.isEmpty
         else {
             markMissingResource(cacheKey)
@@ -398,8 +405,11 @@ final class MDictDictionary: @unchecked Sendable {
     /// Returns resource bytes, preferring the MDD archives and falling back to a
     /// sidecar file stored next to the MDX.
     ///
-    /// Some dictionaries reference their stylesheet or script as a plain relative
-    /// path while shipping it beside the MDX instead of inside the MDD.
+    /// Some dictionaries reference their stylesheet, script, image, or audio as a
+    /// plain relative path while shipping it beside the MDX instead of inside the
+    /// MDD. Every resource path uses this lookup: the rendered page has no base URL
+    /// and a CSP that only permits `data:` and `blob:`, so a resource that stays a
+    /// relative URL cannot load at all.
     private func resourceData(for key: String) -> Data? {
         if let data = try? lookupResource(key), !data.isEmpty {
             return data
@@ -413,6 +423,19 @@ final class MDictDictionary: @unchecked Sendable {
     /// paths and symlinks that point elsewhere, so a dictionary cannot use a
     /// resource reference to read arbitrary local files.
     private func sidecarResource(for key: String) -> Data? {
+        guard let candidate = sidecarURL(for: key) else { return nil }
+        guard let size = try? candidate.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size > 0, size <= maxMDictCachedSingleDataURIBytes
+        else { return nil }
+
+        guard let data = try? Data(contentsOf: candidate), !data.isEmpty else { return nil }
+        inlinedSidecarPaths.insert(candidate.path)
+        return data
+    }
+
+    /// Resolves a resource key to a file inside the MDX directory, or `nil` when the
+    /// key would escape it.
+    private func sidecarURL(for key: String) -> URL? {
         let decoded = (key.removingPercentEncoding ?? key)
             .components(separatedBy: CharacterSet(charactersIn: "?#"))
             .first ?? key
@@ -425,20 +448,19 @@ final class MDictDictionary: @unchecked Sendable {
             .standardizedFileURL
             .resolvingSymlinksInPath()
         guard candidate.path.hasPrefix(directory.path + "/") else { return nil }
-
-        guard let size = try? candidate.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size > 0, size <= maxMDictCachedSingleDataURIBytes
-        else { return nil }
-
-        guard let data = try? Data(contentsOf: candidate), !data.isEmpty else { return nil }
-        inlinedSidecarPaths.insert(candidate.path)
-        return data
+        return candidate
     }
 
     private func stylesheetText(for key: String) -> String? {
         let cacheKey = resourceCacheKey(for: key)
         if let cached = cachedStylesheets[cacheKey] {
             markStylesheetCacheHit(cacheKey)
+            // The stylesheet cache outlives one lookup, so record this lookup's
+            // reference explicitly; otherwise the base-name fallback would inject
+            // the same file a second time.
+            if let candidate = sidecarURL(for: key) {
+                inlinedSidecarPaths.insert(candidate.path)
+            }
             return cached
         }
         guard !missingResourceKeys.contains(cacheKey),
@@ -458,33 +480,33 @@ final class MDictDictionary: @unchecked Sendable {
     }
 
     private func localStylesheetText() -> String? {
-        if didLoadLocalStylesheet {
-            return cachedLocalStylesheet
-        }
-
         let cssURL = mdxURL.deletingPathExtension().appendingPathExtension("css")
-        guard FileManager.default.fileExists(atPath: cssURL.path) else {
-            didLoadLocalStylesheet = true
-            return nil
-        }
+        let cssPath = cssURL.resolvingSymlinksInPath().path
         // The entry already referenced this file through `<link href>`; injecting it
         // again as a base-name fallback would duplicate every rule in the stylesheet.
-        guard !inlinedSidecarPaths.contains(cssURL.resolvingSymlinksInPath().path) else {
-            didLoadLocalStylesheet = true
-            return nil
+        //
+        // This check is per lookup: whether an entry carries the `<link>` varies per
+        // record, so a decision cached on the dictionary would let the first entry
+        // decide for every later entry.
+        guard !inlinedSidecarPaths.contains(cssPath) else { return nil }
+
+        if !didProbeLocalStylesheet {
+            didProbeLocalStylesheet = true
+            if FileManager.default.fileExists(atPath: cssURL.path) {
+                localStylesheetURL = cssURL
+            }
         }
+        guard let cssURL = localStylesheetURL else { return nil }
+
+        if let cachedLocalStylesheet { return cachedLocalStylesheet }
         guard let data = try? Data(contentsOf: cssURL),
               let css = Self.decodeResourceText(data, preferredEncoding: mdxReader.header.encoding)
-        else {
-            didLoadLocalStylesheet = true
-            return nil
-        }
+        else { return nil }
 
         let budgetMissCount = dataURIBudgetMissCount
         let resolvedCSS = replaceCSSResources(in: css)
         if budgetMissCount == dataURIBudgetMissCount {
             cachedLocalStylesheet = resolvedCSS
-            didLoadLocalStylesheet = true
         }
         return resolvedCSS
     }
@@ -599,12 +621,18 @@ final class MDictDictionary: @unchecked Sendable {
 
 extension MDictDictionary {
     /// Rewrites MDict links so WebKit can render local resources without a scheme handler.
-    func resolveLinks(in html: String) -> String {
+    ///
+    /// Takes the records of one entry as a list because per-record work (compact
+    /// placeholder expansion) must not leak across record boundaries.
+    func resolveLinks(in records: [String]) -> String {
         dataURIBudgetMissCount = 0
         chargedCounts.removeAll(keepingCapacity: true)
         chargedBytes.removeAll(keepingCapacity: true)
+        inlinedSidecarPaths.removeAll(keepingCapacity: true)
 
-        var result = expandCompactPlaceholders(in: html)
+        var result = records
+            .map { expandCompactPlaceholders(in: $0) }
+            .joined(separator: "\n")
         result = result.replacingOccurrences(
             of: "entry://",
             with: "mdict-entry://"
@@ -628,6 +656,10 @@ extension MDictDictionary {
     /// tag pair of the marker that precedes it. Text before the first marker stays
     /// unwrapped. Placeholders with no matching style entry, and records from
     /// dictionaries that are not compact, are returned unchanged.
+    ///
+    /// The pending tag pair is scoped to one record. Callers must expand each record
+    /// separately: expanding a joined document would let a marker that opens a style in
+    /// one record wrap the text of the record appended after it.
     ///
     /// Expansion runs before resource rewriting because a placeholder may wrap markup
     /// that carries a resource attribute; expanding first keeps those attributes
