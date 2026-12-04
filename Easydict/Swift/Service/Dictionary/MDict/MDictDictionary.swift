@@ -19,6 +19,12 @@ private let maxMDictCachedSingleDataURIBytes = 8 * 1024 * 1024
 private let imageDataURIBytesPerLookup = 1536 * 1024
 private let audioDataURIBytesPerLookup = 2048 * 1024
 private let otherDataURIBytesPerLookup = 512 * 1024
+/// Fonts keep their own allowance instead of sharing the small `other` pool.
+///
+/// A webfont is a single large file that used to fit the shared 1.5 MB allowance.
+/// Moving it into `other` shrank the ceiling to 512 KB and silently dropped fonts
+/// that previously inlined, leaving a raw URL that the page cannot load.
+private let fontDataURIBytesPerLookup = 1536 * 1024
 private let maxMDictResolvedDataURICountPerLookup = 96
 private let maxMDictCachedCSSBytes = 4 * 1024 * 1024
 private let maxMDictCachedCSSEntryBytes = 2 * 1024 * 1024
@@ -149,6 +155,9 @@ final class MDictDictionary: @unchecked Sendable {
     private var dataURICacheOrder: [String] = []
     private var dataURICacheBytes = 0
     private var cachedStylesheets: [String: String] = [:]
+    /// Sidecar path each cached stylesheet was read from. Absent when the entry came
+    /// from the MDD, which must not suppress the base-name fallback.
+    private var stylesheetSidecarPaths: [String: String] = [:]
     private var stylesheetCacheOrder: [String] = []
     private var stylesheetCacheBytes = 0
     private var missingResourceKeys = Set<String>()
@@ -214,6 +223,16 @@ final class MDictDictionary: @unchecked Sendable {
         )
         let trimmed = stripped.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "" : " \(trimmed)"
+    }
+
+    /// Expresses the directory holding `file` relative to `root`, or `nil` when the
+    /// directory is the root itself (the common case needs no adjustment).
+    private static func directoryPath(of file: URL, relativeTo root: URL) -> String? {
+        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
+        let parent = file.deletingLastPathComponent().standardizedFileURL
+        guard parent.path.hasPrefix(rootPath + "/") else { return nil }
+        let relative = String(parent.path.dropFirst(rootPath.count + 1))
+        return relative.isEmpty ? nil : relative
     }
 
     private func loadedMDDReaders() -> [MDictReader] {
@@ -332,7 +351,10 @@ final class MDictDictionary: @unchecked Sendable {
         return [decoded, normalized, withSlash, withoutSlash].filter { seen.insert($0).inserted }
     }
 
-    private func dataURI(for key: String) -> String? {
+    /// - Parameter baseDirectory: Directory the referencing document was loaded from,
+    ///   relative to the MDX directory. Stylesheets loaded from a sidecar subdirectory
+    ///   resolve their `url(...)` targets against that subdirectory.
+    private func dataURI(for key: String, relativeTo baseDirectory: String? = nil) -> String? {
         let cacheKey = resourceCacheKey(for: key)
         if let cached = cachedDataURIs[cacheKey] {
             guard reserveDataURIBudget(
@@ -346,7 +368,7 @@ final class MDictDictionary: @unchecked Sendable {
             return cached
         }
         guard !missingResourceKeys.contains(cacheKey),
-              let data = resourceData(for: key),
+              let data = resourceData(for: key, relativeTo: baseDirectory),
               !data.isEmpty
         else {
             markMissingResource(cacheKey)
@@ -369,6 +391,10 @@ final class MDictDictionary: @unchecked Sendable {
     private func dataURIBudgetKind(for mimeType: String) -> String {
         if mimeType.hasPrefix("image/") { return "image" }
         if mimeType.hasPrefix("audio/") || mimeType.hasPrefix("video/") { return "audio" }
+        // Fonts get their own pool. Charging them to `other` would cut the allowance
+        // from the former shared 1.5 MB to 512 KB and drop an encoded webfont that
+        // used to load, leaving a raw URL that the nil base URL and CSP cannot serve.
+        if mimeType.hasPrefix("font/") { return "font" }
         return "other"
     }
 
@@ -376,6 +402,7 @@ final class MDictDictionary: @unchecked Sendable {
         switch kind {
         case "image": return imageDataURIBytesPerLookup
         case "audio": return audioDataURIBytesPerLookup
+        case "font": return fontDataURIBytesPerLookup
         default: return otherDataURIBytesPerLookup
         }
     }
@@ -410,11 +437,11 @@ final class MDictDictionary: @unchecked Sendable {
     /// MDD. Every resource path uses this lookup: the rendered page has no base URL
     /// and a CSP that only permits `data:` and `blob:`, so a resource that stays a
     /// relative URL cannot load at all.
-    private func resourceData(for key: String) -> Data? {
+    private func resourceData(for key: String, relativeTo baseDirectory: String? = nil) -> Data? {
         if let data = try? lookupResource(key), !data.isEmpty {
             return data
         }
-        return sidecarResource(for: key)
+        return sidecarResource(for: key, relativeTo: baseDirectory)
     }
 
     /// Reads a sidecar file referenced by an entry from the MDX directory.
@@ -422,8 +449,8 @@ final class MDictDictionary: @unchecked Sendable {
     /// Keys that resolve outside the directory are rejected, including absolute
     /// paths and symlinks that point elsewhere, so a dictionary cannot use a
     /// resource reference to read arbitrary local files.
-    private func sidecarResource(for key: String) -> Data? {
-        guard let candidate = sidecarURL(for: key) else { return nil }
+    private func sidecarResource(for key: String, relativeTo baseDirectory: String? = nil) -> Data? {
+        guard let candidate = sidecarURL(for: key, relativeTo: baseDirectory) else { return nil }
         guard let size = try? candidate.resourceValues(forKeys: [.fileSizeKey]).fileSize,
               size > 0, size <= maxMDictCachedSingleDataURIBytes
         else { return nil }
@@ -435,7 +462,7 @@ final class MDictDictionary: @unchecked Sendable {
 
     /// Resolves a resource key to a file inside the MDX directory, or `nil` when the
     /// key would escape it.
-    private func sidecarURL(for key: String) -> URL? {
+    private func sidecarURL(for key: String, relativeTo baseDirectory: String? = nil) -> URL? {
         let decoded = (key.removingPercentEncoding ?? key)
             .components(separatedBy: CharacterSet(charactersIn: "?#"))
             .first ?? key
@@ -443,7 +470,13 @@ final class MDictDictionary: @unchecked Sendable {
         guard !relativePath.isEmpty, !relativePath.hasPrefix("/") else { return nil }
 
         let directory = mdxURL.deletingLastPathComponent().resolvingSymlinksInPath()
-        let candidate = directory
+        // A path in a subdirectory stylesheet is relative to that subdirectory; the
+        // guard below still applies to the MDX directory, so `css/../x.png` stays
+        // inside the dictionary and `css/../../x.png` is rejected.
+        let resolvedBase = baseDirectory.map {
+            directory.appendingPathComponent($0, isDirectory: true)
+        } ?? directory
+        let candidate = resolvedBase
             .appendingPathComponent(relativePath)
             .standardizedFileURL
             .resolvingSymlinksInPath()
@@ -457,9 +490,12 @@ final class MDictDictionary: @unchecked Sendable {
             markStylesheetCacheHit(cacheKey)
             // The stylesheet cache outlives one lookup, so record this lookup's
             // reference explicitly; otherwise the base-name fallback would inject
-            // the same file a second time.
-            if let candidate = sidecarURL(for: key) {
-                inlinedSidecarPaths.insert(candidate.path)
+            // the same file a second time. Only a stylesheet that really came from the
+            // sidecar counts: an MDD record with the same key must not suppress the
+            // local fallback, or identical queries would render differently once the
+            // cache warms.
+            if let sidecarPath = stylesheetSidecarPaths[cacheKey] {
+                inlinedSidecarPaths.insert(sidecarPath)
             }
             return cached
         }
@@ -471,10 +507,20 @@ final class MDictDictionary: @unchecked Sendable {
             return nil
         }
 
+        // The sidecar resolution above already happened inside `resourceData`, so ask
+        // the same guarded helper whether this key maps to a file next to the MDX.
+        // `lookupResource` wins when both exist, matching `resourceData`.
+        let sidecarURL = (try? lookupResource(key)).flatMap { $0.isEmpty ? nil : $0 } == nil
+            ? sidecarURL(for: key)
+            : nil
+        let baseDirectory = sidecarURL.flatMap {
+            Self.directoryPath(of: $0, relativeTo: mdxURL.deletingLastPathComponent())
+        }
+
         let budgetMissCount = dataURIBudgetMissCount
-        let resolvedCSS = replaceCSSResources(in: css)
+        let resolvedCSS = replaceCSSResources(in: css, baseDirectory: baseDirectory)
         if budgetMissCount == dataURIBudgetMissCount {
-            cacheStylesheet(resolvedCSS, for: cacheKey)
+            cacheStylesheet(resolvedCSS, for: cacheKey, sidecarPath: sidecarURL?.path)
         }
         return resolvedCSS
     }
@@ -545,6 +591,22 @@ final class MDictDictionary: @unchecked Sendable {
             return "audio/ogg"
         case "wav":
             return "audio/wav"
+        case "m4v", "mp4":
+            return "video/mp4"
+        case "mov":
+            return "video/quicktime"
+        case "ogv":
+            return "video/ogg"
+        case "webm":
+            return "video/webm"
+        case "woff":
+            return "font/woff"
+        case "woff2":
+            return "font/woff2"
+        case "ttf":
+            return "font/ttf"
+        case "otf":
+            return "font/otf"
         default:
             return "application/octet-stream"
         }
@@ -577,13 +639,18 @@ final class MDictDictionary: @unchecked Sendable {
         }
     }
 
-    private func cacheStylesheet(_ css: String, for key: String) {
+    private func cacheStylesheet(
+        _ css: String,
+        for key: String,
+        sidecarPath: String? = nil
+    ) {
         let bytes = css.utf8.count
         guard bytes <= maxMDictCachedCSSEntryBytes else { return }
         if let oldValue = cachedStylesheets[key] {
             stylesheetCacheBytes -= oldValue.utf8.count
         }
         cachedStylesheets[key] = css
+        stylesheetSidecarPaths[key] = sidecarPath
         stylesheetCacheBytes += bytes
         markStylesheetCacheHit(key)
 
@@ -593,6 +660,7 @@ final class MDictDictionary: @unchecked Sendable {
             if let evicted = cachedStylesheets.removeValue(forKey: evictedKey) {
                 stylesheetCacheBytes -= evicted.utf8.count
             }
+            stylesheetSidecarPaths.removeValue(forKey: evictedKey)
         }
     }
 
@@ -695,7 +763,13 @@ extension MDictDictionary {
         return result
     }
 
-    func replaceCSSResources(in html: String) -> String {
+    /// Resolves `url(...)` targets inside a stylesheet.
+    ///
+    /// - Parameter baseDirectory: Directory the stylesheet was loaded from, relative to
+    ///   the MDX directory. A stylesheet stored at `css/theme.css` resolves `url(flag.png)`
+    ///   against `css/`, not against the MDX root. `nil` means the top-level stylesheet
+    ///   or a stylesheet that came from the MDD, which has no sidecar directory.
+    func replaceCSSResources(in html: String, baseDirectory: String? = nil) -> String {
         replaceMatches(
             in: html,
             regex: Self.cssURLRegex
@@ -707,7 +781,7 @@ extension MDictDictionary {
 
             let key = String(source[keyRange])
             guard shouldResolveResource(key),
-                  let dataURI = dataURI(for: key)
+                  let dataURI = dataURI(for: key, relativeTo: baseDirectory)
             else { return nil }
 
             return "\(source[prefixRange])\(dataURI)\(source[suffixRange])"

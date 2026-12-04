@@ -65,3 +65,49 @@
   `<link>` 词条）在当前已安装词典中没有实例。行为正确性由新增单测覆盖。
 - 值得构造一个 sidecar 图片与音频的真实词典做 GUI 验证，但当前没有这样的素材。
 - PR #1431 的三条审查线程仍为 open，需要在推送修复后逐一回复并 resolve。
+
+---
+
+## 第二轮审查（同一提交 `afb9bbc7` 之后）
+
+### 背景
+
+推送 `afb9bbc7` 并 resolve 首轮三条线程后，Codex 对修复后的代码重新审查，又提出 4 条 P2。
+逐条核实全部成立，其中第 2 条是首轮修复自身引入的回归。
+
+### 变更
+
+- **CSS 相对路径基目录**：`sidecarURL(for:relativeTo:)`、`resourceData(for:relativeTo:)`、
+  `dataURI(for:relativeTo:)`、`replaceCSSResources(in:baseDirectory:)` 增加基目录参数。
+  加载自 `css/theme.css` 的样式表，其 `url(flag.png)` 相对 `css/` 解析；越界校验仍以
+  MDX 目录为界，`css/../../x.png` 依旧被拒绝。新增 `directoryPath(of:relativeTo:)`。
+- **样式表来源标记**：样式缓存由 `[String: String]` 改为值 + 平行字典
+  `stylesheetSidecarPaths`。只有真正读自旁车的样式表才抑制 base-name 回退。
+  此前缓存命中分支无条件 `sidecarURL(for:)` 并插入 `inlinedSidecarPaths`，
+  导致 MDD 与旁车同键时，缓存预热后回退被永久关闭、同一次查询前后渲染不同。
+- **video MIME**：`mimeType(for:)` 新增 `mp4`/`m4v`/`m4v`、`mov`、`ogv`、`webm`。
+  此前 `<video src>` 落到 `application/octet-stream`，`video/` 分支永远不命中，
+  资源被计入 512 KB 的 `other` 池。
+- **字体独立预算**：新增 `fontDataURIBytesPerLookup = 1536 * 1024` 与 `font/` 分类。
+  字体若留在 `other` 池，额度会从原先共享的 1.5 MB 降到 512 KB，使原本能内联的
+  webfont 退化。同时补 `woff`/`woff2`/`ttf`/`otf` 映射。
+
+### 新增测试（5 条）
+
+- `testSidecarStylesheetResolvesURLsFromItsOwnDirectory`
+- `testSidecarStylesheetRejectsEscapingURL`
+- `testMDDStylesheetKeepsBaseNameFallback`
+- `testVideoUsesMediaBudget`
+- `testFontUsesItsOwnBudget`
+
+测试 fixture 的 `makeSidecarFixture` 支持写入子目录。
+
+### 验证
+
+- `MDictReaderTests`：43/43 通过（38 → 43）。
+- 8 词典逐字节基线与 6 词典汇总表：与 PR head 完全一致。
+- `build`：BUILD SUCCEEDED。
+- 遗留 warning：`MDictDictionary.swift` 的 `file_length`（948/900）与 `type_body_length`
+  （503/500）。error 阈值为 1600/1200，不阻塞构建。尝试把 HTML 重写扩展拆到新文件时，
+  需要放开 `dataURI`、`inlinedSidecarPaths` 等一批 `private` 成员，封装代价高于收益，
+  因此撤回拆分。
