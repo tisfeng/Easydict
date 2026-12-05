@@ -8,6 +8,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=release-common.sh
 source "$SCRIPT_DIR/release-common.sh"
+# shellcheck source=release-auth.sh
+source "$SCRIPT_DIR/release-auth.sh"
 
 validate_candidate() {
     local original_path="$1"
@@ -82,6 +84,7 @@ generate_candidate() {
     verify_release_notes_snapshot
     require_release_file "$RELEASE_ZIP_PATH"
     require_release_file "$RELEASE_WORKTREE/appcast.xml"
+    configure_sparkle_signing
     generate_appcast="$(resolve_generate_appcast)"
 
     safe_reset_release_dir "$RELEASE_APPCAST_DIR"
@@ -90,14 +93,11 @@ generate_candidate() {
 
     command=(
         "$generate_appcast"
-        --account "$RELEASE_SPARKLE_ACCOUNT"
+        --ed-key-file "$SPARKLE_PRIVATE_KEY_FILE"
         --download-url-prefix "$(release_download_prefix)"
         --versions "$RELEASE_SAVED_BUILD"
         --maximum-versions 0
     )
-    if [[ -n "${SPARKLE_PRIVATE_KEY_FILE:-}" ]]; then
-        command+=(--ed-key-file "$SPARKLE_PRIVATE_KEY_FILE")
-    fi
     if [[ "$RELEASE_CHANNEL" == beta ]]; then
         command+=(--channel beta)
     fi

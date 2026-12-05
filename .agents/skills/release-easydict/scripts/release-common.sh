@@ -17,7 +17,6 @@ RELEASE_MAIN_BRANCH="${RELEASE_MAIN_BRANCH:-main}"
 RELEASE_TEAM_ID="${RELEASE_TEAM_ID:-45Z6V4YD5U}"
 DEFAULT_RELEASE_IDENTITY="Developer ID Application: Canglong Dai (45Z6V4YD5U)"
 RELEASE_SIGN_IDENTITY="${RELEASE_SIGN_IDENTITY:-$DEFAULT_RELEASE_IDENTITY}"
-RELEASE_SPARKLE_ACCOUNT="${RELEASE_SPARKLE_ACCOUNT:-ed25519}"
 RELEASE_STEP="${RELEASE_STEP:-release}"
 RELEASE_RUN_MODE="${RELEASE_RUN_MODE:-new}"
 
@@ -26,6 +25,7 @@ RELEASE_CHANNEL="${CHANNEL:-beta}"
 RELEASE_BUILD_OVERRIDE="${BUILD_NUMBER:-}"
 RELEASE_DRAFT_MODE="${DRAFT_MODE:-normal}"
 RELEASE_FORCE_CLEAN="${FORCE_CLEAN:-0}"
+RELEASE_ENABLE_CAS="${EASYDICT_RELEASE_ENABLE_CAS:-1}"
 RELEASE_PUBLIC_VERIFY_ATTEMPTS="${PUBLIC_VERIFY_ATTEMPTS:-6}"
 RELEASE_PUBLIC_VERIFY_INTERVAL="${PUBLIC_VERIFY_INTERVAL:-5}"
 RELEASE_PUBLIC_VERIFY_TIMEOUT="${PUBLIC_VERIFY_TIMEOUT:-30}"
@@ -265,6 +265,7 @@ calculate_release_build_fingerprint() {
         printf 'team=%s\n' "$RELEASE_TEAM_ID"
         printf 'identity=%s\n' "$RELEASE_SIGN_IDENTITY"
         printf 'flags=DEPLOYMENT_POSTPROCESSING=YES ENABLE_DEBUG_DYLIB=NO EASYDICT_RELEASE_PACKAGING=YES\n'
+        printf 'enable-cas=%s\n' "$RELEASE_ENABLE_CAS"
         printf 'project.pbxproj=\n'
         release_normalized_project_hash_input
         printf 'Package.resolved=\n'
@@ -375,6 +376,17 @@ release_command_log() {
 
     printf '%s/%s.%s.log\n' \
         "$(release_log_dir)" "$RELEASE_STEP" "$(release_safe_label "$label")"
+}
+
+release_no_proxy() {
+    local direct_hosts="$1"
+    local inherited="${NO_PROXY:-${no_proxy:-}}"
+
+    if [[ -n "$direct_hosts" && -n "$inherited" ]]; then
+        printf '%s,%s\n' "$direct_hosts" "$inherited"
+    else
+        printf '%s\n' "${direct_hosts:-$inherited}"
+    fi
 }
 
 # Runs a noisy command into a durable per-step log. Only the command summary is

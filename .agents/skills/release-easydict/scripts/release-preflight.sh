@@ -8,6 +8,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=release-common.sh
 source "$SCRIPT_DIR/release-common.sh"
+# shellcheck source=release-auth.sh
+source "$SCRIPT_DIR/release-auth.sh"
 
 validate_create_dmg() {
     local help_output
@@ -57,18 +59,6 @@ validate_signing_identity() {
         || release_fail "signing identity not found: $RELEASE_SIGN_IDENTITY"
 }
 
-validate_sparkle_key() {
-    if [[ -n "${SPARKLE_PRIVATE_KEY_FILE:-}" ]]; then
-        require_release_file "$SPARKLE_PRIVATE_KEY_FILE"
-        return
-    fi
-
-    security find-generic-password \
-        -s 'https://sparkle-project.org' \
-        -a "$RELEASE_SPARKLE_ACCOUNT" >/dev/null 2>&1 \
-        || release_fail "Sparkle key not found for account: $RELEASE_SPARKLE_ACCOUNT"
-}
-
 validate_environment() {
     local command_name
     local configured_team
@@ -102,7 +92,7 @@ validate_environment() {
     validate_create_dmg
     validate_release_tooling
     validate_signing_identity
-    validate_sparkle_key
+    configure_sparkle_signing
     asc auth status --validate >/dev/null
     gh auth status >/dev/null
 

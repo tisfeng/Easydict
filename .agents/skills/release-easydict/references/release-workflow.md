@@ -37,7 +37,7 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
 2. 创建新 Draft 前，按下方“内容决策”核查上一个版本 Tag 到本次冻结源码的完整提交范围，
    结合已合并 PR 与重要直接提交创建或更新 `changelog/<version>.md`。正文使用简洁英文，
    保留有效作者、PR/commit 链接、New Contributors 和 Full Changelog 范围。
-  把选出的重点变化写成首个 Markdown 标题
+   把选出的重点变化写成首个 Markdown 标题
    `# <emoji> <type>: <concise English summary>`，后续 changelog 从 `## What's Changed`
    开始；将文件提交到本地 `dev`，然后运行“验证 changelog”。
 3. 运行“创建 Draft”。如果 Draft 已存在，验证并复用；只有用户明确要求替换时才运行
@@ -57,11 +57,9 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
 7. 远程验证成功后，发布入口接续[发布收尾](issue-followup.md#发布收尾)，完成 Issue 和 PR
    通知，保存报告并清理归档。待补决策或中断时用同一 run ID 恢复。
 
-归档使用长期的本地构建 worktree（`.tmp/release/cache/worktree`）和带 fingerprint 的
-Release DerivedData。该 worktree 只服务于本地 Archive，不替代版本 release worktree，
-不参与 appcast、Tag 或远程分支推送。普通 Archive 优先复用兼容缓存；失败时清理当前
-fingerprint 并回退一次 clean Archive。缓存命中不改变签名、公证、stapling、appcast
-或远程验证要求。
+归档复用长期发布缓存。依赖预热、Release CAS 和归档回退见
+[发布维护指南](../../../../docs/releases/easydict.md#状态日志与恢复)。Sparkle 文件签名和 Sentry 补传的
+配置与顺序见[发布前准备](../../../../docs/releases/easydict.md#发布前准备)。
 
 ## 未发布 Draft 的说明修订
 

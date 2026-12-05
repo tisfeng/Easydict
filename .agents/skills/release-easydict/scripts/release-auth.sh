@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 
-# Select file-backed ASC credentials only within the release process tree.
-configure_release_auth() {
-    local config_path="${EASYDICT_RELEASE_ASC_CONFIG:-$HOME/.config/easydict/release/asc-config.json}"
-    local profile="Easydict Release"
-
-    if ! python3 - "$config_path" "$profile" <<'PY'
+# A profile argument additionally validates the ASC configuration and its key.
+validate_release_credential() {
+    python3 - "$@" <<'PY'
 import json
 import os
 from pathlib import Path
@@ -34,21 +31,29 @@ def validate_private_file(path):
 
 
 try:
-    config = Path(sys.argv[1])
-    validate_private_file(config)
-    data = json.loads(config.read_text())
-    profiles = [key for key in data.get("keys", []) if key.get("name") == sys.argv[2]]
-    if len(profiles) != 1:
-        raise ValueError("release config must contain exactly one matching profile")
-    profile = profiles[0]
-    if not profile.get("key_id") or not profile.get("issuer_id"):
-        raise ValueError("release profile requires key_id and issuer_id")
-    validate_private_file(Path(profile["private_key_path"]))
+    path = Path(sys.argv[1])
+    validate_private_file(path)
+    if len(sys.argv) == 3:
+        data = json.loads(path.read_text())
+        profiles = [key for key in data.get("keys", []) if key.get("name") == sys.argv[2]]
+        if len(profiles) != 1:
+            raise ValueError("release config must contain exactly one matching profile")
+        profile = profiles[0]
+        if not profile.get("key_id") or not profile.get("issuer_id"):
+            raise ValueError("release profile requires key_id and issuer_id")
+        validate_private_file(Path(profile["private_key_path"]))
 except (OSError, ValueError, KeyError, TypeError, AttributeError):
-    print("error: release ASC file authentication is missing or invalid; use an external config and key with file mode 600 and directory mode 700", file=sys.stderr)
     sys.exit(1)
 PY
-    then
+}
+
+# Select file-backed ASC credentials only within the release process tree.
+configure_release_auth() {
+    local config_path="${EASYDICT_RELEASE_ASC_CONFIG:-$HOME/.config/easydict/release/asc-config.json}"
+    local profile="Easydict Release"
+
+    if ! validate_release_credential "$config_path" "$profile"; then
+        printf '%s\n' "error: release ASC file authentication is missing or invalid; use an external config and key with file mode 600 and directory mode 700" >&2
         return 1
     fi
 
@@ -58,4 +63,14 @@ PY
     export ASC_PROFILE="$profile"
     export ASC_BYPASS_KEYCHAIN=1
     export ASC_STRICT_AUTH=1
+}
+
+configure_sparkle_signing() {
+    local key_path="${SPARKLE_PRIVATE_KEY_FILE:-$HOME/.config/easydict/release/sparkle-ed25519.key}"
+
+    if ! validate_release_credential "$key_path" || [[ ! -s "$key_path" ]]; then
+        printf '%s\n' "error: Sparkle needs an existing private key outside Git with file mode 600 and directory mode 700. See docs/releases/easydict.md." >&2
+        return 1
+    fi
+    SPARKLE_PRIVATE_KEY_FILE="$key_path"
 }

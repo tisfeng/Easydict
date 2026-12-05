@@ -48,11 +48,14 @@ verify_dmg_signature() {
 # Retries transient upload or polling failures without skipping acceptance.
 submit_notarization() {
     local file_path="$1"
-    local attempt
+    local attempt direct_hosts
+
+    direct_hosts="$(release_no_proxy "${EASYDICT_NOTARY_DIRECT_HOST-notary-submissions-prod.s3.us-west-2.amazonaws.com}")"
 
     for attempt in 1 2 3; do
         release_log "notarization attempt $attempt/3: $(basename "$file_path")"
-        if asc notarization submit \
+        if NO_PROXY="$direct_hosts" no_proxy="$direct_hosts" ASC_UPLOAD_TIMEOUT="${ASC_UPLOAD_TIMEOUT:-15m}" \
+            asc notarization submit \
             --file "$file_path" \
             --wait \
             --timeout 1h \

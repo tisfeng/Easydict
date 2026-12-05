@@ -225,7 +225,7 @@ def _clone_and_publish(seed: Path, derived_data: Path, destination: Path, pins, 
         return True
 
 
-def prewarm(derived_data, agent_root, lockfile):
+def prewarm(derived_data, agent_root, lockfile, locked_peer_root=None):
     destination = derived_data / "SourcePackages"
     if os.path.lexists(destination):
         return
@@ -259,8 +259,16 @@ def prewarm(derived_data, agent_root, lockfile):
                     return
                 print(f"Skipping package seed {seed}: {error}", file=sys.stderr)
 
-    for seed in sorted(agent_root.parent.glob("Easydict-*/SourcePackages")):
-        if seed.parent == agent_root or seed.is_symlink() or not seed.is_dir():
+    # The release caller holds its build lock across all peer fingerprints.
+    release_seeds = []
+    if locked_peer_root is not None and locked_peer_root.is_dir():
+        release_seeds = sorted(
+            peer / "SourcePackages"
+            for peer in locked_peer_root.iterdir()
+            if peer.is_dir() and not peer.is_symlink()
+        )
+    for seed in release_seeds + sorted(agent_root.parent.glob("Easydict-*/SourcePackages")):
+        if seed == destination or seed.parent == agent_root or seed.is_symlink() or not seed.is_dir():
             continue
         try:
             if _clone_and_publish(seed, derived_data, destination, pins, libc):
@@ -524,7 +532,7 @@ def prune_derived_data(
 
 
 if __name__ == "__main__":
-    derived_data, agent_root, lockfile = map(Path, sys.argv[1:])
+    derived_data, agent_root, lockfile, *locked_peer_roots = map(Path, sys.argv[1:])
     derived_data.mkdir(parents=True, exist_ok=True)
     with checkout_lock(derived_data):
-        prewarm(derived_data.resolve(), agent_root, lockfile)
+        prewarm(derived_data.resolve(), agent_root, lockfile, *locked_peer_roots)

@@ -184,21 +184,47 @@ security find-identity -v -p codesigning
 
 ### Sparkle Ed25519 密钥
 
-Sparkle 私钥用于签名 appcast，不是 Apple API key。流程默认从 Keychain 查找：
+Sparkle 的 Ed25519 密钥用于生成更新 ZIP 在 appcast 里的签名。从现有 Keychain 条目一次性导出，
+发布时通过 `--ed-key-file` 使用仓库外的文件。默认路径为
+`~/.config/easydict/release/sparkle-ed25519.key`。可通过 `SPARKLE_PRIVATE_KEY_FILE` 指定绝对路径。
+文件与直接父目录必须由当前用户持有，权限分别为 `600` 和 `700`，文件必须是普通文件。
 
-```text
-service: https://sparkle-project.org
-account: ed25519
-```
-
-临时指定仓库外私钥文件时，只对当前命令设置：
+首次配置使用已解析的 Sparkle 发行工具。`generate_keys -x` 读取现有密钥，macOS 可能要求一次授权。
+将示例的工具目录替换为当前 Sparkle 的 `bin` 目录：
 
 ```bash
-SPARKLE_PRIVATE_KEY_FILE="/secure/path/sparkle_private_key" \
-./.agents/skills/release-easydict/scripts/release-easydict.sh prepare <version>
+(
+  set -eu
+  umask 077
+  release_key_dir="$HOME/.config/easydict/release"
+  install -d -m 700 "$release_key_dir"
+  release_key="$release_key_dir/sparkle-ed25519.key"
+  test ! -e "$release_key" && test ! -L "$release_key" || exit 1
+  /path/to/Sparkle/bin/generate_keys --account ed25519 -x "$release_key"
+  chmod 600 "$release_key"
+)
 ```
 
-脚本会把它传给 `generate_appcast --ed-key-file`。不要把私钥放进 Git 工作树或日志。
+用该文件对已有的原样更新 ZIP 签名，并与对应 appcast 的 `sparkle:edSignature` 核对。密钥文件
+保留在受限目录。Preflight 在文件缺失或不符合权限要求时退出。
+
+### 公证上传与 Sentry 符号
+
+App 和 DMG 公证依次执行。ASC 的 S3 上传默认对 `notary-submissions-prod.s3.us-west-2.amazonaws.com`
+直连，并保留原进程的代理排除列表。通过 `EASYDICT_NOTARY_DIRECT_HOST` 可指定其他主机，设为空字符串时
+沿用原网络路径。上传超时默认 `15m`，可通过 `ASC_UPLOAD_TIMEOUT` 覆盖。Apple 审核完成的等待时限仍为 `1h`。
+
+发布归档会推迟 Sentry 符号上传。`prepare` 在本地验证通过后上传，`draft` 在 GitHub 草稿及
+附件验证后上传，底层 `release` 在公开发布验证后上传。符号失败会记录日志，保留已验证的产物状态。
+Sentry 默认为 `sentry.io` 及子域直连，可用 `EASYDICT_SENTRY_DIRECT_HOSTS` 覆盖，设为空字符串时沿用原网络路径。
+有归档及产物校验和时，可独立重试：
+
+```bash
+VERSION=<version> ./.agents/skills/release-easydict/scripts/release-build.sh symbols
+```
+
+重试使用该版本归档中的 dSYM，稳定版另加 `CHANNEL=stable`。归档用的构建工作树仍在对应提交且
+干净时，上传一并附带源码上下文。
 
 ### GitHub CLI 与 Git 远程
 
@@ -335,8 +361,12 @@ Release ETag、远程 branch head 和 Git push lease 防止覆盖并发修改；
 完成记录保留在 `.tmp/release/asc/completion/`，跨版本缓存保留在 `.tmp/release/cache/`。
 
 长期构建 worktree 使用带 fingerprint 的 Release DerivedData。兼容缓存会被复用；增量
-Archive 失败时，只清理当前 fingerprint 并自动回退一次 clean Archive。缓存命中不降低
-签名、公证、stapling、appcast 或远程验证要求。
+Archive 失败时，只清理当前 fingerprint 并自动回退一次 clean Archive。两条路径均在缺少
+`SourcePackages` 时先从锁定版本匹配的 Debug、IDE 或已有 Release 缓存预热，再交由 Xcode 解析依赖。
+
+Release 默认启用 CAS，缓存位于长期发布缓存下的 `CompilationCache.noindex`，上限 `16G`。
+使用 `EASYDICT_RELEASE_ENABLE_CAS=0` 可关闭。缓存开关区分 DerivedData fingerprint，归档日志记录
+`CompilationCacheMetrics`。编译保留实际源码路径，供归档后的符号上传读取源码上下文。
 
 ## 完整 workflow 检查点
 
@@ -359,6 +389,7 @@ Archive 失败时，只清理当前 fingerprint 并自动回退一次 clean Arch
 13. 对 beta 发布，把上一 GitHub prerelease 提升为 stable。
 14. 验证两代 Release、远程引用、资产和公开 Sparkle feed 的完整目标条目，再删除临时分支
     和 worktree。
+15. 尝试上传归档中的 Sentry 调试符号，保留独立补传日志。
 
 公开 feed 只在 GitHub Release 发布后更新，因此不会提前宣传不可下载的产物。此前失败会留下
 可检查的 Draft 和本地状态，而不是发布一半的 feed。
@@ -372,13 +403,14 @@ Archive 失败时，只清理当前 fingerprint 并自动回退一次 clean Arch
 - `references/issue-followup*.md`：Issue 跟进流程和决策策略。
 - `scripts/asc-workflow.json`：工作流图和检查点。
 - `scripts/release-easydict.sh`：稳定命令行入口。
-- `scripts/release-auth.sh`：发布专用的 ASC 文件认证环境，以及凭据位置和权限校验。
+- `scripts/release-auth.sh`：ASC 文件认证、Sparkle 签名文件选择及凭据校验。
 - `scripts/release-common.sh`：路径、发布配置和安全辅助函数。
 - `scripts/release-preflight.sh`：环境、凭据和发布状态检查。
 - `scripts/release-branch-sync.sh`：发布源 worktree、Draft 临时分支和 Tag 同步。
 - `scripts/release-publish-git.sh`：Publish 合并预检、本地 `dev` 更新、lease 推送和清理。
 - `scripts/release-redraft.sh` / `scripts/release-redraft-git.sh`：同版本 Draft 的安全替换。
-- `scripts/release-build.sh`：版本更新、归档和导出，以及 build cache 管理。
+- `scripts/release-build.sh`：版本更新、归档、导出、build cache 管理和归档符号补传。
+- `scripts/upload-dsym.sh`：Xcode 与发布流程共用的 Sentry 符号上传。
 - `scripts/release-package.sh`：公证、ZIP、DMG 和校验和。
 - `scripts/release-appcast.sh` / `scripts/release-appcast.py`：Sparkle 生成和严格校验。
 - `scripts/release_notes.py`：changelog 校验、快照、确定性渲染和正文比对。
@@ -396,7 +428,7 @@ Archive 失败时，只清理当前 fingerprint 并自动回退一次 clean Arch
 
 遇到以下情况，流程必须停止并保留可恢复现场：
 
-- 发布专用 ASC 配置或私钥缺失、位于 Git 工作树内、所有者或权限不符合要求；
+- 发布所需的 ASC 配置、ASC 私钥或 Sparkle 签名文件缺失，或位置、所有者与权限不符合要求；
 - 发布脚本存在未提交修改，无法证明使用的是可复现工具；
 - changelog 缺失、未提交、格式无效、渲染器不匹配、冻结后漂移或与 Release 正文不一致；
 - detached dev 同步、release worktree 或 Publish 集成发生合并冲突；
