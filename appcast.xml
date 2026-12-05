@@ -3,6 +3,39 @@
     <channel>
         <title>Easydict</title>
         <item>
+            <title>2.28.0</title>
+            <pubDate>Sat, 05 Dec 2026 23:13:34 +0800</pubDate>
+            <description>&lt;h1&gt;🔒 security: update Sparkle and SwiftNIO&lt;/h1&gt;
+&lt;h2&gt;What's Changed&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Update Sparkle and SwiftNIO with upstream security fixes by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/49d970a18f9699efee0c6d34680a702061badf51"&gt;Sparkle&lt;/a&gt; and &lt;a href="https://github.com/tisfeng/Easydict/commit/ec8eaea901bd63b5b3190609bec4e731c4dc7d6c"&gt;SwiftNIO&lt;/a&gt;.&lt;/li&gt;
+&lt;li&gt;Recognize and translate math screenshots, preview formulas with editable LaTeX source, and use DeepSeek for OCR by @Box-Chen in &lt;a href="https://github.com/tisfeng/Easydict/pull/1391"&gt;#1391&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Stream the screenshot text first and its translation next in one request when both use the same Codex or DeepSeek configuration by @Box-Chen in &lt;a href="https://github.com/tisfeng/Easydict/pull/1403"&gt;#1403&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Add Explain, an AI service that explains unfamiliar terms, errors, and code in your preferred language by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1407"&gt;#1407&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Add Baidu Qianfan as a translation provider by @Jerry23011 in &lt;a href="https://github.com/tisfeng/Easydict/pull/1335"&gt;#1335&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Keep selection translation results visible near the bottom of the screen as they grow by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1434"&gt;#1434&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Fix selection popups closing on cursor updates or reappearing after automatic lookup is turned off by @FrancisCheng777 in &lt;a href="https://github.com/tisfeng/Easydict/pull/1354"&gt;#1354&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Fix the selection icon failing to open a query or disappearing after the first lookup by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1425"&gt;#1425&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Restore translation and model list refresh with newer GitHub Copilot CLI versions by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/9514cff631b51269764577c521e939a4d52901f9"&gt;commit&lt;/a&gt;.&lt;/li&gt;
+&lt;li&gt;Speed up local Codex CLI startup and screenshot recognition by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/5dc705cdbc5543d021b2efbd79e2049ca9e01aaf"&gt;commit&lt;/a&gt;.&lt;/li&gt;
+&lt;li&gt;Keep enabled query services independent across windows by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/24953d4b94dc87eee1356eb01174d9523014faad"&gt;commit&lt;/a&gt;.&lt;/li&gt;
+&lt;li&gt;Increase the output limit for longer Claude translations by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/6593d8b0960edb6e523d230bc4352973e688cdaf"&gt;commit&lt;/a&gt;.&lt;/li&gt;
+&lt;li&gt;Include native macOS crash reports when exporting logs, even when crash reporting is disabled by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1432"&gt;#1432&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;New Contributors&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;@Box-Chen made their first contribution in &lt;a href="https://github.com/tisfeng/Easydict/pull/1391"&gt;#1391&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;@FrancisCheng777 made their first contribution in &lt;a href="https://github.com/tisfeng/Easydict/pull/1354"&gt;#1354&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a href="https://github.com/tisfeng/Easydict/compare/2.27.0...2.28.0"&gt;2.27.0...2.28.0&lt;/a&gt;&lt;/p&gt;</description>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>71</sparkle:version>
+            <sparkle:shortVersionString>2.28.0</sparkle:shortVersionString>
+            <sparkle:fullReleaseNotesLink>https://github.com/tisfeng/Easydict/releases/tag/2.28.0</sparkle:fullReleaseNotesLink>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/tisfeng/Easydict/releases/download/2.28.0/Easydict.zip" length="41463333" type="application/octet-stream" sparkle:edSignature="m4isVNidv5JruF7L3TsXfzrXECiinRtUDQzu/Va95NKcy/5XAG0958MvcpOSVKhoX9Bh2yASqrGUTVzaaS4MDQ==" />
+        </item>
+        <item>
             <title>2.27.0</title>
             <pubDate>Mon, 09 Nov 2026 00:52:49 +0800</pubDate>
             <description>&lt;h1&gt;🐞 fix: prevent a query window crash after background OCR&lt;/h1&gt;
@@ -21,7 +54,6 @@
 &lt;li&gt;@hengstchon made their first contribution in &lt;a href="https://github.com/tisfeng/Easydict/pull/1382"&gt;#1382&lt;/a&gt;&lt;/li&gt;
 &lt;/ul&gt;
 &lt;p&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a href="https://github.com/tisfeng/Easydict/compare/2.26.0...2.27.0"&gt;2.26.0...2.27.0&lt;/a&gt;&lt;/p&gt;</description>
-            <sparkle:channel>beta</sparkle:channel>
             <sparkle:version>70</sparkle:version>
             <sparkle:shortVersionString>2.27.0</sparkle:shortVersionString>
             <sparkle:fullReleaseNotesLink>https://github.com/tisfeng/Easydict/releases/tag/2.27.0</sparkle:fullReleaseNotesLink>
