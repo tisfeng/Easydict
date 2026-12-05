@@ -1,5 +1,7 @@
 # 文本选择流程设计
 
+选词完成后的弹窗摆放见[查询窗口定位与增长](query-window-placement.md)。
+
 ```mermaid
 flowchart TD
     Start((开始)) --> CheckAX[使用 Accessibility API]
