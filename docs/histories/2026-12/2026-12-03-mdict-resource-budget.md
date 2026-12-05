@@ -1,6 +1,6 @@
 ## 2026-12-03 | 任务：按媒体类别分池 MDict 资源预算，修复 LDOCE6 音频被挤占
 
-**Links:** [#1424](https://github.com/tisfeng/Easydict/issues/1424)、`docs/exec-plans/completed/2026-12/2026-12-03-mdict-resource-budget.md`
+**Links:** [#1424](https://github.com/tisfeng/Easydict/issues/1424) · [计划](../../exec-plans/completed/2026-12/2026-12-03-mdict-resource-budget.md)
 
 ### 执行上下文
 

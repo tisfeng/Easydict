@@ -289,6 +289,52 @@ struct MDictReaderTests {
         }
     }
 
+    @Test("Sidecar reads reject file types a dictionary has no use for")
+    func testSidecarRejectsUnexpectedExtensions() throws {
+        // The MDX directory is user-controlled: an untrusted dictionary downloaded into
+        // Downloads sits beside unrelated files. Without an extension allowlist, an
+        // entry could name `url(secret.txt)`, have the bytes embedded as a data URI, and
+        // read them back from its own inline script.
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<img src="secret.txt"><img src=".env"><img src="id_rsa">"#)],
+            files: [
+                "secret.txt": "TOP_SECRET_CONTENT",
+                ".env": "API_KEY=SECRET_ENV_VALUE",
+                "id_rsa": "PRIVATE_KEY_MATERIAL",
+            ]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(!html.contains("TOP_SECRET_CONTENT"))
+        #expect(!html.contains("SECRET_ENV_VALUE"))
+        #expect(!html.contains("PRIVATE_KEY_MATERIAL"))
+        // The references stay unresolved rather than being silently rewritten.
+        #expect(html.contains("secret.txt"))
+    }
+
+    @Test("Sidecar reads still allow dictionary asset types")
+    func testSidecarAllowsAssetExtensions() throws {
+        // The allowlist must not block legitimate assets: images, audio, fonts, and
+        // stylesheets all continue to inline from beside the MDX.
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<img src="pic.png"><audio src="clip.mp3"></audio>"#)],
+            files: [:]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        try Data("PNGDATA".utf8).write(to: fixture.root.appendingPathComponent("pic.png"))
+        try Data("MP3DATA".utf8).write(to: fixture.root.appendingPathComponent("clip.mp3"))
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(html.contains("data:image/png;base64,"))
+        #expect(html.contains("data:audio/mpeg;base64,"))
+    }
+
     @Test("Sidecar stylesheet is inlined once when the file matches the MDX base name")
     func testSidecarStylesheetNotDuplicatedByBaseNameFallback() throws {
         let fixture = try Self.makeSidecarFixture(
@@ -388,6 +434,52 @@ struct MDictReaderTests {
 
         #expect(html.contains("data:image/png;base64,"))
         #expect(!html.contains("url(flag.png)"))
+    }
+
+    @Test("MDD assets resolve relative to the referencing stylesheet")
+    func testMDDAssetsResolveFromStylesheetDirectory() throws {
+        // A stylesheet at `css/theme.css` referencing `url(icon.png)` means
+        // `<base>\css\icon.png` inside the MDD. Querying the bare key would miss it
+        // and leave the URL unusable, because the page has no base URL and a CSP that
+        // only permits `data:` and `blob:`.
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<link rel="stylesheet" href="css/theme.css">"#)],
+            files: ["css/theme.css": "body{background:url(icon.png)}"]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        try Self.makeTemporaryMDD(records: [#"css\icon.png"#: "SUBDIRIMAGE"]).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(html.contains("data:image/png;base64,"))
+        #expect(!html.contains("url(icon.png)"))
+    }
+
+    @Test("MDD stylesheet resolves its sibling assets without a disk copy")
+    func testMDDStylesheetGetsDirectoryFromKey() throws {
+        // The directory belongs to the reference, not to where the bytes came from.
+        // When the stylesheet itself comes from the MDD there is no sidecar to probe,
+        // so deriving the directory from a sidecar hit would leave it empty and miss
+        // every packaged sibling asset.
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<link rel="stylesheet" href="css/theme.css">"#)],
+            files: [:]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        try Self.makeTemporaryMDD(records: [
+            #"css\theme.css"#: "body{background:url(icon.png)}",
+            #"css\icon.png"#: "PACKEDIMAGE",
+        ]).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(html.contains("data:image/png;base64,"))
     }
 
     @Test("Stylesheet url() escape from a subdirectory is rejected")
