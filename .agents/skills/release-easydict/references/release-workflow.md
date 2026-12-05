@@ -37,7 +37,7 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
 2. 创建新 Draft 前，按下方“内容决策”核查上一个版本 Tag 到本次冻结源码的完整提交范围，
    结合已合并 PR 与重要直接提交创建或更新 `changelog/<version>.md`。正文使用简洁英文，
    保留有效作者、PR/commit 链接、New Contributors 和 Full Changelog 范围。
-   把选出的重点功能写成首个 Markdown 标题
+  把选出的重点变化写成首个 Markdown 标题
    `# <emoji> <type>: <concise English summary>`，后续 changelog 从 `## What's Changed`
    开始；将文件提交到本地 `dev`，然后运行“验证 changelog”。
 3. 运行“创建 Draft”。如果 Draft 已存在，验证并复用；只有用户明确要求替换时才运行
@@ -136,13 +136,13 @@ branch head 和 Git push lease；任一并发校验失败都会停止，避免�
   链接与哈希校验不能代替内容筛选和完整性检查。
 - Draft 阶段不评论 Issue/PR、不关闭 Issue、不推送 `main` 的 appcast；只有正式 Release
   远程验证成功后才执行 Issue 和无关联人工 PR 通知。PR 通知只发表评论，不关闭 PR。
-- 按以下顺序选择重点：安全、数据丢失或崩溃修复；重要用户可见功能；重要用户可见修复；
-  较小产品改进。只有不存在产品变更时才选择维护项。
+- 按对最终用户的实际影响选出一项最重要的变化。新功能和缺陷修复按同一标准比较，标题写用户
+  获得的能力或解决的问题。安全修复要有明确的应用用户影响，才能作为首标题候选。
+  文档、生成资源、常规依赖更新和内部重构等维护项只在没有用户可见变化时作为首标题候选。
 - GitHub Release 标题只使用 `<version>`，例如 `2.24.0`。
 - changelog 首标题使用 `# <emoji> <type>: <concise English summary>`，通常采用 `✨ feat`、
   `🐞 fix`、`🔒 security`、`🚀 perf` 或 `🔧 chore`；它是正文的一部分，Release 正文仍须与
   canonical changelog 完全一致。
-- 存在用户可见功能或修复时，不选择文档、生成资源、依赖升级或内部重构作为重点。
 
 ## 命令选择规则
 
