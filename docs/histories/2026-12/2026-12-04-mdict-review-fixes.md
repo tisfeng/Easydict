@@ -2,7 +2,7 @@
 
 <!-- 文件名：2026-12-04-mdict-review-fixes.md -->
 
-**Links:** [PR #1431](https://github.com/tisfeng/Easydict/pull/1431)、[计划](../exec-plans/completed/2026-12/2026-12-04-mdict-review-fixes.md)
+**Links:** [PR #1431](https://github.com/tisfeng/Easydict/pull/1431)、[计划](../../exec-plans/completed/2026-12/2026-12-04-mdict-review-fixes.md)
 
 ### 执行上下文
 
@@ -111,3 +111,41 @@
   （503/500）。error 阈值为 1600/1200，不阻塞构建。尝试把 HTML 重写扩展拆到新文件时，
   需要放开 `dataURI`、`inlinedSidecarPaths` 等一批 `private` 成员，封装代价高于收益，
   因此撤回拆分。
+
+---
+
+## 第三轮审查（rebase 到最新 `dev` 之后）
+
+### 背景
+
+把 `fix/mdict-rendering` rebase 到最新 `dev` 后，Codex 又提出 3 条 P2，均核实成立。
+
+### 变更
+
+- **缓存身份包含解析目录**：`resourceCacheKey(for:relativeTo:)` 增加目录限定。
+  两个子目录的样式表若都引用 `url(icon.png)`，裸键会让后一个命中前一个目录的
+  data URI；负缓存同理，某个目录 miss 会让另一个目录的同名资源被整体跳过。
+  目录限定只加在 `dataURI` 上：样式表本身按 DOC 查找，与所在目录无关。
+- **BMP/ICO 归入图像池**：`mimeType(for:)` 补 `bmp` → `image/bmp`、`ico` →
+  `image/x-icon`。此前落到 `application/octet-stream`，进入 512 KB 的 `other` 池，
+  介于此值与 1.5 MB 图像上限之间的图片会停止内联。仓库内
+  `AppleDictionary.swift:403` 同样把这两种格式当作图像。
+- **history 链接层级**：`docs/histories/2026-12/` 下 5 个文件的计划链接由
+  `../exec-plans/` 改为 `../../exec-plans/`。history 位于按月份分的子目录，
+  路径需要穿越两层；仓库其余月份与 README 已是这种写法。已逐个校验链接目标存在。
+
+### 新增测试（3 条）
+
+- `testResourceCacheKeyIncludesStylesheetDirectory`
+- `testResourceCacheMissIsScopedToDirectory`
+- `testBitmapAndIconUseImageBudget`
+
+新增辅助 `makeTinyPNGBytePattern`、`firstDataURI`，并让 `makeSidecarFixture`
+支持写入子目录。
+
+### 验证
+
+- `MDictReaderTests`：46/46 通过（43 → 46）。
+- 8 词典逐字节基线与 6 词典汇总表：保持不变。
+- `build`：BUILD SUCCEEDED，无新增 error。
+- 遗留 warning 与上轮相同，均为 `file_length` / `type_body_length`。

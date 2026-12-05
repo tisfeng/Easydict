@@ -1,7 +1,7 @@
 ## 2026-12-03 | 任务：隔离 MDict 外壳样式，修复 OALD10 整卡塌陷
 
 **Links:** [Issue #1423](https://github.com/tisfeng/Easydict/issues/1423) ·
-[plan](../exec-plans/completed/2026-12/2026-12-03-mdict-shell-style-isolation.md)
+[plan](../../exec-plans/completed/2026-12/2026-12-03-mdict-shell-style-isolation.md)
 
 ### 执行上下文
 

@@ -507,6 +507,86 @@ struct MDictReaderTests {
         #expect(html.contains("data:font/woff2;base64,"))
     }
 
+    @Test("Same resource key in two directories reads its own sibling")
+    func testResourceCacheKeyIncludesStylesheetDirectory() throws {
+        // Two stylesheets in different directories both reference `url(icon.png)` and
+        // mean different files. With a bare-key cache the second lookup would receive
+        // the first directory's data URI.
+        let fixture = try Self.makeSidecarFixture(
+            entries: [
+                ("alpha", #"<link rel="stylesheet" href="a/theme.css">"#),
+                ("beta", #"<link rel="stylesheet" href="b/theme.css">"#),
+            ],
+            files: [
+                "a/theme.css": "body{background:url(icon.png)}",
+                "b/theme.css": "body{background:url(icon.png)}",
+            ]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let aPNG = try Self.makeTinyPNGBytePattern(marker: "A")
+        let bPNG = try Self.makeTinyPNGBytePattern(marker: "B")
+        try aPNG.write(to: fixture.root.appendingPathComponent("a/icon.png"))
+        try bPNG.write(to: fixture.root.appendingPathComponent("b/icon.png"))
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+        let alpha = try #require(try dictionary.lookup("alpha"))
+        let beta = try #require(try dictionary.lookup("beta"))
+
+        let alphaURI = try #require(Self.firstDataURI(in: alpha))
+        let betaURI = try #require(Self.firstDataURI(in: beta))
+        #expect(alphaURI != betaURI)
+    }
+
+    @Test("A miss in one directory does not skip the same key in another")
+    func testResourceCacheMissIsScopedToDirectory() throws {
+        // `a/theme.css` references a missing icon; `b/theme.css` references a real one.
+        // Sharing the negative cache would leave the second stylesheet unresolved.
+        let fixture = try Self.makeSidecarFixture(
+            entries: [
+                ("alpha", #"<link rel="stylesheet" href="a/theme.css">"#),
+                ("beta", #"<link rel="stylesheet" href="b/theme.css">"#),
+            ],
+            files: [
+                "a/theme.css": "body{background:url(icon.png)}",
+                "b/theme.css": "body{background:url(icon.png)}",
+            ]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        try Self.makeTinyPNGBytePattern(marker: "B")
+            .write(to: fixture.root.appendingPathComponent("b/icon.png"))
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL)
+        _ = try #require(try dictionary.lookup("alpha"))
+        let beta = try #require(try dictionary.lookup("beta"))
+
+        #expect(beta.contains("data:image/png;base64,"))
+    }
+
+    @Test("BMP and ICO images use the image budget")
+    func testBitmapAndIconUseImageBudget() throws {
+        // Unmapped, these fall through to `application/octet-stream`, land in the
+        // 512 KiB `other` pool, and stop inlining when they exceed it. 480 KiB keeps
+        // both base64 expansions inside the 1.5 MiB image pool while still exceeding
+        // the `other` pool on its own.
+        let payload = String(repeating: "B", count: 480 * 1024)
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<img src="logo.bmp"><img src="fav.ico">"#)],
+            files: [:]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        try Self.makeTemporaryMDD(records: ["logo.bmp": payload, "fav.ico": payload]).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(html.contains("data:image/bmp;base64,"))
+        #expect(html.contains("data:image/x-icon;base64,"))
+    }
+
     // MARK: - Data URI budgets
 
     @Test("Audio anchors stay playable when one image is repeated many times")
@@ -790,6 +870,25 @@ struct MDictReaderTests {
     ///
     /// Returns the MDX directory (`root`) and its parent (`container`) so tests can
     /// place escaping fixtures outside the dictionary directory.
+    /// Builds a tiny valid PNG whose pixel payload carries `marker`, so two images can
+    /// be told apart by their encoded bytes.
+    private static func makeTinyPNGBytePattern(marker: String) throws -> Data {
+        let markerByte = marker.utf8.first ?? 0x41
+        // 1x1 grayscale PNG is overkill here; a 2-byte signature plus the marker is
+        // enough because the test only compares encoded bytes, not decodes them.
+        return Data([0x89, 0x50, 0x4E, 0x47, markerByte, markerByte, markerByte, markerByte])
+    }
+
+    /// Returns the first `data:` URI in `html`, ignoring its MIME type and payload.
+    private static func firstDataURI(in html: String) -> String? {
+        guard let range = html.range(of: "data:") else { return nil }
+        let rest = html[range.lowerBound...]
+        guard let end = rest.firstIndex(where: { $0 == ")" || $0 == "\"" || $0 == "'" }) else {
+            return String(rest)
+        }
+        return String(rest[..<end])
+    }
+
     private static func makeSidecarFixture(
         entries: [(String, String)],
         files: [String: String]

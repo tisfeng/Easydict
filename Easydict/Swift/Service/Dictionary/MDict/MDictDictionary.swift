@@ -355,7 +355,12 @@ final class MDictDictionary: @unchecked Sendable {
     ///   relative to the MDX directory. Stylesheets loaded from a sidecar subdirectory
     ///   resolve their `url(...)` targets against that subdirectory.
     private func dataURI(for key: String, relativeTo baseDirectory: String? = nil) -> String? {
-        let cacheKey = resourceCacheKey(for: key)
+        // Two stylesheets in different directories may both reference `url(icon.png)`
+        // and mean different files. The resolved directory therefore belongs to the
+        // cache identity, for the positive cache and the negative cache alike; with a
+        // bare key the second stylesheet would either receive the first one's data URI
+        // or be skipped because the first directory happened to miss.
+        let cacheKey = resourceCacheKey(for: key, relativeTo: baseDirectory)
         if let cached = cachedDataURIs[cacheKey] {
             guard reserveDataURIBudget(
                 bytes: cached.utf8.count,
@@ -569,6 +574,13 @@ final class MDictDictionary: @unchecked Sendable {
         switch URL(fileURLWithPath: path).pathExtension.lowercased() {
         case "apng":
             return "image/apng"
+        // BMP and ICO are images too. Left unmapped they fall through to
+        // `application/octet-stream`, land in the small `other` pool, and an encoded
+        // image between 512 KiB and the 1.5 MiB image ceiling stops inlining.
+        case "bmp":
+            return "image/bmp"
+        case "ico":
+            return "image/x-icon"
         case "avif":
             return "image/avif"
         case "gif":
@@ -612,11 +624,18 @@ final class MDictDictionary: @unchecked Sendable {
         }
     }
 
-    private func resourceCacheKey(for key: String) -> String {
-        (key.removingPercentEncoding ?? key)
+    /// Builds the cache identity for a resource key.
+    ///
+    /// `baseDirectory` qualifies the identity because the same relative key can name a
+    /// different file per directory. Omitting it from a subdirectory lookup would let
+    /// one stylesheet's hit or miss decide for another.
+    private func resourceCacheKey(for key: String, relativeTo baseDirectory: String? = nil) -> String {
+        let normalized = (key.removingPercentEncoding ?? key)
             .components(separatedBy: CharacterSet(charactersIn: "?#"))
             .first?
             .replacingOccurrences(of: "/", with: "\\") ?? key
+        guard let baseDirectory, !baseDirectory.isEmpty else { return normalized }
+        return "\(baseDirectory)/\(normalized)"
     }
 
     private func cacheDataURI(_ dataURI: String, for key: String) {
