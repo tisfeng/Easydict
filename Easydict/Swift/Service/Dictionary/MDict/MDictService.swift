@@ -107,12 +107,47 @@ class MDictService: QueryService, @unchecked Sendable {
 
         return """
         <style>
+        /*
+         Shell rules carry an extra element selector so that dictionary stylesheets
+         cannot reach them. Two separate problems are handled here:
+
+         1. Specificity. A dictionary may ship bare element selectors, and those land
+            on this page's chrome because the entry HTML is inlined unscoped. OALD10
+            sets `details[open] { background-color: rgb(250, 222, 215) }` (0,1,1),
+            which beat the old `.mdict-section` (0,1,0) and tinted the card pink, plus
+            `html { font-size: 16px; line-height: 1.4 }`, which beat the old
+            `html, body` (0,0,1) on source order alone. `html:root` (0,1,1) guards the
+            root element, `html body` (0,0,2) guards the body and its descendants.
+         2. Missing declarations. A property this sheet never sets is unprotected no
+            matter how specific the selector is: `height` was absent, so the
+            dictionary's `14px` applied and collapsed the card to 14x14. Every
+            property a dictionary could plausibly set is therefore declared
+            explicitly, even where the value is just `auto`, `0` or `normal`.
+         */
         :root {
           color-scheme: light dark;
           --mdict-text: \(lightText);
           --mdict-bg: \(lightBG);
           --mdict-border: #D8D8D8;
           --mdict-summary-bg: rgba(0, 0, 0, 0.03);
+        }
+        html:root,
+        html body {
+          margin: 0;
+          padding: 0;
+          color: var(--mdict-text);
+          background-color: var(--mdict-bg);
+          font-family: system-ui;
+          /*
+           Matches the 14pt body text of the app's own result views instead of the
+           dictionary's usual 16px root. Dictionary headwords are sized relatively
+           (`<b style="font-size:180%">`, `h1.headword { font-size: 2.125rem }`), so
+           a 16px base made them look oversized at the same time as the body text.
+           `html:root` also means `rem`-based rules follow this value, which is why
+           OALD10's headword drops along with everything else.
+           */
+          font-size: 14px;
+          line-height: normal;
         }
         @media (prefers-color-scheme: dark) {
           :root {
@@ -122,51 +157,59 @@ class MDictService: QueryService, @unchecked Sendable {
             --mdict-summary-bg: rgba(255, 255, 255, 0.04);
           }
         }
-        html,
-        body {
-          margin: 0;
-          padding: 0;
-          color: var(--mdict-text);
-          background-color: var(--mdict-bg);
-          font-family: system-ui;
-        }
-        .mdict-section {
+        html body .mdict-section {
           display: block;
+          width: auto;
+          height: auto;
           margin: 8px 6px 16px;
+          padding: 0;
           border: 1px solid var(--mdict-border);
           border-radius: 7px;
           overflow: hidden;
+          position: static;
           background-color: var(--mdict-bg);
+          background-image: none;
         }
-        .mdict-section + .mdict-section {
+        html body .mdict-section + .mdict-section {
           margin-top: 18px;
         }
-        .mdict-summary {
+        html body .mdict-summary {
           display: block;
+          width: auto;
+          height: auto;
           margin: 0;
           padding: 7px 10px;
+          border: 0;
           border-bottom: 1px solid var(--mdict-border);
           color: var(--mdict-text);
           background-color: var(--mdict-summary-bg);
+          background-image: none;
           text-align: center;
-          font-size: 18px;
+          /* Matches the 13pt Service title bar in EZResultView. */
+          font-size: 13px;
           font-weight: 400;
+          line-height: normal;
+          position: static;
+          text-transform: none;
+          letter-spacing: normal;
+          text-shadow: none;
         }
-        .mdict-entry {
+        html body .mdict-entry {
           padding: 8px;
           color: var(--mdict-text);
           background-color: var(--mdict-bg);
           overflow-wrap: anywhere;
         }
-        .mdict-entry img,
-        .mdict-entry svg,
-        .mdict-entry video {
+        /* Same specificity reason: `html` lifts these above bare element rules. */
+        html body .mdict-entry img,
+        html body .mdict-entry svg,
+        html body .mdict-entry video {
           max-width: 100%;
           height: auto;
         }
-        .mdict-entry a[href^="data:audio"],
-        .mdict-entry a[href^="mdict-sound://"],
-        .mdict-entry a[href^="sound://"] {
+        html body .mdict-entry a[href^="data:audio"],
+        html body .mdict-entry a[href^="mdict-sound://"],
+        html body .mdict-entry a[href^="sound://"] {
           display: inline-flex !important;
           align-items: center;
           justify-content: center;
@@ -176,45 +219,60 @@ class MDictService: QueryService, @unchecked Sendable {
           vertical-align: middle;
           overflow: hidden;
         }
-        .mdict-entry [class*="sound" i],
-        .mdict-entry [class*="audio" i],
-        .mdict-entry [class*="speaker" i] {
+        html body .mdict-entry [class*="sound" i],
+        html body .mdict-entry [class*="audio" i],
+        html body .mdict-entry [class*="speaker" i] {
           font-size: 16px;
         }
-        .mdict-entry a[href^="data:audio"] img,
-        .mdict-entry a[href^="data:audio"] svg,
-        .mdict-entry a[href^="mdict-sound://"] img,
-        .mdict-entry a[href^="mdict-sound://"] svg,
-        .mdict-entry a[href^="sound://"] img,
-        .mdict-entry a[href^="sound://"] svg,
-        .mdict-entry input[type="image"][class*="sound" i],
-        .mdict-entry input[type="image"][class*="audio" i],
-        .mdict-entry input[type="image"][class*="speaker" i],
-        .mdict-entry [class*="sound" i] img,
-        .mdict-entry [class*="audio" i] img,
-        .mdict-entry [class*="speaker" i] img,
-        .mdict-entry [class*="sound" i] svg,
-        .mdict-entry [class*="audio" i] svg,
-        .mdict-entry [class*="speaker" i] svg {
+        html body .mdict-entry a[href^="data:audio"] img,
+        html body .mdict-entry a[href^="data:audio"] svg,
+        html body .mdict-entry a[href^="mdict-sound://"] img,
+        html body .mdict-entry a[href^="mdict-sound://"] svg,
+        html body .mdict-entry a[href^="sound://"] img,
+        html body .mdict-entry a[href^="sound://"] svg,
+        html body .mdict-entry input[type="image"][class*="sound" i],
+        html body .mdict-entry input[type="image"][class*="audio" i],
+        html body .mdict-entry input[type="image"][class*="speaker" i],
+        html body .mdict-entry [class*="sound" i] img,
+        html body .mdict-entry [class*="audio" i] img,
+        html body .mdict-entry [class*="speaker" i] img,
+        html body .mdict-entry [class*="sound" i] svg,
+        html body .mdict-entry [class*="audio" i] svg,
+        html body .mdict-entry [class*="speaker" i] svg {
           width: 24px !important;
           height: 24px !important;
           max-width: 24px !important;
           max-height: 24px !important;
         }
-        .mdict-entry a[href^="mdict-entry://"] {
+        html body .mdict-entry a[href^="mdict-entry://"] {
           cursor: pointer;
         }
+        /*
+         COCA measures the widest `.pos` with jQuery `.width()` on load and freezes
+         it as an inline px width (48.83px -> "width: 49px") so that every `RANK`
+         column lines up. This app scales the page afterwards via
+         `changeWebViewBodyFontSize`, so the enlarged `.pos:after { content: "." }`
+         no longer fits and the dot wraps onto its own line, which reads as a stray
+         red dot. Releasing the width fixes the wrap, and the em-based `min-width`
+         restores the column alignment the dictionary wanted without pinning it to
+         a px value that stops matching once the font size changes. `!important` is
+         required because the value to beat is an inline style.
+         */
+        html body .mdict-entry .coca .pos {
+          width: auto !important;
+          min-width: 3em;
+        }
         @media (prefers-color-scheme: dark) {
-          html,
-          body,
-          .mdict-entry {
+          html:root,
+          html body,
+          html body .mdict-entry {
             color: \(darkText);
             background-color: \(darkBG) !important;
             filter: none !important;
           }
-          .mdict-entry img,
-          .mdict-entry svg,
-          .mdict-entry video {
+          html body .mdict-entry img,
+          html body .mdict-entry svg,
+          html body .mdict-entry video {
             filter: none !important;
           }
         }

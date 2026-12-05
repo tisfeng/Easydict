@@ -37,6 +37,13 @@ extension MDictReader {
         let encodingStr = extractAttribute("Encoding", from: headerText) ?? "utf-8"
         let encryptedStr = extractAttribute("Encrypted", from: headerText) ?? "0"
         let encrypted = parseEncryptedValue(encryptedStr)
+        let compactStr = extractAttribute("Compact", from: headerText)
+            ?? extractAttribute("Compat", from: headerText)
+            ?? "No"
+        let isCompact = compactStr.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "yes"
+        let styleSheet = parseStyleSheet(
+            extractAttribute("StyleSheet", from: headerText)
+        )
 
         let encoding: String.Encoding
         let normalizedEncoding = encodingStr.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -66,8 +73,57 @@ extension MDictReader {
             encoding: encoding,
             format: formatStr,
             keyCaseSensitive: caseSensitive.lowercased() == "yes",
-            encrypted: encrypted
+            encrypted: encrypted,
+            isCompact: isCompact,
+            styleSheet: styleSheet
         )
+    }
+
+    /// Parses the `StyleSheet` attribute into number-to-tag-pair entries.
+    ///
+    /// The attribute holds one entry per three lines: the style number, the opening tag,
+    /// and the closing tag. Both tags may be empty, which is meaningful: the style
+    /// number then expands to nothing. Header attribute values are XML-escaped, so the
+    /// tags are unescaped before use. Blank lines are preserved because they represent
+    /// empty tags, so the line split must not collapse consecutive newlines.
+    static func parseStyleSheet(_ rawValue: String?) -> [String: MDictStyleTagPair] {
+        guard let rawValue, !rawValue.isEmpty else { return [:] }
+
+        let normalized = rawValue
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+
+        var styleSheet: [String: MDictStyleTagPair] = [:]
+        var index = 0
+        while index + 2 < lines.count {
+            let number = lines[index].trimmingCharacters(in: .whitespacesAndNewlines)
+            let open = unescapeXMLAttribute(lines[index + 1])
+            let close = unescapeXMLAttribute(lines[index + 2])
+            if !number.isEmpty {
+                styleSheet[number] = MDictStyleTagPair(open: open, close: close)
+            }
+            index += 3
+        }
+        return styleSheet
+    }
+
+    /// Reverses the XML escaping applied to MDict header attribute values.
+    static func unescapeXMLAttribute(_ value: String) -> String {
+        guard value.contains("&") else { return value }
+        var result = value
+        // Ampersand is decoded last so `&amp;lt;` becomes `&lt;` rather than `<`.
+        let entities = [
+            ("&lt;", "<"),
+            ("&gt;", ">"),
+            ("&quot;", "\""),
+            ("&apos;", "'"),
+            ("&amp;", "&"),
+        ]
+        for (entity, replacement) in entities {
+            result = result.replacingOccurrences(of: entity, with: replacement)
+        }
+        return result
     }
 
     static func extractAttribute(_ name: String, from text: String) -> String? {

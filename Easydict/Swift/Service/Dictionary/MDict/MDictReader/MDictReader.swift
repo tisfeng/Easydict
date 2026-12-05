@@ -54,7 +54,9 @@ struct MDictHeader: Codable {
         encoding: String.Encoding,
         format: String,
         keyCaseSensitive: Bool,
-        encrypted: Int
+        encrypted: Int,
+        isCompact: Bool = false,
+        styleSheet: [String: MDictStyleTagPair] = [:]
     ) {
         self.version = version
         self.title = title
@@ -63,6 +65,8 @@ struct MDictHeader: Codable {
         self.format = format
         self.keyCaseSensitive = keyCaseSensitive
         self.encrypted = encrypted
+        self.isCompact = isCompact
+        self.styleSheet = styleSheet
     }
 
     init(from decoder: Decoder) throws {
@@ -75,6 +79,11 @@ struct MDictHeader: Codable {
         self.format = try container.decode(String.self, forKey: .format)
         self.keyCaseSensitive = try container.decode(Bool.self, forKey: .keyCaseSensitive)
         self.encrypted = try container.decode(Int.self, forKey: .encrypted)
+        self.isCompact = try container.decodeIfPresent(Bool.self, forKey: .isCompact) ?? false
+        self.styleSheet = try container.decodeIfPresent(
+            [String: MDictStyleTagPair].self,
+            forKey: .styleSheet
+        ) ?? [:]
     }
 
     // MARK: Internal
@@ -87,6 +96,8 @@ struct MDictHeader: Codable {
         case format
         case keyCaseSensitive
         case encrypted
+        case isCompact
+        case styleSheet
     }
 
     let version: Double
@@ -97,6 +108,11 @@ struct MDictHeader: Codable {
     let keyCaseSensitive: Bool
     /// Raw value of the `Encrypted` attribute: 0 = none, 1 = key header (RegCode required), 2 = key index.
     let encrypted: Int
+    /// Whether the dictionary uses the `Compact` layout, where records replace repeated
+    /// tags with `` `n` `` placeholders defined by `styleSheet`.
+    let isCompact: Bool
+    /// Style number to tag pair mapping expanded from the `StyleSheet` header attribute.
+    let styleSheet: [String: MDictStyleTagPair]
 
     var isHTML: Bool { format.lowercased().contains("html") }
 
@@ -113,7 +129,19 @@ struct MDictHeader: Codable {
         try container.encode(format, forKey: .format)
         try container.encode(keyCaseSensitive, forKey: .keyCaseSensitive)
         try container.encode(encrypted, forKey: .encrypted)
+        try container.encode(isCompact, forKey: .isCompact)
+        try container.encode(styleSheet, forKey: .styleSheet)
     }
+}
+
+// MARK: - MDictStyleTagPair
+
+/// A pair of tags that replaces a `` `n` `` placeholder in `Compact` dictionaries.
+///
+/// Either tag may be empty, which is valid and expands the placeholder to nothing.
+struct MDictStyleTagPair: Codable, Equatable {
+    let open: String
+    let close: String
 }
 
 // MARK: - MDictKeyEntry
