@@ -30,6 +30,13 @@ static NSString *const EZColumnId = @"EZColumnId";
 static NSTimeInterval const EZWindowHeightCoalescingInterval = 0.08;
 static NSTimeInterval const EZWindowHeightAnimationDuration = 0.18;
 
+// Ordered by precedence when multiple rows grow in one window layout pass.
+typedef NS_ENUM(NSInteger, EZResultGrowth) {
+    EZResultGrowthNone,
+    EZResultGrowthIncremental,
+    EZResultGrowthBatch,
+};
+
 static NSString *const kDCSActiveDictionariesChangedDistributedNotification = @"kDCSActiveDictionariesChangedDistributedNotification";
 
 /// Execute block on main thread safely.
@@ -78,6 +85,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 @property (nonatomic, assign) BOOL needsWindowHeightUpdate;
 @property (nonatomic, assign) BOOL isUpdatingRowHeights;
 @property (nonatomic, assign) CGFloat lastLayoutWidth;
+@property (nonatomic, assign) EZResultGrowth pendingResultGrowth;
 
 @property (nonatomic, assign) BOOL isInputFieldCellVisible;
 @property (nonatomic, assign) BOOL isSelectLanguageCellVisible;
@@ -675,7 +683,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                                           translation:^(EZQueryResult *result, NSError *error) {
             mm_strongify(self);
             [self handleQueryResult:result error:error model:self.queryModel service:combinedService
-                          queryText:result.queryText saveLocally:saveOCRLocally];
+                          queryText:result.queryText saveLocally:saveOCRLocally growth:EZResultGrowthNone];
         }];
     } else {
         [self.detectManager ocrAndDetectTextWithProgress:progress completion:ocrCompletion];
@@ -943,31 +951,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self queryAllSerives:queryModel excludingService:nil];
 }
 
-- (BOOL)expectsAutomaticIncrementalResults {
-    return [self hasAutomaticIncrementalResultsEstimatingLanguage:YES];
-}
-
-- (BOOL)hasAutomaticIncrementalResultsEstimatingLanguage:(BOOL)estimatesLanguage {
-    EZLanguage sourceLanguage = self.queryModel.queryFromLanguage;
-    BOOL needsEstimate = estimatesLanguage && self.queryModel.needDetectLanguage
-        && !self.queryModel.hasUserSourceLanguage && [self.config intelligentQueryModeForWindowType:self.windowType];
-    for (EZQueryService *service in self.services) {
-        if (!service.enabledQuery || service.supportedQueryType == EZQueryTextTypeNone ||
-            !service.deliversIncrementalTextResults) {
-            continue;
-        }
-        if (needsEstimate) {
-            // Use local detection for placement so the first display does not wait on the network.
-            sourceLanguage = [EZAppleService.shared detectTextSync:self.queryText];
-            needsEstimate = NO;
-        }
-        if ([service allowsAutomaticQueryWithSourceLanguage:sourceLanguage]) {
-            return YES;
-        }
-    }
-    return NO;
-}
-
 /// The combined image request already owns the excluded service's translation.
 - (void)queryAllSerives:(EZQueryModel *)queryModel excludingService:(EZQueryService *)excludedService {
     if (queryModel.queryText.length == 0) {
@@ -981,11 +964,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                                              fromLanguage:queryModel.queryFromLanguage
                                                toLanguage:queryModel.queryTargetLanguage
                                                        to:RecordTypeHistory];
-    }
-
-    // Language optimization can select different services from the initial local estimate.
-    if (self.baseQueryWindow.resultGrowthAnchor && [self hasAutomaticIncrementalResultsEstimatingLanguage:NO]) {
-        self.baseQueryWindow.resultGrowthAnchor = nil;
     }
 
     self.firstService = nil;
@@ -1025,9 +1003,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 - (void)queryWithModel:(EZQueryModel *)queryModel service:(EZQueryService *)service {
     NSString *queryText = [queryModel.queryText copy];
     BOOL saveLocally = MyConfiguration.shared.localAutoSave;
+    // Keep terminal callbacks on the same policy as the partial results from this request.
+    EZResultGrowth growth = service.deliversIncrementalTextResults ? EZResultGrowthIncremental : EZResultGrowthBatch;
     [self queryWithModel:queryModel service:service completion:^(EZQueryResult *result, NSError *_Nullable error) {
         [self handleQueryResult:result error:error model:queryModel service:service
-                      queryText:queryText saveLocally:saveLocally];
+                      queryText:queryText saveLocally:saveLocally growth:growth];
     }];
 }
 
@@ -1037,7 +1017,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                     model:(EZQueryModel *)queryModel
                   service:(EZQueryService *)service
                 queryText:(NSString *)queryText
-              saveLocally:(BOOL)saveLocally {
+              saveLocally:(BOOL)saveLocally
+                   growth:(EZResultGrowth)growth {
     if (error) {
         MMLogError(@"service: %@, query error code: %ld", service.serviceType, (long)error.code);
     }
@@ -1055,7 +1036,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 
     //        MMLogInfo(@"update service: %@, %@", service.serviceType, result);
-    [self updateCellWithResult:result reloadData:YES];
+    [self updateCellWithResult:result reloadData:YES growth:growth];
 
     if (service == self.firstService) {
         BOOL shouldRecord = !service.isStream || result.isStreamFinished;
@@ -1096,11 +1077,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     if (queryModel.queryText.length == 0) {
         MMLogWarn(@"queryText is empty");
         return;
-    }
-
-    // Manually starting an incremental service keeps the window at its current top edge.
-    if (service.deliversIncrementalTextResults) {
-        self.baseQueryWindow.resultGrowthAnchor = nil;
     }
 
     //    MMLogInfo(@"query service: %@", service.serviceType);
@@ -1257,8 +1233,12 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 
 - (void)updateCellWithResult:(EZQueryResult *)result reloadData:(BOOL)reloadData {
+    [self updateCellWithResult:result reloadData:reloadData growth:EZResultGrowthBatch];
+}
+
+- (void)updateCellWithResult:(EZQueryResult *)result reloadData:(BOOL)reloadData growth:(EZResultGrowth)growth {
     if (result) {
-        [self updateCellWithResults:@[ result ] reloadData:reloadData completionHandler:nil];
+        [self updateCellWithResults:@[ result ] reloadData:reloadData growth:growth completionHandler:nil];
     }
 }
 
@@ -1271,6 +1251,13 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 }
 
 - (void)updateCellWithResults:(NSArray<EZQueryResult *> *)results reloadData:(BOOL)reloadData completionHandler:(void (^)(void))completionHandler {
+    [self updateCellWithResults:results reloadData:reloadData growth:EZResultGrowthNone completionHandler:completionHandler];
+}
+
+- (void)updateCellWithResults:(NSArray<EZQueryResult *> *)results
+                  reloadData:(BOOL)reloadData
+                      growth:(EZResultGrowth)growth
+           completionHandler:(void (^)(void))completionHandler {
     NSMutableIndexSet *rowIndexes = [NSMutableIndexSet indexSet];
     for (EZQueryResult *result in results) {
         // !!!: Render webView html takes a little time(~0.5s), so we stop loading when webView finished loading.
@@ -1287,16 +1274,17 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             [rowIndexes addIndexes:indexSet];
         }
     }
-    [self updateTableViewRowIndexes:rowIndexes reloadData:reloadData completionHandler:completionHandler];
+    [self updateTableViewRowIndexes:rowIndexes reloadData:reloadData growth:growth completionHandler:completionHandler];
 }
 
 - (void)updateTableViewRowIndexes:(NSIndexSet *)rowIndexes reloadData:(BOOL)reloadData {
-    [self updateTableViewRowIndexes:rowIndexes reloadData:reloadData completionHandler:nil];
+    [self updateTableViewRowIndexes:rowIndexes reloadData:reloadData growth:EZResultGrowthNone completionHandler:nil];
 }
 
 /// Commit row layout immediately; only the enclosing window animates.
 - (void)updateTableViewRowIndexes:(NSIndexSet *)rowIndexes
                        reloadData:(BOOL)reloadData
+                           growth:(EZResultGrowth)growth
                 completionHandler:(void (^)(void))completionHandler {
     dispatch_block_on_main_safely(^{
         if (reloadData) {
@@ -1307,7 +1295,17 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             [self.tableView reloadDataForRowIndexes:rowIndexes columnIndexes:[NSIndexSet indexSetWithIndex:0]];
         }
 
-        [self updateRowHeightsWithoutAnimation:rowIndexes];
+        if (growth != EZResultGrowthNone && self.baseQueryWindow.resultGrowthAnchor) {
+            // Results below the viewport still have to be measured before they can move the window.
+            [rowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL *stop) {
+                if (row < self.tableView.numberOfRows && [self serviceAtRow:row].result.isShowing) {
+                    [self.tableView viewAtColumn:0 row:row makeIfNecessary:YES];
+                }
+            }];
+        }
+        if ([self updateRowHeightsWithoutAnimation:rowIndexes]) {
+            self.pendingResultGrowth = MAX(self.pendingResultGrowth, growth);
+        }
         [self updateWindowHeight];
         if (completionHandler) {
             completionHandler();
@@ -1315,19 +1313,22 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     });
 }
 
-- (void)updateRowHeightsWithoutAnimation:(NSIndexSet *)rowIndexes {
+- (BOOL)updateRowHeightsWithoutAnimation:(NSIndexSet *)rowIndexes {
     if (self.isUpdatingRowHeights) {
-        return;
+        return NO;
     }
     self.isUpdatingRowHeights = YES;
     NSMutableIndexSet *changedRows = [NSMutableIndexSet indexSet];
+    __block BOOL grew = NO;
     [rowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL *stop) {
         if (row >= self.tableView.numberOfRows) {
             return;
         }
         CGFloat height = [self tableView:self.tableView heightOfRow:row] + self.tableView.intercellSpacing.height;
-        if (fabs([self.tableView rectOfRow:row].size.height - height) >= EZLayoutGeometryTolerance_0_5) {
+        CGFloat heightChange = height - [self.tableView rectOfRow:row].size.height;
+        if (fabs(heightChange) >= EZLayoutGeometryTolerance_0_5) {
             [changedRows addIndex:row];
+            grew |= heightChange > 0;
         }
     }];
     if (changedRows.count) {
@@ -1337,6 +1338,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         } completionHandler:nil];
     }
     self.isUpdatingRowHeights = NO;
+    return grew;
 }
 
 - (void)updateQueryCell {
@@ -1347,7 +1349,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 - (void)updateQueryCellWithCompletionHandler:(nullable void (^)(void))completionHandler {
     if (self.isInputFieldCellVisible) {
         NSIndexSet *firstIndexSet = [NSIndexSet indexSetWithIndex:self.inputFieldCellIndex];
-        [self updateTableViewRowIndexes:firstIndexSet reloadData:NO completionHandler:completionHandler];
+        [self updateTableViewRowIndexes:firstIndexSet reloadData:NO growth:EZResultGrowthNone completionHandler:completionHandler];
     }
 }
 
@@ -1484,6 +1486,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 }
 
 - (NSArray<EZQueryResult *> *)resetAllResults {
+    self.pendingResultGrowth = EZResultGrowthNone;
+
     NSMutableArray *allResults = [NSMutableArray array];
     for (EZQueryService *service in self.services) {
         EZQueryResult *result = [service resetServiceResult];
@@ -1995,12 +1999,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self applyWindowHeightAnimated:YES];
 }
 
-- (CGFloat)preferredContentWindowHeight {
-    [self.view layoutSubtreeIfNeeded];
-    [self updateTableViewHeight];
-    return [self windowHeightForTableViewContentHeight:[self getScrollViewContentHeight]];
-}
-
 - (CGFloat)windowHeightForTableViewContentHeight:(CGFloat)tableViewHeight {
     CGFloat height = [self getRestrainedScrollViewHeight:tableViewHeight];
     CGFloat maximumWindowHeight = [EZLayoutManager.shared maximumWindowSize:self.windowType].height;
@@ -2010,6 +2008,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (void)applyWindowHeightAnimated:(BOOL)allowsAnimation {
     self.needsWindowHeightUpdate = NO;
+    EZResultGrowth resultGrowth = self.pendingResultGrowth;
+    self.pendingResultGrowth = EZResultGrowthNone;
     EZBaseQueryWindow *queryWindow = self.baseQueryWindow;
     NSWindow *window = queryWindow ?: self.view.window;
     if (!window) {
@@ -2041,11 +2041,23 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         }
     }
 
-    if (growthAnchor && !queryWindow.isPin) {
-        showingWindowHeight = MIN(showingWindowHeight, NSHeight(screenVisibleFrame));
-    } else {
+    BOOL canMoveForResults = growthAnchor && !queryWindow.isPin;
+    CGFloat visibleHeight = NSHeight(screenVisibleFrame);
+    CGFloat heightToScreenBottom = topLeft.y - NSMinY(screenVisibleFrame);
+    if (canMoveForResults) {
+        showingWindowHeight = MIN(showingWindowHeight, visibleHeight);
+    }
+    if (!canMoveForResults || resultGrowth != EZResultGrowthBatch) {
+        if (canMoveForResults && resultGrowth == EZResultGrowthIncremental &&
+            showingWindowHeight - heightToScreenBottom >= EZLayoutGeometryTolerance_0_5) {
+            CGFloat maximumHeight = [EZLayoutManager.shared maximumWindowSize:self.windowType].height;
+            CGFloat viewportLimit = MIN(visibleHeight, maximumHeight);
+            // Reserve space for later chunks while allowing only one move per layout pass.
+            CGFloat addedHeight = MIN(visibleHeight / 3, viewportLimit - heightToScreenBottom);
+            topLeft.y += addedHeight;
+            heightToScreenBottom += addedHeight;
+        }
         // Keep the top edge fixed and scroll content beyond the usable space below it.
-        CGFloat heightToScreenBottom = topLeft.y - NSMinY(screenVisibleFrame);
         CGFloat minimumWindowHeight = [EZLayoutManager.shared minimumWindowSize:self.windowType].height;
         showingWindowHeight = MIN(showingWindowHeight, MAX(heightToScreenBottom, minimumWindowHeight + EZTitlebarHeight_28));
     }

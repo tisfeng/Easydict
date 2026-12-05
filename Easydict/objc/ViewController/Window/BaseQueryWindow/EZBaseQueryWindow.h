@@ -18,7 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) EZTitlebar *titleBar;
 @property (nonatomic, assign, getter=isPin) BOOL pin;
 
-/// Last automatic top-left position while nonstreaming results may move this window up.
+/// Last automatic top-left position while result growth may still move this window up.
 @property (nullable, nonatomic, strong) NSValue *resultGrowthAnchor;
 
 @property (nonatomic, strong) EZBaseQueryViewController *queryViewController;

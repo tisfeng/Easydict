@@ -413,23 +413,16 @@ static EZWindowManager *_instance;
         NSScreen *targetScreen = isMousePositionedSelection ? [EZCoordinateUtils screenOfMousePosition] : nil;
         // Reset tableView and window height first, avoid being affected by previous window height.
         [queryViewController resetTableView:^{
-            CGPoint topLeft = point;
-            BOOL allowsResultGrowthToMoveWindow = NO;
             if (targetScreen) {
                 [EZLayoutManager.shared updateScreen:targetScreen];
                 self.screenVisibleFrame = targetScreen.visibleFrame;
                 updateQueryText();
-                BOOL expectsIncrementalResults = autoQuery && [queryViewController expectsAutomaticIncrementalResults];
-                if (expectsIncrementalResults) {
-                    topLeft.y = [self topForStreamingWindow:window requestedTop:point.y visibleFrame:self.screenVisibleFrame];
-                }
-                allowsResultGrowthToMoveWindow = !expectsIncrementalResults;
             } else {
                 [queryViewController updateActionType:self.actionType];
             }
             // Convert the top-left placement using the actual height after resetting the results.
-            CGPoint newPoint = CGPointMake(topLeft.x, topLeft.y - window.height);
-            [self showFloatingWindow:window atPoint:newPoint allowsResultGrowthToMoveWindow:allowsResultGrowthToMoveWindow];
+            CGPoint newPoint = CGPointMake(point.x, point.y - window.height);
+            [self showFloatingWindow:window atPoint:newPoint allowsResultGrowthToMoveWindow:isMousePositionedSelection];
             if (!targetScreen) {
                 updateQueryText();
             }
@@ -502,17 +495,6 @@ static EZWindowManager *_instance;
     EZBaseQueryViewController *viewController = [self backgroundQueryViewController];
     viewController.inputText = text;
     [viewController detectQueryText:completion];
-}
-
-/// Leave up to half the visible display below the window for incremental results.
-- (CGFloat)topForStreamingWindow:(EZBaseQueryWindow *)window
-                    requestedTop:(CGFloat)requestedTop
-                    visibleFrame:(NSRect)visibleFrame {
-    CGFloat visibleHeight = NSHeight(visibleFrame);
-    CGFloat maxWindowHeight = MIN(visibleHeight, [EZLayoutManager.shared maximumWindowSize:window.windowType].height);
-    CGFloat initialContentHeight = [window.queryViewController preferredContentWindowHeight];
-    CGFloat placementHeight = MIN(maxWindowHeight, MAX(initialContentHeight, visibleHeight / 2));
-    return MIN(NSMaxY(visibleFrame), MAX(requestedTop, NSMinY(visibleFrame) + placementHeight));
 }
 
 - (void)showFloatingWindow:(EZBaseQueryWindow *)window

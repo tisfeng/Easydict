@@ -98,6 +98,9 @@
 
 - (void)updateWindowLevel:(BOOL)pin {
     _pin = pin;
+    if (pin) {
+        self.resultGrowthAnchor = nil;
+    }
 
     // !!!: Do not use kCGMaximumWindowLevel, otherwise it will obscure the tooltip.
     NSWindowLevel level = pin ? kCGUtilityWindowLevel : kCGNormalWindowLevel;

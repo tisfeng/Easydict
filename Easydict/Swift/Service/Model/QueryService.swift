@@ -87,7 +87,22 @@ open class QueryService: NSObject {
     }
 
     open var enabledAutoQuery: Bool {
-        get { allowsAutomaticQuery(sourceLanguage: queryModel.queryFromLanguage) }
+        get {
+            if serviceUsageStatus() == .alwaysOff {
+                return false
+            }
+
+            if MyConfiguration.shared.intelligentQueryModeForWindowType(windowType) {
+                let queryType = queryModel.queryText.queryType(
+                    withLanguage: queryModel.queryFromLanguage,
+                    maxWordCount: 1
+                )
+
+                return intelligentQueryTextType().contains(queryType)
+            }
+
+            return true
+        }
         set { storedEnabledAutoQuery = newValue }
     }
 
@@ -530,16 +545,6 @@ open class QueryService: NSObject {
     /// Synchronizes generation checks and result changes, including terminal errors.
     /// A main-thread completion may synchronously reset the service for another query.
     let updateResultLock = NSRecursiveLock()
-
-    /// Apply the automatic-query rules using a known or locally estimated source language.
-    @objc(allowsAutomaticQueryWithSourceLanguage:)
-    func allowsAutomaticQuery(sourceLanguage: Language) -> Bool {
-        guard serviceUsageStatus() != .alwaysOff else { return false }
-        guard MyConfiguration.shared.intelligentQueryModeForWindowType(windowType) else { return true }
-
-        let queryType = queryModel.queryText.queryType(withLanguage: sourceLanguage, maxWordCount: 1)
-        return intelligentQueryTextType().contains(queryType)
-    }
 
     // MARK: Private
 
