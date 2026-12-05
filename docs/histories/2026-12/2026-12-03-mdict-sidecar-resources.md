@@ -1,7 +1,7 @@
 ## 2026-12-03 | 任务：MDict 词条外置 CSS/JS 回退读取 MDX 同目录
 
 **Links:** [#1424](https://github.com/tisfeng/Easydict/issues/1424)、
-[计划](../exec-plans/completed/2026-12/2026-12-03-mdict-sidecar-resources.md)
+[计划](../../exec-plans/completed/2026-12/2026-12-03-mdict-sidecar-resources.md)
 
 ### 执行上下文
 

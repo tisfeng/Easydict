@@ -1,7 +1,7 @@
 ## 2026-12-03 | 任务：修复 COCA 词性句点单独换行
 
 **Links:** [issue](https://github.com/tisfeng/Easydict/issues/1424) ·
-[plan](../exec-plans/completed/2026-12/2026-12-03-mdict-coca-pos-width.md)
+[plan](../../exec-plans/completed/2026-12/2026-12-03-mdict-coca-pos-width.md)
 
 ### 执行上下文
 

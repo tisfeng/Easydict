@@ -1,6 +1,6 @@
 ## 2026-12-03 | 任务：对齐 MDict 正文字号与应用结果视图
 
-**Links:** [plan](../exec-plans/completed/2026-12/2026-12-03-mdict-body-font-size.md)
+**Links:** [plan](../../exec-plans/completed/2026-12/2026-12-03-mdict-body-font-size.md)
 
 ### 执行上下文
 
