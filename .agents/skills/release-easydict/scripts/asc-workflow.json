@@ -15,9 +15,6 @@
       "steps": [
         {
           "workflow": "prepare_steps"
-        },
-        {
-          "workflow": "sentry_steps"
         }
       ]
     },
@@ -29,9 +26,6 @@
         },
         {
           "workflow": "draft_steps"
-        },
-        {
-          "workflow": "sentry_steps"
         }
       ]
     },
@@ -54,19 +48,6 @@
         },
         {
           "workflow": "publish_steps"
-        },
-        {
-          "workflow": "sentry_steps"
-        }
-      ]
-    },
-    "sentry_steps": {
-      "private": true,
-      "description": "Upload archived symbols after the release transfer steps",
-      "steps": [
-        {
-          "name": "upload_sentry_symbols",
-          "run": "./.agents/skills/release-easydict/scripts/release-build.sh symbols || printf 'Sentry upload can be retried independently for %s\\n' \"$VERSION\" >&2"
         }
       ]
     },

@@ -378,14 +378,44 @@ release_command_log() {
         "$(release_log_dir)" "$RELEASE_STEP" "$(release_safe_label "$label")"
 }
 
-release_no_proxy() {
-    local direct_hosts="$1"
-    local inherited="${NO_PROXY:-${no_proxy:-}}"
+release_merge_no_proxy() {
+    local existing="$1"
+    local direct_hosts="$2"
 
-    if [[ -n "$direct_hosts" && -n "$inherited" ]]; then
-        printf '%s,%s\n' "$direct_hosts" "$inherited"
+    if [[ "$existing" == "*" ]]; then
+        printf '*\n'
+    elif [[ -n "$existing" ]]; then
+        printf '%s,%s\n' "$existing" "$direct_hosts"
     else
-        printf '%s\n' "${direct_hosts:-$inherited}"
+        printf '%s\n' "$direct_hosts"
+    fi
+}
+
+release_run_with_direct_hosts() {
+    local direct_hosts="$1"
+    shift
+    local -a env_args=()
+
+    if [[ -n "$direct_hosts" ]]; then
+        if [[ -z "${NO_PROXY+x}" && -z "${no_proxy+x}" ]]; then
+            env_args+=(
+                "NO_PROXY=$direct_hosts"
+                "no_proxy=$direct_hosts"
+            )
+        else
+            if [[ -n "${NO_PROXY+x}" ]]; then
+                env_args+=("NO_PROXY=$(release_merge_no_proxy "$NO_PROXY" "$direct_hosts")")
+            fi
+            if [[ -n "${no_proxy+x}" ]]; then
+                env_args+=("no_proxy=$(release_merge_no_proxy "$no_proxy" "$direct_hosts")")
+            fi
+        fi
+    fi
+
+    if ((${#env_args[@]} > 0)); then
+        env "${env_args[@]}" "$@"
+    else
+        "$@"
     fi
 }
 
@@ -474,6 +504,16 @@ require_release_version() {
         ((10#$RELEASE_BUILD_OVERRIDE > 0)) \
             || release_fail "BUILD_NUMBER must be greater than zero"
     fi
+}
+
+validate_release_cas_setting() {
+    case "$RELEASE_ENABLE_CAS" in
+        0 | 1)
+            ;;
+        *)
+            release_fail "EASYDICT_RELEASE_ENABLE_CAS must be 0 or 1"
+            ;;
+    esac
 }
 
 release_is_replacement() {

@@ -121,8 +121,7 @@ archive_application() {
 
     require_release_worktree
     load_release_metadata
-    [[ "$RELEASE_ENABLE_CAS" == 0 || "$RELEASE_ENABLE_CAS" == 1 ]] \
-        || release_fail "EASYDICT_RELEASE_ENABLE_CAS must be 0 or 1"
+    validate_release_cas_setting
     [[ "$(git -C "$RELEASE_WORKTREE" rev-parse HEAD)" \
         == "$RELEASE_VERSION_COMMIT" ]] \
         || release_fail "release worktree moved beyond the version commit"
@@ -156,7 +155,6 @@ archive_application() {
     if [[ "$RELEASE_ENABLE_CAS" == 1 ]]; then
         archive_command+=(
             --xcodebuild-flag=COMPILATION_CACHE_ENABLE_CACHING=YES
-            --xcodebuild-flag=COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES
             --xcodebuild-flag="COMPILATION_CACHE_CAS_PATH=$RELEASE_BUILD_CACHE_DIR/CompilationCache.noindex"
             --xcodebuild-flag=COMPILATION_CACHE_LIMIT_SIZE=16G
         )
@@ -218,40 +216,6 @@ export_application() {
         || release_fail "exported app has build $exported_build"
 }
 
-upload_archived_symbols() {
-    local dsym_path="$RELEASE_ARCHIVE_PATH/dSYMs/Easydict.app.dSYM"
-    local log_path source_head source_status direct_hosts
-    local -a upload_options=()
-
-    load_release_metadata
-    require_release_file "$RELEASE_CHECKSUM_PATH"
-    require_release_dir "$dsym_path"
-    acquire_release_build_lock
-
-    if source_head="$(git -C "$RELEASE_BUILD_WORKTREE" rev-parse HEAD 2>/dev/null)" \
-        && [[ "$source_head" == "$RELEASE_VERSION_COMMIT" ]] \
-        && source_status="$(git -C "$RELEASE_BUILD_WORKTREE" status --porcelain --untracked-files=all)" \
-        && [[ -z "$source_status" ]]; then
-        upload_options+=(--include-sources)
-    else
-        release_log "archived source checkout is unavailable or changed; uploading symbols without source context"
-    fi
-
-    direct_hosts="$(release_no_proxy "${EASYDICT_SENTRY_DIRECT_HOSTS-sentry.io,.sentry.io}")"
-    log_path="$(release_command_log sentry)"
-    if (
-        cd "$RELEASE_SOURCE_ROOT"
-        umask 077
-        NO_PROXY="$direct_hosts" no_proxy="$direct_hosts" \
-            bash "$SCRIPT_DIR/upload-dsym.sh" "$dsym_path" ${upload_options[@]+"${upload_options[@]}"} \
-            >"$log_path" 2>&1
-    ); then
-        release_log "Sentry symbols uploaded (details: $log_path)"
-    else
-        release_fail "Sentry symbol upload failed (details: $log_path); retry via VERSION=$RELEASE_VERSION release-build.sh symbols"
-    fi
-}
-
 main() {
     local action="${1:-}"
 
@@ -270,12 +234,8 @@ main() {
             release_set_step "export_application"
             export_application
             ;;
-        symbols)
-            release_set_step "upload_sentry_symbols"
-            upload_archived_symbols
-            ;;
         *)
-            release_fail "usage: release-build.sh version|archive|export|symbols"
+            release_fail "usage: release-build.sh version|archive|export"
             ;;
     esac
 }

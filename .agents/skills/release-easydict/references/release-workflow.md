@@ -44,7 +44,7 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
    “替换 Draft”。现有 Release 必须是 GitHub 最新条目、保持同一 channel 的 Draft、
    匹配本地和远程 Tag identity 以及本地发布状态，并且不在公开 appcast 中。
 4. Draft 直接使用冻结的 changelog，并在创建后重新获取正文做一致性验证。GitHub Release
-   标题必须恰好等于版本号，例如 `2.24.0`；不在 Release 标题中附加重点功能。复用旧
+   标题必须恰好等于版本号，例如 `2.24.0`；不在 Release 标题中附加重点变化。复用旧
    Draft 时，可用标题 helper 先预览将标题归一为版本号的更新，再用 `--execute` 执行；
    helper 不编辑正文。
 5. `draft` 报告经过验证的 Draft、changelog 路径和正文哈希后停止。
@@ -58,8 +58,8 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
    通知，保存报告并清理归档。待补决策或中断时用同一 run ID 恢复。
 
 归档复用长期发布缓存。依赖预热、Release CAS 和归档回退见
-[发布维护指南](../../../../docs/releases/easydict.md#状态日志与恢复)。Sparkle 文件签名和 Sentry 补传的
-配置与顺序见[发布前准备](../../../../docs/releases/easydict.md#发布前准备)。
+[发布维护指南](../../../../docs/releases/easydict.md#状态日志与恢复)。Sparkle 文件签名与公证上传配置见
+[发布前准备](../../../../docs/releases/easydict.md#发布前准备)。
 
 ## 未发布 Draft 的说明修订
 

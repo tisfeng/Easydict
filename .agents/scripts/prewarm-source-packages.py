@@ -226,7 +226,8 @@ def _clone_and_publish(seed: Path, derived_data: Path, destination: Path, pins, 
 
 
 def prewarm(derived_data, agent_root, lockfile, locked_peer_root=None):
-    destination = derived_data / "SourcePackages"
+    derived_resolved = derived_data.resolve()
+    destination = derived_resolved / "SourcePackages"
     if os.path.lexists(destination):
         return
     try:
@@ -261,17 +262,27 @@ def prewarm(derived_data, agent_root, lockfile, locked_peer_root=None):
 
     # The release caller holds its build lock across all peer fingerprints.
     release_seeds = []
-    if locked_peer_root is not None and locked_peer_root.is_dir():
+    if (
+        locked_peer_root is not None
+        and not locked_peer_root.is_symlink()
+        and locked_peer_root.is_dir()
+    ):
+        locked_resolved = locked_peer_root.resolve()
         release_seeds = sorted(
             peer / "SourcePackages"
             for peer in locked_peer_root.iterdir()
-            if peer.is_dir() and not peer.is_symlink()
+            if peer.is_dir()
+            and not peer.is_symlink()
+            and not peer.name.startswith(".")
+            and peer.resolve().parent == locked_resolved
         )
     for seed in release_seeds + sorted(agent_root.parent.glob("Easydict-*/SourcePackages")):
-        if seed == destination or seed.parent == agent_root or seed.is_symlink() or not seed.is_dir():
+        if seed.parent == agent_root or seed.is_symlink() or not seed.is_dir():
             continue
         try:
-            if _clone_and_publish(seed, derived_data, destination, pins, libc):
+            if seed.resolve() == destination:
+                continue
+            if _clone_and_publish(seed, derived_resolved, destination, pins, libc):
                 return
         except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
             if os.path.lexists(destination):
@@ -532,6 +543,12 @@ def prune_derived_data(
 
 
 if __name__ == "__main__":
+    if not (3 <= len(sys.argv[1:]) <= 4):
+        print(
+            "Usage: prewarm-source-packages.py <derived_data> <agent_root> <lockfile> [locked_peer_root]",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     derived_data, agent_root, lockfile, *locked_peer_roots = map(Path, sys.argv[1:])
     derived_data.mkdir(parents=True, exist_ok=True)
     with checkout_lock(derived_data):

@@ -214,17 +214,12 @@ App 和 DMG 公证依次执行。ASC 的 S3 上传默认对 `notary-submissions-
 直连，并保留原进程的代理排除列表。通过 `EASYDICT_NOTARY_DIRECT_HOST` 可指定其他主机，设为空字符串时
 沿用原网络路径。上传超时默认 `15m`，可通过 `ASC_UPLOAD_TIMEOUT` 覆盖。Apple 审核完成的等待时限仍为 `1h`。
 
-发布归档会推迟 Sentry 符号上传。`prepare` 在本地验证通过后上传，`draft` 在 GitHub 草稿及
-附件验证后上传，底层 `release` 在公开发布验证后上传。符号失败会记录日志，保留已验证的产物状态。
-Sentry 默认为 `sentry.io` 及子域直连，可用 `EASYDICT_SENTRY_DIRECT_HOSTS` 覆盖，设为空字符串时沿用原网络路径。
-有归档及产物校验和时，可独立重试：
-
-```bash
-VERSION=<version> ./.agents/skills/release-easydict/scripts/release-build.sh symbols
-```
-
-重试使用该版本归档中的 dSYM，稳定版另加 `CHANNEL=stable`。归档用的构建工作树仍在对应提交且
-干净时，上传一并附带源码上下文。
+Release 构建阶段的 Sentry 调试符号上传由 Xcode `Upload Debug Symbols to Sentry` Build Phase
+独立执行，不作为 `release-easydict` 工作流阶段。该脚本在非 Release 配置、`EASYDICT_SKIP_SENTRY_UPLOAD=YES`
+（本地基准测试可用）、缺少 `sentry-cli` 或未配置 Sentry 凭据时跳过并返回 `0`。实际上传时默认对
+`sentry.io` 及子域直连并保留原代理排除列表，可用 `EASYDICT_SENTRY_DIRECT_HOSTS` 覆盖，设为空字符串时
+沿用原网络路径。上传失败保持非阻塞告警；若需手动补传，可在本地清理前用 `sentry-cli debug-files upload`
+上传该版本归档中的 dSYM。
 
 ### GitHub CLI 与 Git 远程
 
@@ -366,7 +361,7 @@ Archive 失败时，只清理当前 fingerprint 并自动回退一次 clean Arch
 
 Release 默认启用 CAS，缓存位于长期发布缓存下的 `CompilationCache.noindex`，上限 `16G`。
 使用 `EASYDICT_RELEASE_ENABLE_CAS=0` 可关闭。缓存开关区分 DerivedData fingerprint，归档日志记录
-`CompilationCacheMetrics`。编译保留实际源码路径，供归档后的符号上传读取源码上下文。
+`CompilationCacheMetrics`。编译保留实际源码路径，供 Xcode 归档阶段的 Sentry 符号上传读取源码上下文。
 
 ## 完整 workflow 检查点
 
@@ -389,7 +384,6 @@ Release 默认启用 CAS，缓存位于长期发布缓存下的 `CompilationCach
 13. 对 beta 发布，把上一 GitHub prerelease 提升为 stable。
 14. 验证两代 Release、远程引用、资产和公开 Sparkle feed 的完整目标条目，再删除临时分支
     和 worktree。
-15. 尝试上传归档中的 Sentry 调试符号，保留独立补传日志。
 
 公开 feed 只在 GitHub Release 发布后更新，因此不会提前宣传不可下载的产物。此前失败会留下
 可检查的 Draft 和本地状态，而不是发布一半的 feed。
@@ -409,8 +403,7 @@ Release 默认启用 CAS，缓存位于长期发布缓存下的 `CompilationCach
 - `scripts/release-branch-sync.sh`：发布源 worktree、Draft 临时分支和 Tag 同步。
 - `scripts/release-publish-git.sh`：Publish 合并预检、本地 `dev` 更新、lease 推送和清理。
 - `scripts/release-redraft.sh` / `scripts/release-redraft-git.sh`：同版本 Draft 的安全替换。
-- `scripts/release-build.sh`：版本更新、归档、导出、build cache 管理和归档符号补传。
-- `scripts/upload-dsym.sh`：Xcode 与发布流程共用的 Sentry 符号上传。
+- `scripts/release-build.sh`：版本更新、归档、导出和 build cache 管理。
 - `scripts/release-package.sh`：公证、ZIP、DMG 和校验和。
 - `scripts/release-appcast.sh` / `scripts/release-appcast.py`：Sparkle 生成和严格校验。
 - `scripts/release_notes.py`：changelog 校验、快照、确定性渲染和正文比对。
