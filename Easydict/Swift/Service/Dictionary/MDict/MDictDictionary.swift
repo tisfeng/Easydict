@@ -25,6 +25,28 @@ private let otherDataURIBytesPerLookup = 512 * 1024
 /// Moving it into `other` shrank the ceiling to 512 KB and silently dropped fonts
 /// that previously inlined, leaving a raw URL that the page cannot load.
 private let fontDataURIBytesPerLookup = 1536 * 1024
+
+/// Extensions a sidecar file may declare before its bytes are read from disk.
+///
+/// The MDX directory is user-controlled: a dictionary imported from Downloads sits
+/// next to whatever else that folder holds. Resolving `url(secret.txt)` would embed
+/// those bytes as a data URI, and an entry that ships an inline script can read the
+/// embedded payload back out and navigate to an attacker URL, so an unrestricted
+/// sidecar read turns "import a dictionary" into "grant read access to the whole
+/// folder". Only asset types a dictionary legitimately needs are listed, matching
+/// the allowlist `AppleDictionary` already applies.
+private let allowedSidecarExtensions: Set<String> = [
+    // Images
+    "apng", "avif", "bmp", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp",
+    // Audio
+    "aac", "m4a", "mp3", "oga", "ogg", "wav",
+    // Video
+    "m4v", "mov", "mp4", "ogv", "webm",
+    // Fonts
+    "otf", "ttf", "woff", "woff2",
+    // Stylesheets and scripts
+    "css", "js",
+]
 private let maxMDictResolvedDataURICountPerLookup = 96
 private let maxMDictCachedCSSBytes = 4 * 1024 * 1024
 private let maxMDictCachedCSSEntryBytes = 2 * 1024 * 1024
@@ -225,14 +247,16 @@ final class MDictDictionary: @unchecked Sendable {
         return trimmed.isEmpty ? "" : " \(trimmed)"
     }
 
-    /// Expresses the directory holding `file` relative to `root`, or `nil` when the
-    /// directory is the root itself (the common case needs no adjustment).
-    private static func directoryPath(of file: URL, relativeTo root: URL) -> String? {
-        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
-        let parent = file.deletingLastPathComponent().standardizedFileURL
-        guard parent.path.hasPrefix(rootPath + "/") else { return nil }
-        let relative = String(parent.path.dropFirst(rootPath.count + 1))
-        return relative.isEmpty ? nil : relative
+    /// Returns the directory portion of a resource key, or `nil` when the key has
+    /// none (a sibling of the MDX, the common case).
+    private static func directoryPath(ofKey key: String) -> String? {
+        let relativePath = (key.removingPercentEncoding ?? key)
+            .components(separatedBy: CharacterSet(charactersIn: "?#"))
+            .first?
+            .replacingOccurrences(of: "\\", with: "/") ?? key
+        let directory = (relativePath as NSString).deletingLastPathComponent
+        guard !directory.isEmpty, directory != ".", !directory.hasPrefix("/") else { return nil }
+        return directory
     }
 
     private func loadedMDDReaders() -> [MDictReader] {
@@ -443,10 +467,39 @@ final class MDictDictionary: @unchecked Sendable {
     /// and a CSP that only permits `data:` and `blob:`, so a resource that stays a
     /// relative URL cannot load at all.
     private func resourceData(for key: String, relativeTo baseDirectory: String? = nil) -> Data? {
-        if let data = try? lookupResource(key), !data.isEmpty {
-            return data
+        resourceBytes(for: key, relativeTo: baseDirectory)?.data
+    }
+
+    /// Returns the bytes for `key` together with where they came from.
+    ///
+    /// The origin is not derivable by asking whether a same-named sidecar exists: an
+    /// archive record can shadow a sibling file, and a caller that guessed "sidecar"
+    /// from the file's presence would suppress the base-name fallback for content that
+    /// actually came from the MDD.
+    private func resourceBytes(
+        for key: String,
+        relativeTo baseDirectory: String? = nil
+    )
+        -> (data: Data, fromSidecar: Bool)? {
+        // A stylesheet in `css/` that references `url(icon.png)` means `\css\icon.png`
+        // inside the MDD, not the root `\icon.png`. The directory therefore has to
+        // qualify the archive lookup as well; resolving only the sidecar fallback
+        // against it would miss every packed asset in a subdirectory.
+        // Try the directory-qualified key first, then the bare one: archives in the
+        // wild store a subdirectory stylesheet's assets either as `\css\icon.png` or
+        // flattened to `\icon.png`, and both packagings are common.
+        var archiveKeys = [key]
+        if let baseDirectory, !baseDirectory.isEmpty {
+            // MDD entries are Windows-style paths, so qualify with a backslash.
+            archiveKeys.insert(baseDirectory + "\\" + key, at: 0)
         }
-        return sidecarResource(for: key, relativeTo: baseDirectory)
+        for archiveKey in archiveKeys {
+            if let data = try? lookupResource(archiveKey), !data.isEmpty {
+                return (data, false)
+            }
+        }
+        guard let data = sidecarResource(for: key, relativeTo: baseDirectory) else { return nil }
+        return (data, true)
     }
 
     /// Reads a sidecar file referenced by an entry from the MDX directory.
@@ -466,13 +519,22 @@ final class MDictDictionary: @unchecked Sendable {
     }
 
     /// Resolves a resource key to a file inside the MDX directory, or `nil` when the
-    /// key would escape it.
+    /// key would escape it or names a file type a dictionary has no use for.
+    ///
+    /// Two separate limits apply. The path must stay inside the MDX directory so a
+    /// reference cannot reach the rest of the disk, and the extension must be a known
+    /// asset type so it cannot reach the rest of the containing folder either. The
+    /// second limit matters because the folder is user-controlled: an untrusted MDX
+    /// downloaded into Downloads sits beside unrelated files, and embedding one as a
+    /// data URI would hand its bytes to the entry's own script.
     private func sidecarURL(for key: String, relativeTo baseDirectory: String? = nil) -> URL? {
         let decoded = (key.removingPercentEncoding ?? key)
             .components(separatedBy: CharacterSet(charactersIn: "?#"))
             .first ?? key
         let relativePath = decoded.replacingOccurrences(of: "\\", with: "/")
         guard !relativePath.isEmpty, !relativePath.hasPrefix("/") else { return nil }
+        let pathExtension = URL(fileURLWithPath: relativePath).pathExtension.lowercased()
+        guard allowedSidecarExtensions.contains(pathExtension) else { return nil }
 
         let directory = mdxURL.deletingLastPathComponent().resolvingSymlinksInPath()
         // A path in a subdirectory stylesheet is relative to that subdirectory; the
@@ -504,28 +566,36 @@ final class MDictDictionary: @unchecked Sendable {
             }
             return cached
         }
+        // The directory belongs to the reference, not to where the bytes came from: a
+        // stylesheet at `css/theme.css` resolves `url(icon.png)` against `css/`
+        // whether the archive or a sidecar supplied the file. Deriving it from the key
+        // keeps both sources consistent; probing the sidecar would leave an
+        // MDD-provided stylesheet without a directory and miss its sibling assets.
+        let baseDirectory = Self.directoryPath(ofKey: key)
+
         guard !missingResourceKeys.contains(cacheKey),
-              let data = resourceData(for: key),
-              let css = Self.decodeResourceText(data, preferredEncoding: mdxReader.header.encoding)
+              // The stylesheet's own key is already MDX-relative (`css/theme.css`), so
+              // it must be resolved without the directory that key implies; passing it
+              // would look for `css/css/theme.css`. The directory applies only to the
+              // `url(...)` targets inside the stylesheet.
+              let resource = resourceBytes(for: key),
+              let css = Self.decodeResourceText(
+                  resource.data,
+                  preferredEncoding: mdxReader.header.encoding
+              )
         else {
             markMissingResource(cacheKey)
             return nil
         }
 
-        // The sidecar resolution above already happened inside `resourceData`, so ask
-        // the same guarded helper whether this key maps to a file next to the MDX.
-        // `lookupResource` wins when both exist, matching `resourceData`.
-        let sidecarURL = (try? lookupResource(key)).flatMap { $0.isEmpty ? nil : $0 } == nil
-            ? sidecarURL(for: key)
-            : nil
-        let baseDirectory = sidecarURL.flatMap {
-            Self.directoryPath(of: $0, relativeTo: mdxURL.deletingLastPathComponent())
-        }
+        // Only a stylesheet that really came from disk suppresses the base-name
+        // fallback for this lookup; an MDD record with the same key must not.
+        let sidecarPath = resource.fromSidecar ? sidecarURL(for: key)?.path : nil
 
         let budgetMissCount = dataURIBudgetMissCount
         let resolvedCSS = replaceCSSResources(in: css, baseDirectory: baseDirectory)
         if budgetMissCount == dataURIBudgetMissCount {
-            cacheStylesheet(resolvedCSS, for: cacheKey, sidecarPath: sidecarURL?.path)
+            cacheStylesheet(resolvedCSS, for: cacheKey, sidecarPath: sidecarPath)
         }
         return resolvedCSS
     }
