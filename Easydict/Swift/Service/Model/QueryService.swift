@@ -118,6 +118,9 @@ open class QueryService: NSObject {
         set { storedAudioPlayer = newValue }
     }
 
+    /// Whether a text query can publish incremental results with the current service configuration.
+    open var deliversIncrementalTextResults: Bool { isStream() }
+
     // MARK: - MJExtension
 
     /// Avoid MJExtension retain cycle.
