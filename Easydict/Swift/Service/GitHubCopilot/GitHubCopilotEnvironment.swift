@@ -5,6 +5,7 @@
 //  Created by tisfeng on 2026/09/26.
 //
 
+import Darwin
 import Foundation
 
 /// Restores the CLI launch context that Finder and Xcode do not inherit from the user's shell.
@@ -16,14 +17,9 @@ enum GitHubCopilotEnvironment {
     static func resolve() -> [String: String] {
         var environment = ProcessInfo.processInfo.environment
         let shellEnvironment = loginShellEnvironment()
-        var paths: [String] = []
-        for path in [environment["PATH"], shellEnvironment?["PATH"]].compactMap({ $0 }) {
-            for entry in path.split(separator: ":").map(String.init) where !paths.contains(entry) {
-                paths.append(entry)
-            }
-        }
-        if !paths.isEmpty {
-            environment["PATH"] = paths.joined(separator: ":")
+        let merged = CLIEnvironment.mergePathEntries(environment["PATH"], shellEnvironment?["PATH"])
+        if !merged.isEmpty {
+            environment["PATH"] = merged
         }
         for key in shellKeys where key != "PATH" && environment[key] == nil {
             if let value = shellEnvironment?[key], !value.isEmpty {
@@ -32,6 +28,43 @@ enum GitHubCopilotEnvironment {
         }
         environment.removeValue(forKey: "COPILOT_ALLOW_ALL")
         return environment
+    }
+
+    /// Inspect the same binary, directory and environment that will run the request. CLI 1.0.103
+    /// retired the remote-control switch; history sync has its own independently named option.
+    static func isolationArguments(
+        binary: String,
+        workingDirectory: URL,
+        environment: [String: String]
+    ) throws
+        -> [String] {
+        // CLI help starts the runtime on older installations. Reuse it until the executable changes.
+        let executable = URL(fileURLWithPath: binary).resolvingSymlinksInPath()
+        let metadata = try? executable.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        if let modified = metadata?.contentModificationDate, let size = metadata?.fileSize,
+           let cached = lock.withLock({ cachedIsolation }),
+           cached.executable == executable, cached.modified == modified, cached.size == size {
+            return cached.arguments
+        }
+
+        let help = try readHelp(binary: binary, workingDirectory: workingDirectory, environment: environment)
+        let arguments = isolationArguments(help: help)
+        if let modified = metadata?.contentModificationDate, let size = metadata?.fileSize {
+            lock.withLock { cachedIsolation = (executable, modified, size, arguments) }
+        }
+        return arguments
+    }
+
+    static func isolationArguments(help: String) -> [String] {
+        let options = help.split(whereSeparator: \.isNewline).compactMap {
+            $0.split(whereSeparator: { $0.isWhitespace || $0 == "[" || $0 == "=" }).first
+        }
+        var arguments = ["--no-auto-update", "--no-custom-instructions", "--disable-builtin-mcps"]
+        if options.contains("--no-remote") {
+            arguments.append("--no-remote")
+        }
+        arguments.append(options.contains("--sync-session") ? "--sync-session=off" : "--no-remote-export")
+        return arguments
     }
 
     /// Copies only account identifiers into the disposable home. The CLI uses them to look up
@@ -95,7 +128,44 @@ enum GitHubCopilotEnvironment {
     private static let beginMarker = "__EZ_COPILOT_ENV_BEGIN__"
     private static let endMarker = "__EZ_COPILOT_ENV_END__"
     private static let lock = NSLock()
+    private static var cachedIsolation: (executable: URL, modified: Date, size: Int, arguments: [String])?
     private static var cachedShellEnvironment: [String: String]?
+
+    /// Some CLI releases keep running after printing help. A file in the disposable sandbox
+    /// lets us wait for process termination without blocking on pipe capacity or EOF.
+    private static func readHelp(
+        binary: String,
+        workingDirectory: URL,
+        environment: [String: String]
+    ) throws
+        -> String {
+        let capture = workingDirectory.deletingLastPathComponent().appendingPathComponent("cli-help.txt")
+        try Data().write(to: capture, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: capture) }
+        let output = try FileHandle(forWritingTo: capture)
+        defer { try? output.close() }
+
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: binary)
+        probe.arguments = ["--no-auto-update", "--help"]
+        probe.currentDirectoryURL = workingDirectory
+        probe.environment = environment
+        probe.standardInput = FileHandle.nullDevice
+        probe.standardOutput = output
+        probe.standardError = output
+        let exited = DispatchSemaphore(value: 0)
+        probe.terminationHandler = { _ in exited.signal() }
+        try probe.run()
+        guard exited.wait(timeout: .now() + 10) == .success else {
+            if probe.isRunning { kill(probe.processIdentifier, SIGKILL) }
+            throw URLError(.timedOut)
+        }
+        let help = try String(contentsOf: capture, encoding: .utf8)
+        guard probe.terminationStatus == 0 else {
+            throw parseGitHubCopilotError(fromStdout: "", stderr: help)
+        }
+        return help
+    }
 
     /// Match Codex's shell recovery without importing unrelated Codex credentials.
     /// Shell output is kept in memory and never logged because it may contain tokens.

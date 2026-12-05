@@ -6,10 +6,9 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+@testable import Easydict
 import Foundation
 import Testing
-
-@testable import Easydict
 
 /// Tests the task lifecycle that bridges Easydict cancellation to the stream consumer.
 @Suite("OpenAI Stream Task Control", .tags(.unit))

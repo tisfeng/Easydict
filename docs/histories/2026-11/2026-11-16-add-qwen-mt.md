@@ -65,6 +65,11 @@ Qwen-MT 的翻译参数和消息契约不同于通用聊天服务。独立服务
 - 2026-11-24 合并验证：Debug arm64 构建成功，`Default` 计划的 Qwen-MT、OCR
   路由、顺序解码、完整响应、OCR 流及 OpenAI 请求控制共 31 项测试通过。
   复核确认合并结果完整保留两边的代码差异。本轮未重复真实接口或界面验收。
+- 2026-12-05 合入上游 `dev`（`1ef4f54d`）时，按上游顺序补齐 Qwen-MT 的 Xcode
+  源码和测试引用。工程对象复核确认引用唯一、target 正确，上游对象完整保留。
+  Debug arm64 构建和 `Default` 计划的 `QwenMTServiceTests` 4 项通过。
+  定向测试使用命令行临时 ad hoc 签名和 `CODE_SIGN_ENTITLEMENTS=`，SwiftFormat
+  调整了测试文件的导入顺序。
 
 ### 受影响文件
 

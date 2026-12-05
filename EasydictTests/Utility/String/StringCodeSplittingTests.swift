@@ -6,9 +6,8 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
-import Testing
-
 @testable import Easydict
+import Testing
 
 /// Tests for String code text splitting extensions
 @Suite("String Code Splitting", .tags(.utilities, .unit))

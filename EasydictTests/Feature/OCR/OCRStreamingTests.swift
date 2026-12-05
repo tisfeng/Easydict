@@ -7,10 +7,9 @@
 
 import AppKit
 import Defaults
+@testable import Easydict
 import ObjectiveC
 import Testing
-
-@testable import Easydict
 
 // MARK: - OCRStreamingTests
 

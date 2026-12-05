@@ -5,9 +5,8 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
-import Testing
-
 @testable import Easydict
+import Testing
 
 /// Checks routing decisions without sending a request or installing test credentials.
 @Suite("Combined OCR service identity", .tags(.unit))

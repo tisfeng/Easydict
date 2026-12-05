@@ -9,9 +9,8 @@
 import AppKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
-import Testing
-
 @testable import Easydict
+import Testing
 
 // MARK: - OCRQRCodeTests
 

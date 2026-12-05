@@ -6,10 +6,9 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+@testable import Easydict
 import Testing
 import Translation
-
-@testable import Easydict
 
 /// Tests for Apple translation and language services
 @Suite("Apple Services", .tags(.apple, .integration))

@@ -6,10 +6,9 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+@testable import Easydict
 import RegexBuilder
 import Testing
-
-@testable import Easydict
 
 /// Tests for utility functions and helper methods
 @Suite("Utility Functions", .tags(.utilities, .unit))

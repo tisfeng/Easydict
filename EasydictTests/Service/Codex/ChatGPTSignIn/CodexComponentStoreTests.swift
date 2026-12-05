@@ -547,10 +547,7 @@ private final class ComponentFixture {
     // MARK: Private
 
     private func runtimeCatalogURL() -> URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("scripts/codex-runtime/0.134.0/translation-models.json")
+        try! CodexRuntimeDescriptor.load(release: .legacy).catalogURL
     }
 }
 

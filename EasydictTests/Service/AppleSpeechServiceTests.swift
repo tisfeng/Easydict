@@ -6,9 +6,8 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
-import Testing
-
 @testable import Easydict
+import Testing
 
 /// Unit tests for Apple speech voice selection heuristics.
 @Suite("Apple Speech Service", .tags(.apple, .unit))

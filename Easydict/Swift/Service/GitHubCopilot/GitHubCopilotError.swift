@@ -15,7 +15,7 @@ import Foundation
 /// - **quotaExceeded** — CLI reported a rate-limit or premium-request quota condition.
 /// - **unexpectedToolUse** — the CLI reported a tool request even though translation
 ///   runs with the tool surface fully removed; the result is discarded rather than shown.
-/// - **cliError** — any other non-zero exit, including an unusable `--model` value;
+/// - **cliError** — any other non-zero exit, including startup argument errors;
 ///   the raw CLI message is preserved for display.
 enum GitHubCopilotError: Error, LocalizedError, Equatable {
     /// The `copilot` binary was not found in any known location.
@@ -29,6 +29,8 @@ enum GitHubCopilotError: Error, LocalizedError, Equatable {
     case unexpectedToolUse
     /// The CLI model catalog could not be retrieved or used within the time limit.
     case catalogUnavailable
+    /// The selected model or reasoning effort was rejected.
+    case modelUnavailable(message: String)
     /// The CLI exited with a non-zero code for an unrecognised reason,
     /// including process failures and unexpected termination.
     case cliError(message: String)
@@ -51,8 +53,10 @@ enum GitHubCopilotError: Error, LocalizedError, Equatable {
             return String(localized: "service.github_copilot.unexpected_tool_use")
         case .catalogUnavailable:
             return String(localized: "service.github_copilot.catalog.unavailable")
+        case let .modelUnavailable(message):
+            return String(format: String(localized: "service.github_copilot.model_unavailable %@"), message)
         case let .cliError(message):
-            return String(format: String(localized: "service.github_copilot.cli_error %@"), message)
+            return message
         }
     }
 }

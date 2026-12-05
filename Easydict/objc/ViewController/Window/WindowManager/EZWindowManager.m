@@ -118,11 +118,10 @@ static EZWindowManager *_instance;
 
         safePoint = [self getSafePointForPopButtonWindow:safePoint];
 
-        [self.popButtonWindow setFrameOrigin:safePoint];
-
-        [self.popButtonWindow orderFrontRegardless];
         // Set a high level to make sure it's always on top of other windows, such as PopClip.
         self.popButtonWindow.level = kCGScreenSaverWindowLevel;
+        [self.popButtonWindow setFrameOrigin:safePoint];
+        [self.popButtonWindow orderFrontRegardless];
     }];
 
     [self updatePopButtonQueryAction];
@@ -140,7 +139,7 @@ static EZWindowManager *_instance;
 
     [self.eventMonitor setDismissPopButtonBlock:^{
         mm_strongify(self);
-        [self.popButtonWindow close];
+        [self.popButtonWindow orderOut:nil];
     }];
 
     [self.eventMonitor setDismissAllNotPinndFloatingWindowBlock:^{
@@ -192,9 +191,9 @@ static EZWindowManager *_instance;
 }
 
 - (void)popButtonWindowClicked {
-    // Close pop button window first, and show floating window.
+    // Hide pop button window first, and show floating window.
     [self.eventMonitor consumePopButtonActivation];
-    [self.popButtonWindow close];
+    [self.popButtonWindow orderOut:nil];
     
     EZWindowType windowType = MyConfiguration.shared.mouseSelectTranslateWindowType;
     self.actionType = EZActionTypeAutoSelectQuery;
@@ -485,8 +484,11 @@ static EZWindowManager *_instance;
 - (void)showFloatingWindow:(EZBaseQueryWindow *)window atPoint:(CGPoint)point {
     //    MMLogInfo(@"show floating window: %@, %@", window, @(point));
 
-    // Close pop button window when showing floating window.
-    [EZPopButtonWindow.shared close];
+    // Hide pop button window when showing floating window.
+    if (self->_popButtonWindow.isVisible) {
+        [self.eventMonitor consumePopButtonActivation];
+        [self->_popButtonWindow orderOut:nil];
+    }
     
     [self saveFrontmostApplication];
 

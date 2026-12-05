@@ -5,10 +5,9 @@
 //  Created by tisfeng on 2026/10/22.
 //
 
+@testable import Easydict
 import Foundation
 import Testing
-
-@testable import Easydict
 
 // MARK: - QueryModelCancellationTests
 

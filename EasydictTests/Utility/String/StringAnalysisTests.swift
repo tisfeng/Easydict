@@ -6,10 +6,9 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+@testable import Easydict
 import NaturalLanguage
 import Testing
-
-@testable import Easydict
 
 /// Tests for String analysis extensions
 @Suite("String Analysis", .tags(.utilities, .unit))

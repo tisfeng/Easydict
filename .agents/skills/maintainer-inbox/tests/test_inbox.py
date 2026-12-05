@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Core safety and concurrency invariants for maintainer-inbox scripts/inbox.py."""
+from contextlib import redirect_stdout
+import io
+import json
+from multiprocessing import Process, Queue
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import inbox  # noqa: E402
+
+
+def make_item(number, *, state="OPEN", comments=None):
+    return {
+        "number": number,
+        "title": f"Item #{number}",
+        "body": "Body",
+        "url": f"https://github.com/tisfeng/Easydict/issues/{number}",
+        "state": state,
+        "stateReason": None,
+        "author": {"login": "alice"},
+        "createdAt": "2026-12-01T00:00:00Z",
+        "updatedAt": "2026-12-04T00:00:00Z",
+        "labels": [],
+        "comments": comments or [],
+        "kind": "issue",
+    }
+
+
+def _concurrent_reserve_worker(root_str, caller, numbers, topic, queue):
+    inbox.ROOT = Path(root_str)
+    payload = {"op": "reserve", "caller": caller, "numbers": numbers, "topic": topic}
+    buf, orig_stdin = io.StringIO(), sys.stdin
+    try:
+        sys.stdin = io.StringIO(json.dumps(payload))
+        with patch.object(sys, "argv", ["inbox.py", "chat"]), redirect_stdout(buf):
+            inbox.main()
+        queue.put(("ok", json.loads(buf.getvalue())))
+    except Exception as exc:  # pragma: no cover
+        queue.put(("err", repr(exc)))
+    finally:
+        sys.stdin = orig_stdin
+
+
+class InboxCoreInvariantsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmpdir.name)
+        self.db = sqlite3.connect(":memory:")
+        self.db.execute("CREATE TABLE IF NOT EXISTS records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+
+    def tearDown(self):
+        self.db.close()
+        self.tmpdir.cleanup()
+
+    def seed(self, *items):
+        opened = []
+        for item in items:
+            num = item["number"]
+            inbox.put(self.db, num, item)
+            if item["state"] == "OPEN":
+                opened.append(num)
+        inbox.put(self.db, "open", sorted(opened))
+        inbox.put(self.db, "week", inbox.today()[:4] + inbox.date.fromisoformat(inbox.today()).strftime("%W"))
+        self.db.commit()
+
+    def test_write_safety_status_parsing_and_comment_recovery(self):
+        body_http = "HTTP/2.0 502 Bad Gateway\r\nContent-Type: text/plain\r\n\r\nHTTP/2.0 422\r\n\r\n{\"status\":422}"
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(["gh"], 1, stdout=body_http, stderr="err")):
+            with self.assertRaises(inbox.ApiError) as ctx_502:
+                inbox.api("repos/tisfeng/Easydict/issues/800/comments", {"body": "x"})
+        self.assertEqual(ctx_502.exception.status, 502)
+        self.assertFalse(inbox._is_definite_rejection(ctx_502.exception))
+
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(["gh"], 1, stdout='{"status":422}', stderr="err")):
+            with self.assertRaises(inbox.ApiError) as ctx_none:
+                inbox.api("repos/tisfeng/Easydict/issues/800/comments", {"body": "x"})
+        self.assertIsNone(ctx_none.exception.status)
+        self.assertFalse(inbox._is_definite_rejection(ctx_none.exception))
+
+        issue1, issue2 = make_item(800), make_item(801)
+        self.seed(issue1, issue2)
+        ver1, ver2 = inbox.fingerprint(issue1, True), inbox.fingerprint(issue2, True)
+        tok1 = inbox.preview(self.db, [{"number": 800, "version": ver1, "op": "comment", "value": "a"}])[0]["action"]["token"]
+        tok2 = inbox.preview(self.db, [{"number": 801, "version": ver2, "op": "comment", "value": "b"}])[0]["action"]["token"]
+
+        with patch.object(inbox, "fetch", return_value=iter([issue1])), \
+             patch.object(inbox, "api", side_effect=inbox.ApiError("Validation Failed", status=422)):
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, tok1)
+        self.assertEqual(inbox.get(self.db, tok1)["status"], "failed")
+        self.assertIsNone(inbox.get(self.db, "inflight800"))
+        retry_entry = inbox.preview(self.db, [{"number": 800, "version": ver1, "op": "comment", "value": "a"}])[0]
+        self.assertNotEqual(retry_entry["action"]["token"], tok1)
+        self.assertEqual(retry_entry["status"], "pending")
+
+        with patch.object(inbox, "fetch", return_value=iter([issue2])), \
+             patch.object(inbox, "api", side_effect=inbox.ApiError("timeout", status=None)):
+            with self.assertRaises(inbox.ApiError):
+                inbox.apply_one(self.db, tok2)
+        self.assertEqual(inbox.get(self.db, tok2)["status"], "uncertain")
+        self.assertEqual(inbox.get(self.db, "inflight801"), tok2)
+        self.assertEqual(inbox.preview(self.db, [{"number": 801, "version": ver2, "op": "comment", "value": "b"}])[0]["action"]["token"], tok2)
+
+        live2 = make_item(801, comments=[{
+            "id": "c1", "url": "https://github.com/tisfeng/Easydict/issues/801#issuecomment-1",
+            "author": {"login": "tisfeng", "__typename": "User"},
+            "body": f"b\n\n<!-- maintainer-inbox:{tok2} -->", "updatedAt": "2026-12-04T01:00:00Z",
+        }])
+        with patch.object(inbox, "fetch", return_value=iter([live2])):
+            recovered = inbox.apply_one(self.db, tok2)
+        self.assertEqual(recovered["resolution"], "recovered")
+        self.assertEqual(recovered["receipt"], "https://github.com/tisfeng/Easydict/issues/801#issuecomment-1")
+        self.assertIsNone(inbox.get(self.db, "inflight801"))
+
+    def test_sync_not_found_gone_and_pending_invalidation(self):
+        issue_100, issue_101 = make_item(100), make_item(101)
+        self.seed(issue_100, issue_101)
+        ver_101 = inbox.fingerprint(issue_101, True)
+        old_token = inbox.preview(self.db, [{"number": 101, "version": ver_101, "op": "comment", "value": "hi"}])[0]["action"]["token"]
+        self.db.commit()
+
+        for err in (
+            inbox.ApiError("mixed", status=200, graphql_errors=[
+                {"type": "NOT_FOUND", "path": ["repository", "issue"]},
+                {"type": "FORBIDDEN", "path": ["repository", "issue", "comments"]},
+            ]),
+            inbox.ApiError("Bad Gateway", status=502, graphql_errors=[{"type": "NOT_FOUND", "path": ["repository", "issue"]}]),
+        ):
+            with patch.object(inbox, "issues", return_value=iter([(issue_100, False)])), \
+                 patch.object(inbox, "fetch", side_effect=lambda k, n=None, e=err: iter([]) if n is None else (_ for _ in ()).throw(e)):
+                with self.assertRaises(inbox.ApiError):
+                    inbox.sync(self.db)
+                self.db.rollback()
+            self.assertEqual(inbox.get(self.db, 101)["state"], "OPEN")
+
+        not_found = inbox.ApiError("not found", status=200, graphql_errors=[{"type": "NOT_FOUND", "path": ["repository", "issue"]}])
+        with patch.object(inbox, "issues", return_value=iter([(issue_100, False)])), \
+             patch.object(inbox, "fetch", side_effect=lambda k, n=None: iter([]) if n is None else (_ for _ in ()).throw(not_found)):
+            res = inbox.sync(self.db)
+        self.assertEqual(res["gone"], [101])
+        self.assertEqual(inbox.get(self.db, "open"), [100])
+        self.assertEqual(inbox.get(self.db, old_token)["status"], "invalidated")
+
+        with patch.object(inbox, "fetch", return_value=iter([issue_101])):
+            inbox.sync_numbers(self.db, [101])
+        with patch.object(inbox, "fetch", return_value=iter([issue_101])):
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, old_token)
+        repreview = inbox.preview(self.db, [{"number": 101, "version": ver_101, "op": "comment", "value": "hi"}])[0]
+        self.assertNotEqual(repreview["action"]["token"], old_token)
+        self.assertEqual(repreview["status"], "pending")
+
+    def test_chat_role_exclusivity_and_multiprocess_reserve(self):
+        inbox.put(self.db, 900, make_item(900))
+        inbox.put(self.db, 901, make_item(901))
+        inbox.chat(self.db, {"op": "primary", "hostId": "h1", "threadId": "main-1", "projectId": "p1"})
+        token = inbox.chat(self.db, {"op": "reserve", "caller": "main-1", "numbers": [900, 901], "topic": "测试专题"})["route"]["token"]
+        inbox.chat(self.db, {"op": "bind", "caller": "main-1", "token": token, "hostId": "h1", "threadId": "t-900"})
+
+        with self.assertRaises(ValueError):
+            inbox.chat(self.db, {"op": "migrate-primary", "oldThreadId": "main-1", "hostId": "h1", "threadId": "t-900", "projectId": "p1", "confirmedByMaintainer": True})
+        with self.assertRaises(ValueError):
+            inbox.chat(self.db, {"op": "unbind", "caller": "main-1", "numbers": [901], "expectedThreadId": "wrong", "confirmedByMaintainer": True})
+        with self.assertRaises(ValueError):
+            inbox.chat(self.db, {"op": "unbind", "caller": "main-1", "numbers": [900], "expectedThreadId": "t-900", "confirmedByMaintainer": True})
+
+        with sqlite3.connect(self.root / "inbox.sqlite3") as file_db:
+            file_db.execute("CREATE TABLE IF NOT EXISTS records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            inbox.put(file_db, 950, make_item(950))
+            inbox.chat(file_db, {"op": "primary", "hostId": "h1", "threadId": "main-p", "projectId": "p1"})
+            file_db.commit()
+
+        q = Queue()
+        procs = [Process(target=_concurrent_reserve_worker, args=(str(self.root), "main-p", [950], "并发测试", q)) for _ in range(4)]
+        for proc in procs:
+            proc.start()
+        for proc in procs:
+            proc.join(timeout=15)
+            self.assertEqual(proc.exitcode, 0)
+        outcomes = [q.get(timeout=5) for _ in procs]
+        self.assertTrue(all(kind == "ok" for kind, _ in outcomes), outcomes)
+        self.assertEqual([p["action"] for _, p in outcomes].count("create"), 1)
+        self.assertEqual([p["action"] for _, p in outcomes].count("wait"), 3)
+        self.assertEqual(len({p["route"]["token"] for _, p in outcomes}), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,24 +20,26 @@ Easydict 直接从仓库运行共享 Skills，安装内容需要可离线审查�
 
 - 普通任务不得修改受管快照或手工调整 hash；只有用户明确要求升级时才使用安装器同步。
 - 不同来源分别同步，并按下方来源基线的版本和命令核验，不递归复制上游工作目录。
-- `fireworks-tech-graph` 保持独立来源；`release-easydict` 是不进入 lock 的项目专属 Skill。
+- `fireworks-tech-graph` 保持独立来源；`release-easydict` 与 `maintainer-inbox` 是不进入
+  lock 的项目专属 Skill（其中 `maintainer-inbox` 保留 `agents/openai.yaml` 作为 Codex
+  Desktop 快捷入口）。
 - `.claude/skills` 指向 `.agents/skills`，不是独立副本。
 - 同步后核对来源 tree、目录 hash、lock、项目专属 Skill 和符号链接，并运行风险匹配的静态
   检查与 Skill 测试。
 
 ## 来源基线：tisfeng/skills
 
-- 核对日期：2026-11-11；来源：`https://github.com/tisfeng/skills`；安装器 `skills@1.5.25`。
-- 采用版本：`v0.9.3`；annotated tag `d73800074e35f407b574c54b365e68a3229b3867`（unsigned），
-  peeled commit `485579eed83d2924236b477624161550c0349bf0`；核验时同时固定 tag 和 peeled
+- 核对日期：2026-11-27；来源：`https://github.com/tisfeng/skills`；安装器 `skills@1.5.25`。
+- 采用版本：`v0.11.0`；annotated tag `df8f2402d184a75a95b57c69ffdcc907169be851`（unsigned），
+  peeled commit `f486462e811f76181e3a4dfa13a995c58501f066`；核验时同时固定 tag 和 peeled
   commit。
-- 采用范围：`code-simplifier`、`git-commit`、`review`、`review-pr`、`submit-pr`、
+- 采用范围：`code-maintenance`、`git-commit`、`review`、`review-pr`、`submit-pr`、
   `worktree-rebase-merge` 六个完整 Skill 目录，不采用其他上游内容。
 
 ```bash
 npx -y skills@1.5.25 add \
-  https://github.com/tisfeng/skills/tree/v0.9.3 \
-  --skill code-simplifier git-commit review review-pr submit-pr worktree-rebase-merge \
+  https://github.com/tisfeng/skills/tree/v0.11.0 \
+  --skill code-maintenance git-commit review review-pr submit-pr worktree-rebase-merge \
   --agent codex --yes --copy --full-depth
 ```
 
@@ -50,9 +52,9 @@ npx -y skills@1.5.25 add \
   [统一规范](../../.agents/skills/git-commit/references/branch-naming.md)维护。
 - v0.6.3 强制双语提交的本地语言与英文标题分别使用对应语言，并保持相同的 Angular
   type、scope 与 breaking 语义，避免两个区块复用同一英文标题。
-- 上游仓库级格式校验不随安装器复制，升级时另行核对 frontmatter、`agents/openai.yaml` 和
+- 上游仓库级格式校验不随安装器复制，升级时另行核对 frontmatter 和
   相对链接。
-- `code-simplifier` 同时包含 Electron 与 Swift 条件规则，不删减不适用部分，任务中按 Skill
+- `code-maintenance` 同时包含 Electron 与 Swift 条件规则，不删减不适用部分，任务中按 Skill
   路由读取适用内容。
 - 上游 `.agents/skills/<name> -> ../../skills/<name>` 链接是上游自用的源码发现机制，快照
   继续使用 `--copy --full-depth` 保存完整目录，不引入这些链接。

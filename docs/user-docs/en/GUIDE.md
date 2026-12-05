@@ -154,15 +154,19 @@ In Settings → Services, add Codex and choose a mode in Advanced Settings:
 ### GitHub Copilot translate
 
 The GitHub Copilot service uses the official `copilot` CLI installed on your machine, so install and
-sign in to it first:
+authorize it first:
 
 1. Install it via Homebrew (`brew install --cask copilot-cli`) or another official method.
-2. Run `copilot login` in a terminal to authorize GitHub.
+2. By default, run `copilot login` in a terminal to authorize GitHub, or export a supported GitHub token environment variable.
 3. In Settings → Services, add GitHub Copilot and confirm the status row shows the detected CLI path.
 
-This service does not use OAuth, private endpoints, or proxy workarounds, and it never reads, stores,
-or logs your Copilot token. The official CLI keeps your credentials in the system keychain, and your
-available usage depends on your Copilot plan.
+Easydict delegates authentication to the official CLI. By default, `copilot login` retrieves
+credentials from the system keychain; because each request runs with a disposable configuration
+directory containing only account identifiers, plaintext credentials stored in the CLI's own
+`config.json` are not carried over. Alternatively, Easydict passes exported
+`COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` values from the app environment or your
+login shell to the CLI, caching values read from the login shell in memory for the app session.
+Available usage depends on your Copilot plan.
 
 Each translation spawns an independent CLI process, so no conversation state carries over. To reduce
 risk, Easydict runs it with isolation flags: no tools are available, built-in MCP is disabled, custom

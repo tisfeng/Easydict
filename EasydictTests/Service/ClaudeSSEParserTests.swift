@@ -6,10 +6,9 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+@testable import Easydict
 import Foundation
 import Testing
-
-@testable import Easydict
 
 /// Unit tests for Claude SSE event normalization and parsing.
 @Suite("Claude SSE Parser", .tags(.unit))

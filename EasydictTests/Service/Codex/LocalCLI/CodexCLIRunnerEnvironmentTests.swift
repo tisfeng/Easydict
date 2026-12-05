@@ -186,8 +186,11 @@ struct CodexCLIRunnerEnvironmentTests {
 
     @Test("mergePathEntries trims empty colon-separated segments")
     func mergePathEntriesTrimsEmptySegments() {
-        let merged = CodexCLIInstallation.mergePathEntries("/usr/bin::/bin", ":/opt/homebrew/bin:")
-        #expect(merged == "/usr/bin:/bin:/opt/homebrew/bin")
+        let env = CodexCLIInstallation.buildProcessEnvironment(
+            inheritedEnvironment: ["PATH": "/usr/bin::/bin"],
+            loginShellEnvironment: ["PATH": ":/opt/homebrew/bin:"]
+        )
+        #expect(env["PATH"] == "/usr/bin:/bin:/opt/homebrew/bin")
     }
 
     // MARK: - extractLoginShellEnvironment
