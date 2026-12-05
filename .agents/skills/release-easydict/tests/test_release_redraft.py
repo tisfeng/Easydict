@@ -475,6 +475,27 @@ else:
                     "DRAFT_MODE": "replace",
                 }
             )
+            shim_dir = temporary / "git-shim"
+            shim_dir.mkdir(exist_ok=True)
+            real_git = shutil.which("git")
+            git_shim = shim_dir / "git"
+            git_shim.write_text(
+                f"""#!/usr/bin/env python3
+import os
+import sys
+
+real_git = {real_git!r}
+args = sys.argv[1:]
+for idx in range(len(args) - 1):
+    if args[idx] == "remote" and args[idx + 1] == "get-url":
+        print("https://github.com/tisfeng/Easydict.git")
+        raise SystemExit(0)
+os.execv(real_git, [real_git, *args])
+""",
+                encoding="utf-8",
+            )
+            git_shim.chmod(0o755)
+            env["PATH"] = f"{shim_dir}:{env['PATH']}"
             run([str(REDRAFT_GIT), "push-refs"], cwd=repository, env=env)
             run([str(REDRAFT_GIT), "push-refs"], cwd=repository, env=env)
 
@@ -608,6 +629,185 @@ else:
                 run(["git", "branch", "--show-current"], cwd=repository).stdout.strip(),
                 "dev",
             )
+
+    def test_replacement_push_rejects_stale_remote_lease(self):
+        version = "3.2.2"
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory)
+            repository = temporary / "repository"
+            remote = temporary / "origin.git"
+            run(["git", "init", "--bare", str(remote)])
+            run(["git", "init", "-b", "dev", str(repository)])
+            run(["git", "config", "user.name", "Release Test"], cwd=repository)
+            run(
+                ["git", "config", "user.email", "release@example.com"],
+                cwd=repository,
+            )
+            run(["git", "config", "commit.gpgsign", "false"], cwd=repository)
+            (repository / "source.txt").write_text("old\n", encoding="utf-8")
+            notes = repository / f"changelog/{version}.md"
+            notes.parent.mkdir()
+            notes.write_text("## What's Changed\n\n* Replacement test\n", encoding="utf-8")
+            run(
+                ["git", "add", "source.txt", str(notes.relative_to(repository))],
+                cwd=repository,
+            )
+            run(["git", "commit", "-m", "old release"], cwd=repository)
+            old_commit = run(["git", "rev-parse", "HEAD"], cwd=repository).stdout.strip()
+            run(["git", "branch", "main"], cwd=repository)
+            run(["git", "tag", "-a", version, "-m", version], cwd=repository)
+            old_tag_oid = run(
+                ["git", "rev-parse", f"refs/tags/{version}"], cwd=repository
+            ).stdout.strip()
+            run(["git", "branch", f"release/sync-{version}", old_commit], cwd=repository)
+            run(["git", "remote", "add", "origin", str(remote)], cwd=repository)
+            run(
+                [
+                    "git",
+                    "push",
+                    "origin",
+                    "dev",
+                    "main",
+                    f"refs/heads/release/sync-{version}",
+                    f"refs/tags/{version}",
+                ],
+                cwd=repository,
+            )
+
+            # Advance remote release branch after lease was recorded.
+            other = temporary / "other"
+            run(["git", "clone", str(remote), str(other)])
+            run(["git", "config", "user.name", "Other"], cwd=other)
+            run(["git", "config", "user.email", "other@example.com"], cwd=other)
+            run(["git", "config", "commit.gpgsign", "false"], cwd=other)
+            run(["git", "checkout", f"release/sync-{version}"], cwd=other)
+            (other / "concurrent.txt").write_text("concurrent\n", encoding="utf-8")
+            run(["git", "add", "concurrent.txt"], cwd=other)
+            run(["git", "commit", "-m", "concurrent push"], cwd=other)
+            concurrent_commit = run(["git", "rev-parse", "HEAD"], cwd=other).stdout.strip()
+            run(["git", "push", "origin", f"refs/heads/release/sync-{version}"], cwd=other)
+
+            (repository / "source.txt").write_text("replacement\n", encoding="utf-8")
+            run(["git", "commit", "-am", "replacement release"], cwd=repository)
+            new_commit = run(["git", "rev-parse", "HEAD"], cwd=repository).stdout.strip()
+            release_dir = repository / f".tmp/release/{version}"
+            worktree = release_dir / "worktree"
+            worktree.parent.mkdir(parents=True)
+            run(["git", "branch", "-D", f"release/sync-{version}"], cwd=repository)
+            run(
+                [
+                    "git",
+                    "worktree",
+                    "add",
+                    "-b",
+                    f"release/sync-{version}",
+                    str(worktree),
+                    new_commit,
+                ],
+                cwd=repository,
+            )
+            state = release_dir / "state"
+            replacement = release_dir / "replacement"
+            state.mkdir()
+            replacement.mkdir()
+            (state / "release.env").write_text(
+                "\n".join(
+                    [
+                        f"RELEASE_SAVED_VERSION={version}",
+                        "RELEASE_SAVED_BUILD=8",
+                        "RELEASE_SAVED_CHANNEL=beta",
+                        f"RELEASE_VERSION_COMMIT={new_commit}",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            run(
+                [
+                    "python3",
+                    str(RELEASE_NOTES),
+                    "snapshot",
+                    "--file",
+                    str(worktree / f"changelog/{version}.md"),
+                    "--version",
+                    version,
+                    "--state",
+                    str(state / "release-notes.json"),
+                ]
+            )
+            (replacement / "metadata.env").write_text(
+                "\n".join(
+                    [
+                        f"REPLACEMENT_VERSION={version}",
+                        "REPLACEMENT_CHANNEL=beta",
+                        "REPLACEMENT_DRAFT_ID=123",
+                        "REPLACEMENT_OLD_BUILD=7",
+                        f"REPLACEMENT_OLD_VERSION_COMMIT={old_commit}",
+                        f"REPLACEMENT_OLD_TAG_OID={old_tag_oid}",
+                        f"REPLACEMENT_OLD_TAG_COMMIT={old_commit}",
+                        f"REPLACEMENT_OLD_RELEASE_BRANCH_OID={old_commit}",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "RELEASE_SOURCE_ROOT": str(repository),
+                    "VERSION": version,
+                    "CHANNEL": "beta",
+                    "DRAFT_MODE": "replace",
+                }
+            )
+            # Single wrapper: emulates GitHub origin URL and optionally injects a push race.
+            bin_dir = temporary / "git-wrapper-bin"
+            bin_dir.mkdir()
+            real_git = shutil.which("git")
+            wrapper_flag = temporary / "advanced.flag"
+            git_wrapper = bin_dir / "git"
+            git_wrapper.write_text(
+                f"""#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+
+real_git = {real_git!r}
+args = sys.argv[1:]
+for idx in range(len(args) - 1):
+    if args[idx] == "remote" and args[idx + 1] == "get-url":
+        print("https://github.com/tisfeng/Easydict.git")
+        raise SystemExit(0)
+if "push" in args and os.environ.get("TEST_INJECT_PUSH_RACE") == "1":
+    flag = {str(wrapper_flag)!r}
+    if not os.path.exists(flag):
+        open(flag, "w").close()
+        subprocess.run(
+            [real_git, "-C", {str(other)!r}, "push", "--force", "origin", "refs/heads/release/sync-{version}"],
+            check=True,
+        )
+raise SystemExit(subprocess.run([real_git, *args]).returncode)
+""",
+                encoding="utf-8",
+            )
+            git_wrapper.chmod(0o755)
+            env["PATH"] = f"{bin_dir}:{env['PATH']}"
+
+            # First confirm pre-check rejects an already-advanced remote release branch before push.
+            precheck_fail = run([str(REDRAFT_GIT), "push-refs"], cwd=repository, env=env, check=False)
+            self.assertNotEqual(precheck_fail.returncode, 0)
+            self.assertIn("no longer matches the frozen replacement identity", precheck_fail.stderr)
+
+            # Rewind remote branch temporarily back to old_commit so pre-check passes, then wrapper races!
+            run(["git", "push", "--force", "origin", f"{old_commit}:refs/heads/release/sync-{version}"], cwd=repository)
+            failed = run([str(REDRAFT_GIT), "push-refs"], cwd=repository, env=dict(env, TEST_INJECT_PUSH_RACE="1"), check=False)
+            self.assertNotEqual(failed.returncode, 0)
+            remote_release_after = run(
+                ["git", "--git-dir", str(remote), "rev-parse", f"refs/heads/release/sync-{version}"]
+            ).stdout.strip()
+            self.assertEqual(remote_release_after, concurrent_commit)
+
 
 if __name__ == "__main__":
     unittest.main()

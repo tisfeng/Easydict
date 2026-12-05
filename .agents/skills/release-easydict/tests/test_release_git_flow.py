@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[4]
 BRANCH_SYNC = ROOT / ".agents/skills/release-easydict/scripts/release-branch-sync.sh"
 PUBLISH_GIT = ROOT / ".agents/skills/release-easydict/scripts/release-publish-git.sh"
+VERIFY = ROOT / ".agents/skills/release-easydict/scripts/release-verify.sh"
 RELEASE_NOTES = ROOT / ".agents/skills/release-easydict/scripts/release_notes.py"
 
 
@@ -34,6 +36,30 @@ def configure_repository(repository):
         cwd=repository,
     )
     run(["git", "config", "commit.gpgsign", "false"], cwd=repository)
+
+
+def install_remote_url_shim(temporary, env):
+    bin_dir = temporary / "git-shim"
+    bin_dir.mkdir(exist_ok=True)
+    real_git = shutil.which("git")
+    shim = bin_dir / "git"
+    shim.write_text(
+        f"""#!/usr/bin/env python3
+import os
+import sys
+
+real_git = {real_git!r}
+args = sys.argv[1:]
+for idx in range(len(args) - 1):
+    if args[idx] == "remote" and args[idx + 1] == "get-url":
+        print("https://github.com/tisfeng/Easydict.git")
+        raise SystemExit(0)
+os.execv(real_git, [real_git, *args])
+""",
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    env["PATH"] = f"{bin_dir}:{env['PATH']}"
 
 
 class ReleaseGitFlowTests(unittest.TestCase):
@@ -155,6 +181,8 @@ class ReleaseGitFlowTests(unittest.TestCase):
                     "DRAFT_MODE": "normal",
                 }
             )
+
+            install_remote_url_shim(temporary, env)
 
             release_notes = release_worktree / f"changelog/{version}.md"
             release_notes.write_text("## Drifted\n", encoding="utf-8")
@@ -332,6 +360,166 @@ class ReleaseGitFlowTests(unittest.TestCase):
             )
             self.assertTrue(
                 (state / "remote-release-branch-cleaned.complete").is_file()
+            )
+
+    def test_publish_and_verify_reject_tag_oid_mismatch_without_overwriting_local_tag(self):
+        version = "7.9.0"
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = Path(directory)
+            repository = temporary / "repository"
+            remote = temporary / "origin.git"
+
+            run(["git", "init", "--bare", str(remote)])
+            run(["git", "init", "-b", "dev", str(repository)])
+            configure_repository(repository)
+            (repository / ".gitignore").write_text(".tmp/\n", encoding="utf-8")
+            notes = repository / f"changelog/{version}.md"
+            notes.parent.mkdir()
+            notes.write_text("## What's Changed\n\n* Tag OID test\n", encoding="utf-8")
+            run(
+                ["git", "add", ".gitignore", str(notes.relative_to(repository))],
+                cwd=repository,
+            )
+            run(["git", "commit", "-m", "base"], cwd=repository)
+            base_commit = run(["git", "rev-parse", "HEAD"], cwd=repository).stdout.strip()
+            run(["git", "branch", "main"], cwd=repository)
+            run(["git", "remote", "add", "origin", str(remote)], cwd=repository)
+            run(["git", "push", "origin", "dev", "main"], cwd=repository)
+
+            release_dir = repository / f".tmp/release/{version}"
+            release_worktree = release_dir / "worktree"
+            release_worktree.parent.mkdir(parents=True)
+            run(
+                [
+                    "git",
+                    "worktree",
+                    "add",
+                    "-b",
+                    f"release/sync-{version}",
+                    str(release_worktree),
+                    base_commit,
+                ],
+                cwd=repository,
+            )
+            (release_worktree / "version.txt").write_text("1\n", encoding="utf-8")
+            run(["git", "add", "version.txt"], cwd=release_worktree)
+            run(["git", "commit", "-m", "version commit"], cwd=release_worktree)
+            version_commit = run(
+                ["git", "rev-parse", "HEAD"], cwd=release_worktree
+            ).stdout.strip()
+            (release_worktree / "appcast.xml").write_text("<rss/>\n", encoding="utf-8")
+            run(["git", "add", "appcast.xml"], cwd=release_worktree)
+            run(["git", "commit", "-m", "appcast commit"], cwd=release_worktree)
+            appcast_commit = run(
+                ["git", "rev-parse", "HEAD"], cwd=release_worktree
+            ).stdout.strip()
+
+            state = release_dir / "state"
+            state.mkdir()
+            (state / "release.env").write_text(
+                "\n".join(
+                    [
+                        f"RELEASE_SAVED_VERSION={version}",
+                        "RELEASE_SAVED_BUILD=42",
+                        "RELEASE_SAVED_CHANNEL=beta",
+                        f"RELEASE_VERSION_COMMIT={version_commit}",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            run(
+                [
+                    "python3",
+                    str(RELEASE_NOTES),
+                    "snapshot",
+                    "--file",
+                    str(release_worktree / f"changelog/{version}.md"),
+                    "--version",
+                    version,
+                    "--state",
+                    str(state / "release-notes.json"),
+                ]
+            )
+            env = os.environ.copy()
+            env.update(
+                {
+                    "RELEASE_SOURCE_ROOT": str(repository),
+                    "VERSION": version,
+                    "CHANNEL": "beta",
+                    "DRAFT_MODE": "normal",
+                }
+            )
+            install_remote_url_shim(temporary, env)
+            run([str(BRANCH_SYNC), "push-version"], cwd=repository, env=env)
+            local_tag_oid = run(
+                ["git", "rev-parse", f"refs/tags/{version}"], cwd=repository
+            ).stdout.strip()
+
+            # Replace remote tag with another annotated tag pointing to the SAME commit.
+            other = temporary / "other"
+            run(["git", "clone", str(remote), str(other)])
+            configure_repository(other)
+            run(
+                [
+                    "git",
+                    "tag",
+                    "-f",
+                    "-a",
+                    version,
+                    version_commit,
+                    "-m",
+                    "retagged same commit",
+                ],
+                cwd=other,
+            )
+            tampered_remote_tag_oid = run(
+                ["git", "rev-parse", f"refs/tags/{version}"], cwd=other
+            ).stdout.strip()
+            self.assertNotEqual(tampered_remote_tag_oid, local_tag_oid)
+            run(["git", "push", "--force", "origin", f"refs/tags/{version}"], cwd=other)
+
+            failed_prepare = run(
+                [str(PUBLISH_GIT), "prepare"], cwd=repository, env=env, check=False
+            )
+            self.assertNotEqual(failed_prepare.returncode, 0)
+            self.assertIn(
+                "remote Tag object identity does not match Draft",
+                failed_prepare.stderr,
+            )
+
+            # Verify verify_published_refs fails on Tag OID mismatch WITHOUT overwriting local tag.
+            (state / "publish-git.env").write_text(
+                "\n".join(
+                    [
+                        f"PUBLISH_GIT_VERSION={version}",
+                        f"PUBLISH_VERSION_COMMIT={version_commit}",
+                        f"PUBLISH_PREPARED_HEAD={appcast_commit}",
+                        f"PUBLISH_LOCAL_DEV_BASE={base_commit}",
+                        f"PUBLISH_REMOTE_DEV_BASE={base_commit}",
+                        f"PUBLISH_REMOTE_MAIN_BASE={base_commit}",
+                        f"PUBLISH_REMOTE_RELEASE_BASE={appcast_commit}",
+                        f"PUBLISH_APPCAST_COMMIT={appcast_commit}",
+                        f"PUBLISH_INTEGRATION_HEAD={appcast_commit}",
+                        "PUBLISH_LOCAL_DEV_UPDATE_MODE=update-ref",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            run(["git", "update-ref", "refs/heads/dev", appcast_commit], cwd=repository)
+            run(["git", "push", "--force", "origin", f"{appcast_commit}:refs/heads/dev", f"{appcast_commit}:refs/heads/main"], cwd=repository)
+            verify_fail = run(
+                ["bash", "-c", 'source "$1"; verify_published_refs', "bash", str(VERIFY)],
+                cwd=repository,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(verify_fail.returncode, 0)
+            self.assertIn("remote release tag object differs from local tag", verify_fail.stderr)
+            self.assertEqual(
+                run(["git", "rev-parse", f"refs/tags/{version}"], cwd=repository).stdout.strip(),
+                local_tag_oid,
             )
 
 

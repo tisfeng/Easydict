@@ -62,6 +62,7 @@ validate_signing_identity() {
 validate_environment() {
     local command_name
     local configured_team
+    local openssl_bin
 
     require_release_version
     validate_release_cas_setting
@@ -83,13 +84,15 @@ validate_environment() {
     [[ "$configured_team" == "$RELEASE_TEAM_ID" ]] \
         || release_fail "export team ID differs from RELEASE_TEAM_ID"
 
-    git -C "$RELEASE_SOURCE_ROOT" remote get-url "$RELEASE_REMOTE" \
-        >/dev/null
+    release_validate_remote_urls
+
     [[ -n "$(git -C "$RELEASE_SOURCE_ROOT" config user.name)" ]] \
         || release_fail "git user.name is not configured"
     [[ -n "$(git -C "$RELEASE_SOURCE_ROOT" config user.email)" ]] \
         || release_fail "git user.email is not configured"
 
+    openssl_bin="$(release_resolve_openssl_bin)"
+    release_log "using OpenSSL binary for Ed25519 verification: $openssl_bin"
     validate_create_dmg
     validate_release_tooling
     validate_signing_identity
@@ -103,7 +106,7 @@ validate_environment() {
 
 # Rejects version or build regressions before any expensive build begins.
 validate_release() {
-    local latest_version latest_build current_version current_build
+    local latest_version latest_build version_info current_version current_build
     local existing_draft
 
     require_release_worktree
@@ -128,18 +131,9 @@ validate_release() {
     [[ "$latest_build" =~ ^[0-9]+$ ]] \
         || release_fail "latest appcast build is not numeric"
 
-    current_version="$(asc xcode version view \
-        --project "$RELEASE_WORKTREE/Easydict.xcodeproj" \
-        --target "$RELEASE_TARGET" \
-        --configuration Release \
-        --output json \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
-    current_build="$(asc xcode version view \
-        --project "$RELEASE_WORKTREE/Easydict.xcodeproj" \
-        --target "$RELEASE_TARGET" \
-        --configuration Release \
-        --output json \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin)["buildNumber"])')"
+    version_info="$(release_xcode_version_info "$RELEASE_WORKTREE/Easydict.xcodeproj")" \
+        || release_fail "failed to query Xcode version metadata"
+    IFS=$'\t' read -r current_version current_build <<<"$version_info"
 
     if [[ "$current_version" != "$RELEASE_VERSION" ]]; then
         version_is_greater "$RELEASE_VERSION" "$latest_version" \
@@ -178,14 +172,9 @@ validate_release() {
 }
 
 validate_publish() {
-    require_release_worktree
-    load_release_metadata
-    verify_release_notes_snapshot
-    require_release_file "$RELEASE_ZIP_PATH"
-    require_release_file "$RELEASE_DMG_PATH"
-    require_release_file "$RELEASE_CHECKSUM_PATH"
-    require_release_file "$RELEASE_APPCAST_PATH"
-    require_release_file "$RELEASE_CHANNEL_TRANSITION_PATH"
+    require_release_version
+    release_validate_remote_urls
+    release_verify_frozen_publish_appcast
     "$SCRIPT_DIR/release-github.sh" verify-ready
     "$SCRIPT_DIR/release-github.sh" verify-previous-ready
 }

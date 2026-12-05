@@ -19,7 +19,7 @@ remote_main_ref() {
 }
 
 local_dev_ref() {
-    printf 'refs/heads/%s' "$RELEASE_DEV_BRANCH"
+    release_local_dev_ref
 }
 
 log_current_checkout() {
@@ -28,7 +28,8 @@ log_current_checkout() {
     current_branch="$(git -C "$RELEASE_SOURCE_ROOT" symbolic-ref \
         --quiet --short HEAD || printf 'detached HEAD')"
     current_changes="$(git -C "$RELEASE_SOURCE_ROOT" status --porcelain \
-        --untracked-files=all)"
+        --untracked-files=all)" \
+        || release_fail "failed to inspect source checkout status"
 
     if [[ -n "$current_changes" ]]; then
         release_log "current checkout: $current_branch (pending changes preserved; not used as release source)"
@@ -62,22 +63,7 @@ fetch_release_refs() {
 }
 
 worktree_is_registered() {
-    worktree_path_is_registered "$RELEASE_WORKTREE"
-}
-
-worktree_path_is_registered() {
-    local worktree_path="$1"
-    local expected_path="$worktree_path"
-
-    if [[ -d "$worktree_path" ]]; then
-        expected_path="$(cd "$worktree_path" && pwd -P)"
-    fi
-
-    git -C "$RELEASE_SOURCE_ROOT" worktree list --porcelain \
-        | awk -v expected="$expected_path" '
-            $1 == "worktree" && substr($0, 10) == expected { found = 1 }
-            END { exit(found ? 0 : 1) }
-        '
+    release_worktree_path_is_registered "$RELEASE_WORKTREE"
 }
 
 report_branch_commits() {
@@ -94,6 +80,7 @@ sync_local_dev() {
     local local_commit remote_commit source_commit sync_worktree
 
     ensure_release_layout
+    release_validate_remote_urls
     log_current_checkout
     fetch_release_refs
     report_branch_commits
@@ -136,21 +123,13 @@ sync_local_dev() {
     fi
 
     source_commit="$(git -C "$sync_worktree" rev-parse HEAD)"
-    git -C "$RELEASE_SOURCE_ROOT" worktree remove "$sync_worktree"
+    git -C "$RELEASE_SOURCE_ROOT" -c status.showUntrackedFiles=all \
+        worktree remove "$sync_worktree"
     write_release_source_metadata \
         "$source_commit" \
         "$remote_commit" \
         "$(git -C "$RELEASE_SOURCE_ROOT" rev-parse "$(remote_main_ref)")"
     release_log "release source: synchronized local $RELEASE_DEV_BRANCH @ $source_commit"
-}
-
-verify_remote_ancestry() {
-    git -C "$RELEASE_WORKTREE" merge-base --is-ancestor \
-        "$(remote_dev_ref)" HEAD \
-        || release_fail "release branch no longer contains current remote dev"
-    git -C "$RELEASE_WORKTREE" merge-base --is-ancestor \
-        "$(remote_main_ref)" HEAD \
-        || release_fail "release branch no longer contains current remote main"
 }
 
 verify_release_source_ancestry() {
@@ -227,8 +206,7 @@ archive_stale_worktree() {
     [[ "$RELEASE_RUN_MODE" != resume ]] \
         || release_fail "resumed release worktree is stale; refusing to replace its saved release source"
     require_release_worktree
-    [[ -z "$(git -C "$RELEASE_WORKTREE" status --porcelain \
-        --untracked-files=all)" ]] \
+    release_git_status_porcelain_is_clean "$RELEASE_WORKTREE" \
         || release_fail "existing release worktree has pending changes; use asc resume"
     actual_branch="$(git -C "$RELEASE_WORKTREE" branch --show-current)"
     [[ "$actual_branch" == "$RELEASE_BRANCH" ]] \
@@ -319,7 +297,7 @@ prepare_worktree() {
     if ((created_worktree == 1)); then
         create_release_worktree
     else
-        [[ -z "$(git -C "$RELEASE_WORKTREE" status --porcelain)" ]] \
+        release_git_status_porcelain_is_clean "$RELEASE_WORKTREE" \
             || release_fail "existing release worktree has pending changes; use asc resume"
     fi
 
@@ -349,10 +327,7 @@ ensure_tag() {
 }
 
 remote_ref_oid() {
-    local ref_name="$1"
-
-    git -C "$RELEASE_SOURCE_ROOT" ls-remote "$RELEASE_REMOTE" "$ref_name" \
-        | awk -v expected="$ref_name" '$2 == expected { print $1; exit }'
+    release_remote_ref_oid "$RELEASE_REMOTE" "$1"
 }
 
 # Tags the version commit and publishes only the temporary release branch.
@@ -361,6 +336,7 @@ push_draft_refs() {
     local version_commit appcast_commit local_tag_oid remote_branch_oid remote_tag_oid
 
     require_release_worktree
+    release_validate_remote_urls "$RELEASE_WORKTREE"
     load_release_metadata
     verify_release_notes_snapshot
     if release_is_replacement; then
@@ -410,9 +386,10 @@ cleanup_worktree() {
         return
     fi
 
-    [[ -z "$(git -C "$RELEASE_WORKTREE" status --porcelain)" ]] \
+    release_git_status_porcelain_is_clean "$RELEASE_WORKTREE" \
         || release_fail "refusing to remove a dirty release worktree"
-    git -C "$RELEASE_SOURCE_ROOT" worktree remove "$RELEASE_WORKTREE"
+    git -C "$RELEASE_SOURCE_ROOT" -c status.showUntrackedFiles=all \
+        worktree remove "$RELEASE_WORKTREE"
     if git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
         "refs/heads/$RELEASE_BRANCH" "$(local_dev_ref)"; then
         git -C "$RELEASE_SOURCE_ROOT" branch -D "$RELEASE_BRANCH" >/dev/null

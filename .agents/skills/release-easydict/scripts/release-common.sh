@@ -201,6 +201,234 @@ release_safe_label() {
     printf '%s\n' "$label"
 }
 
+release_git_status_porcelain_is_clean() {
+    local repo_dir="$1"
+    local status_output
+
+    status_output="$(git -C "$repo_dir" status --porcelain \
+        --untracked-files=all)" || return 1
+    [[ -z "$status_output" ]]
+}
+
+release_local_dev_ref() {
+    printf 'refs/heads/%s\n' "$RELEASE_DEV_BRANCH"
+}
+
+release_remote_ref_oid() {
+    local remote_name="$1"
+    local ref_name="$2"
+    local ls_output
+
+    ls_output="$(git -C "$RELEASE_SOURCE_ROOT" ls-remote \
+        "$remote_name" "$ref_name")" \
+        || release_fail "unable to inspect remote ref: $ref_name"
+    awk -v expected="$ref_name" '$2 == expected { print $1; exit }' \
+        <<<"$ls_output"
+}
+
+release_remote_tag_oids() {
+    local remote_name="$1"
+    local tag_name="$2"
+    local ls_output object_oid peeled_oid
+
+    ls_output="$(git -C "$RELEASE_SOURCE_ROOT" ls-remote \
+        "$remote_name" \
+        "refs/tags/$tag_name" \
+        "refs/tags/$tag_name^{}")" \
+        || release_fail "unable to inspect remote tag: $tag_name"
+    object_oid="$(awk -v ref="refs/tags/$tag_name" \
+        '$2 == ref { print $1; exit }' <<<"$ls_output")"
+    peeled_oid="$(awk -v ref="refs/tags/$tag_name^{}" \
+        '$2 == ref { print $1; exit }' <<<"$ls_output")"
+    printf '%s\t%s\n' "${object_oid:-}" "${peeled_oid:-}"
+}
+
+release_xcode_version_info() {
+    local project_path="$1"
+    local raw_json
+
+    raw_json="$(asc xcode version view \
+        --project "$project_path" \
+        --target "$RELEASE_TARGET" \
+        --configuration Release \
+        --output json)" || return 1
+    python3 - "$raw_json" <<'PY'
+import json
+import sys
+
+payload = json.loads(sys.argv[1])
+print(f"{payload['version']}\t{payload['buildNumber']}")
+PY
+}
+
+release_validate_remote_url_matches_repository() {
+    local remote_url="$1"
+    local label="$2"
+
+    python3 - "$remote_url" "$RELEASE_REPOSITORY" "$label" <<'PY'
+import sys
+from urllib.parse import urlsplit
+
+remote_url, repo, label = sys.argv[1:]
+if "://" not in remote_url and remote_url.startswith("git@"):
+    authority, separator, remote_path = remote_url.partition(":")
+    remote_host = authority.rsplit("@", 1)[-1]
+    if not separator:
+        remote_path = ""
+else:
+    parsed = urlsplit(remote_url)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("https", "ssh"):
+        raise SystemExit(
+            f"error: {label} ({remote_url}) must use GitHub HTTPS or SSH transport"
+        )
+    if scheme == "ssh" and parsed.username and parsed.username != "git":
+        raise SystemExit(
+            f"error: {label} ({remote_url}) uses unsupported SSH user"
+        )
+    remote_host = parsed.hostname or ""
+    remote_path = parsed.path
+
+if remote_host.lower() != "github.com":
+    raise SystemExit(
+        f"error: {label} ({remote_url}) is not a GitHub repository"
+    )
+remote_repo = remote_path.strip("/").removesuffix(".git")
+if remote_repo.lower() != repo.lower():
+    raise SystemExit(
+        f"error: {label} {remote_repo} does not match RELEASE_REPOSITORY {repo}"
+    )
+PY
+}
+
+release_validate_remote_urls() {
+    local repo_dir="${1:-$RELEASE_SOURCE_ROOT}"
+    local fetch_urls push_urls url
+    local seen=0
+
+    fetch_urls="$(git -C "$repo_dir" remote get-url --all "$RELEASE_REMOTE")" \
+        || release_fail "failed to read $RELEASE_REMOTE fetch URLs"
+    while IFS= read -r url; do
+        [[ -n "$url" ]] || continue
+        seen=1
+        release_validate_remote_url_matches_repository \
+            "$url" "$RELEASE_REMOTE fetch URL"
+    done <<<"$fetch_urls"
+    ((seen == 1)) || release_fail "$RELEASE_REMOTE has no fetch URLs configured"
+
+    seen=0
+    push_urls="$(git -C "$repo_dir" remote get-url --all --push "$RELEASE_REMOTE")" \
+        || release_fail "failed to read $RELEASE_REMOTE push URLs"
+    while IFS= read -r url; do
+        [[ -n "$url" ]] || continue
+        seen=1
+        release_validate_remote_url_matches_repository \
+            "$url" "$RELEASE_REMOTE push URL"
+    done <<<"$push_urls"
+    ((seen == 1)) || release_fail "$RELEASE_REMOTE has no push URLs configured"
+}
+
+release_resolve_openssl_bin() {
+    local candidate
+
+    if [[ -n "${OPENSSL_BIN:-}" ]]; then
+        if "$OPENSSL_BIN" pkeyutl -help 2>&1 | grep -Fq -- '-rawin'; then
+            printf '%s\n' "$OPENSSL_BIN"
+            return 0
+        fi
+        release_fail "OPENSSL_BIN does not support Ed25519 pkeyutl -rawin: $OPENSSL_BIN"
+    fi
+
+    for candidate in \
+        /opt/homebrew/bin/openssl \
+        /opt/homebrew/opt/openssl@3/bin/openssl \
+        openssl; do
+        command -v "$candidate" >/dev/null 2>&1 || continue
+        if "$candidate" pkeyutl -help 2>&1 | grep -Fq -- '-rawin'; then
+            command -v "$candidate"
+            return 0
+        fi
+    done
+
+    release_fail \
+        "OpenSSL with Ed25519 pkeyutl -rawin support is required (install Homebrew openssl@3 or set OPENSSL_BIN)"
+}
+
+release_expected_sparkle_public_key() {
+    local remote_main_spec="refs/remotes/$RELEASE_REMOTE/$RELEASE_MAIN_BRANCH:Easydict/App/Info.plist"
+    local key_value
+
+    if [[ -n "${RELEASE_SPARKLE_PUBLIC_KEY:-}" ]]; then
+        printf '%s\n' "$RELEASE_SPARKLE_PUBLIC_KEY"
+        return 0
+    fi
+
+    git -C "$RELEASE_SOURCE_ROOT" cat-file -e "$remote_main_spec" 2>/dev/null \
+        || release_fail \
+            "trusted remote main Info.plist is unavailable ($remote_main_spec); cannot resolve SUPublicEDKey"
+    key_value="$(
+        git -C "$RELEASE_SOURCE_ROOT" cat-file -p "$remote_main_spec" \
+            | python3 -c '
+import plistlib, sys
+data = plistlib.loads(sys.stdin.buffer.read())
+value = data.get("SUPublicEDKey", "")
+if not isinstance(value, str) or not value.strip():
+    raise SystemExit(1)
+print(value.strip())
+'
+    )" || release_fail "failed to read SUPublicEDKey from $remote_main_spec"
+    printf '%s\n' "$key_value"
+}
+
+release_verify_frozen_publish_appcast() {
+    local expected_public_key frozen_appcast
+
+    release_resolve_openssl_bin >/dev/null
+    require_release_worktree
+    load_release_metadata
+    load_draft_refs_metadata
+    verify_release_notes_snapshot
+    require_release_file "$RELEASE_ZIP_PATH"
+    require_release_file "$RELEASE_DMG_PATH"
+    require_release_file "$RELEASE_CHECKSUM_PATH"
+    require_release_file "$RELEASE_APPCAST_PATH"
+    require_release_file "$RELEASE_WORKTREE/appcast.xml"
+    require_release_file "$RELEASE_CHANNEL_TRANSITION_PATH"
+
+    frozen_appcast="$(mktemp "${TMPDIR:-/tmp}/easydict-frozen-appcast.XXXXXX")"
+    if ! git -C "$RELEASE_SOURCE_ROOT" cat-file -p "$DRAFT_APPCAST_COMMIT:appcast.xml" >"$frozen_appcast"; then
+        rm -f "$frozen_appcast"
+        release_fail "failed to read appcast.xml from frozen commit $DRAFT_APPCAST_COMMIT"
+    fi
+    if ! cmp -s "$frozen_appcast" "$RELEASE_APPCAST_PATH"; then
+        rm -f "$frozen_appcast"
+        release_fail "frozen commit $DRAFT_APPCAST_COMMIT appcast.xml differs from staged candidate appcast"
+    fi
+    if ! cmp -s "$RELEASE_WORKTREE/appcast.xml" "$RELEASE_APPCAST_PATH"; then
+        rm -f "$frozen_appcast"
+        release_fail "frozen worktree appcast.xml differs from staged candidate appcast"
+    fi
+    expected_public_key="$(release_expected_sparkle_public_key)" || {
+        rm -f "$frozen_appcast"
+        release_fail "failed to resolve expected Sparkle public key"
+    }
+    if ! python3 "$RELEASE_SCRIPT_DIR/release-appcast.py" validate \
+        --original "$frozen_appcast" \
+        --appcast "$frozen_appcast" \
+        --archive "$RELEASE_ZIP_PATH" \
+        --version "$RELEASE_SAVED_VERSION" \
+        --build "$RELEASE_SAVED_BUILD" \
+        --channel "$RELEASE_SAVED_CHANNEL" \
+        --release-notes-url "$(release_notes_url)" \
+        --notes-file "$RELEASE_NOTES_FILE" \
+        --download-url "$(release_download_prefix)Easydict.zip" \
+        --expected-public-key "$expected_public_key"; then
+        rm -f "$frozen_appcast"
+        return 1
+    fi
+    rm -f "$frozen_appcast"
+}
+
 release_worktree_path_is_registered() {
     local worktree_path="$1"
     local expected_path="$worktree_path"
@@ -293,9 +521,8 @@ prepare_release_build_environment() {
     else
         release_worktree_path_is_registered "$RELEASE_BUILD_WORKTREE" \
             || release_fail "persistent release build worktree is not registered"
-        [[ -z "$(git -C "$RELEASE_BUILD_WORKTREE" status \
-            --porcelain --untracked-files=all)" ]] \
-            || release_fail "persistent release build worktree is dirty"
+        release_git_status_porcelain_is_clean "$RELEASE_BUILD_WORKTREE" \
+            || release_fail "persistent release build worktree is dirty or unreadable"
         git -C "$RELEASE_BUILD_WORKTREE" checkout --detach "$version_commit" \
             >/dev/null \
             || release_fail "could not update persistent release build worktree"
@@ -891,17 +1118,18 @@ resolve_generate_appcast() {
 }
 
 release_download_prefix() {
-    printf 'https://github.com/tisfeng/Easydict/releases/download/%s/' \
-        "$RELEASE_VERSION"
+    printf 'https://github.com/%s/releases/download/%s/' \
+        "$RELEASE_REPOSITORY" "$RELEASE_VERSION"
 }
 
 release_notes_url() {
-    printf 'https://github.com/tisfeng/Easydict/releases/tag/%s' \
-        "$RELEASE_VERSION"
+    printf 'https://github.com/%s/releases/tag/%s' \
+        "$RELEASE_REPOSITORY" "$RELEASE_VERSION"
 }
 
 release_appcast_url() {
-    printf 'https://raw.githubusercontent.com/tisfeng/Easydict/main/appcast.xml'
+    printf 'https://raw.githubusercontent.com/%s/%s/appcast.xml' \
+        "$RELEASE_REPOSITORY" "$RELEASE_MAIN_BRANCH"
 }
 
 release_file_size() {

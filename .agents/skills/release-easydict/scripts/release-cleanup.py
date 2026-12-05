@@ -233,7 +233,7 @@ def execute_cleanup(root, release_root, version_dir, marker, version, run_id):
                 encoding="utf-8",
             )
         for path in worktrees:
-            run_git(root, "worktree", "remove", str(path))
+            run_git(root, "-c", "status.showUntrackedFiles=all", "worktree", "remove", str(path))
         if version_dir.exists():
             # Preserve the Issue completion gate until the large artifacts are gone.
             for entry in version_dir.iterdir():

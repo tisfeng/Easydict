@@ -12,11 +12,9 @@ import re
 import subprocess
 import sys
 import tempfile
-import unicodedata
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from release_pr_policy import classify_release_pr  # noqa: E402
@@ -28,17 +26,6 @@ from release_notes import (  # noqa: E402
 )
 
 
-TITLE_PATTERN_TEMPLATE = (
-    r"^{version}\s+(?P<emoji>✨|🐞|🔒|🚀|🔧)\s+"
-    r"(?P<type>feat|fix|security|perf|chore):\s+\S.+$"
-)
-TITLE_EMOJI = {
-    "feat": "✨",
-    "fix": "🐞",
-    "security": "🔒",
-    "perf": "🚀",
-    "chore": "🔧",
-}
 ENTRY_PATTERN = re.compile(
     r"^(?P<bullet>\s*[*+-]\s+)"
     r"(?P<title>.+?)\s+by\s+"
@@ -188,31 +175,11 @@ def capture_command(args: argparse.Namespace) -> None:
     print(json.dumps({"output": str(args.output), "entries": len(payload["entries"])}))
 
 
-def contains_non_latin_letter(value: str) -> bool:
-    for character in value:
-        if not unicodedata.category(character).startswith("L"):
-            continue
-        if "LATIN" not in unicodedata.name(character, ""):
-            return True
-    return False
-
-
 def validate_release_title(version: str, title: str) -> None:
-    # New releases use the version as their title. Keep accepting the previous
-    # format for existing callers; the release workflow now passes the version.
-    if title == version:
-        return
-
-    pattern = re.compile(TITLE_PATTERN_TEMPLATE.format(version=re.escape(version)))
-    match = pattern.match(title)
-    if match is None:
+    if title != version:
         raise ReleaseContentError(
-            "release title must use '<version> <emoji> <type>: <summary>'"
+            f"release title must equal version '{version}'"
         )
-    if TITLE_EMOJI[match.group("type")] != match.group("emoji"):
-        raise ReleaseContentError("release title emoji does not match its type")
-    if len(title) > 120 or contains_non_latin_letter(title):
-        raise ReleaseContentError("release title must be concise English")
 
 
 def validate_draft(

@@ -9,16 +9,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=release-common.sh
 source "$SCRIPT_DIR/release-common.sh"
 
-read_project_value() {
-    local key="$1"
-
-    asc xcode version view \
-        --project "$RELEASE_WORKTREE/Easydict.xcodeproj" \
-        --target "$RELEASE_TARGET" \
-        --configuration Release \
-        --output json \
-        | python3 -c \
-            "import json,sys; print(json.load(sys.stdin)['$key'])"
+read_project_version_and_build() {
+    release_xcode_version_info "$RELEASE_WORKTREE/Easydict.xcodeproj"
 }
 
 resolve_build_number() {
@@ -56,12 +48,14 @@ resolve_build_number() {
 
 # Applies and commits the version metadata inside the release worktree only.
 update_version() {
-    local current_version current_build target_build
+    local version_info current_version current_build target_build
+    local persisted_version persisted_build
     local latest_appcast_build version_commit
 
     require_release_worktree
-    current_version="$(read_project_value version)"
-    current_build="$(read_project_value buildNumber)"
+    version_info="$(read_project_version_and_build)" \
+        || release_fail "failed to query Xcode version metadata"
+    IFS=$'\t' read -r current_version current_build <<<"$version_info"
     target_build="$(resolve_build_number "$current_version" "$current_build")"
     latest_appcast_build="$(xmllint --xpath \
         'string((//*[local-name()="version"])[1])' \
@@ -85,9 +79,12 @@ update_version() {
             --output table
     fi
 
-    [[ "$(read_project_value version)" == "$RELEASE_VERSION" ]] \
+    version_info="$(read_project_version_and_build)" \
+        || release_fail "failed to verify updated Xcode version metadata"
+    IFS=$'\t' read -r persisted_version persisted_build <<<"$version_info"
+    [[ "$persisted_version" == "$RELEASE_VERSION" ]] \
         || release_fail "marketing version update did not persist"
-    [[ "$(read_project_value buildNumber)" == "$target_build" ]] \
+    [[ "$persisted_build" == "$target_build" ]] \
         || release_fail "build number update did not persist"
 
     git -C "$RELEASE_WORKTREE" diff --check

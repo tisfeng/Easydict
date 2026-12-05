@@ -27,8 +27,8 @@ Release 内容状态保存在 `.tmp/release/<version>/state/`：
 
 - `release-notes.json`：冻结版本、Markdown SHA-256、渲染器标识和 HTML SHA-256。
 
-Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema v3。直接存放在
-`state/` 下的 schema-v1 文件保留为审计数据，不自动复用、迁移或删除。
+Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema v3，见
+[Issue 状态目录说明](issue-followup.md#状态目录)。
 
 ## 工作流
 
@@ -45,14 +45,23 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
    匹配本地和远程 Tag identity 以及本地发布状态，并且不在公开 appcast 中。
 4. Draft 直接使用冻结的 changelog，并在创建后重新获取正文做一致性验证。GitHub Release
    标题必须恰好等于版本号，例如 `2.24.0`；不在 Release 标题中附加重点变化。复用旧
-   Draft 时，可用标题 helper 先预览将标题归一为版本号的更新，再用 `--execute` 执行；
-   helper 不编辑正文。
+   Draft 时，若远端标题不是 `<version>`，先运行以下命令预览并将其规范化为 `<version>`
+   （该命令仅修改标题，不编辑正文）：
+
+   ```bash
+   python3 .agents/skills/release-easydict/scripts/release_content.py apply \
+     --repo tisfeng/Easydict \
+     --version <version> \
+     --notes changelog/<version>.md \
+     --title <version> [--execute]
+   ```
 5. `draft` 报告经过验证的 Draft、changelog 路径和正文哈希后停止。
-6. `publish` 或 `release` 运行“发布 Draft”。仓库脚本会在公开 Release 前对最新本地
-   `dev`、`origin/dev` 和版本提交做 merge 预检；公开 Release 后验证 API 中资产名称、
-   上传状态、大小、类型和 digest，并验证匿名下载端点的状态、长度、类型、ZIP/DMG Range
-   和 checksum 内容。全部通过后，Draft 阶段已经生成、验证并提交的 appcast 才会安全更新
-   本地 `dev`，再使用 lease 原子更新远程引用。最终公开 appcast 的目标版本、构建、channel、
+6. `publish` 或 `release` 运行“发布 Draft”。仓库脚本会在公开 Release 前校验远程 `origin`
+   fetch/push URL、冻结的 appcast 签名与预期公钥、Release 标题/正文和 API 资产元数据与
+   digest，并在隔离 worktree 中对最新本地 `dev`、`origin/dev` 与冻结 `appcast` 提交做
+   merge 预检；公开 Release 后验证匿名下载端点的状态、长度、类型、ZIP/DMG Range 和
+   checksum 内容，并复核 API 资产。全部通过后，含冻结 appcast 的集成结果才会安全更新本地
+   `dev`，再使用 lease 原子更新远程引用。最终公开 appcast 的目标版本、构建、channel、
    release notes、description、下载 URL、长度和签名必须与冻结候选一致。
 7. 远程验证成功后，发布入口接续[发布收尾](issue-followup.md#发布收尾)，完成 Issue 和 PR
    通知，保存报告并清理归档。待补决策或中断时用同一 run ID 恢复。
@@ -106,12 +115,12 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
 同步远程 `main`、远程 `dev` 以及本地 `main`/`dev`；默认读取 `changelog/<version>.md`。
 
 该动作要求 Release 已公开且 Tag 与版本一致；不会修改 Draft、Tag、安装包、构建号、签名
-或渠道。`--execute` 要求当前 worktree 干净，更新 Release 时使用 ETag，更新分支时使用
-branch head 和 Git push lease；任一并发校验失败都会停止，避免覆盖他人修改。工具使用
-临时 worktree 创建 appcast 提交，原子更新远程 `main`/`dev`，再安全 fast-forward 本地
-分支。它只允许改变目标版本 item 的 `<description>`。状态摘要保存在
-`.tmp/release/<version>/state/notes-sync.json`，部分成功后再次执行会重新读取远程状态并
-跳过已经一致的目标。
+或渠道。`--execute` 要求当前 worktree 干净、本地 `dev` 不领先 `origin/dev`（防止顺带
+推送未发布提交），并使用 Release ETag、两个分支 head 与 Git push lease 做乐观并发校验。
+需要注意的是，Git 原子推送（`main`/`dev`）与 GitHub Release `PATCH` 是两次独立的远程写操作，
+并非跨服务原子事务；任一步骤失败时会保留状态文件
+`.tmp/release/<version>/state/notes-sync.json`，同一命令重新运行会基于最新远端状态重试并跳过已经一致的目标。
+它只允许改变目标版本 item 的 `<description>`。
 
 ## 内容决策
 
@@ -144,8 +153,8 @@ branch head 和 Git push lease；任一并发校验失败都会停止，避免�
 
 ## 命令选择规则
 
-- 验证 changelog 后才能创建 Draft；新建 Release 直接使用版本号作为标题。Draft 标题
-  helper 必须先 preview，再在目标仍为相同 Draft 且正文与 changelog 一致时执行。
+- 验证 changelog 后才能创建 Draft；新建或复用 Draft 均须保证 Release 标题严格等于版本号
+  `<version>`（规范化前须先预览再加 `--execute`）。
 - 普通 Draft 可以复用兼容的 Release 编译缓存；只有用户明确要求 clean build 时才传
   `--force-clean`。它只适用于 `prepare`、`draft` 和 `release`，不降低后续验证要求。
 - 只有用户明确要求废弃并重建当前最新 Draft 时才传 `--replace-draft`；不得同时传

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 
 # A profile argument additionally validates the ASC configuration and its key.
 validate_release_credential() {

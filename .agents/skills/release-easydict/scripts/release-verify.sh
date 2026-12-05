@@ -32,8 +32,11 @@ verify_checksums() {
 }
 
 verify_local_appcast() {
+    local expected_public_key
     local -a transition_args=()
 
+    expected_public_key="$(release_expected_sparkle_public_key)" || return 1
+    [[ -n "$expected_public_key" ]] || return 1
     if [[ -f "$RELEASE_CHANNEL_TRANSITION_PATH" ]]; then
         load_release_channel_transition
         if [[ -n "$RELEASE_PREVIOUS_BETA_VERSION" ]]; then
@@ -53,7 +56,8 @@ verify_local_appcast() {
         --release-notes-url "$(release_notes_url)" \
         --notes-file "$RELEASE_NOTES_FILE" \
         --download-url "$(release_download_prefix)Easydict.zip" \
-        "${transition_args[@]}"
+        --expected-public-key "$expected_public_key" \
+        ${transition_args[@]+"${transition_args[@]}"}
 }
 
 verify_zip_contents() {
@@ -97,14 +101,16 @@ fetch_published_refs() {
     git -C "$RELEASE_SOURCE_ROOT" fetch "$RELEASE_REMOTE" \
         "+refs/heads/$RELEASE_DEV_BRANCH:refs/remotes/$RELEASE_REMOTE/$RELEASE_DEV_BRANCH" \
         "+refs/heads/$RELEASE_MAIN_BRANCH:refs/remotes/$RELEASE_REMOTE/$RELEASE_MAIN_BRANCH" \
-        "+refs/heads/$RELEASE_BRANCH:refs/remotes/$RELEASE_REMOTE/$RELEASE_BRANCH" \
-        "+refs/tags/$RELEASE_VERSION:refs/tags/$RELEASE_VERSION"
+        "+refs/heads/$RELEASE_BRANCH:refs/remotes/$RELEASE_REMOTE/$RELEASE_BRANCH"
 }
 
 verify_published_refs() {
-    local release_head dev_head local_dev_head main_head temporary_head tag_head
+    local release_head dev_head local_dev_head main_head temporary_head
+    local local_tag_oid local_tag_commit
+    local tag_info remote_tag_oid remote_tag_peeled remote_tag_commit
 
     load_publish_git_metadata
+    load_draft_refs_metadata
     fetch_published_refs
     release_head="$(git -C "$RELEASE_WORKTREE" rev-parse HEAD)"
     local_dev_head="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
@@ -115,8 +121,13 @@ verify_published_refs() {
         "refs/remotes/$RELEASE_REMOTE/$RELEASE_MAIN_BRANCH")"
     temporary_head="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
         "refs/remotes/$RELEASE_REMOTE/$RELEASE_BRANCH")"
-    tag_head="$(git -C "$RELEASE_SOURCE_ROOT" rev-list -n 1 \
+    local_tag_oid="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
         "refs/tags/$RELEASE_VERSION")"
+    local_tag_commit="$(git -C "$RELEASE_SOURCE_ROOT" rev-list -n 1 \
+        "refs/tags/$RELEASE_VERSION")"
+    tag_info="$(release_remote_tag_oids "$RELEASE_REMOTE" "$RELEASE_VERSION")"
+    IFS=$'\t' read -r remote_tag_oid remote_tag_peeled <<<"$tag_info"
+    remote_tag_commit="${remote_tag_peeled:-$remote_tag_oid}"
 
     [[ "$release_head" == "$PUBLISH_APPCAST_COMMIT" ]] \
         || release_fail "release worktree does not match the saved appcast commit"
@@ -127,7 +138,16 @@ verify_published_refs() {
         || release_fail "$RELEASE_MAIN_BRANCH does not match the appcast commit"
     [[ "$temporary_head" == "$PUBLISH_APPCAST_COMMIT" ]] \
         || release_fail "$RELEASE_BRANCH does not match the appcast commit"
-    [[ "$tag_head" == "$RELEASE_VERSION_COMMIT" ]] \
+    [[ -n "$remote_tag_oid" ]] \
+        || release_fail "remote release tag $RELEASE_VERSION is missing"
+    [[ "$remote_tag_oid" == "$local_tag_oid" ]] \
+        || release_fail "remote release tag object differs from local tag"
+    if [[ -n "${DRAFT_TAG_OID:-}" ]]; then
+        [[ "$remote_tag_oid" == "$DRAFT_TAG_OID" ]] \
+            || release_fail "remote release tag object differs from Draft tag"
+    fi
+    [[ "$local_tag_commit" == "$RELEASE_VERSION_COMMIT" \
+        && "$remote_tag_commit" == "$RELEASE_VERSION_COMMIT" ]] \
         || release_fail "release tag does not point to the version commit"
     git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
         "$PUBLISH_APPCAST_COMMIT" "$PUBLISH_INTEGRATION_HEAD" \
@@ -135,6 +155,10 @@ verify_published_refs() {
 }
 
 validate_remote_appcast() {
+    local expected_public_key
+
+    expected_public_key="$(release_expected_sparkle_public_key)" || return 1
+    [[ -n "$expected_public_key" ]] || return 1
     python3 "$SCRIPT_DIR/release-appcast.py" validate \
         --original "$RELEASE_APPCAST_PATH" \
         --appcast "$RELEASE_VERIFY_DIR/remote-appcast.xml" \
@@ -144,7 +168,8 @@ validate_remote_appcast() {
         --channel "$RELEASE_SAVED_CHANNEL" \
         --release-notes-url "$(release_notes_url)" \
         --notes-file "$RELEASE_NOTES_FILE" \
-        --download-url "$(release_download_prefix)Easydict.zip"
+        --download-url "$(release_download_prefix)Easydict.zip" \
+        --expected-public-key "$expected_public_key"
 }
 
 # Allows for raw-content propagation while requiring an exact valid feed.
@@ -317,29 +342,35 @@ usage() {
     printf 'Usage: %s <local|public-assets|remote>\n' "$(basename "$0")"
 }
 
-case "${1:-}" in
-    local)
-        release_set_step "verify_local_release"
-        verify_local
-        ;;
-    remote)
-        release_set_step "verify_remote_release"
-        verify_remote
-        ;;
-    public-assets)
-        release_set_step "verify_public_release_assets"
-        require_release_version
-        load_release_metadata
-        verify_release_notes_snapshot
-        require_release_worktree
-        require_release_file "$RELEASE_ZIP_PATH"
-        require_release_file "$RELEASE_DMG_PATH"
-        require_release_file "$RELEASE_CHECKSUM_PATH"
-        verify_public_assets
-        release_log "public GitHub Release assets verified"
-        ;;
-    *)
-        usage >&2
-        exit 2
-        ;;
-esac
+main() {
+    case "${1:-}" in
+        local)
+            release_set_step "verify_local_release"
+            verify_local
+            ;;
+        remote)
+            release_set_step "verify_remote_release"
+            verify_remote
+            ;;
+        public-assets)
+            release_set_step "verify_public_release_assets"
+            require_release_version
+            load_release_metadata
+            verify_release_notes_snapshot
+            require_release_worktree
+            require_release_file "$RELEASE_ZIP_PATH"
+            require_release_file "$RELEASE_DMG_PATH"
+            require_release_file "$RELEASE_CHECKSUM_PATH"
+            verify_public_assets
+            release_log "public GitHub Release assets verified"
+            ;;
+        *)
+            usage >&2
+            exit 2
+            ;;
+    esac
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

@@ -13,8 +13,11 @@ source "$SCRIPT_DIR/release-auth.sh"
 
 validate_candidate() {
     local original_path="$1"
+    local expected_public_key
     local -a transition_args=()
 
+    expected_public_key="$(release_expected_sparkle_public_key)" || return 1
+    [[ -n "$expected_public_key" ]] || return 1
     if [[ -f "$RELEASE_CHANNEL_TRANSITION_PATH" ]]; then
         load_release_channel_transition
         if [[ -n "$RELEASE_PREVIOUS_BETA_VERSION" ]]; then
@@ -34,7 +37,8 @@ validate_candidate() {
         --release-notes-url "$(release_notes_url)" \
         --notes-file "$RELEASE_NOTES_FILE" \
         --download-url "$(release_download_prefix)Easydict.zip" \
-        "${transition_args[@]}"
+        --expected-public-key "$expected_public_key" \
+        ${transition_args[@]+"${transition_args[@]}"}
 }
 
 # Freezes and applies the beta predecessor transition before any public state

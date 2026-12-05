@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -299,6 +300,89 @@ class ReleaseNotesSyncTests(unittest.TestCase):
         self.assertFalse(saved["release_updated"])
         self.assertFalse(saved["remote_main_updated"])
         self.assertFalse(saved["remote_dev_updated"])
+
+    def test_validate_origin_repository_checks_push_url(self) -> None:
+        repo = self.temporary / "repo"
+        subprocess.run(["git", "init", "-b", "dev", str(repo)], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "remote", "add", "origin", "https://github.com/tisfeng/Easydict.git"],
+            cwd=repo,
+            check=True,
+        )
+        self.module.validate_origin_repository(repo, "tisfeng/Easydict")
+
+        subprocess.run(
+            ["git", "remote", "set-url", "--add", "--push", "origin", "https://github.com/tisfeng/Easydict.git"],
+            cwd=repo,
+            check=True,
+        )
+        subprocess.run(
+            ["git", "remote", "set-url", "--add", "--push", "origin", "https://github.com/evil/fork.git"],
+            cwd=repo,
+            check=True,
+        )
+        with self.assertRaisesRegex(self.module.NotesSyncError, "origin push remote"):
+            self.module.validate_origin_repository(repo, "tisfeng/Easydict")
+
+        # file://github.com/... is local transport in Git and must be rejected.
+        subprocess.run(
+            ["git", "remote", "set-url", "--delete", "--push", "origin", "https://github.com/evil/fork.git"],
+            cwd=repo,
+            check=True,
+        )
+        subprocess.run(
+            ["git", "remote", "set-url", "--delete", "--push", "origin", "https://github.com/tisfeng/Easydict.git"],
+            cwd=repo,
+            check=True,
+        )
+        subprocess.run(
+            ["git", "remote", "set-url", "--push", "origin", "file://github.com/tisfeng/Easydict.git"],
+            cwd=repo,
+            check=True,
+        )
+        with self.assertRaisesRegex(self.module.NotesSyncError, "HTTPS or SSH"):
+            self.module.validate_origin_repository(repo, "tisfeng/Easydict")
+
+    def test_prepare_git_sync_rejects_unpushed_local_dev_commits(self) -> None:
+        version = "2.23.0"
+        remote = self.temporary / "origin.git"
+        repo = self.temporary / "repo"
+        subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
+        subprocess.run(["git", "init", "-b", "dev", str(repo)], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Release Test"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.email", "release@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=repo, check=True)
+        (repo / "appcast.xml").write_bytes(self.appcast)
+        subprocess.run(["git", "add", "appcast.xml"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "base"], cwd=repo, check=True)
+        base_head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        subprocess.run(["git", "branch", "main"], cwd=repo, check=True)
+        subprocess.run(["git", "remote", "add", "origin", str(remote)], cwd=repo, check=True)
+        subprocess.run(["git", "push", "origin", "dev", "main"], cwd=repo, check=True)
+
+        (repo / "unpushed.txt").write_text("wip\n", encoding="UTF-8")
+        subprocess.run(["git", "add", "unpushed.txt"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "chore: unrelated unpushed commit"], cwd=repo, check=True)
+        local_branches = self.module.local_branch_heads(repo)
+        snapshots = {
+            branch: {
+                "branch": branch,
+                "head": base_head,
+                "appcast_sha": f"{branch}-sha",
+                "appcast_content": self.appcast,
+                "appcast_content_sha256": self.module.hashlib.sha256(self.appcast).hexdigest(),
+            }
+            for branch in self.module.SYNC_BRANCHES
+        }
+        with self.assertRaisesRegex(
+            self.module.NotesSyncError,
+            "unrelated unpushed commit",
+        ):
+            self.module.prepare_git_sync(
+                repo, version, snapshots, local_branches, self.rendered
+            )
 
 
 if __name__ == "__main__":

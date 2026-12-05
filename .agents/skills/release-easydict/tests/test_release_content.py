@@ -35,31 +35,22 @@ class ReleaseContentTests(unittest.TestCase):
             [1203, 1212],
         )
 
-    def test_accepts_conventional_english_release_title(self) -> None:
-        release_content.validate_release_title(
-            "2.22.0",
+    def test_accepts_version_only_release_title(self) -> None:
+        release_content.validate_release_title("2.22.0", "2.22.0")
+
+    def test_rejects_legacy_decorated_and_mismatched_titles(self) -> None:
+        for bad_title in (
             "2.22.0 ✨ feat: add a global translation toggle",
-        )
-
-    def test_rejects_title_with_mismatched_emoji(self) -> None:
-        with self.assertRaisesRegex(
-            release_content.ReleaseContentError,
-            "emoji does not match",
+            "2.22.0 ✨ feat: 增加全局翻译开关",
+            "2.21.0",
+            "",
         ):
-            release_content.validate_release_title(
-                "2.22.0",
-                "2.22.0 🐞 feat: add a global translation toggle",
-            )
-
-    def test_rejects_non_english_title(self) -> None:
-        with self.assertRaisesRegex(
-            release_content.ReleaseContentError,
-            "concise English",
-        ):
-            release_content.validate_release_title(
-                "2.22.0",
-                "2.22.0 ✨ feat: 增加全局翻译开关",
-            )
+            with self.subTest(title=bad_title):
+                with self.assertRaisesRegex(
+                    release_content.ReleaseContentError,
+                    "release title must equal version '2.22.0'",
+                ):
+                    release_content.validate_release_title("2.22.0", bad_title)
 
     def test_draft_body_must_equal_canonical_notes(self) -> None:
         notes = "## What's Changed\n\n* Fix one thing\n"

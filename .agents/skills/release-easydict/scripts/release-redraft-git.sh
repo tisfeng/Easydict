@@ -10,21 +10,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=release-common.sh
 source "$SCRIPT_DIR/release-common.sh"
 
-worktree_path_is_registered() {
-    local worktree_path="$1"
-    local expected_path="$worktree_path"
-
-    if [[ -d "$worktree_path" ]]; then
-        expected_path="$(cd "$worktree_path" && pwd -P)"
-    fi
-
-    git -C "$RELEASE_SOURCE_ROOT" worktree list --porcelain \
-        | awk -v expected="$expected_path" '
-            $1 == "worktree" && substr($0, 10) == expected { found = 1 }
-            END { exit(found ? 0 : 1) }
-        '
-}
-
 load_replacement_archive() {
     require_release_file "$RELEASE_REPLACEMENT_ARCHIVE_PATH"
     # shellcheck disable=SC1090
@@ -63,10 +48,9 @@ archive_replacement_state() {
     fi
     load_replacement_archive
 
-    if worktree_path_is_registered "$RELEASE_WORKTREE"; then
+    if release_worktree_path_is_registered "$RELEASE_WORKTREE"; then
         require_release_worktree
-        [[ -z "$(git -C "$RELEASE_WORKTREE" status --porcelain \
-            --untracked-files=all)" ]] \
+        release_git_status_porcelain_is_clean "$RELEASE_WORKTREE" \
             || release_fail "existing release worktree has pending changes; resume or clean it explicitly"
         git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
             "$REPLACEMENT_OLD_VERSION_COMMIT" \
@@ -91,7 +75,7 @@ archive_replacement_state() {
         mkdir -p "$RELEASE_REPLACEMENT_BACKUP_DIR"
         git -C "$RELEASE_SOURCE_ROOT" worktree move \
             "$RELEASE_WORKTREE" "$RELEASE_REPLACEMENT_BACKUP_DIR/worktree"
-    elif ! worktree_path_is_registered \
+    elif ! release_worktree_path_is_registered \
         "$RELEASE_REPLACEMENT_BACKUP_DIR/worktree"; then
         release_fail "release worktree disappeared before it could be archived"
     fi
@@ -113,26 +97,20 @@ archive_replacement_state() {
 }
 
 remote_version_tag_oid() {
-    git -C "$RELEASE_SOURCE_ROOT" ls-remote "$RELEASE_REMOTE" \
-        "refs/tags/$RELEASE_VERSION" \
-        | awk -v ref="refs/tags/$RELEASE_VERSION" \
-            '$2 == ref { print $1; exit }'
+    release_remote_ref_oid "$RELEASE_REMOTE" "refs/tags/$RELEASE_VERSION"
 }
 
 remote_release_branch_oid() {
     local oid
 
-    oid="$(git -C "$RELEASE_SOURCE_ROOT" ls-remote "$RELEASE_REMOTE" \
-        "refs/heads/$RELEASE_BRANCH" \
-        | awk -v ref="refs/heads/$RELEASE_BRANCH" \
-            '$2 == ref { print $1; exit }')"
+    oid="$(release_remote_ref_oid \
+        "$RELEASE_REMOTE" "refs/heads/$RELEASE_BRANCH")"
     printf '%s\n' "${oid:-missing}"
 }
 
 ensure_replacement_tag() {
-    local current_head local_tag_oid local_tag_commit
+    local local_tag_oid local_tag_commit
 
-    current_head="$(git -C "$RELEASE_WORKTREE" rev-parse HEAD)"
     if git -C "$RELEASE_WORKTREE" show-ref --verify --quiet \
         "refs/tags/$RELEASE_VERSION"; then
         local_tag_oid="$(git -C "$RELEASE_WORKTREE" rev-parse \
@@ -156,6 +134,7 @@ push_replacement_refs() {
     local branch_lease
 
     require_release_worktree
+    release_validate_remote_urls "$RELEASE_WORKTREE"
     load_release_metadata
     verify_release_notes_snapshot
     load_replacement_metadata
@@ -195,8 +174,8 @@ push_replacement_refs() {
         "$branch_lease" \
         "--force-with-lease=refs/tags/$RELEASE_VERSION:$REPLACEMENT_OLD_TAG_OID" \
         "$RELEASE_REMOTE" \
-        "+HEAD:refs/heads/$RELEASE_BRANCH" \
-        "+refs/tags/$RELEASE_VERSION:refs/tags/$RELEASE_VERSION"
+        "$current_head:refs/heads/$RELEASE_BRANCH" \
+        "$local_tag_oid:refs/tags/$RELEASE_VERSION"
 
     [[ "$(remote_version_tag_oid)" == "$local_tag_oid" ]] \
         || release_fail "remote replacement Tag did not reach the expected object"
@@ -223,11 +202,11 @@ cleanup_replacement() {
         || release_fail "new Draft creation is not complete"
 
     backup_worktree="$RELEASE_REPLACEMENT_BACKUP_DIR/worktree"
-    if worktree_path_is_registered "$backup_worktree"; then
-        [[ -z "$(git -C "$backup_worktree" status --porcelain \
-            --untracked-files=all)" ]] \
+    if release_worktree_path_is_registered "$backup_worktree"; then
+        release_git_status_porcelain_is_clean "$backup_worktree" \
             || release_fail "refusing to remove a dirty replacement backup worktree"
-        git -C "$RELEASE_SOURCE_ROOT" worktree remove "$backup_worktree"
+        git -C "$RELEASE_SOURCE_ROOT" -c status.showUntrackedFiles=all \
+            worktree remove "$backup_worktree"
     fi
     if git -C "$RELEASE_SOURCE_ROOT" show-ref --verify --quiet \
         "refs/heads/$REPLACEMENT_ARCHIVED_BRANCH"; then

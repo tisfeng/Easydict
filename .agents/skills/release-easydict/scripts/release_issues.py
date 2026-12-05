@@ -801,7 +801,6 @@ def build_plan(
     }
     items: list[dict[str, Any]] = []
     audit: list[dict[str, Any]] = []
-    marker = marker_for(version)
     effective_prs: set[int] = set()
 
     for issue_number in sorted(decision_map):
@@ -1055,7 +1054,6 @@ def apply_command(args: argparse.Namespace) -> None:
 
     decision_map = validate_decisions(read_json(args.candidates), decisions)
     action_state = load_action_state(args.state, args.repo, args.version)
-    marker = marker_for(args.version)
     for item in plan["items"]:
         issue_number = item["issue_number"]
         if item["resolution"] != "resolved":

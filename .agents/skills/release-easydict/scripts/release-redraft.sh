@@ -32,37 +32,12 @@ elif value is not None:
 PY
 }
 
-remote_tag_oids() {
-    git -C "$RELEASE_SOURCE_ROOT" ls-remote "$RELEASE_REMOTE" \
-        "refs/tags/$RELEASE_VERSION" \
-        "refs/tags/$RELEASE_VERSION^{}"
-}
-
 remote_release_branch_oid() {
     local oid
 
-    oid="$(git -C "$RELEASE_SOURCE_ROOT" ls-remote "$RELEASE_REMOTE" \
-        "refs/heads/$RELEASE_BRANCH" \
-        | awk -v ref="refs/heads/$RELEASE_BRANCH" \
-            '$2 == ref { print $1; exit }')"
+    oid="$(release_remote_ref_oid \
+        "$RELEASE_REMOTE" "refs/heads/$RELEASE_BRANCH")"
     printf '%s\n' "${oid:-missing}"
-}
-
-read_remote_tag_oid() {
-    local refs="$1"
-
-    awk -v ref="refs/tags/$RELEASE_VERSION" \
-        '$2 == ref { print $1; exit }' <<<"$refs"
-}
-
-read_remote_tag_commit() {
-    local refs="$1"
-    local object_oid peeled_oid
-
-    object_oid="$(read_remote_tag_oid "$refs")"
-    peeled_oid="$(awk -v ref="refs/tags/$RELEASE_VERSION^{}" \
-        '$2 == ref { print $1; exit }' <<<"$refs")"
-    printf '%s\n' "${peeled_oid:-$object_oid}"
 }
 
 expected_prerelease() {
@@ -127,8 +102,8 @@ snapshot_replacement() {
     local top_release_path refs
     local draft_id draft_node_id draft_tag draft_state draft_prerelease
     local draft_created_at draft_updated_at
-    local local_tag_oid local_tag_commit remote_tag_oid remote_tag_commit
-    local remote_release_oid
+    local local_tag_oid local_tag_commit remote_tag_oid remote_tag_peeled remote_tag_commit
+    local remote_release_oid tag_info
     local temporary_path
 
     if ! release_is_replacement; then
@@ -196,9 +171,9 @@ PY
         "refs/tags/$RELEASE_VERSION")"
     local_tag_commit="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
         "refs/tags/$RELEASE_VERSION^{commit}")"
-    refs="$(remote_tag_oids)"
-    remote_tag_oid="$(read_remote_tag_oid "$refs")"
-    remote_tag_commit="$(read_remote_tag_commit "$refs")"
+    tag_info="$(release_remote_tag_oids "$RELEASE_REMOTE" "$RELEASE_VERSION")"
+    IFS=$'\t' read -r remote_tag_oid remote_tag_peeled <<<"$tag_info"
+    remote_tag_commit="${remote_tag_peeled:-$remote_tag_oid}"
     [[ "$remote_tag_oid" =~ ^[0-9a-f]{40}$ \
         && "$remote_tag_commit" =~ ^[0-9a-f]{40}$ ]] \
         || release_fail "remote tag $RELEASE_VERSION is missing or invalid"
@@ -233,7 +208,7 @@ PY
 }
 
 revalidate_replacement() {
-    local current_path top_path refs remote_tag_oid remote_release_oid
+    local current_path top_path tag_info remote_tag_oid remote_tag_peeled remote_release_oid
 
     if ! release_is_replacement; then
         release_log "ordinary Draft; no replacement revalidation required"
@@ -255,8 +230,8 @@ revalidate_replacement() {
     [[ "$(json_field "$top_path" id)" == "$REPLACEMENT_DRAFT_ID" ]] \
         || release_fail "the Draft being replaced is no longer the latest Release entry"
 
-    refs="$(remote_tag_oids)"
-    remote_tag_oid="$(read_remote_tag_oid "$refs")"
+    tag_info="$(release_remote_tag_oids "$RELEASE_REMOTE" "$RELEASE_VERSION")"
+    IFS=$'\t' read -r remote_tag_oid remote_tag_peeled <<<"$tag_info"
     [[ "$remote_tag_oid" == "$REPLACEMENT_OLD_TAG_OID" ]] \
         || release_fail "remote Tag changed after replacement started"
     remote_release_oid="$(remote_release_branch_oid)"

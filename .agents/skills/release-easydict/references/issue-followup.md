@@ -106,7 +106,7 @@ python3 .agents/skills/release-easydict/scripts/release_content.py capture \
 收集候选：
 
 ```bash
-.agents/skills/release-easydict/scripts/release_issues.py collect \
+python3 .agents/skills/release-easydict/scripts/release_issues.py collect \
   --repo tisfeng/Easydict \
   --version <version> \
   --content .tmp/release/<version>/state/issue-followup/release-content.json \
@@ -126,7 +126,7 @@ python3 .agents/skills/release-easydict/scripts/release_content.py capture \
 验证决策：
 
 ```bash
-.agents/skills/release-easydict/scripts/release_issues.py validate \
+python3 .agents/skills/release-easydict/scripts/release_issues.py validate \
   --candidates .tmp/release/<version>/state/issue-followup/candidates.json \
   --decisions .tmp/release/<version>/state/issue-followup/decisions.json
 ```
@@ -134,7 +134,7 @@ python3 .agents/skills/release-easydict/scripts/release_content.py capture \
 生成计划和汇总：
 
 ```bash
-.agents/skills/release-easydict/scripts/release_issues.py plan \
+python3 .agents/skills/release-easydict/scripts/release_issues.py plan \
   --repo tisfeng/Easydict \
   --version <version> \
   --candidates .tmp/release/<version>/state/issue-followup/candidates.json \
@@ -146,7 +146,7 @@ python3 .agents/skills/release-easydict/scripts/release_content.py capture \
 预览和执行使用相同参数；只有第二次追加 `--execute`：
 
 ```bash
-.agents/skills/release-easydict/scripts/release_issues.py apply \
+python3 .agents/skills/release-easydict/scripts/release_issues.py apply \
   --repo tisfeng/Easydict \
   --version <version> \
   --candidates .tmp/release/<version>/state/issue-followup/candidates.json \
@@ -163,8 +163,10 @@ python3 .agents/skills/release-easydict/scripts/release_content.py capture \
 
 - 收集、决策或计划失败时不执行任何 GitHub 写入。
 - `apply` 部分失败时保留已发布 Release 和全部已完成动作，不做回滚。
-- 主发布流程应报告“发布成功，但 issue 后续处理未完成”，并提供：
+- 主发布流程（`publish` / `release`）若在 Issue 跟进或收尾阶段中断，应报告“发布成功，但
+  issue 后续处理或归档清理未完成”，并提供主流程恢复命令：
 
-  ```text
-  $release-easydict issue-followup resume <version>
+  ```bash
+  ./.agents/skills/release-easydict/scripts/release-easydict.sh resume <run-id>
   ```
+- 若只需要单独继续发布后的 Issue 跟进，使用 Skill 动作 `issue-followup resume <version>`。

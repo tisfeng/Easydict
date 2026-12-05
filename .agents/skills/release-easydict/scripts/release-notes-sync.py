@@ -447,25 +447,70 @@ def fetch_git_branches(root: Path) -> None:
     )
 
 
-def validate_origin_repository(root: Path, repo: str) -> None:
-    remote_url = git_output(root, ["remote", "get-url", REMOTE_NAME])
-    if remote_url.startswith("git@"):
+def _validate_github_remote_url(remote_url: str, repo: str, label: str) -> None:
+    if "://" not in remote_url and remote_url.startswith("git@"):
         authority, separator, remote_path = remote_url.partition(":")
         remote_host = authority.rsplit("@", 1)[-1]
         if not separator:
             remote_path = ""
     else:
         parsed = urlsplit(remote_url)
+        scheme = parsed.scheme.lower()
+        if scheme not in ("https", "ssh"):
+            raise NotesSyncError(
+                f"{label} ({remote_url}) must use GitHub HTTPS or SSH transport"
+            )
+        if scheme == "ssh" and parsed.username and parsed.username != "git":
+            raise NotesSyncError(
+                f"{label} ({remote_url}) uses unsupported SSH user"
+            )
         remote_host = parsed.hostname or ""
         remote_path = parsed.path
     if remote_host.lower() != "github.com":
         raise NotesSyncError(
-            f"origin remote is not a GitHub repository; cannot sync {repo} safely"
+            f"{label} is not a GitHub repository; cannot sync {repo} safely"
         )
     remote_repo = remote_path.strip("/").removesuffix(".git")
     if remote_repo.lower() != repo.lower():
         raise NotesSyncError(
-            f"origin remote {remote_repo} does not match requested repository {repo}"
+            f"{label} {remote_repo} does not match requested repository {repo}"
+        )
+
+
+def validate_origin_repository(root: Path, repo: str) -> None:
+    fetch_urls = [
+        line.strip()
+        for line in git_output(root, ["remote", "get-url", "--all", REMOTE_NAME]).splitlines()
+        if line.strip()
+    ]
+    if not fetch_urls:
+        raise NotesSyncError(f"{REMOTE_NAME} fetch remote is missing")
+    for fetch_url in fetch_urls:
+        _validate_github_remote_url(fetch_url, repo, f"{REMOTE_NAME} fetch remote")
+
+    push_urls = [
+        line.strip()
+        for line in git_output(
+            root, ["remote", "get-url", "--all", "--push", REMOTE_NAME]
+        ).splitlines()
+        if line.strip()
+    ]
+    if not push_urls:
+        raise NotesSyncError(f"{REMOTE_NAME} push remote is missing")
+    for push_url in push_urls:
+        _validate_github_remote_url(push_url, repo, f"{REMOTE_NAME} push remote")
+
+
+def ensure_local_dev_not_ahead_of_remote(
+    root: Path, local_dev_head: str, remote_dev_head: str
+) -> None:
+    unpushed = git_output(
+        root, ["rev-list", "--oneline", f"{remote_dev_head}..{local_dev_head}"]
+    )
+    if unpushed:
+        raise NotesSyncError(
+            f"local {DEV_BRANCH} has unpushed commits ahead of {REMOTE_NAME}/{DEV_BRANCH}; "
+            f"push or isolate them before sync-notes --execute:\n{unpushed}"
         )
 
 
@@ -641,6 +686,9 @@ def prepare_git_sync(
 ) -> dict[str, Any]:
     fetch_git_branches(root)
     verify_fetched_heads(root, snapshots)
+    ensure_local_dev_not_ahead_of_remote(
+        root, local_branches[DEV_BRANCH], snapshots[DEV_BRANCH]["head"]
+    )
     for branch in SYNC_BRANCHES:
         validate_local_update_ready(root, branch, local_branches[branch])
 

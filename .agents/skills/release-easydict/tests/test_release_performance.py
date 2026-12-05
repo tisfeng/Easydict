@@ -13,6 +13,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[4]
 COMMON = ROOT / ".agents/skills/release-easydict/scripts/release-common.sh"
 AUTH = ROOT / ".agents/skills/release-easydict/scripts/release-auth.sh"
+APPCAST_SH = ROOT / ".agents/skills/release-easydict/scripts/release-appcast.sh"
+VERIFY_SH = ROOT / ".agents/skills/release-easydict/scripts/release-verify.sh"
 BUILD_SCRIPT = ROOT / ".agents/skills/release-easydict/scripts/release-build.sh"
 WORKFLOW = ROOT / ".agents/skills/release-easydict/scripts/asc-workflow.json"
 PREWARM_SCRIPT = ROOT / ".agents/scripts/prewarm-source-packages.py"
@@ -121,7 +123,7 @@ class ReleasePerformanceTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("release build cache is locked", result.stderr)
 
-    def test_read_project_value_passes_json_flag_to_asc(self) -> None:
+    def test_read_project_version_and_build_makes_single_asc_json_call(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             temporary = Path(directory)
             asc_dir = temporary / "bin"
@@ -154,8 +156,7 @@ class ReleasePerformanceTests(unittest.TestCase):
                     "-c",
                     'source "$1"; source "$2"; '
                     'RELEASE_WORKTREE="$3"; '
-                    'printf "%s %s\\n" "$(read_project_value version)" '
-                    '"$(read_project_value buildNumber)"',
+                    'read_project_version_and_build',
                     "bash",
                     str(COMMON),
                     str(BUILD_SCRIPT),
@@ -166,31 +167,55 @@ class ReleasePerformanceTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout, "1.2.3 42\n")
+            self.assertEqual(result.stdout, "1.2.3\t42\n")
 
             calls = [
                 line
                 for line in args_log.read_text(encoding="utf-8").splitlines()
                 if line
             ]
-            self.assertEqual(len(calls), 22)
-            for offset in (0, 11):
-                self.assertEqual(
-                    calls[offset : offset + 11],
-                    [
-                        "xcode",
-                        "version",
-                        "view",
-                        "--project",
-                        str(worktree / "Easydict.xcodeproj"),
-                        "--target",
-                        "Easydict",
-                        "--configuration",
-                        "Release",
-                        "--output",
-                        "json",
-                    ],
-                )
+            self.assertEqual(
+                calls,
+                [
+                    "xcode",
+                    "version",
+                    "view",
+                    "--project",
+                    str(worktree / "Easydict.xcodeproj"),
+                    "--target",
+                    "Easydict",
+                    "--configuration",
+                    "Release",
+                    "--output",
+                    "json",
+                ],
+            )
+
+            # A failed asc that emits valid JSON must still propagate non-zero failure.
+            asc.write_text(
+                "#!/usr/bin/env bash\n"
+                "printf '%s\\n' '{\"version\":\"1.2.3\",\"buildNumber\":\"42\"}'\n"
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            asc.chmod(0o755)
+            failed_asc = run(
+                [
+                    "/bin/bash",
+                    "-c",
+                    'set -euo pipefail; source "$1"; '
+                    'if info="$(release_xcode_version_info "$2")"; then '
+                    'printf "UNEXPECTED:%s\\n" "$info"; else exit 1; fi',
+                    "bash",
+                    str(COMMON),
+                    str(worktree / "Easydict.xcodeproj"),
+                ],
+                cwd=temporary,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(failed_asc.returncode, 0)
+            self.assertNotIn("UNEXPECTED:", failed_asc.stdout)
 
     def test_derived_data_reset_rejects_untrusted_path(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -422,6 +447,289 @@ class ReleasePerformanceTests(unittest.TestCase):
             self.assertIn("--clean", asc_calls[1])
             self.assertNotIn("COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES", asc_calls[0])
             self.assertNotIn("COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES", asc_calls[1])
+
+    def test_bash_32_empty_array_url_derivation_and_git_status_guards(self) -> None:
+        import shutil
+
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            env, repository = self.make_environment(tmp)
+
+            # Custom RELEASE_REPOSITORY and RELEASE_MAIN_BRANCH drive URLs cleanly.
+            url_env = dict(
+                env,
+                RELEASE_REPOSITORY="fork/EasydictClone",
+                RELEASE_MAIN_BRANCH="upstream-main",
+            )
+            urls = run(
+                [
+                    "/bin/bash",
+                    "-c",
+                    'source "$1"; printf "%s\\n%s\\n%s\\n" "$(release_download_prefix)" "$(release_notes_url)" "$(release_appcast_url)"',
+                    "bash",
+                    str(COMMON),
+                ],
+                cwd=repository,
+                env=url_env,
+            )
+            self.assertEqual(
+                urls.stdout.splitlines(),
+                [
+                    f"https://github.com/fork/EasydictClone/releases/download/{self.version}/",
+                    f"https://github.com/fork/EasydictClone/releases/tag/{self.version}",
+                    "https://raw.githubusercontent.com/fork/EasydictClone/upstream-main/appcast.xml",
+                ],
+            )
+
+            # Git status failure must NOT be misclassified as clean, and untracked files must fail cleanliness.
+            non_git = tmp / "not-a-repo"
+            non_git.mkdir()
+            bad_status = run(
+                ["/bin/bash", "-c", 'source "$1"; release_git_status_porcelain_is_clean "$2"', "bash", str(COMMON), str(non_git)],
+                cwd=tmp,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(bad_status.returncode, 0)
+
+            (repository / "untracked.txt").write_text("dirty\n", encoding="utf-8")
+            dirty_status = run(
+                ["/bin/bash", "-c", 'source "$1"; release_git_status_porcelain_is_clean "$2"', "bash", str(COMMON), str(repository)],
+                cwd=repository,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(dirty_status.returncode, 0)
+
+            # Real /bin/bash (macOS 3.2) runtime execution of empty transition_args in release-appcast.sh and release-verify.sh.
+            stub_scripts = tmp / ".agents/skills/release-easydict/scripts"
+            stub_scripts.mkdir(parents=True)
+            for name in ("release-common.sh", "release-auth.sh", "release-appcast.sh", "release-verify.sh"):
+                shutil.copy2(COMMON.with_name(name), stub_scripts / name)
+            (tmp / ".agents/skills/git-commit/scripts").mkdir(parents=True)
+            shutil.copy2(
+                ROOT / ".agents/skills/git-commit/scripts/branch_name.py",
+                tmp / ".agents/skills/git-commit/scripts/branch_name.py",
+            )
+            release_dir = repository / f".tmp/release/{self.version}"
+            worktree = release_dir / "worktree"
+            state = release_dir / "state"
+            appcast_dir = release_dir / "appcast"
+            artifacts_dir = release_dir / "artifacts"
+            notes_path = worktree / f"changelog/{self.version}.md"
+            worktree.mkdir(parents=True)
+            state.mkdir(parents=True)
+            appcast_dir.mkdir(parents=True)
+            artifacts_dir.mkdir(parents=True)
+            notes_path.parent.mkdir(parents=True)
+            notes_path.write_text("## What's Changed\n", encoding="utf-8")
+            (worktree / "appcast.xml").write_text("<rss/>\n", encoding="utf-8")
+            (appcast_dir / "appcast.xml").write_text("<rss/>\n", encoding="utf-8")
+            (artifacts_dir / "Easydict.zip").write_bytes(b"zip")
+            (state / "release.env").write_text(
+                f"RELEASE_SAVED_VERSION={self.version}\nRELEASE_SAVED_BUILD=99\nRELEASE_SAVED_CHANNEL=beta\nRELEASE_VERSION_COMMIT=1111111111111111111111111111111111111111\n",
+                encoding="utf-8",
+            )
+            stub_py = stub_scripts / "release-appcast.py"
+            stub_py.write_text("import sys; sys.exit(0)\n", encoding="utf-8")
+            patched_appcast = (stub_scripts / "release-appcast.sh").read_text(encoding="utf-8").replace('main "$@"', "")
+            (stub_scripts / "release-appcast.sh").write_text(patched_appcast, encoding="utf-8")
+            empty_arr = run(
+                [
+                    "/bin/bash",
+                    "-c",
+                    'set -euo pipefail; RELEASE_SPARKLE_PUBLIC_KEY="AAAA"; export RELEASE_SPARKLE_PUBLIC_KEY; '
+                    'source "$1"; load_release_metadata; validate_candidate "$2"',
+                    "bash",
+                    str(stub_scripts / "release-appcast.sh"),
+                    str(worktree / "appcast.xml"),
+                ],
+                cwd=repository,
+                env=dict(env, PATH=f"{os.environ['PATH']}"),
+                check=False,
+            )
+            self.assertEqual(empty_arr.returncode, 0, empty_arr.stderr)
+
+            verify_empty_arr = run(
+                [
+                    "/bin/bash",
+                    "-c",
+                    'set -euo pipefail; RELEASE_SPARKLE_PUBLIC_KEY="AAAA"; export RELEASE_SPARKLE_PUBLIC_KEY; '
+                    'source "$1"; load_release_metadata; verify_local_appcast',
+                    "bash",
+                    str(stub_scripts / "release-verify.sh"),
+                ],
+                cwd=repository,
+                env=dict(env, PATH=f"{os.environ['PATH']}"),
+                check=False,
+            )
+            self.assertEqual(verify_empty_arr.returncode, 0, verify_empty_arr.stderr)
+
+            # Multiple push URLs must all be validated.
+            run(["git", "remote", "add", "origin", "https://github.com/tisfeng/Easydict.git"], cwd=repository)
+            run(["git", "remote", "set-url", "--add", "--push", "origin", "https://github.com/tisfeng/Easydict.git"], cwd=repository)
+            run(["git", "remote", "set-url", "--add", "--push", "origin", "https://github.com/evil/fork.git"], cwd=repository)
+            multi_push = run(
+                ["/bin/bash", "-c", 'source "$1"; release_validate_remote_urls', "bash", str(COMMON)],
+                cwd=repository,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(multi_push.returncode, 0)
+            self.assertIn("does not match RELEASE_REPOSITORY", multi_push.stderr)
+
+            # Standalone preflight publish must also fail before publish if appcast signature/URL/frozen-commit checks fail.
+            preflight_stub = stub_scripts / "release-preflight.sh"
+            shutil.copy2(COMMON.with_name("release-preflight.sh"), preflight_stub)
+            real_appcast_py = COMMON.with_name("release-appcast.py")
+            shutil.copy2(real_appcast_py, stub_scripts / "release-appcast.py")
+            shutil.copy2(COMMON.with_name("release_notes.py"), stub_scripts / "release_notes.py")
+            (artifacts_dir / "Easydict.dmg").write_bytes(b"dmg")
+            (artifacts_dir / "SHA256SUMS.txt").write_text("sum\n", encoding="utf-8")
+            (state / "channel-transition.env").write_text(
+                f"RELEASE_TRANSITION_VERSION={self.version}\nRELEASE_TRANSITION_CHANNEL=beta\nRELEASE_PREVIOUS_BETA_VERSION=\n",
+                encoding="utf-8",
+            )
+            subprocess.run(
+                [
+                    "python3",
+                    str(COMMON.with_name("release_notes.py")),
+                    "snapshot",
+                    "--file",
+                    str(notes_path),
+                    "--version",
+                    self.version,
+                    "--state",
+                    str(state / "release-notes.json"),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            run(["git", "-C", str(worktree), "init", "-b", f"release/sync-{self.version}"])
+            run(["git", "-C", str(worktree), "config", "user.name", "Release Test"])
+            run(["git", "-C", str(worktree), "config", "user.email", "release@example.com"])
+            run(["git", "-C", str(worktree), "add", "."])
+            run(["git", "-C", str(worktree), "commit", "-m", "version commit"])
+            version_commit = run(["git", "-C", str(worktree), "rev-parse", "HEAD"]).stdout.strip()
+            # Also mirror version/appcast commits into repository object store for git -C $RELEASE_SOURCE_ROOT cat-file.
+            run(["git", "-C", str(repository), "fetch", str(worktree), f"HEAD:refs/heads/release/sync-{self.version}"])
+            (state / "release.env").write_text(
+                f"RELEASE_SAVED_VERSION={self.version}\nRELEASE_SAVED_BUILD=99\nRELEASE_SAVED_CHANNEL=beta\nRELEASE_VERSION_COMMIT={version_commit}\n",
+                encoding="utf-8",
+            )
+            # Stage a DIFFERENT appcast.xml from the frozen commit to prove validate_publish catches the mismatch.
+            (worktree / "appcast.xml").write_text("<rss><staged/></rss>\n", encoding="utf-8")
+            (appcast_dir / "appcast.xml").write_text("<rss><staged/></rss>\n", encoding="utf-8")
+            (state / "draft-refs.env").write_text(
+                "\n".join(
+                    [
+                        f"DRAFT_REFS_VERSION={self.version}",
+                        f"DRAFT_RELEASE_BRANCH=release/sync-{self.version}",
+                        f"DRAFT_VERSION_COMMIT={version_commit}",
+                        f"DRAFT_APPCAST_COMMIT={version_commit}",
+                        f"DRAFT_TAG_OID={version_commit}",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            preflight_multi = run(
+                [str(preflight_stub), "publish"],
+                cwd=repository,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(preflight_multi.returncode, 0)
+            self.assertIn("does not match RELEASE_REPOSITORY", preflight_multi.stderr)
+
+            # Fix origin push URLs: file:// scheme must also be rejected.
+            run(["git", "remote", "set-url", "--delete", "--push", "origin", "https://github.com/evil/fork.git"], cwd=repository)
+            run(["git", "remote", "set-url", "--delete", "--push", "origin", "https://github.com/tisfeng/Easydict.git"], cwd=repository)
+            run(["git", "remote", "set-url", "--push", "origin", "file://github.com/tisfeng/Easydict.git"], cwd=repository)
+            file_scheme = run(
+                [str(preflight_stub), "publish"],
+                cwd=repository,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(file_scheme.returncode, 0)
+            self.assertIn("HTTPS or SSH", file_scheme.stderr)
+
+            # Now set valid HTTPS push URL: validate_publish must reject frozen commit != staged appcast.
+            run(["git", "remote", "set-url", "--push", "origin", "https://github.com/tisfeng/Easydict.git"], cwd=repository)
+            frozen_mismatch = run(
+                [str(preflight_stub), "publish"],
+                cwd=repository,
+                env=dict(env, RELEASE_SPARKLE_PUBLIC_KEY="AAAA"),
+                check=False,
+            )
+            self.assertNotEqual(frozen_mismatch.returncode, 0)
+            self.assertIn("differs from staged candidate appcast", frozen_mismatch.stderr)
+
+            # Align staged appcast with frozen commit: validate_publish now runs release-appcast.py against frozen blob.
+            (worktree / "appcast.xml").write_text("<rss/>\n", encoding="utf-8")
+            (appcast_dir / "appcast.xml").write_text("<rss/>\n", encoding="utf-8")
+            preflight_sig = run(
+                [str(preflight_stub), "publish"],
+                cwd=repository,
+                env=dict(env, RELEASE_SPARKLE_PUBLIC_KEY="AAAA"),
+                check=False,
+            )
+            self.assertNotEqual(preflight_sig.returncode, 0)
+            self.assertIn("appcast versions", preflight_sig.stderr)
+
+            # Broken or missing origin/main Info.plist must fail instead of falling back to checkout Info.plist.
+            (repository / "Easydict/App").mkdir(parents=True)
+            (repository / "Easydict/App/Info.plist").write_text(
+                "<plist><dict><key>SUPublicEDKey</key><string>CHECKOUTKEY</string></dict></plist>\n",
+                encoding="utf-8",
+            )
+            missing_ref_key = run(
+                ["/bin/bash", "-c", 'source "$1"; release_expected_sparkle_public_key', "bash", str(COMMON)],
+                cwd=repository,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(missing_ref_key.returncode, 0)
+            self.assertIn("trusted remote main Info.plist is unavailable", missing_ref_key.stderr)
+
+            broken_tree_repo = tmp / "broken-main"
+            run(["git", "init", "-b", "main", str(broken_tree_repo)])
+            run(["git", "config", "user.name", "T"], cwd=broken_tree_repo)
+            run(["git", "config", "user.email", "t@e.com"], cwd=broken_tree_repo)
+            (broken_tree_repo / "Easydict/App").mkdir(parents=True)
+            (broken_tree_repo / "Easydict/App/Info.plist").write_text("NOT A PLIST", encoding="utf-8")
+            run(["git", "add", "."], cwd=broken_tree_repo)
+            run(["git", "commit", "-m", "broken plist"], cwd=broken_tree_repo)
+            broken_head = run(["git", "rev-parse", "HEAD"], cwd=broken_tree_repo).stdout.strip()
+            run(["git", "fetch", str(broken_tree_repo), f"{broken_head}:refs/remotes/origin/main"], cwd=repository)
+            broken_key = run(
+                ["/bin/bash", "-c", 'source "$1"; release_expected_sparkle_public_key', "bash", str(COMMON)],
+                cwd=repository,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(broken_key.returncode, 0)
+            self.assertIn("failed to read SUPublicEDKey", broken_key.stderr)
+
+            # Worktree-specific pushurl override must be rejected when validating that push worktree.
+            wt_override = tmp / "wt-override"
+            run(["git", "worktree", "add", "--detach", str(wt_override), "HEAD"], cwd=repository)
+            run(["git", "config", "extensions.worktreeConfig", "true"], cwd=repository)
+            run(["git", "-C", str(wt_override), "config", "--worktree", "remote.origin.pushurl", "https://github.com/evil/wt-fork.git"])
+            wt_check = run(
+                ["/bin/bash", "-c", 'source "$1"; release_validate_remote_urls "$2"', "bash", str(COMMON), str(wt_override)],
+                cwd=repository,
+                env=env,
+                check=False,
+            )
+            self.assertNotEqual(wt_check.returncode, 0)
+            self.assertIn("does not match RELEASE_REPOSITORY", wt_check.stderr)
+
+            # Also verify /bin/bash -n syntax check passes for both scripts.
+            for script in (APPCAST_SH, VERIFY_SH):
+                syntax = run(["/bin/bash", "-n", str(script)], cwd=repository, check=False)
+                self.assertEqual(syntax.returncode, 0, syntax.stderr)
 
 
 if __name__ == "__main__":

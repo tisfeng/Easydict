@@ -9,16 +9,24 @@ description and rejects unexpected feed churn before publication.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import copy
 import os
 from pathlib import Path
+import plistlib
+import shutil
+import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
+import zipfile
 
 from release_notes import read_notes, render_markdown
 
 
 SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 ET.register_namespace("sparkle", SPARKLE_NS)
 
 def sparkle_tag(name: str) -> str:
@@ -237,6 +245,145 @@ def validate_promoted_item(
     )
 
 
+def find_rawin_openssl() -> str:
+    """Locate an OpenSSL binary supporting Ed25519 `pkeyutl -rawin`."""
+    configured = os.environ.get("OPENSSL_BIN", "").strip()
+    candidates: list[str] = []
+    if configured:
+        candidates.append(configured)
+    else:
+        candidates.extend(
+            [
+                "/opt/homebrew/bin/openssl",
+                "/opt/homebrew/opt/openssl@3/bin/openssl",
+            ]
+        )
+        which_openssl = shutil.which("openssl")
+        if which_openssl:
+            candidates.append(which_openssl)
+
+    seen: set[str] = set()
+    for candidate in candidates:
+        if not candidate or candidate in seen:
+            continue
+        seen.add(candidate)
+        try:
+            probe = subprocess.run(
+                [candidate, "pkeyutl", "-help"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        except OSError:
+            continue
+        combined = f"{probe.stdout}\n{probe.stderr}"
+        if "-rawin" in combined:
+            return candidate
+
+    if configured:
+        raise ValueError(
+            f"OPENSSL_BIN does not support Ed25519 pkeyutl -rawin: {configured}"
+        )
+    raise ValueError(
+        "OpenSSL with Ed25519 pkeyutl -rawin support is required "
+        "(install Homebrew openssl@3 or set OPENSSL_BIN)"
+    )
+
+
+def read_app_info_plist_from_zip(archive_path: Path) -> tuple[str, str]:
+    """Read LSMinimumSystemVersion and SUPublicEDKey from ZIP app bundle."""
+    try:
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            candidates = [
+                name
+                for name in archive.namelist()
+                if name == "Easydict.app/Contents/Info.plist"
+                or name.endswith("/Easydict.app/Contents/Info.plist")
+            ]
+            if "Easydict.app/Contents/Info.plist" in candidates:
+                plist_member = "Easydict.app/Contents/Info.plist"
+            elif len(candidates) == 1:
+                plist_member = candidates[0]
+            else:
+                raise ValueError(
+                    f"archive {archive_path} must contain Easydict.app/Contents/Info.plist"
+                )
+            plist_data = plistlib.loads(archive.read(plist_member))
+    except (OSError, zipfile.BadZipFile, plistlib.InvalidFileException) as error:
+        raise ValueError(
+            f"failed to read Info.plist from archive {archive_path}: {error}"
+        ) from error
+
+    if not isinstance(plist_data, dict):
+        raise ValueError(f"invalid Info.plist payload in archive {archive_path}")
+    min_system_version = plist_data.get("LSMinimumSystemVersion")
+    public_key = plist_data.get("SUPublicEDKey")
+    if not isinstance(min_system_version, str) or not min_system_version.strip():
+        raise ValueError(
+            f"LSMinimumSystemVersion missing from archive Info.plist: {archive_path}"
+        )
+    if not isinstance(public_key, str) or not public_key.strip():
+        raise ValueError(
+            f"SUPublicEDKey missing from archive Info.plist: {archive_path}"
+        )
+    return min_system_version.strip(), public_key.strip()
+
+
+def verify_ed25519_signature(
+    archive_path: Path, signature_b64: str, public_key_b64: str
+) -> None:
+    """Cryptographically verify the Sparkle Ed25519 signature over archive."""
+    try:
+        raw_public_key = base64.b64decode(public_key_b64, validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise ValueError(f"invalid base64 Sparkle public key: {error}") from error
+    if len(raw_public_key) != 32:
+        raise ValueError(
+            f"Sparkle public key must decode to 32 bytes, got {len(raw_public_key)}"
+        )
+
+    try:
+        raw_signature = base64.b64decode(signature_b64, validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise ValueError(f"invalid base64 Sparkle EdDSA signature: {error}") from error
+    if len(raw_signature) != 64:
+        raise ValueError(
+            f"Sparkle EdDSA signature must decode to 64 bytes, got {len(raw_signature)}"
+        )
+
+    openssl_bin = find_rawin_openssl()
+    spki_der = ED25519_SPKI_PREFIX + raw_public_key
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        pub_path = tmp_path / "sparkle-pub.der"
+        sig_path = tmp_path / "sparkle-sig.bin"
+        pub_path.write_bytes(spki_der)
+        sig_path.write_bytes(raw_signature)
+        result = subprocess.run(
+            [
+                openssl_bin,
+                "pkeyutl",
+                "-verify",
+                "-rawin",
+                "-pubin",
+                "-keyform",
+                "DER",
+                "-inkey",
+                str(pub_path),
+                "-sigfile",
+                str(sig_path),
+                "-in",
+                str(archive_path),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip() or "verification failed"
+        raise ValueError(f"Sparkle Ed25519 signature verification failed: {detail}")
+
+
 def validate_appcast(args: argparse.Namespace) -> None:
     """Validate the target update and ensure old items were preserved."""
     original_tree = parse_appcast(args.original)
@@ -300,9 +447,19 @@ def validate_appcast(args: argparse.Namespace) -> None:
         expected_description,
         "release notes description",
     )
+    if not args.expected_public_key or not args.expected_public_key.strip():
+        raise ValueError("--expected-public-key must be non-empty")
+    min_system_version, archive_public_key = read_app_info_plist_from_zip(
+        args.archive
+    )
+    require_equal(
+        archive_public_key,
+        args.expected_public_key.strip(),
+        "Sparkle public key",
+    )
     require_equal(
         item_value(item, "minimumSystemVersion"),
-        "13.0",
+        min_system_version,
         "minimum system version",
     )
 
@@ -327,6 +484,7 @@ def validate_appcast(args: argparse.Namespace) -> None:
     signature = enclosure.get(sparkle_tag("edSignature"), "")
     if not signature:
         raise ValueError("target enclosure has no Sparkle EdDSA signature")
+    verify_ed25519_signature(args.archive, signature, archive_public_key)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -374,6 +532,7 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("--release-notes-url", required=True)
     validate.add_argument("--notes-file", type=Path, required=True)
     validate.add_argument("--download-url", required=True)
+    validate.add_argument("--expected-public-key", required=True)
     validate.add_argument("--previous-beta-version", default="")
     validate.set_defaults(handler=validate_appcast)
     return parser

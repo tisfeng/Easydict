@@ -14,22 +14,7 @@ remote_tracking_ref() {
 }
 
 local_dev_ref() {
-    printf 'refs/heads/%s' "$RELEASE_DEV_BRANCH"
-}
-
-worktree_path_is_registered() {
-    local worktree_path="$1"
-    local expected_path="$worktree_path"
-
-    if [[ -d "$worktree_path" ]]; then
-        expected_path="$(cd "$worktree_path" && pwd -P)"
-    fi
-
-    git -C "$RELEASE_SOURCE_ROOT" worktree list --porcelain \
-        | awk -v expected="$expected_path" '
-            $1 == "worktree" && substr($0, 10) == expected { found = 1 }
-            END { exit(found ? 0 : 1) }
-        '
+    release_local_dev_ref
 }
 
 dev_worktree_path() {
@@ -48,17 +33,8 @@ fetch_publish_refs() {
         "+refs/heads/$RELEASE_BRANCH:$(remote_tracking_ref "$RELEASE_BRANCH")"
 }
 
-remote_tag_commit() {
-    local refs object_oid peeled_oid
-
-    refs="$(git -C "$RELEASE_SOURCE_ROOT" ls-remote "$RELEASE_REMOTE" \
-        "refs/tags/$RELEASE_VERSION" \
-        "refs/tags/$RELEASE_VERSION^{}")"
-    object_oid="$(awk -v ref="refs/tags/$RELEASE_VERSION" \
-        '$2 == ref { print $1; exit }' <<<"$refs")"
-    peeled_oid="$(awk -v ref="refs/tags/$RELEASE_VERSION^{}" \
-        '$2 == ref { print $1; exit }' <<<"$refs")"
-    printf '%s\n' "${peeled_oid:-$object_oid}"
+remote_tag_oids() {
+    release_remote_tag_oids "$RELEASE_REMOTE" "$RELEASE_VERSION"
 }
 
 write_publish_git_metadata() {
@@ -90,10 +66,9 @@ write_publish_git_metadata() {
 }
 
 require_clean_integration_worktree() {
-    worktree_path_is_registered "$RELEASE_PUBLISH_INTEGRATION_WORKTREE" \
+    release_worktree_path_is_registered "$RELEASE_PUBLISH_INTEGRATION_WORKTREE" \
         || release_fail "publish integration worktree is not registered"
-    [[ -z "$(git -C "$RELEASE_PUBLISH_INTEGRATION_WORKTREE" status \
-        --porcelain --untracked-files=all)" ]] \
+    release_git_status_porcelain_is_clean "$RELEASE_PUBLISH_INTEGRATION_WORKTREE" \
         || release_fail "publish integration worktree has unresolved changes:" \
             "$RELEASE_PUBLISH_INTEGRATION_WORKTREE"
 }
@@ -137,27 +112,40 @@ verify_dev_checkout_ready() {
     checkout_head="$(git -C "$checkout_path" rev-parse HEAD)"
     [[ "$checkout_head" == "$expected_dev" ]] \
         || release_fail "checked-out local dev does not match refs/heads/$RELEASE_DEV_BRANCH"
-    [[ -z "$(git -C "$checkout_path" status --porcelain \
-        --untracked-files=all)" ]] \
+    release_git_status_porcelain_is_clean "$checkout_path" \
         || release_fail \
             "local dev checkout must be clean before Publish: $checkout_path"
     release_log "local dev checkout is clean and can be fast-forwarded: $checkout_path"
 }
 
+verify_remote_tag_matches_draft() {
+    local expected_commit="$1"
+    local failure_context="$2"
+    local tag_info tag_object_oid tag_peeled_oid effective_commit
+
+    tag_info="$(remote_tag_oids)"
+    IFS=$'\t' read -r tag_object_oid tag_peeled_oid <<<"$tag_info"
+    effective_commit="${tag_peeled_oid:-$tag_object_oid}"
+    [[ -n "$tag_object_oid" ]] \
+        || release_fail "remote Tag $RELEASE_VERSION is missing ($failure_context)"
+    [[ "$tag_object_oid" == "$DRAFT_TAG_OID" ]] \
+        || release_fail "remote Tag object identity does not match Draft ($failure_context)"
+    [[ "$effective_commit" == "$expected_commit" ]] \
+        || release_fail "remote Tag commit does not match Draft ($failure_context)"
+}
+
 require_remote_draft_refs() {
-    local remote_release remote_main tag_commit
+    local remote_release remote_main
 
     load_draft_refs_metadata
     remote_release="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
         "$(remote_tracking_ref "$RELEASE_BRANCH")")"
     remote_main="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
         "$(remote_tracking_ref "$RELEASE_MAIN_BRANCH")")"
-    tag_commit="$(remote_tag_commit)"
 
     [[ "$remote_release" == "$DRAFT_APPCAST_COMMIT" ]] \
         || release_fail "remote $RELEASE_BRANCH does not match the Draft appcast commit"
-    [[ "$tag_commit" == "$DRAFT_VERSION_COMMIT" ]] \
-        || release_fail "remote Tag does not match the version commit"
+    verify_remote_tag_matches_draft "$DRAFT_VERSION_COMMIT" "publish preflight"
     [[ "$DRAFT_VERSION_COMMIT" == "$RELEASE_VERSION_COMMIT" ]] \
         || release_fail "Draft version commit differs from saved release metadata"
     git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
@@ -173,6 +161,7 @@ prepare_publish_integration() {
     local local_dev remote_dev remote_main remote_release prepared_head
 
     require_release_worktree
+    release_validate_remote_urls
     load_release_metadata
     verify_release_notes_snapshot
     fetch_publish_refs
@@ -187,7 +176,7 @@ prepare_publish_integration() {
         "$(remote_tracking_ref "$RELEASE_BRANCH")")"
     verify_dev_checkout_ready "$local_dev"
 
-    if worktree_path_is_registered "$RELEASE_PUBLISH_INTEGRATION_WORKTREE"; then
+    if release_worktree_path_is_registered "$RELEASE_PUBLISH_INTEGRATION_WORKTREE"; then
         load_publish_git_metadata
         require_clean_integration_worktree
         release_log "reusing publish integration worktree"
@@ -230,8 +219,7 @@ update_local_dev() {
     checkout_head="$(git -C "$checkout_path" rev-parse HEAD)"
     [[ "$checkout_head" == "$old_head" ]] \
         || release_fail "local dev changed after publish preflight"
-    [[ -z "$(git -C "$checkout_path" status --porcelain \
-        --untracked-files=all)" ]] \
+    release_git_status_porcelain_is_clean "$checkout_path" \
         || release_fail "local dev checkout changed after publish preflight"
     git -C "$checkout_path" merge --ff-only "$new_head" >/dev/null
     printf 'checked-out-fast-forward\n'
@@ -254,6 +242,7 @@ push_published_refs() {
     local remote_dev remote_main remote_release local_update_mode
 
     require_release_worktree
+    release_validate_remote_urls
     load_release_metadata
     verify_release_notes_snapshot
     load_publish_git_metadata
@@ -280,8 +269,7 @@ push_published_refs() {
         || release_fail "remote main changed after publish preflight"
     [[ "$remote_release" == "$PUBLISH_REMOTE_RELEASE_BASE" ]] \
         || release_fail "remote release branch changed after publish preflight"
-    [[ "$(remote_tag_commit)" == "$RELEASE_VERSION_COMMIT" ]] \
-        || release_fail "remote Tag changed after publish preflight"
+    verify_remote_tag_matches_draft "$RELEASE_VERSION_COMMIT" "after publish preflight"
 
     local_dev="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse "$(local_dev_ref)")"
     verify_dev_checkout_ready "$local_dev"
@@ -343,14 +331,13 @@ push_published_refs() {
 cleanup_remote_release_branch() {
     local remote_release
 
+    release_validate_remote_urls
     verify_release_notes_snapshot
     load_publish_git_metadata
     [[ -n "${PUBLISH_APPCAST_COMMIT:-}" ]] \
         || release_fail "published appcast commit is missing from Git metadata"
-    remote_release="$(git -C "$RELEASE_SOURCE_ROOT" ls-remote \
-        "$RELEASE_REMOTE" "refs/heads/$RELEASE_BRANCH" \
-        | awk -v ref="refs/heads/$RELEASE_BRANCH" \
-            '$2 == ref { print $1; exit }')"
+    remote_release="$(release_remote_ref_oid \
+        "$RELEASE_REMOTE" "refs/heads/$RELEASE_BRANCH")"
     if [[ -n "$remote_release" ]]; then
         [[ "$remote_release" == "$PUBLISH_APPCAST_COMMIT" ]] \
             || release_fail "refusing to delete an unexpected remote release branch"
@@ -358,15 +345,17 @@ cleanup_remote_release_branch() {
             "--force-with-lease=refs/heads/$RELEASE_BRANCH:$remote_release" \
             "$RELEASE_REMOTE" ":refs/heads/$RELEASE_BRANCH"
     fi
-    [[ -z "$(git -C "$RELEASE_SOURCE_ROOT" ls-remote \
-        "$RELEASE_REMOTE" "refs/heads/$RELEASE_BRANCH")" ]] \
+    remote_release="$(release_remote_ref_oid \
+        "$RELEASE_REMOTE" "refs/heads/$RELEASE_BRANCH")" \
+        || release_fail "failed to check whether remote release branch still exists"
+    [[ -z "$remote_release" ]] \
         || release_fail "remote release branch still exists after cleanup"
     : >"$RELEASE_REMOTE_BRANCH_CLEANUP_MARKER"
 
-    if worktree_path_is_registered "$RELEASE_PUBLISH_INTEGRATION_WORKTREE"; then
+    if release_worktree_path_is_registered "$RELEASE_PUBLISH_INTEGRATION_WORKTREE"; then
         require_clean_integration_worktree
-        git -C "$RELEASE_SOURCE_ROOT" worktree remove \
-            "$RELEASE_PUBLISH_INTEGRATION_WORKTREE"
+        git -C "$RELEASE_SOURCE_ROOT" -c status.showUntrackedFiles=all \
+            worktree remove "$RELEASE_PUBLISH_INTEGRATION_WORKTREE"
     fi
     release_log "removed temporary remote release branch and integration worktree"
 }
