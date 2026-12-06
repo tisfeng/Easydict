@@ -12,9 +12,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[4]
 BRANCH_SYNC = ROOT / ".agents/skills/release-easydict/scripts/release-branch-sync.sh"
 PUBLISH_GIT = ROOT / ".agents/skills/release-easydict/scripts/release-publish-git.sh"
-VERIFY = ROOT / ".agents/skills/release-easydict/scripts/release-verify.sh"
 RELEASE_NOTES = ROOT / ".agents/skills/release-easydict/scripts/release_notes.py"
-RELEASE_APPCAST = ROOT / ".agents/skills/release-easydict/scripts/release-appcast.py"
+RELEASE_PY = ROOT / ".agents/skills/release-easydict/scripts/release.py"
 SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 
 
@@ -311,8 +310,7 @@ class ReleaseGitFlowTests(unittest.TestCase):
             appcast_file.write_text(candidate_appcast, encoding="utf-8")
             run(
                 [
-                    str(RELEASE_APPCAST),
-                    "set-link",
+                    "python3", str(RELEASE_PY), "helper", "appcast-set-link",
                     "--appcast",
                     str(appcast_file),
                     "--version",
@@ -626,7 +624,7 @@ class ReleaseGitFlowTests(unittest.TestCase):
             run(["git", "update-ref", "refs/heads/dev", appcast_commit], cwd=repository)
             run(["git", "push", "--force", "origin", f"{appcast_commit}:refs/heads/dev", f"{appcast_commit}:refs/heads/main"], cwd=repository)
             verify_fail = run(
-                ["bash", "-c", 'source "$1"; verify_published_refs', "bash", str(VERIFY)],
+                ["python3", str(RELEASE_PY), "helper", "verify-published-refs"],
                 cwd=repository,
                 env=env,
                 check=False,

@@ -61,7 +61,7 @@
         },
         {
           "name": "snapshot_draft_replacement",
-          "run": "./.agents/skills/release-easydict/scripts/release-redraft.sh snapshot"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step snapshot_draft_replacement"
         },
         {
           "name": "archive_replaced_local_state",
@@ -81,35 +81,35 @@
         },
         {
           "name": "update_version",
-          "run": "./.agents/skills/release-easydict/scripts/release-build.sh version"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step update_version"
         },
         {
           "name": "archive_application",
-          "run": "./.agents/skills/release-easydict/scripts/release-build.sh archive"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step archive_application"
         },
         {
           "name": "export_application",
-          "run": "./.agents/skills/release-easydict/scripts/release-build.sh export"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step export_application"
         },
         {
           "name": "notarize_application",
-          "run": "./.agents/skills/release-easydict/scripts/release-package.sh notarize-app"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step notarize_application"
         },
         {
           "name": "create_sparkle_zip",
-          "run": "./.agents/skills/release-easydict/scripts/release-package.sh zip"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step create_sparkle_zip"
         },
         {
           "name": "create_notarized_dmg",
-          "run": "./.agents/skills/release-easydict/scripts/release-package.sh dmg"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step create_notarized_dmg"
         },
         {
           "name": "generate_appcast_candidate",
-          "run": "./.agents/skills/release-easydict/scripts/release-appcast.sh generate"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step generate_appcast_candidate"
         },
         {
           "name": "verify_local_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-verify.sh local"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step verify_local_release"
         }
       ]
     },
@@ -119,15 +119,15 @@
       "steps": [
         {
           "name": "revalidate_draft_replacement",
-          "run": "./.agents/skills/release-easydict/scripts/release-redraft.sh revalidate"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step revalidate_draft_replacement"
         },
         {
           "name": "prepare_channel_transition",
-          "run": "./.agents/skills/release-easydict/scripts/release-appcast.sh prepare-publish"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step prepare_channel_transition"
         },
         {
           "name": "install_appcast",
-          "run": "./.agents/skills/release-easydict/scripts/release-appcast.sh install"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step install_appcast"
         },
         {
           "name": "push_draft_refs",
@@ -135,15 +135,15 @@
         },
         {
           "name": "delete_replaced_github_draft",
-          "run": "./.agents/skills/release-easydict/scripts/release-redraft.sh delete-draft"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step delete_replaced_github_draft"
         },
         {
           "name": "create_github_draft",
-          "run": "./.agents/skills/release-easydict/scripts/release-github.sh draft"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step create_github_draft"
         },
         {
           "name": "verify_github_draft",
-          "run": "./.agents/skills/release-easydict/scripts/release-github.sh verify-draft"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step verify_github_draft"
         },
         {
           "name": "cleanup_draft_replacement",
@@ -165,15 +165,15 @@
         },
         {
           "name": "publish_github_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-github.sh publish"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step publish_github_release"
         },
         {
           "name": "verify_public_release_assets",
-          "run": "./.agents/skills/release-easydict/scripts/release-verify.sh public-assets"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step verify_public_release_assets"
         },
         {
           "name": "verify_github_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-github.sh verify-published"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step verify_github_release"
         },
         {
           "name": "push_published_refs",
@@ -181,11 +181,11 @@
         },
         {
           "name": "promote_previous_github_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-github.sh promote-previous"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step promote_previous_github_release"
         },
         {
           "name": "verify_remote_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-verify.sh remote"
+          "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step verify_remote_release"
         },
         {
           "name": "cleanup_remote_release_branch",

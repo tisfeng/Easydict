@@ -32,7 +32,7 @@ COMPLETION = SCRIPTS / "release-completion.py"
 LOCK_SCRIPT = SCRIPTS / "release_lock.py"
 MANIFEST_SCRIPT = SCRIPTS / "release_manifest.py"
 NOTES_SYNC = SCRIPTS / "release-notes-sync.py"
-APPCAST_SCRIPT = SCRIPTS / "release-appcast.py"
+RELEASE_PY = SCRIPTS / "release.py"
 NOTES_SCRIPT = SCRIPTS / "release_notes.py"
 SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 
@@ -220,8 +220,7 @@ def setup_git_publish_fixture(temporary: Path, version: str = "7.9.0", build: st
     )
     run(
         [
-            str(APPCAST_SCRIPT),
-            "set-link",
+            "python3", str(RELEASE_PY), "helper", "appcast-set-link",
             "--appcast",
             str(appcast_file),
             "--version",
@@ -1275,7 +1274,7 @@ if args[:2] == ['release', 'view']:
                 gh_exe.chmod(0o755)
                 swap_env = {**child_env, "PATH": f"{bin_dir}:{child_env['PATH']}"}
                 res = subprocess.run(
-                    [str(SCRIPTS / "release-github.sh"), "publish"],
+                    ["python3", str(RELEASE_PY), "step", "publish_github_release"],
                     cwd=repo, env=swap_env, pass_fds=ctx["pass_fds"], capture_output=True, text=True, check=False,
                 )
                 self.assertNotEqual(res.returncode, 0)
@@ -1345,7 +1344,7 @@ if args[:2] == ['release', 'view']:
                 encoding="utf-8",
             )
             (wt / "appcast.xml").chmod(0o755)
-            run([str(SCRIPTS / "release-appcast.sh"), "install"], cwd=repo, env=env)
+            run(["python3", str(RELEASE_PY), "step", "install_appcast"], cwd=repo, env=env)
             installed_mode = run(["git", "-C", str(wt), "ls-tree", "HEAD", "--", "appcast.xml"]).stdout.strip()
             self.assertTrue(installed_mode.startswith("100644 blob "), installed_mode)
             run([str(BRANCH_SYNC), "push-version"], cwd=repo, env=env)

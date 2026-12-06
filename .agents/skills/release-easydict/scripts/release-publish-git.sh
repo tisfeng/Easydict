@@ -281,7 +281,7 @@ validate_appcast_blob() {
             transition_args+=(--previous-beta-version "$RELEASE_PREVIOUS_BETA_VERSION")
         fi
     fi
-    python3 "$SCRIPT_DIR/release-appcast.py" validate \
+    python3 "$SCRIPT_DIR/release.py" helper appcast-validate \
         --original "$original_path" \
         --appcast "$appcast_path" \
         --archive "$RELEASE_ZIP_PATH" \

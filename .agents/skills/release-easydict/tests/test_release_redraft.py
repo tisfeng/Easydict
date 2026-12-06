@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[4]
 ENTRYPOINT = ROOT / ".agents/skills/release-easydict/scripts/release-easydict.sh"
 COMMON = ROOT / ".agents/skills/release-easydict/scripts/release-common.sh"
 REDRAFT_GIT = ROOT / ".agents/skills/release-easydict/scripts/release-redraft-git.sh"
-REDRAFT = ROOT / ".agents/skills/release-easydict/scripts/release-redraft.sh"
+RELEASE_PY = ROOT / ".agents/skills/release-easydict/scripts/release.py"
 RELEASE_NOTES = ROOT / ".agents/skills/release-easydict/scripts/release_notes.py"
 WORKFLOW = ROOT / ".agents/skills/release-easydict/scripts/asc-workflow.json"
 
@@ -339,7 +339,7 @@ else:
             }
             env["TOP_RELEASE_JSON"] = json.dumps([release])
             result = run(
-                [str(REDRAFT), "snapshot"],
+                ["python3", str(RELEASE_PY), "step", "snapshot_draft_replacement"],
                 cwd=repository,
                 env=env,
                 check=False,
@@ -356,7 +356,7 @@ else:
                 f"<rss><shortVersionString>{version}</shortVersionString></rss>"
             )
             result = run(
-                [str(REDRAFT), "snapshot"],
+                ["python3", str(RELEASE_PY), "step", "snapshot_draft_replacement"],
                 cwd=repository,
                 env=env,
                 check=False,
@@ -369,7 +369,7 @@ else:
             env["PUBLIC_APPCAST"] = (
                 "<rss><shortVersionString>4.5.5</shortVersionString></rss>"
             )
-            run([str(REDRAFT), "snapshot"], cwd=repository, env=env)
+            run(["python3", str(RELEASE_PY), "step", "snapshot_draft_replacement"], cwd=repository, env=env)
             metadata = (replacement / "metadata.env").read_text(encoding="utf-8")
             self.assertIn("REPLACEMENT_DRAFT_ID=321", metadata)
             self.assertIn("REPLACEMENT_OLD_BUILD=12", metadata)
@@ -379,7 +379,7 @@ else:
             )
             self.assertEqual(snapshot["id"], 321)
             result = run(
-                [str(REDRAFT), "snapshot"],
+                ["python3", str(RELEASE_PY), "step", "snapshot_draft_replacement"],
                 cwd=repository,
                 env=env,
                 check=False,
@@ -387,7 +387,7 @@ else:
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("resume its asc run", result.stderr)
             env["RELEASE_RUN_MODE"] = "resume"
-            run([str(REDRAFT), "snapshot"], cwd=repository, env=env)
+            run(["python3", str(RELEASE_PY), "step", "snapshot_draft_replacement"], cwd=repository, env=env)
 
     def test_replacement_tag_push_is_atomic_and_idempotent(self):
         version = "3.2.1"

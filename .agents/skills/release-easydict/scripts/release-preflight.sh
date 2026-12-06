@@ -194,8 +194,8 @@ validate_publish() {
     release_validate_remote_urls
     release_active_publication_check
     release_verify_frozen_publish_appcast
-    "$SCRIPT_DIR/release-github.sh" verify-ready
-    "$SCRIPT_DIR/release-github.sh" verify-previous-ready
+    python3 "$SCRIPT_DIR/release.py" helper verify-ready
+    python3 "$SCRIPT_DIR/release.py" helper verify-previous-ready
 }
 
 main() {

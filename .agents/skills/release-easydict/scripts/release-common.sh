@@ -620,7 +620,7 @@ release_verify_frozen_publish_appcast() {
         rm -f "$frozen_appcast"
         release_fail "failed to resolve expected Sparkle public key"
     }
-    if ! python3 "$RELEASE_SCRIPT_DIR/release-appcast.py" validate \
+    if ! python3 "$RELEASE_SCRIPT_DIR/release.py" helper appcast-validate \
         --original "$frozen_appcast" \
         --appcast "$frozen_appcast" \
         --archive "$RELEASE_ZIP_PATH" \
@@ -794,21 +794,21 @@ calculate_release_build_fingerprint() {
 $(release_archive_effective_flags)
 EOF
 
-    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" fingerprint \
+    python3 "$RELEASE_SCRIPT_DIR/release.py" helper build-cache fingerprint \
         "${cmd_args[@]}"
 }
 
 release_touch_derived_data_usage() {
     local target_dir="$1"
 
-    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" touch-usage \
+    python3 "$RELEASE_SCRIPT_DIR/release.py" helper build-cache touch-usage \
         --source-root "$RELEASE_SOURCE_ROOT" \
         --derived-data-root "$RELEASE_BUILD_CACHE_DIR/derived-data" \
         --target-dir "$target_dir" >/dev/null
 }
 
 release_validate_cache_layout() {
-    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" validate-root \
+    python3 "$RELEASE_SCRIPT_DIR/release.py" helper build-cache validate-root \
         --source-root "$RELEASE_SOURCE_ROOT" \
         --derived-data-root "$RELEASE_BUILD_CACHE_DIR/derived-data" >/dev/null \
         || release_fail "unsafe release cache directory layout"
@@ -817,7 +817,7 @@ release_validate_cache_layout() {
 prune_release_derived_data_cache() {
     local active_fingerprint="$1"
 
-    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" prune \
+    python3 "$RELEASE_SCRIPT_DIR/release.py" helper build-cache prune \
         --source-root "$RELEASE_SOURCE_ROOT" \
         --derived-data-root "$RELEASE_BUILD_CACHE_DIR/derived-data" \
         --active-fingerprint "$active_fingerprint" \
@@ -1068,7 +1068,7 @@ validate_release_cas_setting() {
 }
 
 validate_release_derived_data_keep_count() {
-    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" validate-keep-count \
+    python3 "$RELEASE_SCRIPT_DIR/release.py" helper build-cache validate-keep-count \
         --value "$RELEASE_DERIVED_DATA_KEEP_COUNT" >/dev/null \
         || release_fail "EASYDICT_RELEASE_DERIVED_DATA_KEEP_COUNT must be an integer >= 1"
 }

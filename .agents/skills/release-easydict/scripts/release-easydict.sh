@@ -381,10 +381,10 @@ if vals.get("RELEASE_SAVED_VERSION") != version or vals.get("RELEASE_SAVED_CHANN
 PY
 
     RELEASE_SOURCE_ROOT="$ROOT_DIR" VERSION="$version" CHANNEL="$channel" DRAFT_MODE=normal \
-        "$SCRIPT_DIR/release-verify.sh" local \
+        python3 "$SCRIPT_DIR/release.py" step verify_local_release \
         || fail "existing local Draft artifacts failed read-only verification; inspect or use --replace-draft"
     RELEASE_SOURCE_ROOT="$ROOT_DIR" VERSION="$version" CHANNEL="$channel" DRAFT_MODE=normal \
-        "$SCRIPT_DIR/release-github.sh" verify-draft \
+        python3 "$SCRIPT_DIR/release.py" step verify_github_draft \
         || fail "existing GitHub Draft failed read-only verification; inspect or use --replace-draft"
 
     # Also confirm remote temporary release branch & Tag OID match frozen draft-refs.env.
