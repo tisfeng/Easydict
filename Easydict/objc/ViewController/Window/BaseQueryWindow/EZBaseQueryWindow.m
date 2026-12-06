@@ -32,6 +32,8 @@
         // The saved frame is a window frame, but the content rect and the content view controller
         // above take it as the content size; restore it so the window does not grow by a title bar.
         [self setFrame:frame display:NO];
+        // Window placement reads this size, so apply the side-by-side minimum before the window is placed.
+        [self.queryViewController applySideBySideMinimumWindowSize];
 
         self.floatingPanel = usesNonactivatingPanel;
         self.hidesOnDeactivate = NO;

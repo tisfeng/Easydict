@@ -179,13 +179,9 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             return;
         }
 
-        CGFloat width = self.scrollView.contentSize.width;
-        if (fabs(width - self.lastLayoutWidth) < EZLayoutGeometryTolerance_0_5) {
+        if (![self invalidateResultHeightsIfLayoutWidthChanged]) {
             return;
         }
-        self.lastLayoutWidth = width;
-
-        [self setNeedUpdateIframeHeightForAllResults];
 
         [self reloadTableViewDataWithoutWindowHeightUpdate:^{
             [self fitInputRowToQueryView];
@@ -264,6 +260,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     self.selectLanguageCellIndex = self.isInputFieldCellVisible ? 1 : 0;
 
     [self updateContentLayout];
+    // Switching layouts changes the result column width without resizing the window,
+    // so the window resize path does not see it.
+    [self.view layoutSubtreeIfNeeded];
+    [self invalidateResultHeightsIfLayoutWidthChanged];
     // The rows above the results may change, so an earlier scroll offset no longer applies.
     [self.tableView scrollPoint:NSZeroPoint];
     [self reloadTableViewDataWithoutWindowHeightUpdate:^{
@@ -1692,6 +1692,18 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 }
 
+/// Mark web results for measuring again when the result column width differs from the last layout.
+/// Returns whether the width changed.
+- (BOOL)invalidateResultHeightsIfLayoutWidthChanged {
+    CGFloat width = self.scrollView.contentSize.width;
+    if (fabs(width - self.lastLayoutWidth) < EZLayoutGeometryTolerance_0_5) {
+        return NO;
+    }
+    self.lastLayoutWidth = width;
+    [self setNeedUpdateIframeHeightForAllResults];
+    return YES;
+}
+
 /// Set all result webViewManager.isLoad to NO
 - (void)setNeedUpdateIframeHeightForAllResults {
     for (EZQueryService *service in self.services) {
@@ -2255,6 +2267,13 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             [self applyWindowHeight];
         }
     }];
+}
+
+- (void)applySideBySideMinimumWindowSize {
+    NSWindow *window = self.baseQueryWindow;
+    if (self.isSideBySideLayout && window) {
+        [self applySideBySideMinimumSizeToWindow:window];
+    }
 }
 
 /// The side-by-side window keeps the size the user gives it, as long as it fits two minimum-width columns;
