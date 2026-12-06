@@ -479,6 +479,12 @@ static const NSTimeInterval EZAutoQueryWhenTextChangedDelay = 0.8;
     @catch (NSException *exception) {
         MMLogError(@"setValue:forUndefinedKey: exception: %@", exception);
     }
+    // Storing the placeholder does not redraw it, so mark the views that draw it for display:
+    // with TextKit 1 the text view draws the hint itself, with TextKit 2 its subviews do.
+    [self.textView setNeedsDisplay:YES];
+    for (NSView *subview in self.textView.subviews) {
+        [subview setNeedsDisplay:YES];
+    }
 }
 
 - (void)setAlertText:(NSString *)alertText {
@@ -525,11 +531,14 @@ static const NSTimeInterval EZAutoQueryWhenTextChangedDelay = 0.8;
 //    EZBaseQueryWindow *window = (EZBaseQueryWindow *)self.window;
     
     if (commandSelector == @selector(insertNewline:)) {
-        // Shift + Enter
-        if (flags & NSEventModifierFlagShift) {
+        // Enter queries and Shift + Enter breaks the line, unless the setting swaps them.
+        BOOL shiftPressed = (flags & NSEventModifierFlagShift) != 0;
+        BOOL queries = MyConfiguration.shared.enterInsertsNewline ? shiftPressed : !shiftPressed;
+        if (!queries) {
+            // Let the text view insert the line break.
             return NO;
         } else {
-            // Pressing Enter queries immediately, so drop any pending
+            // The query key starts the query immediately, so drop any pending
             // debounced auto query to avoid a duplicate request.
             [self cancelAutoQuery];
             if (self.enterActionBlock) {

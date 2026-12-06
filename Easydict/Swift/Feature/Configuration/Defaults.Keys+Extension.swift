@@ -127,6 +127,9 @@ extension Defaults.Keys {
         "EZConfiguration_kSelectQueryTextWhenWindowActivate",
         default: false
     )
+    static let enterInsertsNewline = Key<Bool>(
+        "EZConfiguration_kEnterInsertsNewlineKey", default: false
+    )
 
     static let appearanceType = Key<AppearanceType>(
         "EZConfiguration_kApperanceKey", default: .followSystem

@@ -8409,6 +8409,52 @@
         }
       }
     },
+    "query.input.placeholder.enter_inserts_newline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` to query, `Enter` to newline"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` para consultar, `Enter` para nueva línea"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` でクエリ、`Enter` で改行"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"Shift + Enter\" pre prekladanie, \"Enter\" pre nový riadok"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تلاش کے لیے `Shift + Enter`، نئی سطر کے لیے `Enter`"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入内容，Shift + Enter 查询，Enter 换行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 Shift + Enter 查詢，Enter 換行"
+          }
+        }
+      }
+    },
     "query_failed" : {
       "localizations" : {
         "en" : {
@@ -22774,6 +22820,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "字體"
+          }
+        }
+      }
+    },
+    "setting.general.input.enter_inserts_newline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter inserts a new line, Shift + Enter queries"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter inserta una nueva línea, Shift + Enter consulta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter で改行、Shift + Enter でクエリ"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter vloží nový riadok, Shift + Enter prekladá"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter سے نئی سطر، Shift + Enter سے تلاش"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter 换行，Shift + Enter 查询"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter 換行，Shift + Enter 查詢"
           }
         }
       }

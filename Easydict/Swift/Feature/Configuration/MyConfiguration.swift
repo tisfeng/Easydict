@@ -73,6 +73,7 @@ class MyConfiguration: NSObject {
     @DefaultsWrapper(.keepPrevResultWhenSelectTranslateTextIsEmpty) var keepPrevResultWhenEmpty:
         Bool
     @DefaultsWrapper(.selectQueryTextWhenWindowActivate) var selectQueryTextWhenWindowActivate: Bool
+    @DefaultsWrapper(.enterInsertsNewline) var enterInsertsNewline: Bool
     @DefaultsWrapper(.automaticallyRemoveCodeCommentSymbols) var automaticallyRemoveCodeCommentSymbols: Bool
     @DefaultsWrapper(.automaticWordSegmentation) var automaticWordSegmentation: Bool
     @DefaultsWrapper(.replaceNewlineWithSpace) var replaceNewlineWithSpace: Bool
@@ -408,6 +409,15 @@ class MyConfiguration: NSObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetFontSizeIndex()
+            }
+            .store(in: &cancellables)
+
+        // Open query windows show the Enter key hint in their input placeholder.
+        Defaults.publisher(.enterInsertsNewline, options: [])
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { _ in
+                NotificationCenter.default.post(name: .didChangeEnterInsertsNewline, object: nil)
             }
             .store(in: &cancellables)
 

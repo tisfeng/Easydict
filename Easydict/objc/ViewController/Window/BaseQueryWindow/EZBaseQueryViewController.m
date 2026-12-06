@@ -236,6 +236,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                           name:NSNotification.didChangeWindowConfiguration
                         object:nil];
 
+    [defaultCenter addObserver:self
+                      selector:@selector(updateQueryViewPlaceholder)
+                          name:NSNotification.didChangeEnterInsertsNewline
+                        object:nil];
+
     // Observe for max window height settings changes
     [defaultCenter addObserver:self
                       selector:@selector(updateWindowHeight)
@@ -1621,6 +1626,21 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 #pragma mark - Set up cell view
 
+// The placeholder is a usage hint, just for new user.
+- (NSString *)queryViewPlaceholderText {
+    if (EZLocalStorage.shared.queryCount > 100) {
+        return @"";
+    }
+    return MyConfiguration.shared.enterInsertsNewline
+        ? NSLocalizedString(@"query.input.placeholder.enter_inserts_newline", nil)
+        : NSLocalizedString(@"placeholder", nil);
+}
+
+/// The placeholder names the action of the Enter key, which the setting can swap while a window is open.
+- (void)updateQueryViewPlaceholder {
+    self.queryView.placeholderText = [self queryViewPlaceholderText];
+}
+
 - (EZQueryView *)createQueryView {
     EZQueryView *queryView = [self.tableView makeViewWithIdentifier:EZQueryViewId owner:self];
     if (!queryView) {
@@ -1628,12 +1648,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         queryView.identifier = EZQueryViewId;
     }
 
-    // placeholder, just for new user.
-    NSString *placeholderText = NSLocalizedString(@"placeholder", nil);
-    if (EZLocalStorage.shared.queryCount > 100) {
-        placeholderText = @"";
-    }
-    queryView.placeholderText = placeholderText;
+    queryView.placeholderText = [self queryViewPlaceholderText];
 
     queryView.audioButton.audioPlayer = self.audioPlayer;
 

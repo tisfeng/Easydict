@@ -205,7 +205,7 @@ These shortcuts work while an Easydict window is in the foreground:
 
 | Shortcut | Action |
 | --- | --- |
-| `Return` / `Shift + Return` | Query / insert a line break. |
+| `Return` / `Shift + Return` | Query / insert a line break. Swapped when "Enter inserts a new line, Shift + Enter queries" is on in General settings. |
 | `Command + K` | Clear the input. |
 | `Command + Shift + K` | Clear the input and results. |
 | `Command + Shift + C` | Copy the query text. |

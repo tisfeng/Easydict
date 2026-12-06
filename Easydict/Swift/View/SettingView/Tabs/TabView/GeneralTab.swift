@@ -66,6 +66,7 @@ struct GeneralTab: View {
                     "select_query_text_when_window_activate",
                     isOn: $selectQueryTextWhenWindowActivate
                 )
+                Toggle("setting.general.input.enter_inserts_newline", isOn: $enterInsertsNewline)
             } header: {
                 Text("setting.general.input.header")
             }
@@ -284,6 +285,7 @@ struct GeneralTab: View {
     @Default(.clearQueryWhenInputTranslate) private var clearInput
     @Default(.keepPrevResultWhenSelectTranslateTextIsEmpty) private var keepPrevResultWhenEmpty
     @Default(.selectQueryTextWhenWindowActivate) private var selectQueryTextWhenWindowActivate
+    @Default(.enterInsertsNewline) private var enterInsertsNewline
 
     // Auto query
     @Default(.autoQueryOCRText) private var autoQueryOCRText
