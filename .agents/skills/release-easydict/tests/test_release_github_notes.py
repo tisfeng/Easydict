@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[4]
 GITHUB = ROOT / ".agents/skills/release-easydict/scripts/release-github.sh"
+PUBLISH_GIT = ROOT / ".agents/skills/release-easydict/scripts/release-publish-git.sh"
 NOTES = ROOT / ".agents/skills/release-easydict/scripts/release_notes.py"
 APPCAST_PY = ROOT / ".agents/skills/release-easydict/scripts/release-appcast.py"
 APPCAST_TESTS_PATH = Path(__file__).resolve().with_name("test_release_appcast.py")
@@ -206,28 +208,38 @@ raise SystemExit(2)
         with tempfile.TemporaryDirectory() as directory:
             temporary = Path(directory)
             repository = temporary / "repository"
+            remote = temporary / "origin.git"
             tools = temporary / "tools"
             release_dir = repository / f".tmp/release/{version}"
             worktree = release_dir / "worktree"
             state = release_dir / "state"
             artifacts = release_dir / "artifacts"
             appcast_dir = release_dir / "appcast"
-            notes = worktree / f"changelog/{version}.md"
-            for path in (tools, state, artifacts, appcast_dir, notes.parent):
+            for path in (tools, state, artifacts, appcast_dir):
                 path.mkdir(parents=True, exist_ok=True)
             notes_text = "## What's Changed\n\n* One change\n"
-            notes.write_text(notes_text, encoding="utf-8")
+            subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
             subprocess.run(["git", "init", "-b", "dev", str(repository)], check=True, capture_output=True)
             subprocess.run(["git", "config", "user.name", "Release Test"], cwd=repository, check=True)
             subprocess.run(["git", "config", "user.email", "release@example.com"], cwd=repository, check=True)
-            subprocess.run(["git", "init", "-b", "release", str(worktree)], check=True, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "Release Test"], cwd=worktree, check=True)
-            subprocess.run(["git", "config", "user.email", "release@example.com"], cwd=worktree, check=True)
+            subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=repository, check=True)
+            (repository / ".gitignore").write_text(".tmp/\n", encoding="utf-8")
+            (repository / "README.md").write_text("base\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=repository, check=True)
+            subprocess.run(["git", "commit", "-m", "base"], cwd=repository, check=True, capture_output=True)
+            subprocess.run(["git", "branch", "main"], cwd=repository, check=True)
+            subprocess.run(["git", "remote", "add", "origin", str(remote)], cwd=repository, check=True)
+            subprocess.run(["git", "push", "origin", "dev", "main"], cwd=repository, check=True, capture_output=True)
+            subprocess.run(["git", "worktree", "add", "-b", f"release/sync-{version}", str(worktree), "dev"], cwd=repository, check=True, capture_output=True)
+            notes = worktree / f"changelog/{version}.md"
+            notes.parent.mkdir(parents=True, exist_ok=True)
+            notes.write_text(notes_text, encoding="utf-8")
             subprocess.run(["git", "add", str(notes.relative_to(worktree))], cwd=worktree, check=True)
             subprocess.run(["git", "commit", "-m", "release notes"], cwd=worktree, check=True, capture_output=True)
             version_commit = subprocess.run(
                 ["git", "rev-parse", "HEAD"], cwd=worktree, check=True, capture_output=True, text=True
             ).stdout.strip()
+            subprocess.run(["git", "tag", version, version_commit], cwd=worktree, check=True, capture_output=True)
 
             private_key, public_key_b64 = _APPCAST_HELPERS.generate_ed25519_keypair(temporary)
             signature_b64 = _APPCAST_HELPERS.build_signed_zip(
@@ -280,7 +292,7 @@ raise SystemExit(2)
                 ["git", "rev-parse", "HEAD"], cwd=worktree, check=True, capture_output=True, text=True
             ).stdout.strip()
             subprocess.run(
-                ["git", "fetch", str(worktree), f"HEAD:refs/heads/release/sync-{version}"],
+                ["git", "push", "origin", f"refs/heads/release/sync-{version}", f"refs/tags/{version}"],
                 cwd=repository,
                 check=True,
                 capture_output=True,
@@ -355,6 +367,7 @@ raise SystemExit(2)
             fake_gh = tools / "gh"
             fake_gh.write_text(
                 """#!/usr/bin/env python3
+import json
 import os
 from pathlib import Path
 import sys
@@ -367,12 +380,33 @@ if sys.argv[1:3] == ["release", "view"]:
 if sys.argv[1:3] == ["release", "edit"]:
     raise SystemExit(0)
 if sys.argv[1] == "api" and "PATCH" in sys.argv:
+    snap_path = Path(os.environ["RELEASE_SNAPSHOT"])
+    data = json.loads(snap_path.read_text(encoding="utf-8"))
+    if "draft=false" in sys.argv:
+        data["isDraft"] = False
+        snap_path.write_text(json.dumps(data), encoding="utf-8")
     raise SystemExit(0)
 raise SystemExit(2)
 """,
                 encoding="utf-8",
             )
             fake_gh.chmod(0o755)
+            real_git = shutil.which("git")
+            fake_git = tools / "git"
+            fake_git.write_text(
+                f"""#!/usr/bin/env python3
+import os, sys
+real_git = {real_git!r}
+args = sys.argv[1:]
+for idx in range(len(args) - 1):
+    if args[idx] == "remote" and args[idx + 1] == "get-url":
+        print("https://github.com/example/repository.git")
+        raise SystemExit(0)
+os.execv(real_git, [real_git, *args])
+""",
+                encoding="utf-8",
+            )
+            fake_git.chmod(0o755)
             env = os.environ.copy()
             env.update(
                 {
@@ -387,6 +421,7 @@ raise SystemExit(2)
                     "DRAFT_MODE": "normal",
                 }
             )
+            subprocess.run([str(PUBLISH_GIT), "prepare"], cwd=repository, env=env, check=True, capture_output=True)
 
             payload = {
                 "databaseId": 100,

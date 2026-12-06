@@ -40,21 +40,27 @@ RELEASE_TARGET="Easydict"
 if [[ -n "$RELEASE_VERSION" ]]; then
     RELEASE_DIR="$RELEASE_SOURCE_ROOT/.tmp/release/$RELEASE_VERSION"
     RELEASE_WORKTREE="$RELEASE_DIR/worktree"
+    RELEASE_DEV_SYNC_WORKTREE="$RELEASE_DIR/dev-sync"
+    RELEASE_TOOLS_SPARKLE_DIR="$RELEASE_DIR/tools/sparkle"
     RELEASE_BUILD_CACHE_DIR="$RELEASE_SOURCE_ROOT/.tmp/release/cache"
     RELEASE_BUILD_WORKTREE="$RELEASE_BUILD_CACHE_DIR/worktree"
-    RELEASE_BUILD_LOCK_DIR="$RELEASE_BUILD_CACHE_DIR/build.lock"
     RELEASE_BRANCH="$(python3 "$RELEASE_SKILL_ROOT/../git-commit/scripts/branch_name.py" release --version "$RELEASE_VERSION")"
     RELEASE_STATE_DIR="$RELEASE_DIR/state"
     RELEASE_NOTES_FILE="$RELEASE_WORKTREE/changelog/$RELEASE_VERSION.md"
     RELEASE_NOTES_METADATA_PATH="$RELEASE_STATE_DIR/release-notes.json"
     RELEASE_SOURCE_METADATA_PATH="$RELEASE_STATE_DIR/source.env"
+    RELEASE_DEV_SYNC_METADATA_PATH="$RELEASE_STATE_DIR/dev-sync.env"
+    RELEASE_ATTEMPT_METADATA_PATH="$RELEASE_DIR/attempt.env"
     RELEASE_METADATA_PATH="$RELEASE_STATE_DIR/release.env"
     RELEASE_BUILD_METADATA_PATH="$RELEASE_STATE_DIR/build.env"
     RELEASE_TIMINGS_PATH="$RELEASE_STATE_DIR/timings.json"
     RELEASE_CHANNEL_TRANSITION_PATH="$RELEASE_STATE_DIR/channel-transition.env"
     RELEASE_DRAFT_REFS_PATH="$RELEASE_STATE_DIR/draft-refs.env"
     RELEASE_PUBLISH_GIT_PATH="$RELEASE_STATE_DIR/publish-git.env"
+    RELEASE_PUBLISHED_RELEASE_PATH="$RELEASE_STATE_DIR/published-release.json"
+    RELEASE_PUBLISHED_APPCAST_PATH="$RELEASE_STATE_DIR/published-appcast.xml"
     RELEASE_PUBLISH_INTEGRATION_WORKTREE="$RELEASE_DIR/publish-integration"
+    RELEASE_PUBLISH_MAIN_INTEGRATION_WORKTREE="$RELEASE_DIR/publish-main-integration"
     RELEASE_REMOTE_BRANCH_CLEANUP_MARKER="$RELEASE_STATE_DIR/remote-release-branch-cleaned.complete"
     RELEASE_ARCHIVE_PATH="$RELEASE_DIR/Easydict.xcarchive"
     RELEASE_DERIVED_DATA="$RELEASE_DIR/derived-data"
@@ -80,6 +86,13 @@ fi
 RELEASE_TIMING_STEP=""
 RELEASE_TIMING_START_MS=""
 RELEASE_BUILD_LOCK_HELD=0
+RELEASE_STAGE_LOCK_HELD=0
+RELEASE_STAGE_LOCK_FD_OPEN=0
+RELEASE_VERSION_LOCK_FD_OPEN=0
+RELEASE_GLOBAL_PUBLISH_LOCK_HELD=0
+RELEASE_GLOBAL_PUBLISH_LOCK_FD_OPEN=0
+RELEASE_LOCK_ROOT=""
+RELEASE_EXIT_HOOKS=()
 
 release_timestamp() {
     date '+%Y-%m-%d %H:%M:%S'
@@ -154,21 +167,189 @@ PY
     RELEASE_TIMING_START_MS=""
 }
 
-release_release_lock_and_timing() {
-    local exit_status=$?
+release_register_exit_hook() {
+    local fn="$1"
+    local existing
 
+    if ((${#RELEASE_EXIT_HOOKS[@]} > 0)); then
+        for existing in "${RELEASE_EXIT_HOOKS[@]}"; do
+            if [[ "$existing" == "$fn" ]]; then
+                return 0
+            fi
+        done
+    fi
+    RELEASE_EXIT_HOOKS+=("$fn")
+}
+
+release_resolve_lock_root() {
+    if [[ -n "$RELEASE_LOCK_ROOT" ]]; then
+        printf '%s\n' "$RELEASE_LOCK_ROOT"
+        return 0
+    fi
+    RELEASE_LOCK_ROOT="$(python3 "$RELEASE_SCRIPT_DIR/release_lock.py" lock-root \
+        --source-root "$RELEASE_SOURCE_ROOT")" || return 1
+    printf '%s\n' "$RELEASE_LOCK_ROOT"
+}
+
+release_acquire_stage_lock() {
+    local require_global="${1:-}"
+    local lock_root out hold_ver token inode hold_global global_token resolved_root
+    local version_lock stage_lock global_lock
+    local -a cmd_args
+
+    [[ -n "$RELEASE_VERSION" ]] || return 0
+    lock_root="$(release_resolve_lock_root)" || release_fail "failed to resolve release lock root"
+
+    if ((RELEASE_STAGE_LOCK_HELD == 1)); then
+        if [[ "$require_global" == --global-publish ]] && ((RELEASE_GLOBAL_PUBLISH_LOCK_HELD == 0)); then
+            if [[ -n "${EASYDICT_PUBLISH_LOCK_TOKEN:-}" ]]; then
+                python3 "$RELEASE_SCRIPT_DIR/release_lock.py" verify-global-publish \
+                    --source-root "$RELEASE_SOURCE_ROOT" \
+                    --version "$RELEASE_VERSION" \
+                    || release_fail "global publication lock check failed"
+            else
+                local global_meta_json global_token
+                mkdir -p "$lock_root"
+                global_lock="$lock_root/publish-global.lock"
+                exec 6>>"$global_lock"
+                global_token="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+                global_meta_json="$(python3 -c 'import json, os, sys; print(json.dumps({"version": sys.argv[1], "action": sys.argv[2], "token": sys.argv[3], "pid": os.getpid()}))' "$RELEASE_VERSION" "$RELEASE_STEP" "$global_token")"
+                python3 "$RELEASE_SCRIPT_DIR/release_lock.py" lock-fd \
+                    --fd 6 \
+                    --lock-file "$global_lock" \
+                    --owner-file "$lock_root/publish-global.owner.json" \
+                    --label "global publication lock" \
+                    --meta-json "$global_meta_json" \
+                    || {
+                        exec 6>&-
+                        release_fail "failed to acquire global publication lock"
+                    }
+                export EASYDICT_PUBLISH_LOCK_TOKEN="$global_token"
+                RELEASE_GLOBAL_PUBLISH_LOCK_FD_OPEN=1
+            fi
+            RELEASE_GLOBAL_PUBLISH_LOCK_HELD=1
+        fi
+        return 0
+    fi
+
+    if [[ -n "${EASYDICT_STAGE_LOCK_FD:-}" ]]; then
+        cmd_args=(
+            python3 "$RELEASE_SCRIPT_DIR/release_lock.py" verify-inherited-stage
+            --source-root "$RELEASE_SOURCE_ROOT"
+            --version "$RELEASE_VERSION"
+            --stage-fd "$EASYDICT_STAGE_LOCK_FD"
+        )
+        if [[ "$require_global" == --global-publish ]]; then
+            cmd_args+=(--global-publish)
+        fi
+        "${cmd_args[@]}" >/dev/null || release_fail "failed to verify inherited release stage lock"
+        RELEASE_STAGE_LOCK_HELD=1
+        if [[ "$require_global" == --global-publish ]]; then
+            RELEASE_GLOBAL_PUBLISH_LOCK_HELD=1
+        fi
+        return 0
+    fi
+
+    mkdir -p "$lock_root"
+    version_lock="$lock_root/$RELEASE_VERSION.lock"
+    stage_lock="$lock_root/$RELEASE_VERSION.stage.lock"
+    exec 7>>"$stage_lock"
+    exec 8>>"$version_lock"
+    cmd_args=(
+        python3 "$RELEASE_SCRIPT_DIR/release_lock.py" stage-acquire
+        --source-root "$RELEASE_SOURCE_ROOT"
+        --version "$RELEASE_VERSION"
+        --action "$RELEASE_STEP"
+        --stage-fd 7
+        --version-fd 8
+    )
+    if [[ "$require_global" == --global-publish && -z "${EASYDICT_PUBLISH_LOCK_TOKEN:-}" ]]; then
+        global_lock="$lock_root/publish-global.lock"
+        exec 6>>"$global_lock"
+        cmd_args+=(--global-publish --global-fd 6)
+    elif [[ "$require_global" == --global-publish ]]; then
+        cmd_args+=(--global-publish)
+    fi
+
+    if ! out="$("${cmd_args[@]}")"; then
+        exec 7>&-
+        exec 8>&-
+        if [[ "$require_global" == --global-publish && -z "${EASYDICT_PUBLISH_LOCK_TOKEN:-}" ]]; then
+            exec 6>&-
+        fi
+        release_fail "failed to acquire release lock for $RELEASE_VERSION"
+    fi
+
+    IFS='|' read -r hold_ver token inode hold_global global_token resolved_root <<<"$out"
+    export EASYDICT_VERSION_LOCK_TOKEN="$token"
+    export EASYDICT_VERSION_LOCK_VERSION="$RELEASE_VERSION"
+    export EASYDICT_LOCK_ROOT="$resolved_root"
+    export EASYDICT_STAGE_LOCK_FD=7
+    export EASYDICT_STAGE_LOCK_INODE="$inode"
+    RELEASE_LOCK_ROOT="$resolved_root"
+    RELEASE_STAGE_LOCK_FD_OPEN=1
+    RELEASE_STAGE_LOCK_HELD=1
+
+    if [[ "$hold_ver" == 1 ]]; then
+        RELEASE_VERSION_LOCK_FD_OPEN=1
+    else
+        exec 8>&-
+    fi
+
+    if [[ "$require_global" == --global-publish ]]; then
+        if [[ "$hold_global" == 1 ]]; then
+            export EASYDICT_PUBLISH_LOCK_TOKEN="$global_token"
+            RELEASE_GLOBAL_PUBLISH_LOCK_FD_OPEN=1
+        fi
+        RELEASE_GLOBAL_PUBLISH_LOCK_HELD=1
+    fi
+}
+
+release_release_locks() {
     release_build_lock || true
+    if ((RELEASE_STAGE_LOCK_FD_OPEN == 1)); then
+        exec 7>&- || true
+        RELEASE_STAGE_LOCK_FD_OPEN=0
+    fi
+    RELEASE_STAGE_LOCK_HELD=0
+    if ((RELEASE_GLOBAL_PUBLISH_LOCK_FD_OPEN == 1)); then
+        exec 6>&- || true
+        RELEASE_GLOBAL_PUBLISH_LOCK_FD_OPEN=0
+    fi
+    RELEASE_GLOBAL_PUBLISH_LOCK_HELD=0
+    if ((RELEASE_VERSION_LOCK_FD_OPEN == 1)); then
+        exec 8>&- || true
+        RELEASE_VERSION_LOCK_FD_OPEN=0
+    fi
+}
+
+release_on_exit() {
+    local exit_status=$?
+    local hook_count=${#RELEASE_EXIT_HOOKS[@]}
+    local idx
+
+    trap - EXIT TERM INT || true
+    for ((idx = hook_count - 1; idx >= 0; idx--)); do
+        "${RELEASE_EXIT_HOOKS[$idx]}" "$exit_status" || true
+    done
     release_timing_finish "$exit_status" || true
+    release_release_locks || true
     return "$exit_status"
 }
 
-trap release_release_lock_and_timing EXIT
+trap release_on_exit EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 release_set_step() {
+    local step_name="$1"
+    local global_flag="${2:-}"
+
     release_timing_finish 0
-    RELEASE_STEP="$1"
+    RELEASE_STEP="$step_name"
     export RELEASE_STEP
-    release_timing_start "$1"
+    release_acquire_stage_lock "$global_flag"
+    release_timing_start "$step_name"
 }
 
 release_log() {
@@ -240,7 +421,7 @@ release_remote_tag_oids() {
         '$2 == ref { print $1; exit }' <<<"$ls_output")"
     peeled_oid="$(awk -v ref="refs/tags/$tag_name^{}" \
         '$2 == ref { print $1; exit }' <<<"$ls_output")"
-    printf '%s\t%s\n' "${object_oid:-}" "${peeled_oid:-}"
+    printf '%s|%s\n' "${object_oid:-}" "${peeled_oid:-}"
 }
 
 release_xcode_version_info() {
@@ -380,6 +561,28 @@ print(value.strip())
     printf '%s\n' "$key_value"
 }
 
+release_verify_appcast_file_mode() {
+    local commit="$1"
+    local label="${2:-target}"
+
+    python3 - "$RELEASE_SOURCE_ROOT" "$commit" <<'PY' \
+        || release_fail "$label has invalid file mode for appcast.xml"
+import subprocess, sys
+repo, commit = sys.argv[1:]
+res = subprocess.run(
+    ["git", "-C", repo, "ls-tree", "-z", commit, "--", "appcast.xml"],
+    capture_output=True,
+    check=False,
+)
+rec = res.stdout.split(b"\x00")[0].decode("utf-8", errors="surrogateescape") if res.returncode == 0 and res.stdout else ""
+if not rec or "\t" not in rec:
+    raise SystemExit(1)
+header, path = rec.split("\t", 1)
+if path != "appcast.xml" or header.split()[0] != "100644":
+    raise SystemExit(1)
+PY
+}
+
 release_verify_frozen_publish_appcast() {
     local expected_public_key frozen_appcast
 
@@ -394,6 +597,7 @@ release_verify_frozen_publish_appcast() {
     require_release_file "$RELEASE_APPCAST_PATH"
     require_release_file "$RELEASE_WORKTREE/appcast.xml"
     require_release_file "$RELEASE_CHANNEL_TRANSITION_PATH"
+    release_verify_appcast_file_mode "$DRAFT_APPCAST_COMMIT" "frozen Draft appcast commit"
 
     frozen_appcast="$(mktemp "${TMPDIR:-/tmp}/easydict-frozen-appcast.XXXXXX")"
     if ! git -C "$RELEASE_SOURCE_ROOT" cat-file -p "$DRAFT_APPCAST_COMMIT:appcast.xml" >"$frozen_appcast"; then
@@ -445,29 +649,97 @@ release_worktree_path_is_registered() {
 }
 
 acquire_release_build_lock() {
-    local lock_owner
+    local lock_root lock_file owner_file meta_json legacy_lock
 
-    mkdir -p "$RELEASE_BUILD_CACHE_DIR"
-    if ! mkdir "$RELEASE_BUILD_LOCK_DIR" 2>/dev/null; then
-        lock_owner="$RELEASE_BUILD_LOCK_DIR/owner"
-        if [[ -f "$lock_owner" ]]; then
-            release_fail "release build cache is locked: $(cat "$lock_owner")"
-        fi
-        release_fail "release build cache is locked: $RELEASE_BUILD_LOCK_DIR"
+    lock_root="$(release_resolve_lock_root)" \
+        || release_fail "failed to resolve release lock root"
+    mkdir -p "$lock_root" "$RELEASE_BUILD_CACHE_DIR"
+    legacy_lock="$RELEASE_BUILD_CACHE_DIR/build.lock"
+    if [[ -e "$legacy_lock" ]]; then
+        release_fail "legacy release build lock exists; inspect or remove $legacy_lock"
     fi
-    {
-        printf 'pid=%s\n' "$$"
-        printf 'version=%s\n' "$RELEASE_VERSION"
-        printf 'started=%s\n' "$(release_timestamp)"
-    } >"$RELEASE_BUILD_LOCK_DIR/owner"
+
+    if ((RELEASE_BUILD_LOCK_HELD == 1)); then
+        return 0
+    fi
+
+    lock_file="$lock_root/build-cache.lock"
+    owner_file="$lock_root/build-cache.owner.json"
+    exec 9>>"$lock_file"
+    meta_json="$(python3 -c 'import json, os, sys; print(json.dumps({"version": sys.argv[1], "pid": os.getpid()}))' "$RELEASE_VERSION")"
+    if ! python3 "$RELEASE_SCRIPT_DIR/release_lock.py" lock-fd \
+        --fd 9 \
+        --lock-file "$lock_file" \
+        --owner-file "$owner_file" \
+        --label "release build cache" \
+        --meta-json "$meta_json"; then
+        exec 9>&- || true
+        exit 1
+    fi
     RELEASE_BUILD_LOCK_HELD=1
 }
 
 release_build_lock() {
     if ((RELEASE_BUILD_LOCK_HELD == 1)); then
-        rm -rf "$RELEASE_BUILD_LOCK_DIR"
+        exec 9>&- || true
         RELEASE_BUILD_LOCK_HELD=0
     fi
+}
+
+release_active_publication_check() {
+    python3 "$RELEASE_SCRIPT_DIR/release_lock.py" active-publication check \
+        --source-root "$RELEASE_SOURCE_ROOT" \
+        --version "$RELEASE_VERSION"
+}
+
+release_active_publication_set() {
+    local status="$1"
+    local release_id="${2:-}"
+    local tag_name="${3:-$RELEASE_VERSION}"
+    local payload_json
+
+    payload_json="$(python3 - "$RELEASE_VERSION" "$status" "$release_id" "$tag_name" <<'PY'
+import json, sys
+ver, st, rid, tag = sys.argv[1:]
+payload = {"version": ver, "status": st, "tag_name": tag}
+if rid:
+    payload["release_id"] = int(rid) if rid.isdigit() else rid
+print(json.dumps(payload))
+PY
+)" || release_fail "failed to encode active publication record"
+    python3 "$RELEASE_SCRIPT_DIR/release_lock.py" active-publication set \
+        --source-root "$RELEASE_SOURCE_ROOT" \
+        --version "$RELEASE_VERSION" \
+        --payload-json "$payload_json"
+}
+
+release_active_publication_clear() {
+    python3 "$RELEASE_SCRIPT_DIR/release_lock.py" active-publication clear \
+        --source-root "$RELEASE_SOURCE_ROOT" \
+        --version "$RELEASE_VERSION"
+}
+
+release_check_no_in_progress_git_ops() {
+    local repo_dir="$1"
+    local marker git_path
+
+    for marker in \
+        MERGE_HEAD \
+        REBASE_HEAD \
+        CHERRY_PICK_HEAD \
+        REVERT_HEAD \
+        BISECT_LOG \
+        rebase-merge \
+        rebase-apply; do
+        git_path="$(git -C "$repo_dir" rev-parse --git-path "$marker")" || return 1
+        if [[ "$git_path" != /* ]]; then
+            git_path="$repo_dir/$git_path"
+        fi
+        if [[ -e "$git_path" ]]; then
+            return 1
+        fi
+    done
+    return 0
 }
 
 release_normalized_project_hash_input() {
@@ -555,6 +827,8 @@ write_release_build_metadata() {
 }
 
 load_release_build_metadata() {
+    local require_worktree_head="${1:-no}"
+
     require_release_file "$RELEASE_BUILD_METADATA_PATH"
     # shellcheck disable=SC1090
     source "$RELEASE_BUILD_METADATA_PATH"
@@ -576,11 +850,14 @@ load_release_build_metadata() {
     [[ -n "$RELEASE_BUILD_FINGERPRINT" && -n "$RELEASE_BUILD_WORKTREE" \
         && -n "$RELEASE_BUILD_DERIVED_DATA" ]] \
         || release_fail "release build metadata is incomplete"
-    release_worktree_path_is_registered "$RELEASE_BUILD_WORKTREE" \
-        || release_fail "release build worktree is no longer registered"
-    [[ "$(git -C "$RELEASE_BUILD_WORKTREE" rev-parse HEAD)" \
-        == "$RELEASE_BUILD_VERSION_COMMIT" ]] \
-        || release_fail "release build worktree commit differs from release metadata"
+    if [[ "$require_worktree_head" == --require-worktree-head \
+        || "$require_worktree_head" == yes ]]; then
+        release_worktree_path_is_registered "$RELEASE_BUILD_WORKTREE" \
+            || release_fail "release build worktree is no longer registered"
+        [[ "$(git -C "$RELEASE_BUILD_WORKTREE" rev-parse HEAD)" \
+            == "$RELEASE_BUILD_VERSION_COMMIT" ]] \
+            || release_fail "release build worktree commit differs from release metadata"
+    fi
     RELEASE_DERIVED_DATA="$RELEASE_BUILD_DERIVED_DATA"
 }
 
@@ -839,9 +1116,50 @@ integer_is_greater() {
     local candidate="$1"
     local current="$2"
 
-    [[ "$candidate" =~ ^[0-9]+$ && "$current" =~ ^[0-9]+$ ]] \
-        || return 1
-    ((10#$candidate > 10#$current))
+    python3 - "$candidate" "$current" <<'PY'
+import re, sys
+
+candidate, current = sys.argv[1:]
+if not re.fullmatch(r"[0-9]+", candidate) or not re.fullmatch(r"[0-9]+", current):
+    raise SystemExit(1)
+raise SystemExit(0 if int(candidate) > int(current) else 1)
+PY
+}
+
+release_published_appcast_version_and_build() {
+    local commit_ref="${1:-${RELEASE_SYNCED_REMOTE_MAIN_COMMIT:-}}"
+    local raw_xml
+
+    [[ -n "$commit_ref" ]] \
+        || release_fail "synced remote main commit is required to read published appcast"
+    raw_xml="$(git -C "$RELEASE_SOURCE_ROOT" cat-file -p "$commit_ref:appcast.xml")" \
+        || release_fail "failed to read appcast.xml from $commit_ref"
+    python3 - "$raw_xml" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+SPARKLE_VERSION = f"{{{SPARKLE_NS}}}version"
+SPARKLE_SHORT = f"{{{SPARKLE_NS}}}shortVersionString"
+
+try:
+    root = ET.fromstring(sys.argv[1])
+except ET.ParseError as error:
+    raise SystemExit(f"error: remote main appcast.xml is invalid XML: {error}")
+
+items = root.findall("./channel/item")
+if not items:
+    raise SystemExit("error: remote main appcast.xml contains no release items")
+first = items[0]
+short_ver = (first.findtext(SPARKLE_SHORT) or "").strip()
+build_str = (first.findtext(SPARKLE_VERSION) or "").strip()
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", short_ver):
+    raise SystemExit(f"error: invalid latest published appcast version: {short_ver!r}")
+if not re.fullmatch(r"[0-9]+", build_str) or int(build_str) <= 0:
+    raise SystemExit(f"error: invalid latest published appcast build: {build_str!r}")
+print(f"{short_ver}\t{build_str}")
+PY
 }
 
 version_is_greater() {
@@ -936,14 +1254,17 @@ verify_release_notes_snapshot() {
 write_release_metadata() {
     local build_number="$1"
     local version_commit="$2"
+    local temporary_path
 
     mkdir -p "$RELEASE_STATE_DIR"
+    temporary_path="$(mktemp "$RELEASE_STATE_DIR/release.XXXXXX")"
     {
         printf 'RELEASE_SAVED_VERSION=%q\n' "$RELEASE_VERSION"
         printf 'RELEASE_SAVED_BUILD=%q\n' "$build_number"
         printf 'RELEASE_SAVED_CHANNEL=%q\n' "$RELEASE_CHANNEL"
         printf 'RELEASE_VERSION_COMMIT=%q\n' "$version_commit"
-    } >"$RELEASE_METADATA_PATH"
+    } >"$temporary_path"
+    mv "$temporary_path" "$RELEASE_METADATA_PATH"
     rm -f "$RELEASE_CHANNEL_TRANSITION_PATH"
 }
 
@@ -989,14 +1310,21 @@ write_release_source_metadata() {
     local source_commit="$1"
     local remote_dev_commit="$2"
     local remote_main_commit="$3"
+    local attempt_id="${4:-${RELEASE_ATTEMPT_ID:-manual}}"
+    local local_base="${5:-}"
+    local temporary_path
 
     mkdir -p "$RELEASE_STATE_DIR"
+    temporary_path="$(mktemp "$RELEASE_STATE_DIR/source.XXXXXX")"
     {
         printf 'RELEASE_SOURCE_BRANCH=%q\n' "$RELEASE_DEV_BRANCH"
         printf 'RELEASE_SOURCE_COMMIT=%q\n' "$source_commit"
         printf 'RELEASE_SYNCED_REMOTE_DEV_COMMIT=%q\n' "$remote_dev_commit"
         printf 'RELEASE_SYNCED_REMOTE_MAIN_COMMIT=%q\n' "$remote_main_commit"
-    } >"$RELEASE_SOURCE_METADATA_PATH"
+        printf 'RELEASE_SOURCE_ATTEMPT_ID=%q\n' "$attempt_id"
+        printf 'RELEASE_SOURCE_LOCAL_BASE=%q\n' "$local_base"
+    } >"$temporary_path"
+    mv "$temporary_path" "$RELEASE_SOURCE_METADATA_PATH"
 }
 
 # Loads the immutable source snapshot selected before the build begins.
@@ -1087,27 +1415,57 @@ load_publish_git_metadata() {
         [[ "$PUBLISH_APPCAST_COMMIT" =~ ^[0-9a-f]{40}$ ]] \
             || release_fail "publish appcast commit is invalid"
     fi
+    if [[ -n "${PUBLISH_MAIN_HEAD:-}" ]]; then
+        [[ "$PUBLISH_MAIN_HEAD" =~ ^[0-9a-f]{40}$ ]] \
+            || release_fail "publish main head commit is invalid"
+    fi
     if [[ -n "${PUBLISH_INTEGRATION_HEAD:-}" ]]; then
         [[ "$PUBLISH_INTEGRATION_HEAD" =~ ^[0-9a-f]{40}$ ]] \
             || release_fail "publish integration commit is invalid"
     fi
+    if [[ -n "${PUBLISH_MAIN_APPCAST_SHA256:-}" ]]; then
+        [[ "$PUBLISH_MAIN_APPCAST_SHA256" =~ ^[0-9a-f]{64}$ ]] \
+            || release_fail "publish main appcast digest is invalid"
+    fi
 }
 
-# Locates Sparkle's generator after Xcode has resolved package artifacts.
+# Locates Sparkle's generator independently of the shared build worktree HEAD.
 resolve_generate_appcast() {
     local candidate_path
-
-    if [[ -f "${RELEASE_BUILD_METADATA_PATH:-}" ]]; then
-        load_release_build_metadata
-    fi
 
     if [[ -n "${GENERATE_APPCAST:-}" ]]; then
         candidate_path="$GENERATE_APPCAST"
     elif [[ -n "${SPARKLE_BIN_DIR:-}" ]]; then
         candidate_path="$SPARKLE_BIN_DIR/generate_appcast"
+    elif [[ -f "${RELEASE_ATTEMPT_METADATA_PATH:-}" || -n "${RELEASE_ATTEMPT_ID:-}" ]]; then
+        [[ -n "${RELEASE_TOOLS_SPARKLE_DIR:-}" && -x "$RELEASE_TOOLS_SPARKLE_DIR/generate_appcast" ]] \
+            || release_fail "staged Sparkle executable missing for Phase 2 release: ${RELEASE_TOOLS_SPARKLE_DIR:-<unset>}/generate_appcast"
+        [[ -f "$RELEASE_TOOLS_SPARKLE_DIR/.staged-commit" ]] \
+            || release_fail "staged Sparkle tools lack .staged-commit provenance marker"
+        if [[ -n "${RELEASE_VERSION_COMMIT:-}" ]]; then
+            local staged_commit
+            staged_commit="$(tr -d '[:space:]' <"$RELEASE_TOOLS_SPARKLE_DIR/.staged-commit" 2>/dev/null || true)"
+            [[ "$staged_commit" == "$RELEASE_VERSION_COMMIT" ]] \
+                || release_fail "staged Sparkle tools belong to commit $staged_commit, expected $RELEASE_VERSION_COMMIT"
+        fi
+        candidate_path="$RELEASE_TOOLS_SPARKLE_DIR/generate_appcast"
+    elif [[ -n "${RELEASE_TOOLS_SPARKLE_DIR:-}" \
+        && -x "$RELEASE_TOOLS_SPARKLE_DIR/generate_appcast" ]]; then
+        [[ -f "$RELEASE_TOOLS_SPARKLE_DIR/.staged-commit" ]] \
+            || release_fail "staged Sparkle tools lack .staged-commit provenance marker"
+        if [[ -n "${RELEASE_VERSION_COMMIT:-}" ]]; then
+            local staged_commit
+            staged_commit="$(tr -d '[:space:]' <"$RELEASE_TOOLS_SPARKLE_DIR/.staged-commit" 2>/dev/null || true)"
+            [[ "$staged_commit" == "$RELEASE_VERSION_COMMIT" ]] \
+                || release_fail "staged Sparkle tools belong to commit $staged_commit, expected $RELEASE_VERSION_COMMIT"
+        fi
+        candidate_path="$RELEASE_TOOLS_SPARKLE_DIR/generate_appcast"
     elif candidate_path="$(command -v generate_appcast 2>/dev/null)"; then
         :
     else
+        if [[ -f "${RELEASE_BUILD_METADATA_PATH:-}" ]]; then
+            load_release_build_metadata
+        fi
         candidate_path="$RELEASE_DERIVED_DATA/SourcePackages/artifacts"
         candidate_path+="/sparkle/Sparkle/bin/generate_appcast"
     fi

@@ -48,8 +48,11 @@ expected_prerelease() {
     fi
 }
 
+REPLACEMENT_SNAPSHOT_INCOMPLETE=0
+
 cleanup_incomplete_snapshot() {
-    if [[ "$RELEASE_RUN_MODE" == new \
+    if ((REPLACEMENT_SNAPSHOT_INCOMPLETE == 1)) \
+        && [[ "$RELEASE_RUN_MODE" == new \
         && ! -f "$RELEASE_REPLACEMENT_METADATA_PATH" ]]; then
         case "$RELEASE_REPLACEMENT_DIR" in
             "$RELEASE_DIR/replacement")
@@ -122,8 +125,9 @@ snapshot_replacement() {
         fi
     fi
 
+    release_register_exit_hook cleanup_incomplete_snapshot
+    REPLACEMENT_SNAPSHOT_INCOMPLETE=1
     mkdir -p "$RELEASE_REPLACEMENT_DIR"
-    trap cleanup_incomplete_snapshot EXIT
     require_release_file "$RELEASE_METADATA_PATH"
     load_release_metadata
 
@@ -172,7 +176,7 @@ PY
     local_tag_commit="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
         "refs/tags/$RELEASE_VERSION^{commit}")"
     tag_info="$(release_remote_tag_oids "$RELEASE_REMOTE" "$RELEASE_VERSION")"
-    IFS=$'\t' read -r remote_tag_oid remote_tag_peeled <<<"$tag_info"
+    IFS='|' read -r remote_tag_oid remote_tag_peeled <<<"$tag_info"
     remote_tag_commit="${remote_tag_peeled:-$remote_tag_oid}"
     [[ "$remote_tag_oid" =~ ^[0-9a-f]{40}$ \
         && "$remote_tag_commit" =~ ^[0-9a-f]{40}$ ]] \
@@ -201,7 +205,7 @@ PY
             "$remote_release_oid"
     } >"$temporary_path"
     mv "$temporary_path" "$RELEASE_REPLACEMENT_METADATA_PATH"
-    trap - EXIT
+    REPLACEMENT_SNAPSHOT_INCOMPLETE=0
     rm -f "$top_release_path"
     release_log \
         "frozen latest GitHub Draft $RELEASE_VERSION (database ID $draft_id)"
@@ -231,7 +235,7 @@ revalidate_replacement() {
         || release_fail "the Draft being replaced is no longer the latest Release entry"
 
     tag_info="$(release_remote_tag_oids "$RELEASE_REMOTE" "$RELEASE_VERSION")"
-    IFS=$'\t' read -r remote_tag_oid remote_tag_peeled <<<"$tag_info"
+    IFS='|' read -r remote_tag_oid remote_tag_peeled <<<"$tag_info"
     [[ "$remote_tag_oid" == "$REPLACEMENT_OLD_TAG_OID" ]] \
         || release_fail "remote Tag changed after replacement started"
     remote_release_oid="$(remote_release_branch_oid)"

@@ -132,8 +132,10 @@ install_candidate() {
     validate_candidate "$RELEASE_WORKTREE/appcast.xml"
 
     cp "$RELEASE_APPCAST_PATH" "$RELEASE_WORKTREE/appcast.xml"
+    chmod 0644 "$RELEASE_WORKTREE/appcast.xml"
     git -C "$RELEASE_WORKTREE" diff --check
     git -C "$RELEASE_WORKTREE" add -- appcast.xml
+    git -C "$RELEASE_WORKTREE" update-index --chmod=-x appcast.xml
     expected_subject="build(release): add $RELEASE_VERSION appcast entry"
     if ! git -C "$RELEASE_WORKTREE" diff --cached --quiet; then
         git -C "$RELEASE_WORKTREE" commit -m "$expected_subject"

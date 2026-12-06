@@ -1,9 +1,12 @@
+import base64
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -11,6 +14,8 @@ BRANCH_SYNC = ROOT / ".agents/skills/release-easydict/scripts/release-branch-syn
 PUBLISH_GIT = ROOT / ".agents/skills/release-easydict/scripts/release-publish-git.sh"
 VERIFY = ROOT / ".agents/skills/release-easydict/scripts/release-verify.sh"
 RELEASE_NOTES = ROOT / ".agents/skills/release-easydict/scripts/release_notes.py"
+RELEASE_APPCAST = ROOT / ".agents/skills/release-easydict/scripts/release-appcast.py"
+SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 
 
 def run(command, *, cwd=None, env=None, check=True):
@@ -91,11 +96,48 @@ class ReleaseGitFlowTests(unittest.TestCase):
             remote = temporary / "origin.git"
             remote_worker = temporary / "remote-worker"
 
+            openssl_bin = shutil.which("openssl") or "/opt/homebrew/bin/openssl"
+            if Path("/opt/homebrew/opt/openssl@3/bin/openssl").is_file():
+                openssl_bin = "/opt/homebrew/opt/openssl@3/bin/openssl"
+            elif Path("/opt/homebrew/bin/openssl").is_file():
+                openssl_bin = "/opt/homebrew/bin/openssl"
+            priv_key = temporary / "ed25519-priv.pem"
+            pub_der = temporary / "ed25519-pub.der"
+            run([openssl_bin, "genpkey", "-algorithm", "ED25519", "-out", str(priv_key)])
+            run([openssl_bin, "pkey", "-in", str(priv_key), "-pubout", "-outform", "DER", "-out", str(pub_der)])
+            public_key_b64 = base64.b64encode(pub_der.read_bytes()[-32:]).decode("ascii")
+
             run(["git", "init", "--bare", str(remote)])
             run(["git", "init", "-b", "dev", str(repository)])
             configure_repository(repository)
             (repository / ".gitignore").write_text(".tmp/\n", encoding="utf-8")
             (repository / "base.txt").write_text("base\n", encoding="utf-8")
+            info_plist = repository / "Easydict/App/Info.plist"
+            info_plist.parent.mkdir(parents=True)
+            info_plist.write_bytes(
+                plistlib.dumps(
+                    {
+                        "CFBundleShortVersionString": "7.8.8",
+                        "CFBundleVersion": "41",
+                        "LSMinimumSystemVersion": "13.0",
+                        "SUPublicEDKey": public_key_b64,
+                    }
+                )
+            )
+            base_appcast = (
+                f'<?xml version="1.0" encoding="UTF-8"?>\n'
+                f'<rss xmlns:sparkle="{SPARKLE_NS}" version="2.0">\n'
+                f'  <channel>\n    <title>Easydict</title>\n'
+                f'    <item>\n      <title>7.8.8</title>\n'
+                f'      <pubDate>Sun, 23 Aug 2026 00:00:00 +0800</pubDate>\n'
+                f'      <sparkle:version>41</sparkle:version>\n'
+                f'      <sparkle:shortVersionString>7.8.8</sparkle:shortVersionString>\n'
+                f'      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>\n'
+                f'      <enclosure url="https://github.com/tisfeng/Easydict/releases/download/7.8.8/Easydict.zip" '
+                f'length="10" type="application/octet-stream" sparkle:edSignature="prev" />\n'
+                f'    </item>\n  </channel>\n</rss>\n'
+            )
+            (repository / "appcast.xml").write_text(base_appcast, encoding="utf-8")
             notes = repository / f"changelog/{version}.md"
             notes.parent.mkdir()
             notes_text = "## What's Changed\n\n* Test release\n"
@@ -106,6 +148,8 @@ class ReleaseGitFlowTests(unittest.TestCase):
                     "add",
                     ".gitignore",
                     "base.txt",
+                    "Easydict/App/Info.plist",
+                    "appcast.xml",
                     str(notes.relative_to(repository)),
                 ],
                 cwd=repository,
@@ -211,8 +255,75 @@ class ReleaseGitFlowTests(unittest.TestCase):
             self.assertNotEqual(missing_drifted_release.returncode, 0)
             release_notes.write_text(notes_text, encoding="utf-8")
 
-            (release_worktree / "appcast.xml").write_text(
-                "<rss/>\n", encoding="utf-8"
+            artifacts_dir = release_dir / "artifacts"
+            artifacts_dir.mkdir(parents=True)
+            archive_path = artifacts_dir / "Easydict.zip"
+            app_plist = plistlib.dumps(
+                {
+                    "CFBundleShortVersionString": version,
+                    "CFBundleVersion": "42",
+                    "LSMinimumSystemVersion": "13.0",
+                    "SUPublicEDKey": public_key_b64,
+                }
+            )
+            with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("Easydict.app/Contents/Info.plist", app_plist)
+                zf.writestr("Easydict.app/Contents/MacOS/Easydict", b"binary")
+            sig_path = temporary / "Easydict.sig"
+            run(
+                [
+                    openssl_bin,
+                    "pkeyutl",
+                    "-sign",
+                    "-rawin",
+                    "-inkey",
+                    str(priv_key),
+                    "-in",
+                    str(archive_path),
+                    "-out",
+                    str(sig_path),
+                ]
+            )
+            sig_b64 = base64.b64encode(sig_path.read_bytes()).decode("ascii")
+            candidate_appcast = (
+                f'<?xml version="1.0" encoding="UTF-8"?>\n'
+                f'<rss xmlns:sparkle="{SPARKLE_NS}" version="2.0">\n'
+                f'  <channel>\n    <title>Easydict</title>\n'
+                f'    <item>\n      <title>{version}</title>\n'
+                f'      <sparkle:channel>beta</sparkle:channel>\n'
+                f'      <pubDate>Mon, 24 Aug 2026 00:00:00 +0800</pubDate>\n'
+                f'      <sparkle:version>42</sparkle:version>\n'
+                f'      <sparkle:shortVersionString>{version}</sparkle:shortVersionString>\n'
+                f'      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>\n'
+                f'      <enclosure url="https://github.com/tisfeng/Easydict/releases/download/{version}/Easydict.zip" '
+                f'length="{archive_path.stat().st_size}" type="application/octet-stream" sparkle:edSignature="{sig_b64}" />\n'
+                f'    </item>\n'
+                f'    <item>\n      <title>7.8.8</title>\n'
+                f'      <pubDate>Sun, 23 Aug 2026 00:00:00 +0800</pubDate>\n'
+                f'      <sparkle:version>41</sparkle:version>\n'
+                f'      <sparkle:shortVersionString>7.8.8</sparkle:shortVersionString>\n'
+                f'      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>\n'
+                f'      <enclosure url="https://github.com/tisfeng/Easydict/releases/download/7.8.8/Easydict.zip" '
+                f'length="10" type="application/octet-stream" sparkle:edSignature="prev" />\n'
+                f'    </item>\n  </channel>\n</rss>\n'
+            )
+            appcast_file = release_worktree / "appcast.xml"
+            appcast_file.write_text(candidate_appcast, encoding="utf-8")
+            run(
+                [
+                    str(RELEASE_APPCAST),
+                    "set-link",
+                    "--appcast",
+                    str(appcast_file),
+                    "--version",
+                    version,
+                    "--build",
+                    "42",
+                    "--url",
+                    f"https://github.com/tisfeng/Easydict/releases/tag/{version}",
+                    "--notes-file",
+                    str(release_notes),
+                ]
             )
             run(["git", "add", "appcast.xml"], cwd=release_worktree)
             run(
@@ -258,9 +369,14 @@ class ReleaseGitFlowTests(unittest.TestCase):
             (repository / "local.txt").write_text("local\n", encoding="utf-8")
             run(["git", "add", "local.txt"], cwd=repository)
             run(["git", "commit", "-m", "local dev work"], cwd=repository)
-            local_commit = run(
-                ["git", "rev-parse", "HEAD"], cwd=repository
-            ).stdout.strip()
+            unpushed_prepare = run(
+                [str(PUBLISH_GIT), "prepare"], cwd=repository, env=env, check=False
+            )
+            self.assertNotEqual(unpushed_prepare.returncode, 0)
+            self.assertIn("local dev has unpushed commits added after Draft approval", unpushed_prepare.stderr)
+
+            # Reset local dev back to approved base while preserving unrelated worktree checkout.
+            run(["git", "reset", "--hard", base_commit], cwd=repository)
             run(["git", "switch", "-c", "feature/in-progress"], cwd=repository)
             (repository / "uncommitted.txt").write_text(
                 "preserve me\n", encoding="utf-8"
@@ -286,7 +402,7 @@ class ReleaseGitFlowTests(unittest.TestCase):
                 ["git", "rev-parse", "HEAD"],
                 cwd=release_dir / "publish-integration",
             ).stdout.strip()
-            for commit in (local_commit, remote_commit, version_commit):
+            for commit in (remote_commit, version_commit):
                 result = run(
                     ["git", "merge-base", "--is-ancestor", commit, prepared_head],
                     cwd=repository,
@@ -330,7 +446,7 @@ class ReleaseGitFlowTests(unittest.TestCase):
                 (repository / "uncommitted.txt").read_text(encoding="utf-8"),
                 "preserve me\n",
             )
-            for commit in (local_commit, remote_commit, appcast_commit):
+            for commit in (remote_commit, appcast_commit):
                 result = run(
                     ["git", "merge-base", "--is-ancestor", commit, local_dev],
                     cwd=repository,

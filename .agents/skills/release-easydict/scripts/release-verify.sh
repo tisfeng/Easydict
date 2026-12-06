@@ -32,7 +32,7 @@ verify_checksums() {
 }
 
 verify_local_appcast() {
-    local expected_public_key
+    local expected_public_key original_appcast
     local -a transition_args=()
 
     expected_public_key="$(release_expected_sparkle_public_key)" || return 1
@@ -46,8 +46,15 @@ verify_local_appcast() {
         fi
     fi
 
-    python3 "$SCRIPT_DIR/release-appcast.py" validate \
-        --original "$RELEASE_WORKTREE/appcast.xml" \
+    original_appcast="$(mktemp "${TMPDIR:-/tmp}/easydict-orig-appcast.XXXXXX")"
+    if ! git -C "$RELEASE_SOURCE_ROOT" cat-file -p \
+        "$RELEASE_VERSION_COMMIT:appcast.xml" >"$original_appcast"; then
+        rm -f "$original_appcast"
+        release_fail "failed to read frozen appcast baseline from $RELEASE_VERSION_COMMIT"
+    fi
+
+    if ! python3 "$SCRIPT_DIR/release-appcast.py" validate \
+        --original "$original_appcast" \
         --appcast "$RELEASE_APPCAST_PATH" \
         --archive "$RELEASE_ZIP_PATH" \
         --version "$RELEASE_SAVED_VERSION" \
@@ -57,7 +64,11 @@ verify_local_appcast() {
         --notes-file "$RELEASE_NOTES_FILE" \
         --download-url "$(release_download_prefix)Easydict.zip" \
         --expected-public-key "$expected_public_key" \
-        ${transition_args[@]+"${transition_args[@]}"}
+        ${transition_args[@]+"${transition_args[@]}"}; then
+        rm -f "$original_appcast"
+        return 1
+    fi
+    rm -f "$original_appcast"
 }
 
 verify_zip_contents() {
@@ -105,7 +116,7 @@ fetch_published_refs() {
 }
 
 verify_published_refs() {
-    local release_head dev_head local_dev_head main_head temporary_head
+    local release_head dev_head local_dev_head main_head temporary_head expected_main_head
     local local_tag_oid local_tag_commit
     local tag_info remote_tag_oid remote_tag_peeled remote_tag_commit
 
@@ -126,16 +137,25 @@ verify_published_refs() {
     local_tag_commit="$(git -C "$RELEASE_SOURCE_ROOT" rev-list -n 1 \
         "refs/tags/$RELEASE_VERSION")"
     tag_info="$(release_remote_tag_oids "$RELEASE_REMOTE" "$RELEASE_VERSION")"
-    IFS=$'\t' read -r remote_tag_oid remote_tag_peeled <<<"$tag_info"
+    IFS='|' read -r remote_tag_oid remote_tag_peeled <<<"$tag_info"
     remote_tag_commit="${remote_tag_peeled:-$remote_tag_oid}"
+    expected_main_head="${PUBLISH_MAIN_HEAD:-$PUBLISH_APPCAST_COMMIT}"
 
     [[ "$release_head" == "$PUBLISH_APPCAST_COMMIT" ]] \
         || release_fail "release worktree does not match the saved appcast commit"
-    [[ "$local_dev_head" == "$PUBLISH_INTEGRATION_HEAD" \
-        && "$dev_head" == "$PUBLISH_INTEGRATION_HEAD" ]] \
-        || release_fail "local and remote dev do not match publish integration"
-    [[ "$main_head" == "$PUBLISH_APPCAST_COMMIT" ]] \
-        || release_fail "$RELEASE_MAIN_BRANCH does not match the appcast commit"
+    [[ "$dev_head" == "$PUBLISH_INTEGRATION_HEAD" ]] \
+        || release_fail "remote dev does not match publish integration"
+    if [[ "${PUBLISH_LOCAL_DEV_UPDATE_MODE:-}" == pending_manual_ff ]]; then
+        release_log "warning: remote refs published; local $RELEASE_DEV_BRANCH still needs manual ff to $PUBLISH_INTEGRATION_HEAD"
+    else
+        [[ "$local_dev_head" == "$PUBLISH_INTEGRATION_HEAD" ]] \
+            || release_fail "local dev does not match publish integration"
+    fi
+    [[ "$main_head" == "$expected_main_head" ]] \
+        || release_fail "$RELEASE_MAIN_BRANCH does not match expected published commit"
+    git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+        "$PUBLISH_APPCAST_COMMIT" "$main_head" \
+        || release_fail "$RELEASE_MAIN_BRANCH does not contain the frozen appcast commit"
     [[ "$temporary_head" == "$PUBLISH_APPCAST_COMMIT" ]] \
         || release_fail "$RELEASE_BRANCH does not match the appcast commit"
     [[ -n "$remote_tag_oid" ]] \
@@ -152,15 +172,34 @@ verify_published_refs() {
     git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
         "$PUBLISH_APPCAST_COMMIT" "$PUBLISH_INTEGRATION_HEAD" \
         || release_fail "publish integration does not contain the appcast commit"
+    git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+        "$main_head" "$PUBLISH_INTEGRATION_HEAD" \
+        || release_fail "publish integration does not contain published main commit"
+}
+
+expected_remote_appcast_file() {
+    if [[ -f "${RELEASE_PUBLISHED_APPCAST_PATH:-}" ]]; then
+        printf '%s\n' "$RELEASE_PUBLISHED_APPCAST_PATH"
+    else
+        printf '%s\n' "$RELEASE_APPCAST_PATH"
+    fi
 }
 
 validate_remote_appcast() {
-    local expected_public_key
+    local expected_public_key expected_appcast
+    local -a transition_args=()
 
     expected_public_key="$(release_expected_sparkle_public_key)" || return 1
     [[ -n "$expected_public_key" ]] || return 1
+    expected_appcast="$(expected_remote_appcast_file)"
+    if [[ -f "$RELEASE_CHANNEL_TRANSITION_PATH" ]]; then
+        load_release_channel_transition
+        if [[ -n "$RELEASE_PREVIOUS_BETA_VERSION" ]]; then
+            transition_args+=(--previous-beta-version "$RELEASE_PREVIOUS_BETA_VERSION")
+        fi
+    fi
     python3 "$SCRIPT_DIR/release-appcast.py" validate \
-        --original "$RELEASE_APPCAST_PATH" \
+        --original "$expected_appcast" \
         --appcast "$RELEASE_VERIFY_DIR/remote-appcast.xml" \
         --archive "$RELEASE_ZIP_PATH" \
         --version "$RELEASE_SAVED_VERSION" \
@@ -169,7 +208,8 @@ validate_remote_appcast() {
         --release-notes-url "$(release_notes_url)" \
         --notes-file "$RELEASE_NOTES_FILE" \
         --download-url "$(release_download_prefix)Easydict.zip" \
-        --expected-public-key "$expected_public_key"
+        --expected-public-key "$expected_public_key" \
+        ${transition_args[@]+"${transition_args[@]}"}
 }
 
 # Allows for raw-content propagation while requiring an exact valid feed.
@@ -177,8 +217,10 @@ verify_remote_appcast() {
     local attempt
     local appcast_url
     local appcast_headers
+    local expected_appcast
 
     mkdir -p "$RELEASE_VERIFY_DIR"
+    expected_appcast="$(expected_remote_appcast_file)"
     appcast_url="$(release_appcast_url)?release=$RELEASE_VERSION"
     appcast_headers="$RELEASE_VERIFY_DIR/remote-appcast-headers"
     for ((attempt = 1; attempt <= RELEASE_PUBLIC_VERIFY_ATTEMPTS; attempt++)); do
@@ -187,7 +229,7 @@ verify_remote_appcast() {
             "$appcast_url&attempt=$attempt" >"$appcast_headers" \
             && python3 "$SCRIPT_DIR/release-public.py" validate-headers \
                 --headers "$appcast_headers" \
-                --length "$(release_file_size "$RELEASE_APPCAST_PATH")" \
+                --length "$(release_file_size "$expected_appcast")" \
                 --content-type 'text/plain; charset=utf-8' \
                 --label 'public appcast' \
             && curl --fail --silent --show-error --location \
@@ -204,7 +246,7 @@ verify_remote_appcast() {
         fi
         if validate_remote_appcast \
             && python3 "$SCRIPT_DIR/release-public.py" compare-appcast \
-                --expected "$RELEASE_APPCAST_PATH" \
+                --expected "$expected_appcast" \
                 --actual "$RELEASE_VERIFY_DIR/remote-appcast.xml" \
                 --version "$RELEASE_SAVED_VERSION" \
                 --build "$RELEASE_SAVED_BUILD"; then
@@ -335,6 +377,7 @@ verify_remote() {
     verify_published_refs
     verify_remote_appcast
     verify_remote_checksum
+    release_active_publication_clear
     release_log "published release, refs, assets, and appcast verified"
 }
 
@@ -349,11 +392,11 @@ main() {
             verify_local
             ;;
         remote)
-            release_set_step "verify_remote_release"
+            release_set_step "verify_remote_release" --global-publish
             verify_remote
             ;;
         public-assets)
-            release_set_step "verify_public_release_assets"
+            release_set_step "verify_public_release_assets" --global-publish
             require_release_version
             load_release_metadata
             verify_release_notes_snapshot

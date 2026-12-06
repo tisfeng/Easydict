@@ -16,7 +16,8 @@ read_project_version_and_build() {
 resolve_build_number() {
     local current_version="$1"
     local current_build="$2"
-    local latest_appcast_build target_build
+    local latest_appcast_build="$3"
+    local target_build
 
     if release_is_replacement; then
         if [[ -f "$RELEASE_REPLACEMENT_BUILD_PATH" ]]; then
@@ -25,9 +26,6 @@ resolve_build_number() {
             return
         fi
         load_replacement_metadata
-        latest_appcast_build="$(xmllint --xpath \
-            'string((//*[local-name()="version"])[1])' \
-            "$RELEASE_WORKTREE/appcast.xml")"
         target_build="$(next_replacement_build \
             "$REPLACEMENT_OLD_BUILD" \
             "$current_build" \
@@ -42,7 +40,13 @@ resolve_build_number() {
     elif [[ "$current_version" == "$RELEASE_VERSION" ]]; then
         printf '%s\n' "$current_build"
     else
-        printf '%s\n' "$((10#$current_build + 1))"
+        python3 - "$current_build" <<'PY'
+import re, sys
+val = sys.argv[1]
+if not re.fullmatch(r"[0-9]+", val):
+    raise SystemExit(1)
+print(int(val) + 1)
+PY
     fi
 }
 
@@ -50,16 +54,19 @@ resolve_build_number() {
 update_version() {
     local version_info current_version current_build target_build
     local persisted_version persisted_build
-    local latest_appcast_build version_commit
+    local published_info latest_appcast_version latest_appcast_build version_commit
 
     require_release_worktree
+    load_release_source_metadata
+    published_info="$(release_published_appcast_version_and_build)" \
+        || release_fail "failed to read published appcast baseline from frozen remote main"
+    IFS=$'\t' read -r latest_appcast_version latest_appcast_build <<<"$published_info"
+
     version_info="$(read_project_version_and_build)" \
         || release_fail "failed to query Xcode version metadata"
     IFS=$'\t' read -r current_version current_build <<<"$version_info"
-    target_build="$(resolve_build_number "$current_version" "$current_build")"
-    latest_appcast_build="$(xmllint --xpath \
-        'string((//*[local-name()="version"])[1])' \
-        "$RELEASE_WORKTREE/appcast.xml")"
+    target_build="$(resolve_build_number "$current_version" "$current_build" "$latest_appcast_build")" \
+        || release_fail "failed to resolve target build number"
 
     [[ "$target_build" =~ ^[0-9]+$ ]] \
         || release_fail "resolved build number is not an integer"
@@ -108,6 +115,30 @@ prewarm_release_packages() {
         "$RELEASE_DERIVED_DATA" "$agent_root" "$lockfile" \
         "$RELEASE_BUILD_CACHE_DIR/derived-data" \
         || release_log "warning: dependency prewarm failed; Xcode will resolve dependencies"
+}
+
+stage_sparkle_tools() {
+    local src_bin="$RELEASE_DERIVED_DATA/SourcePackages/artifacts/sparkle/Sparkle/bin"
+    local tmp_dir
+
+    if [[ -x "$src_bin/generate_appcast" ]]; then
+        mkdir -p "$(dirname "$RELEASE_TOOLS_SPARKLE_DIR")"
+        tmp_dir="$(mktemp -d "$(dirname "$RELEASE_TOOLS_SPARKLE_DIR")/sparkle.XXXXXX")"
+        cp -R "$src_bin"/. "$tmp_dir/"
+        printf '%s\n' "${RELEASE_VERSION_COMMIT:-}" >"$tmp_dir/.staged-commit"
+        rm -rf "$RELEASE_TOOLS_SPARKLE_DIR"
+        mv "$tmp_dir" "$RELEASE_TOOLS_SPARKLE_DIR"
+        return 0
+    fi
+
+    rm -rf "$RELEASE_TOOLS_SPARKLE_DIR"
+    if [[ -n "${GENERATE_APPCAST:-}" && -x "$GENERATE_APPCAST" ]]; then
+        return 0
+    fi
+    if [[ -n "${SPARKLE_BIN_DIR:-}" && -x "$SPARKLE_BIN_DIR/generate_appcast" ]]; then
+        return 0
+    fi
+    release_fail "Sparkle generate_appcast missing after build at $src_bin"
 }
 
 # Produces the signed archive that all later artifacts derive from.
@@ -168,6 +199,7 @@ archive_application() {
     release_log "archiving Easydict $RELEASE_VERSION ($RELEASE_SAVED_BUILD; $archive_mode)"
     if "${archive_command[@]}"; then
         require_release_dir "$RELEASE_ARCHIVE_PATH"
+        stage_sparkle_tools
         return
     fi
 
@@ -184,6 +216,7 @@ archive_application() {
     archive_command+=(--clean)
     "${archive_command[@]}"
     require_release_dir "$RELEASE_ARCHIVE_PATH"
+    stage_sparkle_tools
 }
 
 # Exports the Developer ID app and checks its embedded version metadata.

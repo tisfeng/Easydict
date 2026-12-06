@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from contextlib import nullcontext
 import copy
 from datetime import datetime, timezone
 import difflib
@@ -15,12 +16,18 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import Any
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
-from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
+from release_lock import (  # noqa: E402
+    ReleaseLockError,
+    acquire_python_version_writer,
+    read_active_publication,
+    resolve_lock_root,
+)
 from release_notes import (  # noqa: E402
     VERSION_PATTERN,
     normalize_body,
@@ -39,6 +46,14 @@ REMOTE_NAME = "origin"
 MAIN_BRANCH = "main"
 DEV_BRANCH = "dev"
 SYNC_BRANCHES = (MAIN_BRANCH, DEV_BRANCH)
+UNFINISHED_STATUSES = {
+    "prepared",
+    "remote-git-updated",
+    "local-git-updated",
+    "release-updating",
+    "failed",
+}
+KNOWN_STATUSES = {"preview", "completed"} | UNFINISHED_STATUSES
 
 
 class NotesSyncError(RuntimeError):
@@ -49,8 +64,30 @@ def sha256_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def git_blob_sha1(content: bytes) -> str:
+    header = f"blob {len(content)}\0".encode("ascii")
+    return hashlib.sha1(header + content).hexdigest()
+
+
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def run_command(
+    command: list[str],
+    input_text: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        command,
+        check=False,
+        input=input_text,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise NotesSyncError(f"command failed: {' '.join(command)}\n{detail}")
+    return result
 
 
 def parse_json_output(result: subprocess.CompletedProcess[str]) -> dict[str, Any]:
@@ -63,56 +100,56 @@ def parse_json_output(result: subprocess.CompletedProcess[str]) -> dict[str, Any
     return payload
 
 
-def parse_included_response(
-    result: subprocess.CompletedProcess[str],
-) -> tuple[dict[str, str], dict[str, Any]]:
-    """Parse `gh api --include` output into headers and its JSON body."""
-    raw = result.stdout.replace("\r\n", "\n")
-    separator = "\n\n"
-    if separator not in raw:
-        raise NotesSyncError("GitHub API response did not include headers")
-    header_text, body = raw.rsplit(separator, 1)
-    headers: dict[str, str] = {}
-    for line in header_text.splitlines()[1:]:
-        if ":" in line:
-            name, value = line.split(":", 1)
-            headers[name.strip().lower()] = value.strip()
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError as error:
-        raise NotesSyncError("GitHub API response body is not valid JSON") from error
-    if not isinstance(payload, dict):
-        raise NotesSyncError("GitHub API response body is not a JSON object")
-    return headers, payload
-
-
-def fetch_release(repo: str, version: str) -> tuple[dict[str, Any], str]:
-    result = run_command(
-        ["gh", "api", "--include", f"repos/{repo}/releases/tags/{version}"]
-    )
-    headers, release = parse_included_response(result)
+def _validate_release_payload(release: dict[str, Any], version: str) -> dict[str, Any]:
     if release.get("tag_name") != version:
         raise NotesSyncError(f"GitHub Release tag does not match {version}")
     if release.get("draft") is True:
         raise NotesSyncError(
             f"GitHub Release {version} is still a Draft; use the Draft workflow"
         )
-    if not isinstance(release.get("id"), int):
+    if not isinstance(release.get("id"), int) or isinstance(release.get("id"), bool):
         raise NotesSyncError("GitHub Release database ID is missing")
-    etag = headers.get("etag", "")
-    if not etag:
-        raise NotesSyncError("GitHub Release response did not include an ETag")
-    return release, etag
+    return release
 
 
-def fetch_appcast(repo: str, branch: str) -> tuple[dict[str, Any], bytes]:
+def fetch_release(repo: str, version: str) -> tuple[dict[str, Any], str]:
     result = run_command(
         [
             "gh",
             "api",
             "-H",
             "Accept: application/vnd.github+json",
-            f"repos/{repo}/contents/appcast.xml?ref={branch}",
+            f"repos/{repo}/releases/tags/{version}",
+        ]
+    )
+    release = _validate_release_payload(parse_json_output(result), version)
+    return release, ""
+
+
+def fetch_release_by_id(repo: str, release_id: int) -> dict[str, Any]:
+    result = run_command(
+        [
+            "gh",
+            "api",
+            "-H",
+            "Accept: application/vnd.github+json",
+            f"repos/{repo}/releases/{release_id}",
+        ]
+    )
+    release = parse_json_output(result)
+    if release.get("id") != release_id:
+        raise NotesSyncError("GitHub Release database ID mismatch")
+    return release
+
+
+def fetch_appcast(repo: str, ref_sha: str) -> tuple[dict[str, Any], bytes]:
+    result = run_command(
+        [
+            "gh",
+            "api",
+            "-H",
+            "Accept: application/vnd.github+json",
+            f"repos/{repo}/contents/appcast.xml?ref={ref_sha}",
         ]
     )
     payload = parse_json_output(result)
@@ -125,6 +162,10 @@ def fetch_appcast(repo: str, branch: str) -> tuple[dict[str, Any], bytes]:
         content = base64.b64decode(payload["content"], validate=False)
     except (ValueError, TypeError) as error:
         raise NotesSyncError("remote appcast content is not valid base64") from error
+    if git_blob_sha1(content) != sha:
+        raise NotesSyncError(
+            f"remote appcast blob SHA mismatch for ref {ref_sha}"
+        )
     return payload, content
 
 
@@ -149,14 +190,11 @@ def fetch_branch_head(repo: str, branch: str) -> str:
 
 
 def fetch_branch_snapshot(repo: str, branch: str) -> dict[str, Any]:
-    head_before = fetch_branch_head(repo, branch)
-    payload, content = fetch_appcast(repo, branch)
-    head_after = fetch_branch_head(repo, branch)
-    if head_before != head_after:
-        raise NotesSyncError(f"remote {branch} changed while reading appcast")
+    head = fetch_branch_head(repo, branch)
+    payload, content = fetch_appcast(repo, head)
     return {
         "branch": branch,
-        "head": head_after,
+        "head": head,
         "appcast_sha": payload["sha"],
         "appcast_content": content,
         "appcast_content_sha256": hashlib.sha256(content).hexdigest(),
@@ -292,6 +330,41 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
         raise
 
 
+def read_existing_state(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="UTF-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise NotesSyncError(f"cannot read existing sync journal {path}: {error}") from error
+    if not isinstance(payload, dict):
+        raise NotesSyncError(f"existing sync journal is not a JSON object: {path}")
+    status = payload.get("status")
+    if status not in KNOWN_STATUSES:
+        raise NotesSyncError(f"existing sync journal has unknown status {status!r}: {path}")
+    return payload
+
+
+def create_preview_file_exclusive(path: Path, payload: dict[str, Any]) -> bool:
+    """Atomically publish preview state only if absent; return False if an executor raced first."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent, text=True)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="UTF-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(tmp_path, path)
+            return True
+        except FileExistsError:
+            return False
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def sync_state_path(root: Path, version: str, requested: Path | None) -> Path:
     if requested is not None:
         return requested.resolve()
@@ -347,7 +420,7 @@ def build_preview(
             lineterm="",
         )
     )
-    preview = {
+    return {
         "repo": repo,
         "version": version,
         "release_id": release["id"],
@@ -371,43 +444,72 @@ def build_preview(
         },
         "state": "preview",
     }
-    return preview
 
 
-def update_release_body(repo: str, release: dict[str, Any], etag: str, body: str) -> None:
-    endpoint = f"repos/{repo}/releases/{release['id']}"
-    payload = json.dumps({"body": body}, ensure_ascii=False)
-    run_command(
-        [
-            "gh",
-            "api",
-            "--method",
-            "PATCH",
-            "--header",
-            f"If-Match: {etag}",
-            "--input",
-            "-",
-            endpoint,
-        ],
-        payload,
-    )
+def update_release_body(
+    repo: str,
+    release: dict[str, Any],
+    expected_before_body_sha256: str,
+    after_body: str,
+) -> str:
+    """Update Release body with immediate pre-write check and post-write verification.
 
+    GitHub REST Release PATCH does not advertise conditional If-Match support, so
+    we verify exact Release ID, publication state, and expected body digest right
+    before PATCH and re-fetch immediately after PATCH.
+    """
+    release_id = release["id"]
+    after_norm = normalize_body(after_body)
+    after_sha = sha256_text(after_norm)
 
-def run_command(
-    command: list[str],
-    input_text: str | None = None,
-) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        command,
-        check=False,
-        input=input_text,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or result.stdout.strip()
-        raise NotesSyncError(f"command failed: {' '.join(command)}\n{detail}")
-    return result
+    live = fetch_release_by_id(repo, release_id)
+    if (
+        live.get("tag_name") != release.get("tag_name")
+        or live.get("draft") is not False
+        or live.get("prerelease") != release.get("prerelease")
+    ):
+        raise NotesSyncError("GitHub Release state or channel changed before PATCH")
+    live_norm = normalize_body(live.get("body") or "")
+    live_sha = sha256_text(live_norm)
+    if live_sha == after_sha:
+        return "already_applied"
+    if live_sha != expected_before_body_sha256:
+        raise NotesSyncError(
+            "GitHub Release body drifted before PATCH; rerun sync-notes to review"
+        )
+
+    endpoint = f"repos/{repo}/releases/{release_id}"
+    payload = json.dumps({"body": after_norm}, ensure_ascii=False)
+    try:
+        run_command(
+            [
+                "gh",
+                "api",
+                "--method",
+                "PATCH",
+                "-H",
+                "Accept: application/vnd.github+json",
+                "--input",
+                "-",
+                endpoint,
+            ],
+            payload,
+        )
+    except NotesSyncError as error:
+        raise NotesSyncError(
+            f"GitHub Release PATCH returned an ambiguous/failed response; rerun sync-notes to reconcile: {error}"
+        ) from error
+
+    verified = fetch_release_by_id(repo, release_id)
+    if (
+        verified.get("tag_name") != release.get("tag_name")
+        or verified.get("draft") is not False
+        or verified.get("prerelease") != release.get("prerelease")
+    ):
+        raise NotesSyncError("GitHub Release state drifted during PATCH")
+    if sha256_text(normalize_body(verified.get("body") or "")) != after_sha:
+        raise NotesSyncError("GitHub Release body did not match expected notes after PATCH")
+    return "updated"
 
 
 def git_command(root: Path, arguments: list[str]) -> subprocess.CompletedProcess[str]:
@@ -501,17 +603,25 @@ def validate_origin_repository(root: Path, repo: str) -> None:
         _validate_github_remote_url(push_url, repo, f"{REMOTE_NAME} push remote")
 
 
-def ensure_local_dev_not_ahead_of_remote(
-    root: Path, local_dev_head: str, remote_dev_head: str
+def ensure_local_branch_not_ahead_of_remote(
+    root: Path, branch: str, local_head: str, remote_head: str
 ) -> None:
     unpushed = git_output(
-        root, ["rev-list", "--oneline", f"{remote_dev_head}..{local_dev_head}"]
+        root, ["rev-list", "--oneline", f"{remote_head}..{local_head}"]
     )
     if unpushed:
         raise NotesSyncError(
-            f"local {DEV_BRANCH} has unpushed commits ahead of {REMOTE_NAME}/{DEV_BRANCH}; "
+            f"local {branch} has unpushed commits ahead of {REMOTE_NAME}/{branch}; "
             f"push or isolate them before sync-notes --execute:\n{unpushed}"
         )
+
+
+def ensure_local_dev_not_ahead_of_remote(
+    root: Path, local_dev_head: str, remote_dev_head: str
+) -> None:
+    ensure_local_branch_not_ahead_of_remote(
+        root, DEV_BRANCH, local_dev_head, remote_dev_head
+    )
 
 
 def verify_fetched_heads(root: Path, snapshots: dict[str, dict[str, Any]]) -> None:
@@ -540,6 +650,21 @@ def ensure_clean_worktree(path: Path, label: str) -> None:
     )
     if status.stdout.strip():
         raise NotesSyncError(f"local {label} worktree must be clean: {path}")
+    for marker in (
+        "MERGE_HEAD",
+        "REBASE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "BISECT_LOG",
+        "rebase-merge",
+        "rebase-apply",
+    ):
+        raw = git_output(path, ["rev-parse", "--git-path", marker])
+        marker_path = Path(raw) if Path(raw).is_absolute() else (path / raw)
+        if marker_path.exists():
+            raise NotesSyncError(
+                f"local {label} worktree has in-progress Git operation ({marker}): {path}"
+            )
 
 
 def validate_local_update_ready(root: Path, branch: str, old_head: str) -> None:
@@ -560,21 +685,25 @@ def create_sync_worktree(root: Path, version: str, base: str) -> Path:
     try:
         git_command(root, ["worktree", "add", "--detach", str(path), base])
     except Exception:
-        path.exists() and path.rmdir()
+        if path.exists():
+            path.rmdir()
         raise
     return path
 
 
 def remove_sync_worktree(root: Path, path: Path) -> None:
-    git_command(root, ["worktree", "remove", "--force", str(path)])
+    git_command(
+        root,
+        ["-c", "status.showUntrackedFiles=all", "worktree", "remove", "--force", str(path)],
+    )
 
 
-def make_main_commit(
-    worktree: Path, base: str, candidate: bytes, version: str
+def make_branch_appcast_commit(
+    worktree: Path, base: str, candidate: bytes, version: str, branch: str
 ) -> tuple[str, bool]:
     appcast_path = worktree / "appcast.xml"
     if not appcast_path.is_file():
-        raise NotesSyncError("main branch does not contain appcast.xml")
+        raise NotesSyncError(f"{branch} branch does not contain appcast.xml")
     if appcast_path.read_bytes() == candidate:
         return base, False
     appcast_path.write_bytes(candidate)
@@ -602,37 +731,38 @@ def push_branches(
     old_heads: dict[str, str],
     new_heads: dict[str, str],
 ) -> None:
-    if all(old_heads[branch] == new_heads[branch] for branch in SYNC_BRANCHES):
+    changed = [branch for branch in SYNC_BRANCHES if old_heads[branch] != new_heads[branch]]
+    if not changed:
         return
-    arguments = ["push", "--atomic"]
-    for branch in SYNC_BRANCHES:
+    arguments = ["-c", "push.followTags=false", "push", "--atomic"]
+    for branch in changed:
         arguments.append(
             f"--force-with-lease=refs/heads/{branch}:{old_heads[branch]}"
         )
-    arguments.extend(
-        [
-            REMOTE_NAME,
-            f"{new_heads[MAIN_BRANCH]}:refs/heads/{MAIN_BRANCH}",
-            f"{new_heads[DEV_BRANCH]}:refs/heads/{DEV_BRANCH}",
-        ]
-    )
+    arguments.append(REMOTE_NAME)
+    for branch in changed:
+        arguments.append(f"{new_heads[branch]}:refs/heads/{branch}")
     git_command(root, arguments)
 
 
-def update_local_branch(root: Path, branch: str, old_head: str, new_head: str) -> None:
-    if old_head == new_head:
-        return
+def update_local_branch(root: Path, branch: str, old_head: str, new_head: str) -> str:
+    current_ref_head = git_output(root, ["rev-parse", f"refs/heads/{branch}"])
+    if current_ref_head == new_head:
+        return "already_at_target"
+    if current_ref_head != old_head:
+        raise NotesSyncError(f"local {branch} moved after remote sync")
     if git_probe(root, ["merge-base", "--is-ancestor", old_head, new_head]).returncode != 0:
         raise NotesSyncError(f"local {branch} cannot fast-forward to synchronized commit")
     path = branch_worktree(root, branch)
     if path is not None:
         current_head = git_output(path, ["rev-parse", "HEAD"])
         if current_head != old_head:
-            raise NotesSyncError(f"local {branch} changed before fast-forward")
+            raise NotesSyncError(f"local {branch} worktree changed before fast-forward")
         ensure_clean_worktree(path, branch)
         git_command(path, ["merge", "--ff-only", new_head])
-    else:
-        git_command(root, ["update-ref", f"refs/heads/{branch}", new_head, old_head])
+        return "worktree_fast_forward"
+    git_command(root, ["update-ref", f"refs/heads/{branch}", new_head, old_head])
+    return "update_ref"
 
 
 def validate_local_fast_forward(
@@ -652,8 +782,18 @@ def verify_remote(
     notes: str,
     rendered: str,
     expected_heads: dict[str, str],
+    *,
+    expected_release_id: int | None = None,
+    expected_prerelease: bool | None = None,
 ) -> dict[str, Any]:
-    release, _ = fetch_release(repo, version)
+    if expected_release_id is not None:
+        release = fetch_release_by_id(repo, expected_release_id)
+        if release.get("tag_name") != version or release.get("draft") is not False:
+            raise NotesSyncError("GitHub Release tag or publication state drifted after sync")
+        if expected_prerelease is not None and release.get("prerelease") != expected_prerelease:
+            raise NotesSyncError("GitHub Release prerelease channel drifted after sync")
+    else:
+        release, _ = fetch_release(repo, version)
     if not release_body_matches(release.get("body") or "", notes):
         raise NotesSyncError("GitHub Release body does not match canonical changelog")
     branches: dict[str, Any] = {}
@@ -684,12 +824,13 @@ def prepare_git_sync(
     local_branches: dict[str, str],
     rendered: str,
 ) -> dict[str, Any]:
+    """Build synchronized commits strictly from frozen remote main/dev heads."""
     fetch_git_branches(root)
     verify_fetched_heads(root, snapshots)
-    ensure_local_dev_not_ahead_of_remote(
-        root, local_branches[DEV_BRANCH], snapshots[DEV_BRANCH]["head"]
-    )
     for branch in SYNC_BRANCHES:
+        ensure_local_branch_not_ahead_of_remote(
+            root, branch, local_branches[branch], snapshots[branch]["head"]
+        )
         validate_local_update_ready(root, branch, local_branches[branch])
 
     temporary_worktrees: list[Path] = []
@@ -705,35 +846,67 @@ def prepare_git_sync(
         main_candidate, _ = build_appcast_candidate(
             snapshots[MAIN_BRANCH]["appcast_content"], version, rendered
         )
-        main_commit, _ = make_main_commit(
+        main_commit, _ = make_branch_appcast_commit(
             main_worktree,
             snapshots[MAIN_BRANCH]["head"],
             main_candidate,
             version,
+            MAIN_BRANCH,
         )
 
-        dev_worktree = create_sync_worktree(root, version, local_branches[DEV_BRANCH])
-        temporary_worktrees.append(dev_worktree)
-        merge_commit(
-            dev_worktree,
-            git_output(root, ["rev-parse", f"refs/remotes/{REMOTE_NAME}/{DEV_BRANCH}"]),
-            f"remote {DEV_BRANCH}",
+        # Always seed dev worktree from frozen remote dev, never mutable local dev.
+        dev_worktree = create_sync_worktree(
+            root, version, f"refs/remotes/{REMOTE_NAME}/{DEV_BRANCH}"
         )
-        merge_commit(dev_worktree, main_commit, f"{MAIN_BRANCH} appcast")
-        merged_appcast = (dev_worktree / "appcast.xml").read_bytes()
-        dev_candidate, _ = build_appcast_candidate(merged_appcast, version, rendered)
-        if dev_candidate != main_candidate:
+        temporary_worktrees.append(dev_worktree)
+        if (dev_worktree / "appcast.xml").read_bytes() != snapshots[DEV_BRANCH]["appcast_content"]:
             raise NotesSyncError(
-                "integrated dev appcast differs from main candidate; reconcile the feeds before syncing"
+                "Git dev appcast differs from GitHub Contents; rerun sync-notes"
             )
-        if merged_appcast != dev_candidate:
-            (dev_worktree / "appcast.xml").write_bytes(dev_candidate)
-            git_command(dev_worktree, ["add", "--", "appcast.xml"])
-            git_command(
+
+        main_was_ancestor_of_dev = (
+            git_probe(
+                root,
+                [
+                    "merge-base",
+                    "--is-ancestor",
+                    snapshots[MAIN_BRANCH]["head"],
+                    snapshots[DEV_BRANCH]["head"],
+                ],
+            ).returncode
+            == 0
+        )
+        if main_was_ancestor_of_dev and main_commit != snapshots[MAIN_BRANCH]["head"]:
+            merge_commit(dev_worktree, main_commit, f"{MAIN_BRANCH} appcast")
+            merged_appcast = (dev_worktree / "appcast.xml").read_bytes()
+            dev_candidate, _ = build_appcast_candidate(merged_appcast, version, rendered)
+            if dev_candidate != main_candidate:
+                raise NotesSyncError(
+                    "integrated dev appcast differs from main candidate; reconcile the feeds before syncing"
+                )
+            if merged_appcast != dev_candidate:
+                (dev_worktree / "appcast.xml").write_bytes(dev_candidate)
+                git_command(dev_worktree, ["add", "--", "appcast.xml"])
+                git_command(
+                    dev_worktree,
+                    ["commit", "-m", f"chore(release): sync {version} release notes"],
+                )
+            dev_commit = git_output(dev_worktree, ["rev-parse", "HEAD"])
+        else:
+            # Either main had no appcast change or remote main/dev diverged;
+            # compute dev's description-only candidate independently without
+            # dragging unrelated main commits into dev.
+            dev_candidate, _ = build_appcast_candidate(
+                snapshots[DEV_BRANCH]["appcast_content"], version, rendered
+            )
+            dev_commit, _ = make_branch_appcast_commit(
                 dev_worktree,
-                ["commit", "-m", f"chore(release): sync {version} release notes"],
+                snapshots[DEV_BRANCH]["head"],
+                dev_candidate,
+                version,
+                DEV_BRANCH,
             )
-        dev_commit = git_output(dev_worktree, ["rev-parse", "HEAD"])
+
         return {
             "temporary_worktrees": temporary_worktrees,
             "new_heads": {MAIN_BRANCH: main_commit, DEV_BRANCH: dev_commit},
@@ -741,6 +914,7 @@ def prepare_git_sync(
             "remote_dev_updated": dev_commit != snapshots[DEV_BRANCH]["head"],
             "local_main_updated": main_commit != local_branches[MAIN_BRANCH],
             "local_dev_updated": dev_commit != local_branches[DEV_BRANCH],
+            "seed_source": "remote",
         }
     except Exception:
         for worktree in reversed(temporary_worktrees):
@@ -752,142 +926,401 @@ def prepare_git_sync(
         raise
 
 
+def classify_resume_journal(
+    existing: dict[str, Any] | None,
+    *,
+    repo: str,
+    version: str,
+    notes_digest: str,
+    html_digest: str,
+    release: dict[str, Any],
+    snapshots: dict[str, dict[str, Any]],
+) -> dict[str, str] | None:
+    """Classify remote targets when resuming an interrupted sync-notes journal."""
+    if not existing or existing.get("status") not in UNFINISHED_STATUSES:
+        return None
+    if (
+        existing.get("repo") != repo
+        or existing.get("version") != version
+        or existing.get("notes_sha256") != notes_digest
+        or existing.get("html_sha256") != html_digest
+        or existing.get("release_id") != release["id"]
+    ):
+        raise NotesSyncError(
+            "existing unfinished sync journal belongs to different notes, repo, or Release; inspect or resolve it before starting a new sync"
+        )
+
+    remote_heads = existing.get("remote_heads") or existing.get("prepared_heads")
+    if not isinstance(remote_heads, dict):
+        if existing.get("failed_stage") == "git-preparation":
+            return None
+        raise NotesSyncError(
+            "existing unfinished sync journal is missing remote head checkpoints"
+        )
+
+    old_heads = existing.get("old_heads") or {}
+    classification: dict[str, str] = {}
+    for branch in SYNC_BRANCHES:
+        live_head = snapshots[branch]["head"]
+        if live_head == remote_heads.get(branch):
+            classification[branch] = "applied"
+        elif live_head == old_heads.get(branch):
+            classification[branch] = "before"
+        else:
+            raise NotesSyncError(
+                f"remote {branch} drifted since previous sync attempt ({live_head})"
+            )
+
+    current_body_sha = sha256_text(normalize_body(release.get("body") or ""))
+    expected_before_sha = existing.get("before_body_sha256")
+    expected_after_sha = existing.get("after_body_sha256")
+    if current_body_sha == expected_after_sha:
+        classification["github_release"] = "applied"
+    elif current_body_sha == expected_before_sha:
+        classification["github_release"] = "before"
+    else:
+        raise NotesSyncError(
+            "GitHub Release body drifted since previous sync attempt"
+        )
+    return classification
+
+
 def sync_notes(args: argparse.Namespace) -> None:
     if not VERSION_PATTERN.fullmatch(args.version):
         raise NotesSyncError("version must use x.y.z format")
     notes_file = args.notes_file.resolve()
     root = validate_notes_checkout(notes_file, args.execute)
-    notes = read_notes(notes_file, args.version)
-    rendered = render_markdown(notes)
-    release, etag = fetch_release(args.repo, args.version)
-    snapshots = {
-        branch: fetch_branch_snapshot(args.repo, branch) for branch in SYNC_BRANCHES
-    }
-    local_branches = local_branch_heads(root)
-    preview = build_preview(
-        args.repo,
-        args.version,
-        release,
-        snapshots,
-        local_branches,
-        notes,
-        rendered,
-    )
     state_path = sync_state_path(root, args.version, args.state)
-    state = {
-        "schema_version": 2,
-        "updated_at": now_utc(),
-        "notes_file": str(notes_file.relative_to(root)),
-        "notes_sha256": notes_sha256(notes),
-        "html_sha256": sha256_text(rendered),
-        "preview": preview,
-    }
-    atomic_write_json(state_path, state)
-    if not args.execute:
-        print(json.dumps(preview, ensure_ascii=False, indent=2, sort_keys=True))
-        return
 
-    body = normalize_body(notes)
-    stage = "git-preparation"
-    temporary_worktrees: list[Path] = []
+    if args.execute:
+        lock_ctx = acquire_python_version_writer(
+            root, args.version, "sync-notes", global_publish=True
+        )
+    else:
+        lock_ctx = nullcontext()
+
     try:
-        validate_origin_repository(root, args.repo)
-        git_plan = prepare_git_sync(
-            root, args.version, snapshots, local_branches, rendered
-        )
-        temporary_worktrees = git_plan["temporary_worktrees"]
-        new_heads = git_plan["new_heads"]
-        remote_main_updated = git_plan["remote_main_updated"]
-        remote_dev_updated = git_plan["remote_dev_updated"]
-        local_main_updated = git_plan["local_main_updated"]
-        local_dev_updated = git_plan["local_dev_updated"]
-        state.update(
-            {
-                "updated_at": now_utc(),
-                "status": "prepared",
-                "prepared_heads": new_heads,
+        with lock_ctx:
+            if args.execute:
+                lock_root = resolve_lock_root(root)
+                active = read_active_publication(lock_root)
+                if active is not None:
+                    raise NotesSyncError(
+                        f"active release publication is unresolved for {active.get('version')} ({active.get('status')})"
+                    )
+            notes = read_notes(notes_file, args.version)
+            rendered = render_markdown(notes)
+            notes_digest = notes_sha256(notes)
+            html_digest = sha256_text(rendered)
+            release, _ = fetch_release(args.repo, args.version)
+            snapshots = {
+                branch: fetch_branch_snapshot(args.repo, branch)
+                for branch in SYNC_BRANCHES
             }
-        )
-        atomic_write_json(state_path, state)
-
-        for branch in SYNC_BRANCHES:
-            validate_local_fast_forward(
-                root,
-                branch,
-                local_branches[branch],
-                new_heads[branch],
+            local_branches = local_branch_heads(root)
+            preview = build_preview(
+                args.repo,
+                args.version,
+                release,
+                snapshots,
+                local_branches,
+                notes,
+                rendered,
             )
 
-        stage = "git-push"
-        fetch_git_branches(root)
-        verify_fetched_heads(root, snapshots)
-        push_branches(
-            root,
-            {branch: snapshots[branch]["head"] for branch in SYNC_BRANCHES},
-            new_heads,
-        )
-        state.update(
-            {
+            existing = read_existing_state(state_path)
+            if not args.execute:
+                if existing and existing.get("status") in (UNFINISHED_STATUSES | {"completed"}):
+                    output = dict(preview)
+                    output["existing_state"] = {
+                        "status": existing.get("status"),
+                        "failed_stage": existing.get("failed_stage"),
+                        "updated_at": existing.get("updated_at"),
+                    }
+                    if existing.get("status") in UNFINISHED_STATUSES:
+                        output["existing_unfinished_state"] = output["existing_state"]
+                        print(
+                            "warning: preserving existing unfinished sync journal on disk",
+                            file=sys.stderr,
+                        )
+                    else:
+                        print(
+                            "warning: preserving existing completed sync journal on disk",
+                            file=sys.stderr,
+                        )
+                    print(json.dumps(output, ensure_ascii=False, indent=2, sort_keys=True))
+                    return
+                state = {
+                    "schema_version": 3,
+                    "updated_at": now_utc(),
+                    "repo": args.repo,
+                    "version": args.version,
+                    "release_id": release["id"],
+                    "notes_file": str(notes_file.relative_to(root)),
+                    "notes_sha256": notes_digest,
+                    "html_sha256": html_digest,
+                    "status": "preview",
+                    "preview": preview,
+                }
+                if existing is None:
+                    created = create_preview_file_exclusive(state_path, state)
+                    if not created:
+                        print(
+                            "warning: preview skipped writing journal because a concurrent run created it",
+                            file=sys.stderr,
+                        )
+                print(json.dumps(preview, ensure_ascii=False, indent=2, sort_keys=True))
+                return
+
+            body = normalize_body(notes)
+            expected_before_sha = sha256_text(normalize_body(release.get("body") or ""))
+            after_sha = sha256_text(body)
+            classification = classify_resume_journal(
+                existing,
+                repo=args.repo,
+                version=args.version,
+                notes_digest=notes_digest,
+                html_digest=html_digest,
+                release=release,
+                snapshots=snapshots,
+            )
+
+            if classification and classification.get("github_release") == "before" and existing:
+                expected_before_sha = existing.get("before_body_sha256", expected_before_sha)
+
+            old_heads = {branch: snapshots[branch]["head"] for branch in SYNC_BRANCHES}
+            state: dict[str, Any] = {
+                "schema_version": 3,
                 "updated_at": now_utc(),
-                "status": "remote-git-updated",
-                "remote_heads": new_heads,
+                "repo": args.repo,
+                "version": args.version,
+                "release_id": release["id"],
+                "notes_file": str(notes_file.relative_to(root)),
+                "notes_sha256": notes_digest,
+                "html_sha256": html_digest,
+                "before_body_sha256": expected_before_sha,
+                "after_body_sha256": after_sha,
+                "old_heads": old_heads,
+                "preview": preview,
+                "stages": {
+                    "git_prepare": {"status": "pending", "seed_source": "remote"},
+                    "remote_git": {"status": "pending", "atomic": True},
+                    "local_git": {"status": "pending", "branches": {}},
+                    "github_release": {
+                        "status": "pending",
+                        "atomic_with_git": False,
+                        "conditional_write_supported": False,
+                    },
+                    "verification": {"status": "pending"},
+                },
             }
-        )
-        atomic_write_json(state_path, state)
 
-        stage = "local-update"
-        update_local_branch(
-            root, MAIN_BRANCH, local_branches[MAIN_BRANCH], new_heads[MAIN_BRANCH]
-        )
-        update_local_branch(
-            root, DEV_BRANCH, local_branches[DEV_BRANCH], new_heads[DEV_BRANCH]
-        )
+            if classification and isinstance(existing, dict):
+                prior_stages = existing.get("stages")
+                if isinstance(prior_stages, dict):
+                    for key in ("git_prepare", "remote_git", "local_git", "github_release", "verification"):
+                        if key in prior_stages:
+                            state["stages"][key] = prior_stages[key]
+                for key in ("prepared_heads", "remote_heads"):
+                    if key in existing:
+                        state[key] = existing[key]
+            prior_remote_done = isinstance(state["stages"].get("remote_git"), dict) and state["stages"]["remote_git"].get("status") == "completed"
 
-        stage = "release"
-        if preview["release_update_required"]:
-            update_release_body(args.repo, release, etag, body)
+            stage = "git-preparation"
+            temporary_worktrees: list[Path] = []
+            local_results: dict[str, Any] = {}
+            release_action = "skipped"
+            try:
+                validate_origin_repository(root, args.repo)
+                git_plan = prepare_git_sync(
+                    root, args.version, snapshots, local_branches, rendered
+                )
+                temporary_worktrees = git_plan["temporary_worktrees"]
+                new_heads = git_plan["new_heads"]
+                remote_main_updated = git_plan["remote_main_updated"]
+                remote_dev_updated = git_plan["remote_dev_updated"]
+                local_main_updated = git_plan["local_main_updated"]
+                local_dev_updated = git_plan["local_dev_updated"]
 
-        stage = "verification"
-        verification = verify_remote(
-            args.repo, args.version, notes, rendered, new_heads
-        )
-    except NotesSyncError as error:
-        state.update(
-            {
-                "updated_at": now_utc(),
-                "status": "failed",
-                "failed_stage": stage,
-                "error": str(error),
-            }
-        )
-        atomic_write_json(state_path, state)
-        raise
-    finally:
-        for worktree in reversed(temporary_worktrees):
-            if worktree.exists():
-                try:
-                    remove_sync_worktree(root, worktree)
-                except NotesSyncError as cleanup_error:
-                    print(
-                        f"warning: failed to remove temporary worktree {worktree}: {cleanup_error}",
-                        file=sys.stderr,
+                state["stages"]["git_prepare"] = {
+                    "status": "completed",
+                    "seed_source": git_plan.get("seed_source", "remote"),
+                }
+                preserved_status = (
+                    existing["status"]
+                    if (classification and prior_remote_done and isinstance(existing, dict))
+                    else "prepared"
+                )
+                state.update(
+                    {
+                        "updated_at": now_utc(),
+                        "status": preserved_status,
+                        "prepared_heads": new_heads,
+                    }
+                )
+                atomic_write_json(state_path, state)
+
+                for branch in SYNC_BRANCHES:
+                    validate_local_fast_forward(
+                        root,
+                        branch,
+                        local_branches[branch],
+                        new_heads[branch],
                     )
 
-    state.update(
-        {
-            "updated_at": now_utc(),
-            "status": "completed",
-            "verification": verification,
-            "release_updated": preview["release_update_required"],
-            "remote_main_updated": remote_main_updated,
-            "remote_dev_updated": remote_dev_updated,
-            "local_main_updated": local_main_updated,
-            "local_dev_updated": local_dev_updated,
-            "remote_heads": new_heads,
-        }
-    )
-    atomic_write_json(state_path, state)
-    print(json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True))
+                stage = "git-push"
+                if remote_main_updated or remote_dev_updated:
+                    fetch_git_branches(root)
+                    verify_fetched_heads(root, snapshots)
+                    push_branches(root, old_heads, new_heads)
+                    remote_git_status = "updated"
+                    state["stages"]["remote_git"] = {
+                        "status": "completed",
+                        "atomic": True,
+                        "result": remote_git_status,
+                        "old_heads": old_heads,
+                        "new_heads": new_heads,
+                    }
+                    state.update(
+                        {
+                            "updated_at": now_utc(),
+                            "status": "remote-git-updated",
+                            "remote_heads": new_heads,
+                        }
+                    )
+                    atomic_write_json(state_path, state)
+                else:
+                    remote_git_status = "already_synced"
+                    if not prior_remote_done:
+                        state["stages"]["remote_git"] = {
+                            "status": "completed",
+                            "atomic": True,
+                            "result": remote_git_status,
+                            "old_heads": old_heads,
+                            "new_heads": new_heads,
+                        }
+                        state.update(
+                            {
+                                "updated_at": now_utc(),
+                                "status": "remote-git-updated",
+                                "remote_heads": new_heads,
+                            }
+                        )
+                        atomic_write_json(state_path, state)
+
+                stage = "local-update"
+                for branch in SYNC_BRANCHES:
+                    try:
+                        branch_result = update_local_branch(
+                            root, branch, local_branches[branch], new_heads[branch]
+                        )
+                        local_results[branch] = {"status": branch_result}
+                    except NotesSyncError as local_error:
+                        local_results[branch] = {
+                            "status": "pending_manual_ff",
+                            "error": str(local_error),
+                        }
+                local_partial = any(
+                    entry["status"] == "pending_manual_ff"
+                    for entry in local_results.values()
+                )
+                state["stages"]["local_git"] = {
+                    "status": "partial" if local_partial else "completed",
+                    "branches": local_results,
+                }
+                state.update(
+                    {
+                        "updated_at": now_utc(),
+                        "status": "local-git-updated",
+                    }
+                )
+                atomic_write_json(state_path, state)
+
+                stage = "release"
+                if preview["release_update_required"]:
+                    for branch in SYNC_BRANCHES:
+                        live_snap = fetch_branch_snapshot(args.repo, branch)
+                        if live_snap["head"] != new_heads[branch]:
+                            raise NotesSyncError(
+                                f"remote {branch} drifted ({live_snap['head']}) before updating Release"
+                            )
+                    state.update({"updated_at": now_utc(), "status": "release-updating"})
+                    atomic_write_json(state_path, state)
+                    release_action = update_release_body(
+                        args.repo, release, expected_before_sha, body
+                    )
+                state["stages"]["github_release"] = {
+                    "status": "completed",
+                    "atomic_with_git": False,
+                    "conditional_write_supported": False,
+                    "release_id": release["id"],
+                    "result": release_action,
+                }
+
+                stage = "verification"
+                verification = verify_remote(
+                    args.repo,
+                    args.version,
+                    notes,
+                    rendered,
+                    new_heads,
+                    expected_release_id=release["id"],
+                    expected_prerelease=release.get("prerelease"),
+                )
+                state["stages"]["verification"] = {"status": "completed"}
+            except NotesSyncError as error:
+                state.update(
+                    {
+                        "updated_at": now_utc(),
+                        "status": "failed",
+                        "failed_stage": stage,
+                        "error": str(error),
+                    }
+                )
+                atomic_write_json(state_path, state)
+                raise
+            finally:
+                for worktree in reversed(temporary_worktrees):
+                    if worktree.exists():
+                        try:
+                            remove_sync_worktree(root, worktree)
+                        except NotesSyncError as cleanup_error:
+                            print(
+                                f"warning: failed to remove temporary worktree {worktree}: {cleanup_error}",
+                                file=sys.stderr,
+                            )
+
+            if any(entry["status"] == "pending_manual_ff" for entry in local_results.values()):
+                local_main_updated = local_results[MAIN_BRANCH]["status"] not in {
+                    "already_at_target",
+                    "pending_manual_ff",
+                }
+                local_dev_updated = local_results[DEV_BRANCH]["status"] not in {
+                    "already_at_target",
+                    "pending_manual_ff",
+                }
+                print(
+                    "warning: remote sync succeeded, but local branch fast-forward needs manual update; rerun or ff locally",
+                    file=sys.stderr,
+                )
+
+            state.update(
+                {
+                    "updated_at": now_utc(),
+                    "status": "completed",
+                    "verification": verification,
+                    "release_updated": preview["release_update_required"],
+                    "remote_main_updated": remote_main_updated,
+                    "remote_dev_updated": remote_dev_updated,
+                    "local_main_updated": local_main_updated,
+                    "local_dev_updated": local_dev_updated,
+                    "remote_heads": new_heads,
+                }
+            )
+            atomic_write_json(state_path, state)
+            print(json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True))
+    except ReleaseLockError as error:
+        raise NotesSyncError(str(error)) from error
 
 
 def build_parser() -> argparse.ArgumentParser:

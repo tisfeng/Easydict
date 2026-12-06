@@ -335,21 +335,30 @@ Release 远程验证成功后，发布入口继续处理 Issue、PR 通知和归
 
 主要位置：
 
-- `.tmp/release/<version>/state/`：版本、正文、构建、Draft、Publish 和恢复状态；
+- `.tmp/release/locks/`：基于内核 `fcntl.flock` 的持久化互斥锁与诊断 owner 元数据
+  （`<version>.lock`、`<version>.stage.lock`、`publish-global.lock`、`build-cache.lock`
+  以及 `active-publication.json`）；
+- `.tmp/release/<version>/attempt.env`：当前版本代际的独立 `RELEASE_ATTEMPT_ID`（位于 `state/` 外，替换 Draft 归档旧状态时不丢失）；
+- `.tmp/release/<version>/state/`：版本、正文、构建、Draft、`dev-sync`、`published-release`、Publish 和恢复状态；
+- `.tmp/release/<version>/tools/sparkle/`：归档阶段从缓存复制的版本隔离 Sparkle CLI 副本；
 - `.tmp/release/<version>/state/publish-git.env`：Publish 的 Git 集成状态；
 - `.tmp/release/<version>/state/issue-followup/`：Issue 候选、决策、计划、汇总和动作状态；
 - `.tmp/release/<version>/logs/workflow-<run-id>.json`：`asc` 机器可读结果；
 - `.tmp/release/<version>/logs/workflow-<run-id>.log`：完整工作流日志；
 - `.tmp/release/<version>/logs/` 中的步骤日志：签名、公证、Gatekeeper、DMG 和导出等高噪声输出；
 - `.tmp/release/asc/runs/`：`asc` 原始运行状态；
+- `.tmp/release/asc/manifests/` 与 `asc/asc-workflow-<version>-*.json`：每次启动的不可变工作流与工具链指纹清单（供 `resume` 校验防漂移）；
+- `.tmp/release/asc/completion/`：保留审计细节与清理结果的完成记录；
 - `.tmp/release/cache/worktree`：只用于本地 Archive 的长期构建 worktree。
 
 终端只展示人类可读进度、摘要和错误。高噪声命令失败时会给出日志路径和末尾内容。成功发布
 会清理隔离的 release worktree；远程临时分支仅在完整远程验证后删除。替换 Draft 成功后还会
 清理旧 Draft 的本地备份，失败则保留用于诊断和恢复。
 
-发布收尾自动清理版本归档。手动检查可运行 `release-easydict.sh cleanup <version>`。
-完成记录保留在 `.tmp/release/asc/completion/`，跨版本缓存保留在 `.tmp/release/cache/`。
+发布收尾将审计证据保存进完成记录后，自动清理版本归档与对应运行清单。手动检查可运行
+`release-easydict.sh cleanup <version>`（即使同版本稍晚存在失败 run 记录，也不会阻塞
+已验真发布的清理）。完成记录保留在 `.tmp/release/asc/completion/`，跨版本缓存保留在
+`.tmp/release/cache/`。
 
 长期构建 worktree 使用带 fingerprint 的 Release DerivedData。兼容缓存会被复用；增量
 Archive 失败时，只清理当前 fingerprint 并自动回退一次 clean Archive。两条路径均在缺少

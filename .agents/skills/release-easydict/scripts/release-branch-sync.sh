@@ -77,7 +77,8 @@ report_branch_commits() {
 }
 
 sync_local_dev() {
-    local local_commit remote_commit source_commit sync_worktree
+    local local_commit remote_commit remote_main_commit source_commit sync_worktree
+    local attempt_id actual_branch
 
     ensure_release_layout
     release_validate_remote_urls
@@ -93,42 +94,189 @@ sync_local_dev() {
         "$(local_dev_ref)")"
     remote_commit="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
         "$(remote_dev_ref)")"
+    remote_main_commit="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
+        "$(remote_main_ref)")"
+    attempt_id="${RELEASE_ATTEMPT_ID:-manual}"
+    sync_worktree="$RELEASE_DEV_SYNC_WORKTREE"
 
-    sync_worktree="$(mktemp -d "$RELEASE_DIR/.dev-sync.XXXXXX")"
-    rmdir "$sync_worktree"
-    if ! git -C "$RELEASE_SOURCE_ROOT" worktree add --detach \
-        "$sync_worktree" "$local_commit" >/dev/null 2>&1; then
-        rmdir "$sync_worktree" 2>/dev/null || true
-        release_fail "could not create isolated worktree from local $RELEASE_DEV_BRANCH"
+    if [[ -f "$RELEASE_SOURCE_METADATA_PATH" ]] \
+        && git -C "$RELEASE_SOURCE_ROOT" show-ref --verify --quiet \
+            "refs/easydict-release/$RELEASE_VERSION/source"; then
+        load_release_source_metadata
+        local saved_anchor saved_attempt newer_tip
+        saved_anchor="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
+            "refs/easydict-release/$RELEASE_VERSION/source")"
+        saved_attempt="${RELEASE_SOURCE_ATTEMPT_ID:-manual}"
+        if [[ "$attempt_id" != manual && "$saved_attempt" != manual && "$saved_attempt" != "$attempt_id" ]]; then
+            release_log "ignoring saved source checkpoint from older attempt ($saved_attempt vs $attempt_id)"
+        elif git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+            "$RELEASE_SOURCE_COMMIT" "$saved_anchor"; then
+            [[ "$RELEASE_SYNCED_REMOTE_MAIN_COMMIT" == "$remote_main_commit" ]] \
+                || release_fail "remote $RELEASE_MAIN_BRANCH moved ($RELEASE_SYNCED_REMOTE_MAIN_COMMIT -> $remote_main_commit) after source resolution; start fresh or inspect"
+            if [[ "$RELEASE_SOURCE_COMMIT" != "$saved_anchor" \
+                || "$remote_commit" != "$RELEASE_SYNCED_REMOTE_DEV_COMMIT" ]] \
+                || ! git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor "$local_commit" "$saved_anchor"; then
+                if ! git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+                    "$RELEASE_SYNCED_REMOTE_DEV_COMMIT" "$remote_commit"; then
+                    release_fail "remote $RELEASE_DEV_BRANCH history was rewritten after source checkpoint"
+                fi
+                local dev_sync_tmp
+                dev_sync_tmp="$(mktemp "$RELEASE_STATE_DIR/dev-sync.XXXXXX")"
+                {
+                    printf 'DEV_SYNC_VERSION=%q\n' "$RELEASE_VERSION"
+                    printf 'DEV_SYNC_ATTEMPT_ID=%q\n' "$attempt_id"
+                    printf 'DEV_SYNC_LOCAL_BASE=%q\n' "${RELEASE_SYNCED_LOCAL_DEV_COMMIT:-$saved_anchor}"
+                    printf 'DEV_SYNC_REMOTE_DEV_BASE=%q\n' "$RELEASE_SYNCED_REMOTE_DEV_COMMIT"
+                    printf 'DEV_SYNC_REMOTE_MAIN_BASE=%q\n' "$RELEASE_SYNCED_REMOTE_MAIN_COMMIT"
+                } >"$dev_sync_tmp"
+                mv "$dev_sync_tmp" "$RELEASE_DEV_SYNC_METADATA_PATH"
+                if ! release_worktree_path_is_registered "$sync_worktree"; then
+                    [[ ! -e "$sync_worktree" ]] \
+                        || release_fail "unregistered path blocks dev-sync worktree: $sync_worktree"
+                    git -C "$RELEASE_SOURCE_ROOT" worktree add --detach \
+                        "$sync_worktree" "$saved_anchor" >/dev/null 2>&1 \
+                        || release_fail "could not recreate dev-sync worktree from saved source anchor"
+                else
+                    release_check_no_in_progress_git_ops "$sync_worktree" \
+                        || release_fail "dev-sync worktree still has unresolved Git operation state: $sync_worktree"
+                    release_git_status_porcelain_is_clean "$sync_worktree" \
+                        || release_fail "dev-sync worktree has uncommitted changes; stage and commit resolution in $sync_worktree"
+                fi
+                for newer_tip in "$remote_commit" "$local_commit"; do
+                    if ! git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+                        "$newer_tip" "$(git -C "$sync_worktree" rev-parse HEAD)"; then
+                        if ! git -C "$sync_worktree" merge --no-edit "$newer_tip" >/dev/null 2>&1; then
+                            release_error "could not integrate $newer_tip into resolved source checkpoint"
+                            release_error "resolve the conflict and commit in: $sync_worktree"
+                            return 1
+                        fi
+                    fi
+                done
+                source_commit="$(git -C "$sync_worktree" rev-parse HEAD)"
+                git -C "$RELEASE_SOURCE_ROOT" update-ref \
+                    "refs/easydict-release/$RELEASE_VERSION/source" "$source_commit"
+                write_release_source_metadata \
+                    "$source_commit" \
+                    "$remote_commit" \
+                    "$remote_main_commit" \
+                    "$attempt_id" \
+                    "$local_commit"
+            fi
+            if release_worktree_path_is_registered "$sync_worktree"; then
+                release_check_no_in_progress_git_ops "$sync_worktree" \
+                    || release_fail "dev-sync worktree still has unresolved Git operation state: $sync_worktree"
+                release_git_status_porcelain_is_clean "$sync_worktree" \
+                    || release_fail "dev-sync worktree has uncommitted changes; stage and commit resolution in $sync_worktree"
+                git -C "$RELEASE_SOURCE_ROOT" -c status.showUntrackedFiles=all \
+                    worktree remove "$sync_worktree"
+            fi
+            rm -f "$RELEASE_DEV_SYNC_METADATA_PATH"
+            release_log "reusing committed release source checkpoint @ ${source_commit:-$saved_anchor}"
+            return 0
+        fi
     fi
 
-    release_log "created isolated source worktree from local $RELEASE_DEV_BRANCH @ $local_commit"
-    if git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
-        "$remote_commit" "$local_commit"; then
-        release_log "isolated source already contains $RELEASE_REMOTE/$RELEASE_DEV_BRANCH"
-    elif git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
-        "$local_commit" "$remote_commit"; then
-        release_log "fast-forwarding isolated source to $RELEASE_REMOTE/$RELEASE_DEV_BRANCH"
-        git -C "$sync_worktree" merge --ff-only "$remote_commit" >/dev/null 2>&1
-        release_log "isolated source fast-forward completed"
-    else
-        release_log "merging $RELEASE_REMOTE/$RELEASE_DEV_BRANCH into isolated local $RELEASE_DEV_BRANCH source"
-        if ! git -C "$sync_worktree" merge --no-edit "$remote_commit" >/dev/null 2>&1; then
-            release_error "origin/dev could not be merged into isolated local dev source"
-            release_error "resolve the conflict in this worktree, then rerun draft: $sync_worktree"
-            release_error "current checkout was not modified"
-            return 1
+    if release_worktree_path_is_registered "$sync_worktree" \
+        || [[ -e "$sync_worktree" ]]; then
+        release_worktree_path_is_registered "$sync_worktree" \
+            || release_fail "unregistered path blocks dev-sync worktree: $sync_worktree"
+        require_release_file "$RELEASE_DEV_SYNC_METADATA_PATH"
+        # shellcheck disable=SC1090
+        source "$RELEASE_DEV_SYNC_METADATA_PATH"
+        [[ "${DEV_SYNC_VERSION:-}" == "$RELEASE_VERSION" ]] \
+            || release_fail "dev-sync metadata belongs to another version"
+        if [[ "$attempt_id" != manual && "${DEV_SYNC_ATTEMPT_ID:-}" != "$attempt_id" ]]; then
+            release_fail "dev-sync worktree belongs to another release attempt; clean or resume that attempt"
         fi
-        release_log "isolated source merge completed"
+        actual_branch="$(git -C "$sync_worktree" branch --show-current)"
+        [[ -z "$actual_branch" ]] \
+            || release_fail "dev-sync worktree must stay on detached HEAD"
+        release_check_no_in_progress_git_ops "$sync_worktree" \
+            || release_fail "dev-sync worktree still has unresolved Git operation state: $sync_worktree"
+        release_git_status_porcelain_is_clean "$sync_worktree" \
+            || release_fail "dev-sync worktree has uncommitted changes; stage and commit resolution in $sync_worktree"
+        git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+            "$DEV_SYNC_LOCAL_BASE" "$(git -C "$sync_worktree" rev-parse HEAD)" \
+            || release_fail "dev-sync worktree does not contain saved local dev base $DEV_SYNC_LOCAL_BASE"
+        git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+            "$DEV_SYNC_REMOTE_DEV_BASE" "$(git -C "$sync_worktree" rev-parse HEAD)" \
+            || release_fail "dev-sync worktree does not contain saved remote dev base $DEV_SYNC_REMOTE_DEV_BASE"
+        if [[ "$remote_commit" != "$DEV_SYNC_REMOTE_DEV_BASE" ]]; then
+            git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+                "$DEV_SYNC_REMOTE_DEV_BASE" "$remote_commit" \
+                || release_fail "remote $RELEASE_DEV_BRANCH history was rewritten during conflict resolution"
+            release_log "merging newer $RELEASE_REMOTE/$RELEASE_DEV_BRANCH into resolved dev-sync worktree"
+            if ! git -C "$sync_worktree" merge --no-edit "$remote_commit" >/dev/null 2>&1; then
+                release_error "origin/dev could not be merged into resolved dev-sync worktree"
+                release_error "resolve in $sync_worktree, commit, then resume with the asc run ID"
+                return 1
+            fi
+        fi
+        if [[ "$local_commit" != "$DEV_SYNC_LOCAL_BASE" ]] \
+            && ! git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+                "$local_commit" "$(git -C "$sync_worktree" rev-parse HEAD)"; then
+            release_log "merging newer local $RELEASE_DEV_BRANCH ($local_commit) into resolved dev-sync worktree"
+            if ! git -C "$sync_worktree" merge --no-edit "$local_commit" >/dev/null 2>&1; then
+                release_error "local $RELEASE_DEV_BRANCH could not be merged into resolved dev-sync worktree"
+                release_error "resolve in $sync_worktree, commit, then resume with the asc run ID"
+                return 1
+            fi
+        fi
+    else
+        local temp_meta
+        temp_meta="$(mktemp "$RELEASE_STATE_DIR/dev-sync.XXXXXX")"
+        {
+            printf 'DEV_SYNC_VERSION=%q\n' "$RELEASE_VERSION"
+            printf 'DEV_SYNC_ATTEMPT_ID=%q\n' "$attempt_id"
+            printf 'DEV_SYNC_LOCAL_BASE=%q\n' "$local_commit"
+            printf 'DEV_SYNC_REMOTE_DEV_BASE=%q\n' "$remote_commit"
+            printf 'DEV_SYNC_REMOTE_MAIN_BASE=%q\n' "$remote_main_commit"
+        } >"$temp_meta"
+        mv "$temp_meta" "$RELEASE_DEV_SYNC_METADATA_PATH"
+
+        if ! git -C "$RELEASE_SOURCE_ROOT" worktree add --detach \
+            "$sync_worktree" "$local_commit" >/dev/null 2>&1; then
+            release_fail "could not create isolated dev-sync worktree from local $RELEASE_DEV_BRANCH"
+        fi
+
+        release_log "created isolated dev-sync worktree from local $RELEASE_DEV_BRANCH @ $local_commit"
+        if git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+            "$remote_commit" "$local_commit"; then
+            release_log "isolated source already contains $RELEASE_REMOTE/$RELEASE_DEV_BRANCH"
+        elif git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor \
+            "$local_commit" "$remote_commit"; then
+            release_log "fast-forwarding isolated source to $RELEASE_REMOTE/$RELEASE_DEV_BRANCH"
+            git -C "$sync_worktree" merge --ff-only "$remote_commit" >/dev/null 2>&1
+            release_log "isolated source fast-forward completed"
+        else
+            release_log "merging $RELEASE_REMOTE/$RELEASE_DEV_BRANCH into isolated local $RELEASE_DEV_BRANCH source"
+            if ! git -C "$sync_worktree" merge --no-edit "$remote_commit" >/dev/null 2>&1; then
+                release_error "origin/dev could not be merged into isolated local dev source"
+                release_error "resolve the conflict and commit in: $sync_worktree"
+                release_error "then resume this release with: release-easydict.sh resume <run-id>"
+                release_error "current checkout was not modified"
+                return 1
+            fi
+            release_log "isolated source merge completed"
+        fi
     fi
 
     source_commit="$(git -C "$sync_worktree" rev-parse HEAD)"
-    git -C "$RELEASE_SOURCE_ROOT" -c status.showUntrackedFiles=all \
-        worktree remove "$sync_worktree"
+    git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor "$remote_commit" "$source_commit" \
+        || release_fail "resolved dev-sync commit does not contain $RELEASE_REMOTE/$RELEASE_DEV_BRANCH"
+    git -C "$RELEASE_SOURCE_ROOT" merge-base --is-ancestor "$local_commit" "$source_commit" \
+        || release_fail "resolved dev-sync commit does not contain local $RELEASE_DEV_BRANCH"
+    git -C "$RELEASE_SOURCE_ROOT" update-ref \
+        "refs/easydict-release/$RELEASE_VERSION/source" "$source_commit"
     write_release_source_metadata \
         "$source_commit" \
         "$remote_commit" \
-        "$(git -C "$RELEASE_SOURCE_ROOT" rev-parse "$(remote_main_ref)")"
+        "$remote_main_commit" \
+        "$attempt_id" \
+        "$local_commit"
+    git -C "$RELEASE_SOURCE_ROOT" -c status.showUntrackedFiles=all \
+        worktree remove "$sync_worktree"
+    rm -f "$RELEASE_DEV_SYNC_METADATA_PATH"
     release_log "release source: synchronized local $RELEASE_DEV_BRANCH @ $source_commit"
 }
 
@@ -224,7 +372,7 @@ archive_stale_worktree() {
 
     for generated_path in \
         state Easydict.xcarchive derived-data export artifacts appcast \
-        Easydict-notarization.zip verify; do
+        Easydict-notarization.zip verify tools; do
         if [[ -e "$RELEASE_DIR/$generated_path" ]]; then
             mv "$RELEASE_DIR/$generated_path" "$archive_dir/$generated_path"
         fi
@@ -242,9 +390,12 @@ create_release_worktree() {
         || release_fail "could not create release worktree: $RELEASE_WORKTREE"
     release_log "created release worktree: $RELEASE_WORKTREE"
     release_log "merging saved remote main into the local dev release source"
-    git -C "$RELEASE_WORKTREE" merge --no-edit \
-        "$RELEASE_SYNCED_REMOTE_MAIN_COMMIT" >/dev/null 2>&1 \
-        || release_fail "saved remote main could not be merged into release worktree"
+    if ! git -C "$RELEASE_WORKTREE" merge --no-edit \
+        "$RELEASE_SYNCED_REMOTE_MAIN_COMMIT" >/dev/null 2>&1; then
+        release_error "saved remote main could not be merged into release worktree"
+        release_error "resolve the merge conflict in $RELEASE_WORKTREE, commit, then resume with the asc run ID"
+        return 1
+    fi
     release_log "release worktree merge completed"
 }
 
@@ -270,6 +421,8 @@ prepare_worktree() {
     if worktree_is_registered; then
         require_release_worktree
         release_log "reusing release worktree: $RELEASE_WORKTREE"
+        release_check_no_in_progress_git_ops "$RELEASE_WORKTREE" \
+            || release_fail "existing release worktree has unresolved Git operation state: $RELEASE_WORKTREE"
         if ! release_worktree_matches_source; then
             release_log "stale release worktree detected; rebuilding from local dev source"
             archive_stale_worktree
@@ -297,6 +450,8 @@ prepare_worktree() {
     if ((created_worktree == 1)); then
         create_release_worktree
     else
+        release_check_no_in_progress_git_ops "$RELEASE_WORKTREE" \
+            || release_fail "existing release worktree has unresolved Git operation state: $RELEASE_WORKTREE"
         release_git_status_porcelain_is_clean "$RELEASE_WORKTREE" \
             || release_fail "existing release worktree has pending changes; use asc resume"
     fi

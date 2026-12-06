@@ -13,14 +13,10 @@ RELEASE_SNAPSHOT_FIELDS="databaseId,tagName,name,isDraft,isPrerelease,body,asset
 GITHUB_SNAPSHOT_TEMP=""
 
 cleanup_github_snapshot() {
-    local exit_status=$?
-
     if [[ -n "$GITHUB_SNAPSHOT_TEMP" ]]; then
         rm -f "$GITHUB_SNAPSHOT_TEMP" || true
+        GITHUB_SNAPSHOT_TEMP=""
     fi
-    release_build_lock || true
-    release_timing_finish "$exit_status" || true
-    return "$exit_status"
 }
 
 fetch_release_snapshot_for_version() {
@@ -269,6 +265,7 @@ verify_previous_release_promoted() {
 promote_previous_release() {
     local prev_flags prev_tag prev_draft prev_prerelease
 
+    release_active_publication_check
     verify_github_release_notes
     load_release_channel_transition
     if [[ -z "$RELEASE_PREVIOUS_BETA_VERSION" ]]; then
@@ -387,27 +384,186 @@ create_draft() {
     record_replacement_draft
 }
 
+write_published_release_evidence() {
+    local status="$1"
+    local snapshot_path="$2"
+    local body_sha="$3"
+    local notes_sha="$4"
+    local initial_channel="$5"
+    local tag_oid="${6:-}"
+    local temporary_path
+
+    mkdir -p "$RELEASE_STATE_DIR"
+    temporary_path="$(mktemp "$RELEASE_STATE_DIR/published-release.XXXXXX")"
+    python3 - "$snapshot_path" "$temporary_path" "$RELEASE_REPOSITORY" \
+        "$RELEASE_VERSION" "$RELEASE_SAVED_BUILD" "$initial_channel" \
+        "$status" "$body_sha" "$notes_sha" "$RELEASE_VERSION_COMMIT" "$tag_oid" <<'PY'
+import json
+import sys
+from datetime import datetime, timezone
+
+(
+    snap_path,
+    out_path,
+    repo,
+    version,
+    build,
+    initial_channel,
+    status,
+    body_sha,
+    notes_sha,
+    version_commit,
+    tag_oid,
+) = sys.argv[1:]
+
+with open(snap_path, encoding="utf-8") as handle:
+    snap = json.load(handle)
+
+db_id = snap.get("databaseId") if "databaseId" in snap else snap.get("id")
+html_url = snap.get("url") or snap.get("html_url")
+is_prerelease = (
+    snap.get("isPrerelease")
+    if "isPrerelease" in snap
+    else snap.get("prerelease")
+)
+payload = {
+    "schema_version": 1,
+    "status": status,
+    "repository": repo,
+    "version": version,
+    "build": build,
+    "release_id": db_id,
+    "tag_name": snap.get("tagName") or snap.get("tag_name") or version,
+    "name": snap.get("name"),
+    "url": html_url,
+    "initial_channel": initial_channel,
+    "observed_prerelease": is_prerelease,
+    "body_sha256": body_sha,
+    "release_notes_sha256": notes_sha,
+    "version_commit": version_commit,
+    "tag_oid": tag_oid,
+    "recorded_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+}
+with open(out_path, "w", encoding="utf-8") as handle:
+    json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
+    handle.write("\n")
+PY
+    mv "$temporary_path" "$RELEASE_PUBLISHED_RELEASE_PATH"
+}
+
+read_notes_metadata_hash() {
+    python3 - "$RELEASE_NOTES_METADATA_PATH" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    print(json.load(handle)["markdown_sha256"])
+PY
+}
+
+verify_pending_publish_id_and_channel() {
+    local db_id="$1"
+    local initial_channel="$RELEASE_CHANNEL"
+
+    python3 "$SCRIPT_DIR/release_lock.py" active-publication check \
+        --source-root "$RELEASE_SOURCE_ROOT" \
+        --version "$RELEASE_VERSION" \
+        --release-id "$db_id" \
+        || release_fail "live GitHub Release ID ($db_id) conflicts with active publication lock"
+
+    if [[ -f "$RELEASE_PUBLISHED_RELEASE_PATH" ]]; then
+        initial_channel="$(python3 - "$RELEASE_PUBLISHED_RELEASE_PATH" "$RELEASE_REPOSITORY" "$RELEASE_VERSION" "$db_id" "$RELEASE_CHANNEL" <<'PY'
+import json, sys
+path, repo, ver, rid_s, fallback = sys.argv[1:]
+rid = int(rid_s)
+data = json.loads(open(path, encoding="utf-8").read())
+if data.get("repository") != repo or data.get("version") != ver:
+    raise SystemExit(1)
+saved_rid = data.get("release_id")
+if isinstance(saved_rid, int) and saved_rid > 0 and saved_rid != rid:
+    raise SystemExit(1)
+saved_initial = data.get("initial_channel")
+print(saved_initial if saved_initial in ("beta", "stable") else fallback)
+PY
+)" || release_fail "live GitHub Release ID ($db_id) conflicts with recorded published-release evidence"
+    fi
+    printf '%s\n' "$initial_channel"
+}
+
 # Publishing is idempotent so an interrupted asc step can safely resume.
 publish_release() {
-    local snapshot_path db_id is_draft
+    local snapshot_path db_id fresh_db_id post_db_id is_draft fresh_is_draft post_is_draft notes_sha tag_oid="" initial_channel
 
+    release_active_publication_check
     release_verify_frozen_publish_appcast
+    load_draft_refs_metadata
+    tag_oid="$DRAFT_TAG_OID"
+    notes_sha="$(read_notes_metadata_hash)"
+
     snapshot_path="$(mktemp "${TMPDIR:-/tmp}/easydict-publish-check.XXXXXX")"
     GITHUB_SNAPSHOT_TEMP="$snapshot_path"
     fetch_release_snapshot_for_version "$RELEASE_VERSION" "$snapshot_path" \
         || release_fail "failed to read GitHub release $RELEASE_VERSION"
     read -r db_id is_draft <<<"$(read_snapshot_database_id_and_draft "$snapshot_path")"
+    rm -f "$snapshot_path"
+    GITHUB_SNAPSHOT_TEMP=""
+
+    initial_channel="$(verify_pending_publish_id_and_channel "$db_id")"
 
     if [[ "$is_draft" == true ]]; then
-        verify_release_state true "$snapshot_path"
+        [[ -f "$RELEASE_PUBLISH_GIT_PATH" ]] \
+            || release_fail "publish Git preflight metadata missing ($RELEASE_PUBLISH_GIT_PATH); run publish-prepare before publishing Release"
+        "$SCRIPT_DIR/release-publish-git.sh" verify-baseline
+
+        # Re-fetch live Draft immediately before PATCH so asset/body changes during verify-baseline cannot slip through.
+        snapshot_path="$(mktemp "${TMPDIR:-/tmp}/easydict-publish-preflight.XXXXXX")"
+        GITHUB_SNAPSHOT_TEMP="$snapshot_path"
+        fetch_release_snapshot_for_version "$RELEASE_VERSION" "$snapshot_path" \
+            || release_fail "failed to re-read GitHub release $RELEASE_VERSION before publish"
+        read -r fresh_db_id fresh_is_draft <<<"$(read_snapshot_database_id_and_draft "$snapshot_path")"
+        [[ "$fresh_db_id" == "$db_id" ]] \
+            || release_fail "GitHub Release ID changed ($db_id -> $fresh_db_id) before publication"
+
+        if [[ "$fresh_is_draft" == true ]]; then
+            verify_release_state true "$snapshot_path"
+            write_published_release_evidence \
+                "publishing" "$snapshot_path" "$notes_sha" "$notes_sha" \
+                "$initial_channel" "$tag_oid"
+            release_active_publication_set "publishing" "$db_id" "$RELEASE_VERSION"
+            rm -f "$snapshot_path"
+            GITHUB_SNAPSHOT_TEMP=""
+            release_log "publishing GitHub release $RELEASE_VERSION (ID $db_id)"
+            gh api --method PATCH \
+                "repos/$RELEASE_REPOSITORY/releases/$db_id" \
+                -F draft=false >/dev/null
+            snapshot_path="$(mktemp "${TMPDIR:-/tmp}/easydict-published-confirm.XXXXXX")"
+            GITHUB_SNAPSHOT_TEMP="$snapshot_path"
+            fetch_release_snapshot_for_version "$RELEASE_VERSION" "$snapshot_path" \
+                || release_fail "failed to re-fetch GitHub release $RELEASE_VERSION after publish"
+            read -r post_db_id post_is_draft <<<"$(read_snapshot_database_id_and_draft "$snapshot_path")"
+            [[ "$post_db_id" == "$db_id" ]] \
+                || release_fail "GitHub Release ID mismatch after PATCH (expected $db_id, got $post_db_id)"
+            [[ "$post_is_draft" == false ]] \
+                || release_fail "GitHub Release $RELEASE_VERSION remained in Draft state after PATCH"
+        fi
+        verify_release_state false "$snapshot_path"
+        write_published_release_evidence \
+            "published" "$snapshot_path" "$notes_sha" "$notes_sha" \
+            "$initial_channel" "$tag_oid"
+        release_active_publication_set "published-refs-pending" "$db_id" "$RELEASE_VERSION"
         rm -f "$snapshot_path"
         GITHUB_SNAPSHOT_TEMP=""
-        release_log "publishing GitHub release $RELEASE_VERSION (ID $db_id)"
-        gh api --method PATCH \
-            "repos/$RELEASE_REPOSITORY/releases/$db_id" \
-            -F draft=false >/dev/null
     else
+        snapshot_path="$(mktemp "${TMPDIR:-/tmp}/easydict-published-recover.XXXXXX")"
+        GITHUB_SNAPSHOT_TEMP="$snapshot_path"
+        fetch_release_snapshot_for_version "$RELEASE_VERSION" "$snapshot_path" \
+            || release_fail "failed to re-read published GitHub release $RELEASE_VERSION"
+        read -r post_db_id post_is_draft <<<"$(read_snapshot_database_id_and_draft "$snapshot_path")"
+        [[ "$post_db_id" == "$db_id" && "$post_is_draft" == false ]] \
+            || release_fail "published GitHub release identity or state changed during recovery"
         verify_release_state false "$snapshot_path"
+        write_published_release_evidence \
+            "published" "$snapshot_path" "$notes_sha" "$notes_sha" \
+            "$initial_channel" "$tag_oid"
+        release_active_publication_set "published-refs-pending" "$db_id" "$RELEASE_VERSION"
         rm -f "$snapshot_path"
         GITHUB_SNAPSHOT_TEMP=""
         release_log "GitHub release $RELEASE_VERSION is already published"
@@ -435,7 +591,7 @@ verify_ready() {
 main() {
     local action="${1:-}"
 
-    trap cleanup_github_snapshot EXIT
+    release_register_exit_hook cleanup_github_snapshot
     require_release_version
     case "$action" in
         draft)
@@ -448,32 +604,32 @@ main() {
             verify_release_state true
             ;;
         verify-ready)
-            release_set_step "verify_github_release_ready"
+            release_set_step "verify_github_release_ready" --global-publish
             load_release_metadata
             verify_ready
             ;;
         verify-previous-ready)
-            release_set_step "verify_previous_github_release_ready"
+            release_set_step "verify_previous_github_release_ready" --global-publish
             load_release_metadata
             verify_previous_release_ready
             ;;
         publish)
-            release_set_step "publish_github_release"
+            release_set_step "publish_github_release" --global-publish
             load_release_metadata
             publish_release
             ;;
         verify-published)
-            release_set_step "verify_github_release"
+            release_set_step "verify_github_release" --global-publish
             load_release_metadata
             verify_release_state false
             ;;
         promote-previous)
-            release_set_step "promote_previous_github_release"
+            release_set_step "promote_previous_github_release" --global-publish
             load_release_metadata
             promote_previous_release
             ;;
         verify-previous)
-            release_set_step "verify_previous_github_release"
+            release_set_step "verify_previous_github_release" --global-publish
             load_release_metadata
             verify_previous_release_promoted
             ;;

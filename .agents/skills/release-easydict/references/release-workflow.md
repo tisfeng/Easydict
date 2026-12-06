@@ -15,13 +15,17 @@ Agent 必须遵守的动作选择、内容决策、外部写入和恢复契约�
 - `draft` 生成、验证并提交 appcast，然后只推送指向 appcast 提交的
   [统一规范中的发布同步分支](../../git-commit/references/branch-naming.md) 和指向版本提交的版本 Tag；不得把 Draft 提交直接推送到
   `origin/dev` 或 `origin/main`。
-- `publish` 在 GitHub Release 公开前完成 merge 预检；公开 Release 后先验证 GitHub API
-  资产元数据与 digest，以及匿名公开 ZIP、DMG、checksum 的 HTTP 和内容契约。通过后才使用
-  Draft 阶段冻结的 appcast 提交安全更新本地 `dev`，再原子更新远程 `dev`、`main` 和临时
-  发布分支。
-- 远程验证通过后删除临时发布分支。版本 Tag 停留在版本元数据提交，`main` 停留在
-  appcast 提交，`dev` 停留在包含最新开发提交和 appcast 提交的集成结果。
-- Publish 失败时使用 asc run ID 恢复，不手工 rebase 或强推这些引用。
+- `publish` 在 GitHub Release 公开前完成 merge 预检（基于已冻结 Draft 提交与远端
+  `dev`，拒绝 Draft 之后未经推送的本地 `dev` 提交）；公开 Release 后先验证 GitHub API
+  资产元数据与 digest，以及匿名公开 ZIP、DMG、checksum 的 HTTP 和内容契约。通过后才基于
+  已批准集成结果与最新远端引用构建发布提交（如远端 `main` 仅发生了兼容前向变化则受限调和），
+  使用 `-c push.followTags=false` 与 `--force-with-lease` 按精确 commit OID 原子更新
+  远程 `dev`、`main` 和临时发布分支，随后再以受保护快进方式尝试同步本地 `dev`。
+- 远程验证通过后删除临时发布分支与临时锚定引用。版本 Tag 停留在版本元数据提交，`main`
+  停留在公开的 appcast 提交，`dev` 停留在包含最新远端提交与 appcast 提交的集成结果。
+- 协调器与阶段写锁采用持久化 `fcntl.flock`（`.tmp/release/locks/`，含版本锁、阶段写锁、
+  跨版本发布全局锁 `publish-global.lock` 与未完成发布登记 `active-publication.json`）；
+  Publish 失败时使用原 asc run ID 恢复，不手工 rebase 或强推这些引用。
 
 Release 内容状态保存在 `.tmp/release/<version>/state/`：
 
@@ -33,11 +37,13 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
 ## 工作流
 
 1. 验证请求版本、channel、当前 GitHub Release、`.tmp/release/<version>/` 状态和相关
-   asc run ID。
+   asc run ID；对同一版本且本地、远端均匹配未发布 Draft 的普通 `draft` 调用，走只读
+   校验分支并立即返回，不重建产物。
 2. 创建新 Draft 前，按下方“内容决策”核查上一个版本 Tag 到本次冻结源码的完整提交范围，
-   结合已合并 PR 与重要直接提交创建或更新 `changelog/<version>.md`。正文使用简洁英文，
-   保留有效作者、PR/commit 链接、New Contributors 和 Full Changelog 范围。
-   把选出的重点变化写成首个 Markdown 标题
+   结合已合并 PR 与重要直接提交创建或更新 `changelog/<version>.md`（`PR` 与直接 commit
+   链接必须绑定目标仓库且祖先可达本次冻结发布提交；无 PR 时至少包含一条已验证目标仓库
+   直接提交）。正文使用简洁英文，保留有效作者、PR/commit 链接、New Contributors 和
+   Full Changelog 范围。把选出的重点变化写成首个 Markdown 标题
    `# <emoji> <type>: <concise English summary>`，后续 changelog 从 `## What's Changed`
    开始；将文件提交到本地 `dev`，然后运行“验证 changelog”。
 3. 运行“创建 Draft”。如果 Draft 已存在，验证并复用；只有用户明确要求替换时才运行
@@ -115,12 +121,16 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
 同步远程 `main`、远程 `dev` 以及本地 `main`/`dev`；默认读取 `changelog/<version>.md`。
 
 该动作要求 Release 已公开且 Tag 与版本一致；不会修改 Draft、Tag、安装包、构建号、签名
-或渠道。`--execute` 要求当前 worktree 干净、本地 `dev` 不领先 `origin/dev`（防止顺带
-推送未发布提交），并使用 Release ETag、两个分支 head 与 Git push lease 做乐观并发校验。
-需要注意的是，Git 原子推送（`main`/`dev`）与 GitHub Release `PATCH` 是两次独立的远程写操作，
-并非跨服务原子事务；任一步骤失败时会保留状态文件
-`.tmp/release/<version>/state/notes-sync.json`，同一命令重新运行会基于最新远端状态重试并跳过已经一致的目标。
-它只允许改变目标版本 item 的 `<description>`。
+或渠道。`--execute` 会持有版本锁与跨版本发布全局锁，要求当前 worktree 干净、本地 `dev`/
+`main` 不领先对应远端分支（防止顺带推送未发布提交），全部基于已冻结的远端 `main`/
+`dev` head 与对应 Git blob SHA-1（按 commit SHA 获取，不依赖本地 `dev`）构造仅更新
+`<description>` 的提交并使用 `--force-with-lease` 原子推送两个远端分支。
+GitHub REST Release 更新端点未声明支持条件写 `If-Match`，因此 Git 原子推送与 GitHub
+Release 正文 `PATCH`（通过 Release ID 执行且在写前、写后立即按 ID 核对正文哈希、版本与
+渠道）是两次独立的远端写操作，并非跨服务原子事务。预览不会覆盖未完成的执行 journal
+（`.tmp/release/<version>/state/notes-sync.json`）；任一步骤失败或本地检出在远端推送后发生
+变动时保留 journal 并分类各目标为已应用、未应用或漂移，同一命令重新运行会跳过已一致目标，
+并只允许改变目标版本 item 的 `<description>`。
 
 ## 内容决策
 
@@ -157,6 +167,7 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
   `<version>`（规范化前须先预览再加 `--execute`）。
 - 普通 Draft 可以复用兼容的 Release 编译缓存；只有用户明确要求 clean build 时才传
   `--force-clean`。它只适用于 `prepare`、`draft` 和 `release`，不降低后续验证要求。
+  `--build-number` 只允许用于 `prepare`、`draft` 和 `release`（不得传入 `publish`）。
 - 只有用户明确要求废弃并重建当前最新 Draft 时才传 `--replace-draft`；不得同时传
   `--build-number`。新 Draft 必须从已同步并提交的本地 `dev` 及其中的 changelog 创建，
   不复制旧 Draft 正文或 Issue 状态。
@@ -168,6 +179,12 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
 
 - changelog 缺失、未提交、哈希漂移、渲染器版本不匹配或远端正文不一致时停止；已经
   创建的 GitHub Release 保持 Draft 状态。
+- 源码同步 `dev-sync` 冲突时保留确定性 worktree `.tmp/release/<version>/dev-sync` 与
+  `state/dev-sync.env`；在其中解决并提交冲突后直接执行 `release-easydict.sh resume <run-id>`
+  即可继续（验证两端基线与最新远端历史后才推进）。
+- Publish merge 冲突、本地 `dev` checkout 不干净或 lease 竞态失败时，保留集成 worktree
+  和 `state/publish-git.env`；解决根因后使用原 asc run ID 恢复（仅当工具链/workflow/attempt
+  清单一致时允许继续）。
 - `--replace-draft` 构建或公证失败时，不修改旧的远程 Draft 和 Tag。后续切换失败时保留
   本地回滚数据；验证成功后删除该临时备份。未完成的替换只使用 asc run ID 恢复。
 - 发布失败时不执行 Issue 动作，并使用 asc run ID 恢复。若 GitHub Release 已公开但公开资产
@@ -175,8 +192,6 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
   同一运行，不重新开始发布。
 - Draft 成功只表示临时发布分支、版本 Tag、冻结的 appcast 提交和 GitHub Draft 已就绪，
   不代表 `dev` 或 `main` 已更新。
-- Publish merge 冲突、本地 `dev` checkout 不干净或 lease 竞态失败时，保留集成 worktree
-  和 `state/publish-git.env`；解决根因后使用 asc run ID 恢复。
 - Issue 跟进或归档清理中断时，按[发布收尾](issue-followup.md#发布收尾)恢复同一运行。
 
 

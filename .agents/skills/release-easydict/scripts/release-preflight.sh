@@ -35,7 +35,7 @@ validate_release_tooling() {
 
 # Ensures the running scripts are part of the remote histories being released.
 validate_synced_tooling() {
-    local source_tree release_tree tooling_path
+    local source_tree release_tree checkout_tree tooling_path
 
     load_release_source_metadata
     for tooling_path in .agents/skills/release-easydict changelog; do
@@ -46,6 +46,15 @@ validate_synced_tooling() {
         [[ "$source_tree" == "$release_tree" ]] \
             || release_fail "$tooling_path differs from the release worktree"
     done
+    if git -C "$RELEASE_SOURCE_ROOT" rev-parse --verify --quiet \
+        "HEAD:.agents/skills/release-easydict" >/dev/null; then
+        checkout_tree="$(git -C "$RELEASE_SOURCE_ROOT" rev-parse \
+            "HEAD:.agents/skills/release-easydict")"
+        release_tree="$(git -C "$RELEASE_WORKTREE" rev-parse \
+            "HEAD:.agents/skills/release-easydict")"
+        [[ "$checkout_tree" == "$release_tree" ]] \
+            || release_fail "executing checkout release tooling differs from release worktree; sync dev or resume original revision"
+    fi
 }
 
 validate_signing_identity() {
@@ -106,7 +115,7 @@ validate_environment() {
 
 # Rejects version or build regressions before any expensive build begins.
 validate_release() {
-    local latest_version latest_build version_info current_version current_build
+    local published_info latest_version latest_build version_info current_version current_build
     local existing_draft
 
     require_release_worktree
@@ -118,43 +127,43 @@ validate_release() {
         validate-pr-policy \
         --repo "$RELEASE_REPOSITORY" \
         --version "$RELEASE_VERSION" \
-        --notes "$RELEASE_NOTES_FILE" >/dev/null
+        --notes "$RELEASE_NOTES_FILE" \
+        --git-dir "$RELEASE_WORKTREE" \
+        --release-ref HEAD >/dev/null
 
-    latest_version="$(xmllint --xpath \
-        'string((//*[local-name()="shortVersionString"])[1])' \
-        "$RELEASE_WORKTREE/appcast.xml")"
-    latest_build="$(xmllint --xpath \
-        'string((//*[local-name()="version"])[1])' \
-        "$RELEASE_WORKTREE/appcast.xml")"
+    published_info="$(release_published_appcast_version_and_build)" \
+        || release_fail "failed to read published appcast baseline from frozen remote main"
+    IFS=$'\t' read -r latest_version latest_build <<<"$published_info"
     [[ -n "$latest_version" && -n "$latest_build" ]] \
-        || release_fail "failed to read the latest appcast version"
-    [[ "$latest_build" =~ ^[0-9]+$ ]] \
-        || release_fail "latest appcast build is not numeric"
+        || release_fail "failed to read the latest published appcast version"
 
     version_info="$(release_xcode_version_info "$RELEASE_WORKTREE/Easydict.xcodeproj")" \
         || release_fail "failed to query Xcode version metadata"
     IFS=$'\t' read -r current_version current_build <<<"$version_info"
 
-    if [[ "$current_version" != "$RELEASE_VERSION" ]]; then
-        version_is_greater "$RELEASE_VERSION" "$latest_version" \
-            || release_fail "$RELEASE_VERSION must be newer than $latest_version"
-    fi
+    version_is_greater "$RELEASE_VERSION" "$latest_version" \
+        || release_fail "$RELEASE_VERSION must be newer than published $latest_version"
 
     if [[ -n "$RELEASE_BUILD_OVERRIDE" ]]; then
         integer_is_greater "$RELEASE_BUILD_OVERRIDE" "$latest_build" \
             || release_fail "build number must be greater than $latest_build"
     elif release_is_replacement; then
-        # The version stage freezes max(old Draft, current project, appcast)+1.
+        # The version stage freezes max(old Draft, current project, published appcast)+1.
         :
     elif [[ "$current_version" == "$RELEASE_VERSION" ]]; then
         integer_is_greater "$current_build" "$latest_build" \
             || release_fail "prepared build number must be greater than $latest_build"
     fi
 
-    if existing_draft="$(gh release view "$RELEASE_VERSION" \
+    local gh_out gh_err
+    gh_out="$(mktemp "${TMPDIR:-/tmp}/easydict-preflight-gh-out.XXXXXX")"
+    gh_err="$(mktemp "${TMPDIR:-/tmp}/easydict-preflight-gh-err.XXXXXX")"
+    if gh release view "$RELEASE_VERSION" \
         --repo "$RELEASE_REPOSITORY" \
         --json isDraft \
-        --jq '.isDraft' 2>/dev/null)"; then
+        --jq '.isDraft' >"$gh_out" 2>"$gh_err"; then
+        existing_draft="$(cat "$gh_out")"
+        rm -f "$gh_out" "$gh_err"
         [[ "$existing_draft" == true ]] \
             || release_fail "$RELEASE_VERSION is already published"
         if release_is_replacement; then
@@ -164,8 +173,16 @@ validate_release() {
             require_release_file "$RELEASE_METADATA_PATH"
             release_log "reusing the existing GitHub draft for $RELEASE_VERSION"
         fi
-    elif release_is_replacement; then
-        release_fail "the frozen GitHub Draft disappeared before local preparation completed"
+    else
+        local gh_err_text
+        gh_err_text="$(cat "$gh_err" 2>/dev/null || true)"
+        rm -f "$gh_out" "$gh_err"
+        if ! grep -qiE 'release not found|not found|HTTP 404' <<<"$gh_err_text"; then
+            release_fail "failed to query existing GitHub Release $RELEASE_VERSION: $gh_err_text"
+        fi
+        if release_is_replacement; then
+            release_fail "the frozen GitHub Draft disappeared before local preparation completed"
+        fi
     fi
 
     release_log "release version $RELEASE_VERSION passed preflight"
@@ -174,6 +191,7 @@ validate_release() {
 validate_publish() {
     require_release_version
     release_validate_remote_urls
+    release_active_publication_check
     release_verify_frozen_publish_appcast
     "$SCRIPT_DIR/release-github.sh" verify-ready
     "$SCRIPT_DIR/release-github.sh" verify-previous-ready
@@ -192,7 +210,7 @@ main() {
             validate_release
             ;;
         publish)
-            release_set_step "preflight_publish"
+            release_set_step "preflight_publish" --global-publish
             validate_publish
             ;;
         *)

@@ -87,21 +87,26 @@ with open(os.environ[\"SYNC_CAPTURE\"], \"w\", encoding=\"utf-8\") as handle:
         with tempfile.TemporaryDirectory() as directory:
             tool_dir = Path(directory)
             capture = tool_dir / "arguments.json"
+            counter_file = tool_dir / "run_counter.txt"
             fake_asc = tool_dir / "asc"
             fake_asc.write_text(
                 """#!/usr/bin/env python3
 import json
 import os
+import pathlib
 import sys
 
 if sys.argv[1:3] == [\"workflow\", \"validate\"]:
     raise SystemExit(0)
+counter_path = pathlib.Path(os.environ[\"ASC_COUNTER\"])
+idx = int(counter_path.read_text(encoding=\"utf-8\")) + 1 if counter_path.exists() else 1
+counter_path.write_text(str(idx), encoding=\"utf-8\")
 with open(os.environ[\"ASC_CAPTURE\"], \"w\", encoding=\"utf-8\") as handle:
     json.dump(sys.argv[1:], handle)
 print(json.dumps({
     \"workflow\": \"draft\",
     \"status\": \"ok\",
-    \"run_id\": \"draft-redraft-test\",
+    \"run_id\": f\"draft-redraft-test-{idx}\",
     \"steps\": [],
 }))
 """,
@@ -111,62 +116,88 @@ print(json.dumps({
             env = os.environ.copy()
             env["PATH"] = f"{tool_dir}:{env['PATH']}"
             env["ASC_CAPTURE"] = str(capture)
+            env["ASC_COUNTER"] = str(counter_file)
 
-            result = run(
-                [str(ENTRYPOINT), "draft", version, "--replace-draft"],
-                cwd=tool_dir,
-                env=env,
-            )
-            self.assertEqual(result.returncode, 0)
-            arguments = json.loads(capture.read_text(encoding="utf-8"))
-            self.assertIn("DRAFT_MODE:replace", arguments)
-            workflow_index = arguments.index("--file") + 1
-            self.assertEqual(
-                Path(arguments[workflow_index]),
-                ROOT / ".tmp/release/asc/asc-workflow.json",
-            )
-            self.assertEqual(
-                (ROOT / ".tmp/release/asc/asc-workflow.json").read_bytes(),
-                WORKFLOW.read_bytes(),
-            )
+            created_workflows: list[Path] = []
+            try:
+                result = run(
+                    [str(ENTRYPOINT), "draft", version, "--replace-draft"],
+                    cwd=tool_dir,
+                    env=env,
+                )
+                self.assertEqual(result.returncode, 0)
+                arguments = json.loads(capture.read_text(encoding="utf-8"))
+                self.assertIn("DRAFT_MODE:replace", arguments)
+                workflow_index = arguments.index("--file") + 1
+                first_workflow = Path(arguments[workflow_index])
+                created_workflows.append(first_workflow)
+                self.assertEqual(first_workflow.parent, ROOT / ".tmp/release/asc")
+                self.assertTrue(first_workflow.name.startswith(f"asc-workflow-{version}-"))
+                self.assertEqual(first_workflow.read_bytes(), WORKFLOW.read_bytes())
 
-            run([str(ENTRYPOINT), "draft", version], cwd=ROOT, env=env)
-            arguments = json.loads(capture.read_text(encoding="utf-8"))
-            self.assertIn("DRAFT_MODE:normal", arguments)
+                run([str(ENTRYPOINT), "draft", version], cwd=ROOT, env=env)
+                arguments = json.loads(capture.read_text(encoding="utf-8"))
+                self.assertIn("DRAFT_MODE:normal", arguments)
+                second_workflow = Path(arguments[arguments.index("--file") + 1])
+                created_workflows.append(second_workflow)
+                self.assertNotEqual(second_workflow, first_workflow)
+                self.assertTrue(first_workflow.is_file())
 
-            run(
-                [str(ENTRYPOINT), "release", version, "--dry-run"],
-                cwd=tool_dir,
-                env=env,
-            )
-            arguments = json.loads(capture.read_text(encoding="utf-8"))
-            self.assertIn("--dry-run", arguments)
+                run(
+                    [str(ENTRYPOINT), "release", version, "--dry-run"],
+                    cwd=tool_dir,
+                    env=env,
+                )
+                arguments = json.loads(capture.read_text(encoding="utf-8"))
+                self.assertIn("--dry-run", arguments)
+                third_workflow = Path(arguments[arguments.index("--file") + 1])
+                created_workflows.append(third_workflow)
 
-            result = run(
-                [str(ENTRYPOINT), "publish", version, "--replace-draft"],
-                cwd=ROOT,
-                env=env,
-                check=False,
-            )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("supported only with draft", result.stderr)
+                result = run(
+                    [str(ENTRYPOINT), "publish", version, "--replace-draft"],
+                    cwd=ROOT,
+                    env=env,
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("supported only with draft", result.stderr)
 
-            result = run(
-                [
-                    str(ENTRYPOINT),
-                    "draft",
-                    version,
-                    "--replace-draft",
-                    "--build-number",
-                    "99",
-                ],
-                cwd=ROOT,
-                env=env,
-                check=False,
-            )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("chooses the next build number automatically", result.stderr)
-        shutil.rmtree(release_dir, ignore_errors=True)
+                bad_publish_build = run(
+                    [str(ENTRYPOINT), "publish", version, "--build-number", "99"],
+                    cwd=ROOT,
+                    env=env,
+                    check=False,
+                )
+                self.assertNotEqual(bad_publish_build.returncode, 0)
+                self.assertIn("supported only with prepare, draft, or release", bad_publish_build.stderr)
+
+                result = run(
+                    [
+                        str(ENTRYPOINT),
+                        "draft",
+                        version,
+                        "--replace-draft",
+                        "--build-number",
+                        "99",
+                    ],
+                    cwd=ROOT,
+                    env=env,
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("chooses the next build number automatically", result.stderr)
+            finally:
+                for wf_path in created_workflows:
+                    wf_path.unlink(missing_ok=True)
+                for pattern_root, pattern in (
+                    (ROOT / ".tmp/release/asc/manifests", "draft-redraft-test*.json"),
+                    (ROOT / ".tmp/release/asc/launches", f"{version}-*.json"),
+                    (ROOT / ".tmp/release/asc", f"asc-workflow-{version}-*.json"),
+                    (ROOT / ".tmp/release/locks", f"{version}*"),
+                ):
+                    for artifact in pattern_root.glob(pattern):
+                        artifact.unlink(missing_ok=True)
+                shutil.rmtree(release_dir, ignore_errors=True)
 
     def test_build_number_uses_maximum_plus_one(self):
         result = run(

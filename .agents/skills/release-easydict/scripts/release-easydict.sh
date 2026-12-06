@@ -9,11 +9,31 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 WORKFLOW_SOURCE_PATH="$SCRIPT_DIR/asc-workflow.json"
 WORKFLOW_RUNTIME_DIR="$ROOT_DIR/.tmp/release/asc"
-WORKFLOW_PATH="$WORKFLOW_RUNTIME_DIR/asc-workflow.json"
 WORKFLOW_RUNS_DIR="$WORKFLOW_RUNTIME_DIR/runs"
 
 # shellcheck source=release-auth.sh
 source "$SCRIPT_DIR/release-auth.sh"
+
+ENTRYPOINT_VERSION_LOCK_OPEN=0
+ENTRYPOINT_GLOBAL_LOCK_OPEN=0
+
+cleanup_entrypoint_locks() {
+    local exit_status=$?
+
+    if ((ENTRYPOINT_GLOBAL_LOCK_OPEN == 1)); then
+        exec 6>&- || true
+        ENTRYPOINT_GLOBAL_LOCK_OPEN=0
+    fi
+    if ((ENTRYPOINT_VERSION_LOCK_OPEN == 1)); then
+        exec 8>&- || true
+        ENTRYPOINT_VERSION_LOCK_OPEN=0
+    fi
+    return "$exit_status"
+}
+
+trap cleanup_entrypoint_locks EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 usage() {
     cat <<'EOF'
@@ -28,7 +48,7 @@ Usage:
 
 Options:
   --channel beta|stable   Sparkle channel (default: beta)
-  --build-number <value> Override the next build number
+  --build-number <value> Override the next build number (prepare|draft|release)
   --replace-draft        Rebuild and safely replace the latest matching Draft
   --force-clean          Force a clean Xcode Archive
   --dry-run               Preview the asc workflow without running it
@@ -43,13 +63,59 @@ JSON are saved under .tmp/release/<version>/logs/.
 EOF
 }
 
+acquire_entrypoint_locks() {
+    local version="$1"
+    local action="$2"
+    local global_publish="${3:-0}"
+    local lock_root out coord_token global_token resolved_root
+    local -a args
+
+    lock_root="$(python3 "$SCRIPT_DIR/release_lock.py" lock-root --source-root "$ROOT_DIR")" \
+        || fail "failed to resolve release lock root"
+    mkdir -p "$lock_root"
+
+    exec 8>>"$lock_root/$version.lock"
+    args=(
+        python3 "$SCRIPT_DIR/release_lock.py" coordinator-acquire
+        --source-root "$ROOT_DIR"
+        --version "$version"
+        --action "$action"
+        --version-fd 8
+    )
+    if ((global_publish == 1)); then
+        exec 6>>"$lock_root/publish-global.lock"
+        args+=(--global-publish --global-fd 6)
+    fi
+
+    if ! out="$("${args[@]}")"; then
+        exec 8>&- || true
+        if ((global_publish == 1)); then
+            exec 6>&- || true
+        fi
+        fail "failed to acquire release coordinator lock for $version"
+    fi
+
+    IFS='|' read -r coord_token global_token resolved_root <<<"$out"
+    export EASYDICT_VERSION_LOCK_TOKEN="$coord_token"
+    export EASYDICT_VERSION_LOCK_VERSION="$version"
+    export EASYDICT_LOCK_ROOT="$resolved_root"
+    ENTRYPOINT_VERSION_LOCK_OPEN=1
+    if ((global_publish == 1)); then
+        export EASYDICT_PUBLISH_LOCK_TOKEN="$global_token"
+        ENTRYPOINT_GLOBAL_LOCK_OPEN=1
+    fi
+}
+
 prepare_workflow_runtime() {
-    local temporary_path
+    local version="$1"
+    local workflow_file temporary_path
 
     mkdir -p "$WORKFLOW_RUNTIME_DIR"
-    temporary_path="$(mktemp "$WORKFLOW_RUNTIME_DIR/asc-workflow.XXXXXX")"
+    workflow_file="$WORKFLOW_RUNTIME_DIR/asc-workflow-${version}-$(date '+%Y%m%dT%H%M%SZ')-$$-${RANDOM}.json"
+    temporary_path="$(mktemp "$WORKFLOW_RUNTIME_DIR/.asc-workflow.XXXXXX")"
     cp "$WORKFLOW_SOURCE_PATH" "$temporary_path"
-    mv "$temporary_path" "$WORKFLOW_PATH"
+    mv "$temporary_path" "$workflow_file"
+    printf '%s\n' "$workflow_file"
 }
 
 run_notes_sync() {
@@ -120,23 +186,15 @@ require_value() {
     [[ -n "$option_value" ]] || fail "$option_name requires a value"
 }
 
-resolve_resume_version() {
-    local run_id="$1"
-    local run_file="$WORKFLOW_RUNS_DIR/$run_id.json"
-
-    [[ -f "$run_file" ]] || return 1
-    python3 - "$run_file" <<'PY'
-import json
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as handle:
-    run = json.load(handle)
-
-version = run.get("params", {}).get("VERSION", "")
-if not version:
-    raise SystemExit(1)
-print(version)
-PY
+detect_asc_version() {
+    local raw
+    if raw="$(asc --version 2>/dev/null | tail -n 1)"; then
+        if [[ -n "$raw" ]]; then
+            printf '%s\n' "$raw"
+            return 0
+        fi
+    fi
+    printf 'unknown\n'
 }
 
 format_result() {
@@ -220,8 +278,9 @@ if version:
     if publish_git.get("PUBLISH_INTEGRATION_HEAD"):
         print("- Publish Git 集成：")
         print(f"  - 本地与远程 dev：{publish_git['PUBLISH_INTEGRATION_HEAD']}")
-        print(f"  - 远程 main：{publish_git.get('PUBLISH_APPCAST_COMMIT', 'unknown')}")
+        print(f"  - 远程 main：{publish_git.get('PUBLISH_MAIN_HEAD', publish_git.get('PUBLISH_APPCAST_COMMIT', 'unknown'))}")
         print(f"  - 版本 Tag：{publish_git.get('PUBLISH_VERSION_COMMIT', 'unknown')}")
+        print(f"  - 本地 dev 状态：{publish_git.get('PUBLISH_LOCAL_DEV_UPDATE_MODE', 'unknown')}")
         cleaned = state.joinpath("remote-release-branch-cleaned.complete").exists()
         print(f"  - 临时远程分支：{'已清理' if cleaned else '保留，等待验证或恢复'}")
     timings = state / "timings.json"
@@ -245,16 +304,131 @@ finish_publication() {
         --repo "${RELEASE_REPOSITORY:-tisfeng/Easydict}"
 }
 
+verify_reusable_draft() {
+    local version="$1"
+    local channel="$2"
+    local build_number="${3:-}"
+    local force_clean="${4:-0}"
+    local repo="${RELEASE_REPOSITORY:-tisfeng/Easydict}"
+    local release_dir="$ROOT_DIR/.tmp/release/$version"
+    local state_dir="$release_dir/state"
+    local draft_refs_path="$state_dir/draft-refs.env"
+    local release_meta_path="$state_dir/release.env"
+    local gh_out gh_err err_text
+
+    if [[ ! -f "$release_meta_path" || ! -f "$draft_refs_path" ]]; then
+        return 1
+    fi
+
+    gh_out="$(mktemp "${TMPDIR:-/tmp}/easydict-reuse-out.XXXXXX")"
+    gh_err="$(mktemp "${TMPDIR:-/tmp}/easydict-reuse-err.XXXXXX")"
+    if ! gh release view "$version" --repo "$repo" \
+        --json databaseId,tagName,name,isDraft,isPrerelease,url >"$gh_out" 2>"$gh_err"; then
+        err_text="$(cat "$gh_err" 2>/dev/null || true)"
+        rm -f "$gh_out" "$gh_err"
+        if grep -qiE 'release not found|not found|HTTP 404' <<<"$err_text"; then
+            return 1
+        fi
+        fail "failed to query GitHub Release $version: $err_text"
+    fi
+
+    local state_check
+    state_check="$(python3 - "$gh_out" "$version" "$channel" <<'PY'
+import json, sys
+path, version, channel = sys.argv[1:]
+payload = json.loads(open(path, encoding="utf-8").read())
+is_draft = payload.get("isDraft")
+is_pre = payload.get("isPrerelease")
+url = payload.get("url") or ""
+if payload.get("tagName") != version:
+    raise SystemExit("error: existing GitHub Release tag mismatch")
+if is_draft is False:
+    raise SystemExit(f"error: GitHub Release {version} is already published")
+if is_draft is not True:
+    raise SystemExit("error: GitHub Release draft status is invalid")
+expected_pre = (channel == "beta")
+if is_pre != expected_pre:
+    raise SystemExit(
+        f"error: existing GitHub Draft prerelease={is_pre} does not match --channel {channel}"
+    )
+print(url)
+PY
+)" || {
+        rm -f "$gh_out" "$gh_err"
+        exit 1
+    }
+    rm -f "$gh_out" "$gh_err"
+
+    if [[ -n "$build_number" ]]; then
+        fail "cannot apply --build-number when reusing existing Draft $version; pass --replace-draft to rebuild"
+    fi
+    if ((force_clean == 1)); then
+        fail "cannot apply --force-clean when reusing existing Draft $version; pass --replace-draft to rebuild"
+    fi
+
+    # Read saved metadata safely inside Python to verify channel & check build/source match.
+    python3 - "$release_meta_path" "$version" "$channel" <<'PY' \
+        || fail "saved release metadata does not match requested Draft reuse parameters"
+import shlex, sys
+path, version, channel = sys.argv[1:]
+vals = {}
+for line in open(path, encoding="utf-8"):
+    if "=" in line:
+        k, v = line.strip().split("=", 1)
+        vals[k] = shlex.split(v)[0]
+if vals.get("RELEASE_SAVED_VERSION") != version or vals.get("RELEASE_SAVED_CHANNEL") != channel:
+    raise SystemExit(1)
+PY
+
+    RELEASE_SOURCE_ROOT="$ROOT_DIR" VERSION="$version" CHANNEL="$channel" DRAFT_MODE=normal \
+        "$SCRIPT_DIR/release-verify.sh" local \
+        || fail "existing local Draft artifacts failed read-only verification; inspect or use --replace-draft"
+    RELEASE_SOURCE_ROOT="$ROOT_DIR" VERSION="$version" CHANNEL="$channel" DRAFT_MODE=normal \
+        "$SCRIPT_DIR/release-github.sh" verify-draft \
+        || fail "existing GitHub Draft failed read-only verification; inspect or use --replace-draft"
+
+    # Also confirm remote temporary release branch & Tag OID match frozen draft-refs.env.
+    RELEASE_SOURCE_ROOT="$ROOT_DIR" VERSION="$version" CHANNEL="$channel" DRAFT_MODE=normal \
+        bash -c '
+            set -euo pipefail
+            source "$1"
+            load_release_metadata
+            load_draft_refs_metadata
+            tag_info="$(release_remote_tag_oids "$RELEASE_REMOTE" "$RELEASE_VERSION")"
+            tag_oid="${tag_info%%|*}"
+            peeled="${tag_info#*|}"
+            branch_oid="$(release_remote_ref_oid "$RELEASE_REMOTE" "refs/heads/$DRAFT_RELEASE_BRANCH")"
+            [[ "$tag_oid" == "$DRAFT_TAG_OID" ]] || release_fail "remote Tag OID differs from Draft metadata"
+            [[ "${peeled:-$tag_oid}" == "$DRAFT_VERSION_COMMIT" ]] || release_fail "remote Tag commit differs from Draft metadata"
+            [[ "$branch_oid" == "$DRAFT_APPCAST_COMMIT" ]] || release_fail "remote Draft branch OID differs from Draft metadata"
+            release_verify_appcast_file_mode "$DRAFT_APPCAST_COMMIT" "reusable Draft appcast commit"
+        ' bash "$SCRIPT_DIR/release-common.sh" \
+        || fail "existing Draft Git references failed read-only verification; inspect or use --replace-draft"
+
+    printf '已复用并通过只读校验的 Draft：%s (%s)\n' "$version" "$channel"
+    printf '- GitHub Draft：%s\n' "$state_check"
+    printf '- Changelog：%s/worktree/changelog/%s.md\n' "$release_dir" "$version"
+    return 0
+}
+
 run_workflow() {
     local version="$1"
     local workflow_name="$2"
     local dry_run="$3"
-    shift 3
+    local workflow_file="$4"
+    local channel="$5"
+    local draft_mode="$6"
+    local attempt_id="$7"
+    local asc_version="$8"
+    local build_number="$9"
+    local force_clean="${10}"
+    shift 10
     local log_dir="$ROOT_DIR/.tmp/release/$version/logs"
     local work_dir
     local result_tmp
     local live_tmp
     local live_pipe
+    local progress_tmp
     local run_id=""
     local safe_run_id
     local result_file
@@ -267,32 +441,72 @@ run_workflow() {
     result_tmp="$work_dir/result.json"
     live_tmp="$work_dir/live.log"
     live_pipe="$work_dir/live.pipe"
+    progress_tmp="$work_dir/progress.jsonl"
     mkfifo "$live_pipe"
 
+    local -a asc_cmd=("$1" "$2" "$3" --progress-file "$progress_tmp")
+    shift 3
+    asc_cmd+=("$@")
+
+    local launch_spec="$work_dir/launch-spec.json"
+    local is_new_live=0
+    if ((dry_run == 0)) && [[ "${RELEASE_RUN_MODE:-new}" != resume ]]; then
+        is_new_live=1
+    fi
+    if ((is_new_live == 1)); then
+        python3 "$SCRIPT_DIR/release_manifest.py" prepare-launch \
+            --output "$launch_spec" \
+            --source-root "$ROOT_DIR" \
+            --script-dir "$SCRIPT_DIR" \
+            --version "$version" \
+            --workflow "$workflow_name" \
+            --channel "$channel" \
+            --draft-mode "$draft_mode" \
+            --build-number "$build_number" \
+            --force-clean "$force_clean" \
+            --attempt-id "$attempt_id" \
+            --workflow-file "$workflow_file" \
+            --asc-version "$asc_version" \
+            --repository "${RELEASE_REPOSITORY:-tisfeng/Easydict}" \
+            --remote "${RELEASE_REMOTE:-origin}" \
+            --dev-branch "${RELEASE_DEV_BRANCH:-dev}" \
+            --main-branch "${RELEASE_MAIN_BRANCH:-main}" \
+            || fail "failed to prepare immutable launch manifest for $version"
+    fi
+
     # Keep stdout as a file for machine-readable asc JSON while teeing only
-    # human-readable stderr to the terminal and its durable log. A named pipe
-    # is used instead of /dev/fd process substitution for macOS/sandbox parity.
-    tee "$live_tmp" <"$live_pipe" >&2 &
+    # human-readable stderr to the terminal and its durable log. Close coordinator
+    # lock FDs in the background tee subshell without redirecting stderr itself.
+    (
+        { exec 6>&-; } 2>/dev/null || true
+        { exec 8>&-; } 2>/dev/null || true
+        exec tee "$live_tmp" <"$live_pipe" >&2
+    ) &
     tee_pid=$!
     set +e
-    "$@" >"$result_tmp" 2>"$live_pipe"
+    if ((is_new_live == 1)); then
+        python3 "$SCRIPT_DIR/release_lock.py" run-isolated \
+            --launch-spec "$launch_spec" \
+            --progress-file "$progress_tmp" \
+            --result-file "$result_tmp" \
+            -- "${asc_cmd[@]}" \
+            >"$result_tmp" 2>"$live_pipe"
+    else
+        python3 "$SCRIPT_DIR/release_lock.py" run-isolated -- "${asc_cmd[@]}" \
+            >"$result_tmp" 2>"$live_pipe"
+    fi
     exit_code=$?
     set -e
     wait "$tee_pid" || true
 
-    if [[ -s "$result_tmp" ]]; then
-        run_id="$(python3 - "$result_tmp" <<'PY'
-import json
-import sys
+    run_id="$(python3 "$SCRIPT_DIR/release_manifest.py" extract-run-id \
+        --result "$result_tmp" --progress "$progress_tmp" 2>/dev/null || true)"
 
-try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        result = json.load(handle)
-except (OSError, json.JSONDecodeError):
-    raise SystemExit(0)
-print(result.get("run_id", ""))
-PY
-)"
+    if [[ -n "$run_id" ]] && ((is_new_live == 1)); then
+        python3 "$SCRIPT_DIR/release_manifest.py" bind-launch \
+            --launch-spec "$launch_spec" \
+            --run-id "$run_id" \
+            || fail "failed to bind immutable release launch manifest for $run_id"
     fi
 
     if [[ -n "$run_id" ]]; then
@@ -304,10 +518,16 @@ PY
     log_file="$log_dir/workflow-$safe_run_id.log"
     mv "$result_tmp" "$result_file"
     mv "$live_tmp" "$log_file"
-    rm -f "$live_pipe"
+    rm -f "$live_pipe" "$progress_tmp" "$launch_spec"
     rmdir "$work_dir"
 
     format_result "$result_file" "$log_file" "$version"
+    if [[ "$exit_code" != 0 && "$dry_run" == 0 ]]; then
+        if [[ -n "$run_id" ]]; then
+            printf '[%s] [INFO] [workflow] 若需查看断点或恢复，可执行: release-easydict.sh resume %s\n' \
+                "$(date '+%Y-%m-%d %H:%M:%S')" "$run_id" >&2
+        fi
+    fi
     if [[ "$exit_code" == 0 && "$dry_run" == 0 && \
         ( "$workflow_name" == publish || "$workflow_name" == release ) ]]; then
         [[ -n "$run_id" ]] || fail "successful ASC publication has no run ID"
@@ -329,7 +549,8 @@ main() {
             ;;
         resume)
             local run_id="${2:-}"
-            local resume_version
+            local resume_info resume_workflow resume_attempt resume_version resume_channel resume_draft_mode completed_ok run_status
+            local asc_ver
             require_value resume "$run_id"
             [[ $# -eq 2 ]] || fail "resume accepts only a run ID"
 
@@ -344,7 +565,42 @@ main() {
 
             [[ "$run_id" =~ ^[[:alnum:]][[:alnum:]_.-]*$ ]] \
                 || fail "invalid run ID: $run_id"
+
+            cd "$ROOT_DIR"
+            asc_ver="$(detect_asc_version)"
+
+            # Resolve version from receipt or run file so coordinator lock is acquired first.
+            local run_file="$WORKFLOW_RUNS_DIR/$run_id.json"
+            local receipt_file="$WORKFLOW_RUNTIME_DIR/completion/$run_id.json"
+            resume_version="$(python3 - "$run_file" "$receipt_file" <<'PY'
+import json, sys
+from pathlib import Path
+for raw in sys.argv[1:]:
+    p = Path(raw)
+    if p.is_file():
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        v = d.get("params", {}).get("VERSION") or d.get("version") or ""
+        if v:
+            print(v)
+            raise SystemExit(0)
+raise SystemExit(1)
+PY
+)" || fail "cannot determine version for run: $run_id"
+
+            local need_global=0
             if [[ "$workflow_name" == publish || "$workflow_name" == release ]]; then
+                need_global=1
+            fi
+            acquire_entrypoint_locks "$resume_version" "resume" "$need_global"
+
+            if [[ "$workflow_name" == publish || "$workflow_name" == release ]]; then
+                python3 "$SCRIPT_DIR/release_manifest.py" recover-launch \
+                    --source-root "$ROOT_DIR" \
+                    --run-id "$run_id" >/dev/null \
+                    || fail "failed to recover launch manifest for $run_id"
                 local completion_status=0
                 finish_publication "$run_id" || completion_status=$?
                 if [[ "$completion_status" != 3 ]]; then
@@ -352,20 +608,36 @@ main() {
                 fi
             fi
 
-            resume_version="$(resolve_resume_version "$run_id")" \
-                || fail "cannot determine version from run file: $run_id"
+            resume_info="$(python3 "$SCRIPT_DIR/release_manifest.py" verify-resume \
+                --source-root "$ROOT_DIR" \
+                --script-dir "$SCRIPT_DIR" \
+                --run-id "$run_id" \
+                --asc-version "$asc_ver" \
+                --repository "${RELEASE_REPOSITORY:-tisfeng/Easydict}" \
+                --remote "${RELEASE_REMOTE:-origin}" \
+                --dev-branch "${RELEASE_DEV_BRANCH:-dev}" \
+                --main-branch "${RELEASE_MAIN_BRANCH:-main}")" \
+                || fail "resume precheck failed for $run_id"
+            IFS='|' read -r resume_attempt resume_version resume_channel resume_draft_mode completed_ok run_status resume_workflow <<<"$resume_info"
 
-            cd "$ROOT_DIR"
             configure_release_auth
-            prepare_workflow_runtime
-            asc workflow validate --file "$WORKFLOW_PATH" >/dev/null
+            asc workflow validate --file "$resume_workflow" >/dev/null
             export RELEASE_RUN_MODE=resume
-            run_workflow "$resume_version" "$workflow_name" 0 asc workflow run \
-                --pretty \
-                --file "$WORKFLOW_PATH" \
-                "$workflow_name" \
-                --resume "$run_id"
-            return $?
+            if [[ -n "$resume_attempt" ]]; then
+                export RELEASE_ATTEMPT_ID="$resume_attempt"
+            fi
+
+            local rc=0
+            run_workflow "$resume_version" "$workflow_name" 0 \
+                "$resume_workflow" "$resume_channel" "$resume_draft_mode" \
+                "$resume_attempt" "$asc_ver" "" "0" \
+                asc workflow run --pretty --file "$resume_workflow" \
+                "$workflow_name" --resume "$run_id" || rc=$?
+            if [[ "$rc" != 0 && "$completed_ok" == 0 ]]; then
+                printf 'error: run %s had 0 completed steps (status=%s); start a fresh %s run if asc reports it non-resumable\n' \
+                    "$run_id" "${run_status:-unknown}" "$workflow_name" >&2
+            fi
+            return "$rc"
             ;;
         sync-notes)
             local sync_version="${2:-}"
@@ -453,20 +725,53 @@ main() {
             || fail "--replace-draft chooses the next build number automatically"
     fi
     if [[ -n "$build_number" ]]; then
+        [[ "$action" == prepare || "$action" == draft || "$action" == release ]] \
+            || fail "--build-number is supported only with prepare, draft, or release"
         [[ "$build_number" =~ ^[0-9]+$ ]] \
             || fail "build number must be a positive integer"
         ((10#$build_number > 0)) \
             || fail "build number must be greater than zero"
     fi
+
     cd "$ROOT_DIR"
     configure_release_auth
-    prepare_workflow_runtime
-    asc workflow validate --file "$WORKFLOW_PATH" >/dev/null
+
+    local workflow_file asc_ver attempt_id=""
+    local need_global=0
+    if [[ "$action" == publish || "$action" == release ]]; then
+        need_global=1
+    fi
+
+    if ((dry_run == 0)); then
+        acquire_entrypoint_locks "$version" "$action" "$need_global"
+    fi
+
+    if [[ "$action" == draft && "$draft_mode" == normal && "$dry_run" == 0 ]]; then
+        if verify_reusable_draft "$version" "$channel" "$build_number" "$force_clean"; then
+            return 0
+        fi
+    fi
+
+    if ((dry_run == 0)); then
+        local attempt_mode="fresh"
+        if [[ "$action" == publish ]]; then
+            attempt_mode="reuse"
+        fi
+        attempt_id="$(python3 "$SCRIPT_DIR/release_manifest.py" ensure-attempt \
+            --version-dir "$ROOT_DIR/.tmp/release/$version" \
+            --mode "$attempt_mode")" \
+            || fail "failed to record release attempt identity"
+        export RELEASE_ATTEMPT_ID="$attempt_id"
+    fi
+
+    asc_ver="$(detect_asc_version)"
+    workflow_file="$(prepare_workflow_runtime "$version")"
+    asc workflow validate --file "$workflow_file" >/dev/null
 
     local -a command=(
         asc workflow run
         --pretty
-        --file "$WORKFLOW_PATH"
+        --file "$workflow_file"
     )
     if ((dry_run == 1)); then
         command+=(--dry-run)
@@ -481,7 +786,10 @@ main() {
     )
 
     export RELEASE_RUN_MODE=new
-    run_workflow "$version" "$action" "$dry_run" "${command[@]}"
+    run_workflow "$version" "$action" "$dry_run" \
+        "$workflow_file" "$channel" "$draft_mode" "$attempt_id" "$asc_ver" \
+        "$build_number" "$force_clean" \
+        "${command[@]}"
 }
 
 main "$@"

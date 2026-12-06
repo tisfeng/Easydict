@@ -110,18 +110,54 @@ class ReleasePerformanceTests(unittest.TestCase):
             self.assertEqual(payload["events"][-1]["status"], "ok")
 
     def test_build_lock_rejects_second_owner(self) -> None:
+        import time
+
         with tempfile.TemporaryDirectory() as directory:
             env, repository = self.make_environment(Path(directory))
-            lock_dir = repository / ".tmp/release/cache/build.lock"
-            lock_dir.mkdir(parents=True)
-            (lock_dir / "owner").write_text("pid=123\nversion=other\n", encoding="utf-8")
-            result = self.invoke(
+            locks_dir = repository / ".tmp/release/locks"
+            locks_dir.mkdir(parents=True)
+            ready_file = repository / "lock-held.flag"
+            holder = subprocess.Popen(
+                [
+                    "/bin/bash",
+                    "-c",
+                    'set -euo pipefail; source "$1"; ensure_release_layout; '
+                    'acquire_release_build_lock; touch "$2"; cat',
+                    "bash",
+                    str(COMMON),
+                    str(ready_file),
+                ],
+                cwd=repository,
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                for _ in range(50):
+                    if ready_file.exists():
+                        break
+                    time.sleep(0.05)
+                self.assertTrue(ready_file.exists())
+                result = self.invoke(
+                    "ensure_release_layout; acquire_release_build_lock",
+                    cwd=repository,
+                    env=env,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("release build cache is locked", result.stderr)
+            finally:
+                if holder.stdin is not None:
+                    holder.stdin.close()
+                holder.wait(timeout=5)
+            self.assertEqual(holder.returncode, 0)
+            reacquired = self.invoke(
                 "ensure_release_layout; acquire_release_build_lock",
                 cwd=repository,
                 env=env,
             )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("release build cache is locked", result.stderr)
+            self.assertEqual(reacquired.returncode, 0, reacquired.stderr)
 
     def test_read_project_version_and_build_makes_single_asc_json_call(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -410,6 +446,13 @@ class ReleasePerformanceTests(unittest.TestCase):
                 "for idx, arg in enumerate(sys.argv):\n"
                 "    if arg == '--archive-path':\n"
                 "        pathlib.Path(sys.argv[idx + 1]).mkdir(parents=True, exist_ok=True)\n"
+                "    if arg == '--xcodebuild-flag=-derivedDataPath':\n"
+                "        dd = pathlib.Path(sys.argv[idx + 1].removeprefix('--xcodebuild-flag='))\n"
+                "        sp_bin = dd / 'SourcePackages/artifacts/sparkle/Sparkle/bin'\n"
+                "        sp_bin.mkdir(parents=True, exist_ok=True)\n"
+                "        gen = sp_bin / 'generate_appcast'\n"
+                "        gen.write_text('#!/bin/sh\\nexit 0\\n', encoding='utf-8')\n"
+                "        gen.chmod(0o755)\n"
                 "sys.exit(0)\n",
                 encoding="utf-8",
             )
@@ -504,7 +547,7 @@ class ReleasePerformanceTests(unittest.TestCase):
             # Real /bin/bash (macOS 3.2) runtime execution of empty transition_args in release-appcast.sh and release-verify.sh.
             stub_scripts = tmp / ".agents/skills/release-easydict/scripts"
             stub_scripts.mkdir(parents=True)
-            for name in ("release-common.sh", "release-auth.sh", "release-appcast.sh", "release-verify.sh"):
+            for name in ("release-common.sh", "release-auth.sh", "release-appcast.sh", "release-verify.sh", "release_lock.py"):
                 shutil.copy2(COMMON.with_name(name), stub_scripts / name)
             (tmp / ".agents/skills/git-commit/scripts").mkdir(parents=True)
             shutil.copy2(
@@ -523,11 +566,15 @@ class ReleasePerformanceTests(unittest.TestCase):
             artifacts_dir.mkdir(parents=True)
             notes_path.parent.mkdir(parents=True)
             notes_path.write_text("## What's Changed\n", encoding="utf-8")
+            (repository / "appcast.xml").write_text("<rss/>\n", encoding="utf-8")
+            run(["git", "add", "appcast.xml"], cwd=repository)
+            run(["git", "commit", "-m", "add base appcast"], cwd=repository)
+            base_version_commit = run(["git", "rev-parse", "HEAD"], cwd=repository).stdout.strip()
             (worktree / "appcast.xml").write_text("<rss/>\n", encoding="utf-8")
             (appcast_dir / "appcast.xml").write_text("<rss/>\n", encoding="utf-8")
             (artifacts_dir / "Easydict.zip").write_bytes(b"zip")
             (state / "release.env").write_text(
-                f"RELEASE_SAVED_VERSION={self.version}\nRELEASE_SAVED_BUILD=99\nRELEASE_SAVED_CHANNEL=beta\nRELEASE_VERSION_COMMIT=1111111111111111111111111111111111111111\n",
+                f"RELEASE_SAVED_VERSION={self.version}\nRELEASE_SAVED_BUILD=99\nRELEASE_SAVED_CHANNEL=beta\nRELEASE_VERSION_COMMIT={base_version_commit}\n",
                 encoding="utf-8",
             )
             stub_py = stub_scripts / "release-appcast.py"

@@ -37,6 +37,7 @@ def issue_payload(
     if marker:
         comments.append(
             {
+                "id": 1000 + number,
                 "author": "tisfeng",
                 "body": release_issues.marker_for("2.22.0"),
                 "created_at": "2026-08-23T01:00:00Z",
@@ -48,7 +49,7 @@ def issue_payload(
         "title": f"Issue {number}",
         "body": "Expected release behavior",
         "state": state,
-        "state_reason": None,
+        "state_reason": "completed" if state == "closed" else None,
         "url": f"https://github.com/tisfeng/Easydict/issues/{number}",
         "created_at": "2026-07-01T00:00:00Z",
         "updated_at": "2026-08-23T00:00:00Z",
@@ -60,10 +61,12 @@ def issue_payload(
 
 def release_payload() -> dict[str, object]:
     return {
+        "database_id": 9001,
         "tag_name": "2.22.0",
         "url": "https://github.com/tisfeng/Easydict/releases/tag/2.22.0",
         "name": "2.22.0 release",
         "channel": "beta",
+        "body_sha256": "deadbeef" * 8,
     }
 
 
@@ -74,6 +77,11 @@ class ReleaseIssueFollowupTests(unittest.TestCase):
             "repository": "tisfeng/Easydict",
             "version": "2.22.0",
             "generated_at": "2026-08-23T00:00:00Z",
+            "provenance": {
+                "release_id": 9001,
+                "initial_channel": "beta",
+                "body_sha256": "deadbeef" * 8,
+            },
             "prs": [
                 {
                     "number": 1212,
@@ -517,8 +525,40 @@ Regression context: #1300
                 execute=True,
             )
 
+            with self.assertRaisesRegex(
+                release_issues.ReleaseIssueError,
+                "--release-json cannot be used with apply --execute",
+            ):
+                release_issues.apply_command(args)
+
+            args.release_json = None
+            issue_reads = [
+                issue_payload(1201, "open", marker=True),
+                issue_payload(1201, "open", marker=True),
+                issue_payload(1201, "closed", marker=True),
+                issue_payload(1201, "closed", marker=True),
+            ]
             with (
-                patch.object(release_issues, "fetch_issue", return_value=issue),
+                patch.object(
+                    release_issues,
+                    "resolve_authenticated_actor",
+                    return_value="tisfeng",
+                ),
+                patch.object(
+                    release_issues,
+                    "load_published_release",
+                    return_value=release_payload(),
+                ),
+                patch.object(
+                    release_issues,
+                    "fetch_issue",
+                    side_effect=lambda _repo, _num: issue_reads.pop(0),
+                ),
+                patch.object(
+                    release_issues,
+                    "fetch_issue_events",
+                    return_value=[],
+                ),
                 patch.object(
                     release_issues,
                     "run_command",
@@ -536,6 +576,10 @@ Regression context: #1300
             self.assertEqual(
                 result_plan["items"][0]["result"]["comment"],
                 "already_present",
+            )
+            self.assertEqual(
+                result_plan["items"][0]["result"]["final_state"],
+                "closed",
             )
 
     def test_beta_comments_include_update_setting_in_both_languages(self) -> None:

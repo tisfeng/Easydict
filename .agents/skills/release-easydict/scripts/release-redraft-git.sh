@@ -82,7 +82,7 @@ archive_replacement_state() {
 
     for generated_path in \
         state Easydict.xcarchive derived-data export artifacts appcast \
-        Easydict-notarization.zip verify; do
+        Easydict-notarization.zip verify tools; do
         if [[ -e "$RELEASE_DIR/$generated_path" ]]; then
             [[ ! -e "$RELEASE_REPLACEMENT_BACKUP_DIR/$generated_path" ]] \
                 || release_fail "replacement backup already contains $generated_path"
