@@ -12,6 +12,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import time
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -387,13 +388,24 @@ def _valid_open_numbers(db):
     return valid
 
 
-def sync_numbers(db, numbers):
+def sync_numbers(db, numbers, kinds=None):
     unique = list(dict.fromkeys(_parse_positive_number(n) for n in numbers))
     opened = set(_valid_open_numbers(db))
     changed = []
     gone = []
     for number in unique:
-        item, is_gone = _fetch_for_sync_number(db, number)
+        if kinds and not get(db, number):
+            try:
+                item = next(fetch(kinds[number], number))
+            except ApiError as err:
+                if not _is_not_found(err, ["repository", kinds[number]]):
+                    raise
+                # A notification can outlive an issue deleted before its first sync.
+                gone.append(number)
+                continue
+            is_gone = False
+        else:
+            item, is_gone = _fetch_for_sync_number(db, number)
         if is_gone:
             gone.append(number)
         if _record_item(db, number, item, fetched=True):
@@ -495,6 +507,75 @@ def _evidence_current(db, number, item, evidence):
     return True
 
 
+def description(item):
+    """Extract the first substantive paragraph, skipping GitHub form boilerplate."""
+    body = re.sub(r"<!--.*?-->", "", item.get("body") or "", flags=re.S)
+    heading = re.search(
+        r"^#{1,6} +(?:问题描述|功能描述|Problem description|Feature description|变更内容|Summary|What changed).*$",
+        body, re.I | re.M,
+    )
+    if heading:
+        body = body[heading.end():]
+    for paragraph in re.split(r"\n\s*\n", body):
+        lines = [line.strip() for line in paragraph.splitlines()
+                 if not re.match(r"\s*(?:#+ |[-*] \[[ xX]\]|<img|!\[|_No response_)", line)]
+        excerpt = " ".join(lines).strip()
+        if excerpt:
+            return excerpt[:240]
+    return item["title"]
+
+
+def search(db, term):
+    term = term.strip().casefold()
+    number = re.fullmatch(r"#?([1-9][0-9]*)", term)
+    numbers = [int(number[1])] if number else reversed(_valid_open_numbers(db))
+    rows = []
+    for num in numbers:
+        item = get(db, num)
+        if not item:
+            continue
+        if term and not number:
+            fields = [item["title"], item.get("body") or ""]
+            fields.extend(c["body"] for c in item["comments"] if not _is_noise_bot_comment(c))
+            if not any(term in field.casefold() for field in fields):
+                continue
+        rows.append(dict(number=num, kind=item["kind"], state=item["state"], title=item["title"],
+                         description=description(item), url=item["url"], synced_at=get(db, f"syncedAt{num}")))
+    return rows
+
+
+def mail_window(db):
+    now = int(time.time())
+    # Overlap for delayed indexing and resume after downtime.
+    after = get(db, "mailThrough", now - 7 * 86400) - 86400
+    return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{after}')
+
+
+def sync_mail(db, messages, through):
+    """Consume a complete Gmail search. Only creation subjects select GitHub numbers."""
+    if not isinstance(messages, list) or not 0 < through <= int(time.time()):
+        raise ValueError("Expected a message array and a valid mail-window timestamp")
+    kinds = {}
+    for message in messages:
+        sender = message["from_"].strip()
+        if not re.search(r"(?:^|[\s<])notifications@github\.com>?$", sender, re.I):
+            continue
+        match = re.fullmatch(rf"\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)",
+                             message["subject"].strip(), re.I | re.S)
+        if not match:
+            continue
+        number = int(match[2])
+        if not get(db, f"mailCreated{number}"):
+            kinds[number] = "issue" if match[1].lower() == "issue" else "pullRequest"
+    gone = []
+    if kinds:
+        gone = sync_numbers(db, kinds, kinds=kinds)["gone"]
+        for number in kinds:
+            put(db, f"mailCreated{number}", True)
+    put(db, "mailThrough", max(through, get(db, "mailThrough", 0)))
+    return dict(refreshed=sorted(kinds.keys() - set(gone)), gone=gone, through=get(db, "mailThrough"))
+
+
 def summary(db, number):
     number = _parse_positive_number(number)
     item = get(db, number)
@@ -516,6 +597,7 @@ def summary(db, number):
     return dict(
         number=number,
         title=item["title"],
+        description=description(item),
         kind=item["kind"],
         state=item.get("state"),
         created=item["createdAt"],
@@ -1020,6 +1102,12 @@ def _show_item(db, number):
 
 def run(db, args):
     command = args.command
+    if command == "search":
+        return search(db, args.term)
+    if command == "mail-window":
+        return mail_window(db)
+    if command == "mail-sync":
+        return sync_mail(db, json.load(sys.stdin), args.through)
     if command == "sync":
         if args.numbers:
             return sync_numbers(db, args.numbers)
@@ -1076,6 +1164,10 @@ def run(db, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("search", help="Search local snapshots").add_argument("term", nargs="?", default="")
+    commands.add_parser("mail-window", help="Get the Gmail search and checkpoint")
+    commands.add_parser("mail-sync", help="Consume Gmail creation notifications").add_argument(
+        "--through", type=int, required=True)
     for name in ("chat", "group", "decide", "evidence", "preview"):
         commands.add_parser(name)
     sync_parser = commands.add_parser("sync")

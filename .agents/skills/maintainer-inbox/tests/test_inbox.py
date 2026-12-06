@@ -62,6 +62,33 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.db.close()
         self.tmpdir.cleanup()
 
+    def test_search_reads_old_snapshots_without_network(self):
+        item = make_item(1)
+        item["body"] = "### 请先确认\n- [x] README\n\n### 问题描述\n\nOCR 乱码"
+        self.seed(item, make_item(2, state="CLOSED"))
+        with patch.object(inbox, "api", side_effect=AssertionError):
+            self.assertEqual(inbox.search(self.db, "ocr")[0]["description"], "OCR 乱码")
+            self.assertEqual(len(inbox.search(self.db, "")), 1)
+            self.assertEqual(inbox.search(self.db, "#2")[0]["state"], "CLOSED")
+
+    def test_mail_only_syncs_new_creation_subjects_and_retries_failed_batch(self):
+        issue = dict(from_="alice notifications@github.com", subject="[tisfeng/Easydict] test (Issue #1)")
+        pr = dict(from_="bob <notifications@github.com>", subject="[tisfeng/Easydict] test (PR #2)")
+        messages = [issue, issue, pr, dict(issue, subject="Re: [tisfeng/Easydict] reply (Issue #3)"),
+                    dict(pr, subject="[other/Easydict] test (PR #4)"),
+                    dict(issue, from_="other@example.com", subject="[tisfeng/Easydict] test (Issue #5)")]
+        through = inbox.mail_window(self.db)["through"]
+        with patch.object(inbox, "fetch", side_effect=[iter([make_item(1)]), inbox.ApiError("offline")]):
+            with self.assertRaises(inbox.ApiError), self.db:
+                inbox.sync_mail(self.db, messages, through)
+        self.assertIsNone(inbox.get(self.db, 1))
+        self.assertIsNone(inbox.get(self.db, "mailThrough"))
+        with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([dict(make_item(n), kind=k)])) as fetch:
+            self.assertEqual(inbox.sync_mail(self.db, messages, through)["refreshed"], [1, 2])
+            self.assertEqual(inbox.sync_mail(self.db, messages, through)["refreshed"], [])
+            self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(inbox.get(self.db, 2)["kind"], "pullRequest")
+
     def seed(self, *items):
         opened = []
         for item in items:
