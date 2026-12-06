@@ -75,6 +75,7 @@ validate_environment() {
 
     require_release_version
     validate_release_cas_setting
+    validate_release_derived_data_keep_count
     for command_name in \
         asc cmp codesign create-dmg curl ditto gh git hdiutil plutil python3 \
         security shasum spctl stat xcodebuild xmllint xcrun; do

@@ -162,8 +162,8 @@ chmod 600 "$release_auth_dir/asc-config.json"
 )
 ```
 
-同一个 profile 用于 `asc xcode version view/edit`、`asc xcode archive` 和
-`asc notarization submit --file ... --wait`。认证通过只表示 API 可用；证书、Team ID 和
+同一个 profile 用于 `asc xcode version view/edit`、`asc xcode archive` 以及
+`asc notarization submit --output json` / `status` / `list` / `log`。认证通过只表示 API 可用；证书、Team ID 和
 Sparkle key 仍由 preflight 独立验证。
 
 ### Developer ID 与 Team ID
@@ -214,9 +214,19 @@ Sparkle 的 Ed25519 密钥用于生成更新 ZIP 在 appcast 里的签名。从�
 
 ### 公证上传与 Sentry 符号
 
-App 和 DMG 公证依次执行。ASC 的 S3 上传默认对 `notary-submissions-prod.s3.us-west-2.amazonaws.com`
+App 和 DMG 公证采用“提交与轮询分离”的状态机：每次先绑定当前 attempt 与源制品身份检查
+`state/notarization-<kind>.json`，仅在首次上传或制品变化时创建 `.tmp/release/<version>/notary/`
+下的唯一未 staple 制品（`Easydict-<version>-<attempt_id>-<source_hash8>-<nonce>-<kind>.<ext>`）并调用
+`asc notarization submit --output json`，随后循环调用 `asc notarization status --output json`
+（支持自定义退避、单次请求超时、瞬时轮询容错与 S3 断连按列表窗口+时间戳唯一归属恢复，无确认归属时
+不盲目重传）；一旦返回 `Invalid` 或 `Rejected`，立即 fail-fast 并尝试通过 `asc notarization log --fetch`
+拉取诊断日志（若日志缺失，后续同条件检查会自动补抓）。
+DMG 在 `.dmg` 暂存副本完成 staple、签名和票据验证后再原子写入 `artifacts/Easydict.dmg` 并记录
+`final_artifact_sha256`，保留原未 staple 文件以便中途断点恢复或重验不一致时重建。ASC 的 S3 上传默认对
+`notary-submissions-prod.s3.us-west-2.amazonaws.com`
 直连，并保留原进程的代理排除列表。通过 `EASYDICT_NOTARY_DIRECT_HOST` 可指定其他主机，设为空字符串时
-沿用原网络路径。上传超时默认 `15m`，可通过 `ASC_UPLOAD_TIMEOUT` 覆盖。Apple 审核完成的等待时限仍为 `1h`。
+沿用原网络路径。上传超时默认 `15m`，可通过 `ASC_UPLOAD_TIMEOUT` 覆盖；总轮询等待时限默认
+`3600` 秒（可通过 `EASYDICT_NOTARY_TIMEOUT_SECONDS`、`EASYDICT_NOTARY_POLL_INTERVAL` 调整）。
 
 Release 构建阶段的 Sentry 调试符号上传由 Xcode `Upload Debug Symbols to Sentry` Build Phase
 独立执行，不作为 `release-easydict` 工作流阶段。该脚本在非 Release 配置、`EASYDICT_SKIP_SENTRY_UPLOAD=YES`
@@ -339,16 +349,17 @@ Release 远程验证成功后，发布入口继续处理 Issue、PR 通知和归
   （`<version>.lock`、`<version>.stage.lock`、`publish-global.lock`、`build-cache.lock`
   以及 `active-publication.json`）；
 - `.tmp/release/<version>/attempt.env`：当前版本代际的独立 `RELEASE_ATTEMPT_ID`（位于 `state/` 外，替换 Draft 归档旧状态时不丢失）；
-- `.tmp/release/<version>/state/`：版本、正文、构建、Draft、`dev-sync`、`published-release`、Publish 和恢复状态；
+- `.tmp/release/<version>/state/`：版本、正文、构建（含 `cas-metrics.json`）、公证（`notarization-app.json`、`notarization-dmg.json`）、Draft、`dev-sync`、`published-release`、Publish 和恢复状态；
+- `.tmp/release/<version>/notary/`：带唯一 attempt 标识的未 staple 公证上传副本（供断点恢复复用）；
 - `.tmp/release/<version>/tools/sparkle/`：归档阶段从缓存复制的版本隔离 Sparkle CLI 副本；
 - `.tmp/release/<version>/state/publish-git.env`：Publish 的 Git 集成状态；
 - `.tmp/release/<version>/state/issue-followup/`：Issue 候选、决策、计划、汇总和动作状态；
 - `.tmp/release/<version>/logs/workflow-<run-id>.json`：`asc` 机器可读结果；
 - `.tmp/release/<version>/logs/workflow-<run-id>.log`：完整工作流日志；
-- `.tmp/release/<version>/logs/` 中的步骤日志：签名、公证、Gatekeeper、DMG 和导出等高噪声输出；
+- `.tmp/release/<version>/logs/` 中的步骤日志：签名、公证诊断 JSON、Archive（按 `archive-<mode>` 独立分档）、Gatekeeper、DMG 和导出等高噪声输出；
 - `.tmp/release/asc/runs/`：`asc` 原始运行状态；
-- `.tmp/release/asc/manifests/` 与 `asc/asc-workflow-<version>-*.json`：每次启动的不可变工作流与工具链指纹清单（供 `resume` 校验防漂移）；
-- `.tmp/release/asc/completion/`：保留审计细节与清理结果的完成记录；
+- `.tmp/release/asc/manifests/` 与 `asc/asc-workflow-<version>-*.json`：每次启动的不可变工作流与工具链指纹清单（供 `resume` 校验防漂移；升级发布脚本会使此前尚未完成的旧 run 在 `resume` 时被 `tooling_sha256` 安全拦截）；
+- `.tmp/release/asc/completion/`：保留审计细节、`build_metrics` 与清理结果的完成记录；
 - `.tmp/release/cache/worktree`：只用于本地 Archive 的长期构建 worktree。
 
 终端只展示人类可读进度、摘要和错误。高噪声命令失败时会给出日志路径和末尾内容。成功发布
@@ -360,13 +371,22 @@ Release 远程验证成功后，发布入口继续处理 Issue、PR 通知和归
 已验真发布的清理）。完成记录保留在 `.tmp/release/asc/completion/`，跨版本缓存保留在
 `.tmp/release/cache/`。
 
-长期构建 worktree 使用带 fingerprint 的 Release DerivedData。兼容缓存会被复用；增量
+长期构建 worktree 使用 `schema=2` 的紧凑 Release DerivedData fingerprint（共享有效 Archive
+参数、Xcode/SDK 与 SDK build 版本、归一化 `project.pbxproj`、`Package.resolved`、workspace/scheme、
+`Easydict.xcconfig`、全部 Pods Release 目标配置与脚本及 `#include` 树；不再因修订发布编排脚本而冷清缓存），
+且禁止外部 `XCODE_XCCONFIG_FILE` / `TOOLCHAINS` 覆盖并要求 Pods 在用时 `Podfile.lock` 与 `Pods/Manifest.lock`
+同时存在且一致。兼容缓存会被复用；增量
 Archive 失败时，只清理当前 fingerprint 并自动回退一次 clean Archive。两条路径均在缺少
-`SourcePackages` 时先从锁定版本匹配的 Debug、IDE 或已有 Release 缓存预热，再交由 Xcode 解析依赖。
+`SourcePackages` 时先从锁定版本匹配的 Debug、IDE 或已有 Release 缓存预热，再于预热后按
+`.last-used` 执行有界 LRU 清理（默认保留含当前指纹共 `3` 份，可用
+`EASYDICT_RELEASE_DERIVED_DATA_KEEP_COUNT` 调整）。
 
 Release 默认启用 CAS，缓存位于长期发布缓存下的 `CompilationCache.noindex`，上限 `16G`。
-使用 `EASYDICT_RELEASE_ENABLE_CAS=0` 可关闭。缓存开关区分 DerivedData fingerprint，归档日志记录
-`CompilationCacheMetrics`。编译保留实际源码路径，供 Xcode 归档阶段的 Sentry 符号上传读取源码上下文。
+使用 `EASYDICT_RELEASE_ENABLE_CAS=0` 可关闭。缓存开关区分 DerivedData fingerprint，归档日志按单次
+调用 `archive_invocation_id` 独立留档并解析 `CompilationCacheMetrics` 写入 `state/cas-metrics.json`
+（区分 `parsed`、`zero_tasks`、`missing`、`unparseable`、`disabled` 状态，并在收尾核验通过后归档到完成记录的
+`build_metrics`，不开启诊断备注）；单次 Archive 的命中率反映当次整体可缓存任务命中情况，若需量化跨指纹与同指纹收益差，
+需在全新 DerivedData 下与空 CAS 做独立对照。编译保留实际源码路径，供 Xcode 归档阶段的 Sentry 符号上传读取源码上下文。
 
 ## 完整 workflow 检查点
 
@@ -403,13 +423,18 @@ Release 默认启用 CAS，缓存位于长期发布缓存下的 `CompilationCach
 - `scripts/asc-workflow.json`：工作流图和检查点。
 - `scripts/release-easydict.sh`：稳定命令行入口。
 - `scripts/release-auth.sh`：仅由其他脚本 `source` 的库，负责 ASC 文件认证、Sparkle 签名文件选择及凭据校验。
-- `scripts/release-common.sh`：路径、发布配置和共享安全辅助函数。
+- `scripts/release-common.sh`：路径、发布配置、共享 Archive 参数和共享安全辅助函数。
+- `scripts/release_common.py`：Python 脚本共用的原子写、时间戳、SHA-256、env/JSON 读写与 appcast XML 内存序列化。
+- `scripts/release_lock.py`：基于内核 `flock` 的版本、阶段、缓存与全局发布互斥锁。
+- `scripts/release_manifest.py`：不可变启动 manifest、attempt 绑定与 `resume` 校验。
+- `scripts/release_build_cache.py`：`schema=2` 编译缓存指纹计算、DerivedData LRU 清理与 CAS 指标解析。
+- `scripts/release_notarize.py`：Apple 公证 submit/status 轮询状态机、S3 断连恢复与诊断日志拉取。
 - `scripts/release-preflight.sh`：环境（含 Git remote fetch/push URL 与 OpenSSL `-rawin`）、凭据和发布状态检查。
 - `scripts/release-branch-sync.sh`：发布源 worktree、Draft 临时分支和 Tag 同步。
 - `scripts/release-publish-git.sh`：Publish 合并预检、本地 `dev` 更新、lease 推送和清理。
 - `scripts/release-redraft.sh` / `scripts/release-redraft-git.sh`：同版本 Draft 的安全替换。
-- `scripts/release-build.sh`：版本更新、归档、导出和 build cache 管理。
-- `scripts/release-package.sh`：公证、ZIP、DMG 和校验和。
+- `scripts/release-build.sh`：版本更新、归档、导出、Sparkle 工具暂存和 build cache 管理。
+- `scripts/release-package.sh`：公证编排、ZIP、DMG 和原子校验和。
 - `scripts/release-appcast.sh` / `scripts/release-appcast.py`：Sparkle 生成、Ed25519 真实密码学验签与系统最低版本核验。
 - `scripts/release_notes.py`：changelog 校验、快照、确定性渲染和正文比对。
 - `scripts/release-notes-sync.py`：预览或同步已发布正文、`main`/`dev` appcast 和本地分支。

@@ -182,6 +182,12 @@ Release 正文 `PATCH`（通过 Release ID 执行且在写前、写后立即按 
 - 源码同步 `dev-sync` 冲突时保留确定性 worktree `.tmp/release/<version>/dev-sync` 与
   `state/dev-sync.env`；在其中解决并提交冲突后直接执行 `release-easydict.sh resume <run-id>`
   即可继续（验证两端基线与最新远端历史后才推进）。
+- 公证提交或轮询中断（或 `Invalid`/`Rejected`）时，先通过 `state/notarization-<kind>.json` 与
+  `.tmp/release/<version>/notary/` 内按 attempt、源身份与随机 nonce 命名的未 staple 制品校验路径、
+  归属与 SHA-256，并在仅能确认单一远端提交或既有 `submission_id` 时继续轮询，禁止覆盖原上传包或
+  在结果未知时盲目重传；若先前公证已被 Apple 拒绝，保留原终态（缺失日志时自动按原 ID 补抓）并停止；
+  DMG 复用 `Accepted` 结果时亦须核验 `final_artifact_sha256`，否则从已验摘要的未 staple 原件重新
+  staple 并替换。工具链升级改变 `tooling_sha256` 后，历史未完成 run 在 `resume` 时会被拒绝，升级前应先完结在途运行。
 - Publish merge 冲突、本地 `dev` checkout 不干净或 lease 竞态失败时，保留集成 worktree
   和 `state/publish-git.env`；解决根因后使用原 asc run ID 恢复（仅当工具链/workflow/attempt
   清单一致时允许继续）。

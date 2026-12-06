@@ -26,6 +26,7 @@ RELEASE_BUILD_OVERRIDE="${BUILD_NUMBER:-}"
 RELEASE_DRAFT_MODE="${DRAFT_MODE:-normal}"
 RELEASE_FORCE_CLEAN="${FORCE_CLEAN:-0}"
 RELEASE_ENABLE_CAS="${EASYDICT_RELEASE_ENABLE_CAS:-1}"
+RELEASE_DERIVED_DATA_KEEP_COUNT="${EASYDICT_RELEASE_DERIVED_DATA_KEEP_COUNT:-3}"
 RELEASE_PUBLIC_VERIFY_ATTEMPTS="${PUBLIC_VERIFY_ATTEMPTS:-6}"
 RELEASE_PUBLIC_VERIFY_INTERVAL="${PUBLIC_VERIFY_INTERVAL:-5}"
 RELEASE_PUBLIC_VERIFY_TIMEOUT="${PUBLIC_VERIFY_TIMEOUT:-30}"
@@ -53,6 +54,7 @@ if [[ -n "$RELEASE_VERSION" ]]; then
     RELEASE_ATTEMPT_METADATA_PATH="$RELEASE_DIR/attempt.env"
     RELEASE_METADATA_PATH="$RELEASE_STATE_DIR/release.env"
     RELEASE_BUILD_METADATA_PATH="$RELEASE_STATE_DIR/build.env"
+    RELEASE_CAS_METRICS_PATH="$RELEASE_STATE_DIR/cas-metrics.json"
     RELEASE_TIMINGS_PATH="$RELEASE_STATE_DIR/timings.json"
     RELEASE_CHANNEL_TRANSITION_PATH="$RELEASE_STATE_DIR/channel-transition.env"
     RELEASE_DRAFT_REFS_PATH="$RELEASE_STATE_DIR/draft-refs.env"
@@ -71,6 +73,7 @@ if [[ -n "$RELEASE_VERSION" ]]; then
     RELEASE_DMG_PATH="$RELEASE_ARTIFACT_DIR/Easydict.dmg"
     RELEASE_CHECKSUM_PATH="$RELEASE_ARTIFACT_DIR/SHA256SUMS.txt"
     RELEASE_NOTARY_ZIP="$RELEASE_DIR/Easydict-notarization.zip"
+    RELEASE_NOTARY_DIR="$RELEASE_DIR/notary"
     RELEASE_APPCAST_DIR="$RELEASE_DIR/appcast"
     RELEASE_APPCAST_PATH="$RELEASE_APPCAST_DIR/appcast.xml"
     RELEASE_VERIFY_DIR="$RELEASE_DIR/verify"
@@ -117,6 +120,7 @@ release_timing_finish() {
     [[ -n "${RELEASE_TIMING_STEP:-}" && -n "${RELEASE_TIMING_START_MS:-}" ]] \
         || return 0
     timing_path="$RELEASE_TIMINGS_PATH"
+    [[ -L "$timing_path" || -L "$(dirname "$timing_path")" ]] && return 0
     step="$RELEASE_TIMING_STEP"
     started_ms="$RELEASE_TIMING_START_MS"
     finished_ms="$(release_now_ms)"
@@ -653,6 +657,7 @@ acquire_release_build_lock() {
 
     lock_root="$(release_resolve_lock_root)" \
         || release_fail "failed to resolve release lock root"
+    release_validate_cache_layout
     mkdir -p "$lock_root" "$RELEASE_BUILD_CACHE_DIR"
     legacy_lock="$RELEASE_BUILD_CACHE_DIR/build.lock"
     if [[ -e "$legacy_lock" ]]; then
@@ -742,49 +747,88 @@ release_check_no_in_progress_git_ops() {
     return 0
 }
 
-release_normalized_project_hash_input() {
-    sed -E \
-        -e 's/(MARKETING_VERSION[[:space:]]*=[[:space:]]*)[0-9.]+;/\1<version>;/g' \
-        -e 's/(CURRENT_PROJECT_VERSION[[:space:]]*=[[:space:]]*)[0-9]+;/\1<build>;/g' \
-        "$RELEASE_BUILD_WORKTREE/$RELEASE_PROJECT_PATH/project.pbxproj"
+release_archive_effective_flags() {
+    printf '%s\n' "DEVELOPMENT_TEAM=$RELEASE_TEAM_ID"
+    printf '%s\n' "CODE_SIGN_STYLE=Manual"
+    printf '%s\n' "CODE_SIGN_IDENTITY=$RELEASE_SIGN_IDENTITY"
+    printf '%s\n' "OTHER_CODE_SIGN_FLAGS=--timestamp"
+    printf '%s\n' "DEPLOYMENT_POSTPROCESSING=YES"
+    printf '%s\n' "ENABLE_DEBUG_DYLIB=NO"
+    printf '%s\n' "EASYDICT_RELEASE_PACKAGING=YES"
+    printf '%s\n' "COMPILER_INDEX_STORE_ENABLE=NO"
+    printf '%s\n' "INDEX_ENABLE_DATA_STORE=NO"
+    if [[ "$RELEASE_ENABLE_CAS" == 1 ]]; then
+        printf '%s\n' "COMPILATION_CACHE_ENABLE_CACHING=YES"
+    else
+        printf '%s\n' "COMPILATION_CACHE_ENABLE_CACHING=NO"
+    fi
 }
 
 calculate_release_build_fingerprint() {
-    local package_resolved="$RELEASE_BUILD_WORKTREE/Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
-    local build_skill_root="$RELEASE_BUILD_WORKTREE/$RELEASE_SKILL_RELATIVE_DIR"
+    local xcode_version sdk_version sdk_build_version flag
+    local -a cmd_args
 
-    require_release_file "$package_resolved"
-    require_release_file "$build_skill_root/scripts/asc-workflow.json"
-    {
-        printf 'schema=1\n'
-        printf 'xcode='; xcodebuild -version
-        printf 'sdk='; xcrun --sdk macosx --show-sdk-version
-        printf 'scheme=%s\n' "$RELEASE_SCHEME"
-        printf 'configuration=Release\n'
-        printf 'target=macOS\n'
-        printf 'team=%s\n' "$RELEASE_TEAM_ID"
-        printf 'identity=%s\n' "$RELEASE_SIGN_IDENTITY"
-        printf 'flags=DEPLOYMENT_POSTPROCESSING=YES ENABLE_DEBUG_DYLIB=NO EASYDICT_RELEASE_PACKAGING=YES\n'
-        printf 'enable-cas=%s\n' "$RELEASE_ENABLE_CAS"
-        printf 'project.pbxproj=\n'
-        release_normalized_project_hash_input
-        printf 'Package.resolved=\n'
-        cat "$package_resolved"
-        printf 'workflow=\n'
-        cat "$build_skill_root/scripts/asc-workflow.json"
-        printf 'build-script=\n'
-        cat "$build_skill_root/scripts/release-build.sh"
-        printf 'common-script=\n'
-        cat "$build_skill_root/scripts/release-common.sh"
-        printf 'export-options=\n'
-        cat "$build_skill_root/assets/export-options.plist"
-    } | shasum -a 256 | awk '{print $1}'
+    xcode_version="$(xcodebuild -version)" \
+        || release_fail "failed to query Xcode version for build fingerprint"
+    sdk_version="$(xcrun --sdk macosx --show-sdk-version)" \
+        || release_fail "failed to query macOS SDK version for build fingerprint"
+    sdk_build_version="$(xcrun --sdk macosx --show-sdk-build-version)" \
+        || release_fail "failed to query macOS SDK build version for build fingerprint"
+
+    cmd_args=(
+        --build-worktree "$RELEASE_BUILD_WORKTREE"
+        --xcode-version "$xcode_version"
+        --sdk-version "$sdk_version"
+        --sdk-build-version "$sdk_build_version"
+        --scheme "$RELEASE_SCHEME"
+        --configuration Release
+        --destination "generic/platform=macOS"
+        --team "$RELEASE_TEAM_ID"
+        --identity "$RELEASE_SIGN_IDENTITY"
+        --enable-cas "$RELEASE_ENABLE_CAS"
+    )
+    while IFS= read -r flag; do
+        [[ -n "$flag" ]] || continue
+        cmd_args+=(--flag "$flag")
+    done <<EOF
+$(release_archive_effective_flags)
+EOF
+
+    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" fingerprint \
+        "${cmd_args[@]}"
+}
+
+release_touch_derived_data_usage() {
+    local target_dir="$1"
+
+    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" touch-usage \
+        --source-root "$RELEASE_SOURCE_ROOT" \
+        --derived-data-root "$RELEASE_BUILD_CACHE_DIR/derived-data" \
+        --target-dir "$target_dir" >/dev/null
+}
+
+release_validate_cache_layout() {
+    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" validate-root \
+        --source-root "$RELEASE_SOURCE_ROOT" \
+        --derived-data-root "$RELEASE_BUILD_CACHE_DIR/derived-data" >/dev/null \
+        || release_fail "unsafe release cache directory layout"
+}
+
+prune_release_derived_data_cache() {
+    local active_fingerprint="$1"
+
+    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" prune \
+        --source-root "$RELEASE_SOURCE_ROOT" \
+        --derived-data-root "$RELEASE_BUILD_CACHE_DIR/derived-data" \
+        --active-fingerprint "$active_fingerprint" \
+        --keep-count "$RELEASE_DERIVED_DATA_KEEP_COUNT"
 }
 
 prepare_release_build_environment() {
     local version_commit="$1"
 
     require_release_worktree
+    release_validate_cache_layout
     mkdir -p "$RELEASE_BUILD_CACHE_DIR/derived-data"
     if [[ ! -e "$RELEASE_BUILD_WORKTREE" ]]; then
         git -C "$RELEASE_SOURCE_ROOT" worktree add --detach \
@@ -805,12 +849,14 @@ prepare_release_build_environment() {
     RELEASE_BUILD_FINGERPRINT="$(calculate_release_build_fingerprint)"
     RELEASE_DERIVED_DATA="$RELEASE_BUILD_CACHE_DIR/derived-data/$RELEASE_BUILD_FINGERPRINT"
     mkdir -p "$RELEASE_DERIVED_DATA"
+    release_touch_derived_data_usage "$RELEASE_DERIVED_DATA"
 }
 
 write_release_build_metadata() {
     local fingerprint="$1"
     local version_commit="$2"
     local mode="${3:-incremental}"
+    local archive_id="${4:-}"
     local temporary_path
 
     mkdir -p "$RELEASE_STATE_DIR"
@@ -822,6 +868,7 @@ write_release_build_metadata() {
         printf 'RELEASE_BUILD_WORKTREE=%q\n' "$RELEASE_BUILD_WORKTREE"
         printf 'RELEASE_BUILD_DERIVED_DATA=%q\n' "$RELEASE_DERIVED_DATA"
         printf 'RELEASE_BUILD_MODE=%q\n' "$mode"
+        printf 'RELEASE_BUILD_ARCHIVE_ID=%q\n' "$archive_id"
     } >"$temporary_path"
     mv "$temporary_path" "$RELEASE_BUILD_METADATA_PATH"
 }
@@ -1018,6 +1065,12 @@ validate_release_cas_setting() {
             release_fail "EASYDICT_RELEASE_ENABLE_CAS must be 0 or 1"
             ;;
     esac
+}
+
+validate_release_derived_data_keep_count() {
+    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" validate-keep-count \
+        --value "$RELEASE_DERIVED_DATA_KEEP_COUNT" >/dev/null \
+        || release_fail "EASYDICT_RELEASE_DERIVED_DATA_KEEP_COUNT must be an integer >= 1"
 }
 
 release_is_replacement() {

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
 import errno
 import fcntl
 import json
@@ -15,9 +14,16 @@ import secrets
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 from typing import Any, Iterator
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+from release_common import (  # noqa: E402
+    atomic_write_json,
+    now_iso8601,
+)
 
 
 ENV_TOKEN = "EASYDICT_VERSION_LOCK_TOKEN"
@@ -32,10 +38,6 @@ ACTIVE_PUBLICATION_FILENAME = "active-publication.json"
 
 class ReleaseLockError(RuntimeError):
     """Raised when a release lock cannot be safely acquired or verified."""
-
-
-def now_iso8601() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def reject_symlinks(paths: list[Path]) -> None:
@@ -91,24 +93,6 @@ def lock_files(lock_root: Path, name: str) -> tuple[Path, Path]:
     owner_path = lock_root / f"{safe}.owner.json"
     reject_symlinks([lock_root, lock_path, owner_path])
     return lock_path, owner_path
-
-
-def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", dir=path.parent, text=True
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
-            handle.write("\n")
-        os.replace(tmp_name, path)
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except FileNotFoundError:
-            pass
-        raise
 
 
 def read_owner_json(owner_path: Path) -> dict[str, Any] | None:

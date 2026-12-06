@@ -4,16 +4,23 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 import xml.etree.ElementTree as ET
 from typing import Any
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+from release_common import (  # noqa: E402
+    atomic_write_json,
+    read_json_object,
+    sha256_text,
+)
 
 try:
     import markdown
@@ -138,7 +145,7 @@ def read_notes(path: Path, version: str) -> str:
 
 def notes_sha256(text: str) -> str:
     """Hash canonical Markdown with transport-only normalization."""
-    return hashlib.sha256(normalize_body(text).encode("utf-8")).hexdigest()
+    return sha256_text(normalize_body(text))
 
 
 def renderer_identity() -> str:
@@ -166,36 +173,12 @@ def notes_metadata(path: Path, version: str) -> dict[str, Any]:
         "path": f"changelog/{version}.md",
         "markdown_sha256": notes_sha256(text),
         "renderer": renderer_identity(),
-        "html_sha256": hashlib.sha256(html.encode("utf-8")).hexdigest(),
+        "html_sha256": sha256_text(html),
     }
 
 
-def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", dir=path.parent, text=True
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
-            handle.write("\n")
-        os.replace(temporary_name, path)
-    except Exception:
-        try:
-            os.unlink(temporary_name)
-        except FileNotFoundError:
-            pass
-        raise
-
-
 def read_json(path: Path) -> dict[str, Any]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise ReleaseNotesError(f"cannot read JSON file: {path}") from error
-    if not isinstance(payload, dict):
-        raise ReleaseNotesError(f"expected a JSON object: {path}")
-    return payload
+    return read_json_object(path, error_type=ReleaseNotesError)
 
 
 def validate_state(path: Path, version: str, state_path: Path) -> dict[str, Any]:

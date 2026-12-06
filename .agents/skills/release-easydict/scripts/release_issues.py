@@ -15,12 +15,19 @@ import re
 import shlex
 import subprocess
 import sys
-import tempfile
 from typing import Any, Callable, Iterable
 import xml.etree.ElementTree as ET
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPT_DIR))
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+from release_common import (  # noqa: E402
+    atomic_write_json,
+    atomic_write_text,
+    now_iso8601,
+    read_json_object,
+    sha256_text,
+)
 from release_lock import ReleaseLockError, acquire_python_version_writer  # noqa: E402
 from release_notes import normalize_body  # noqa: E402
 from release_pr_policy import classify_release_pr  # noqa: E402
@@ -77,14 +84,6 @@ class ReleaseIssueError(RuntimeError):
 IssueLoader = Callable[[str, int], dict[str, Any] | None]
 
 
-def now_iso8601() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
 def run_command(command: list[str]) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         command,
@@ -128,39 +127,7 @@ def run_json_items(command: list[str]) -> list[dict[str, Any]]:
 
 
 def read_json(path: Path) -> dict[str, Any]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise ReleaseIssueError(f"cannot read JSON file: {path}") from error
-    if not isinstance(payload, dict):
-        raise ReleaseIssueError(f"expected a JSON object: {path}")
-    return payload
-
-
-def atomic_write_text(path: Path, contents: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{path.name}.",
-        dir=path.parent,
-        text=True,
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(contents)
-        os.replace(temporary_name, path)
-    except Exception:
-        try:
-            os.unlink(temporary_name)
-        except FileNotFoundError:
-            pass
-        raise
-
-
-def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    atomic_write_text(
-        path,
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-    )
+    return read_json_object(path, error_type=ReleaseIssueError)
 
 
 def stable_hash(payload: dict[str, Any]) -> str:

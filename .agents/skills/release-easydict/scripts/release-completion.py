@@ -4,19 +4,24 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 from functools import partial
 import json
 import os
 from pathlib import Path
 import re
-import shlex
 import subprocess
 import sys
 from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPTS))
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+from release_common import (  # noqa: E402
+    now_iso8601,
+    optional_json_object,
+    read_env_file,
+)
 
 from release_issues import (  # noqa: E402
     ReleaseIssueError,
@@ -39,29 +44,13 @@ from release_manifest import (  # noqa: E402
 )
 
 
-def now_iso8601() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
 def source_root() -> Path:
     default_root = SCRIPTS.parents[3]
     return Path(os.environ.get("RELEASE_SOURCE_ROOT", default_root)).resolve()
 
 
 def read_env_dict(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    if not path.is_file():
-        return values
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, raw = line.split("=", 1)
-        try:
-            parsed = shlex.split(raw)
-        except ValueError:
-            continue
-        values[key] = parsed[0] if parsed else ""
-    return values
+    return read_env_file(path, ignore_invalid_lines=True)
 
 
 def optional_json(path: Path) -> dict[str, Any] | None:
@@ -317,6 +306,36 @@ def collect_audit_receipt_fields(
     }
 
 
+def collect_build_metrics(
+    release_root: Path, version: str
+) -> dict[str, Any] | None:
+    state_root = release_root / version / "state"
+    metrics = optional_json_object(state_root / "cas-metrics.json")
+    if metrics is None:
+        return None
+    if metrics.get("version") != version or metrics.get("archive_exit_status") != 0:
+        return None
+    release_meta = read_env_dict(state_root / "release.env")
+    expected_commit = release_meta.get("RELEASE_VERSION_COMMIT", "")
+    if not expected_commit or metrics.get("version_commit") != expected_commit:
+        return None
+    build_meta = read_env_dict(state_root / "build.env")
+    if not build_meta or build_meta.get("RELEASE_BUILD_VERSION_COMMIT") != expected_commit:
+        return None
+    expected_archive_id = build_meta.get("RELEASE_BUILD_ARCHIVE_ID", "")
+    recorded_archive_id = str(metrics.get("archive_invocation_id") or "")
+    if not expected_archive_id or recorded_archive_id != expected_archive_id:
+        return None
+    attempt_id = read_attempt_id(release_root, version)
+    recorded_attempt = str(metrics.get("attempt_id") or "")
+    if attempt_id:
+        if recorded_attempt != attempt_id:
+            return None
+    elif recorded_attempt:
+        return None
+    return metrics
+
+
 def verify_run_attempt_ownership(
     release_root: Path,
     version: str,
@@ -452,6 +471,7 @@ def complete(run_id: str, repo: str) -> int:
         if receipt is None:
             plan = finish_followup(root, release_root, version, channel, repo, run)
             audit = collect_audit_receipt_fields(release_root, version, plan)
+            build_metrics = collect_build_metrics(release_root, version)
             receipt = {
                 "schema_version": 2,
                 "run_id": run_id,
@@ -467,6 +487,8 @@ def complete(run_id: str, repo: str) -> int:
                 "cleanup_completed": False,
                 "audit": audit,
             }
+            if build_metrics is not None:
+                receipt["build_metrics"] = build_metrics
             atomic_write_json(path, receipt)
 
         if not receipt["cleanup_completed"]:

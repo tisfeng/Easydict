@@ -141,15 +141,81 @@ stage_sparkle_tools() {
     release_fail "Sparkle generate_appcast missing after build at $src_bin"
 }
 
+run_archive_capture() {
+    local label="$1"
+    shift
+    local log_path status
+
+    if ! mkdir -p "$(release_log_dir)"; then
+        release_fail "failed to create archive log directory: $(release_log_dir)"
+    fi
+    log_path="$(release_command_log "$label")"
+    if ! : >"$log_path"; then
+        release_fail "failed to prepare archive log file: $log_path"
+    fi
+    RELEASE_LAST_ARCHIVE_LOG="$log_path"
+    if "$@" >"$log_path" 2>&1; then
+        release_log "$label completed (details: $log_path)"
+        return 0
+    else
+        status=$?
+    fi
+
+    release_error "$label failed with exit status $status (details: $log_path)"
+    printf '[%s] [ERROR] [%s] last 40 lines from %s:\n' \
+        "$(release_timestamp)" "$RELEASE_STEP" "$log_path" >&2
+    tail -n 40 "$log_path" >&2 || true
+    return "$status"
+}
+
+record_release_cas_metrics() {
+    local archive_mode="$1"
+    local archive_invocation_id="$2"
+    local exit_status="$3"
+    local log_path="$4"
+    local pruned_count="$5"
+    local attempt_id=""
+
+    if [[ -f "$RELEASE_ATTEMPT_METADATA_PATH" ]]; then
+        attempt_id="$(python3 - "$RELEASE_ATTEMPT_METADATA_PATH" "$RELEASE_SCRIPT_DIR" <<'PY'
+import pathlib, sys
+sys.path.insert(0, sys.argv[2])
+from release_common import read_env_file
+vals = read_env_file(pathlib.Path(sys.argv[1]), ignore_invalid_lines=True)
+print(vals.get("RELEASE_ATTEMPT_ID", ""))
+PY
+)" || attempt_id=""
+    fi
+
+    python3 "$RELEASE_SCRIPT_DIR/release_build_cache.py" record-cas-metrics \
+        --state-path "$RELEASE_CAS_METRICS_PATH" \
+        --version "$RELEASE_VERSION" \
+        --attempt-id "$attempt_id" \
+        --archive-invocation-id "$archive_invocation_id" \
+        --version-commit "$RELEASE_VERSION_COMMIT" \
+        --build-fingerprint "$RELEASE_BUILD_FINGERPRINT" \
+        --archive-mode "$archive_mode" \
+        --enable-cas "$RELEASE_ENABLE_CAS" \
+        --archive-exit-status "$exit_status" \
+        --log-path "$log_path" \
+        --pruned-count "$pruned_count" \
+        --keep-count "$RELEASE_DERIVED_DATA_KEEP_COUNT" >/dev/null
+}
+
 # Produces the signed archive that all later artifacts derive from.
 archive_application() {
     local archive_command
     local build_worktree
     local archive_mode="incremental"
+    local archive_invocation_id
+    local flags_text flag archive_rc=0
+    local prune_json pruned_count=0
+    local archive_log=""
 
     require_release_worktree
     load_release_metadata
     validate_release_cas_setting
+    validate_release_derived_data_keep_count
     [[ "$(git -C "$RELEASE_WORKTREE" rev-parse HEAD)" \
         == "$RELEASE_VERSION_COMMIT" ]] \
         || release_fail "release worktree moved beyond the version commit"
@@ -158,6 +224,8 @@ archive_application() {
     prepare_release_build_environment "$RELEASE_VERSION_COMMIT"
     prewarm_release_packages
     build_worktree="$RELEASE_BUILD_WORKTREE"
+    archive_invocation_id="$(python3 -c 'import secrets; from datetime import datetime, timezone; print("arc-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4))')"
+    rm -f "$RELEASE_CAS_METRICS_PATH"
     archive_command=(
         asc xcode archive
         --workspace "$build_worktree/$RELEASE_WORKSPACE_PATH"
@@ -169,54 +237,82 @@ archive_application() {
         --xcodebuild-flag=generic/platform=macOS \
         --xcodebuild-flag=-derivedDataPath \
         --xcodebuild-flag="$RELEASE_DERIVED_DATA" \
-        --xcodebuild-flag="DEVELOPMENT_TEAM=$RELEASE_TEAM_ID" \
-        --xcodebuild-flag=CODE_SIGN_STYLE=Manual \
-        --xcodebuild-flag="CODE_SIGN_IDENTITY=$RELEASE_SIGN_IDENTITY" \
-        --xcodebuild-flag=OTHER_CODE_SIGN_FLAGS=--timestamp \
-        --xcodebuild-flag=DEPLOYMENT_POSTPROCESSING=YES \
-        --xcodebuild-flag=ENABLE_DEBUG_DYLIB=NO \
-        --xcodebuild-flag=EASYDICT_RELEASE_PACKAGING=YES \
-        --xcodebuild-flag=COMPILER_INDEX_STORE_ENABLE=NO \
-        --xcodebuild-flag=INDEX_ENABLE_DATA_STORE=NO \
-        --output table
     )
+    flags_text="$(release_archive_effective_flags)"
+    while IFS= read -r flag; do
+        [[ -n "$flag" ]] || continue
+        archive_command+=(--xcodebuild-flag="$flag")
+    done <<<"$flags_text"
     if [[ "$RELEASE_ENABLE_CAS" == 1 ]]; then
         archive_command+=(
-            --xcodebuild-flag=COMPILATION_CACHE_ENABLE_CACHING=YES
             --xcodebuild-flag="COMPILATION_CACHE_CAS_PATH=$RELEASE_BUILD_CACHE_DIR/CompilationCache.noindex"
             --xcodebuild-flag=COMPILATION_CACHE_LIMIT_SIZE=16G
         )
-    else
-        archive_command+=(--xcodebuild-flag=COMPILATION_CACHE_ENABLE_CACHING=NO)
     fi
+    archive_command+=(--output table)
     if [[ "$RELEASE_FORCE_CLEAN" == 1 ]]; then
         archive_command+=(--clean)
         archive_mode="forced-clean"
     fi
 
     write_release_build_metadata \
-        "$RELEASE_BUILD_FINGERPRINT" "$RELEASE_VERSION_COMMIT" "$archive_mode"
+        "$RELEASE_BUILD_FINGERPRINT" "$RELEASE_VERSION_COMMIT" "$archive_mode" "$archive_invocation_id"
     release_log "archiving Easydict $RELEASE_VERSION ($RELEASE_SAVED_BUILD; $archive_mode)"
-    if "${archive_command[@]}"; then
+    RELEASE_LAST_ARCHIVE_LOG=""
+    if run_archive_capture "archive-$archive_mode-$archive_invocation_id" "${archive_command[@]}"; then
+        archive_log="$RELEASE_LAST_ARCHIVE_LOG"
         require_release_dir "$RELEASE_ARCHIVE_PATH"
         stage_sparkle_tools
-        return
+        release_touch_derived_data_usage "$RELEASE_DERIVED_DATA"
+        prune_json="$(prune_release_derived_data_cache "$RELEASE_BUILD_FINGERPRINT")" \
+            || release_fail "failed to prune stale DerivedData directories"
+        pruned_count="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["pruned_count"])' "$prune_json")"
+        if ((pruned_count > 0)); then
+            release_log "pruned $pruned_count stale DerivedData cache directories"
+        fi
+        record_release_cas_metrics "$archive_mode" "$archive_invocation_id" 0 "$archive_log" "$pruned_count" \
+            || release_fail "failed to persist CAS metrics after archive"
+        return 0
+    else
+        archive_rc=$?
+        archive_log="$RELEASE_LAST_ARCHIVE_LOG"
     fi
 
     if [[ "$RELEASE_FORCE_CLEAN" == 1 ]]; then
-        release_fail "forced clean Archive failed"
+        record_release_cas_metrics "$archive_mode" "$archive_invocation_id" "$archive_rc" "$archive_log" 0 || true
+        return "$archive_rc"
     fi
 
-    release_log "incremental Archive failed; clearing only the release cache and retrying clean"
+    release_log "incremental Archive failed (exit $archive_rc); clearing only the release cache and retrying clean"
     safe_reset_release_derived_data "$RELEASE_DERIVED_DATA"
+    release_touch_derived_data_usage "$RELEASE_DERIVED_DATA"
     prewarm_release_packages
     rm -rf "$RELEASE_ARCHIVE_PATH"
     write_release_build_metadata \
-        "$RELEASE_BUILD_FINGERPRINT" "$RELEASE_VERSION_COMMIT" "clean-fallback"
+        "$RELEASE_BUILD_FINGERPRINT" "$RELEASE_VERSION_COMMIT" "clean-fallback" "$archive_invocation_id"
     archive_command+=(--clean)
-    "${archive_command[@]}"
-    require_release_dir "$RELEASE_ARCHIVE_PATH"
-    stage_sparkle_tools
+    RELEASE_LAST_ARCHIVE_LOG=""
+    if run_archive_capture "archive-clean-fallback-$archive_invocation_id" "${archive_command[@]}"; then
+        archive_log="$RELEASE_LAST_ARCHIVE_LOG"
+        require_release_dir "$RELEASE_ARCHIVE_PATH"
+        stage_sparkle_tools
+        release_touch_derived_data_usage "$RELEASE_DERIVED_DATA"
+        prune_json="$(prune_release_derived_data_cache "$RELEASE_BUILD_FINGERPRINT")" \
+            || release_fail "failed to prune stale DerivedData directories"
+        pruned_count="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["pruned_count"])' "$prune_json")"
+        if ((pruned_count > 0)); then
+            release_log "pruned $pruned_count stale DerivedData cache directories"
+        fi
+        record_release_cas_metrics "clean-fallback" "$archive_invocation_id" 0 "$archive_log" "$pruned_count" \
+            || release_fail "failed to persist CAS metrics after clean-fallback archive"
+        return 0
+    else
+        archive_rc=$?
+        archive_log="$RELEASE_LAST_ARCHIVE_LOG"
+    fi
+
+    record_release_cas_metrics "clean-fallback" "$archive_invocation_id" "$archive_rc" "$archive_log" 0 || true
+    return "$archive_rc"
 }
 
 # Exports the Developer ID app and checks its embedded version metadata.

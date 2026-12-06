@@ -547,7 +547,7 @@ class ReleasePerformanceTests(unittest.TestCase):
             # Real /bin/bash (macOS 3.2) runtime execution of empty transition_args in release-appcast.sh and release-verify.sh.
             stub_scripts = tmp / ".agents/skills/release-easydict/scripts"
             stub_scripts.mkdir(parents=True)
-            for name in ("release-common.sh", "release-auth.sh", "release-appcast.sh", "release-verify.sh", "release_lock.py"):
+            for name in ("release-common.sh", "release-auth.sh", "release-appcast.sh", "release-verify.sh", "release_lock.py", "release_common.py"):
                 shutil.copy2(COMMON.with_name(name), stub_scripts / name)
             (tmp / ".agents/skills/git-commit/scripts").mkdir(parents=True)
             shutil.copy2(
@@ -630,6 +630,7 @@ class ReleasePerformanceTests(unittest.TestCase):
             shutil.copy2(COMMON.with_name("release-preflight.sh"), preflight_stub)
             real_appcast_py = COMMON.with_name("release-appcast.py")
             shutil.copy2(real_appcast_py, stub_scripts / "release-appcast.py")
+            shutil.copy2(COMMON.with_name("release_common.py"), stub_scripts / "release_common.py")
             shutil.copy2(COMMON.with_name("release_notes.py"), stub_scripts / "release_notes.py")
             (artifacts_dir / "Easydict.dmg").write_bytes(b"dmg")
             (artifacts_dir / "SHA256SUMS.txt").write_text("sum\n", encoding="utf-8")

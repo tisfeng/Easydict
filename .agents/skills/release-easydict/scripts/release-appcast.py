@@ -22,7 +22,11 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
-from release_notes import read_notes, render_markdown
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+from release_common import atomic_write_bytes, serialize_appcast  # noqa: E402
+from release_notes import read_notes, render_markdown  # noqa: E402
 
 
 SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
@@ -84,21 +88,7 @@ def find_target(
 
 def write_appcast(tree: ET.ElementTree, path: Path) -> None:
     """Write an appcast with the declaration expected by Sparkle tooling."""
-    ET.indent(tree, space="    ")
-    tree.write(
-        path,
-        encoding="UTF-8",
-        xml_declaration=True,
-        short_empty_elements=True,
-    )
-    contents = path.read_text(encoding="UTF-8")
-    _, separator, body = contents.partition("\n")
-    if not separator:
-        body = contents
-    declaration = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-    )
-    path.write_text(declaration + body, encoding="UTF-8")
+    atomic_write_bytes(path, serialize_appcast(tree))
 
 
 def set_release_notes_link(args: argparse.Namespace) -> None:

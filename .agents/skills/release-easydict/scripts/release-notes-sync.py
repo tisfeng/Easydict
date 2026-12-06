@@ -7,7 +7,6 @@ import argparse
 import base64
 from contextlib import nullcontext
 import copy
-from datetime import datetime, timezone
 import difflib
 import hashlib
 import json
@@ -21,7 +20,14 @@ from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPT_DIR))
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+from release_common import (  # noqa: E402
+    atomic_write_json,
+    now_iso8601,
+    serialize_appcast,
+    sha256_text,
+)
 from release_lock import (  # noqa: E402
     ReleaseLockError,
     acquire_python_version_writer,
@@ -60,17 +66,13 @@ class NotesSyncError(RuntimeError):
     """Raised when release-notes synchronization cannot proceed safely."""
 
 
-def sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
 def git_blob_sha1(content: bytes) -> str:
     header = f"blob {len(content)}\0".encode("ascii")
     return hashlib.sha1(header + content).hexdigest()
 
 
 def now_utc() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return now_iso8601(drop_microseconds=True, z_suffix=False)
 
 
 def run_command(
@@ -226,21 +228,7 @@ def target_item(tree: ET.ElementTree, version: str) -> ET.Element:
 
 
 def write_appcast(tree: ET.ElementTree) -> bytes:
-    ET.indent(tree, space="    ")
-    with tempfile.NamedTemporaryFile() as temporary:
-        tree.write(
-            temporary.name,
-            encoding="UTF-8",
-            xml_declaration=True,
-            short_empty_elements=True,
-        )
-        temporary.seek(0)
-        contents = temporary.read().decode("UTF-8")
-    _, separator, body = contents.partition("\n")
-    if not separator:
-        body = contents
-    declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-    return (declaration + body).encode("UTF-8")
+    return serialize_appcast(tree)
 
 
 def canonical_item_without_description(item: ET.Element) -> bytes:
@@ -310,24 +298,6 @@ def validate_notes_checkout(notes_file: Path, require_clean: bool) -> Path:
         if status.stdout.strip():
             raise NotesSyncError("sync-notes --execute requires a clean Git worktree")
     return root
-
-
-def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", dir=path.parent, text=True
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="UTF-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
-            handle.write("\n")
-        os.replace(temporary_name, path)
-    except Exception:
-        try:
-            os.unlink(temporary_name)
-        except FileNotFoundError:
-            pass
-        raise
 
 
 def read_existing_state(path: Path) -> dict[str, Any] | None:

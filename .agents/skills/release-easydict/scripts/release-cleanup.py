@@ -10,16 +10,21 @@ import json
 import os
 from pathlib import Path
 import re
-import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPT_DIR))
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+from release_common import (  # noqa: E402
+    atomic_write_json,
+    now_iso8601,
+    read_env_file,
+    read_json_object,
+)
 from release_lock import (  # noqa: E402
     ENV_STAGE_FD,
     ReleaseLockError,
@@ -49,6 +54,7 @@ GENERATED_ENTRIES = {
     "dev-sync",
     "export",
     "logs",
+    "notary",
     "publish-integration",
     "publish-main-integration",
     "replacement",
@@ -79,49 +85,11 @@ def run_git(root: Path, *args: str) -> str:
 
 
 def read_json(path: Path) -> dict[str, Any]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise CleanupError(f"cannot read {path}: {error}") from error
-    if not isinstance(payload, dict):
-        raise CleanupError(f"expected JSON object: {path}")
-    return payload
+    return read_json_object(path, error_type=CleanupError, catch_value_error=True)
 
 
 def read_env(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    if not path.is_file():
-        return values
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError as error:
-        raise CleanupError(f"cannot read {path}: {error}") from error
-    for line in lines:
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, raw = line.split("=", 1)
-        try:
-            parsed = shlex.split(raw)
-        except ValueError:
-            continue
-        values[key] = parsed[0] if parsed else ""
-    return values
-
-
-def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent, text=True)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
-            handle.write("\n")
-        os.replace(tmp_name, path)
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except FileNotFoundError:
-            pass
-        raise
+    return read_env_file(path, ignore_invalid_lines=True, error_type=CleanupError)
 
 
 def check_layout(root: Path, release_root: Path, version_dir: Path, marker: Path) -> None:

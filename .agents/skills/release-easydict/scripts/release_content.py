@@ -12,12 +12,13 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPT_DIR))
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
+from release_common import atomic_write_json, sha256_text as _common_sha256_text  # noqa: E402
 from release_lock import ReleaseLockError, acquire_python_version_writer  # noqa: E402
 from release_pr_policy import classify_release_pr  # noqa: E402
 from release_notes import (  # noqa: E402
@@ -59,6 +60,10 @@ class ReleaseContentError(RuntimeError):
     """Raised when release content or Draft metadata cannot be safely verified."""
 
 
+def sha256_text(text: str) -> str:
+    return _common_sha256_text(text)
+
+
 def run_json(command: list[str]) -> dict[str, Any]:
     result = subprocess.run(
         command,
@@ -76,28 +81,6 @@ def run_json(command: list[str]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ReleaseContentError("expected a JSON object")
     return payload
-
-
-def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", dir=path.parent, text=True
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=True)
-            handle.write("\n")
-        os.replace(temporary_name, path)
-    except Exception:
-        try:
-            os.unlink(temporary_name)
-        except FileNotFoundError:
-            pass
-        raise
-
-
-def sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def verify_git_ancestry(

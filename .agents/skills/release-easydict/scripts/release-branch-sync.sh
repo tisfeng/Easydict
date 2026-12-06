@@ -372,7 +372,7 @@ archive_stale_worktree() {
 
     for generated_path in \
         state Easydict.xcarchive derived-data export artifacts appcast \
-        Easydict-notarization.zip verify tools; do
+        Easydict-notarization.zip notary verify tools; do
         if [[ -e "$RELEASE_DIR/$generated_path" ]]; then
             mv "$RELEASE_DIR/$generated_path" "$archive_dir/$generated_path"
         fi
