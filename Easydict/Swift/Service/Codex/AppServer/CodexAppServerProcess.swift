@@ -13,9 +13,14 @@ import Foundation
 final class CodexAppServerProcess: @unchecked Sendable {
     // MARK: Lifecycle
 
-    init(runtime: CodexRuntime?, disablingMCPServers serverNames: [String] = []) {
+    init(
+        runtime: CodexRuntime?,
+        disablingMCPServers serverNames: [String] = [],
+        localConfigurator: (@Sendable (Process, [String]) throws -> ())? = nil
+    ) {
         self.runtime = runtime
         self.disabledMCPServers = serverNames
+        self.localConfigurator = localConfigurator
     }
 
     deinit {
@@ -42,7 +47,10 @@ final class CodexAppServerProcess: @unchecked Sendable {
             )
             process.currentDirectoryURL = runtime.workingDirectory
         } else {
-            try CodexCLIInstallation.configureAppServer(process, disablingMCPServers: disabledMCPServers)
+            try (localConfigurator ?? CodexCLIInstallation.configureAppServer)(
+                process,
+                disabledMCPServers
+            )
         }
         process.standardInput = context.stdinPipe
         process.standardOutput = context.stdoutPipe
@@ -120,6 +128,7 @@ final class CodexAppServerProcess: @unchecked Sendable {
 
     private let runtime: CodexRuntime?
     private let disabledMCPServers: [String]
+    private let localConfigurator: (@Sendable (Process, [String]) throws -> ())?
     private let stateLock = NSLock()
     private let writeLock = NSLock()
     private let ioQueue = DispatchQueue(

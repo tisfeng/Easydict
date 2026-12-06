@@ -15,7 +15,13 @@ import Foundation
 actor CodexAppServer {
     // MARK: Lifecycle
 
-    private init() {}
+    private init(
+        localConfigurator: (@Sendable (Process, [String]) throws -> ())? = nil,
+        optionalCatalogTimeout: TimeInterval = 10.0
+    ) {
+        self.localConfigurator = localConfigurator
+        self.optionalCatalogTimeout = optionalCatalogTimeout
+    }
 
     // MARK: Internal
 
@@ -36,20 +42,81 @@ actor CodexAppServer {
         let deltaReceived: @Sendable (String) -> ()
     }
 
-    struct LocalModel: Sendable {
+    struct LocalModel: Sendable, Equatable {
+        // MARK: Lifecycle
+
+        init(
+            identifier: String,
+            isDefault: Bool,
+            hidden: Bool = false,
+            inputModalities: [String]?,
+            defaultReasoningEffort: String? = nil,
+            supportedEfforts: [String]
+        ) {
+            self.identifier = identifier
+            self.isDefault = isDefault
+            self.hidden = hidden
+            self.inputModalities = inputModalities
+            self.defaultReasoningEffort = defaultReasoningEffort
+            self.supportedEfforts = supportedEfforts
+        }
+
+        init(
+            identifier: String,
+            isDefault: Bool,
+            hidden: Bool = false,
+            inputModalities: [String]?,
+            defaultReasoningEffort: String? = nil,
+            efforts: [CodexReasoningEffort]
+        ) {
+            self.init(
+                identifier: identifier,
+                isDefault: isDefault,
+                hidden: hidden,
+                inputModalities: inputModalities,
+                defaultReasoningEffort: defaultReasoningEffort,
+                supportedEfforts: efforts.map(\.rawValue)
+            )
+        }
+
+        // MARK: Internal
+
         let identifier: String
         let isDefault: Bool
+        let hidden: Bool
         let inputModalities: [String]?
-        let efforts: [CodexReasoningEffort]
+        let defaultReasoningEffort: String?
+        let supportedEfforts: [String]
+
+        var efforts: [CodexReasoningEffort] {
+            CodexReasoningEffort.allCases.filter { supportedEfforts.contains($0.rawValue) }
+        }
 
         var acceptsImages: Bool {
             inputModalities?.contains("image") == true
         }
     }
 
+    struct LocalModelContext: Sendable, Equatable {
+        let models: [LocalModel]
+        let config: CodexLocalConfigSummary
+        let catalogTrusted: Bool
+    }
+
     static let managed = CodexAppServer()
     static let localCLI = CodexAppServer()
     static let providerID = "easydict"
+
+    static func forTesting(
+        localConfigurator: @escaping @Sendable (Process, [String]) throws -> (),
+        optionalCatalogTimeout: TimeInterval = 10.0
+    )
+        -> CodexAppServer {
+        CodexAppServer(
+            localConfigurator: localConfigurator,
+            optionalCatalogTimeout: optionalCatalogTimeout
+        )
+    }
 
     func runtime() async throws -> CodexRuntime {
         if let runtime = session?.runtime { return runtime }
@@ -109,74 +176,48 @@ actor CodexAppServer {
         }
 
         do {
-            // A reused connection can outlive edits to the CLI's configuration.
-            // Skip only the immediate recheck right after ensureSession verified the same cwd.
-            if session.needsIsolationRecheck {
-                let configuration = try await request(
-                    session: session,
-                    method: "config/read",
-                    params: [
-                        "cwd": (translation.runtime?.workingDirectory ?? FileManager.default.temporaryDirectory).path,
-                    ],
-                    translationIdentifier: translation.identifier
-                )
-                guard let enabledServers = CodexMCPIsolation().enabledServers(in: configuration.object),
-                      enabledServers.isEmpty else { throw CodexServiceError.isolationFailed }
-            } else {
-                session.needsIsolationRecheck = true
-            }
+            try await recheckIsolationIfNeeded(
+                session: session,
+                runtime: translation.runtime,
+                translationIdentifier: translation.identifier
+            )
             try Task.checkCancellation()
             guard translations[translation.identifier] === state, !translation.isCancelled() else {
                 throw CancellationError()
             }
-            let response = try await request(
+            let preflight = try await resolveLocalPreflight(
+                model: model,
+                translation: translation,
                 session: session,
-                method: "thread/start",
-                params: threadParameters(
-                    model: model,
-                    runtime: translation.runtime,
-                    isOCR: translation.imageURL != nil
-                ),
-                translationIdentifier: translation.identifier
+                state: state
             )
-            guard translations[translation.identifier] === state,
-                  let thread = response.object["thread"] as? [String: Any],
-                  let threadID = thread["id"] as? String, !threadID.isEmpty
-            else { throw state.failure ?? CodexServiceError.invalidResponse }
-            state.threadID = threadID
-            requestByThread[threadID] = translation.identifier
-            if let failure = state.failure { throw failure }
-            guard CodexMCPIsolation().acceptsThread(response.object) else { throw CodexServiceError.isolationFailed }
-
+            try Task.checkCancellation()
+            guard translations[translation.identifier] === state, !translation.isCancelled() else {
+                throw CancellationError()
+            }
+            let threadID = try await startTranslationThread(
+                model: model,
+                translation: translation,
+                preflight: preflight,
+                session: session,
+                state: state
+            )
+            let turnEffort = try resolveLocalTurnEffort(
+                threadResponse: state.threadResponse ?? [:],
+                modelHint: model,
+                translation: translation,
+                preflight: preflight,
+                startupConfig: session.startupConfigSummary
+            )
             try Task.checkCancellation()
             guard !translation.isCancelled() else { throw CancellationError() }
-            var input = [["type": "text", "text": translation.prompt]]
-            if let imageURL = translation.imageURL {
-                input.append(["type": "image", "url": imageURL])
-            }
-            var turnParameters: [String: Any] = ["threadId": threadID, "input": input]
-            if let effort = translation.effort {
-                turnParameters["effort"] = effort
-            }
-            if let schema = translation.outputSchema { turnParameters["outputSchema"] = schema }
-            let turnResponse = try await request(
+            try await startTranslationTurn(
+                threadID: threadID,
+                translation: translation,
+                turnEffort: turnEffort,
                 session: session,
-                method: "turn/start",
-                params: turnParameters,
-                translationIdentifier: translation.identifier
+                state: state
             )
-            guard translations[translation.identifier] === state,
-                  let turn = turnResponse.object["turn"] as? [String: Any],
-                  let turnID = turn["id"] as? String
-            else { throw state.failure ?? CodexServiceError.invalidResponse }
-            if let eventTurnID = state.turnID, eventTurnID != turnID {
-                throw CodexServiceError.invalidResponse
-            }
-            state.turnID = turnID
-            if let failure = state.failure {
-                interrupt(state, session: session)
-                throw failure
-            }
             return try await result(for: state)
         } catch {
             if translations[translation.identifier] === state {
@@ -190,6 +231,11 @@ actor CodexAppServer {
         guard let state = translations[requestID] else { return }
         guard state.failure == nil else { return }
         state.failure = CancellationError()
+        if let waiterID = state.modelListWaiterID,
+           let session, session.identifier == state.sessionIdentifier {
+            state.modelListWaiterID = nil
+            cancelModelListWaiter(waiterID, sessionIdentifier: session.identifier)
+        }
         // Start responses carry the identifiers needed for targeted cleanup. Keep
         // them correlated until translate() can recover the IDs and interrupt.
         if state.threadID != nil, state.turnID != nil {
@@ -203,9 +249,36 @@ actor CodexAppServer {
         }
     }
 
-    /// Returns the same model capabilities used to validate local image requests.
+    /// Returns the picker-visible local model capabilities used to validate local image requests.
     func availableLocalModels() async throws -> [LocalModel] {
-        try await localModelList()
+        try await localModelContext().models.filter { !$0.hidden }
+    }
+
+    /// Returns the full local model catalog (including hidden models) alongside config trust state.
+    func localModelContext() async throws -> LocalModelContext {
+        idleTask?.cancel()
+        idleTask = nil
+        defer { scheduleIdleShutdown() }
+
+        let session = try await ensureSession(runtime: nil)
+        defer { session.needsIsolationRecheck = true }
+        if session.needsIsolationRecheck {
+            let configuration = try await request(
+                session: session,
+                method: "config/read",
+                params: ["cwd": FileManager.default.temporaryDirectory.path],
+                timeout: Self.requestTimeout,
+                fatalOnTimeout: false
+            )
+            session.latestConfigSummary = CodexLocalConfigSummary(configReadResponse: configuration.object)
+        }
+        let configSummary = session.latestConfigSummary ?? CodexLocalConfigSummary()
+        let models = try await loadLocalModels(session: session, configSummary: configSummary)
+        let trusted = configSummary.hasTrustedCatalog(
+            forThreadProvider: nil,
+            startupConfig: session.startupConfigSummary
+        )
+        return LocalModelContext(models: models, config: configSummary, catalogTrusted: trusted)
     }
 
     /// Checks whether the active local provider still needs an OpenAI account.
@@ -242,9 +315,16 @@ actor CodexAppServer {
         let object: [String: Any]
     }
 
+    private struct LocalPreflight: Sendable {
+        let models: [LocalModel]?
+        let config: CodexLocalConfigSummary
+        let effortOverride: String?
+    }
+
     private struct PendingResponse {
         let sessionIdentifier: UUID
         let translationIdentifier: UUID?
+        let fatalOnTimeout: Bool
         let continuation: CheckedContinuation<RPCResponse, Error>
         let timeoutTask: Task<(), Never>
     }
@@ -267,6 +347,12 @@ actor CodexAppServer {
         var needsIsolationRecheck = false
         var messageTask: Task<(), Never>?
         var readiness: [CheckedContinuation<(), Error>] = []
+        var startupConfigSummary: CodexLocalConfigSummary?
+        var latestConfigSummary: CodexLocalConfigSummary?
+        var cachedLocalModels: (fetchedAt: TimeInterval, identity: String, models: [LocalModel])?
+        var modelListFailureBackoff: (until: TimeInterval, identity: String)?
+        var modelListInFlight: (fetchID: UUID, identity: String, task: Task<[LocalModel]?, Never>)?
+        var modelListWaiters: [UUID: (fetchID: UUID, continuation: CheckedContinuation<[LocalModel]?, Never>)] = [:]
     }
 
     private final class MessageChannel: @unchecked Sendable {
@@ -305,7 +391,9 @@ actor CodexAppServer {
         let deltaReceived: @Sendable (String) -> ()
         let started: TimeInterval
         var threadID: String?
+        var threadResponse: [String: Any]?
         var turnID: String?
+        var modelListWaiterID: UUID?
         var streamedText = ""
         var completedText: String?
         var usage: CodexTokenUsage?
@@ -319,7 +407,12 @@ actor CodexAppServer {
     private static let translationTimeout: TimeInterval = 120
     private static let requestTimeout: TimeInterval = 30
     private static let idleTimeout: TimeInterval = 1800
+    private static let modelListCacheTTL: TimeInterval = 300
+    private static let modelListFailureBackoffDuration: TimeInterval = 15
     private static let allowedItemTypes = ["userMessage", "reasoning", "agentMessage"]
+
+    private let localConfigurator: (@Sendable (Process, [String]) throws -> ())?
+    private let optionalCatalogTimeout: TimeInterval
 
     private var session: Session?
     private var cachedRuntime: CodexRuntime?
@@ -329,35 +422,289 @@ actor CodexAppServer {
     private var translations: [UUID: TranslationState] = [:]
     private var requestByThread: [String: UUID] = [:]
     private var idleTask: Task<(), Never>?
+}
 
-    /// Lists picker-visible models without creating a thread or starting a turn.
-    private func localModelList() async throws -> [LocalModel] {
-        idleTask?.cancel()
-        idleTask = nil
-        defer { scheduleIdleShutdown() }
+extension CodexAppServer {
+    private func recheckIsolationIfNeeded(
+        session: Session,
+        runtime: CodexRuntime?,
+        translationIdentifier: UUID,
+        force: Bool = false
+    ) async throws {
+        // A reused connection can outlive edits to the CLI's configuration.
+        // Skip only the immediate recheck right after ensureSession verified the same cwd.
+        guard force || session.needsIsolationRecheck else {
+            session.needsIsolationRecheck = true
+            return
+        }
+        let configuration = try await request(
+            session: session,
+            method: "config/read",
+            params: [
+                "cwd": (runtime?.workingDirectory ?? FileManager.default.temporaryDirectory).path,
+            ],
+            translationIdentifier: translationIdentifier
+        )
+        guard let enabledServers = CodexMCPIsolation().enabledServers(in: configuration.object),
+              enabledServers.isEmpty else { throw CodexServiceError.isolationFailed }
+        session.latestConfigSummary = CodexLocalConfigSummary(configReadResponse: configuration.object)
+    }
 
-        let session = try await ensureSession(runtime: nil)
-        defer { session.needsIsolationRecheck = true }
+    private func startTranslationThread(
+        model: String,
+        translation: TranslationRequest,
+        preflight: LocalPreflight,
+        session: Session,
+        state: TranslationState
+    ) async throws
+        -> String {
+        let response = try await request(
+            session: session,
+            method: "thread/start",
+            params: threadParameters(
+                model: model,
+                runtime: translation.runtime,
+                isOCR: translation.imageURL != nil,
+                reasoningEffortOverride: preflight.effortOverride
+            ),
+            translationIdentifier: translation.identifier
+        )
+        guard translations[translation.identifier] === state,
+              let thread = response.object["thread"] as? [String: Any],
+              let threadID = thread["id"] as? String, !threadID.isEmpty
+        else { throw state.failure ?? CodexServiceError.invalidResponse }
+        state.threadID = threadID
+        state.threadResponse = response.object
+        requestByThread[threadID] = translation.identifier
+        if let failure = state.failure { throw failure }
+        guard CodexMCPIsolation().acceptsThread(response.object) else { throw CodexServiceError.isolationFailed }
+        return threadID
+    }
+
+    private func startTranslationTurn(
+        threadID: String,
+        translation: TranslationRequest,
+        turnEffort: String?,
+        session: Session,
+        state: TranslationState
+    ) async throws {
+        var input = [["type": "text", "text": translation.prompt]]
+        if let imageURL = translation.imageURL {
+            input.append(["type": "image", "url": imageURL])
+        }
+        var turnParameters: [String: Any] = ["threadId": threadID, "input": input]
+        if let turnEffort {
+            turnParameters["effort"] = turnEffort
+        }
+        if let schema = translation.outputSchema { turnParameters["outputSchema"] = schema }
+        let turnResponse = try await request(
+            session: session,
+            method: "turn/start",
+            params: turnParameters,
+            translationIdentifier: translation.identifier
+        )
+        guard translations[translation.identifier] === state,
+              let turn = turnResponse.object["turn"] as? [String: Any],
+              let turnID = turn["id"] as? String
+        else { throw state.failure ?? CodexServiceError.invalidResponse }
+        if let eventTurnID = state.turnID, eventTurnID != turnID {
+            throw CodexServiceError.invalidResponse
+        }
+        state.turnID = turnID
+        if let failure = state.failure {
+            interrupt(state, session: session)
+            throw failure
+        }
+    }
+
+    /// Loads local models (including hidden entries) and updates the session cache.
+    private func loadLocalModels(
+        session: Session,
+        configSummary: CodexLocalConfigSummary
+    ) async throws
+        -> [LocalModel] {
+        let now = ProcessInfo.processInfo.systemUptime
+        let identity = configSummary.catalogIdentity
+        if let cached = session.cachedLocalModels,
+           cached.identity == identity,
+           now - cached.fetchedAt < Self.modelListCacheTTL {
+            return cached.models
+        }
+        let models = try await performLocalModelList(session: session, timeout: Self.requestTimeout)
+        if self.session === session {
+            session.cachedLocalModels = (ProcessInfo.processInfo.systemUptime, identity, models)
+            session.modelListFailureBackoff = nil
+        }
+        return models
+    }
+
+    /// Best-effort coalesced `model/list` fetch for translation requests; failures degrade to unknown capability.
+    private func fetchLocalModelsIfAvailable(
+        session: Session,
+        configSummary: CodexLocalConfigSummary,
+        state: TranslationState
+    ) async
+        -> (models: [LocalModel]?, waitedForRPC: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let identity = configSummary.catalogIdentity
+        if let cached = session.cachedLocalModels,
+           cached.identity == identity,
+           now - cached.fetchedAt < Self.modelListCacheTTL {
+            return (cached.models, false)
+        }
+        if let backoff = session.modelListFailureBackoff,
+           backoff.identity == identity,
+           now < backoff.until {
+            return (nil, false)
+        }
+
+        let fetchID: UUID
+        if let existing = session.modelListInFlight, existing.identity == identity {
+            fetchID = existing.fetchID
+        } else {
+            if let previous = session.modelListInFlight {
+                previous.task.cancel()
+                finishModelListWaiters(on: session, fetchID: previous.fetchID, result: nil)
+            }
+            let newFetchID = UUID()
+            fetchID = newFetchID
+            let sessionID = session.identifier
+            let timeout = optionalCatalogTimeout
+            session.modelListInFlight = (newFetchID, identity, Task { [weak self] in
+                await self?.runOptionalModelList(
+                    sessionIdentifier: sessionID,
+                    fetchID: newFetchID,
+                    identity: identity,
+                    timeout: timeout
+                )
+            })
+        }
+
+        let waiterID = UUID()
+        let sessionID = session.identifier
+        let models = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<[LocalModel]?, Never>) in
+                if Task.isCancelled || state.failure != nil || self.session !== session {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                if let cached = session.cachedLocalModels,
+                   cached.identity == identity,
+                   ProcessInfo.processInfo.systemUptime - cached.fetchedAt < Self.modelListCacheTTL {
+                    continuation.resume(returning: cached.models)
+                    return
+                }
+                if session.modelListInFlight?.fetchID != fetchID {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                state.modelListWaiterID = waiterID
+                session.modelListWaiters[waiterID] = (fetchID, continuation)
+            }
+        } onCancel: { [weak self] in
+            Task { await self?.cancelModelListWaiter(waiterID, sessionIdentifier: sessionID) }
+        }
+        if state.modelListWaiterID == waiterID {
+            state.modelListWaiterID = nil
+        }
+        return (models, true)
+    }
+
+    private func runOptionalModelList(
+        sessionIdentifier: UUID,
+        fetchID: UUID,
+        identity: String,
+        timeout: TimeInterval
+    ) async
+        -> [LocalModel]? {
+        guard let session,
+              session.identifier == sessionIdentifier,
+              session.modelListInFlight?.fetchID == fetchID
+        else { return nil }
+        let fetched: [LocalModel]?
+        do {
+            let models = try await performLocalModelList(session: session, timeout: timeout)
+            guard self.session === session, session.modelListInFlight?.fetchID == fetchID else {
+                return nil
+            }
+            session.cachedLocalModels = (ProcessInfo.processInfo.systemUptime, identity, models)
+            session.modelListFailureBackoff = nil
+            fetched = models
+        } catch {
+            guard self.session === session, session.modelListInFlight?.fetchID == fetchID else {
+                return nil
+            }
+            session.modelListFailureBackoff = (
+                ProcessInfo.processInfo.systemUptime + Self.modelListFailureBackoffDuration,
+                identity
+            )
+            fetched = nil
+        }
+        session.modelListInFlight = nil
+        finishModelListWaiters(on: session, fetchID: fetchID, result: fetched)
+        return fetched
+    }
+
+    private func finishModelListWaiters(on session: Session, fetchID: UUID, result: [LocalModel]?) {
+        let matchingIDs = session.modelListWaiters.compactMap { key, value in
+            value.fetchID == fetchID ? key : nil
+        }
+        for waiterID in matchingIDs {
+            if let entry = session.modelListWaiters.removeValue(forKey: waiterID) {
+                entry.continuation.resume(returning: result)
+            }
+        }
+    }
+
+    private func cancelModelListWaiter(_ waiterID: UUID, sessionIdentifier: UUID) {
+        guard let session, session.identifier == sessionIdentifier,
+              let entry = session.modelListWaiters.removeValue(forKey: waiterID)
+        else { return }
+        entry.continuation.resume(returning: nil)
+    }
+
+    private func performLocalModelList(session: Session, timeout: TimeInterval) async throws -> [LocalModel] {
         var models: [LocalModel] = []
         var identifiers = Set<String>()
         var cursors = Set<String>()
         var cursor: String?
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
         repeat {
-            var params: [String: Any] = ["includeHidden": false, "limit": 50]
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { throw CodexServiceError.timeout }
+            var params: [String: Any] = ["includeHidden": true, "limit": 50]
             if let cursor { params["cursor"] = cursor }
-            let response = try await request(session: session, method: "model/list", params: params)
+            let response = try await request(
+                session: session,
+                method: "model/list",
+                params: params,
+                timeout: remaining,
+                fatalOnTimeout: false
+            )
             guard let entries = response.object["data"] as? [[String: Any]] else {
                 throw CodexServiceError.invalidResponse
             }
-            for entry in entries where entry["hidden"] as? Bool != true {
+            for entry in entries {
                 guard let identifier = entry["model"] as? String, !identifier.isEmpty,
                       identifiers.insert(identifier).inserted else { continue }
                 let options = entry["supportedReasoningEfforts"] as? [[String: Any]] ?? []
-                let advertised = Set(options.compactMap { $0["reasoningEffort"] as? String })
-                let efforts = CodexReasoningEffort.allCases.filter { advertised.contains($0.rawValue) }
+                var seenEfforts = Set<String>()
+                let supportedEfforts = options.compactMap { option -> String? in
+                    guard let effort = option["reasoningEffort"] as? String,
+                          !effort.isEmpty,
+                          seenEfforts.insert(effort).inserted
+                    else { return nil }
+                    return effort
+                }
+                let defaultEffort = (entry["defaultReasoningEffort"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 models.append(LocalModel(
-                    identifier: identifier, isDefault: entry["isDefault"] as? Bool == true,
-                    inputModalities: entry["inputModalities"] as? [String], efforts: efforts
+                    identifier: identifier,
+                    isDefault: entry["isDefault"] as? Bool == true,
+                    hidden: entry["hidden"] as? Bool == true,
+                    inputModalities: entry["inputModalities"] as? [String],
+                    defaultReasoningEffort: defaultEffort?.isEmpty == true ? nil : defaultEffort,
+                    supportedEfforts: supportedEfforts
                 ))
             }
             cursor = response.object["nextCursor"] as? String
@@ -365,9 +712,7 @@ actor CodexAppServer {
         } while cursor != nil
         return models
     }
-}
 
-extension CodexAppServer {
     private static func translationError(_ message: String?) -> Error {
         guard let message = message?.trimmingCharacters(in: .whitespacesAndNewlines),
               !message.isEmpty
@@ -418,8 +763,12 @@ extension CodexAppServer {
         if session != nil { stopSession(error: CancellationError()) }
 
         let effectiveServerNames = serverNames ??
-            (runtime == nil ? CodexCLIInstallation.configuredMCPServerNames() : [])
-        let process = CodexAppServerProcess(runtime: runtime, disablingMCPServers: effectiveServerNames)
+            (runtime == nil && localConfigurator == nil ? CodexCLIInstallation.configuredMCPServerNames() : [])
+        let process = CodexAppServerProcess(
+            runtime: runtime,
+            disablingMCPServers: effectiveServerNames,
+            localConfigurator: localConfigurator
+        )
         let session = Session(runtime: runtime, process: process)
         self.session = session
         cachedRuntime = runtime
@@ -466,6 +815,9 @@ extension CodexAppServer {
                 throw CodexServiceError.isolationFailed
             }
             guard self.session === session else { throw CancellationError() }
+            let summary = CodexLocalConfigSummary(configReadResponse: configuration.object)
+            session.startupConfigSummary = summary
+            session.latestConfigSummary = summary
             if !enabledServers.isEmpty {
                 guard runtime == nil, allowMCPRetry else { throw CodexServiceError.isolationFailed }
                 // Keep concurrent callers waiting until the replacement connection
@@ -521,7 +873,9 @@ extension CodexAppServer {
         session: Session,
         method: String,
         params: [String: Any],
-        translationIdentifier: UUID? = nil
+        translationIdentifier: UUID? = nil,
+        timeout: TimeInterval = CodexAppServer.requestTimeout,
+        fatalOnTimeout: Bool = true
     ) async throws
         -> RPCResponse {
         guard self.session === session else { throw CodexServiceError.invalidResponse }
@@ -530,13 +884,14 @@ extension CodexAppServer {
         return try await withCheckedThrowingContinuation { continuation in
             let sessionIdentifier = session.identifier
             let timeoutTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(Self.requestTimeout))
+                try? await Task.sleep(for: .seconds(timeout))
                 guard !Task.isCancelled else { return }
                 await self?.requestTimedOut(identifier, sessionIdentifier: sessionIdentifier)
             }
             pendingResponses[identifier] = PendingResponse(
                 sessionIdentifier: sessionIdentifier,
                 translationIdentifier: translationIdentifier,
+                fatalOnTimeout: fatalOnTimeout,
                 continuation: continuation,
                 timeoutTask: timeoutTask
             )
@@ -737,7 +1092,9 @@ extension CodexAppServer {
         else { return }
         pendingResponses.removeValue(forKey: identifier)
         response.continuation.resume(throwing: CodexServiceError.timeout)
-        failSession(session, error: CodexServiceError.timeout, terminate: true)
+        if response.fatalOnTimeout {
+            failSession(session, error: CodexServiceError.timeout, terminate: true)
+        }
     }
 
     private func cancelPendingResponses(for translationIdentifier: UUID, error: Error) {
@@ -823,6 +1180,13 @@ extension CodexAppServer {
         failedSession.messages.continuation.finish()
         failedSession.messageTask?.cancel()
         failedSession.messageTask = nil
+        failedSession.modelListInFlight?.task.cancel()
+        failedSession.modelListInFlight = nil
+        let modelWaiters = failedSession.modelListWaiters
+        failedSession.modelListWaiters.removeAll()
+        for entry in modelWaiters.values {
+            entry.continuation.resume(returning: nil)
+        }
         let pending = Array(pendingResponses.filter { $0.value.sessionIdentifier == failedSession.identifier })
         for (identifier, response) in pending {
             pendingResponses.removeValue(forKey: identifier)
@@ -860,7 +1224,149 @@ extension CodexAppServer {
         stopSession(error: CancellationError())
     }
 
-    private func threadParameters(model: String, runtime: CodexRuntime?, isOCR: Bool) -> [String: Any] {
+    private func resolveLocalPreflight(
+        model: String,
+        translation: TranslationRequest,
+        session: Session,
+        state: TranslationState
+    ) async throws
+        -> LocalPreflight {
+        guard translation.runtime == nil else {
+            return LocalPreflight(models: nil, config: CodexLocalConfigSummary(), effortOverride: nil)
+        }
+        let initialConfig = session.latestConfigSummary ?? CodexLocalConfigSummary()
+        let trustedInitial = initialConfig.hasTrustedCatalog(
+            forThreadProvider: nil,
+            startupConfig: session.startupConfigSummary
+        )
+        let needsEffortCheck = translation.effort != nil || initialConfig.reasoningEffort != nil
+        let catalogFetch: (models: [LocalModel]?, waitedForRPC: Bool) = if trustedInitial, needsEffortCheck {
+            await fetchLocalModelsIfAvailable(session: session, configSummary: initialConfig, state: state)
+        } else {
+            (nil, false)
+        }
+        if let failure = state.failure { throw failure }
+        try Task.checkCancellation()
+        guard translations[translation.identifier] === state, !translation.isCancelled() else {
+            throw CancellationError()
+        }
+        if catalogFetch.waitedForRPC {
+            try await recheckIsolationIfNeeded(
+                session: session,
+                runtime: translation.runtime,
+                translationIdentifier: translation.identifier,
+                force: true
+            )
+            if let failure = state.failure { throw failure }
+            try Task.checkCancellation()
+            guard translations[translation.identifier] === state, !translation.isCancelled() else {
+                throw CancellationError()
+            }
+        }
+        let configSummary = session.latestConfigSummary ?? initialConfig
+        let trustedBeforeThread = configSummary.hasTrustedCatalog(
+            forThreadProvider: nil,
+            startupConfig: session.startupConfigSummary
+        )
+        let localModels = trustedBeforeThread ? catalogFetch.models : nil
+        let predictedModel = localModels.flatMap {
+            CodexServiceConfig.localModel(model, configuredModel: configSummary.model, in: $0)
+        }
+        let preResolution = CodexServiceConfig.resolveLocalEffort(
+            explicitEffort: translation.effort,
+            inheritedEffort: configSummary.reasoningEffort,
+            model: predictedModel,
+            catalogTrusted: trustedBeforeThread && localModels != nil
+        )
+        if preResolution == .unsupported {
+            throw CodexCLIError.unsupportedReasoningEffort
+        }
+        let effortOverride: String? = if case let .override(resolved) = preResolution,
+                                         resolved != configSummary.reasoningEffort {
+            resolved
+        } else {
+            nil
+        }
+        return LocalPreflight(
+            models: localModels,
+            config: configSummary,
+            effortOverride: effortOverride
+        )
+    }
+
+    private func resolveLocalTurnEffort(
+        threadResponse: [String: Any],
+        modelHint: String,
+        translation: TranslationRequest,
+        preflight: LocalPreflight,
+        startupConfig: CodexLocalConfigSummary?
+    ) throws
+        -> String? {
+        let threadModel = (threadResponse["model"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let threadProvider = (threadResponse["modelProvider"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawThreadEffort = (threadResponse["reasoningEffort"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let threadEffort = rawThreadEffort?.isEmpty == false ? rawThreadEffort : nil
+        let catalogTrusted = preflight.config.hasTrustedCatalog(
+            forThreadProvider: threadProvider,
+            startupConfig: startupConfig
+        )
+        let actualModel: LocalModel? = if let models = preflight.models {
+            if let threadModel, !threadModel.isEmpty {
+                models.first { $0.identifier == threadModel }
+            } else {
+                CodexServiceConfig.localModel(
+                    modelHint,
+                    configuredModel: preflight.config.model,
+                    in: models
+                )
+            }
+        } else {
+            nil
+        }
+        let effectiveInherited = preflight.effortOverride != nil
+            ? preflight.config.reasoningEffort
+            : (threadEffort ?? preflight.config.reasoningEffort)
+        let resolution = CodexServiceConfig.resolveLocalEffort(
+            explicitEffort: translation.effort,
+            inheritedEffort: effectiveInherited,
+            model: actualModel,
+            catalogTrusted: catalogTrusted && preflight.models != nil
+        )
+        switch resolution {
+        case .unsupported:
+            throw CodexCLIError.unsupportedReasoningEffort
+        case .useInherited:
+            guard preflight.effortOverride != nil else { return nil }
+            if let originalInherited = preflight.config.reasoningEffort {
+                return threadEffort == originalInherited ? nil : originalInherited
+            }
+            if catalogTrusted, let actualModel {
+                let defaultFallback = actualModel.defaultReasoningEffort
+                    .flatMap { actualModel.supportedEfforts.contains($0) ? $0 : nil }
+                    ?? (actualModel.supportedEfforts.contains("low") ? "low" : actualModel.supportedEfforts.first)
+                if let defaultFallback {
+                    return threadEffort == defaultFallback ? nil : defaultFallback
+                }
+                throw CodexCLIError.unsupportedReasoningEffort
+            }
+            return nil
+        case let .passThroughExplicit(explicit):
+            return explicit
+        case let .override(resolved):
+            return threadEffort == resolved ? nil : resolved
+        }
+    }
+
+    private func threadParameters(
+        model: String,
+        runtime: CodexRuntime?,
+        isOCR: Bool,
+        reasoningEffortOverride: String? = nil
+    )
+        -> [String: Any] {
         var parameters: [String: Any] = [
             "cwd": (runtime?.workingDirectory ?? FileManager.default.temporaryDirectory).path,
             "approvalPolicy": "never",
@@ -873,6 +1379,9 @@ extension CodexAppServer {
         ]
         if !model.isEmpty { parameters["model"] = model }
         if runtime != nil { parameters["modelProvider"] = Self.providerID }
+        if let reasoningEffortOverride, !reasoningEffortOverride.isEmpty {
+            parameters["config"] = ["model_reasoning_effort": reasoningEffortOverride]
+        }
         return parameters
     }
 
