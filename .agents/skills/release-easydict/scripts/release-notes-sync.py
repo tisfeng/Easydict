@@ -114,47 +114,35 @@ def _validate_release_payload(release: dict[str, Any], version: str) -> dict[str
     return release
 
 
-def fetch_release(repo: str, version: str) -> tuple[dict[str, Any], str]:
-    result = run_command(
-        [
-            "gh",
-            "api",
-            "-H",
-            "Accept: application/vnd.github+json",
-            f"repos/{repo}/releases/tags/{version}",
-        ]
+def gh_api_json(endpoint: str) -> dict[str, Any]:
+    return parse_json_output(
+        run_command(["gh", "api", "-H", "Accept: application/vnd.github+json", endpoint])
     )
-    release = _validate_release_payload(parse_json_output(result), version)
-    return release, ""
+
+
+def _cleanup_temp_worktrees(root: Path, worktrees: list[Path], *, warn: bool = False) -> None:
+    for worktree in reversed(worktrees):
+        if worktree.exists():
+            try:
+                remove_sync_worktree(root, worktree)
+            except NotesSyncError as error:
+                if warn:
+                    print(f"warning: failed to remove temporary worktree {worktree}: {error}", file=sys.stderr)
+
+
+def fetch_release(repo: str, version: str) -> tuple[dict[str, Any], str]:
+    return _validate_release_payload(gh_api_json(f"repos/{repo}/releases/tags/{version}"), version), ""
 
 
 def fetch_release_by_id(repo: str, release_id: int) -> dict[str, Any]:
-    result = run_command(
-        [
-            "gh",
-            "api",
-            "-H",
-            "Accept: application/vnd.github+json",
-            f"repos/{repo}/releases/{release_id}",
-        ]
-    )
-    release = parse_json_output(result)
+    release = gh_api_json(f"repos/{repo}/releases/{release_id}")
     if release.get("id") != release_id:
         raise NotesSyncError("GitHub Release database ID mismatch")
     return release
 
 
 def fetch_appcast(repo: str, ref_sha: str) -> tuple[dict[str, Any], bytes]:
-    result = run_command(
-        [
-            "gh",
-            "api",
-            "-H",
-            "Accept: application/vnd.github+json",
-            f"repos/{repo}/contents/appcast.xml?ref={ref_sha}",
-        ]
-    )
-    payload = parse_json_output(result)
+    payload = gh_api_json(f"repos/{repo}/contents/appcast.xml?ref={ref_sha}")
     if payload.get("encoding") != "base64" or not isinstance(payload.get("content"), str):
         raise NotesSyncError("remote appcast content is not base64 encoded")
     sha = payload.get("sha")
@@ -165,30 +153,15 @@ def fetch_appcast(repo: str, ref_sha: str) -> tuple[dict[str, Any], bytes]:
     except (ValueError, TypeError) as error:
         raise NotesSyncError("remote appcast content is not valid base64") from error
     if git_blob_sha1(content) != sha:
-        raise NotesSyncError(
-            f"remote appcast blob SHA mismatch for ref {ref_sha}"
-        )
+        raise NotesSyncError(f"remote appcast blob SHA mismatch for ref {ref_sha}")
     return payload, content
 
 
 def fetch_branch_head(repo: str, branch: str) -> str:
-    payload = parse_json_output(
-        run_command(
-            [
-                "gh",
-                "api",
-                "-H",
-                "Accept: application/vnd.github+json",
-                f"repos/{repo}/git/ref/heads/{branch}",
-            ]
-        )
-    )
-    object_payload = payload.get("object")
-    if not isinstance(object_payload, dict) or not isinstance(
-        object_payload.get("sha"), str
-    ):
+    obj = gh_api_json(f"repos/{repo}/git/ref/heads/{branch}").get("object")
+    if not isinstance(obj, dict) or not isinstance(obj.get("sha"), str):
         raise NotesSyncError(f"remote {branch} branch head is missing")
-    return object_payload["sha"]
+    return obj["sha"]
 
 
 def fetch_branch_snapshot(repo: str, branch: str) -> dict[str, Any]:
@@ -887,12 +860,7 @@ def prepare_git_sync(
             "seed_source": "remote",
         }
     except Exception:
-        for worktree in reversed(temporary_worktrees):
-            if worktree.exists():
-                try:
-                    remove_sync_worktree(root, worktree)
-                except NotesSyncError:
-                    pass
+        _cleanup_temp_worktrees(root, temporary_worktrees)
         raise
 
 
@@ -1144,6 +1112,9 @@ def sync_notes(args: argparse.Namespace) -> None:
                     verify_fetched_heads(root, snapshots)
                     push_branches(root, old_heads, new_heads)
                     remote_git_status = "updated"
+                else:
+                    remote_git_status = "already_synced"
+                if remote_git_status == "updated" or not prior_remote_done:
                     state["stages"]["remote_git"] = {
                         "status": "completed",
                         "atomic": True,
@@ -1151,32 +1122,8 @@ def sync_notes(args: argparse.Namespace) -> None:
                         "old_heads": old_heads,
                         "new_heads": new_heads,
                     }
-                    state.update(
-                        {
-                            "updated_at": now_utc(),
-                            "status": "remote-git-updated",
-                            "remote_heads": new_heads,
-                        }
-                    )
+                    state.update({"updated_at": now_utc(), "status": "remote-git-updated", "remote_heads": new_heads})
                     atomic_write_json(state_path, state)
-                else:
-                    remote_git_status = "already_synced"
-                    if not prior_remote_done:
-                        state["stages"]["remote_git"] = {
-                            "status": "completed",
-                            "atomic": True,
-                            "result": remote_git_status,
-                            "old_heads": old_heads,
-                            "new_heads": new_heads,
-                        }
-                        state.update(
-                            {
-                                "updated_at": now_utc(),
-                                "status": "remote-git-updated",
-                                "remote_heads": new_heads,
-                            }
-                        )
-                        atomic_write_json(state_path, state)
 
                 stage = "local-update"
                 for branch in SYNC_BRANCHES:
@@ -1250,15 +1197,7 @@ def sync_notes(args: argparse.Namespace) -> None:
                 atomic_write_json(state_path, state)
                 raise
             finally:
-                for worktree in reversed(temporary_worktrees):
-                    if worktree.exists():
-                        try:
-                            remove_sync_worktree(root, worktree)
-                        except NotesSyncError as cleanup_error:
-                            print(
-                                f"warning: failed to remove temporary worktree {worktree}: {cleanup_error}",
-                                file=sys.stderr,
-                            )
+                _cleanup_temp_worktrees(root, temporary_worktrees, warn=True)
 
             if any(entry["status"] == "pending_manual_ff" for entry in local_results.values()):
                 local_main_updated = local_results[MAIN_BRANCH]["status"] not in {

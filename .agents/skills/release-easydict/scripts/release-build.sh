@@ -202,6 +202,28 @@ PY
         --keep-count "$RELEASE_DERIVED_DATA_KEEP_COUNT" >/dev/null
 }
 
+finalize_archive_success() {
+    local archive_mode="$1"
+    local archive_invocation_id="$2"
+    local archive_log="$3"
+    local prune_json pruned_count=0
+
+    require_release_dir "$RELEASE_ARCHIVE_PATH"
+    stage_sparkle_tools
+    release_touch_derived_data_usage "$RELEASE_DERIVED_DATA" \
+        || release_log "warning: failed to update DerivedData usage timestamp"
+    if prune_json="$(prune_release_derived_data_cache "$RELEASE_BUILD_FINGERPRINT")"; then
+        pruned_count="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["pruned_count"])' "$prune_json" 2>/dev/null || printf '0\n')"
+        if ((pruned_count > 0)); then
+            release_log "pruned $pruned_count stale DerivedData cache directories"
+        fi
+    else
+        release_log "warning: failed to prune stale DerivedData directories"
+    fi
+    record_release_cas_metrics "$archive_mode" "$archive_invocation_id" 0 "$archive_log" "$pruned_count" \
+        || release_log "warning: failed to persist CAS metrics after archive"
+}
+
 # Produces the signed archive that all later artifacts derive from.
 archive_application() {
     local archive_command
@@ -260,18 +282,7 @@ archive_application() {
     release_log "archiving Easydict $RELEASE_VERSION ($RELEASE_SAVED_BUILD; $archive_mode)"
     RELEASE_LAST_ARCHIVE_LOG=""
     if run_archive_capture "archive-$archive_mode-$archive_invocation_id" "${archive_command[@]}"; then
-        archive_log="$RELEASE_LAST_ARCHIVE_LOG"
-        require_release_dir "$RELEASE_ARCHIVE_PATH"
-        stage_sparkle_tools
-        release_touch_derived_data_usage "$RELEASE_DERIVED_DATA"
-        prune_json="$(prune_release_derived_data_cache "$RELEASE_BUILD_FINGERPRINT")" \
-            || release_fail "failed to prune stale DerivedData directories"
-        pruned_count="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["pruned_count"])' "$prune_json")"
-        if ((pruned_count > 0)); then
-            release_log "pruned $pruned_count stale DerivedData cache directories"
-        fi
-        record_release_cas_metrics "$archive_mode" "$archive_invocation_id" 0 "$archive_log" "$pruned_count" \
-            || release_fail "failed to persist CAS metrics after archive"
+        finalize_archive_success "$archive_mode" "$archive_invocation_id" "$RELEASE_LAST_ARCHIVE_LOG"
         return 0
     else
         archive_rc=$?
@@ -285,7 +296,7 @@ archive_application() {
 
     release_log "incremental Archive failed (exit $archive_rc); clearing only the release cache and retrying clean"
     safe_reset_release_derived_data "$RELEASE_DERIVED_DATA"
-    release_touch_derived_data_usage "$RELEASE_DERIVED_DATA"
+    release_touch_derived_data_usage "$RELEASE_DERIVED_DATA" || true
     prewarm_release_packages
     rm -rf "$RELEASE_ARCHIVE_PATH"
     write_release_build_metadata \
@@ -293,18 +304,7 @@ archive_application() {
     archive_command+=(--clean)
     RELEASE_LAST_ARCHIVE_LOG=""
     if run_archive_capture "archive-clean-fallback-$archive_invocation_id" "${archive_command[@]}"; then
-        archive_log="$RELEASE_LAST_ARCHIVE_LOG"
-        require_release_dir "$RELEASE_ARCHIVE_PATH"
-        stage_sparkle_tools
-        release_touch_derived_data_usage "$RELEASE_DERIVED_DATA"
-        prune_json="$(prune_release_derived_data_cache "$RELEASE_BUILD_FINGERPRINT")" \
-            || release_fail "failed to prune stale DerivedData directories"
-        pruned_count="$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["pruned_count"])' "$prune_json")"
-        if ((pruned_count > 0)); then
-            release_log "pruned $pruned_count stale DerivedData cache directories"
-        fi
-        record_release_cas_metrics "clean-fallback" "$archive_invocation_id" 0 "$archive_log" "$pruned_count" \
-            || release_fail "failed to persist CAS metrics after clean-fallback archive"
+        finalize_archive_success "clean-fallback" "$archive_invocation_id" "$RELEASE_LAST_ARCHIVE_LOG"
         return 0
     else
         archive_rc=$?

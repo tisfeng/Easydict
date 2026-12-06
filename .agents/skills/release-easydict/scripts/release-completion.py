@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 from functools import partial
-import json
 import os
 from pathlib import Path
 import re
@@ -17,12 +16,7 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from release_common import (  # noqa: E402
-    now_iso8601,
-    optional_json_object,
-    read_env_file,
-)
-
+from release_common import now_iso8601, optional_json_object, read_env_file  # noqa: E402
 from release_issues import (  # noqa: E402
     ReleaseIssueError,
     atomic_write_json,
@@ -31,22 +25,17 @@ from release_issues import (  # noqa: E402
     render_summary,
     stable_hash,
 )
-from release_lock import (  # noqa: E402
-    ReleaseLockError,
-    acquire_python_version_writer,
-)
+from release_lock import ReleaseLockError, acquire_python_version_writer  # noqa: E402
 from release_manifest import (  # noqa: E402
     ManifestError,
     manifest_path_for,
     read_attempt_id,
-    recover_launch_manifest,
-    verify_manifest_identity,
+    verify_generation_ownership,
 )
 
 
 def source_root() -> Path:
-    default_root = SCRIPTS.parents[3]
-    return Path(os.environ.get("RELEASE_SOURCE_ROOT", default_root)).resolve()
+    return Path(os.environ.get("RELEASE_SOURCE_ROOT", SCRIPTS.parents[3])).resolve()
 
 
 def read_env_dict(path: Path) -> dict[str, str]:
@@ -62,23 +51,17 @@ def optional_json(path: Path) -> dict[str, Any] | None:
         return None
 
 
-def run_locked(
-    root: Path, lock_ctx: dict[str, Any], script: str, *args: object
-) -> None:
+def run_locked(root: Path, lock_ctx: dict[str, Any], script: str, *args: object) -> None:
     env = os.environ.copy()
     env.update(lock_ctx["child_env"])
     subprocess.run(
         [sys.executable, str(SCRIPTS / script), *(str(a) for a in args)],
-        cwd=root,
-        env=env,
-        check=True,
-        pass_fds=lock_ctx["pass_fds"],
+        cwd=root, env=env, check=True, pass_fds=lock_ctx["pass_fds"],
     )
 
 
 def verified_run(release_root: Path, run_id: str) -> dict[str, Any] | None:
-    runs_dir = release_root / "asc" / "runs"
-    path = runs_dir / f"{run_id}.json"
+    path = release_root / "asc" / "runs" / f"{run_id}.json"
     try:
         record = read_json(path)
     except ReleaseIssueError as error:
@@ -95,109 +78,63 @@ def verified_run(release_root: Path, run_id: str) -> dict[str, Any] | None:
         if isinstance(step, dict) and step.get("status") == "ok"
     }
     if not {"verify_remote_release", "cleanup_release_worktree"} <= passed:
-        raise ReleaseIssueError(
-            "ASC run lacks final remote verification or worktree cleanup"
-        )
+        raise ReleaseIssueError("ASC run lacks final remote verification or worktree cleanup")
     return record
 
 
-def verify_body_provenance(
-    version: str, state_root: Path, body_sha256: str | None
-) -> None:
+def verify_body_provenance(version: str, state_root: Path, body_sha256: str | None) -> None:
     if not body_sha256:
         return
     accepted: set[str] = set()
     notes_meta = optional_json(state_root / "release-notes.json")
-    if notes_meta and notes_meta.get("version") == version:
-        sha = notes_meta.get("markdown_sha256")
-        if isinstance(sha, str) and sha:
-            accepted.add(sha)
+    if notes_meta and notes_meta.get("version") == version and isinstance(notes_meta.get("markdown_sha256"), str):
+        accepted.add(notes_meta["markdown_sha256"])
     pub_meta = optional_json(state_root / "published-release.json")
     if pub_meta and pub_meta.get("version") == version:
         for k in ("body_sha256", "release_notes_sha256"):
-            sha = pub_meta.get(k)
-            if isinstance(sha, str) and sha:
-                accepted.add(sha)
+            if isinstance(pub_meta.get(k), str) and pub_meta[k]:
+                accepted.add(pub_meta[k])
     sync_meta = optional_json(state_root / "notes-sync.json")
-    if (
-        sync_meta
-        and sync_meta.get("version") == version
-        and sync_meta.get("status") == "completed"
-    ):
-        sha = sync_meta.get("after_body_sha256")
-        if isinstance(sha, str) and sha:
-            accepted.add(sha)
+    if sync_meta and sync_meta.get("version") == version and sync_meta.get("status") == "completed":
+        if isinstance(sync_meta.get("after_body_sha256"), str) and sync_meta["after_body_sha256"]:
+            accepted.add(sync_meta["after_body_sha256"])
     if accepted and body_sha256 not in accepted:
-        raise ReleaseIssueError(
-            "captured GitHub Release body digest differs from frozen release notes"
-        )
+        raise ReleaseIssueError("captured GitHub Release body digest differs from frozen release notes")
 
 
 def resolve_release_ref(root: Path, version: str, state_root: Path) -> tuple[str | None, str | None]:
-    release_env = read_env_dict(state_root / "release.env")
-    version_commit = release_env.get("RELEASE_VERSION_COMMIT") or None
+    version_commit = read_env_dict(state_root / "release.env").get("RELEASE_VERSION_COMMIT") or None
     candidate_ref = version_commit or f"refs/tags/{version}"
     probe = subprocess.run(
         ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{candidate_ref}^{{commit}}"],
-        capture_output=True,
-        text=True,
-        check=False,
+        capture_output=True, text=True, check=False,
     )
-    if probe.returncode == 0:
-        return candidate_ref, version_commit
-    return None, version_commit
+    return (candidate_ref if probe.returncode == 0 else None), version_commit
 
 
 def finish_followup(
-    root: Path,
-    release_root: Path,
-    version: str,
-    channel: str,
-    repo: str,
-    run: Any,
+    root: Path, release_root: Path, version: str, channel: str, repo: str, run: Any
 ) -> dict[str, Any]:
     state_root = release_root / version / "state"
     state = state_root / "issue-followup"
     state.mkdir(parents=True, exist_ok=True)
-    content = state / "release-content.json"
-    candidates = state / "candidates.json"
-    decisions = state / "decisions.json"
-    plan = state / "plan.json"
-    published_evidence = state_root / "published-release.json"
-    notes_sync_state = state_root / "notes-sync.json"
-
+    content, candidates, decisions, plan = (
+        state / "release-content.json", state / "candidates.json", state / "decisions.json", state / "plan.json"
+    )
+    published_evidence, notes_sync_state = state_root / "published-release.json", state_root / "notes-sync.json"
     release_ref, version_commit = resolve_release_ref(root, version, state_root)
 
     if not candidates.exists():
         if not content.exists():
-            capture_args: list[object] = [
-                "capture",
-                "--repo",
-                repo,
-                "--version",
-                version,
-                "--output",
-                content,
-            ]
+            capture_args: list[object] = ["capture", "--repo", repo, "--version", version, "--output", content]
             if version_commit:
                 capture_args.extend(["--version-commit", version_commit])
             if release_ref:
                 capture_args.extend(["--git-dir", root, "--release-ref", release_ref])
             run("release_content.py", *capture_args)
-        captured_payload = read_json(content)
-        verify_body_provenance(version, state_root, captured_payload.get("body_sha256"))
+        verify_body_provenance(version, state_root, read_json(content).get("body_sha256"))
 
-        collect_args: list[object] = [
-            "collect",
-            "--repo",
-            repo,
-            "--version",
-            version,
-            "--content",
-            content,
-            "--output",
-            candidates,
-        ]
+        collect_args: list[object] = ["collect", "--repo", repo, "--version", version, "--content", content, "--output", candidates]
         if release_ref:
             collect_args.extend(["--git-dir", root, "--release-ref", release_ref])
         run("release_issues.py", *collect_args)
@@ -212,56 +149,29 @@ def finish_followup(
     if not decisions.exists():
         if source["candidates"]:
             raise ReleaseIssueError(
-                f"Issue 跟进等待证据决策。请按 issue-followup-policy.md 审阅 "
-                f"{candidates} 并生成 {decisions}"
+                f"Issue 跟进等待证据决策。请按 issue-followup-policy.md 审阅 {candidates} 并生成 {decisions}"
             )
-        atomic_write_json(
-            decisions,
-            {
-                "schema_version": source["schema_version"],
-                "source_sha256": source["source_sha256"],
-                "decisions": [],
-            },
-        )
+        atomic_write_json(decisions, {
+            "schema_version": source["schema_version"], "source_sha256": source["source_sha256"], "decisions": [],
+        })
 
     if plan.exists():
         saved = read_json(plan)
         saved_initial = saved.get("initial_channel", saved.get("channel"))
-        channel_ok = saved.get("channel") == channel or saved_initial == channel
         if (
-            saved.get("repository"),
-            saved.get("version"),
-            saved.get("source_sha256"),
-            saved.get("decision_sha256"),
-            saved.get("plan_sha256"),
-        ) != (
-            repo,
-            version,
-            source["source_sha256"],
-            stable_hash(read_json(decisions)),
-            stable_hash(saved),
-        ) or not channel_ok:
+            saved.get("repository"), saved.get("version"), saved.get("source_sha256"),
+            saved.get("decision_sha256"), saved.get("plan_sha256"),
+        ) != (repo, version, source["source_sha256"], stable_hash(read_json(decisions)), stable_hash(saved)) or not (
+            saved.get("channel") == channel or saved_initial == channel
+        ):
             raise ReleaseIssueError("frozen follow-up plan does not match its inputs")
         if saved.get("executed") is True:
             return saved
 
     args: list[object] = [
-        "--repo",
-        repo,
-        "--version",
-        version,
-        "--channel",
-        channel,
-        "--candidates",
-        candidates,
-        "--decisions",
-        decisions,
-        "--plan",
-        plan,
-        "--summary",
-        state / "summary.md",
-        "--state",
-        state / "actions.json",
+        "--repo", repo, "--version", version, "--channel", channel,
+        "--candidates", candidates, "--decisions", decisions,
+        "--plan", plan, "--summary", state / "summary.md", "--state", state / "actions.json",
     ]
     if published_evidence.is_file():
         args.extend(["--published-evidence", published_evidence])
@@ -273,21 +183,15 @@ def finish_followup(
     return read_json(plan)
 
 
-def read_attempt_env(release_root: Path, version: str) -> dict[str, str]:
-    primary = release_root / version / "attempt.env"
-    if primary.is_file():
-        return read_env_dict(primary)
-    legacy = release_root / version / "state" / "attempt.env"
-    return read_env_dict(legacy)
-
-
 def collect_audit_receipt_fields(
     release_root: Path, version: str, plan: dict[str, Any]
 ) -> dict[str, Any]:
     state_root = release_root / version / "state"
     actions = optional_json(state_root / "issue-followup" / "actions.json") or {}
+    attempt_path = release_root / version / "attempt.env"
+    attempt_env = read_env_dict(attempt_path if attempt_path.is_file() else state_root / "attempt.env")
     return {
-        "attempt": read_attempt_env(release_root, version),
+        "attempt": attempt_env,
         "notes_metadata": optional_json(state_root / "release-notes.json"),
         "published_release": optional_json(state_root / "published-release.json"),
         "git_refs": {
@@ -306,75 +210,23 @@ def collect_audit_receipt_fields(
     }
 
 
-def collect_build_metrics(
-    release_root: Path, version: str
-) -> dict[str, Any] | None:
+def collect_build_metrics(release_root: Path, version: str) -> dict[str, Any] | None:
     state_root = release_root / version / "state"
     metrics = optional_json_object(state_root / "cas-metrics.json")
-    if metrics is None:
+    if metrics is None or metrics.get("version") != version or metrics.get("archive_exit_status") != 0:
         return None
-    if metrics.get("version") != version or metrics.get("archive_exit_status") != 0:
-        return None
-    release_meta = read_env_dict(state_root / "release.env")
-    expected_commit = release_meta.get("RELEASE_VERSION_COMMIT", "")
+    expected_commit = read_env_dict(state_root / "release.env").get("RELEASE_VERSION_COMMIT", "")
+    build_meta = read_env_dict(state_root / "build.env")
     if not expected_commit or metrics.get("version_commit") != expected_commit:
         return None
-    build_meta = read_env_dict(state_root / "build.env")
     if not build_meta or build_meta.get("RELEASE_BUILD_VERSION_COMMIT") != expected_commit:
         return None
     expected_archive_id = build_meta.get("RELEASE_BUILD_ARCHIVE_ID", "")
-    recorded_archive_id = str(metrics.get("archive_invocation_id") or "")
-    if not expected_archive_id or recorded_archive_id != expected_archive_id:
+    if not expected_archive_id or str(metrics.get("archive_invocation_id") or "") != expected_archive_id:
         return None
-    attempt_id = read_attempt_id(release_root, version)
-    recorded_attempt = str(metrics.get("attempt_id") or "")
-    if attempt_id:
-        if recorded_attempt != attempt_id:
-            return None
-    elif recorded_attempt:
+    if str(metrics.get("attempt_id") or "") != read_attempt_id(release_root, version):
         return None
     return metrics
-
-
-def verify_run_attempt_ownership(
-    release_root: Path,
-    version: str,
-    run_id: str,
-    *,
-    expected_workflow: str | None = None,
-    expected_channel: str | None = None,
-    expected_draft_mode: str | None = None,
-    expected_build_number: str | None = None,
-    expected_force_clean: str | None = None,
-    expected_repository: str | None = None,
-    fallback_attempt_id: str | None = None,
-) -> None:
-    root = release_root.parents[1]
-    asc_dir = (release_root / "asc").resolve()
-    state_attempt = read_attempt_id(release_root, version) or (fallback_attempt_id or "")
-    manifest_file = manifest_path_for(asc_dir, run_id)
-    if not manifest_file.is_file():
-        recover_launch_manifest(root, run_id)
-    if manifest_file.is_file():
-        try:
-            verify_manifest_identity(
-                root,
-                run_id,
-                expected_version=version,
-                expected_workflow=expected_workflow,
-                expected_channel=expected_channel,
-                expected_draft_mode=expected_draft_mode,
-                expected_build_number=expected_build_number,
-                expected_force_clean=expected_force_clean,
-                expected_repository=expected_repository,
-                fallback_attempt_id=fallback_attempt_id,
-            )
-        except ManifestError as error:
-            raise ReleaseIssueError(str(error)) from error
-    elif state_attempt:
-        raise ReleaseIssueError(
-            f"ASC run {run_id} lacks manifest for active artifact attempt {state_attempt}"
-        )
 
 
 def _extract_launch_params(record: dict[str, Any] | None, fallback_channel: str) -> dict[str, str]:
@@ -398,16 +250,13 @@ def complete(run_id: str, repo: str) -> int:
     if receipt is None:
         record = verified_run(release_root, run_id)
         if record is None:
-            # Another process may have removed the ASC record during cleanup.
             if not path.exists():
-                return 3  # The ASC workflow still needs to run or resume.
+                return 3
             receipt = read_json(path)
         else:
-            version = record["params"]["VERSION"]
-            channel = record["params"].get("CHANNEL", "beta")
+            version, channel = record["params"]["VERSION"], record["params"].get("CHANNEL", "beta")
     if receipt is not None:
-        version = receipt["version"]
-        channel = receipt["channel"]
+        version, channel = receipt["version"], receipt["channel"]
         if receipt["run_id"] != run_id or receipt["repository"] != repo:
             raise ReleaseIssueError("completion receipt identity does not match")
 
@@ -435,10 +284,9 @@ def complete(run_id: str, repo: str) -> int:
                 }
             else:
                 run_file = release_root / "asc" / "runs" / f"{run_id}.json"
-                saved_record = read_json(run_file) if run_file.is_file() else None
-                fallback_ch = receipt.get("initial_channel") or channel
-                launch_params = _extract_launch_params(saved_record, fallback_ch)
+                launch_params = _extract_launch_params(read_json(run_file) if run_file.is_file() else None, receipt.get("initial_channel") or channel)
             manifest_channel = receipt.get("initial_channel") or launch_params["channel"]
+
         if receipt is None or not receipt.get("cleanup_completed"):
             cleanup_marker = release_root / "asc" / "cleanup" / f"{version}.json"
             fallback_attempt: str | None = None
@@ -456,22 +304,22 @@ def complete(run_id: str, repo: str) -> int:
                 or (asc_dir / "runs" / f"{run_id}.json").is_file()
                 or manifest_path_for(asc_dir, run_id).is_file()
             ):
-                verify_run_attempt_ownership(
-                    release_root,
-                    version,
-                    run_id,
-                    expected_workflow=run_id.split("-", 1)[0],
-                    expected_channel=manifest_channel,
-                    expected_draft_mode=launch_params["draft_mode"],
-                    expected_build_number=launch_params["build_number"],
-                    expected_force_clean=launch_params["force_clean"],
-                    expected_repository=repo,
-                    fallback_attempt_id=fallback_attempt,
-                )
+                try:
+                    verify_generation_ownership(
+                        release_root, version, run_id,
+                        expected_workflow=run_id.split("-", 1)[0],
+                        expected_channel=manifest_channel,
+                        expected_draft_mode=launch_params["draft_mode"],
+                        expected_build_number=launch_params["build_number"],
+                        expected_force_clean=launch_params["force_clean"],
+                        expected_repository=repo,
+                        fallback_attempt_id=fallback_attempt,
+                    )
+                except ManifestError as error:
+                    raise ReleaseIssueError(str(error)) from error
+
         if receipt is None:
             plan = finish_followup(root, release_root, version, channel, repo, run)
-            audit = collect_audit_receipt_fields(release_root, version, plan)
-            build_metrics = collect_build_metrics(release_root, version)
             receipt = {
                 "schema_version": 2,
                 "run_id": run_id,
@@ -485,8 +333,9 @@ def complete(run_id: str, repo: str) -> int:
                 "notes": f"changelog/{version}.md",
                 "summary": render_summary(plan),
                 "cleanup_completed": False,
-                "audit": audit,
+                "audit": collect_audit_receipt_fields(release_root, version, plan),
             }
+            build_metrics = collect_build_metrics(release_root, version)
             if build_metrics is not None:
                 receipt["build_metrics"] = build_metrics
             atomic_write_json(path, receipt)
@@ -495,11 +344,7 @@ def complete(run_id: str, repo: str) -> int:
             run("release-cleanup.py", version, "--run-id", run_id)
             run("release-cleanup.py", version, "--run-id", run_id, "--execute")
             receipt["cleanup_completed"] = True
-            receipt["cleanup"] = {
-                "run_id": run_id,
-                "completed_at": now_iso8601(),
-                "verified": True,
-            }
+            receipt["cleanup"] = {"run_id": run_id, "completed_at": now_iso8601(), "verified": True}
             atomic_write_json(path, receipt)
 
     print(f"Easydict {version} ({receipt['channel']}) 发布完成")
@@ -520,14 +365,7 @@ def main() -> int:
         parser.error("invalid publication run ID")
     try:
         return complete(args.run_id, args.repo)
-    except (
-        ReleaseIssueError,
-        ReleaseLockError,
-        OSError,
-        ValueError,
-        KeyError,
-        subprocess.CalledProcessError,
-    ) as error:
+    except (ReleaseIssueError, ReleaseLockError, OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"发布收尾尚未完成：{error}", file=sys.stderr)
         print(f"恢复命令：release-easydict.sh resume {args.run_id}", file=sys.stderr)
         return 1

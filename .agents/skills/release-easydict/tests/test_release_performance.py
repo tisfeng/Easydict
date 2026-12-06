@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -778,6 +779,158 @@ class ReleasePerformanceTests(unittest.TestCase):
             for script in (APPCAST_SH, VERIFY_SH):
                 syntax = run(["/bin/bash", "-n", str(script)], cwd=repository, check=False)
                 self.assertEqual(syntax.returncode, 0, syntax.stderr)
+
+    def test_build_cache_fingerprint_lru_prune_and_cas_metrics(self) -> None:
+        scripts_dir = COMMON.parent
+        sys.path.insert(0, str(scripts_dir))
+        import release_build_cache  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            wt = tmp / "worktree"
+            (wt / "Easydict.xcodeproj/xcshareddata/xcschemes").mkdir(parents=True)
+            (wt / "Easydict.xcworkspace/xcshareddata/swiftpm").mkdir(parents=True)
+            (wt / "Pods/Target Support Files/Pods-Easydict").mkdir(parents=True)
+            (wt / "Pods/Pods.xcodeproj").mkdir(parents=True)
+            pbx = wt / "Easydict.xcodeproj/project.pbxproj"
+            pbx.write_text("MARKETING_VERSION = 8.2.0;\nCURRENT_PROJECT_VERSION = 98;\n", encoding="utf-8")
+            (wt / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved").write_text('{"pins":[]}', encoding="utf-8")
+            (wt / "Easydict.xcworkspace/contents.xcworkspacedata").write_text("<Workspace/>", encoding="utf-8")
+            (wt / "Easydict.xcodeproj/xcshareddata/xcschemes/Easydict.xcscheme").write_text("<Scheme/>", encoding="utf-8")
+            (wt / "Easydict.xcconfig").write_text('#include "Base.xcconfig"\n', encoding="utf-8")
+            (wt / "Base.xcconfig").write_text("SWIFT_VERSION = 5.0\n", encoding="utf-8")
+            (wt / "Podfile.lock").write_text("PODS: [A]\n", encoding="utf-8")
+            (wt / "Pods/Manifest.lock").write_text("PODS: [A]\n", encoding="utf-8")
+            (wt / "Pods/Pods.xcodeproj/project.pbxproj").write_text("pbx", encoding="utf-8")
+            (wt / "Pods/Target Support Files/Pods-Easydict/Pods-Easydict.release.xcconfig").write_text("X=1\n", encoding="utf-8")
+
+            def fp() -> str:
+                return release_build_cache.compute_build_fingerprint(
+                    build_worktree=wt, xcode_version="27.2", sdk_version="26.0", sdk_build_version="25A",
+                    scheme="Easydict", configuration="Release", destination="generic/platform=macOS",
+                    team="T1", identity="ID1", enable_cas="1", flags=["A=1"],
+                )
+
+            base = fp()
+            pbx.write_text("MARKETING_VERSION = 8.3.0;\nCURRENT_PROJECT_VERSION = 99;\n", encoding="utf-8")
+            self.assertEqual(fp(), base)
+            (wt / "Base.xcconfig").write_text("SWIFT_VERSION = 6.0\n", encoding="utf-8")
+            self.assertNotEqual(fp(), base)
+            (wt / "Pods/Manifest.lock").write_text("PODS: [DIFF]\n", encoding="utf-8")
+            with self.assertRaises(release_build_cache.BuildCacheError):
+                fp()
+
+            dd_root = tmp / "repo/.tmp/release/cache/derived-data"
+            dd_root.mkdir(parents=True)
+            active = "a" * 64
+            old_lru = "b" * 64
+            new_lru = "c" * 64
+            for h in (active, old_lru, new_lru):
+                (dd_root / h).mkdir()
+            (dd_root / "custom-keep").mkdir()
+            os.utime((dd_root / old_lru), (1000, 1000))
+            release_build_cache.touch_usage(tmp / "repo", dd_root, dd_root / active)
+            release_build_cache.touch_usage(tmp / "repo", dd_root, dd_root / new_lru)
+            summary = release_build_cache.prune_derived_data(
+                source_root=tmp / "repo", derived_data_root=dd_root, active_fingerprint=active, keep_count=2
+            )
+            self.assertEqual(summary["pruned"], [old_lru])
+            self.assertTrue((dd_root / "custom-keep").is_dir())
+
+            cas_log = tmp / "archive.log"
+            cas_log.write_text("CompilationCacheMetrics\n    note: 8 hits / 10 cacheable tasks (80.0%)\n", encoding="utf-8")
+            self.assertEqual(release_build_cache.parse_cas_metrics(cas_log, cas_enabled=True)["cas_hit_percent"], 80.0)
+            cas_log.write_text("CompilationCacheMetrics\n    note: 9 hits / 5 cacheable tasks\n", encoding="utf-8")
+            self.assertEqual(release_build_cache.parse_cas_metrics(cas_log, cas_enabled=True)["metrics_status"], "unparseable")
+
+    def test_archive_bash32_preserves_exit_code_and_nonblocking_post_archive_warnings(self) -> None:
+        release_build_sh = COMMON.with_name("release-build.sh")
+        self.assertEqual(run(["/bin/bash", "-n", str(release_build_sh)], cwd=COMMON.parent, check=False).returncode, 0)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            repo = tmp / "repo"
+            bin_dir = tmp / "bin"
+            repo.mkdir()
+            bin_dir.mkdir()
+            for rel, body in (
+                ("Easydict.xcodeproj/project.pbxproj", "MARKETING_VERSION = 8.2.0;\n"),
+                ("Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved", "{}"),
+                ("Easydict.xcconfig", ""),
+                (".agents/scripts/prewarm-source-packages.py", "print('ok')\n"),
+            ):
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+            run(["git", "init", "-b", "main"], cwd=repo)
+            run(["git", "config", "user.name", "Test"], cwd=repo)
+            run(["git", "config", "user.email", "t@e.com"], cwd=repo)
+            run(["git", "add", "."], cwd=repo)
+            run(["git", "commit", "-m", "init"], cwd=repo)
+            head = run(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
+            wt = repo / ".tmp/release/8.3.0/worktree"
+            run(["git", "worktree", "add", "--detach", str(wt), head], cwd=repo)
+            (repo / ".tmp/release/8.3.0/state").mkdir(parents=True)
+            (repo / ".tmp/release/8.3.0/state/release.env").write_text(
+                f"RELEASE_SAVED_VERSION=8.3.0\nRELEASE_SAVED_BUILD=99\nRELEASE_SAVED_CHANNEL=beta\nRELEASE_VERSION_COMMIT={head}\n",
+                encoding="utf-8",
+            )
+            (repo / ".tmp/release/8.3.0/state/attempt.env").write_text("RELEASE_ATTEMPT_ID=att-9\n", encoding="utf-8")
+            asc_exe = bin_dir / "asc"
+            asc_exe.write_text(
+                '#!/bin/sh\nif [ "$1" = "xcode" ] && [ "$2" = "archive" ]; then\n'
+                '  if [ "${FAIL_ASC:-0}" = "1" ]; then echo "archive err" >&2; exit 42; fi\n'
+                '  while [ "$#" -gt 0 ]; do\n'
+                '    if [ "$1" = "--archive-path" ]; then mkdir -p "$2"; break; fi\n'
+                '    shift\n'
+                '  done\n'
+                '  printf "CompilationCacheMetrics\\n    note: 2 hits / 4 cacheable tasks (50.0%%)\\n"\n'
+                'fi\n',
+                encoding="utf-8",
+            )
+            asc_exe.chmod(0o755)
+            xcodebuild_exe = bin_dir / "xcodebuild"
+            xcodebuild_exe.write_text('#!/bin/sh\necho "Xcode 27.2"\n', encoding="utf-8")
+            xcodebuild_exe.chmod(0o755)
+            xcrun_exe = bin_dir / "xcrun"
+            xcrun_exe.write_text('#!/bin/sh\nif [ "${1:-}" = "--sdk" ]; then echo "26.0"; fi\n', encoding="utf-8")
+            xcrun_exe.chmod(0o755)
+            gen_exe = tmp / "generate_appcast"
+            gen_exe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            gen_exe.chmod(0o755)
+
+            env = dict(
+                os.environ,
+                PATH=f"{bin_dir}:{os.environ['PATH']}",
+                VERSION="8.3.0",
+                RELEASE_VERSION="8.3.0",
+                RELEASE_SOURCE_ROOT=str(repo),
+                RELEASE_SIGN_IDENTITY="Developer ID Application: Test",
+                RELEASE_TEAM_ID="TEAM123",
+                GENERATE_APPCAST=str(gen_exe),
+                FAIL_ASC="1",
+                FORCE_CLEAN="1",
+            )
+            fail_arc = run([str(release_build_sh), "archive"], cwd=repo, env=env, check=False)
+            self.assertEqual(fail_arc.returncode, 42, fail_arc.stderr)
+
+            # Successful archive: post-archive touch-usage/prune/record-cas-metrics failures warn without failing archive.
+            wrapper_py = bin_dir / "python3"
+            real_py = sys.executable
+            wrapper_py.write_text(
+                f'#!/bin/sh\nif [ -d "{repo}/.tmp/release/8.3.0/Easydict.xcarchive" ] && printf "%s" "$*" | grep -Eq "release_build_cache\\.py (touch-usage|prune|record-cas-metrics)"; then echo "post-archive io err" >&2; exit 1; fi\nexec "{real_py}" "$@"\n',
+                encoding="utf-8",
+            )
+            wrapper_py.chmod(0o755)
+            ok_arc = run(
+                [str(release_build_sh), "archive"],
+                cwd=repo,
+                env=dict(env, FAIL_ASC="0"),
+                check=False,
+            )
+            self.assertEqual(ok_arc.returncode, 0, ok_arc.stderr)
+            self.assertIn("warning: failed to update DerivedData usage timestamp", ok_arc.stderr)
+            self.assertIn("warning: failed to prune stale DerivedData directories", ok_arc.stderr)
+            self.assertIn("warning: failed to persist CAS metrics after archive", ok_arc.stderr)
 
 
 if __name__ == "__main__":

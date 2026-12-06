@@ -217,9 +217,8 @@ Sparkle 的 Ed25519 密钥用于生成更新 ZIP 在 appcast 里的签名。从�
 App 和 DMG 公证采用“提交与轮询分离”的状态机：每次先绑定当前 attempt 与源制品身份检查
 `state/notarization-<kind>.json`，仅在首次上传或制品变化时创建 `.tmp/release/<version>/notary/`
 下的唯一未 staple 制品（`Easydict-<version>-<attempt_id>-<source_hash8>-<nonce>-<kind>.<ext>`）并调用
-`asc notarization submit --output json`，随后循环调用 `asc notarization status --output json`
-（支持自定义退避、单次请求超时、瞬时轮询容错与 S3 断连按列表窗口+时间戳唯一归属恢复，无确认归属时
-不盲目重传）；一旦返回 `Invalid` 或 `Rejected`，立即 fail-fast 并尝试通过 `asc notarization log --fetch`
+`asc notarization submit --output json`（每次未确认上传至多提交一次，不基于 stderr 文本猜测自动重提），随后循环调用 `asc notarization status --output json`
+（支持自定义轮询间隔、单次请求超时与瞬时轮询容错；提交结果未知时通过 `asc notarization list` 核对唯一匹配记录，仍无确认归属时保留 `status="submitting"` 并 fail-closed，绝不盲目重传）；一旦返回 `Invalid` 或 `Rejected`，立即 fail-fast 并尝试通过 `asc notarization log --fetch`
 拉取诊断日志（若日志缺失，后续同条件检查会自动补抓）。
 DMG 在 `.dmg` 暂存副本完成 staple、签名和票据验证后再原子写入 `artifacts/Easydict.dmg` 并记录
 `final_artifact_sha256`，保留原未 staple 文件以便中途断点恢复或重验不一致时重建。ASC 的 S3 上传默认对
@@ -385,7 +384,7 @@ Release 默认启用 CAS，缓存位于长期发布缓存下的 `CompilationCach
 使用 `EASYDICT_RELEASE_ENABLE_CAS=0` 可关闭。缓存开关区分 DerivedData fingerprint，归档日志按单次
 调用 `archive_invocation_id` 独立留档并解析 `CompilationCacheMetrics` 写入 `state/cas-metrics.json`
 （区分 `parsed`、`zero_tasks`、`missing`、`unparseable`、`disabled` 状态，并在收尾核验通过后归档到完成记录的
-`build_metrics`，不开启诊断备注）；单次 Archive 的命中率反映当次整体可缓存任务命中情况，若需量化跨指纹与同指纹收益差，
+`build_metrics`，不开启诊断备注）；归档前的缓存根与符号链接校验保持 fail-closed，而 Archive 及其 Sparkle 工具暂存成功之后的 `.last-used` 刷新、LRU 剪枝与 `cas-metrics.json` 写盘失败仅记录非阻塞告警，不推翻已生成的 Archive；单次 Archive 的命中率反映当次整体可缓存任务命中情况，若需量化跨指纹与同指纹收益差，
 需在全新 DerivedData 下与空 CAS 做独立对照。编译保留实际源码路径，供 Xcode 归档阶段的 Sentry 符号上传读取源码上下文。
 
 ## 完整 workflow 检查点
@@ -428,7 +427,7 @@ Release 默认启用 CAS，缓存位于长期发布缓存下的 `CompilationCach
 - `scripts/release_lock.py`：基于内核 `flock` 的版本、阶段、缓存与全局发布互斥锁。
 - `scripts/release_manifest.py`：不可变启动 manifest、attempt 绑定与 `resume` 校验。
 - `scripts/release_build_cache.py`：`schema=2` 编译缓存指纹计算、DerivedData LRU 清理与 CAS 指标解析。
-- `scripts/release_notarize.py`：Apple 公证 submit/status 轮询状态机、S3 断连恢复与诊断日志拉取。
+- `scripts/release_notarize.py`：Apple 公证单次提交、唯一列表恢复、status 轮询状态机与诊断日志拉取。
 - `scripts/release-preflight.sh`：环境（含 Git remote fetch/push URL 与 OpenSSL `-rawin`）、凭据和发布状态检查。
 - `scripts/release-branch-sync.sh`：发布源 worktree、Draft 临时分支和 Tag 同步。
 - `scripts/release-publish-git.sh`：Publish 合并预检、本地 `dev` 更新、lease 推送和清理。

@@ -17,7 +17,7 @@
 - 进程级互斥锁与统一 `EXIT` 清理分发（`F03`、`F14`）：
   - 新增 `release_lock.py`，并在 `release-common.sh`、`release-easydict.sh`、`release-github.sh`、`release-redraft.sh` 等全部读写入口接入内核 `flock` 双锁机制（`version.lock` + `stage.lock`）、`<version>.owner.json` 所有权校验、跨版本全局发布锁 `publish-global.lock` 与 `active-publication.json`，以及统一 `EXIT` 清理分发器（含 Bash 3.2 `{ exec 6>&-; }` / `{ exec 8>&-; }` 安全关流修复）。
 - 已发布说明的全远程重算同步（`F05` 完整版、`F16`）：
-  - 重做 `release-notes-sync.py`，从远端 commit SHA 不可变读取 `RELEASE_NOTES.md`/`CHANGELOG.md`/`appcast.xml` 并校对 blob SHA，基于纯远端 seed 构建 `main`/`dev` 更新，引入 journal 驱动崩溃恢复、temp+`fsync`+`os.link` 原子预览生成，以及 PATCH 前对远端 `main`/`dev` 的无条件重检与 `KNOWN_STATUSES` 严格约束。
+  - 重做 `release-notes-sync.py`，从本地版本 `changelog/<version>.md`、已发布 GitHub Release 正文与远端 commit SHA 不可变读取 `appcast.xml` 并校对 blob SHA，基于纯远端 seed 构建 `main`/`dev` 更新，引入 journal 驱动崩溃恢复、temp+`fsync`+`os.link` 原子预览生成，以及 PATCH 前对远端 `main`/`dev` 的无条件重检与 `KNOWN_STATUSES` 严格约束。
 - Publish / Draft / Resume / Cleanup 状态机与工具解耦（`F10–F13`、`F15`、`M03` appcast 解耦）：
   - 新增 `release_manifest.py`，持久化不可变启动 manifest、`attempt.env` 与每 workflow 临时启动记录（`asc/launches/<version>-<workflow_stem>.json`），支持 `recover-launch`、`resume`/`completion`/`cleanup` 全参数与仓库校验、`deletion_inventory` + `deleting_asc` 崩溃安全清理（`release-cleanup.py`、`release-completion.py`）。
   - 加固 `release-publish-git.sh` 与 `release-branch-sync.sh`：加入 PATCH 前 `verify-baseline` 检查（冻结 `main`/`dev`/release 分支/Tag OID 与 `appcast.xml` 权限 `100644`）、在 `release-appcast.sh` `install_candidate` 将 `appcast.xml` 从历史 `100755` 规范化为 `100644`、通过 `release-common.sh` `release_verify_appcast_file_mode` 统一拦截异常权限、使用 NUL 分隔 `--no-renames` allowlist 与 `(mode, oid)` 树条目校验，并支持隔离式 `dev-sync` 冲突恢复与 `dev-sync.env` 断点恢复。

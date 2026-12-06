@@ -4,9 +4,9 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import errno
-import json
 import os
 from pathlib import Path
 import re
@@ -21,8 +21,6 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 from release_common import (  # noqa: E402
     atomic_write_json,
-    now_iso8601,
-    read_env_file,
     read_json_object,
 )
 from release_lock import (  # noqa: E402
@@ -37,32 +35,15 @@ from release_manifest import (  # noqa: E402
     ManifestError,
     manifest_path_for,
     read_attempt_id,
-    recover_launch_manifest,
-    verify_manifest_identity,
+    verify_generation_ownership,
 )
-
 
 VERSION_PATTERN = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\Z")
 GENERATED_ENTRIES = {
-    ".DS_Store",
-    "attempt.env",
-    "Easydict-notarization.zip",
-    "Easydict.xcarchive",
-    "appcast",
-    "artifacts",
-    "derived-data",
-    "dev-sync",
-    "export",
-    "logs",
-    "notary",
-    "publish-integration",
-    "publish-main-integration",
-    "replacement",
-    "stale",
-    "state",
-    "tools",
-    "verify",
-    "worktree",
+    ".DS_Store", "attempt.env", "Easydict-notarization.zip", "Easydict.xcarchive",
+    "appcast", "artifacts", "derived-data", "dev-sync", "export", "logs", "notary",
+    "publish-integration", "publish-main-integration", "replacement", "stale",
+    "state", "tools", "verify", "worktree",
 }
 REQUIRED_STEPS = {"verify_remote_release", "cleanup_release_worktree"}
 FINAL_STATUSES = {"ok", "error", "failed", "cancelled", "terminal"}
@@ -73,12 +54,7 @@ class CleanupError(Exception):
 
 
 def run_git(root: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(root), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
     if result.returncode:
         raise CleanupError(result.stderr.strip() or f"git {' '.join(args)} failed")
     return result.stdout
@@ -88,22 +64,12 @@ def read_json(path: Path) -> dict[str, Any]:
     return read_json_object(path, error_type=CleanupError, catch_value_error=True)
 
 
-def read_env(path: Path) -> dict[str, str]:
-    return read_env_file(path, ignore_invalid_lines=True, error_type=CleanupError)
-
-
 def check_layout(root: Path, release_root: Path, version_dir: Path, marker: Path) -> None:
     if Path(run_git(root, "rev-parse", "--show-toplevel").strip()).resolve() != root:
         raise CleanupError("RELEASE_SOURCE_ROOT must be the Git repository root")
     for path in (
-        root / ".tmp",
-        release_root,
-        release_root / "asc",
-        release_root / "asc" / "runs",
-        release_root / "asc" / "manifests",
-        release_root / "asc" / "cleanup",
-        marker,
-        version_dir,
+        root / ".tmp", release_root, release_root / "asc", release_root / "asc" / "runs",
+        release_root / "asc" / "manifests", release_root / "asc" / "cleanup", marker, version_dir,
     ):
         if path.is_symlink():
             raise CleanupError(f"refusing symlink in release path: {path}")
@@ -123,103 +89,46 @@ def matching_runs(runs_dir: Path, version: str) -> list[tuple[Path, dict[str, An
     return matches
 
 
-def passed_steps(run: dict[str, Any]) -> set[str]:
+def is_qualifying_publish_run(run: dict[str, Any]) -> bool:
     steps = run.get("steps", {})
-    if not isinstance(steps, dict):
-        return set()
-    return {
+    passed = {
         step.get("name")
-        for step in steps.values()
+        for step in (steps.values() if isinstance(steps, dict) else ())
         if isinstance(step, dict) and step.get("status") == "ok" and isinstance(step.get("name"), str)
     }
-
-
-def is_qualifying_publish_run(run: dict[str, Any]) -> bool:
-    return (
-        run.get("workflow") in {"publish", "release"}
-        and run.get("status") == "ok"
-        and run.get("dry_run") is not True
-        and REQUIRED_STEPS <= passed_steps(run)
-    )
+    return run.get("workflow") in {"publish", "release"} and run.get("status") == "ok" and run.get("dry_run") is not True and REQUIRED_STEPS <= passed
 
 
 def completed_run(
-    matches: list[tuple[Path, dict[str, Any]]],
-    requested_run_id: str | None = None,
+    matches: list[tuple[Path, dict[str, Any]]], requested_run_id: str | None = None
 ) -> tuple[Path, dict[str, Any]]:
     for path, run in matches:
-        status = run.get("status")
-        if status not in FINAL_STATUSES:
+        if run.get("status") not in FINAL_STATUSES:
             raise CleanupError(f"release run still active or has unknown status: {path}")
     if not matches:
         raise CleanupError("no ASC run records for this version")
-
     if requested_run_id:
         for path, run in matches:
             if run.get("run_id") == requested_run_id:
                 if not is_qualifying_publish_run(run):
-                    raise CleanupError(
-                        f"ASC run {requested_run_id} is not a completed publish/release run with remote verification and worktree cleanup"
-                    )
+                    raise CleanupError(f"ASC run {requested_run_id} is not a completed publish/release run with remote verification and worktree cleanup")
                 return path, run
         raise CleanupError(f"requested ASC run record not found for this version: {requested_run_id}")
-
     qualifying = [item for item in matches if is_qualifying_publish_run(item[1])]
     if not qualifying:
-        raise CleanupError(
-            "no successful publish/release run with remote verification and worktree cleanup"
-        )
+        raise CleanupError("no successful publish/release run with remote verification and worktree cleanup")
     return max(qualifying, key=lambda item: item[1].get("updated_at", ""))
 
 
-def verify_generation_ownership(
-    release_root: Path,
-    version_dir: Path,
-    version: str,
-    run_id: str,
-    *,
-    expected_workflow: str | None = None,
-    expected_channel: str | None = None,
-    expected_draft_mode: str | None = None,
-    expected_build_number: str | None = None,
-    expected_force_clean: str | None = None,
-    expected_repository: str | None = None,
-    fallback_attempt_id: str | None = None,
-) -> None:
-    root = release_root.parents[1]
-    asc_dir = (release_root / "asc").resolve()
-    state_attempt = read_attempt_id(release_root, version) or (fallback_attempt_id or "")
-    manifest_path = manifest_path_for(asc_dir, run_id)
-    if not manifest_path.is_file():
-        recover_launch_manifest(root, run_id)
-    if manifest_path.is_file():
-        try:
-            verify_manifest_identity(
-                root,
-                run_id,
-                expected_version=version,
-                expected_workflow=expected_workflow,
-                expected_channel=expected_channel,
-                expected_draft_mode=expected_draft_mode,
-                expected_build_number=expected_build_number,
-                expected_force_clean=expected_force_clean,
-                expected_repository=expected_repository,
-                fallback_attempt_id=fallback_attempt_id,
-            )
-        except ManifestError as error:
-            raise CleanupError(str(error)) from error
-    elif state_attempt:
-        raise CleanupError(
-            f"ASC run {run_id} lacks manifest for Phase 2 artifact attempt {state_attempt}"
-        )
+def _check_generation(release_root: Path, version: str, run_id: str, **kwargs: Any) -> None:
+    try:
+        verify_generation_ownership(release_root, version, run_id, **kwargs)
+    except ManifestError as error:
+        raise CleanupError(str(error)) from error
 
 
 def verified_plan_repository(
-    release_root: Path,
-    version_dir: Path,
-    run_id: str,
-    *,
-    plan: dict[str, Any] | None = None,
+    release_root: Path, version_dir: Path, run_id: str, *, plan: dict[str, Any] | None = None
 ) -> str | None:
     candidates: list[tuple[str, str]] = []
     if plan is not None:
@@ -227,20 +136,15 @@ def verified_plan_repository(
         if not isinstance(repo, str) or not repo.strip():
             raise CleanupError("Issue follow-up plan is missing repository identity")
         candidates.append(("plan", repo.strip()))
-    pub_evidence = version_dir / "state" / "published-release.json"
-    if pub_evidence.is_file():
-        pub = read_json(pub_evidence)
-        pub_repo = pub.get("repository")
-        if isinstance(pub_repo, str) and pub_repo.strip():
-            candidates.append(("published-release", pub_repo.strip()))
-    comp_receipt = release_root / "asc" / "completion" / f"{run_id}.json"
-    if comp_receipt.is_file():
-        comp = read_json(comp_receipt)
-        comp_repo = comp.get("repository")
-        if isinstance(comp_repo, str) and comp_repo.strip():
-            candidates.append(("completion-receipt", comp_repo.strip()))
-    repos = {repo for _, repo in candidates}
-    if len(repos) > 1:
+    for label, path in (
+        ("published-release", version_dir / "state" / "published-release.json"),
+        ("completion-receipt", release_root / "asc" / "completion" / f"{run_id}.json"),
+    ):
+        if path.is_file():
+            val = read_json(path).get("repository")
+            if isinstance(val, str) and val.strip():
+                candidates.append((label, val.strip()))
+    if len({repo for _, repo in candidates}) > 1:
         raise CleanupError(f"conflicting repository identities across release artifacts: {candidates}")
     return candidates[0][1] if candidates else None
 
@@ -248,11 +152,10 @@ def verified_plan_repository(
 def registered_worktrees(root: Path, version_dir: Path) -> list[Path]:
     paths: list[Path] = []
     for line in run_git(root, "worktree", "list", "--porcelain").splitlines():
-        if not line.startswith("worktree "):
-            continue
-        path = Path(line.removeprefix("worktree ")).resolve()
-        if path == version_dir or version_dir in path.parents:
-            paths.append(path)
+        if line.startswith("worktree "):
+            path = Path(line.removeprefix("worktree ")).resolve()
+            if path == version_dir or version_dir in path.parents:
+                paths.append(path)
     return sorted(paths, key=lambda path: len(path.parts), reverse=True)
 
 
@@ -261,18 +164,13 @@ def validate_targets(version_dir: Path, worktrees: list[Path]) -> None:
         raise CleanupError(f"release directory missing: {version_dir}")
     unknown = {path.name for path in version_dir.iterdir()} - GENERATED_ENTRIES
     if unknown:
-        names = ", ".join(sorted(unknown))
-        raise CleanupError(f"unknown release entries; inspect manually: {names}")
+        raise CleanupError(f"unknown release entries; inspect manually: {', '.join(sorted(unknown))}")
     for entry in version_dir.iterdir():
         if entry.is_symlink():
             raise CleanupError(f"refusing symlinked release entry: {entry}")
     registered = set(worktrees)
     candidates = [
-        version_dir / "worktree",
-        version_dir / "dev-sync",
-        version_dir / "publish-integration",
-        version_dir / "publish-main-integration",
-        version_dir / "replacement" / "backup" / "worktree",
+        version_dir / rel for rel in ("worktree", "dev-sync", "publish-integration", "publish-main-integration", "replacement/backup/worktree")
     ]
     stale = version_dir / "stale"
     if stale.exists():
@@ -321,13 +219,6 @@ def parse_time(value: Any) -> datetime:
         raise CleanupError(f"invalid cleanup/run timestamp: {value}") from error
 
 
-def remove_version_anchor_refs(root: Path, version: str) -> None:
-    prefix = f"refs/easydict-release/{version}"
-    output = run_git(root, "for-each-ref", "--format=%(refname)", prefix)
-    for refname in [line.strip() for line in output.splitlines() if line.strip()]:
-        run_git(root, "update-ref", "-d", refname)
-
-
 def collect_deletion_inventory(
     release_root: Path, version: str, matches: list[tuple[Path, dict[str, Any]]]
 ) -> dict[str, list[str]]:
@@ -338,52 +229,39 @@ def collect_deletion_inventory(
     workflows_list: list[str] = []
     launches_list: list[str] = []
 
+    def add_unique(dst: list[str], value: str) -> None:
+        if value not in dst:
+            dst.append(value)
+
     def add_wf(raw: Any) -> None:
-        if not isinstance(raw, str) or not raw:
-            return
-        wf_path = Path(raw).resolve()
-        if wf_path.parent == asc_dir and wf_path.name.startswith(f"asc-workflow-{version}-"):
-            s = str(wf_path)
-            if s not in workflows_list:
-                workflows_list.append(s)
+        if isinstance(raw, str) and raw:
+            wf_path = Path(raw).resolve()
+            if wf_path.parent == asc_dir and wf_path.name.startswith(f"asc-workflow-{version}-"):
+                add_unique(workflows_list, str(wf_path))
 
     for path, run in matches:
-        r_str = str(path.resolve())
-        if r_str not in runs_list:
-            runs_list.append(r_str)
+        add_unique(runs_list, str(path.resolve()))
         add_wf(run.get("workflow_file", ""))
         rid = run.get("run_id")
         if isinstance(rid, str) and rid:
-            manifest_path = manifests_dir / f"{rid}.json"
-            if manifest_path.is_symlink():
-                raise CleanupError(f"refusing symlinked manifest: {manifest_path}")
-            if manifest_path.exists():
-                m_str = str(manifest_path.resolve())
-                if m_str not in manifests_list:
-                    manifests_list.append(m_str)
-                manifest = read_json(manifest_path)
-                add_wf(manifest.get("workflow_file", ""))
+            mp = manifests_dir / f"{rid}.json"
+            if mp.is_symlink():
+                raise CleanupError(f"refusing symlinked manifest: {mp}")
+            if mp.exists():
+                add_unique(manifests_list, str(mp.resolve()))
+                add_wf(read_json(mp).get("workflow_file", ""))
 
     if asc_dir.is_dir():
         for extra in sorted(asc_dir.glob(f"asc-workflow-{version}-*.json")):
             if not extra.is_symlink() and extra.is_file():
-                s = str(extra.resolve())
-                if s not in workflows_list:
-                    workflows_list.append(s)
+                add_unique(workflows_list, str(extra.resolve()))
         launches_dir = asc_dir / "launches"
         if launches_dir.is_dir():
             for extra in sorted(launches_dir.glob(f"{version}-*.json")):
                 if not extra.is_symlink() and extra.is_file():
-                    s = str(extra.resolve())
-                    if s not in launches_list:
-                        launches_list.append(s)
+                    add_unique(launches_list, str(extra.resolve()))
 
-    return {
-        "manifests": manifests_list,
-        "launches": launches_list,
-        "workflows": workflows_list,
-        "runs": runs_list,
-    }
+    return {"manifests": manifests_list, "launches": launches_list, "workflows": workflows_list, "runs": runs_list}
 
 
 def _safe_asc_target_path(asc_dir: Path, expected_parent: Path, raw_path: str) -> Path:
@@ -401,96 +279,67 @@ def _safe_asc_target_path(asc_dir: Path, expected_parent: Path, raw_path: str) -
 
 
 def validate_deletion_inventory(
-    release_root: Path,
-    version: str,
-    marker_run_id: str,
-    inventory: dict[str, list[str]],
+    release_root: Path, version: str, marker_run_id: str, inventory: dict[str, list[str]]
 ) -> dict[str, list[Path]]:
     asc_dir = (release_root / "asc").resolve()
-    runs_dir = asc_dir / "runs"
-    manifests_dir = asc_dir / "manifests"
-    launches_dir = asc_dir / "launches"
-
-    validated_runs: list[Path] = []
     allowed_run_ids: set[str] = {marker_run_id} if marker_run_id else set()
-    for raw in inventory.get("runs") or []:
-        if not isinstance(raw, str):
-            raise CleanupError(f"invalid run path in cleanup inventory: {raw!r}")
-        path = _safe_asc_target_path(asc_dir, runs_dir, raw)
-        if path.suffix != ".json":
-            raise CleanupError(f"invalid ASC run filename in cleanup inventory: {path}")
+
+    def _validate_category(kind: str, expected_dir: Path, check_fn: Any) -> list[Path]:
+        validated: list[Path] = []
+        for raw in inventory.get(kind) or []:
+            if not isinstance(raw, str):
+                raise CleanupError(f"invalid {kind[:-1]} path in cleanup inventory: {raw!r}")
+            path = _safe_asc_target_path(asc_dir, expected_dir, raw)
+            if path.suffix != ".json":
+                raise CleanupError(f"invalid {kind[:-1]} filename in cleanup inventory: {path}")
+            check_fn(path)
+            validated.append(path)
+        return validated
+
+    def _check_run(path: Path) -> None:
         if path.is_file():
-            payload = read_json(path)
-            run_ver = (payload.get("params") or {}).get("VERSION")
+            run_ver = (read_json(path).get("params") or {}).get("VERSION")
             if run_ver != version:
-                raise CleanupError(
-                    f"cleanup inventory run {path.name} belongs to version {run_ver!r}, not {version!r}"
-                )
+                raise CleanupError(f"cleanup inventory run {path.name} belongs to version {run_ver!r}, not {version!r}")
         allowed_run_ids.add(path.stem)
-        validated_runs.append(path)
 
-    validated_manifests: list[Path] = []
-    for raw in inventory.get("manifests") or []:
-        if not isinstance(raw, str):
-            raise CleanupError(f"invalid manifest path in cleanup inventory: {raw!r}")
-        path = _safe_asc_target_path(asc_dir, manifests_dir, raw)
-        if path.suffix != ".json" or path.stem not in allowed_run_ids:
+    def _check_manifest(path: Path) -> None:
+        if path.stem not in allowed_run_ids:
             raise CleanupError(f"cleanup inventory manifest {path.name} is not owned by {version} runs")
-        if path.is_file():
-            payload = read_json(path)
-            if payload.get("version") != version:
-                raise CleanupError(
-                    f"cleanup inventory manifest {path.name} belongs to version {payload.get('version')!r}, not {version!r}"
-                )
-        validated_manifests.append(path)
+        if path.is_file() and read_json(path).get("version") != version:
+            raise CleanupError(f"cleanup inventory manifest {path.name} belongs to version {read_json(path).get('version')!r}, not {version!r}")
 
-    validated_launches: list[Path] = []
-    for raw in inventory.get("launches") or []:
-        if not isinstance(raw, str):
-            raise CleanupError(f"invalid launch path in cleanup inventory: {raw!r}")
-        path = _safe_asc_target_path(asc_dir, launches_dir, raw)
-        if path.suffix != ".json" or not path.name.startswith(f"{version}-"):
+    def _check_launch(path: Path) -> None:
+        if not path.name.startswith(f"{version}-"):
             raise CleanupError(f"cleanup inventory launch {path.name} does not belong to {version}")
-        if path.is_file():
-            payload = read_json(path)
-            if payload.get("version") != version:
-                raise CleanupError(
-                    f"cleanup inventory launch {path.name} belongs to version {payload.get('version')!r}, not {version!r}"
-                )
-        validated_launches.append(path)
+        if path.is_file() and read_json(path).get("version") != version:
+            raise CleanupError(f"cleanup inventory launch {path.name} belongs to version {read_json(path).get('version')!r}, not {version!r}")
 
-    validated_workflows: list[Path] = []
-    for raw in inventory.get("workflows") or []:
-        if not isinstance(raw, str):
-            raise CleanupError(f"invalid workflow path in cleanup inventory: {raw!r}")
-        path = _safe_asc_target_path(asc_dir, asc_dir, raw)
-        if path.suffix != ".json" or not path.name.startswith(f"asc-workflow-{version}-"):
+    def _check_workflow(path: Path) -> None:
+        if not path.name.startswith(f"asc-workflow-{version}-"):
             raise CleanupError(f"cleanup inventory workflow {path.name} does not belong to {version}")
-        validated_workflows.append(path)
 
+    validated_runs = _validate_category("runs", asc_dir / "runs", _check_run)
     return {
-        "manifests": validated_manifests,
-        "launches": validated_launches,
-        "workflows": validated_workflows,
+        "manifests": _validate_category("manifests", asc_dir / "manifests", _check_manifest),
+        "launches": _validate_category("launches", asc_dir / "launches", _check_launch),
+        "workflows": _validate_category("workflows", asc_dir, _check_workflow),
         "runs": validated_runs,
     }
 
 
 def remove_run_manifests_and_workflows(
-    release_root: Path,
-    version: str,
-    marker_run_id: str,
-    matches: list[tuple[Path, dict[str, Any]]],
-    inventory: dict[str, list[str]] | None = None,
+    release_root: Path, version: str, marker_run_id: str,
+    matches: list[tuple[Path, dict[str, Any]]], inventory: dict[str, list[str]] | None = None,
 ) -> list[Path]:
     current_inv = collect_deletion_inventory(release_root, version, matches)
-    combined: dict[str, list[str]] = {
+    combined = {
         key: list(dict.fromkeys([*(inventory or {}).get(key, []), *current_inv.get(key, [])]))
         for key in ("manifests", "launches", "workflows", "runs")
     }
     validated = validate_deletion_inventory(release_root, version, marker_run_id, combined)
     tracked_paths: list[Path] = []
-    # Delete manifests before workflow files and runs so a surviving manifest can never lose its workflow file.
+    # Delete manifests before workflows/runs so surviving manifests never lose their workflow file.
     for category in ("manifests", "launches", "workflows", "runs"):
         for path in validated[category]:
             path.unlink(missing_ok=True)
@@ -498,32 +347,32 @@ def remove_run_manifests_and_workflows(
     return tracked_paths
 
 
-def execute_cleanup(
-    root: Path,
-    release_root: Path,
-    version_dir: Path,
-    marker: Path,
-    version: str,
-    run_id: str,
-    identity: dict[str, str] | None = None,
-) -> None:
+def _verify_idle_cache_and_worktrees(
+    root: Path, release_root: Path, version_dir: Path, version: str
+) -> tuple[list[tuple[Path, dict[str, Any]]], list[Path]]:
     cache = release_root / "cache"
     if cache.is_symlink():
         raise CleanupError(f"refusing symlinked release cache: {cache}")
     if (cache / "build.lock").exists():
-        raise CleanupError(f"legacy release build lock exists: {cache / 'build.lock'}")
-
+        raise CleanupError("legacy release build lock exists")
     matches = matching_runs(release_root / "asc" / "runs", version)
     if any(run.get("status") not in FINAL_STATUSES for _, run in matches):
         raise CleanupError("another release run for this version is active")
+    worktrees = registered_worktrees(root, version_dir) if version_dir.exists() else []
+    if version_dir.exists():
+        validate_targets(version_dir, worktrees)
+    return matches, worktrees
+
+
+def execute_cleanup(
+    root: Path, release_root: Path, version_dir: Path, marker: Path,
+    version: str, run_id: str, identity: dict[str, str] | None = None,
+) -> None:
+    matches, worktrees = _verify_idle_cache_and_worktrees(root, release_root, version_dir, version)
     if marker.exists():
         marker_payload = read_json(marker)
         started = parse_time(marker_payload.get("started_at"))
-        if any(
-            parse_time(run["created_at"]) > started
-            for _, run in matches
-            if run.get("created_at")
-        ):
+        if any(parse_time(run["created_at"]) > started for _, run in matches if run.get("created_at")):
             raise CleanupError("a newer release run started after local cleanup began")
         if "deletion_inventory" not in marker_payload:
             marker_payload["deletion_inventory"] = collect_deletion_inventory(release_root, version, matches)
@@ -533,11 +382,8 @@ def execute_cleanup(
         fresh_inventory = collect_deletion_inventory(release_root, version, matches)
         validate_deletion_inventory(release_root, version, run_id, fresh_inventory)
         marker_payload = {
-            "version": version,
-            "run_id": run_id,
-            "started_at": datetime.now(timezone.utc).isoformat(),
-            "deleting_asc": False,
-            "deletion_inventory": fresh_inventory,
+            "version": version, "run_id": run_id, "started_at": datetime.now(timezone.utc).isoformat(),
+            "deleting_asc": False, "deletion_inventory": fresh_inventory,
         }
         attempt_id = read_attempt_id(release_root, version)
         if attempt_id:
@@ -546,14 +392,9 @@ def execute_cleanup(
             marker_payload.update(identity)
         atomic_write_json(marker, marker_payload)
 
-    worktrees = registered_worktrees(root, version_dir) if version_dir.exists() else []
-    if version_dir.exists():
-        validate_targets(version_dir, worktrees)
-
     for path in worktrees:
         run_git(root, "-c", "status.showUntrackedFiles=all", "worktree", "remove", str(path))
     if version_dir.exists():
-        # Preserve Issue completion gate and attempt identity until artifacts are gone.
         deferred = {"attempt.env", "state", "logs"}
         for entry in version_dir.iterdir():
             if entry.name not in deferred:
@@ -566,24 +407,17 @@ def execute_cleanup(
         marker_payload["deleting_asc"] = True
         atomic_write_json(marker, marker_payload)
 
-    remove_version_anchor_refs(root, version)
+    for refname in [l.strip() for l in run_git(root, "for-each-ref", "--format=%(refname)", f"refs/easydict-release/{version}").splitlines() if l.strip()]:
+        run_git(root, "update-ref", "-d", refname)
     tracked_paths = remove_run_manifests_and_workflows(
-        release_root,
-        version,
-        run_id,
-        matches,
-        inventory=marker_payload.get("deletion_inventory"),
+        release_root, version, run_id, matches, inventory=marker_payload.get("deletion_inventory")
     )
-
-    residual = [p for p in tracked_paths if p.exists()]
-    if version_dir.exists() or matching_runs(release_root / "asc" / "runs", version) or residual:
+    if version_dir.exists() or matching_runs(release_root / "asc" / "runs", version) or any(p.exists() for p in tracked_paths):
         raise CleanupError("cleanup verification failed: residual release files remain")
     marker.unlink(missing_ok=True)
 
 
 def main() -> None:
-    from contextlib import nullcontext
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version")
     parser.add_argument("--run-id")
@@ -599,11 +433,7 @@ def main() -> None:
     marker = release_root / "asc" / "cleanup" / f"{args.version}.json"
     check_layout(root, release_root, version_dir, marker)
 
-    lock_ctx = (
-        acquire_python_version_writer(root, args.version, "cleanup")
-        if args.execute
-        else nullcontext()
-    )
+    lock_ctx = acquire_python_version_writer(root, args.version, "cleanup") if args.execute else nullcontext()
     with lock_ctx:
         if not args.execute and not os.environ.get(ENV_STAGE_FD, "").strip():
             lock_root = resolve_lock_root(root)
@@ -625,9 +455,7 @@ def main() -> None:
                 raise CleanupError(f"invalid cleanup receipt: {marker}")
             run_id = receipt["run_id"]
             if args.run_id and args.run_id != run_id:
-                raise CleanupError(
-                    f"cleanup marker belongs to {run_id}, not requested {args.run_id}"
-                )
+                raise CleanupError(f"cleanup marker belongs to {run_id}, not requested {args.run_id}")
             expected_repo = verified_plan_repository(release_root, version_dir, run_id)
             marker_repo = receipt.get("repository")
             if expected_repo and isinstance(marker_repo, str) and marker_repo != expected_repo:
@@ -635,20 +463,13 @@ def main() -> None:
             asc_dir = (release_root / "asc").resolve()
             resuming_asc_delete = bool(receipt.get("deleting_asc") is True and not version_dir.exists())
             if not resuming_asc_delete and (
-                version_dir.exists()
-                or (asc_dir / "runs" / f"{run_id}.json").is_file()
-                or manifest_path_for(asc_dir, run_id).is_file()
+                version_dir.exists() or (asc_dir / "runs" / f"{run_id}.json").is_file() or manifest_path_for(asc_dir, run_id).is_file()
             ):
-                verify_generation_ownership(
-                    release_root,
-                    version_dir,
-                    args.version,
-                    run_id,
+                _check_generation(
+                    release_root, args.version, run_id,
                     expected_workflow=receipt.get("workflow") or run_id.split("-", 1)[0],
-                    expected_channel=receipt.get("channel"),
-                    expected_draft_mode=receipt.get("draft_mode"),
-                    expected_build_number=receipt.get("build_number"),
-                    expected_force_clean=receipt.get("force_clean"),
+                    expected_channel=receipt.get("channel"), expected_draft_mode=receipt.get("draft_mode"),
+                    expected_build_number=receipt.get("build_number"), expected_force_clean=receipt.get("force_clean"),
                     expected_repository=marker_repo if isinstance(marker_repo, str) and marker_repo else expected_repo,
                     fallback_attempt_id=receipt.get("attempt_id"),
                 )
@@ -668,25 +489,15 @@ def main() -> None:
             expected_dm = str(params.get("DRAFT_MODE") or "normal")
             expected_bn = str(params.get("BUILD_NUMBER") or "")
             expected_fc = str(params.get("FORCE_CLEAN") or "0")
-            verify_generation_ownership(
-                release_root,
-                version_dir,
-                args.version,
-                run_id,
-                expected_workflow=expected_wf,
-                expected_channel=expected_ch or None,
-                expected_draft_mode=expected_dm,
-                expected_build_number=expected_bn,
-                expected_force_clean=expected_fc,
-                expected_repository=expected_repo,
+            _check_generation(
+                release_root, args.version, run_id,
+                expected_workflow=expected_wf, expected_channel=expected_ch or None,
+                expected_draft_mode=expected_dm, expected_build_number=expected_bn,
+                expected_force_clean=expected_fc, expected_repository=expected_repo,
             )
             cleanup_identity = {
-                "workflow": expected_wf,
-                "channel": expected_ch,
-                "draft_mode": expected_dm,
-                "build_number": expected_bn,
-                "force_clean": expected_fc,
-                "repository": expected_repo or "",
+                "workflow": expected_wf, "channel": expected_ch, "draft_mode": expected_dm,
+                "build_number": expected_bn, "force_clean": expected_fc, "repository": expected_repo or "",
             }
             pub_evidence = version_dir / "state" / "published-release.json"
             if pub_evidence.is_file():
@@ -695,14 +506,7 @@ def main() -> None:
                 if isinstance(plan_rid, int) and isinstance(pub.get("release_id"), int) and plan_rid != pub["release_id"]:
                     raise CleanupError("Issue follow-up plan Release ID differs from published evidence")
 
-        if (release_root / "cache" / "build.lock").exists():
-            raise CleanupError("legacy release build lock exists")
-        matches = matching_runs(release_root / "asc" / "runs", args.version)
-        if any(run.get("status") not in FINAL_STATUSES for _, run in matches):
-            raise CleanupError("another release run for this version is active")
-        worktrees = registered_worktrees(root, version_dir) if version_dir.exists() else []
-        if version_dir.exists():
-            validate_targets(version_dir, worktrees)
+        matches, worktrees = _verify_idle_cache_and_worktrees(root, release_root, version_dir, args.version)
         print(f"version: {args.version}; completed publish run: {run_id}")
         print(f"version directory: {version_dir}")
         print(f"estimated version data: {estimated_size_kib(version_dir) / (1024 * 1024):.2f} GiB")

@@ -4,12 +4,10 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import shlex
@@ -1599,6 +1597,69 @@ def resolve_lock_base(args: argparse.Namespace) -> Path:
     return args.state.resolve().parent
 
 
+def _record_target_comment(
+    *,
+    repo: str,
+    target: str,
+    target_number: int,
+    version: str,
+    channel: str,
+    release_url: str,
+    language: str,
+    outcome: str,
+    trusted: set[str],
+    status: dict[str, Any],
+    result: dict[str, Any],
+    existing_comment: dict[str, Any] | None,
+    recorded_comment_id: int | None,
+) -> None:
+    if existing_comment is None:
+        comment = release_comment(
+            version, channel, release_url, language, outcome, target=target, target_number=target_number
+        )
+        posted = post_comment_and_verify(
+            repo, target, target_number, version, comment, trusted, recorded_comment_id
+        )
+        status.update(
+            {
+                "commented": True,
+                "comment_id": posted["id"],
+                "comment_url": posted["url"],
+                "comment_author": posted["author"],
+                "commented_at": now_iso8601(),
+            }
+        )
+    else:
+        status["commented"] = True
+        status["comment_already_present"] = True
+        for src_key, dst_key in (("id", "comment_id"), ("url", "comment_url"), ("author", "comment_author")):
+            if existing_comment.get(src_key) is not None and existing_comment.get(src_key) != "":
+                status[dst_key] = existing_comment[src_key]
+    result["comment_id"] = status.get("comment_id")
+    result["comment_url"] = status.get("comment_url")
+
+
+def _verify_recorded_marker_comment(
+    *,
+    target: str,
+    target_number: int,
+    comments: list[dict[str, Any]],
+    version: str,
+    trusted: set[str],
+    recorded_cid: Any,
+) -> None:
+    label = f"issue #{target_number}" if target == "issue" else f"PR #{target_number}"
+    if not isinstance(recorded_cid, int) or isinstance(recorded_cid, bool) or recorded_cid <= 0:
+        raise ReleaseIssueError(f"{label} lacks verified comment_id after execution")
+    verified = find_trusted_marker_comment(
+        comments, version, target, target_number, trusted_authors=trusted, recorded_comment_id=recorded_cid
+    )
+    if verified is None or verified.get("id") != recorded_cid:
+        raise ReleaseIssueError(
+            f"{label} release marker comment #{recorded_cid} missing or untrusted on final verification"
+        )
+
+
 def apply_command(args: argparse.Namespace) -> None:
     if not args.execute:
         actor = resolve_authenticated_actor()
@@ -1703,47 +1764,22 @@ def apply_command(args: argparse.Namespace) -> None:
             item["comment_needed"] = comment_needed
             item["close_needed"] = close_needed
 
-            if comment_needed:
-                decision = decision_map[issue_number]
-                comment = release_comment(
-                    args.version,
-                    plan["channel"],
-                    plan["release"]["url"],
-                    decision["language"],
-                    decision["outcome"],
-                    target="issue",
-                    target_number=issue_number,
-                )
-                posted = post_comment_and_verify(
-                    args.repo,
-                    "issue",
-                    issue_number,
-                    args.version,
-                    comment,
-                    trusted,
-                    recorded_comment_id,
-                )
-                status["commented"] = True
-                status["comment_id"] = posted["id"]
-                status["comment_url"] = posted["url"]
-                status["comment_author"] = posted["author"]
-                status["commented_at"] = now_iso8601()
-                result["comment_id"] = posted["id"]
-                result["comment_url"] = posted["url"]
-                atomic_write_json(args.state, action_state)
-            else:
-                assert existing_comment is not None
-                status["commented"] = True
-                status["comment_already_present"] = True
-                if existing_comment.get("id") is not None:
-                    status["comment_id"] = existing_comment["id"]
-                if existing_comment.get("url"):
-                    status["comment_url"] = existing_comment["url"]
-                if existing_comment.get("author"):
-                    status["comment_author"] = existing_comment["author"]
-                result["comment_id"] = status.get("comment_id")
-                result["comment_url"] = status.get("comment_url")
-                atomic_write_json(args.state, action_state)
+            _record_target_comment(
+                repo=args.repo,
+                target="issue",
+                target_number=issue_number,
+                version=args.version,
+                channel=plan["channel"],
+                release_url=plan["release"]["url"],
+                language=decision_map[issue_number]["language"],
+                outcome=decision_map[issue_number]["outcome"],
+                trusted=trusted,
+                status=status,
+                result=result,
+                existing_comment=existing_comment,
+                recorded_comment_id=recorded_comment_id,
+            )
+            atomic_write_json(args.state, action_state)
 
             if close_needed:
                 pre_close_events = fetch_issue_events(args.repo, issue_number)
@@ -1816,42 +1852,21 @@ def apply_command(args: argparse.Namespace) -> None:
             pr_result: dict[str, Any] = {
                 "comment": "created" if comment_needed else "already_present",
             }
-            if comment_needed:
-                comment = release_comment(
-                    args.version,
-                    plan["channel"],
-                    plan["release"]["url"],
-                    item["language"],
-                    "implemented",
-                    target="pr",
-                    target_number=pr_number,
-                )
-                posted = post_comment_and_verify(
-                    args.repo,
-                    "pr",
-                    pr_number,
-                    args.version,
-                    comment,
-                    trusted,
-                    recorded_pr_cid,
-                )
-                status["commented"] = True
-                status["comment_id"] = posted["id"]
-                status["comment_url"] = posted["url"]
-                status["comment_author"] = posted["author"]
-                status["commented_at"] = now_iso8601()
-                pr_result["comment_id"] = posted["id"]
-                pr_result["comment_url"] = posted["url"]
-            else:
-                assert existing_pr_comment is not None
-                status["commented"] = True
-                status["comment_already_present"] = True
-                if existing_pr_comment.get("id") is not None:
-                    status["comment_id"] = existing_pr_comment["id"]
-                if existing_pr_comment.get("url"):
-                    status["comment_url"] = existing_pr_comment["url"]
-                pr_result["comment_id"] = status.get("comment_id")
-                pr_result["comment_url"] = status.get("comment_url")
+            _record_target_comment(
+                repo=args.repo,
+                target="pr",
+                target_number=pr_number,
+                version=args.version,
+                channel=plan["channel"],
+                release_url=plan["release"]["url"],
+                language=item["language"],
+                outcome="implemented",
+                trusted=trusted,
+                status=status,
+                result=pr_result,
+                existing_comment=existing_pr_comment,
+                recorded_comment_id=recorded_pr_cid,
+            )
             item["result"] = pr_result
             atomic_write_json(args.state, action_state)
 
@@ -1860,26 +1875,17 @@ def apply_command(args: argparse.Namespace) -> None:
                 continue
             issue_number = item["issue_number"]
             status = action_state["issues"][str(issue_number)]
-            recorded_cid = status.get("comment_id")
-            if not isinstance(recorded_cid, int) or isinstance(recorded_cid, bool) or recorded_cid <= 0:
-                raise ReleaseIssueError(
-                    f"issue #{issue_number} lacks verified comment_id after execution"
-                )
             refreshed = fetch_issue(args.repo, issue_number)
             if refreshed is None:
                 raise ReleaseIssueError(f"issue #{issue_number} unavailable during final refresh")
-            verified_comment = find_trusted_marker_comment(
-                refreshed.get("comments") or [],
-                args.version,
-                "issue",
-                issue_number,
-                trusted_authors=trusted,
-                recorded_comment_id=recorded_cid,
+            _verify_recorded_marker_comment(
+                target="issue",
+                target_number=issue_number,
+                comments=refreshed.get("comments") or [],
+                version=args.version,
+                trusted=trusted,
+                recorded_cid=status.get("comment_id"),
             )
-            if verified_comment is None or verified_comment.get("id") != recorded_cid:
-                raise ReleaseIssueError(
-                    f"issue #{issue_number} release marker comment #{recorded_cid} missing or untrusted on final verification"
-                )
             refreshed_state = str(refreshed.get("state") or "").lower()
             refreshed_reason = refreshed.get("state_reason")
             status["final_state"] = refreshed.get("state")
@@ -1896,24 +1902,14 @@ def apply_command(args: argparse.Namespace) -> None:
         for item in plan.get("pr_notifications") or []:
             pr_number = item["pr_number"]
             pr_status = action_state["prs"][str(pr_number)]
-            recorded_pr_cid = pr_status.get("comment_id")
-            if not isinstance(recorded_pr_cid, int) or isinstance(recorded_pr_cid, bool) or recorded_pr_cid <= 0:
-                raise ReleaseIssueError(
-                    f"PR #{pr_number} lacks verified comment_id after execution"
-                )
-            refreshed_pr_comments = fetch_issue_comments(args.repo, pr_number)
-            verified_pr_comment = find_trusted_marker_comment(
-                refreshed_pr_comments,
-                args.version,
-                "pr",
-                pr_number,
-                trusted_authors=trusted,
-                recorded_comment_id=recorded_pr_cid,
+            _verify_recorded_marker_comment(
+                target="pr",
+                target_number=pr_number,
+                comments=fetch_issue_comments(args.repo, pr_number),
+                version=args.version,
+                trusted=trusted,
+                recorded_cid=pr_status.get("comment_id"),
             )
-            if verified_pr_comment is None or verified_pr_comment.get("id") != recorded_pr_cid:
-                raise ReleaseIssueError(
-                    f"PR #{pr_number} release marker comment #{recorded_pr_cid} missing or untrusted on final verification"
-                )
 
         atomic_write_json(args.state, action_state)
         plan["executed"] = True
