@@ -16,10 +16,7 @@ private final class BingRequestStub: BingRequest {
     var translations: [BingTranslateCompletion] = []
 
     override func translateText(
-        text _: String,
-        from _: String,
-        to _: String,
-        completionHandler completion: @escaping BingTranslateCompletion
+        text _: String, from _: String, to _: String, completionHandler completion: @escaping BingTranslateCompletion
     ) {
         translations.append(completion)
     }
@@ -34,38 +31,15 @@ struct BingServiceTests {
 
     @Test("Cancels non-dictionary translate when lookup is cancelled")
     func cancelsNonDictionaryTranslateWhenLookupIsCancelled() throws {
-        let request = BingRequestStub()
-        let service = makeService(request: request)
-        var completionResult: QueryResult?
-        var completionError: Error?
-
-        service.bingTranslate("hello", useDictQuery: false, from: .english, to: .simplifiedChinese) { result, error in
-            completionResult = result
-            completionError = error
-        }
-        request.translations[0](try makeTranslateData("你好"), nil, nil, CancellationError())
-
-        #expect(completionError is CancellationError)
-        #expect(completionResult?.translatedText == nil)
-        #expect(service.result.translatedText == nil)
-        #expect(service.result.error == nil)
+        let (service, result, error) = try runStubbedTranslate(lookupError: CancellationError())
+        #expect(error is CancellationError)
+        #expect(result?.translatedText == nil && service.result.translatedText == nil && service.result.error == nil)
     }
 
     @Test("Keeps translated result when lookup fails without cancellation")
     func keepsTranslatedResultWhenLookupFailsWithoutCancellation() throws {
-        let request = BingRequestStub()
-        let service = makeService(request: request)
-        var completionResult: QueryResult?
-        var completionError: Error?
-
-        service.bingTranslate("hello", useDictQuery: false, from: .english, to: .simplifiedChinese) { result, error in
-            completionResult = result
-            completionError = error
-        }
-        request.translations[0](try makeTranslateData("你好"), nil, nil, QueryError(type: .api, message: "lookup failed"))
-
-        #expect(completionError == nil)
-        #expect(completionResult?.translatedText == "你好")
+        let (_, result, error) = try runStubbedTranslate(lookupError: QueryError(type: .api, message: "lookup failed"))
+        #expect(error == nil && result?.translatedText == "你好")
     }
 
     @Test("Overlapping network queries each complete once and the last succeeds")
@@ -100,8 +74,7 @@ struct BingServiceTests {
         for _ in 0 ..< 3 {
             let (index, data, error) = try #require(await finished.next())
             if index == 2 {
-                #expect(error == nil)
-                #expect(data == expected)
+                #expect(error == nil && data == expected)
             } else {
                 #expect(error is CancellationError)
             }
@@ -111,15 +84,21 @@ struct BingServiceTests {
 
     // MARK: Private
 
-    private func makeService(request: BingRequest) -> BingService {
+    private func runStubbedTranslate(lookupError: Error) throws -> (BingService, QueryResult?, Error?) {
+        let request = BingRequestStub()
         let service = BingService()
         service.bingRequest = request
-        let result = QueryResult()
-        result.from = .english
-        result.to = .simplifiedChinese
-        result.queryText = "hello"
-        service.result = result
-        return service
+        let initialResult = QueryResult()
+        initialResult.from = .english
+        initialResult.to = .simplifiedChinese
+        initialResult.queryText = "hello"
+        service.result = initialResult
+        var completionResult: QueryResult?, completionError: Error?
+        service.bingTranslate("hello", useDictQuery: false, from: .english, to: .simplifiedChinese) { result, error in
+            completionResult = result; completionError = error
+        }
+        request.translations[0](try makeTranslateData("你好"), nil, nil, lookupError)
+        return (service, completionResult, completionError)
     }
 
     private func makeTranslateData(_ translatedText: String) throws -> Data {
@@ -172,31 +151,24 @@ private final class BingURLProtocol: URLProtocol, @unchecked Sendable {
     // MARK: Internal
 
     override static func canInit(with _: URLRequest) -> Bool { true }
-
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         Self.channelLock.lock()
         let channel = Self.channels[request.url?.host ?? ""]
         Self.channelLock.unlock()
-        guard let channel else {
-            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
-            return
-        }
+        guard let channel else { client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL)); return }
         channel.continuation.yield(self)
     }
 
     override func stopLoading() {}
 
     static func addChannel(_ channel: BingRequestChannel, for host: String) {
-        channelLock.lock()
-        defer { channelLock.unlock() }
-        channels[host] = channel
+        channelLock.lock(); defer { channelLock.unlock() }; channels[host] = channel
     }
 
     static func removeChannel(for host: String) {
-        channelLock.lock()
-        defer { channelLock.unlock() }
+        channelLock.lock(); defer { channelLock.unlock() }
         channels.removeValue(forKey: host)?.continuation.finish()
     }
 

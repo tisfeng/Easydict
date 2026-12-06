@@ -17,62 +17,43 @@ struct OpenAIStreamTaskControlTests {
 
     @Test("Cancellation before installation cancels the later task")
     func cancellationBeforeInstallCancelsLaterTask() {
-        let control = OpenAIStreamTaskControl()
-        let identifier = UUID()
-
+        let control = OpenAIStreamTaskControl(), identifier = UUID()
         control.begin(identifier: identifier)
         control.cancel(identifier: identifier)
-
         let task = waitingTask()
         control.install(task, identifier: identifier)
-
         #expect(task.isCancelled)
     }
 
     @Test("Beginning a replacement request cancels the active task")
     func beginningReplacementRequestCancelsActiveTask() {
-        let control = OpenAIStreamTaskControl()
-        let firstIdentifier = UUID()
-        control.begin(identifier: firstIdentifier)
-
+        let control = OpenAIStreamTaskControl(), firstId = UUID()
+        control.begin(identifier: firstId)
         let firstTask = waitingTask()
-        control.install(firstTask, identifier: firstIdentifier)
-
-        let secondIdentifier = UUID()
-        control.begin(identifier: secondIdentifier)
+        control.install(firstTask, identifier: firstId)
+        control.begin(identifier: UUID())
         defer { control.cancel() }
-
         #expect(firstTask.isCancelled)
     }
 
     @Test("Finishing a stale request preserves cancellation of the active task")
     func finishingStaleRequestPreservesActiveTaskCancellation() {
-        let control = OpenAIStreamTaskControl()
-        let staleIdentifier = UUID()
-        control.begin(identifier: staleIdentifier)
-
-        let staleTask = waitingTask()
-        control.install(staleTask, identifier: staleIdentifier)
-
-        let activeIdentifier = UUID()
-        control.begin(identifier: activeIdentifier)
+        let control = OpenAIStreamTaskControl(), staleId = UUID(), activeId = UUID()
+        control.begin(identifier: staleId)
+        control.install(waitingTask(), identifier: staleId)
+        control.begin(identifier: activeId)
         let activeTask = waitingTask()
-        control.install(activeTask, identifier: activeIdentifier)
+        control.install(activeTask, identifier: activeId)
 
-        control.finish(identifier: staleIdentifier)
-
+        control.finish(identifier: staleId)
         #expect(!activeTask.isCancelled)
-
         control.cancel()
-
         #expect(activeTask.isCancelled)
     }
 
     // MARK: Private
 
     private func waitingTask() -> Task<(), Never> {
-        Task {
-            try? await Task.sleep(nanoseconds: .max)
-        }
+        Task { try? await Task.sleep(nanoseconds: .max) }
     }
 }
