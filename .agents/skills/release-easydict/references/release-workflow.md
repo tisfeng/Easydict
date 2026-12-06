@@ -127,10 +127,11 @@ Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema 
 `<description>` 的提交并使用 `--force-with-lease` 原子推送两个远端分支。
 GitHub REST Release 更新端点未声明支持条件写 `If-Match`，因此 Git 原子推送与 GitHub
 Release 正文 `PATCH`（通过 Release ID 执行且在写前、写后立即按 ID 核对正文哈希、版本与
-渠道）是两次独立的远端写操作，并非跨服务原子事务。预览不会覆盖未完成的执行 journal
-（`.tmp/release/<version>/state/notes-sync.json`）；任一步骤失败或本地检出在远端推送后发生
-变动时保留 journal 并分类各目标为已应用、未应用或漂移，同一命令重新运行会跳过已一致目标，
-并只允许改变目标版本 item 的 `<description>`。
+渠道）是两次独立的远端写操作，并非跨服务原子事务。首次预览会在本地 `.tmp/release/<version>/state/notes-sync.json`
+排他初始化预检日志；若目录中已存在未完成或已完成的执行 journal，则预览保留原 journal
+而不覆盖（并在输出中提示）；任一步骤失败或本地检出在远端推送后发生变动时保留 journal
+并分类各目标为已应用、未应用或漂移，同一命令重新运行会跳过已一致目标，并只允许改变
+目标版本 item 的 `<description>`。
 
 ## 内容决策
 
@@ -172,6 +173,8 @@ Release 正文 `PATCH`（通过 Release ID 执行且在写前、写后立即按 
   `--build-number`。新 Draft 必须从已同步并提交的本地 `dev` 及其中的 changelog 创建，
   不复制旧 Draft 正文或 Issue 状态。
 - 替换 Draft 失败后，只能使用输出的 run ID 执行 Release `resume`，不得启动新的替换。
+- `--dry-run` 演练与正式触发一样会在 `.tmp/release/asc/` 写入隔离的运行时 workflow
+  副本及启动清单，不会改写工作区文件或触发远端发布。
 - `publish` 必须使用 Draft 创建时的 channel。Skill 的 `release` 依次编排 `draft` 和
   `publish`，不得绕过两阶段的检查与人工边界。
 

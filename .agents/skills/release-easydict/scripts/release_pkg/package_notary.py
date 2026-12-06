@@ -151,9 +151,12 @@ def _is_permanent_status_error(output: str) -> bool:
     return any(m in low for m in ("submission not found", "unauthorized", "forbidden", "authentication", "invalid submission", "unknown flag", "usage:"))
 
 
-def _run_asc(args: list[str], *, env: dict[str, str], timeout_seconds: float | None = None) -> subprocess.CompletedProcess[str]:
+def _run_asc(
+    args: list[str], *, env: dict[str, str], timeout_seconds: float | None = None, pass_fds: tuple[int, ...] = ()
+) -> subprocess.CompletedProcess[str]:
+    extra: dict[str, Any] = {"pass_fds": pass_fds} if pass_fds else {}
     try:
-        return subprocess.run(args, env=env, capture_output=True, text=True, check=False, timeout=timeout_seconds)
+        return subprocess.run(args, env=env, capture_output=True, text=True, check=False, timeout=timeout_seconds, **extra)
     except subprocess.TimeoutExpired as error:
         out = error.stdout.decode("utf-8", errors="replace") if isinstance(error.stdout, bytes) else (error.stdout or "")
         err = error.stderr.decode("utf-8", errors="replace") if isinstance(error.stderr, bytes) else (error.stderr or "")
@@ -165,9 +168,9 @@ def _output_detail(res: subprocess.CompletedProcess[str]) -> str:
 
 
 def _recover_from_list(
-    *, artifact_name: str, started_at: str | None, env: dict[str, str], request_timeout: float
+    *, artifact_name: str, started_at: str | None, env: dict[str, str], request_timeout: float, pass_fds: tuple[int, ...] = ()
 ) -> tuple[str, str] | None:
-    res = _run_asc(["asc", "notarization", "list", "--limit", "50", "--output", "json"], env=env, timeout_seconds=request_timeout)
+    res = _run_asc(["asc", "notarization", "list", "--limit", "50", "--output", "json"], env=env, timeout_seconds=request_timeout, pass_fds=pass_fds)
     if res.returncode != 0:
         raise NotarizeError(f"cannot reconcile unknown notarization submission via asc list: {_output_detail(res)}")
     try:
@@ -200,16 +203,17 @@ def _recover_from_list(
 
 
 def _fetch_failure_log(
-    *, submission_id: str, kind: str, log_dir: Path, env: dict[str, str], request_timeout: float
+    *, submission_id: str, kind: str, log_dir: Path, env: dict[str, str], request_timeout: float, pass_fds: tuple[int, ...] = ()
 ) -> tuple[str | None, str | None]:
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / f"notarization-{kind}-{submission_id}.log.json"
-    res = _run_asc(["asc", "notarization", "log", "--id", submission_id, "--fetch", "--path", str(log_path), "--overwrite", "--output", "json"], env=env, timeout_seconds=request_timeout)
+    res = _run_asc(["asc", "notarization", "log", "--id", submission_id, "--fetch", "--path", str(log_path), "--overwrite", "--output", "json"], env=env, timeout_seconds=request_timeout, pass_fds=pass_fds)
     return (str(log_path), None) if res.returncode == 0 else (None, _output_detail(res))
 
 
 def ensure_failure_log(
-    *, state_path: Path, log_dir: Path, version: str, attempt_id: str, version_commit: str, kind: str, source_identity: str, direct_hosts: str
+    *, state_path: Path, log_dir: Path, version: str, attempt_id: str, version_commit: str, kind: str, source_identity: str, direct_hosts: str,
+    base_env: dict[str, str] | None = None, pass_fds: tuple[int, ...] = (),
 ) -> dict[str, Any]:
     state = _read_existing_state(state_path)
     if not _state_matches(state, version=version, attempt_id=attempt_id, version_commit=version_commit, kind=kind, source_identity=source_identity):
@@ -221,9 +225,10 @@ def ensure_failure_log(
     existing_log = state.get("log_path")
     if isinstance(existing_log, str) and existing_log and Path(existing_log).is_file():
         return state
-    req_timeout = _parse_nonneg_float(os.environ.get("EASYDICT_NOTARY_REQUEST_TIMEOUT_SECONDS"), DEFAULT_REQUEST_TIMEOUT, "EASYDICT_NOTARY_REQUEST_TIMEOUT_SECONDS", allow_zero=False)
-    env = build_notary_env(direct_hosts, os.environ.get("ASC_UPLOAD_TIMEOUT"))
-    fetched, log_err = _fetch_failure_log(submission_id=sid, kind=kind, log_dir=log_dir, env=env, request_timeout=req_timeout)
+    src_env = os.environ if base_env is None else base_env
+    req_timeout = _parse_nonneg_float(src_env.get("EASYDICT_NOTARY_REQUEST_TIMEOUT_SECONDS"), DEFAULT_REQUEST_TIMEOUT, "EASYDICT_NOTARY_REQUEST_TIMEOUT_SECONDS", allow_zero=False)
+    env = build_notary_env(direct_hosts, src_env.get("ASC_UPLOAD_TIMEOUT"), base_env=src_env)
+    fetched, log_err = _fetch_failure_log(submission_id=sid, kind=kind, log_dir=log_dir, env=env, request_timeout=req_timeout, pass_fds=pass_fds)
     if fetched is not None:
         state["log_path"], state["log_fetch_error"] = fetched, None
     elif log_err is not None:
@@ -296,15 +301,18 @@ def run_submit_and_poll(
     direct_hosts: str,
     notary_dir: Path | None = None,
     expect_resume: bool = False,
+    base_env: dict[str, str] | None = None,
+    pass_fds: tuple[int, ...] = (),
 ) -> dict[str, Any]:
     validated_artifact = _validate_notary_artifact_path(artifact_path, notary_dir)
     artifact_sha256 = file_sha256(validated_artifact)
-    poll_raw = os.environ.get("EASYDICT_NOTARY_POLL_INTERVAL")
+    src_env = os.environ if base_env is None else base_env
+    poll_raw = src_env.get("EASYDICT_NOTARY_POLL_INTERVAL")
     poll_override = _parse_nonneg_float(poll_raw, DEFAULT_POLL_SCHEDULE[0], "EASYDICT_NOTARY_POLL_INTERVAL") if poll_raw is not None and poll_raw.strip() else None
-    timeout_s = _parse_nonneg_float(os.environ.get("EASYDICT_NOTARY_TIMEOUT_SECONDS"), DEFAULT_TIMEOUT_SECONDS, "EASYDICT_NOTARY_TIMEOUT_SECONDS", allow_zero=False)
-    max_errs = _parse_pos_int(os.environ.get("EASYDICT_NOTARY_STATUS_MAX_CONSECUTIVE_ERRORS"), DEFAULT_MAX_STATUS_ERRORS, "EASYDICT_NOTARY_STATUS_MAX_CONSECUTIVE_ERRORS")
-    req_timeout = _parse_nonneg_float(os.environ.get("EASYDICT_NOTARY_REQUEST_TIMEOUT_SECONDS"), DEFAULT_REQUEST_TIMEOUT, "EASYDICT_NOTARY_REQUEST_TIMEOUT_SECONDS", allow_zero=False)
-    env = build_notary_env(direct_hosts, os.environ.get("ASC_UPLOAD_TIMEOUT"))
+    timeout_s = _parse_nonneg_float(src_env.get("EASYDICT_NOTARY_TIMEOUT_SECONDS"), DEFAULT_TIMEOUT_SECONDS, "EASYDICT_NOTARY_TIMEOUT_SECONDS", allow_zero=False)
+    max_errs = _parse_pos_int(src_env.get("EASYDICT_NOTARY_STATUS_MAX_CONSECUTIVE_ERRORS"), DEFAULT_MAX_STATUS_ERRORS, "EASYDICT_NOTARY_STATUS_MAX_CONSECUTIVE_ERRORS")
+    req_timeout = _parse_nonneg_float(src_env.get("EASYDICT_NOTARY_REQUEST_TIMEOUT_SECONDS"), DEFAULT_REQUEST_TIMEOUT, "EASYDICT_NOTARY_REQUEST_TIMEOUT_SECONDS", allow_zero=False)
+    env = build_notary_env(direct_hosts, src_env.get("ASC_UPLOAD_TIMEOUT"), base_env=src_env)
 
     existing = _read_existing_state(state_path)
     state: dict[str, Any] | None = dict(existing) if _state_matches(
@@ -328,7 +336,7 @@ def run_submit_and_poll(
         elif rec_status == "submitting":
             rec = _recover_from_list(
                 artifact_name=str(state.get("upload_artifact_name") or validated_artifact.name),
-                started_at=state.get("started_at"), env=env, request_timeout=req_timeout,
+                started_at=state.get("started_at"), env=env, request_timeout=req_timeout, pass_fds=pass_fds,
             )
             if rec is not None:
                 sid, status = rec
@@ -351,7 +359,7 @@ def run_submit_and_poll(
             "log_path": None, "log_fetch_error": None, "last_error": None, "recovered_via_list": False,
         }
         atomic_write_json(state_path, state)
-        res = _run_asc(["asc", "notarization", "submit", "--file", str(validated_artifact), "--output", "json"], env=env)
+        res = _run_asc(["asc", "notarization", "submit", "--file", str(validated_artifact), "--output", "json"], env=env, pass_fds=pass_fds)
         if res.returncode == 0:
             try:
                 sid, status = _extract_asc_submission(json.loads(res.stdout))
@@ -361,7 +369,7 @@ def run_submit_and_poll(
             _save_state(state_path, state, submission_id=sid, status=status, last_error=None)
         else:
             detail = _output_detail(res)
-            rec = _recover_from_list(artifact_name=validated_artifact.name, started_at=started_at, env=env, request_timeout=req_timeout)
+            rec = _recover_from_list(artifact_name=validated_artifact.name, started_at=started_at, env=env, request_timeout=req_timeout, pass_fds=pass_fds)
             if rec is None:
                 _save_state(state_path, state, last_error=detail)
                 raise NotarizeError(f"notarization submit ended with outcome {detail!r}; preserving submitting state without duplicate retry")
@@ -381,7 +389,7 @@ def run_submit_and_poll(
             return _save_state(state_path, state, submission_id=sid, status=TERMINAL_ACCEPTED, last_error=None)
         if status in TERMINAL_FAILURE_STATUSES:
             _save_state(state_path, state, submission_id=sid, status=status)
-            fetched_log, log_err = _fetch_failure_log(submission_id=sid, kind=kind, log_dir=log_dir, env=env, request_timeout=req_timeout)
+            fetched_log, log_err = _fetch_failure_log(submission_id=sid, kind=kind, log_dir=log_dir, env=env, request_timeout=req_timeout, pass_fds=pass_fds)
             _save_state(state_path, state, log_path=fetched_log, log_fetch_error=log_err, last_error=f"Apple notarization ended with status {status}")
             note = f" (log: {fetched_log})" if fetched_log else (f" (log fetch failed: {log_err})" if log_err else "")
             raise NotarizeError(f"notarization {sid} finished with status {status}{note}")
@@ -399,7 +407,7 @@ def run_submit_and_poll(
         if remaining_after <= 0:
             _timeout_fail()
 
-        res = _run_asc(["asc", "notarization", "status", "--id", sid, "--output", "json"], env=env, timeout_seconds=min(req_timeout, remaining_after))
+        res = _run_asc(["asc", "notarization", "status", "--id", sid, "--output", "json"], env=env, timeout_seconds=min(req_timeout, remaining_after), pass_fds=pass_fds)
         if res.returncode == 0:
             consecutive_errors = 0
             try:
@@ -500,9 +508,10 @@ def _notarize_artifact_flow(
     kw = {"state_path": state_path, "version": ctx.version, "attempt_id": attempt_id, "version_commit": version_commit, "kind": kind, "source_identity": source_identity, "notary_dir": ctx.notary_dir}
     info = inspect_state(**kw)
     action = info["action"]
+    pass_fds = ctx._pass_fds_for(ctx.env)
     if action == "fail-rejected":
         try:
-            updated = ensure_failure_log(state_path=state_path, log_dir=ctx.log_dir, version=ctx.version, attempt_id=attempt_id, version_commit=version_commit, kind=kind, source_identity=source_identity, direct_hosts=direct_hosts)
+            updated = ensure_failure_log(state_path=state_path, log_dir=ctx.log_dir, version=ctx.version, attempt_id=attempt_id, version_commit=version_commit, kind=kind, source_identity=source_identity, direct_hosts=direct_hosts, base_env=ctx.env, pass_fds=pass_fds)
             log_path = updated.get("log_path") or info.get("log_path") or str(state_path)
         except NotarizeError:
             log_path = info.get("log_path") or str(state_path)
@@ -519,7 +528,7 @@ def _notarize_artifact_flow(
             upload_path = Path(info["upload_artifact_path"])
             ctx.require_file(upload_path)
             ctx.log(f"resuming {kind} notarization check ({action}) for {upload_path}")
-        run_submit_and_poll(log_dir=ctx.log_dir, artifact_path=upload_path, direct_hosts=direct_hosts, expect_resume=(action != "fresh"), **kw)
+        run_submit_and_poll(log_dir=ctx.log_dir, artifact_path=upload_path, direct_hosts=direct_hosts, expect_resume=(action != "fresh"), base_env=ctx.env, pass_fds=pass_fds, **kw)
         return attempt_id, inspect_state(**kw)
     raise ReleaseError(f"unsupported {kind} notarization inspect action: {action}")
 

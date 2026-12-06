@@ -11,6 +11,7 @@ from pathlib import Path
 import secrets
 import signal
 import subprocess
+import sys
 import time
 from typing import Any, Iterator
 
@@ -358,9 +359,10 @@ def acquire_python_version_writer(
         }
         if global_token:
             child_env[ENV_GLOBAL_TOKEN] = global_token
+        pass_fds = (stage_fd, global_fd) if owns_global_fd and global_fd >= 0 else (stage_fd,)
         yield {
             "lock_root": lock_root, "stage_fd": stage_fd, "token": token,
-            "global_token": global_token, "child_env": child_env, "pass_fds": (stage_fd,),
+            "global_token": global_token, "child_env": child_env, "pass_fds": pass_fds,
         }
     finally:
         for owns, fd in ((owns_global_fd, global_fd), (owns_stage_fd, stage_fd), (owns_version_fd, version_fd)):
@@ -369,7 +371,9 @@ def acquire_python_version_writer(
 
 
 @contextmanager
-def acquire_build_cache_lock(source_root: Path, version: str, env_map: dict[str, str] | None = None) -> Iterator[Path]:
+def acquire_build_cache_lock(
+    source_root: Path, version: str, env_map: dict[str, str] | None = None, *, yield_fd: bool = False
+) -> Iterator[Any]:
     lock_root = resolve_lock_root(source_root, env_map)
     legacy = source_root / ".tmp/release/cache/build.lock"
     if legacy.exists() or legacy.is_symlink():
@@ -379,7 +383,7 @@ def acquire_build_cache_lock(source_root: Path, version: str, env_map: dict[str,
     try:
         _flock_ex_or_fail(fd, lock_path, owner_path, "release build cache is locked")
         atomic_write_json(owner_path, {"version": version, "pid": os.getpid(), "started_at": now_iso8601()})
-        yield lock_path
+        yield (lock_path, fd) if yield_fd else lock_path
     finally:
         os.close(fd)
 
@@ -469,13 +473,16 @@ def clear_active_publication(
 def run_isolated(
     command: list[str],
     *,
+    cwd: Path | None = None,
     launch_spec: Path | None = None,
     progress_file: Path | None = None,
     result_file: Path | None = None,
     stdout_handle: Any = None,
     stderr_handle: Any = None,
+    live_log_path: Path | None = None,
     env: dict[str, str] | None = None,
 ) -> int:
+    import threading
     from . import manifest as manifest_mod
 
     manifest_bound = False
@@ -491,12 +498,38 @@ def run_isolated(
 
     proc = subprocess.Popen(
         command,
+        cwd=cwd,
         stdout=stdout_handle,
-        stderr=stderr_handle,
+        stderr=(subprocess.PIPE if live_log_path is not None else stderr_handle),
         env=env,
         close_fds=True,
         start_new_session=True,
     )
+    tee_thread: threading.Thread | None = None
+    if live_log_path is not None and proc.stderr is not None:
+        live_log_path.parent.mkdir(parents=True, exist_ok=True)
+        err_stream = proc.stderr
+
+        def _pump_stderr() -> None:
+            try:
+                with live_log_path.open("wb") as log_out:
+                    while True:
+                        chunk = err_stream.read(4096)
+                        if not chunk:
+                            break
+                        log_out.write(chunk)
+                        log_out.flush()
+                        dest = stderr_handle if stderr_handle is not None else sys.stderr.buffer
+                        dest.write(chunk)
+                        dest.flush()
+            finally:
+                try:
+                    err_stream.close()
+                except OSError:
+                    pass
+
+        tee_thread = threading.Thread(target=_pump_stderr, daemon=True)
+        tee_thread.start()
 
     def forward(signum: int, _frame: Any) -> None:
         try:
@@ -525,4 +558,6 @@ def run_isolated(
                 except ProcessLookupError:
                     pass
                 proc.wait()
+        if tee_thread is not None:
+            tee_thread.join(timeout=5)
         try_bind()

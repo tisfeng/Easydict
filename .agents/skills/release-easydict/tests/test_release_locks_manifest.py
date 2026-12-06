@@ -52,11 +52,21 @@ class ReleaseLocksAndManifestTests(unittest.TestCase):
                     pass
                 time.sleep(0.05)
             with locks.acquire_python_version_writer(repo, version, "publish", global_publish=True) as ctx:
+                self.assertEqual(len(ctx["pass_fds"]), 2)  # stage_fd + global_fd
                 bad_env = {**ctx["child_env"], locks.ENV_TOKEN: "stale-token"}
                 with self.assertRaisesRegex(locks.ReleaseLockError, "stale or owned by another run"):
                     locks.verify_coordinator_token(locks.resolve_lock_root(repo), version, "stale-token")
                 with self.assertRaisesRegex(locks.ReleaseLockError, "token mismatch"):
                     locks.verify_inherited_stage(locks.resolve_lock_root(repo), version, int(ctx["child_env"][locks.ENV_STAGE_FD]), "", env_map=bad_env)
+
+            # Verify timed_step automatically propagates child_env & pass_fds through ctx.run/capture & hold_pass_fd
+            ctx_auto = ReleaseContext.from_env({"RELEASE_SOURCE_ROOT": str(repo), "VERSION": "9.3.0"})
+            with ctx_auto.timed_step("auto_fd"):
+                with locks.acquire_build_cache_lock(repo, "9.3.0", ctx_auto.env, yield_fd=True) as (_, cfd), ctx_auto.hold_pass_fd(cfd):
+                    res = ctx_auto.run([sys.executable, "-c", "import os; os.fstat(int(os.environ['EASYDICT_STAGE_LOCK_FD'])); print('ok')"])
+                    self.assertEqual(res.stdout.strip(), "ok")
+                    log_p = ctx_auto.capture("fd-probe", [sys.executable, "-c", f"import os; os.fstat({cfd}); print('cap')"])
+                    self.assertIn("cap", log_p.read_text(encoding="utf-8"))
 
     def test_global_publish_lock_and_active_publication_id_guard(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -116,12 +126,12 @@ class ReleaseLocksAndManifestTests(unittest.TestCase):
             cfg.chmod(0o600)
             out = subprocess.run([
                 "/bin/bash", "-c",
-                'export ASC_KEY_ID=stale ASC_PRIVATE_KEY=bad ASC_CONFIG_PATH="$1"; '
+                'export ASC_KEY_ID=stale ASC_PRIVATE_KEY=bad ASC_CONFIG_PATH="/ambient/ignored.json" EASYDICT_RELEASE_ASC_CONFIG="$1"; '
                 'source "$2" && printf "%s|%s|%s|%s" "${ASC_KEY_ID:-unset}" "$ASC_CONFIG_PATH" "$ASC_BYPASS_KEYCHAIN" "$ASC_PROFILE"',
                 "bash", str(cfg), str(auth_sh),
             ], capture_output=True, text=True, check=True)
             self.assertEqual(out.stdout, f"unset|{cfg}|1|Easydict Release")
-            bad = subprocess.run(["/bin/bash", "-c", 'export ASC_CONFIG_PATH="/nonexistent/cfg.json"; source "$1"', "bash", str(auth_sh)], capture_output=True, text=True, check=False)
+            bad = subprocess.run(["/bin/bash", "-c", 'export EASYDICT_RELEASE_ASC_CONFIG="/nonexistent/cfg.json"; source "$1"', "bash", str(auth_sh)], capture_output=True, text=True, check=False)
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("does not exist", bad.stderr)
 

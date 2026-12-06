@@ -21,7 +21,7 @@ import helpers  # noqa: E402
 import release_notes  # noqa: E402
 from release_pkg import github_verify as gv  # noqa: E402
 from release_pkg.core import ReleaseContext, ReleaseError, atomic_write_json  # noqa: E402
-from release_pkg.locks import ReleaseLockError, acquire_python_version_writer  # noqa: E402
+from release_pkg.locks import ReleaseLockError, acquire_python_version_writer, set_active_publication  # noqa: E402
 
 
 class ReleaseGitHubAndVerifyTests(unittest.TestCase):
@@ -135,12 +135,24 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
             self.assertFalse(any("PATCH" in c for c in gh_calls))
             snap["name"] = version
             with self.assertRaisesRegex(ReleaseLockError, "missing global publication lock token"):
-                gv.step_publish_github_release(ctx, baseline_verifier=lambda _c: None)
+                set_active_publication(repo, version, "publishing", release_id=100, env_map=env)
             with acquire_python_version_writer(repo, version, "publish", global_publish=True) as held:
                 pub_ctx = ReleaseContext.from_env({**env, **held["child_env"]}, runner=runner)
                 gv.step_publish_github_release(pub_ctx, baseline_verifier=lambda _c: None)
                 self.assertTrue(any("releases/100" in " ".join(c) for c in gh_calls))
                 gv.step_verify_public_release_assets(pub_ctx)
+
+            # Verify predecessor draft check runs BEFORE publication PATCH & _find_release_id_in_list handles --slurp pages
+            snap["isDraft"] = True
+            (state / "channel-transition.env").write_text(f"RELEASE_TRANSITION_VERSION={version}\nRELEASE_TRANSITION_CHANNEL=beta\nRELEASE_PREVIOUS_BETA_VERSION=7.8.8\n", encoding="utf-8")
+            patch_before = sum(1 for c in gh_calls if "PATCH" in c)
+            def prev_draft_runner(cmd: list[str], **kw) -> subprocess.CompletedProcess[str]:
+                if cmd[:4] == ["gh", "release", "view", "7.8.8"]:
+                    return subprocess.CompletedProcess(cmd, 0, json.dumps({"tagName": "7.8.8", "isDraft": True, "isPrerelease": True}), "")
+                return runner(cmd, **kw)
+            with self.assertRaisesRegex(ReleaseError, "previous beta release is still a draft"):
+                gv.step_publish_github_release(ReleaseContext.from_env(env, runner=prev_draft_runner), baseline_verifier=lambda _c: None)
+            self.assertEqual(sum(1 for c in gh_calls if "PATCH" in c), patch_before)
 
     def test_redraft_snapshot_and_idempotent_delete_by_frozen_id(self) -> None:
         version = "9.9.0"
@@ -175,7 +187,7 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
                     if ep.endswith("releases/444"):
                         return subprocess.CompletedProcess(cmd, 1 if deleted else 0, "" if deleted else json.dumps(top), "Not Found" if deleted else "")
                     if "releases?per_page=100" in ep:
-                        return subprocess.CompletedProcess(cmd, 0, json.dumps([] if deleted else [top]), "")
+                        return subprocess.CompletedProcess(cmd, 0, json.dumps([] if deleted else [[{"id": 1}], [top]]), "")
                     if "contents/appcast.xml" in ep:
                         return subprocess.CompletedProcess(cmd, 0, (repo / "appcast.xml").read_text(encoding="utf-8"), "")
                 if cmd[:3] == ["gh", "release", "view"]:

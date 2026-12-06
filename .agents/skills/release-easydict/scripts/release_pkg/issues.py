@@ -463,6 +463,7 @@ def verify_release_provenance(
             if isinstance(pub.get(k), str) and pub[k]:
                 approved_shas.add(pub[k])
 
+    prov_obs: str | None = None
     prov = candidates.get("provenance")
     if isinstance(prov, dict):
         crid = prov.get("release_id")
@@ -471,6 +472,8 @@ def verify_release_provenance(
             raise ReleaseIssueError(f"live GitHub Release ID ({release.get('database_id')}) differs from candidate snapshot ({crid})")
         if prov.get("initial_channel") in {"beta", "stable"}:
             cand_init = prov["initial_channel"]
+        if prov.get("observed_channel") in {"beta", "stable"}:
+            prov_obs = prov["observed_channel"]
         if isinstance(prov.get("body_sha256"), str) and prov["body_sha256"]:
             if not valid_crid:
                 raise ReleaseIssueError("candidate provenance carries body_sha256 without a positive numeric release_id")
@@ -478,7 +481,7 @@ def verify_release_provenance(
 
     if pub_init is not None and cand_init is not None and pub_init != cand_init:
         raise ReleaseIssueError(f"published evidence initial_channel ({pub_init}) conflicts with candidate provenance ({cand_init})")
-    initial_ch = pub_init or cand_init or requested_channel or obs_ch
+    initial_ch = pub_init or cand_init or requested_channel or prov_obs or obs_ch
 
     if notes_sync_state_path is not None and notes_sync_state_path.is_file():
         ss = read_json(notes_sync_state_path)
@@ -747,7 +750,7 @@ def collect_command(args: argparse.Namespace) -> None:
     prs = [fetch_pr(args.repo, n) for n in _release_pr_numbers(content)]
     cr = content.get("release") or {}
     prov = {k: cr.get(sk) for k, sk in (("release_id", "database_id"), ("tag_name", "tag_name"), ("release_url", "url")) if cr.get(sk) is not None}
-    prov["initial_channel"] = "beta" if cr.get("is_prerelease") else ("stable" if cr.get("is_prerelease") is False else None)
+    prov["observed_channel"] = "beta" if cr.get("is_prerelease") else ("stable" if cr.get("is_prerelease") is False else None)
     if content.get("body_sha256"):
         prov["body_sha256"] = content["body_sha256"]
     cands = build_candidates(args.repo, args.version, prs, provenance=prov, git_dir=getattr(args, "git_dir", None), release_ref=getattr(args, "release_ref", None))

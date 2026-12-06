@@ -342,8 +342,12 @@ def configure_sparkle_signing_env(env: dict[str, str] | None = None) -> Path:
         raise ReleaseError(
             "Sparkle Ed25519 private key file is missing or invalid; use an external file with mode 600 in a mode 700 directory"
         ) from error
-    target["SPARKLE_PRIVATE_KEY_FILE"] = str(key_path)
-    return key_path
+    if not key_path.is_file() or key_path.stat().st_size <= 0:
+        raise ReleaseError(
+            "Sparkle Ed25519 private key file is missing or invalid; use an external file with mode 600 in a mode 700 directory"
+        )
+    target["SPARKLE_PRIVATE_KEY_FILE"] = str(key_path.resolve())
+    return key_path.resolve()
 
 
 def resolve_openssl_bin(env: dict[str, str] | None = None) -> str:
@@ -397,6 +401,7 @@ class ReleaseContext:
     script_dir: Path = SCRIPT_DIR
     runner: CommandRunner = field(default=subprocess.run, repr=False)
     env: dict[str, str] = field(default_factory=lambda: dict(os.environ), repr=False)
+    _active_pass_fds: tuple[int, ...] = field(default=(), init=False, repr=False)
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None, runner: CommandRunner = subprocess.run) -> "ReleaseContext":
@@ -558,35 +563,43 @@ class ReleaseContext:
             shutil.rmtree(path)
         path.mkdir(parents=True, exist_ok=True)
 
+    def _pass_fds_for(self, target_env: dict[str, str]) -> tuple[int, ...]:
+        fds: list[int] = []
+        raw_stage_fd = target_env.get("EASYDICT_STAGE_LOCK_FD", "").strip()
+        candidates = list(self._active_pass_fds)
+        if raw_stage_fd.isdigit():
+            candidates.append(int(raw_stage_fd))
+        for fd_num in candidates:
+            if fd_num > 2 and fd_num not in fds:
+                try:
+                    os.fstat(fd_num)
+                except OSError:
+                    continue
+                fds.append(fd_num)
+        return tuple(fds)
+
+    @contextmanager
+    def hold_pass_fd(self, fd: int) -> Iterator[None]:
+        prev = self._active_pass_fds
+        if fd > 2 and fd not in prev:
+            self._active_pass_fds = (*prev, fd)
+        try:
+            yield
+        finally:
+            self._active_pass_fds = prev
+
+    def _subprocess_extra(self, target_env: dict[str, str]) -> dict[str, Any]:
+        pass_fds = self._pass_fds_for(target_env) if self.runner is subprocess.run else ()
+        return {"pass_fds": pass_fds} if pass_fds else {}
+
     def run(
-        self,
-        command: list[str],
-        *,
-        cwd: Path | None = None,
-        env: dict[str, str] | None = None,
-        check: bool = True,
-        input_text: str | None = None,
+        self, command: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None,
+        check: bool = True, input_text: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         target_env = self.env if env is None else env
-        extra: dict[str, Any] = {}
-        raw_stage_fd = target_env.get("EASYDICT_STAGE_LOCK_FD", "").strip()
-        if raw_stage_fd.isdigit() and int(raw_stage_fd) > 2 and self.runner is subprocess.run:
-            fd_num = int(raw_stage_fd)
-            try:
-                os.fstat(fd_num)
-            except OSError:
-                pass
-            else:
-                extra["pass_fds"] = (fd_num,)
         res = self.runner(
-            command,
-            cwd=cwd,
-            env=target_env,
-            input=input_text,
-            capture_output=True,
-            text=True,
-            check=False,
-            **extra,
+            command, cwd=cwd, env=target_env, input=input_text, capture_output=True, text=True, check=False,
+            **self._subprocess_extra(target_env),
         )
         if check and res.returncode != 0:
             detail = (res.stderr or "").strip() or (res.stdout or "").strip()
@@ -595,16 +608,11 @@ class ReleaseContext:
 
     def capture(self, label: str, command: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> Path:
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        safe = re.sub(r"[^A-Za-z0-9_.-]", "-", label)
-        log_path = self.log_dir / f"{self.step}.{safe}.log"
+        log_path = self.log_dir / f"{self.step}.{re.sub(r'[^A-Za-z0-9_.-]', '-', label)}.log"
+        target_env = self.env if env is None else env
         res = self.runner(
-            command,
-            cwd=cwd,
-            env=self.env if env is None else env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            check=False,
+            command, cwd=cwd, env=target_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+            **self._subprocess_extra(target_env),
         )
         log_path.write_text(res.stdout or "", encoding="utf-8")
         if res.returncode == 0:
@@ -821,8 +829,23 @@ class ReleaseContext:
             if self.version:
                 with acquire_python_version_writer(
                     self.source_root, self.version, step_name, global_publish=global_publish, env_map=self.env
-                ):
-                    yield
+                ) as lock_info:
+                    child_env = lock_info.get("child_env") or {}
+                    prev_env = {k: self.env.get(k) for k in child_env}
+                    prev_fds = self._active_pass_fds
+                    self.env.update(child_env)
+                    for fd_num in lock_info.get("pass_fds") or ():
+                        if isinstance(fd_num, int) and fd_num > 2 and fd_num not in self._active_pass_fds:
+                            self._active_pass_fds = (*self._active_pass_fds, fd_num)
+                    try:
+                        yield
+                    finally:
+                        self._active_pass_fds = prev_fds
+                        for k, old in prev_env.items():
+                            if old is None:
+                                self.env.pop(k, None)
+                            else:
+                                self.env[k] = old
             else:
                 yield
         except BaseException:

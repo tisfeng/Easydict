@@ -186,6 +186,8 @@ def create_template_repo(base_dir: Path, *, repo_slug: str = "tisfeng/Easydict")
         configure_git_repo(c_repo)
         (c_repo / ".gitignore").write_text(".tmp/\n", encoding="utf-8")
         (c_repo / "base.txt").write_text("base\n", encoding="utf-8")
+        (c_repo / ".agents/skills/release-easydict/marker.txt").parent.mkdir(parents=True)
+        (c_repo / ".agents/skills/release-easydict/marker.txt").write_text("tooling\n", encoding="utf-8")
         info_plist = c_repo / "Easydict/App/Info.plist"
         info_plist.parent.mkdir(parents=True)
         info_plist.write_bytes(plistlib.dumps({

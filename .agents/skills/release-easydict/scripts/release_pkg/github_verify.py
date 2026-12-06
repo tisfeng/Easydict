@@ -117,6 +117,23 @@ def _gh_json(ctx: ReleaseContext, args: list[str], *, check: bool = True) -> Any
         raise ReleaseError(f"gh returned invalid JSON: {error}") from error
 
 
+def fetch_release_snapshot_optional(ctx: ReleaseContext, version: str | None = None) -> dict[str, Any] | None:
+    target = version or ctx.version
+    res = ctx.run(["gh", "release", "view", target, "--repo", ctx.repository, "--json", RELEASE_SNAPSHOT_FIELDS], check=False)
+    if res.returncode != 0:
+        detail = f"{res.stderr or ''}\n{res.stdout or ''}".lower()
+        if any(tok in detail for tok in ("release not found", "not found", "http 404")):
+            return None
+        raise ReleaseError(f"failed to query GitHub Release {target}: {detail.strip()}")
+    try:
+        payload = json.loads(res.stdout)
+    except json.JSONDecodeError as error:
+        raise ReleaseError(f"gh returned invalid JSON: {error}") from error
+    if not isinstance(payload, dict):
+        raise ReleaseError("GitHub release snapshot is not a JSON object")
+    return payload
+
+
 def fetch_release_snapshot(ctx: ReleaseContext, version: str | None = None, *, check: bool = True) -> dict[str, Any] | None:
     payload = _gh_json(ctx, ["release", "view", version or ctx.version, "--repo", ctx.repository, "--json", RELEASE_SNAPSHOT_FIELDS], check=check)
     if payload is None:
@@ -364,6 +381,7 @@ def step_publish_github_release(ctx: ReleaseContext, *, baseline_verifier: Any =
                 raise ReleaseError(f"GitHub Release ID changed ({db_id} -> {fresh.get('databaseId')}) before publication")
             if fresh.get("isDraft") is True:
                 verify_release_state(ctx, expected_draft=True, snapshot=fresh)
+                verify_previous_release_ready(ctx)
                 _write_published_evidence(ctx, "publishing", fresh, notes_sha, initial_channel, tag_oid, build, vc)
                 set_active_publication(ctx.source_root, ctx.version, "publishing", release_id=db_id, env_map=ctx.env)
                 ctx.log(f"publishing GitHub release {ctx.version} (ID {db_id})")
@@ -535,9 +553,15 @@ def step_revalidate_draft_replacement(ctx: ReleaseContext) -> None:
 
 
 def _find_release_id_in_list(ctx: ReleaseContext, draft_id: int) -> bool:
-    pages = _gh_json(ctx, ["api", "--paginate", f"repos/{ctx.repository}/releases?per_page=100"])
-    if isinstance(pages, list):
-        return any(isinstance(item, dict) and item.get("id") == draft_id for item in pages)
+    pages = _gh_json(ctx, ["api", "--paginate", "--slurp", f"repos/{ctx.repository}/releases?per_page=100"])
+    if not isinstance(pages, list):
+        return False
+    for entry in pages:
+        if isinstance(entry, list):
+            if any(isinstance(item, dict) and item.get("id") == draft_id for item in entry):
+                return True
+        elif isinstance(entry, dict) and entry.get("id") == draft_id:
+            return True
     return False
 
 

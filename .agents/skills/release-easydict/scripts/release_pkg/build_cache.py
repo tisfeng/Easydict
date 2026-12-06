@@ -459,7 +459,7 @@ def step_archive_application(ctx: ReleaseContext) -> None:
         if ctx.git("rev-parse", "HEAD", repo=ctx.worktree).stdout.strip() != vc:
             raise ReleaseError("release worktree moved beyond the version commit")
 
-        with acquire_build_cache_lock(ctx.source_root, ctx.version, ctx.env):
+        with acquire_build_cache_lock(ctx.source_root, ctx.version, ctx.env, yield_fd=True) as (_, cache_fd), ctx.hold_pass_fd(cache_fd):
             dd_root = ctx.build_cache_dir / "derived-data"
             validate_derived_data_root(ctx.source_root, dd_root)
             dd_root.mkdir(parents=True, exist_ok=True)

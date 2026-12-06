@@ -388,15 +388,20 @@ class ReleaseIssueFollowupTests(unittest.TestCase):
             self.assertEqual(closed_calls, [])
             self.assertEqual(json.loads(plan_p.read_text(encoding="utf-8"))["items"][0]["result"]["close"], "reopened_after_release_close")
 
-        cand = {"schema_version": 3, "repository": "tisfeng/Easydict", "version": "2.51.0", "provenance": {"release_id": 42, "initial_channel": "beta", "body_sha256": "deadbeef"}}
+        cand = {"schema_version": 3, "repository": "tisfeng/Easydict", "version": "2.51.0", "provenance": {"release_id": 42, "observed_channel": "stable", "body_sha256": "deadbeef"}}
         live_stable = {"database_id": 42, "tag_name": "2.51.0", "channel": "stable", "body_sha256": "deadbeef"}
         ns_sp = "http://www.andymatuschak.org/xml-namespaces/sparkle"
         with tempfile.TemporaryDirectory() as tmp:
             tpath = Path(tmp)
+            pub_ev = tpath / "published-release.json"
+            pub_ev.write_text(json.dumps({"repository": "tisfeng/Easydict", "version": "2.51.0", "release_id": 42, "initial_channel": "beta", "body_sha256": "deadbeef"}), encoding="utf-8")
             beta_ac = tpath / "beta.xml"
             beta_ac.write_text(f'<?xml version="1.0"?><rss xmlns:sparkle="{ns_sp}" version="2.0"><channel><item><sparkle:shortVersionString>2.51.0</sparkle:shortVersionString><sparkle:channel>beta</sparkle:channel></item></channel></rss>', encoding="utf-8")
             with self.assertRaisesRegex(release_issues.ReleaseIssueError, "without verified promotion evidence"):
-                release_issues.verify_release_provenance("tisfeng/Easydict", "2.51.0", cand, live_stable, appcast_file=beta_ac, state_root=tpath)
+                release_issues.verify_release_provenance("tisfeng/Easydict", "2.51.0", cand, live_stable, published_evidence_path=pub_ev, appcast_file=beta_ac, state_root=tpath)
+            prom_ac = tpath / "promoted.xml"
+            prom_ac.write_text(f'<?xml version="1.0"?><rss xmlns:sparkle="{ns_sp}" version="2.0"><channel><item><sparkle:shortVersionString>2.51.0</sparkle:shortVersionString></item></channel></rss>', encoding="utf-8")
+            self.assertEqual(release_issues.verify_release_provenance("tisfeng/Easydict", "2.51.0", cand, live_stable, published_evidence_path=pub_ev, appcast_file=prom_ac, state_root=tpath), "beta")
 
         with patch.object(release_issues, "fetch_issue_events", return_value=[{"id": 10, "event": "closed", "created_at": "2026-12-05T10:00:00Z"}, {"id": 20, "event": "reopened", "created_at": "2026-12-05T10:01:00Z"}]):
             self.assertFalse(release_issues.was_closed_after_request_and_reopened("tisfeng/Easydict", 1, "2026-12-05T10:02:00Z", before_event_id=25))

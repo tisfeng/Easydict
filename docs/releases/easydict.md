@@ -168,7 +168,7 @@ Sparkle key 仍由 preflight 独立验证。
 
 ### Developer ID 与 Team ID
 
-默认值定义在 `.agents/skills/release-easydict/scripts/release-common.sh`：
+默认值定义在 `.agents/skills/release-easydict/scripts/release_pkg/core.py`：
 
 ```text
 RELEASE_TEAM_ID=45Z6V4YD5U
@@ -419,34 +419,26 @@ Release 默认启用 CAS，缓存位于长期发布缓存下的 `CompilationCach
 - `SKILL.md`：动作路由、授权边界和完成条件。
 - `references/release-workflow.md`：Agent 执行 Release 生命周期时必须遵守的决策契约。
 - `references/issue-followup*.md`：Issue 跟进流程和决策策略。
-- `scripts/asc-workflow.json`：工作流图和检查点。
-- `scripts/release-easydict.sh`：稳定命令行入口。
-- `scripts/release-auth.sh`：仅由其他脚本 `source` 的库，负责 ASC 文件认证、Sparkle 签名文件选择及凭据校验。
-- `scripts/release-common.sh`：路径、发布配置、共享 Archive 参数和共享安全辅助函数。
-- `scripts/release_common.py`：Python 脚本共用的原子写、时间戳、SHA-256、env/JSON 读写与 appcast XML 内存序列化。
-- `scripts/release_lock.py`：基于内核 `flock` 的版本、阶段、缓存与全局发布互斥锁。
-- `scripts/release_manifest.py`：不可变启动 manifest、attempt 绑定与 `resume` 校验。
-- `scripts/release_build_cache.py`：`schema=2` 编译缓存指纹计算、DerivedData LRU 清理与 CAS 指标解析。
-- `scripts/release_notarize.py`：Apple 公证单次提交、唯一列表恢复、status 轮询状态机与诊断日志拉取。
-- `scripts/release-preflight.sh`：环境（含 Git remote fetch/push URL 与 OpenSSL `-rawin`）、凭据和发布状态检查。
-- `scripts/release-branch-sync.sh`：发布源 worktree、Draft 临时分支和 Tag 同步。
-- `scripts/release-publish-git.sh`：Publish 合并预检、本地 `dev` 更新、lease 推送和清理。
-- `scripts/release-redraft.sh` / `scripts/release-redraft-git.sh`：同版本 Draft 的安全替换。
-- `scripts/release-build.sh`：版本更新、归档、导出、Sparkle 工具暂存和 build cache 管理。
-- `scripts/release-package.sh`：公证编排、ZIP、DMG 和原子校验和。
-- `scripts/release-appcast.sh` / `scripts/release-appcast.py`：Sparkle 生成、Ed25519 真实密码学验签与系统最低版本核验。
-- `scripts/release_notes.py`：changelog 校验、快照、确定性渲染和正文比对。
-- `scripts/release-notes-sync.py`：预览或同步已发布正文、`main`/`dev` appcast 和本地分支。
-- `scripts/release_content.py`：捕获已发布内容快照（`capture`）、验证或归一化 Draft 标题为版本号（`apply`）及校对 bot PR 策略（`validate-pr-policy`）。
-- `scripts/release_issues.py` / `scripts/release_pr_policy.py`：Issue 跟进和统一 PR 过滤策略。
-- `scripts/release-completion.py`：生成或读取 `.tmp/release/asc/completion/<run-id>.json` 发布完成收尾记录。
-- `scripts/release-cleanup.py`：预览并安全清理已完成版本的 `.tmp/release/<version>/` 归档。
-- `scripts/release-github.sh`：幂等 Draft/正式发布、Release 标题与发布前资产 digest 验证。
-- `scripts/release-verify.sh`：本地产物、公开 Release 资产和最终远程状态验证。
-- `scripts/release-public.py`：公开 HTTP 头、GitHub 资产 digest、appcast 条目和 checksum 校验。
-- `scripts/requirements.txt`：固定 Markdown 渲染器依赖。
+- `scripts/asc-workflow.json`：工作流图和检查点（全部步骤路由至 `python3 ./.agents/skills/release-easydict/scripts/release.py step <name>`）。
+- `scripts/release-easydict.sh`：稳定 CLI 入口，转发参数至 `scripts/release.py`；运行 `--dry-run` 时同样会在 `.tmp/release/asc/` 创建隔离运行时 workflow 副本与 launch 清单。
+- `scripts/release-auth.sh`：仅由其他脚本或子 Shell `source` 的 macOS Bash 3.2 认证库，负责 ASC 文件认证、Sparkle 签名文件选择及凭据校验。
+- `scripts/release.py`：Python 主调度器，分发全部 `step <name>` 工作流检查点、`auth-validate` 与生命周期子命令（`prepare`、`draft`、`publish`、`release`、`resume`、`sync-notes`、`cleanup`、`complete`）。
+- `scripts/release_pkg/`：核心发布包：
+  - `core.py`：共享路径、配置默认值、原子 I/O、SHA-256、凭据/ACL 校验、分支名校验与 Git 辅助封装。
+  - `locks.py`：基于内核 `flock` 的版本、阶段、缓存与全局发布互斥锁、未完成发布登记与跨进程 FD 隔离执行器。
+  - `manifest.py`：不可变启动 manifest、attempt 绑定、工具链摘要校验与 `resume` 核验。
+  - `build_cache.py`：构建号递增、Archive、`schema=2` 编译缓存指纹计算、DerivedData LRU 清理、CAS 指标解析与 Export。
+  - `package_notary.py`：Apple 公证单次提交、唯一列表恢复、status 轮询状态机、诊断日志拉取、ZIP、DMG 和原子校验和。
+  - `appcast.py`：Sparkle appcast 生成、上一 beta 晋升、Ed25519 真实密码学验签与系统最低版本核验。
+  - `github_verify.py`：幂等 Draft/正式发布、Draft 替换切换及有界并行只读的本地/API/公开资产远程校验。
+  - `git_flow.py`：本地 `dev` 隔离同步、release worktree、Draft/Publish 原子 lease 推送、有限 `main` 调和与清理。
+  - `lifecycle.py`：环境与发布预检、完成后收尾记录（`.tmp/release/asc/completion/<run-id>.json`）、两阶段安全清理及主命令编排。
+  - `notes_sync.py`：canonical changelog 校验与确定性 HTML 渲染、PR 策略与内容捕获、`sync-notes` 预览与远端/本地同步（首次预览排他初始化本地 `notes-sync.json` 并保留已有执行 journal）。
+  - `issues.py`：Issue/PR 证据收集、schema-v3 决策校验、冻结计划与幂等评论/关闭执行。
+- `scripts/release_notes.py`、`scripts/release_content.py`、`scripts/release_issues.py`：向后兼容的 CLI 与导入入口，内部委派至 `release_pkg/{notes_sync,issues}.py`。
+- `scripts/requirements.txt`：固定 Markdown 渲染器依赖（`Markdown==3.8.1`）。
 - `assets/export-options.plist`：Developer ID 导出配置。
-- `tests/`：正文、appcast、Git 流程、Draft 替换、Issue、日志同步和缓存等行为测试。
+- `tests/`：真实 Git、`flock` 与 Ed25519 行为/故障矩阵测试及 `run_fast.py` 并行分片执行器。
 
 ## Fail-closed 条件
 

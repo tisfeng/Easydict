@@ -23,17 +23,23 @@ import xml.etree.ElementTree as ET
 
 from .core import (
     DEFAULT_REPOSITORY, SPARKLE_NS, VERSION_RE, ReleaseContext, ReleaseError,
-    atomic_write_json, now_iso8601, optional_json_object, read_env_file,
-    read_json_object, validate_release_credential, version_is_greater,
+    atomic_write_json, configure_release_auth_env, configure_sparkle_signing_env,
+    now_iso8601, optional_json_object, read_env_file, read_json_object,
+    resolve_openssl_bin, version_is_greater,
 )
-from .github_verify import fetch_release_snapshot, step_verify_local_release, verify_github_release_ready
+from .github_verify import (
+    fetch_release_snapshot_optional, verify_frozen_publish_appcast,
+    verify_github_release_ready, verify_local_release, verify_previous_release_ready,
+    verify_release_state,
+)
 from .locks import (
     ENV_STAGE_FD, ReleaseLockError, acquire_coordinator_locks, acquire_python_version_writer,
     check_active_publication, is_exclusively_locked, lock_files, resolve_lock_root, run_isolated,
 )
 from .manifest import (
     ManifestError, bind_launch_run_id, ensure_attempt_id, extract_run_id,
-    manifest_path_for, prepare_launch_spec, read_attempt_id, verify_generation_ownership, verify_resume,
+    manifest_path_for, prepare_launch_spec, read_attempt_id, recover_launch_manifest,
+    verify_generation_ownership, verify_resume,
 )
 
 GENERATED_ENTRIES = {
@@ -53,21 +59,64 @@ class CleanupError(ReleaseError):
 # MARK: - Workflow Preflight Steps
 
 
+def _validate_synced_tooling(ctx: ReleaseContext) -> None:
+    src_meta = ctx.load_source_metadata()
+    src_commit = src_meta["RELEASE_SOURCE_COMMIT"]
+    for rel_path in (".agents/skills/release-easydict", "changelog"):
+        s_tree = ctx.git("rev-parse", f"{src_commit}:{rel_path}").stdout.strip()
+        w_tree = ctx.git("rev-parse", f"HEAD:{rel_path}", repo=ctx.worktree).stdout.strip()
+        if s_tree != w_tree:
+            raise ReleaseError(f"{rel_path} differs from the release worktree")
+    head_probe = ctx.git("rev-parse", "--verify", "--quiet", "HEAD:.agents/skills/release-easydict", check=False)
+    if head_probe.returncode == 0:
+        w_tool = ctx.git("rev-parse", "HEAD:.agents/skills/release-easydict", repo=ctx.worktree).stdout.strip()
+        if head_probe.stdout.strip() != w_tool:
+            raise ReleaseError("executing checkout release tooling differs from release worktree; sync dev or resume original revision")
+
+
 def step_preflight_environment(ctx: ReleaseContext) -> None:
     with ctx.timed_step("preflight_environment"):
-        for tool in ("git", "python3", "jq", "gh", "shasum", "security", "xcrun", "xcodebuild", "asc", "openssl"):
+        for tool in (
+            "asc", "cmp", "codesign", "create-dmg", "curl", "ditto", "gh", "git",
+            "hdiutil", "plutil", "python3", "security", "shasum", "spctl", "stat",
+            "xcodebuild", "xmllint", "xcrun", "openssl",
+        ):
             if not shutil.which(tool, path=ctx.env.get("PATH")):
                 raise ReleaseError(f"required release tool not found on PATH: {tool}")
         top = Path(ctx.git("rev-parse", "--show-toplevel").stdout.strip()).resolve()
         if top != ctx.source_root:
             raise ReleaseError(f"RELEASE_SOURCE_ROOT must be the Git repository root: {ctx.source_root}")
+        for req_file in (ctx.workflow_path, ctx.export_options_path, ctx.source_root / "appcast.xml"):
+            ctx.require_file(req_file)
+        for req_dir in (ctx.source_root / "Easydict.xcodeproj", ctx.source_root / "Easydict.xcworkspace"):
+            ctx.require_dir(req_dir)
+        ctx.run(["plutil", "-lint", str(ctx.export_options_path)])
+        with ctx.export_options_path.open("rb") as pf:
+            plist_data = plistlib.load(pf)
+        if str(plist_data.get("teamID") or "") != ctx.team_id:
+            raise ReleaseError("export team ID differs from RELEASE_TEAM_ID")
         ctx.validate_remote_urls()
+        for git_key in ("user.name", "user.email"):
+            if not ctx.git("config", git_key, check=False).stdout.strip():
+                raise ReleaseError(f"git {git_key} is not configured")
+        resolve_openssl_bin(ctx.env)
+        dmg_help = ctx.run(["create-dmg", "--help"], check=False)
+        help_txt = (dmg_help.stdout or "") + (dmg_help.stderr or "")
+        if dmg_help.returncode != 0 or any(tok not in help_txt for tok in ("create-dmg <app> [destination]", "--identity=<value>", "--no-version-in-filename")):
+            raise ReleaseError("unsupported create-dmg implementation")
+        if ctx.git("status", "--porcelain", "--untracked-files=all", "--", ".agents/skills/release-easydict").stdout.strip():
+            raise ReleaseError("release tooling has uncommitted changes")
+        if not ctx.sign_identity.startswith("Developer ID Application:"):
+            raise ReleaseError("release identity must be a Developer ID Application")
+        identities = ctx.run(["security", "find-identity", "-v", "-p", "codesigning"]).stdout
+        if not any(f'"{ctx.sign_identity}"' in ln and "CSSMERR_TP_CERT_REVOKED" not in ln for ln in identities.splitlines()):
+            raise ReleaseError(f"signing identity not found: {ctx.sign_identity}")
+        configure_sparkle_signing_env(ctx.env)
+        configure_release_auth_env(ctx.env)
+        ctx.run(["asc", "auth", "status", "--validate"])
         ctx.run(["gh", "auth", "status"])
-        cfg = ctx.env.get("ASC_CONFIG_PATH") or ctx.env.get("EASYDICT_RELEASE_ASC_CONFIG") or str(Path.home() / ".config/easydict/release/asc-config.json")
-        if Path(cfg).is_file():
-            validate_release_credential(Path(cfg), ctx.env.get("ASC_PROFILE") or "Easydict Release")
-        else:
-            ctx.run(["asc", "auth", "status"])
+        if ctx.version:
+            ctx.ensure_layout()
         ctx.log("release environment preflight passed")
 
 
@@ -90,20 +139,33 @@ def step_preflight_release(ctx: ReleaseContext) -> None:
         if ctx.channel not in ("beta", "stable"):
             raise ReleaseError(f"CHANNEL must be beta or stable (got {ctx.channel!r})")
         check_active_publication(ctx.source_root, ctx.version, env_map=ctx.env)
-        ctx.load_source_metadata()
+        ctx.require_worktree()
+        ctx.require_file(ctx.worktree / "appcast.xml")
+        ctx.require_file(ctx.notes_file)
+        _validate_synced_tooling(ctx)
         ctx.verify_notes_snapshot()
+        from . import notes_sync
+        try:
+            notes_sync.validate_pr_policy(ctx.notes_file, ctx.version, ctx.repository, git_dir=ctx.worktree, release_ref="HEAD")
+        except (notes_sync.ReleaseContentError, notes_sync.ReleaseNotesError) as err:
+            raise ReleaseError(str(err)) from err
 
         latest = _remote_latest_version(ctx)
         if latest and not version_is_greater(ctx.version, latest):
             raise ReleaseError(f"release version {ctx.version} must be greater than latest published version {latest}")
 
+        snap = fetch_release_snapshot_optional(ctx)
         if ctx.is_replacement:
             ctx.load_replacement_metadata()
+            if snap is None or snap.get("isDraft") is not True:
+                raise ReleaseError("the frozen GitHub Draft disappeared before local preparation completed")
         else:
             obj_oid, _ = ctx.remote_tag_oids()
             if obj_oid:
                 raise ReleaseError(f"remote Tag {ctx.version} already exists ({obj_oid}); use --replace-draft to replace an unpublished Draft")
-            if fetch_release_snapshot(ctx) is not None:
+            if snap is not None:
+                if snap.get("isDraft") is False:
+                    raise ReleaseError(f"{ctx.version} is already published")
                 raise ReleaseError(f"GitHub Release or Draft {ctx.version} already exists; use --replace-draft for an unpublished Draft")
         ctx.log(f"release preflight passed for {ctx.version} ({ctx.channel})")
 
@@ -116,14 +178,18 @@ def verify_reusable_draft(ctx: ReleaseContext) -> None:
     ctx.load_draft_refs_metadata()
     if ctx.is_replacement or ctx.replacement_dir.exists():
         raise ReleaseError("incomplete Draft replacement state detected; complete or rerun `draft --replace-draft` first")
-    step_verify_local_release(ctx)
+    verify_local_release(ctx)
     verify_github_release_ready(ctx)
 
 
 def step_preflight_publish(ctx: ReleaseContext) -> None:
     ctx.require_version()
     with ctx.timed_step("preflight_publish", global_publish=True):
-        verify_reusable_draft(ctx)
+        ctx.validate_remote_urls()
+        check_active_publication(ctx.source_root, ctx.version, env_map=ctx.env)
+        verify_frozen_publish_appcast(ctx)
+        verify_github_release_ready(ctx)
+        verify_previous_release_ready(ctx)
         ctx.log(f"publish preflight passed for {ctx.version} ({ctx.channel})")
 
 
@@ -268,10 +334,17 @@ def _collect_build_metrics(release_root: Path, version: str) -> dict[str, Any] |
     return metrics
 
 
+def _default_source_root(script_dir: Path | None = None) -> Path:
+    raw = os.environ.get("RELEASE_SOURCE_ROOT", "").strip()
+    if raw:
+        return Path(raw).resolve()
+    return (script_dir.parents[3] if script_dir is not None else Path(__file__).resolve().parents[5]).resolve()
+
+
 def complete(run_id: str, repo: str, *, source_root: Path | None = None) -> int:
     if not re.fullmatch(r"(publish|release)-[A-Za-z0-9_.-]+", run_id):
         raise ReleaseError("invalid publication run ID")
-    root = (source_root or Path(os.environ.get("RELEASE_SOURCE_ROOT", Path(__file__).resolve().parents[4]))).resolve()
+    root = source_root.resolve() if source_root is not None else _default_source_root()
     release_root = root / ".tmp/release"
     receipts = release_root / "asc/completion"
     path = receipts / f"{run_id}.json"
@@ -576,7 +649,7 @@ def _verified_plan_repo(release_root: Path, version_dir: Path, run_id: str, plan
 def cleanup(version: str, *, run_id: str | None = None, execute: bool = False, source_root: Path | None = None, lock_held: bool = False) -> int:
     if not VERSION_RE.fullmatch(version):
         raise CleanupError("version must use x.y.z format")
-    root = (source_root or Path(os.environ.get("RELEASE_SOURCE_ROOT", Path(__file__).resolve().parents[4]))).resolve()
+    root = source_root.resolve() if source_root is not None else _default_source_root()
     release_root = root / ".tmp/release"
     version_dir = release_root / version
     marker = release_root / "asc/cleanup" / f"{version}.json"
@@ -755,67 +828,109 @@ def _asc_version_string() -> str:
     return out[0].strip() if res.returncode == 0 and out else "unknown"
 
 
+def _try_reuse_existing_draft(root: Path, version: str, channel: str, build_number: str, force_clean: str) -> bool:
+    ctx = ReleaseContext.from_env({**os.environ, "RELEASE_SOURCE_ROOT": str(root), "VERSION": version, "CHANNEL": channel, "DRAFT_MODE": "normal"})
+    if ctx.replacement_dir.exists():
+        raise ReleaseError("incomplete Draft replacement state detected; complete or rerun `draft --replace-draft` first")
+    if not ctx.release_metadata_path.is_file() or not ctx.draft_refs_path.is_file():
+        return False
+    snap = fetch_release_snapshot_optional(ctx)
+    if snap is None:
+        return False
+    if snap.get("tagName") != version:
+        raise ReleaseError(f"existing GitHub Release tag mismatch: {snap.get('tagName')!r}")
+    if snap.get("isDraft") is False:
+        raise ReleaseError(f"GitHub Release {version} is already published")
+    if snap.get("isDraft") is not True:
+        raise ReleaseError("GitHub Release draft status is invalid")
+    if bool(snap.get("isPrerelease")) != (channel == "beta"):
+        raise ReleaseError(f"existing GitHub Draft prerelease={snap.get('isPrerelease')} does not match --channel {channel}")
+    if build_number:
+        raise ReleaseError(f"cannot apply --build-number when reusing existing Draft {version}; pass --replace-draft to rebuild")
+    if force_clean == "1":
+        raise ReleaseError(f"cannot apply --force-clean when reusing existing Draft {version}; pass --replace-draft to rebuild")
+    ctx.load_release_metadata()
+    drefs = ctx.load_draft_refs_metadata()
+    verify_local_release(ctx)
+    verify_release_state(ctx, expected_draft=True, snapshot=snap)
+    tag_obj, tag_peeled = ctx.remote_tag_oids()
+    branch_map = ctx.remote_refs(f"refs/heads/{ctx.release_branch}")
+    branch_oid = branch_map.get(f"refs/heads/{ctx.release_branch}", "")
+    if tag_obj != drefs["DRAFT_TAG_OID"] or (tag_peeled or tag_obj) != drefs["DRAFT_VERSION_COMMIT"]:
+        raise ReleaseError("existing Draft remote Tag differs from Draft metadata")
+    if branch_oid != drefs["DRAFT_APPCAST_COMMIT"]:
+        raise ReleaseError("existing Draft remote branch differs from Draft metadata")
+    ctx.verify_appcast_file_mode(drefs["DRAFT_APPCAST_COMMIT"], "reusable Draft appcast commit")
+    print(f"已复用并通过只读校验的 Draft：{version} ({channel})")
+    print(f"- GitHub Draft：{snap.get('url') or ''}")
+    print(f"- Changelog：{ctx.release_dir}/worktree/changelog/{version}.md")
+    return True
+
+
+def _validate_asc_workflow(workflow_path: Path | str) -> None:
+    res = subprocess.run(["asc", "workflow", "validate", "--file", str(workflow_path)], capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        raise ReleaseError(f"asc workflow validate failed: {res.stderr.strip() or res.stdout.strip()}")
+
+
 def _resolve_workflow_run(
-    root: Path,
-    script_dir: Path,
-    action: str,
-    version: str,
-    channel: str,
-    draft_mode: str,
-    build_number: str,
-    force_clean: str,
-    dry_run: bool,
+    root: Path, script_dir: Path, action: str, version: str, channel: str, draft_mode: str,
+    build_number: str, force_clean: str, dry_run: bool,
 ) -> tuple[str, dict[str, Any]]:
-    release_root = root / ".tmp/release"
-    asc_dir = release_root / "asc"
+    asc_dir = root / ".tmp/release/asc"
     asc_dir.mkdir(parents=True, exist_ok=True)
     wf_copy = asc_dir / f"asc-workflow-{version}-{secrets.token_hex(4)}.json"
     wf_copy.write_bytes((script_dir / "asc-workflow.json").read_bytes())
+    _validate_asc_workflow(wf_copy)
 
-    attempt_id = ensure_attempt_id(release_root / version, mode=("reuse" if action == "publish" else "fresh"))
     repo = os.environ.get("RELEASE_REPOSITORY", DEFAULT_REPOSITORY)
-    remote = os.environ.get("RELEASE_REMOTE", "origin")
-    dev_br = os.environ.get("RELEASE_DEV_BRANCH", "dev")
-    main_br = os.environ.get("RELEASE_MAIN_BRANCH", "main")
     asc_ver = _asc_version_string()
-
-    spec_path = asc_dir / "launches" / f"{version}-{wf_copy.stem}-spec.json"
-    spec_path.parent.mkdir(parents=True, exist_ok=True)
-    prepare_launch_spec(
-        output=spec_path, source_root=root, script_dir=script_dir,
-        version=version, workflow=action, channel=channel, draft_mode=draft_mode,
-        build_number=build_number, force_clean=force_clean, attempt_id=attempt_id,
-        workflow_file=wf_copy, asc_version=asc_ver, repository=repo,
-        remote=remote, dev_branch=dev_br, main_branch=main_br,
-    )
+    spec_path: Path | None = None
+    if dry_run:
+        attempt_id = f"dryrun-{secrets.token_hex(6)}"
+    else:
+        attempt_id = ensure_attempt_id(root / ".tmp/release" / version, mode=("reuse" if action == "publish" else "fresh"))
+        spec_path = asc_dir / "launches" / f"{version}-{wf_copy.stem}-spec.json"
+        spec_path.parent.mkdir(parents=True, exist_ok=True)
+        prepare_launch_spec(
+            output=spec_path, source_root=root, script_dir=script_dir, version=version, workflow=action,
+            channel=channel, draft_mode=draft_mode, build_number=build_number, force_clean=force_clean,
+            attempt_id=attempt_id, workflow_file=wf_copy, asc_version=asc_ver, repository=repo,
+            remote=os.environ.get("RELEASE_REMOTE", "origin"),
+            dev_branch=os.environ.get("RELEASE_DEV_BRANCH", "dev"), main_branch=os.environ.get("RELEASE_MAIN_BRANCH", "main"),
+        )
 
     cmd = [
-        "asc", "workflow", "run",
-        "--file", str(wf_copy), "--workflow", action,
-        *(["--dry-run"] if dry_run else []),
-        "--param", f"VERSION:{version}",
-        "--param", f"CHANNEL:{channel}",
-        "--param", f"DRAFT_MODE:{draft_mode}",
-        "--param", f"BUILD_NUMBER:{build_number}",
-        "--param", f"FORCE_CLEAN:{force_clean}",
+        "asc", "workflow", "run", "--pretty", "--file", str(wf_copy), *(["--dry-run"] if dry_run else []),
+        action, f"VERSION:{version}", f"CHANNEL:{channel}", f"BUILD_NUMBER:{build_number}",
+        f"DRAFT_MODE:{draft_mode}", f"FORCE_CLEAN:{force_clean}",
     ]
-    return _execute_asc_command(root, cmd, spec_path=spec_path, repository=repo, dry_run=dry_run, is_pub=(action in ("publish", "release")))
+    child_env = {**os.environ, "RELEASE_RUN_MODE": "new", **({} if dry_run else {"RELEASE_ATTEMPT_ID": attempt_id})}
+    return _execute_asc_command(
+        root, cmd, version=version, spec_path=spec_path, repository=repo, dry_run=dry_run,
+        is_pub=(action in ("publish", "release")), child_env=child_env,
+    )
 
 
 def _execute_asc_command(
-    root: Path,
-    cmd: list[str],
-    *,
-    spec_path: Path | None,
-    repository: str,
-    dry_run: bool,
-    is_pub: bool,
+    root: Path, cmd: list[str], *, version: str, spec_path: Path | None, repository: str,
+    dry_run: bool, is_pub: bool, child_env: dict[str, str] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    with tempfile.TemporaryDirectory(prefix="easydict-asc-") as td:
-        res_file = Path(td) / "result.json"
-        prog_file = Path(td) / "progress.jsonl"
+    log_dir = root / ".tmp/release" / version / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    td = Path(tempfile.mkdtemp(prefix=".workflow.", dir=log_dir))
+    res_file, live_file, prog_file = td / "result.json", td / "live.log", td / "progress.jsonl"
+    flag_pos = (cmd.index("--pretty") + 1) if "--pretty" in cmd else len(cmd)
+    run_cmd = [*cmd[:flag_pos], "--progress-file", str(prog_file), *cmd[flag_pos:]]
+    rc = 1
+    rid = ""
+    try:
         with res_file.open("w+", encoding="utf-8") as out_h:
-            rc = run_isolated(cmd, launch_spec=spec_path, progress_file=prog_file, result_file=res_file, stdout_handle=out_h, stderr_handle=None, env=os.environ.copy())
+            rc = run_isolated(
+                run_cmd, cwd=root, launch_spec=spec_path, progress_file=prog_file, result_file=res_file,
+                stdout_handle=out_h, live_log_path=live_file, env=(child_env if child_env is not None else os.environ.copy()),
+            )
+    finally:
         stdout_text = res_file.read_text(encoding="utf-8") if res_file.is_file() else ""
         if stdout_text:
             sys.stdout.write(stdout_text)
@@ -823,13 +938,30 @@ def _execute_asc_command(
         rid = extract_run_id(res_file, prog_file)
         if spec_path and rid:
             bind_launch_run_id(spec_path, rid)
-        if rc != 0:
-            raise ReleaseError(f"asc workflow exited with status {rc}" + (f" (run ID: {rid})" if rid else ""))
-        if is_pub and not dry_run and rid:
-            rc_comp = complete(rid, repository, source_root=root)
-            if rc_comp != 0:
-                raise ReleaseError(f"release completion exited with status {rc_comp}")
-        return rid, {}
+        safe_rid = re.sub(r"[^A-Za-z0-9_.-]", "-", rid) if rid else f"unknown-{os.getpid()}"
+        for src_p, suffix in ((res_file, "json"), (live_file, "log")):
+            if src_p.is_file():
+                shutil.move(str(src_p), str(log_dir / f"workflow-{safe_rid}.{suffix}"))
+        shutil.rmtree(td, ignore_errors=True)
+    if rc != 0:
+        raise ReleaseError(f"asc workflow exited with status {rc}" + (f" (run ID: {rid})" if rid else ""))
+    if is_pub and not dry_run:
+        if not rid:
+            raise ReleaseError("successful ASC publication has no run ID")
+        rc_comp = complete(rid, repository, source_root=root)
+        if rc_comp != 0:
+            raise ReleaseError(f"release completion exited with status {rc_comp}")
+    return rid, {}
+
+
+def _resolve_resume_version(release_root: Path, run_id: str) -> str:
+    for candidate in (release_root / "asc/runs" / f"{run_id}.json", release_root / "asc/completion" / f"{run_id}.json"):
+        if candidate.is_file():
+            data = _optional_json(candidate)
+            v = ((data.get("params") or {}).get("VERSION") or data.get("version") or "") if isinstance(data, dict) else ""
+            if isinstance(v, str) and VERSION_RE.fullmatch(v):
+                return v
+    raise ReleaseError(f"cannot determine version for run: {run_id}")
 
 
 def cli_main(argv: list[str], script_dir: Path) -> int:
@@ -837,77 +969,86 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
         print(USAGE.strip())
         return 0 if argv else 2
 
-    action = argv[0]
-    rest = argv[1:]
-    if action == "sync-notes":
-        from . import notes_sync
-        return notes_sync.sync_notes_cli(rest)
+    action, rest = argv[0], argv[1:]
+    root = _default_source_root(script_dir)
+    prev_cwd = Path.cwd() if Path.cwd().exists() else root
+    os.chdir(root)
+    try:
+        if action == "sync-notes":
+            from . import notes_sync
+            return notes_sync.sync_notes_cli(rest)
+        if action == "cleanup":
+            p = argparse.ArgumentParser(prog="release-easydict.sh cleanup")
+            p.add_argument("version")
+            p.add_argument("--run-id")
+            p.add_argument("--execute", action="store_true")
+            a = p.parse_args(rest)
+            return cleanup(a.version, run_id=a.run_id, execute=a.execute, source_root=root)
+        if action == "complete":
+            p = argparse.ArgumentParser(prog="release-easydict.sh complete")
+            p.add_argument("run_id")
+            p.add_argument("--repo", default=os.environ.get("RELEASE_REPOSITORY", DEFAULT_REPOSITORY))
+            a = p.parse_args(rest)
+            return complete(a.run_id, a.repo, source_root=root)
 
-    if action == "cleanup":
-        p = argparse.ArgumentParser(prog="release-easydict.sh cleanup")
+        if action == "resume":
+            p = argparse.ArgumentParser(prog="release-easydict.sh resume")
+            p.add_argument("run_id")
+            p.add_argument("--dry-run", action="store_true")
+            a = p.parse_args(rest)
+            wf_name = a.run_id.split("-", 1)[0]
+            if wf_name not in ("prepare", "draft", "publish", "release") or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", a.run_id):
+                raise ReleaseError(f"cannot infer workflow or invalid run ID: {a.run_id}")
+            repo = os.environ.get("RELEASE_REPOSITORY", DEFAULT_REPOSITORY)
+            resume_version = _resolve_resume_version(root / ".tmp/release", a.run_id)
+            with acquire_coordinator_locks(root, resume_version, "resume", global_publish=(wf_name in ("publish", "release"))):
+                if not a.dry_run and wf_name in ("publish", "release"):
+                    recover_launch_manifest(root, a.run_id)
+                    comp_rc = complete(a.run_id, repo, source_root=root)
+                    if comp_rc != 3:
+                        return comp_rc
+                info = verify_resume(
+                    source_root=root, script_dir=script_dir, run_id=a.run_id, repository=repo,
+                    remote=os.environ.get("RELEASE_REMOTE", "origin"), dev_branch=os.environ.get("RELEASE_DEV_BRANCH", "dev"),
+                    main_branch=os.environ.get("RELEASE_MAIN_BRANCH", "main"), asc_version=_asc_version_string(),
+                )
+                if not a.dry_run:
+                    configure_release_auth_env(os.environ)
+                _validate_asc_workflow(info["workflow_file"])
+                child_env = {**os.environ, "RELEASE_RUN_MODE": "resume", **({"RELEASE_ATTEMPT_ID": str(info["attempt_id"])} if info.get("attempt_id") else {})}
+                cmd = ["asc", "workflow", "run", "--pretty", "--file", str(info["workflow_file"]), *(["--dry-run"] if a.dry_run else []), wf_name, "--resume", a.run_id]
+                _execute_asc_command(root, cmd, version=str(info["version"]), spec_path=None, repository=repo, dry_run=a.dry_run, is_pub=(wf_name in ("publish", "release")), child_env=child_env)
+            return 0
+
+        if action not in ("prepare", "draft", "publish", "release"):
+            raise ReleaseError(f"unknown release action: {action}")
+        p = argparse.ArgumentParser(prog=f"release-easydict.sh {action}")
         p.add_argument("version")
-        p.add_argument("--run-id")
-        p.add_argument("--execute", action="store_true")
+        p.add_argument("--channel", default="beta", choices=("beta", "stable"))
+        p.add_argument("--build-number", default="")
+        for fl in ("--replace-draft", "--force-clean", "--dry-run"):
+            p.add_argument(fl, action="store_true")
         a = p.parse_args(rest)
-        return cleanup(a.version, run_id=a.run_id, execute=a.execute)
+        if not VERSION_RE.fullmatch(a.version):
+            raise ReleaseError(f"invalid version format: {a.version!r} (expected x.y.z)")
+        if a.replace_draft and (action != "draft" or a.build_number):
+            raise ReleaseError("draft replacement chooses the next build number automatically; omit --build-number" if a.build_number else "--replace-draft is supported only with draft")
+        if a.build_number and (action not in ("prepare", "draft", "release") or not (a.build_number.isdigit() and int(a.build_number) > 0)):
+            raise ReleaseError("--build-number is supported only with prepare, draft, or release" if action not in ("prepare", "draft", "release") else f"--build-number must be a positive integer (got {a.build_number!r})")
 
-    if action == "complete":
-        p = argparse.ArgumentParser(prog="release-easydict.sh complete")
-        p.add_argument("run_id")
-        p.add_argument("--repo", default=os.environ.get("RELEASE_REPOSITORY", DEFAULT_REPOSITORY))
-        a = p.parse_args(rest)
-        return complete(a.run_id, a.repo)
-
-    root = Path(os.environ.get("RELEASE_SOURCE_ROOT", "")).resolve() if os.environ.get("RELEASE_SOURCE_ROOT") else None
-    if root is None:
-        probe = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
-        root = Path(probe.stdout.strip()).resolve() if probe.returncode == 0 and probe.stdout.strip() else script_dir.parents[3].resolve()
-
-    if action == "resume":
-        p = argparse.ArgumentParser(prog="release-easydict.sh resume")
-        p.add_argument("run_id")
-        p.add_argument("--dry-run", action="store_true")
-        a = p.parse_args(rest)
-        repo = os.environ.get("RELEASE_REPOSITORY", DEFAULT_REPOSITORY)
-        info = verify_resume(
-            source_root=root, script_dir=script_dir, run_id=a.run_id,
-            repository=repo, remote=os.environ.get("RELEASE_REMOTE", "origin"),
-            dev_branch=os.environ.get("RELEASE_DEV_BRANCH", "dev"),
-            main_branch=os.environ.get("RELEASE_MAIN_BRANCH", "main"),
-            asc_version=_asc_version_string(),
-        )
-        wf_name = str(info["workflow"])
-        with acquire_coordinator_locks(root, str(info["version"]), f"resume-{wf_name}", global_publish=(wf_name in ("publish", "release"))):
-            cmd = ["asc", "workflow", "resume", "--run-id", a.run_id, "--file", str(info["workflow_file"]), *(["--dry-run"] if a.dry_run else [])]
-            _execute_asc_command(root, cmd, spec_path=None, repository=repo, dry_run=a.dry_run, is_pub=(wf_name in ("publish", "release")))
+        draft_mode = "replace" if a.replace_draft else "normal"
+        force_clean = "1" if a.force_clean else os.environ.get("FORCE_CLEAN", "0")
+        if not a.dry_run:
+            configure_release_auth_env(os.environ)
+            with acquire_coordinator_locks(root, a.version, action, global_publish=(action in ("publish", "release"))):
+                if action == "draft" and draft_mode == "normal" and _try_reuse_existing_draft(root, a.version, a.channel, a.build_number, force_clean):
+                    return 0
+                if action != "publish" and (root / ".tmp/release" / a.version / "replacement").exists():
+                    raise ReleaseError("unfinished Draft replacement exists; resume its asc run instead of starting another replacement")
+                _resolve_workflow_run(root, script_dir, action, a.version, a.channel, draft_mode, a.build_number, force_clean, False)
+        else:
+            _resolve_workflow_run(root, script_dir, action, a.version, a.channel, draft_mode, a.build_number, force_clean, True)
         return 0
-
-    if action not in ("prepare", "draft", "publish", "release"):
-        raise ReleaseError(f"unknown release action: {action}")
-
-    p = argparse.ArgumentParser(prog=f"release-easydict.sh {action}")
-    p.add_argument("version")
-    p.add_argument("--channel", default="beta", choices=("beta", "stable"))
-    p.add_argument("--build-number", default="")
-    for fl in ("--replace-draft", "--force-clean", "--dry-run"):
-        p.add_argument(fl, action="store_true")
-    a = p.parse_args(rest)
-
-    if not VERSION_RE.fullmatch(a.version):
-        raise ReleaseError(f"invalid version format: {a.version!r} (expected x.y.z)")
-    if a.replace_draft and action != "draft":
-        raise ReleaseError("--replace-draft is supported only with draft")
-    if a.replace_draft and a.build_number:
-        raise ReleaseError("draft replacement chooses the next build number automatically; omit --build-number")
-    if a.build_number and action not in ("prepare", "draft", "release"):
-        raise ReleaseError("--build-number is supported only with prepare, draft, or release")
-    if a.build_number and not (a.build_number.isdigit() and int(a.build_number) > 0):
-        raise ReleaseError(f"--build-number must be a positive integer (got {a.build_number!r})")
-
-    draft_mode = "replace" if a.replace_draft else "normal"
-    force_clean = "1" if a.force_clean else os.environ.get("FORCE_CLEAN", "0")
-    with acquire_coordinator_locks(root, a.version, action, global_publish=(action in ("publish", "release"))):
-        _resolve_workflow_run(
-            root, script_dir, action, a.version, a.channel, draft_mode, a.build_number, force_clean, a.dry_run,
-        )
-    return 0
+    finally:
+        if prev_cwd.exists():
+            os.chdir(prev_cwd)

@@ -72,8 +72,7 @@ Release 生命周期：
   [Git 与状态边界](references/release-workflow.md#git-与状态边界)与
   [发布架构与 Git 模型](../../../docs/releases/easydict.md#发布架构与-git-模型)。
 
-发布同步分支名依赖同级 `git-commit` 的[统一命名规范与工具](../git-commit/references/branch-naming.md)，
-由 `release-common.sh` 调用；依赖缺失时不继续发布，不维护第二套拼接规则。
+发布同步分支名依赖同级 `git-commit` 的[统一命名规范与工具](../git-commit/references/branch-naming.md)（由 `scripts/release_pkg/core.py` 强制生成与校验）；不维护第二套放行逻辑。
 
 ## 默认值与完成条件
 

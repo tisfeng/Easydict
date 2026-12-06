@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 import shutil
@@ -161,6 +162,7 @@ def _validate_appcast_blob(ctx: ReleaseContext, candidate_path: Path, orig_path:
         expected_public_key=expected_key,
         previous_beta_version=prev_beta,
         script_dir=ctx.script_dir,
+        env=ctx.env,
     )
 
 
@@ -197,7 +199,15 @@ def step_archive_replaced_local_state(ctx: ReleaseContext) -> None:
 
         backup = ctx.replacement_backup_dir
         backup.mkdir(parents=True, exist_ok=True)
-        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        if ctx.replacement_archive_path.is_file():
+            arch = read_env_file(ctx.replacement_archive_path, error_type=ReleaseError)
+            if arch.get("REPLACEMENT_ARCHIVE_VERSION") != ctx.version or not str(arch.get("REPLACEMENT_ARCHIVED_BRANCH", "")).startswith(f"release/replaced-{ctx.version}-"):
+                raise ReleaseError("replacement archive metadata is invalid")
+            backup_branch = arch["REPLACEMENT_ARCHIVED_BRANCH"]
+        else:
+            ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            backup_branch = f"release/replaced-{ctx.version}-{ts}-{os.getpid()}"
+            atomic_write_env(ctx.replacement_archive_path, {"REPLACEMENT_ARCHIVE_VERSION": ctx.version, "REPLACEMENT_ARCHIVED_BRANCH": backup_branch})
 
         # Archive registered worktrees under release_dir via git worktree move (detaching old release branch if needed)
         wt_pairs = (("worktree", ctx.worktree), ("dev-sync", ctx.dev_sync_worktree), ("publish-integration", ctx.publish_integration_worktree), ("publish-main-integration", ctx.publish_main_integration_worktree))
@@ -208,9 +218,9 @@ def step_archive_replaced_local_state(ctx: ReleaseContext) -> None:
                 _require_clean_registered(ctx, wt_path, f"replaced {name} worktree")
                 br = ctx.git("branch", "--show-current", repo=wt_path, check=False).stdout.strip()
                 if br == ctx.release_branch:
-                    backup_branch = f"release/replaced-{ctx.version}-{ts}"
-                    ctx.git("branch", "-m", br, backup_branch, repo=wt_path)
                     ctx.git("checkout", "--detach", "HEAD", repo=wt_path)
+                elif br:
+                    raise ReleaseError(f"replaced {name} worktree is attached to unexpected branch: {br}")
                 dst_wt = backup / name
                 if dst_wt.exists():
                     shutil.rmtree(dst_wt)
@@ -219,9 +229,11 @@ def step_archive_replaced_local_state(ctx: ReleaseContext) -> None:
                 _archive_entry_into_backup(wt_path, backup / name)
 
         if ctx.resolve_local_ref(f"refs/heads/{ctx.release_branch}") is not None:
-            ctx.git("branch", "-m", ctx.release_branch, f"release/replaced-{ctx.version}-{ts}")
+            ctx.git("branch", "-m", ctx.release_branch, backup_branch)
+        elif ctx.resolve_local_ref(f"refs/heads/{backup_branch}") is None:
+            raise ReleaseError(f"replacement archive branch is missing: {backup_branch}")
 
-        for name in ("state", "artifacts", "appcast", "export", "notary", "verify", "Easydict.xcarchive", "Easydict-notarization.zip", "attempt.env"):
+        for name in ("state", "artifacts", "appcast", "export", "notary", "verify", "Easydict.xcarchive", "Easydict-notarization.zip"):
             _archive_entry_into_backup(ctx.release_dir / name, backup / name)
 
         for ref in [ln.strip() for ln in ctx.git("for-each-ref", "--format=%(refname)", f"refs/easydict-release/{ctx.version}").stdout.splitlines() if ln.strip()]:
@@ -243,18 +255,19 @@ def step_cleanup_draft_replacement(ctx: ReleaseContext) -> None:
             if not ctx.replacement_is_complete(marker):
                 raise ReleaseError(f"refusing replacement cleanup before {marker} completes")
 
-        backup_wt = ctx.replacement_backup_dir / "worktree"
         for wt_name in ("worktree", "dev-sync", "publish-integration", "publish-main-integration"):
             wt = ctx.replacement_backup_dir / wt_name
             if wt.exists() and ctx.worktree_is_registered(wt):
                 _require_clean_registered(ctx, wt, f"replacement backup {wt_name}")
                 ctx.git("-c", "status.showUntrackedFiles=all", "worktree", "remove", str(wt))
-        _ = backup_wt
 
-        for line in ctx.git("for-each-ref", "--format=%(refname:short)", f"refs/heads/release/replaced-{ctx.version}*").stdout.splitlines():
-            b = line.strip()
-            if b:
-                ctx.git("branch", "-D", b)
+        if ctx.replacement_archive_path.is_file():
+            arch = read_env_file(ctx.replacement_archive_path, error_type=ReleaseError)
+            if arch.get("REPLACEMENT_ARCHIVE_VERSION") != ctx.version or not str(arch.get("REPLACEMENT_ARCHIVED_BRANCH", "")).startswith(f"release/replaced-{ctx.version}-"):
+                raise ReleaseError("replacement archive branch record is invalid")
+            archived_br = arch["REPLACEMENT_ARCHIVED_BRANCH"]
+            if ctx.resolve_local_ref(f"refs/heads/{archived_br}") is not None:
+                ctx.git("branch", "-D", archived_br)
 
         shutil.rmtree(ctx.replacement_dir)
         ctx.log("cleaned temporary draft replacement backup and branches")
@@ -348,8 +361,11 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
         if ctx.git("ls-files", "--error-unmatch", "--", notes_rel, repo=wt, check=False).returncode != 0:
             raise ReleaseError(f"release notes must be tracked on {ctx.dev_branch} before releasing: {notes_rel}")
         from . import notes_sync
-        atomic_write_json(ctx.notes_metadata_path, notes_sync.notes_metadata(ctx.notes_file, ctx.version))
-        ctx.verify_notes_snapshot()
+        if ctx.notes_metadata_path.is_file():
+            ctx.verify_notes_snapshot()
+        else:
+            atomic_write_json(ctx.notes_metadata_path, notes_sync.notes_metadata(ctx.notes_file, ctx.version))
+            ctx.verify_notes_snapshot()
 
         if ctx.dev_sync_worktree.exists() and ctx.worktree_is_registered(ctx.dev_sync_worktree):
             _require_clean_registered(ctx, ctx.dev_sync_worktree, "dev-sync worktree")
@@ -393,35 +409,42 @@ def push_replacement_refs(ctx: ReleaseContext) -> None:
     if ctx.git("ls-tree", "HEAD", "--", "appcast.xml", repo=ctx.worktree, check=False).returncode == 0:
         ctx.verify_appcast_file_mode(appcast_commit, "replacement appcast commit")
 
-    tag_oid = _ensure_local_annotated_tag(ctx, vc, force=True)
     tag_r, tag_p, rel_r = f"refs/tags/{ctx.version}", f"refs/tags/{ctx.version}^{{}}", f"refs/heads/{ctx.release_branch}"
     r_map = ctx.remote_refs(tag_r, tag_p, rel_r)
     remote_tag_obj, remote_tag_peel, remote_rel_oid = r_map.get(tag_r, ""), r_map.get(tag_p, ""), r_map.get(rel_r, "")
 
-    # Idempotency check if remote already equals new draft refs
-    if (
-        ctx.replacement_is_complete("refs-replaced")
-        and remote_rel_oid == appcast_commit
-        and remote_tag_obj == tag_oid
-        and (remote_tag_peel or remote_tag_obj) == vc
-    ):
-        ctx.write_draft_refs_metadata(vc, appcast_commit, tag_oid)
-        ctx.log("replacement Git refs already match new Draft")
-        return
+    local_tag_ref = f"refs/tags/{ctx.version}"
+    existing_local = ctx.resolve_local_ref(local_tag_ref)
+    if existing_local is not None:
+        local_peeled = ctx.git("rev-parse", f"{local_tag_ref}^{{commit}}").stdout.strip()
+        local_ann = ctx.git("cat-file", "-t", local_tag_ref, check=False).stdout.strip() == "tag"
+        if (
+            local_ann and local_peeled == vc
+            and remote_rel_oid == appcast_commit
+            and remote_tag_obj == existing_local
+            and (remote_tag_peel or remote_tag_obj) == vc
+        ):
+            ctx.write_draft_refs_metadata(vc, appcast_commit, existing_local)
+            ctx.mark_replacement_complete("refs-replaced")
+            ctx.log("replacement Git refs already match new Draft")
+            return
+        if not (local_ann and local_peeled == vc) and existing_local != rep["REPLACEMENT_OLD_TAG_OID"]:
+            raise ReleaseError(f"local tag {ctx.version} changed independently during replacement ({existing_local})")
 
     old_tag_oid = rep["REPLACEMENT_OLD_TAG_OID"]
     old_rel_oid = rep["REPLACEMENT_OLD_RELEASE_BRANCH_OID"]
-    expected_tag_lease = "" if not remote_tag_obj else old_tag_oid
-    if remote_tag_obj and remote_tag_obj != old_tag_oid:
-        raise ReleaseError(f"remote Tag {ctx.version} changed externally (expected {old_tag_oid}, got {remote_tag_obj})")
+    if remote_tag_obj != old_tag_oid:
+        raise ReleaseError(f"remote Tag {ctx.version} changed externally or disappeared (expected {old_tag_oid}, got {remote_tag_obj or 'missing'})")
+    expected_tag_lease = old_tag_oid
     if old_rel_oid == "missing":
-        expected_rel_lease = "" if not remote_rel_oid else old_rel_oid
         if remote_rel_oid:
             raise ReleaseError(f"remote {ctx.release_branch} appeared unexpectedly ({remote_rel_oid})")
+        expected_rel_lease = ""
     else:
-        if remote_rel_oid and remote_rel_oid != old_rel_oid:
-            raise ReleaseError(f"remote {ctx.release_branch} changed externally (expected {old_rel_oid}, got {remote_rel_oid})")
-        expected_rel_lease = remote_rel_oid
+        if remote_rel_oid != old_rel_oid:
+            raise ReleaseError(f"remote {ctx.release_branch} changed externally or disappeared (expected {old_rel_oid}, got {remote_rel_oid or 'missing'})")
+        expected_rel_lease = old_rel_oid
+    tag_oid = _ensure_local_annotated_tag(ctx, vc, force=True)
 
     push_args = ["-c", "push.followTags=false", "push", "--atomic"]
     push_args.append(f"--force-with-lease=refs/heads/{ctx.release_branch}:{expected_rel_lease}")
@@ -553,7 +576,7 @@ def _write_publish_git_metadata(
         "PUBLISH_LOCAL_DEV_BASE": local_dev_base, "PUBLISH_REMOTE_DEV_BASE": remote_dev_base,
         "PUBLISH_REMOTE_MAIN_BASE": remote_main_base, "PUBLISH_REMOTE_RELEASE_BASE": remote_release_base,
         "PUBLISH_APPCAST_COMMIT": appcast_commit, "PUBLISH_INTEGRATION_HEAD": integration_head,
-        "PUBLISH_LOCAL_UPDATE_MODE": local_update_mode, "PUBLISH_MAIN_HEAD": main_head, "PUBLISH_MAIN_APPCAST_SHA256": main_appcast_sha,
+        "PUBLISH_LOCAL_DEV_UPDATE_MODE": local_update_mode, "PUBLISH_MAIN_HEAD": main_head, "PUBLISH_MAIN_APPCAST_SHA256": main_appcast_sha,
     })
 
 
@@ -758,14 +781,17 @@ def step_push_published_refs(ctx: ReleaseContext) -> None:
         with tempfile.TemporaryDirectory() as td:
             dev_p, orig_p = Path(td) / "dev.xml", Path(td) / "orig.xml"
             dev_p.write_bytes(ctx.git("cat-file", "-p", f"{integration_head}:appcast.xml").stdout.encode("utf-8"))
-            if ctx.git("cat-file", "-e", f"{remote_main}:appcast.xml", check=False).returncode == 0:
-                orig_p.write_bytes(ctx.git("cat-file", "-p", f"{remote_main}:appcast.xml").stdout.encode("utf-8"))
-                try:
-                    _validate_appcast_blob(ctx, dev_p, orig_p)
-                except ReleaseError:
-                    _validate_appcast_blob(ctx, dev_p, dev_p)
+            base_ref = ""
+            vc = meta["RELEASE_VERSION_COMMIT"]
+            if ctx.is_ancestor(appcast_head, remote_main) and ctx.git("cat-file", "-e", f"{vc}:appcast.xml", check=False).returncode == 0:
+                base_ref = vc
+            elif ctx.git("cat-file", "-e", f"{remote_main}:appcast.xml", check=False).returncode == 0:
+                base_ref = remote_main
+            if base_ref:
+                orig_p.write_bytes(ctx.git("cat-file", "-p", f"{base_ref}:appcast.xml").stdout.encode("utf-8"))
             else:
-                _validate_appcast_blob(ctx, dev_p, dev_p)
+                orig_p.write_text('<?xml version="1.0" encoding="utf-8"?><rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel></channel></rss>', encoding="utf-8")
+            _validate_appcast_blob(ctx, dev_p, orig_p)
 
         ctx.git("update-ref", f"refs/easydict-release/{ctx.version}/publish-integration", integration_head)
         ctx.git("update-ref", f"refs/easydict-release/{ctx.version}/publish-main", main_head)

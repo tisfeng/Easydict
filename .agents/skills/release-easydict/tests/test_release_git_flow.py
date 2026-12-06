@@ -199,11 +199,32 @@ class ReleaseGitFlowTests(unittest.TestCase):
                 with self.assertRaisesRegex(ReleaseError, "remote main moved after publish preflight"):
                     git_flow.verify_publish_baseline(pub_ctx)
 
+                # Tampered historical appcast entry on origin/dev must fail closed instead of self-comparing
+                dev_sha_before = helpers.run_cmd(["git", "--git-dir", str(remote), "rev-parse", "refs/heads/dev"]).stdout.strip()
+                pub_wt_before = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=pub_ctx.publish_integration_worktree).stdout.strip()
+                bad_xml = (wt / "appcast.xml").read_text(encoding="utf-8").replace('length="10"', 'length="999"')
+                helpers.run_cmd(["git", "--git-dir", str(remote), "update-ref", "refs/heads/dev", pub_wt_before])
+                helpers.commit_remote_branch(remote, "dev", {"appcast.xml": bad_xml}, "tamper historical appcast")
+                with self.assertRaisesRegex(ReleaseError, "unexpected change to old appcast item"):
+                    git_flow.step_push_published_refs(pub_ctx)
+                helpers.run_cmd(["git", "--git-dir", str(remote), "update-ref", "refs/heads/dev", dev_sha_before])
+                helpers.run_cmd(["git", "reset", "--hard", pub_wt_before], cwd=pub_ctx.publish_integration_worktree)
+
                 git_flow.step_push_published_refs(pub_ctx)
                 self.assertIn(f"<title>{version}</title>", (rel_dir / "state/published-appcast.xml").read_text(encoding="utf-8"))
+                self.assertEqual(pub_ctx.load_publish_git_metadata().get("PUBLISH_LOCAL_DEV_UPDATE_MODE"), "update-ref")
                 self.assertEqual(helpers.run_cmd(["git", "--git-dir", str(remote), "cat-file", "-e", "refs/heads/main:changelog/7.8.8.md"], check=False).returncode, 0)
                 self.assertEqual(helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip(), feat_head)
                 self.assertTrue((repo / "uncommitted.txt").is_file())
+
+                # Resumed step_prepare_release_worktree verifies existing notes snapshot instead of silently overwriting
+                wt_clean_sha = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=wt).stdout.strip()
+                (wt / f"changelog/{version}.md").write_text("## Modified\n\n* Edited\n", encoding="utf-8")
+                helpers.run_cmd(["git", "add", f"changelog/{version}.md"], cwd=wt)
+                helpers.run_cmd(["git", "commit", "-m", "tamper notes"], cwd=wt)
+                with self.assertRaisesRegex(ReleaseError, "changed after snapshot"):
+                    git_flow.step_prepare_release_worktree(pub_ctx)
+                helpers.run_cmd(["git", "reset", "--hard", wt_clean_sha], cwd=wt)
 
                 git_flow.step_cleanup_remote_release_branch(pub_ctx)
                 git_flow.step_cleanup_release_worktree(pub_ctx)
@@ -232,8 +253,10 @@ class ReleaseGitFlowTests(unittest.TestCase):
             helpers.run_cmd(["git", "worktree", "add", "-b", f"release/sync-{version}", str(wt), old_c], cwd=repo)
             (rel_dir / "state").mkdir()
             (rel_dir / "artifacts").mkdir()
+            (rel_dir / "attempt.env").write_text("RELEASE_ATTEMPT_ID=att-redraft-keep\n", encoding="utf-8")
             (rel_dir / "state/release.env").write_text("old state\n", encoding="utf-8")
             (rel_dir / "artifacts/old.zip").write_bytes(b"old")
+            helpers.run_cmd(["git", "branch", f"release/replaced-{version}0-keep", old_c], cwd=repo)
             atomic_write_env(rel_dir / "replacement/metadata.env", {
                 "REPLACEMENT_VERSION": version, "REPLACEMENT_CHANNEL": "beta",
                 "REPLACEMENT_DRAFT_ID": "500", "REPLACEMENT_OLD_BUILD": "20",
@@ -243,6 +266,7 @@ class ReleaseGitFlowTests(unittest.TestCase):
 
             ctx = self._ctx(repo, version, draft_mode="replace")
             git_flow.step_archive_replaced_local_state(ctx)
+            self.assertTrue((rel_dir / "attempt.env").is_file())
             self.assertTrue((rel_dir / "replacement/backup/worktree").is_dir())
             self.assertTrue((rel_dir / "replacement/backup/state/release.env").is_file())
             self.assertTrue((rel_dir / "replacement/local-archived.complete").is_file())
@@ -258,24 +282,37 @@ class ReleaseGitFlowTests(unittest.TestCase):
             import release_notes
             atomic_write_json(rel_dir / "state/release-notes.json", release_notes.notes_metadata(wt / f"changelog/{version}.md", version))
 
-            # Stale remote tag lease must fail closed before push
+            # Independently altered (or lightweight) local tag must fail before remote lease check or local tag overwrite
+            for tag_args in (["tag", "-af", version, "-m", "tampered", old_c], ["tag", "-f", version, new_c]):
+                helpers.run_cmd(["git", *tag_args], cwd=wt)
+                with self.assertRaisesRegex(ReleaseError, "changed independently"):
+                    git_flow.step_push_draft_refs(ctx)
+            helpers.run_cmd(["git", "update-ref", f"refs/tags/{version}", old_tag], cwd=wt)
+
+            # Missing or stale remote tag lease must fail closed before push
+            helpers.run_cmd(["git", "--git-dir", str(remote), "update-ref", "-d", f"refs/tags/{version}"])
+            with self.assertRaisesRegex(ReleaseError, "changed externally or disappeared"):
+                git_flow.step_push_draft_refs(ctx)
             helpers.run_cmd(["git", "--git-dir", str(remote), "update-ref", f"refs/tags/{version}", old_c])
-            with self.assertRaisesRegex(ReleaseError, "changed externally"):
+            with self.assertRaisesRegex(ReleaseError, "changed externally or disappeared"):
                 git_flow.step_push_draft_refs(ctx)
 
             helpers.run_cmd(["git", "--git-dir", str(remote), "update-ref", f"refs/tags/{version}", old_tag])
             git_flow.step_push_draft_refs(ctx)
-            git_flow.step_push_draft_refs(ctx)  # idempotent
+            (rel_dir / "replacement/refs-replaced.complete").unlink()
+            git_flow.step_push_draft_refs(ctx)  # idempotent even before refs-replaced marker was written
             self.assertEqual(helpers.run_cmd(["git", "--git-dir", str(remote), "rev-parse", f"refs/tags/{version}^{{commit}}"]).stdout.strip(), new_c)
             self.assertTrue((rel_dir / "replacement/refs-replaced.complete").is_file())
 
-            # Replace cleanup deletes backup worktree + release/replaced-* branches, keeps new state
+            # Replace cleanup deletes only exact recorded backup branch, never release/replaced-3.2.20-keep
             ctx.mark_replacement_complete("draft-deleted")
             ctx.mark_replacement_complete("new-draft-created")
             git_flow.step_cleanup_draft_replacement(ctx)
             self.assertFalse((rel_dir / "replacement").exists())
             self.assertTrue((rel_dir / "state/release.env").is_file())
-            self.assertNotIn("release/replaced-", helpers.run_cmd(["git", "branch", "--list"], cwd=repo).stdout)
+            branches_out = helpers.run_cmd(["git", "branch", "--list"], cwd=repo).stdout
+            self.assertNotIn(f"release/replaced-{version}-", branches_out)
+            self.assertIn(f"release/replaced-{version}0-keep", branches_out)
 
 
 if __name__ == "__main__":
