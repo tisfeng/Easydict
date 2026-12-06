@@ -71,22 +71,25 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             self.assertEqual(len(inbox.search(self.db, "")), 1)
             self.assertEqual(inbox.search(self.db, "#2")[0]["state"], "CLOSED")
 
-    def test_mail_only_syncs_new_creation_subjects_and_retries_failed_batch(self):
+    def test_manual_import_retries_only_failed_number(self):
         issue = dict(from_="alice notifications@github.com", subject="[tisfeng/Easydict] test (Issue #1)")
         pr = dict(from_="bob <notifications@github.com>", subject="[tisfeng/Easydict] test (PR #2)")
         messages = [issue, issue, pr, dict(issue, subject="Re: [tisfeng/Easydict] reply (Issue #3)"),
                     dict(pr, subject="[other/Easydict] test (PR #4)"),
                     dict(issue, from_="other@example.com", subject="[tisfeng/Easydict] test (Issue #5)")]
         through = inbox.mail_window(self.db)["through"]
-        with patch.object(inbox, "fetch", side_effect=[iter([make_item(1)]), inbox.ApiError("offline")]):
-            with self.assertRaises(inbox.ApiError), self.db:
-                inbox.sync_mail(self.db, messages, through)
+        with patch.object(inbox, "fetch", side_effect=[inbox.ApiError("offline"),
+                          iter([dict(make_item(2), kind="pullRequest")])]):
+            result = inbox.sync_mail(self.db, messages, through)
+        self.assertEqual(result["refreshed"], [2])
+        self.assertIn("offline", result["failed"][0]["reason"])
         self.assertIsNone(inbox.get(self.db, 1))
-        self.assertIsNone(inbox.get(self.db, "mailThrough"))
+        self.assertEqual(inbox.get(self.db, "mailThrough"), through)
         with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([dict(make_item(n), kind=k)])) as fetch:
-            self.assertEqual(inbox.sync_mail(self.db, messages, through)["refreshed"], [1, 2])
+            self.assertEqual(inbox.sync_mail(self.db, messages, through)["refreshed"], [1])
             self.assertEqual(inbox.sync_mail(self.db, messages, through)["refreshed"], [])
-            self.assertEqual(fetch.call_count, 2)
+            fetch.assert_called_once_with("issue", 1)
+        self.assertIn("resolved_at", inbox.get(self.db, "mailFailure1"))
         self.assertEqual(inbox.get(self.db, 2)["kind"], "pullRequest")
 
     def test_mail_replies_deduplicate_by_delivery_and_survive_failed_drain(self):
@@ -98,13 +101,29 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         with self.db:
             self.assertEqual(inbox.mail_events(self.db, [issue, pr, bot, issue])["pending"], 2)
         with patch.object(inbox, "fetch", side_effect=inbox.ApiError("offline")):
-            with self.assertRaises(inbox.ApiError), self.db:
-                inbox.drain_mail(self.db)
+            self.assertEqual(len(inbox.drain_mail(self.db)["failed"]), 2)
         with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([dict(make_item(n), kind=k)])):
             self.assertEqual(inbox.drain_mail(self.db)["refreshed"], [1, 2])
             self.assertEqual(inbox.mail_events(self.db, [issue, pr, bot])["pending"], 0)
             inbox.mail_events(self.db, [dict(issue, id="c")])
             self.assertEqual(inbox.drain_mail(self.db)["refreshed"], [1])
+
+    def test_daily_excludes_release_items_even_after_changes(self):
+        self.seed(dict(make_item(1), labels=[{"name": "fixed in next release"}]), make_item(2), make_item(3))
+        inbox.put(self.db, "log2", [{"state": "release"}])
+        inbox.put(self.db, "wake2", True)
+        rows = inbox._list_rows(self.db, inbox.argparse.Namespace(daily=True))
+        self.assertEqual([r["number"] for r in rows], [3])
+        pr = dict(make_item(4), kind="pullRequest")
+        inbox._record_item(self.db, 4, pr)
+        merged = dict(pr, state="MERGED", mergeCommit={"oid": "abc"},
+                      closingIssuesReferences=[{"url": make_item(1)["url"]}])
+        inbox._record_item(self.db, 4, merged)
+        inbox._record_item(self.db, 4, merged)
+        updates = inbox._show_item(self.db, 4)["updates"]
+        self.assertEqual(len(updates), 2)
+        self.assertEqual(updates[-1]["previous_state"], "OPEN")
+        self.assertEqual(updates[-1]["merge_commit"], "abc")
 
     def seed(self, *items):
         opened = []

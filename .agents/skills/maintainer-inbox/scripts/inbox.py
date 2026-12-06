@@ -24,12 +24,13 @@ FIELDS = {
     "labels": "name",
     "comments": COMMENT_FIELDS,
     "files": "path",
+    "closingIssuesReferences": "number url repository{nameWithOwner}",
     "reviews": "id author{login} body state updatedAt",
     "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}",
 }
 COMMON = "number title body url state author{login} createdAt updatedAt"
 ISSUE = "stateReason"
-PR = """headRefOid baseRefOid baseRefName isDraft reviewDecision
+PR = """headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid}
 commits(last:1){nodes{commit{statusCheckRollup{state}}}}"""
 ISSUE_CLOSE_REASONS = ("completed", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
@@ -232,7 +233,8 @@ def fetch(kind, number=None):
 
 def _is_noise_bot_comment(comment):
     author = comment.get("author") or {}
-    return author.get("login") == "github-actions" and author.get("__typename", "Bot") == "Bot"
+    login = (author.get("login") or "").lower()
+    return login == "issues-translate-bot" or (login == "github-actions" and author.get("__typename", "Bot") == "Bot")
 
 
 def fingerprint(item, strict=False):
@@ -272,7 +274,18 @@ def _record_item(db, number, item, fetched=False):
     old = get(db, number)
     changed = not old or fingerprint(old) != fingerprint(item)
     if changed:
-        put(db, f"delta{number}", sorted(k for k in item if not old or old.get(k) != item[k]))
+        fields = sorted(k for k in item if not old or old.get(k) != item[k])
+        put(db, f"delta{number}", fields)
+        updates = get(db, f"updates{number}", [])
+        updates.append(dict(
+            observed_at=now_iso(), updated_at=item.get("updatedAt"), fields=fields,
+            previous_state=(old or {}).get("state"), state=item.get("state"),
+            labels=[label["name"] for label in item.get("labels", [])],
+            merged_at=item.get("mergedAt"), merge_commit=(item.get("mergeCommit") or {}).get("oid"),
+            closing_issues=[ref["url"] for ref in item.get("closingIssuesReferences", [])],
+            references=sorted(_extract_refs(item.get("body") or "")),
+        ))
+        put(db, f"updates{number}", updates)
         put(db, f"wake{number}", True)
     if old != item:
         put(db, number, item)
@@ -561,7 +574,7 @@ def mail_events(db, messages):
         sender = message["from_"].strip()
         if not re.search(r"(?:^|[\s<])notifications@github\.com>?$", sender, re.I):
             continue
-        if re.search(r"\bgithub-actions(?:\[bot\])?(?=[\s\"<])", sender, re.I):
+        if re.search(r"\b(?:github-actions|issues-translate-bot)(?:\[bot\])?(?=[\s\"<])", sender, re.I):
             continue
         match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)",
                              message["subject"].strip(), re.I | re.S)
@@ -585,22 +598,43 @@ def mail_events(db, messages):
 def drain_mail(db):
     pending = get(db, "mailPending", {})
     kinds = dict(pending.values())
-    gone = []
-    if kinds:
-        gone = sync_numbers(db, kinds, kinds=kinds)["gone"]
-        for key in pending:
-            put(db, key, True)
-        delete_key(db, "mailPending")
-    return dict(refreshed=sorted(kinds.keys() - set(gone)), gone=gone)
+    result = dict(refreshed=[], gone=[], failed=[])
+    # Persist the entire import before committing or rolling back individual numbers.
+    db.commit()
+    for number in sorted(kinds):
+        failure_key = f"mailFailure{number}"
+        failure = get(db, failure_key)
+        try:
+            with db:
+                outcome = sync_numbers(db, [number], kinds=kinds)
+                remaining = pending.copy()
+                for key, (target, _) in pending.items():
+                    if target == number:
+                        put(db, key, True)
+                        del remaining[key]
+                put(db, "mailPending", remaining)
+                if failure and not failure.get("resolved_at"):
+                    put(db, failure_key, dict(failure, resolved_at=now_iso()))
+        except (ApiError, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, StopIteration) as exc:
+            attempts = failure["attempts"] if failure and not failure.get("resolved_at") else 0
+            error = dict(number=number, kind=kinds[number], attempts=attempts + 1,
+                         failed_at=now_iso(), reason=f"{type(exc).__name__}: {exc}"[:1000])
+            with db:
+                put(db, failure_key, error)
+            result["failed"].append(error)
+            continue
+        pending = remaining
+        result["gone" if outcome["gone"] else "refreshed"].append(number)
+    return result
 
 
 def sync_mail(db, messages, through):
-    """Import a complete manual Gmail search and advance its checkpoint atomically."""
+    """Advance the manual import checkpoint only after every delivery is durably queued."""
     if not isinstance(messages, list) or not 0 < through <= int(time.time()):
         raise ValueError("Expected a message array and a valid mail-window timestamp")
     mail_events(db, messages)
-    result = drain_mail(db)
     put(db, "mailThrough", max(through, get(db, "mailThrough", 0)))
+    result = drain_mail(db)
     return dict(result, through=get(db, "mailThrough"))
 
 
@@ -636,6 +670,10 @@ def summary(db, number):
         chat=get(db, f"chat{number}"),
         group=get(db, f"group{number}"),
         decision=decision.get("state"),
+        awaiting_release=item.get("state") == "OPEN" and (
+            decision.get("state") == "release"
+            or any(label["name"].casefold() == "fixed in next release" for label in item.get("labels", []))
+        ),
         pending_manual=manual_pending,
         active=active,
         inflight=inflight,
@@ -676,6 +714,9 @@ def _list_rows(db, args):
     recovery = _recovery_closed_numbers(db, open_set)
     all_numbers = sorted(open_set | set(recovery))
     rows = [summary(db, n) for n in all_numbers]
+    if getattr(args, "daily", False):
+        return [row for row in rows if row["state"] == "OPEN" and not row["awaiting_release"]
+                and (row["active"] or row["decision"] == "shown")]
     if args.states:
         wanted = set()
         for chunk in args.states:
@@ -883,7 +924,7 @@ def _describe_diff(record, cached, live):
     saved_non_bot = record.get("non_bot_comments_digest")
     if saved_non_bot and diffs in (["comments"], ["comments", "updatedAt"]):
         if saved_non_bot == _non_bot_comments_digest(live):
-            return "comments(github-actions bot only), updatedAt"
+            return "comments(automation bot only), updatedAt"
     return ", ".join(diffs) if diffs else "version mismatch"
 
 
@@ -1119,6 +1160,8 @@ def _show_item(db, number):
             member_synced_at[m] = get(db, f"syncedAt{int(m)}")
     return dict(
         summary=info,
+        updates=get(db, f"updates{number}", []),
+        mail_failure=get(db, f"mailFailure{number}"),
         item=get(db, number),
         history=get(db, f"log{number}", []),
         actions=[get(db, token) for token in get(db, f"actions{number}", [])],
@@ -1140,6 +1183,9 @@ def run(db, args):
         return mail_events(db, [dict(id=args.message_id, from_=args.sender, subject=args.subject)])
     if command == "mail-drain":
         return drain_mail(db)
+    if command == "mail-status":
+        pending = dict(get(db, "mailPending", {}).values())
+        return [dict(number=n, kind=pending[n], failure=get(db, f"mailFailure{n}")) for n in sorted(pending)]
     if command == "mail-sync":
         return sync_mail(db, json.load(sys.stdin), args.through)
     if command == "sync":
@@ -1204,6 +1250,7 @@ def main():
     for field in ("message_id", "sender", "subject"):
         event.add_argument(field)
     commands.add_parser("mail-drain", help="Refresh queued numbers and acknowledge deliveries")
+    commands.add_parser("mail-status", help="Inspect pending deliveries and last errors offline")
     commands.add_parser("mail-sync", help="Import a complete manual Gmail search").add_argument(
         "--through", type=int, required=True)
     for name in ("chat", "group", "decide", "evidence", "preview"):
@@ -1214,6 +1261,7 @@ def main():
     list_parser = commands.add_parser("list")
     list_parser.add_argument("--all", action="store_true")
     list_parser.add_argument("--queue", action="store_true")
+    list_parser.add_argument("--daily", action="store_true", help="Open daily candidates excluding pending releases")
     list_parser.add_argument("--states", action="append")
     commands.add_parser("show").add_argument("numbers", type=int, nargs="+")
     commands.add_parser("apply").add_argument("--approved", nargs="+", required=True)
@@ -1227,6 +1275,8 @@ def main():
             db.execute("CREATE TABLE IF NOT EXISTS records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             result = run(db, args)
     print(encode(result))
+    if args.command in ("mail-drain", "mail-sync") and result["failed"]:
+        sys.exit(1)
     if args.command == "apply" and any("error" in row for row in result):
         sys.exit(1)
 
