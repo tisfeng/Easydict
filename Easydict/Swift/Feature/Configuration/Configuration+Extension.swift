@@ -74,4 +74,9 @@ extension MyConfiguration {
     func showInputTextField(key: WindowConfigurationKey, windowType: EZWindowType) -> Bool {
         Defaults[windowConfigurationKey(key, windowType: windowType, defaultValue: true)]
     }
+
+    /// Whether the query window shows the input and the results side by side.
+    func usesSideBySideLayout(windowType: EZWindowType) -> Bool {
+        Defaults[windowConfigurationKey(.sideBySideLayout, windowType: windowType, defaultValue: false)]
+    }
 }

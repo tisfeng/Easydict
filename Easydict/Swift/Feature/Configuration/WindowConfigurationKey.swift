@@ -25,6 +25,7 @@ func windowConfigurationKey<T: _DefaultsSerializable>(
 enum WindowConfigurationKey: Int {
     case inputFieldCellVisible
     case selectLanguageCellVisible
+    case sideBySideLayout
 
     // MARK: Internal
 
@@ -32,6 +33,7 @@ enum WindowConfigurationKey: Int {
         switch self {
         case .inputFieldCellVisible: "InputFieldCellVisible"
         case .selectLanguageCellVisible: "SelectLanguageCellVisible"
+        case .sideBySideLayout: "SideBySideLayout"
         }
     }
 }

@@ -20,15 +20,20 @@
 #import "EZToast.h"
 #import "DictionaryKit.h"
 #import "EZWebViewManager.h"
+#import "NSObject+EZDarkMode.h"
 
 
 static NSString *const EZQueryViewId = @"EZQueryViewId";
 static NSString *const EZSelectLanguageCellId = @"EZSelectLanguageCellId";
 static NSString *const EZResultViewId = @"EZResultViewId";
+static NSString *const EZSideBySideResultViewId = @"EZSideBySideResultViewId";
 
 static NSString *const EZColumnId = @"EZColumnId";
 static NSTimeInterval const EZWindowHeightCoalescingInterval = 0.08;
 static NSTimeInterval const EZWindowHeightAnimationDuration = 0.18;
+static CGFloat const EZSelectLanguageCellHeight = 35;
+// Fits the title bar, the language bar and a few lines of input.
+static CGFloat const EZSideBySideMinimumWindowHeight = 240;
 
 // Ordered by precedence when multiple rows grow in one window layout pass.
 typedef NS_ENUM(NSInteger, EZResultGrowth) {
@@ -64,6 +69,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 @property (nonatomic, strong) EZQueryView *queryView;
 @property (nonatomic, strong) EZSelectLanguageCell *selectLanguageCell;
+/// The side-by-side result column shows the results on this field, a counterpart of the input view.
+@property (nonatomic, strong, nullable) NSView *resultFieldView;
 
 // queryText is self.queryModel.queryText;
 @property (nonatomic, copy, readonly) NSString *queryText;
@@ -88,6 +95,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 @property (nonatomic, assign) EZResultGrowth pendingResultGrowth;
 @property (nonatomic, assign) NSUInteger streamingGrowthStage;
 
+/// The input view and the language bar sit outside the table, which then holds only the results.
+@property (nonatomic, assign) BOOL isSideBySideLayout;
 @property (nonatomic, assign) BOOL isInputFieldCellVisible;
 @property (nonatomic, assign) BOOL isSelectLanguageCellVisible;
 
@@ -136,6 +145,16 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [super viewDidLoad];
 }
 
+- (void)viewDidLayout {
+    [super viewDidLayout];
+    [self updateResultColumnMask];
+
+    // A single side-by-side result row takes the field height, which changes with the window height.
+    if (self.isSideBySideLayout && self.tableView.numberOfRows == 1) {
+        [self updateRowHeightsWithoutAnimation:[NSIndexSet indexSetWithIndex:0]];
+    }
+}
+
 - (void)viewWillAppear {
     [super viewWillAppear];
 
@@ -173,26 +192,12 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             return;
         }
 
-        CGFloat width = self.scrollView.contentSize.width;
-        if (fabs(width - self.lastLayoutWidth) < EZLayoutGeometryTolerance_0_5) {
+        if (![self invalidateResultHeightsIfLayoutWidthChanged]) {
             return;
         }
-        self.lastLayoutWidth = width;
-
-        [self setNeedUpdateIframeHeightForAllResults];
 
         [self reloadTableViewDataWithoutWindowHeightUpdate:^{
-            // Update query view height manually, and update cell height.
-            CGFloat queryViewHeight = [self.queryView heightOfQueryView];
-            if (queryViewHeight) {
-                self.queryModel.queryViewHeight = queryViewHeight;
-
-                if (self.isInputFieldCellVisible) {
-                    NSIndexSet *firstIndexSet = [NSIndexSet indexSetWithIndex:0];
-                    [self updateRowHeightsWithoutAnimation:firstIndexSet];
-                }
-            }
-
+            [self fitInputRowToQueryView];
             [self updateWindowHeight];
         }];
     }];
@@ -236,6 +241,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                           name:NSNotification.didChangeWindowConfiguration
                         object:nil];
 
+    [defaultCenter addObserver:self
+                      selector:@selector(preferredScrollerStyleDidChange:)
+                          name:NSPreferredScrollerStyleDidChangeNotification
+                        object:nil];
+
     // Observe for max window height settings changes
     [defaultCenter addObserver:self
                       selector:@selector(updateWindowHeight)
@@ -251,19 +261,189 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     self.queryModel.queryViewHeight = [self miniQueryViewHeight];
 
-    self.isInputFieldCellVisible = [self.config showInputTextFieldWithKey:WindowConfigurationKeyInputFieldCellVisible
-                                                               windowType:self.windowType];
-    self.isSelectLanguageCellVisible = [self.config showInputTextFieldWithKey:WindowConfigurationKeySelectLanguageCellVisible
-                                                                   windowType:self.windowType];
+    self.isSideBySideLayout = [self.config usesSideBySideLayoutWithWindowType:self.windowType];
+    self.isInputFieldCellVisible = !self.isSideBySideLayout &&
+        [self.config showInputTextFieldWithKey:WindowConfigurationKeyInputFieldCellVisible
+                                    windowType:self.windowType];
+    self.isSelectLanguageCellVisible = !self.isSideBySideLayout &&
+        [self.config showInputTextFieldWithKey:WindowConfigurationKeySelectLanguageCellVisible
+                                    windowType:self.windowType];
 
     self.inputFieldCellIndex = 0;
     self.selectLanguageCellIndex = self.isInputFieldCellVisible ? 1 : 0;
 
-    [self reloadTableViewData:nil];
+    [self updateContentLayout];
+    // Switching layouts changes the result column width without resizing the window,
+    // so the window resize path does not see it.
+    [self.view layoutSubtreeIfNeeded];
+    [self invalidateResultHeightsIfLayoutWidthChanged];
+    // The rows above the results may change, so an earlier scroll offset no longer applies.
+    [self.tableView scrollPoint:NSZeroPoint];
+    [self reloadTableViewDataWithoutWindowHeightUpdate:^{
+        [self fitInputRowToQueryView];
+        [self updateWindowHeight];
+    }];
+}
+
+/// Give the input row the height of the input view's text, and the input view the frame of its row.
+- (void)fitInputRowToQueryView {
+    CGFloat queryViewHeight = [self.queryView heightOfQueryView];
+    if (!queryViewHeight) {
+        return;
+    }
+
+    self.queryModel.queryViewHeight = queryViewHeight;
+    if (!self.isInputFieldCellVisible) {
+        return;
+    }
+
+    NSInteger row = self.inputFieldCellIndex;
+    NSIndexSet *rowIndexes = [NSIndexSet indexSetWithIndex:row];
+    [self updateRowHeightsWithoutAnimation:rowIndexes];
+
+    // A new input view reports the height of existing text while the table is still adding its row,
+    // and the row view then grows it by the same amount again; add it to the finished row instead.
+    CGFloat cellHeight = NSHeight([self.tableView frameOfCellAtColumn:0 row:row]);
+    if (fabs(NSHeight(self.queryView.frame) - cellHeight) >= EZLayoutGeometryTolerance_0_5) {
+        [self.tableView reloadDataForRowIndexes:rowIndexes columnIndexes:[NSIndexSet indexSetWithIndex:0]];
+    }
+}
+
+/// Fill the view with the table, or put the language bar on top of the input and result columns.
+- (void)updateContentLayout {
+    [self updateResultColumnBackgroundForDarkMode:self.isDarkMode];
+
+    if (!self.isSideBySideLayout) {
+        // The table creates its own input and language bar rows.
+        if (self.queryView.superview == self.view) {
+            [self.queryView removeFromSuperview];
+            self.queryView = nil;
+        }
+        if (self.selectLanguageCell.superview == self.view) {
+            [self.selectLanguageCell removeFromSuperview];
+            self.selectLanguageCell = nil;
+        }
+        [_resultFieldView removeFromSuperview];
+        _resultFieldView = nil;
+
+        [self.scrollView mas_remakeConstraints:^(MASConstraintMaker *make) {
+            make.edges.equalTo(self.view);
+
+            CGSize miniWindowSize = [EZLayoutManager.shared minimumWindowSize:self.windowType];
+            make.width.mas_greaterThanOrEqualTo(miniWindowSize.width);
+            make.height.mas_greaterThanOrEqualTo(miniWindowSize.height);
+        }];
+        return;
+    }
+
+    if (self.selectLanguageCell.superview != self.view) {
+        [self.view addSubview:[self prepareSelectLanguageCell]];
+    }
+    if (self.queryView.superview != self.view) {
+        [self.view addSubview:[self prepareQueryView]];
+    }
+
+    // Match the insets of table rows: the table keeps half the row spacing above a row
+    // and the horizontal cell spacing on both sides of it.
+    CGFloat margin = EZHorizontalCellSpacing_10;
+    CGFloat rowInset = EZVerticalCellSpacing_7 / 2;
+    // A legacy vertical scroller narrows the result cells, so leave its width out of the input column too.
+    // An overlay scroller draws over the cells and takes no width.
+    CGFloat scrollerWidth = 0;
+    if (self.scrollView.scrollerStyle == NSScrollerStyleLegacy) {
+        scrollerWidth = [NSScroller scrollerWidthForControlSize:self.scrollView.verticalScroller.controlSize
+                                                  scrollerStyle:NSScrollerStyleLegacy];
+    }
+    // The language bar spans both fields, which keeps its swap button centered between them.
+    [self.selectLanguageCell mas_remakeConstraints:^(MASConstraintMaker *make) {
+        make.top.equalTo(self.view).offset(rowInset);
+        make.left.equalTo(self.view).offset(margin);
+        make.right.equalTo(self.view).offset(-margin - scrollerWidth);
+        make.height.mas_equalTo(EZSelectLanguageCellHeight);
+    }];
+    [self.queryView mas_remakeConstraints:^(MASConstraintMaker *make) {
+        make.top.equalTo(self.selectLanguageCell.mas_bottom).offset(EZVerticalCellSpacing_7);
+        make.left.equalTo(self.view).offset(margin);
+        make.bottom.equalTo(self.view).offset(-margin);
+        make.width.equalTo(self.scrollView).offset(-2 * margin - scrollerWidth);
+    }];
+    [self.scrollView mas_remakeConstraints:^(MASConstraintMaker *make) {
+        make.top.equalTo(self.queryView).offset(-rowInset);
+        make.left.equalTo(self.queryView.mas_right);
+        make.right.bottom.equalTo(self.view);
+    }];
+
+    if (self.resultFieldView.superview != self.view) {
+        [self.view addSubview:self.resultFieldView positioned:NSWindowBelow relativeTo:self.scrollView];
+    }
+    // The field spans the width of the result cells and the height of the input view.
+    [self.resultFieldView mas_remakeConstraints:^(MASConstraintMaker *make) {
+        make.top.bottom.equalTo(self.queryView);
+        make.left.equalTo(self.scrollView).offset(margin);
+        make.right.equalTo(self.scrollView).offset(-margin - scrollerWidth);
+    }];
+}
+
+/// The result scroll view extends past the field into the row spacing above it and the window margin
+/// below it, so clip the side-by-side results to the field, keeping the vertical scroller beside it.
+- (void)updateResultColumnMask {
+    if (!self.isSideBySideLayout) {
+        self.scrollView.layer.mask = nil;
+        return;
+    }
+
+    CAShapeLayer *mask = [CAShapeLayer layer];
+    mask.frame = self.scrollView.layer.bounds;
+    CGRect fieldRect = [self.scrollView convertRect:self.resultFieldView.frame fromView:self.view];
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathAddRoundedRect(path, NULL, fieldRect, EZCornerRadius_8, EZCornerRadius_8);
+    // An overlay scroller lies partly over the field; add only its part beside the field, so the field
+    // keeps its right corners.
+    CGRect scrollerRect = self.scrollView.verticalScroller.frame;
+    CGFloat scrollerMaxX = CGRectGetMaxX(scrollerRect);
+    scrollerRect.origin.x = MAX(CGRectGetMinX(scrollerRect), CGRectGetMaxX(fieldRect));
+    scrollerRect.size.width = MAX(0, scrollerMaxX - CGRectGetMinX(scrollerRect));
+    CGPathAddRect(path, NULL, scrollerRect);
+    mask.path = path;
+    CGPathRelease(path);
+    self.scrollView.layer.mask = mask;
+}
+
+/// The single-column table draws the window background; the side-by-side result column leaves it to the
+/// result field behind the table. Appearance handlers pass the new appearance, because the app's
+/// effective appearance changes only after they run.
+- (void)updateResultColumnBackgroundForDarkMode:(BOOL)isDarkMode {
+    self.scrollView.drawsBackground = !self.isSideBySideLayout;
+    NSColor *background = isDarkMode ? [NSColor ez_mainViewBgDarkColor] : [NSColor ez_mainViewBgLightColor];
+    self.tableView.backgroundColor = self.isSideBySideLayout ? NSColor.clearColor : background;
+}
+
+/// The side-by-side input column leaves room for a legacy scroller only, so follow the system scroller style.
+- (void)preferredScrollerStyleDidChange:(NSNotification *)notification {
+    // Scroll views switch their scrollers in their own observers; lay out the columns after they have.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self.isSideBySideLayout) {
+            return;
+        }
+
+        [self updateContentLayout];
+        [self.view layoutSubtreeIfNeeded];
+        // The result column changes width without a window resize, so measure the results again.
+        if (self.resizeWindowBlock) {
+            self.resizeWindowBlock();
+        }
+    });
 }
 
 - (void)modifyAppLanguage:(NSNotification *)notification {
     [self.tableView reloadData];
+
+    // The side-by-side input view and language bar are outside the table; rebuild them in the new language.
+    if (self.isSideBySideLayout) {
+        [self.queryView removeFromSuperview];
+        [self.selectLanguageCell removeFromSuperview];
+        [self updateContentLayout];
+    }
 }
 
 - (void)setupServices:(NSArray *)allServices {
@@ -361,15 +541,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         } dark:^(NSScrollView *scrollView) {
             scrollView.backgroundColor = [NSColor ez_mainViewBgDarkColor];
         }];
-
-        [scrollView mas_makeConstraints:^(MASConstraintMaker *make) {
-            make.top.equalTo(self.view).offset(0);
-            make.left.right.bottom.equalTo(self.view);
-
-            CGSize miniWindowSize = [EZLayoutManager.shared minimumWindowSize:self.windowType];
-            make.width.mas_greaterThanOrEqualTo(miniWindowSize.width);
-            make.height.mas_greaterThanOrEqualTo(miniWindowSize.height);
-        }];
+        // Constraints come from -updateContentLayout.
 
         scrollView.hasVerticalScroller = YES;
         scrollView.verticalScroller.controlSize = NSControlSizeSmall;
@@ -388,10 +560,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         tableView.wantsLayer = YES;
         tableView.layer.drawsAsynchronously = YES;
 
-        [tableView executeLight:^(NSTableView *tableView) {
-            tableView.backgroundColor = [NSColor ez_mainViewBgLightColor];
-        } dark:^(NSTableView *tableView) {
-            tableView.backgroundColor = [NSColor ez_mainViewBgDarkColor];
+        mm_weakify(self);
+        [tableView executeOnAppearanceChange:^(NSTableView *tableView, BOOL isDarkMode) {
+            mm_strongify(self);
+            [self updateResultColumnBackgroundForDarkMode:isDarkMode];
         }];
 
         tableView.style = NSTableViewStylePlain;
@@ -418,6 +590,22 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         [tableView sizeLastColumnToFit]; // must put in the end
     }
     return _tableView;
+}
+
+- (NSView *)resultFieldView {
+    if (!_resultFieldView) {
+        NSView *view = [[NSView alloc] init];
+        view.wantsLayer = YES;
+        view.layer.cornerRadius = EZCornerRadius_8;
+        // The color of the result cells, so a result reads as part of the field.
+        [view.layer executeLight:^(CALayer *layer) {
+            layer.backgroundColor = [NSColor ez_resultViewBgLightColor].CGColor;
+        } dark:^(CALayer *layer) {
+            layer.backgroundColor = [NSColor ez_resultViewBgDarkColor].CGColor;
+        }];
+        _resultFieldView = view;
+    }
+    return _resultFieldView;
 }
 
 - (EZSchemeParser *)schemeParser {
@@ -1113,35 +1301,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     //    MMLogInfo(@"tableView for row: %ld", row);
 
     if ([self isInputFieldCellAtRow:row]) {
-        self.queryView = [self createQueryView];
-        self.queryView.associatedWindowType = self.windowType;
-        [self.queryView initializeAimatedButtonAlphaValue:self.queryModel];
-        self.queryView.queryModel = self.queryModel;
-        return self.queryView;
+        return [self prepareQueryView];
     }
 
     if ([self isSelectLanguageCellAtRow:row]) {
-        EZSelectLanguageCell *selectLanguageCell = [self.tableView makeViewWithIdentifier:EZSelectLanguageCellId owner:self];
-        if (!selectLanguageCell) {
-            selectLanguageCell = [[EZSelectLanguageCell alloc] initWithFrame:[self tableViewContentBounds]];
-            selectLanguageCell.identifier = EZSelectLanguageCellId;
-        }
-        selectLanguageCell.queryModel = self.queryModel;
-        self.selectLanguageCell = selectLanguageCell;
-
-        mm_weakify(self);
-        [selectLanguageCell setEnterActionBlock:^(EZLanguage from, EZLanguage to) {
-            mm_strongify(self);
-            self.queryModel.userSourceLanguage = from;
-            self.queryModel.userTargetLanguage = to;
-
-            [self retryQueryWithLanguage:EZLanguageAuto];
-        }];
-        [selectLanguageCell setToggleTranslationLanguagesBlock:^{
-            mm_strongify(self);
-            [self toggleTranslationLanguages];
-        }];
-        return selectLanguageCell;
+        return [self prepareSelectLanguageCell];
     }
 
     EZResultView *resultCell = [self resultCellAtRow:row];
@@ -1162,7 +1326,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         CGFloat minimumHeight = [self miniQueryViewHeight];
         height = isfinite(queryViewHeight) ? MAX(queryViewHeight, minimumHeight) : minimumHeight;
     } else if ([self isSelectLanguageCellAtRow:row]) {
-        height = 35;
+        height = EZSelectLanguageCellHeight;
     } else {
         EZQueryResult *result = [self serviceAtRow:row].result;
         if (result.isShowing) {
@@ -1170,6 +1334,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             height = MAX(result.viewHeight, EZResultViewMiniHeight);
         } else {
             height = EZResultViewMiniHeight;
+        }
+        // A single side-by-side result fills its field, so its service bar sits at the bottom of the field.
+        if (self.isSideBySideLayout && [self numberOfRowsInTableView:tableView] == 1) {
+            height = MAX(height, NSHeight(self.queryView.frame));
         }
     }
     //    MMLogInfo(@"row: %ld, height: %@", row, @(height));
@@ -1351,11 +1519,16 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     if (self.isInputFieldCellVisible) {
         NSIndexSet *firstIndexSet = [NSIndexSet indexSetWithIndex:self.inputFieldCellIndex];
         [self updateTableViewRowIndexes:firstIndexSet reloadData:NO growth:EZResultGrowthNone completionHandler:completionHandler];
+    } else if (self.isSideBySideLayout && completionHandler) {
+        // The side-by-side input view takes the height of its column, so it has no row to update.
+        completionHandler();
     }
 }
 
 - (void)updateSelectLanguageCell {
-    if (self.isSelectLanguageCellVisible) {
+    if (self.isSideBySideLayout) {
+        self.selectLanguageCell.queryModel = self.queryModel;
+    } else if (self.isSelectLanguageCellVisible) {
         NSIndexSet *rowIndexes = [NSMutableIndexSet indexSetWithIndex:self.selectLanguageCellIndex];
         [self.tableView reloadDataForRowIndexes:rowIndexes columnIndexes:[NSIndexSet indexSetWithIndex:0]];
     }
@@ -1601,6 +1774,18 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 }
 
+/// Mark web results for measuring again when the result column width differs from the last layout.
+/// Returns whether the width changed.
+- (BOOL)invalidateResultHeightsIfLayoutWidthChanged {
+    CGFloat width = self.scrollView.contentSize.width;
+    if (fabs(width - self.lastLayoutWidth) < EZLayoutGeometryTolerance_0_5) {
+        return NO;
+    }
+    self.lastLayoutWidth = width;
+    [self setNeedUpdateIframeHeightForAllResults];
+    return YES;
+}
+
 /// Set all result webViewManager.isLoad to NO
 - (void)setNeedUpdateIframeHeightForAllResults {
     for (EZQueryService *service in self.services) {
@@ -1621,12 +1806,23 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 #pragma mark - Set up cell view
 
+/// Create the input view for the current query model and keep it as `queryView`.
+- (EZQueryView *)prepareQueryView {
+    self.queryView = [self createQueryView];
+    self.queryView.associatedWindowType = self.windowType;
+    [self.queryView initializeAimatedButtonAlphaValue:self.queryModel];
+    self.queryView.queryModel = self.queryModel;
+    return self.queryView;
+}
+
 - (EZQueryView *)createQueryView {
-    EZQueryView *queryView = [self.tableView makeViewWithIdentifier:EZQueryViewId owner:self];
+    // The side-by-side input view lives outside the table and its reuse pool.
+    EZQueryView *queryView = self.isSideBySideLayout ? nil : [self.tableView makeViewWithIdentifier:EZQueryViewId owner:self];
     if (!queryView) {
         queryView = [[EZQueryView alloc] initWithFrame:[self tableViewContentBounds]];
         queryView.identifier = EZQueryViewId;
     }
+    queryView.fillsAvailableHeight = self.isSideBySideLayout;
 
     // placeholder, just for new user.
     NSString *placeholderText = NSLocalizedString(@"placeholder", nil);
@@ -1715,18 +1911,48 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     return queryView;
 }
 
+/// Create the language bar for the current query model and keep it as `selectLanguageCell`.
+- (EZSelectLanguageCell *)prepareSelectLanguageCell {
+    // The side-by-side language bar lives outside the table and its reuse pool.
+    EZSelectLanguageCell *selectLanguageCell = self.isSideBySideLayout ? nil : [self.tableView makeViewWithIdentifier:EZSelectLanguageCellId owner:self];
+    if (!selectLanguageCell) {
+        selectLanguageCell = [[EZSelectLanguageCell alloc] initWithFrame:[self tableViewContentBounds]];
+        selectLanguageCell.identifier = EZSelectLanguageCellId;
+    }
+    selectLanguageCell.queryModel = self.queryModel;
+    self.selectLanguageCell = selectLanguageCell;
+
+    mm_weakify(self);
+    [selectLanguageCell setEnterActionBlock:^(EZLanguage from, EZLanguage to) {
+        mm_strongify(self);
+        self.queryModel.userSourceLanguage = from;
+        self.queryModel.userTargetLanguage = to;
+
+        [self retryQueryWithLanguage:EZLanguageAuto];
+    }];
+    [selectLanguageCell setToggleTranslationLanguagesBlock:^{
+        mm_strongify(self);
+        [self toggleTranslationLanguages];
+    }];
+    return selectLanguageCell;
+}
+
 - (EZResultView *)resultCellAtRow:(NSInteger)row {
     EZQueryService *service = [self serviceAtRow:row];
-    EZResultView *resultCell = [self.tableView makeViewWithIdentifier:EZResultViewId owner:self];
+    // A reused cell measures the result at the width it last had, so each layout keeps its own cells.
+    NSString *identifier = self.isSideBySideLayout ? EZSideBySideResultViewId : EZResultViewId;
+    EZResultView *resultCell = [self.tableView makeViewWithIdentifier:identifier owner:self];
 
     if (!resultCell) {
         resultCell = [[EZResultView alloc] initWithFrame:[self tableViewContentBounds]];
-        resultCell.identifier = EZResultViewId;
+        resultCell.identifier = identifier;
     }
 
     EZQueryResult *result = service.result;
     resultCell.service = service;
     resultCell.result = result;
+    // Side by side, the result text lines up with the input text at the top of the column.
+    resultCell.showsServiceBarBelowResult = self.isSideBySideLayout;
     [self setupResultCell:resultCell];
 
     WKWebView *webView = nil;
@@ -2021,6 +2247,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self.view layoutSubtreeIfNeeded];
     [self updateTableViewHeight];
 
+    if (self.isSideBySideLayout) {
+        [self applySideBySideMinimumSizeToWindow:window];
+        return;
+    }
+
     CGFloat tableViewHeight = [self getScrollViewContentHeight];
     CGFloat showingWindowHeight = [self windowHeightForTableViewContentHeight:tableViewHeight];
 
@@ -2120,6 +2351,35 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             [self applyWindowHeight];
         }
     }];
+}
+
+- (void)applySideBySideMinimumWindowSize {
+    NSWindow *window = self.baseQueryWindow;
+    if (self.isSideBySideLayout && window) {
+        [self applySideBySideMinimumSizeToWindow:window];
+    }
+}
+
+/// The side-by-side window keeps the size the user gives it, as long as it fits two minimum-width columns;
+/// each column scrolls its own content.
+- (void)applySideBySideMinimumSizeToWindow:(NSWindow *)window {
+    CGFloat columnWidth = [EZLayoutManager.shared minimumWindowSize:self.windowType].width;
+    CGSize minimumSize = CGSizeMake(2 * columnWidth + EZHorizontalCellSpacing_10, EZSideBySideMinimumWindowHeight);
+    window.minSize = minimumSize;
+    window.maxSize = CGSizeMake(FLT_MAX, FLT_MAX);
+
+    CGRect frame = window.frame;
+    if (NSWidth(frame) >= minimumSize.width && NSHeight(frame) >= minimumSize.height) {
+        return;
+    }
+
+    // Grow a smaller frame, such as the one left by the single-column layout, from its top-left corner.
+    CGPoint topLeft = [EZCoordinateUtils getFrameTopLeftPoint:frame];
+    CGFloat width = MAX(NSWidth(frame), minimumSize.width);
+    CGFloat height = MAX(NSHeight(frame), minimumSize.height);
+    CGRect newFrame = CGRectMake(topLeft.x, topLeft.y - height, width, height);
+    NSScreen *screen = window.screen ?: [EZCoordinateUtils screenForRect:frame] ?: NSScreen.mainScreen;
+    [window setFrame:[EZCoordinateUtils getSafeAreaFrame:newFrame inScreenVisibleFrame:screen.visibleFrame] display:YES];
 }
 
 /// Users may only resize the window width; its height follows the content and the maximum window height.

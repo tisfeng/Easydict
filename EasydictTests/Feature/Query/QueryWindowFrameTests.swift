@@ -1,0 +1,286 @@
+//
+//  QueryWindowFrameTests.swift
+//  EasydictTests
+//
+//  Copyright © 2026 izual. All rights reserved.
+//
+
+import AppKit
+import Defaults
+@testable import Easydict
+import Testing
+
+// MARK: - QueryWindowFrameTests
+
+/// Creates query windows without showing them and checks their frames and the layout of their columns.
+@MainActor
+@Suite("Query Window Frame", .tags(.unit))
+struct QueryWindowFrameTests {
+    // MARK: Internal
+
+    @Test("A new query window takes the saved frame as its window frame", arguments: [EZWindowType.mini, .fixed])
+    func restoresSavedFrame(type: EZWindowType) {
+        // A window rounds a fractional frame, so save a whole-point frame instead of the host's own.
+        let savedFrame = CGRect(x: 200, y: 200, width: 500, height: 400)
+        withSavedFrame(savedFrame, sideBySide: false, type: type) {
+            let window = EZBaseQueryWindow(windowType: type)
+
+            #expect(window.frame == EZLayoutManager.shared().windowFrame(with: type))
+        }
+    }
+
+    @Test(
+        "A new side-by-side query window grows a smaller saved frame from its top-left corner before placement",
+        arguments: [EZWindowType.mini, .fixed]
+    )
+    func growsSmallSavedFrameForSideBySideLayout(type: EZWindowType) {
+        let savedFrame = CGRect(x: 200, y: 200, width: 500, height: 200)
+        withSavedFrame(savedFrame, sideBySide: true, type: type) {
+            let layoutManager = EZLayoutManager.shared()
+            let restoredFrame = layoutManager.windowFrame(with: type)
+            let window = EZBaseQueryWindow(windowType: type)
+
+            // Window placement reads the frame of the new window, so it must already fit two minimum-width
+            // columns and the 10 pt spacing between them.
+            #expect(window.frame.width == 2 * layoutManager.minimumWindowSize(type).width + 10)
+            #expect(window.frame.height > restoredFrame.height)
+            #expect(window.frame.minX == restoredFrame.minX)
+            #expect(window.frame.maxY == restoredFrame.maxY)
+        }
+    }
+
+    @Test("Switching a wide open window to side-by-side measures results for the narrower column")
+    func layoutSwitchRemeasuresResultsWithoutWindowResize() throws {
+        // The window is wider than the two-column minimum, so the switch does not resize it.
+        let savedFrame = CGRect(x: 200, y: 200, width: 900, height: 400)
+        try withSavedFrame(savedFrame, sideBySide: false, type: .fixed) {
+            let window = EZBaseQueryWindow(windowType: .fixed)
+            let controller = window.queryViewController
+            let frameBeforeSwitch = window.frame
+            let layoutKey = windowConfigurationKey(.sideBySideLayout, windowType: .fixed, defaultValue: false)
+            Defaults[layoutKey] = true
+            controller.perform(NSSelectorFromString("updateWindowConfiguration:"), with: nil)
+
+            #expect(window.frame == frameBeforeSwitch)
+            // Web results are measured again when the result column width differs from the last measured width.
+            let scrollView = try #require(controller.value(forKey: "scrollView") as? NSScrollView)
+            let measuredWidth = try #require(controller.value(forKey: "lastLayoutWidth") as? CGFloat)
+            #expect(measuredWidth == scrollView.contentSize.width)
+            // The result column takes about half of the window.
+            #expect(measuredWidth < savedFrame.width * 0.6)
+        }
+    }
+
+    @Test("The side-by-side result column shows the results on a field, and the single column has none")
+    func sideBySideResultColumnShowsField() throws {
+        // An overlay scroller reaches over the field's right edge.
+        try withSideBySideWindow(scrollerStyle: .overlay) { controller in
+            let scrollView = try #require(controller.value(forKey: "scrollView") as? NSScrollView)
+            let tableView = try #require(controller.value(forKey: "tableView") as? NSTableView)
+
+            // The field lies right below the results, which draw no background over it.
+            let fieldView = try #require(controller.value(forKey: "resultFieldView") as? NSView)
+            let subviews = controller.view.subviews
+            let fieldIndex = try #require(subviews.firstIndex(of: fieldView))
+            #expect(subviews.firstIndex(of: scrollView) == fieldIndex + 1)
+            #expect(!scrollView.drawsBackground)
+            #expect(tableView.backgroundColor.alphaComponent == 0)
+
+            // Results are clipped to the rounded field, not to the taller scroll view.
+            let mask = try #require(scrollView.layer?.mask as? CAShapeLayer)
+            let clipPath = try #require(mask.path)
+            let fieldRect = scrollView.convert(fieldView.frame, from: controller.view)
+            #expect(clipPath.contains(CGPoint(x: fieldRect.midX, y: fieldRect.midY)))
+            #expect(!clipPath.contains(CGPoint(x: fieldRect.midX, y: fieldRect.minY - 1)))
+            #expect(!clipPath.contains(CGPoint(x: fieldRect.midX, y: fieldRect.maxY + 1)))
+            #expect(!clipPath.contains(CGPoint(x: fieldRect.minX + 1, y: fieldRect.minY + 1)))
+            #expect(!clipPath.contains(CGPoint(x: fieldRect.maxX - 1, y: fieldRect.maxY - 1)))
+            #expect(!clipPath.contains(CGPoint(x: fieldRect.maxX - 2, y: fieldRect.maxY + 2)))
+            // The scroller beside the field stays visible.
+            let scroller = try #require(scrollView.verticalScroller).frame
+            #expect(clipPath.contains(CGPoint(x: scroller.maxX - 1, y: scroller.midY)))
+
+            Defaults[windowConfigurationKey(.sideBySideLayout, windowType: .fixed, defaultValue: false)] = false
+            controller.perform(NSSelectorFromString("updateWindowConfiguration:"), with: nil)
+
+            #expect(scrollView.layer?.mask == nil)
+            #expect(fieldView.superview == nil)
+            #expect(scrollView.drawsBackground)
+            #expect(tableView.backgroundColor.alphaComponent == 1)
+        }
+    }
+
+    @Test("The side-by-side language bar centers its swap button between the input and result fields")
+    func centersSwapButtonBetweenFields() throws {
+        try withSideBySideWindow(scrollerStyle: .legacy) { controller in
+            let inputField = try #require(controller.value(forKey: "queryView") as? NSView)
+            let resultField = try #require(controller.value(forKey: "resultFieldView") as? NSView)
+            let languageBar = try #require(controller.value(forKey: "selectLanguageCell") as? NSView)
+            let swapButton = try #require(languageBar.value(forKey: "transformButton") as? NSView)
+
+            // A legacy scroller takes width beside the result field, which the language bar leaves out too.
+            let swapFrame = controller.view.convert(swapButton.bounds, from: swapButton)
+            #expect(abs(swapFrame.midX - (inputField.frame.maxX + resultField.frame.minX) / 2) <= 0.5)
+        }
+    }
+
+    @Test("A single side-by-side result fills the result field without scrolling, with its service bar at the bottom")
+    func singleSideBySideResultFillsField() throws {
+        let service = AppleService()
+        try withSideBySideWindow(services: [service]) { controller in
+            service.result.translatedResults = ["Translation"]
+            service.result.isShowing = true
+            let scrollView = try #require(controller.value(forKey: "scrollView") as? NSScrollView)
+            let tableView = try #require(controller.value(forKey: "tableView") as? NSTableView)
+            tableView.reloadData()
+            let window = try #require(controller.view.window)
+            let fieldView = try #require(controller.value(forKey: "resultFieldView") as? NSView)
+            let windowFrame = { (view: NSView) in view.convert(view.bounds, to: nil) }
+
+            // The field follows the window height, and the result row follows the field.
+            for height in [400.0, 520] {
+                window.setFrame(CGRect(x: 200, y: 200, width: 900, height: height), display: false)
+                controller.view.layoutSubtreeIfNeeded()
+                let card = try #require(tableView.view(atColumn: 0, row: 0, makeIfNecessary: true))
+                let bar = try windowFrame(#require(card.value(forKey: "topBarView") as? NSView))
+                let text = try windowFrame(#require(card.value(forKey: "wordResultView") as? NSView))
+                let field = windowFrame(fieldView)
+                #expect(abs(bar.minY - field.minY) <= 0.5)
+                // The result text starts at the top of the field, like the input text, above the bar.
+                #expect(abs(text.maxY - field.maxY) <= 0.5)
+                #expect(text.minY >= bar.maxY - 0.5)
+                // The row is as tall as the field, so it does not scroll.
+                #expect(abs(endOfScroll(in: scrollView).y) <= 0.5)
+            }
+        }
+    }
+
+    @Test("A folded side-by-side result keeps its hidden result from taking clicks on its service bar")
+    func foldedSideBySideResultDoesNotCoverServiceBar() throws {
+        let folded = AppleService()
+        try withSideBySideWindow(services: [folded, GoogleService()]) { controller in
+            // A folded result keeps its text, so its result view keeps its height.
+            folded.result.translatedResults = ["Translation"]
+            folded.result.isShowing = false
+            let tableView = try #require(controller.value(forKey: "tableView") as? NSTableView)
+            tableView.reloadData()
+            controller.view.layoutSubtreeIfNeeded()
+            let card = try #require(tableView.view(atColumn: 0, row: 0, makeIfNecessary: true))
+            let bar = try #require(card.value(forKey: "topBarView") as? NSView)
+            let nameLabel = try #require(card.value(forKey: "serviceNameLabel") as? NSView)
+            let resultView = try #require(card.value(forKey: "wordResultView") as? NSView)
+
+            // The hidden result must not cover the bar or the service name lying over it.
+            for target in [bar, nameLabel] {
+                let point = card.convert(CGPoint(x: target.frame.midX, y: target.frame.midY), to: card.superview)
+                let hit = try #require(card.hitTest(point))
+                #expect(!hit.isDescendant(of: resultView), "The click lands on \(hit)")
+            }
+        }
+    }
+
+    @Test("Side-by-side results scrolled to the end leave the last service bar at the bottom of the result field")
+    func scrolledSideBySideResultsEndAtFieldBottom() throws {
+        let services = [AppleService(), GoogleService(), BingService()]
+        try withSideBySideWindow(services: services) { controller in
+            for service in services {
+                service.result.translatedResults = Array(repeating: "Translation", count: 6)
+                service.result.isShowing = true
+            }
+            let scrollView = try #require(controller.value(forKey: "scrollView") as? NSScrollView)
+            let tableView = try #require(controller.value(forKey: "tableView") as? NSTableView)
+            tableView.reloadData()
+            controller.view.layoutSubtreeIfNeeded()
+            // The cells measure their results, which the rows then take.
+            controller.perform(NSSelectorFromString("updateTableViewHeight"))
+            controller.view.layoutSubtreeIfNeeded()
+
+            // Scroll as far down as a user can.
+            let end = endOfScroll(in: scrollView)
+            try #require(end.y > 0, "The results scroll")
+            scrollView.contentView.scroll(to: end)
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            controller.view.layoutSubtreeIfNeeded()
+
+            let lastRow = tableView.numberOfRows - 1
+            let lastCard = try #require(tableView.view(atColumn: 0, row: lastRow, makeIfNecessary: true))
+            let bar = try #require(lastCard.value(forKey: "topBarView") as? NSView)
+            let fieldView = try #require(controller.value(forKey: "resultFieldView") as? NSView)
+            let barBottom = bar.convert(bar.bounds, to: nil).minY
+            #expect(abs(barBottom - fieldView.convert(fieldView.bounds, to: nil).minY) <= 0.5)
+        }
+    }
+
+    @Test("A theme change gives the single-column table the background of the new theme")
+    func themeChangeUpdatesSingleColumnBackground() throws {
+        try withSavedFrame(CGRect(x: 200, y: 200, width: 500, height: 400), sideBySide: false, type: .fixed) {
+            let controller = EZBaseQueryWindow(windowType: .fixed).queryViewController
+            let tableView = try #require(controller.value(forKey: "tableView") as? NSTableView)
+            // Theme handlers run before the app appearance changes, so it still has the old theme here.
+            let appIsDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            defer { NotificationCenter.default.postDarkModeDidChangeNotification(isDark: appIsDark) }
+            NotificationCenter.default.postDarkModeDidChangeNotification(isDark: !appIsDark)
+
+            let newThemeBackground: NSColor = appIsDark ? .ez_mainViewBgLight() : .ez_mainViewBgDark()
+            #expect(tableView.backgroundColor == newThemeBackground)
+        }
+    }
+
+    // MARK: Private
+
+    /// Runs `body` with `frame` saved for the window type and the side-by-side layout set, then restores both,
+    /// together with the frame preference that resizing a query window records.
+    private func withSavedFrame(
+        _ frame: CGRect,
+        sideBySide: Bool,
+        type: EZWindowType,
+        _ body: () throws -> ()
+    ) rethrows {
+        let frameKeyPath: ReferenceWritableKeyPath<EZLayoutManager, CGRect> =
+            type == .mini ? \.miniWindowFrame : \.fixedWindowFrame
+        let layoutManager = EZLayoutManager.shared()
+        let originalFrame = layoutManager[keyPath: frameKeyPath]
+        defer { layoutManager[keyPath: frameKeyPath] = originalFrame }
+        layoutManager[keyPath: frameKeyPath] = frame
+
+        let frameKey = Defaults.Keys.windowFrame(for: type)
+        let originalRecordedFrame = Defaults[frameKey]
+        defer { Defaults[frameKey] = originalRecordedFrame }
+
+        let layoutKey = windowConfigurationKey(.sideBySideLayout, windowType: type, defaultValue: false)
+        let originalLayout = Defaults[layoutKey]
+        defer { Defaults[layoutKey] = originalLayout }
+        Defaults[layoutKey] = sideBySide
+
+        try body()
+    }
+
+    /// The clip view origin at the end of the results, as far down as a user can scroll them.
+    private func endOfScroll(in scrollView: NSScrollView) -> CGPoint {
+        let clipView = scrollView.contentView
+        let farBelow = CGRect(origin: CGPoint(x: 0, y: 1_000_000), size: clipView.bounds.size)
+        return clipView.constrainBoundsRect(farBelow).origin
+    }
+
+    /// Runs `body` with a fixed window switched to the side-by-side layout, showing `services` if given.
+    private func withSideBySideWindow(
+        scrollerStyle: NSScroller.Style = .overlay,
+        services: [QueryService]? = nil,
+        _ body: (EZBaseQueryViewController) throws -> ()
+    ) throws {
+        try withSavedFrame(CGRect(x: 200, y: 200, width: 900, height: 400), sideBySide: false, type: .fixed) {
+            let window = EZBaseQueryWindow(windowType: .fixed)
+            let controller = window.queryViewController
+            let scrollView = try #require(controller.value(forKey: "scrollView") as? NSScrollView)
+            scrollView.scrollerStyle = scrollerStyle
+            if let services {
+                controller.perform(NSSelectorFromString("setupServices:"), with: services)
+            }
+            Defaults[windowConfigurationKey(.sideBySideLayout, windowType: .fixed, defaultValue: false)] = true
+            controller.perform(NSSelectorFromString("updateWindowConfiguration:"), with: nil)
+
+            // Keep the window, so the controller's view lays out in it.
+            try withExtendedLifetime(window) { try body(controller) }
+        }
+    }
+}

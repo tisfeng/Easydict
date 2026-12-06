@@ -24,6 +24,9 @@ static const CGFloat EZResultViewMiniHeight = 30;
 
 @property (nonatomic, strong) EZWordResultView *wordResultView;
 
+/// Put the service bar below the result instead of above it, so the result text starts at the top.
+@property (nonatomic, assign) BOOL showsServiceBarBelowResult;
+
 
 @property (nonatomic, copy) void (^clickArrowBlock)(EZQueryResult *result);
 @property (nonatomic, copy) void (^retryBlock)(EZQueryResult *result);

@@ -116,6 +116,15 @@
     self.toLanguageButton.mas_key = @"toLanguageButton";
 }
 
+- (void)setFrameSize:(NSSize)newSize {
+    BOOL widthChanged = fabs(newSize.width - self.width) >= EZLayoutGeometryTolerance_0_5;
+    [super setFrameSize:newSize];
+    // The language button margins in -updateConstraints are computed from the width.
+    if (widthChanged) {
+        [self setNeedsUpdateConstraints:YES];
+    }
+}
+
 - (void)updateConstraints {
     [self.languageBarView mas_remakeConstraints:^(MASConstraintMaker *make) {
         make.edges.equalTo(self);

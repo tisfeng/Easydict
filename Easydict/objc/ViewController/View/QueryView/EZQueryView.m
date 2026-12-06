@@ -261,6 +261,14 @@ static const NSTimeInterval EZAutoQueryWhenTextChangedDelay = 0.8;
     [self.clearButton setAnimatedHidden:hidden];
 }
 
+- (void)setFillsAvailableHeight:(BOOL)fillsAvailableHeight {
+    if (_fillsAvailableHeight == fillsAvailableHeight) {
+        return;
+    }
+    _fillsAvailableHeight = fillsAvailableHeight;
+    [self setNeedsUpdateConstraints:YES];
+}
+
 - (void)initializeAimatedButtonAlphaValue:(EZQueryModel *)queryModel {
     // !!!: Cannot setHidden to YES, otherwise button won't accept animation.
     
@@ -327,9 +335,11 @@ static const NSTimeInterval EZAutoQueryWhenTextChangedDelay = 0.8;
         make.top.left.right.inset(0);
         // Add a padding to audio button, avoid making users feel that there is still text below that has not been fully displayed.
         make.bottom.equalTo(self.audioButton.mas_top).offset(-EZAudioButtonInputViewTopPadding_4);
-        
-        CGFloat textViewHeight = [self heightOfTextView];
-        make.height.mas_greaterThanOrEqualTo(textViewHeight);
+
+        if (!self.fillsAvailableHeight) {
+            CGFloat textViewHeight = [self heightOfTextView];
+            make.height.mas_greaterThanOrEqualTo(textViewHeight);
+        }
     }];
     
     [self.clearButton mas_remakeConstraints:^(MASConstraintMaker *make) {

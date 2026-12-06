@@ -34,6 +34,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)resetTableView:(nullable void (^)(void))completion;
 
+/// When the side-by-side layout is on, set its minimum size on the window and grow a smaller window
+/// from its top-left corner, within the screen's visible frame.
+- (void)applySideBySideMinimumWindowSize;
+
 /// Recreate the query model and rebind dependent managers for background OCR.
 - (void)resetQueryModelForBackgroundOCR;
 

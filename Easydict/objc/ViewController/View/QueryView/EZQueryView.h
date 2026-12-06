@@ -33,6 +33,9 @@ static NSTimeInterval const EZDelayDetectTextLanguageInterval = 1.0;
 @property (nonatomic, assign) BOOL clearButtonHidden;
 @property (nonatomic, assign) BOOL isTypingChinese;
 
+/// Take the height the superview gives and scroll the text, instead of requiring the height of the text.
+@property (nonatomic, assign) BOOL fillsAvailableHeight;
+
 @property (nonatomic, copy) void (^enterActionBlock)(NSString *text);
 
 @property (nonatomic, copy) void (^playAudioBlock)(NSString *text);
