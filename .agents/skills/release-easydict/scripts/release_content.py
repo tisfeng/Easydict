@@ -18,8 +18,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from release_common import atomic_write_json, sha256_text as _common_sha256_text  # noqa: E402
-from release_lock import ReleaseLockError, acquire_python_version_writer  # noqa: E402
+from release_pkg.core import atomic_write_json, sha256_text as _common_sha256_text  # noqa: E402
+from release_pkg.locks import ReleaseLockError, acquire_python_version_writer  # noqa: E402
 from release_pr_policy import classify_release_pr  # noqa: E402
 from release_notes import (  # noqa: E402
     ReleaseNotesError,

@@ -61,7 +61,7 @@
 - [x] Step 0：Git 洁净迁移完成（`dev`=`af2285ad2`，`publish_skill_refactor`=`a04c6ffaf`，树与原 `13a7d7508` 完全一致）。
 - [x] Step 1：核心包骨架与 `verify-draft` 试点（完成：`core.py`、`locks.py`、`manifest.py`、`github_verify.py` 试点、`tests/helpers.py`，修复 `test_release_notarize.py` 15s 空睡）。
 - [x] Step 2：构建、打包、公证、Appcast、GitHub 与验证域迁移（完成：`build_cache.py`、`package_notary.py`、`appcast.py`、扩展 `github_verify.py` 含并行只读验证、删除 10 个已迁移旧脚本并收敛对应测试）。
-- [ ] Step 3：Git 流、生命周期与主入口迁移，退场内部 Bash 与 FD-IPC。
+- [x] Step 3：Git 流、生命周期与主入口迁移，退场内部 Bash 与 FD-IPC（完成：`git_flow.py`、`lifecycle.py`、瘦身 `release-easydict.sh` 与 `/bin/bash` 3.2 `release-auth.sh`，全量 `asc-workflow.json` 检查点切至 `release.py step`，删除 10 个内部旧脚本及 2 个旧巨型集成测试，迁移并精简领域测试）。
 - [ ] Step 4：收敛 `notes_sync` 与 `issues`，达标行数与耗时预算。
 - [ ] Step 5：文档同步、全量验证、Codex 终验与归档提交。
 
@@ -69,6 +69,7 @@
 
 - 基线数据（迁移前 `13a7d7508`）：`.agents/skills/release-easydict/` 共 49 个文件、23,160 行；全量 119 项单测串行耗时 162.30 秒（其中 48 项纯 Python 测试 0.09 秒，其余 71 项 162.21 秒）。
 - 里程碑 1（Step 1 + Step 2）：全量 `python3 -m unittest discover -s .agents/skills/release-easydict/tests -p 'test_*.py'` 运行 95 项测试全部通过（98.516s，剩余耗时主要来自尚未迁移的 `test_release_phase2_resilience.py` 与 `test_release_redraft.py`）；`asc workflow validate` 返回 `{"valid":true}`；`py_compile` 与 `bash -n` 通过。
+- 里程碑 2（Step 3）：全量 `python3 -m unittest discover -s .agents/skills/release-easydict/tests -p 'test_*.py'` 运行 78 项测试全部通过（23.810s）；`asc workflow validate` 返回 `{"valid":true}`；`py_compile`、`bash -n`、`/bin/bash -n` 通过；当前总行数 14,660 行。
 
 ## 完成条件
 

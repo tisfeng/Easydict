@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -181,6 +182,49 @@ class ReleaseContentTests(unittest.TestCase):
                 ),
             ):
                 release_content.validate_pr_policy_command(args)
+
+    def test_content_repo_binding_unmerged_non_ancestor_and_direct_commits(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            for cmd in (
+                ["git", "init", "-b", "main", str(repo)],
+                ["git", "config", "user.name", "Release Test"],
+                ["git", "config", "user.email", "release@example.com"],
+                ["git", "config", "commit.gpgsign", "false"],
+            ):
+                subprocess.run(cmd, cwd=(repo if cmd[1] != "init" else None), check=True, capture_output=True)
+            (repo / "a.txt").write_text("1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "initial"], cwd=repo, check=True, capture_output=True)
+            base_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+            (repo / "b.txt").write_text("2\n", encoding="utf-8")
+            subprocess.run(["git", "add", "b.txt"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "included commit"], cwd=repo, check=True, capture_output=True)
+            included_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+            subprocess.run(["git", "tag", "2.50.0"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "checkout", "-b", "side", base_sha], cwd=repo, check=True, capture_output=True)
+            (repo / "side.txt").write_text("side\n", encoding="utf-8")
+            subprocess.run(["git", "add", "side.txt"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "unrelated commit"], cwd=repo, check=True, capture_output=True)
+            side_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+
+            with self.assertRaisesRegex(release_content.ReleaseContentError, "expected target repository"):
+                release_content.parse_release_notes_entries("## What's Changed\n* fix: x by @a in https://github.com/evil/other/pull/9\n", "tisfeng/Easydict")
+
+            direct_body = f"## What's Changed\n\n* feat: direct by @tisfeng in https://github.com/tisfeng/Easydict/commit/{included_sha}\n"
+            parsed = release_content.parse_release_notes_entries(direct_body, "tisfeng/Easydict")
+            self.assertEqual((len(parsed["entries"]), len(parsed["direct_commits"])), (0, 1))
+            release = {"databaseId": 1001, "tagName": "2.50.0", "name": "2.50.0", "body": direct_body, "isDraft": True, "isPrerelease": True, "url": "https://github.com/tisfeng/Easydict/releases/tag/2.50.0", "publishedAt": "", "createdAt": "2026-12-06T00:00:00Z", "targetCommitish": "dev"}
+            payload = release_content.capture_payload("tisfeng/Easydict", "2.50.0", release, version_commit=included_sha, git_dir=repo, release_ref="refs/tags/2.50.0")
+            self.assertEqual(payload["direct_commits"][0]["commit_sha"], included_sha)
+
+            unmerged_proc = subprocess.CompletedProcess(["gh"], 0, stdout=json.dumps({"number": 99, "title": "fix: unmerged", "state": "OPEN", "mergedAt": None, "url": "https://github.com/tisfeng/Easydict/pull/99", "author": {"login": "a"}}), stderr="")
+            with patch.object(release_content.subprocess, "run", return_value=unmerged_proc):
+                with self.assertRaisesRegex(release_content.ReleaseContentError, "is not merged"):
+                    release_content.fetch_pr_policy("tisfeng/Easydict", 99)
+
+            with self.assertRaisesRegex(release_content.ReleaseContentError, "not an ancestor"):
+                release_content.capture_payload("tisfeng/Easydict", "2.50.0", dict(release, body=f"## What's Changed\n\n* bad by @tisfeng in https://github.com/tisfeng/Easydict/commit/{side_sha}\n"), version_commit=included_sha, git_dir=repo, release_ref="refs/tags/2.50.0")
 
 
 if __name__ == "__main__":

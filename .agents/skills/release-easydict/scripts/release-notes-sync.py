@@ -22,13 +22,13 @@ import xml.etree.ElementTree as ET
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
-from release_common import (  # noqa: E402
+from release_pkg.core import (  # noqa: E402
     atomic_write_json,
     now_iso8601,
     serialize_appcast,
     sha256_text,
 )
-from release_lock import (  # noqa: E402
+from release_pkg.locks import (  # noqa: E402
     ReleaseLockError,
     acquire_python_version_writer,
     read_active_publication,

@@ -203,7 +203,10 @@ def release_branch_name(version: str, skill_root: Path = SKILL_ROOT) -> str:
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         _BRANCH_NAME_MOD = mod
-    return str(_BRANCH_NAME_MOD.release_name(version))
+    try:
+        return str(_BRANCH_NAME_MOD.release_name(version))
+    except ValueError as error:
+        raise ReleaseError(f"Branch naming failed: {error}") from error
 
 
 # MARK: - Version & Remote URL Helpers
@@ -679,7 +682,13 @@ class ReleaseContext:
         extra: dict[str, Any] = {}
         raw_stage_fd = target_env.get("EASYDICT_STAGE_LOCK_FD", "").strip()
         if raw_stage_fd.isdigit() and int(raw_stage_fd) > 2 and self.runner is subprocess.run:
-            extra["pass_fds"] = (int(raw_stage_fd),)
+            fd_num = int(raw_stage_fd)
+            try:
+                os.fstat(fd_num)
+            except OSError:
+                pass
+            else:
+                extra["pass_fds"] = (fd_num,)
         res = self.runner(
             command,
             cwd=cwd,

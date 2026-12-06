@@ -3,7 +3,9 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -660,6 +662,72 @@ Regression context: #1300
         )
         self.assertIn("This change has been released", comment)
         self.assertIn("easydict-release-notification:2.22.0:pr:1305", comment)
+
+    def test_issues_pagination_trusted_markers_reopen_guard_and_provenance(self) -> None:
+        page1 = [{"id": i, "body": f"c{i}", "user": {"login": "user"}, "created_at": "2026-12-06T00:00:00Z", "html_url": f"u/{i}"} for i in range(1, 101)]
+        page2 = [{"id": 101, "body": release_issues.marker_for("2.51.0"), "user": {"login": "tisfeng"}, "created_at": "2026-12-06T00:01:00Z", "html_url": "u/101"}]
+        with patch.object(release_issues.subprocess, "run", return_value=subprocess.CompletedProcess(["gh"], 0, stdout=json.dumps([page1, page2]), stderr="")):
+            self.assertEqual(len(release_issues.fetch_issue_comments("tisfeng/Easydict", 888)), 101)
+
+        spoofed = [{"id": 1, "author": "attacker", "body": release_issues.marker_for("2.51.0"), "created_at": "2026-12-06T00:00:00Z", "url": "u/1"}]
+        trusted = release_issues.build_trusted_authors("tisfeng/Easydict", actor="release-bot")
+        self.assertIsNone(release_issues.find_trusted_marker_comment(spoofed, "2.51.0", "issue", 888, trusted_authors=trusted))
+        real = [{"id": 2, "author": "release-bot", "body": f"Done\n\n{release_issues.marker_for('2.51.0')}\n", "created_at": "2026-12-06T00:02:00Z", "url": "u/2"}]
+        self.assertEqual(release_issues.find_trusted_marker_comment(spoofed + real, "2.51.0", "issue", 888, trusted_authors=trusted)["id"], 2)
+
+        with patch.object(release_issues, "run_json", return_value={"id": 999, "html_url": "u/999"}), patch.object(release_issues, "fetch_issue_comments", return_value=[]):
+            with self.assertRaisesRegex(release_issues.ReleaseIssueError, "failed post-write verification"):
+                release_issues.post_comment_and_verify("tisfeng/Easydict", "issue", 888, "2.51.0", f"Done\n{release_issues.marker_for('2.51.0')}", trusted, None)
+
+        with tempfile.TemporaryDirectory() as rtmp:
+            rdir = Path(rtmp)
+            subprocess.run(["git", "init", "-b", "dev", str(rdir)], check=True, capture_output=True)
+            cand_p, dec_p, plan_p, sum_p, state_p = rdir / "candidates.json", rdir / "decisions.json", rdir / "plan.json", rdir / "summary.md", rdir / "actions.json"
+            reopen_issue = {
+                "number": 1201, "title": "Issue 1201", "body": "B", "state": "open", "state_reason": None,
+                "url": "https://github.com/tisfeng/Easydict/issues/1201", "created_at": "2026-07-01T00:00:00Z",
+                "updated_at": "2026-08-23T00:00:00Z", "closed_at": None, "labels": [],
+                "comments": [{"id": 7, "author": "tisfeng", "body": release_issues.marker_for("2.51.0"), "created_at": "2026-08-23T01:00:00Z", "url": "u/7"}],
+            }
+            cand_d = {
+                "schema_version": 3, "repository": "tisfeng/Easydict", "version": "2.51.0", "generated_at": "2026-08-23T00:00:00Z",
+                "provenance": {"release_id": 42, "initial_channel": "beta", "body_sha256": "deadbeef" * 8},
+                "prs": [{"number": 1212, "title": "T", "body": "Fixes #1201", "merged_at": "2026-08-01T00:00:00Z", "url": "https://github.com/tisfeng/Easydict/pull/1212", "commits": [], "files": [], "references": []}],
+                "candidates": [{"issue_number": 1201, "source_prs": [1212], "references": [], "issue": reopen_issue}],
+            }
+            cand_d["source_sha256"] = release_issues.stable_hash(cand_d)
+            dec_d = {
+                "schema_version": 3, "source_sha256": cand_d["source_sha256"],
+                "decisions": [{"issue_number": 1201, "source_prs": [1212], "associations": [{"pr_number": 1212, "relationship": "fixes", "evidence": [{"url": "https://github.com/tisfeng/Easydict/pull/1212", "summary": "Fixes #1201"}]}], "resolution": "resolved", "language": "en", "outcome": "fixed", "negative_evidence": [], "reason": "r"}],
+            }
+            cand_p.write_text(json.dumps(cand_d), encoding="utf-8")
+            dec_p.write_text(json.dumps(dec_d), encoding="utf-8")
+            state_p.write_text(json.dumps({"schema_version": 3, "repository": "tisfeng/Easydict", "version": "2.51.0", "source_sha256": cand_d["source_sha256"], "decision_sha256": release_issues.stable_hash(dec_d), "issues": {"1201": {"closed": True, "commented": True, "comment_id": 7}}, "prs": {}}), encoding="utf-8")
+            reopen_args = argparse.Namespace(repo="tisfeng/Easydict", version="2.51.0", channel="beta", candidates=cand_p, decisions=dec_p, plan=plan_p, summary=sum_p, state=state_p, release_json=None, execute=True, published_evidence=None, notes_sync_state=None, appcast_file=None, promotion_transition=None, trusted_author=[], git_dir=None, release_ref=None)
+            closed_calls: list[list[str]] = []
+            with patch.dict(os.environ, {"RELEASE_SOURCE_ROOT": str(rdir)}), patch.object(release_issues, "resolve_authenticated_actor", return_value="tisfeng"), patch.object(release_issues, "load_published_release", return_value={"database_id": 42, "tag_name": "2.51.0", "url": "https://github.com/tisfeng/Easydict/releases/tag/2.51.0", "name": "2.51.0", "channel": "beta", "body_sha256": "deadbeef" * 8}), patch.object(release_issues, "fetch_issue", return_value=reopen_issue), patch.object(release_issues, "run_command", side_effect=lambda c: closed_calls.append(c)):
+                release_issues.apply_command(reopen_args)
+            self.assertEqual(closed_calls, [])
+            self.assertEqual(json.loads(plan_p.read_text(encoding="utf-8"))["items"][0]["result"]["close"], "reopened_after_release_close")
+
+        cand = {"schema_version": 3, "repository": "tisfeng/Easydict", "version": "2.51.0", "provenance": {"release_id": 42, "initial_channel": "beta", "body_sha256": "deadbeef"}}
+        live_stable = {"database_id": 42, "tag_name": "2.51.0", "channel": "stable", "body_sha256": "deadbeef"}
+        ns_sp = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            beta_ac = tpath / "beta.xml"
+            beta_ac.write_text(f'<?xml version="1.0"?><rss xmlns:sparkle="{ns_sp}" version="2.0"><channel><item><sparkle:shortVersionString>2.51.0</sparkle:shortVersionString><sparkle:channel>beta</sparkle:channel></item></channel></rss>', encoding="utf-8")
+            with self.assertRaisesRegex(release_issues.ReleaseIssueError, "without verified promotion evidence"):
+                release_issues.verify_release_provenance("tisfeng/Easydict", "2.51.0", cand, live_stable, appcast_file=beta_ac, state_root=tpath)
+
+        with patch.object(release_issues, "fetch_issue_events", return_value=[{"id": 10, "event": "closed", "created_at": "2026-12-05T10:00:00Z"}, {"id": 20, "event": "reopened", "created_at": "2026-12-05T10:01:00Z"}]):
+            self.assertFalse(release_issues.was_closed_after_request_and_reopened("tisfeng/Easydict", 1, "2026-12-05T10:02:00Z", before_event_id=25))
+            with self.assertRaisesRegex(release_issues.ReleaseIssueError, "ambiguous same-second"):
+                release_issues.was_closed_after_request_and_reopened("tisfeng/Easydict", 1, "2026-12-05T10:00:00Z", before_event_id=None)
+
+        marker = release_issues.marker_for("8.3.0", "issue", 1)
+        with self.assertRaisesRegex(release_issues.ReleaseIssueError, "missing or untrusted"):
+            release_issues._verify_recorded_marker_comment(target="issue", target_number=1, comments=[{"id": 555, "body": marker, "author": "stranger"}], version="8.3.0", trusted={"tisfeng"}, recorded_cid=999)
 
 
 if __name__ == "__main__":

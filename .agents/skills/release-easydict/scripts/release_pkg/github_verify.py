@@ -376,7 +376,8 @@ def step_publish_github_release(ctx: ReleaseContext, *, baseline_verifier: Any =
             if baseline_verifier is not None:
                 baseline_verifier(ctx)
             else:
-                ctx.run([str(ctx.script_dir / "release-publish-git.sh"), "verify-baseline"])
+                from .git_flow import verify_publish_baseline
+                verify_publish_baseline(ctx)
 
             fresh = fetch_release_snapshot(ctx)
             assert fresh is not None
