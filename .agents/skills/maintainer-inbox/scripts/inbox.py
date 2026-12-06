@@ -19,12 +19,13 @@ from zoneinfo import ZoneInfo
 REPO = "tisfeng/Easydict"
 ROOT = Path.home() / "Library/Application Support/Easydict-Maintainer"
 PAGE = "pageInfo{hasNextPage endCursor}"
+COMMENT_FIELDS = "id url author{login __typename} body updatedAt"
 FIELDS = {
     "labels": "name",
-    "comments": "id url author{login __typename} body updatedAt",
+    "comments": COMMENT_FIELDS,
     "files": "path",
     "reviews": "id author{login} body state updatedAt",
-    "reviewThreads": "id isResolved comments(first:50){pageInfo{hasNextPage endCursor} nodes{id updatedAt}}",
+    "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}",
 }
 COMMON = "number title body url state author{login} createdAt updatedAt"
 ISSUE = "stateReason"
@@ -215,7 +216,7 @@ def fetch(kind, number=None):
                 while part["pageInfo"]["hasNextPage"]:
                     after = encode(part["pageInfo"]["endCursor"])
                     request = (f'query{{node(id:{encode(thread["id"])}){{... on PullRequestReviewThread'
-                               f'{{comments(first:50,after:{after}){{{PAGE} nodes{{id updatedAt}}}}}}}}}}')
+                               f'{{comments(first:50,after:{after}){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}}}}}}}')
                     node = graphql(request)["data"].get("node")
                     if not node:
                         raise ApiError(f"Review thread {thread['id']} not accessible", status=404)
@@ -537,6 +538,8 @@ def search(db, term):
         if term and not number:
             fields = [item["title"], item.get("body") or ""]
             fields.extend(c["body"] for c in item["comments"] if not _is_noise_bot_comment(c))
+            fields.extend(c.get("body", "") for thread in item.get("reviewThreads", [])
+                          for c in thread["comments"] if not _is_noise_bot_comment(c))
             if not any(term in field.casefold() for field in fields):
                 continue
         rows.append(dict(number=num, kind=item["kind"], state=item["state"], title=item["title"],
@@ -551,29 +554,54 @@ def mail_window(db):
     return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{after}')
 
 
-def sync_mail(db, messages, through):
-    """Consume a complete Gmail search. Only creation subjects select GitHub numbers."""
-    if not isinstance(messages, list) or not 0 < through <= int(time.time()):
-        raise ValueError("Expected a message array and a valid mail-window timestamp")
-    kinds = {}
+def mail_events(db, messages):
+    """Keep only the item and an opaque delivery key, never the email content."""
+    pending = get(db, "mailPending", {})
     for message in messages:
         sender = message["from_"].strip()
         if not re.search(r"(?:^|[\s<])notifications@github\.com>?$", sender, re.I):
             continue
-        match = re.fullmatch(rf"\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)",
+        if re.search(r"\bgithub-actions(?:\[bot\])?(?=[\s\"<])", sender, re.I):
+            continue
+        match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)",
                              message["subject"].strip(), re.I | re.S)
         if not match:
             continue
-        number = int(match[2])
-        if not get(db, f"mailCreated{number}"):
-            kinds[number] = "issue" if match[1].lower() == "issue" else "pullRequest"
+        number = int(match[3])
+        message_id = message.get("id")
+        if message_id:
+            key = "mailSeen" + digest(message_id)
+        elif match[1]:
+            # Legacy creation-only imports lack a delivery ID.
+            continue
+        else:
+            key = f"mailCreated{number}"
+        if not get(db, key):
+            pending[key] = [number, "issue" if match[2].lower() == "issue" else "pullRequest"]
+    put(db, "mailPending", pending)
+    return dict(pending=len(pending))
+
+
+def drain_mail(db):
+    pending = get(db, "mailPending", {})
+    kinds = dict(pending.values())
     gone = []
     if kinds:
         gone = sync_numbers(db, kinds, kinds=kinds)["gone"]
-        for number in kinds:
-            put(db, f"mailCreated{number}", True)
+        for key in pending:
+            put(db, key, True)
+        delete_key(db, "mailPending")
+    return dict(refreshed=sorted(kinds.keys() - set(gone)), gone=gone)
+
+
+def sync_mail(db, messages, through):
+    """Import a complete manual Gmail search and advance its checkpoint atomically."""
+    if not isinstance(messages, list) or not 0 < through <= int(time.time()):
+        raise ValueError("Expected a message array and a valid mail-window timestamp")
+    mail_events(db, messages)
+    result = drain_mail(db)
     put(db, "mailThrough", max(through, get(db, "mailThrough", 0)))
-    return dict(refreshed=sorted(kinds.keys() - set(gone)), gone=gone, through=get(db, "mailThrough"))
+    return dict(result, through=get(db, "mailThrough"))
 
 
 def summary(db, number):
@@ -1106,6 +1134,12 @@ def run(db, args):
         return search(db, args.term)
     if command == "mail-window":
         return mail_window(db)
+    if command == "mail-event":
+        if not args.message_id.strip():
+            raise ValueError("Missing Mail message ID")
+        return mail_events(db, [dict(id=args.message_id, from_=args.sender, subject=args.subject)])
+    if command == "mail-drain":
+        return drain_mail(db)
     if command == "mail-sync":
         return sync_mail(db, json.load(sys.stdin), args.through)
     if command == "sync":
@@ -1166,7 +1200,11 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("search", help="Search local snapshots").add_argument("term", nargs="?", default="")
     commands.add_parser("mail-window", help="Get the Gmail search and checkpoint")
-    commands.add_parser("mail-sync", help="Consume Gmail creation notifications").add_argument(
+    event = commands.add_parser("mail-event", help="Queue a single Mail notification")
+    for field in ("message_id", "sender", "subject"):
+        event.add_argument(field)
+    commands.add_parser("mail-drain", help="Refresh queued numbers and acknowledge deliveries")
+    commands.add_parser("mail-sync", help="Import a complete manual Gmail search").add_argument(
         "--through", type=int, required=True)
     for name in ("chat", "group", "decide", "evidence", "preview"):
         commands.add_parser(name)

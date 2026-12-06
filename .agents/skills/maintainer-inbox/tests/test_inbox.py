@@ -89,6 +89,23 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             self.assertEqual(fetch.call_count, 2)
         self.assertEqual(inbox.get(self.db, 2)["kind"], "pullRequest")
 
+    def test_mail_replies_deduplicate_by_delivery_and_survive_failed_drain(self):
+        issue = dict(id="a", from_="alice <notifications@github.com>",
+                     subject="Re: [tisfeng/Easydict] test (Issue #1)")
+        pr = dict(issue, id="b", subject="Re: [tisfeng/Easydict] review (PR #2)")
+        bot = dict(issue, id="bot", from_='"github-actions[bot]" <notifications@github.com>')
+        inbox.put(self.db, "mailCreated1", True)
+        with self.db:
+            self.assertEqual(inbox.mail_events(self.db, [issue, pr, bot, issue])["pending"], 2)
+        with patch.object(inbox, "fetch", side_effect=inbox.ApiError("offline")):
+            with self.assertRaises(inbox.ApiError), self.db:
+                inbox.drain_mail(self.db)
+        with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([dict(make_item(n), kind=k)])):
+            self.assertEqual(inbox.drain_mail(self.db)["refreshed"], [1, 2])
+            self.assertEqual(inbox.mail_events(self.db, [issue, pr, bot])["pending"], 0)
+            inbox.mail_events(self.db, [dict(issue, id="c")])
+            self.assertEqual(inbox.drain_mail(self.db)["refreshed"], [1])
+
     def seed(self, *items):
         opened = []
         for item in items:
