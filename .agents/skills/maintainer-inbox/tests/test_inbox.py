@@ -125,6 +125,72 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertEqual(updates[-1]["previous_state"], "OPEN")
         self.assertEqual(updates[-1]["merge_commit"], "abc")
 
+    def test_close_requires_confirmed_unchanged_explanation_and_reuses_it(self):
+        item = make_item(1)
+        self.seed(item)
+
+        def preview(op, **fields):
+            entry = dict(number=1, version=inbox.fingerprint(item, True), op=op, **fields)
+            return inbox.preview(self.db, [entry])[0]["action"]["token"]
+
+        reply = dict(value="2.23.0 已支持回译。", closure=dict(state_reason="completed", release="2.23.0"))
+        with self.assertRaises(ValueError):
+            preview("comment", **dict(reply, value="已完成"))
+        with self.assertRaises(ValueError):
+            preview("close")
+        token = preview("comment", **reply)
+        with patch.object(inbox, "fetch", side_effect=lambda *args: iter([item])), patch.object(inbox, "api") as api:
+            api.side_effect = inbox.ApiError("timeout")
+            with self.assertRaises(inbox.ApiError):
+                inbox.apply_one(self.db, token)
+            with self.assertRaises(ValueError):
+                preview("close", comment_token=token)
+            item["comments"].append(dict(author={"login": "tisfeng"}, url="receipt",
+                                         body=api.call_args.args[1]["body"]))
+            self.seed(item)
+            self.assertEqual(preview("comment", **reply), token)
+            self.assertEqual(inbox.apply_one(self.db, token)["resolution"], "recovered")
+            close = preview("close", comment_token=token)
+            api.side_effect = inbox.ApiError("rejected", status=422)
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, close)
+            self.assertEqual(preview("comment", **reply), token)
+            retry = preview("close", comment_token=token)
+            self.assertNotEqual(close, retry)
+            original = item["comments"][0]["body"]
+            item["comments"][0]["body"] = "已编辑"
+            self.seed(item)
+            with self.assertRaises(ValueError):
+                preview("close", comment_token=token)
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, retry)
+            item["comments"][0]["body"] = original
+            api.side_effect = None
+            inbox.apply_one(self.db, retry)
+            self.assertEqual([call.args[0].endswith("/comments") for call in api.call_args_list],
+                             [True, False, False])
+
+    def test_duplicate_reuses_existing_comment_and_binds_native_target(self):
+        body = "也是重启后图标消失的问题，统一在 #2 跟进。"
+        item = make_item(1, comments=[dict(author={"login": "tisfeng"}, body=body, url="receipt")])
+        self.seed(item)
+        entry = dict(number=1, version=inbox.fingerprint(item, True))
+        comment = dict(entry, op="comment", value=body, closure=dict(state_reason="duplicate", duplicate_of=2))
+        with self.assertRaises(ValueError):
+            inbox.preview(self.db, [dict(comment, value="统一在 #20 跟进。")])
+        token = inbox.preview(self.db, [comment])[0]["action"]["token"]
+        with patch.object(inbox, "fetch", side_effect=lambda *args: iter([item])), patch.object(inbox, "api") as api:
+            self.assertEqual(inbox.apply_one(self.db, token)["status"], "already_satisfied")
+            api.assert_not_called()
+            close = dict(entry, op="close", comment_token=token)
+            with self.assertRaises(ValueError):
+                inbox.preview(self.db, [dict(close, duplicate_of=3)])
+            action = inbox.preview(self.db, [close])[0]["action"]
+            api.return_value = dict(state="open", id=123)
+            inbox.apply_one(self.db, action["token"])
+            self.assertEqual(api.call_args.args[1],
+                             dict(state="closed", state_reason="duplicate", duplicate_issue_id=123))
+
     def seed(self, *items):
         opened = []
         for item in items:

@@ -32,7 +32,7 @@ COMMON = "number title body url state author{login} createdAt updatedAt"
 ISSUE = "stateReason"
 PR = """headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid}
 commits(last:1){nodes{commit{statusCheckRollup{state}}}}"""
-ISSUE_CLOSE_REASONS = ("completed", "not_planned")
+ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
 FILTER_STATES = ("active", "inflight", "unassigned") + DECISION_STATES
 DEFINITE_HTTP_REJECTIONS = (400, 401, 403, 404, 410, 422)
@@ -816,6 +816,41 @@ def _non_bot_comments_digest(item):
     return digest([c for c in item.get("comments", []) if not _is_noise_bot_comment(c)])
 
 
+def closure_details(number, value, details):
+    if not isinstance(details, dict) or details.get("state_reason") not in ISSUE_CLOSE_REASONS:
+        raise ValueError("Expected an Issue closure reason")
+    reason = details["state_reason"]
+    closure = dict(state_reason=reason)
+    if reason == "completed":
+        release = details.get("release")
+        if not isinstance(release, str) or not re.fullmatch(r"v?\d+\.\d+\.\d+(?:[-+][\w.-]+)?", release):
+            raise ValueError("Expected the release that resolved the Issue")
+        if not re.search(r"(?<![\d.])" + re.escape(release) + r"(?![\d.])", value):
+            raise ValueError("Mention the resolving release in the reply")
+        closure["release"] = release
+    if reason == "duplicate":
+        target = _parse_positive_number(details.get("duplicate_of"))
+        if target == number or target not in _extract_refs(value):
+            raise ValueError("Link the primary Issue in the reply")
+        if not REF_PATTERN.sub("", value).strip(" \n。.,，"):
+            raise ValueError("Explain why the Issue duplicates the primary Issue")
+        closure["duplicate_of"] = target
+    return closure
+
+
+def verified_closure(db, item, token):
+    reply = get(db, token) if token else None
+    if not reply or reply.get("status") not in ("done", "already_satisfied") or not reply.get("receipt"):
+        raise ValueError("A confirmed explanation comment_token is required before closing")
+    action = reply["action"]
+    if action["op"] != "comment" or action["number"] != item["number"]:
+        raise ValueError("Explanation belongs to a different action or Issue")
+    closure = closure_details(item["number"], action["value"], action.get("closure"))
+    if observed(item, action)["receipt"] != reply["receipt"]:
+        raise ValueError("Explanation missing or edited. Refresh and verify the original comment.")
+    return closure
+
+
 def preview(db, entries):
     _validate_entries(entries)
     actions = []
@@ -836,12 +871,28 @@ def preview(db, entries):
             if operation == "label":
                 value = _resolve_label_name(value)
             action["value"] = value
+            if operation == "comment" and "closure" in entry:
+                if item["kind"] != "issue":
+                    raise ValueError("Expected an Issue for a closure explanation")
+                action["closure"] = closure_details(number, value, entry["closure"])
+                # A refresh changes the snapshot token but not the explanation already sent.
+                for previous in reversed(get(db, f"actions{number}", [])):
+                    record = get(db, previous)
+                    if (record["action"].get("closure") == action["closure"]
+                            and record["status"] in ("uncertain", "done", "already_satisfied")):
+                        if record["action"]["value"] != value:
+                            raise ValueError(f"Review the existing explanation {previous} before changing it")
+                        action = record["action"]
+                        break
+                if "token" in action:
+                    actions.append(get(db, action["token"]))
+                    continue
         elif operation == "close":
             if item["kind"] == "issue":
-                state_reason = entry.get("state_reason", "completed")
-                if state_reason not in ISSUE_CLOSE_REASONS:
-                    raise ValueError(f"Unsupported issue state_reason: {state_reason} (expected completed or not_planned)")
-                action["state_reason"] = state_reason
+                closure = verified_closure(db, item, entry.get("comment_token"))
+                if any(k in entry and entry[k] != closure.get(k) for k in ("state_reason", "release", "duplicate_of")):
+                    raise ValueError("Closure differs from the confirmed explanation")
+                action.update(closure, comment_token=entry["comment_token"])
             elif entry.get("state_reason") is not None:
                 raise ValueError("state_reason is only supported for issues")
         else:
@@ -891,7 +942,13 @@ def observed(item, action):
     if op == "comment":
         marker = f"<!-- maintainer-inbox:{action['token']} -->"
         for c in item.get("comments", []):
-            if marker in (c.get("body") or "") and (c.get("author") or {}).get("login") == "tisfeng":
+            body = (c.get("body") or "").replace("\r\n", "\n").strip()
+            if "closure" in action:
+                visible = re.sub(r"\s*<!-- maintainer-inbox:[0-9a-f]{64} -->$", "", body)
+                matches = visible == action["value"].replace("\r\n", "\n")
+            else:
+                matches = marker in body
+            if matches and (c.get("author") or {}).get("login") == "tisfeng":
                 return {"matched": True, "receipt": c.get("url"), "merged": False}
         return {"matched": False, "receipt": None, "merged": False}
     if op == "label":
@@ -904,6 +961,10 @@ def observed(item, action):
         expected_reason = action.get("state_reason")
         if expected_reason:
             actual_reason = (item.get("stateReason") or "").lower()
+            if actual_reason == expected_reason == "duplicate":
+                target = query(f"issue(number:{item['number']}){{duplicateOf{{url}}}}")["issue"]["duplicateOf"]
+                if not target or target["url"] != f"https://github.com/{REPO}/issues/{action['duplicate_of']}":
+                    raise ValueError("GitHub duplicate target differs from the approved Issue")
             return {"matched": actual_reason == expected_reason, "receipt": None, "merged": False}
         return {"matched": True, "receipt": None, "merged": False}
     state = item.get("state")
@@ -985,6 +1046,16 @@ def apply_one(db, token):
         operation = action["op"]
         if operation == "label":
             _resolve_label_name(action["value"])
+        if operation == "close" and kind == "issue":
+            closure = verified_closure(db, item, action.get("comment_token"))
+            if any(action.get(k) != value for k, value in closure.items()):
+                raise ValueError("Closure differs from the confirmed explanation")
+            payload = {"state": "closed", "state_reason": closure["state_reason"]}
+            if closure["state_reason"] == "duplicate":
+                primary = api(f"repos/{REPO}/issues/{closure['duplicate_of']}")
+                if primary["state"] != "open" or "pull_request" in primary:
+                    raise ValueError("Expected an open primary Issue")
+                payload["duplicate_issue_id"] = primary["id"]
         record["status"] = "uncertain"
         put(db, token, record)
         put(db, key, token)
@@ -1000,9 +1071,6 @@ def apply_one(db, token):
                     path = f"repos/{REPO}/pulls/{number}"
                     api(path, {"state": "closed"}, "PATCH")
                 else:
-                    payload = {"state": "closed"}
-                    if action.get("state_reason"):
-                        payload["state_reason"] = action["state_reason"]
                     api(path, payload, "PATCH")
         except ApiError as err:
             if _is_definite_rejection(err):
