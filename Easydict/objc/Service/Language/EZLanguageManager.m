@@ -211,7 +211,10 @@ static EZLanguageManager *_instance;
     EZLanguage firstLanguage = [self userFirstLanguage];
     EZLanguage secondLanguage = [self userSecondLanguage];
     EZLanguage targetLanguage = firstLanguage;
-    if ([sourceLanguage isEqualToString:firstLanguage]) {
+    if ([sourceLanguage isEqualToString:firstLanguage] ||
+        [self isChineseVariantOfFirstLanguage:sourceLanguage
+                                firstLanguage:firstLanguage
+                               secondLanguage:secondLanguage]) {
         targetLanguage = secondLanguage;
     }
     
@@ -220,6 +223,23 @@ static EZLanguageManager *_instance;
     }
     
     return targetLanguage;
+}
+
+/// Whether sourceLanguage should be treated as the first language because both are Simplified or Traditional Chinese.
+/// Only applies when the user enables the setting and the second language is not a Chinese variant.
+- (BOOL)isChineseVariantOfFirstLanguage:(EZLanguage)sourceLanguage
+                          firstLanguage:(EZLanguage)firstLanguage
+                         secondLanguage:(EZLanguage)secondLanguage {
+    if (!MyConfiguration.shared.treatChineseVariantsAsSameLanguage) {
+        return NO;
+    }
+    return [self isSimplifiedOrTraditionalChinese:sourceLanguage] &&
+           [self isSimplifiedOrTraditionalChinese:firstLanguage] &&
+           ![self isSimplifiedOrTraditionalChinese:secondLanguage];
+}
+
+- (BOOL)isSimplifiedOrTraditionalChinese:(EZLanguage)language {
+    return [self isSimplifiedChinese:language] || [self isTraditionalChinese:language];
 }
 
 /// If sourceLanguage is English, return Chinese, else return English.
