@@ -492,19 +492,14 @@ def step_archive_application(ctx: ReleaseContext) -> None:
             arc_id = f"arc-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}"
             ctx.cas_metrics_path.unlink(missing_ok=True)
             cmd = [
-                "asc", "xcode", "archive",
-                "--workspace", str(ctx.build_worktree / "Easydict.xcworkspace"),
-                "--scheme", "Easydict", "--configuration", "Release",
-                "--archive-path", str(ctx.archive_path), "--overwrite",
+                "asc", "xcode", "archive", "--workspace", str(ctx.build_worktree / "Easydict.xcworkspace"),
+                "--scheme", "Easydict", "--configuration", "Release", "--archive-path", str(ctx.archive_path), "--overwrite",
                 "--xcodebuild-flag=-destination", "--xcodebuild-flag=generic/platform=macOS",
                 "--xcodebuild-flag=-derivedDataPath", f"--xcodebuild-flag={derived_data}",
                 *[f"--xcodebuild-flag={f}" for f in flags],
             ]
             if ctx.enable_cas == "1":
-                cmd += [
-                    f"--xcodebuild-flag=COMPILATION_CACHE_CAS_PATH={ctx.build_cache_dir / 'CompilationCache.noindex'}",
-                    "--xcodebuild-flag=COMPILATION_CACHE_LIMIT_SIZE=16G",
-                ]
+                cmd += [f"--xcodebuild-flag=COMPILATION_CACHE_CAS_PATH={ctx.build_cache_dir / 'CompilationCache.noindex'}", "--xcodebuild-flag=COMPILATION_CACHE_LIMIT_SIZE=16G"]
             cmd += ["--output", "table"]
             mode = "forced-clean" if ctx.force_clean == "1" else "incremental"
             if ctx.force_clean == "1":
@@ -512,20 +507,17 @@ def step_archive_application(ctx: ReleaseContext) -> None:
 
             def write_build_env(m: str) -> None:
                 atomic_write_env(ctx.build_metadata_path, {
-                    "RELEASE_BUILD_VERSION": ctx.version, "RELEASE_BUILD_VERSION_COMMIT": vc,
-                    "RELEASE_BUILD_FINGERPRINT": fp, "RELEASE_BUILD_WORKTREE": str(ctx.build_worktree),
-                    "RELEASE_BUILD_DERIVED_DATA": str(derived_data), "RELEASE_BUILD_MODE": m,
-                    "RELEASE_BUILD_ARCHIVE_ID": arc_id,
+                    "RELEASE_BUILD_VERSION": ctx.version, "RELEASE_BUILD_VERSION_COMMIT": vc, "RELEASE_BUILD_FINGERPRINT": fp,
+                    "RELEASE_BUILD_WORKTREE": str(ctx.build_worktree), "RELEASE_BUILD_DERIVED_DATA": str(derived_data),
+                    "RELEASE_BUILD_MODE": m, "RELEASE_BUILD_ARCHIVE_ID": arc_id,
                 })
 
             def record_cas(m: str, rc: int, lp: Path, pruned_cnt: int) -> None:
-                att_id = read_attempt_id(ctx.release_root, ctx.version)
                 atomic_write_json(ctx.cas_metrics_path, {
-                    "schema_version": 1, "version": ctx.version, "attempt_id": att_id,
-                    "archive_invocation_id": arc_id, "version_commit": vc, "build_fingerprint": fp,
-                    "archive_mode": m, "archive_exit_status": rc, "log_path": str(lp),
-                    "derived_data_keep_count": keep_count, "derived_data_pruned_count": pruned_cnt,
-                    "recorded_at": now_iso8601(),
+                    "schema_version": 1, "version": ctx.version, "attempt_id": read_attempt_id(ctx.release_root, ctx.version),
+                    "archive_invocation_id": arc_id, "version_commit": vc, "build_fingerprint": fp, "archive_mode": m,
+                    "archive_exit_status": rc, "log_path": str(lp), "derived_data_keep_count": keep_count,
+                    "derived_data_pruned_count": pruned_cnt, "recorded_at": now_iso8601(),
                     **parse_cas_metrics(lp, cas_enabled=(ctx.enable_cas == "1")),
                 })
 
@@ -596,14 +588,10 @@ def step_export_application(ctx: ReleaseContext) -> None:
         ctx.require_dir(ctx.archive_path)
         ctx.safe_reset_dir(ctx.export_dir)
         ctx.log("exporting Developer ID application")
-        ctx.capture("export-archive", [
-            "xcodebuild", "-exportArchive", "-archivePath", str(ctx.archive_path),
-            "-exportPath", str(ctx.export_dir), "-exportOptionsPlist", str(ctx.export_options_path),
-        ])
+        ctx.capture("export-archive", ["xcodebuild", "-exportArchive", "-archivePath", str(ctx.archive_path), "-exportPath", str(ctx.export_dir), "-exportOptionsPlist", str(ctx.export_options_path)])
         ctx.require_dir(ctx.app_path)
         plist = plistlib.loads((ctx.app_path / "Contents/Info.plist").read_bytes())
-        exp_ver = str(plist.get("CFBundleShortVersionString", ""))
-        exp_build = str(plist.get("CFBundleVersion", ""))
+        exp_ver, exp_build = str(plist.get("CFBundleShortVersionString", "")), str(plist.get("CFBundleVersion", ""))
         if exp_ver != ctx.version:
             raise ReleaseError(f"exported app has version {exp_ver}")
         if exp_build != meta["RELEASE_SAVED_BUILD"]:

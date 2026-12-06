@@ -14,7 +14,7 @@ import subprocess
 import time
 from typing import Any, Iterator
 
-from .core import ReleaseError, atomic_write_json, now_iso8601
+from .core import ReleaseContext, ReleaseError, atomic_write_json, now_iso8601
 
 
 ENV_TOKEN = "EASYDICT_VERSION_LOCK_TOKEN"
@@ -46,19 +46,17 @@ def resolve_lock_root(source_root: Path | None = None, env_map: dict[str, str] |
             raise ReleaseLockError(f"refusing symlinked lock root: {candidate}")
         return candidate
     base = (source_root or Path.cwd()).resolve()
-    probe = subprocess.run(
-        ["git", "-C", str(base), "rev-parse", "--git-common-dir"],
-        capture_output=True, text=True, check=False,
-    )
-    common_root = base
-    if probe.returncode == 0 and probe.stdout.strip():
-        common_path = Path(probe.stdout.strip())
-        common_path = (base / common_path).resolve() if not common_path.is_absolute() else common_path.resolve()
-        if common_path.name == ".git":
-            common_root = common_path.parent
-    tmp_dir = common_root / ".tmp"
-    release_dir = tmp_dir / "release"
-    locks_dir = release_dir / "locks"
+    dirs = ReleaseContext._resolve_git_dirs(base)
+    common_root = dirs[1].parent if (dirs is not None and dirs[1].name == ".git") else None
+    if common_root is None:
+        probe = subprocess.run(["git", "-C", str(base), "rev-parse", "--git-common-dir"], capture_output=True, text=True, check=False)
+        common_root = base
+        if probe.returncode == 0 and probe.stdout.strip():
+            cp = Path(probe.stdout.strip())
+            cp = (base / cp).resolve() if not cp.is_absolute() else cp.resolve()
+            if cp.name == ".git":
+                common_root = cp.parent
+    tmp_dir, release_dir, locks_dir = common_root / ".tmp", common_root / ".tmp/release", common_root / ".tmp/release/locks"
     reject_symlinks([common_root, tmp_dir, release_dir, locks_dir])
     return locks_dir
 
@@ -71,10 +69,9 @@ def sanitize_lock_name(name: str) -> str:
 
 def lock_files(lock_root: Path, name: str) -> tuple[Path, Path]:
     safe = sanitize_lock_name(name)
-    lock_path = lock_root / f"{safe}.lock"
-    owner_path = lock_root / f"{safe}.owner.json"
-    reject_symlinks([lock_root, lock_path, owner_path])
-    return lock_path, owner_path
+    lp, op = lock_root / f"{safe}.lock", lock_root / f"{safe}.owner.json"
+    reject_symlinks([lock_root, lp, op])
+    return lp, op
 
 
 def read_owner_json(owner_path: Path) -> dict[str, Any] | None:
@@ -158,13 +155,7 @@ def _flock_ex_or_fail(fd: int, lock_path: Path, owner_path: Path, prefix: str) -
 
 
 def _write_owner(owner_path: Path, version: str, action: str, token: str, *, started_at: str | None = None) -> None:
-    atomic_write_json(owner_path, {
-        "version": version,
-        "action": action,
-        "pid": os.getpid(),
-        "token": token,
-        "started_at": started_at or now_iso8601(),
-    })
+    atomic_write_json(owner_path, {"version": version, "action": action, "pid": os.getpid(), "token": token, "started_at": started_at or now_iso8601()})
 
 
 def acquire_global_publish_lock(lock_root: Path, version: str, action: str) -> tuple[int, Path, Path, str]:

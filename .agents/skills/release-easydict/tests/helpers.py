@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import base64
 from functools import lru_cache
 import hashlib
@@ -49,13 +50,22 @@ def find_openssl() -> str:
 @lru_cache(maxsize=1)
 def cached_ed25519_keypair() -> tuple[Path, str]:
     """Generate one Ed25519 keypair per test process to avoid repeated openssl genpkey spawns."""
+    ext = os.environ.get("EASYDICT_TEST_KEYPAIR_DIR", "").strip()
+    if ext:
+        ep = Path(ext)
+        priv, pub_txt = ep / "ed25519-priv.pem", ep / "ed25519-pub.b64"
+        if priv.is_file() and pub_txt.is_file():
+            return priv, pub_txt.read_text(encoding="ascii").strip()
     tmp = Path(tempfile.mkdtemp(prefix="easydict-test-ed25519-"))
+    atexit.register(lambda: shutil.rmtree(tmp, ignore_errors=True))
     priv = tmp / "ed25519-priv.pem"
     pub = tmp / "ed25519-pub.der"
     openssl = find_openssl()
     run_cmd([openssl, "genpkey", "-algorithm", "ED25519", "-out", str(priv)])
     run_cmd([openssl, "pkey", "-in", str(priv), "-pubout", "-outform", "DER", "-out", str(pub)])
-    return priv, base64.b64encode(pub.read_bytes()[-32:]).decode("ascii")
+    pub_b64 = base64.b64encode(pub.read_bytes()[-32:]).decode("ascii")
+    (tmp / "ed25519-pub.b64").write_text(pub_b64, encoding="ascii")
+    return priv, pub_b64
 
 
 def build_signed_zip(
@@ -139,32 +149,64 @@ def configure_git_repo(repo: Path) -> None:
     run_cmd(["git", "config", "commit.gpgsign", "false"], cwd=repo)
 
 
+_TEMPLATE_CACHE: dict[str, tuple[Path, Path, str]] = {}
+
+
+def _rewrite_origin_url(repo: Path, remote: Path) -> None:
+    cfg_path = repo / ".git/config"
+    lines = cfg_path.read_text(encoding="utf-8").splitlines(keepends=True)
+    in_origin = False
+    out: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_origin = stripped == '[remote "origin"]'
+        elif in_origin and stripped.startswith("url ="):
+            line = f"\turl = {remote}\n"
+        out.append(line)
+    cfg_path.write_text("".join(out), encoding="utf-8")
+
+
 def create_template_repo(base_dir: Path, *, repo_slug: str = "tisfeng/Easydict") -> tuple[Path, Path, str]:
-    _, pub_b64 = cached_ed25519_keypair()
-    remote = base_dir / "origin.git"
-    repo = base_dir / "repository"
-    run_cmd(["git", "init", "--bare", str(remote)])
-    run_cmd(["git", "init", "-b", "dev", str(repo)])
-    configure_git_repo(repo)
-    (repo / ".gitignore").write_text(".tmp/\n", encoding="utf-8")
-    (repo / "base.txt").write_text("base\n", encoding="utf-8")
-    info_plist = repo / "Easydict/App/Info.plist"
-    info_plist.parent.mkdir(parents=True)
-    info_plist.write_bytes(plistlib.dumps({
-        "CFBundleShortVersionString": "7.8.8",
-        "CFBundleVersion": "40",
-        "LSMinimumSystemVersion": "13.0",
-        "SUPublicEDKey": pub_b64,
-    }))
-    (repo / "appcast.xml").write_text(
-        appcast_document(appcast_item_xml("7.8.8", "40", "", "10", "prev", repo=repo_slug)),
-        encoding="utf-8",
-    )
-    run_cmd(["git", "add", "."], cwd=repo)
-    run_cmd(["git", "commit", "-m", "base"], cwd=repo)
-    run_cmd(["git", "branch", "main"], cwd=repo)
-    run_cmd(["git", "remote", "add", "origin", str(remote)], cwd=repo)
-    run_cmd(["git", "push", "origin", "dev", "main"], cwd=repo)
+    ext = os.environ.get("EASYDICT_TEST_TEMPLATE_DIR", "").strip()
+    if ext and repo_slug == "tisfeng/Easydict":
+        ep = Path(ext)
+        if (ep / "repository/.git/HEAD").is_file() and (ep / "origin.git/HEAD").is_file() and (ep / "pub.b64").is_file():
+            repo, remote = clone_template_repo(ep / "repository", ep / "origin.git", base_dir)
+            return repo, remote, (ep / "pub.b64").read_text(encoding="ascii").strip()
+    cached = _TEMPLATE_CACHE.get(repo_slug)
+    if cached is None:
+        cache_dir = Path(tempfile.mkdtemp(prefix="easydict-test-tpl-"))
+        atexit.register(lambda d=cache_dir: shutil.rmtree(d, ignore_errors=True))
+        _, pub_b64 = cached_ed25519_keypair()
+        c_remote = cache_dir / "origin.git"
+        c_repo = cache_dir / "repository"
+        run_cmd(["git", "init", "--bare", str(c_remote)])
+        run_cmd(["git", "init", "-b", "dev", str(c_repo)])
+        configure_git_repo(c_repo)
+        (c_repo / ".gitignore").write_text(".tmp/\n", encoding="utf-8")
+        (c_repo / "base.txt").write_text("base\n", encoding="utf-8")
+        info_plist = c_repo / "Easydict/App/Info.plist"
+        info_plist.parent.mkdir(parents=True)
+        info_plist.write_bytes(plistlib.dumps({
+            "CFBundleShortVersionString": "7.8.8",
+            "CFBundleVersion": "40",
+            "LSMinimumSystemVersion": "13.0",
+            "SUPublicEDKey": pub_b64,
+        }))
+        (c_repo / "appcast.xml").write_text(
+            appcast_document(appcast_item_xml("7.8.8", "40", "", "10", "prev", repo=repo_slug)),
+            encoding="utf-8",
+        )
+        run_cmd(["git", "add", "."], cwd=c_repo)
+        run_cmd(["git", "commit", "-m", "base"], cwd=c_repo)
+        run_cmd(["git", "branch", "main"], cwd=c_repo)
+        run_cmd(["git", "remote", "add", "origin", str(c_remote)], cwd=c_repo)
+        run_cmd(["git", "push", "origin", "dev", "main"], cwd=c_repo)
+        cached = (c_repo, c_remote, pub_b64)
+        _TEMPLATE_CACHE[repo_slug] = cached
+    c_repo, c_remote, pub_b64 = cached
+    repo, remote = clone_template_repo(c_repo, c_remote, base_dir)
     return repo, remote, pub_b64
 
 
@@ -173,5 +215,35 @@ def clone_template_repo(template_repo: Path, template_remote: Path, target_dir: 
     repo = target_dir / "repository"
     shutil.copytree(template_remote, remote)
     shutil.copytree(template_repo, repo)
-    run_cmd(["git", "remote", "set-url", "origin", str(remote)], cwd=repo)
+    _rewrite_origin_url(repo, remote)
     return repo, remote
+
+
+def commit_remote_branch(remote: Path, branch: str, files: dict[str, str], message: str) -> str:
+    ref = f"refs/heads/{branch}"
+    parent = run_cmd(["git", "--git-dir", str(remote), "rev-parse", ref]).stdout.strip()
+    with tempfile.TemporaryDirectory() as td:
+        env = {
+            **os.environ,
+            "GIT_INDEX_FILE": str(Path(td) / "index"),
+            "GIT_AUTHOR_NAME": "Release Test",
+            "GIT_AUTHOR_EMAIL": "release@example.com",
+            "GIT_COMMITTER_NAME": "Release Test",
+            "GIT_COMMITTER_EMAIL": "release@example.com",
+        }
+        run_cmd(["git", "--git-dir", str(remote), "read-tree", parent], env=env)
+        lines: list[str] = []
+        for rel, content in files.items():
+            res = subprocess.run(
+                ["git", "--git-dir", str(remote), "hash-object", "-w", "--stdin"],
+                input=content, text=True, capture_output=True, check=True, env=env,
+            )
+            lines.append(f"100644 blob {res.stdout.strip()}\t{rel}\n")
+        subprocess.run(
+            ["git", "--git-dir", str(remote), "update-index", "--index-info"],
+            input="".join(lines), text=True, capture_output=True, check=True, env=env,
+        )
+        tree = run_cmd(["git", "--git-dir", str(remote), "write-tree"], env=env).stdout.strip()
+        commit = run_cmd(["git", "--git-dir", str(remote), "commit-tree", tree, "-p", parent, "-m", message], env=env).stdout.strip()
+        run_cmd(["git", "--git-dir", str(remote), "update-ref", ref, commit, parent], env=env)
+        return commit

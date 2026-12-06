@@ -14,24 +14,11 @@ from typing import Any
 import xml.etree.ElementTree as ET
 
 from .appcast import validate_appcast
-from .core import (
-    ReleaseContext,
-    ReleaseError,
-    atomic_write_env,
-    atomic_write_json,
-    file_sha256,
-    now_iso8601,
-    read_json_object,
-)
+from .core import ReleaseContext, ReleaseError, atomic_write_env, atomic_write_json, file_sha256, now_iso8601, read_json_object
 from .locks import check_active_publication, clear_active_publication, set_active_publication
 
-
 RELEASE_SNAPSHOT_FIELDS = "databaseId,tagName,name,isDraft,isPrerelease,body,assets,url"
-EXPECTED_ASSETS = (
-    ("Easydict.zip", "application/zip"),
-    ("Easydict.dmg", "application/x-apple-diskimage"),
-    ("SHA256SUMS.txt", "text/plain; charset=utf-8"),
-)
+EXPECTED_ASSETS = (("Easydict.zip", "application/zip"), ("Easydict.dmg", "application/x-apple-diskimage"), ("SHA256SUMS.txt", "text/plain; charset=utf-8"))
 
 
 def parse_http_headers(content: str, label: str = "HTTP response") -> tuple[str, dict[str, str]]:
@@ -155,13 +142,11 @@ def validate_snapshot_metadata(payload: dict[str, Any], *, version: str, expecte
 
 
 def _verify_notes_against_snapshot(ctx: ReleaseContext, payload: dict[str, Any]) -> None:
+    from . import notes_sync
     ctx.verify_notes_snapshot()
-    if str(ctx.script_dir) not in sys.path:
-        sys.path.insert(0, str(ctx.script_dir))
-    import release_notes
     try:
-        release_notes.verify_release(ctx.notes_file, ctx.version, payload)
-    except release_notes.ReleaseNotesError as error:
+        notes_sync.verify_release(ctx.notes_file, ctx.version, payload)
+    except notes_sync.ReleaseNotesError as error:
         raise ReleaseError(str(error)) from error
 
 
@@ -201,11 +186,9 @@ def verify_frozen_publish_appcast(ctx: ReleaseContext) -> None:
         tmp_path = Path(tmp.name)
     try:
         validate_appcast(
-            original=tmp_path, appcast=tmp_path, archive=ctx.zip_path,
-            version=meta["RELEASE_SAVED_VERSION"], build=meta["RELEASE_SAVED_BUILD"],
-            channel=meta["RELEASE_SAVED_CHANNEL"], release_notes_url=ctx.notes_url,
-            notes_file=ctx.notes_file, download_url=f"{ctx.download_prefix}Easydict.zip",
-            expected_public_key=exp_pub, script_dir=ctx.script_dir, env=ctx.env,
+            original=tmp_path, appcast=tmp_path, archive=ctx.zip_path, version=meta["RELEASE_SAVED_VERSION"], build=meta["RELEASE_SAVED_BUILD"],
+            channel=meta["RELEASE_SAVED_CHANNEL"], release_notes_url=ctx.notes_url, notes_file=ctx.notes_file,
+            download_url=f"{ctx.download_prefix}Easydict.zip", expected_public_key=exp_pub, script_dir=ctx.script_dir, env=ctx.env,
         )
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -225,10 +208,7 @@ def _record_replacement_draft(ctx: ReleaseContext, draft_id: int | None = None) 
         draft_id = int(raw)
     if str(draft_id) == rm["REPLACEMENT_DRAFT_ID"]:
         raise ReleaseError("GitHub returned the old Draft during replacement")
-    atomic_write_env(ctx.replacement_new_draft_path, {
-        "REPLACEMENT_NEW_DRAFT_VERSION": ctx.version,
-        "REPLACEMENT_NEW_DRAFT_ID": str(draft_id),
-    })
+    atomic_write_env(ctx.replacement_new_draft_path, {"REPLACEMENT_NEW_DRAFT_VERSION": ctx.version, "REPLACEMENT_NEW_DRAFT_ID": str(draft_id)})
     ctx.mark_replacement_complete("new-draft-created")
 
 
@@ -269,8 +249,7 @@ def step_create_github_draft(ctx: ReleaseContext) -> None:
         cmd = [
             "gh", "release", "create", ctx.version, str(ctx.zip_path), str(ctx.dmg_path), str(ctx.checksum_path),
             "--repo", ctx.repository, "--title", ctx.version, "--draft", "--verify-tag",
-            *(["--prerelease"] if ctx.channel == "beta" else []),
-            "--notes-file", str(ctx.notes_file),
+            *(["--prerelease"] if ctx.channel == "beta" else []), "--notes-file", str(ctx.notes_file),
         ]
         ctx.log("creating GitHub draft release")
         ctx.run(cmd)
@@ -502,9 +481,9 @@ def step_snapshot_draft_replacement(ctx: ReleaseContext) -> None:
             if any((el.text or "").strip() == ctx.version for el in root.iter() if _local_name(el.tag) == "shortVersionString"):
                 raise ReleaseError(f"{ctx.version} is already present in the public appcast")
 
-            if ctx.git("show-ref", "--verify", "--quiet", f"refs/tags/{ctx.version}", check=False).returncode != 0:
+            l_oid = ctx.resolve_local_ref(f"refs/tags/{ctx.version}")
+            if l_oid is None:
                 raise ReleaseError(f"local tag {ctx.version} was not found")
-            l_oid = ctx.git("rev-parse", f"refs/tags/{ctx.version}").stdout.strip()
             l_com = ctx.git("rev-parse", f"refs/tags/{ctx.version}^{{commit}}").stdout.strip()
             r_oid, r_peeled = ctx.remote_tag_oids()
             r_com = r_peeled or r_oid
@@ -735,12 +714,12 @@ def verify_published_refs(ctx: ReleaseContext, meta: dict[str, str]) -> None:
         f"+refs/heads/{ctx.main_branch}:refs/remotes/{ctx.remote}/{ctx.main_branch}",
         f"+refs/heads/{ctx.release_branch}:refs/remotes/{ctx.remote}/{ctx.release_branch}",
     )
-    rel_head = ctx.git("rev-parse", "HEAD", repo=ctx.worktree).stdout.strip()
-    local_dev = ctx.git("rev-parse", f"refs/heads/{ctx.dev_branch}").stdout.strip()
-    rem_dev = ctx.git("rev-parse", f"refs/remotes/{ctx.remote}/{ctx.dev_branch}").stdout.strip()
-    main_head = ctx.git("rev-parse", f"refs/remotes/{ctx.remote}/{ctx.main_branch}").stdout.strip()
-    temp_head = ctx.git("rev-parse", f"refs/remotes/{ctx.remote}/{ctx.release_branch}").stdout.strip()
-    l_tag_oid = ctx.git("rev-parse", f"refs/tags/{ctx.version}").stdout.strip()
+    rel_head = ctx.resolve_local_ref_or_raise("HEAD", repo=ctx.worktree)
+    local_dev = ctx.resolve_local_ref_or_raise(f"refs/heads/{ctx.dev_branch}")
+    rem_dev = ctx.resolve_local_ref_or_raise(f"refs/remotes/{ctx.remote}/{ctx.dev_branch}")
+    main_head = ctx.resolve_local_ref_or_raise(f"refs/remotes/{ctx.remote}/{ctx.main_branch}")
+    temp_head = ctx.resolve_local_ref_or_raise(f"refs/remotes/{ctx.remote}/{ctx.release_branch}")
+    l_tag_oid = ctx.resolve_local_ref_or_raise(f"refs/tags/{ctx.version}")
     l_tag_com = ctx.git("rev-list", "-n", "1", ctx.version).stdout.strip()
     r_tag_oid, r_tag_peeled = ctx.remote_tag_oids()
     r_tag_com = r_tag_peeled or r_tag_oid

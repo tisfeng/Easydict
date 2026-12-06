@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import errno
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -38,15 +37,7 @@ HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 POS_INT_RE = re.compile(r"^[1-9][0-9]*$")
 NONNEG_INT_RE = re.compile(r"^[0-9]+$")
-GIT_OP_MARKERS = (
-    "MERGE_HEAD",
-    "REBASE_HEAD",
-    "CHERRY_PICK_HEAD",
-    "REVERT_HEAD",
-    "BISECT_LOG",
-    "rebase-merge",
-    "rebase-apply",
-)
+GIT_OP_MARKERS = ("MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply")
 
 
 class ReleaseError(RuntimeError):
@@ -188,25 +179,33 @@ def serialize_appcast(tree: ET.ElementTree) -> bytes:
 # MARK: - Branch Naming Integration
 
 
-_BRANCH_NAME_MOD: Any = None
+_BRANCH_VER_RE = re.compile(r"^v?[0-9]+(?:\.[0-9]+)+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?$")
+_OPENSSL_RAWIN_CACHE: dict[str, bool] = {}
+
+
+def _is_valid_git_branch_name(name: str) -> bool:
+    if not name or name in ("@", "HEAD") or name.startswith(("-", "/")) or name.endswith(("/", ".")):
+        return False
+    if "//" in name or ".." in name or "@{" in name or "\\" in name:
+        return False
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch in " ~^:?*[" for ch in name):
+        return False
+    return all(
+        seg and not seg.startswith(".") and not seg.endswith((".", ".lock"))
+        for seg in name.split("/")
+    )
 
 
 def release_branch_name(version: str, skill_root: Path = SKILL_ROOT) -> str:
-    global _BRANCH_NAME_MOD
-    if _BRANCH_NAME_MOD is None:
-        bn_path = skill_root.parent / "git-commit/scripts/branch_name.py"
-        if not bn_path.is_file():
-            raise ReleaseError(f"missing git-commit branch_name helper: {bn_path}")
-        spec = importlib.util.spec_from_file_location("easydict_branch_name", bn_path)
-        if spec is None or spec.loader is None:
-            raise ReleaseError(f"failed to load branch_name helper: {bn_path}")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _BRANCH_NAME_MOD = mod
-    try:
-        return str(_BRANCH_NAME_MOD.release_name(version))
-    except ValueError as error:
-        raise ReleaseError(f"Branch naming failed: {error}") from error
+    del skill_root
+    if not _BRANCH_VER_RE.fullmatch(version):
+        raise ReleaseError(
+            "Branch naming failed: Release naming requires a numeric dotted version with an optional lowercase prerelease"
+        )
+    branch = f"release/sync-{version}"
+    if not _is_valid_git_branch_name(branch):
+        raise ReleaseError(f"Branch naming failed: Invalid literal branch name: {branch!r}")
+    return branch
 
 
 # MARK: - Version & Remote URL Helpers
@@ -355,8 +354,12 @@ def resolve_openssl_bin(env: dict[str, str] | None = None) -> str:
         resolved = candidate if Path(candidate).is_file() else (shutil.which(candidate) or "")
         if not resolved:
             continue
-        probe = subprocess.run([resolved, "pkeyutl", "-help"], capture_output=True, text=True, check=False)
-        if "-rawin" in (probe.stdout + probe.stderr):
+        supported = _OPENSSL_RAWIN_CACHE.get(resolved)
+        if supported is None:
+            probe = subprocess.run([resolved, "pkeyutl", "-help"], capture_output=True, text=True, check=False)
+            supported = "-rawin" in (probe.stdout + probe.stderr)
+            _OPENSSL_RAWIN_CACHE[resolved] = supported
+        if supported:
             return resolved
         if override:
             raise ReleaseError(f"OPENSSL_BIN does not support Ed25519 pkeyutl -rawin: {override}")
@@ -409,28 +412,15 @@ class ReleaseContext:
         if not POS_INT_RE.fullmatch(timeout_raw):
             raise ReleaseError("PUBLIC_VERIFY_TIMEOUT must be a positive integer")
         return cls(
-            source_root=src,
-            version=e.get("VERSION") or e.get("RELEASE_VERSION") or "",
-            channel=e.get("CHANNEL", "beta"),
-            build_override=e.get("BUILD_NUMBER", ""),
-            draft_mode=e.get("DRAFT_MODE", "normal"),
-            force_clean=e.get("FORCE_CLEAN", "0"),
-            enable_cas=e.get("EASYDICT_RELEASE_ENABLE_CAS", "1"),
-            derived_data_keep_count=e.get("EASYDICT_RELEASE_DERIVED_DATA_KEEP_COUNT", "3"),
-            remote=e.get("RELEASE_REMOTE", "origin"),
-            repository=e.get("RELEASE_REPOSITORY", DEFAULT_REPOSITORY),
-            dev_branch=e.get("RELEASE_DEV_BRANCH", "dev"),
-            main_branch=e.get("RELEASE_MAIN_BRANCH", "main"),
-            team_id=e.get("RELEASE_TEAM_ID", DEFAULT_TEAM_ID),
-            sign_identity=e.get("RELEASE_SIGN_IDENTITY", DEFAULT_SIGN_IDENTITY),
-            run_mode=e.get("RELEASE_RUN_MODE", "new"),
-            step=e.get("RELEASE_STEP", "release"),
-            public_verify_attempts=int(attempts_raw),
-            public_verify_interval=int(interval_raw),
-            public_verify_timeout=int(timeout_raw),
-            sparkle_public_key_override=e.get("RELEASE_SPARKLE_PUBLIC_KEY", ""),
-            runner=runner,
-            env=e,
+            source_root=src, version=e.get("VERSION") or e.get("RELEASE_VERSION") or "", channel=e.get("CHANNEL", "beta"),
+            build_override=e.get("BUILD_NUMBER", ""), draft_mode=e.get("DRAFT_MODE", "normal"), force_clean=e.get("FORCE_CLEAN", "0"),
+            enable_cas=e.get("EASYDICT_RELEASE_ENABLE_CAS", "1"), derived_data_keep_count=e.get("EASYDICT_RELEASE_DERIVED_DATA_KEEP_COUNT", "3"),
+            remote=e.get("RELEASE_REMOTE", "origin"), repository=e.get("RELEASE_REPOSITORY", DEFAULT_REPOSITORY),
+            dev_branch=e.get("RELEASE_DEV_BRANCH", "dev"), main_branch=e.get("RELEASE_MAIN_BRANCH", "main"),
+            team_id=e.get("RELEASE_TEAM_ID", DEFAULT_TEAM_ID), sign_identity=e.get("RELEASE_SIGN_IDENTITY", DEFAULT_SIGN_IDENTITY),
+            run_mode=e.get("RELEASE_RUN_MODE", "new"), step=e.get("RELEASE_STEP", "release"),
+            public_verify_attempts=int(attempts_raw), public_verify_interval=int(interval_raw), public_verify_timeout=int(timeout_raw),
+            sparkle_public_key_override=e.get("RELEASE_SPARKLE_PUBLIC_KEY", ""), runner=runner, env=e,
         )
 
     def require_version(self) -> None:
@@ -446,208 +436,107 @@ class ReleaseContext:
             raise ReleaseError("BUILD_NUMBER must be a positive integer")
 
     @property
-    def is_replacement(self) -> bool:
-        return self.draft_mode == "replace"
-
+    def is_replacement(self) -> bool: return self.draft_mode == "replace"
     @property
-    def release_branch(self) -> str:
-        return release_branch_name(self.version, self.skill_root)
-
+    def release_branch(self) -> str: return release_branch_name(self.version, self.skill_root)
     @property
-    def release_root(self) -> Path:
-        return self.source_root / ".tmp/release"
-
+    def release_root(self) -> Path: return self.source_root / ".tmp/release"
     @property
-    def release_dir(self) -> Path:
-        return self.release_root / self.version
-
+    def release_dir(self) -> Path: return self.release_root / self.version
     @property
-    def worktree(self) -> Path:
-        return self.release_dir / "worktree"
-
+    def worktree(self) -> Path: return self.release_dir / "worktree"
     @property
-    def dev_sync_worktree(self) -> Path:
-        return self.release_dir / "dev-sync"
-
+    def dev_sync_worktree(self) -> Path: return self.release_dir / "dev-sync"
     @property
-    def tools_sparkle_dir(self) -> Path:
-        return self.release_dir / "tools/sparkle"
-
+    def tools_sparkle_dir(self) -> Path: return self.release_dir / "tools/sparkle"
     @property
-    def build_cache_dir(self) -> Path:
-        return self.release_root / "cache"
-
+    def build_cache_dir(self) -> Path: return self.release_root / "cache"
     @property
-    def build_worktree(self) -> Path:
-        return self.build_cache_dir / "worktree"
-
+    def build_worktree(self) -> Path: return self.build_cache_dir / "worktree"
     @property
-    def state_dir(self) -> Path:
-        return self.release_dir / "state"
-
+    def state_dir(self) -> Path: return self.release_dir / "state"
     @property
-    def log_dir(self) -> Path:
-        return (self.release_dir / "logs") if self.version else (self.release_root / "logs")
-
+    def log_dir(self) -> Path: return (self.release_dir / "logs") if self.version else (self.release_root / "logs")
     @property
-    def notes_file(self) -> Path:
-        return self.worktree / f"changelog/{self.version}.md"
-
+    def notes_file(self) -> Path: return self.worktree / f"changelog/{self.version}.md"
     @property
-    def notes_metadata_path(self) -> Path:
-        return self.state_dir / "release-notes.json"
-
+    def notes_metadata_path(self) -> Path: return self.state_dir / "release-notes.json"
     @property
-    def source_metadata_path(self) -> Path:
-        return self.state_dir / "source.env"
-
+    def source_metadata_path(self) -> Path: return self.state_dir / "source.env"
     @property
-    def dev_sync_metadata_path(self) -> Path:
-        return self.state_dir / "dev-sync.env"
-
+    def dev_sync_metadata_path(self) -> Path: return self.state_dir / "dev-sync.env"
     @property
-    def attempt_metadata_path(self) -> Path:
-        return self.release_dir / "attempt.env"
-
+    def attempt_metadata_path(self) -> Path: return self.release_dir / "attempt.env"
     @property
-    def release_metadata_path(self) -> Path:
-        return self.state_dir / "release.env"
-
+    def release_metadata_path(self) -> Path: return self.state_dir / "release.env"
     @property
-    def build_metadata_path(self) -> Path:
-        return self.state_dir / "build.env"
-
+    def build_metadata_path(self) -> Path: return self.state_dir / "build.env"
     @property
-    def cas_metrics_path(self) -> Path:
-        return self.state_dir / "cas-metrics.json"
-
+    def cas_metrics_path(self) -> Path: return self.state_dir / "cas-metrics.json"
     @property
-    def timings_path(self) -> Path:
-        return self.state_dir / "timings.json"
-
+    def timings_path(self) -> Path: return self.state_dir / "timings.json"
     @property
-    def channel_transition_path(self) -> Path:
-        return self.state_dir / "channel-transition.env"
-
+    def channel_transition_path(self) -> Path: return self.state_dir / "channel-transition.env"
     @property
-    def draft_refs_path(self) -> Path:
-        return self.state_dir / "draft-refs.env"
-
+    def draft_refs_path(self) -> Path: return self.state_dir / "draft-refs.env"
     @property
-    def publish_git_path(self) -> Path:
-        return self.state_dir / "publish-git.env"
-
+    def publish_git_path(self) -> Path: return self.state_dir / "publish-git.env"
     @property
-    def published_release_path(self) -> Path:
-        return self.state_dir / "published-release.json"
-
+    def published_release_path(self) -> Path: return self.state_dir / "published-release.json"
     @property
-    def published_appcast_path(self) -> Path:
-        return self.state_dir / "published-appcast.xml"
-
+    def published_appcast_path(self) -> Path: return self.state_dir / "published-appcast.xml"
     @property
-    def publish_integration_worktree(self) -> Path:
-        return self.release_dir / "publish-integration"
-
+    def publish_integration_worktree(self) -> Path: return self.release_dir / "publish-integration"
     @property
-    def publish_main_integration_worktree(self) -> Path:
-        return self.release_dir / "publish-main-integration"
-
+    def publish_main_integration_worktree(self) -> Path: return self.release_dir / "publish-main-integration"
     @property
-    def remote_branch_cleanup_marker(self) -> Path:
-        return self.state_dir / "remote-release-branch-cleaned.complete"
-
+    def remote_branch_cleanup_marker(self) -> Path: return self.state_dir / "remote-release-branch-cleaned.complete"
     @property
-    def archive_path(self) -> Path:
-        return self.release_dir / "Easydict.xcarchive"
-
+    def archive_path(self) -> Path: return self.release_dir / "Easydict.xcarchive"
     @property
-    def export_dir(self) -> Path:
-        return self.release_dir / "export"
-
+    def export_dir(self) -> Path: return self.release_dir / "export"
     @property
-    def app_path(self) -> Path:
-        return self.export_dir / "Easydict.app"
-
+    def app_path(self) -> Path: return self.export_dir / "Easydict.app"
     @property
-    def artifact_dir(self) -> Path:
-        return self.release_dir / "artifacts"
-
+    def artifact_dir(self) -> Path: return self.release_dir / "artifacts"
     @property
-    def zip_path(self) -> Path:
-        return self.artifact_dir / "Easydict.zip"
-
+    def zip_path(self) -> Path: return self.artifact_dir / "Easydict.zip"
     @property
-    def dmg_path(self) -> Path:
-        return self.artifact_dir / "Easydict.dmg"
-
+    def dmg_path(self) -> Path: return self.artifact_dir / "Easydict.dmg"
     @property
-    def checksum_path(self) -> Path:
-        return self.artifact_dir / "SHA256SUMS.txt"
-
+    def checksum_path(self) -> Path: return self.artifact_dir / "SHA256SUMS.txt"
     @property
-    def notary_dir(self) -> Path:
-        return self.release_dir / "notary"
-
+    def notary_dir(self) -> Path: return self.release_dir / "notary"
     @property
-    def appcast_dir(self) -> Path:
-        return self.release_dir / "appcast"
-
+    def appcast_dir(self) -> Path: return self.release_dir / "appcast"
     @property
-    def appcast_path(self) -> Path:
-        return self.appcast_dir / "appcast.xml"
-
+    def appcast_path(self) -> Path: return self.appcast_dir / "appcast.xml"
     @property
-    def verify_dir(self) -> Path:
-        return self.release_dir / "verify"
-
+    def verify_dir(self) -> Path: return self.release_dir / "verify"
     @property
-    def replacement_dir(self) -> Path:
-        return self.release_dir / "replacement"
-
+    def replacement_dir(self) -> Path: return self.release_dir / "replacement"
     @property
-    def replacement_metadata_path(self) -> Path:
-        return self.replacement_dir / "metadata.env"
-
+    def replacement_metadata_path(self) -> Path: return self.replacement_dir / "metadata.env"
     @property
-    def replacement_build_path(self) -> Path:
-        return self.replacement_dir / "build.env"
-
+    def replacement_build_path(self) -> Path: return self.replacement_dir / "build.env"
     @property
-    def replacement_archive_path(self) -> Path:
-        return self.replacement_dir / "archive.env"
-
+    def replacement_archive_path(self) -> Path: return self.replacement_dir / "archive.env"
     @property
-    def replacement_new_draft_path(self) -> Path:
-        return self.replacement_dir / "new-draft.env"
-
+    def replacement_new_draft_path(self) -> Path: return self.replacement_dir / "new-draft.env"
     @property
-    def replacement_draft_snapshot_path(self) -> Path:
-        return self.replacement_dir / "github-draft.json"
-
+    def replacement_draft_snapshot_path(self) -> Path: return self.replacement_dir / "github-draft.json"
     @property
-    def replacement_backup_dir(self) -> Path:
-        return self.replacement_dir / "backup"
-
+    def replacement_backup_dir(self) -> Path: return self.replacement_dir / "backup"
     @property
-    def workflow_path(self) -> Path:
-        return self.source_root / ".agents/skills/release-easydict/scripts/asc-workflow.json"
-
+    def workflow_path(self) -> Path: return self.source_root / ".agents/skills/release-easydict/scripts/asc-workflow.json"
     @property
-    def export_options_path(self) -> Path:
-        return self.skill_root / "assets/export-options.plist"
-
+    def export_options_path(self) -> Path: return self.skill_root / "assets/export-options.plist"
     @property
-    def download_prefix(self) -> str:
-        return f"https://github.com/{self.repository}/releases/download/{self.version}/"
-
+    def download_prefix(self) -> str: return f"https://github.com/{self.repository}/releases/download/{self.version}/"
     @property
-    def notes_url(self) -> str:
-        return f"https://github.com/{self.repository}/releases/tag/{self.version}"
-
+    def notes_url(self) -> str: return f"https://github.com/{self.repository}/releases/tag/{self.version}"
     @property
-    def appcast_url(self) -> str:
-        return f"https://raw.githubusercontent.com/{self.repository}/{self.main_branch}/appcast.xml"
+    def appcast_url(self) -> str: return f"https://raw.githubusercontent.com/{self.repository}/{self.main_branch}/appcast.xml"
 
     def log(self, message: str) -> None:
         print(f"[{log_timestamp()}] [INFO] [{self.step}] {message}", file=sys.stderr)
@@ -735,7 +624,38 @@ class ReleaseContext:
         res = self.git("status", "--porcelain", "--untracked-files=all", repo=repo, check=False)
         return res.returncode == 0 and res.stdout == ""
 
+    @staticmethod
+    def _resolve_git_dirs(repo: Path) -> tuple[Path, Path] | None:
+        dot = repo / ".git"
+        git_dir: Path | None = None
+        if dot.is_dir():
+            git_dir = dot
+        elif dot.is_file():
+            try:
+                line = dot.read_text(encoding="utf-8").splitlines()[0].strip()
+            except (OSError, IndexError):
+                line = ""
+            if line.startswith("gitdir:"):
+                raw = Path(line[7:].strip())
+                git_dir = raw if raw.is_absolute() else (repo / raw).resolve()
+        if git_dir is None or not (git_dir / "HEAD").is_file():
+            return None
+        common = git_dir
+        cm_file = git_dir / "commondir"
+        if cm_file.is_file():
+            try:
+                rel = cm_file.read_text(encoding="utf-8").strip()
+                if rel:
+                    common = (git_dir / rel).resolve()
+            except OSError:
+                return None
+        return git_dir, common
+
     def git_no_in_progress_ops(self, repo: Path) -> bool:
+        dirs = self._resolve_git_dirs(repo)
+        if dirs is not None:
+            git_dir, _ = dirs
+            return not any((git_dir / marker).exists() for marker in GIT_OP_MARKERS)
         for marker in GIT_OP_MARKERS:
             res = self.git("rev-parse", "--git-path", marker, repo=repo, check=False)
             if res.returncode != 0:
@@ -747,34 +667,93 @@ class ReleaseContext:
                 return False
         return True
 
+    def resolve_local_ref(self, ref: str, repo: Path | None = None) -> str | None:
+        target = repo or self.source_root
+        if not any(ch in ref for ch in "^~:") and (ref == "HEAD" or ref.startswith("refs/")):
+            dirs = self._resolve_git_dirs(target)
+            if dirs is not None:
+                git_dir, common = dirs
+                cur_ref = ref
+                for _ in range(8):
+                    base_dir = git_dir if cur_ref == "HEAD" else common
+                    loose = base_dir / cur_ref
+                    if loose.is_file():
+                        try:
+                            val = loose.read_text(encoding="utf-8").strip()
+                        except OSError:
+                            break
+                        if val.startswith("ref: "):
+                            cur_ref = val[5:].strip()
+                            continue
+                        if HEX40_RE.fullmatch(val):
+                            return val
+                        break
+                    packed = common / "packed-refs"
+                    if cur_ref.startswith("refs/") and packed.is_file():
+                        try:
+                            for line in packed.read_text(encoding="utf-8").splitlines():
+                                if not line or line[0] in "#^":
+                                    continue
+                                oid, _, name = line.partition(" ")
+                                if name == cur_ref and HEX40_RE.fullmatch(oid):
+                                    return oid
+                        except OSError:
+                            pass
+                    break
+        res = self.git("rev-parse", "--verify", "--quiet", ref, repo=target, check=False)
+        oid = res.stdout.strip()
+        return oid if res.returncode == 0 and HEX40_RE.fullmatch(oid) else None
+
+    def resolve_local_ref_or_raise(self, ref: str, repo: Path | None = None) -> str:
+        oid = self.resolve_local_ref(ref, repo=repo)
+        if oid is None:
+            raise ReleaseError(f"git reference not found: {ref}")
+        return oid
+
     def worktree_is_registered(self, worktree_path: Path) -> bool:
-        expected = str(worktree_path.resolve()) if worktree_path.is_dir() else str(worktree_path)
+        expected = worktree_path.resolve() if worktree_path.is_dir() else worktree_path
+        dirs = self._resolve_git_dirs(self.source_root)
+        if dirs is not None and (expected / ".git").exists():
+            _, common = dirs
+            if expected == common.parent.resolve():
+                return True
+            wt_meta = common / "worktrees"
+            if wt_meta.is_dir():
+                for gd in wt_meta.glob("*/gitdir"):
+                    try:
+                        p = Path(gd.read_text(encoding="utf-8").strip())
+                        resolved_wt = (p.parent.resolve() if p.name == ".git" else p.resolve())
+                        if resolved_wt == expected:
+                            return True
+                    except OSError:
+                        continue
+            return False
         res = self.git("worktree", "list", "--porcelain", check=False)
         if res.returncode != 0:
             return False
-        return any(line.startswith("worktree ") and line[9:] == expected for line in res.stdout.splitlines())
+        return any(line.startswith("worktree ") and line[9:] == str(expected) for line in res.stdout.splitlines())
 
-    def remote_ref_oid(self, ref_name: str) -> str:
-        res = self.git("ls-remote", self.remote, ref_name)
+    def remote_refs(self, *patterns: str) -> dict[str, str]:
+        res = self.git("ls-remote", self.remote, *patterns)
+        refs: dict[str, str] = {}
         for line in res.stdout.splitlines():
             parts = line.split()
-            if len(parts) >= 2 and parts[1] == ref_name:
-                return parts[0]
-        return ""
+            if len(parts) >= 2:
+                refs.setdefault(parts[1], parts[0])
+        return refs
+
+    def is_ancestor(self, ancestor: str, descendant: str, *, repo: Path | None = None) -> bool:
+        if ancestor == descendant:
+            return True
+        return self.git("merge-base", "--is-ancestor", ancestor, descendant, repo=repo, check=False).returncode == 0
+
+    def remote_ref_oid(self, ref_name: str) -> str:
+        return self.remote_refs(ref_name).get(ref_name, "")
 
     def remote_tag_oids(self, tag_name: str | None = None) -> tuple[str, str]:
         tag = tag_name or self.version
-        res = self.git("ls-remote", self.remote, f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}")
-        obj_oid = peeled_oid = ""
-        for line in res.stdout.splitlines():
-            parts = line.split()
-            if len(parts) < 2:
-                continue
-            if parts[1] == f"refs/tags/{tag}" and not obj_oid:
-                obj_oid = parts[0]
-            elif parts[1] == f"refs/tags/{tag}^{{}}" and not peeled_oid:
-                peeled_oid = parts[0]
-        return obj_oid, peeled_oid
+        refs = self.remote_refs(f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}")
+        return refs.get(f"refs/tags/{tag}", ""), refs.get(f"refs/tags/{tag}^{{}}", "")
 
     def validate_remote_urls(self, repo: Path | None = None) -> None:
         target = repo or self.source_root
@@ -905,16 +884,11 @@ class ReleaseContext:
                 raise ReleaseError(f"{label} is invalid")
         return meta
 
-    def write_source_metadata(
-        self, source_commit: str, remote_dev: str, remote_main: str, attempt_id: str = "", local_base: str = ""
-    ) -> None:
+    def write_source_metadata(self, source_commit: str, remote_dev: str, remote_main: str, attempt_id: str = "", local_base: str = "") -> None:
         atomic_write_env(self.source_metadata_path, {
-            "RELEASE_SOURCE_BRANCH": self.dev_branch,
-            "RELEASE_SOURCE_COMMIT": source_commit,
-            "RELEASE_SYNCED_REMOTE_DEV_COMMIT": remote_dev,
-            "RELEASE_SYNCED_REMOTE_MAIN_COMMIT": remote_main,
-            "RELEASE_SOURCE_ATTEMPT_ID": attempt_id or self.env.get("RELEASE_ATTEMPT_ID") or "manual",
-            "RELEASE_SOURCE_LOCAL_BASE": local_base,
+            "RELEASE_SOURCE_BRANCH": self.dev_branch, "RELEASE_SOURCE_COMMIT": source_commit,
+            "RELEASE_SYNCED_REMOTE_DEV_COMMIT": remote_dev, "RELEASE_SYNCED_REMOTE_MAIN_COMMIT": remote_main,
+            "RELEASE_SOURCE_ATTEMPT_ID": attempt_id or self.env.get("RELEASE_ATTEMPT_ID") or "manual", "RELEASE_SOURCE_LOCAL_BASE": local_base,
         })
 
     def load_draft_refs_metadata(self) -> dict[str, str]:
@@ -927,17 +901,14 @@ class ReleaseContext:
         for k in ("DRAFT_VERSION_COMMIT", "DRAFT_APPCAST_COMMIT", "DRAFT_TAG_OID"):
             if not HEX40_RE.fullmatch(meta.get(k, "")):
                 raise ReleaseError(f"Draft Git refs have invalid {k}")
-        if self.git("merge-base", "--is-ancestor", meta["DRAFT_VERSION_COMMIT"], meta["DRAFT_APPCAST_COMMIT"], check=False).returncode != 0:
+        if not self.is_ancestor(meta["DRAFT_VERSION_COMMIT"], meta["DRAFT_APPCAST_COMMIT"]):
             raise ReleaseError("Draft appcast commit is not based on the version commit")
         return meta
 
     def write_draft_refs_metadata(self, version_commit: str, appcast_commit: str, tag_oid: str) -> None:
         atomic_write_env(self.draft_refs_path, {
-            "DRAFT_REFS_VERSION": self.version,
-            "DRAFT_RELEASE_BRANCH": self.release_branch,
-            "DRAFT_VERSION_COMMIT": version_commit,
-            "DRAFT_APPCAST_COMMIT": appcast_commit,
-            "DRAFT_TAG_OID": tag_oid,
+            "DRAFT_REFS_VERSION": self.version, "DRAFT_RELEASE_BRANCH": self.release_branch,
+            "DRAFT_VERSION_COMMIT": version_commit, "DRAFT_APPCAST_COMMIT": appcast_commit, "DRAFT_TAG_OID": tag_oid,
         })
 
     def load_channel_transition(self) -> dict[str, str]:
@@ -1007,22 +978,31 @@ class ReleaseContext:
         (self.replacement_dir / f"{marker}.complete").touch()
 
     def verify_notes_worktree(self) -> None:
+        from . import notes_sync
         rel = f"changelog/{self.version}.md"
         self.require_worktree()
-        if self.git("ls-files", "--error-unmatch", "--", rel, repo=self.worktree, check=False).returncode != 0:
+        if not self.notes_file.is_file():
             raise ReleaseError(f"release notes are not tracked: {rel}")
-        if self.git("diff", "--cached", "--quiet", "HEAD", "--", rel, repo=self.worktree, check=False).returncode != 0:
-            raise ReleaseError("staged release notes differ from the frozen release commit")
-        if self.git("diff", "--quiet", "--", rel, repo=self.worktree, check=False).returncode != 0:
-            raise ReleaseError("unstaged release notes differ from the frozen release commit")
-        if str(self.script_dir) not in sys.path:
-            sys.path.insert(0, str(self.script_dir))
-        import release_notes
-        release_notes.notes_metadata(self.notes_file, self.version)
+        st = self.git("status", "--porcelain", "-z", "--ignored", "--untracked-files=all", "--", rel, repo=self.worktree, check=False)
+        if st.returncode != 0:
+            raise ReleaseError(f"release notes are not tracked: {rel}")
+        if st.stdout:
+            code = st.stdout.split("\x00", 1)[0][:2]
+            if code in ("??", "!!"):
+                raise ReleaseError(f"release notes are not tracked: {rel}")
+            if code[0] != " ":
+                raise ReleaseError("staged release notes differ from the frozen release commit")
+            if code[1] != " ":
+                raise ReleaseError("unstaged release notes differ from the frozen release commit")
+        try:
+            notes_sync.notes_metadata(self.notes_file, self.version)
+        except notes_sync.ReleaseNotesError as error:
+            raise ReleaseError(str(error)) from error
 
     def verify_notes_snapshot(self) -> dict[str, Any]:
+        from . import notes_sync
         self.verify_notes_worktree()
-        if str(self.script_dir) not in sys.path:
-            sys.path.insert(0, str(self.script_dir))
-        import release_notes
-        return release_notes.validate_state(self.notes_file, self.version, self.notes_metadata_path)
+        try:
+            return notes_sync.validate_state(self.notes_file, self.version, self.notes_metadata_path)
+        except notes_sync.ReleaseNotesError as error:
+            raise ReleaseError(str(error)) from error

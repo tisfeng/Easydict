@@ -22,41 +22,18 @@ from typing import Any
 import xml.etree.ElementTree as ET
 
 from .core import (
-    DEFAULT_REPOSITORY,
-    SPARKLE_NS,
-    VERSION_RE,
-    ReleaseContext,
-    ReleaseError,
-    atomic_write_json,
-    now_iso8601,
-    optional_json_object,
-    read_env_file,
-    read_json_object,
-    validate_release_credential,
-    version_is_greater,
+    DEFAULT_REPOSITORY, SPARKLE_NS, VERSION_RE, ReleaseContext, ReleaseError,
+    atomic_write_json, now_iso8601, optional_json_object, read_env_file,
+    read_json_object, validate_release_credential, version_is_greater,
 )
 from .github_verify import fetch_release_snapshot, step_verify_local_release, verify_github_release_ready
 from .locks import (
-    ENV_STAGE_FD,
-    ReleaseLockError,
-    acquire_coordinator_locks,
-    acquire_python_version_writer,
-    check_active_publication,
-    is_exclusively_locked,
-    lock_files,
-    resolve_lock_root,
-    run_isolated,
+    ENV_STAGE_FD, ReleaseLockError, acquire_coordinator_locks, acquire_python_version_writer,
+    check_active_publication, is_exclusively_locked, lock_files, resolve_lock_root, run_isolated,
 )
 from .manifest import (
-    ManifestError,
-    bind_launch_run_id,
-    ensure_attempt_id,
-    extract_run_id,
-    manifest_path_for,
-    prepare_launch_spec,
-    read_attempt_id,
-    verify_generation_ownership,
-    verify_resume,
+    ManifestError, bind_launch_run_id, ensure_attempt_id, extract_run_id,
+    manifest_path_for, prepare_launch_spec, read_attempt_id, verify_generation_ownership, verify_resume,
 )
 
 GENERATED_ENTRIES = {
@@ -163,13 +140,8 @@ def _optional_json(path: Path) -> dict[str, Any] | None:
 
 
 def _run_issue_module(root: Path, lock_ctx: dict[str, Any], script: str, *args: object) -> None:
-    scripts_dir = root / ".agents/skills/release-easydict/scripts"
-    env = os.environ.copy()
-    env.update(lock_ctx["child_env"])
-    subprocess.run(
-        [sys.executable, str(scripts_dir / script), *(str(a) for a in args)],
-        cwd=root, env=env, check=True, pass_fds=lock_ctx["pass_fds"],
-    )
+    env = {**os.environ, **lock_ctx["child_env"]}
+    subprocess.run([sys.executable, str(root / ".agents/skills/release-easydict/scripts" / script), *(str(a) for a in args)], cwd=root, env=env, check=True, pass_fds=lock_ctx["pass_fds"])
 
 
 def _verified_run(release_root: Path, run_id: str) -> dict[str, Any] | None:
@@ -212,10 +184,7 @@ def _verify_body_provenance(version: str, state_root: Path, body_sha256: str | N
 
 
 def finish_followup(root: Path, release_root: Path, version: str, channel: str, repo: str, lock_ctx: dict[str, Any]) -> dict[str, Any]:
-    scripts_dir = root / ".agents/skills/release-easydict/scripts"
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
-    import release_issues
+    from . import issues as release_issues
 
     state_root = release_root / version / "state"
     state = state_root / "issue-followup"
@@ -307,10 +276,7 @@ def complete(run_id: str, repo: str, *, source_root: Path | None = None) -> int:
     receipts = release_root / "asc/completion"
     path = receipts / f"{run_id}.json"
 
-    scripts_dir = root / ".agents/skills/release-easydict/scripts"
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
-    import release_issues
+    from . import issues as release_issues
 
     record: dict[str, Any] | None = None
     receipt = _optional_json(path)
@@ -328,12 +294,7 @@ def complete(run_id: str, repo: str, *, source_root: Path | None = None) -> int:
 
     def _lp(rec: dict[str, Any] | None, fb_ch: str) -> dict[str, str]:
         p = (rec or {}).get("params") or {}
-        return {
-            "channel": str(p.get("CHANNEL") or fb_ch),
-            "draft_mode": str(p.get("DRAFT_MODE") or "normal"),
-            "build_number": str(p.get("BUILD_NUMBER") or ""),
-            "force_clean": str(p.get("FORCE_CLEAN") or "0"),
-        }
+        return {"channel": str(p.get("CHANNEL") or fb_ch), "draft_mode": str(p.get("DRAFT_MODE") or "normal"), "build_number": str(p.get("BUILD_NUMBER") or ""), "force_clean": str(p.get("FORCE_CLEAN") or "0")}
 
     receipts.mkdir(parents=True, exist_ok=True)
     with acquire_python_version_writer(root, version, "completion") as lock_ctx:
@@ -382,33 +343,20 @@ def complete(run_id: str, repo: str, *, source_root: Path | None = None) -> int:
             actions = _optional_json(state_root / "issue-followup/actions.json") or {}
             attempt_p = release_root / version / "attempt.env"
             receipt = {
-                "schema_version": 2,
-                "run_id": run_id,
-                "version": version,
-                "initial_channel": plan.get("initial_channel", channel),
-                "channel": plan["channel"],
-                "launch_params": launch_params,
-                "repository": repo,
-                "url": plan["release"]["url"],
-                "title": plan["release"]["name"] or version,
-                "notes": f"changelog/{version}.md",
-                "summary": release_issues.render_summary(plan),
-                "cleanup_completed": False,
+                "schema_version": 2, "run_id": run_id, "version": version,
+                "initial_channel": plan.get("initial_channel", channel), "channel": plan["channel"],
+                "launch_params": launch_params, "repository": repo, "url": plan["release"]["url"],
+                "title": plan["release"]["name"] or version, "notes": f"changelog/{version}.md",
+                "summary": release_issues.render_summary(plan), "cleanup_completed": False,
                 "audit": {
                     "attempt": read_env_file(attempt_p if attempt_p.is_file() else state_root / "attempt.env"),
                     "notes_metadata": _optional_json(state_root / "release-notes.json"),
                     "published_release": _optional_json(state_root / "published-release.json"),
-                    "git_refs": {
-                        "draft_refs": read_env_file(state_root / "draft-refs.env"),
-                        "publish_git": read_env_file(state_root / "publish-git.env"),
-                    },
+                    "git_refs": {"draft_refs": read_env_file(state_root / "draft-refs.env"), "publish_git": read_env_file(state_root / "publish-git.env")},
                     "issue_actions": {
-                        "source_sha256": plan.get("source_sha256"),
-                        "decision_sha256": plan.get("decision_sha256"),
-                        "plan_sha256": plan.get("plan_sha256"),
-                        "counts": release_issues.plan_counts(plan),
-                        "issues": actions.get("issues", {}),
-                        "prs": actions.get("prs", {}),
+                        "source_sha256": plan.get("source_sha256"), "decision_sha256": plan.get("decision_sha256"),
+                        "plan_sha256": plan.get("plan_sha256"), "counts": release_issues.plan_counts(plan),
+                        "issues": actions.get("issues", {}), "prs": actions.get("prs", {}),
                     },
                     "timings": _optional_json(state_root / "timings.json"),
                 },
@@ -425,12 +373,16 @@ def complete(run_id: str, repo: str, *, source_root: Path | None = None) -> int:
             receipt["cleanup"] = {"run_id": run_id, "completed_at": now_iso8601(), "verified": True}
             atomic_write_json(path, receipt)
 
-    print(f"Easydict {version} ({receipt['channel']}) 发布完成")
-    print(f"{receipt['title']} · {receipt['url']}")
-    print(receipt["summary"])
-    print(f"更新日志：{receipt['notes']}")
-    print(f"运行 ID：{run_id}")
-    print(f"本地归档已清理。完成记录：{path}")
+    for label, line in (
+        (f"Easydict {version} ({receipt['channel']}) 发布完成", None),
+        (f"{receipt['title']} · {receipt['url']}", None),
+        (receipt["summary"], None),
+        (f"更新日志：{receipt['notes']}", None),
+        (f"运行 ID：{run_id}", None),
+        (f"本地归档已清理。完成记录：{path}", None),
+    ):
+        del line
+        print(label)
     return 0
 
 
@@ -888,13 +840,8 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
     action = argv[0]
     rest = argv[1:]
     if action == "sync-notes":
-        if (script_dir / "release_pkg/notes_sync.py").is_file():
-            from . import notes_sync  # type: ignore[attr-defined]
-            return notes_sync.sync_notes_cli(rest)
-        if str(script_dir) not in sys.path:
-            sys.path.insert(0, str(script_dir))
-        res = subprocess.run([sys.executable, str(script_dir / "release-notes-sync.py"), *rest], check=False)
-        return res.returncode
+        from . import notes_sync
+        return notes_sync.sync_notes_cli(rest)
 
     if action == "cleanup":
         p = argparse.ArgumentParser(prog="release-easydict.sh cleanup")
@@ -942,9 +889,8 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
     p.add_argument("version")
     p.add_argument("--channel", default="beta", choices=("beta", "stable"))
     p.add_argument("--build-number", default="")
-    p.add_argument("--replace-draft", action="store_true")
-    p.add_argument("--force-clean", action="store_true")
-    p.add_argument("--dry-run", action="store_true")
+    for fl in ("--replace-draft", "--force-clean", "--dry-run"):
+        p.add_argument(fl, action="store_true")
     a = p.parse_args(rest)
 
     if not VERSION_RE.fullmatch(a.version):

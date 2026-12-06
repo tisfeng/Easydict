@@ -9,14 +9,7 @@ import tempfile
 from typing import Any
 
 from .appcast import validate_appcast
-from .core import (
-    HEX40_RE,
-    ReleaseContext,
-    ReleaseError,
-    atomic_write_env,
-    atomic_write_json,
-    read_env_file,
-)
+from .core import HEX40_RE, ReleaseContext, ReleaseError, atomic_write_env, atomic_write_json, read_env_file
 from .locks import check_active_publication
 from .manifest import read_attempt_id
 
@@ -35,6 +28,24 @@ def _fetch_refs(ctx: ReleaseContext, *branches: str, label: str = "refs") -> Non
 
 def _checked_out_worktree_for_branch(ctx: ReleaseContext, branch: str) -> Path | None:
     target = f"refs/heads/{branch}"
+    dirs = ctx._resolve_git_dirs(ctx.source_root)
+    if dirs is not None:
+        _, common = dirs
+        try:
+            if (common / "HEAD").read_text(encoding="utf-8").strip() == f"ref: {target}":
+                return common.parent.resolve()
+        except OSError:
+            pass
+        wt_root = common / "worktrees"
+        if wt_root.is_dir():
+            for entry in wt_root.iterdir():
+                try:
+                    if (entry / "HEAD").read_text(encoding="utf-8").strip() == f"ref: {target}":
+                        p = Path((entry / "gitdir").read_text(encoding="utf-8").strip())
+                        return (p.parent if p.name == ".git" else p).resolve()
+                except OSError:
+                    continue
+        return None
     cur_path: str | None = None
     for line in ctx.git("worktree", "list", "--porcelain").stdout.splitlines():
         if line.startswith("worktree "):
@@ -56,12 +67,12 @@ def _require_clean_registered(ctx: ReleaseContext, path: Path, label: str) -> No
 
 
 def _merge_into_worktree(ctx: ReleaseContext, worktree: Path, target: str, label: str) -> None:
-    head = ctx.git("rev-parse", "HEAD", repo=worktree).stdout.strip()
-    target_oid = ctx.git("rev-parse", f"{target}^{{commit}}", repo=worktree).stdout.strip()
-    if head == target_oid or ctx.git("merge-base", "--is-ancestor", target_oid, head, repo=worktree, check=False).returncode == 0:
+    head = ctx.resolve_local_ref_or_raise("HEAD", repo=worktree)
+    target_oid = target if HEX40_RE.fullmatch(target) else ctx.resolve_local_ref_or_raise(f"{target}^{{commit}}", repo=worktree)
+    if head == target_oid or ctx.is_ancestor(target_oid, head, repo=worktree):
         ctx.log(f"{label} is already contained in {worktree.name} ({worktree})")
         return
-    if ctx.git("merge-base", "--is-ancestor", head, target_oid, repo=worktree, check=False).returncode == 0:
+    if ctx.is_ancestor(head, target_oid, repo=worktree):
         ctx.git("merge", "--ff-only", target_oid, repo=worktree)
         ctx.log(f"{worktree.name} fast-forwarded to {label}")
         return
@@ -74,7 +85,7 @@ def _verify_dev_checkout_ready(ctx: ReleaseContext, expected_dev: str) -> None:
     checkout = _checked_out_worktree_for_branch(ctx, ctx.dev_branch)
     if checkout is None:
         return
-    if ctx.git("rev-parse", "HEAD", repo=checkout).stdout.strip() != expected_dev:
+    if ctx.resolve_local_ref_or_raise("HEAD", repo=checkout) != expected_dev:
         raise ReleaseError(f"checked-out local {ctx.dev_branch} does not match refs/heads/{ctx.dev_branch}")
     if not ctx.git_no_in_progress_ops(checkout):
         raise ReleaseError(f"local {ctx.dev_branch} checkout has an in-progress Git operation: {checkout}")
@@ -84,7 +95,7 @@ def _verify_dev_checkout_ready(ctx: ReleaseContext, expected_dev: str) -> None:
 
 def _guarded_ff_local_dev(ctx: ReleaseContext, target_head: str, expected_base: str | None = None, *, warn_only: bool = True) -> str:
     local_ref = f"refs/heads/{ctx.dev_branch}"
-    cur = ctx.git("rev-parse", local_ref).stdout.strip()
+    cur = ctx.resolve_local_ref_or_raise(local_ref)
     if cur == target_head:
         return "already-at-target"
     if expected_base and cur != expected_base:
@@ -93,7 +104,7 @@ def _guarded_ff_local_dev(ctx: ReleaseContext, target_head: str, expected_base: 
             ctx.error(msg)
             return "pending_manual_ff"
         raise ReleaseError(msg)
-    if ctx.git("merge-base", "--is-ancestor", cur, target_head, check=False).returncode != 0:
+    if not ctx.is_ancestor(cur, target_head):
         msg = f"local {ctx.dev_branch} cannot fast-forward to {target_head}; reconcile locally"
         if warn_only:
             ctx.error(msg)
@@ -104,7 +115,7 @@ def _guarded_ff_local_dev(ctx: ReleaseContext, target_head: str, expected_base: 
         ctx.git("update-ref", local_ref, target_head, cur)
         return "update-ref"
     if (
-        ctx.git("rev-parse", "HEAD", repo=checkout).stdout.strip() != cur
+        ctx.resolve_local_ref_or_raise("HEAD", repo=checkout) != cur
         or not ctx.git_no_in_progress_ops(checkout)
         or not ctx.git_clean(checkout)
     ):
@@ -117,8 +128,11 @@ def _guarded_ff_local_dev(ctx: ReleaseContext, target_head: str, expected_base: 
     return "checked-out-fast-forward"
 
 
-def _verify_remote_tag_matches_draft(ctx: ReleaseContext, expected_tag_oid: str, expected_commit: str, failure_ctx: str) -> None:
-    obj_oid, peeled_oid = ctx.remote_tag_oids()
+def _verify_remote_tag_matches_draft(
+    ctx: ReleaseContext, expected_tag_oid: str, expected_commit: str, failure_ctx: str,
+    *, tag_oids: tuple[str, str] | None = None,
+) -> None:
+    obj_oid, peeled_oid = tag_oids if tag_oids is not None else ctx.remote_tag_oids()
     effective = peeled_oid or obj_oid
     if not obj_oid:
         raise ReleaseError(f"remote Tag {ctx.version} is missing ({failure_ctx})")
@@ -186,12 +200,7 @@ def step_archive_replaced_local_state(ctx: ReleaseContext) -> None:
         ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
         # Archive registered worktrees under release_dir via git worktree move (detaching old release branch if needed)
-        wt_pairs = (
-            ("worktree", ctx.worktree),
-            ("dev-sync", ctx.dev_sync_worktree),
-            ("publish-integration", ctx.publish_integration_worktree),
-            ("publish-main-integration", ctx.publish_main_integration_worktree),
-        )
+        wt_pairs = (("worktree", ctx.worktree), ("dev-sync", ctx.dev_sync_worktree), ("publish-integration", ctx.publish_integration_worktree), ("publish-main-integration", ctx.publish_main_integration_worktree))
         for name, wt_path in wt_pairs:
             if not wt_path.exists():
                 continue
@@ -209,13 +218,10 @@ def step_archive_replaced_local_state(ctx: ReleaseContext) -> None:
             else:
                 _archive_entry_into_backup(wt_path, backup / name)
 
-        if ctx.git("show-ref", "--verify", "--quiet", f"refs/heads/{ctx.release_branch}", check=False).returncode == 0:
+        if ctx.resolve_local_ref(f"refs/heads/{ctx.release_branch}") is not None:
             ctx.git("branch", "-m", ctx.release_branch, f"release/replaced-{ctx.version}-{ts}")
 
-        for name in (
-            "state", "artifacts", "appcast", "export", "notary", "verify",
-            "Easydict.xcarchive", "Easydict-notarization.zip", "attempt.env",
-        ):
+        for name in ("state", "artifacts", "appcast", "export", "notary", "verify", "Easydict.xcarchive", "Easydict-notarization.zip", "attempt.env"):
             _archive_entry_into_backup(ctx.release_dir / name, backup / name)
 
         for ref in [ln.strip() for ln in ctx.git("for-each-ref", "--format=%(refname)", f"refs/easydict-release/{ctx.version}").stdout.splitlines() if ln.strip()]:
@@ -268,12 +274,12 @@ def step_sync_local_dev(ctx: ReleaseContext) -> None:
 
         _fetch_refs(ctx, ctx.dev_branch, ctx.main_branch, label="dev and main")
         local_ref = f"refs/heads/{ctx.dev_branch}"
-        if ctx.git("show-ref", "--verify", "--quiet", local_ref, check=False).returncode != 0:
+        local_dev = ctx.resolve_local_ref(local_ref)
+        if local_dev is None:
             raise ReleaseError(f"local branch not found: {ctx.dev_branch}")
-        local_dev = ctx.git("rev-parse", local_ref).stdout.strip()
-        remote_dev = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.dev_branch)).stdout.strip()
-        remote_main = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.main_branch)).stdout.strip()
-        if ctx.git("merge-base", "--is-ancestor", remote_main, remote_dev, check=False).returncode != 0:
+        remote_dev = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.dev_branch))
+        remote_main = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.main_branch))
+        if not ctx.is_ancestor(remote_main, remote_dev):
             raise ReleaseError(f"{ctx.remote}/{ctx.dev_branch} does not contain {ctx.remote}/{ctx.main_branch}; reconcile remote branches first")
 
         attempt_id = read_attempt_id(ctx.release_root, ctx.version) or ctx.env.get("RELEASE_ATTEMPT_ID") or "manual"
@@ -286,7 +292,7 @@ def step_sync_local_dev(ctx: ReleaseContext) -> None:
             if not ctx.git_no_in_progress_ops(dev_sync) or not ctx.git_clean(dev_sync):
                 raise ReleaseError(f"dev-sync worktree has unresolved conflicts or uncommitted changes; resolve the conflict and commit in {dev_sync}")
         else:
-            start = remote_dev if ctx.git("merge-base", "--is-ancestor", local_dev, remote_dev, check=False).returncode == 0 else local_dev
+            start = remote_dev if ctx.is_ancestor(local_dev, remote_dev) else local_dev
             ctx.git("worktree", "add", "--detach", str(dev_sync), start)
 
         _merge_into_worktree(ctx, dev_sync, local_dev, f"local {ctx.dev_branch}")
@@ -294,23 +300,18 @@ def step_sync_local_dev(ctx: ReleaseContext) -> None:
         _merge_into_worktree(ctx, dev_sync, remote_main, f"{ctx.remote}/{ctx.main_branch}")
         _require_clean_registered(ctx, dev_sync, "dev-sync worktree")
 
-        sync_head = ctx.git("rev-parse", "HEAD", repo=dev_sync).stdout.strip()
-        if ctx.git("merge-base", "--is-ancestor", local_dev, sync_head, check=False).returncode != 0:
+        sync_head = ctx.resolve_local_ref_or_raise("HEAD", repo=dev_sync)
+        if not ctx.is_ancestor(local_dev, sync_head):
             raise ReleaseError(f"dev-sync head does not contain local {ctx.dev_branch}")
-        if ctx.git("merge-base", "--is-ancestor", remote_dev, sync_head, check=False).returncode != 0:
+        if not ctx.is_ancestor(remote_dev, sync_head):
             raise ReleaseError(f"dev-sync head does not contain {ctx.remote}/{ctx.dev_branch}")
 
         ctx.git("update-ref", f"refs/easydict-release/{ctx.version}/source", sync_head)
         local_update = _guarded_ff_local_dev(ctx, sync_head, expected_base=local_dev, warn_only=True)
         ctx.write_source_metadata(sync_head, remote_dev, remote_main, attempt_id=attempt_id, local_base=local_dev)
         atomic_write_env(ctx.dev_sync_metadata_path, {
-            "DEV_SYNC_VERSION": ctx.version,
-            "DEV_SYNC_SOURCE_COMMIT": sync_head,
-            "DEV_SYNC_LOCAL_BASE": local_dev,
-            "DEV_SYNC_REMOTE_DEV": remote_dev,
-            "DEV_SYNC_REMOTE_MAIN": remote_main,
-            "DEV_SYNC_ATTEMPT_ID": attempt_id,
-            "DEV_SYNC_LOCAL_UPDATE": local_update,
+            "DEV_SYNC_VERSION": ctx.version, "DEV_SYNC_SOURCE_COMMIT": sync_head, "DEV_SYNC_LOCAL_BASE": local_dev,
+            "DEV_SYNC_REMOTE_DEV": remote_dev, "DEV_SYNC_REMOTE_MAIN": remote_main, "DEV_SYNC_ATTEMPT_ID": attempt_id, "DEV_SYNC_LOCAL_UPDATE": local_update,
         })
         ctx.log(f"synchronized release source baseline @ {sync_head} (local {ctx.dev_branch}: {local_update})")
 
@@ -329,12 +330,12 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
             cur_branch = ctx.git("branch", "--show-current", repo=wt).stdout.strip()
             if cur_branch != ctx.release_branch:
                 raise ReleaseError(f"release worktree is on branch {cur_branch!r}, expected {ctx.release_branch!r}")
-            if ctx.git("merge-base", "--is-ancestor", source_commit, "HEAD", repo=wt, check=False).returncode != 0:
+            if not ctx.is_ancestor(source_commit, ctx.resolve_local_ref_or_raise("HEAD", repo=wt), repo=wt):
                 raise ReleaseError("release worktree does not contain synced source commit")
         else:
-            if ctx.git("show-ref", "--verify", "--quiet", branch_ref, check=False).returncode == 0:
-                existing_oid = ctx.git("rev-parse", branch_ref).stdout.strip()
-                if ctx.git("merge-base", "--is-ancestor", source_commit, existing_oid, check=False).returncode != 0:
+            existing_oid = ctx.resolve_local_ref(branch_ref)
+            if existing_oid is not None:
+                if not ctx.is_ancestor(source_commit, existing_oid):
                     raise ReleaseError(f"existing branch {ctx.release_branch} does not contain synced source commit")
                 ctx.git("worktree", "add", str(wt), ctx.release_branch)
             else:
@@ -346,11 +347,8 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
             raise ReleaseError(f"release notes file not found in release worktree: {ctx.notes_file}")
         if ctx.git("ls-files", "--error-unmatch", "--", notes_rel, repo=wt, check=False).returncode != 0:
             raise ReleaseError(f"release notes must be tracked on {ctx.dev_branch} before releasing: {notes_rel}")
-        import sys
-        if str(ctx.script_dir) not in sys.path:
-            sys.path.insert(0, str(ctx.script_dir))
-        import release_notes
-        atomic_write_json(ctx.notes_metadata_path, release_notes.notes_metadata(ctx.notes_file, ctx.version))
+        from . import notes_sync
+        atomic_write_json(ctx.notes_metadata_path, notes_sync.notes_metadata(ctx.notes_file, ctx.version))
         ctx.verify_notes_snapshot()
 
         if ctx.dev_sync_worktree.exists() and ctx.worktree_is_registered(ctx.dev_sync_worktree):
@@ -365,12 +363,12 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
 
 def _ensure_local_annotated_tag(ctx: ReleaseContext, version_commit: str, *, force: bool = False) -> str:
     tag_ref = f"refs/tags/{ctx.version}"
-    exists = ctx.git("show-ref", "--verify", "--quiet", tag_ref, check=False).returncode == 0
-    if exists:
+    existing = ctx.resolve_local_ref(tag_ref)
+    if existing is not None:
         peeled = ctx.git("rev-parse", f"{tag_ref}^{{commit}}").stdout.strip()
         is_annotated = ctx.git("cat-file", "-t", tag_ref, check=False).stdout.strip() == "tag"
         if peeled == version_commit and is_annotated:
-            return ctx.git("rev-parse", tag_ref).stdout.strip()
+            return existing
         if not force:
             raise ReleaseError(f"local tag {ctx.version} points to {peeled}, expected {version_commit}")
     args = ["tag", "-a"]
@@ -378,7 +376,7 @@ def _ensure_local_annotated_tag(ctx: ReleaseContext, version_commit: str, *, for
         args.append("-f")
     args.extend([ctx.version, version_commit, "-m", f"Release {ctx.version}"])
     ctx.git(*args, repo=ctx.worktree)
-    return ctx.git("rev-parse", tag_ref).stdout.strip()
+    return ctx.resolve_local_ref_or_raise(tag_ref)
 
 
 def push_replacement_refs(ctx: ReleaseContext) -> None:
@@ -389,15 +387,16 @@ def push_replacement_refs(ctx: ReleaseContext) -> None:
     ctx.verify_notes_snapshot()
 
     vc = meta["RELEASE_VERSION_COMMIT"]
-    appcast_commit = ctx.git("rev-parse", "HEAD", repo=ctx.worktree).stdout.strip()
-    if ctx.git("merge-base", "--is-ancestor", vc, appcast_commit, check=False).returncode != 0:
+    appcast_commit = ctx.resolve_local_ref_or_raise("HEAD", repo=ctx.worktree)
+    if not ctx.is_ancestor(vc, appcast_commit):
         raise ReleaseError("replacement appcast commit does not contain version commit")
     if ctx.git("ls-tree", "HEAD", "--", "appcast.xml", repo=ctx.worktree, check=False).returncode == 0:
         ctx.verify_appcast_file_mode(appcast_commit, "replacement appcast commit")
 
     tag_oid = _ensure_local_annotated_tag(ctx, vc, force=True)
-    remote_tag_obj, remote_tag_peel = ctx.remote_tag_oids()
-    remote_rel_oid = ctx.remote_ref_oid(f"refs/heads/{ctx.release_branch}")
+    tag_r, tag_p, rel_r = f"refs/tags/{ctx.version}", f"refs/tags/{ctx.version}^{{}}", f"refs/heads/{ctx.release_branch}"
+    r_map = ctx.remote_refs(tag_r, tag_p, rel_r)
+    remote_tag_obj, remote_tag_peel, remote_rel_oid = r_map.get(tag_r, ""), r_map.get(tag_p, ""), r_map.get(rel_r, "")
 
     # Idempotency check if remote already equals new draft refs
     if (
@@ -430,8 +429,9 @@ def push_replacement_refs(ctx: ReleaseContext) -> None:
     push_args.extend([ctx.remote, f"{appcast_commit}:refs/heads/{ctx.release_branch}", f"{tag_oid}:refs/tags/{ctx.version}"])
     ctx.git(*push_args, repo=ctx.source_root)
 
-    _verify_remote_tag_matches_draft(ctx, tag_oid, vc, "post replacement push")
-    if ctx.remote_ref_oid(f"refs/heads/{ctx.release_branch}") != appcast_commit:
+    post = ctx.remote_refs(tag_r, tag_p, rel_r)
+    _verify_remote_tag_matches_draft(ctx, tag_oid, vc, "post replacement push", tag_oids=(post.get(tag_r, ""), post.get(tag_p, "")))
+    if post.get(rel_r, "") != appcast_commit:
         raise ReleaseError(f"remote {ctx.release_branch} did not reach replacement appcast commit")
     ctx.write_draft_refs_metadata(vc, appcast_commit, tag_oid)
     ctx.mark_replacement_complete("refs-replaced")
@@ -450,33 +450,35 @@ def step_push_draft_refs(ctx: ReleaseContext) -> None:
         ctx.validate_remote_urls()
         meta = ctx.load_release_metadata()
         vc = meta["RELEASE_VERSION_COMMIT"]
-        appcast_commit = ctx.git("rev-parse", "HEAD", repo=ctx.worktree).stdout.strip()
-        if ctx.git("merge-base", "--is-ancestor", vc, appcast_commit, check=False).returncode != 0:
+        appcast_commit = ctx.resolve_local_ref_or_raise("HEAD", repo=ctx.worktree)
+        if not ctx.is_ancestor(vc, appcast_commit):
             raise ReleaseError("Draft appcast commit does not contain the version commit")
         if ctx.git("ls-tree", "HEAD", "--", "appcast.xml", repo=ctx.worktree, check=False).returncode == 0:
             ctx.verify_appcast_file_mode(appcast_commit, "Draft appcast commit")
 
         tag_oid = _ensure_local_annotated_tag(ctx, vc, force=False)
-        remote_tag_obj, remote_tag_peel = ctx.remote_tag_oids()
-        remote_rel_oid = ctx.remote_ref_oid(f"refs/heads/{ctx.release_branch}")
+        tag_r, tag_p, rel_r = f"refs/tags/{ctx.version}", f"refs/tags/{ctx.version}^{{}}", f"refs/heads/{ctx.release_branch}"
+        r_map = ctx.remote_refs(tag_r, tag_p, rel_r)
+        remote_tag_obj, remote_tag_peel, remote_rel_oid = r_map.get(tag_r, ""), r_map.get(tag_p, ""), r_map.get(rel_r, "")
         if remote_tag_obj and (remote_tag_obj != tag_oid or (remote_tag_peel or remote_tag_obj) != vc):
             raise ReleaseError(f"remote Tag {ctx.version} already exists with a different commit; use --replace-draft if replacing an unpublished Draft")
-        if remote_rel_oid and remote_rel_oid != appcast_commit and ctx.git("merge-base", "--is-ancestor", remote_rel_oid, appcast_commit, check=False).returncode != 0:
+        if remote_rel_oid and not ctx.is_ancestor(remote_rel_oid, appcast_commit):
             raise ReleaseError(f"remote {ctx.release_branch} diverged ({remote_rel_oid}); resolve or redraft cleanly")
 
         refspecs: list[str] = []
         leases: list[str] = []
         if remote_rel_oid != appcast_commit:
-            leases.append(f"--force-with-lease=refs/heads/{ctx.release_branch}:{remote_rel_oid}")
-            refspecs.append(f"{appcast_commit}:refs/heads/{ctx.release_branch}")
+            leases.append(f"--force-with-lease={rel_r}:{remote_rel_oid}")
+            refspecs.append(f"{appcast_commit}:{rel_r}")
         if not remote_tag_obj:
-            leases.append(f"--force-with-lease=refs/tags/{ctx.version}:")
-            refspecs.append(f"{tag_oid}:refs/tags/{ctx.version}")
+            leases.append(f"--force-with-lease={tag_r}:")
+            refspecs.append(f"{tag_oid}:{tag_r}")
         if refspecs:
             ctx.git("-c", "push.followTags=false", "push", "--atomic", *leases, ctx.remote, *refspecs)
 
-        _verify_remote_tag_matches_draft(ctx, tag_oid, vc, "after Draft push")
-        if ctx.remote_ref_oid(f"refs/heads/{ctx.release_branch}") != appcast_commit:
+        post = ctx.remote_refs(tag_r, tag_p, rel_r)
+        _verify_remote_tag_matches_draft(ctx, tag_oid, vc, "after Draft push", tag_oids=(post.get(tag_r, ""), post.get(tag_p, "")))
+        if post.get(rel_r, "") != appcast_commit:
             raise ReleaseError(f"remote {ctx.release_branch} did not reach Draft appcast commit")
         ctx.write_draft_refs_metadata(vc, appcast_commit, tag_oid)
         ctx.log(f"pushed isolated Draft branch {ctx.release_branch} and Tag {ctx.version}")
@@ -547,32 +549,25 @@ def _write_publish_git_metadata(
     main_appcast_sha: str = "",
 ) -> None:
     atomic_write_env(ctx.publish_git_path, {
-        "PUBLISH_GIT_VERSION": ctx.version,
-        "PUBLISH_VERSION_COMMIT": meta_ver_commit,
-        "PUBLISH_PREPARED_HEAD": prepared_head,
-        "PUBLISH_LOCAL_DEV_BASE": local_dev_base,
-        "PUBLISH_REMOTE_DEV_BASE": remote_dev_base,
-        "PUBLISH_REMOTE_MAIN_BASE": remote_main_base,
-        "PUBLISH_REMOTE_RELEASE_BASE": remote_release_base,
-        "PUBLISH_APPCAST_COMMIT": appcast_commit,
-        "PUBLISH_INTEGRATION_HEAD": integration_head,
-        "PUBLISH_LOCAL_UPDATE_MODE": local_update_mode,
-        "PUBLISH_MAIN_HEAD": main_head,
-        "PUBLISH_MAIN_APPCAST_SHA256": main_appcast_sha,
+        "PUBLISH_GIT_VERSION": ctx.version, "PUBLISH_VERSION_COMMIT": meta_ver_commit, "PUBLISH_PREPARED_HEAD": prepared_head,
+        "PUBLISH_LOCAL_DEV_BASE": local_dev_base, "PUBLISH_REMOTE_DEV_BASE": remote_dev_base,
+        "PUBLISH_REMOTE_MAIN_BASE": remote_main_base, "PUBLISH_REMOTE_RELEASE_BASE": remote_release_base,
+        "PUBLISH_APPCAST_COMMIT": appcast_commit, "PUBLISH_INTEGRATION_HEAD": integration_head,
+        "PUBLISH_LOCAL_UPDATE_MODE": local_update_mode, "PUBLISH_MAIN_HEAD": main_head, "PUBLISH_MAIN_APPCAST_SHA256": main_appcast_sha,
     })
 
 
 def _require_remote_draft_refs(ctx: ReleaseContext, meta: dict[str, str], draft: dict[str, str]) -> None:
-    remote_release = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.release_branch)).stdout.strip()
-    remote_main = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.main_branch)).stdout.strip()
+    remote_release = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.release_branch))
+    remote_main = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.main_branch))
     if remote_release != draft["DRAFT_APPCAST_COMMIT"]:
         raise ReleaseError(f"remote {ctx.release_branch} does not match the Draft appcast commit")
     _verify_remote_tag_matches_draft(ctx, draft["DRAFT_TAG_OID"], draft["DRAFT_VERSION_COMMIT"], "publish preflight")
     if draft["DRAFT_VERSION_COMMIT"] != meta["RELEASE_VERSION_COMMIT"]:
         raise ReleaseError("Draft version commit differs from saved release metadata")
-    if ctx.git("merge-base", "--is-ancestor", draft["DRAFT_VERSION_COMMIT"], draft["DRAFT_APPCAST_COMMIT"], check=False).returncode != 0:
+    if not ctx.is_ancestor(draft["DRAFT_VERSION_COMMIT"], draft["DRAFT_APPCAST_COMMIT"]):
         raise ReleaseError("Draft appcast commit does not contain the version commit")
-    if ctx.git("merge-base", "--is-ancestor", remote_main, draft["DRAFT_APPCAST_COMMIT"], check=False).returncode != 0:
+    if not ctx.is_ancestor(remote_main, draft["DRAFT_APPCAST_COMMIT"]):
         raise ReleaseError(f"remote {ctx.main_branch} advanced outside the Draft; rebuild the Draft before publishing")
     ctx.verify_appcast_file_mode(draft["DRAFT_APPCAST_COMMIT"], "Draft appcast commit")
 
@@ -590,10 +585,10 @@ def step_prepare_publish_git(ctx: ReleaseContext) -> None:
         _fetch_refs(ctx, ctx.dev_branch, ctx.main_branch, ctx.release_branch, label="publish refs")
         _require_remote_draft_refs(ctx, meta, draft)
 
-        local_dev = ctx.git("rev-parse", f"refs/heads/{ctx.dev_branch}").stdout.strip()
-        remote_dev = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.dev_branch)).stdout.strip()
-        remote_main = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.main_branch)).stdout.strip()
-        remote_release = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.release_branch)).stdout.strip()
+        local_dev = ctx.resolve_local_ref_or_raise(f"refs/heads/{ctx.dev_branch}")
+        remote_dev = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.dev_branch))
+        remote_main = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.main_branch))
+        remote_release = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.release_branch))
 
         extra = ctx.git("rev-list", "--oneline", f"^{draft['DRAFT_APPCAST_COMMIT']}", f"^{remote_dev}", f"refs/heads/{ctx.dev_branch}").stdout.strip()
         if extra:
@@ -615,7 +610,7 @@ def step_prepare_publish_git(ctx: ReleaseContext) -> None:
         _merge_into_worktree(ctx, pub_wt, remote_dev, f"{ctx.remote}/{ctx.dev_branch}")
         _merge_into_worktree(ctx, pub_wt, draft["DRAFT_APPCAST_COMMIT"], "frozen appcast commit")
         _require_clean_registered(ctx, pub_wt, "publish integration worktree")
-        prepared_head = ctx.git("rev-parse", "HEAD", repo=pub_wt).stdout.strip()
+        prepared_head = ctx.resolve_local_ref_or_raise("HEAD", repo=pub_wt)
         ctx.git("update-ref", f"refs/easydict-release/{ctx.version}/publish-prepared", prepared_head)
         _write_publish_git_metadata(ctx, meta["RELEASE_VERSION_COMMIT"], prepared_head, local_dev, remote_dev, remote_main, remote_release, draft["DRAFT_APPCAST_COMMIT"])
         ctx.log(f"publish merge preflight completed @ {prepared_head}")
@@ -632,16 +627,16 @@ def verify_publish_baseline(ctx: ReleaseContext) -> None:
     pub = ctx.load_publish_git_metadata()
 
     _fetch_refs(ctx, ctx.dev_branch, ctx.main_branch, ctx.release_branch, label="publish baseline refs")
-    remote_dev = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.dev_branch)).stdout.strip()
-    remote_main = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.main_branch)).stdout.strip()
-    remote_release = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.release_branch)).stdout.strip()
+    remote_dev = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.dev_branch))
+    remote_main = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.main_branch))
+    remote_release = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.release_branch))
 
     if remote_main != pub["PUBLISH_REMOTE_MAIN_BASE"]:
         raise ReleaseError(f"remote {ctx.main_branch} moved after publish preflight; aborting before making Release public")
     if remote_release != pub["PUBLISH_REMOTE_RELEASE_BASE"]:
         raise ReleaseError(f"remote {ctx.release_branch} changed after publish preflight; aborting before making Release public")
     _verify_remote_tag_matches_draft(ctx, draft["DRAFT_TAG_OID"], meta["RELEASE_VERSION_COMMIT"], "immediately before Release publication")
-    if ctx.git("merge-base", "--is-ancestor", pub["PUBLISH_REMOTE_DEV_BASE"], remote_dev, check=False).returncode != 0:
+    if not ctx.is_ancestor(pub["PUBLISH_REMOTE_DEV_BASE"], remote_dev):
         raise ReleaseError(f"remote {ctx.dev_branch} history dropped commits after publish preflight")
     if remote_dev != pub["PUBLISH_REMOTE_DEV_BASE"]:
         raise ReleaseError(f"remote {ctx.dev_branch} moved after publish preflight; rerun publish preparation before making Release public")
@@ -650,13 +645,13 @@ def verify_publish_baseline(ctx: ReleaseContext) -> None:
 
 def _prepare_reconciled_main_head(ctx: ReleaseContext, remote_main: str, appcast_head: str, pub: dict[str, str], vc: str) -> str:
     ctx.state_dir.mkdir(parents=True, exist_ok=True)
-    if remote_main == appcast_head or ctx.git("merge-base", "--is-ancestor", remote_main, appcast_head, check=False).returncode == 0:
+    if ctx.is_ancestor(remote_main, appcast_head):
         ctx.published_appcast_path.write_bytes(ctx.git("cat-file", "-p", f"{appcast_head}:appcast.xml").stdout.encode("utf-8"))
         return appcast_head
 
     with tempfile.TemporaryDirectory() as td:
         orig_p, cand_p = Path(td) / "orig.xml", Path(td) / "cand.xml"
-        if ctx.git("merge-base", "--is-ancestor", appcast_head, remote_main, check=False).returncode == 0:
+        if ctx.is_ancestor(appcast_head, remote_main):
             _check_diff_allowlist_and_ceiling(ctx, appcast_head, remote_main, allow_target=True)
             cand_p.write_bytes(ctx.git("cat-file", "-p", f"{remote_main}:appcast.xml").stdout.encode("utf-8"))
             base_ref = vc if ctx.git("cat-file", "-e", f"{vc}:appcast.xml", check=False).returncode == 0 else appcast_head
@@ -665,7 +660,7 @@ def _prepare_reconciled_main_head(ctx: ReleaseContext, remote_main: str, appcast
             ctx.published_appcast_path.write_bytes(cand_p.read_bytes())
             return remote_main
 
-        if ctx.git("merge-base", "--is-ancestor", pub["PUBLISH_REMOTE_MAIN_BASE"], remote_main, check=False).returncode != 0:
+        if not ctx.is_ancestor(pub["PUBLISH_REMOTE_MAIN_BASE"], remote_main):
             raise ReleaseError(f"remote {ctx.main_branch} rewrote history after publication; manual reconciliation required")
         _check_diff_allowlist_and_ceiling(ctx, pub["PUBLISH_REMOTE_MAIN_BASE"], remote_main, allow_target=False)
         orig_p.write_bytes(ctx.git("cat-file", "-p", f"{remote_main}:appcast.xml").stdout.encode("utf-8"))
@@ -673,8 +668,8 @@ def _prepare_reconciled_main_head(ctx: ReleaseContext, remote_main: str, appcast
         main_wt = ctx.publish_main_integration_worktree
         if ctx.worktree_is_registered(main_wt):
             _require_clean_registered(ctx, main_wt, "publish main integration worktree")
-            head = ctx.git("rev-parse", "HEAD", repo=main_wt).stdout.strip()
-            if ctx.git("merge-base", "--is-ancestor", pub["PUBLISH_REMOTE_MAIN_BASE"], head, check=False).returncode != 0:
+            head = ctx.resolve_local_ref_or_raise("HEAD", repo=main_wt)
+            if not ctx.is_ancestor(pub["PUBLISH_REMOTE_MAIN_BASE"], head):
                 raise ReleaseError(f"publish main integration worktree lacks saved remote main base {pub['PUBLISH_REMOTE_MAIN_BASE']}")
             _merge_into_worktree(ctx, main_wt, remote_main, f"current diverged {ctx.main_branch}")
         else:
@@ -686,7 +681,7 @@ def _prepare_reconciled_main_head(ctx: ReleaseContext, remote_main: str, appcast
         cand_p.write_bytes((main_wt / "appcast.xml").read_bytes())
         _validate_appcast_blob(ctx, cand_p, orig_p)
         ctx.published_appcast_path.write_bytes(cand_p.read_bytes())
-        reconciled = ctx.git("rev-parse", "HEAD", repo=main_wt).stdout.strip()
+        reconciled = ctx.resolve_local_ref_or_raise("HEAD", repo=main_wt)
 
         appcast_entry = _tree_entry(ctx, reconciled, "appcast.xml")
         if appcast_entry is None or appcast_entry[0] != "100644":
@@ -714,12 +709,12 @@ def step_push_published_refs(ctx: ReleaseContext) -> None:
         appcast_head = draft["DRAFT_APPCAST_COMMIT"]
 
         _fetch_refs(ctx, ctx.dev_branch, ctx.main_branch, ctx.release_branch, label="publish refs")
-        remote_dev = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.dev_branch)).stdout.strip()
-        remote_main = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.main_branch)).stdout.strip()
-        remote_release = ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.release_branch)).stdout.strip()
+        remote_dev = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.dev_branch))
+        remote_main = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.main_branch))
+        remote_release = ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.release_branch))
 
         _verify_remote_tag_matches_draft(ctx, draft["DRAFT_TAG_OID"], meta["RELEASE_VERSION_COMMIT"], "before ref push")
-        if ctx.git("merge-base", "--is-ancestor", pub["PUBLISH_REMOTE_DEV_BASE"], remote_dev, check=False).returncode != 0:
+        if not ctx.is_ancestor(pub["PUBLISH_REMOTE_DEV_BASE"], remote_dev):
             raise ReleaseError(f"remote {ctx.dev_branch} dropped commits from saved base {pub['PUBLISH_REMOTE_DEV_BASE']}")
 
         saved_main, saved_int = pub.get("PUBLISH_MAIN_HEAD", ""), pub.get("PUBLISH_INTEGRATION_HEAD", "")
@@ -744,7 +739,7 @@ def step_push_published_refs(ctx: ReleaseContext) -> None:
         _merge_into_worktree(ctx, pub_wt, remote_dev, f"current {ctx.remote}/{ctx.dev_branch}")
         _merge_into_worktree(ctx, pub_wt, main_head, f"reconciled {ctx.main_branch}")
         _require_clean_registered(ctx, pub_wt, "publish integration worktree")
-        integration_head = ctx.git("rev-parse", "HEAD", repo=pub_wt).stdout.strip()
+        integration_head = ctx.resolve_local_ref_or_raise("HEAD", repo=pub_wt)
         ctx.verify_appcast_file_mode(integration_head, "publish integration head")
 
         for ancestor, label in (
@@ -753,11 +748,11 @@ def step_push_published_refs(ctx: ReleaseContext) -> None:
             (appcast_head, "appcast commit"),
             (main_head, "reconciled main head"),
         ):
-            if ctx.git("merge-base", "--is-ancestor", ancestor, integration_head, check=False).returncode != 0:
+            if not ctx.is_ancestor(ancestor, integration_head):
                 raise ReleaseError(f"publish integration does not contain {label}")
-        if ctx.git("merge-base", "--is-ancestor", remote_main, main_head, check=False).returncode != 0:
+        if not ctx.is_ancestor(remote_main, main_head):
             raise ReleaseError("publishing main would not be a fast-forward")
-        if ctx.git("merge-base", "--is-ancestor", remote_release, appcast_head, check=False).returncode != 0:
+        if not ctx.is_ancestor(remote_release, appcast_head):
             raise ReleaseError("publishing release branch would not be a fast-forward")
 
         with tempfile.TemporaryDirectory() as td:
@@ -793,11 +788,11 @@ def step_push_published_refs(ctx: ReleaseContext) -> None:
             ctx.git("-c", "push.followTags=false", "push", "--atomic", *leases, ctx.remote, *refspecs)
 
         _fetch_refs(ctx, ctx.dev_branch, ctx.main_branch, ctx.release_branch, label="post-push publish refs")
-        if ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.dev_branch)).stdout.strip() != integration_head:
+        if ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.dev_branch)) != integration_head:
             raise ReleaseError("remote dev did not reach the publish integration")
-        if ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.main_branch)).stdout.strip() != main_head:
+        if ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.main_branch)) != main_head:
             raise ReleaseError("remote main did not reach the reconciled main commit")
-        if ctx.git("rev-parse", _remote_tracking_ref(ctx, ctx.release_branch)).stdout.strip() != appcast_head:
+        if ctx.resolve_local_ref_or_raise(_remote_tracking_ref(ctx, ctx.release_branch)) != appcast_head:
             raise ReleaseError("remote release branch did not reach the appcast commit")
 
         mode = _guarded_ff_local_dev(ctx, integration_head, expected_base=pub["PUBLISH_LOCAL_DEV_BASE"], warn_only=True)
@@ -844,9 +839,9 @@ def step_cleanup_release_worktree(ctx: ReleaseContext) -> None:
                 _require_clean_registered(ctx, wt, label)
                 ctx.git("-c", "status.showUntrackedFiles=all", "worktree", "remove", str(wt))
         branch_ref = f"refs/heads/{ctx.release_branch}"
-        if ctx.git("show-ref", "--verify", "--quiet", branch_ref, check=False).returncode == 0:
-            merged_into_main = ctx.git("merge-base", "--is-ancestor", branch_ref, _remote_tracking_ref(ctx, ctx.main_branch), check=False).returncode == 0
-            merged_into_dev = ctx.git("merge-base", "--is-ancestor", branch_ref, f"refs/heads/{ctx.dev_branch}", check=False).returncode == 0
+        if ctx.resolve_local_ref(branch_ref) is not None:
+            merged_into_main = ctx.is_ancestor(branch_ref, _remote_tracking_ref(ctx, ctx.main_branch))
+            merged_into_dev = ctx.is_ancestor(branch_ref, f"refs/heads/{ctx.dev_branch}")
             if not (merged_into_main or merged_into_dev):
                 raise ReleaseError(f"refusing to delete unmerged release branch: {ctx.release_branch}")
             ctx.git("branch", "-D", ctx.release_branch)

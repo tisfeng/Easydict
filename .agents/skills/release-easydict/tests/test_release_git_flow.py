@@ -59,12 +59,11 @@ class ReleaseGitFlowTests(unittest.TestCase):
         with self.assertRaises(ReleaseError):
             release_branch_name("../main")
 
-    def test_dev_sync_conflict_resume_draft_push_publish_and_main_reconciliation(self) -> None:
+    def test_dev_sync_conflict_resume_and_draft_push(self) -> None:
         version = "7.8.9"
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             repo, remote = helpers.clone_template_repo(self._tpl_repo, self._tpl_remote, tmp)
-            # Track changelog in dev/main + simulate diverged origin/dev vs local dev
             notes = repo / f"changelog/{version}.md"
             notes.parent.mkdir(parents=True, exist_ok=True)
             notes.write_text("## What's Changed\n\n* Test release\n", encoding="utf-8")
@@ -75,13 +74,7 @@ class ReleaseGitFlowTests(unittest.TestCase):
             helpers.run_cmd(["git", "push", "origin", "dev", "main"], cwd=repo)
             main_base = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
 
-            worker = tmp / "worker"
-            helpers.run_cmd(["git", "clone", "--branch", "dev", str(remote), str(worker)])
-            helpers.configure_git_repo(worker)
-            (worker / "shared.txt").write_text("remote-change\n", encoding="utf-8")
-            helpers.run_cmd(["git", "commit", "-am", "remote dev change"], cwd=worker)
-            helpers.run_cmd(["git", "push", "origin", "dev"], cwd=worker)
-
+            helpers.commit_remote_branch(remote, "dev", {"shared.txt": "remote-change\n"}, "remote dev change")
             (repo / "shared.txt").write_text("local-change\n", encoding="utf-8")
             helpers.run_cmd(["git", "commit", "-am", "local dev change"], cwd=repo)
             local_orig = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
@@ -115,7 +108,7 @@ class ReleaseGitFlowTests(unittest.TestCase):
             self.assertNotEqual(helpers.run_cmd(["git", "--git-dir", str(remote), "show-ref", "--verify", f"refs/heads/release/sync-{version}"], check=False).returncode, 0)
             wt_notes.write_text(orig_notes, encoding="utf-8")
 
-            # Add signed zip + candidate appcast and commit appcast in worktree
+            # Add signed zip + candidate appcast and commit appcast (fixing executable mode -> 100644)
             rel_dir = repo / f".tmp/release/{version}"
             (rel_dir / "artifacts").mkdir(parents=True, exist_ok=True)
             zip_path = rel_dir / "artifacts/Easydict.zip"
@@ -131,7 +124,6 @@ class ReleaseGitFlowTests(unittest.TestCase):
             helpers.run_cmd(["git", "add", "appcast.xml"], cwd=wt)
             helpers.run_cmd(["git", "update-index", "--chmod=+x", "appcast.xml"], cwd=wt)
             helpers.run_cmd(["git", "commit", "-m", "chore: executable mode test"], cwd=wt)
-            # Re-stage 100644 mode via install-appcast expectation check
             helpers.run_cmd(["git", "update-index", "--chmod=-x", "appcast.xml"], cwd=wt)
             helpers.run_cmd(["git", "commit", "-m", f"build(release): add {version} appcast"], cwd=wt)
             appcast_commit = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=wt).stdout.strip()
@@ -141,10 +133,50 @@ class ReleaseGitFlowTests(unittest.TestCase):
             self.assertEqual(helpers.run_cmd(["git", "--git-dir", str(remote), "rev-parse", f"refs/tags/{version}^{{commit}}"]).stdout.strip(), vc)
             self.assertEqual(helpers.run_cmd(["git", "--git-dir", str(remote), "rev-parse", "refs/heads/main"]).stdout.strip(), main_base)
 
-            # Fast-forward local dev to src_ref and push so publish preflight baseline holds, then test post-draft local dev commit guard
-            helpers.run_cmd(["git", "update-ref", "refs/heads/dev", src_ref], cwd=repo)
-            helpers.run_cmd(["git", "push", "origin", f"{src_ref}:refs/heads/dev"], cwd=repo)
-            helpers.run_cmd(["git", "reset", "--hard", src_ref], cwd=repo)
+    def test_publish_preflight_main_reconciliation_and_cleanup(self) -> None:
+        version = "7.8.9"
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            repo, remote = helpers.clone_template_repo(self._tpl_repo, self._tpl_remote, tmp)
+            rel_dir = repo / f".tmp/release/{version}"
+            wt = rel_dir / "worktree"
+            (rel_dir / "artifacts").mkdir(parents=True, exist_ok=True)
+            notes = repo / f"changelog/{version}.md"
+            notes.parent.mkdir(parents=True, exist_ok=True)
+            notes.write_text("## What's Changed\n\n* Publish reconcile test\n", encoding="utf-8")
+            helpers.run_cmd(["git", "add", "."], cwd=repo)
+            helpers.run_cmd(["git", "commit", "-m", "base notes"], cwd=repo)
+            helpers.run_cmd(["git", "branch", "-f", "main", "HEAD"], cwd=repo)
+            helpers.run_cmd(["git", "push", "origin", "dev", "main"], cwd=repo)
+            src_ref = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
+
+            ctx = self._ctx(repo, version)
+            ctx.ensure_layout()
+            ctx.write_source_metadata(src_ref, src_ref, src_ref, local_base=src_ref)
+            helpers.run_cmd(["git", "worktree", "add", "-b", f"release/sync-{version}", str(wt), src_ref], cwd=repo)
+            (wt / "release.txt").write_text("bump\n", encoding="utf-8")
+            helpers.run_cmd(["git", "add", "release.txt"], cwd=wt)
+            helpers.run_cmd(["git", "commit", "-m", f"build(release): bump {version}"], cwd=wt)
+            vc = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=wt).stdout.strip()
+            ctx.write_release_metadata("42", vc)
+            import release_notes
+            atomic_write_json(ctx.notes_metadata_path, release_notes.notes_metadata(wt / f"changelog/{version}.md", version))
+
+            zip_path = rel_dir / "artifacts/Easydict.zip"
+            sig_b64, _ = helpers.build_signed_zip(zip_path, version=version, build="42")
+            (wt / "appcast.xml").write_text(
+                helpers.appcast_document(
+                    helpers.appcast_item_xml(version, "42", "beta", str(zip_path.stat().st_size), sig_b64),
+                    helpers.appcast_item_xml("7.8.8", "40", "", "10", "prev"),
+                ),
+                encoding="utf-8",
+            )
+            appcast.set_release_notes_link(wt / "appcast.xml", version, "42", f"https://github.com/tisfeng/Easydict/releases/tag/{version}", wt / f"changelog/{version}.md", SCRIPTS_DIR)
+            helpers.run_cmd(["git", "add", "appcast.xml"], cwd=wt)
+            helpers.run_cmd(["git", "commit", "-m", f"build(release): add {version} appcast"], cwd=wt)
+            git_flow.step_push_draft_refs(ctx)
+
+            # Post-draft unpushed local dev commit guard
             (repo / "local.txt").write_text("unpushed\n", encoding="utf-8")
             helpers.run_cmd(["git", "add", "local.txt"], cwd=repo)
             helpers.run_cmd(["git", "commit", "-m", "unpushed local commit"], cwd=repo)
@@ -163,27 +195,16 @@ class ReleaseGitFlowTests(unittest.TestCase):
                 git_flow.verify_publish_baseline(pub_ctx)
 
                 # Compatible post-PATCH main divergence (prior changelog/) reconciles cleanly
-                mworker = tmp / "mworker"
-                helpers.run_cmd(["git", "clone", "--branch", "main", str(remote), str(mworker)])
-                helpers.configure_git_repo(mworker)
-                (mworker / "changelog").mkdir(exist_ok=True)
-                (mworker / "changelog/7.8.8.md").write_text("## 7.8.8\n", encoding="utf-8")
-                helpers.run_cmd(["git", "add", "changelog/7.8.8.md"], cwd=mworker)
-                helpers.run_cmd(["git", "commit", "-m", "prior changelog"], cwd=mworker)
-                helpers.run_cmd(["git", "push", "origin", "main"], cwd=mworker)
-
-                # Verify verify_publish_baseline detects main movement BEFORE PATCH
+                helpers.commit_remote_branch(remote, "main", {"changelog/7.8.8.md": "## 7.8.8\n"}, "prior changelog")
                 with self.assertRaisesRegex(ReleaseError, "remote main moved after publish preflight"):
                     git_flow.verify_publish_baseline(pub_ctx)
 
-                # Push compatible main divergence succeeds & keeps feature/in-progress dirty work intact
                 git_flow.step_push_published_refs(pub_ctx)
                 self.assertIn(f"<title>{version}</title>", (rel_dir / "state/published-appcast.xml").read_text(encoding="utf-8"))
                 self.assertEqual(helpers.run_cmd(["git", "--git-dir", str(remote), "cat-file", "-e", "refs/heads/main:changelog/7.8.8.md"], check=False).returncode, 0)
                 self.assertEqual(helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip(), feat_head)
                 self.assertTrue((repo / "uncommitted.txt").is_file())
 
-                # Cleanup remote branch + worktrees
                 git_flow.step_cleanup_remote_release_branch(pub_ctx)
                 git_flow.step_cleanup_release_worktree(pub_ctx)
                 self.assertNotEqual(helpers.run_cmd(["git", "--git-dir", str(remote), "show-ref", "--verify", f"refs/heads/release/sync-{version}"], check=False).returncode, 0)

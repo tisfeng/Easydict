@@ -122,14 +122,7 @@ def _read_existing_state(state_path: Path) -> dict[str, Any] | None:
 def _state_matches(
     state: dict[str, Any] | None, *, version: str, attempt_id: str, version_commit: str, kind: str, source_identity: str
 ) -> bool:
-    return bool(
-        state is not None
-        and state.get("version") == version
-        and state.get("attempt_id") == attempt_id
-        and state.get("version_commit") == version_commit
-        and state.get("kind") == kind
-        and state.get("source_identity") == source_identity
-    )
+    return bool(state is not None and (state.get("version"), state.get("attempt_id"), state.get("version_commit"), state.get("kind"), state.get("source_identity")) == (version, attempt_id, version_commit, kind, source_identity))
 
 
 def _extract_asc_submission(payload: Any, *, expected_id: str | None = None) -> tuple[str, str]:
@@ -211,10 +204,7 @@ def _fetch_failure_log(
 ) -> tuple[str | None, str | None]:
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / f"notarization-{kind}-{submission_id}.log.json"
-    res = _run_asc(
-        ["asc", "notarization", "log", "--id", submission_id, "--fetch", "--path", str(log_path), "--overwrite", "--output", "json"],
-        env=env, timeout_seconds=request_timeout,
-    )
+    res = _run_asc(["asc", "notarization", "log", "--id", submission_id, "--fetch", "--path", str(log_path), "--overwrite", "--output", "json"], env=env, timeout_seconds=request_timeout)
     return (str(log_path), None) if res.returncode == 0 else (None, _output_detail(res))
 
 
@@ -280,11 +270,7 @@ def inspect_state(
     if status in {IN_PROGRESS_STATUS, "timed_out"} and isinstance(sid, str) and sid:
         return {"action": "resume-poll", "submission_id": sid, "upload_artifact_path": _validated_saved_upload(), "upload_artifact_sha256": existing.get("upload_artifact_sha256", "")}
     if status == "submitting":
-        return {
-            "action": "recover-submitting", "upload_artifact_name": existing.get("upload_artifact_name", ""),
-            "upload_artifact_path": _validated_saved_upload(), "upload_artifact_sha256": existing.get("upload_artifact_sha256", ""),
-            "started_at": existing.get("started_at", ""),
-        }
+        return {"action": "recover-submitting", "upload_artifact_name": existing.get("upload_artifact_name", ""), "upload_artifact_path": _validated_saved_upload(), "upload_artifact_sha256": existing.get("upload_artifact_sha256", ""), "started_at": existing.get("started_at", "")}
     if status == "failed":
         raise NotarizeError(f"prior notarization state in {state_path} failed without a confirmed submission ID; inspect it and remove manually before rebuilding")
     raise NotarizeError(f"unsupported persisted notarization status: {status!r}")
@@ -509,61 +495,32 @@ def _notarize_artifact_flow(
     attempt_id = _read_notary_attempt_id(ctx)
     state_path = ctx.state_dir / f"notarization-{kind}.json"
     direct_hosts = ctx.env.get("EASYDICT_NOTARY_DIRECT_HOST", "notary-submissions-prod.s3.us-west-2.amazonaws.com")
-    ctx.state_dir.mkdir(parents=True, exist_ok=True)
-    ctx.notary_dir.mkdir(parents=True, exist_ok=True)
-    ctx.log_dir.mkdir(parents=True, exist_ok=True)
-
-    info = inspect_state(
-        state_path=state_path, version=ctx.version, attempt_id=attempt_id,
-        version_commit=version_commit, kind=kind, source_identity=source_identity, notary_dir=ctx.notary_dir,
-    )
+    for d in (ctx.state_dir, ctx.notary_dir, ctx.log_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    kw = {"state_path": state_path, "version": ctx.version, "attempt_id": attempt_id, "version_commit": version_commit, "kind": kind, "source_identity": source_identity, "notary_dir": ctx.notary_dir}
+    info = inspect_state(**kw)
     action = info["action"]
     if action == "fail-rejected":
         try:
-            updated = ensure_failure_log(
-                state_path=state_path, log_dir=ctx.log_dir, version=ctx.version, attempt_id=attempt_id,
-                version_commit=version_commit, kind=kind, source_identity=source_identity, direct_hosts=direct_hosts,
-            )
+            updated = ensure_failure_log(state_path=state_path, log_dir=ctx.log_dir, version=ctx.version, attempt_id=attempt_id, version_commit=version_commit, kind=kind, source_identity=source_identity, direct_hosts=direct_hosts)
             log_path = updated.get("log_path") or info.get("log_path") or str(state_path)
         except NotarizeError:
             log_path = info.get("log_path") or str(state_path)
-        raise ReleaseError(
-            f"{kind} notarization submission {info.get('submission_id', '')} previously failed with status "
-            f"{info.get('terminal_status', 'Invalid/Rejected')}; inspect {log_path}"
-        )
+        raise ReleaseError(f"{kind} notarization submission {info.get('submission_id', '')} previously failed with status {info.get('terminal_status', 'Invalid/Rejected')}; inspect {log_path}")
     if action == "already-accepted":
         ctx.log(f"reusing accepted {kind} notarization {info['submission_id']}")
         return attempt_id, info
-
-    if action in ("resume-poll", "recover-submitting"):
-        upload_path = Path(info["upload_artifact_path"])
-        ctx.require_file(upload_path)
-        ctx.log(f"resuming {kind} notarization check ({action}) for {upload_path}")
-        run_submit_and_poll(
-            state_path=state_path, log_dir=ctx.log_dir, version=ctx.version, attempt_id=attempt_id,
-            version_commit=version_commit, kind=kind, source_identity=source_identity, artifact_path=upload_path,
-            direct_hosts=direct_hosts, notary_dir=ctx.notary_dir, expect_resume=True,
-        )
-        return attempt_id, inspect_state(
-            state_path=state_path, version=ctx.version, attempt_id=attempt_id,
-            version_commit=version_commit, kind=kind, source_identity=source_identity, notary_dir=ctx.notary_dir,
-        )
-
-    if action == "fresh":
-        nonce = secrets.token_hex(4)
-        upload_path = ctx.notary_dir / f"Easydict-{ctx.version}-{attempt_id}-{source_identity[:8]}-{nonce}-{kind}.{ext}"
-        builder_fn(upload_path)
-        ctx.log(f"submitting {kind} for notarization: {upload_path.name}")
-        run_submit_and_poll(
-            state_path=state_path, log_dir=ctx.log_dir, version=ctx.version, attempt_id=attempt_id,
-            version_commit=version_commit, kind=kind, source_identity=source_identity, artifact_path=upload_path,
-            direct_hosts=direct_hosts, notary_dir=ctx.notary_dir, expect_resume=False,
-        )
-        return attempt_id, inspect_state(
-            state_path=state_path, version=ctx.version, attempt_id=attempt_id,
-            version_commit=version_commit, kind=kind, source_identity=source_identity, notary_dir=ctx.notary_dir,
-        )
-
+    if action in ("resume-poll", "recover-submitting", "fresh"):
+        if action == "fresh":
+            upload_path = ctx.notary_dir / f"Easydict-{ctx.version}-{attempt_id}-{source_identity[:8]}-{secrets.token_hex(4)}-{kind}.{ext}"
+            builder_fn(upload_path)
+            ctx.log(f"submitting {kind} for notarization: {upload_path.name}")
+        else:
+            upload_path = Path(info["upload_artifact_path"])
+            ctx.require_file(upload_path)
+            ctx.log(f"resuming {kind} notarization check ({action}) for {upload_path}")
+        run_submit_and_poll(log_dir=ctx.log_dir, artifact_path=upload_path, direct_hosts=direct_hosts, expect_resume=(action != "fresh"), **kw)
+        return attempt_id, inspect_state(**kw)
     raise ReleaseError(f"unsupported {kind} notarization inspect action: {action}")
 
 
@@ -575,11 +532,7 @@ def step_notarize_application(ctx: ReleaseContext) -> None:
         vc = meta["RELEASE_VERSION_COMMIT"]
         ctx.require_dir(ctx.app_path)
         cdhash = verify_bundle_signature_with_cdhash(ctx, "verify-app-signature", ctx.app_path, deep=True)
-        src_id = compute_source_identity([
-            "kind=app", f"cdhash={cdhash}",
-            f"file:{ctx.app_path / 'Contents/Info.plist'}",
-            f"file:{ctx.app_path / 'Contents/MacOS/Easydict'}",
-        ])
+        src_id = compute_source_identity(["kind=app", f"cdhash={cdhash}", f"file:{ctx.app_path / 'Contents/Info.plist'}", f"file:{ctx.app_path / 'Contents/MacOS/Easydict'}"])
 
         def build_app_zip(upload_path: Path) -> None:
             fd, tmp_name = tempfile.mkstemp(prefix="Easydict-app.", dir=ctx.notary_dir)
@@ -591,10 +544,7 @@ def step_notarize_application(ctx: ReleaseContext) -> None:
         attempt_id, info = _notarize_artifact_flow(ctx, "app", "zip", src_id, vc, build_app_zip)
         if info["action"] != "already-accepted" or not info.get("stapled"):
             ctx.capture("staple-app", ["xcrun", "stapler", "staple", str(ctx.app_path)])
-            mark_stapled(
-                state_path=ctx.state_dir / "notarization-app.json", version=ctx.version,
-                attempt_id=attempt_id, version_commit=vc, kind="app", source_identity=src_id,
-            )
+            mark_stapled(state_path=ctx.state_dir / "notarization-app.json", version=ctx.version, attempt_id=attempt_id, version_commit=vc, kind="app", source_identity=src_id)
         ctx.capture("validate-app-staple", ["xcrun", "stapler", "validate", str(ctx.app_path)])
         ctx.capture("assess-app", ["spctl", "--assess", "--type", "execute", "--verbose=4", str(ctx.app_path)])
         ctx.log("application notarization and Gatekeeper validation passed")
@@ -622,10 +572,7 @@ def step_create_notarized_dmg(ctx: ReleaseContext) -> None:
         ctx.require_dir(ctx.app_path)
         ctx.require_file(ctx.zip_path)
         cdhash = verify_bundle_signature_with_cdhash(ctx, "verify-app-signature", ctx.app_path, deep=True)
-        src_id = compute_source_identity([
-            "kind=dmg", f"app_cdhash={cdhash}",
-            f"file:{ctx.zip_path}", f"file:{ctx.app_path / 'Contents/Info.plist'}",
-        ])
+        src_id = compute_source_identity(["kind=dmg", f"app_cdhash={cdhash}", f"file:{ctx.zip_path}", f"file:{ctx.app_path / 'Contents/Info.plist'}"])
         ctx.artifact_dir.mkdir(parents=True, exist_ok=True)
 
         def build_raw_dmg(upload_path: Path) -> None:
@@ -633,10 +580,7 @@ def step_create_notarized_dmg(ctx: ReleaseContext) -> None:
             raw_dmg.unlink(missing_ok=True)
             ctx.dmg_path.unlink(missing_ok=True)
             ctx.log("creating signed disk image")
-            ctx.run([
-                "create-dmg", "--overwrite", "--no-version-in-filename",
-                f"--identity={ctx.sign_identity}", str(ctx.app_path), str(ctx.notary_dir),
-            ])
+            ctx.run(["create-dmg", "--overwrite", "--no-version-in-filename", f"--identity={ctx.sign_identity}", str(ctx.app_path), str(ctx.notary_dir)])
             ctx.require_file(raw_dmg)
             verify_bundle_signature_with_cdhash(ctx, "verify-dmg-signature", raw_dmg, deep=False)
             raw_dmg.rename(upload_path)
@@ -674,11 +618,7 @@ def step_create_notarized_dmg(ctx: ReleaseContext) -> None:
             except Exception:
                 staging.unlink(missing_ok=True)
                 raise
-            mark_stapled(
-                state_path=ctx.state_dir / "notarization-dmg.json", version=ctx.version,
-                attempt_id=attempt_id, version_commit=vc, kind="dmg", source_identity=src_id,
-                final_artifact_path=ctx.dmg_path,
-            )
+            mark_stapled(state_path=ctx.state_dir / "notarization-dmg.json", version=ctx.version, attempt_id=attempt_id, version_commit=vc, kind="dmg", source_identity=src_id, final_artifact_path=ctx.dmg_path)
 
         checksum_text = f"{file_sha256(ctx.zip_path)}  {ctx.zip_path.name}\n{file_sha256(ctx.dmg_path)}  {ctx.dmg_path.name}\n"
         atomic_write_text(ctx.checksum_path, checksum_text)

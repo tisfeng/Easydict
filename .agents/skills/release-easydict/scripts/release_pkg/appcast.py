@@ -86,10 +86,8 @@ def _req_eq(actual: object, expected: object, label: str) -> None:
 
 
 def _render_notes_html(notes_file: Path, version: str, script_dir: Path) -> str:
-    if str(script_dir) not in sys.path:
-        sys.path.insert(0, str(script_dir))
-    import release_notes
-    return release_notes.render_markdown(release_notes.read_notes(notes_file, version))
+    from . import notes_sync
+    return notes_sync.render_markdown(notes_sync.read_notes(notes_file, version))
 
 
 def _set_description(item: ET.Element, html: str) -> None:

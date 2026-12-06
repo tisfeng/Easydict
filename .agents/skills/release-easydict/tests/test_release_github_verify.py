@@ -48,22 +48,15 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
             gv.validate_http_headers("HTTP/2 206\r\ncontent-length: 1\r\ncontent-type: application/octet-stream\r\ncontent-range: bytes 0-0/99\r\n", status_code="206", length="1", content_type="application/octet-stream", range_total="99")
             with self.assertRaisesRegex(ReleaseError, "Content-Range"):
                 gv.validate_http_headers("HTTP/2 206\r\ncontent-length: 1\r\ncontent-type: application/octet-stream\r\ncontent-range: bytes 0-0/10\r\n", status_code="206", length="1", content_type="application/octet-stream", range_total="99")
-
             assets = helpers.build_assets_payload(tmp)
             gv.validate_release_assets({"assets": assets}, tmp)
-            # Duplicate asset rejected
-            with self.assertRaisesRegex(ReleaseError, "exactly one"):
-                gv.validate_release_assets({"assets": [*assets, assets[0]]}, tmp)
-            # Non-uploaded rejected
-            bad_state = [dict(assets[0], state="starter"), *assets[1:]]
-            with self.assertRaisesRegex(ReleaseError, "not uploaded"):
-                gv.validate_release_assets({"assets": bad_state}, tmp)
-            # Digest mismatch rejected
-            bad_dig = [dict(assets[0], digest="sha256:" + "0" * 64), *assets[1:]]
-            with self.assertRaisesRegex(ReleaseError, "digest mismatch"):
-                gv.validate_release_assets({"assets": bad_dig}, tmp)
-
-            # Appcast item comparison
+            for bad, msg in (
+                ([*assets, assets[0]], "exactly one"),
+                ([dict(assets[0], state="starter"), *assets[1:]], "not uploaded"),
+                ([dict(assets[0], digest="sha256:" + "0" * 64), *assets[1:]], "digest mismatch"),
+            ):
+                with self.assertRaisesRegex(ReleaseError, msg):
+                    gv.validate_release_assets({"assets": bad}, tmp)
             a1, a2 = tmp / "a1.xml", tmp / "a2.xml"
             xml_ok = helpers.appcast_document(helpers.appcast_item_xml("7.8.9", "42", "beta", "12", "sig"))
             a1.write_text(xml_ok, encoding="utf-8")
@@ -79,8 +72,7 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
             tmp = Path(d)
             repo, _ = helpers.clone_template_repo(self._tpl_repo, self._tpl_remote, tmp)
             rel_dir = repo / f".tmp/release/{version}"
-            wt = rel_dir / "worktree"
-            state, artifacts, appcast_dir = rel_dir / "state", rel_dir / "artifacts", rel_dir / "appcast"
+            wt, state, artifacts, appcast_dir = rel_dir / "worktree", rel_dir / "state", rel_dir / "artifacts", rel_dir / "appcast"
             for p in (state, artifacts, appcast_dir):
                 p.mkdir(parents=True, exist_ok=True)
             helpers.run_cmd(["git", "worktree", "add", "-b", f"release/sync-{version}", str(wt), "dev"], cwd=repo)
@@ -93,29 +85,22 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
             vc = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=wt).stdout.strip()
             helpers.run_cmd(["git", "tag", "-a", version, vc, "-m", f"Easydict {version}"], cwd=wt)
             tag_oid = helpers.run_cmd(["git", "rev-parse", f"refs/tags/{version}"], cwd=wt).stdout.strip()
-
             sig_b64, _ = helpers.build_signed_zip(artifacts / "Easydict.zip", version=version, build="42")
             (artifacts / "Easydict.dmg").write_text("dmg", encoding="utf-8")
             (artifacts / "SHA256SUMS.txt").write_text("sums\n", encoding="utf-8")
-            appcast_xml = helpers.appcast_document(
-                helpers.appcast_item_xml(version, "42", "beta", str((artifacts / "Easydict.zip").stat().st_size), sig_b64)
-            )
-            (appcast_dir / "appcast.xml").write_text(appcast_xml, encoding="utf-8")
+            (appcast_dir / "appcast.xml").write_text(helpers.appcast_document(helpers.appcast_item_xml(version, "42", "beta", str((artifacts / "Easydict.zip").stat().st_size), sig_b64)), encoding="utf-8")
             from release_pkg.appcast import set_release_notes_link
             set_release_notes_link(appcast_dir / "appcast.xml", version, "42", f"https://github.com/tisfeng/Easydict/releases/tag/{version}", notes, SCRIPTS_DIR)
             (wt / "appcast.xml").write_bytes((appcast_dir / "appcast.xml").read_bytes())
             helpers.run_cmd(["git", "add", "appcast.xml"], cwd=wt)
             helpers.run_cmd(["git", "commit", "-m", "appcast"], cwd=wt)
             appcast_commit = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=wt).stdout.strip()
-
             (state / "release.env").write_text(f"RELEASE_SAVED_VERSION={version}\nRELEASE_SAVED_BUILD=42\nRELEASE_SAVED_CHANNEL=beta\nRELEASE_VERSION_COMMIT={vc}\n", encoding="utf-8")
             (state / "channel-transition.env").write_text(f"RELEASE_TRANSITION_VERSION={version}\nRELEASE_TRANSITION_CHANNEL=beta\nRELEASE_PREVIOUS_BETA_VERSION=\n", encoding="utf-8")
             (state / "draft-refs.env").write_text(f"DRAFT_REFS_VERSION={version}\nDRAFT_RELEASE_BRANCH=release/sync-{version}\nDRAFT_VERSION_COMMIT={vc}\nDRAFT_APPCAST_COMMIT={appcast_commit}\nDRAFT_TAG_OID={tag_oid}\n", encoding="utf-8")
             (state / "publish-git.env").write_text(f"PUBLISH_GIT_VERSION={version}\nPUBLISH_VERSION_COMMIT={vc}\nPUBLISH_PREPARED_HEAD={appcast_commit}\nPUBLISH_LOCAL_DEV_BASE={vc}\nPUBLISH_REMOTE_DEV_BASE={vc}\nPUBLISH_REMOTE_MAIN_BASE={vc}\nPUBLISH_REMOTE_RELEASE_BASE={appcast_commit}\n", encoding="utf-8")
             atomic_write_json(state / "release-notes.json", release_notes.notes_metadata(notes, version))
-
-            assets = helpers.build_assets_payload(artifacts)
-            snap = {"databaseId": 100, "tagName": version, "name": version, "isDraft": True, "isPrerelease": True, "body": notes_text.rstrip("\n"), "assets": assets, "url": "https://example.invalid"}
+            snap = {"databaseId": 100, "tagName": version, "name": version, "isDraft": True, "isPrerelease": True, "body": notes_text.rstrip("\n"), "assets": helpers.build_assets_payload(artifacts), "url": "https://example.invalid"}
             gh_calls: list[list[str]] = []
 
             def runner(cmd: list[str], **kw) -> subprocess.CompletedProcess[str]:
@@ -129,11 +114,9 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
                 if cmd[0] == "curl":
                     url = cmd[-1]
                     if "--output" in cmd:
-                        out = Path(cmd[cmd.index("--output") + 1])
-                        out.write_bytes((artifacts / "SHA256SUMS.txt").read_bytes())
+                        Path(cmd[cmd.index("--output") + 1]).write_bytes((artifacts / "SHA256SUMS.txt").read_bytes())
                         return subprocess.CompletedProcess(cmd, 0, "", "")
-                    name = url.rsplit("/", 1)[-1]
-                    size = (artifacts / name).stat().st_size
+                    size = (artifacts / url.rsplit("/", 1)[-1]).stat().st_size
                     if "Range: bytes=0-0" in cmd:
                         hdr = f"HTTP/2 206\r\ncontent-length: 1\r\ncontent-type: application/octet-stream\r\ncontent-range: bytes 0-0/{size}\r\n"
                         if "-D" in cmd:
@@ -146,19 +129,13 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
             ctx = ReleaseContext.from_env(env, runner=runner)
             gv.step_verify_github_draft(ctx)
             self.assertEqual(len(gh_calls), 1)
-
-            # Title with trailing tab fails before PATCH
             snap["name"] = f"{version}\t"
             with self.assertRaisesRegex(ReleaseError, "must equal"):
                 gv.step_publish_github_release(ctx, baseline_verifier=lambda _c: None)
             self.assertFalse(any("PATCH" in c for c in gh_calls))
             snap["name"] = version
-
-            # Calling publish without global publication lock fails closed
             with self.assertRaisesRegex(ReleaseLockError, "missing global publication lock token"):
                 gv.step_publish_github_release(ctx, baseline_verifier=lambda _c: None)
-
-            # Valid publish + parallel public asset verification succeed under held lock
             with acquire_python_version_writer(repo, version, "publish", global_publish=True) as held:
                 pub_ctx = ReleaseContext.from_env({**env, **held["child_env"]}, runner=runner)
                 gv.step_publish_github_release(pub_ctx, baseline_verifier=lambda _c: None)
@@ -168,8 +145,7 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
     def test_redraft_snapshot_and_idempotent_delete_by_frozen_id(self) -> None:
         version = "9.9.0"
         with tempfile.TemporaryDirectory() as d:
-            tmp = Path(d)
-            repo, _ = helpers.clone_template_repo(self._tpl_repo, self._tpl_remote, tmp)
+            repo, _ = helpers.clone_template_repo(self._tpl_repo, self._tpl_remote, Path(d))
             rel_dir = repo / f".tmp/release/{version}"
             wt = rel_dir / "worktree"
             (rel_dir / "state").mkdir(parents=True)
@@ -184,24 +160,23 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
             helpers.run_cmd(["git", "push", "origin", f"refs/tags/{version}"], cwd=wt)
             (rel_dir / "state/release.env").write_text(f"RELEASE_SAVED_VERSION={version}\nRELEASE_SAVED_BUILD=41\nRELEASE_SAVED_CHANNEL=beta\nRELEASE_VERSION_COMMIT={vc}\n", encoding="utf-8")
             atomic_write_json(rel_dir / "state/release-notes.json", release_notes.notes_metadata(notes, version))
-
             top = {"id": 444, "node_id": "N1", "tag_name": version, "draft": True, "prerelease": True, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"}
             deleted = False
 
             def runner(cmd: list[str], **kw) -> subprocess.CompletedProcess[str]:
                 nonlocal deleted
                 if cmd[:2] == ["gh", "api"]:
-                    endpoint = cmd[-1]
+                    ep = cmd[-1]
                     if "--method" in cmd and "DELETE" in cmd:
                         deleted = True
                         return subprocess.CompletedProcess(cmd, 0, "", "")
-                    if endpoint.endswith("releases?per_page=1"):
+                    if ep.endswith("releases?per_page=1"):
                         return subprocess.CompletedProcess(cmd, 0, json.dumps([] if deleted else [top]), "")
-                    if endpoint.endswith("releases/444"):
+                    if ep.endswith("releases/444"):
                         return subprocess.CompletedProcess(cmd, 1 if deleted else 0, "" if deleted else json.dumps(top), "Not Found" if deleted else "")
-                    if "releases?per_page=100" in endpoint:
+                    if "releases?per_page=100" in ep:
                         return subprocess.CompletedProcess(cmd, 0, json.dumps([] if deleted else [top]), "")
-                    if "contents/appcast.xml" in endpoint:
+                    if "contents/appcast.xml" in ep:
                         return subprocess.CompletedProcess(cmd, 0, (repo / "appcast.xml").read_text(encoding="utf-8"), "")
                 if cmd[:3] == ["gh", "release", "view"]:
                     return subprocess.CompletedProcess(cmd, 1 if deleted else 0, "", "not found")
@@ -214,7 +189,6 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
             gv.step_delete_replaced_github_draft(ctx)
             self.assertTrue(deleted)
             self.assertTrue(ctx.replacement_is_complete("draft-deleted"))
-            # Idempotent repeat
             gv.step_delete_replaced_github_draft(ctx)
 
 

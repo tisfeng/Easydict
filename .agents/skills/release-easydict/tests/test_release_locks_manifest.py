@@ -29,22 +29,17 @@ class ReleaseLocksAndManifestTests(unittest.TestCase):
 
     def test_orphan_fd_retention_cross_process_flock_and_stale_token(self) -> None:
         with tempfile.TemporaryDirectory() as d:
-            repo = Path(d).resolve() / "repo"
+            repo, version = Path(d).resolve() / "repo", "9.1.0"
             self._init_repo(repo)
-            version = "9.1.0"
             stage_lock, _ = locks.lock_files(locks.resolve_lock_root(repo), f"{version}.stage")
-            # Spawn grandchild that acquires stage lock via inherited FD while intermediate parent exits
             script = "\n".join([
-                "import os, subprocess, sys",
-                "from pathlib import Path",
-                f"sys.path.insert(0, {str(SCRIPTS_DIR)!r})",
-                "from release_pkg import locks",
+                "import os, subprocess, sys", "from pathlib import Path",
+                f"sys.path.insert(0, {str(SCRIPTS_DIR)!r})", "from release_pkg import locks",
                 f"with locks.acquire_python_version_writer(Path({str(repo)!r}), {version!r}, 'stage') as ctx:",
                 "    p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(2.0)'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, pass_fds=ctx['pass_fds'])",
                 "    print(p.pid, flush=True)",
             ])
-            res = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
-            orphan_pid = int(res.stdout.strip().splitlines()[-1])
+            orphan_pid = int(subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True).stdout.strip().splitlines()[-1])
             try:
                 self.assertTrue(locks.is_exclusively_locked(stage_lock))
                 with self.assertRaisesRegex(locks.ReleaseLockError, "already locked|active or orphaned"):
@@ -56,8 +51,6 @@ class ReleaseLocksAndManifestTests(unittest.TestCase):
                 except ProcessLookupError:
                     pass
                 time.sleep(0.05)
-
-            # Verify token and FD mismatch fail closed
             with locks.acquire_python_version_writer(repo, version, "publish", global_publish=True) as ctx:
                 bad_env = {**ctx["child_env"], locks.ENV_TOKEN: "stale-token"}
                 with self.assertRaisesRegex(locks.ReleaseLockError, "stale or owned by another run"):
@@ -72,10 +65,11 @@ class ReleaseLocksAndManifestTests(unittest.TestCase):
             with locks.acquire_python_version_writer(repo, "8.2.0", "publish", global_publish=True) as held:
                 locks.set_active_publication(repo, "8.2.0", "publishing", release_id=101, env_map=held["child_env"])
                 locks.check_active_publication(repo, "8.2.0", release_id=101, env_map=held["child_env"])
-                with self.assertRaisesRegex(locks.ReleaseLockError, "already bound to Release ID 101"):
-                    locks.set_active_publication(repo, "8.2.0", "publishing", release_id=999, env_map=held["child_env"])
-                with self.assertRaisesRegex(locks.ReleaseLockError, "already bound to Release ID 101"):
-                    locks.check_active_publication(repo, "8.2.0", release_id=999, env_map=held["child_env"])
+                for rid in (999,):
+                    with self.assertRaisesRegex(locks.ReleaseLockError, "already bound to Release ID 101"):
+                        locks.set_active_publication(repo, "8.2.0", "publishing", release_id=rid, env_map=held["child_env"])
+                    with self.assertRaisesRegex(locks.ReleaseLockError, "already bound to Release ID 101"):
+                        locks.check_active_publication(repo, "8.2.0", release_id=rid, env_map=held["child_env"])
                 with self.assertRaisesRegex(locks.ReleaseLockError, "another release publication is unresolved"):
                     locks.check_active_publication(repo, "8.3.0", env_map=held["child_env"])
                 locks.clear_active_publication(repo, "8.2.0", env_map=held["child_env"])
@@ -91,65 +85,43 @@ class ReleaseLocksAndManifestTests(unittest.TestCase):
             wf = asc_dir / "asc-workflow-9.2.0-test.json"
             wf.write_text('{"workflows":{}}\n', encoding="utf-8")
             att = manifest.ensure_attempt_id(rel_root / "9.2.0", mode="fresh")
-            spec_p = asc_dir / "launches/9.2.0-spec.json"
             manifest.prepare_launch_spec(
-                output=spec_p, source_root=repo, script_dir=SCRIPTS_DIR,
-                version="9.2.0", workflow="draft", channel="beta", draft_mode="normal",
-                build_number="", force_clean="0", attempt_id=att, workflow_file=wf,
+                output=asc_dir / "launches/9.2.0-spec.json", source_root=repo, script_dir=SCRIPTS_DIR, version="9.2.0", workflow="draft",
+                channel="beta", draft_mode="normal", build_number="", force_clean="0", attempt_id=att, workflow_file=wf,
                 asc_version="1.2.3", repository="tisfeng/Easydict", remote="origin", dev_branch="dev", main_branch="main",
             )
             run_id = "draft-run1"
             (asc_dir / "runs" / f"{run_id}.json").write_text(json.dumps({
                 "run_id": run_id, "workflow": "draft", "status": "failed", "workflow_file": str(wf),
-                "params": {"VERSION": "9.2.0", "CHANNEL": "beta", "DRAFT_MODE": "normal"},
-                "steps": {"s1": {"name": "sync_local_dev", "status": "ok"}},
+                "params": {"VERSION": "9.2.0", "CHANNEL": "beta", "DRAFT_MODE": "normal"}, "steps": {"s1": {"name": "sync_local_dev", "status": "ok"}},
             }), encoding="utf-8")
-
-            # Recover manifest from launch record when run_id wasn't bound before exit
-            rec = manifest.recover_launch_manifest(repo, run_id)
-            self.assertIsNotNone(rec)
-            info = manifest.verify_resume(
-                source_root=repo, script_dir=SCRIPTS_DIR, run_id=run_id,
-                repository="tisfeng/Easydict", remote="origin", dev_branch="dev", main_branch="main", asc_version="1.2.3",
-            )
+            self.assertIsNotNone(manifest.recover_launch_manifest(repo, run_id))
+            kw = dict(source_root=repo, script_dir=SCRIPTS_DIR, run_id=run_id, repository="tisfeng/Easydict", remote="origin", dev_branch="dev", main_branch="main", asc_version="1.2.3")
+            info = manifest.verify_resume(**kw)
             self.assertEqual((info["version"], info["completed_ok"]), ("9.2.0", 1))
-
-            # Changing workflow digest fails resume closed
             wf.write_text('{"workflows":{"mutated":true}}\n', encoding="utf-8")
             with self.assertRaisesRegex(manifest.ManifestError, "workflow digest drifted"):
-                manifest.verify_resume(
-                    source_root=repo, script_dir=SCRIPTS_DIR, run_id=run_id,
-                    repository="tisfeng/Easydict", remote="origin", dev_branch="dev", main_branch="main", asc_version="1.2.3",
-                )
+                manifest.verify_resume(**kw)
 
     def test_release_auth_source_in_macos_bash_mutates_caller_env(self) -> None:
         auth_sh = SCRIPTS_DIR / "release-auth.sh"
         with tempfile.TemporaryDirectory() as d:
-            tmp = Path(d).resolve()
-            priv_dir = tmp / "private"
+            priv_dir = Path(d).resolve() / "private"
             priv_dir.mkdir(mode=0o700)
             priv_dir.chmod(0o700)
-            key = priv_dir / "AuthKey.p8"
+            key, cfg = priv_dir / "AuthKey.p8", priv_dir / "cfg.json"
             key.write_text("-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----\n", encoding="utf-8")
             key.chmod(0o600)
-            cfg = priv_dir / "cfg.json"
             cfg.write_text(json.dumps({"keys": [{"name": "Easydict Release", "key_id": "K123", "issuer_id": "I123", "private_key_path": str(key)}]}), encoding="utf-8")
             cfg.chmod(0o600)
-            out = subprocess.run(
-                [
-                    "/bin/bash", "-c",
-                    'export ASC_KEY_ID=stale ASC_PRIVATE_KEY=bad ASC_CONFIG_PATH="$1"; '
-                    'source "$2" && printf "%s|%s|%s|%s" "${ASC_KEY_ID:-unset}" "$ASC_CONFIG_PATH" "$ASC_BYPASS_KEYCHAIN" "$ASC_PROFILE"',
-                    "bash", str(cfg), str(auth_sh),
-                ],
-                capture_output=True, text=True, check=True,
-            )
+            out = subprocess.run([
+                "/bin/bash", "-c",
+                'export ASC_KEY_ID=stale ASC_PRIVATE_KEY=bad ASC_CONFIG_PATH="$1"; '
+                'source "$2" && printf "%s|%s|%s|%s" "${ASC_KEY_ID:-unset}" "$ASC_CONFIG_PATH" "$ASC_BYPASS_KEYCHAIN" "$ASC_PROFILE"',
+                "bash", str(cfg), str(auth_sh),
+            ], capture_output=True, text=True, check=True)
             self.assertEqual(out.stdout, f"unset|{cfg}|1|Easydict Release")
-
-            bad = subprocess.run(
-                ["/bin/bash", "-c", 'export ASC_CONFIG_PATH="/nonexistent/cfg.json"; source "$1"', "bash", str(auth_sh)],
-                capture_output=True, text=True, check=False,
-            )
+            bad = subprocess.run(["/bin/bash", "-c", 'export ASC_CONFIG_PATH="/nonexistent/cfg.json"; source "$1"', "bash", str(auth_sh)], capture_output=True, text=True, check=False)
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("does not exist", bad.stderr)
 

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -11,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 TESTS_DIR = Path(__file__).resolve().parent
 SCRIPTS_DIR = TESTS_DIR.parent / "scripts"
@@ -68,7 +71,7 @@ print(json.dumps({{"workflow": wf, "status": "ok", "run_id": f"{{wf}}-cli-test-{
             repo, _ = helpers.clone_template_repo(self._tpl_repo, self._tpl_remote, tmp)
             env = {**os.environ, "RELEASE_SOURCE_ROOT": str(repo), "PATH": f"{tool_dir}:{os.environ['PATH']}"}
 
-            # Valid --replace-draft and --dry-run write isolated runtime workflow copies under .tmp/release/asc/
+            # Valid --replace-draft (via shell entrypoint) and --dry-run (in-process) write isolated runtime workflow copies
             subprocess.run([str(ENTRYPOINT), "draft", "4.0.0", "--replace-draft"], cwd=repo, env=env, check=True, capture_output=True)
             args1 = json.loads(capture.read_text(encoding="utf-8"))
             self.assertIn("DRAFT_MODE:replace", args1)
@@ -76,27 +79,31 @@ print(json.dumps({{"workflow": wf, "status": "ok", "run_id": f"{{wf}}-cli-test-{
             self.assertEqual(wf1.parent, (repo / ".tmp/release/asc").resolve())
             self.assertEqual(wf1.read_bytes(), WORKFLOW.read_bytes())
 
-            subprocess.run([str(ENTRYPOINT), "release", "4.0.0", "--dry-run"], cwd=repo, env=env, check=True, capture_output=True)
-            args2 = json.loads(capture.read_text(encoding="utf-8"))
-            self.assertIn("--dry-run", args2)
-            wf2 = Path(args2[args2.index("--file") + 1])
-            self.assertNotEqual(wf2, wf1)
+            with patch.dict(os.environ, env, clear=True):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(lifecycle.cli_main(["release", "4.0.0", "--dry-run"], SCRIPTS_DIR), 0)
+                args2 = json.loads(capture.read_text(encoding="utf-8"))
+                self.assertIn("--dry-run", args2)
+                wf2 = Path(args2[args2.index("--file") + 1])
+                self.assertNotEqual(wf2, wf1)
 
-            # Reject unsafe combinations
-            for bad_args, expected_err in (
-                (["publish", "4.0.0", "--replace-draft"], "supported only with draft"),
-                (["publish", "4.0.0", "--build-number", "99"], "supported only with prepare, draft, or release"),
-                (["draft", "4.0.0", "--replace-draft", "--build-number", "99"], "chooses the next build number automatically"),
-                (["draft", "bad", "--dry-run"], "invalid version format"),
-            ):
-                bad = subprocess.run([str(ENTRYPOINT), *bad_args], cwd=repo, env=env, capture_output=True, text=True, check=False)
-                self.assertNotEqual(bad.returncode, 0)
-                self.assertIn(expected_err, bad.stderr)
+                # Reject unsafe combinations
+                for bad_args, expected_err in (
+                    (["publish", "4.0.0", "--replace-draft"], "supported only with draft"),
+                    (["publish", "4.0.0", "--build-number", "99"], "supported only with prepare, draft, or release"),
+                    (["draft", "4.0.0", "--replace-draft", "--build-number", "99"], "chooses the next build number automatically"),
+                    (["draft", "bad", "--dry-run"], "invalid version format"),
+                ):
+                    with self.assertRaisesRegex(ReleaseError, expected_err):
+                        lifecycle.cli_main(bad_args, SCRIPTS_DIR)
 
             # sync-notes --help routes without requiring asc binary
-            sn = subprocess.run([str(ENTRYPOINT), "sync-notes", "--help"], cwd=repo, env={**os.environ, "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=False)
-            self.assertEqual(sn.returncode, 0)
-            self.assertIn("usage:", sn.stdout.lower())
+            out_buf = io.StringIO()
+            with patch.dict(os.environ, {"PATH": "/usr/bin:/bin", "RELEASE_SOURCE_ROOT": str(repo)}, clear=True):
+                with contextlib.redirect_stdout(out_buf), self.assertRaises(SystemExit) as cm:
+                    lifecycle.cli_main(["sync-notes", "--help"], SCRIPTS_DIR)
+            self.assertEqual(cm.exception.code, 0)
+            self.assertIn("usage:", out_buf.getvalue().lower())
 
     def test_preflight_release_rejects_older_version_and_existing_remote_tag(self) -> None:
         with tempfile.TemporaryDirectory() as d:
