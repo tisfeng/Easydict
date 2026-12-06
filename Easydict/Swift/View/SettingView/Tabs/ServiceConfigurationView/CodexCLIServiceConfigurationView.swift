@@ -42,10 +42,31 @@ struct CodexCLIServiceConfigurationView: View {
                 }
             } else {
                 CodexCLIStatusRow()
-                if !localEfforts.contains(localEffort) {
-                    Text("service.codex_cli.local.unsupported_effort")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                if hasKnownLocalCapabilities {
+                    if !localEfforts.contains(localEffort) {
+                        if case let .override(fallback) = localEffortResolution {
+                            Text("service.codex_cli.local.unsupported_effort_fallback \(effortDisplayTitle(fallback))")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        } else {
+                            Text("service.codex_cli.local.unsupported_effort")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                    } else if localEffort == .default {
+                        switch localEffortResolution {
+                        case let .override(fallback):
+                            Text("service.codex_cli.local.inherited_effort_fallback \(effortDisplayTitle(fallback))")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        case .unsupported:
+                            Text("service.codex_cli.local.inherited_effort_unsupported")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        case .passThroughExplicit, .useInherited:
+                            EmptyView()
+                        }
+                    }
                 }
             }
         }
@@ -91,7 +112,7 @@ struct CodexCLIServiceConfigurationView: View {
                             .tag(nil as CodexReasoningEffort?)
                             .disabled(true)
                     }
-                    ForEach(localEfforts, id: \.self) { effort in
+                    ForEach(pickerLocalEfforts, id: \.self) { effort in
                         Text(effort.title).tag(Optional(effort))
                     }
                 }
@@ -120,17 +141,18 @@ struct CodexCLIServiceConfigurationView: View {
             guard accessMode == .localCLI else { return }
             let requestedModel = localModel
             do {
-                let discovered = try await CodexAppServer.localCLI.availableLocalModels()
+                let context = try await CodexAppServer.localCLI.localModelContext()
                 try Task.checkCancellation()
                 guard accessMode == .localCLI, localModel == requestedModel else { return }
-                localModels = discovered
-                localEffort = CodexServiceConfig.compatibleLocalEffort(
-                    localEffort, model: localModel, models: discovered
-                )
+                localModels = context.models
+                localConfig = context.config
+                localCatalogTrusted = context.catalogTrusted
             } catch {
                 guard !Task.isCancelled, accessMode == .localCLI, localModel == requestedModel else { return }
                 // A failed scan must not advertise preset capabilities or change saved choices.
                 localModels = []
+                localConfig = nil
+                localCatalogTrusted = false
             }
         }
     }
@@ -140,6 +162,8 @@ struct CodexCLIServiceConfigurationView: View {
     @ObservedObject private var account = CodexAccount.shared
     @ObservedObject private var component = CodexComponentManager.shared
     @State private var localModels: [CodexAppServer.LocalModel] = []
+    @State private var localConfig: CodexLocalConfigSummary?
+    @State private var localCatalogTrusted = false
 
     private let service: CodexService
     @Default private var accessMode: CodexAccessMode
@@ -168,18 +192,74 @@ struct CodexCLIServiceConfigurationView: View {
         })
     }
 
+    private var selectedLocalModel: CodexAppServer.LocalModel? {
+        CodexServiceConfig.localModel(
+            localModel,
+            configuredModel: localConfig?.model,
+            in: localModels
+        )
+    }
+
     private var localEfforts: [CodexReasoningEffort] {
-        CodexServiceConfig.reasoningEfforts(mode: .localCLI, model: localModel, localModels: localModels)
+        CodexServiceConfig.reasoningEfforts(
+            mode: .localCLI,
+            model: localModel,
+            localModels: localCatalogTrusted ? localModels : [],
+            configuredModel: localConfig?.model
+        )
+    }
+
+    private var localEffortResolution: CodexLocalEffortResolution {
+        CodexServiceConfig.resolveLocalEffort(
+            explicitEffort: localEffort.cliValue,
+            inheritedEffort: localConfig?.reasoningEffort,
+            model: selectedLocalModel,
+            catalogTrusted: localCatalogTrusted
+        )
+    }
+
+    private var hasKnownLocalCapabilities: Bool {
+        localCatalogTrusted && selectedLocalModel?.supportedEfforts.isEmpty == false
+    }
+
+    private var pickerLocalEfforts: [CodexReasoningEffort] {
+        if hasKnownLocalCapabilities {
+            return localEfforts
+        }
+        return localEffort == .default ? localEfforts : localEfforts + [localEffort]
     }
 
     private var localEffortSelection: Binding<CodexReasoningEffort?> {
-        Binding(get: { localEfforts.contains(localEffort) ? localEffort : nil }, set: { effort in
+        Binding(get: { pickerLocalEfforts.contains(localEffort) ? localEffort : nil }, set: { effort in
             if let effort { localEffort = effort }
         })
     }
 
     private var managedEfforts: [CodexReasoningEffort] {
         CodexServiceConfig.reasoningEfforts(mode: .managed, model: managedModel)
+    }
+
+    private func effortDisplayTitle(_ rawValue: String) -> String {
+        switch CodexReasoningEffort(rawValue: rawValue) {
+        case .default:
+            String(localized: "service.codex_cli.reasoning_effort.default")
+        case .minimal:
+            String(localized: "service.codex_cli.reasoning_effort.minimal")
+        case .low:
+            String(localized: "service.codex_cli.reasoning_effort.low")
+        case .medium:
+            String(localized: "service.codex_cli.reasoning_effort.medium")
+        case .high:
+            String(localized: "service.codex_cli.reasoning_effort.high")
+        case .xhigh:
+            String(localized: "service.codex_cli.reasoning_effort.xhigh")
+        case .max:
+            String(localized: "service.codex_cli.reasoning_effort.max")
+        case .ultra:
+            String(localized: "service.codex_cli.reasoning_effort.ultra")
+        case nil:
+            rawValue
+        }
     }
 
     private func validateManagedConnection() {

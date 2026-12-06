@@ -10736,6 +10736,98 @@
         }
       }
     },
+    "service.codex_cli.local.inherited_effort_fallback %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Codex CLI config sets an unsupported reasoning effort for the current model. Requests will use %@ instead."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu configuración de Codex CLI establece un esfuerzo de razonamiento incompatible con el modelo actual. Las solicitudes usarán %@ en su lugar."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex CLI の設定で現在のモデルがサポートしていない思考レベルが指定されています。リクエストでは代わりに %@ を使用します。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konfigurácia Codex CLI nastavuje úroveň uvažovania, ktorú aktuálny model nepodporuje. Požiadavky namiesto nej použijú %@."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "آپ کی Codex CLI کنفیگ موجودہ ماڈل کے لیے غیر معاون استدلال کی سطح مقرر کرتی ہے۔ درخواستیں اس کی بجائے %@ استعمال کریں گی۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex CLI 配置中的思考程度不被当前模型支持，请求时将自动使用「%@」。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex CLI 設定中的思考程度不受目前模型支援，請求時將自動使用「%@」。"
+          }
+        }
+      }
+    },
+    "service.codex_cli.local.inherited_effort_unsupported" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Codex CLI config sets an unsupported reasoning effort for the current model. Choose an available option in advanced settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu configuración de Codex CLI establece un esfuerzo de razonamiento incompatible con el modelo actual. Elige una opción disponible en los ajustes avanzados."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex CLI の設定で現在のモデルがサポートしていない思考レベルが指定されています。詳細設定で利用可能なオプションを選択してください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konfigurácia Codex CLI nastavuje úroveň uvažovania, ktorú aktuálny model nepodporuje. V rozšírených nastaveniach vyberte dostupnú možnosť."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "آپ کی Codex CLI کنفیگ موجودہ ماڈل کے لیے غیر معاون استدلال کی سطح مقرر کرتی ہے۔ اعلیٰ ترتیبات میں کوئی دستیاب اختیار منتخب کریں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex CLI 配置中的思考程度不被当前模型支持，请在高级设置中选择可用选项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex CLI 設定中的思考程度不受目前模型支援，請在進階設定中選擇可用選項。"
+          }
+        }
+      }
+    },
     "service.codex_cli.local.unsupported_effort" : {
       "localizations" : {
         "en" : {
@@ -10778,6 +10870,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已儲存的思考程度不在 Easydict 的本機 CLI 相容選項中。請在進階設定中選擇「預設」或其他可用選項。原儲存值未被修改。"
+          }
+        }
+      }
+    },
+    "service.codex_cli.local.unsupported_effort_fallback %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved reasoning effort is not supported by the current model. Requests will use %@ instead; your saved value has not been changed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El esfuerzo de razonamiento guardado no es compatible con el modelo actual. Las solicitudes usarán %@ en su lugar; el valor guardado no se ha modificado."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存された思考レベルは現在のモデルではサポートされていません。リクエストでは代わりに %@ を使用し、保存値は変更されません。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uložená úroveň uvažovania nie je aktuálnym modelom podporovaná. Požiadavky namiesto nej použijú %@; uložená hodnota sa nezmenila."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "محفوظ کردہ استدلال کی سطح موجودہ ماڈل کے لیے معاون نہیں ہے۔ درخواستیں اس کی بجائے %@ استعمال کریں گی؛ آپ کی محفوظ کردہ قدر تبدیل نہیں کی گئی۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的思考程度不被当前模型支持，请求时将自动使用「%@」，原保存值未修改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存的思考程度不受目前模型支援，請求時將自動使用「%@」，原儲存值未修改。"
           }
         }
       }
