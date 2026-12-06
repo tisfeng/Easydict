@@ -30,6 +30,23 @@
   就报告文本高度，行视图随后又按同样的增量拉高它，底部按钮被截断。现在行高确定后，尺寸不符的输入框重新加入该行。
   打开“显示输入框”和从并排布局切回单栏都经过这一路径。
 - 语言选择栏宽度变化时重新计算按钮间距，按钮保持在左右两半的中间，单栏布局改变窗口宽度后同样生效。
+- 在已宽于两栏最小宽度的窗口上切换布局时，结果栏宽度改变而窗口尺寸不变，窗口缩放路径中的宽度检查不会执行，
+  Apple 词典和 MDict 等网页结果保留旧宽度下的高度。现在窗口配置变化后先完成布局再比较结果栏宽度，宽度变化时
+  重新测量网页结果；窗口缩放路径使用同一个方法。
+- 新建查询窗口在恢复保存的框架后立即应用并排布局的最小尺寸，居中等定位按放大后的尺寸计算。此前窗口在显示时
+  才从左上角放大，居中显示时偏移放大量的一半。
+- 并排布局的结果栏背后显示与输入框对应的圆角区域，颜色与结果单元格相同，宽度与结果单元格一致，高度与输入框
+  一致；此时表格和滚动视图不绘制背景。查询前右栏也呈现为一个输入区域，而不只有服务标题栏。单栏布局的背景
+  不变；主题切换时表格背景取通知中的主题，因为应用外观在处理程序运行之后才改变。
+- 结果滚动视图向上延伸到行间距、向下延伸到窗口边距，滚动时结果会画到圆角区域之外。现在并排布局按圆角区域裁剪
+  滚动视图，只保留区域右侧的垂直滚动条部分，浮动滚动条不会盖住区域的右侧圆角。
+- 并排布局下结果单元格的服务标题栏（图标、名称、模型、折叠箭头）放在结果文本下方，译文与左栏原文在顶部对齐。
+  只有一个结果行时，该行至少与输入框同高，标题栏位于区域底部，窗口高度变化时随之更新；结果较长时标题栏紧跟
+  文本。折叠的结果与单栏布局一样位于标题栏下方、单元格之外，不会出现在标题栏上方，也不拦截标题栏的点击。
+  单栏布局的结果单元格不变。
+- 并排布局的语言选择栏右边缘与结果区域对齐，不包括传统滚动条的宽度，交换按钮位于两栏间隙的中央。
+- `QueryWindowFrameTests` 补充结果区域、裁剪、主题切换、交换按钮居中、单个结果和滚动到底时标题栏位置、
+  折叠结果不遮挡标题栏的测试；测试结束后恢复窗口缩放时记录的窗口框架偏好。
 - 在查询窗口定位设计中补充并排布局的尺寸规则。
 
 ### 设计意图
@@ -48,8 +65,17 @@
 - `.agents/scripts/agent-xcodebuild.sh build`：通过，改动文件无新增警告。
 - `.agents/scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/QueryWindowFrameTests
   -only-testing:EasydictTests/ReverseTranslationTests -only-testing:EasydictTests/LocalizationTests`：3 个 suite
-  共 14 个测试通过。去掉恢复窗口框架的一行后，`QueryWindowFrameTests` 的两种窗口类型均失败，窗口高度为 428 pt，
-  保存的框架为 400 pt。
+  共 22 个测试通过。逐一去掉被测代码后对应测试失败：
+  - 去掉恢复窗口框架的一行：两种窗口类型的窗口高度为 428 pt，保存的框架为 400 pt。
+  - 去掉新建窗口时应用并排最小尺寸的一行：`growsSmallSavedFrameForSideBySideLayout` 的两种窗口类型均失败。
+  - 去掉窗口配置变化后的结果栏宽度检查：`layoutSwitchRemeasuresResultsWithoutWindowResize` 失败，记录的宽度为 0。
+  - 主题处理程序改用 `self.isDarkMode`：单栏表格背景仍为旧主题颜色。
+  - 语言选择栏右边缘不减去滚动条宽度：常显滚动条下交换按钮偏离两栏间隙中心 5.5 pt，浮动滚动条下不受影响。
+  - 去掉单个结果行的最小高度：标题栏比区域底边高 287 pt（窗口 400 pt）和 347 pt（窗口 520 pt）。
+  - 去掉 `showsServiceBarBelowResult` 的设置：标题栏位于结果文本上方。
+  - 窗口高度变化时不重新计算行高：窗口增高后标题栏比区域底边高 120.5 pt，正好是增高量。
+  - 折叠结果仍贴在单元格顶部、透明度为 0：点击标题栏和服务名称落在结果文本上。
+  - 滚动视图底边改为输入框底边加半个行间距：单个结果行可滚动 6.5 pt，滚动到底时标题栏比区域底边高 7 pt。
 - `Easydict/App/Localizable.xcstrings`：`jq -es 'length == 1'` 返回 `true`。
 - 使用本次构建的 `Easydict-debug.app` 在固定窗口实测（Claude 翻译一段约 2200 字符的俄语文本）：
   - 开关关闭：单栏布局与改动前一致，日志中没有约束冲突。
@@ -67,16 +93,34 @@
     699×338 pt，与行高一致，底部按钮可见；之后再发送一次配置通知，行高保持 338 pt。改动前的构建在后一场景中
     输入框为 699×579 pt。
   - 设置页：并排布局开启时“显示输入框”和“显示语言选择栏”显示为不可用，关闭后恢复可用。开关状态通过写入偏好切换。
-- 未验证：在栏内用滚轮滚动、在设置页点击开关、macOS 27 / Xcode 27。
+  - 已打开的 900×777 窗口查询 Apple 词典 “kiln” 后开启并排布局：改动前结果栏宽度仍记为 889 pt，网页内容高度
+    保持 525 pt，比所需的 565 pt 少 40 pt；改动后宽度记为 449.5 pt，内容重新测量为 565 pt。关闭后两者都回到
+    889 pt 和 525 pt。
+  - 窗口位置为居中、保存的框架为 403×300 时开启并排布局并首次显示窗口：改动前窗口中心偏离可见区域中心
+    163 pt，改动后偏差为 0。
+  - 结果区域（900×520 窗口，深色和浅色主题，常显和浮动滚动条，空结果、短结果和长结果的顶部、中部、底部）：
+    区域四角为窗口背景色，区域上方 6 px 和下方直到窗口底部没有结果像素，长结果的首行从区域顶边开始；常显滚动条
+    在区域右侧，浮动滚动条滚动时显示在区域右侧，区域右侧圆角保持。交换按钮中心与两栏间隙中心均为 444.5 pt
+    （浮动滚动条下均为 450 pt）。
+  - 标题栏：空结果、短结果以及窗口改为 900×700 和 900×360 时都位于区域底部，短译文首行与原文首行高度差
+    0.5 pt。Bing 和 Apple 词典查询 “kiln” 时，两个标题栏都紧接各自的文本，词典网页完整显示。
+  - 折叠：单个服务折叠后，区域内标题栏以上没有其他像素；两个服务中折叠一个时，折叠的结果不出现在其标题栏
+    上下，下一张卡片不被覆盖。
+  - 单栏布局：深色主题下改动前后的窗口截图 1 000 800 个像素中 0 个不同。
+- 未验证：在栏内用滚轮滚动、在设置页点击开关、实际点击折叠卡片的服务名称（测试机会话锁定，合成点击无效；
+  `hitTest:` 在该点返回服务名称文本框）、macOS 27 / Xcode 27。
 
 ### 受影响文件
 
 - `Easydict/Swift/Feature/Configuration/WindowConfigurationKey.swift`
 - `Easydict/Swift/Feature/Configuration/Configuration+Extension.swift`
 - `Easydict/Swift/View/SettingView/Tabs/View/WindowConfigurationView.swift`
+- `Easydict/objc/ViewController/Window/BaseQueryWindow/EZBaseQueryViewController.h`
 - `Easydict/objc/ViewController/Window/BaseQueryWindow/EZBaseQueryViewController.m`
 - `Easydict/objc/ViewController/Window/BaseQueryWindow/EZBaseQueryWindow.m`
 - `Easydict/objc/ViewController/Cell/EZSelectLanguageCell.m`
+- `Easydict/objc/ViewController/View/ResultView/EZResultView.h`
+- `Easydict/objc/ViewController/View/ResultView/EZResultView.m`
 - `Easydict/objc/ViewController/View/QueryView/EZQueryView.h`
 - `Easydict/objc/ViewController/View/QueryView/EZQueryView.m`
 - `Easydict/App/Localizable.xcstrings`

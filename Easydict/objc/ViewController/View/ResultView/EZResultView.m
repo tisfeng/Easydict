@@ -189,10 +189,7 @@
     
     [self updateArrowButton];
     
-    [self.topBarView mas_makeConstraints:^(MASConstraintMaker *make) {
-        make.top.left.right.equalTo(self);
-        make.height.mas_equalTo(EZResultViewMiniHeight);
-    }];
+    [self updateServiceBarConstraints];
     
     [self.serviceIcon mas_makeConstraints:^(MASConstraintMaker *make) {
         make.left.equalTo(self.topBarView).offset(8);
@@ -354,6 +351,27 @@
 
 #pragma mark - Public Methods
 
+- (void)setShowsServiceBarBelowResult:(BOOL)showsServiceBarBelowResult {
+    if (_showsServiceBarBelowResult == showsServiceBarBelowResult) {
+        return;
+    }
+    _showsServiceBarBelowResult = showsServiceBarBelowResult;
+    [self updateServiceBarConstraints];
+    [self updateExpandedState];
+}
+
+- (void)updateServiceBarConstraints {
+    [self.topBarView mas_remakeConstraints:^(MASConstraintMaker *make) {
+        if (self.showsServiceBarBelowResult) {
+            make.bottom.equalTo(self);
+        } else {
+            make.top.equalTo(self);
+        }
+        make.left.right.equalTo(self);
+        make.height.mas_equalTo(EZResultViewMiniHeight);
+    }];
+}
+
 - (void)updateLoadingAnimation {
     [self startOrStopLoadingAnimation:self.result.isLoading];
 }
@@ -382,15 +400,22 @@
         }
     }
     
-    [self.wordResultView mas_updateConstraints:^(MASConstraintMaker *make) {
-        make.top.equalTo(self.topBarView.mas_bottom);
+    BOOL showsResult = self.result.hasShowingResult && self.result.isShowing;
+    [self.wordResultView mas_remakeConstraints:^(MASConstraintMaker *make) {
+        if (self.showsServiceBarBelowResult && showsResult) {
+            make.top.equalTo(self);
+        } else {
+            // A folded result lies below the bar, outside the cell, so it neither shows nor takes clicks,
+            // even in a cell that is taller than its bar.
+            make.top.equalTo(self.topBarView.mas_bottom);
+        }
         make.left.right.equalTo(self);
-        
+
         make.height.mas_equalTo(wordResultViewHeight);
     }];
-    
+
     CGFloat viewHeight = EZResultViewMiniHeight;
-    if (self.result.hasShowingResult && self.result.isShowing) {
+    if (showsResult) {
         viewHeight = EZResultViewMiniHeight + wordResultViewHeight;
 //        MMLogInfo(@"show result view height: %@", @(self.height));
     }
