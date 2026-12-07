@@ -86,6 +86,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 @property (nonatomic, assign) BOOL isUpdatingRowHeights;
 @property (nonatomic, assign) CGFloat lastLayoutWidth;
 @property (nonatomic, assign) EZResultGrowth pendingResultGrowth;
+@property (nonatomic, assign) EZResultGrowth inputResultGrowth;
 @property (nonatomic, assign) NSUInteger streamingGrowthStage;
 
 @property (nonatomic, assign) BOOL isInputFieldCellVisible;
@@ -331,6 +332,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     if (!userInfo || windowType == self.windowType || windowType == EZWindowTypeNone) {
         [self resetAllCellWithServices:[self latestServices] completion:^{
             if (autoQuery) {
+                [self resetResultGrowth];
                 [self queryCurrentModel];
             }
         }];
@@ -489,6 +491,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 }
 
 - (void)startQueryText:(NSString *)text actionType:(EZActionType)actionType {
+    [self startQueryText:text actionType:actionType continuingOCR:NO];
+}
+
+- (void)startQueryText:(NSString *)text actionType:(EZActionType)actionType continuingOCR:(BOOL)continuingOCR {
     MMLogInfo(@"query actionType: %@", actionType);
 
     if ([text  ns_trim].length == 0) {
@@ -496,6 +502,9 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         return;
     }
 
+    if (!continuingOCR) {
+        [self resetResultGrowth];
+    }
     [self.detectManager cancelOCR];
     [self.queryView startLoadingAnimation:NO];
     if (![text isEqualToString:self.inputText]) {
@@ -560,6 +569,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     MMLogInfo(@"ocr language: %@", self.queryModel.queryFromLanguage);
 
     [self cancelDelayDetectQueryText];
+    [self resetResultGrowth];
     self.queryModel.actionType = actionType;
     EZStreamService *combinedService = autoQuery && ![actionType isEqualToString:EZActionTypeScreenshotOCR]
         ? [self.detectManager combinedOCRServiceIn:self.services] : nil;
@@ -591,13 +601,18 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self.queryView startLoadingAnimation:YES];
 
     BOOL saveOCRLocally = MyConfiguration.shared.localAutoSave;
+    EZResultGrowth combinedGrowth = combinedService.deliversIncrementalOCRTranslation ? EZResultGrowthIncremental : EZResultGrowthBatch;
+    __block BOOL receivedOCRProgress = NO;
     mm_weakify(self);
     void (^progress)(NSString *) = ^(NSString *text) {
         mm_strongify(self);
         if (![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
             [self.queryView startLoadingAnimation:NO];
+            receivedOCRProgress = YES;
+            self.inputResultGrowth = combinedService ? combinedGrowth : EZResultGrowthIncremental;
             self.inputText = text;
             [self.queryView enableStreamingFormulaPreview];
+            self.inputResultGrowth = EZResultGrowthNone;
         }
     };
     void (^ocrCompletion)(EZQueryModel *, NSError *) = ^(EZQueryModel *queryModel, NSError *error) {
@@ -643,6 +658,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         if (![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
             [self.queryView startLoadingAnimation:NO];
 
+            self.inputResultGrowth = combinedService ? combinedGrowth :
+                (receivedOCRProgress ? EZResultGrowthIncremental : EZResultGrowthBatch);
             self.inputText = inputText;
 
             // Show detected language, even auto
@@ -656,6 +673,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
             [self.queryView highlightAllLinks];
             [self.queryView enableStreamingFormulaPreview];
+            self.inputResultGrowth = EZResultGrowthNone;
 
             if ([self.inputText ns_isURL]) {
                 // Append a whitespace to beautify the link.
@@ -668,7 +686,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                 if (combinedService && [combinedService canReuseOCRTranslationForModel:queryModel]) {
                     [self queryAllSerives:queryModel excludingService:combinedService];
                 } else {
-                    [self startQueryText];
+                    [self startQueryText:inputText actionType:actionType continuingOCR:YES];
                 }
             }
         }
@@ -679,12 +697,12 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                                         ocrCompletion:ocrCompletion
                                           stateUpdate:^(EZQueryResult *result) {
             mm_strongify(self);
-            [self updateCellWithResult:result reloadData:YES];
+            [self updateCellWithResult:result reloadData:YES growth:EZResultGrowthNone];
         }
                                           translation:^(EZQueryResult *result, NSError *error) {
             mm_strongify(self);
             [self handleQueryResult:result error:error model:self.queryModel service:combinedService
-                          queryText:result.queryText saveLocally:saveOCRLocally growth:EZResultGrowthNone];
+                          queryText:result.queryText saveLocally:saveOCRLocally growth:combinedGrowth];
         }];
     } else {
         [self.detectManager ocrAndDetectTextWithProgress:progress completion:ocrCompletion];
@@ -911,10 +929,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 }
 
 #pragma mark - Query Methods
-
-- (void)startQueryText {
-    [self startQueryText:self.inputText actionType:self.queryModel.actionType];
-}
 
 - (void)startQueryWithType:(EZActionType)actionType {
     NSImage *ocrImage = self.queryModel.ocrImage;
@@ -1350,7 +1364,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 - (void)updateQueryCellWithCompletionHandler:(nullable void (^)(void))completionHandler {
     if (self.isInputFieldCellVisible) {
         NSIndexSet *firstIndexSet = [NSIndexSet indexSetWithIndex:self.inputFieldCellIndex];
-        [self updateTableViewRowIndexes:firstIndexSet reloadData:NO growth:EZResultGrowthNone completionHandler:completionHandler];
+        [self updateTableViewRowIndexes:firstIndexSet reloadData:NO growth:self.inputResultGrowth completionHandler:completionHandler];
     }
 }
 
@@ -1476,6 +1490,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 #pragma mark - Update Data.
 
 - (void)resetQueryAndResults {
+    [self resetResultGrowth];
     [self.detectManager cancelOCR];
     [self.queryView startLoadingAnimation:NO];
     [self resetAllResults];
@@ -1486,10 +1501,12 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 }
 
-- (NSArray<EZQueryResult *> *)resetAllResults {
+- (void)resetResultGrowth {
     self.pendingResultGrowth = EZResultGrowthNone;
     self.streamingGrowthStage = 0;
+}
 
+- (NSArray<EZQueryResult *> *)resetAllResults {
     NSMutableArray *allResults = [NSMutableArray array];
     for (EZQueryService *service in self.services) {
         EZQueryResult *result = [service resetServiceResult];

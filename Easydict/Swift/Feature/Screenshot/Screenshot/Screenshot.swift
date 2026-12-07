@@ -22,9 +22,9 @@ class Screenshot: NSObject {
     @objc public private(set) var isTakingScreenshot = false
 
     @objc
-    public func startCapture(completion: @escaping (NSImage?) -> ()) {
+    public func startCapture(completion: @escaping (NSImage?, NSScreen?, CGPoint) -> ()) {
         if isTakingScreenshot {
-            completion(nil)
+            completion(nil, nil, .zero)
             return
         }
 
@@ -41,7 +41,7 @@ class Screenshot: NSObject {
             } else {
                 showScreenCapturePermissionAlert()
             }
-            completion(nil)
+            completion(nil, nil, .zero)
             return
         }
 
@@ -65,9 +65,55 @@ class Screenshot: NSObject {
     /// Work item for the delayed screenshot capture after pressing 'D' for preview.
     var previewScreenshotWorkItem: DispatchWorkItem?
 
-    /// Finish screenshot capture and call the completion handler
     @objc
     func finishCapture(_ image: NSImage?) {
+        finishCapture(image, screen: nil, anchor: .zero)
+    }
+
+    /// Cancels the scheduled preview screenshot task, if any.
+    func cancelPreviewScreenshotTimer() {
+        previewScreenshotWorkItem?.cancel()
+        previewScreenshotWorkItem = nil
+    }
+
+    /// Performs the actual screenshot operation asynchronously.
+    /// - Parameters:
+    ///   - screen: The screen to capture from.
+    ///   - rect: The rectangle area to capture within the screen coordinates.
+    ///   - dragEnd: The screen-local endpoint, or nil when reusing the previous rectangle.
+    func performScreenshot(screen: NSScreen, rect: CGRect, dragEnd: CGPoint? = nil) {
+        guard let sessionID = captureSessionID else { return }
+        NSLog("Performing screenshot, screen frame: \(screen.frame), rect: \(rect)")
+
+        // Convert the selection endpoint from overlay coordinates to AppKit screen coordinates.
+        let localAnchor = dragEnd ?? CGPoint(x: rect.maxX, y: rect.maxY)
+        let anchor = CGPoint(x: screen.frame.minX + localAnchor.x, y: screen.frame.maxY - localAnchor.y)
+
+        // Reset the state for the specific screen to hide selection UI etc.
+        overlayViewStates[screen]?.reset()
+
+        // Save last screenshot rect and screen
+        lastScreenshotRect = rect
+        lastScreen = screen
+
+        // Async dispatch to allow UI updates (state reset) before capturing
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            guard self.captureSessionID == sessionID else { return }
+            let image = screen.takeScreenshot(rect: rect)
+            // Finish the capture process with the result
+            self.finishCapture(image, screen: screen, anchor: anchor)
+        }
+    }
+
+    // MARK: Private
+
+    /// The completion handler passed from startCapture.
+    private var captureCompletionHandler: ((NSImage?, NSScreen?, CGPoint) -> ())?
+
+    /// Tracks whether the crosshair cursor is currently pushed onto the cursor stack.
+    private var hasPushedCrosshairCursor = false
+
+    private func finishCapture(_ image: NSImage?, screen: NSScreen?, anchor: CGPoint) {
         guard isTakingScreenshot else { return }
         cancelPreviewScreenshotTimer()
         captureSessionID = nil
@@ -85,46 +131,8 @@ class Screenshot: NSObject {
         }
 
         // Result windows may activate the app; no old capture cleanup runs after them.
-        completion?(image)
+        completion?(image, screen, anchor)
     }
-
-    /// Cancels the scheduled preview screenshot task, if any.
-    func cancelPreviewScreenshotTimer() {
-        previewScreenshotWorkItem?.cancel()
-        previewScreenshotWorkItem = nil
-    }
-
-    /// Performs the actual screenshot operation asynchronously.
-    /// - Parameters:
-    ///   - screen: The screen to capture from.
-    ///   - rect: The rectangle area to capture within the screen coordinates.
-    func performScreenshot(screen: NSScreen, rect: CGRect) {
-        guard let sessionID = captureSessionID else { return }
-        NSLog("Performing screenshot, screen frame: \(screen.frame), rect: \(rect)")
-
-        // Reset the state for the specific screen to hide selection UI etc.
-        overlayViewStates[screen]?.reset()
-
-        // Save last screenshot rect and screen
-        lastScreenshotRect = rect
-        lastScreen = screen
-
-        // Async dispatch to allow UI updates (state reset) before capturing
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            guard self.captureSessionID == sessionID else { return }
-            let image = screen.takeScreenshot(rect: rect)
-            // Finish the capture process with the result
-            self.finishCapture(image)
-        }
-    }
-
-    // MARK: Private
-
-    /// The completion handler passed from startCapture.
-    private var captureCompletionHandler: ((NSImage?) -> ())?
-
-    /// Tracks whether the crosshair cursor is currently pushed onto the cursor stack.
-    private var hasPushedCrosshairCursor = false
 
     /// Applies the crosshair cursor immediately.
     private func updateCrosshairCursor() {
@@ -145,7 +153,7 @@ class Screenshot: NSObject {
         hasPushedCrosshairCursor = false
     }
 
-    private func showOverlayWindow(completion: @escaping (NSImage?) -> ()) {
+    private func showOverlayWindow(completion: @escaping (NSImage?, NSScreen?, CGPoint) -> ()) {
         // Store the completion handler
         captureCompletionHandler = completion
 
