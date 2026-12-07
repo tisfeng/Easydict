@@ -50,7 +50,7 @@ description: 本地查询 Easydict Issue 和 PR、按编号刷新或处理到信
 
 ## 验收与合并
 
-从可信目录用同级 `review-pr/scripts/review_snapshot.py` 的 `collect`/`page`/`refresh`（先查 `--help`）取证并用 `review` 语义审查；收件箱只读取证，禁止触发 `review-pr` 线程写入。
+从可信目录用同级 `review-pr/scripts/pr_review_api.py` 的 `collect`/`refresh`（大 PR 可传 `--out`；先查 `--help`）取证并用 `review` 语义审查；收件箱只读取证，禁止触发 `review-pr` 线程写入。
 复杂或交互改动委派全新上下文的独立验收 Agent（提供原始需求、设计、版本、环境与宿主规则，先独立选场景）；每天最多两次重构建，界面串行。
 外部 PR 仅在无个人钥匙串、宿主共享目录、签名和 GitHub 写凭证的隔离 macOS 环境运行，遵循宿主 `docs/agents/build-and-test.md` 以同一输入对比基线与 head 并留脱敏证据；真实服务仅用授权的限额测试账号，细查权限、计费、迁移与并发。
 合并须单独明确批准 PR、head、目标和方式，刷新全部证据、必要检查通过且无阻塞后用 `gh pr merge --match-head-commit`（禁止绕过保护）；确认合并后将关联修复记为 `release`，沿用 `release-easydict` 发布后跟进，避免自动关闭关键字。

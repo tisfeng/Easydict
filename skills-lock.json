@@ -3,45 +3,45 @@
   "skills": {
     "code-maintenance": {
       "source": "tisfeng/skills",
-      "ref": "v0.12.0",
+      "ref": "v0.13.0",
       "sourceType": "github",
       "skillPath": "skills/code-maintenance/SKILL.md",
-      "computedHash": "e3f2850e8c0ce9810095aaa491540a256db44f30afc40126d5157ef2a4a33e17"
+      "computedHash": "7819e5d18244bd2e6b09801f5ee1d23b41b247608534fa1519d6a73e0c80768d"
     },
     "git-commit": {
       "source": "tisfeng/skills",
-      "ref": "v0.12.0",
+      "ref": "v0.13.0",
       "sourceType": "github",
       "skillPath": "skills/git-commit/SKILL.md",
-      "computedHash": "b4daa34e9cbc73541fff428a17f8e61e8a45639eebb56d16c9af679e858274be"
+      "computedHash": "c8d3d14cf1b6e82374cfc6247a4b5f66b3b736195be724562cb64beb19c6c476"
     },
     "review": {
       "source": "tisfeng/skills",
-      "ref": "v0.12.0",
+      "ref": "v0.13.0",
       "sourceType": "github",
       "skillPath": "skills/review/SKILL.md",
-      "computedHash": "436f907cf2f167816dce94c91e7a419b54ca03d7d3d6fc1a9d223504b67d4b08"
+      "computedHash": "cafd8cda364cf83d80460dc5ad340bbcbf3dbae7efcf530075eb297292df10d6"
     },
     "review-pr": {
       "source": "tisfeng/skills",
-      "ref": "v0.12.0",
+      "ref": "v0.13.0",
       "sourceType": "github",
       "skillPath": "skills/review-pr/SKILL.md",
-      "computedHash": "f1c336b3655901870d1a57101ddde0cadcf588dea6e0a9eff073736f68405b34"
+      "computedHash": "5e998f4bc471792dd74a74c5ecf34be34234666c2be2035541c11b2b428ea97d"
     },
     "submit-pr": {
       "source": "tisfeng/skills",
-      "ref": "v0.12.0",
+      "ref": "v0.13.0",
       "sourceType": "github",
       "skillPath": "skills/submit-pr/SKILL.md",
-      "computedHash": "8a23e5b91ad4220b1c9141dfdf716b967c47e1317b22bb94eeef4d5e30a07d89"
+      "computedHash": "6e7f37eca6237b20d512ce896efa28c11c4574586013110bb5694d4f7d9d3ef3"
     },
     "worktree-rebase-merge": {
       "source": "tisfeng/skills",
-      "ref": "v0.12.0",
+      "ref": "v0.13.0",
       "sourceType": "github",
       "skillPath": "skills/worktree-rebase-merge/SKILL.md",
-      "computedHash": "9d51be2738fd39dbf03808d03effbd5c7dcb1f29e44c09f34a44a0c4eb1983a7"
+      "computedHash": "fdf05afa58ae6c4d9bd19283fe3fe6b750bc5e153e4f3c77af3a6787ac338c55"
     }
   }
 }

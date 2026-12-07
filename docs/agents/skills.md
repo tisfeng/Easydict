@@ -29,15 +29,15 @@ Easydict 直接从仓库运行共享 Skills，安装内容需要可离线审查�
 ## 来源基线：tisfeng/skills
 
 - 核对日期：2026-12-07；来源：`https://github.com/tisfeng/skills`；安装器 `skills@1.5.25`。
-- 采用版本：`v0.12.0`；annotated tag `9e98143688d56109cf230eb8e2bc368c285e33fb`（unsigned），
-  peeled commit `2d1502065ae60f7e3928b05c776fc8e0fe97fd3b`；核验时同时固定 tag 和 peeled
+- 采用版本：`v0.13.0`；annotated tag `cb6ebcfbe5716bd49ceb9a2e86bad725eff78f40`（unsigned），
+  peeled commit `6ac1e2bd91e31207a49e178313ec98ed6f043714`；核验时同时固定 tag 和 peeled
   commit。
 - 采用范围：`code-maintenance`、`git-commit`、`review`、`review-pr`、`submit-pr`、
   `worktree-rebase-merge` 六个完整 Skill 目录，不采用其他上游内容。
 
 ```bash
 npx -y skills@1.5.25 add \
-  https://github.com/tisfeng/skills/tree/v0.12.0 \
+  https://github.com/tisfeng/skills/tree/v0.13.0 \
   --skill code-maintenance git-commit review review-pr submit-pr worktree-rebase-merge \
   --agent codex --yes --copy --full-depth
 ```

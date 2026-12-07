@@ -1,6 +1,3 @@
-#!/usr/bin/env python3
-"""Exercise compact integration facts against temporary Git repositories."""
-
 from __future__ import annotations
 
 import importlib.util
@@ -12,290 +9,97 @@ import tempfile
 import unittest
 
 
-SCRIPT = (
-    Path(__file__).resolve().parents[1]
-    / "scripts"
-    / "collect-integration-facts.py"
-)
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "collect-integration-facts.py"
 SPEC = importlib.util.spec_from_file_location("collect_integration_facts", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
-collect_integration_facts = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = collect_integration_facts
-SPEC.loader.exec_module(collect_integration_facts)
+facts = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = facts
+SPEC.loader.exec_module(facts)
 
 
-class TemporaryRepository:
-    """Create source and target checkouts for observable behavior tests."""
-
-    def __init__(self, root: Path) -> None:
-        self.root = root
-        self.repo = root / "source"
-        self.git(root, "init", "--quiet", "--initial-branch=main", str(self.repo))
-        self.git(self.repo, "config", "user.name", "Integration Facts Tests")
-        self.git(self.repo, "config", "user.email", "tests@example.com")
-        self.git(self.repo, "config", "commit.gpgsign", "false")
-        hooks = root / "empty-hooks"
-        hooks.mkdir()
-        self.git(self.repo, "config", "core.hooksPath", str(hooks))
-        self.write("base.txt", "base\n")
-        self.write("old.txt", "old\n")
-        self.write("shared.txt", "base\n")
-        self.commit("chore: seed repository")
-        self.git(self.repo, "switch", "--quiet", "-c", "feature")
-
-    @staticmethod
-    def git(path: Path, *arguments: str, check: bool = True) -> str:
-        """Run Git and return stdout."""
-
-        result = subprocess.run(
-            ["git", "-C", str(path), *arguments],
-            check=False,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        if check and result.returncode:
-            raise AssertionError(
-                f"git failed: {arguments!r}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-            )
-        return result.stdout.strip()
-
-    def write(self, name: str, content: str, path: Path | None = None) -> Path:
-        """Write one UTF-8 fixture file."""
-
-        destination = (path or self.repo) / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(content, encoding="utf-8")
-        return destination
-
-    def commit(self, message: str, path: Path | None = None) -> str:
-        """Commit all fixture changes and return the full OID."""
-
-        repository = path or self.repo
-        self.git(repository, "add", "--all")
-        self.git(repository, "commit", "--quiet", "-m", message)
-        return self.git(repository, "rev-parse", "HEAD")
-
-    def feature_commit(self, name: str = "feature.txt") -> str:
-        """Create one source-only commit."""
-
-        self.write(name, "feature\n")
-        return self.commit("feat: add feature evidence")
-
-    def add_target_worktree(self, name: str = "target") -> Path:
-        """Checkout main into another worktree."""
-
-        target = self.root / name
-        self.git(self.repo, "worktree", "add", "--quiet", str(target), "main")
-        return target
-
-    def inspect(
-        self,
-        *,
-        target: str | None = "main",
-        source_branch: str | None = None,
-    ) -> tuple[subprocess.CompletedProcess[str], dict[str, object]]:
-        """Run the helper and decode its single JSON object."""
-
-        arguments = [sys.executable, str(SCRIPT), "--source", str(self.repo)]
-        if target is not None:
-            arguments.extend(["--target", target])
-        if source_branch is not None:
-            arguments.extend(["--source-branch", source_branch])
-        result = subprocess.run(
-            arguments,
-            check=False,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        raw = result.stdout if result.stdout else result.stderr
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError as error:
-            raise AssertionError(
-                f"helper did not emit JSON\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-            ) from error
-        return result, payload
+def run_git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
 
 class CollectIntegrationFactsTests(unittest.TestCase):
-    """Verify read-only, compact, exact integration evidence."""
+    tmp_dir: tempfile.TemporaryDirectory[str]
+    root: Path
+    remote: Path
+    main_wt: Path
+    feature_wt: Path
 
-    def setUp(self) -> None:
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.fixture = TemporaryRepository(Path(self.temporary.name))
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp_dir = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp_dir.name)
+        cls.remote = cls.root / "remote.git"
+        cls.main_wt = cls.root / "main"
+        cls.feature_wt = cls.root / "feature"
 
-    def assert_success(
-        self, result: subprocess.CompletedProcess[str], payload: dict[str, object]
-    ) -> None:
-        """Require one stable versioned snapshot."""
+        cls.main_wt.mkdir()
+        run_git(cls.main_wt, "init", "-b", "main")
+        run_git(cls.main_wt, "config", "user.name", "Test")
+        run_git(cls.main_wt, "config", "user.email", "test@example.invalid")
+        (cls.main_wt / "base.txt").write_text("base\n", encoding="utf-8")
+        run_git(cls.main_wt, "add", "base.txt")
+        run_git(cls.main_wt, "commit", "-m", "chore: seed")
+        run_git(cls.root, "clone", "--bare", str(cls.main_wt), str(cls.remote))
+        run_git(cls.main_wt, "remote", "add", "origin", str(cls.remote))
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(payload["schema_version"], 1)
-        self.assertTrue(payload["stable"])
-        self.assertEqual(payload["changed_fields"], [])
+        run_git(cls.main_wt, "worktree", "add", "-b", "feat/demo", str(cls.feature_wt), "main")
+        (cls.feature_wt / "feat.txt").write_text("feature\n", encoding="utf-8")
+        run_git(cls.feature_wt, "add", "feat.txt")
+        run_git(cls.feature_wt, "commit", "-m", "feat: add feat")
 
-    def test_explicit_target_reports_only_exact_target_checkout_and_is_read_only(self) -> None:
-        source_commit = self.fixture.feature_commit()
-        target = self.fixture.add_target_worktree()
-        other = self.fixture.root / "other"
-        self.fixture.git(self.fixture.repo, "branch", "other")
-        self.fixture.git(
-            self.fixture.repo, "worktree", "add", "--quiet", str(other), "other"
-        )
-        before = {
-            "head": self.fixture.git(self.fixture.repo, "rev-parse", "HEAD"),
-            "status": self.fixture.git(
-                self.fixture.repo, "status", "--porcelain=v1", "-z"
-            ),
-            "worktrees": self.fixture.git(
-                self.fixture.repo, "worktree", "list", "--porcelain"
-            ),
-        }
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp_dir.cleanup()
 
-        result, payload = self.fixture.inspect()
+    def test_direct_commit_and_rebase_merge_modes(self) -> None:
+        direct = facts.collect(self.main_wt, "main", None)
+        self.assertEqual(direct["mode"], "direct-commit")
+        self.assertTrue(direct["target"]["source_is_target"])
 
-        self.assert_success(result, payload)
-        self.assertEqual(payload["target_resolution"], {"kind": "explicit"})
-        self.assertEqual(payload["target"]["selected"], str(target.resolve()))
-        self.assertEqual(len(payload["target"]["checkouts"]), 1)
-        self.assertNotIn(str(other), result.stdout)
-        self.assertEqual(payload["range"]["commits"], [source_commit])
-        self.assertEqual(
-            self.fixture.git(self.fixture.repo, "rev-parse", "HEAD"), before["head"]
-        )
-        self.assertEqual(
-            self.fixture.git(self.fixture.repo, "status", "--porcelain=v1", "-z"),
-            before["status"],
-        )
-        self.assertEqual(
-            self.fixture.git(self.fixture.repo, "worktree", "list", "--porcelain"),
-            before["worktrees"],
-        )
+        rm = facts.collect(self.feature_wt, None, None)
+        self.assertEqual(rm["mode"], "rebase-merge")
+        self.assertEqual(rm["target_resolution"], {"kind": "remote-head", "remote": "origin"})
+        self.assertEqual(rm["target"]["mode"], "existing-target-worktree")
+        self.assertEqual(Path(rm["target"]["selected"]).resolve(), self.main_wt.resolve())
+        self.assertEqual(rm["range"]["paths"], ["feat.txt"])
+        self.assertEqual(len(rm["range"]["commits"]), 1)
 
-    def test_same_source_and_target_does_not_duplicate_source_status(self) -> None:
-        self.fixture.git(self.fixture.repo, "switch", "--quiet", "main")
-        self.fixture.write("untracked.txt", "content\n")
+    def test_dirty_target_and_detached_candidate(self) -> None:
+        dirty_file = self.main_wt / "dirty.txt"
+        dirty_file.write_text("dirty\n", encoding="utf-8")
+        self.addCleanup(dirty_file.unlink, True)
 
-        result, payload = self.fixture.inspect()
+        run_git(self.feature_wt, "checkout", "--detach", "HEAD")
+        self.addCleanup(run_git, self.feature_wt, "checkout", "feat/demo")
 
-        self.assert_success(result, payload)
-        self.assertEqual(payload["mode"], "direct-commit")
-        self.assertTrue(payload["target"]["source_is_target"])
-        self.assertNotIn("checkouts", payload["target"])
-        self.assertNotIn("range", payload)
-        self.assertEqual(len(payload["source"]["status"]), 1)
-        self.assertEqual(result.stdout.count("untracked.txt"), 1)
-
-        first_fingerprint = payload["source"]["content_fingerprint"]
-        self.fixture.write("untracked.txt", "changed with the same status\n")
-        result, payload = self.fixture.inspect()
-        self.assert_success(result, payload)
-        self.assertNotEqual(
-            payload["source"]["content_fingerprint"], first_fingerprint
-        )
-
-    def test_fingerprint_detects_raw_tracked_bytes_hidden_by_clean_filter(self) -> None:
-        filter_script = self.fixture.root / "normalize.py"
-        filter_script.write_text(
-            "import sys\n"
-            "data = sys.stdin.buffer.read()\n"
-            "sys.stdout.buffer.write(data.replace(b'raw-one', b'normalized').replace(b'raw-two', b'normalized'))\n",
-            encoding="utf-8",
-        )
-        self.fixture.git(
-            self.fixture.repo,
-            "config",
-            "filter.normalize.clean",
-            f"{sys.executable} {filter_script}",
-        )
-        self.fixture.write(".gitattributes", "filtered.txt filter=normalize\n")
-        self.fixture.write("filtered.txt", "raw-one\n")
-        self.fixture.commit("test: add filtered fixture")
-        self.fixture.write("filtered.txt", "raw-one changed\n")
-
-        result, first = self.fixture.inspect()
-        self.assert_success(result, first)
-        first_status = first["source"]["status"]
-        first_fingerprint = first["source"]["content_fingerprint"]
-
-        self.fixture.write("filtered.txt", "raw-two changed\n")
-        result, second = self.fixture.inspect()
-        self.assert_success(result, second)
-        self.assertEqual(second["source"]["status"], first_status)
-        self.assertNotEqual(
-            second["source"]["content_fingerprint"], first_fingerprint
-        )
-
-    def test_dirty_source_and_targets_preserve_untracked_and_rename_records(self) -> None:
-        self.fixture.feature_commit()
-        target = self.fixture.add_target_worktree()
-        self.fixture.write("source-untracked.txt", "source\n")
-        self.fixture.git(self.fixture.repo, "mv", "old.txt", "renamed.txt")
-        self.fixture.write("target-untracked.txt", "target\n", path=target)
-
-        result, payload = self.fixture.inspect()
-
-        self.assert_success(result, payload)
-        source_status = payload["source"]["status"]
-        self.assertIn(
-            {"index": "?", "worktree": "?", "path": "source-untracked.txt"},
-            source_status,
-        )
-        rename = next(item for item in source_status if item["index"] == "R")
-        self.assertEqual(rename["path"], "renamed.txt")
-        self.assertEqual(rename["original_path"], "old.txt")
-        target_status = payload["target"]["checkouts"][0]["status"]
-        self.assertIn(
-            {"index": "?", "worktree": "?", "path": "target-untracked.txt"},
-            target_status,
-        )
+        payload = facts.collect(self.feature_wt, "main", "feat/demo")
         self.assertIsNone(payload["target"]["selected"])
+        self.assertFalse(payload["target"]["checkouts"][0]["clean"])
+        # feat/demo already exists at same commit and is not checked out -> reuse.
+        self.assertEqual(payload["source_branch"], {"name": "feat/demo", "action": "reuse"})
 
-    def test_range_includes_reverted_renamed_and_newline_paths(self) -> None:
-        first = self.fixture.feature_commit("reverted.txt")
-        (self.fixture.repo / "reverted.txt").unlink()
-        second = self.fixture.commit("fix: remove intermediate file")
-        self.fixture.git(self.fixture.repo, "mv", "old.txt", "renamed.txt")
-        third = self.fixture.commit("refactor: rename evidence file")
-        self.fixture.write("odd\nname.txt", "newline\n")
-        fourth = self.fixture.commit("test: add newline path")
+    def test_live_remote_head_failure_does_not_trust_cached_head(self) -> None:
+        run_git(self.main_wt, "update-ref", "refs/remotes/origin/main", "HEAD")
+        run_git(self.main_wt, "remote", "set-head", "origin", "main")
+        bad_remote = self.root / "missing.git"
+        run_git(self.main_wt, "remote", "set-url", "origin", str(bad_remote))
+        self.addCleanup(run_git, self.main_wt, "remote", "set-url", "origin", str(self.remote))
+        with self.assertRaises(facts.InspectionError) as ctx:
+            facts.collect(self.feature_wt, None, None)
+        self.assertIn("cached candidate (not selected)", str(ctx.exception))
 
-        result, payload = self.fixture.inspect()
-
-        self.assert_success(result, payload)
-        self.assertEqual(
-            payload["range"]["commits"], [first, second, third, fourth]
+    def test_cli_smoke(self) -> None:
+        res = subprocess.run(
+            [sys.executable, str(SCRIPT), "--source", str(self.feature_wt), "--target", "main"],
+            check=True, capture_output=True, text=True,
         )
-        self.assertEqual(
-            payload["range"]["paths"],
-            sorted(["old.txt", "odd\nname.txt", "renamed.txt", "reverted.txt"]),
-        )
-
-    def test_merge_operation_is_reported_without_mutating_conflict_state(self) -> None:
-        self.fixture.write("shared.txt", "feature\n")
-        self.fixture.commit("feat: edit shared file")
-        target = self.fixture.add_target_worktree()
-        self.fixture.write("shared.txt", "main\n", path=target)
-        self.fixture.commit("fix: edit shared file", path=target)
-        merge = subprocess.run(
-            ["git", "-C", str(self.fixture.repo), "merge", "main"],
-            check=False,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        self.assertNotEqual(merge.returncode, 0)
-
-        result, payload = self.fixture.inspect()
-
-        self.assert_success(result, payload)
-        self.assertIn("MERGE_HEAD", payload["source"]["operations"])
-        self.assertTrue(
-            any(item["index"] == "U" for item in payload["source"]["status"])
-        )
+        payload = json.loads(res.stdout)
+        self.assertEqual(payload["schema_version"], 2)
+        self.assertEqual(payload["mode"], "rebase-merge")
 
 
 if __name__ == "__main__":
