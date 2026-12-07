@@ -346,9 +346,9 @@ extension DeepLService {
         switch languageCode.lowercased() {
         case "zh-hans": return isTarget ? "zh-Hans" : "zh"
         case "zh-hant": return isTarget ? "zh-Hant" : "zh"
+        case "en": return isTarget ? "en-US" : "en"
         case "pt-pt": return "pt-PT"
         case "pt-br": return "pt-BR"
-        case "en" where isTarget: return "en-US"
         default: return languageCode.lowercased()
         }
     }

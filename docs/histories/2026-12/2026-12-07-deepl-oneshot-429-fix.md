@@ -15,7 +15,7 @@
 ### 变更
 
 - 在 `DeepLService+Translate.swift` 新增独立的长期持有 Alamofire `Session`（`kDeepLWebSession`），使用 `URLSessionConfiguration.ephemeral` 并清空 `httpAdditionalHeaders`，将 `performDeepLWebTranslate` 从全局 `AF.request(request)` 切换为 `kDeepLWebSession.request(request)`。
-- 在 `oneshotLanguageCode(_:isTarget:)` 中，当 `isTarget == false` 时将 `zh-hans` 与 `zh-hant` 映射为 `"zh"`，目标语言保持 `"zh-Hans"` / `"zh-Hant"`。
+- 在 `oneshotLanguageCode(_:isTarget:)` 中，当 `isTarget == false` 时将 `zh-hans` 与 `zh-hant` 映射为 `"zh"`，目标语言保持 `"zh-Hans"` / `"zh-Hant"`，并将 `zh-hans`、`zh-hant` 与 `en` 分支统一为三元表达式写法，保留 `default: return languageCode.lowercased()`。
 - 在 `DeepLWebAppVersionProvider.swift` 将 `kDeepLWebAppVersionFallback` 从 `"26.52"` 更新为当前商店版本 `"26.60"`。
 
 ### 设计意图
@@ -29,6 +29,7 @@
 - `.agents/scripts/agent-xcodebuild.sh test-without-building -only-testing:EasydictTests/DeepLServiceTests CODE_SIGNING_ALLOWED=NO` 连续复跑 2 次：均通过，6/6 成功（`validatesDeepLService` 分别为 `1743.7 ms`、`2649.2 ms`，无 429）。
 - `git diff --check`：通过。
 - 基于 `468636735` 完成只读代码审查：无未解决 finding；`kDeepLWebSession` 生命周期、请求取消、语言映射和格式检查均正常。
+- 改为统一三元表达式写法后复跑 `.agents/scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/DeepLServiceTests CODE_SIGNING_ALLOWED=NO`：通过，3/3 项成功（总耗时 `2.374 s`，`performDeepLWebTranslate` 耗时 `2357.5 ms`），且 `git diff --check` 通过。
 - 未运行：查询窗口交互 UI 实测。
 
 ### 受影响文件
