@@ -1,156 +1,225 @@
 #!/usr/bin/env python3
-"""Behavior tests for canonical release notes."""
+"""Tests for canonical release notes rendering, worktree checks, content capture, PR policy, and sync-notes."""
 
 from __future__ import annotations
 
-import importlib.util
+import base64
+import hashlib
+import io
+import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
+import xml.etree.ElementTree as ET
+
+TESTS_DIR = Path(__file__).resolve().parent
+SCRIPTS_DIR = TESTS_DIR.parent / "scripts"
+ROOT = TESTS_DIR.parents[3]
+APPCAST = ROOT / "appcast.xml"
+for p in (str(TESTS_DIR), str(SCRIPTS_DIR)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import helpers  # noqa: E402
+from release_pkg import notes_sync  # noqa: E402
+from release_pkg.core import ReleaseContext, ReleaseError, atomic_write_json  # noqa: E402
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_notes.py"
-REQUIREMENTS = SCRIPT.with_name("requirements.txt")
-SPEC = importlib.util.spec_from_file_location("release_notes", SCRIPT)
-assert SPEC is not None and SPEC.loader is not None
-release_notes = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(release_notes)
+class ReleaseNotesAndSyncTests(unittest.TestCase):
+    def test_notes_validation_rendering_and_requirements(self) -> None:
+        self.assertEqual((SCRIPTS_DIR / "requirements.txt").read_text(encoding="utf-8").strip(), f"Markdown=={notes_sync.EXPECTED_MARKDOWN_VERSION}")
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            notes = tmp / "2.22.0.md"
+            notes.write_text("## What's Changed\n\n* Fix Unicode: 简体中文 🎉\n", encoding="utf-8")
+            with_nl = notes_sync.read_notes(notes, "2.22.0")
+            digest = notes_sync.notes_sha256(with_nl)
+            notes.write_text(with_nl.rstrip("\n"), encoding="utf-8")
+            self.assertEqual(notes_sync.notes_sha256(notes_sync.read_notes(notes, "2.22.0")), digest)
+            for bad_name, content, pat in (("notes.md", b"notes\n", "filename must be"), ("2.22.0.md", b"notes\r\n", "LF"), ("2.22.0.md", b"---\ntitle: x\n---\n", "front matter")):
+                p = tmp / bad_name
+                p.write_bytes(content)
+                with self.assertRaisesRegex(notes_sync.ReleaseNotesError, pat):
+                    notes_sync.read_notes(p, "2.22.0")
+            notes.write_text("## What's Changed\n\n* Item\n", encoding="utf-8")
+            state = tmp / "release-notes.json"
+            atomic_write_json(state, notes_sync.notes_metadata(notes, "2.22.0"))
+            notes_sync.validate_state(notes, "2.22.0", state)
+            notes.write_text("## Edited\n", encoding="utf-8")
+            with self.assertRaisesRegex(notes_sync.ReleaseNotesError, "changed after snapshot"):
+                notes_sync.validate_state(notes, "2.22.0", state)
+            self.assertEqual(notes_sync.verify_release(notes, "2.22.0", {"tagName": "2.22.0", "body": "## Edited".replace("\n", "\r\n")}), notes_sync.notes_sha256("## Edited"))
+            with self.assertRaisesRegex(notes_sync.ReleaseNotesError, "differs from canonical"):
+                notes_sync.verify_release(notes, "2.22.0", {"tagName": "2.22.0", "body": "## Wrong"})
+            md = (
+                "![Image](https://example.com/image.png)\n\nBare https://example.com/page.\n\n```text\nhttps://example.com/code\n```\n\n"
+                "[https://example.com](https://example.org)\n\n* Fix by @a in [#1285](https://github.com/tisfeng/Easydict/pull/1285)\n\n"
+                "**Full Changelog**: [2.22.0...2.23.0](https://github.com/tisfeng/Easydict/compare/2.22.0...2.23.0)\n\nRead https://en.wikipedia.org/wiki/Sparkle_(software)\n\n"
+                '<a href="https://example.com">https://example.org</a>\n<code>https://example.com/c</code>\n<pre>https://example.com/p</pre>\n'
+            )
+            html = notes_sync.render_markdown(md)
+            for yes in ('src="https://example.com/image.png"', '<a href="https://example.com/page">https://example.com/page</a>.', '<a href="https://example.org">https://example.com</a>', '<a href="https://github.com/tisfeng/Easydict/pull/1285">#1285</a>', '<a href="https://github.com/tisfeng/Easydict/compare/2.22.0...2.23.0">2.22.0...2.23.0</a>', '<a href="https://en.wikipedia.org/wiki/Sparkle_(software)">https://en.wikipedia.org/wiki/Sparkle_(software)</a>'):
+                self.assertIn(yes, html)
+            for nope in ('https://example.com/code"', 'https://example.com/c"', 'https://example.com/p"'):
+                self.assertNotIn(nope, html)
 
+    def test_worktree_notes_snapshot_and_drift_detection(self) -> None:
+        version, orig = "7.8.9", "## What's Changed\n\n* Test release\n"
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "repo"
+            wt = repo / f".tmp/release/{version}/worktree"
+            notes = wt / f"changelog/{version}.md"
+            notes.parent.mkdir(parents=True)
+            helpers.run_cmd(["git", "init", "-b", "release", str(wt)])
+            helpers.configure_git_repo(wt)
+            notes.write_text(orig, encoding="utf-8")
+            ctx = ReleaseContext.from_env({"RELEASE_SOURCE_ROOT": str(repo), "VERSION": version, "CHANNEL": "beta"})
+            with self.assertRaisesRegex(ReleaseError, "release notes are not tracked"):
+                ctx.verify_notes_worktree()
+            helpers.run_cmd(["git", "add", str(notes.relative_to(wt))], cwd=wt)
+            helpers.run_cmd(["git", "commit", "-m", "notes"], cwd=wt)
+            atomic_write_json(ctx.notes_metadata_path, notes_sync.notes_metadata(notes, version))
+            ctx.verify_notes_snapshot()
+            notes.write_text("## Staged\n", encoding="utf-8")
+            helpers.run_cmd(["git", "add", str(notes)], cwd=wt)
+            notes.write_text(orig, encoding="utf-8")
+            with self.assertRaisesRegex(ReleaseError, "staged release notes differ"):
+                ctx.verify_notes_worktree()
+            helpers.run_cmd(["git", "reset", "HEAD", "--", str(notes)], cwd=wt)
+            notes.write_text("## Unstaged\n", encoding="utf-8")
+            with self.assertRaisesRegex(ReleaseError, "unstaged release notes differ"):
+                ctx.verify_notes_snapshot()
 
-class ReleaseNotesTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.temporary_directory = tempfile.TemporaryDirectory()
-        self.directory = Path(self.temporary_directory.name)
-        self.notes = self.directory / "2.22.0.md"
-        self.notes.write_text(
-            "## What's Changed\n\n* Fix Unicode: 简体中文 🎉\n",
-            encoding="utf-8",
-        )
+    def test_content_capture_pr_policy_and_direct_commit_ancestry(self) -> None:
+        fixture = json.loads((TESTS_DIR / "fixtures/release.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["pr_number"] for e in notes_sync.capture_payload("tisfeng/Easydict", "2.22.0", fixture)["entries"]], [1203, 1212])
+        notes_sync.validate_release_title("2.22.0", "2.22.0")
+        for bad in ("2.22.0 ✨ feat: x", "2.21.0", ""):
+            with self.assertRaisesRegex(notes_sync.ReleaseContentError, "release title must equal version '2.22.0'"):
+                notes_sync.validate_release_title("2.22.0", bad)
+        notes_sync.validate_draft({"tagName": "2.22.0", "isDraft": True, "body": "a\r\nb"}, "2.22.0", "a\nb\n")
+        with self.assertRaisesRegex(notes_sync.ReleaseContentError, "expected Draft"):
+            notes_sync.validate_draft({"tagName": "2.22.0", "isDraft": False, "body": "x"}, "2.22.0", "x")
+        self.assertEqual(notes_sync.parse_change_entries("## Changes\n* fix by @a in [#1285](https://github.com/tisfeng/Easydict/pull/1285)\n")[0]["pr_number"], 1285)
+        with self.assertRaisesRegex(notes_sync.ReleaseContentError, "does not match URL"):
+            notes_sync.parse_change_entries("## Changes\n* fix by @a in [#1284](https://github.com/tisfeng/Easydict/pull/1285)\n")
+        self.assertEqual(notes_sync.classify_release_pr({"title": "chore(star-history)", "author": {"login": "app/github-actions", "is_bot": True}})["decision"], "ignored")
+        self.assertEqual(notes_sync.classify_release_pr({"title": "fix", "author": {"login": "tisfeng", "is_bot": False}})["decision"], "included")
+        with self.assertRaisesRegex(notes_sync.ReleaseContentError, "expected target repository"):
+            notes_sync.parse_release_notes_entries("## What's Changed\n* fix by @a in https://github.com/evil/other/pull/9\n", "tisfeng/Easydict")
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d)
+            helpers.run_cmd(["git", "init", "-b", "main", str(repo)])
+            helpers.configure_git_repo(repo)
+            for fname, msg in (("a.txt", "init"), ("b.txt", "in")):
+                (repo / fname).write_text("1\n", encoding="utf-8")
+                helpers.run_cmd(["git", "add", "."], cwd=repo)
+                helpers.run_cmd(["git", "commit", "-m", msg], cwd=repo)
+                if fname == "a.txt":
+                    base_sha = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
+            inc_sha = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
+            helpers.run_cmd(["git", "tag", "2.50.0"], cwd=repo)
+            helpers.run_cmd(["git", "checkout", "-b", "side", base_sha], cwd=repo)
+            (repo / "s.txt").write_text("s\n", encoding="utf-8")
+            helpers.run_cmd(["git", "add", "."], cwd=repo)
+            helpers.run_cmd(["git", "commit", "-m", "side"], cwd=repo)
+            side_sha = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
+            rel = {"databaseId": 1001, "tagName": "2.50.0", "name": "2.50.0", "body": f"## What's Changed\n\n* feat: direct by @tisfeng in https://github.com/tisfeng/Easydict/commit/{inc_sha}\n", "isDraft": True, "isPrerelease": True, "url": "u"}
+            self.assertEqual(notes_sync.capture_payload("tisfeng/Easydict", "2.50.0", rel, version_commit=inc_sha, git_dir=repo, release_ref="refs/tags/2.50.0")["direct_commits"][0]["commit_sha"], inc_sha)
+            with self.assertRaisesRegex(notes_sync.ReleaseContentError, "not an ancestor"):
+                notes_sync.capture_payload("tisfeng/Easydict", "2.50.0", dict(rel, body=f"## What's Changed\n\n* bad by @t in https://github.com/tisfeng/Easydict/commit/{side_sha}\n"), version_commit=inc_sha, git_dir=repo, release_ref="refs/tags/2.50.0")
+            notes_md = repo / "2.23.0.md"
+            notes_md.write_text("## What's Changed\n* Fix by @a in https://github.com/tisfeng/Easydict/pull/1201\n\n## New Contributors\n* @bot made in https://github.com/tisfeng/Easydict/pull/1280\n", encoding="utf-8")
+            ns = type("Args", (), {"repo": "tisfeng/Easydict", "version": "2.23.0", "notes": notes_md})()
+            with mock.patch.object(notes_sync, "fetch_pr_policy", side_effect=lambda _r, n: {"decision": "ignored", "reason": "bot"} if n == 1280 else {"decision": "included", "reason": "ok"}), self.assertRaisesRegex(notes_sync.ReleaseContentError, "#1280"):
+                notes_sync.validate_pr_policy_command(ns)
+            unmerged = subprocess.CompletedProcess(["gh"], 0, json.dumps({"number": 99, "title": "x", "state": "OPEN", "mergedAt": None, "url": "https://github.com/tisfeng/Easydict/pull/99"}), "")
+            with mock.patch.object(notes_sync.subprocess, "run", return_value=unmerged), self.assertRaisesRegex(notes_sync.ReleaseContentError, "is not merged"):
+                notes_sync.fetch_pr_policy("tisfeng/Easydict", 99)
 
-    def tearDown(self) -> None:
-        self.temporary_directory.cleanup()
+    def test_sync_notes_preview_journal_recovery_and_drift_aborts(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "repo"
+            helpers.run_cmd(["git", "init", "-b", "dev", str(repo)])
+            helpers.configure_git_repo(repo)
+            (repo / ".gitignore").write_text(".tmp/\n", encoding="utf-8")
+            appcast_bytes = helpers.appcast_document(helpers.appcast_item_xml("2.23.0", "66", "beta", "10", "sig"), helpers.appcast_item_xml("2.22.0", "65", "", "10", "old")).encode("utf-8")
+            (repo / "appcast.xml").write_bytes(appcast_bytes)
+            notes_p = repo / "changelog/2.23.0.md"
+            notes_p.parent.mkdir()
+            notes_p.write_text("## What's Changed\n\n- Updated note\n", encoding="utf-8")
+            helpers.run_cmd(["git", "add", "."], cwd=repo)
+            helpers.run_cmd(["git", "commit", "-m", "2.23.0"], cwd=repo)
+            helpers.run_cmd(["git", "branch", "main"], cwd=repo)
+            head_sha = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
+            for br in ("main", "dev"):
+                helpers.run_cmd(["git", "update-ref", f"refs/remotes/origin/{br}", head_sha], cwd=repo)
+            helpers.run_cmd(["git", "remote", "add", "origin", "https://github.com/tisfeng/Easydict.git"], cwd=repo)
+            helpers.run_cmd(["git", "remote", "set-url", "--add", "--push", "origin", "https://github.com/evil/fork.git"], cwd=repo)
+            with self.assertRaisesRegex(notes_sync.NotesSyncError, "push remote"):
+                notes_sync.validate_origin_repository(repo, "tisfeng/Easydict")
+            rendered = notes_sync.render_markdown(notes_p.read_text(encoding="utf-8"))
+            cand, build = notes_sync.build_appcast_candidate(appcast_bytes, "2.23.0", rendered)
+            self.assertEqual(build, "66")
+            self.assertIn(rendered, ET.fromstring(cand).findtext("./channel/item[1]/description") or "")
+            state_p = repo / ".tmp/release/2.23.0/state/notes-sync.json"
+            self.assertTrue(notes_sync.create_preview_file_exclusive(state_p, {"status": "preview"}))
+            self.assertFalse(notes_sync.create_preview_file_exclusive(state_p, {"status": "overwrite"}))
+            state_p.unlink()
+            snap = {"branch": "main", "head": head_sha, "appcast_sha": notes_sync.git_blob_sha1(appcast_bytes), "appcast_content": appcast_bytes, "appcast_content_sha256": hashlib.sha256(appcast_bytes).hexdigest()}
+            rel = {"id": 123, "tag_name": "2.23.0", "draft": False, "prerelease": True, "body": "old", "html_url": "u"}
+            prev_cwd = os.getcwd()
+            os.chdir(repo)
+            try:
+                ns_prev = type("A", (), {"version": "2.23.0", "repo": "tisfeng/Easydict", "notes_file": notes_p, "state": state_p, "execute": False})()
+                with mock.patch.object(notes_sync, "fetch_release", return_value=(rel, "beta")), mock.patch.object(notes_sync, "fetch_branch_snapshot", side_effect=lambda _r, b: dict(snap, branch=b)), mock.patch.object(notes_sync, "update_release_body") as upd, mock.patch("sys.stdout", new=io.StringIO()):
+                    notes_sync.sync_notes(ns_prev)
+                self.assertFalse(upd.called)
+                self.assertTrue(json.loads(state_p.read_text(encoding="utf-8"))["preview"]["release_update_required"])
+                state_p.unlink()
+                patch_cmds: list[list[str]] = []
+                main_q = 0
 
-    def test_pinned_renderer_matches_expected_version(self) -> None:
-        self.assertEqual(
-            REQUIREMENTS.read_text(encoding="utf-8").strip(),
-            f"Markdown=={release_notes.EXPECTED_MARKDOWN_VERSION}",
-        )
+                def fake_run(cmd: list[str], input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+                    nonlocal main_q
+                    if cmd[:2] == ["gh", "api"]:
+                        if "PATCH" in cmd:
+                            patch_cmds.append(cmd)
+                        ep = cmd[-1]
+                        if ep.endswith("/releases/tags/2.23.0"):
+                            return subprocess.CompletedProcess(cmd, 0, json.dumps(rel), "")
+                        if ep.endswith("/git/ref/heads/main"):
+                            main_q += 1
+                            return subprocess.CompletedProcess(cmd, 0, json.dumps({"object": {"sha": head_sha if main_q == 1 else "f" * 40}}), "")
+                        if ep.endswith("/git/ref/heads/dev"):
+                            return subprocess.CompletedProcess(cmd, 0, json.dumps({"object": {"sha": head_sha}}), "")
+                        if "contents/appcast.xml" in ep:
+                            return subprocess.CompletedProcess(cmd, 0, json.dumps({"encoding": "base64", "content": base64.b64encode(appcast_bytes).decode(), "sha": snap["appcast_sha"]}), "")
+                    return subprocess.run(cmd, cwd=repo, input=input_text, capture_output=True, text=True, check=True)
 
-    def test_validates_and_hashes_terminal_newline_consistently(self) -> None:
-        with_newline = release_notes.read_notes(self.notes, "2.22.0")
-        digest = release_notes.notes_sha256(with_newline)
-        self.notes.write_text(with_newline.rstrip("\n"), encoding="utf-8")
-        without_newline = release_notes.read_notes(self.notes, "2.22.0")
-        self.assertEqual(release_notes.notes_sha256(without_newline), digest)
+                ns_exec = type("A", (), {"version": "2.23.0", "repo": "tisfeng/Easydict", "notes_file": notes_p, "state": state_p, "execute": True})()
+                with mock.patch.object(notes_sync, "run_command", side_effect=fake_run), mock.patch.object(notes_sync, "validate_origin_repository"), mock.patch.object(notes_sync, "fetch_git_branches"), mock.patch.object(notes_sync, "verify_fetched_heads"), mock.patch.object(notes_sync, "push_branches"), mock.patch.object(notes_sync, "update_local_branch", return_value="updated"):
+                    with self.assertRaisesRegex(notes_sync.NotesSyncError, "drifted"):
+                        notes_sync.sync_notes(ns_exec)
+                self.assertEqual(patch_cmds, [])
+                self.assertEqual(json.loads(state_p.read_text(encoding="utf-8"))["failed_stage"], "release")
+                (repo / "unpushed.txt").write_text("u\n", encoding="utf-8")
+                helpers.run_cmd(["git", "add", "."], cwd=repo)
+                helpers.run_cmd(["git", "commit", "-m", "unpushed"], cwd=repo)
+                unpushed_head = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
+                with mock.patch.object(notes_sync, "fetch_git_branches"), mock.patch.object(notes_sync, "verify_fetched_heads"), self.assertRaisesRegex(notes_sync.NotesSyncError, "unpushed commits"):
+                    notes_sync.prepare_git_sync(repo, "2.23.0", {"main": snap, "dev": dict(snap, branch="dev")}, {"main": head_sha, "dev": unpushed_head}, rendered)
+            finally:
+                os.chdir(prev_cwd)
 
-    def test_rejects_wrong_filename_crlf_and_front_matter(self) -> None:
-        wrong_name = self.directory / "notes.md"
-        wrong_name.write_text("notes\n", encoding="utf-8")
-        with self.assertRaisesRegex(
-            release_notes.ReleaseNotesError, "filename must be"
-        ):
-            release_notes.read_notes(wrong_name, "2.22.0")
-
-        self.notes.write_bytes(b"notes\r\n")
-        with self.assertRaisesRegex(release_notes.ReleaseNotesError, "LF"):
-            release_notes.read_notes(self.notes, "2.22.0")
-
-        self.notes.write_text("---\ntitle: notes\n---\n", encoding="utf-8")
-        with self.assertRaisesRegex(
-            release_notes.ReleaseNotesError, "front matter"
-        ):
-            release_notes.read_notes(self.notes, "2.22.0")
-
-    def test_snapshot_rejects_manual_drift(self) -> None:
-        state = self.directory / "release-notes.json"
-        release_notes.atomic_write_json(
-            state,
-            release_notes.notes_metadata(self.notes, "2.22.0"),
-        )
-        release_notes.validate_state(self.notes, "2.22.0", state)
-
-        self.notes.write_text("## Edited\n", encoding="utf-8")
-        with self.assertRaisesRegex(
-            release_notes.ReleaseNotesError, "changed after snapshot"
-        ):
-            release_notes.validate_state(self.notes, "2.22.0", state)
-
-    def test_verifies_github_body_with_transport_line_endings(self) -> None:
-        body = self.notes.read_text(encoding="utf-8").rstrip("\n")
-        payload = {
-            "tagName": "2.22.0",
-            "body": body.replace("\n", "\r\n"),
-        }
-        digest = release_notes.verify_release(self.notes, "2.22.0", payload)
-        self.assertEqual(digest, release_notes.notes_sha256(body))
-
-        payload["body"] += "\r\nextra"
-        with self.assertRaisesRegex(
-            release_notes.ReleaseNotesError, "differs from canonical"
-        ):
-            release_notes.verify_release(self.notes, "2.22.0", payload)
-
-    def test_renderer_linkifies_only_text_nodes(self) -> None:
-        markdown = """![Image](https://example.com/image.png)
-
-Bare https://example.com/page.
-
-```text
-https://example.com/code
-```
-"""
-        rendered = release_notes.render_markdown(markdown)
-        self.assertIn('src="https://example.com/image.png"', rendered)
-        self.assertNotIn('<a href="https://example.com/image.png"', rendered)
-        self.assertIn(
-            '<a href="https://example.com/page">https://example.com/page</a>.',
-            rendered,
-        )
-        self.assertNotIn('<a href="https://example.com/code"', rendered)
-
-    def test_renderer_does_not_nest_links(self) -> None:
-        rendered = release_notes.render_markdown(
-            "[https://example.com](https://example.org)\n"
-        )
-        self.assertEqual(
-            rendered,
-            '<p><a href="https://example.org">https://example.com</a></p>',
-        )
-        self.assertEqual(rendered.count("<a "), 1)
-
-    def test_renderer_uses_short_labels_for_markdown_links(self) -> None:
-        rendered = release_notes.render_markdown(
-            "* Fix by @author in [#1285](https://github.com/tisfeng/Easydict/pull/1285)\n"
-            "\n**Full Changelog**: [2.22.0...2.23.0](https://github.com/tisfeng/Easydict/compare/2.22.0...2.23.0)\n"
-        )
-        self.assertIn(
-            '<a href="https://github.com/tisfeng/Easydict/pull/1285">#1285</a>',
-            rendered,
-        )
-        self.assertIn(
-            '<a href="https://github.com/tisfeng/Easydict/compare/2.22.0...2.23.0">2.22.0...2.23.0</a>',
-            rendered,
-        )
-        self.assertNotIn(
-            ">https://github.com/tisfeng/Easydict/pull/1285</a>", rendered
-        )
-
-    def test_renderer_keeps_balanced_url_parentheses(self) -> None:
-        url = "https://en.wikipedia.org/wiki/Sparkle_(software)"
-        rendered = release_notes.render_markdown(f"Read {url}\n")
-        self.assertIn(f'<a href="{url}">{url}</a>', rendered)
-
-    def test_renderer_does_not_linkify_raw_excluded_html(self) -> None:
-        markdown = """<a href="https://example.com">https://example.org</a>
-
-<code>https://example.com/code</code>
-
-<pre>https://example.com/pre</pre>
-"""
-        rendered = release_notes.render_markdown(markdown)
-        self.assertEqual(rendered.count("<a "), 1)
-        self.assertNotIn('<a href="https://example.com/code"', rendered)
-        self.assertNotIn('<a href="https://example.com/pre"', rendered)
+    def test_cli_shims_help_smoke(self) -> None:
+        for script in ("release_notes.py", "release_content.py", "release_issues.py"):
+            res = subprocess.run([sys.executable, str(SCRIPTS_DIR / script), "--help"], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, f"{script}: {res.stderr}")
 
 
 if __name__ == "__main__":

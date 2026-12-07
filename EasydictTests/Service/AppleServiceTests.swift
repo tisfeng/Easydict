@@ -14,34 +14,25 @@ import Translation
 @Suite("Apple Services", .tags(.apple, .integration))
 struct AppleServiceTests {
     @available(macOS 15.0, *)
-    @Test("Apple Service Language Availability", .tags(.apple))
+    @Test("Apple Service Language Availability")
     func testLanguageAvailability() async {
-        let apple = AppleService()
-        await apple.prepareSupportedLanguages()
+        await AppleService().prepareSupportedLanguages()
     }
 
     @MainActor
     @available(macOS 15.0, *)
-    @Test("Apple Offline Translation", .tags(.apple, .integration, .requiresLocalEnvironment))
+    @Test("Apple Offline Translation", .tags(.requiresLocalEnvironment))
     func testAppleOfflineTranslation() async throws {
         let translationService = AppleTranslation(
-            configuration: .init(
-                source: .init(languageCode: .english),
-                target: .init(languageCode: .chinese)
-            )
+            configuration: .init(source: .init(languageCode: .english), target: .init(languageCode: .chinese))
         )
-
-        #expect(
-            try await translationService.translate(text: "Hello, world!").targetText == "你好，世界！"
-        )
+        #expect(try await translationService.translate(text: "Hello, world!").targetText == "你好，世界！")
         #expect(try await translationService.translate(text: "good").targetText == "利益")
-
         let response = try await translationService.translate(
             text: "你好",
             sourceLanguage: .init(languageCode: .chinese),
             targetLanguage: .init(languageCode: .english)
         )
-        print(response)
         #expect(response.targetText == "Hello")
     }
 }

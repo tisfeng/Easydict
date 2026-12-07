@@ -20,8 +20,9 @@ Release 生命周期：
 - `publish <version>`：整理已有且经过验证的 Draft，发布并验证，然后运行内部 Issue
   跟进的 `apply` 行为。
 - `release <version>`：依次执行本 skill 的 `draft` 和 `publish` 行为。
-- `resume <version-or-run-id>`：使用现有 skill 和 asc 状态，只继续未完成的 Release
-  生命周期阶段。
+- `resume <run-id>`：使用现有 `asc` 与 skill 状态继续未完成的 Release 生命周期阶段
+  （包括后续的 Issue 收尾与清理；若仅恢复独立的发布后 Issue 跟进，使用
+  `issue-followup resume <version>`）。
 
 已有 Draft 的说明修订：
 
@@ -31,12 +32,10 @@ Release 生命周期：
 
 已发布版本的日志修订：
 
-- `sync-notes <version>`：读取人工修改后的 `changelog/<version>.md`，预览并（仅在显式
-  `--execute` 时）同步已发布 GitHub Release 正文、远程 `main`/`dev` 的 appcast 以及
-  本地分支。该动作不重建产物、不改 Tag/附件/版本号，也不替代 `resume`。
-- `sync-notes` 默认只预览；执行时要求目标 Release 已发布、工作树干净，并使用 Release
-  ETag、两个分支 head 和 Git push lease 做乐观并发校验。失败后可用同一命令重试，已
-  一致的目标会跳过写入。
+- `sync-notes <version> [--execute]`：读取人工修改后的 `changelog/<version>.md`，默认预览，
+  显式传入 `--execute` 时同步已发布 GitHub Release 正文、远程 `main`/`dev` appcast 与
+  本地分支；不重建产物，也不替代 `resume`。详细执行边界见
+  [已发布日志的独立同步](references/release-workflow.md#已发布日志的独立同步)。
 
 执行这些动作时读取 [Release 生命周期](references/release-workflow.md)。`release` 始终表示
 由本 Skill 编排 `draft` 和 `publish`，不直接调用仓库脚本的一次性 `release` 动作。
@@ -67,18 +66,13 @@ Release 生命周期：
 - 用户明确请求 `publish` 或 `release` 后，同一版本通过远程发布验证时，也同时授权其
   内部 `issue-followup apply` 阶段。翻译、重点内容、评论或关闭已解决 Issue 不再另行
   请求确认。
-- Draft 通过隔离 worktree 发布已提交的本地 `dev`，先冻结 appcast 提交，再只推送指向
-  appcast 提交的临时发布同步分支和指向版本提交的版本 Tag，不修改本地或远程
-  `dev`、`main`。
-- Publish 使用隔离 worktree 先完成 merge 预检。当前 checkout 位于其他分支时保持
-  不变；当前 checkout 就是干净的 `dev` 时，发布提交验证后允许 fast-forward 更新。
-  不覆盖未提交修改，也不 rebase 已发布提交。
-- GitHub Release 公开后，先验证 API 中唯一且已上传的 ZIP、DMG、checksum 的大小、类型和
-  SHA-256 digest，再验证匿名下载端点的状态、长度、类型、ZIP/DMG Range 和 checksum 内容；
-  这些检查通过前不得推进公开 appcast 所在的远程引用。
+- Git 与资产推进边界：Draft 只推送隔离的临时发布分支和版本 Tag，不改写本地或远程
+  `dev`/`main`；Publish 在公开 GitHub Release 并完成 API 资产 digest 与匿名下载验证后，
+  才推进公开分支；始终保留当前 checkout 与未提交修改，不 rebase 已发布提交。底层边界见
+  [Git 与状态边界](references/release-workflow.md#git-与状态边界)与
+  [发布架构与 Git 模型](../../../docs/releases/easydict.md#发布架构与-git-模型)。
 
-发布同步分支名依赖同级 `git-commit` 的[统一命名规范与工具](../git-commit/references/branch-naming.md)，
-由 `release-common.sh` 调用；依赖缺失时不继续发布，不维护第二套拼接规则。
+发布同步分支名依赖同级 `git-commit` 的[统一命名规范与工具](../git-commit/references/branch-naming.md)（由 `scripts/release_pkg/core.py` 强制生成与校验）；不维护第二套放行逻辑。
 
 ## 默认值与完成条件
 

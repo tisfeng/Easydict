@@ -13,37 +13,21 @@ import Testing
 
 @Suite("QianfanService", .serialized)
 struct QianfanServiceTests {
-    @Test("service exposes Baidu Qianfan Chat V2 configuration")
-    func serviceContract() {
+    @Test("service exposes Baidu Qianfan configuration and factory registration")
+    func serviceContractAndFactory() {
         let service = QianfanService()
-
         #expect(service.serviceType() == .qianfan)
-        #expect(service.apiKeyRequirement() == .userProvided)
-        #expect(service.isStream())
+        #expect(service.apiKeyRequirement() == .userProvided && service.isStream())
         #expect(service.defaultEndpoint == "https://qianfan.baidubce.com/v2/chat/completions")
         #expect(service.remoteModelsEndpoint == "https://qianfan.baidubce.com/v2/models")
-        #expect(service.defaultModel == "ernie-4.5-turbo-128k")
-        #expect(service.defaultModels.contains("ernie-5.1"))
+        #expect(service.defaultModel == "ernie-4.5-turbo-128k" && service.defaultModels.contains("ernie-5.1"))
         #expect(!service.name().isEmpty)
+        #expect(QueryServiceFactory.shared.service(withTypeId: ServiceType.qianfan.rawValue) is QianfanService)
     }
 
-    @Test("service is registered in the query service factory")
-    func factoryRegistration() {
-        let service = QueryServiceFactory.shared.service(
-            withTypeId: ServiceType.qianfan.rawValue
-        )
-
-        #expect(service is QianfanService)
-    }
-
-    @Test(
-        "configured Qianfan API key validates a translation",
-        .tags(.integration, .requiresLocalEnvironment)
-    )
+    @Test("configured Qianfan API key validates a translation", .tags(.integration, .requiresLocalEnvironment))
     func validatesQianfanTranslation() async {
-        let service = QianfanService()
-        let result = await service.validate()
-
+        let result = await QianfanService().validate()
         #expect(
             result.error == nil,
             "Qianfan validation failed: \(result.error?.localizedDescription ?? "unknown error")"

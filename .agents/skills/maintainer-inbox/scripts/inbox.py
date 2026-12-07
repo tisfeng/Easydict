@@ -12,24 +12,27 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import time
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 REPO = "tisfeng/Easydict"
 ROOT = Path.home() / "Library/Application Support/Easydict-Maintainer"
 PAGE = "pageInfo{hasNextPage endCursor}"
+COMMENT_FIELDS = "id url author{login __typename} body updatedAt"
 FIELDS = {
     "labels": "name",
-    "comments": "id url author{login __typename} body updatedAt",
+    "comments": COMMENT_FIELDS,
     "files": "path",
+    "closingIssuesReferences": "number url repository{nameWithOwner}",
     "reviews": "id author{login} body state updatedAt",
-    "reviewThreads": "id isResolved comments(first:50){pageInfo{hasNextPage endCursor} nodes{id updatedAt}}",
+    "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}",
 }
 COMMON = "number title body url state author{login} createdAt updatedAt"
 ISSUE = "stateReason"
-PR = """headRefOid baseRefOid baseRefName isDraft reviewDecision
+PR = """headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid}
 commits(last:1){nodes{commit{statusCheckRollup{state}}}}"""
-ISSUE_CLOSE_REASONS = ("completed", "not_planned")
+ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
 FILTER_STATES = ("active", "inflight", "unassigned") + DECISION_STATES
 DEFINITE_HTTP_REJECTIONS = (400, 401, 403, 404, 410, 422)
@@ -214,7 +217,7 @@ def fetch(kind, number=None):
                 while part["pageInfo"]["hasNextPage"]:
                     after = encode(part["pageInfo"]["endCursor"])
                     request = (f'query{{node(id:{encode(thread["id"])}){{... on PullRequestReviewThread'
-                               f'{{comments(first:50,after:{after}){{{PAGE} nodes{{id updatedAt}}}}}}}}}}')
+                               f'{{comments(first:50,after:{after}){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}}}}}}}')
                     node = graphql(request)["data"].get("node")
                     if not node:
                         raise ApiError(f"Review thread {thread['id']} not accessible", status=404)
@@ -230,7 +233,8 @@ def fetch(kind, number=None):
 
 def _is_noise_bot_comment(comment):
     author = comment.get("author") or {}
-    return author.get("login") == "github-actions" and author.get("__typename", "Bot") == "Bot"
+    login = (author.get("login") or "").lower()
+    return login == "issues-translate-bot" or (login == "github-actions" and author.get("__typename", "Bot") == "Bot")
 
 
 def fingerprint(item, strict=False):
@@ -270,7 +274,18 @@ def _record_item(db, number, item, fetched=False):
     old = get(db, number)
     changed = not old or fingerprint(old) != fingerprint(item)
     if changed:
-        put(db, f"delta{number}", sorted(k for k in item if not old or old.get(k) != item[k]))
+        fields = sorted(k for k in item if not old or old.get(k) != item[k])
+        put(db, f"delta{number}", fields)
+        updates = get(db, f"updates{number}", [])
+        updates.append(dict(
+            observed_at=now_iso(), updated_at=item.get("updatedAt"), fields=fields,
+            previous_state=(old or {}).get("state"), state=item.get("state"),
+            labels=[label["name"] for label in item.get("labels", [])],
+            merged_at=item.get("mergedAt"), merge_commit=(item.get("mergeCommit") or {}).get("oid"),
+            closing_issues=[ref["url"] for ref in item.get("closingIssuesReferences", [])],
+            references=sorted(_extract_refs(item.get("body") or "")),
+        ))
+        put(db, f"updates{number}", updates)
         put(db, f"wake{number}", True)
     if old != item:
         put(db, number, item)
@@ -387,13 +402,24 @@ def _valid_open_numbers(db):
     return valid
 
 
-def sync_numbers(db, numbers):
+def sync_numbers(db, numbers, kinds=None):
     unique = list(dict.fromkeys(_parse_positive_number(n) for n in numbers))
     opened = set(_valid_open_numbers(db))
     changed = []
     gone = []
     for number in unique:
-        item, is_gone = _fetch_for_sync_number(db, number)
+        if kinds and not get(db, number):
+            try:
+                item = next(fetch(kinds[number], number))
+            except ApiError as err:
+                if not _is_not_found(err, ["repository", kinds[number]]):
+                    raise
+                # A notification can outlive an issue deleted before its first sync.
+                gone.append(number)
+                continue
+            is_gone = False
+        else:
+            item, is_gone = _fetch_for_sync_number(db, number)
         if is_gone:
             gone.append(number)
         if _record_item(db, number, item, fetched=True):
@@ -495,6 +521,123 @@ def _evidence_current(db, number, item, evidence):
     return True
 
 
+def description(item):
+    """Extract the first substantive paragraph, skipping GitHub form boilerplate."""
+    body = re.sub(r"<!--.*?-->", "", item.get("body") or "", flags=re.S)
+    heading = re.search(
+        r"^#{1,6} +(?:问题描述|功能描述|Problem description|Feature description|变更内容|Summary|What changed).*$",
+        body, re.I | re.M,
+    )
+    if heading:
+        body = body[heading.end():]
+    for paragraph in re.split(r"\n\s*\n", body):
+        lines = [line.strip() for line in paragraph.splitlines()
+                 if not re.match(r"\s*(?:#+ |[-*] \[[ xX]\]|<img|!\[|_No response_)", line)]
+        excerpt = " ".join(lines).strip()
+        if excerpt:
+            return excerpt[:240]
+    return item["title"]
+
+
+def search(db, term):
+    term = term.strip().casefold()
+    number = re.fullmatch(r"#?([1-9][0-9]*)", term)
+    numbers = [int(number[1])] if number else reversed(_valid_open_numbers(db))
+    rows = []
+    for num in numbers:
+        item = get(db, num)
+        if not item:
+            continue
+        if term and not number:
+            fields = [item["title"], item.get("body") or ""]
+            fields.extend(c["body"] for c in item["comments"] if not _is_noise_bot_comment(c))
+            fields.extend(c.get("body", "") for thread in item.get("reviewThreads", [])
+                          for c in thread["comments"] if not _is_noise_bot_comment(c))
+            if not any(term in field.casefold() for field in fields):
+                continue
+        rows.append(dict(number=num, kind=item["kind"], state=item["state"], title=item["title"],
+                         description=description(item), url=item["url"], synced_at=get(db, f"syncedAt{num}")))
+    return rows
+
+
+def mail_window(db):
+    now = int(time.time())
+    # Overlap for delayed indexing and resume after downtime.
+    after = get(db, "mailThrough", now - 7 * 86400) - 86400
+    return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{after}')
+
+
+def mail_events(db, messages):
+    """Keep only the item and an opaque delivery key, never the email content."""
+    pending = get(db, "mailPending", {})
+    for message in messages:
+        sender = message["from_"].strip()
+        if not re.search(r"(?:^|[\s<])notifications@github\.com>?$", sender, re.I):
+            continue
+        if re.search(r"\b(?:github-actions|issues-translate-bot)(?:\[bot\])?(?=[\s\"<])", sender, re.I):
+            continue
+        match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)",
+                             message["subject"].strip(), re.I | re.S)
+        if not match:
+            continue
+        number = int(match[3])
+        message_id = message.get("id")
+        if message_id:
+            key = "mailSeen" + digest(message_id)
+        elif match[1]:
+            # Legacy creation-only imports lack a delivery ID.
+            continue
+        else:
+            key = f"mailCreated{number}"
+        if not get(db, key):
+            pending[key] = [number, "issue" if match[2].lower() == "issue" else "pullRequest"]
+    put(db, "mailPending", pending)
+    return dict(pending=len(pending))
+
+
+def drain_mail(db):
+    pending = get(db, "mailPending", {})
+    kinds = dict(pending.values())
+    result = dict(refreshed=[], gone=[], failed=[])
+    # Persist the entire import before committing or rolling back individual numbers.
+    db.commit()
+    for number in sorted(kinds):
+        failure_key = f"mailFailure{number}"
+        failure = get(db, failure_key)
+        try:
+            with db:
+                outcome = sync_numbers(db, [number], kinds=kinds)
+                remaining = pending.copy()
+                for key, (target, _) in pending.items():
+                    if target == number:
+                        put(db, key, True)
+                        del remaining[key]
+                put(db, "mailPending", remaining)
+                if failure and not failure.get("resolved_at"):
+                    put(db, failure_key, dict(failure, resolved_at=now_iso()))
+        except (ApiError, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, StopIteration) as exc:
+            attempts = failure["attempts"] if failure and not failure.get("resolved_at") else 0
+            error = dict(number=number, kind=kinds[number], attempts=attempts + 1,
+                         failed_at=now_iso(), reason=f"{type(exc).__name__}: {exc}"[:1000])
+            with db:
+                put(db, failure_key, error)
+            result["failed"].append(error)
+            continue
+        pending = remaining
+        result["gone" if outcome["gone"] else "refreshed"].append(number)
+    return result
+
+
+def sync_mail(db, messages, through):
+    """Advance the manual import checkpoint only after every delivery is durably queued."""
+    if not isinstance(messages, list) or not 0 < through <= int(time.time()):
+        raise ValueError("Expected a message array and a valid mail-window timestamp")
+    mail_events(db, messages)
+    put(db, "mailThrough", max(through, get(db, "mailThrough", 0)))
+    result = drain_mail(db)
+    return dict(result, through=get(db, "mailThrough"))
+
+
 def summary(db, number):
     number = _parse_positive_number(number)
     item = get(db, number)
@@ -516,6 +659,7 @@ def summary(db, number):
     return dict(
         number=number,
         title=item["title"],
+        description=description(item),
         kind=item["kind"],
         state=item.get("state"),
         created=item["createdAt"],
@@ -526,6 +670,10 @@ def summary(db, number):
         chat=get(db, f"chat{number}"),
         group=get(db, f"group{number}"),
         decision=decision.get("state"),
+        awaiting_release=item.get("state") == "OPEN" and (
+            decision.get("state") == "release"
+            or any(label["name"].casefold() == "fixed in next release" for label in item.get("labels", []))
+        ),
         pending_manual=manual_pending,
         active=active,
         inflight=inflight,
@@ -566,6 +714,9 @@ def _list_rows(db, args):
     recovery = _recovery_closed_numbers(db, open_set)
     all_numbers = sorted(open_set | set(recovery))
     rows = [summary(db, n) for n in all_numbers]
+    if getattr(args, "daily", False):
+        return [row for row in rows if row["state"] == "OPEN" and not row["awaiting_release"]
+                and (row["active"] or row["decision"] == "shown")]
     if args.states:
         wanted = set()
         for chunk in args.states:
@@ -665,6 +816,41 @@ def _non_bot_comments_digest(item):
     return digest([c for c in item.get("comments", []) if not _is_noise_bot_comment(c)])
 
 
+def closure_details(number, value, details):
+    if not isinstance(details, dict) or details.get("state_reason") not in ISSUE_CLOSE_REASONS:
+        raise ValueError("Expected an Issue closure reason")
+    reason = details["state_reason"]
+    closure = dict(state_reason=reason)
+    if reason == "completed":
+        release = details.get("release")
+        if not isinstance(release, str) or not re.fullmatch(r"v?\d+\.\d+\.\d+(?:[-+][\w.-]+)?", release):
+            raise ValueError("Expected the release that resolved the Issue")
+        if not re.search(r"(?<![\d.])" + re.escape(release) + r"(?![\d.])", value):
+            raise ValueError("Mention the resolving release in the reply")
+        closure["release"] = release
+    if reason == "duplicate":
+        target = _parse_positive_number(details.get("duplicate_of"))
+        if target == number or target not in _extract_refs(value):
+            raise ValueError("Link the primary Issue in the reply")
+        if not REF_PATTERN.sub("", value).strip(" \n。.,，"):
+            raise ValueError("Explain why the Issue duplicates the primary Issue")
+        closure["duplicate_of"] = target
+    return closure
+
+
+def verified_closure(db, item, token):
+    reply = get(db, token) if token else None
+    if not reply or reply.get("status") not in ("done", "already_satisfied") or not reply.get("receipt"):
+        raise ValueError("A confirmed explanation comment_token is required before closing")
+    action = reply["action"]
+    if action["op"] != "comment" or action["number"] != item["number"]:
+        raise ValueError("Explanation belongs to a different action or Issue")
+    closure = closure_details(item["number"], action["value"], action.get("closure"))
+    if observed(item, action)["receipt"] != reply["receipt"]:
+        raise ValueError("Explanation missing or edited. Refresh and verify the original comment.")
+    return closure
+
+
 def preview(db, entries):
     _validate_entries(entries)
     actions = []
@@ -685,12 +871,28 @@ def preview(db, entries):
             if operation == "label":
                 value = _resolve_label_name(value)
             action["value"] = value
+            if operation == "comment" and "closure" in entry:
+                if item["kind"] != "issue":
+                    raise ValueError("Expected an Issue for a closure explanation")
+                action["closure"] = closure_details(number, value, entry["closure"])
+                # A refresh changes the snapshot token but not the explanation already sent.
+                for previous in reversed(get(db, f"actions{number}", [])):
+                    record = get(db, previous)
+                    if (record["action"].get("closure") == action["closure"]
+                            and record["status"] in ("uncertain", "done", "already_satisfied")):
+                        if record["action"]["value"] != value:
+                            raise ValueError(f"Review the existing explanation {previous} before changing it")
+                        action = record["action"]
+                        break
+                if "token" in action:
+                    actions.append(get(db, action["token"]))
+                    continue
         elif operation == "close":
             if item["kind"] == "issue":
-                state_reason = entry.get("state_reason", "completed")
-                if state_reason not in ISSUE_CLOSE_REASONS:
-                    raise ValueError(f"Unsupported issue state_reason: {state_reason} (expected completed or not_planned)")
-                action["state_reason"] = state_reason
+                closure = verified_closure(db, item, entry.get("comment_token"))
+                if any(k in entry and entry[k] != closure.get(k) for k in ("state_reason", "release", "duplicate_of")):
+                    raise ValueError("Closure differs from the confirmed explanation")
+                action.update(closure, comment_token=entry["comment_token"])
             elif entry.get("state_reason") is not None:
                 raise ValueError("state_reason is only supported for issues")
         else:
@@ -740,7 +942,13 @@ def observed(item, action):
     if op == "comment":
         marker = f"<!-- maintainer-inbox:{action['token']} -->"
         for c in item.get("comments", []):
-            if marker in (c.get("body") or "") and (c.get("author") or {}).get("login") == "tisfeng":
+            body = (c.get("body") or "").replace("\r\n", "\n").strip()
+            if "closure" in action:
+                visible = re.sub(r"\s*<!-- maintainer-inbox:[0-9a-f]{64} -->$", "", body)
+                matches = visible == action["value"].replace("\r\n", "\n")
+            else:
+                matches = marker in body
+            if matches and (c.get("author") or {}).get("login") == "tisfeng":
                 return {"matched": True, "receipt": c.get("url"), "merged": False}
         return {"matched": False, "receipt": None, "merged": False}
     if op == "label":
@@ -753,6 +961,10 @@ def observed(item, action):
         expected_reason = action.get("state_reason")
         if expected_reason:
             actual_reason = (item.get("stateReason") or "").lower()
+            if actual_reason == expected_reason == "duplicate":
+                target = query(f"issue(number:{item['number']}){{duplicateOf{{url}}}}")["issue"]["duplicateOf"]
+                if not target or target["url"] != f"https://github.com/{REPO}/issues/{action['duplicate_of']}":
+                    raise ValueError("GitHub duplicate target differs from the approved Issue")
             return {"matched": actual_reason == expected_reason, "receipt": None, "merged": False}
         return {"matched": True, "receipt": None, "merged": False}
     state = item.get("state")
@@ -773,7 +985,7 @@ def _describe_diff(record, cached, live):
     saved_non_bot = record.get("non_bot_comments_digest")
     if saved_non_bot and diffs in (["comments"], ["comments", "updatedAt"]):
         if saved_non_bot == _non_bot_comments_digest(live):
-            return "comments(github-actions bot only), updatedAt"
+            return "comments(automation bot only), updatedAt"
     return ", ".join(diffs) if diffs else "version mismatch"
 
 
@@ -834,6 +1046,16 @@ def apply_one(db, token):
         operation = action["op"]
         if operation == "label":
             _resolve_label_name(action["value"])
+        if operation == "close" and kind == "issue":
+            closure = verified_closure(db, item, action.get("comment_token"))
+            if any(action.get(k) != value for k, value in closure.items()):
+                raise ValueError("Closure differs from the confirmed explanation")
+            payload = {"state": "closed", "state_reason": closure["state_reason"]}
+            if closure["state_reason"] == "duplicate":
+                primary = api(f"repos/{REPO}/issues/{closure['duplicate_of']}")
+                if primary["state"] != "open" or "pull_request" in primary:
+                    raise ValueError("Expected an open primary Issue")
+                payload["duplicate_issue_id"] = primary["id"]
         record["status"] = "uncertain"
         put(db, token, record)
         put(db, key, token)
@@ -849,9 +1071,6 @@ def apply_one(db, token):
                     path = f"repos/{REPO}/pulls/{number}"
                     api(path, {"state": "closed"}, "PATCH")
                 else:
-                    payload = {"state": "closed"}
-                    if action.get("state_reason"):
-                        payload["state_reason"] = action["state_reason"]
                     api(path, payload, "PATCH")
         except ApiError as err:
             if _is_definite_rejection(err):
@@ -1009,6 +1228,8 @@ def _show_item(db, number):
             member_synced_at[m] = get(db, f"syncedAt{int(m)}")
     return dict(
         summary=info,
+        updates=get(db, f"updates{number}", []),
+        mail_failure=get(db, f"mailFailure{number}"),
         item=get(db, number),
         history=get(db, f"log{number}", []),
         actions=[get(db, token) for token in get(db, f"actions{number}", [])],
@@ -1020,6 +1241,21 @@ def _show_item(db, number):
 
 def run(db, args):
     command = args.command
+    if command == "search":
+        return search(db, args.term)
+    if command == "mail-window":
+        return mail_window(db)
+    if command == "mail-event":
+        if not args.message_id.strip():
+            raise ValueError("Missing Mail message ID")
+        return mail_events(db, [dict(id=args.message_id, from_=args.sender, subject=args.subject)])
+    if command == "mail-drain":
+        return drain_mail(db)
+    if command == "mail-status":
+        pending = dict(get(db, "mailPending", {}).values())
+        return [dict(number=n, kind=pending[n], failure=get(db, f"mailFailure{n}")) for n in sorted(pending)]
+    if command == "mail-sync":
+        return sync_mail(db, json.load(sys.stdin), args.through)
     if command == "sync":
         if args.numbers:
             return sync_numbers(db, args.numbers)
@@ -1076,6 +1312,15 @@ def run(db, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("search", help="Search local snapshots").add_argument("term", nargs="?", default="")
+    commands.add_parser("mail-window", help="Get the Gmail search and checkpoint")
+    event = commands.add_parser("mail-event", help="Queue a single Mail notification")
+    for field in ("message_id", "sender", "subject"):
+        event.add_argument(field)
+    commands.add_parser("mail-drain", help="Refresh queued numbers and acknowledge deliveries")
+    commands.add_parser("mail-status", help="Inspect pending deliveries and last errors offline")
+    commands.add_parser("mail-sync", help="Import a complete manual Gmail search").add_argument(
+        "--through", type=int, required=True)
     for name in ("chat", "group", "decide", "evidence", "preview"):
         commands.add_parser(name)
     sync_parser = commands.add_parser("sync")
@@ -1084,6 +1329,7 @@ def main():
     list_parser = commands.add_parser("list")
     list_parser.add_argument("--all", action="store_true")
     list_parser.add_argument("--queue", action="store_true")
+    list_parser.add_argument("--daily", action="store_true", help="Open daily candidates excluding pending releases")
     list_parser.add_argument("--states", action="append")
     commands.add_parser("show").add_argument("numbers", type=int, nargs="+")
     commands.add_parser("apply").add_argument("--approved", nargs="+", required=True)
@@ -1097,6 +1343,8 @@ def main():
             db.execute("CREATE TABLE IF NOT EXISTS records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             result = run(db, args)
     print(encode(result))
+    if args.command in ("mail-drain", "mail-sync") and result["failed"]:
+        sys.exit(1)
     if args.command == "apply" and any("error" in row for row in result):
         sys.exit(1)
 

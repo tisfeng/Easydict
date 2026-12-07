@@ -62,6 +62,135 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.db.close()
         self.tmpdir.cleanup()
 
+    def test_search_reads_old_snapshots_without_network(self):
+        item = make_item(1)
+        item["body"] = "### 请先确认\n- [x] README\n\n### 问题描述\n\nOCR 乱码"
+        self.seed(item, make_item(2, state="CLOSED"))
+        with patch.object(inbox, "api", side_effect=AssertionError):
+            self.assertEqual(inbox.search(self.db, "ocr")[0]["description"], "OCR 乱码")
+            self.assertEqual(len(inbox.search(self.db, "")), 1)
+            self.assertEqual(inbox.search(self.db, "#2")[0]["state"], "CLOSED")
+
+    def test_manual_import_retries_only_failed_number(self):
+        issue = dict(from_="alice notifications@github.com", subject="[tisfeng/Easydict] test (Issue #1)")
+        pr = dict(from_="bob <notifications@github.com>", subject="[tisfeng/Easydict] test (PR #2)")
+        messages = [issue, issue, pr, dict(issue, subject="Re: [tisfeng/Easydict] reply (Issue #3)"),
+                    dict(pr, subject="[other/Easydict] test (PR #4)"),
+                    dict(issue, from_="other@example.com", subject="[tisfeng/Easydict] test (Issue #5)")]
+        through = inbox.mail_window(self.db)["through"]
+        with patch.object(inbox, "fetch", side_effect=[inbox.ApiError("offline"),
+                          iter([dict(make_item(2), kind="pullRequest")])]):
+            result = inbox.sync_mail(self.db, messages, through)
+        self.assertEqual(result["refreshed"], [2])
+        self.assertIn("offline", result["failed"][0]["reason"])
+        self.assertIsNone(inbox.get(self.db, 1))
+        self.assertEqual(inbox.get(self.db, "mailThrough"), through)
+        with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([dict(make_item(n), kind=k)])) as fetch:
+            self.assertEqual(inbox.sync_mail(self.db, messages, through)["refreshed"], [1])
+            self.assertEqual(inbox.sync_mail(self.db, messages, through)["refreshed"], [])
+            fetch.assert_called_once_with("issue", 1)
+        self.assertIn("resolved_at", inbox.get(self.db, "mailFailure1"))
+        self.assertEqual(inbox.get(self.db, 2)["kind"], "pullRequest")
+
+    def test_mail_replies_deduplicate_by_delivery_and_survive_failed_drain(self):
+        issue = dict(id="a", from_="alice <notifications@github.com>",
+                     subject="Re: [tisfeng/Easydict] test (Issue #1)")
+        pr = dict(issue, id="b", subject="Re: [tisfeng/Easydict] review (PR #2)")
+        bot = dict(issue, id="bot", from_='"github-actions[bot]" <notifications@github.com>')
+        inbox.put(self.db, "mailCreated1", True)
+        with self.db:
+            self.assertEqual(inbox.mail_events(self.db, [issue, pr, bot, issue])["pending"], 2)
+        with patch.object(inbox, "fetch", side_effect=inbox.ApiError("offline")):
+            self.assertEqual(len(inbox.drain_mail(self.db)["failed"]), 2)
+        with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([dict(make_item(n), kind=k)])):
+            self.assertEqual(inbox.drain_mail(self.db)["refreshed"], [1, 2])
+            self.assertEqual(inbox.mail_events(self.db, [issue, pr, bot])["pending"], 0)
+            inbox.mail_events(self.db, [dict(issue, id="c")])
+            self.assertEqual(inbox.drain_mail(self.db)["refreshed"], [1])
+
+    def test_daily_excludes_release_items_even_after_changes(self):
+        self.seed(dict(make_item(1), labels=[{"name": "fixed in next release"}]), make_item(2), make_item(3))
+        inbox.put(self.db, "log2", [{"state": "release"}])
+        inbox.put(self.db, "wake2", True)
+        rows = inbox._list_rows(self.db, inbox.argparse.Namespace(daily=True))
+        self.assertEqual([r["number"] for r in rows], [3])
+        pr = dict(make_item(4), kind="pullRequest")
+        inbox._record_item(self.db, 4, pr)
+        merged = dict(pr, state="MERGED", mergeCommit={"oid": "abc"},
+                      closingIssuesReferences=[{"url": make_item(1)["url"]}])
+        inbox._record_item(self.db, 4, merged)
+        inbox._record_item(self.db, 4, merged)
+        updates = inbox._show_item(self.db, 4)["updates"]
+        self.assertEqual(len(updates), 2)
+        self.assertEqual(updates[-1]["previous_state"], "OPEN")
+        self.assertEqual(updates[-1]["merge_commit"], "abc")
+
+    def test_close_requires_confirmed_unchanged_explanation_and_reuses_it(self):
+        item = make_item(1)
+        self.seed(item)
+
+        def preview(op, **fields):
+            entry = dict(number=1, version=inbox.fingerprint(item, True), op=op, **fields)
+            return inbox.preview(self.db, [entry])[0]["action"]["token"]
+
+        reply = dict(value="2.23.0 已支持回译。", closure=dict(state_reason="completed", release="2.23.0"))
+        with self.assertRaises(ValueError):
+            preview("comment", **dict(reply, value="已完成"))
+        with self.assertRaises(ValueError):
+            preview("close")
+        token = preview("comment", **reply)
+        with patch.object(inbox, "fetch", side_effect=lambda *args: iter([item])), patch.object(inbox, "api") as api:
+            api.side_effect = inbox.ApiError("timeout")
+            with self.assertRaises(inbox.ApiError):
+                inbox.apply_one(self.db, token)
+            with self.assertRaises(ValueError):
+                preview("close", comment_token=token)
+            item["comments"].append(dict(author={"login": "tisfeng"}, url="receipt",
+                                         body=api.call_args.args[1]["body"]))
+            self.seed(item)
+            self.assertEqual(preview("comment", **reply), token)
+            self.assertEqual(inbox.apply_one(self.db, token)["resolution"], "recovered")
+            close = preview("close", comment_token=token)
+            api.side_effect = inbox.ApiError("rejected", status=422)
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, close)
+            self.assertEqual(preview("comment", **reply), token)
+            retry = preview("close", comment_token=token)
+            self.assertNotEqual(close, retry)
+            original = item["comments"][0]["body"]
+            item["comments"][0]["body"] = "已编辑"
+            self.seed(item)
+            with self.assertRaises(ValueError):
+                preview("close", comment_token=token)
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, retry)
+            item["comments"][0]["body"] = original
+            api.side_effect = None
+            inbox.apply_one(self.db, retry)
+            self.assertEqual([call.args[0].endswith("/comments") for call in api.call_args_list],
+                             [True, False, False])
+
+    def test_duplicate_reuses_existing_comment_and_binds_native_target(self):
+        body = "也是重启后图标消失的问题，统一在 #2 跟进。"
+        item = make_item(1, comments=[dict(author={"login": "tisfeng"}, body=body, url="receipt")])
+        self.seed(item)
+        entry = dict(number=1, version=inbox.fingerprint(item, True))
+        comment = dict(entry, op="comment", value=body, closure=dict(state_reason="duplicate", duplicate_of=2))
+        with self.assertRaises(ValueError):
+            inbox.preview(self.db, [dict(comment, value="统一在 #20 跟进。")])
+        token = inbox.preview(self.db, [comment])[0]["action"]["token"]
+        with patch.object(inbox, "fetch", side_effect=lambda *args: iter([item])), patch.object(inbox, "api") as api:
+            self.assertEqual(inbox.apply_one(self.db, token)["status"], "already_satisfied")
+            api.assert_not_called()
+            close = dict(entry, op="close", comment_token=token)
+            with self.assertRaises(ValueError):
+                inbox.preview(self.db, [dict(close, duplicate_of=3)])
+            action = inbox.preview(self.db, [close])[0]["action"]
+            api.return_value = dict(state="open", id=123)
+            inbox.apply_one(self.db, action["token"])
+            self.assertEqual(api.call_args.args[1],
+                             dict(state="closed", state_reason="duplicate", duplicate_issue_id=123))
+
     def seed(self, *items):
         opened = []
         for item in items:

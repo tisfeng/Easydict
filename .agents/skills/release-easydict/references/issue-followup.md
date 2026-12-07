@@ -6,17 +6,21 @@
 
 ## 发布收尾
 
-`release-easydict.sh publish` 和 `release` 在 ASC 完成远程发布验证后进入收尾。收尾按顺序
-收集 Issue 证据、执行通知和关闭、保存完成记录、预览并清理本地归档，最后报告发布完成。
-清理保留跨版本缓存。完成记录位于 `.tmp/release/asc/completion/<run-id>.json`。
+`release-easydict.sh publish` 和 `release` 在 ASC 完成远程发布验证后进入收尾。收尾持有
+版本写锁，按顺序核验发布来源与正文摘要、收集 Issue 证据、执行通知和关闭、在清理前把
+审计详情写入完成记录、预览并清理本地归档，最后报告发布完成。完成记录保留在
+`.tmp/release/asc/completion/<run-id>.json`，清理保留跨版本缓存。
 
 存在候选 Issue 且需要证据决策时，脚本保留候选并返回待处理状态。按
 [决策策略](issue-followup-policy.md)审阅并写入脚本提示的 `decisions.json`，执行
-`release-easydict.sh resume <run-id>`。无候选 Issue 时自动生成空决策，仍会执行无关联 PR 通知。
+`release-easydict.sh resume <run-id>`。若旧版 beta 在待决策期间已被后续版本合法晋升为
+`stable`，只要公开 feed 或 `channel-transition.env` 存在明确晋升证据，恢复时会继续完成
+并同时记录初始与实测 channel（不允许无证据或从 `stable` 降级为 `beta`）。无候选
+Issue 时自动生成空决策，仍会执行无关联 PR 通知。
 
 任一步骤失败时用同一 run ID 恢复。已通过的 ASC 发布阶段和已完成的跟进阶段会跳过。
-部分通知成功时沿用冻结证据和决策，刷新 GitHub 状态并按版本标记去重。归档已清理时，
-同一命令读取完成记录并显示结果。
+部分通知成功时沿用冻结证据和决策，刷新 GitHub 状态并仅识别可信发布身份发出的独立行版本
+通知标记（不采信外部评论文本）。归档已清理时，同一命令读取完成记录并显示结果。
 
 ## 动作与授权
 
@@ -31,8 +35,10 @@
 `publish`/`release` 且版本通过远程发布验证后，才允许修改 GitHub。Issue 阶段不得
 发布、编辑、删除 GitHub Release，也不得修改 prerelease 状态。
 
-要求目标版本已经公开发布。频道由 GitHub Release 的实际状态确定：prerelease 为
-`beta`，否则为 `stable`；调用方指定的频道如果不一致，必须停止。
+要求目标版本已经在 GitHub 真实公开发布。`apply --execute` 禁用 `--release-json`（仅
+`plan` 与未执行预览可使用离线夹具），强制核验实时 Release ID、URL、非 Draft 状态与
+已冻结笔记/已同步笔记摘要；并发写由版本 `flock` 序列化。channel 由 GitHub Release 实际
+状态结合已记录初始发布证据和合法晋升证据确定；不支持的降级或未经证实的频道变化必须停止。
 
 ## `plan`
 
@@ -47,19 +53,17 @@
 ## `apply`
 
 1. 重新执行完整 `plan` 流程，替换更早但尚未执行的计划。
-2. 将候选、决策和计划冻结为同一个执行批次。
-3. 先运行不带 `--execute` 的本地预览；通过后再以相同输入追加 `--execute`。
-4. 每个版本最多发布一次带隐藏标记的通知；有有效 Issue 关联的 PR 不重复评论；没有
-   有效 Issue 关联的人工 PR 发布同一套版本通知。所有当前开放且被判为已解决的 Issue
-   都应关闭，包括曾经关闭后重新打开的 Issue；PR 永不关闭。
-5. 刷新并核对最终 Issue 状态，返回 helper 生成的固定 Markdown 汇总。
+2. 将候选、决策、发布来源与计划冻结为同一个执行批次。
+3. 先运行不带 `--execute` 的本地预览（不会覆盖已执行的 `plan.json`）；通过后再以相同输入追加 `--execute`。
+4. 评论统一通过 REST `issues/{number}/comments` 发布并回写 `comment_id`、`comment_url` 后
+   再关闭 Issue，若在本次执行后曾被维护者人工重新打开则保留开启并记录状态，不盲目二次关闭；
+   所有通知与关闭完成后再次刷新并逐项核对 `comment_id` 与最终 Issue `state`/`state_reason`。
 
 ## `resume`
 
 1. 要求状态目录中存在 schema-v3 冻结批次；不得导入或覆盖旧 schema 状态。
 2. 验证冻结的候选、决策和来源哈希，然后重新运行 `apply --execute`。
-3. 版本通知标记用于防止重复评论；是否关闭只取决于当前 Issue 是否开放以及冻结决策
-   是否已解决，不取决于 reopen 历史或旧的本地关闭标记。
+3. 版本通知标记用于防止重复评论；仅对首次由本版本流程关闭的开放 Issue 执行关闭，若在本次关闭后曾被维护者人工重新打开则保留开放状态并记录，不再盲目二次关闭。
 4. 最终核验通过后，保存 Issue 汇总并按 [Release 生命周期](release-workflow.md)
    预览、执行该版本本地清理；清理失败不重做 Issue 远程动作。
 
@@ -106,7 +110,7 @@ python3 .agents/skills/release-easydict/scripts/release_content.py capture \
 收集候选：
 
 ```bash
-.agents/skills/release-easydict/scripts/release_issues.py collect \
+python3 .agents/skills/release-easydict/scripts/release_issues.py collect \
   --repo tisfeng/Easydict \
   --version <version> \
   --content .tmp/release/<version>/state/issue-followup/release-content.json \
@@ -126,7 +130,7 @@ python3 .agents/skills/release-easydict/scripts/release_content.py capture \
 验证决策：
 
 ```bash
-.agents/skills/release-easydict/scripts/release_issues.py validate \
+python3 .agents/skills/release-easydict/scripts/release_issues.py validate \
   --candidates .tmp/release/<version>/state/issue-followup/candidates.json \
   --decisions .tmp/release/<version>/state/issue-followup/decisions.json
 ```
@@ -134,7 +138,7 @@ python3 .agents/skills/release-easydict/scripts/release_content.py capture \
 生成计划和汇总：
 
 ```bash
-.agents/skills/release-easydict/scripts/release_issues.py plan \
+python3 .agents/skills/release-easydict/scripts/release_issues.py plan \
   --repo tisfeng/Easydict \
   --version <version> \
   --candidates .tmp/release/<version>/state/issue-followup/candidates.json \
@@ -146,7 +150,7 @@ python3 .agents/skills/release-easydict/scripts/release_content.py capture \
 预览和执行使用相同参数；只有第二次追加 `--execute`：
 
 ```bash
-.agents/skills/release-easydict/scripts/release_issues.py apply \
+python3 .agents/skills/release-easydict/scripts/release_issues.py apply \
   --repo tisfeng/Easydict \
   --version <version> \
   --candidates .tmp/release/<version>/state/issue-followup/candidates.json \
@@ -163,8 +167,10 @@ python3 .agents/skills/release-easydict/scripts/release_content.py capture \
 
 - 收集、决策或计划失败时不执行任何 GitHub 写入。
 - `apply` 部分失败时保留已发布 Release 和全部已完成动作，不做回滚。
-- 主发布流程应报告“发布成功，但 issue 后续处理未完成”，并提供：
+- 主发布流程（`publish` / `release`）若在 Issue 跟进或收尾阶段中断，应报告“发布成功，但
+  issue 后续处理或归档清理未完成”，并提供主流程恢复命令：
 
-  ```text
-  $release-easydict issue-followup resume <version>
+  ```bash
+  ./.agents/skills/release-easydict/scripts/release-easydict.sh resume <run-id>
   ```
+- 若只需要单独继续发布后的 Issue 跟进，使用 Skill 动作 `issue-followup resume <version>`。

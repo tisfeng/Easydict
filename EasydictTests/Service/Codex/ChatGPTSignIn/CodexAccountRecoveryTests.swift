@@ -15,52 +15,40 @@ import Testing
 @MainActor
 @Suite("Codex account recovery", .serialized)
 struct CodexAccountRecoveryTests {
-    @Test("a successful read-only refresh retains applicable completed verification")
-    func refreshRetainsCompletedVerification() async throws {
+    @Test(
+        "a successful read-only refresh retains completed verification and validation failure",
+        arguments: ["gpt-5.5", "gpt-5.4-mini"]
+    )
+    func refreshRetainsCompletedVerificationState(model: String) async throws {
         try await withAccountFixture(initiallySignedIn: true, release: .current) { fixture in
-            let uuid = UUID().uuidString
-            installManagedConfiguration(uuid: uuid, model: "gpt-5.5", effort: .high)
-            defer { resetManagedConfiguration(uuid: uuid) }
-            let configuration = CodexServiceConfig(uuid: uuid)
-            let account = fixture.account()
+            try await withManagedConfiguration(model: model) { _, configuration in
+                let account = fixture.account()
+                account.validate(configuration: configuration)
+                try await waitUntil { !account.isBusy }
+                let priorError = account.verificationError(for: configuration)
 
-            account.validate(configuration: configuration)
-            try await waitForAccount { !account.isBusy && account.isValidated(configuration: configuration) }
+                account.refresh()
+                try await waitUntil { !account.isBusy && account.isSignedIn }
 
-            account.refresh()
-            try await waitForAccount { !account.isBusy }
-
-            #expect(account.isValidated(configuration: configuration))
-            #expect(account.verificationError(for: configuration) == nil)
+                if model == "gpt-5.5" {
+                    #expect(account.isValidated(configuration: configuration) && priorError == nil)
+                    #expect(account.verificationError(for: configuration) == nil)
+                } else {
+                    #expect(account.verificationError(for: configuration) as? CodexServiceError == .invalidModel)
+                    #expect(account.errorMessage(for: configuration) == priorError?.localizedDescription)
+                }
+            }
         }
     }
 
-    @Test("a successful read-only refresh retains an applicable configuration validation failure")
-    func refreshRetainsCompletedVerificationFailure() async throws {
-        try await withAccountFixture(initiallySignedIn: true, release: .current) { fixture in
-            let uuid = UUID().uuidString
-            installManagedConfiguration(uuid: uuid, model: "gpt-5.4-mini", effort: .high)
-            defer { resetManagedConfiguration(uuid: uuid) }
-            let configuration = CodexServiceConfig(uuid: uuid)
-            let account = fixture.account()
-
-            account.validate(configuration: configuration)
-            try await waitForAccount { !account.isBusy }
-            let validationError = try #require(account.verificationError(for: configuration))
-
-            account.refresh()
-            try await waitForAccount { !account.isBusy && account.isSignedIn }
-
-            #expect(account.verificationError(for: configuration) as? CodexServiceError == .invalidModel)
-            #expect(account.errorMessage(for: configuration) == validationError.localizedDescription)
-        }
-    }
-
-    @Test("canceling a repeated read-only refresh keeps its prior check error")
-    func cancellingRefreshRetainsPriorCheckError() async throws {
-        try await withAccountFixture(statusFailure: .keychain) { fixture in
-            let gate = RuntimeFactoryGate()
-            let calls = RuntimeFactoryCallCounter()
+    @Test(
+        "canceling a repeated read-only refresh keeps its prior check error or signed-out status",
+        arguments: [AccountStatusFailure.keychain, .none]
+    )
+    func cancellingRefreshRetainsPriorStatus(statusFailure: AccountStatusFailure) async throws {
+        try await withAccountFixture(statusFailure: statusFailure) { fixture in
+            let gate = AsyncTestGate()
+            let calls = AsyncCallCounter()
             let account = CodexAccount(
                 runtimeFactory: {
                     await calls.record()
@@ -71,51 +59,57 @@ struct CodexAccountRecoveryTests {
             )
 
             account.refresh()
-            try await waitForAccount { !account.isBusy }
-            let firstError = try #require(account.errorMessage)
+            try await waitUntil { !account.isBusy }
+            let firstError = account.errorMessage
+            if statusFailure == .keychain {
+                #expect(firstError != nil && !accountIsSignedOut(account))
+            } else {
+                #expect(accountIsSignedOut(account))
+            }
 
             account.refresh()
-            try await waitForRuntimeFactory(gate)
+            try await gate.waitUntilWaiting()
             account.cancelCurrentOperation()
             await gate.release()
-            try await waitForAccount { !account.isBusy }
+            try await waitUntil { !account.isBusy }
 
-            #expect(account.errorMessage == firstError)
             #expect(!account.isSignedIn)
-            #expect(!accountIsSignedOut(account))
+            if statusFailure == .keychain {
+                #expect(account.errorMessage == firstError && !accountIsSignedOut(account))
+            } else {
+                #expect(accountIsSignedOut(account))
+            }
         }
     }
 
     @Test("a cancelled refresh cannot revive a verification invalidated while checking")
     func configurationChangeDuringRefreshCannotRestoreVerification() async throws {
         try await withAccountFixture(initiallySignedIn: true, release: .current) { fixture in
-            let uuid = UUID().uuidString
-            installManagedConfiguration(uuid: uuid, model: "gpt-5.5", effort: .high)
-            defer { resetManagedConfiguration(uuid: uuid) }
-            let configuration = CodexServiceConfig(uuid: uuid)
-            let gate = RuntimeFactoryGate()
-            let calls = RuntimeFactoryCallCounter()
-            let account = CodexAccount(
-                runtimeFactory: {
-                    await calls.record()
-                    if await calls.count == 2 { await gate.wait() }
-                    return fixture.runtime()
-                },
-                coordinator: CodexRequestCoordinator()
-            )
+            try await withManagedConfiguration { uuid, configuration in
+                let gate = AsyncTestGate()
+                let calls = AsyncCallCounter()
+                let account = CodexAccount(
+                    runtimeFactory: {
+                        await calls.record()
+                        if await calls.count == 2 { await gate.wait() }
+                        return fixture.runtime()
+                    },
+                    coordinator: CodexRequestCoordinator()
+                )
 
-            account.validate(configuration: configuration)
-            try await waitForAccount { !account.isBusy && account.isValidated(configuration: configuration) }
+                account.validate(configuration: configuration)
+                try await waitUntil { !account.isBusy && account.isValidated(configuration: configuration) }
 
-            account.refresh()
-            try await waitForRuntimeFactory(gate)
-            account.configurationChanged(origin: uuid)
-            account.cancelCurrentOperation()
-            await gate.release()
-            try await waitForAccount { !account.isBusy }
+                account.refresh()
+                try await gate.waitUntilWaiting()
+                account.configurationChanged(origin: uuid)
+                account.cancelCurrentOperation()
+                await gate.release()
+                try await waitUntil { !account.isBusy }
 
-            #expect(!account.isValidated(configuration: configuration))
-            #expect(account.verificationError(for: configuration) == nil)
+                #expect(!account.isValidated(configuration: configuration))
+                #expect(account.verificationError(for: configuration) == nil)
+            }
         }
     }
 
@@ -126,88 +120,55 @@ struct CodexAccountRecoveryTests {
             loginValidationFailure: .execSignedOut,
             release: .current
         ) { fixture in
-            let uuid = UUID().uuidString
-            installManagedConfiguration(uuid: uuid, model: "gpt-5.5", effort: .high)
-            defer { resetManagedConfiguration(uuid: uuid) }
-            let configuration = CodexServiceConfig(uuid: uuid)
-            let account = fixture.account()
+            try await withManagedConfiguration { _, configuration in
+                let account = fixture.account()
+                account.validate(configuration: configuration)
+                try await waitUntil { !account.isBusy }
 
-            account.validate(configuration: configuration)
-            try await waitForAccount { !account.isBusy }
-
-            #expect(accountIsSignedOut(account))
-            #expect(account.errorMessage == CodexServiceError.loginRequired.localizedDescription)
-            #expect(account.verificationError(for: configuration) == nil)
+                #expect(accountIsSignedOut(account))
+                #expect(account.errorMessage == CodexServiceError.loginRequired.localizedDescription)
+                #expect(account.verificationError(for: configuration) == nil)
+            }
         }
     }
 
     @Test("a later cancelled refresh preserves a keychain error over an old verification success")
     func cancelledRefreshKeepsLatestCheckErrorOverVerificationSuccess() async throws {
         try await withAccountFixture(initiallySignedIn: true, release: .current) { fixture in
-            let uuid = UUID().uuidString
-            installManagedConfiguration(uuid: uuid, model: "gpt-5.5", effort: .high)
-            defer { resetManagedConfiguration(uuid: uuid) }
-            let configuration = CodexServiceConfig(uuid: uuid)
-            let gate = RuntimeFactoryGate()
-            let calls = RuntimeFactoryCallCounter()
-            let account = CodexAccount(
-                runtimeFactory: {
-                    await calls.record()
-                    switch await calls.count {
-                    case 2: throw CodexServiceError.keychainUnavailable
-                    case 3: await gate.wait()
-                    default: return fixture.runtime()
-                    }
-                    return fixture.runtime()
-                },
-                coordinator: CodexRequestCoordinator()
-            )
+            try await withManagedConfiguration { _, configuration in
+                let gate = AsyncTestGate()
+                let calls = AsyncCallCounter()
+                let account = CodexAccount(
+                    runtimeFactory: {
+                        await calls.record()
+                        switch await calls.count {
+                        case 2: throw CodexServiceError.keychainUnavailable
+                        case 3: await gate.wait()
+                        default: return fixture.runtime()
+                        }
+                        return fixture.runtime()
+                    },
+                    coordinator: CodexRequestCoordinator()
+                )
 
-            account.validate(configuration: configuration)
-            try await waitForAccount { !account.isBusy && account.isValidated(configuration: configuration) }
+                account.validate(configuration: configuration)
+                try await waitUntil { !account.isBusy && account.isValidated(configuration: configuration) }
 
-            account.refresh()
-            try await waitForAccount { !account.isBusy }
-            let keychainError = try #require(account.errorMessage)
-            #expect(!account.isValidated(configuration: configuration))
+                account.refresh()
+                try await waitUntil { !account.isBusy }
+                let keychainError = try #require(account.errorMessage)
+                #expect(!account.isValidated(configuration: configuration))
 
-            account.refresh()
-            try await waitForRuntimeFactory(gate)
-            account.cancelCurrentOperation()
-            await gate.release()
-            try await waitForAccount { !account.isBusy }
+                account.refresh()
+                try await gate.waitUntilWaiting()
+                account.cancelCurrentOperation()
+                await gate.release()
+                try await waitUntil { !account.isBusy }
 
-            #expect(account.errorMessage == keychainError)
-            #expect(!account.isValidated(configuration: configuration))
-            #expect(!accountIsSignedOut(account))
-        }
-    }
-
-    @Test("canceling a read-only refresh preserves confirmed signed-out status")
-    func cancelledRefreshRetainsSignedOutStatus() async throws {
-        try await withAccountFixture { fixture in
-            let gate = RuntimeFactoryGate()
-            let calls = RuntimeFactoryCallCounter()
-            let account = CodexAccount(
-                runtimeFactory: {
-                    await calls.record()
-                    if await calls.count == 2 { await gate.wait() }
-                    return fixture.runtime()
-                },
-                coordinator: CodexRequestCoordinator()
-            )
-
-            account.refresh()
-            try await waitForAccount { !account.isBusy && accountIsSignedOut(account) }
-
-            account.refresh()
-            try await waitForRuntimeFactory(gate)
-            account.cancelCurrentOperation()
-            await gate.release()
-            try await waitForAccount { !account.isBusy }
-
-            #expect(accountIsSignedOut(account))
-            #expect(!account.isSignedIn)
+                #expect(account.errorMessage == keychainError)
+                #expect(!account.isValidated(configuration: configuration))
+                #expect(!accountIsSignedOut(account))
+            }
         }
     }
 }
