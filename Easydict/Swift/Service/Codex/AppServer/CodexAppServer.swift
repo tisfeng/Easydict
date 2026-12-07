@@ -31,6 +31,7 @@ actor CodexAppServer {
         let effort: String?
         let runtime: CodexRuntime?
         var imageURL: String?
+        var outputSchema: [String: Any]?
         let isCancelled: @Sendable () -> Bool
         let deltaReceived: @Sendable (String) -> ()
     }
@@ -49,6 +50,31 @@ actor CodexAppServer {
     static let managed = CodexAppServer()
     static let localCLI = CodexAppServer()
     static let providerID = "easydict"
+
+    static func configuredReasoningEffort(in configuration: [String: Any]) -> String? {
+        guard let config = configuration["config"] as? [String: Any],
+              let rawEffort = config["model_reasoning_effort"] as? String
+        else { return nil }
+        let trimmed = rawEffort.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func resolvedTurnEffort(
+        explicitEffort: String?,
+        threadResponse: [String: Any],
+        configuredEffort: String?,
+        isLocalCLI: Bool
+    )
+        -> String? {
+        if let explicitEffort { return explicitEffort }
+        guard isLocalCLI else { return nil }
+        let threadEffort = (threadResponse["reasoningEffort"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveEffort = threadEffort?.isEmpty == false ? threadEffort : configuredEffort
+        return effectiveEffort == CodexConfigMigration.retiredMinimalEffortRawValue
+            ? CodexReasoningEffort.low.rawValue
+            : nil
+    }
 
     func runtime() async throws -> CodexRuntime {
         if let runtime = session?.runtime { return runtime }
@@ -82,18 +108,11 @@ actor CodexAppServer {
         if translation.runtime != nil {
             try CodexRuntime.validateSelection(model: translation.model, effort: translation.effort)
             model = translation.model
-        } else if translation.imageURL != nil {
-            let available = try await localModelList()
-            let configuredModel = translation.model.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let selected = available.first(where: {
-                configuredModel.isEmpty ? $0.isDefault : $0.identifier == configuredModel
-            }), selected.acceptsImages else {
-                throw CodexServiceError.unavailableImageModel
-            }
-            try CodexReasoningEffort.validateLocalOverride(translation.effort, supportedEfforts: selected.efforts)
-            model = selected.identifier
         } else {
-            model = translation.model
+            try CodexReasoningEffort.validateLocalOverride(
+                translation.effort, supportedEfforts: CodexReasoningEffort.allCases
+            )
+            model = translation.model.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
         idleTask?.cancel()
@@ -116,16 +135,25 @@ actor CodexAppServer {
 
         do {
             // A reused connection can outlive edits to the CLI's configuration.
-            // Recheck the same cwd before each new thread without interrupting
-            // translations already running on the connection.
-            let configuration = try await request(
-                session: session,
-                method: "config/read",
-                params: ["cwd": (translation.runtime?.workingDirectory ?? FileManager.default.temporaryDirectory).path],
-                translationIdentifier: translation.identifier
-            )
-            guard let enabledServers = CodexMCPIsolation().enabledServers(in: configuration.object),
-                  enabledServers.isEmpty else { throw CodexServiceError.isolationFailed }
+            // Skip only the immediate recheck right after ensureSession verified the same cwd.
+            let configuredEffort: String?
+            if session.needsIsolationRecheck {
+                let configuration = try await request(
+                    session: session,
+                    method: "config/read",
+                    params: [
+                        "cwd": (translation.runtime?.workingDirectory ?? FileManager.default.temporaryDirectory).path,
+                    ],
+                    translationIdentifier: translation.identifier
+                )
+                guard let enabledServers = CodexMCPIsolation().enabledServers(in: configuration.object),
+                      enabledServers.isEmpty else { throw CodexServiceError.isolationFailed }
+                configuredEffort = Self.configuredReasoningEffort(in: configuration.object)
+                session.configuredReasoningEffort = configuredEffort
+            } else {
+                session.needsIsolationRecheck = true
+                configuredEffort = session.configuredReasoningEffort
+            }
             try Task.checkCancellation()
             guard translations[translation.identifier] === state, !translation.isCancelled() else {
                 throw CancellationError()
@@ -156,9 +184,15 @@ actor CodexAppServer {
                 input.append(["type": "image", "url": imageURL])
             }
             var turnParameters: [String: Any] = ["threadId": threadID, "input": input]
-            if let effort = translation.effort {
+            if let effort = Self.resolvedTurnEffort(
+                explicitEffort: translation.effort,
+                threadResponse: response.object,
+                configuredEffort: configuredEffort,
+                isLocalCLI: translation.runtime == nil
+            ) {
                 turnParameters["effort"] = effort
             }
+            if let schema = translation.outputSchema { turnParameters["outputSchema"] = schema }
             let turnResponse = try await request(
                 session: session,
                 method: "turn/start",
@@ -215,6 +249,7 @@ actor CodexAppServer {
         defer { scheduleIdleShutdown() }
 
         let session = try await ensureSession(runtime: nil)
+        defer { session.needsIsolationRecheck = true }
         let response = try await request(
             session: session, method: "account/read", params: ["refreshToken": false]
         )
@@ -263,6 +298,8 @@ actor CodexAppServer {
         let process: CodexAppServerProcess
         let messages = MessageChannel()
         var initialized = false
+        var needsIsolationRecheck = false
+        var configuredReasoningEffort: String?
         var messageTask: Task<(), Never>?
         var readiness: [CheckedContinuation<(), Error>] = []
     }
@@ -316,7 +353,7 @@ actor CodexAppServer {
 
     private static let translationTimeout: TimeInterval = 120
     private static let requestTimeout: TimeInterval = 30
-    private static let idleTimeout: TimeInterval = 300
+    private static let idleTimeout: TimeInterval = 1800
     private static let allowedItemTypes = ["userMessage", "reasoning", "agentMessage"]
 
     private var session: Session?
@@ -335,6 +372,7 @@ actor CodexAppServer {
         defer { scheduleIdleShutdown() }
 
         let session = try await ensureSession(runtime: nil)
+        defer { session.needsIsolationRecheck = true }
         var models: [LocalModel] = []
         var identifiers = Set<String>()
         var cursors = Set<String>()
@@ -389,11 +427,17 @@ extension CodexAppServer {
             || lowercased.contains("429") {
             return CodexCLIError.quotaExceeded(message: message)
         }
+        if lowercased.contains("image") || lowercased.contains("multimodal"),
+           lowercased.contains("not support") || lowercased.contains("unsupported") {
+            return CodexServiceError.unavailableImageModel
+        }
         return CodexCLIError.cliError(message: message)
     }
 
     private func ensureSession(
-        runtime: CodexRuntime?, disablingMCPServers serverNames: [String] = []
+        runtime: CodexRuntime?,
+        disablingMCPServers serverNames: [String]? = nil,
+        allowMCPRetry: Bool = true
     ) async throws
         -> Session {
         if let session, runtimeMatches(runtime, session.runtime) {
@@ -408,7 +452,9 @@ extension CodexAppServer {
         }
         if session != nil { stopSession(error: CancellationError()) }
 
-        let process = CodexAppServerProcess(runtime: runtime, disablingMCPServers: serverNames)
+        let effectiveServerNames = serverNames ??
+            (runtime == nil ? CodexCLIInstallation.configuredMCPServerNames() : [])
+        let process = CodexAppServerProcess(runtime: runtime, disablingMCPServers: effectiveServerNames)
         let session = Session(runtime: runtime, process: process)
         self.session = session
         cachedRuntime = runtime
@@ -455,15 +501,21 @@ extension CodexAppServer {
                 throw CodexServiceError.isolationFailed
             }
             guard self.session === session else { throw CancellationError() }
+            session.configuredReasoningEffort = Self.configuredReasoningEffort(in: configuration.object)
             if !enabledServers.isEmpty {
-                guard runtime == nil, serverNames.isEmpty else { throw CodexServiceError.isolationFailed }
+                guard runtime == nil, allowMCPRetry else { throw CodexServiceError.isolationFailed }
                 // Keep concurrent callers waiting until the replacement connection
                 // has passed the same checks. No thread exists on this connection.
+                let combinedServers = Array(Set(effectiveServerNames).union(enabledServers)).sorted()
                 let readiness = session.readiness
                 session.readiness.removeAll()
                 failSession(session, error: CodexServiceError.isolationFailed, terminate: true)
                 do {
-                    let replacement = try await ensureSession(runtime: runtime, disablingMCPServers: enabledServers)
+                    let replacement = try await ensureSession(
+                        runtime: runtime,
+                        disablingMCPServers: combinedServers,
+                        allowMCPRetry: false
+                    )
                     readiness.forEach { $0.resume() }
                     return replacement
                 } catch {
@@ -477,6 +529,25 @@ extension CodexAppServer {
             readiness.forEach { $0.resume() }
             return session
         } catch {
+            // Pre-seeded TOML hints can fail startup if config.toml changed or contains
+            // an entry Codex rejects with invalid transport; fall back once to clean probing.
+            if runtime == nil, !effectiveServerNames.isEmpty, allowMCPRetry, self.session === session {
+                let readiness = session.readiness
+                session.readiness.removeAll()
+                failSession(session, error: error, terminate: true)
+                do {
+                    let replacement = try await ensureSession(
+                        runtime: runtime,
+                        disablingMCPServers: [],
+                        allowMCPRetry: true
+                    )
+                    readiness.forEach { $0.resume() }
+                    return replacement
+                } catch {
+                    readiness.forEach { $0.resume(throwing: error) }
+                    throw error
+                }
+            }
             failSession(session, error: error, terminate: true)
             throw error
         }
@@ -599,7 +670,7 @@ extension CodexAppServer {
                 state.completedText = item["text"] as? String
             }
         case "thread/tokenUsage/updated":
-            state.usage = tokenUsage(from: params, durationMs: elapsedMilliseconds(state))
+            state.usage = CodexTokenUsage(appServerNotification: params, durationMs: elapsedMilliseconds(state))
         case "turn/completed":
             completeTurn(state, params: params, session: session)
         default:
@@ -844,19 +915,6 @@ extension CodexAppServer {
     private func validate(item: [String: Any]) -> Bool {
         guard let type = item["type"] as? String else { return false }
         return Self.allowedItemTypes.contains(type)
-    }
-
-    private func tokenUsage(from params: [String: Any], durationMs: Int) -> CodexTokenUsage? {
-        guard let tokenUsage = params["tokenUsage"] as? [String: Any],
-              let last = tokenUsage["last"] as? [String: Any]
-        else { return nil }
-        return CodexTokenUsage(
-            inputTokens: (last["inputTokens"] as? NSNumber)?.intValue ?? 0,
-            cachedInputTokens: (last["cachedInputTokens"] as? NSNumber)?.intValue ?? 0,
-            outputTokens: (last["outputTokens"] as? NSNumber)?.intValue ?? 0,
-            reasoningOutputTokens: (last["reasoningOutputTokens"] as? NSNumber)?.intValue ?? 0,
-            durationMs: durationMs
-        )
     }
 
     private func elapsedMilliseconds(_ state: TranslationState) -> Int {

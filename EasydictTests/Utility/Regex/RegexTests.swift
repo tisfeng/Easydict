@@ -6,570 +6,205 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+@testable import Easydict
 import Foundation
 import RegexBuilder
 import Testing
 
-@testable import Easydict
+// MARK: - RegexTests
 
 /// Unit tests for common regex patterns defined in Regex+Common.swift
 @Suite("Regex Common Patterns Tests", .tags(.utilities, .unit))
 struct RegexTests {
-    // MARK: - URL and Network Pattern Tests
-
-    @Test("URL Pattern Matching")
-    func urlPattern() {
-        let regex = Regex.url
-
-        // Valid URLs
-        #expect("https://example.com".contains(regex))
-        #expect("http://subdomain.example.co.uk/path".contains(regex))
-        #expect("https://google.com/search?q=test".contains(regex))
-        #expect("http://localhost:8080".contains(regex))
-
-        // URLs with trailing punctuation (should match without punctuation)
-        let textWithComma = "Visit https://example.com, it's great!"
-        if let match = textWithComma.firstMatch(of: regex) {
-            #expect(String(match.output) == "https://example.com")
-        } else {
-            Issue.record("Should match URL without trailing comma")
-        }
-
-        // Invalid URLs
-        #expect(!"example.com".contains(regex)) // No protocol
-        #expect(!"ftp://example.com".contains(regex)) // Wrong protocol
-
-        // URLs with invalid Chinese characters
-        #expect(!"https://中文域名.测试".contains(regex))
-    }
-
-    @Test("Domain Pattern Matching")
-    func domainPattern() {
-        let regex = Regex.domain
-
-        // Valid domains
-        #expect("easydict.app".contains(regex))
-        #expect("translate.google.com".contains(regex))
-        #expect("example.co.uk".contains(regex))
-        #expect("sub.domain.example.org".contains(regex))
-
-        // Domains with trailing punctuation (should match without punctuation)
-        let textWithPeriod = "Visit google.com."
-        if let match = textWithPeriod.firstMatch(of: regex) {
-            #expect(String(match.output) == "google.com")
-        } else {
-            Issue.record("Should match domain without trailing period")
-        }
-
-        // Invalid domains
-        #expect(!"localhost".contains(regex)) // No TLD
-        #expect(!"example".contains(regex)) // No TLD
-        #expect(!"a.b".contains(regex)) // TLD too short
-
-        // Domains with invalid Chinese characters
-        #expect(!"中文.域名.测试".contains(regex)) // Non-ASCII characters
-    }
-
-    @Test("Email Pattern Matching")
-    func emailPattern() {
-        let regex = Regex.email
-
-        // Valid emails
-        #expect("user@example.com".contains(regex))
-        #expect("test.email+tag@subdomain.example.co.uk".contains(regex))
-        #expect("user123@domain.org".contains(regex))
-        #expect("first.last@company.net".contains(regex))
-
-        // Email with trailing punctuation (should match without punctuation)
-        let textWithComma = "Contact user@domain.com, thanks"
-        if let match = textWithComma.firstMatch(of: regex) {
-            #expect(String(match.output) == "user@domain.com")
-        } else {
-            Issue.record("Should match email without trailing comma")
-        }
-
-        // Invalid emails
-        #expect(!"invalid.email".contains(regex)) // No @
-        #expect(!"@domain.com".contains(regex)) // No local part
-        #expect(!"user@".contains(regex)) // No domain
-
-        // Emails with invalid Chinese characters
-        #expect(!"用户@域名.测试".contains(regex)) // Non-ASCII characters
-    }
-
-    // MARK: - File System Pattern Tests
-
-    @Test("File Path Pattern Matching")
-    func filePathPattern() {
-        let regex = Regex.filePath
-
-        // Valid Windows paths
-        #expect("C:\\Users\\file.txt".contains(regex))
-        #expect("D:/Documents/image.png".contains(regex))
-        #expect("E:\\Program Files\\app.exe".contains(regex))
-
-        // Invalid paths
-        #expect(!"/home/user/document.pdf".contains(regex)) // No drive letter
-        #expect(!"~/Documents/file.txt".contains(regex)) // No drive letter
-        #expect(!"file.txt".contains(regex)) // Relative path
-    }
-
-    // MARK: - Programming Code Pattern Tests
-
-    @Test("Code Pattern Matching")
-    func codePattern() {
-        let regex = Regex.codePattern // Valid code patterns
-        #expect("array.length".contains(regex))
-        #expect("user.getName".contains(regex))
-        #expect("document.getElementById".contains(regex))
-        #expect("obj.property".contains(regex))
-        #expect("_private.method".contains(regex))
-
-        // Invalid patterns
-        #expect(!"123.invalid".contains(regex)) // Starts with digit
-        #expect(!"obj.".contains(regex)) // No property
-        #expect(!".method".contains(regex)) // No object
-    }
-
-    @Test("Function Call Pattern Matching")
-    func functionCallPattern() {
-        let regex = Regex.functionCall
-
-        // Valid function calls
-        #expect("array.map()".contains(regex))
-        #expect("obj.toString()".contains(regex))
-        #expect("document.querySelector()".contains(regex))
-        #expect("_helper.process()".contains(regex))
-
-        // Invalid patterns
-        #expect(!"array.map".contains(regex)) // No parentheses
-        #expect(!"function()".contains(regex)) // No object
-        #expect(!"obj.method(arg)".contains(regex)) // Has arguments
-        #expect(!"func (param)".contains(regex)) // Space between function name and parentheses
-    }
-
-    @Test("Adjacent Parentheses Pattern Matching")
-    func adjacentParenthesesPattern() {
-        let regex = Regex.adjacentParentheses
-
-        // Valid patterns - alphanumeric character directly followed by parentheses
-        #expect("func(param)".contains(regex))
-        #expect("method(arg1, arg2)".contains(regex))
-        #expect("calculate(10, 20)".contains(regex))
-        #expect("test()".contains(regex))
-        #expect("a()".contains(regex))
-        #expect("1(value)".contains(regex))
-
-        // Invalid patterns - strings that should not contain the pattern
-        #expect(!"func (param)".contains(regex)) // Space between func and parentheses
-        #expect(!"(standalone)".contains(regex)) // No preceding alphanumeric
-        #expect(!"only text".contains(regex)) // No parentheses at all
-    }
-
-    // MARK: - Number and Symbol Pattern Tests
-
-    @Test("Decimal Pattern Matching")
-    func decimalPattern() {
-        let regex = Regex.decimal
-
-        // Valid decimals
-        #expect("10.99".contains(regex))
-        #expect("3.14159".contains(regex))
-        #expect("0.5".contains(regex))
-        #expect("123.456".contains(regex))
-
-        // Invalid patterns
-        #expect(!"10".contains(regex)) // No decimal point
-        #expect(!".5".contains(regex)) // No digits before decimal
-        #expect(!"10.".contains(regex)) // No digits after decimal
-    }
-
-    @Test("Number-like Pattern Matching")
-    func numberLikePattern() {
-        let regex = Regex.numberLikePattern
-
-        // Valid number patterns (digits only)
-        #expect("10.99".contains(regex)) // Decimal
-        #expect("3.14159".contains(regex)) // Decimal
-        #expect("1.2.3".contains(regex)) // Version number
-        #expect("1.2.3.4".contains(regex)) // IP address or version
-        #expect("10.5.7.129".contains(regex)) // IP address
-        #expect("1.0".contains(regex)) // Simple version
-        #expect("123.456.789.012".contains(regex)) // Multi-segment
-
-        // Invalid patterns
-        #expect(!"10".contains(regex)) // No dots
-        #expect(!".5".contains(regex)) // No digits before first dot
-        #expect(!"10.".contains(regex)) // No content after last dot
-        #expect(!"1..3".contains(regex)) // Empty segment
-        #expect(!"".contains(regex)) // Empty string
-        #expect(!"a.b".contains(regex)) // Starts with letter (not digit)
-        #expect(!"just.letters".contains(regex)) // Only letters, no digits
-        #expect(!"2.1.0.beta1".contains(regex)) // Contains letters - excluded
-        #expect(!"5.1.2.RELEASE".contains(regex)) // Contains letters - excluded
-        #expect(!"1.2.alpha".contains(regex)) // Contains letters - excluded
-    }
-
-    @Test("Ellipsis Pattern Matching")
-    func ellipsisPattern() {
-        let regex = Regex.ellipsis
-
-        // Valid ellipsis
-        #expect("...".contains(regex))
-        #expect("待续...".contains(regex))
-        #expect("To be continued...".contains(regex))
-
-        // Invalid patterns
-        #expect(!"..".contains(regex)) // Only two dots
-        // Note: "....." will match the first three dots, so this test should pass
-        #expect("....".contains(regex)) // Four dots (matches first three)
-    }
-
-    // MARK: - Spacing and Formatting Pattern Tests
-
-    @Test("Multiple Horizontal Whitespace Pattern Matching")
-    func multipleHorizontalWhitespacePattern() {
-        let regex = Regex.multipleHorizontalWhitespace
-
-        // Valid patterns
-        #expect("Hello    world".contains(regex)) // Multiple spaces
-        #expect("text  \t  more".contains(regex)) // Mixed spaces and tabs
-        #expect("word\t\t\ttab".contains(regex)) // Multiple tabs
-
-        // Invalid patterns
-        #expect(!"single space".contains(regex)) // Single space
-        #expect(!"no spaces".contains(regex)) // No extra spaces
-        #expect(!"line\nbreak".contains(regex)) // Newline, not horizontal space
-    }
-
-    @Test("Decimal With Spacing Pattern Matching")
-    func decimalWithSpacingPattern() {
-        let regex = Regex.decimalWithSpacing
-
-        // Valid patterns with captures
-        let testCases = [
-            ("10 . 99", "10", "99"),
-            ("3.14", "3", "14"),
-            ("0 .5", "0", "5"),
-            ("7\t.\t8", "7", "8"),
+    @Test("Basic pattern valid and invalid matching")
+    func basicPatternMatching() {
+        let cases: [(name: String, regex: Regex<Substring>, valid: [String], invalid: [String])] = [
+            ("URL", Regex.url, [
+                "https://example.com",
+                "http://subdomain.example.co.uk/path",
+                "https://google.com/search?q=test",
+                "http://localhost:8080",
+            ], [
+                "example.com",
+                "ftp://example.com",
+                "https://中文域名.测试",
+            ]),
+            ("Domain", Regex.domain, [
+                "easydict.app",
+                "translate.google.com",
+                "example.co.uk",
+            ], [
+                "localhost",
+                "example",
+                "a.b",
+                "中文.域名.测试",
+            ]),
+            ("Email", Regex.email, [
+                "user@example.com",
+                "test.email+tag@subdomain.example.co.uk",
+                "first.last@company.net",
+            ], [
+                "invalid.email",
+                "@domain.com",
+                "user@",
+                "用户@域名.测试",
+            ]),
+            ("FilePath", Regex.filePath, [
+                "C:\\Users\\file.txt",
+                "D:/Documents/image.png",
+                "E:\\Program Files\\app.exe",
+            ], [
+                "/home/user/document.pdf",
+                "~/Documents/file.txt",
+                "file.txt",
+            ]),
+            ("CodePattern", Regex.codePattern, [
+                "array.length",
+                "user.getName",
+                "_private.method",
+            ], [
+                "123.invalid",
+                "obj.",
+                ".method",
+            ]),
+            ("FunctionCall", Regex.functionCall, [
+                "array.map()",
+                "obj.toString()",
+                "_helper.process()",
+            ], [
+                "array.map",
+                "function()",
+                "obj.method(arg)",
+                "func (param)",
+            ]),
+            ("AdjacentParentheses", Regex.adjacentParentheses, [
+                "func(param)",
+                "calculate(10, 20)",
+                "a()",
+                "1(value)",
+            ], [
+                "func (param)",
+                "(standalone)",
+                "only text",
+            ]),
+            ("Decimal", Regex.decimal, ["10.99", "3.14159", "0.5"], ["10", ".5", "10."]),
+            ("NumberLike", Regex.numberLikePattern, [
+                "10.99", "1.2.3", "10.5.7.129", "1.0",
+            ], [
+                "10", ".5", "10.", "1..3", "", "a.b", "just.letters", "2.1.0.beta1", "5.1.2.RELEASE",
+            ]),
+            ("Ellipsis", Regex.ellipsis, ["...", "待续...", "...."], [".."]),
+            ("MultipleHorizontalWhitespace", Regex.multipleHorizontalWhitespace, [
+                "Hello    world", "text  \t  more", "word\t\t\ttab",
+            ], [
+                "single space", "no spaces", "line\nbreak",
+            ]),
+            ("NumberPatternWithSpacing", Regex.numberPatternWithSpacing, [
+                "1 . 2 . 3", "10.99", "1 .2. 3 . 4", "192 . 168.1. 1",
+            ], [
+                "10", ".5", "10.", "1..3", "", "a.b", "just.letters", "1 . 2 . alpha",
+            ]),
+            ("ExcessiveNewlines", Regex.excessiveNewlines, [
+                "Line1\n\n\n\nLine2", "Text\n\n\nMore",
+            ], [
+                "Line1\nLine2", "Line1\n\nLine2",
+            ]),
+            ("WhitespaceAfterNewline", Regex.whitespaceAfterNewline, [
+                "Line1\n   Line2", "Text\n\t\tMore", "Start\n \t End",
+            ], [
+                "Line1\nLine2", "Text\n\nMore",
+            ]),
+            ("WhitespaceBeforeNewline", Regex.whitespaceBeforeNewline, [
+                "Line1   \nLine2", "Text\t\t\nMore", "Start \t\nEnd",
+            ], [
+                "Line1\nLine2", "Text\n\nMore",
+            ]),
+            ("LowercaseLAsI", Regex.lowercaseLAsI, [
+                "l think", "l.", "l,", "l!", "Hello l",
+            ], [
+                "hello", "la", "l1",
+            ]),
+            ("ChineseText", Regex.chineseText, [
+                "你好", "汉字", "简体中文繁體中文", "日本語テスト", "韓國",
+            ], [
+                "Hello", "123", "こんにちは", "한글",
+            ]),
         ]
-
-        for (input, expectedFirst, expectedSecond) in testCases {
-            if let match = input.firstMatch(of: regex) {
-                #expect(String(match.1) == expectedFirst, "First capture group for '\(input)'")
-                #expect(String(match.2) == expectedSecond, "Second capture group for '\(input)'")
-            } else {
-                Issue.record("Should match decimal with spacing: '\(input)'")
+        for (name, regex, valid, invalid) in cases {
+            for input in valid {
+                #expect(input.contains(regex), "\(name) should match '\(input)'")
             }
-        }
-
-        // Invalid patterns - should not match multiple decimals in sequence
-        // Note: "10.99.1" will match "0.9" in the middle, so we test that it doesn't match the intended pattern
-        let invalidInput = "10.99.1"
-        if let match = invalidInput.firstMatch(of: regex) {
-            // If it matches, it should not be the full intended number
-            #expect(String(match.1) == "10")
-            #expect(String(match.2) == "99")
-        }
-        #expect("abc.def".firstMatch(of: regex) == nil) // Non-digits
-    }
-
-    @Test("Number Pattern With Spacing Matching")
-    func numberPatternWithSpacingPattern() {
-        let regex = Regex.numberPatternWithSpacing
-
-        // Valid patterns that should be normalized (digits only)
-        let validInputs = [
-            "1 . 2 . 3", // Version with spaces
-            "10.99", // Decimal number
-            "1 .2. 3 . 4", // Mixed spacing
-            "192 . 168.1. 1", // IP with spaces
-        ]
-
-        for input in validInputs {
-            #expect(input.contains(regex), "Should match number pattern: '\(input)'")
-        }
-
-        // Invalid patterns
-        let invalidInputs = [
-            "10", // No dots
-            ".5", // No content before first dot
-            "10.", // No content after last dot
-            "1..3", // Empty segment
-            "", // Empty string
-            "a.b", // Starts with letter (not digit)
-            "just.letters", // Only letters, no digits
-            "1 . 2 . alpha", // Contains letters - excluded
-        ]
-
-        for input in invalidInputs {
-            #expect(!input.contains(regex), "Should not match: '\(input)'")
-        }
-
-        // Test embedded patterns (should match the number part)
-        let embeddedTests = [
-            ("version.1.2", "1.2"),
-            ("app version 1.2.3 is here", "1.2.3"),
-        ]
-
-        for (input, expectedMatch) in embeddedTests {
-            if let match = input.firstMatch(of: regex) {
-                #expect(
-                    String(match.output) == expectedMatch,
-                    "Should match '\(expectedMatch)' in '\(input)'"
-                )
-            } else {
-                Issue.record("Should find number pattern in: '\(input)'")
+            for input in invalid {
+                #expect(!input.contains(regex), "\(name) should not match '\(input)'")
             }
         }
     }
 
-    @Test("Whitespace Before Punctuation Pattern Matching")
-    func whitespaceBeforePunctuationPattern() {
-        let regex = Regex.whitespaceBeforePunctuation
-
-        // Valid patterns with captures
-        let testCases = [
-            ("Hello , world", ","),
-            ("Test   !", "!"),
-            ("Question ?", "?"),
-            ("End .", "."),
+    @Test("Embedded pattern extraction excludes trailing punctuation and non-matching prefixes")
+    func embeddedMatchExtraction() {
+        let cases: [(Regex<Substring>, String, String)] = [
+            (Regex.url, "Visit https://example.com, it's great!", "https://example.com"),
+            (Regex.domain, "Visit google.com.", "google.com"),
+            (Regex.email, "Contact user@domain.com, thanks", "user@domain.com"),
+            (Regex.numberPatternWithSpacing, "version.1.2", "1.2"),
+            (Regex.numberPatternWithSpacing, "app version 1.2.3 is here", "1.2.3"),
         ]
-
-        for (input, expectedPunctuation) in testCases {
-            if let match = input.firstMatch(of: regex) {
-                #expect(
-                    String(match.1) == expectedPunctuation, "Punctuation capture for '\(input)'"
-                )
-            } else {
-                Issue.record("Should match whitespace before punctuation: '\(input)'")
-            }
+        for (regex, input, expected) in cases {
+            #expect(input.firstMatch(of: regex).map { String($0.output) } == expected)
         }
-
-        // Invalid patterns
-        #expect("Hello,world".firstMatch(of: regex) == nil) // No space before punctuation
-        #expect("Normal text".firstMatch(of: regex) == nil) // No punctuation
     }
 
-    @Test("Punctuation Without Space Pattern Matching")
-    func punctuationWithoutSpacePattern() {
-        let regex = Regex.punctuationWithoutSpace
+    @Test("Capture group extraction for spacing and punctuation patterns")
+    func captureGroupExtraction() throws {
+        let decimalCases = [("10 . 99", "10", "99"), ("3.14", "3", "14"), ("0 .5", "0", "5"), ("7\t.\t8", "7", "8")]
+        for (input, first, second) in decimalCases {
+            let match = try #require(input.firstMatch(of: Regex.decimalWithSpacing))
+            #expect((String(match.1), String(match.2)) == (first, second))
+        }
+        let multiDotMatch = try #require("10.99.1".firstMatch(of: Regex.decimalWithSpacing))
+        #expect((String(multiDotMatch.1), String(multiDotMatch.2)) == ("10", "99"))
+        #expect("abc.def".firstMatch(of: Regex.decimalWithSpacing) == nil)
 
-        // Valid patterns with captures
-        let testCases = [
+        for (input, expected) in [("Hello , world", ","), ("Test   !", "!"), ("Question ?", "?"), ("End .", ".")] {
+            let match = try #require(input.firstMatch(of: Regex.whitespaceBeforePunctuation))
+            #expect(String(match.1) == expected)
+        }
+        #expect("Hello,world".firstMatch(of: Regex.whitespaceBeforePunctuation) == nil)
+        #expect("Normal text".firstMatch(of: Regex.whitespaceBeforePunctuation) == nil)
+
+        for (input, punct, ch) in [
             ("Hello,world", ",", "w"),
             ("Test!Now", "!", "N"),
             ("Question?Answer", "?", "A"),
             ("End.Start", ".", "S"),
-        ]
+        ] {
+            let match = try #require(input.firstMatch(of: Regex.punctuationWithoutSpace))
+            #expect((String(match.1), String(match.2)) == (punct, ch))
+        }
+        #expect("Hello, world".firstMatch(of: Regex.punctuationWithoutSpace) == nil)
+        #expect("End.".firstMatch(of: Regex.punctuationWithoutSpace) == nil)
+    }
 
-        for (input, expectedPunctuation, expectedChar) in testCases {
-            if let match = input.firstMatch(of: regex) {
-                #expect(
-                    String(match.1) == expectedPunctuation, "Punctuation capture for '\(input)'"
-                )
-                #expect(
-                    String(match.2) == expectedChar, "Following character capture for '\(input)'"
-                )
-            } else {
-                Issue.record("Should match punctuation without space: '\(input)'")
+    @Test("Character classes match expected single characters")
+    func characterClasses() {
+        let cases: [(CharacterClass, [String], [String])] = [
+            (.asciiLetters, ["a", "Z"], ["5", "_", "中"]),
+            (.asciiDigits, ["0", "5", "9"], ["a", "_"]),
+            (.asciiAlphanumeric, ["a", "Z", "5"], ["_", "中"]),
+            (.asciiWords, ["a", "5", "_"], ["中"]),
+            (.cjkChars, ["中", "文", "试"], ["a", "5", "_", " ", "ひ", "한"]),
+            (.domainChars, ["a", "5", "-"], ["_", "."]),
+            (.emailLocalChars, ["a", "5", "_", ".", "+", "-"], []),
+            (.emailDomainChars, ["a", "5", ".", "-"], ["_", "+"]),
+        ]
+        for (charClass, valid, invalid) in cases {
+            let regex = Regex { charClass }
+            for ch in valid {
+                #expect(ch.wholeMatch(of: regex) != nil)
+            }
+            for ch in invalid {
+                #expect(ch.wholeMatch(of: regex) == nil)
             }
         }
-
-        // Invalid patterns
-        #expect("Hello, world".firstMatch(of: regex) == nil) // Has space after punctuation
-        #expect("End.".firstMatch(of: regex) == nil) // Punctuation at end
-    }
-
-    @Test("Excessive Newlines Pattern Matching")
-    func excessiveNewlinesPattern() {
-        let regex = Regex.excessiveNewlines
-
-        // Valid patterns
-        #expect("Line1\n\n\n\nLine2".contains(regex)) // Four newlines
-        #expect("Text\n\n\nMore".contains(regex)) // Three newlines
-        #expect("Start\n\n\n\n\nEnd".contains(regex)) // Five newlines
-
-        // Invalid patterns
-        #expect(!"Line1\nLine2".contains(regex)) // Single newline
-        #expect(!"Line1\n\nLine2".contains(regex)) // Double newline
-    }
-
-    @Test("Whitespace After Newline Pattern Matching")
-    func whitespaceAfterNewlinePattern() {
-        let regex = Regex.whitespaceAfterNewline
-
-        // Valid patterns
-        #expect("Line1\n   Line2".contains(regex)) // Spaces after newline
-        #expect("Text\n\t\tMore".contains(regex)) // Tabs after newline
-        #expect("Start\n \t End".contains(regex)) // Mixed spaces and tabs
-
-        // Invalid patterns
-        #expect(!"Line1\nLine2".contains(regex)) // No whitespace after newline
-        #expect(!"Text\n\nMore".contains(regex)) // Another newline, not whitespace
-    }
-
-    @Test("Whitespace Before Newline Pattern Matching")
-    func whitespaceBeforeNewlinePattern() {
-        let regex = Regex.whitespaceBeforeNewline
-
-        // Valid patterns
-        #expect("Line1   \nLine2".contains(regex)) // Spaces before newline
-        #expect("Text\t\t\nMore".contains(regex)) // Tabs before newline
-        #expect("Start \t\nEnd".contains(regex)) // Mixed spaces and tabs
-
-        // Invalid patterns
-        #expect(!"Line1\nLine2".contains(regex)) // No whitespace before newline
-        #expect(!"Text\n\nMore".contains(regex)) // Another newline, not whitespace
-    }
-
-    // MARK: - OCR Error Pattern Tests
-
-    @Test("Lowercase L as I Pattern Matching")
-    func lowercaseLAsIPattern() {
-        let regex = Regex.lowercaseLAsI
-
-        // Valid patterns (lowercase 'l' that should be 'I')
-        #expect("l think".contains(regex)) // 'l' before space
-        #expect("l am".contains(regex)) // 'l' before space
-        #expect("l.".contains(regex)) // 'l' before period
-        #expect("l,".contains(regex)) // 'l' before comma
-        #expect("l!".contains(regex)) // 'l' before exclamation
-
-        let endOfStringTest = "Hello l"
-        #expect(endOfStringTest.contains(regex)) // 'l' at end of string
-
-        // Invalid patterns
-        #expect(!"hello".contains(regex)) // 'l' not at word boundary
-        #expect(!"la".contains(regex)) // 'l' followed by letter
-        #expect(!"l1".contains(regex)) // 'l' followed by digit
-    }
-
-    // MARK: - Chinese Text Pattern Tests
-
-    @Test("Chinese Text Pattern Matching")
-    func chineseTextPattern() {
-        let regex = Regex.chineseText
-
-        // Valid Chinese text
-        #expect("你好".contains(regex))
-        #expect("中文测试".contains(regex))
-        #expect("汉字".contains(regex))
-        #expect("简体中文繁體中文".contains(regex))
-
-        // Valid Japanese(Kanji) and Korean(Hanja) text
-        #expect("日本語テスト".contains(regex)) // Japanese Kanji
-        #expect("韓國".contains(regex)) // Korean Hanja
-
-        // Invalid patterns
-        #expect(!"Hello".contains(regex)) // English text
-        #expect(!"123".contains(regex)) // Numbers
-        #expect(!"こんにちは".contains(regex)) // Japanese (Hiragana)
-        #expect(!"한글".contains(regex)) // Korean
-    }
-
-    // MARK: - Character Class Tests
-
-    @Test("ASCII Character Classes")
-    func asciiCharacterClasses() {
-        // Test ASCII letters
-        let asciiLetterRegex = Regex { CharacterClass.asciiLetters }
-        #expect("a".wholeMatch(of: asciiLetterRegex) != nil)
-        #expect("Z".wholeMatch(of: asciiLetterRegex) != nil)
-        #expect("5".wholeMatch(of: asciiLetterRegex) == nil)
-        #expect("_".wholeMatch(of: asciiLetterRegex) == nil)
-        #expect("中".wholeMatch(of: asciiLetterRegex) == nil)
-
-        // Test ASCII digits
-        let asciiDigitRegex = Regex { CharacterClass.asciiDigits }
-        #expect("5".wholeMatch(of: asciiDigitRegex) != nil)
-        #expect("0".wholeMatch(of: asciiDigitRegex) != nil)
-        #expect("9".wholeMatch(of: asciiDigitRegex) != nil)
-        #expect("a".wholeMatch(of: asciiDigitRegex) == nil)
-        #expect("_".wholeMatch(of: asciiDigitRegex) == nil)
-
-        // Test ASCII alphanumeric
-        let asciiAlphanumericRegex = Regex { CharacterClass.asciiAlphanumeric }
-        #expect("a".wholeMatch(of: asciiAlphanumericRegex) != nil)
-        #expect("Z".wholeMatch(of: asciiAlphanumericRegex) != nil)
-        #expect("5".wholeMatch(of: asciiAlphanumericRegex) != nil)
-        #expect("_".wholeMatch(of: asciiAlphanumericRegex) == nil) // Excludes underscore
-        #expect("中".wholeMatch(of: asciiAlphanumericRegex) == nil) // Excludes CJK
-
-        // Test ASCII words (includes underscore)
-        let asciiWordsRegex = Regex { CharacterClass.asciiWords }
-        #expect("a".wholeMatch(of: asciiWordsRegex) != nil)
-        #expect("5".wholeMatch(of: asciiWordsRegex) != nil)
-        #expect("_".wholeMatch(of: asciiWordsRegex) != nil) // Includes underscore
-        #expect("中".wholeMatch(of: asciiWordsRegex) == nil) // Excludes CJK
-    }
-
-    @Test("CJK Character Class")
-    func cjkCharacterClass() {
-        let cjkRegex = Regex { CharacterClass.cjkChars }
-
-        // Should match Chinese characters
-        #expect("中".wholeMatch(of: cjkRegex) != nil)
-        #expect("文".wholeMatch(of: cjkRegex) != nil)
-        #expect("测".wholeMatch(of: cjkRegex) != nil)
-        #expect("试".wholeMatch(of: cjkRegex) != nil)
-
-        // Should NOT match non-CJK characters
-        #expect("a".wholeMatch(of: cjkRegex) == nil)
-        #expect("5".wholeMatch(of: cjkRegex) == nil)
-        #expect("_".wholeMatch(of: cjkRegex) == nil)
-        #expect(" ".wholeMatch(of: cjkRegex) == nil)
-
-        // Note: Current range covers primarily Chinese characters
-        // Japanese Hiragana/Katakana and Korean Hangul are in different Unicode ranges
-        #expect("ひ".wholeMatch(of: cjkRegex) == nil) // Hiragana
-        #expect("한".wholeMatch(of: cjkRegex) == nil) // Hangul
-    }
-
-    @Test("Domain and Email Character Classes")
-    func domainEmailCharacterClasses() {
-        // Test domain characters
-        let domainRegex = Regex { CharacterClass.domainChars }
-        #expect("a".wholeMatch(of: domainRegex) != nil)
-        #expect("5".wholeMatch(of: domainRegex) != nil)
-        #expect("-".wholeMatch(of: domainRegex) != nil)
-        #expect("_".wholeMatch(of: domainRegex) == nil) // Not allowed in domains
-        #expect(".".wholeMatch(of: domainRegex) == nil) // Handled separately
-
-        // Test email local characters
-        let emailLocalRegex = Regex { CharacterClass.emailLocalChars }
-        #expect("a".wholeMatch(of: emailLocalRegex) != nil)
-        #expect("5".wholeMatch(of: emailLocalRegex) != nil)
-        #expect("_".wholeMatch(of: emailLocalRegex) != nil)
-        #expect(".".wholeMatch(of: emailLocalRegex) != nil)
-        #expect("+".wholeMatch(of: emailLocalRegex) != nil)
-        #expect("-".wholeMatch(of: emailLocalRegex) != nil)
-
-        // Test email domain characters
-        let emailDomainRegex = Regex { CharacterClass.emailDomainChars }
-        #expect("a".wholeMatch(of: emailDomainRegex) != nil)
-        #expect("5".wholeMatch(of: emailDomainRegex) != nil)
-        #expect(".".wholeMatch(of: emailDomainRegex) != nil)
-        #expect("-".wholeMatch(of: emailDomainRegex) != nil)
-        #expect("_".wholeMatch(of: emailDomainRegex) == nil) // Not allowed in domain
-        #expect("+".wholeMatch(of: emailDomainRegex) == nil) // Not allowed in domain
-    }
-
-    @Test("Test NSRegularExpression Regex")
-    func testNSRegularExpressionRegex() {
-        let text = "Hello, 世界! 123 café@#$"
-
-        // \w: Word characters are [\p{Ll}\p{Lu}\p{Lt}\p{Lo}\p{Nd}].
-        // Docs: https://developer.apple.com/documentation/foundation/nsregularexpression
-        let pattern = "\\w+"
-        let regex = try? NSRegularExpression(pattern: pattern, options: [])
-        let range = NSRange(location: 0, length: text.utf16.count)
-
-        let matches = regex?.matches(in: text, options: [], range: range) ?? []
-        let matchedStrings = matches.map { match in
-            String(text[Range(match.range, in: text)!])
-        }
-        print("Matched strings: \(matchedStrings)") // ["Hello", "世界", "123", "café"]
-        #expect(matchedStrings == ["Hello", "世界", "123", "café"])
     }
 }

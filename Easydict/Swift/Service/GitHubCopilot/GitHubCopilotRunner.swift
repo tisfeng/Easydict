@@ -88,7 +88,7 @@ final class GitHubCopilotRunner: @unchecked Sendable {
     /// - `--disable-builtin-mcps` — keeps the built-in GitHub MCP server out of the session.
     /// - `--no-custom-instructions` — ignores `AGENTS.md` and related files, so the working
     ///   directory cannot inject instructions into a translation request.
-    /// - `--no-remote`, `--no-remote-export` — no remote control or session export.
+    /// - Session controls come from the installed CLI’s help via `GitHubCopilotEnvironment`.
     /// - `--no-auto-update` — the CLI downloads updates by default, which would let behaviour
     ///   drift from what this integration was written and verified against.
     ///
@@ -102,6 +102,7 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         prompt: String,
         model: String,
         effort: String?,
+        isolationArguments: [String],
         logDirectoryPath: String
     )
         -> [String] {
@@ -109,13 +110,8 @@ final class GitHubCopilotRunner: @unchecked Sendable {
             "-p", prompt,
             "--output-format", "json",
             "--no-color",
-            "--no-auto-update",
-            "--no-remote",
-            "--no-remote-export",
-            "--no-custom-instructions",
-            "--disable-builtin-mcps",
             "--log-dir", logDirectoryPath,
-        ]
+        ] + isolationArguments
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedModel.isEmpty {
             arguments += ["--model", trimmedModel]
@@ -286,19 +282,23 @@ final class GitHubCopilotRunner: @unchecked Sendable {
                     let stderrPipe = Pipe()
 
                     process.executableURL = URL(fileURLWithPath: binaryPath)
+                    let processEnvironment = Self.buildProcessEnvironment(
+                        homeDirectoryPath: sandbox.homeDirectory.path, inheritedEnvironment: environment
+                    )
+                    let isolation = try GitHubCopilotEnvironment.isolationArguments(
+                        binary: binaryPath, workingDirectory: sandbox.workingDirectory, environment: processEnvironment
+                    )
                     process.arguments = Self.buildArguments(
                         prompt: prompt,
                         model: resolvedModel,
                         effort: resolvedEffort,
+                        isolationArguments: isolation,
                         logDirectoryPath: sandbox.logDirectory.path
                     )
                     process.standardOutput = stdoutPipe
                     process.standardError = stderrPipe
                     process.currentDirectoryURL = sandbox.workingDirectory
-                    process.environment = Self.buildProcessEnvironment(
-                        homeDirectoryPath: sandbox.homeDirectory.path,
-                        inheritedEnvironment: environment
-                    )
+                    process.environment = processEnvironment
 
                     var launched = false
                     defer {

@@ -13,6 +13,24 @@ import Foundation
 enum CodexConfigMigration {
     // MARK: Internal
 
+    static let retiredMinimalEffortRawValue = "minimal"
+
+    static func minimalEffortKeys(in snapshot: [String: Any]) -> [String] {
+        snapshot.compactMap { key, value in
+            guard value as? String == retiredMinimalEffortRawValue,
+                  isEffortStorageKey(key) else { return nil }
+            return key
+        }.sorted()
+    }
+
+    static func migrateMinimalEffortIfNeeded(
+        forKey key: String,
+        in userDefaults: UserDefaults = .standard
+    ) {
+        guard userDefaults.object(forKey: key) as? String == retiredMinimalEffortRawValue else { return }
+        userDefaults.set(CodexReasoningEffort.low.rawValue, forKey: key)
+    }
+
     static func legacyUUIDs(in snapshot: [String: Any]) -> Set<String> {
         var identifiers = Set<String>()
         for (key, value) in snapshot {
@@ -53,9 +71,20 @@ enum CodexConfigMigration {
 
     // MARK: Private
 
+    private static let effortConfigurations: [ServiceConfigurationKey] = [
+        .reasoningEffort, .codexManagedReasoningEffort,
+    ]
+
     private static let legacyKeys: [ServiceConfigurationKey] = [
         .serviceUsageStatus, .translation, .dictionary, .sentence, .supportedModels,
         .validModels, .model, .apiKey, .endpoint, .name, .enableCustomPrompt,
         .systemPrompt, .userPrompt, .thinkTag, .enableStreaming, .reasoningEffort,
     ]
+
+    private static func isEffortStorageKey(_ key: String) -> Bool {
+        effortConfigurations.contains { configuration in
+            let prefix = "EZCodexCLI" + configuration.rawValue.capitalizeFirstLetter()
+            return key == prefix + "Key" || (key.hasPrefix(prefix + "_") && key.hasSuffix("_Key"))
+        }
+    }
 }

@@ -1,200 +1,73 @@
 {
-  "env": {
-    "VERSION": "",
-    "CHANNEL": "beta",
-    "BUILD_NUMBER": "",
-    "DRAFT_MODE": "normal",
-    "FORCE_CLEAN": "0"
-  },
+  "env": {"VERSION": "", "CHANNEL": "beta", "BUILD_NUMBER": "", "DRAFT_MODE": "normal", "FORCE_CLEAN": "0"},
   "before_all": "printf '[%s] [INFO] [workflow] Starting Easydict %s (%s) workflow\\n' \"$(date '+%Y-%m-%d %H:%M:%S')\" \"$VERSION\" \"$CHANNEL\" >&2",
   "after_all": "printf '[%s] [INFO] [workflow] Easydict %s workflow completed\\n' \"$(date '+%Y-%m-%d %H:%M:%S')\" \"$VERSION\" >&2",
   "error": "printf '[%s] [ERROR] [workflow] Release failed. Resume with the run ID printed by asc.\\n' \"$(date '+%Y-%m-%d %H:%M:%S')\" >&2",
   "workflows": {
     "prepare": {
       "description": "Freeze changelog and prepare verified local release artifacts",
-      "steps": [
-        {
-          "workflow": "prepare_steps"
-        }
-      ]
+      "steps": [{"workflow": "prepare_steps"}]
     },
     "draft": {
       "description": "Prepare a release and create a changelog-backed GitHub draft",
-      "steps": [
-        {
-          "workflow": "prepare_steps"
-        },
-        {
-          "workflow": "draft_steps"
-        }
-      ]
+      "steps": [{"workflow": "prepare_steps"}, {"workflow": "draft_steps"}]
     },
     "publish": {
       "description": "Publish an existing draft and promote frozen release refs",
-      "steps": [
-        {
-          "workflow": "publish_steps"
-        }
-      ]
+      "steps": [{"workflow": "publish_steps"}]
     },
     "release": {
       "description": "Run the complete Easydict release workflow",
-      "steps": [
-        {
-          "workflow": "prepare_steps"
-        },
-        {
-          "workflow": "draft_steps"
-        },
-        {
-          "workflow": "publish_steps"
-        }
-      ]
+      "steps": [{"workflow": "prepare_steps"}, {"workflow": "draft_steps"}, {"workflow": "publish_steps"}]
     },
     "prepare_steps": {
       "private": true,
       "description": "Synchronize branches and prepare local artifacts",
       "steps": [
-        {
-          "name": "preflight_environment",
-          "run": "./.agents/skills/release-easydict/scripts/release-preflight.sh environment"
-        },
-        {
-          "name": "snapshot_draft_replacement",
-          "run": "./.agents/skills/release-easydict/scripts/release-redraft.sh snapshot"
-        },
-        {
-          "name": "archive_replaced_local_state",
-          "run": "if [ \"$DRAFT_MODE\" = replace ]; then ./.agents/skills/release-easydict/scripts/release-redraft-git.sh archive; else printf '[%s] [INFO] [archive_replaced_local_state] ordinary Draft; no local replacement archive required\\n' \"$(date '+%Y-%m-%d %H:%M:%S')\" >&2; fi"
-        },
-        {
-          "name": "sync_local_dev",
-          "run": "./.agents/skills/release-easydict/scripts/release-branch-sync.sh sync-dev"
-        },
-        {
-          "name": "prepare_release_worktree",
-          "run": "./.agents/skills/release-easydict/scripts/release-branch-sync.sh prepare"
-        },
-        {
-          "name": "preflight_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-preflight.sh release"
-        },
-        {
-          "name": "update_version",
-          "run": "./.agents/skills/release-easydict/scripts/release-build.sh version"
-        },
-        {
-          "name": "archive_application",
-          "run": "./.agents/skills/release-easydict/scripts/release-build.sh archive"
-        },
-        {
-          "name": "export_application",
-          "run": "./.agents/skills/release-easydict/scripts/release-build.sh export"
-        },
-        {
-          "name": "notarize_application",
-          "run": "./.agents/skills/release-easydict/scripts/release-package.sh notarize-app"
-        },
-        {
-          "name": "create_sparkle_zip",
-          "run": "./.agents/skills/release-easydict/scripts/release-package.sh zip"
-        },
-        {
-          "name": "create_notarized_dmg",
-          "run": "./.agents/skills/release-easydict/scripts/release-package.sh dmg"
-        },
-        {
-          "name": "generate_appcast_candidate",
-          "run": "./.agents/skills/release-easydict/scripts/release-appcast.sh generate"
-        },
-        {
-          "name": "verify_local_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-verify.sh local"
-        }
+        {"name": "preflight_environment", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step preflight_environment"},
+        {"name": "snapshot_draft_replacement", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step snapshot_draft_replacement"},
+        {"name": "archive_replaced_local_state", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step archive_replaced_local_state"},
+        {"name": "sync_local_dev", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step sync_local_dev"},
+        {"name": "prepare_release_worktree", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step prepare_release_worktree"},
+        {"name": "preflight_release", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step preflight_release"},
+        {"name": "update_version", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step update_version"},
+        {"name": "archive_application", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step archive_application"},
+        {"name": "export_application", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step export_application"},
+        {"name": "notarize_application", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step notarize_application"},
+        {"name": "create_sparkle_zip", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step create_sparkle_zip"},
+        {"name": "create_notarized_dmg", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step create_notarized_dmg"},
+        {"name": "generate_appcast_candidate", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step generate_appcast_candidate"},
+        {"name": "verify_local_release", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step verify_local_release"}
       ]
     },
     "draft_steps": {
       "private": true,
       "description": "Publish the temporary release branch and create a GitHub draft",
       "steps": [
-        {
-          "name": "revalidate_draft_replacement",
-          "run": "./.agents/skills/release-easydict/scripts/release-redraft.sh revalidate"
-        },
-        {
-          "name": "prepare_channel_transition",
-          "run": "./.agents/skills/release-easydict/scripts/release-appcast.sh prepare-publish"
-        },
-        {
-          "name": "install_appcast",
-          "run": "./.agents/skills/release-easydict/scripts/release-appcast.sh install"
-        },
-        {
-          "name": "push_draft_refs",
-          "run": "./.agents/skills/release-easydict/scripts/release-branch-sync.sh push-version"
-        },
-        {
-          "name": "delete_replaced_github_draft",
-          "run": "./.agents/skills/release-easydict/scripts/release-redraft.sh delete-draft"
-        },
-        {
-          "name": "create_github_draft",
-          "run": "./.agents/skills/release-easydict/scripts/release-github.sh draft"
-        },
-        {
-          "name": "verify_github_draft",
-          "run": "./.agents/skills/release-easydict/scripts/release-github.sh verify-draft"
-        },
-        {
-          "name": "cleanup_draft_replacement",
-          "run": "if [ \"$DRAFT_MODE\" = replace ]; then ./.agents/skills/release-easydict/scripts/release-redraft-git.sh cleanup; else printf '[%s] [INFO] [cleanup_draft_replacement] ordinary Draft; no replacement backup to clean\\n' \"$(date '+%Y-%m-%d %H:%M:%S')\" >&2; fi"
-        }
+        {"name": "revalidate_draft_replacement", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step revalidate_draft_replacement"},
+        {"name": "prepare_channel_transition", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step prepare_channel_transition"},
+        {"name": "install_appcast", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step install_appcast"},
+        {"name": "push_draft_refs", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step push_draft_refs"},
+        {"name": "delete_replaced_github_draft", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step delete_replaced_github_draft"},
+        {"name": "create_github_draft", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step create_github_draft"},
+        {"name": "verify_github_draft", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step verify_github_draft"},
+        {"name": "cleanup_draft_replacement", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step cleanup_draft_replacement"}
       ]
     },
     "publish_steps": {
       "private": true,
       "description": "Publish the GitHub release and promote frozen Git refs",
       "steps": [
-        {
-          "name": "preflight_publish",
-          "run": "./.agents/skills/release-easydict/scripts/release-preflight.sh publish"
-        },
-        {
-          "name": "prepare_publish_git",
-          "run": "./.agents/skills/release-easydict/scripts/release-publish-git.sh prepare"
-        },
-        {
-          "name": "publish_github_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-github.sh publish"
-        },
-        {
-          "name": "verify_public_release_assets",
-          "run": "./.agents/skills/release-easydict/scripts/release-verify.sh public-assets"
-        },
-        {
-          "name": "verify_github_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-github.sh verify-published"
-        },
-        {
-          "name": "push_published_refs",
-          "run": "./.agents/skills/release-easydict/scripts/release-publish-git.sh push"
-        },
-        {
-          "name": "promote_previous_github_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-github.sh promote-previous"
-        },
-        {
-          "name": "verify_remote_release",
-          "run": "./.agents/skills/release-easydict/scripts/release-verify.sh remote"
-        },
-        {
-          "name": "cleanup_remote_release_branch",
-          "run": "./.agents/skills/release-easydict/scripts/release-publish-git.sh cleanup"
-        },
-        {
-          "name": "cleanup_release_worktree",
-          "run": "./.agents/skills/release-easydict/scripts/release-branch-sync.sh cleanup"
-        }
+        {"name": "preflight_publish", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step preflight_publish"},
+        {"name": "prepare_publish_git", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step prepare_publish_git"},
+        {"name": "publish_github_release", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step publish_github_release"},
+        {"name": "verify_public_release_assets", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step verify_public_release_assets"},
+        {"name": "verify_github_release", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step verify_github_release"},
+        {"name": "push_published_refs", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step push_published_refs"},
+        {"name": "promote_previous_github_release", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step promote_previous_github_release"},
+        {"name": "verify_remote_release", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step verify_remote_release"},
+        {"name": "cleanup_remote_release_branch", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step cleanup_remote_release_branch"},
+        {"name": "cleanup_release_worktree", "run": "python3 ./.agents/skills/release-easydict/scripts/release.py step cleanup_release_worktree"}
       ]
     }
   }

@@ -38,7 +38,7 @@ jobs:
             ' >> "$GITHUB_OUTPUT"
       - name: Translate and reply to review comment
         if: steps.review.outputs.comment_id != ''
-        uses: tisfeng/issues-translate-action@584e38759d2c8af04b459e905438ecc0f325f675 # v2.10.0
+        uses: tisfeng/issues-translate-action@798b346a9b1527727ec590549784ac0894127bfd # v2.10.1
         with:
           REVIEW_COMMENT_ID: ${{ steps.review.outputs.comment_id }}
           REVIEW_PULL_NUMBER: ${{ steps.review.outputs.pull_number }}

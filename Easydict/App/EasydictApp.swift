@@ -7,6 +7,7 @@
 //
 
 import Combine
+import Darwin
 import Defaults
 import SettingsAccess
 import Sparkle
@@ -20,8 +21,9 @@ enum EasydictCmpatibilityEntry {
         AppPathMigration.prepareForLaunch()
         parseArmguments()
 
-        // Capturing crash logs must be placed first.
-        MMCrash.registerHandler()
+        // Ignore SIGPIPE before starting crash services so broken pipes/sockets return EPIPE
+        // instead of terminating the process, and Sentry preserves SIG_IGN.
+        signal(SIGPIPE, SIG_IGN)
         AnalyticsService.setupCrashService()
         AnalyticsService.logAppInfo()
 
@@ -137,6 +139,11 @@ struct EasydictApp: App {
     @MainActor
     private static func performPostLaunchTasks() {
         GitHubCopilotModelStore.shared.startAutomaticRefresh()
+        Task.detached(priority: .utility) {
+            CrashReportArchiver.shared.archiveSystemCrashReports()
+            try? await Task.sleep(for: .seconds(20))
+            CrashReportArchiver.shared.archiveSystemCrashReports()
+        }
     }
 
     /// Persist queued writes synchronously; an asynchronous task may not run before exit.

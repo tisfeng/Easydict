@@ -277,7 +277,7 @@ Easydict 是一个 macOS 翻译和词典应用，正在进行从 Objective-C 到
 16. **MMLog** - 日志框架
     - **⚠️ 重写时必须使用 Swift**
 17. **MMCrash** - 崩溃处理
-    - **⚠️ 重写时必须使用 Swift**
+    - **✅ 已完成 (2026-12-03)**：已移除 Objective-C `MMCrash`，改由 `signal(SIGPIPE, SIG_IGN)`、Sentry 与 Swift `CrashReportArchiver.swift`（归档 macOS `.ips` 到 `logs/app/Crash/`）替代
 
 ## 🚀 迁移计划
 

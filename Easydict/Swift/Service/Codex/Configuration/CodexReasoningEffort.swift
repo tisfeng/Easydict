@@ -20,7 +20,6 @@ enum CodexReasoningEffort: String, CaseIterable, Codable, Defaults.Serializable,
     /// Sentinel meaning "use whatever is in ~/.codex/config.toml";
     /// the runner skips the flag.
     case `default`
-    case minimal
     case low
     case medium
     case high
@@ -32,7 +31,7 @@ enum CodexReasoningEffort: String, CaseIterable, Codable, Defaults.Serializable,
 
     /// Preserve the original local CLI overrides independently of managed models.
     /// Specific local models may support fewer levels; default leaves that choice to CLI.
-    static let localOptions: [Self] = [.default, .minimal, .low, .medium, .high, .xhigh]
+    static let localOptions: [Self] = [.default, .low, .medium, .high, .xhigh]
 
     /// The CLI value to pass via `-c model_reasoning_effort=<value>`.
     /// `nil` for `.default`, which signals "do not override the user's config".
@@ -55,8 +54,6 @@ extension CodexReasoningEffort: EnumLocalizedStringConvertible {
         switch self {
         case .default:
             "service.codex_cli.reasoning_effort.default"
-        case .minimal:
-            "service.codex_cli.reasoning_effort.minimal"
         case .low:
             "service.codex_cli.reasoning_effort.low"
         case .medium:

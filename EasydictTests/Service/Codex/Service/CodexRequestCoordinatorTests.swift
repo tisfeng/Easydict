@@ -18,49 +18,37 @@ struct CodexRequestCoordinatorTests {
     @Test("model invalidation only cancels matching UUID and access mode")
     func modelInvalidationIsScopedToUUIDAndMode() async throws {
         let coordinator = CodexRequestCoordinator()
-        let managedUUID = UUID().uuidString
-        let localUUID = UUID().uuidString
-        let otherManagedUUID = UUID().uuidString
+        let managedUUID = UUID().uuidString, localUUID = UUID().uuidString, otherManagedUUID = UUID().uuidString
         installConfiguration(uuid: managedUUID, mode: .managed, model: "managed-first")
         installConfiguration(uuid: localUUID, mode: .localCLI, model: "local")
         installConfiguration(uuid: otherManagedUUID, mode: .managed, model: "managed-second")
-        defer {
-            restoreConfiguration(uuid: managedUUID)
-            restoreConfiguration(uuid: localUUID)
-            restoreConfiguration(uuid: otherManagedUUID)
-        }
+        defer { [managedUUID, localUUID, otherManagedUUID].forEach(restoreConfiguration) }
 
         coordinator.observe(uuid: managedUUID)
-        let managedConfiguration = CodexServiceConfig(uuid: managedUUID)
-        let localConfiguration = CodexServiceConfig(uuid: localUUID)
-        let otherManagedConfiguration = CodexServiceConfig(uuid: otherManagedUUID)
-        let managedToken = UUID()
-        let localToken = UUID()
-        let otherManagedToken = UUID()
-        let managedCancel = InvocationCounter()
-        let localCancel = InvocationCounter()
-        let otherManagedCancel = InvocationCounter()
+        let managedToken = UUID(), localToken = UUID(), otherManagedToken = UUID()
+        let managedCancel = AtomicCounter(), localCancel = AtomicCounter(), otherManagedCancel = AtomicCounter()
         try coordinator.register(
             token: managedToken,
-            configuration: managedConfiguration,
+            configuration: CodexServiceConfig(uuid: managedUUID),
             cancel: managedCancel.increment
         )
-        try coordinator.register(token: localToken, configuration: localConfiguration, cancel: localCancel.increment)
+        try coordinator.register(
+            token: localToken,
+            configuration: CodexServiceConfig(uuid: localUUID),
+            cancel: localCancel.increment
+        )
         try coordinator.register(
             token: otherManagedToken,
-            configuration: otherManagedConfiguration,
+            configuration: CodexServiceConfig(uuid: otherManagedUUID),
             cancel: otherManagedCancel.increment
         )
 
         Defaults[CodexServiceConfig.modelKey(uuid: managedUUID, mode: .managed)] = "managed-first-updated"
         await Task.yield()
 
-        #expect(managedCancel.count == 1)
-        #expect(localCancel.isEmpty)
-        #expect(otherManagedCancel.isEmpty)
-        #expect(!coordinator.isCurrent(managedToken))
-        #expect(coordinator.isCurrent(localToken))
-        #expect(coordinator.isCurrent(otherManagedToken))
+        #expect(managedCancel.count == 1 && localCancel.isEmpty && otherManagedCancel.isEmpty)
+        #expect(!coordinator.isCurrent(managedToken) && coordinator.isCurrent(localToken) && coordinator
+            .isCurrent(otherManagedToken))
     }
 
     @Test(
@@ -69,25 +57,17 @@ struct CodexRequestCoordinatorTests {
     )
     func accountTransitionCancelsManagedOnly(operation: CodexAccountOperation) throws {
         let coordinator = CodexRequestCoordinator()
-        let managedUUID = UUID().uuidString
-        let localUUID = UUID().uuidString
-        let otherManagedUUID = UUID().uuidString
+        let managedUUID = UUID().uuidString, localUUID = UUID().uuidString, otherManagedUUID = UUID().uuidString
         installConfiguration(uuid: managedUUID, mode: .managed, model: "managed-first")
         installConfiguration(uuid: localUUID, mode: .localCLI, model: "local")
         installConfiguration(uuid: otherManagedUUID, mode: .managed, model: "managed-second")
         defer {
             coordinator.setAccountOperation(nil)
-            restoreConfiguration(uuid: managedUUID)
-            restoreConfiguration(uuid: localUUID)
-            restoreConfiguration(uuid: otherManagedUUID)
+            [managedUUID, localUUID, otherManagedUUID].forEach(restoreConfiguration)
         }
 
-        let managedToken = UUID()
-        let localToken = UUID()
-        let otherManagedToken = UUID()
-        let managedCancel = InvocationCounter()
-        let localCancel = InvocationCounter()
-        let otherManagedCancel = InvocationCounter()
+        let managedToken = UUID(), localToken = UUID(), otherManagedToken = UUID()
+        let managedCancel = AtomicCounter(), localCancel = AtomicCounter(), otherManagedCancel = AtomicCounter()
         try coordinator.register(
             token: managedToken,
             configuration: CodexServiceConfig(uuid: managedUUID),
@@ -106,23 +86,17 @@ struct CodexRequestCoordinatorTests {
 
         coordinator.setAccountOperation(operation)
 
-        #expect(managedCancel.count == 1)
-        #expect(otherManagedCancel.count == 1)
-        #expect(localCancel.isEmpty)
-        #expect(!coordinator.isCurrent(managedToken))
-        #expect(!coordinator.isCurrent(otherManagedToken))
-        #expect(coordinator.isCurrent(localToken))
+        #expect(managedCancel.count == 1 && otherManagedCancel.count == 1 && localCancel.isEmpty)
+        #expect(!coordinator.isCurrent(managedToken) && !coordinator.isCurrent(otherManagedToken) && coordinator
+            .isCurrent(localToken))
 
-        let blockedToken = UUID()
-        let blockedCancel = InvocationCounter()
+        let blockedToken = UUID(), blockedCancel = AtomicCounter()
         let admission = try coordinator.register(
             token: blockedToken,
             configuration: CodexServiceConfig(uuid: managedUUID),
             cancel: blockedCancel.increment
         )
-        #expect(admission == .blocked(operation))
-        #expect(coordinator.isCurrent(blockedToken))
-        #expect(blockedCancel.isEmpty)
+        #expect(admission == .blocked(operation) && coordinator.isCurrent(blockedToken) && blockedCancel.isEmpty)
     }
 
     @Test("removing one registration does not cancel another request")
@@ -132,27 +106,22 @@ struct CodexRequestCoordinatorTests {
         installConfiguration(uuid: uuid, mode: .managed, model: "managed")
         defer { restoreConfiguration(uuid: uuid) }
 
-        let removedToken = UUID()
-        let retainedToken = UUID()
-        let removedCancel = InvocationCounter()
-        let retainedCancel = InvocationCounter()
+        let removedToken = UUID(), retainedToken = UUID()
+        let removedCancel = AtomicCounter(), retainedCancel = AtomicCounter()
         let configuration = CodexServiceConfig(uuid: uuid)
         try coordinator.register(token: removedToken, configuration: configuration, cancel: removedCancel.increment)
         try coordinator.register(token: retainedToken, configuration: configuration, cancel: retainedCancel.increment)
 
         coordinator.remove(removedToken)
 
-        #expect(!coordinator.isCurrent(removedToken))
-        #expect(coordinator.isCurrent(retainedToken))
-        #expect(removedCancel.isEmpty)
-        #expect(retainedCancel.isEmpty)
+        #expect(!coordinator.isCurrent(removedToken) && coordinator.isCurrent(retainedToken))
+        #expect(removedCancel.isEmpty && retainedCancel.isEmpty)
     }
 
     @Test("reading stored selections preserves retired managed and custom local CLI values")
     func readingConfigurationDoesNotRewriteStoredSelections() {
         let uuid = UUID().uuidString
-        let managedModel = "gpt-5.4-mini"
-        let localModel = "my-local-codex"
+        let managedModel = "gpt-5.4-mini", localModel = "my-local-codex"
         installConfiguration(uuid: uuid, mode: .managed, model: managedModel)
         Defaults[CodexServiceConfig.effortKey(uuid: uuid, mode: .managed)] = .ultra
         Defaults[CodexServiceConfig.modelKey(uuid: uuid, mode: .localCLI)] = localModel
@@ -160,28 +129,20 @@ struct CodexRequestCoordinatorTests {
         defer { restoreConfiguration(uuid: uuid) }
 
         let managed = CodexServiceConfig(uuid: uuid)
-
-        #expect(managed.mode == .managed)
-        #expect(managed.model == managedModel)
-        #expect(managed.effort == .ultra)
+        #expect(managed.mode == .managed && managed.model == managedModel && managed.effort == .ultra)
         #expect(Defaults[CodexServiceConfig.modelKey(uuid: uuid, mode: .managed)] == managedModel)
         #expect(Defaults[CodexServiceConfig.effortKey(uuid: uuid, mode: .managed)] == .ultra)
 
         Defaults[CodexAccessMode.key(uuid: uuid)] = .localCLI
         let local = CodexServiceConfig(uuid: uuid)
-
-        #expect(local.mode == .localCLI)
-        #expect(local.model == localModel)
-        #expect(local.effort == .max)
+        #expect(local.mode == .localCLI && local.model == localModel && local.effort == .max)
         #expect(Defaults[CodexServiceConfig.modelKey(uuid: uuid, mode: .localCLI)] == localModel)
         #expect(Defaults[CodexServiceConfig.effortKey(uuid: uuid, mode: .localCLI)] == .max)
     }
 
     @Test("reasoning effort candidates follow mode and managed model catalog")
     func reasoningEffortCandidatesFollowModeAndManagedModelCatalog() {
-        // Without discovered local capabilities, advertise only the CLI default.
         #expect(CodexServiceConfig.reasoningEfforts(mode: .localCLI, model: "gpt-6-astra") == [.default])
-
         #expect(CodexServiceConfig.reasoningEfforts(mode: .managed, model: "gpt-5.5") == [
             .default,
             .low,
@@ -189,35 +150,11 @@ struct CodexRequestCoordinatorTests {
             .high,
             .xhigh,
         ])
-
         if CodexRuntime.bundledModelNames.contains("gpt-5.6-luna") {
-            let lunaEfforts = CodexServiceConfig.reasoningEfforts(
-                mode: .managed,
-                model: "gpt-5.6-luna"
-            )
-            #expect(lunaEfforts == [.default, .low, .medium, .high, .xhigh, .max])
-            #expect(!lunaEfforts.contains(.ultra))
+            let lunaEfforts = CodexServiceConfig.reasoningEfforts(mode: .managed, model: "gpt-5.6-luna")
+            #expect(lunaEfforts == [.default, .low, .medium, .high, .xhigh, .max] && !lunaEfforts.contains(.ultra))
         }
     }
-}
-
-// MARK: - InvocationCounter
-
-private final class InvocationCounter: @unchecked Sendable {
-    // MARK: Internal
-
-    var count: Int { lock.withLock { value } }
-
-    var isEmpty: Bool { count == 0 }
-
-    func increment() {
-        lock.withLock { value += 1 }
-    }
-
-    // MARK: Private
-
-    private let lock = NSLock()
-    private var value = 0
 }
 
 private func installConfiguration(uuid: String, mode: CodexAccessMode, model: String) {

@@ -15,61 +15,28 @@ import Testing
 
 @Suite("CodexService", .serialized)
 struct CodexServiceTests {
-    @Test("serviceType returns .codexCLI")
-    func serviceType() {
+    @Test("exposes service contract, factory registration, and reasoning effort CLI values")
+    func serviceContractAndEffortOptions() {
         let service = CodexService()
         #expect(service.serviceType() == .codexCLI)
-    }
-
-    @Test("apiKeyRequirement returns .agentCLI")
-    func apiKeyRequirement() {
-        let service = CodexService()
         #expect(service.apiKeyRequirement() == .agentCLI)
-    }
-
-    @Test("hasPrivateAPIKey returns false when no API key is configured")
-    func hasPrivateAPIKey() {
-        let service = CodexService()
         #expect(service.hasPrivateAPIKey() == false)
-    }
-
-    @Test("isStream returns true")
-    func isStream() {
-        let service = CodexService()
-        #expect(service.isStream() == true)
-    }
-
-    @Test("name returns non-empty string")
-    func serviceName() {
-        let service = CodexService()
+        #expect(service.isStream())
         #expect(!service.name().isEmpty)
-    }
+        #expect(QueryServiceFactory.shared.service(withTypeId: ServiceType.codexCLI.rawValue) is CodexService)
 
-    @Test("QueryServiceFactory registers CodexService")
-    func factoryRegistration() {
-        let service = QueryServiceFactory.shared.service(
-            withTypeId: ServiceType.codexCLI.rawValue
-        )
-        #expect(service is CodexService)
-    }
-
-    @Test("local CLI reasoning effort options stay separate from managed values")
-    func localReasoningEffortOptionsStaySeparateFromManagedValues() {
-        #expect(CodexReasoningEffort.localOptions == [
-            .default,
-            .minimal,
-            .low,
-            .medium,
-            .high,
-            .xhigh,
-        ])
+        #expect(CodexReasoningEffort.localOptions == [.default, .low, .medium, .high, .xhigh])
         #expect(!CodexReasoningEffort.localOptions.contains(.max))
         #expect(!CodexReasoningEffort.localOptions.contains(.ultra))
-    }
-
-    @Test("Default reasoning effort does not override CLI config")
-    func defaultReasoningEffortDoesNotOverrideCLIConfig() {
         #expect(CodexReasoningEffort.default.cliValue == nil)
+        for (effort, cliValue) in [
+            (CodexReasoningEffort.low, "low"),
+            (.medium, "medium"),
+            (.high, "high"),
+            (.xhigh, "xhigh"),
+        ] {
+            #expect(effort.cliValue == cliValue)
+        }
     }
 
     @Test("Local reasoning options follow the selected live model, including default and Max")
@@ -81,20 +48,24 @@ struct CodexServiceTests {
                 inputModalities: ["text", "image"],
                 efforts: [.low, .high, .max]
             ),
-            .init(identifier: "other", isDefault: false, inputModalities: ["text"], efforts: [.minimal, .medium]),
+            .init(identifier: "other", isDefault: false, inputModalities: ["text"], efforts: [.medium]),
         ]
-        #expect(CodexServiceConfig.reasoningEfforts(mode: .localCLI, model: "", localModels: models)
-            == [.default, .low, .high, .max])
-        #expect(CodexServiceConfig.reasoningEfforts(mode: .localCLI, model: "other", localModels: models)
-            == [.default, .minimal, .medium])
+        #expect(CodexServiceConfig.reasoningEfforts(mode: .localCLI, model: "", localModels: models) == [
+            .default,
+            .low,
+            .high,
+            .max,
+        ])
+        #expect(CodexServiceConfig.reasoningEfforts(mode: .localCLI, model: "other", localModels: models) == [
+            .default,
+            .medium,
+        ])
         #expect(CodexServiceConfig
             .reasoningEfforts(mode: .localCLI, model: "missing", localModels: models) == [.default])
-        #expect(CodexServiceConfig.compatibleLocalEffort(.minimal, model: "vision-fast", models: models) == .low)
         #expect(CodexServiceConfig.compatibleLocalEffort(.high, model: "vision-fast", models: models) == .high)
-        #expect(CodexServiceConfig
-            .compatibleLocalEffort(.ultra, model: "vision-fast", models: models) == .default)
-        #expect(CodexServiceConfig.compatibleLocalEffort(.minimal, model: "missing", models: models) == .minimal)
-        #expect(CodexServiceConfig.compatibleLocalEffort(.minimal, model: "vision-fast", models: []) == .minimal)
+        #expect(CodexServiceConfig.compatibleLocalEffort(.ultra, model: "vision-fast", models: models) == .default)
+        #expect(CodexServiceConfig.compatibleLocalEffort(.low, model: "missing", models: models) == .low)
+        #expect(CodexServiceConfig.compatibleLocalEffort(.high, model: "vision-fast", models: []) == .high)
         #expect(throws: CodexCLIError.self) {
             try CodexReasoningEffort.validateLocalOverride("minimal", supportedEfforts: models[0].efforts)
         }
@@ -103,13 +74,53 @@ struct CodexServiceTests {
         }
     }
 
-    @Test("Documented reasoning effort values keep CLI values")
-    func documentedReasoningEffortsKeepCLIValues() {
-        #expect(CodexReasoningEffort.minimal.cliValue == "minimal")
-        #expect(CodexReasoningEffort.low.cliValue == "low")
-        #expect(CodexReasoningEffort.medium.cliValue == "medium")
-        #expect(CodexReasoningEffort.high.cliValue == "high")
-        #expect(CodexReasoningEffort.xhigh.cliValue == "xhigh")
+    @Test("resolvedTurnEffort transparently substitutes inherited local minimal with low")
+    func resolvedTurnEffortSubstitutesInheritedMinimalWithLow() {
+        #expect(
+            CodexAppServer.resolvedTurnEffort(
+                explicitEffort: nil,
+                threadResponse: ["reasoningEffort": "minimal"],
+                configuredEffort: nil,
+                isLocalCLI: true
+            ) == "low"
+        )
+        #expect(
+            CodexAppServer.resolvedTurnEffort(
+                explicitEffort: nil,
+                threadResponse: ["reasoningEffort": NSNull()],
+                configuredEffort: "minimal",
+                isLocalCLI: true
+            ) == "low"
+        )
+        #expect(
+            CodexAppServer.resolvedTurnEffort(
+                explicitEffort: nil,
+                threadResponse: ["reasoningEffort": "high"],
+                configuredEffort: "minimal",
+                isLocalCLI: true
+            ) == nil
+        )
+        #expect(
+            CodexAppServer.resolvedTurnEffort(
+                explicitEffort: "high",
+                threadResponse: ["reasoningEffort": "minimal"],
+                configuredEffort: "minimal",
+                isLocalCLI: true
+            ) == "high"
+        )
+        #expect(
+            CodexAppServer.resolvedTurnEffort(
+                explicitEffort: nil,
+                threadResponse: ["reasoningEffort": "minimal"],
+                configuredEffort: "minimal",
+                isLocalCLI: false
+            ) == nil
+        )
+        #expect(
+            CodexAppServer.configuredReasoningEffort(
+                in: ["config": ["model_reasoning_effort": "minimal"]]
+            ) == "minimal"
+        )
     }
 
     @Test("current model interface follows the active mode without rewriting saved selections")
@@ -122,13 +133,13 @@ struct CodexServiceTests {
         let managedModelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .managed)
         let localModelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .localCLI)
         let localModelsKey = service.validModelsKey
-        defer {
-            Defaults.reset(modeKey, managedModelKey, localModelKey, localModelsKey)
-        }
+        defer { Defaults.reset(modeKey, managedModelKey, localModelKey, localModelsKey) }
 
         let bundledModels = CodexRuntime.bundledModelNames
-        #expect(!bundledModels.isEmpty)
-        guard let bundledModel = bundledModels.first else { return }
+        guard let bundledModel = bundledModels.first else {
+            Issue.record("Expected bundled Codex models")
+            return
+        }
 
         let retiredManagedModel = "gpt-5.4-mini-retired"
         let localModel = "my-local-codex"
@@ -137,8 +148,6 @@ struct CodexServiceTests {
         Defaults[localModelsKey] = [localModel, "other-local-codex"]
         Defaults[modeKey] = .managed
 
-        // The result-row interface must show the request snapshot for the active
-        // mode. Reading a now-invalid old selection must not rewrite it.
         #expect(streamService.model == CodexServiceConfig(uuid: uuid).model)
         #expect(streamService.model == retiredManagedModel)
         #expect(streamService.validModels == bundledModels)
@@ -184,45 +193,33 @@ struct CodexServiceTests {
 
         let updates = ServiceUpdateRecorder()
         let expectedServiceType = service.serviceTypeWithUniqueIdentifier()
-        let observer = NotificationCenter.default.addObserver(
-            forName: .serviceHasUpdated,
-            object: nil,
-            queue: nil
-        ) { notification in
-            guard notification.userInfo?[UserInfoKey.serviceType] as? String == expectedServiceType else { return }
-            updates.append(
-                autoQuery: notification.userInfo?[UserInfoKey.autoQuery] as? Bool ?? false,
-                wasPostedOnMainThread: Thread.isMainThread
-            )
-        }
+        let observer = NotificationCenter.default
+            .addObserver(forName: .serviceHasUpdated, object: nil, queue: nil) { notification in
+                guard notification.userInfo?[UserInfoKey.serviceType] as? String == expectedServiceType else { return }
+                updates.append(
+                    autoQuery: notification.userInfo?[UserInfoKey.autoQuery] as? Bool ?? false,
+                    wasPostedOnMainThread: Thread.isMainThread
+                )
+            }
         defer { NotificationCenter.default.removeObserver(observer) }
 
-        // Local model edits retain their established auto-query behavior.
         Defaults[localModelKey] = "second-local-model"
         try await Task.sleep(for: .milliseconds(100))
-        #expect(!updates.isEmpty)
-        #expect(updates.containsAutoQuery)
-        #expect(updates.allPostedOnMainThread)
+        #expect(!updates.isEmpty && updates.containsAutoQuery && updates.allPostedOnMainThread)
 
-        // Managed model edits refresh the row without resending the current text.
         updates.clear()
         Defaults[modeKey] = .managed
         try await Task.sleep(for: .milliseconds(100))
         updates.clear()
-        let differentManagedModel = CodexRuntime.bundledModelNames.first {
-            $0 != Defaults[managedModelKey]
-        }
+        let differentManagedModel = CodexRuntime.bundledModelNames.first { $0 != Defaults[managedModelKey] }
         #expect(differentManagedModel != nil)
         guard let differentManagedModel else { return }
         Defaults[managedModelKey] = differentManagedModel
         try await Task.sleep(for: .milliseconds(100))
-        #expect(!updates.isEmpty)
-        #expect(!updates.containsAutoQuery)
-        #expect(updates.allPostedOnMainThread)
+        #expect(!updates.isEmpty && !updates.containsAutoQuery && updates.allPostedOnMainThread)
 
-        // Both defaults publishers deliver on the next main-queue turn. The queued
-        // local event must re-check the mode then, so it cannot query text after the
-        // user has already selected managed mode.
+        // Both defaults publishers deliver on the next main-queue turn; the queued local
+        // event must re-check the mode and not auto-query after switching to managed mode.
         updates.clear()
         Defaults[modeKey] = .localCLI
         try await Task.sleep(for: .milliseconds(100))
@@ -231,9 +228,7 @@ struct CodexServiceTests {
         Defaults[modeKey] = .managed
         try await Task.sleep(for: .milliseconds(100))
 
-        #expect(!updates.isEmpty)
-        #expect(updates.allPostedOnMainThread)
-        #expect(!updates.containsAutoQuery)
+        #expect(!updates.isEmpty && updates.allPostedOnMainThread && !updates.containsAutoQuery)
     }
 }
 
@@ -250,9 +245,7 @@ private final class ServiceUpdateRecorder: @unchecked Sendable {
         lock.withLock { updates.append((autoQuery, wasPostedOnMainThread)) }
     }
 
-    func clear() {
-        lock.withLock { updates.removeAll() }
-    }
+    func clear() { lock.withLock { updates.removeAll() } }
 
     // MARK: Private
 

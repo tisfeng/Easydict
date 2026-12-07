@@ -11,7 +11,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface EZPopButtonWindow : NSWindow
+@interface EZPopButtonWindow : NSPanel
 
 @property (nonatomic, strong) EZButton *popButton;
 

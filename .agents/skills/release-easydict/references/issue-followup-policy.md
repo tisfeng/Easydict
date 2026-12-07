@@ -1,6 +1,6 @@
 # 发布后 Issue 关联与解决策略
 
-Release PR 先应用 `.agents/skills/release-easydict/scripts/release_pr_policy.py` 的统一
+Release PR 先应用 `.agents/skills/release-easydict/scripts/release_pkg/notes_sync.py`（可通过 `release_content.py validate-pr-policy` 独立调用）的统一
 分类。GitHub API 标记为 bot、`app/github-actions` 或 `app/dependabot` 的 PR 被忽略，不进入
 changelog、New Contributors、Issue candidate 或 PR 通知。其他人工 PR 即使标题为 `chore`
 或依赖相关，也保留。

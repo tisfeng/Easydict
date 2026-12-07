@@ -118,11 +118,10 @@ static EZWindowManager *_instance;
 
         safePoint = [self getSafePointForPopButtonWindow:safePoint];
 
-        [self.popButtonWindow setFrameOrigin:safePoint];
-
-        [self.popButtonWindow orderFrontRegardless];
         // Set a high level to make sure it's always on top of other windows, such as PopClip.
         self.popButtonWindow.level = kCGScreenSaverWindowLevel;
+        [self.popButtonWindow setFrameOrigin:safePoint];
+        [self.popButtonWindow orderFrontRegardless];
     }];
 
     [self updatePopButtonQueryAction];
@@ -140,7 +139,7 @@ static EZWindowManager *_instance;
 
     [self.eventMonitor setDismissPopButtonBlock:^{
         mm_strongify(self);
-        [self.popButtonWindow close];
+        [self.popButtonWindow orderOut:nil];
     }];
 
     [self.eventMonitor setDismissAllNotPinndFloatingWindowBlock:^{
@@ -192,9 +191,9 @@ static EZWindowManager *_instance;
 }
 
 - (void)popButtonWindowClicked {
-    // Close pop button window first, and show floating window.
+    // Hide pop button window first, and show floating window.
     [self.eventMonitor consumePopButtonActivation];
-    [self.popButtonWindow close];
+    [self.popButtonWindow orderOut:nil];
     
     EZWindowType windowType = MyConfiguration.shared.mouseSelectTranslateWindowType;
     self.actionType = EZActionTypeAutoSelectQuery;
@@ -328,6 +327,7 @@ static EZWindowManager *_instance;
                     actionType:(EZActionType)actionType
                        atPoint:(CGPoint)point
              completionHandler:(nullable void (^)(void))completionHandler {
+    BOOL isSelectionQuery = actionType == EZActionTypeShortcutQuery || actionType == EZActionTypeAutoSelectQuery;
     
     /**
      Clear query if text is nil and user don't want to keep the last result.
@@ -336,7 +336,6 @@ static EZWindowManager *_instance;
      */
     queryText = [[queryText ns_removeInvisibleChar] ns_trim];
     if (queryText.length == 0) {
-        BOOL isSelectionQuery = actionType == EZActionTypeShortcutQuery || actionType == EZActionTypeAutoSelectQuery;
         if (isSelectionQuery) {
             queryText = MyConfiguration.shared.keepPrevResultWhenEmpty ? nil : @"";
         }
@@ -362,6 +361,7 @@ static EZWindowManager *_instance;
     if (!window.pin) {
         window.pin = MyConfiguration.shared.pinWindowWhenDisplayed;
     }
+    window.resultGrowthAnchor = nil;
 
     EZBaseQueryViewController *queryViewController = window.queryViewController;
 
@@ -369,7 +369,7 @@ static EZWindowManager *_instance;
     if (!queryText) {
         // !!!: location is top-left point, so we need to change it to bottom-left point.
         CGPoint newPoint = CGPointMake(point.x, point.y - window.height);
-        [self showFloatingWindow:window atPoint:newPoint];
+        [self showFloatingWindow:window atPoint:newPoint allowsResultGrowthToMoveWindow:NO];
 
         if (completionHandler) {
             completionHandler();
@@ -381,9 +381,10 @@ static EZWindowManager *_instance;
     // Log selected text when querying.
     [self logSelectedTextEvent];
 
-    void (^updateQueryTextAndStartQueryBlock)(BOOL) = ^(BOOL needFocus) {
-        // Update input text and detect.
+    void (^updateQueryText)(void) = ^{
         [queryViewController updateQueryTextAndParagraphStyle:queryText actionType:self.actionType];
+    };
+    void (^startQueryBlock)(BOOL) = ^(BOOL needFocus) {
         [queryViewController detectQueryText:nil];
 
         if (needFocus) {
@@ -406,17 +407,31 @@ static EZWindowManager *_instance;
     };
 
     if (!window.isPin) {
+        BOOL usesMousePosition = (windowType == EZWindowTypeFixed && MyConfiguration.shared.fixedWindowPosition == EZShowWindowPositionMouse) ||
+            (windowType == EZWindowTypeMini && MyConfiguration.shared.miniWindowPosition == EZShowWindowPositionMouse);
+        BOOL isMousePositionedSelection = isSelectionQuery && queryText.length > 0 && usesMousePosition;
+        NSScreen *targetScreen = isMousePositionedSelection ? [EZCoordinateUtils screenOfMousePosition] : nil;
         // Reset tableView and window height first, avoid being affected by previous window height.
         [queryViewController resetTableView:^{
-            // !!!: window height has changed, so we need to update location again.
+            if (targetScreen) {
+                [EZLayoutManager.shared updateScreen:targetScreen];
+                self.screenVisibleFrame = targetScreen.visibleFrame;
+                updateQueryText();
+            } else {
+                [queryViewController updateActionType:self.actionType];
+            }
+            // Convert the top-left placement using the actual height after resetting the results.
             CGPoint newPoint = CGPointMake(point.x, point.y - window.height);
-            [queryViewController updateActionType:self.actionType];
-            [self showFloatingWindow:window atPoint:newPoint];
-            updateQueryTextAndStartQueryBlock(NO);
+            [self showFloatingWindow:window atPoint:newPoint allowsResultGrowthToMoveWindow:isMousePositionedSelection];
+            if (!targetScreen) {
+                updateQueryText();
+            }
+            startQueryBlock(NO);
         }];
     } else {
         // If window is pinned, we don't need to reset tableView.
-        updateQueryTextAndStartQueryBlock(YES);
+        updateQueryText();
+        startQueryBlock(YES);
     }
 }
 
@@ -482,11 +497,16 @@ static EZWindowManager *_instance;
     [viewController detectQueryText:completion];
 }
 
-- (void)showFloatingWindow:(EZBaseQueryWindow *)window atPoint:(CGPoint)point {
+- (void)showFloatingWindow:(EZBaseQueryWindow *)window
+                   atPoint:(CGPoint)point
+allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
     //    MMLogInfo(@"show floating window: %@, %@", window, @(point));
 
-    // Close pop button window when showing floating window.
-    [EZPopButtonWindow.shared close];
+    // Hide pop button window when showing floating window.
+    if (self->_popButtonWindow.isVisible) {
+        [self.eventMonitor consumePopButtonActivation];
+        [self->_popButtonWindow orderOut:nil];
+    }
     
     [self saveFrontmostApplication];
 
@@ -501,6 +521,9 @@ static EZWindowManager *_instance;
                                                     moveToPoint:point
                                            inScreenVisibleFrame:self.screenVisibleFrame];
     [window setFrameOrigin:safeLocation];
+    if (allowsResultGrowthToMoveWindow && !window.isPin) {
+        window.resultGrowthAnchor = [NSValue valueWithPoint:[EZCoordinateUtils getFrameTopLeftPoint:window.frame]];
+    }
     window.level = EZFloatingWindowLevel;
 
     // FIXME: need to optimize. We have to remove main window temporarily, and `orderBack:` when closed floating window.
