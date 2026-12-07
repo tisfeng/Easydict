@@ -6,25 +6,6 @@ OCR 截图翻译，以及多个翻译或 AI 服务提供商。
 应用支持 macOS 13.0 及更高版本。新的 UI 组件使用 SwiftUI；在平台集成需要时，
 保留现有的 AppKit 和 Objective-C 边界。
 
-## 源码布局
-
-```text
-Easydict/
-├── App/                         # 入口、资源、plist、本地化
-├── Swift/
-│   ├── Feature/                 # 产品功能和操作流程
-│   ├── Model/                   # 共享数据模型
-│   ├── Service/                 # 翻译和 AI 服务提供商
-│   ├── Utility/                 # 事件监视器和跨功能辅助工具
-│   └── View/                    # 共享 SwiftUI 和面向 AppKit 的视图
-└── objc/                        # 遗留 Objective-C 实现
-
-EasydictTests/                   # 单元测试和行为测试
-Easydict.xcodeproj/              # Xcode 工程和共享 scheme
-Easydict.xcworkspace/            # workspace 和 SwiftPM 集成
-.agents/skills/release-easydict/ # 发布、签名、打包和 appcast 流程
-```
-
 ## 运行时边界
 
 - 应用入口和共享状态位于 `Easydict/App` 及相关的 Swift 功能模块中。

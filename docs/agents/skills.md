@@ -20,9 +20,8 @@ Easydict 直接从仓库运行共享 Skills，安装内容需要可离线审查�
 
 - 普通任务不得修改受管快照或手工调整 hash；只有用户明确要求升级时才使用安装器同步。
 - 不同来源分别同步，并按下方来源基线的版本和命令核验，不递归复制上游工作目录。
-- `fireworks-tech-graph` 保持独立来源；`release-easydict` 与 `maintainer-inbox` 是不进入
-  lock 的项目专属 Skill（其中 `maintainer-inbox` 保留 `agents/openai.yaml` 作为 Codex
-  Desktop 快捷入口）。
+- `release-easydict` 与 `maintainer-inbox` 是不进入 lock 的项目专属 Skill（其中 `maintainer-inbox`
+  保留 `agents/openai.yaml` 作为 Codex Desktop 快捷入口）。
 - `.claude/skills` 指向 `.agents/skills`，不是独立副本。
 - 同步后核对来源 tree、目录 hash、lock、项目专属 Skill 和符号链接，并运行风险匹配的静态
   检查与 Skill 测试。
@@ -30,15 +29,15 @@ Easydict 直接从仓库运行共享 Skills，安装内容需要可离线审查�
 ## 来源基线：tisfeng/skills
 
 - 核对日期：2026-12-07；来源：`https://github.com/tisfeng/skills`；安装器 `skills@1.5.25`。
-- 采用版本：`v0.12.0`；annotated tag `9e98143688d56109cf230eb8e2bc368c285e33fb`（unsigned），
-  peeled commit `2d1502065ae60f7e3928b05c776fc8e0fe97fd3b`；核验时同时固定 tag 和 peeled
+- 采用版本：`v0.13.0`；annotated tag `cb6ebcfbe5716bd49ceb9a2e86bad725eff78f40`（unsigned），
+  peeled commit `6ac1e2bd91e31207a49e178313ec98ed6f043714`；核验时同时固定 tag 和 peeled
   commit。
 - 采用范围：`code-maintenance`、`git-commit`、`review`、`review-pr`、`submit-pr`、
   `worktree-rebase-merge` 六个完整 Skill 目录，不采用其他上游内容。
 
 ```bash
 npx -y skills@1.5.25 add \
-  https://github.com/tisfeng/skills/tree/v0.12.0 \
+  https://github.com/tisfeng/skills/tree/v0.13.0 \
   --skill code-maintenance git-commit review review-pr submit-pr worktree-rebase-merge \
   --agent codex --yes --copy --full-depth
 ```
@@ -62,26 +61,3 @@ npx -y skills@1.5.25 add \
   器，项目命令示例优先使用 Python 3.12；不通过本地修改受管脚本绕过运行时依赖。
 - 重新核对条件：发布新的统一版本；安装器版本、lock 格式或技能集合变化；上游重新引入平台
   专属资产。
-
-## 来源基线：fireworks-tech-graph
-
-- 核对日期：2026-10-27；来源：
-  `https://github.com/yizhiyanhua-ai/fireworks-tech-graph`；上游 Skill 路径
-  `skills/fireworks-tech-graph`；本地安装路径 `.agents/skills/fireworks-tech-graph/`。
-- 采用 ref `main`，同步时 commit `1ca1ff9cfcb67893a43d32b9ef3a1b782c44a46f`；安装器
-  `skills@1.5.25`；完整同步上游 Skill 目录，不接受本地内容修改。
-
-```bash
-npx -y skills@1.5.25 add \
-  https://github.com/yizhiyanhua-ai/fireworks-tech-graph/tree/main/skills/fireworks-tech-graph \
-  --skill fireworks-tech-graph --agent codex --yes --copy --full-depth
-```
-
-- 命令只选择该来源和 Skill；同步后检查 `.agents/skills/fireworks-tech-graph/` 与
-  `skills-lock.json` 中对应条目，不用跨来源的整项目更新代替，也不手工调整 computed hash。
-  Easydict 直接从 `.agents/skills/` 读取该 Skill，不维护根 `skills/` 兼容别名。
-- 大小写不敏感文件系统上，仓库 ignore 规则可能误匹配并静默排除受管文件（如 `Icon?` 匹配
-  `assets/icons/`）；为受管路径保留精确的 ignore 例外，同步后核对目录哈希与上游 tracked
-  tree 一致。
-- 重新核对条件：`main` 指向新 commit 且用户明确要求同步；上游发布稳定 tag 或移动、拆分
-  Skill 路径；安装器改变复制内容、hash 或 lock 字段。

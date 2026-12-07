@@ -27,6 +27,7 @@ from .core import (
 
 
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
+XML_LANG_ATTR = "{http://www.w3.org/XML/1998/namespace}lang"
 ET.register_namespace("sparkle", SPARKLE_NS)
 
 
@@ -80,30 +81,61 @@ def _canonical_item(item: ET.Element) -> bytes:
     return ET.tostring(clone, encoding="UTF-8")
 
 
+def read_item_descriptions(item: ET.Element) -> list[tuple[str | None, str]]:
+    """Return ordered `(xml:lang, text)` pairs for every `<description>` child."""
+    return [(el.get(XML_LANG_ATTR), el.text or "") for el in item.findall("description")]
+
+
+def replace_item_descriptions(
+    item: ET.Element, descriptions: list[tuple[str | None, str]]
+) -> None:
+    """Replace all `<description>` children on `item`, validating Sparkle `xml:lang` rules."""
+    if not descriptions:
+        raise ValueError("descriptions must not be empty")
+    if len(descriptions) > 1 and any(lang is None or not lang.strip() for lang, _ in descriptions):
+        raise ValueError("multiple appcast descriptions require explicit xml:lang attributes")
+    for old in list(item.findall("description")):
+        item.remove(old)
+    children = list(item)
+    pub = item.find("pubDate")
+    insert_index = children.index(pub) + 1 if pub is not None else 0
+    for lang, html in descriptions:
+        desc = ET.Element("description")
+        if lang is not None:
+            desc.set(XML_LANG_ATTR, lang)
+        desc.text = html
+        item.insert(insert_index, desc)
+        insert_index += 1
+
+
+def canonical_item_without_descriptions(item: ET.Element) -> bytes:
+    """Serialize an appcast `<item>` without any `<description>` elements for invariance checks."""
+    clone = copy.deepcopy(item)
+    for el in clone.iter():
+        if el.text is not None and not el.text.strip():
+            el.text = None
+        if el.tail is not None and not el.tail.strip():
+            el.tail = None
+    for desc in list(clone.findall("description")):
+        clone.remove(desc)
+    return ET.tostring(clone, encoding="UTF-8")
+
+
 def _req_eq(actual: object, expected: object, label: str) -> None:
     if actual != expected:
         raise ReleaseError(f"{label}: expected {expected!r}, got {actual!r}")
 
 
-def _render_notes_html(notes_file: Path, version: str, script_dir: Path) -> str:
+def _render_notes_descriptions(notes_file: Path, version: str, script_dir: Path) -> list[tuple[str | None, str]]:
+    del script_dir
     from . import notes_sync
-    return notes_sync.render_markdown(notes_sync.read_notes(notes_file, version))
-
-
-def _set_description(item: ET.Element, html: str) -> None:
-    desc = item.find("description")
-    if desc is None:
-        desc = ET.Element("description")
-        children = list(item)
-        pub = item.find("pubDate")
-        item.insert(children.index(pub) + 1 if pub is not None else 0, desc)
-    desc.text = html
+    return notes_sync.render_appcast_descriptions(notes_sync.read_notes(notes_file, version))
 
 
 def set_release_notes_link(appcast_path: Path, version: str, build: str, url: str, notes_file: Path, script_dir: Path) -> None:
     tree = parse_appcast(appcast_path)
     item = _find_target(tree, version, build)
-    _set_description(item, _render_notes_html(notes_file, version, script_dir))
+    replace_item_descriptions(item, _render_notes_descriptions(notes_file, version, script_dir))
     old_link = item.find(sparkle_tag("releaseNotesLink"))
     if old_link is not None:
         item.remove(old_link)
@@ -120,7 +152,7 @@ def set_release_notes_link(appcast_path: Path, version: str, build: str, url: st
 def set_release_notes_description(appcast_path: Path, version: str, build: str, notes_file: Path, script_dir: Path) -> None:
     tree = parse_appcast(appcast_path)
     item = _find_target(tree, version, build)
-    _set_description(item, _render_notes_html(notes_file, version, script_dir))
+    replace_item_descriptions(item, _render_notes_descriptions(notes_file, version, script_dir))
     atomic_write_bytes(appcast_path, serialize_appcast(tree))
 
 
@@ -249,10 +281,12 @@ def validate_appcast(
     if not _plain_val(item, "pubDate"):
         raise ReleaseError("target appcast item has no publication date")
     _req_eq(_item_val(item, "fullReleaseNotesLink") or _item_val(item, "releaseNotesLink"), release_notes_url, "release notes URL")
-    desc = item.find("description")
-    if desc is None:
+    actual_descriptions = read_item_descriptions(item)
+    if not actual_descriptions:
         raise ReleaseError("target appcast item has no release notes description")
-    _req_eq(desc.text or "", _render_notes_html(notes_file, version, script_dir), "release notes description")
+    if len(actual_descriptions) > 1 and any(lang is None or not lang.strip() for lang, _ in actual_descriptions):
+        raise ReleaseError("multiple appcast descriptions require explicit xml:lang attributes")
+    _req_eq(actual_descriptions, _render_notes_descriptions(notes_file, version, script_dir), "release notes description")
     if not expected_public_key.strip():
         raise ReleaseError("expected_public_key must be non-empty")
     min_sys, arch_pub = read_app_info_plist_from_zip(archive)

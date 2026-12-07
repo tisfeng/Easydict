@@ -19,9 +19,10 @@
 ```bash
 .agents/scripts/agent-xcodebuild.sh build
 .agents/scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/UtilityFunctionsTests
+.agents/scripts/agent-preflight.py          # 包含已提交范围时传 --base <ref>
 ```
 
-每次变更按状态运行空白与冲突标记检查（未暂存用 `git diff --check`，已暂存用 `git diff --cached --check`，已提交用 `git diff --check <base> <head>`，新增未跟踪文件纳入交付检查）。Shell 脚本用 `bash -n`，Python 脚本用项目实际解释器做无落盘语法检查（如内存 `compile()`），JSON 和 `.xcstrings` 用 `jq -es 'length == 1' <file> >/dev/null`。交付时写明哪些检查通过、失败、跳过或受阻。
+`agent-preflight.py` 统一执行空白/冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 链接/锚点、受影响项目专属 Skill 测试以及 SwiftLint 检查；交付时写明哪些检查通过、失败、跳过或受阻。
 
 ## 翻译服务验证
 
@@ -41,12 +42,13 @@
 
 ### 应用实例与调试会话
 
-- 命令行测试使用独立测试宿主，保留用户的调试会话。测试或宿主涉及同一偏好、文件、全局快捷键等共享资源时隔离或串行；确需先停止冲突的 Xcode 调试会话时，仅复用下方“停止旧会话”与“测后恢复”步骤，由测试运行器管理测试宿主，不手动按产物路径启动应用。
-- UI 验收先完成本次构建，再按 bundle ID（`com.izual.Easydict-debug`）、产物路径、PID 和实例数核对已有 Debug 实例；确认目标归属后无需询问即可停止旧实例（操作限于目标 Debug 实例及其调试会话，不影响正式版 `com.izual.Easydict`、Xcode 本体或无关进程）。未附加调试器时正常退出目标实例；由 Xcode 调试（含 Run 与手动 Attach）时先记录原 Xcode 工作区文件路径并核对会话对应的 PID，再通过对应调试会话的 **Product > Stop**（或已确认匹配目标 PID 的 Xcode 停止操作）停止。停止后仅通过无启动副作用的进程查询确认旧进程完全退出。
-- 仅 UI 验收按本次构建产物路径（默认从本次成功构建日志的 `DerivedData:` 定位 `Build/Products/Debug/Easydict-debug.app`）启动应用，记录新实例 PID 与可执行文件路径，复核进程并区分测试宿主与应用实例。
-- 目标或会话归属不明、Xcode 停止操作不可用、旧实例未退出或自动化异常时，暂停启动、保留现场，仅通过不会拉起应用的进程查询排查，并继续其余可执行的验证。多实例启动（`open -n`）须用户明确要求。
-- 验收或冲突测试结束后，先在退出前还原需通过界面恢复的临时设置，再退出本任务启动的测试实例，并通过无启动副作用的进程查询确认进程已退出，随后恢复外部修改的持久设置（如 `defaults`）。
-- 仅当本任务此前停止了用户的 Xcode 调试会话时才执行恢复；未附加调试器的独立旧实例退出后保持退出。发起恢复前，按记录的原工作区文件路径复核该工作区、活动 scheme（`Easydict`）和运行目标，并确认用户未已自行恢复或启动其他活动操作（若用户已接手或存在其他操作则保留现场并记录）。确认无误后，默认通过 **Product > Run**（或对应工作区的 Xcode `run`）编译并运行原 Xcode 工作区当前源码以恢复调试会话（原手动 Attach 场景同样以建立新调试会话为准），并在发起后确认 Xcode 已附加到新 PID；跨工作区恢复时核对原工作区构建前后状态，如实报告 `Format` 阶段可能带来的格式化副作用或构建失败，不擅自修改原工作区代码，也不新增跳过 Format 的入口。若工作区归属不明、缺少自动化权限或启动失败，绝不回退为 `open` 拉起脱离 Xcode 的独立进程，在交付中明确区分「未发起」「启动失败」「已启动但未确认附加」并交由用户手动运行。
+- 命令行测试使用独立测试宿主，保留用户的调试会话；共享资源冲突时隔离或串行。
+- UI 验收先完成本次构建，再统一通过 [`.agents/scripts/agent-debug-app.py`](../../.agents/scripts/agent-debug-app.py) 管理 Debug 实例（仅操作 `com.izual.Easydict-debug`，绝不触碰正式版 `com.izual.Easydict`）：
+  1. `status`（只读，不拉起应用）核对已有实例和 Xcode 会话归属；
+  2. `stop` 停掉冲突旧实例或对应的 Xcode 调试会话（并记录原工作区以便恢复）；
+  3. `launch` 从本次工作树 DerivedData 启动并校验 PID（多实例 `open -n` 仅在用户明确要求时传 `--allow-multiple`）；
+  4. 测后先在界面还原临时设置，再运行 `cleanup` 退出测试实例并按需恢复先前的 Xcode 调试会话，最后恢复持久设置（如 `defaults`）。
+- 归属不明、脚本停实例/启动失败或 Xcode 恢复失败时，保留现场并明确区分「未发起」「启动失败」「已启动但未确认附加」，绝不回退为 `open` 拉起脱离 Xcode 的独立进程。
 
 ### 实测、截图与证据交付
 

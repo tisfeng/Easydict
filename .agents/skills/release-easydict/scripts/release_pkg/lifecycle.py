@@ -146,7 +146,7 @@ def step_preflight_release(ctx: ReleaseContext) -> None:
         ctx.verify_notes_snapshot()
         from . import notes_sync
         try:
-            notes_sync.validate_pr_policy(ctx.notes_file, ctx.version, ctx.repository, git_dir=ctx.worktree, release_ref="HEAD")
+            notes_sync.validate_pr_policy(ctx.notes_file, ctx.version, ctx.repository, git_dir=ctx.worktree, release_ref="HEAD", require_bilingual=True)
         except (notes_sync.ReleaseContentError, notes_sync.ReleaseNotesError) as err:
             raise ReleaseError(str(err)) from err
 

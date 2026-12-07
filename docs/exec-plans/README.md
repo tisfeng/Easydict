@@ -15,7 +15,7 @@
 ## 内容
 
 - plan 记录目标、范围、步骤、风险和验证。
-- 文件命名与 slug 规则（含同一任务与 history 共享 slug）见
+- 文件命名与 slug 规则（含与 history 共享 slug）以及 history 的触发条件见
   [`../histories/README.md`](../histories/README.md#命名与-slug)。
 
 `active/swift-migration.md` 是长期的 Objective-C-to-Swift 迁移路线图，不适用按任务命名规则。
