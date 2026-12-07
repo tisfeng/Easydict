@@ -5,4 +5,4 @@ Skills 的来源基线与同步命令由 [`docs/agents/skills.md`](../agents/ski
 
 ## 当前参考
 
-- [`astra-agent-guidance.md`](astra-agent-guidance.md)：保留 Astra 指令适配的历史来源。
+- 暂无额外参考文档；新增外部证据时在此索引并保持与现行规则的边界。

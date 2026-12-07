@@ -1,7 +1,7 @@
 # 编码规范
 
-本文统一规定跨语言代码质量、Swift 实践、库与 API 以及用户可见文本本地化。构建与测试见
-[`build-and-test.md`](build-and-test.md)。
+机械规则已由 [`.swiftlint.yml`](../../.swiftlint.yml)、[`.swiftformat`](../../.swiftformat) 和
+[`.agents/scripts/agent-preflight.py`](../../.agents/scripts/agent-preflight.py) 强制执行；本文仅保留需人工判断的约束。构建与测试见 [`build-and-test.md`](build-and-test.md)。
 
 ## 跨语言代码质量
 
@@ -17,20 +17,14 @@
 ### 组织与命名
 
 - 按功能和明确职责组织代码；解析、UI、I/O、编排和验证混杂时，在当前任务范围内提取同级文件或模块。
-- 每个源码文件聚焦一个职责；文件或类型超过项目 lint 阈值时评估拆分。现有大文件不自动纳入
-  当前任务范围。
-- 较长但职责单一的文件使用 section marker 组织生命周期、状态、命令处理、I/O、解析和恢复逻辑。
-- 编译的 Swift、Objective-C 和测试文件使用 `UpperCamelCase`；其他文件遵循对应工具和所在目录
-  的既有约定。
-- 名称应表达意图；除简单循环索引外避免无语义的单字母变量和缩写，避免不必要的全局可变状态。
-- 代码库已经采用 async/await 时优先沿用。
+- 每个源码文件聚焦一个职责；现有大文件不自动纳入当前任务范围。
+- 名称应表达意图；避免不必要的全局可变状态；代码库已经采用 async/await 时优先沿用。
 
 ### 注释
 
 - 为公开 API，以及职责、约束、副作用或实现原因不明显的模块、类型和函数添加必要文档；不注释
   明显 accessor 或薄 wrapper。
-- 注释说明代码本身无法表达的意图、约束或副作用，并随行为更新；格式遵循项目工具配置和相邻代码风格。
-- 保留现有文件头；新文件遵循相邻文件模板，不使用 Agent 名称作为作者。
+- 注释说明代码本身无法表达的意图、约束或副作用，并随行为更新；保留现有文件头。
 
 ## 语言与迁移
 
@@ -42,8 +36,7 @@
 
 - 每个 Swift 文件聚焦一个主要 class 或 struct；紧密耦合的 protocol、简单模型、私有 helper
   或直接支持主类型的 extension 可以同文件维护。
-- 将同一 protocol 的函数放在一起，并使用 `// MARK: - <ProtocolName>` 标记；较长类型使用
-  `// MARK:` 区分生命周期、状态、协议和私有 helper。
+- 将同一 protocol 的函数放在一起，并使用 `// MARK: - <ProtocolName>` 标记。
 - Swift 文档注释使用简洁英文。
 - 默认使用实例成员或局部定义；只有明确的类型级契约，或确实需要跨实例共享同一份资源或状态时，
   才使用 `static` 属性和方法。不能仅因常量不变、方法无状态或没有访问 `self` 就使用 `static`。
@@ -56,18 +49,13 @@
 
 ## 库与 API
 
-- SF Symbols 使用 SFSafeSymbols 的类型安全 API，不硬编码名称。
-- SwiftUI 使用 `foregroundStyle`，不使用已弃用的 `foregroundColor`。
 - SwiftUI background 优先使用 trailing-closure 或专用 shape-style 重载。
-- 网络请求使用 Alamofire 的 async/await API。
-- 用户偏好使用 Defaults，不引入直接的 UserDefaults 使用。
+- 常规 HTTP 请求优先使用 Alamofire 的 async/await API；流式 SSE / 字节流或系统下载委托等场景沿用相邻的 `URLSession` 用法。
 
 ## 本地化
 
 - 所有用户可见 UI 文本必须本地化，不在 SwiftUI、AppKit、脚本或打包 web 资源中硬编码。
 - `Localizable.xcstrings` 是应用主 String Catalog。新增 key 或改变含义时检查现有 locale，
   并更新所有受影响的 locale。
-- 在 UI 和字符串 API 中优先直接使用静态 String Catalog key。
-- 不动态构建本地化 key，也不拼接本地化片段；本地化完整句子并传入运行时参数。
-- key 使用小写、点号分隔，并按 `<scope>.<category>.<subcategory>.<element>` 使用 snake_case 片段。
+- 在 UI 和字符串 API 中优先直接使用静态 String Catalog key；不动态构建本地化 key，也不拼接本地化片段，本地化完整句子并传入运行时参数。
 - 公共贡献说明位于 `docs/user-docs/en/How-to-translate-Easydict.md` 及其中文对应文档。

@@ -38,3 +38,9 @@ jobs:
             ARCHS=arm64 \
             EASYDICT_RELEASE_PACKAGING=YES \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Run SwiftLint
+        run: |
+          SWIFTLINT_CMD="$RUNNER_TEMP/EasydictBuild/SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint"
+          test -x "$SWIFTLINT_CMD"
+          "$SWIFTLINT_CMD" lint --strict

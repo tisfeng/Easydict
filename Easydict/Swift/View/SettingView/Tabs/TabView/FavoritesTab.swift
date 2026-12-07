@@ -66,12 +66,12 @@ struct FavoritesTab: View {
             if currentRecords.isEmpty {
                 // Empty state
                 VStack(spacing: 12) {
-                    Image(systemName: emptyStateImageName)
+                    Image(systemSymbol: emptyStateSymbol)
                         .font(.system(size: 48))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                     Text(emptyStateTitleKey)
                         .font(.headline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -143,8 +143,8 @@ struct FavoritesTab: View {
         selectedSection == .favorites ? "favorites.empty" : "history.empty"
     }
 
-    private var emptyStateImageName: String {
-        selectedSection == .favorites ? "star.slash" : "clock.badge.xmark"
+    private var emptyStateSymbol: SFSymbol {
+        selectedSection == .favorites ? .starSlash : .clockBadgeXmark
     }
 
     /// Removes a record from the currently selected section.
@@ -282,7 +282,7 @@ struct QueryRecordRow: View {
                 }
                 Text(Self.timestampFormatter.string(from: record.timestamp))
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
             }
             Spacer()
             HStack(spacing: 12) {

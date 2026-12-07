@@ -8,13 +8,6 @@
       "skillPath": "skills/code-maintenance/SKILL.md",
       "computedHash": "e3f2850e8c0ce9810095aaa491540a256db44f30afc40126d5157ef2a4a33e17"
     },
-    "fireworks-tech-graph": {
-      "source": "yizhiyanhua-ai/fireworks-tech-graph",
-      "ref": "main",
-      "sourceType": "github",
-      "skillPath": "skills/fireworks-tech-graph/SKILL.md",
-      "computedHash": "6573dac419b7259fa80a60c44de7535593f1a5186c2160a6a205ed1daa1f878e"
-    },
     "git-commit": {
       "source": "tisfeng/skills",
       "ref": "v0.12.0",
