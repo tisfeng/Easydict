@@ -29,6 +29,20 @@ struct AppleDictionaryTests {
         #expect(html?.contains("Dictionary definition") == true)
     }
 
+    @Test("Leaves the active dictionary list to DictionaryServices")
+    func leavesActiveDictionaryListToDictionaryServices() throws {
+        typealias GetActiveDictionaries = @convention(c) () -> Unmanaged<CFArray>?
+        // RTLD_DEFAULT, which Swift does not import: search the images the app has loaded.
+        let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "DCSGetActiveDictionaries"))
+        let getActiveDictionaries = unsafeBitCast(symbol, to: GetActiveDictionaries.self)
+
+        let dictionaries = TTTDictionary.activeDictionaries()
+        // DictionaryServices returns the same array on every call and writes it to its cache, so reading it again
+        // crashes if the wrapper released it.
+        let activeList = try #require(getActiveDictionaries()?.takeUnretainedValue())
+        #expect((activeList as NSArray).count == dictionaries.count)
+    }
+
     @Test("Embeds local dictionary audio", arguments: [false, true])
     func embedsLocalDictionaryAudio(absolute: Bool) throws {
         try withDictionaryFixture { _, contents, resources in
