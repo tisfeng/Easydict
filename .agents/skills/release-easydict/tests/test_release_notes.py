@@ -133,6 +133,35 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             self.assertEqual(res_zh.returncode, 0, res_zh.stderr)
             self.assertIn("更新内容", res_zh.stdout)
 
+            # Optional trailing shared block is appended to both EN and ZH Sparkle HTML and preserves parity checks
+            bilingual_shared_md = (
+                bilingual_md
+                + "\n<!-- release-notes:shared:start -->\n"
+                + '<img width="406" height="573" alt="image" src="https://github.com/user-attachments/assets/example" />\n'
+                + "<!-- release-notes:shared:end -->\n"
+            )
+            shared_parsed = notes_sync.parse_notes_sections(bilingual_shared_md, require_bilingual=True)
+            self.assertIn("https://github.com/user-attachments/assets/example", shared_parsed["shared"])
+            shared_descs = notes_sync.render_appcast_descriptions(bilingual_shared_md, require_bilingual=True)
+            self.assertEqual([lang for lang, _ in shared_descs], ["en", "zh-Hans", "zh-Hant"])
+            for _, html_part in shared_descs:
+                self.assertIn('<img width="406" height="573" alt="image" src="https://github.com/user-attachments/assets/example"', html_part)
+            shared_entries = notes_sync.parse_release_notes_entries(bilingual_shared_md, "tisfeng/Easydict")
+            self.assertEqual([e["pr_number"] for e in shared_entries["entries"]], [1285])
+
+            for bad_shared, pat in (
+                (bilingual_md + "\n<!-- release-notes:shared:start -->\n   \n<!-- release-notes:shared:end -->\n", "shared section must not be empty"),
+                (bilingual_md + "\n<!-- release-notes:shared:start -->\n<img src=\"x\" />\n", "order"),
+                (
+                    "<!-- release-notes:en:start -->\n# EN\n<!-- release-notes:en:end -->\n"
+                    "<!-- release-notes:shared:start -->\n<img>\n<!-- release-notes:shared:end -->\n"
+                    "<!-- release-notes:zh:start -->\n# ZH\n<!-- release-notes:zh:end -->\n",
+                    "order",
+                ),
+            ):
+                with self.assertRaisesRegex(notes_sync.ReleaseNotesError, pat):
+                    notes_sync.parse_notes_sections(bad_shared)
+
     def test_worktree_notes_snapshot_and_drift_detection(self) -> None:
         version, orig = "7.8.9", "## What's Changed\n\n* Test release\n"
         with tempfile.TemporaryDirectory() as d:

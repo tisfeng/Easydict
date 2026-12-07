@@ -51,12 +51,20 @@ EN_START_MARKER = "<!-- release-notes:en:start -->"
 EN_END_MARKER = "<!-- release-notes:en:end -->"
 ZH_START_MARKER = "<!-- release-notes:zh:start -->"
 ZH_END_MARKER = "<!-- release-notes:zh:end -->"
+SHARED_START_MARKER = "<!-- release-notes:shared:start -->"
+SHARED_END_MARKER = "<!-- release-notes:shared:end -->"
 EXPECTED_BILINGUAL_MARKERS = (
     EN_START_MARKER,
     EN_END_MARKER,
     ZH_START_MARKER,
     ZH_END_MARKER,
 )
+EXPECTED_BILINGUAL_WITH_SHARED_MARKERS = (
+    *EXPECTED_BILINGUAL_MARKERS,
+    SHARED_START_MARKER,
+    SHARED_END_MARKER,
+)
+ALL_VALID_MARKERS = frozenset(EXPECTED_BILINGUAL_WITH_SHARED_MARKERS)
 RELEASE_NOTES_MARKER_RE = re.compile(r"<!--\s*release-notes:[^>]*-->")
 HORIZONTAL_RULE_RE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})$")
 SPARKLE_BILINGUAL_LOCALES = ("en", "zh-Hans", "zh-Hant")
@@ -194,21 +202,33 @@ def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[
         if not matches:
             continue
         stripped = line.strip()
-        if len(matches) != 1 or stripped not in EXPECTED_BILINGUAL_MARKERS:
+        if len(matches) != 1 or stripped not in ALL_VALID_MARKERS:
             raise ReleaseNotesError(f"invalid release-notes marker on line {idx + 1}: {stripped}")
         found_markers.append((idx, stripped))
 
-    if [m for _, m in found_markers] != list(EXPECTED_BILINGUAL_MARKERS):
+    marker_names = [m for _, m in found_markers]
+    if marker_names not in (
+        list(EXPECTED_BILINGUAL_MARKERS),
+        list(EXPECTED_BILINGUAL_WITH_SHARED_MARKERS),
+    ):
         raise ReleaseNotesError(
             "release-notes markers must appear exactly once in order: en:start, en:end, zh:start, zh:end"
+            " (with optional trailing shared:start, shared:end)"
         )
 
-    en_start, en_end, zh_start, zh_end = (idx for idx, _ in found_markers)
-    outside_indices = (
-        list(range(0, en_start))
-        + list(range(en_end + 1, zh_start))
-        + list(range(zh_end + 1, len(lines)))
-    )
+    en_start, en_end, zh_start, zh_end = (idx for idx, _ in found_markers[:4])
+    outside_indices = list(range(0, en_start)) + list(range(en_end + 1, zh_start))
+    shared_body = ""
+    if len(found_markers) == 6:
+        shared_start, shared_end = found_markers[4][0], found_markers[5][0]
+        outside_indices.extend(range(zh_end + 1, shared_start))
+        outside_indices.extend(range(shared_end + 1, len(lines)))
+        shared_body = "\n".join(lines[shared_start + 1 : shared_end]).strip()
+        if not shared_body:
+            raise ReleaseNotesError("bilingual release notes shared section must not be empty")
+    else:
+        outside_indices.extend(range(zh_end + 1, len(lines)))
+
     for idx in outside_indices:
         stripped = lines[idx].strip()
         if stripped and not HORIZONTAL_RULE_RE.fullmatch(stripped):
@@ -220,7 +240,11 @@ def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[
     zh_body = "\n".join(lines[zh_start + 1 : zh_end]).strip()
     if not en_body or not zh_body:
         raise ReleaseNotesError("bilingual release notes en and zh sections must not be empty")
-    return {"mode": "bilingual", "en": en_body, "zh": zh_body}
+    return {"mode": "bilingual", "en": en_body, "zh": zh_body, "shared": shared_body}
+
+
+def _compose_locale_markdown(section_body: str, shared_body: str) -> str:
+    return f"{section_body}\n\n{shared_body}" if shared_body else section_body
 
 
 def render_appcast_descriptions(
@@ -230,8 +254,9 @@ def render_appcast_descriptions(
     parsed = parse_notes_sections(text, require_bilingual=require_bilingual)
     if parsed["mode"] == "legacy":
         return [(None, render_markdown(parsed["sections"][None]))]
-    en_html = render_markdown(parsed["en"])
-    zh_html = render_markdown(parsed["zh"])
+    shared = parsed["shared"]
+    en_html = render_markdown(_compose_locale_markdown(parsed["en"], shared))
+    zh_html = render_markdown(_compose_locale_markdown(parsed["zh"], shared))
     return [("en", en_html), ("zh-Hans", zh_html), ("zh-Hant", zh_html)]
 
 
@@ -320,9 +345,9 @@ def notes_cli(argv: list[str] | None = None) -> int:
             if a.lang is not None:
                 if parsed["mode"] != "bilingual":
                     raise ReleaseNotesError(f"--lang {a.lang} requires bilingual release notes")
-                out = render_markdown(parsed[a.lang])
+                out = render_markdown(_compose_locale_markdown(parsed[a.lang], parsed["shared"]))
             elif parsed["mode"] == "bilingual":
-                out = render_markdown(parsed["en"])
+                out = render_markdown(_compose_locale_markdown(parsed["en"], parsed["shared"]))
             else:
                 out = render_markdown(notes_text)
             if a.output is None:
@@ -500,11 +525,15 @@ def parse_release_notes_entries(body: str, repository: str) -> dict[str, Any]:
         raise ReleaseContentError(
             f"bilingual commit references do not match between en and zh sections (missing_in_zh={missing_in_zh}, extra_in_zh={extra_in_zh})"
         )
+    shared_prs: set[int] = set()
+    shared_commits: set[str] = set()
+    if parsed_sections["shared"]:
+        shared_prs, shared_commits = _collect_section_references(parsed_sections["shared"], repository)
     return {
         "entries": en_parsed["entries"],
         "direct_commits": en_parsed["direct_commits"],
-        "all_pr_numbers": sorted(en_prs | zh_prs),
-        "all_commit_shas": sorted(en_commits | zh_commits),
+        "all_pr_numbers": sorted(en_prs | zh_prs | shared_prs),
+        "all_commit_shas": sorted(en_commits | zh_commits | shared_commits),
     }
 
 
