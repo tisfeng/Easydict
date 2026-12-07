@@ -23,12 +23,13 @@
 ## 静态预检（`agent-preflight.py`）
 
 ```bash
-.agents/scripts/agent-preflight.py                  # 检查未提交变更与 SwiftLint
-.agents/scripts/agent-preflight.py --base <ref>     # 包含 <ref>..HEAD 已提交范围
-.agents/scripts/agent-preflight.py --skip-swiftlint # 仅跑无编译静态检查
+.agents/scripts/agent-preflight.py                      # 检查未提交变更、相关 Skill 测试与 SwiftLint
+.agents/scripts/agent-preflight.py --base <ref>         # 包含 <ref>..HEAD 已提交范围
+.agents/scripts/agent-preflight.py --skip-swiftlint     # 跳过 SwiftLint
+.agents/scripts/agent-preflight.py --skip-skill-tests   # 跳过自动触发的项目专属 Skill 测试
 ```
 
-统一检查空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与新增 key 命名、新增源码文件命名与作者头、Markdown 相对链接/锚点以及 `swiftlint lint --strict`。
+统一检查空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与新增 key 命名、新增源码文件命名与作者头、Markdown 相对链接/锚点、受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict`）以及 `swiftlint lint --strict`。
 
 ## Debug 实例管理（`agent-debug-app.py`）
 

@@ -57,8 +57,8 @@ struct ClaudeCodeCLIRunnerTests {
             + #""duration_ms":100,"num_turns":1,"total_cost_usd":0,"usage":{},"modelUsage":{}}"#
         let notLoggedInResult = #"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login","#
             + #""duration_ms":91,"total_cost_usd":0,"usage":{},"modelUsage":{}}"#
-        let authFailedAssistant = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Not logged in · Please run /login"}]},"#
-            + #""error":"authentication_failed"}"#
+        let authFailedAssistant = #"{"type":"assistant","message":{"content":"#
+            + #"[{"type":"text","text":"Not logged in · Please run /login"}]},"error":"authentication_failed"}"#
         let genericErrorResult = #"{"type":"result","subtype":"success","is_error":true,"result":"Something failed upstream","#
             + #""duration_ms":91,"total_cost_usd":0,"usage":{},"modelUsage":{}}"#
 

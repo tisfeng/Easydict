@@ -22,7 +22,7 @@
 .agents/scripts/agent-preflight.py          # 包含已提交范围时传 --base <ref>
 ```
 
-`agent-preflight.py` 统一执行空白/冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 链接/锚点以及 SwiftLint 检查；交付时写明哪些检查通过、失败、跳过或受阻。
+`agent-preflight.py` 统一执行空白/冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 链接/锚点、受影响项目专属 Skill 测试以及 SwiftLint 检查；交付时写明哪些检查通过、失败、跳过或受阻。
 
 ## 翻译服务验证
 

@@ -37,10 +37,13 @@ def git_output(repo_root: Path, *args: str, check: bool = True) -> subprocess.Co
     )
 
 
-def collect_paths(repo_root: Path, base_ref: str | None) -> tuple[list[Path], list[Path]]:
-    """Return (changed_or_added_paths, newly_added_paths) relative to repo_root."""
+def collect_paths(
+    repo_root: Path, base_ref: str | None
+) -> tuple[list[Path], list[Path], set[Path]]:
+    """Return (changed_or_added_paths, newly_added_paths, all_touched_paths) relative to repo_root."""
     changed: set[Path] = set()
     added: set[Path] = set()
+    touched: set[Path] = set()
 
     status_res = git_output(repo_root, "status", "--porcelain=v1", "-z", "-uall")
     tokens = status_res.stdout.split("\0")
@@ -55,8 +58,10 @@ def collect_paths(repo_root: Path, base_ref: str | None) -> tuple[list[Path], li
         if xy[0] in {"R", "C"} or xy[1] in {"R", "C"}:
             # porcelain -z places the original path in the next token for renames/copies.
             if i < len(tokens):
+                touched.add(Path(tokens[i]))
                 i += 1
         path = Path(rel)
+        touched.add(path)
         if "D" not in xy:
             changed.add(path)
         if xy == "??" or xy[0] == "A":
@@ -73,26 +78,30 @@ def collect_paths(repo_root: Path, base_ref: str | None) -> tuple[list[Path], li
                 continue
             if code.startswith(("R", "C")):
                 if j + 1 < len(diff_tokens):
+                    touched.add(Path(diff_tokens[j]))
                     rel = diff_tokens[j + 1]
                     j += 2
                 else:
                     break
-                changed.add(Path(rel))
+                path = Path(rel)
+                touched.add(path)
+                changed.add(path)
             else:
                 if j < len(diff_tokens):
                     rel = diff_tokens[j]
                     j += 1
                 else:
                     break
+                path = Path(rel)
+                touched.add(path)
                 if not code.startswith("D"):
-                    path = Path(rel)
                     changed.add(path)
                     if code.startswith("A"):
                         added.add(path)
 
     existing_changed = sorted(p for p in changed if (repo_root / p).is_file())
     existing_added = sorted(p for p in added if (repo_root / p).is_file())
-    return existing_changed, existing_added
+    return existing_changed, existing_added, touched
 
 
 def check_whitespace_and_conflicts(repo_root: Path, base_ref: str | None) -> tuple[str, list[str]]:
@@ -403,16 +412,81 @@ def check_swiftlint(repo_root: Path, skip_swiftlint: bool) -> tuple[str, list[st
     return "PASS", []
 
 
+def check_project_skill_tests(
+    repo_root: Path, touched_paths: set[Path], skip_skill_tests: bool
+) -> tuple[str, list[str]]:
+    if skip_skill_tests:
+        return "SKIP", []
+
+    touch_inbox = any(p.parts[:3] == (".agents", "skills", "maintainer-inbox") for p in touched_paths)
+    touch_release = any(p.parts[:3] == (".agents", "skills", "release-easydict") for p in touched_paths)
+    if not touch_inbox and not touch_release:
+        return "SKIP", []
+
+    errors: list[str] = []
+    notes: list[str] = []
+    ran_any = False
+
+    if touch_inbox:
+        ran_any = True
+        res = subprocess.run(
+            [sys.executable, "-B", "-m", "unittest", "discover", "-s", ".agents/skills/maintainer-inbox/tests"],
+            cwd=repo_root,
+            text=True,
+            capture_output=True,
+        )
+        if res.returncode != 0:
+            errors.append(f"maintainer-inbox tests failed:\n{(res.stdout + res.stderr).strip()}")
+
+    if touch_release:
+        probe = subprocess.run(
+            [sys.executable, "-c", "import markdown; assert markdown.__version__ == '3.8.1'"],
+            capture_output=True,
+            check=False,
+        )
+        cmd: list[str] | None = None
+        if probe.returncode == 0:
+            cmd = [sys.executable, "-B", ".agents/skills/release-easydict/tests/run_fast.py"]
+        elif uv_bin := shutil.which("uv"):
+            cmd = [
+                uv_bin,
+                "run",
+                "--with",
+                "Markdown==3.8.1",
+                "python3",
+                "-B",
+                ".agents/skills/release-easydict/tests/run_fast.py",
+            ]
+
+        if cmd is None:
+            notes.append(
+                "release-easydict tests skipped: Markdown==3.8.1 and uv not found "
+                "(install .agents/skills/release-easydict/scripts/requirements.txt)"
+            )
+        else:
+            ran_any = True
+            res = subprocess.run(cmd, cwd=repo_root, text=True, capture_output=True)
+            if res.returncode != 0:
+                errors.append(f"release-easydict tests failed:\n{(res.stdout + res.stderr).strip()}")
+
+    if errors:
+        return "FAIL", errors + notes
+    if not ran_any and notes:
+        return "SKIP", notes
+    return "PASS", notes
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run deterministic preflight checks for Easydict.")
     parser.add_argument("--base", help="Base Git ref to include committed changes (<base>..HEAD).")
     parser.add_argument("--skip-swiftlint", action="store_true", help="Skip SwiftLint strict check.")
+    parser.add_argument("--skip-skill-tests", action="store_true", help="Skip project skill test suites.")
     args = parser.parse_args(argv)
 
     script_dir = Path(__file__).resolve().parent
     repo_root = script_dir.parents[1].resolve()
 
-    changed_paths, added_paths = collect_paths(repo_root, args.base)
+    changed_paths, added_paths, touched_paths = collect_paths(repo_root, args.base)
     results = [
         ("whitespace_conflicts", *check_whitespace_and_conflicts(repo_root, args.base)),
         ("shell_syntax", *check_shell_syntax(repo_root, changed_paths)),
@@ -420,6 +494,7 @@ def main(argv: list[str] | None = None) -> int:
         ("json_xcstrings", *check_json_and_xcstrings(repo_root, changed_paths, args.base)),
         ("added_source_files", *check_added_source_files(repo_root, added_paths)),
         ("markdown_links", *check_markdown_links(repo_root, changed_paths)),
+        ("skill_tests", *check_project_skill_tests(repo_root, touched_paths, args.skip_skill_tests)),
         ("swiftlint", *check_swiftlint(repo_root, args.skip_swiftlint)),
     ]
 
