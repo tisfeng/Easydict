@@ -18,7 +18,7 @@
 .agents/scripts/agent-xcodebuild.sh prune
 ```
 
-脚本固定使用 `Easydict.xcworkspace`、`Easydict` scheme 和 Debug 配置，其他 Xcode 参数跟在动作后。需要锁定依赖时加 `-onlyUsePackageVersionsFromResolvedFile`。每个 DerivedData 目录使用自己的 `.easydict-build.lock` 避免并发争用；接入 `xcbeautify` 等管道时先设置 `set -o pipefail`。
+脚本固定使用 `Easydict.xcworkspace`、`Easydict` scheme 和 Debug 配置，其他 Xcode 参数跟在动作后。需要锁定依赖时加 `-onlyUsePackageVersionsFromResolvedFile`。每个 DerivedData 目录使用自己的 `.easydict-build.lock` 避免并发争用；接入 `xcbeautify` 等管道时先设置 `set -o pipefail`。在构建动作（`build`、`build-for-testing`、`test`）下，脚本会汇总 `Project warnings` 并在存在项目自身编译器或 SwiftLint 警告时返回非零退出码；第三方依赖或工具链提示另记为 `Other warnings`。
 
 ## 静态预检（`agent-preflight.py`）
 
@@ -52,6 +52,7 @@
 | `EASYDICT_AGENT_DISABLE_CAS` | 构建启用共享 CAS、Swift/Clang 前缀映射并关闭 CLI 索引 | 设为 `1` 可使用真实源码路径调试，或在沙盒无法使用 CAS 时回退 |
 | `EASYDICT_AGENT_PRUNE_DAYS` | 使用默认 DerivedData 路径时，自动清理孤儿 worktree 与闲置超过 `3` 天的空闲目录 | 需要调整保留天数时设置；设为 `0` 关闭清理 |
 | `EASYDICT_AGENT_DISABLE_PRUNE` | 自动清理开启（会尝试保留一份匹配的 `SourcePackages` 种子） | 设为 `1` 可跳过清理 |
+| `EASYDICT_AGENT_ALLOW_WARNINGS` | 存在项目自身编译器或 SwiftLint 警告时构建失败 | 仅临时排障时设为 `1`；交付门禁禁止使用 |
 
 - 首次构建时由 [prewarm-source-packages.py](prewarm-source-packages.py) 按 `Package.resolved` 复用本机匹配的 `SourcePackages` 种子，无可用种子时回退 Xcode 解析。
 - `COMPILATION_CACHE_LIMIT_SIZE` 优先级高于 `COMPILATION_CACHE_LIMIT_PERCENT`；使用第三方缓存清理工具时建议排除 `~/Library/Caches/Easydict/CompilationCache.noindex`。

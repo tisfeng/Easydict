@@ -4,21 +4,32 @@
 
 ## 选择验证
 
-先用命令验证改动，通过后再从正常入口验收受影响的界面。
+### 必跑交付门禁
 
-| 变更 | 先运行 | 何时验证 UI |
+每次有改动的任务完成前（含仅修改文档、脚本或配置），以及 rebase/merge 合入导致最终代码树变化后，交付前必须基于**最终代码树**通过以下门禁，不因“只改了文档”或“此前分支已验证”跳过：
+
+1. **Xcode 编译与零项目警告**：至少运行一次实际的 `.agents/scripts/agent-xcodebuild.sh build-for-testing`（已覆盖同一次最终代码的 `test` 可等价替代；`build-for-testing` 同时编译 `Easydict` 应用与 `EasydictTests` 测试 target，之后可配合 `test-without-building` 复用产物）。
+   - 无本机签名配置的工作树按 [Agent Xcode 脚本说明](../../.agents/scripts/README.md) 传入 `CODE_SIGNING_ALLOWED=NO`。
+   - 必须退出码为 `0` 且 `Project warnings: 0`（涵盖项目源码编译器警告、应用/测试 target 警告及内嵌 SwiftLint 警告；禁止传 `EASYDICT_RELEASE_PACKAGING=YES` 或 `EASYDICT_AGENT_ALLOW_WARNINGS=1` 绕过检查）。第三方依赖或系统工具链提示（`Other warnings`）仍保留在日志中记录，如发现新增或可归属我方配置的问题一并处理。
+2. **严格静态预检**：紧接着运行 `.agents/scripts/agent-preflight.py`（包含已提交范围时传 `--base <ref>`），确认 `swiftlint`（`lint --strict`）实际执行并通过；`swiftlint` 显示 `SKIP` 时不得视作通过。
+
+### 风险匹配附加验证
+
+在满足上述必跑交付门禁的基础上，按变更类型先运行以下附加验证，通过后再从正常入口验收受影响的界面：
+
+| 变更 | 附加运行 | 何时验证 UI |
 | --- | --- | --- |
 | 文档、构建图外脚本 | 检查链接、锚点和语法。脚本路径、参数或行为有变时，实际运行受影响的入口 | 影响应用界面时 |
-| 业务逻辑、缺陷修复 | 运行覆盖该行为的定向测试；无覆盖测试时构建受影响的配置 | 用户看到的结果或操作反馈有变时 |
+| 业务逻辑、缺陷修复 | 运行覆盖该行为的定向测试 | 用户看到的结果或操作反馈有变时 |
 | 新增或修改翻译服务 | 新增服务运行专属真实服务测试；修改服务请求、鉴权或解析逻辑时运行对应真实服务用例并断言实际译文/识图结果 | 调用通过后，在查询窗口验证同一服务 |
-| 界面或交互 | 有相关逻辑测试时先运行，否则构建受影响的配置 | 用本次构建逐项验证改动的交互 |
-| 工程、依赖、资源 | 构建受影响的配置。涉及测试 target 时运行相关测试 | 影响展示或操作时 |
+| 界面或交互 | 有相关逻辑测试时先运行 | 用本次构建逐项验证改动的交互 |
+| 工程、依赖、资源 | 运行受影响的测试 target 相关用例 | 影响展示或操作时 |
 
-本地 Debug 使用以下入口。测试流程包含对当前源码和受影响配置的构建时，可同时覆盖编译检查；Release、Archive、签名等未覆盖项另行验证。测试产物复用、签名和缓存排障见 [Agent Xcode 脚本说明](../../.agents/scripts/README.md)。
+本地 Debug 使用以下入口；Release、Archive、签名等未覆盖项另行验证。测试产物复用、签名和缓存排障见 [Agent Xcode 脚本说明](../../.agents/scripts/README.md)。
 
 ```bash
-.agents/scripts/agent-xcodebuild.sh build
-.agents/scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/UtilityFunctionsTests
+.agents/scripts/agent-xcodebuild.sh build-for-testing CODE_SIGNING_ALLOWED=NO
+.agents/scripts/agent-xcodebuild.sh test-without-building -only-testing:EasydictTests/UtilityFunctionsTests
 .agents/scripts/agent-preflight.py          # 包含已提交范围时传 --base <ref>
 ```
 

@@ -17,8 +17,10 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 1. **执行前**：首次写入前读取任务路由要求的专题规则；涉及多步骤、跨模块、高风险、架构决策、
    复杂排障或用户明确要求的任务时，读取 `docs/exec-plans/README.md` 与 `docs/histories/README.md`
    并按其规则判断 plan 和 history。
-2. **实现与验证**：完成范围内的修改并运行风险匹配的验证；失败时修复并重新验证。涉及用户可见界面
-   或交互时，按[界面验证与截图](docs/agents/build-and-test.md#界面验证与截图)实测并提供截图。
+2. **实现与验证**：完成范围内的修改并按[构建与测试](docs/agents/build-and-test.md#测试与验证原则)执行验证
+   （每次有改动的任务完成前及 rebase/merge 后须通过 `xcodebuild` 零项目警告构建与静态预检）；
+   失败时修复并重新验证。涉及用户可见界面或交互时，按[界面验证与截图](docs/agents/build-and-test.md#界面验证与截图)
+   实测并提供截图。
 3. **Review**：生产代码、复杂逻辑、跨模块或高风险变更在验证通过后使用
    [`review`](.agents/skills/review/SKILL.md) 技能审查；修复有效 finding 后重新验证和审查。
    纯文档及简单低风险变更除外。

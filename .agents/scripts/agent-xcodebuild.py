@@ -35,8 +35,47 @@ CAS_PERCENT_RE = re.compile(r"^(0|[1-9][0-9]*)$")
 CAS_SUFFIX_MULTIPLIERS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
 INT64_MAX = (1 << 63) - 1
 CACHE_METRIC_RE = re.compile(rb"^note: (\d+ hits? / \d+ cacheable tasks?(?: \(\d+%\))?)")
+DIAGNOSTIC_WARNING_RE = re.compile(r"^(.+?):\d+(?::\d+)?:\s*warning:\s")
+PROJECT_TARGET_MARKERS = ("(in target 'Easydict'", "(in target 'EasydictTests'")
+PROJECT_REL_PREFIXES = ("Easydict/", "EasydictTests/", "BuildTools/")
+SWIFTLINT_MISSING_MARKER = "warning: `swiftlint` command not found"
 DEFAULT_CAS_LIMIT = "16G"
 DEFAULT_PRUNE_DAYS = "3"
+
+
+def is_project_warning(line: str, worktree_prefixes: tuple[str, ...]) -> bool:
+    """Return whether a diagnostic line belongs to Easydict sources or targets."""
+    if SWIFTLINT_MISSING_MARKER in line:
+        return True
+    if "warning:" not in line:
+        return False
+    if any(marker in line for marker in PROJECT_TARGET_MARKERS):
+        return True
+    match = DIAGNOSTIC_WARNING_RE.match(line)
+    if not match:
+        return False
+    path = match.group(1).strip()
+    return path.startswith(worktree_prefixes) or path.startswith(PROJECT_REL_PREFIXES)
+
+
+def record_warning(
+    line: str,
+    worktree_prefixes: tuple[str, ...],
+    project_warnings: list[str],
+    seen_project: set[str],
+    other_warnings: list[str],
+    seen_other: set[str],
+) -> None:
+    """Classify and deduplicate a single xcodebuild output line by warning ownership."""
+    if "warning:" not in line:
+        return
+    if is_project_warning(line, worktree_prefixes):
+        if line not in seen_project:
+            seen_project.add(line)
+            project_warnings.append(line)
+    elif line not in seen_other:
+        seen_other.add(line)
+        other_warnings.append(line)
 
 
 def _load_packages_module(script_dir: Path):
@@ -104,7 +143,9 @@ def main(argv: list[str] | None = None) -> int:
     rest = args[1:]
 
     script_dir = Path(__file__).resolve().parent
-    worktree = script_dir.parents[1].resolve()
+    worktree_raw = Path(os.path.abspath(str(script_dir.parents[1])))
+    worktree = worktree_raw.resolve()
+    worktree_prefixes = tuple(dict.fromkeys([f"{worktree}/", f"{worktree_raw}/", "/^wt/"]))
     os.chdir(worktree)
 
     packages = _load_packages_module(script_dir)
@@ -257,6 +298,10 @@ def main(argv: list[str] | None = None) -> int:
                     cache_summary = str(cache_path)
             cmd = ["xcodebuild", action, *options, *rest]
             metrics = None
+            project_warnings: list[str] = []
+            seen_project: set[str] = set()
+            other_warnings: list[str] = []
+            seen_other: set[str] = set()
             with subprocess.Popen(
                 cmd,
                 cwd=worktree,
@@ -270,13 +315,41 @@ def main(argv: list[str] | None = None) -> int:
                     match = CACHE_METRIC_RE.match(line)
                     if match:
                         metrics = match[1].decode("ascii")
+                    if builds_products:
+                        decoded = line.decode("utf-8", errors="replace").rstrip("\r\n")
+                        record_warning(
+                            decoded,
+                            worktree_prefixes,
+                            project_warnings,
+                            seen_project,
+                            other_warnings,
+                            seen_other,
+                        )
                 status = process.wait()
 
             elapsed = int(time.monotonic() - started)
             print(f"Compilation cache: {metrics or 'no metrics reported'}", file=sys.stderr)
+            if builds_products:
+                print(f"Project warnings: {len(project_warnings)}", file=sys.stderr)
+                for warning in project_warnings:
+                    print(f"  {warning}", file=sys.stderr)
+                if other_warnings:
+                    print(f"Other warnings (toolchain/third-party): {len(other_warnings)}", file=sys.stderr)
             print(f"DerivedData: {derived_data}", file=sys.stderr)
             print(f"CAS: {cache_summary}", file=sys.stderr)
             print(f"xcodebuild {action}: {elapsed}s (total {elapsed}s), exit {status}", file=sys.stderr)
+            if (
+                builds_products
+                and status == 0
+                and project_warnings
+                and os.environ.get("EASYDICT_AGENT_ALLOW_WARNINGS") != "1"
+            ):
+                print(
+                    f"Failing build due to {len(project_warnings)} project warning(s). "
+                    "Set EASYDICT_AGENT_ALLOW_WARNINGS=1 to allow warnings.",
+                    file=sys.stderr,
+                )
+                return 1
             return status if status >= 0 else 128 - status
     except BlockingIOError:
         print(
