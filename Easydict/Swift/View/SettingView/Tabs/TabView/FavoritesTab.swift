@@ -55,7 +55,7 @@ struct FavoritesTab: View {
                         }
                         .disabled(history.isEmpty)
                     } label: {
-                        Label("common.export", systemImage: "square.and.arrow.up")
+                        Label("common.export", systemSymbol: .squareAndArrowUp)
                             .labelStyle(.iconOnly)
                     }
                     .frame(maxWidth: 60)
@@ -85,7 +85,7 @@ struct FavoritesTab: View {
                             Button(role: .destructive) {
                                 removeRecord(record)
                             } label: {
-                                Label("common.delete", systemImage: "trash")
+                                Label("common.delete", systemSymbol: .trash)
                             }
                         }
                     }
@@ -289,14 +289,14 @@ struct QueryRecordRow: View {
                 Button {
                     performQuery()
                 } label: {
-                    Label("common.query", systemImage: "magnifyingglass")
+                    Label("common.query", systemSymbol: .magnifyingglass)
                         .labelStyle(.titleAndIcon)
                 }
 
                 Button(role: .destructive) {
                     onDelete()
                 } label: {
-                    Label("common.delete", systemImage: "trash")
+                    Label("common.delete", systemSymbol: .trash)
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)

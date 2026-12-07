@@ -69,16 +69,37 @@ def list_processes() -> list[tuple[int, int, str]]:
     return procs
 
 
-def find_debug_instances() -> list[dict]:
-    """Return running com.izual.Easydict-debug app instances (never touches release app)."""
-    procs = list_processes()
+TEST_HOST_ANCESTOR_RE = re.compile(r"(?:^|/)(?:xcodebuild|xctest|XCTRunner)(?:\s|$)", re.IGNORECASE)
+
+
+def _has_test_host_ancestor(pid: int, proc_map: dict[int, tuple[int, str]]) -> bool:
+    visited: set[int] = set()
+    cur = proc_map.get(pid, (0, ""))[0]
+    while cur > 1 and cur not in visited:
+        visited.add(cur)
+        parent = proc_map.get(cur)
+        if not parent:
+            break
+        ppid, pargs = parent
+        if TEST_HOST_ANCESTOR_RE.search(pargs):
+            return True
+        cur = ppid
+    return False
+
+
+def find_debug_processes(
+    procs: list[tuple[int, int, str]] | None = None
+) -> tuple[list[dict], list[dict]]:
+    """Return (ui_instances, test_hosts) for running Easydict-debug processes."""
+    if procs is None:
+        procs = list_processes()
     proc_map = {pid: (ppid, args) for pid, ppid, args in procs}
 
     # Passive debugger detection from running debugserver / lldb command lines.
-    attached_pids: set[int] = set()
     debugger_args = [args for _, _, args in procs if "debugserver" in args or "lldb" in args]
 
     instances: list[dict] = []
+    test_hosts: list[dict] = []
     for pid, ppid, args in procs:
         idx = args.find(DEBUG_EXEC_SUFFIX)
         if idx == -1:
@@ -87,28 +108,45 @@ def find_debug_instances() -> list[dict]:
         if end_idx < len(args) and not args[end_idx].isspace():
             continue
         exec_token = args[:end_idx].strip()
-        if ".xctest/" in exec_token or "PlugIns/" in exec_token:
+        if not exec_token.startswith("/") or any(
+            ch in exec_token for ch in ("\n", "\r", '"', "'", ";", "=", "|", "&", "`", "$")
+        ):
             continue
+        rest_args = args[end_idx:]
+        app_bundle = exec_token[: -len("/Contents/MacOS/Easydict-debug")]
+
+        is_test_host = (
+            ".xctest/" in exec_token
+            or "PlugIns/" in exec_token
+            or "XCTest" in rest_args
+            or _has_test_host_ancestor(pid, proc_map)
+        )
         pid_pat = re.compile(rf"(?:--attach=|-p\s+|\s){pid}(?:\s|$)")
-        if any(pid_pat.search(dbg) for dbg in debugger_args):
-            attached_pids.add(pid)
         parent_args = proc_map.get(ppid, (0, ""))[1]
         is_debugged = (
-            pid in attached_pids
+            any(pid_pat.search(dbg) for dbg in debugger_args)
             or "debugserver" in parent_args
             or "lldb" in parent_args
             or "Xcode" in parent_args
         )
-        app_bundle = exec_token[: -len("/Contents/MacOS/Easydict-debug")]
-        instances.append(
-            {
-                "pid": pid,
-                "ppid": ppid,
-                "executable": exec_token,
-                "app_path": app_bundle,
-                "debugger_attached": is_debugged,
-            }
-        )
+        record = {
+            "pid": pid,
+            "ppid": ppid,
+            "executable": exec_token,
+            "app_path": app_bundle,
+            "debugger_attached": is_debugged,
+            "is_test_host": is_test_host,
+        }
+        if is_test_host:
+            test_hosts.append(record)
+        else:
+            instances.append(record)
+    return instances, test_hosts
+
+
+def find_debug_instances(procs: list[tuple[int, int, str]] | None = None) -> list[dict]:
+    """Return running com.izual.Easydict-debug UI app instances (excludes test hosts & release app)."""
+    instances, _ = find_debug_processes(procs)
     return instances
 
 
@@ -173,8 +211,11 @@ end tell
     return workspaces
 
 
-def find_easydict_xcode_workspace() -> tuple[dict | None, str | None]:
-    workspaces = inspect_xcode_workspaces()
+def find_easydict_xcode_workspace(
+    workspaces: list[dict] | None = None, *, require_running: bool = False
+) -> tuple[dict | None, str | None]:
+    if workspaces is None:
+        workspaces = inspect_xcode_workspaces()
     easydict_ws = [
         ws
         for ws in workspaces
@@ -188,6 +229,8 @@ def find_easydict_xcode_workspace() -> tuple[dict | None, str | None]:
         return running[0], None
     if len(running) > 1:
         return None, "Multiple running Easydict Xcode workspace sessions; ownership ambiguous."
+    if require_running:
+        return None, "No running Easydict Xcode workspace session; ownership ambiguous."
     if len(easydict_ws) == 1:
         return easydict_ws[0], None
     return None, "Multiple open Easydict Xcode workspaces; ownership ambiguous."
@@ -249,7 +292,15 @@ def wait_for_pid_exit(pid: int, timeout: float = 10.0) -> bool:
     return False
 
 
-def terminate_debug_pid(pid: int) -> bool:
+def terminate_debug_pid(pid: int, *, try_graceful_appleevent: bool = False) -> bool:
+    if try_graceful_appleevent:
+        subprocess.run(
+            ["osascript", "-e", f'tell application id "{DEBUG_BUNDLE_ID}" to quit'],
+            capture_output=True,
+            check=False,
+        )
+        if wait_for_pid_exit(pid, timeout=3.0):
+            return True
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
@@ -260,7 +311,7 @@ def terminate_debug_pid(pid: int) -> bool:
 
 
 def cmd_status(repo_root: Path, script_dir: Path, as_json: bool) -> int:
-    instances = find_debug_instances()
+    instances, test_hosts = find_debug_processes()
     app_path = default_app_path(repo_root, script_dir)
     xcode_state, xcode_note = find_easydict_xcode_workspace()
     session_state = read_session_state(repo_root / STATE_RELATIVE_PATH)
@@ -269,6 +320,7 @@ def cmd_status(repo_root: Path, script_dir: Path, as_json: bool) -> int:
         "default_app_path": str(app_path),
         "default_app_exists": app_path.is_dir(),
         "running_instances": instances,
+        "running_test_hosts": test_hosts,
         "xcode": xcode_state,
         "xcode_note": xcode_note,
         "session_state": session_state,
@@ -277,11 +329,13 @@ def cmd_status(repo_root: Path, script_dir: Path, as_json: bool) -> int:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
         print(f"Default app: {app_path} (exists={app_path.is_dir()})")
-        print(f"Running {DEBUG_BUNDLE_ID} instances: {len(instances)}")
+        print(f"Running {DEBUG_BUNDLE_ID} instances: {len(instances)} (test hosts: {len(test_hosts)})")
         for inst in instances:
             print(
                 f"  PID={inst['pid']} attached={inst['debugger_attached']} path={inst['executable']}"
             )
+        for host in test_hosts:
+            print(f"  [test-host] PID={host['pid']} path={host['executable']}")
         if xcode_state:
             print(
                 f"Xcode Easydict workspace: {xcode_state['workspace_path']} "
@@ -309,7 +363,7 @@ def cmd_stop(repo_root: Path) -> int:
         if len(attached) > 1:
             print("Multiple debugger-attached Easydict-debug instances; ownership ambiguous.", file=sys.stderr)
             return 1
-        xcode_state, xcode_note = find_easydict_xcode_workspace()
+        xcode_state, xcode_note = find_easydict_xcode_workspace(require_running=True)
         if not xcode_state or not xcode_state.get("workspace_path"):
             reason = xcode_note or "Easydict Xcode workspace could not be confirmed."
             print(f"Debugger-attached instance found, but {reason}", file=sys.stderr)
@@ -331,8 +385,9 @@ def cmd_stop(repo_root: Path) -> int:
         write_session_state(state_path, state)
         print(f"Stopped Xcode debug session for {ws_path} (PID {attached[0]['pid']}).")
 
+    single_remaining = len(instances) == 1 and not attached
     for inst in standalone:
-        if not terminate_debug_pid(inst["pid"]):
+        if not terminate_debug_pid(inst["pid"], try_graceful_appleevent=single_remaining):
             print(f"Standalone PID {inst['pid']} did not exit cleanly.", file=sys.stderr)
             return 1
         if state.get("launched_pid") == inst["pid"]:
@@ -396,7 +451,17 @@ def cmd_launch(repo_root: Path, script_dir: Path, app_path_arg: str | None, allo
     return 0
 
 
-def cmd_cleanup(repo_root: Path, no_restore: bool) -> int:
+def _git_porcelain(repo_dir: Path) -> str | None:
+    res = subprocess.run(
+        ["git", "--no-optional-locks", "-C", str(repo_dir), "status", "--porcelain=v1"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    return res.stdout if res.returncode == 0 else None
+
+
+def cmd_cleanup(repo_root: Path, no_restore: bool, timeout_seconds: float) -> int:
     state_path = repo_root / STATE_RELATIVE_PATH
     state = read_session_state(state_path)
     launched_pid = state.get("launched_pid")
@@ -404,7 +469,7 @@ def cmd_cleanup(repo_root: Path, no_restore: bool) -> int:
     if launched_pid is not None:
         current = {inst["pid"]: inst for inst in find_debug_instances()}
         if launched_pid in current:
-            if not terminate_debug_pid(int(launched_pid)):
+            if not terminate_debug_pid(int(launched_pid), try_graceful_appleevent=(len(current) == 1)):
                 print(f"Failed to stop test instance PID {launched_pid}.", file=sys.stderr)
                 return 1
             print(f"Exited test instance PID {launched_pid}.")
@@ -434,6 +499,11 @@ def cmd_cleanup(repo_root: Path, no_restore: bool) -> int:
                 file=sys.stderr,
             )
             return 1
+
+        ws_repo_root = Path(ws_path).resolve().parent
+        is_cross_worktree = ws_repo_root != repo_root.resolve()
+        pre_status = _git_porcelain(ws_repo_root) if is_cross_worktree else None
+
         ok, detail = run_xcode_applescript(
             f'tell application "Xcode" to run (first workspace document whose path is {json.dumps(ws_path)})'
         )
@@ -441,13 +511,24 @@ def cmd_cleanup(repo_root: Path, no_restore: bool) -> int:
             print(f"Xcode restore status: start_failed ({detail})", file=sys.stderr)
             return 1
         attached_pid: int | None = None
-        deadline = time.monotonic() + 30.0
+        deadline = time.monotonic() + timeout_seconds
         while time.monotonic() < deadline:
             attached = [inst for inst in find_debug_instances() if inst["debugger_attached"]]
             if attached:
                 attached_pid = attached[0]["pid"]
                 break
             time.sleep(0.5)
+
+        if is_cross_worktree and pre_status is not None:
+            post_status = _git_porcelain(ws_repo_root)
+            if post_status != pre_status:
+                print(
+                    f"Cross-worktree note: original worktree status changed after Xcode run "
+                    f"(likely SwiftFormat build phase in {ws_repo_root})."
+                )
+            else:
+                print(f"Cross-worktree note: original worktree status unchanged ({ws_repo_root}).")
+
         if attached_pid is None:
             print("Xcode restore status: started_unconfirmed (did not observe attached Easydict-debug PID)", file=sys.stderr)
             return 1
@@ -472,6 +553,9 @@ def main(argv: list[str] | None = None) -> int:
 
     cleanup_p = subparsers.add_parser("cleanup", help="Exit launched instance and restore prior Xcode session if stopped.")
     cleanup_p.add_argument("--no-restore", action="store_true", help="Skip restoring previously stopped Xcode session.")
+    cleanup_p.add_argument(
+        "--timeout", type=float, default=90.0, help="Seconds to wait for Xcode re-attachment (default: 90)."
+    )
 
     args = parser.parse_args(argv)
     script_dir = Path(__file__).resolve().parent
@@ -484,7 +568,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "launch":
         return cmd_launch(repo_root, script_dir, args.app_path, args.allow_multiple)
     if args.command == "cleanup":
-        return cmd_cleanup(repo_root, args.no_restore)
+        return cmd_cleanup(repo_root, args.no_restore, args.timeout)
     return 2
 
 

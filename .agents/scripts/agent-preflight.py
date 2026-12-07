@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -14,12 +15,15 @@ import sys
 import unicodedata
 from urllib.parse import unquote
 
-NEW_KEY_RE = re.compile(r"^[a-z0-9_]+(\.[a-z0-9_]+)*$")
+_PLACEHOLDER = r"%(?:\d+\$)?(?:@|lld|ld|d|u|f|\.\d+f)"
+NEW_KEY_RE = re.compile(
+    rf"^[a-z0-9_]+(?:\.[a-z0-9_]+)*(?: +{_PLACEHOLDER}(?: *{_PLACEHOLDER})*)?$"
+)
 AGENT_AUTHOR_RE = re.compile(
     r"^//\s*Created by .*\b(Claude|Codex|ChatGPT|Copilot|Gemini|Antigravity|OpenAI|Anthropic|AI Agent)\b",
     re.IGNORECASE,
 )
-UPPER_CAMEL_RE = re.compile(r"^[A-Z]")
+UPPER_CAMEL_RE = re.compile(r"^[A-Z][A-Za-z0-9+]*$")
 CONFLICT_MARKER_RE = re.compile(r"^(<{7}(?: |$)|={7}$|>{7}(?: |$))")
 SOURCE_EXTENSIONS = {".swift", ".m", ".mm", ".h"}
 MD_LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)]+)\)")
@@ -366,12 +370,50 @@ def check_markdown_links(repo_root: Path, paths: list[Path]) -> tuple[str, list[
     return ("FAIL" if errors else "PASS"), errors
 
 
-def find_swiftlint_binary() -> Path | None:
+SWIFTLINT_REL_PATH = Path(
+    "SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint"
+)
+ASC_WORKFLOW_REL_PATH = Path(".agents/skills/release-easydict/scripts/asc-workflow.json")
+UV_OFFLINE_MARKERS = (
+    "No solution found",
+    "Failed to fetch",
+    "network is disabled",
+    "Could not connect",
+)
+
+
+def _current_worktree_derived_data(repo_root: Path) -> Path | None:
+    override = os.environ.get("EASYDICT_AGENT_DERIVED_DATA_PATH")
+    if override:
+        return Path(override)
+    prewarm_script = repo_root / ".agents/scripts/prewarm-source-packages.py"
+    if not prewarm_script.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("prewarm_source_packages", prewarm_script)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return (
+        Path.home()
+        / "Library/Developer/Xcode/DerivedData/Easydict-Agent"
+        / module.checkout_dir_name(repo_root)
+    )
+
+
+def find_swiftlint_binary(repo_root: Path) -> Path | None:
     env_bin = os.environ.get("SWIFTLINT_BIN")
     if env_bin:
         candidate = Path(env_bin)
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return candidate
+
+    current_dd = _current_worktree_derived_data(repo_root)
+    if current_dd is not None:
+        worktree_bin = current_dd / SWIFTLINT_REL_PATH
+        if worktree_bin.is_file() and os.access(worktree_bin, os.X_OK):
+            return worktree_bin
+
     which_bin = shutil.which("swiftlint")
     if which_bin:
         return Path(which_bin)
@@ -380,8 +422,8 @@ def find_swiftlint_binary() -> Path | None:
     if not derived.is_dir():
         return None
     patterns = (
-        "Easydict-Agent/*/SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint",
-        "Easydict*/SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint",
+        f"Easydict-Agent/*/{SWIFTLINT_REL_PATH.as_posix()}",
+        f"Easydict*/{SWIFTLINT_REL_PATH.as_posix()}",
     )
     candidates: list[Path] = []
     for pattern in patterns:
@@ -397,7 +439,7 @@ def find_swiftlint_binary() -> Path | None:
 def check_swiftlint(repo_root: Path, skip_swiftlint: bool) -> tuple[str, list[str]]:
     if skip_swiftlint:
         return "SKIP", []
-    binary = find_swiftlint_binary()
+    binary = find_swiftlint_binary(repo_root)
     if binary is None:
         return "SKIP", ["swiftlint binary not found in PATH or Easydict DerivedData"]
     res = subprocess.run(
@@ -439,15 +481,31 @@ def check_project_skill_tests(
             errors.append(f"maintainer-inbox tests failed:\n{(res.stdout + res.stderr).strip()}")
 
     if touch_release:
+        if ASC_WORKFLOW_REL_PATH in touched_paths and (repo_root / ASC_WORKFLOW_REL_PATH).is_file():
+            if asc_bin := shutil.which("asc"):
+                ran_any = True
+                asc_res = subprocess.run(
+                    [asc_bin, "workflow", "validate", "--file", ASC_WORKFLOW_REL_PATH.as_posix()],
+                    cwd=repo_root,
+                    text=True,
+                    capture_output=True,
+                )
+                if asc_res.returncode != 0:
+                    errors.append(f"asc workflow validate failed:\n{(asc_res.stdout + asc_res.stderr).strip()}")
+            else:
+                notes.append("asc workflow validate skipped: asc CLI not found in PATH")
+
         probe = subprocess.run(
             [sys.executable, "-c", "import markdown; assert markdown.__version__ == '3.8.1'"],
             capture_output=True,
             check=False,
         )
         cmd: list[str] | None = None
+        used_uv = False
         if probe.returncode == 0:
             cmd = [sys.executable, "-B", ".agents/skills/release-easydict/tests/run_fast.py"]
         elif uv_bin := shutil.which("uv"):
+            used_uv = True
             cmd = [
                 uv_bin,
                 "run",
@@ -464,10 +522,23 @@ def check_project_skill_tests(
                 "(install .agents/skills/release-easydict/scripts/requirements.txt)"
             )
         else:
-            ran_any = True
             res = subprocess.run(cmd, cwd=repo_root, text=True, capture_output=True)
+            combined = (res.stdout + res.stderr).strip()
             if res.returncode != 0:
-                errors.append(f"release-easydict tests failed:\n{(res.stdout + res.stderr).strip()}")
+                is_uv_offline = (
+                    used_uv
+                    and any(marker in combined for marker in UV_OFFLINE_MARKERS)
+                    and "Ran " not in combined
+                )
+                if is_uv_offline:
+                    notes.append(
+                        "release-easydict tests skipped: uv could not fetch Markdown==3.8.1 offline"
+                    )
+                else:
+                    ran_any = True
+                    errors.append(f"release-easydict tests failed:\n{combined}")
+            else:
+                ran_any = True
 
     if errors:
         return "FAIL", errors + notes
