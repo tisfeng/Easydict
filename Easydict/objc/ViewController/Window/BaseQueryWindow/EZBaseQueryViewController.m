@@ -2071,13 +2071,12 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             showingWindowHeight - heightToScreenBottom >= EZLayoutGeometryTolerance_0_5) {
             CGFloat maximumHeight = [EZLayoutManager.shared maximumWindowSize:self.windowType].height;
             CGFloat viewportLimit = MIN(visibleHeight, maximumHeight);
-            CGFloat stageHeight = visibleHeight * 0.4;
-            CGFloat firstStageHeight = MIN(stageHeight, viewportLimit);
+            CGFloat firstStageHeight = MIN(visibleHeight * 0.4, viewportLimit);
             // When the existing space already reaches the first target, use the second target.
             BOOL canUseFirstStage = self.streamingGrowthStage == 0 &&
                 firstStageHeight - heightToScreenBottom >= EZLayoutGeometryTolerance_0_5;
             NSUInteger nextStage = canUseFirstStage ? 1 : 2;
-            CGFloat targetViewportHeight = MIN(stageHeight * nextStage, viewportLimit);
+            CGFloat targetViewportHeight = canUseFirstStage ? firstStageHeight : MIN(visibleHeight * 0.7, viewportLimit);
             CGFloat addedHeight = targetViewportHeight - heightToScreenBottom;
             if (addedHeight >= EZLayoutGeometryTolerance_0_5) {
                 topLeft.y += addedHeight;
