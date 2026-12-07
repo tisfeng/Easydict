@@ -29,7 +29,12 @@ except ImportError:
     Extension = object  # type: ignore[assignment,misc]
     InlineProcessor = object  # type: ignore[assignment,misc]
 
-from .appcast import parse_appcast
+from .appcast import (
+    canonical_item_without_descriptions,
+    parse_appcast,
+    read_item_descriptions,
+    replace_item_descriptions,
+)
 from .core import (
     SPARKLE_NS, VERSION_RE, ReleaseContext, ReleaseError,
     atomic_write_json, now_iso8601, read_json_object, serialize_appcast, sha256_text,
@@ -42,6 +47,19 @@ VERSION_PATTERN = VERSION_RE
 BARE_URL_PATTERN = r"(?<![\w\"'=])(https?://[^\s<>]+)"
 TRAILING_URL_PUNCTUATION = ".,;:!?]}"
 RAW_EXCLUDED_TAG_PATTERN = re.compile(r"<(?P<closing>/)?(?P<tag>a|code|pre)\b[^>]*>", re.IGNORECASE)
+EN_START_MARKER = "<!-- release-notes:en:start -->"
+EN_END_MARKER = "<!-- release-notes:en:end -->"
+ZH_START_MARKER = "<!-- release-notes:zh:start -->"
+ZH_END_MARKER = "<!-- release-notes:zh:end -->"
+EXPECTED_BILINGUAL_MARKERS = (
+    EN_START_MARKER,
+    EN_END_MARKER,
+    ZH_START_MARKER,
+    ZH_END_MARKER,
+)
+RELEASE_NOTES_MARKER_RE = re.compile(r"<!--\s*release-notes:[^>]*-->")
+HORIZONTAL_RULE_RE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})$")
+SPARKLE_BILINGUAL_LOCALES = ("en", "zh-Hans", "zh-Hant")
 
 IGNORED_BOT_LOGINS = {"app/dependabot", "app/github-actions", "dependabot[bot]", "github-actions[bot]"}
 ENTRY_PATTERN = re.compile(r"^(?P<bullet>\s*[*+-]\s+)(?P<title>.+?)\s+by\s+(?P<author>@\S+)\s+in\s+(?P<reference>.+?)\s*$")
@@ -161,17 +179,87 @@ def render_markdown(text: str) -> str:
     return md_mod.markdown(normalize_body(text), extensions=["extra", "sane_lists", _BareUrlExtension()], output_format="html5")
 
 
-def notes_metadata(path: Path, version: str) -> dict[str, Any]:
+def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[str, Any]:
+    """Parse canonical notes into legacy single-section or validated bilingual en/zh sections."""
+    norm = normalize_body(text)
+    if not RELEASE_NOTES_MARKER_RE.search(norm):
+        if require_bilingual:
+            raise ReleaseNotesError("release notes must include bilingual en/zh sections")
+        return {"mode": "legacy", "sections": {None: norm}}
+
+    lines = norm.split("\n")
+    found_markers: list[tuple[int, str]] = []
+    for idx, line in enumerate(lines):
+        matches = RELEASE_NOTES_MARKER_RE.findall(line)
+        if not matches:
+            continue
+        stripped = line.strip()
+        if len(matches) != 1 or stripped not in EXPECTED_BILINGUAL_MARKERS:
+            raise ReleaseNotesError(f"invalid release-notes marker on line {idx + 1}: {stripped}")
+        found_markers.append((idx, stripped))
+
+    if [m for _, m in found_markers] != list(EXPECTED_BILINGUAL_MARKERS):
+        raise ReleaseNotesError(
+            "release-notes markers must appear exactly once in order: en:start, en:end, zh:start, zh:end"
+        )
+
+    en_start, en_end, zh_start, zh_end = (idx for idx, _ in found_markers)
+    outside_indices = (
+        list(range(0, en_start))
+        + list(range(en_end + 1, zh_start))
+        + list(range(zh_end + 1, len(lines)))
+    )
+    for idx in outside_indices:
+        stripped = lines[idx].strip()
+        if stripped and not HORIZONTAL_RULE_RE.fullmatch(stripped):
+            raise ReleaseNotesError(
+                f"unexpected content outside release-notes en/zh markers on line {idx + 1}"
+            )
+
+    en_body = "\n".join(lines[en_start + 1 : en_end]).strip()
+    zh_body = "\n".join(lines[zh_start + 1 : zh_end]).strip()
+    if not en_body or not zh_body:
+        raise ReleaseNotesError("bilingual release notes en and zh sections must not be empty")
+    return {"mode": "bilingual", "en": en_body, "zh": zh_body}
+
+
+def render_appcast_descriptions(
+    text: str, *, require_bilingual: bool = False
+) -> list[tuple[str | None, str]]:
+    """Render canonical Markdown into ordered `(xml:lang, html)` descriptions for Sparkle."""
+    parsed = parse_notes_sections(text, require_bilingual=require_bilingual)
+    if parsed["mode"] == "legacy":
+        return [(None, render_markdown(parsed["sections"][None]))]
+    en_html = render_markdown(parsed["en"])
+    zh_html = render_markdown(parsed["zh"])
+    return [("en", en_html), ("zh-Hans", zh_html), ("zh-Hant", zh_html)]
+
+
+def descriptions_sha256(descriptions: list[tuple[str | None, str]]) -> str:
+    """Compute a deterministic digest across one legacy or multi-locale description list."""
+    if len(descriptions) == 1 and descriptions[0][0] is None:
+        return sha256_text(descriptions[0][1])
+    payload = [{"lang": lang, "html": html} for lang, html in descriptions]
+    return sha256_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+
+def notes_metadata(path: Path, version: str, *, require_bilingual: bool = False) -> dict[str, Any]:
     notes = read_notes(path, version)
-    html = render_markdown(notes)
-    return {
+    descriptions = render_appcast_descriptions(notes, require_bilingual=require_bilingual)
+    meta: dict[str, Any] = {
         "schema_version": NOTES_SCHEMA_VERSION,
         "version": version,
         "path": f"changelog/{version}.md",
         "markdown_sha256": notes_sha256(notes),
         "renderer": renderer_identity(),
-        "html_sha256": sha256_text(html),
+        "html_sha256": descriptions_sha256(descriptions),
     }
+    if len(descriptions) > 1 or descriptions[0][0] is not None:
+        meta["mode"] = "bilingual"
+        meta["localized_html_sha256"] = {
+            lang: sha256_text(html) for lang, html in descriptions if lang is not None
+        }
+    return meta
 
 
 def validate_state(path: Path, version: str, state_path: Path) -> dict[str, Any]:
@@ -199,8 +287,8 @@ def notes_cli(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Canonical release notes validator and renderer.")
     sp = p.add_subparsers(dest="command", required=True)
     for name, fn, reqs in (
-        ("validate", lambda a: notes_metadata(a.file, a.version), ()),
-        ("render", lambda a: None, ("--output",)),
+        ("validate", lambda a: notes_metadata(a.file, a.version), ("--require-bilingual",)),
+        ("render", lambda a: None, ("--output", "--lang")),
         ("snapshot", lambda a: None, ("--state",)),
         ("verify-state", lambda a: validate_state(a.file, a.version, a.state), ("--state",)),
         ("verify-release", lambda a: None, ("--repo", "--input-json")),
@@ -210,15 +298,33 @@ def notes_cli(argv: list[str] | None = None) -> int:
         sub.add_argument("--file", type=Path, required=True)
         sub.add_argument("--version", required=True)
         for opt in reqs:
-            sub.add_argument(opt, **({"type": Path, "required": True} if opt == "--state" else ({"type": Path} if opt in ("--output", "--input-json") else {})))
+            if opt == "--require-bilingual":
+                sub.add_argument(opt, action="store_true")
+            elif opt == "--lang":
+                sub.add_argument(opt, choices=("en", "zh"))
+            elif opt == "--state":
+                sub.add_argument(opt, type=Path, required=True)
+            elif opt in ("--output", "--input-json"):
+                sub.add_argument(opt, type=Path)
+            else:
+                sub.add_argument(opt)
     a = p.parse_args(argv)
     if a.command == "verify-release" and not (a.repo or a.input_json):
         p.error("verify-release requires --repo or --input-json")
     try:
         if a.command == "validate":
-            print(json.dumps(notes_metadata(a.file, a.version), sort_keys=True))
+            print(json.dumps(notes_metadata(a.file, a.version, require_bilingual=a.require_bilingual), sort_keys=True))
         elif a.command == "render":
-            out = render_markdown(read_notes(a.file, a.version))
+            notes_text = read_notes(a.file, a.version)
+            parsed = parse_notes_sections(notes_text)
+            if a.lang is not None:
+                if parsed["mode"] != "bilingual":
+                    raise ReleaseNotesError(f"--lang {a.lang} requires bilingual release notes")
+                out = render_markdown(parsed[a.lang])
+            elif parsed["mode"] == "bilingual":
+                out = render_markdown(parsed["en"])
+            else:
+                out = render_markdown(notes_text)
             if a.output is None:
                 print(out)
             else:
@@ -307,12 +413,27 @@ def _check_repo(found: str, expected: str, kind: str) -> None:
         raise ReleaseContentError(f"{kind} belongs to {found!r}, expected target repository {expected!r}")
 
 
-def parse_release_notes_entries(body: str, repository: str) -> dict[str, Any]:
+def _collect_section_references(section_body: str, repository: str) -> tuple[set[int], set[str]]:
+    """Validate repository ownership and markdown link labels in a notes section, returning all PR/commit refs."""
+    for m in re.finditer(r"\[#(?P<label>\d+)\]\((?P<url>https://github\.com/(?P<repo>[^/\s]+/[^/\s]+)/pull/(?P<num>\d+))\)", section_body):
+        _check_repo(m.group("repo"), repository, "PR link")
+        if int(m.group("label")) != int(m.group("num")):
+            raise ReleaseContentError(f"PR link label does not match URL: #{m.group('label')} vs #{m.group('num')}")
+    for m in re.finditer(r"\[`?(?P<label>[0-9a-fA-F]{7,40})`?\]\((?P<url>https://github\.com/(?P<repo>[^/\s]+/[^/\s]+)/commit/(?P<sha>[0-9a-fA-F]{7,40}))\)", section_body):
+        _check_repo(m.group("repo"), repository, "commit link")
+        if not m.group("sha").lower().startswith(m.group("label").lower()):
+            raise ReleaseContentError(f"commit link label {m.group('label').lower()!r} does not match SHA {m.group('sha').lower()!r}")
+    prs = {int(m.group("number")) for m in PR_URL_PATTERN.finditer(section_body) if _check_repo(m.group("repo"), repository, "PR link") is None}
+    commits = {m.group("sha").lower() for m in COMMIT_URL_PATTERN.finditer(section_body) if _check_repo(m.group("repo"), repository, "commit link") is None}
+    return prs, commits
+
+
+def _parse_section_entries(section_body: str, repository: str) -> dict[str, Any]:
     entries: list[dict[str, Any]] = []
     direct_commits: list[dict[str, Any]] = []
     seen_prs: set[int] = set()
     seen_commits: set[str] = set()
-    for idx, line in enumerate(body.splitlines()):
+    for idx, line in enumerate(section_body.splitlines()):
         m = ENTRY_PATTERN.match(line)
         if m is None:
             continue
@@ -343,11 +464,48 @@ def parse_release_notes_entries(body: str, repository: str) -> dict[str, Any]:
             direct_commits.append({"commit_sha": sha, "source_title": m.group("title"), "author": m.group("author"), "commit_url": gm.group("url"), "line_index": idx, "bullet": m.group("bullet")})
         elif "github.com/" in ref and ("/pull/" in ref or "/commit/" in ref):
             raise ReleaseContentError(f"malformed or unsupported GitHub reference in release entry: {ref}")
-    extra_prs = {int(m.group("number")) for m in PR_URL_PATTERN.finditer(body) if _check_repo(m.group("repo"), repository, "PR link") is None}
-    extra_commits = {m.group("sha").lower() for m in COMMIT_URL_PATTERN.finditer(body) if _check_repo(m.group("repo"), repository, "commit link") is None}
+    extra_prs, extra_commits = _collect_section_references(section_body, repository)
     if not entries and not direct_commits:
         raise ReleaseContentError("release body contains no valid PR or direct commit entries")
-    return {"entries": entries, "direct_commits": direct_commits, "all_pr_numbers": sorted(seen_prs | extra_prs), "all_commit_shas": sorted(seen_commits | extra_commits)}
+    return {
+        "entries": entries,
+        "direct_commits": direct_commits,
+        "all_pr_numbers": sorted(seen_prs | extra_prs),
+        "all_commit_shas": sorted(seen_commits | extra_commits),
+    }
+
+
+def parse_release_notes_entries(body: str, repository: str) -> dict[str, Any]:
+    try:
+        parsed_sections = parse_notes_sections(body)
+    except ReleaseNotesError as error:
+        raise ReleaseContentError(str(error)) from error
+
+    if parsed_sections["mode"] == "legacy":
+        return _parse_section_entries(parsed_sections["sections"][None], repository)
+
+    en_parsed = _parse_section_entries(parsed_sections["en"], repository)
+    zh_prs, zh_commits = _collect_section_references(parsed_sections["zh"], repository)
+    en_prs = set(en_parsed["all_pr_numbers"])
+    en_commits = set(en_parsed["all_commit_shas"])
+    if en_prs != zh_prs:
+        missing_in_zh = sorted(en_prs - zh_prs)
+        extra_in_zh = sorted(zh_prs - en_prs)
+        raise ReleaseContentError(
+            f"bilingual PR references do not match between en and zh sections (missing_in_zh={missing_in_zh}, extra_in_zh={extra_in_zh})"
+        )
+    if en_commits != zh_commits:
+        missing_in_zh = sorted(en_commits - zh_commits)
+        extra_in_zh = sorted(zh_commits - en_commits)
+        raise ReleaseContentError(
+            f"bilingual commit references do not match between en and zh sections (missing_in_zh={missing_in_zh}, extra_in_zh={extra_in_zh})"
+        )
+    return {
+        "entries": en_parsed["entries"],
+        "direct_commits": en_parsed["direct_commits"],
+        "all_pr_numbers": sorted(en_prs | zh_prs),
+        "all_commit_shas": sorted(en_commits | zh_commits),
+    }
 
 
 def parse_change_entries(body: str, repository: str = "tisfeng/Easydict") -> list[dict[str, Any]]:
@@ -418,9 +576,10 @@ def fetch_pr_policy(repo: str, number: int) -> dict[str, Any]:
 
 
 def validate_pr_policy(
-    notes_path: Path, version: str, repo: str, *, git_dir: Path | None = None, release_ref: str | None = None
+    notes_path: Path, version: str, repo: str, *, git_dir: Path | None = None, release_ref: str | None = None, require_bilingual: bool = False
 ) -> dict[str, Any]:
     notes = read_notes(notes_path, version)
+    parse_notes_sections(notes, require_bilingual=require_bilingual)
     parsed = parse_release_notes_entries(notes, repo)
     ignored: list[str] = []
     for num in parsed["all_pr_numbers"]:
@@ -557,16 +716,15 @@ def target_item(tree: ET.ElementTree, version: str) -> ET.Element:
 
 
 def canonical_item_without_description(item: ET.Element) -> bytes:
-    clone = copy.deepcopy(item)
-    for el in clone.iter():
-        if el.text is not None and not el.text.strip():
-            el.text = None
-        if el.tail is not None and not el.tail.strip():
-            el.tail = None
-    desc = clone.find("description")
-    if desc is not None:
-        clone.remove(desc)
-    return ET.tostring(clone, encoding="UTF-8")
+    return canonical_item_without_descriptions(item)
+
+
+def _normalize_descriptions(
+    descriptions: str | list[tuple[str | None, str]],
+) -> list[tuple[str | None, str]]:
+    if isinstance(descriptions, str):
+        return [(None, descriptions)]
+    return list(descriptions)
 
 
 def _parse_appcast_bytes(raw: bytes) -> ET.ElementTree:
@@ -576,21 +734,21 @@ def _parse_appcast_bytes(raw: bytes) -> ET.ElementTree:
         raise NotesSyncError(f"invalid appcast XML payload: {err}") from err
 
 
-def build_appcast_candidate(original: bytes, version: str, description: str) -> tuple[bytes, str]:
+def build_appcast_candidate(
+    original: bytes, version: str, descriptions: str | list[tuple[str | None, str]]
+) -> tuple[bytes, str]:
+    target_descs = _normalize_descriptions(descriptions)
     orig_tree, cand_tree = _parse_appcast_bytes(original), _parse_appcast_bytes(original)
     build = target_item(orig_tree, version).findtext(SPARKLE_VERSION)
     if not build:
         raise NotesSyncError(f"appcast {version} item has no Sparkle build number")
     cand_target = target_item(cand_tree, version)
-    desc = cand_target.find("description")
-    if desc is None:
-        desc = ET.Element("description")
-        ch = list(cand_target)
-        pub = cand_target.find("pubDate")
-        cand_target.insert(ch.index(pub) + 1 if pub is not None else 0, desc)
-    desc.text = description
+    try:
+        replace_item_descriptions(cand_target, target_descs)
+    except ValueError as err:
+        raise NotesSyncError(str(err)) from err
     orig_items, cand_items = orig_tree.getroot().findall("./channel/item"), cand_tree.getroot().findall("./channel/item")
-    if len(orig_items) != len(cand_items) or any(canonical_item_without_description(o) != canonical_item_without_description(c) for o, c in zip(orig_items, cand_items)):
+    if len(orig_items) != len(cand_items) or any(canonical_item_without_descriptions(o) != canonical_item_without_descriptions(c) for o, c in zip(orig_items, cand_items)):
         raise NotesSyncError("candidate changed appcast fields outside description")
     return serialize_appcast(cand_tree), build
 
@@ -642,13 +800,32 @@ def release_body_matches(current: str, notes: str) -> bool:
     return normalize_body(current) == normalize_body(notes)
 
 
-def build_preview(repo: str, version: str, release: dict[str, Any], snapshots: dict[str, dict[str, Any]], local_branches: dict[str, str], notes: str, rendered: str) -> dict[str, Any]:
+def build_preview(
+    repo: str,
+    version: str,
+    release: dict[str, Any],
+    snapshots: dict[str, dict[str, Any]],
+    local_branches: dict[str, str],
+    notes: str,
+    descriptions: str | list[tuple[str | None, str]],
+) -> dict[str, Any]:
+    target_descs = _normalize_descriptions(descriptions)
     rel_body, cur_body = normalize_body(notes), release.get("body") or ""
     targets: dict[str, Any] = {}
     for br, snap in snapshots.items():
-        cand, build = build_appcast_candidate(snap["appcast_content"], version, rendered)
-        cur_desc = target_item(_parse_appcast_bytes(snap["appcast_content"]), version).findtext("description") or ""
-        targets[br] = {"branch": br, "head": snap["head"], "appcast_sha": snap["appcast_sha"], "appcast_build": build, "appcast_update_required": cur_desc != rendered, "appcast_before_sha256": snap["appcast_content_sha256"], "appcast_candidate_sha256": hashlib.sha256(cand).hexdigest()}
+        cand, build = build_appcast_candidate(snap["appcast_content"], version, target_descs)
+        cur_descs = read_item_descriptions(target_item(_parse_appcast_bytes(snap["appcast_content"]), version))
+        targets[br] = {
+            "branch": br,
+            "head": snap["head"],
+            "appcast_sha": snap["appcast_sha"],
+            "appcast_build": build,
+            "appcast_update_required": cur_descs != target_descs,
+            "appcast_languages_before": [lang or "default" for lang, _ in cur_descs],
+            "appcast_languages_after": [lang or "default" for lang, _ in target_descs],
+            "appcast_before_sha256": snap["appcast_content_sha256"],
+            "appcast_candidate_sha256": hashlib.sha256(cand).hexdigest(),
+        }
     return {
         "repo": repo, "version": version, "release_id": release["id"], "release_url": release.get("html_url"),
         "release_draft": release.get("draft"), "release_prerelease": release.get("prerelease"),
@@ -773,7 +950,14 @@ def _cleanup_worktrees(root: Path, wts: list[Path], *, warn: bool = False) -> No
             print(f"warning: failed to remove temporary worktree {wt}: {err}", file=sys.stderr)
 
 
-def prepare_git_sync(root: Path, version: str, snapshots: dict[str, dict[str, Any]], local_branches: dict[str, str], rendered: str) -> dict[str, Any]:
+def prepare_git_sync(
+    root: Path,
+    version: str,
+    snapshots: dict[str, dict[str, Any]],
+    local_branches: dict[str, str],
+    descriptions: str | list[tuple[str | None, str]],
+) -> dict[str, Any]:
+    target_descs = _normalize_descriptions(descriptions)
     fetch_git_branches(root)
     verify_fetched_heads(root, snapshots)
     for br in SYNC_BRANCHES:
@@ -811,7 +995,7 @@ def prepare_git_sync(root: Path, version: str, snapshots: dict[str, dict[str, An
         main_wt = make_wt(f"refs/remotes/{REMOTE_NAME}/{MAIN_BRANCH}")
         if (main_wt / "appcast.xml").read_bytes() != snapshots[MAIN_BRANCH]["appcast_content"]:
             raise NotesSyncError("Git main appcast differs from GitHub Contents; rerun sync-notes")
-        main_cand, _ = build_appcast_candidate(snapshots[MAIN_BRANCH]["appcast_content"], version, rendered)
+        main_cand, _ = build_appcast_candidate(snapshots[MAIN_BRANCH]["appcast_content"], version, target_descs)
         main_commit = commit_appcast(main_wt, snapshots[MAIN_BRANCH]["head"], main_cand, MAIN_BRANCH)
         dev_wt = make_wt(f"refs/remotes/{REMOTE_NAME}/{DEV_BRANCH}")
         if (dev_wt / "appcast.xml").read_bytes() != snapshots[DEV_BRANCH]["appcast_content"]:
@@ -827,12 +1011,12 @@ def prepare_git_sync(root: Path, version: str, snapshots: dict[str, dict[str, An
                         _git_cmd(dev_wt, ["merge", "--no-edit", "--no-ff", main_commit])
                     except NotesSyncError as err:
                         raise NotesSyncError(f"merge conflict while integrating {MAIN_BRANCH} appcast: {err}") from err
-            dev_cand, _ = build_appcast_candidate((dev_wt / "appcast.xml").read_bytes(), version, rendered)
+            dev_cand, _ = build_appcast_candidate((dev_wt / "appcast.xml").read_bytes(), version, target_descs)
             if dev_cand != main_cand:
                 raise NotesSyncError("integrated dev appcast differs from main candidate; reconcile the feeds before syncing")
             dev_commit = commit_appcast(dev_wt, _git_out(dev_wt, ["rev-parse", "HEAD"]), dev_cand, DEV_BRANCH)
         else:
-            dev_cand, _ = build_appcast_candidate(snapshots[DEV_BRANCH]["appcast_content"], version, rendered)
+            dev_cand, _ = build_appcast_candidate(snapshots[DEV_BRANCH]["appcast_content"], version, target_descs)
             dev_commit = commit_appcast(dev_wt, snapshots[DEV_BRANCH]["head"], dev_cand, DEV_BRANCH)
         return {"temporary_worktrees": temp_wts, "new_heads": {MAIN_BRANCH: main_commit, DEV_BRANCH: dev_commit}, "remote_main_updated": main_commit != snapshots[MAIN_BRANCH]["head"], "remote_dev_updated": dev_commit != snapshots[DEV_BRANCH]["head"], "local_main_updated": main_commit != local_branches[MAIN_BRANCH], "local_dev_updated": dev_commit != local_branches[DEV_BRANCH], "seed_source": "remote"}
     except Exception:
@@ -894,12 +1078,12 @@ def sync_notes(args: argparse.Namespace) -> None:
                     if active is not None:
                         raise NotesSyncError(f"active release publication is unresolved for {active.get('version')} ({active.get('status')})")
                 notes = read_notes(notes_file, args.version)
-                rendered = render_markdown(notes)
-                notes_digest, html_digest = notes_sha256(notes), sha256_text(rendered)
+                descriptions = render_appcast_descriptions(notes)
+                notes_digest, html_digest = notes_sha256(notes), descriptions_sha256(descriptions)
                 release, _ = fetch_release(args.repo, args.version)
                 snapshots = {br: fetch_branch_snapshot(args.repo, br) for br in SYNC_BRANCHES}
                 local_branches = {br: _git_out(root, ["rev-parse", f"refs/heads/{br}"]) for br in SYNC_BRANCHES}
-                preview = build_preview(args.repo, args.version, release, snapshots, local_branches, notes, rendered)
+                preview = build_preview(args.repo, args.version, release, snapshots, local_branches, notes, descriptions)
 
                 existing: dict[str, Any] | None = None
                 if state_path.exists():
@@ -950,7 +1134,7 @@ def sync_notes(args: argparse.Namespace) -> None:
                 rel_action = "skipped"
                 try:
                     validate_origin_repository(root, args.repo)
-                    git_plan = prepare_git_sync(root, args.version, snapshots, local_branches, rendered)
+                    git_plan = prepare_git_sync(root, args.version, snapshots, local_branches, descriptions)
                     temp_wts, new_heads = git_plan["temporary_worktrees"], git_plan["new_heads"]
                     rm_upd, rd_upd, lm_upd, ld_upd = git_plan["remote_main_updated"], git_plan["remote_dev_updated"], git_plan["local_main_updated"], git_plan["local_dev_updated"]
                     state["stages"]["git_prepare"] = {"status": "completed", "seed_source": git_plan.get("seed_source", "remote")}
@@ -1004,7 +1188,7 @@ def sync_notes(args: argparse.Namespace) -> None:
                         snap = fetch_branch_snapshot(args.repo, br)
                         if snap["head"] != new_heads[br]:
                             raise NotesSyncError(f"remote {br} did not reach synchronized commit")
-                        if (target_item(_parse_appcast_bytes(snap["appcast_content"]), args.version).findtext("description") or "") != rendered:
+                        if read_item_descriptions(target_item(_parse_appcast_bytes(snap["appcast_content"]), args.version)) != descriptions:
                             raise NotesSyncError(f"remote {br} appcast description does not match rendered changelog")
                         vbr[br] = {"head": snap["head"], "appcast_sha": snap["appcast_sha"], "appcast_sha256": snap["appcast_content_sha256"]}
                     verification = {"release_body_sha256": sha256_text(normalize_body(vrel.get("body") or "")), "branches": vbr}

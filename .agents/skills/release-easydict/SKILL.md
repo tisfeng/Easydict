@@ -1,16 +1,16 @@
 ---
 name: release-easydict
-description: 编排 Easydict macOS 的 draft、publish、release 和 resume，整理英文 GitHub Release 内容，并处理发布后的 Issue 跟进及本地清理。不用于一般的发布流程设计讨论。
+description: 编排 Easydict macOS 的 draft、publish、release 和 resume，整理中英文双语 GitHub Release 与 Sparkle 更新日志，并处理发布后的 Issue 跟进及本地清理。不用于一般的发布流程设计讨论。
 ---
 
 # 发布 Easydict
 
-使用仓库脚本发布 Easydict，并整理英文 GitHub Release 内容、跟进关联 Issue。
+使用仓库脚本发布 Easydict，并整理中英文双语 GitHub Release 与 Sparkle 更新日志、跟进关联 Issue。
 整理 Changelog 按[内容决策](references/release-workflow.md#内容决策)执行；生命周期细节见 [Release 生命周期](references/release-workflow.md)。
 
 ## 动作路由
 
-- `draft <version>`：创建或恢复经过验证的 Draft，整理英文 changelog 并将重点变化写成首标题；GitHub Release 标题只用 `<version>`，然后停止。加 `--replace-draft` 从最新本地 `dev` 重建最新且匹配的未发布 Draft。
+- `draft <version>`：创建或恢复经过验证的 Draft，整理中英文双语 changelog（先英文后中文）并将重点变化写成各语种区块首标题；GitHub Release 标题只用 `<version>`，然后停止。加 `--replace-draft` 从最新本地 `dev` 重建最新且匹配的未发布 Draft。
 - `publish <version>`：整理并发布已验证的 Draft、验证远程资产与 feed，再运行 Issue 跟进的 `apply`。
 - `release <version>`：由本 Skill 依次编排 `draft` 和 `publish`（不直接调用脚本一次性 `release`）。
 - `resume <run-id>`：按已保存的 `asc` 与 skill 状态接续未完成的生命周期阶段（含 Issue 收尾与清理；仅恢复独立 Issue 跟进用 `issue-followup resume <version>`）。

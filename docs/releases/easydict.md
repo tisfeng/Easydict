@@ -89,7 +89,7 @@ GitHub API 使用 `gh` 会话，Git 推送使用本地 remote SSH/HTTPS 凭据�
 
 ## 人工操作速查
 
-1. **准备 changelog**：编写 `changelog/<version>.md`（[内容决策](../../.agents/skills/release-easydict/references/release-workflow.md#内容决策)），运行 `python3 .agents/skills/release-easydict/scripts/release_notes.py validate --file changelog/<version>.md --version <version>` 后提交到本地 `dev`。
+1. **准备 changelog**：编写先英文后中文的双语 `changelog/<version>.md`（[内容决策](../../.agents/skills/release-easydict/references/release-workflow.md#内容决策)；GitHub 展示完整双语正文，Sparkle 按系统语言匹配 `en` / `zh-Hans` / `zh-Hant`），运行 `python3 .agents/skills/release-easydict/scripts/release_notes.py validate --file changelog/<version>.md --version <version> --require-bilingual` 后提交到本地 `dev`。
 2. **创建 / 替换 Draft**：`./.agents/skills/release-easydict/scripts/release-easydict.sh draft <version> [--channel beta|stable] [--replace-draft]`。
 3. **人工核验并发布**：检查 GitHub Draft 标题（须等于 `<version>`）、正文与附件后运行 `publish <version>`（完成后自动进入[发布收尾](../../.agents/skills/release-easydict/references/issue-followup.md#发布收尾)）。
 4. **修订已发布日志**：[已发布日志的独立同步](../../.agents/skills/release-easydict/references/release-workflow.md#已发布日志的独立同步)（先预览 `sync-notes <version>`，确认后加 `--execute`）。

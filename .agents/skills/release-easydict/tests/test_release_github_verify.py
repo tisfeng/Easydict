@@ -65,6 +65,19 @@ class ReleaseGitHubAndVerifyTests(unittest.TestCase):
             a2.write_text(xml_ok.replace("sig", "other"), encoding="utf-8")
             with self.assertRaisesRegex(ReleaseError, "mismatch"):
                 gv.compare_appcast(a1, a2, "7.8.9", "42")
+            bi_item = helpers.appcast_item_xml("7.8.9", "42", "beta", "12", "sig").replace(
+                "<pubDate>Mon, 24 Aug 2026 00:00:00 +0800</pubDate>",
+                '<pubDate>Mon, 24 Aug 2026 00:00:00 +0800</pubDate>\n      <description xml:lang="en">&lt;p&gt;EN&lt;/p&gt;</description>\n      <description xml:lang="zh-Hans">&lt;p&gt;ZH&lt;/p&gt;</description>\n      <description xml:lang="zh-Hant">&lt;p&gt;ZH&lt;/p&gt;</description>',
+            )
+            a1.write_text(helpers.appcast_document(bi_item), encoding="utf-8")
+            a2.write_text(helpers.appcast_document(bi_item), encoding="utf-8")
+            gv.compare_appcast(a1, a2, "7.8.9", "42")
+            a2.write_text(
+                helpers.appcast_document(bi_item.replace('<description xml:lang="zh-Hant">&lt;p&gt;ZH&lt;/p&gt;</description>', '<description xml:lang="zh-Hant">&lt;p&gt;DIFF&lt;/p&gt;</description>')),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ReleaseError, "mismatch"):
+                gv.compare_appcast(a1, a2, "7.8.9", "42")
 
     def test_draft_verify_publish_and_drift_guards_in_process(self) -> None:
         version = "7.8.9"

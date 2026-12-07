@@ -185,9 +185,27 @@ print(json.dumps({{"workflow": wf_name, "status": "ok", "run_id": rid, "steps": 
             # Base template has appcast item 7.8.8 (40); commit notes on dev with valid commit entry so offline PR-policy & tooling pass
             notes_src = repo / "changelog/0.9.0.md"
             notes_src.parent.mkdir(parents=True, exist_ok=True)
-            notes_src.write_text(f"## Notes\n\n* Old change by @tisfeng in https://github.com/tisfeng/Easydict/commit/{base_sha}\n", encoding="utf-8")
+            notes_src.write_text(
+                "<!-- release-notes:en:start -->\n"
+                f"## Notes\n\n* Old change by @tisfeng in https://github.com/tisfeng/Easydict/commit/{base_sha}\n"
+                "<!-- release-notes:en:end -->\n\n---\n\n"
+                "<!-- release-notes:zh:start -->\n"
+                f"## 更新内容\n\n* 旧变更，由 @tisfeng 贡献于 https://github.com/tisfeng/Easydict/commit/{base_sha}\n"
+                "<!-- release-notes:zh:end -->\n",
+                encoding="utf-8",
+            )
+            notes_legacy = repo / "changelog/9.4.0.md"
+            notes_legacy.write_text(f"## Notes\n\n* Single language by @tisfeng in https://github.com/tisfeng/Easydict/commit/{base_sha}\n", encoding="utf-8")
             notes_ok = repo / "changelog/9.5.0.md"
-            notes_ok.write_text(f"## Notes\n\n* New change by @tisfeng in https://github.com/tisfeng/Easydict/commit/{base_sha}\n", encoding="utf-8")
+            notes_ok.write_text(
+                "<!-- release-notes:en:start -->\n"
+                f"## Notes\n\n* New change by @tisfeng in https://github.com/tisfeng/Easydict/commit/{base_sha}\n"
+                "<!-- release-notes:en:end -->\n\n---\n\n"
+                "<!-- release-notes:zh:start -->\n"
+                f"## 更新内容\n\n* 新变更，由 @tisfeng 贡献于 https://github.com/tisfeng/Easydict/commit/{base_sha}\n"
+                "<!-- release-notes:zh:end -->\n",
+                encoding="utf-8",
+            )
             subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
             subprocess.run(["git", "commit", "-m", "notes"], cwd=repo, check=True, capture_output=True)
             dev_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
@@ -202,6 +220,17 @@ print(json.dumps({{"workflow": wf_name, "status": "ok", "run_id": rid, "steps": 
             atomic_write_json(ctx.notes_metadata_path, release_notes.notes_metadata(wt / "changelog/0.9.0.md", "0.9.0"))
             with self.assertRaisesRegex(ReleaseError, "must be greater than latest published version"):
                 lifecycle.step_preflight_release(ctx)
+
+            # Single-language legacy changelog is rejected by new-release preflight
+            wt_legacy = repo / ".tmp/release/9.4.0/worktree"
+            wt_legacy.parent.mkdir(parents=True)
+            subprocess.run(["git", "worktree", "add", "-b", "release/sync-9.4.0", str(wt_legacy), dev_sha], cwd=repo, check=True, capture_output=True)
+            ctx_legacy = ReleaseContext.from_env({"RELEASE_SOURCE_ROOT": str(repo), "VERSION": "9.4.0", "CHANNEL": "beta"})
+            ctx_legacy.ensure_layout()
+            ctx_legacy.write_source_metadata(dev_sha, dev_sha, dev_sha)
+            atomic_write_json(ctx_legacy.notes_metadata_path, release_notes.notes_metadata(wt_legacy / "changelog/9.4.0.md", "9.4.0"))
+            with self.assertRaisesRegex(ReleaseError, "bilingual en/zh sections"):
+                lifecycle.step_preflight_release(ctx_legacy)
 
             # Fresh version returns None on confirmed 404 when no release exists
             wt_ok = repo / ".tmp/release/9.5.0/worktree"

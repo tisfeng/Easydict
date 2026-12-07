@@ -67,6 +67,72 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             for nope in ('https://example.com/code"', 'https://example.com/c"', 'https://example.com/p"'):
                 self.assertNotIn(nope, html)
 
+    def test_bilingual_notes_parsing_rendering_and_validation(self) -> None:
+        bilingual_md = (
+            "<!-- release-notes:en:start -->\n"
+            "# ✨ feat: bilingual test\n\n"
+            "## What's Changed\n\n"
+            "* Add feature by @alice in [#1285](https://github.com/tisfeng/Easydict/pull/1285)\n"
+            "<!-- release-notes:en:end -->\n\n"
+            "---\n\n"
+            "<!-- release-notes:zh:start -->\n"
+            "# ✨ 新功能：双语测试\n\n"
+            "## 更新内容\n\n"
+            "* 新增功能，由 @alice 贡献于 [#1285](https://github.com/tisfeng/Easydict/pull/1285)\n"
+            "<!-- release-notes:zh:end -->\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            notes = tmp / "2.29.0.md"
+            notes.write_text(bilingual_md, encoding="utf-8")
+            parsed = notes_sync.parse_notes_sections(bilingual_md, require_bilingual=True)
+            self.assertEqual(parsed["mode"], "bilingual")
+            descs = notes_sync.render_appcast_descriptions(bilingual_md, require_bilingual=True)
+            self.assertEqual([lang for lang, _ in descs], ["en", "zh-Hans", "zh-Hant"])
+            self.assertIn("What's Changed", descs[0][1])
+            self.assertIn("更新内容", descs[1][1])
+            self.assertEqual(descs[1][1], descs[2][1])
+
+            meta = notes_sync.notes_metadata(notes, "2.29.0", require_bilingual=True)
+            self.assertEqual(meta["mode"], "bilingual")
+            self.assertEqual(set(meta["localized_html_sha256"]), {"en", "zh-Hans", "zh-Hant"})
+            state = tmp / "release-notes.json"
+            atomic_write_json(state, meta)
+            notes_sync.validate_state(notes, "2.29.0", state)
+            notes.write_text(bilingual_md.replace("新增功能", "调整功能"), encoding="utf-8")
+            with self.assertRaisesRegex(notes_sync.ReleaseNotesError, "changed after snapshot"):
+                notes_sync.validate_state(notes, "2.29.0", state)
+
+            # Reject legacy when require_bilingual=True, and reject malformed bilingual markers/stray prose
+            legacy = "## What's Changed\n\n* Legacy item\n"
+            with self.assertRaisesRegex(notes_sync.ReleaseNotesError, "must include bilingual"):
+                notes_sync.parse_notes_sections(legacy, require_bilingual=True)
+            bad_cases = (
+                ("<!-- release-notes:en:start -->\n# EN\n<!-- release-notes:en:end -->\n", "order"),
+                ("<!-- release-notes:zh:start -->\n# ZH\n<!-- release-notes:zh:end -->\n<!-- release-notes:en:start -->\n# EN\n<!-- release-notes:en:end -->\n", "order"),
+                ("<!-- release-notes:en:start -->\n# EN\n", "order"),
+                ("<!-- release-notes:en:start -->\n# EN\n<!-- release-notes:en:end -->\nstray text\n<!-- release-notes:zh:start -->\n# ZH\n<!-- release-notes:zh:end -->\n", "outside"),
+                ("<!-- release-notes:en:start -->\n   \n<!-- release-notes:en:end -->\n<!-- release-notes:zh:start -->\n# ZH\n<!-- release-notes:zh:end -->\n", "empty"),
+                ("<!-- release-notes:ja:start -->\n# JA\n<!-- release-notes:ja:end -->\n", "invalid release-notes marker"),
+            )
+            for bad_md, pat in bad_cases:
+                with self.assertRaisesRegex(notes_sync.ReleaseNotesError, pat):
+                    notes_sync.parse_notes_sections(bad_md)
+
+            # CLI smoke for validate --require-bilingual and render --lang zh
+            notes.write_text(bilingual_md, encoding="utf-8")
+            res_val = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "release_notes.py"), "validate", "--file", str(notes), "--version", "2.29.0", "--require-bilingual"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_val.returncode, 0, res_val.stderr)
+            res_zh = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "release_notes.py"), "render", "--file", str(notes), "--version", "2.29.0", "--lang", "zh"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_zh.returncode, 0, res_zh.stderr)
+            self.assertIn("更新内容", res_zh.stdout)
+
     def test_worktree_notes_snapshot_and_drift_detection(self) -> None:
         version, orig = "7.8.9", "## What's Changed\n\n* Test release\n"
         with tempfile.TemporaryDirectory() as d:
@@ -141,6 +207,44 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             with mock.patch.object(notes_sync.subprocess, "run", return_value=unmerged), self.assertRaisesRegex(notes_sync.ReleaseContentError, "is not merged"):
                 notes_sync.fetch_pr_policy("tisfeng/Easydict", 99)
 
+            # Bilingual PR/commit extraction and EN/ZH reference parity checks
+            bilingual_entries_body = (
+                "<!-- release-notes:en:start -->\n"
+                "## What's Changed\n\n"
+                "* Fix A by @alice in [#1201](https://github.com/tisfeng/Easydict/pull/1201)\n"
+                f"* Direct B by @tisfeng in [`{inc_sha[:7]}`](https://github.com/tisfeng/Easydict/commit/{inc_sha})\n"
+                "<!-- release-notes:en:end -->\n\n---\n\n"
+                "<!-- release-notes:zh:start -->\n"
+                "## 更新内容\n\n"
+                "* 修复 A，由 @alice 贡献于 [#1201](https://github.com/tisfeng/Easydict/pull/1201)\n"
+                f"* 直接提交 B，由 @tisfeng 贡献于 [`{inc_sha[:7]}`](https://github.com/tisfeng/Easydict/commit/{inc_sha})\n"
+                "<!-- release-notes:zh:end -->\n"
+            )
+            parsed_bi = notes_sync.parse_release_notes_entries(bilingual_entries_body, "tisfeng/Easydict")
+            self.assertEqual([e["pr_number"] for e in parsed_bi["entries"]], [1201])
+            self.assertEqual(parsed_bi["all_pr_numbers"], [1201])
+            self.assertEqual(parsed_bi["all_commit_shas"], [inc_sha])
+
+            mismatch_pr_body = bilingual_entries_body.replace(
+                "由 @alice 贡献于 [#1201](https://github.com/tisfeng/Easydict/pull/1201)",
+                "由 @alice 贡献于 [#1202](https://github.com/tisfeng/Easydict/pull/1202)",
+            )
+            with self.assertRaisesRegex(notes_sync.ReleaseContentError, "bilingual PR references do not match"):
+                notes_sync.parse_release_notes_entries(mismatch_pr_body, "tisfeng/Easydict")
+
+            mismatch_commit_body = bilingual_entries_body.replace(
+                f"[`{inc_sha[:7]}`](https://github.com/tisfeng/Easydict/commit/{inc_sha})\n<!-- release-notes:zh:end -->",
+                f"[`{side_sha[:7]}`](https://github.com/tisfeng/Easydict/commit/{side_sha})\n<!-- release-notes:zh:end -->",
+            )
+            with self.assertRaisesRegex(notes_sync.ReleaseContentError, "bilingual commit references do not match"):
+                notes_sync.parse_release_notes_entries(mismatch_commit_body, "tisfeng/Easydict")
+
+            bilingual_bot_md = repo / "2.24.0.md"
+            bilingual_bot_md.write_text(bilingual_entries_body, encoding="utf-8")
+            ns_bi = type("Args", (), {"repo": "tisfeng/Easydict", "version": "2.24.0", "notes": bilingual_bot_md})()
+            with mock.patch.object(notes_sync, "fetch_pr_policy", return_value={"decision": "ignored", "reason": "bot"}), self.assertRaisesRegex(notes_sync.ReleaseContentError, "#1201"):
+                notes_sync.validate_pr_policy_command(ns_bi)
+
     def test_sync_notes_preview_journal_recovery_and_drift_aborts(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             repo = Path(d) / "repo"
@@ -213,6 +317,24 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
                 unpushed_head = helpers.run_cmd(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
                 with mock.patch.object(notes_sync, "fetch_git_branches"), mock.patch.object(notes_sync, "verify_fetched_heads"), self.assertRaisesRegex(notes_sync.NotesSyncError, "unpushed commits"):
                     notes_sync.prepare_git_sync(repo, "2.23.0", {"main": snap, "dev": dict(snap, branch="dev")}, {"main": head_sha, "dev": unpushed_head}, rendered)
+
+                # Legacy -> bilingual appcast upgrade preview via build_preview & build_appcast_candidate
+                bilingual_text = (
+                    "<!-- release-notes:en:start -->\n## What's Changed\n\n* EN note\n<!-- release-notes:en:end -->\n\n---\n\n"
+                    "<!-- release-notes:zh:start -->\n## 更新内容\n\n* 中文说明\n<!-- release-notes:zh:end -->\n"
+                )
+                bi_descs = notes_sync.render_appcast_descriptions(bilingual_text, require_bilingual=True)
+                legacy_snap = dict(snap, appcast_content=cand, appcast_content_sha256=hashlib.sha256(cand).hexdigest())
+                preview_bi = notes_sync.build_preview(
+                    "tisfeng/Easydict", "2.23.0", rel, {"main": legacy_snap, "dev": dict(legacy_snap, branch="dev")},
+                    {"main": head_sha, "dev": head_sha}, bilingual_text, bi_descs,
+                )
+                self.assertTrue(preview_bi["targets"]["main"]["appcast_update_required"])
+                self.assertEqual(preview_bi["targets"]["main"]["appcast_languages_before"], ["default"])
+                self.assertEqual(preview_bi["targets"]["main"]["appcast_languages_after"], ["en", "zh-Hans", "zh-Hant"])
+                bi_cand, _ = notes_sync.build_appcast_candidate(cand, "2.23.0", bi_descs)
+                bi_item = notes_sync.target_item(ET.ElementTree(ET.fromstring(bi_cand)), "2.23.0")
+                self.assertEqual(notes_sync.read_item_descriptions(bi_item), bi_descs)
             finally:
                 os.chdir(prev_cwd)
 

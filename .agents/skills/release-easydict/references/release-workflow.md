@@ -10,12 +10,12 @@
 
 - `draft` 只推送指向 appcast 提交的[发布同步分支](../../git-commit/references/branch-naming.md)和版本 Tag，不得直推 `origin/dev` 或 `origin/main`。
 - `publish` 在公开 Release 前于隔离 worktree 完成 merge 预检；公开后须验证 GitHub API 资产 digest 与匿名公开 ZIP/DMG/checksum，全部通过才用 `--force-with-lease` 更新远程 `dev`、`main` 与临时分支（随后删除临时分支并快进本地 `dev`）。
-- 并发锁与状态分别保存在 `.tmp/release/locks/`（`flock`）与 `.tmp/release/<version>/state/`（如 `release-notes.json`）；Publish 失败只用原 run ID 恢复，不手工 rebase 或强推。Issue 状态目录见 [issue-followup.md#状态目录](issue-followup.md#状态目录)。
+- 并发锁与状态分别保存在 `.tmp/release/locks/`（`flock`）与 `.tmp/release/<version>/state/`（如 `release-notes.json`，记录 Markdown SHA-256、渲染器标识、HTML 摘要及多语种哈希）；Publish 失败只用原 run ID 恢复，不手工 rebase 或强推。Issue 状态目录见 [issue-followup.md#状态目录](issue-followup.md#状态目录)。
 
 ## 工作流
 
 1. 校验版本、channel、当前 Release 与本地状态；同一版本且匹配未发布 Draft 的普通 `draft` 走只读复核并返回，不重建。
-2. 新建 Draft 前按下方“内容决策”核查上一版本 Tag 到冻结源码的完整提交范围，编写 `changelog/<version>.md`（首标题 `# <emoji> <type>: <concise English summary>`，正文从 `## What's Changed` 开始），提交到本地 `dev` 并通过校验。
+2. 新建 Draft 前按下方“内容决策”核查上一版本 Tag 到冻结源码的完整提交范围，编写先英文后中文的双语 `changelog/<version>.md`（结构见 `changelog/README.md`；英文首标题 `# <emoji> <type>: <concise English summary>` 接 `## What's Changed`，中文首标题 `# <emoji> <中文类型>：<简洁中文摘要>` 接 `## 更新内容`），提交到本地 `dev` 并通过校验。
 3. 创建或按契约复用 Draft（仅用户明确要求才用 `--replace-draft`）。GitHub Release 标题必须严格等于 `<version>`；复用旧 Draft 若标题不符，先预览再 `--execute` 规范化（不改正文）：
    ```bash
    python3 .agents/skills/release-easydict/scripts/release_content.py apply \
@@ -47,9 +47,10 @@
 
 - Changelog 面向最终用户，不罗列 Git 提交清单；核对上一 Tag 至冻结提交的完整范围（PR/commit 链接须属于目标仓库且可达该提交），以实际 diff 与最终行为为准。
 - 人工 PR 通常收录（保留作者、PR 链接、New Contributors、Full Changelog；过滤机器人 PR，纯格式/内部重构/生成资源等可省略）；直接提交仅在带来实质用户可见变化（常用能力、崩溃/阻断修复、显著体验改善）时收录并附完整 commit 链接，小幅间距调整与已收录功能的补丁不单列。
-- 合并同类变化、省略被撤回或替代的中间实现，用简洁英文写用户可理解的结果；完成前逐项核对直接提交的收录/排除依据。
+- 合并同类变化、省略被撤回或替代的中间实现，用简洁英文与自然流畅的简体中文写用户可理解的结果（避免逐字机翻），中英文区块保留相同的有效作者与 PR/commit 链接集合并仅用 `---` 分隔；完成前逐项核对直接提交的收录/排除依据。
+- Sparkle 更新窗口按用户 macOS 系统环境语言自动选择 `<description xml:lang="...">`：简繁体中文环境显示中文区块（`zh-Hans` / `zh-Hant` 复用简体中文渲染结果），其他语言回退显示英文（`en`）；GitHub Release 页面直接显示完整“先英文、后中文”双语正文。
 - Draft 阶段不评论/关闭 Issue/PR、不推 `main` appcast。
-- 按对最终用户的实际影响选出最重要变化作为 changelog 首标题 `# <emoji> <type>: <concise English summary>`（`✨ feat`、`🐞 fix`、`🔒 security`、`🚀 perf`、`🔧 chore`）；安全修复需明确应用用户影响方作首标题候选。GitHub Release 标题只用 `<version>`。
+- 按对最终用户的实际影响选出最重要变化作为各区块首标题（英文 `# <emoji> <type>: <concise English summary>`、中文 `# <emoji> <中文类型>：<简洁中文摘要>`，如 `✨ feat` / `✨ 新功能`、`🐞 fix` / `🐞 修复`、`🔒 security` / `🔒 安全`、`🚀 perf` / `🚀 性能`、`🔧 chore` / `🔧 维护`）；安全修复需明确应用用户影响方作首标题候选。GitHub Release 标题只用 `<version>`。
 
 ## 命令选择规则
 

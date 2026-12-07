@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import html
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -126,6 +128,79 @@ class ReleaseAppcastTests(unittest.TestCase):
             cand.write_text(orig_xml.replace(f'length="{zip_path.stat().st_size - 1}"', f'length="{zip_path.stat().st_size}"'), encoding="utf-8")
             with self.assertRaisesRegex(ReleaseError, "signature verification failed"):
                 appcast.validate_appcast(**common_kw)
+
+    def test_bilingual_descriptions_xml_lang_and_validation(self) -> None:
+        bilingual_md = (
+            "<!-- release-notes:en:start -->\n"
+            "# ✨ feat: bilingual update\n\n"
+            "## What's Changed\n\n"
+            "* Added bilingual notes by @alice in [#1285](https://github.com/tisfeng/Easydict/pull/1285)\n"
+            "<!-- release-notes:en:end -->\n\n---\n\n"
+            "<!-- release-notes:zh:start -->\n"
+            "# ✨ 新功能：双语更新\n\n"
+            "## 更新内容\n\n"
+            "* 新增双语更新日志，由 @alice 贡献于 [#1285](https://github.com/tisfeng/Easydict/pull/1285)\n"
+            "<!-- release-notes:zh:end -->\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            orig, cand, zip_path, notes_file, pub_b64 = self._make_pair(tmp)
+            notes_file.write_text(bilingual_md, encoding="utf-8")
+            appcast.set_release_notes_link(cand, "2.22.0", "64", "https://github.com/tisfeng/Easydict/releases/tag/2.22.0", notes_file, SCRIPTS_DIR)
+            appcast.promote_previous_beta(cand, "2.22.0", "64", "2.21.0")
+            xml_text = cand.read_text(encoding="utf-8")
+            self.assertIn('<description xml:lang="en">', xml_text)
+            self.assertIn('<description xml:lang="zh-Hans">', xml_text)
+            self.assertIn('<description xml:lang="zh-Hant">', xml_text)
+            self.assertNotIn("ns0:", xml_text)
+            if shutil.which("xmllint"):
+                res = subprocess.run(["xmllint", "--noout", str(cand)], capture_output=True, text=True, check=False)
+                self.assertEqual(res.returncode, 0, res.stderr)
+
+            common_kw = dict(
+                original=orig, appcast=cand, archive=zip_path, version="2.22.0", build="64", channel="beta",
+                release_notes_url="https://github.com/tisfeng/Easydict/releases/tag/2.22.0",
+                notes_file=notes_file, download_url="https://github.com/tisfeng/Easydict/releases/download/2.22.0/Easydict.zip",
+                expected_public_key=pub_b64, previous_beta_version="2.21.0", script_dir=SCRIPTS_DIR,
+            )
+            appcast.validate_appcast(**common_kw)
+
+            # Reject missing zh-Hant, wrong xml:lang order, unqualified description in multi-node item, and zh-Hant HTML drift
+            cand_missing_hant = tmp / "missing-hant.xml"
+            cand_missing_hant.write_text(
+                xml_text.replace('<description xml:lang="zh-Hant">', '<!-- removed -->').replace(
+                    xml_text.split('<description xml:lang="zh-Hant">')[1].split("</description>")[0] + "</description>",
+                    "",
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ReleaseError, "release notes description"):
+                appcast.validate_appcast(**{**common_kw, "appcast": cand_missing_hant})
+
+            cand_unqualified = tmp / "unqualified.xml"
+            cand_unqualified.write_text(xml_text.replace('<description xml:lang="en">', "<description>", 1), encoding="utf-8")
+            with self.assertRaisesRegex(ReleaseError, "explicit xml:lang"):
+                appcast.validate_appcast(**{**common_kw, "appcast": cand_unqualified})
+
+            cand_reordered = tmp / "reordered.xml"
+            cand_reordered.write_text(
+                xml_text.replace('<description xml:lang="en">', '<description xml:lang="TMP_EN">', 1)
+                .replace('<description xml:lang="zh-Hans">', '<description xml:lang="en">', 1)
+                .replace('<description xml:lang="TMP_EN">', '<description xml:lang="zh-Hans">', 1),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ReleaseError, "release notes description"):
+                appcast.validate_appcast(**{**common_kw, "appcast": cand_reordered})
+
+            cand_drifted_hant = tmp / "drifted-hant.xml"
+            parts = xml_text.split('<description xml:lang="zh-Hant">')
+            cand_drifted_hant.write_text(
+                parts[0] + '<description xml:lang="zh-Hant">' + parts[1].replace("双语更新", "篡改内容", 1),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ReleaseError, "release notes description"):
+                appcast.validate_appcast(**{**common_kw, "appcast": cand_drifted_hant})
 
 
 if __name__ == "__main__":
