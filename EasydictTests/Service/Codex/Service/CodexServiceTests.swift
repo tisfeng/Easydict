@@ -25,15 +25,15 @@ struct CodexServiceTests {
         #expect(!service.name().isEmpty)
         #expect(QueryServiceFactory.shared.service(withTypeId: ServiceType.codexCLI.rawValue) is CodexService)
 
-        #expect(CodexReasoningEffort.localOptions == [.default, .minimal, .low, .medium, .high, .xhigh])
+        #expect(CodexReasoningEffort.localOptions == [.default, .low, .medium, .high, .xhigh])
         #expect(!CodexReasoningEffort.localOptions.contains(.max))
         #expect(!CodexReasoningEffort.localOptions.contains(.ultra))
         #expect(CodexReasoningEffort.default.cliValue == nil)
         for (effort, cliValue) in [
-            (CodexReasoningEffort.minimal, "minimal"), (.low, "low"), (.medium, "medium"), (.high, "high"), (
-                .xhigh,
-                "xhigh"
-            ),
+            (CodexReasoningEffort.low, "low"),
+            (.medium, "medium"),
+            (.high, "high"),
+            (.xhigh, "xhigh"),
         ] {
             #expect(effort.cliValue == cliValue)
         }
@@ -48,7 +48,7 @@ struct CodexServiceTests {
                 inputModalities: ["text", "image"],
                 efforts: [.low, .high, .max]
             ),
-            .init(identifier: "other", isDefault: false, inputModalities: ["text"], efforts: [.minimal, .medium]),
+            .init(identifier: "other", isDefault: false, inputModalities: ["text"], efforts: [.medium]),
         ]
         #expect(CodexServiceConfig.reasoningEfforts(mode: .localCLI, model: "", localModels: models) == [
             .default,
@@ -58,22 +58,69 @@ struct CodexServiceTests {
         ])
         #expect(CodexServiceConfig.reasoningEfforts(mode: .localCLI, model: "other", localModels: models) == [
             .default,
-            .minimal,
             .medium,
         ])
         #expect(CodexServiceConfig
             .reasoningEfforts(mode: .localCLI, model: "missing", localModels: models) == [.default])
-        #expect(CodexServiceConfig.compatibleLocalEffort(.minimal, model: "vision-fast", models: models) == .low)
         #expect(CodexServiceConfig.compatibleLocalEffort(.high, model: "vision-fast", models: models) == .high)
         #expect(CodexServiceConfig.compatibleLocalEffort(.ultra, model: "vision-fast", models: models) == .default)
-        #expect(CodexServiceConfig.compatibleLocalEffort(.minimal, model: "missing", models: models) == .minimal)
-        #expect(CodexServiceConfig.compatibleLocalEffort(.minimal, model: "vision-fast", models: []) == .minimal)
+        #expect(CodexServiceConfig.compatibleLocalEffort(.low, model: "missing", models: models) == .low)
+        #expect(CodexServiceConfig.compatibleLocalEffort(.high, model: "vision-fast", models: []) == .high)
         #expect(throws: CodexCLIError.self) {
             try CodexReasoningEffort.validateLocalOverride("minimal", supportedEfforts: models[0].efforts)
         }
         #expect(throws: Never.self) {
             try CodexReasoningEffort.validateLocalOverride("max", supportedEfforts: models[0].efforts)
         }
+    }
+
+    @Test("resolvedTurnEffort transparently substitutes inherited local minimal with low")
+    func resolvedTurnEffortSubstitutesInheritedMinimalWithLow() {
+        #expect(
+            CodexAppServer.resolvedTurnEffort(
+                explicitEffort: nil,
+                threadResponse: ["reasoningEffort": "minimal"],
+                configuredEffort: nil,
+                isLocalCLI: true
+            ) == "low"
+        )
+        #expect(
+            CodexAppServer.resolvedTurnEffort(
+                explicitEffort: nil,
+                threadResponse: ["reasoningEffort": NSNull()],
+                configuredEffort: "minimal",
+                isLocalCLI: true
+            ) == "low"
+        )
+        #expect(
+            CodexAppServer.resolvedTurnEffort(
+                explicitEffort: nil,
+                threadResponse: ["reasoningEffort": "high"],
+                configuredEffort: "minimal",
+                isLocalCLI: true
+            ) == nil
+        )
+        #expect(
+            CodexAppServer.resolvedTurnEffort(
+                explicitEffort: "high",
+                threadResponse: ["reasoningEffort": "minimal"],
+                configuredEffort: "minimal",
+                isLocalCLI: true
+            ) == "high"
+        )
+        #expect(
+            CodexAppServer.resolvedTurnEffort(
+                explicitEffort: nil,
+                threadResponse: ["reasoningEffort": "minimal"],
+                configuredEffort: "minimal",
+                isLocalCLI: false
+            ) == nil
+        )
+        #expect(
+            CodexAppServer.configuredReasoningEffort(
+                in: ["config": ["model_reasoning_effort": "minimal"]]
+            ) == "minimal"
+        )
     }
 
     @Test("current model interface follows the active mode without rewriting saved selections")

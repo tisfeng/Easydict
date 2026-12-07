@@ -51,6 +51,31 @@ actor CodexAppServer {
     static let localCLI = CodexAppServer()
     static let providerID = "easydict"
 
+    static func configuredReasoningEffort(in configuration: [String: Any]) -> String? {
+        guard let config = configuration["config"] as? [String: Any],
+              let rawEffort = config["model_reasoning_effort"] as? String
+        else { return nil }
+        let trimmed = rawEffort.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func resolvedTurnEffort(
+        explicitEffort: String?,
+        threadResponse: [String: Any],
+        configuredEffort: String?,
+        isLocalCLI: Bool
+    )
+        -> String? {
+        if let explicitEffort { return explicitEffort }
+        guard isLocalCLI else { return nil }
+        let threadEffort = (threadResponse["reasoningEffort"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveEffort = threadEffort?.isEmpty == false ? threadEffort : configuredEffort
+        return effectiveEffort == CodexConfigMigration.retiredMinimalEffortRawValue
+            ? CodexReasoningEffort.low.rawValue
+            : nil
+    }
+
     func runtime() async throws -> CodexRuntime {
         if let runtime = session?.runtime { return runtime }
         if let cachedRuntime { return cachedRuntime }
@@ -111,6 +136,7 @@ actor CodexAppServer {
         do {
             // A reused connection can outlive edits to the CLI's configuration.
             // Skip only the immediate recheck right after ensureSession verified the same cwd.
+            let configuredEffort: String?
             if session.needsIsolationRecheck {
                 let configuration = try await request(
                     session: session,
@@ -122,8 +148,11 @@ actor CodexAppServer {
                 )
                 guard let enabledServers = CodexMCPIsolation().enabledServers(in: configuration.object),
                       enabledServers.isEmpty else { throw CodexServiceError.isolationFailed }
+                configuredEffort = Self.configuredReasoningEffort(in: configuration.object)
+                session.configuredReasoningEffort = configuredEffort
             } else {
                 session.needsIsolationRecheck = true
+                configuredEffort = session.configuredReasoningEffort
             }
             try Task.checkCancellation()
             guard translations[translation.identifier] === state, !translation.isCancelled() else {
@@ -155,7 +184,12 @@ actor CodexAppServer {
                 input.append(["type": "image", "url": imageURL])
             }
             var turnParameters: [String: Any] = ["threadId": threadID, "input": input]
-            if let effort = translation.effort {
+            if let effort = Self.resolvedTurnEffort(
+                explicitEffort: translation.effort,
+                threadResponse: response.object,
+                configuredEffort: configuredEffort,
+                isLocalCLI: translation.runtime == nil
+            ) {
                 turnParameters["effort"] = effort
             }
             if let schema = translation.outputSchema { turnParameters["outputSchema"] = schema }
@@ -265,6 +299,7 @@ actor CodexAppServer {
         let messages = MessageChannel()
         var initialized = false
         var needsIsolationRecheck = false
+        var configuredReasoningEffort: String?
         var messageTask: Task<(), Never>?
         var readiness: [CheckedContinuation<(), Error>] = []
     }
@@ -466,6 +501,7 @@ extension CodexAppServer {
                 throw CodexServiceError.isolationFailed
             }
             guard self.session === session else { throw CancellationError() }
+            session.configuredReasoningEffort = Self.configuredReasoningEffort(in: configuration.object)
             if !enabledServers.isEmpty {
                 guard runtime == nil, allowMCPRetry else { throw CodexServiceError.isolationFailed }
                 // Keep concurrent callers waiting until the replacement connection
