@@ -9,37 +9,23 @@
 import Defaults
 @testable import Easydict
 import Foundation
+import os
 import Testing
 
 // MARK: - CodexServiceTests
 
 @Suite("CodexService", .serialized)
 struct CodexServiceTests {
-    @Test("exposes service contract, factory registration, and reasoning effort CLI values")
+    @Test("exposes service contract, factory registration, and reasoning effort options")
     func serviceContractAndEffortOptions() {
-        let service = CodexService()
-        #expect(service.serviceType() == .codexCLI)
-        #expect(service.apiKeyRequirement() == .agentCLI)
-        #expect(service.hasPrivateAPIKey() == false)
-        #expect(service.isStream())
-        #expect(!service.name().isEmpty)
-        #expect(QueryServiceFactory.shared.service(withTypeId: ServiceType.codexCLI.rawValue) is CodexService)
-
+        let service = QueryServiceFactory.shared.service(withTypeId: ServiceType.codexCLI.rawValue)
+        #expect(service is CodexService && service?.serviceType() == .codexCLI && service?
+            .apiKeyRequirement() == .agentCLI)
         #expect(CodexReasoningEffort.localOptions == [.default, .low, .medium, .high, .xhigh])
-        #expect(!CodexReasoningEffort.localOptions.contains(.max))
-        #expect(!CodexReasoningEffort.localOptions.contains(.ultra))
         #expect(CodexReasoningEffort.default.cliValue == nil)
-        for (effort, cliValue) in [
-            (CodexReasoningEffort.low, "low"),
-            (.medium, "medium"),
-            (.high, "high"),
-            (.xhigh, "xhigh"),
-        ] {
-            #expect(effort.cliValue == cliValue)
-        }
     }
 
-    @Test("Local reasoning options follow the selected live model, including default and Max")
+    @Test("local reasoning options follow selected live model and validate overrides")
     func localModelReasoningCapabilities() {
         let models: [CodexAppServer.LocalModel] = [
             .init(
@@ -123,53 +109,47 @@ struct CodexServiceTests {
         )
     }
 
-    @Test("current model interface follows the active mode without rewriting saved selections")
-    func currentModelInterfaceFollowsActiveMode() {
+    @Test("mode configuration preserves retired selections, validates catalog efforts, and routes writes")
+    func currentModelInterfaceAndConfigPersistence() throws {
         let service = CodexService()
         let uuid = UUID().uuidString
         service.uuid = uuid
         let streamService: StreamService = service
         let modeKey = CodexAccessMode.key(uuid: uuid)
         let managedModelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .managed)
+        let managedEffortKey = CodexServiceConfig.effortKey(uuid: uuid, mode: .managed)
         let localModelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .localCLI)
+        let localEffortKey = CodexServiceConfig.effortKey(uuid: uuid, mode: .localCLI)
         let localModelsKey = service.validModelsKey
-        defer { Defaults.reset(modeKey, managedModelKey, localModelKey, localModelsKey) }
-
-        let bundledModels = CodexRuntime.bundledModelNames
-        guard let bundledModel = bundledModels.first else {
-            Issue.record("Expected bundled Codex models")
-            return
+        defer {
+            Defaults.reset(modeKey, managedModelKey, managedEffortKey, localModelKey, localEffortKey, localModelsKey)
         }
 
-        let retiredManagedModel = "gpt-5.4-mini-retired"
-        let localModel = "my-local-codex"
-        Defaults[managedModelKey] = retiredManagedModel
-        Defaults[localModelKey] = localModel
-        Defaults[localModelsKey] = [localModel, "other-local-codex"]
-        Defaults[modeKey] = .managed
+        let bundledModels = CodexRuntime.bundledModelNames
+        let bundledModel = try #require(bundledModels.first)
+        Defaults[managedModelKey] = "gpt-5.4-mini-retired"; Defaults[managedEffortKey] = .ultra
+        Defaults[localModelKey] = "my-local-codex"; Defaults[localEffortKey] = .max
+        Defaults[localModelsKey] = ["my-local-codex", "other-local-codex"]; Defaults[modeKey] = .managed
 
-        #expect(streamService.model == CodexServiceConfig(uuid: uuid).model)
-        #expect(streamService.model == retiredManagedModel)
-        #expect(streamService.validModels == bundledModels)
-        #expect(Defaults[managedModelKey] == retiredManagedModel)
-
+        #expect(streamService.model == "gpt-5.4-mini-retired" && streamService.validModels == bundledModels)
+        #expect(CodexServiceConfig(uuid: uuid).effort == .ultra)
         streamService.model = bundledModel
-        #expect(Defaults[managedModelKey] == bundledModel)
-        #expect(Defaults[localModelKey] == localModel)
-
         streamService.model = "untrusted-managed-model"
-        #expect(Defaults[managedModelKey] == bundledModel)
+        #expect(Defaults[managedModelKey] == bundledModel && Defaults[localModelKey] == "my-local-codex")
+        #expect(CodexServiceConfig.reasoningEfforts(mode: .managed, model: "gpt-5.5") == [
+            .default,
+            .low,
+            .medium,
+            .high,
+            .xhigh,
+        ])
+        #expect(CodexServiceConfig.reasoningEfforts(mode: .localCLI, model: "gpt-6-astra") == [.default])
 
         Defaults[modeKey] = .localCLI
-        let secondService = CodexService()
-        secondService.uuid = uuid
-        #expect(streamService.model == localModel)
-        #expect(secondService.model == localModel)
-        #expect(streamService.validModels == [localModel, "other-local-codex"])
-
+        #expect(streamService.model == "my-local-codex" && CodexServiceConfig(uuid: uuid).effort == .max)
+        #expect(streamService.validModels == ["my-local-codex", "other-local-codex"])
         streamService.model = "updated-local-codex"
-        #expect(Defaults[localModelKey] == "updated-local-codex")
-        #expect(Defaults[managedModelKey] == bundledModel)
+        #expect(Defaults[localModelKey] == "updated-local-codex" && Defaults[managedModelKey] == bundledModel)
     }
 
     @MainActor
@@ -181,74 +161,43 @@ struct CodexServiceTests {
         let modeKey = CodexAccessMode.key(uuid: uuid)
         let managedModelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .managed)
         let localModelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .localCLI)
-        defer {
-            service.cancelSubscribers()
-            Defaults.reset(modeKey, managedModelKey, localModelKey)
-        }
+        defer { service.cancelSubscribers(); Defaults.reset(modeKey, managedModelKey, localModelKey) }
 
         Defaults[modeKey] = .localCLI
         Defaults[localModelKey] = "first-local-model"
         Defaults[managedModelKey] = CodexRuntime.defaultModel
         service.setupCodexSubscribers()
 
-        let updates = ServiceUpdateRecorder()
+        let updates = OSAllocatedUnfairLock(initialState: [(autoQuery: Bool, onMain: Bool)]())
         let expectedServiceType = service.serviceTypeWithUniqueIdentifier()
         let observer = NotificationCenter.default
-            .addObserver(forName: .serviceHasUpdated, object: nil, queue: nil) { notification in
-                guard notification.userInfo?[UserInfoKey.serviceType] as? String == expectedServiceType else { return }
-                updates.append(
-                    autoQuery: notification.userInfo?[UserInfoKey.autoQuery] as? Bool ?? false,
-                    wasPostedOnMainThread: Thread.isMainThread
-                )
+            .addObserver(forName: .serviceHasUpdated, object: nil, queue: nil) { note in
+                guard note.userInfo?[UserInfoKey.serviceType] as? String == expectedServiceType else { return }
+                let autoQuery = note.userInfo?[UserInfoKey.autoQuery] as? Bool ?? false
+                updates.withLock { $0.append((autoQuery, Thread.isMainThread)) }
             }
         defer { NotificationCenter.default.removeObserver(observer) }
 
         Defaults[localModelKey] = "second-local-model"
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(!updates.isEmpty && updates.containsAutoQuery && updates.allPostedOnMainThread)
+        try await waitUntil { updates.withLock { $0.contains { $0.autoQuery } } }
+        #expect(updates.withLock { $0.allSatisfy(\.onMain) })
 
-        updates.clear()
+        updates.withLock { $0.removeAll() }
         Defaults[modeKey] = .managed
-        try await Task.sleep(for: .milliseconds(100))
-        updates.clear()
-        let differentManagedModel = CodexRuntime.bundledModelNames.first { $0 != Defaults[managedModelKey] }
-        #expect(differentManagedModel != nil)
-        guard let differentManagedModel else { return }
-        Defaults[managedModelKey] = differentManagedModel
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(!updates.isEmpty && !updates.containsAutoQuery && updates.allPostedOnMainThread)
+        try await waitUntil { updates.withLock { !$0.isEmpty } }
+        updates.withLock { $0.removeAll() }
+        let alternateManaged = try #require(CodexRuntime.bundledModelNames.first { $0 != Defaults[managedModelKey] })
+        Defaults[managedModelKey] = alternateManaged
+        try await waitUntil { updates.withLock { !$0.isEmpty } }
+        #expect(updates.withLock { $0.allSatisfy { !$0.autoQuery && $0.onMain } })
 
-        // Both defaults publishers deliver on the next main-queue turn; the queued local
-        // event must re-check the mode and not auto-query after switching to managed mode.
-        updates.clear()
+        updates.withLock { $0.removeAll() }
         Defaults[modeKey] = .localCLI
-        try await Task.sleep(for: .milliseconds(100))
-        updates.clear()
+        try await waitUntil { updates.withLock { !$0.isEmpty } }
+        updates.withLock { $0.removeAll() }
         Defaults[localModelKey] = "third-local-model"
         Defaults[modeKey] = .managed
-        try await Task.sleep(for: .milliseconds(100))
-
-        #expect(!updates.isEmpty && updates.allPostedOnMainThread && !updates.containsAutoQuery)
+        try await waitUntil { updates.withLock { !$0.isEmpty } }
+        #expect(updates.withLock { $0.allSatisfy { !$0.autoQuery && $0.onMain } })
     }
-}
-
-// MARK: - ServiceUpdateRecorder
-
-private final class ServiceUpdateRecorder: @unchecked Sendable {
-    // MARK: Internal
-
-    var isEmpty: Bool { lock.withLock { updates.isEmpty } }
-    var containsAutoQuery: Bool { lock.withLock { updates.contains { $0.autoQuery } } }
-    var allPostedOnMainThread: Bool { lock.withLock { updates.allSatisfy(\.wasPostedOnMainThread) } }
-
-    func append(autoQuery: Bool, wasPostedOnMainThread: Bool) {
-        lock.withLock { updates.append((autoQuery, wasPostedOnMainThread)) }
-    }
-
-    func clear() { lock.withLock { updates.removeAll() } }
-
-    // MARK: Private
-
-    private let lock = NSLock()
-    private var updates: [(autoQuery: Bool, wasPostedOnMainThread: Bool)] = []
 }

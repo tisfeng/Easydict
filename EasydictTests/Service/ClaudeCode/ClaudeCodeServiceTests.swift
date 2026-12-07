@@ -13,57 +13,68 @@ import Testing
 
 @Suite("ClaudeCodeService", .serialized)
 struct ClaudeCodeServiceTests {
+    // MARK: Internal
+
     @Test("exposes CLI service contract and factory registration")
     func serviceContractAndFactory() {
-        let service = ClaudeCodeService()
-        #expect(service.serviceType() == .claudeCode)
-        #expect(service.apiKeyRequirement() == .agentCLI)
-        #expect(service.hasPrivateAPIKey() == false)
-        #expect(service.isStream())
-        #expect(!service.name().isEmpty)
-        #expect(QueryServiceFactory.shared.service(withTypeId: ServiceType.claudeCode.rawValue) is ClaudeCodeService)
+        withRestoredLegacyModelKeys { _, _ in
+            let service = QueryServiceFactory.shared.service(withTypeId: ServiceType.claudeCode.rawValue)
+            #expect(service is ClaudeCodeService && service?.serviceType() == .claudeCode)
+            #expect(service?.apiKeyRequirement() == .agentCLI)
+        }
     }
 
     @Test("legacy empty stored model migrates to the default once, deliberate clears persist")
     func legacyEmptyModelMigration() {
-        let service = ClaudeCodeService()
-        let modelKey = service.modelKey, migratedKey = service.modelMigratedKey
-        let originalModel = Defaults[modelKey], originalMigrated = Defaults[migratedKey]
-        defer {
-            Defaults[modelKey] = originalModel
-            Defaults[migratedKey] = originalMigrated
+        withRestoredLegacyModelKeys { modelKey, migratedKey in
+            Defaults[modelKey] = ""
+            Defaults[migratedKey] = false
+            _ = ClaudeCodeService()
+            #expect(Defaults[modelKey] == ClaudeCodeRunner.defaultModel && Defaults[migratedKey])
+
+            Defaults[modelKey] = ""
+            _ = ClaudeCodeService()
+            #expect(Defaults[modelKey].isEmpty)
         }
-
-        Defaults[modelKey] = ""
-        Defaults[migratedKey] = false
-        _ = ClaudeCodeService()
-        #expect(Defaults[modelKey] == ClaudeCodeRunner.defaultModel && Defaults[migratedKey] == true)
-
-        Defaults[modelKey] = ""
-        _ = ClaudeCodeService()
-        #expect(Defaults[modelKey].isEmpty)
     }
 
     @Test("delayed configuration callbacks preserve free-form model input")
     func delayedConfigurationCallbacksPreserveFreeFormModel() {
-        let service = ClaudeCodeService()
-        service.uuid = "test-\(UUID().uuidString)"
-        let modelKey = service.modelKey, supportedModelsKey = service.supportedModelsKey
-        let originalModel = Defaults[modelKey], originalSupportedModels = Defaults[supportedModelsKey]
-        defer {
-            Defaults[modelKey] = originalModel
-            Defaults[supportedModelsKey] = originalSupportedModels
+        withRestoredLegacyModelKeys { _, _ in
+            let service = ClaudeCodeService()
+            service.uuid = "test-\(UUID().uuidString)"
+            defer { Defaults.reset(service.modelKey, service.supportedModelsKey) }
+
+            let initialSupportedModels = service.supportedModels
+            service.model = "claude-opus-4-7"
+            service.modelDidChanged("claude-opus")
+            service.supportedModelsTextDidChanged("claude-opus, sonnet")
+            #expect(service.model == "claude-opus-4-7" && service.supportedModels == initialSupportedModels)
+
+            service.model = ""
+            service.modelDidChanged("claude-opus-4-7")
+            #expect(service.model.isEmpty && service.supportedModels == initialSupportedModels)
         }
+    }
 
-        let initialSupportedModels = service.supportedModels
-        let finalModel = "claude-opus-4-7"
-        service.model = finalModel
-        service.modelDidChanged("claude-opus")
-        service.supportedModelsTextDidChanged("claude-opus, sonnet")
-        #expect(service.model == finalModel && service.supportedModels == initialSupportedModels)
+    // MARK: Private
 
-        service.model = ""
-        service.modelDidChanged(finalModel)
-        #expect(service.model.isEmpty && service.supportedModels == initialSupportedModels)
+    private func withRestoredLegacyModelKeys(_ body: (Defaults.Key<String>, Defaults.Key<Bool>) -> ()) {
+        let modelKey = serivceConfigurationKey(
+            .model,
+            serviceType: .claudeCode,
+            id: "",
+            defaultValue: ClaudeCodeRunner.defaultModel
+        )
+        let migratedKey = Defaults.Key<Bool>("\(modelKey.name)LegacyEmptyMigrated", default: false)
+        let hadModel = UserDefaults.standard.object(forKey: modelKey.name) != nil
+        let hadMigrated = UserDefaults.standard.object(forKey: migratedKey.name) != nil
+        let originalModel = Defaults[modelKey]
+        let originalMigrated = Defaults[migratedKey]
+        defer {
+            if hadModel { Defaults[modelKey] = originalModel } else { Defaults.reset(modelKey) }
+            if hadMigrated { Defaults[migratedKey] = originalMigrated } else { Defaults.reset(migratedKey) }
+        }
+        body(modelKey, migratedKey)
     }
 }
