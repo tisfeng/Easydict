@@ -1,118 +1,64 @@
-# Easydict 发布与维护指南
+# Easydict 发布规范与维护指南
 
-本文面向人类维护者，说明本机环境、凭据配置、CLI 入口与恢复路径（不保存真实密钥，也不替代脚本内的安全校验）。日常发布请直接通过 `release-easydict` Skill 编排；Agent 执行契约、内容决策与故障恢复细则见 [Release 生命周期契约](../../.agents/skills/release-easydict/references/release-workflow.md) 与 [发布后 Issue 跟进契约](../../.agents/skills/release-easydict/references/issue-followup.md)。
+本文记录 Easydict macOS 应用发布的统一脚本入口、凭据准备、隔离 Git/构建架构、状态恢复与开发后校验规范。Agent 执行发布决策契约详见 [.agents/skills/release-easydict/SKILL.md](../../.agents/skills/release-easydict/SKILL.md) 与 [Release 生命周期契约](../../.agents/skills/release-easydict/references/release-workflow.md)。
+
+## 统一入口与常用命令
+
+| 场景 | 命令 | 说明 |
+| --- | --- | --- |
+| 预览发布步骤 | `release-easydict.sh release <ver> --dry-run` | 不写入状态，输出有序步骤 JSON |
+| 本地预检、打包与校验 | `release-easydict.sh prepare <ver> [--channel beta\|stable] [--build-number N] [--force-clean]` | 更新版本、Archive/Export、双公证、生成 ZIP/DMG/appcast 并本地校验 |
+| 创建或复用 Draft | `release-easydict.sh draft <ver> [--replace-draft] ...` | 推送 `release/sync-<ver>` 并创建/复用 GitHub Draft |
+| 公开已验证 Draft | `release-easydict.sh publish <ver>` | 合入并推送 `dev`/`main`/Tag，公开 Release，校验证书与直链后跟进 Issue 与清理 |
+| 全流程发布 | `release-easydict.sh release <ver> [--channel beta\|stable] [--build-number N]` | 依次执行 `draft` → `publish` → `issue-followup` → 清理 |
+| 中断续跑 | `release-easydict.sh resume <run-id> [--dry-run]` | 从 `.tmp/release/runs/<run-id>.json` 与 `state.json` 恢复 |
+| 同步已改日志 | `release-easydict.sh sync-notes <ver> [--execute]` | 预览或同步 `changelog/<ver>.md` 至 GitHub Release 与 `appcast.xml` |
+| 清理临时工作区 | `release-easydict.sh cleanup <ver> [--execute]` | 安全移除隔离 worktree 与状态（保留 `.tmp/release/cache`） |
+
+> 所有命令前缀均为 `.agents/skills/release-easydict/scripts/`；`scripts/release.py`、`scripts/release_notes.py`、`scripts/release_content.py`、`scripts/release_issues.py` 与 `scripts/release_pkg/` 提供对应模块能力与兼容 CLI 入口。
+
+## 凭据与环境初始化
+
+1. **GitHub CLI**：`gh auth status` 处于登录态，具备仓库读写和 Release 管理权限。
+2. **App Store Connect API Key**：通过环境变量 `EASYDICT_RELEASE_ASC_CONFIG`（默认 `~/.config/easydict/release/asc-config.json`）或 [`release-auth.sh`](../../.agents/skills/release-easydict/scripts/release-auth.sh) 自动设置 `ASC_CONFIG_PATH`、`ASC_PROFILE="Easydict Release"`、`ASC_BYPASS_KEYCHAIN=1`、`ASC_STRICT_AUTH=1` 并清理竞争 `ASC_KEY_ID` 等变量（支持 macOS 系统 Bash 3.2 `source`），供 `asc` CLI 完成版本校验、Xcode 归档与 Apple 公证。
+3. **Sparkle Ed25519 私钥**：读取 `SPARKLE_PRIVATE_KEY_FILE`（默认 `~/.config/easydict/release/sparkle-ed25519.key`，权限 `0600`、目录 `0700`、无扩展 ACL 且位于 Git worktree 之外），并校验证书与仓库公钥配置一致。
+4. **零第三方 Python 依赖**：发布工具全部基于系统标准库运行（含零依赖 Markdown → HTML5 渲染器与原子状态/HTTP 工具），不依赖虚拟环境或 `pip install`。
 
 ## 发布架构与 Git 模型
 
-- **入口与渠道**：`release-easydict.sh <action> <version> [options]`（转发至 `release.py` / `asc workflow`），默认 `beta` channel（正式版传 `--channel stable`）。常用动作：`prepare`、`draft`（支持 `--replace-draft`）、`publish`、`release`、`resume <run-id>`、`sync-notes [--execute]`、`cleanup [--execute]`；参数与默认值见 `--help`。
-- **分支与安全隔离**：流程只消费已提交的本地 `dev`，保持当前 checkout 与未提交修改不变。`draft` 在隔离 `release/sync-<version>` worktree 冻结提交并仅原子推送临时分支和版本 Tag（不改 `dev`/`main`）；`publish` 先在隔离 worktree 预检合并冲突，公开 GitHub Release 并完成 API 资产 digest 与匿名下载验证后，才用 `--force-with-lease` 推进 `origin/dev`、`origin/main` 并快进本地 `dev`（`beta` 发布同时将上一条 beta 晋升为 `stable`）。
-- **未完成旧现场**：若同版本仅留下本地干净临时 worktree 且远端无 Tag，新的 `prepare`/`draft`/`release` 会归档旧目录后从最新本地 `dev` 重建；否则 fail-closed 保留现场并停止。
-
-## 发布前准备
-
-### 工具
-
-Preflight 自动检查所需系统与构建工具（`asc`、`codesign`、`create-dmg`、`gh`、`git`、`xcodebuild`、`xmllint`、支持 `pkeyutl -rawin` 的 Homebrew `openssl@3`、Sparkle `generate_appcast` 等；系统 `/usr/bin/openssl` 为 LibreSSL 不支持 `-rawin`，可通过 `OPENSSL_BIN`、`GENERATE_APPCAST`、`SPARKLE_BIN_DIR` 指定）。安装 Python 依赖并检查 GitHub 认证：
-
-```bash
-python3 -m pip install -r .agents/skills/release-easydict/scripts/requirements.txt   # Markdown==3.8.1
-gh auth status
+```text
+仓库工作区 (.gitignore 忽略 .tmp/release/)
+└── .tmp/release/
+    ├── cache/                       # 跨版本共享构建缓存 (worktree + DerivedData LRU + CAS)
+    ├── runs/<run-id>.json           # resume 运行元数据
+    ├── completion/<run-id>.json     # 发布完结记录
+    └── <version>/
+        ├── state.json               # 进程内调度器单文件原子状态 + completed_steps
+        ├── worktree/                # 脱离 dev-sync 创建版本提交与 release/sync-<version>
+        ├── dev-sync/                # 隔离同步 origin/dev 而不干扰用户当前 checkout
+        ├── publish-integration/     # 发布时把 release/sync-<ver> 集成回 dev
+        ├── publish-main-integration/# 发布时集成回 main 并打 tag
+        ├── artifacts/               # Easydict.zip, Easydict.dmg, SHA256SUMS.txt
+        ├── appcast/appcast.xml      # 候选 appcast.xml（附带 SHA-256 与 Sparkle 签名校验）
+        └── state/issue-followup/    # Schema v3 Issue/PR 候选、决策、计划、汇总与动作记录
 ```
 
-### `asc` CLI
+- **版本与构建流水线**：先同步 `origin/dev` 到隔离 worktree；更新 Xcode 工程 `MARKETING_VERSION` 与单调递增 `CURRENT_PROJECT_VERSION`；利用 `.tmp/release/cache` 中的热构建工作区与 DerivedData LRU 缓存执行 `archive` → `export` → App 公证装订；随后 **并发执行**「Sparkle ZIP 打包 + 候选 Appcast 生成」与「DMG 打包 + DMG 公证装订」，大幅压缩打包耗时；最后 5 路并发验证签名、装订、`spctl`、校验和及 XML 节点。
+- **Fail-Closed 发布会合与并发锁**：`.tmp/release/locks/` 通过 `flock` 对单版本操作、`build-cache` 构建缓存和全局发布 `publish-global` 上锁；`publish` 公开 GitHub Release 前复核 `origin/dev`、`origin/main`、`origin/release/sync-<ver>` 与冻结 SHA-256 未漂移；`origin/main` 若仅新增无关版本提交则在集成提交前安全对齐，若存在冲突或不可安全快进则立即中止。
+- **发布收尾**：远程资产 HTTP `206` 与 `raw.githubusercontent.com` 的 `appcast.xml` 收敛验证通过后，进入 [发布后 Issue 跟进](../../.agents/skills/release-easydict/references/issue-followup.md)，随后自动执行 `cleanup`。
 
-安装 [App Store Connect CLI](https://github.com/rorkai/App-Store-Connect-CLI) 供 `asc workflow`、Archive 与公证使用：
+## 状态日志与恢复
 
-```bash
-brew install asc
-asc version
-```
-
-### App Store Connect API 账号
-
-发布使用仓库外专用文件配置（避免 Homebrew `asc` 升级触发钥匙串重复授权），固定选择 `Easydict Release` profile（默认 `~/.config/easydict/release/asc-config.json`，可用 `EASYDICT_RELEASE_ASC_CONFIG` 覆盖）。在 App Store Connect 的 **Users and Access → Integrations → API** 创建 **App Manager** 权限 key，下载 `.p8` 私钥后按 `700`/`600` 权限放入受限目录（不可为符号链接、不得入库）：
-
-```bash
-release_auth_dir="$HOME/.config/easydict/release"
-install -d -m 700 "$release_auth_dir"
-install -m 600 "/secure/path/AuthKey_<KEY_ID>.p8" "$release_auth_dir/AuthKey.p8"
-ASC_CONFIG_PATH="$release_auth_dir/asc-config.json" \
-asc auth login --bypass-keychain \
-  --name "Easydict Release" \
-  --key-id "<KEY_ID>" \
-  --issuer-id "<ISSUER_ID>" \
-  --private-key "$release_auth_dir/AuthKey.p8"
-chmod 600 "$release_auth_dir/asc-config.json"
-```
-
-`prepare`、`draft`、`publish`、`release` 和 Release `resume` 会强制校验权限并以隔离环境变量运行（不回退钥匙串）。子 Shell 只读诊断：
-
-```bash
-(
-  set -euo pipefail
-  source .agents/skills/release-easydict/scripts/release-auth.sh
-  configure_release_auth
-  asc auth status --validate
-  asc auth doctor
-)
-```
-
-### Developer ID 与 Team ID
-
-默认值定义在 `.agents/skills/release-easydict/scripts/release_pkg/core.py`（`RELEASE_TEAM_ID=45Z6V4YD5U`、`RELEASE_SIGN_IDENTITY=Developer ID Application: Canglong Dai (45Z6V4YD5U)`），须与 `.agents/skills/release-easydict/assets/export-options.plist` 的 `teamID` 一致；用 `security find-identity -v -p codesigning` 核对本机证书。
-
-### Sparkle Ed25519 密钥
-
-首次从 Keychain 导出私钥至 `~/.config/easydict/release/sparkle-ed25519.key`（目录 `700`、文件 `600`，支持 `SPARKLE_PRIVATE_KEY_FILE` 覆盖）：
-
-```bash
-(
-  set -eu
-  umask 077
-  release_key_dir="$HOME/.config/easydict/release"
-  install -d -m 700 "$release_key_dir"
-  release_key="$release_key_dir/sparkle-ed25519.key"
-  test ! -e "$release_key" && test ! -L "$release_key" || exit 1
-  /path/to/Sparkle/bin/generate_keys --account ed25519 -x "$release_key"
-  chmod 600 "$release_key"
-)
-```
-
-### 公证直连与 Sentry 符号
-
-- **公证上传**：默认直连 `notary-submissions-prod.s3.us-west-2.amazonaws.com`（保留原代理排除列表），可通过 `EASYDICT_NOTARY_DIRECT_HOST`（设空关闭直连）、`ASC_UPLOAD_TIMEOUT`（默认 `15m`）、`EASYDICT_NOTARY_TIMEOUT_SECONDS`（默认 `3600`）与 `EASYDICT_NOTARY_POLL_INTERVAL` 调整。
-- **Sentry dSYM**：由 Xcode `Upload Debug Symbols to Sentry` Build Phase 在 Release 阶段独立上传（失败仅告警，不影响构建；可用 `EASYDICT_SKIP_SENTRY_UPLOAD=YES` 跳过或 `EASYDICT_SENTRY_DIRECT_HOSTS` 调整直连域名）。
-
-### GitHub CLI 与 Git 远程
-
-GitHub API 使用 `gh` 会话，Git 推送使用本地 remote SSH/HTTPS 凭据（目标仓库默认 `tisfeng/Easydict`）。
-
-## 人工操作速查
-
-1. **准备 changelog**：编写先英文后中文的双语 `changelog/<version>.md`（[内容决策](../../.agents/skills/release-easydict/references/release-workflow.md#内容决策)；GitHub 展示完整双语正文，Sparkle 按系统语言匹配 `en` / `zh-Hans` / `zh-Hant`），运行 `python3 .agents/skills/release-easydict/scripts/release_notes.py validate --file changelog/<version>.md --version <version> --require-bilingual` 后提交到本地 `dev`。
-2. **创建 / 替换 Draft**：`./.agents/skills/release-easydict/scripts/release-easydict.sh draft <version> [--channel beta|stable] [--replace-draft]`。
-3. **人工核验并发布**：检查 GitHub Draft 标题（须等于 `<version>`）、正文与附件后运行 `publish <version>`（完成后自动进入[发布收尾](../../.agents/skills/release-easydict/references/issue-followup.md#发布收尾)）。
-4. **修订已发布日志**：[已发布日志的独立同步](../../.agents/skills/release-easydict/references/release-workflow.md#已发布日志的独立同步)（先预览 `sync-notes <version>`，确认后加 `--execute`）。
-
-<a id="状态日志与恢复"></a>
-
-## 状态、日志与恢复
-
-失败时保留终端输出的 `run-id` 与状态目录，修复根因后执行 `./.agents/skills/release-easydict/scripts/release-easydict.sh resume <run-id>`（**不要手工 rebase、强推或删除现场**）。
-
-- `.tmp/release/locks/`：`flock` 锁与 `active-publication.json`。
-- `.tmp/release/<version>/`：`attempt.env`、`state/`（构建、公证、Draft、Publish、Issue 跟进状态）、`notary/`（未 staple 公证制品）、`tools/sparkle/`、`logs/`（`workflow-<run-id>.json/.log` 与分步日志）。
-- `.tmp/release/asc/`：原始 `runs/`、`manifests/`（含 `tooling_sha256` 防漂移校验）与 `completion/<run-id>.json`。
-- `.tmp/release/cache/`：长期发布构建 worktree、DerivedData LRU 缓存（默认保留 `3` 份，可用 `EASYDICT_RELEASE_DERIVED_DATA_KEEP_COUNT` 调整）与 `CompilationCache.noindex`（默认 `16G` CAS，`EASYDICT_RELEASE_ENABLE_CAS=0` 可关闭）。
-
-发布收尾完成后自动清理版本归档并保留跨版本缓存与完成记录（可手动运行 `cleanup <version> [--execute]`）。
+- 工作流日志位于 `.tmp/release/<version>/logs/`；步骤状态全部记录在 `.tmp/release/<version>/state.json`。
+- 任何步骤中断（网络超时、等待人工撰写 `decisions.json`、`publish` 半途重试）均可运行 `release-easydict.sh resume <run-id>` 幂等续跑已完成之后的步骤。
+- 注意区分已创建的 GitHub Draft：若确实需要废除重做当前版本 Draft，确认无活跃发布锁后传 `draft <ver> --replace-draft`。
 
 ## 修改发布工具后的验证
 
-```bash
-.agents/scripts/agent-preflight.py
-python3 .agents/skills/release-easydict/tests/run_fast.py
-asc workflow validate --file .agents/skills/release-easydict/scripts/asc-workflow.json
-```
+变更 `.agents/skills/release-easydict/` 任意脚本或文档后，必须全部通过以下只读本地校验：
 
-若宿主默认 Python 未安装 `Markdown==3.8.1`，可用 `uv run --with Markdown==3.8.1 python3 .agents/skills/release-easydict/tests/run_fast.py`。`xcodebuild`、Archive、公证及远程写入须按具体任务单独授权验证。
+1. `python3 -m py_compile` 覆盖所有 `release-easydict` 脚本与模块；
+2. `/bin/bash -n` 检查 `release-easydict.sh` 与 `release-auth.sh`（确保兼容 macOS 系统 Bash 3.2）；
+3. `python3 -m unittest discover -s .agents/skills/release-easydict/tests -p 'test_*.py' -v`（零跳过、全部通过）；
+4. `.agents/skills/release-easydict/scripts/release-easydict.sh release 9.9.9 --dry-run`（不创建 `.tmp/release/9.9.9`）；
+5. `git diff --check` 与相对 Markdown 链接/锚点有效性检查。

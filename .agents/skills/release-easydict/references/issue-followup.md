@@ -1,46 +1,38 @@
-# 发布后 Issue 跟进
+# 发布后 Issue 与 PR 跟进契约
 
-当用户调用 `issue-followup plan|apply|resume <version>`，或主发布流程在远程验证成功后进入 Issue 阶段时读取本文档；关联与解决判断遵循 [issue-followup-policy.md](issue-followup-policy.md)。
+无论显式运行 `issue-followup plan|apply|resume <version>`，还是 `publish` / `release` 在远程验证成功后自动进入收尾阶段，均通过本契约批量核对、规划并执行已发布版本对关联 Issue 和 PR 的通知与关闭动作。策略细则见 [issue-followup-policy.md](issue-followup-policy.md)。
+
+## 执行模式与输入输出
+
+```text
+.agents/skills/release-easydict/scripts/release-easydict.sh issue-followup <plan|apply|resume> <version> [options]
+```
+
+- **计划阶段（只读 GitHub）**：`issue-followup plan <version> [--input-json PATH]`
+  从已发布 Release 正文与 tag ref 提取 PR 及引用 Issue（含正文关联小节与 Git ancestry 证据），并发拉取缺失 PR/Issue/评论数据并生成：
+  - `release-content.json`：规范化的 Release 笔记 PR 项快照
+  - `candidates.json`：Schema v3 候选集，带稳定 SHA-256 摘要 `source_sha256`
+  - 若已有有效 `decisions.json`，同时生成待执行 `plan.json` 与四节中文 `summary.md`
+- **决策审阅（Agent 人工确认语义）**：当 `decisions.json` 尚不存在且存在候选 Issue 时，`publish`/`release` 会中止并提示编写 `.tmp/release/<version>/state/issue-followup/decisions.json` 后运行 `resume <run-id>`；Agent 必须按 [决策策略](issue-followup-policy.md) 写出完整覆盖全部候选的 `decisions.json`。
+- **执行与恢复**：
+  - `issue-followup apply <version> [--decisions-json PATH] [--input-json PATH] [--dry-run]`：锁定 `source_sha256` + `decision_sha256`，并发执行幂等检查（`<!-- easydict-release-notification:<version> -->` marker 去重）、评论与完成态关闭（PR 只发评论绝不关闭）。
+  - `issue-followup resume <version>`：按 `actions.json` 记录跳过已完成项目，断点续跑剩余通知或关闭动作。
+
+## 状态目录与 Schema v3
+
+状态统一落在 `.tmp/release/<version>/state/issue-followup/`（所有工作流共享单一真相源）：
+
+- `decisions.json` 必须包含 `schema_version: 3`、`source_sha256` 与 `decisions` 数组；每条记录校验：
+  - `issue_number` 与 `source_prs` 完全匹配候选
+  - `associations` 全覆盖 `source_prs`，每项含 `relationship`（`fixes | related | rejected`）与非空 `evidence`
+  - `resolution`（`resolved | not_resolved | not_applicable`）与 `outcome`（`fixed | implemented | not_applicable`）满足策略约束；`not_resolved` 必填 `negative_evidence`，否则必须为空
+  - `language` 为 `en` 或 `zh-Hans`，且 `reason` 非空
 
 ## 发布收尾
 
-`publish` / `release` 在远程验证通过后持有版本写锁，按顺序核验发布来源、收集证据、通知并关闭已解决 Issue、写入完成记录 `.tmp/release/asc/completion/<run-id>.json` 并清理版本归档（保留跨版本缓存）。
+`publish`、`release` 及 `issue-followup apply|resume` 完成后的最终报告必须准确传达 `summary.md` 的四节中文分组及结果，不虚构未执行的动作：
 
-- 若存在需决策的候选 Issue，脚本会暂停并返回待处理状态；按 [issue-followup-policy.md](issue-followup-policy.md) 写入脚本提示的 `decisions.json` 后运行 `release-easydict.sh resume <run-id>`（待决策期间合法晋升 `stable` 时保留初始与实测 channel，禁止无证据或逆向降级）。无候选时自动生成空决策并继续无关联 PR 通知。
-- 任一步骤失败用同一 run ID 恢复，已通过阶段自动跳过（部分通知成功时仅识别可信发布身份的独立行版本标记，不采信外部评论）。
-
-## 动作与授权
-
-- `issue-followup plan <version>`：收集 GitHub 证据并生成计划与汇总（只写入被忽略的 `.tmp/` 状态，不修改 GitHub）。
-- `issue-followup apply <version>`：实时重跑 `plan` 冻结批次，先本地预览再加 `--execute` 写入 GitHub；**禁止传旧计划或 `--release-json` 离线夹具**。仅在用户明确请求具体版本或已授权的 `publish`/`release` 远程验证通过后才允许写入；不得修改 GitHub Release 或 prerelease 状态。
-- `issue-followup resume <version>`：仅恢复 schema-v3 冻结批次，复核哈希后重跑 `apply --execute`；若首次关闭后被维护者人工重开，则保留开放并记录，不再二次关闭。完成后执行本地清理（清理失败不重做远程动作）。
-
-## 状态目录
-
-只使用 `.tmp/release/<version>/state/issue-followup/`（不复用、迁移或删除 schema-v1 审计文件）：
-- `release-content.json`、`candidates.json`、`decisions.json`（`schema_version: 3`）、`plan.json`、`summary.md`、`actions.json`。
-
-## 固定汇总
-
-始终按以下顺序输出标题；空分组也必须包含 `- 无`：
-
-1. `关闭 issue 并已通知`（关闭状态为 Done）
-2. `仅发通知`
-3. `未关闭的相关 issue`
-4. `无关联 issue 的 PR 通知`
-
-每个可见 Issue 和 PR 须使用 Markdown 链接；第三组须给出已验证决策的具体原因；机器人 PR、编号碰撞和无关引用只留存审计数据，人工无 Issue PR 进第四组。
-
-## Helper 命令
-
-底层脚本按顺序由主流程调用（各子命令参数详见 `--help`）：
-1. `release_content.py capture` → 生成 `release-content.json`
-2. `release_issues.py collect` → 生成 `candidates.json`
-3. 生成 schema-v3 `decisions.json`（含 `"schema_version": 3`, `"source_sha256"`, `"decisions": [...]`）并用 `release_issues.py validate` 校验
-4. `release_issues.py plan` → 生成 `plan.json` 与 `summary.md`
-5. `release_issues.py apply` → 先不带 `--execute` 预览，再带 `--execute` 执行并写入 `actions.json`
-
-## 失败处理
-
-- 收集、决策或计划失败时不执行 GitHub 写入；`apply` 部分失败保留已发布 Release 与已完成动作，不做回滚。
-- 主发布流程在收尾中断时报告“发布成功，但 issue 后续处理或归档清理未完成”，并提供恢复命令 `./.agents/skills/release-easydict/scripts/release-easydict.sh resume <run-id>`；仅继续独立跟进时使用 Skill 动作 `issue-followup resume <version>`。
+1. `## 关闭 issue 并已通知`
+2. `## 仅发通知`
+3. `## 未关闭的相关 issue`
+4. `## 无关联 issue 的 PR 通知`
