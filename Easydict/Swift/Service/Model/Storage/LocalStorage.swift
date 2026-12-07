@@ -25,6 +25,9 @@ final class LocalStorage: NSObject {
             for uuid in CodexConfigMigration.legacyUUIDs(in: snapshot) {
                 Defaults[CodexAccessMode.key(uuid: uuid)] = .localCLI
             }
+            for key in CodexConfigMigration.minimalEffortKeys(in: snapshot) {
+                userDefaults.set(CodexReasoningEffort.low.rawValue, forKey: key)
+            }
         }
         setup()
     }

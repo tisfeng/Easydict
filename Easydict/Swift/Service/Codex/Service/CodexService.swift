@@ -211,7 +211,7 @@ final class CodexService: StreamService {
     /// `modelKey` is inherited from `StreamService` and resolves to an empty
     /// default, which the runner treats as "use codex CLI default".
     var reasoningEffortKey: Defaults.Key<CodexReasoningEffort> {
-        serviceDefaultsKey(.reasoningEffort, defaultValue: .default)
+        CodexServiceConfig.effortKey(uuid: uuid, mode: .localCLI)
     }
 
     var accessModeKey: Defaults.Key<CodexAccessMode> { CodexAccessMode.key(uuid: uuid) }
