@@ -111,7 +111,7 @@ class ReleaseIssueFollowupTests(unittest.TestCase):
         self.assertEqual(len(release_issues.linked_issue_ranges(template)), 1)
         self.assertEqual(
             [l for l in template.splitlines() if l.startswith("## ")],
-            [l for l in submit_pr_template.splitlines() if l.startswith("## ")],
+            [l for l in submit_pr_template.replace("{{media_heading}}", "截图 / Screenshots").splitlines() if l.startswith("## ")],
         )
         self.assertNotRegex(template, r"\{\{[^{}]+\}\}")
 
