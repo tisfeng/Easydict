@@ -16,6 +16,14 @@ private let kDeepLWebAppBuild = "5443737"
 private let kDeepLWebInstanceID = UUID().uuidString.lowercased()
 private let kDeepLWebSessionID = UUID().uuidString.lowercased()
 
+/// Dedicated session without Alamofire's default headers so CFNetwork emits native
+/// Darwin `URLSession` defaults matching the DeepL iOS client profile and isolates cookies.
+private let kDeepLWebSession: Session = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpAdditionalHeaders = nil
+    return Session(configuration: configuration)
+}()
+
 // MARK: - DeepLService + Translate
 
 extension DeepLService {
@@ -122,7 +130,7 @@ extension DeepLService {
 
         let startTime = CFAbsoluteTimeGetCurrent()
 
-        let dataRequest = AF.request(request)
+        let dataRequest = kDeepLWebSession.request(request)
             .validate(statusCode: 200 ..< 300)
 
         activeDataRequest = dataRequest
@@ -336,11 +344,11 @@ extension DeepLService {
     /// Converts Easydict's language codes to the BCP-47-like values accepted by oneshot.
     private func oneshotLanguageCode(_ languageCode: String, isTarget: Bool) -> String {
         switch languageCode.lowercased() {
-        case "zh-hans": return "zh-Hans"
-        case "zh-hant": return "zh-Hant"
+        case "zh-hans": return isTarget ? "zh-Hans" : "zh"
+        case "zh-hant": return isTarget ? "zh-Hant" : "zh"
+        case "en": return isTarget ? "en-US" : "en"
         case "pt-pt": return "pt-PT"
         case "pt-br": return "pt-BR"
-        case "en" where isTarget: return "en-US"
         default: return languageCode.lowercased()
         }
     }
