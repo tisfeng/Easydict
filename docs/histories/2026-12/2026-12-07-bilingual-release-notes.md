@@ -1,6 +1,6 @@
 ## 2026-12-07 | 任务：支持 Easydict 中英文双语发布日志
 
-**Links:** [执行计划](../../exec-plans/completed/2026-12/2026-12-07-bilingual-release-notes.md)
+**Links:** None
 
 ### 执行上下文
 

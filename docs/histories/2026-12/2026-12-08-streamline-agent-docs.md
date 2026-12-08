@@ -2,7 +2,7 @@
 
 <!-- 文件名：YYYY-MM-DD-<slug>.md（规则见 docs/histories/README.md#命名与-slug）。 -->
 
-**Links:** [completed plan](../../../docs/exec-plans/completed/2026-12/2026-12-08-streamline-agent-docs.md)
+**Links:** None
 
 ### 执行上下文
 
