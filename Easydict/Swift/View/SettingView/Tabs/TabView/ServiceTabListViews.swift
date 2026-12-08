@@ -370,16 +370,22 @@ private struct AddServiceTile: View {
 
     var body: some View {
         Button(action: addAction) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 ServiceIcon(type: item.type, iconSize: 26, containerSize: 32)
 
                 Text(verbatim: item.name)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
+
+                if isSelected {
+                    Image(systemSymbol: .checkmarkCircleFill)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.accentColor)
+                }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
@@ -389,9 +395,15 @@ private struct AddServiceTile: View {
                 .fill(Color(nsColor: .controlBackgroundColor))
                 .overlay {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(.primary.opacity(isSelected || isHovered ? 0.08 : 0))
+                        .fill(overlayColor)
                 }
         }
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(borderColor, lineWidth: borderWidth)
+        }
+        .animation(.easeOut(duration: 0.12), value: isSelected)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.12)) {
                 isHovered = hovering
@@ -402,6 +414,39 @@ private struct AddServiceTile: View {
     // MARK: Private
 
     @State private var isHovered = false
+
+    private var overlayColor: Color {
+        switch (isSelected, isHovered) {
+        case (true, true):
+            Color.accentColor.opacity(0.20)
+        case (true, false):
+            Color.accentColor.opacity(0.14)
+        case (false, true):
+            Color.primary.opacity(0.06)
+        case (false, false):
+            Color.clear
+        }
+    }
+
+    private var borderColor: Color {
+        switch (isSelected, isHovered) {
+        case (true, true):
+            Color.accentColor
+        case (true, false):
+            Color.accentColor.opacity(0.75)
+        case (false, true):
+            Color.primary.opacity(0.14)
+        case (false, false):
+            Color.primary.opacity(0.06)
+        }
+    }
+
+    private var borderWidth: CGFloat {
+        if isSelected {
+            return 1.5
+        }
+        return isHovered ? 1 : 0.5
+    }
 }
 
 // MARK: - ServiceIcon

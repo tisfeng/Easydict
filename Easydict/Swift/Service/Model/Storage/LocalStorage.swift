@@ -456,21 +456,32 @@ final class LocalStorage: NSObject {
         "\(Constants.allServiceTypesKey)-\(windowType.rawValue)"
     }
 
+    private func defaultEnabledOnAddition(for metadata: QueryServiceMetadata) -> Bool {
+        metadata.apiKeyRequirement != .agentCLI
+    }
+
     private func ensureServiceInfoForAddition(metadata: QueryServiceMetadata, windowType: EZWindowType) {
-        guard serviceInfo(
+        let shouldEnableOnAddition = defaultEnabledOnAddition(for: metadata)
+        if let existingInfo = serviceInfo(
             withType: metadata.serviceType,
             serviceId: metadata.uuid,
             windowType: windowType
-        ) == nil else {
+        ) {
+            // Re-adding a previously disabled non-CLI service turns it back on
+            // while preserving its persisted query setting and other configuration.
+            if shouldEnableOnAddition, !existingInfo.enabled {
+                existingInfo.enabled = true
+                setServiceInfo(existingInfo, windowType: windowType)
+            }
             return
         }
 
-        // A newly added service should join queries once the user enables it.
-        // Existing records return above and keep their persisted query setting.
+        // Newly added non-CLI services are enabled by default and ready to query;
+        // CLI services remain disabled until the user accepts their risk notice.
         let serviceInfo = QueryServiceConfiguration(
             uuid: metadata.uuid,
             type: metadata.serviceType,
-            enabled: false,
+            enabled: shouldEnableOnAddition,
             enabledQuery: true,
             windowType: windowType
         )

@@ -330,7 +330,18 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 
     if (!userInfo || windowType == self.windowType || windowType == EZWindowTypeNone) {
-        [self resetAllCellWithServices:[self latestServices] completion:^{
+        NSArray<EZQueryService *> *latestServices = [self latestServices];
+        if (userInfo && windowType == self.windowType && !autoQuery) {
+            NSMutableArray<NSString *> *latestServiceTypeIds = [NSMutableArray arrayWithCapacity:latestServices.count];
+            for (EZQueryService *service in latestServices) {
+                [latestServiceTypeIds addObject:service.serviceTypeWithUniqueIdentifier];
+            }
+            if ([latestServiceTypeIds isEqualToArray:self.serviceTypeIds]) {
+                return;
+            }
+        }
+
+        [self resetAllCellWithServices:latestServices completion:^{
             if (autoQuery) {
                 [self resetResultGrowth];
                 [self queryCurrentModel];
