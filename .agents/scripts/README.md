@@ -50,7 +50,6 @@
 | `EASYDICT_AGENT_DISABLE_CAS` | 启用共享 CAS、Swift/Clang 前缀映射并关闭 CLI 索引 | 设为 `1` 以用真实源码路径调试或绕过沙盒 CAS 限制 |
 | `EASYDICT_AGENT_PRUNE_DAYS` | `3`（默认 DerivedData 路径下清理孤儿或过期目录，构建时按 1 小时间隔节流；`prune` 子命令立即执行） | 调整保留天数，设为 `0` 关闭 |
 | `EASYDICT_AGENT_DISABLE_PRUNE` | 自动清理开启（尽量保留一份 `SourcePackages` 种子） | 设为 `1` 跳过清理 |
-| `EASYDICT_AGENT_ALLOW_WARNINGS` | 存在项目自身警告时构建失败 | 仅临时排障设为 `1`；交付门禁禁止使用 |
 
 - 首次构建由 [`prewarm-source-packages.py`](prewarm-source-packages.py) 按 `Package.resolved` 复用本机匹配的 `SourcePackages` 种子，无可用种子时回退 Xcode 解析。
 - 需要本机签名时从主工作树复制 `Easydict-debug.local.xcconfig`；需在保留本地源码断点的同时复用 SDK 编译缓存时，可在其中启用 `COMPILATION_CACHE_ENABLE_CACHING = YES` 并关闭 `SWIFT_ENABLE_PROJECT_PREFIX_MAPPING` / `CLANG_ENABLE_PROJECT_PREFIX_MAPPING`（对照见 [本机对照记录](../../docs/histories/2026-11/2026-11-30-agent-xcodebuild.md)）。

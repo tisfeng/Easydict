@@ -178,8 +178,9 @@ def main(argv: list[str] | None = None) -> int:
                 if other_warnings:
                     print(f"Other warnings (toolchain/third-party): {len(other_warnings)}", file=sys.stderr)
             print(f"DerivedData: {derived_data}\nCAS: {cache_summary}\nxcodebuild {action}: {elapsed}s (total {elapsed}s), exit {status}", file=sys.stderr)
-            if builds_products and status == 0 and project_warnings and os.environ.get("EASYDICT_AGENT_ALLOW_WARNINGS") != "1":
-                return _fail(f"Failing build due to {len(project_warnings)} project warning(s). Set EASYDICT_AGENT_ALLOW_WARNINGS=1 to allow warnings.") & 1
+            if builds_products and status == 0 and project_warnings:
+                print(f"Failing build due to {len(project_warnings)} project warning(s).", file=sys.stderr)
+                return 1
             return status if status >= 0 else 128 - status
     except BlockingIOError:
         print(f"Another build or package prewarm is using {derived_data}. Retry after it finishes.", file=sys.stderr)
