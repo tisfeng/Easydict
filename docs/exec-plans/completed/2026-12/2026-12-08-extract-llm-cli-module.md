@@ -87,7 +87,11 @@
 - 同步 `dev` 后首轮 `LocalEnvironment` 中的 `CodexFormulaImageTests`：`testRecognizesFormulaImage()` 通过，`testStreamsTranslationAndRendersClosedFormula()` 在线式流式渲染断言失败（`dev` 上游 `52b8036f0` 改动的非本次改动路径，本任务未修改 `CodexAppServer` 或公式渲染）。
 - 本机未安装 `claude` CLI，Claude Code 真实翻译用例未运行。
 - 同步前基线曾完成一次无签名 Release 构建验证（`** BUILD SUCCEEDED **`）；同步 `dev` 后未重跑 Release 构建。
-- UI 截图验收：**未发起**。同步 `dev` 后执行 `.agents/scripts/agent-debug-app.py status/stop` 时检测到非本会话的调试器附加实例 `PID=27571`（Xcode 报告 `running=False`，归属不明）；按 `docs/agents/build-and-test.md` 规范保留现场，未强行关闭或拉起新实例。
+- UI 截图与实机 CLI 验证：**通过**（经用户授权通过 Xcode `stop` 停止既有调试会话后启动本 worktree 构建的 `Easydict-debug.app` 实测）：
+  - `GitHub Copilot`：设置页 `CLIInstallationStatusRow` 显示 `/opt/homebrew/bin/copilot`、风险提示与绿色状态图标；点击「验证」实机调用 CLI 返回 `验证成功 🎉`；打开「GitHub Copilot 调试日志」浮窗实测收到实时 CLI 输出（附带发现沿袭自原实现的调试日志重复 `[EXIT]` 行及缺少换行的小瑕疵，未在本次文档提交中改动代码）。
+  - `Codex`：`本机 Codex CLI` 模式显示 `/opt/homebrew/bin/codex`、风险提示与绿色状态图标且无调试日志按钮，点击「验证」返回 `验证成功 🎉`；恢复为 `ChatGPT 登录（内置）` 模式后状态显示 `已登录 · 翻译验证通过`。
+  - `Claude Code`：设置页未安装状态提示与「Claude Code 调试日志」浮窗 UI 已核验；因本机尚未安装 `claude` CLI，按用户要求暂跳过实时 CLI 验证。
+  - 验证完成后已恢复临时切换项，并通过 `.agents/scripts/agent-debug-app.py cleanup` 退出测试进程并检查清理状态。
 
 ## 完成条件
 

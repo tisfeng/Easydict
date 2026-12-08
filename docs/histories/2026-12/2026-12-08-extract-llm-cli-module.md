@@ -31,7 +31,7 @@
 - `.agents/scripts/agent-xcodebuild.sh test-without-building`（`CLIProcessRunnerTests`、`CLIExecutableLocatorTests`、`ClaudeCodeCLIRunnerTests`、`ClaudeCodeServiceTests`、`GitHubCopilotServiceTests`、`CodexCLIInstallationTests`、`CodexServiceTests`、`CodexConnectionCheckTests`、`CodexRequestCoordinatorTests`、`CodexStreamInvalidationTests`）：10 个套件 43 个用例全部通过。
 - `.agents/scripts/agent-xcodebuild.sh test-without-building -testPlan LocalEnvironment`（`GitHubCopilotServiceTests`）：`validatesLocalCopilotCatalog()` 与 `validatesLocalCopilotTranslation()` 通过（2/2）；本机未安装 `claude` CLI，未测 Claude Code 真实调用；同期复跑的 `CodexFormulaImageTests` 中 `testRecognizesFormulaImage()` 通过，而 `dev` 上游 `52b8036f0` 改动的 `testStreamsTranslationAndRendersClosedFormula()` 在线式公式流式渲染断言失败（未修改 `CodexAppServer` 或公式渲染）。
 - Release 构建：同步 `dev` 前已验证无签名 Release 编译通过；同步后未单独重跑 Release。
-- UI 截图验收：**未发起**（`.agents/scripts/agent-debug-app.py` 检测到存在非本会话的调试器附加实例 `PID=27571` 且 Xcode 无运行中会话，按规范保留现场未操作）。
+- UI 截图与实机 CLI 验证：**通过**（经用户授权停止既有调试会话后启动本 worktree 构建的 `Easydict-debug.app` 实测）：`GitHub Copilot` 设置页状态行、点击「验证」（`验证成功 🎉`）及「GitHub Copilot 调试日志」窗口实时输出均通过；`Codex` 在 `本机 Codex CLI` 模式下状态行正常、无调试日志按钮且点击「验证」通过（`验证成功 🎉`），恢复 `ChatGPT 登录（内置）` 模式后显示 `已登录 · 翻译验证通过`；`Claude Code` 设置页未安装状态与调试日志窗口 UI 已核验，因未安装 `claude` CLI 按要求暂跳过实时 CLI 验证；验证后已恢复临时切换项并执行 `.agents/scripts/agent-debug-app.py cleanup` 清理测试进程。
 
 ### 受影响文件
 
