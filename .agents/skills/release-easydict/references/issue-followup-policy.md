@@ -1,7 +1,7 @@
 # 发布后 Issue 关联与解决策略
 
 PR 分类由 `release_pkg/notes_sync.py`（`release_content.py validate-pr-policy`）统一执行：忽略 GitHub bot、`app/github-actions`、`app/dependabot` PR，保留所有人工 PR（包括 `chore`/依赖更新）。
-只从当前 Release Notes 列出的 merged PR 收集同仓库候选（优先 PR 模板 `## 关联 Issue / Linked Issues`，兼容 closing reference、issue URL、`owner/repo#123` 与裸 `#123`，排除 PR 编号与碰撞）；不要依赖合并时自动关单的 closing keyword。没有任何有效 `fixes`/`related` 关联的人工 PR 进入 PR 通知列表（只评论不关闭）。
+从当前 Release Notes 列出的 merged PR 收集同仓库候选（优先 PR 模板 `## 关联 Issue / Linked Issues`，兼容 closing reference、issue URL、`owner/repo#123` 与裸 `#123`，排除 PR 编号与碰撞）。同时分页查询仓库内带 `fixed in next release` 标签的所有开放 Issue，按 Issue 编号去重。没有任何有效 `fixes`/`related` 关联的人工 PR 进入 PR 通知列表（只评论不关闭）。
 
 ## 逐 PR 关联
 
@@ -18,6 +18,13 @@ PR 分类由 `release_pkg/notes_sync.py`（`release_content.py validate-pr-polic
 - PR 明确未实现某验收条件且本版本未补齐；
 - 修复在发布前被 revert/禁用/移除；
 - 实际改动未覆盖核心请求（应复核是否为 `related`）。
+
+### 手动标记的 Issue
+
+候选中的 `fixed_in_next_release: true` 表示收集时 Issue 仍开放且带有该标签。即使修复未列在本次 Release Notes 中，也要查明目标版本是否包含修复，例如核对修复提交是否是发布 Tag 的祖先，或查找明确针对目标版本的复测结果。核查时考虑最近的复现或明确的延期决定。
+
+- 没有本次发布的 `fixes` PR 时，确认修复已随目标版本交付才可设为 `resolved` 并填写 `release_evidence`。至少一条可点击的 GitHub URL 及简短说明，证据应能说明修复和目标版本的关系。无引用 PR 时，`source_prs` 和 `associations` 均为空数组。
+- 修复尚未纳入或证据不足时用 `not_applicable` 并在 `reason` 写明原因，汇总到「未关闭的相关 issue」。依靠标签发现并确认的 Issue，执行前若已移除该标签且 Issue 仍开放，则保留开放。
 
 ## 决策结构与动作
 
@@ -36,5 +43,5 @@ PR 分类由 `release_pkg/notes_sync.py`（`release_content.py validate-pr-polic
 }
 ```
 
-- 含 `fixes` 须用 `resolved` 或 `not_resolved`；只有 `related`/`rejected` 须用 `not_applicable`（`outcome`: `fixed`/`implemented`/`not_applicable`）。
-- **动作**：`resolved` 且开放 → 关闭并通知；`resolved` 且已关闭 → 仅通知；`not_resolved` 或仅 `related` → 保留开放并说明原因；全 `rejected` → 仅留审计，不进入汇总。已有版本通知标记只防重复评论，不阻止关闭仍开放的已解决 Issue。
+- 含 `fixes` 须用 `resolved` 或 `not_resolved`。无 `fixes` 时，符合手动标记规则的 Issue 可用 `resolved`，其余用 `not_applicable`。`resolved` 的 `outcome` 为 `fixed` 或 `implemented`。
+- **动作**：`resolved` 且开放时，先发版本通知，再按 GitHub **Done** 关闭（`--reason completed`），并确认 `state=closed` 和 `state_reason=completed`。`resolved` 且已关闭时仅通知。尚未解决的相关或带标签 Issue 保留现状并说明原因。无待发布标签且 PR 引用全被驳回的 Issue 仅留审计。已有版本通知标记只防重复评论，仍开放的已解决 Issue 继续执行关闭。

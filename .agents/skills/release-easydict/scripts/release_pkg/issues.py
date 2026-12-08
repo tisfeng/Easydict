@@ -23,6 +23,8 @@ ASSOCIATIONS = {"fixes", "related", "rejected"}
 RESOLUTIONS = {"resolved", "not_resolved", "not_applicable"}
 OUTCOMES = {"fixed", "implemented", "not_applicable"}
 LANGUAGES = {"en", "zh-Hans"}
+FIXED_IN_NEXT_RELEASE = "fixed in next release"
+RELEASE_CLOSE_REASON = "completed"
 CLOSE_AND_NOTIFY = "close_and_notify"
 NOTIFY_ONLY = "notify_only"
 UNRESOLVED_RELATED = "unresolved_related"
@@ -237,6 +239,14 @@ def fetch_issue(repository: str, number: int) -> dict[str, Any] | None:
     }
 
 
+def fetch_open_labeled_issue_numbers(repository: str) -> set[int]:
+    issues = run_json_items([
+        "gh", "api", "--paginate", "--slurp", "--method", "GET", f"repos/{repository}/issues",
+        "-f", "state=open", "-f", f"labels={FIXED_IN_NEXT_RELEASE}", "-f", "per_page=100",
+    ])
+    return {issue["number"] for issue in issues if "pull_request" not in issue}
+
+
 def _release_pr_numbers(content: dict[str, Any]) -> list[int]:
     nums: list[int] = []
     for key in ("entries", "prs"):
@@ -266,6 +276,7 @@ def verify_pr_git_ancestry(git_dir: Path, release_ref: str, pr: dict[str, Any]) 
 def build_candidates(
     repository: str, version: str, prs: list[dict[str, Any]], issue_loader: IssueLoader = fetch_issue, *,
     provenance: dict[str, Any] | None = None, git_dir: Path | None = None, release_ref: str | None = None,
+    labeled_issue_numbers: Iterable[int] = (),
 ) -> dict[str, Any]:
     cands: dict[int, dict[str, Any]] = {}
     norm_prs: list[dict[str, Any]] = []
@@ -295,13 +306,20 @@ def build_candidates(
                 c["source_prs"].append(num)
             c["references"].append({**r, "pr_number": num})
 
+    labeled = set(labeled_issue_numbers)
     resolved: list[dict[str, Any]] = []
-    for inum in sorted(cands):
+    for inum in sorted(cands.keys() | labeled):
         issue = issue_loader(repository, inum)
-        if issue is not None:
-            cands[inum]["references"] = deduplicate_references(cands[inum]["references"])
-            cands[inum]["issue"] = issue
-            resolved.append(cands[inum])
+        if issue is None:
+            continue
+        candidate = cands.get(inum)
+        if inum in labeled and issue.get("state") == "open" and FIXED_IN_NEXT_RELEASE in (issue.get("labels") or []):
+            candidate = candidate or {"issue_number": inum, "source_prs": [], "references": []}
+            candidate["fixed_in_next_release"] = True
+        if candidate is not None:
+            candidate["references"] = deduplicate_references(candidate["references"])
+            candidate["issue"] = issue
+            resolved.append(candidate)
 
     payload: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION, "repository": repository, "version": version, "generated_at": now_iso8601(),
@@ -369,8 +387,16 @@ def validate_decisions(candidates: dict[str, Any], decisions: dict[str, Any]) ->
         res, out, lang = dec.get("resolution"), dec.get("outcome"), dec.get("language")
         if res not in RESOLUTIONS or out not in OUTCOMES or lang not in LANGUAGES:
             raise ReleaseIssueError(f"issue #{inum} has invalid resolution, outcome, or language")
+        labeled = cand_map[inum].get("fixed_in_next_release") is True
+        label_resolution = labeled and not fixing and res == "resolved"
+        release_evidence = validate_evidence(dec.get("release_evidence"), f"issue #{inum} published fix", required=label_resolution)
+        if release_evidence and not label_resolution:
+            raise ReleaseIssueError(f"issue #{inum} can only use published fix evidence to resolve a labeled issue without a fixing PR")
         neg = validate_evidence(dec.get("negative_evidence"), f"issue #{inum} negative", required=res == "not_resolved")
-        if fixing:
+        if label_resolution:
+            if out not in {"fixed", "implemented"} or neg:
+                raise ReleaseIssueError(f"issue #{inum} labeled release resolution requires fixed/implemented and no negative evidence")
+        elif fixing:
             if res not in {"resolved", "not_resolved"} or out not in {"fixed", "implemented"}:
                 raise ReleaseIssueError(f"issue #{inum} fixing PRs require resolved/not_resolved and fixed/implemented")
             if res == "resolved" and neg:
@@ -591,6 +617,7 @@ def build_plan(
         raise ReleaseIssueError("candidate repository/version is missing")
     trusted = trusted_authors if trusted_authors is not None else build_trusted_authors(repo)
     pr_map = {p["number"]: p for p in candidates.get("prs") or [] if isinstance(p, dict) and isinstance(p.get("number"), int)}
+    labeled = {c["issue_number"] for c in candidates.get("candidates") or [] if c.get("fixed_in_next_release") is True}
     items, audit, effective_prs = [], [], set()
     for inum in sorted(dec_map):
         dec = dec_map[inum]
@@ -605,9 +632,9 @@ def build_plan(
             {"issue_number": inum, "issue_url": issue.get("url"), "pr_number": a["pr_number"], "pr_url": pr_map[a["pr_number"]].get("url"), "relationship": "rejected", "evidence": a["evidence"]}
             for a in assocs if a["relationship"] == "rejected"
         )
-        if not fixing and not related:
+        if not fixing and not related and inum not in labeled:
             continue
-        resolved = bool(fixing) and dec["resolution"] == "resolved"
+        resolved = dec["resolution"] == "resolved"
         st = str(issue.get("state") or "").lower()
         if st not in {"open", "closed"}:
             raise ReleaseIssueError(f"issue #{inum} has an invalid state")
@@ -650,9 +677,10 @@ def render_summary(plan: dict[str, Any]) -> str:
             lines.append("- 无")
         for it in grouped[cat]:
             prs = ", ".join(f"[PR #{p['number']}]({p['url']})" for p in it["prs"])
+            reference = f" ← {prs}" if prs else ""
             res = it.get("result") or {}
             if cat == CLOSE_AND_NOTIFY:
-                act = "已关闭并完成版本通知" if executed else f"计划关闭并发布 {ver} 版本通知"
+                act = "已按 Done 关闭并完成版本通知" if executed else f"计划发送 {ver} 版本通知并按 Done 关闭"
             elif cat == NOTIFY_ONLY:
                 if executed and res.get("close") == "reopened_after_release_close":
                     act = "已发版本通知（发布关闭后曾被人工重开，已保留开启状态）"
@@ -662,7 +690,7 @@ def render_summary(plan: dict[str, Any]) -> str:
                     act = "已发布版本通知" if executed else f"计划发布 {ver} 版本通知"
             else:
                 act = "未执行关闭"
-            lines.append(f"- [#{it['issue_number']}]({it['issue_url']}) ← {prs}：{act}。{it['reason']}")
+            lines.append(f"- [#{it['issue_number']}]({it['issue_url']}){reference}：{act}。{it['reason']}")
         lines.append("")
     lines.extend(["## 无关联 issue 的 PR 通知", ""])
     notes = plan.get("pr_notifications") or []
@@ -753,7 +781,11 @@ def collect_command(args: argparse.Namespace) -> None:
     prov["observed_channel"] = "beta" if cr.get("is_prerelease") else ("stable" if cr.get("is_prerelease") is False else None)
     if content.get("body_sha256"):
         prov["body_sha256"] = content["body_sha256"]
-    cands = build_candidates(args.repo, args.version, prs, provenance=prov, git_dir=getattr(args, "git_dir", None), release_ref=getattr(args, "release_ref", None))
+    cands = build_candidates(
+        args.repo, args.version, prs, provenance=prov,
+        git_dir=getattr(args, "git_dir", None), release_ref=getattr(args, "release_ref", None),
+        labeled_issue_numbers=fetch_open_labeled_issue_numbers(args.repo),
+    )
     atomic_write_json(args.output, cands)
     print(json.dumps({"output": str(args.output), "prs": len(cands["prs"]), "ignored_prs": len(cands["ignored_prs"]), "candidates": len(cands["candidates"])}))
 
@@ -823,11 +855,19 @@ def apply_command(args: argparse.Namespace) -> None:
                     prev_closed = st["closed"] = True
                     st["close_pending"] = False
             close_need = (istate == "open") and not prev_closed
+            if close_need and dec_map[inum].get("release_evidence") and FIXED_IN_NEXT_RELEASE not in (issue.get("labels") or []):
+                item.update({
+                    "category": UNRESOLVED_RELATED, "comment_needed": False, "close_needed": False,
+                    "reason": f"执行前已移除 `{FIXED_IN_NEXT_RELEASE}` 标签，已保留开放",
+                    "result": {"comment": "not_applicable", "close": "label_removed"},
+                })
+                continue
             res: dict[str, Any] = {
                 "comment": "created" if existing is None else "already_present",
                 "close": "reopened_after_release_close" if (istate == "open" and prev_closed) else ("closed" if close_need else "already_closed"),
             }
-            item["category"] = CLOSE_AND_NOTIFY if close_need else NOTIFY_ONLY
+            closed_by_run = prev_closed and istate == "closed" and issue.get("state_reason") == RELEASE_CLOSE_REASON
+            item["category"] = CLOSE_AND_NOTIFY if close_need or closed_by_run else NOTIFY_ONLY
             item["comment_needed"], item["close_needed"] = existing is None, close_need
 
             _record_comment(args.repo, "issue", inum, args.version, plan["channel"], plan["release"]["url"], dec_map[inum]["language"], dec_map[inum]["outcome"], trusted, st, res, existing, rec_cid)
@@ -837,9 +877,9 @@ def apply_command(args: argparse.Namespace) -> None:
                 st["close_before_event_id"] = max((e["id"] for e in fetch_issue_events(args.repo, inum) if isinstance(e.get("id"), int) and not isinstance(e.get("id"), bool)), default=0)
                 st["close_pending"], st["close_requested_at"] = True, now_iso8601()
                 atomic_write_json(args.state, ast)
-                run_command(["gh", "issue", "close", str(inum), "--repo", args.repo, "--reason", "completed"])
+                run_command(["gh", "issue", "close", str(inum), "--repo", args.repo, "--reason", RELEASE_CLOSE_REASON])
                 v_issue = fetch_issue(args.repo, inum)
-                if v_issue is None or str(v_issue.get("state") or "").lower() != "closed" or str(v_issue.get("state_reason") or "").lower() != "completed":
+                if v_issue is None or str(v_issue.get("state") or "").lower() != "closed" or str(v_issue.get("state_reason") or "").lower() != RELEASE_CLOSE_REASON:
                     raise ReleaseIssueError(f"issue #{inum} failed post-close verification (expected closed/completed)")
                 st.update({"closed": True, "close_pending": False, "final_state": v_issue.get("state"), "state_reason": v_issue.get("state_reason"), "closed_at": now_iso8601()})
                 res.update({"final_state": v_issue.get("state"), "state_reason": v_issue.get("state_reason")})
@@ -861,7 +901,7 @@ def apply_command(args: argparse.Namespace) -> None:
             atomic_write_json(args.state, ast)
 
         for item in plan["items"]:
-            if item["resolution"] != "resolved":
+            if item["category"] == UNRESOLVED_RELATED:
                 continue
             inum = item["issue_number"]
             st = ast["issues"][str(inum)]
@@ -871,7 +911,7 @@ def apply_command(args: argparse.Namespace) -> None:
             _verify_recorded_marker_comment(target="issue", target_number=inum, comments=ref.get("comments") or [], version=args.version, trusted=trusted, recorded_cid=st.get("comment_id"))
             st["final_state"], st["state_reason"] = ref.get("state"), ref.get("state_reason")
             item["result"]["final_state"], item["result"]["state_reason"] = ref.get("state"), ref.get("state_reason")
-            if item.get("close_needed") and (str(ref.get("state") or "").lower() != "closed" or str(ref.get("state_reason") or "").lower() != "completed"):
+            if item["category"] == CLOSE_AND_NOTIFY and (str(ref.get("state") or "").lower() != "closed" or str(ref.get("state_reason") or "").lower() != RELEASE_CLOSE_REASON):
                 raise ReleaseIssueError(f"issue #{inum} did not remain closed/completed on final verification")
 
         for item in plan.get("pr_notifications") or []:
