@@ -27,7 +27,7 @@
 .agents/scripts/agent-preflight.py --skip-skill-tests   # 跳过项目专属 Skill 测试
 ```
 
-依次检查：空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 相对链接/锚点、受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict`）以及 `swiftlint lint --strict`。
+依次检查：空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 相对链接/锚点、受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict`）以及 `swiftlint lint --strict`（仅变更 `.swift` 且未改 `.swiftlint.yml` 时定向检查变更文件，否则全仓检查）。
 
 ## Debug 实例管理（`agent-debug-app.py`）
 
@@ -48,7 +48,7 @@
 | `EASYDICT_AGENT_CAS_PATH` | `~/Library/Caches/Easydict/CompilationCache.noindex` | 需要隔离编译缓存时指定绝对路径 |
 | `EASYDICT_AGENT_CAS_LIMIT_SIZE` | `16G`（优先级高于 `COMPILATION_CACHE_LIMIT_PERCENT`） | 设为 `0`（不限）、字节整数或 `K`/`M`/`G`/`T` 后缀 |
 | `EASYDICT_AGENT_DISABLE_CAS` | 启用共享 CAS、Swift/Clang 前缀映射并关闭 CLI 索引 | 设为 `1` 以用真实源码路径调试或绕过沙盒 CAS 限制 |
-| `EASYDICT_AGENT_PRUNE_DAYS` | `3`（默认 DerivedData 路径下清理孤儿或过期目录） | 调整保留天数，设为 `0` 关闭 |
+| `EASYDICT_AGENT_PRUNE_DAYS` | `3`（默认 DerivedData 路径下清理孤儿或过期目录，构建时按 1 小时间隔节流；`prune` 子命令立即执行） | 调整保留天数，设为 `0` 关闭 |
 | `EASYDICT_AGENT_DISABLE_PRUNE` | 自动清理开启（尽量保留一份 `SourcePackages` 种子） | 设为 `1` 跳过清理 |
 | `EASYDICT_AGENT_ALLOW_WARNINGS` | 存在项目自身警告时构建失败 | 仅临时排障设为 `1`；交付门禁禁止使用 |
 
