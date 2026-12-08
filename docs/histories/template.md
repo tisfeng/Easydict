@@ -2,7 +2,7 @@
 
 <!-- 文件名：YYYY-MM-DD-<slug>.md（规则见 docs/histories/README.md#命名与-slug）。 -->
 
-**Links:** <issue、PR、计划或 commit>
+**Links:** <issue、PR 或 commit>
 
 ### 执行上下文
 
