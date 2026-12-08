@@ -50,8 +50,8 @@
 ### 应用实例与调试会话
 
 - 命令行测试使用独立测试宿主，保留用户的调试会话。
-- UI 验收统一通过 [`.agents/scripts/agent-debug-app.py`](../../.agents/scripts/agent-debug-app.py) 管理 Debug 实例（仅操作 `com.izual.Easydict-debug`，绝不触碰正式版 `com.izual.Easydict`）：`status` 核对归属 -> `stop` 停止冲突实例或 Xcode 调试会话 -> `launch` 从本次工作树 DerivedData 启动并校验 PID（多实例仅在用户明确要求时传 `--allow-multiple`）-> 测后先在界面还原临时设置，再运行 `cleanup` 退出实例并恢复原 Xcode 会话及持久设置。
-- 归属不明或脚本启停失败时保留现场并如实报告，不回退为 bare `open` 拉起脱离管理的进程。
+- 需要运行应用进行测试或 UI 验收时，统一通过 [`.agents/scripts/agent-debug-app.py`](../../.agents/scripts/agent-debug-app.py) 管理 Debug 实例（仅操作 `com.izual.Easydict-debug`，绝不触碰正式版 `com.izual.Easydict`）：先运行 `status` 核对归属；若确认 Xcode 已有调试会话或冲突 Debug 实例在运行，**默认已授权直接执行 `stop` 停止，无需询问用户确认**；随后 `launch` 从本次工作树 DerivedData 启动并校验 PID（多实例仅在用户明确要求时传 `--allow-multiple`）；验证完成后先在界面还原临时设置，再运行 `cleanup` 退出测试实例并由 Xcode 恢复原调试会话，最后恢复持久设置。
+- 仅在归属不明或脚本启停/恢复失败时保留现场并如实报告，不回退为 bare `open` 拉起脱离管理的进程。
 
 ### 实测、截图与证据交付
 
