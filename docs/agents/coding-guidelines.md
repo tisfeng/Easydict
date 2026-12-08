@@ -11,7 +11,7 @@
 ## 语言与迁移
 
 - 新功能优先使用 Swift/SwiftUI；平台或既有集成需要时沿用 AppKit 或 Objective-C 边界。
-- 现有 Objective-C 允许直接修复 bug，不要求顺带迁移；迁移只在任务范围内进行（进度见 [`swift-migration.md`](../exec-plans/active/swift-migration.md)）。
+- 现有 Objective-C 允许直接修复 bug，不要求顺带迁移；迁移只在任务范围内进行。
 
 ## Swift 组织与实践
 

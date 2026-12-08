@@ -31,7 +31,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 - 代码质量、Swift/Objective-C、API 与本地化：[`coding-guidelines.md`](docs/agents/coding-guidelines.md)
 - 计划与 history 记录：[`exec-plans/README.md`](docs/exec-plans/README.md)、[`histories/README.md`](docs/histories/README.md)
 - 外部 Skills 与同步边界：[`skills.md`](docs/agents/skills.md)
-- 源码布局与模块边界：[`application-architecture.md`](docs/design-docs/application-architecture.md)
+- 产品与技术设计：[`design-docs/README.md`](docs/design-docs/README.md)
 - 批量维护 GitHub Issue/PR：[`maintainer-inbox`](.agents/skills/maintainer-inbox/SKILL.md)
 - Git 分支命名：[`branch-naming.md`](.agents/skills/git-commit/references/branch-naming.md)
 - 公共使用与贡献文档：[`en/zh`](docs/user-docs/)
