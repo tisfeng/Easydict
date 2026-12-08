@@ -1,6 +1,6 @@
 ## 2026-09-29 | 任务：移植二维码检测 QoS 与完成时机修复
 
-**Links:** [执行计划](../../exec-plans/completed/2026-09/2026-09-29-port-qr-detection-completion.md)、[此前调度修复](2026-09-26-fix-qr-vision-qos.md)、[Apple Dispatch QoS](https://github.com/apple-oss-distributions/libdispatch/blob/main/dispatch/block.h#L79-L89)
+**Links:** [Apple Dispatch QoS](https://github.com/apple-oss-distributions/libdispatch/blob/main/dispatch/block.h#L79-L89)
 
 ### 执行上下文
 

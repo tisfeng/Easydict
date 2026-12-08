@@ -1,8 +1,8 @@
 ## YYYY-MM-DD | 任务：<简短动作>
 
-<!-- 文件名：YYYY-MM-DD-<slug>.md（规则见 docs/histories/README.md#命名与-slug）。 -->
+<!-- 文件名：YYYY-MM-DD-<slug>.md（规则见 docs/histories/README.md#命名与-slug）；跨会话长任务可临时加 `- 状态：in-progress`，完工后收口并清理过程草稿。 -->
 
-**Links:** <issue、PR 或 commit>
+**Links:** <issue、PR 或 commit，无则填 None>
 
 ### 执行上下文
 
