@@ -1,23 +1,11 @@
 # 执行计划
 
-本目录保存执行模式下的多步骤、跨模块或高风险任务计划：
-
-- `active/`：进行中的计划。
+- `active/`：进行中的多步骤、跨模块、高风险或架构决策任务计划。
 - `completed/YYYY-MM/`：按计划文件名月份归档的已完成计划。
-- `templates.md`：新计划模板。
+- [`templates.md`](templates.md)：新计划模板（保留必填字段、章节和顺序）。
 
-## 创建与归档
+## 生命周期与规范
 
-- 多步骤、跨模块或高风险的执行任务在 `active/` 使用 [`templates.md`](templates.md)；
-  完成后按文件名月份移动到 `completed/YYYY-MM/`。
-- 新计划从当前模板创建，保留模板中的必填字段、章节和顺序。
-
-## 内容
-
-- plan 记录目标、范围、步骤、风险和验证。
-- 文件命名与 slug 规则（含与 history 共享 slug）以及 history 的触发条件见
-  [`../histories/README.md`](../histories/README.md#命名与-slug)。
-
-`active/swift-migration.md` 是长期的 Objective-C-to-Swift 迁移路线图，不适用按任务命名规则。
-保持其中的已完成历史和剩余工作与当前源码同步；如果某个迁移切片需要单独的里程碑或验证，
-为它创建聚焦的计划。
+- 执行前按 [`templates.md`](templates.md) 在 `active/` 创建计划，完成后按文件名月份移至 `completed/YYYY-MM/`。
+- 文件命名与共享 slug 规则（`YYYY-MM-DD-<slug>.md`）以及 history 触发条件见 [`../histories/README.md`](../histories/README.md#命名与-slug)。
+- `active/swift-migration.md` 是长期 Objective-C-to-Swift 迁移路线图，不适用按任务命名规则；保持其中进度与源码同步，单个切片需要独立里程碑或验证时另建聚焦计划。
