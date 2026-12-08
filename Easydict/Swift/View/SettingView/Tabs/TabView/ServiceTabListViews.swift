@@ -372,6 +372,7 @@ private struct AddServiceTile: View {
                 ServiceIcon(type: item.type, iconSize: 22, containerSize: 24)
 
                 Text(verbatim: item.name)
+                    .font(.callout)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
