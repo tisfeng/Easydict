@@ -26,7 +26,12 @@ struct GitHubCopilotServiceConfigurationView: View {
 
     var body: some View {
         Section {
-            CLIStatusRow()
+            CLIInstallationStatusRow(
+                titleKey: "service.github_copilot.name",
+                riskWarningKey: "service.github_copilot.risk_warning",
+                notInstalledKey: "service.github_copilot.not_installed",
+                detectPath: { GitHubCopilotRunner.detectBinaryPath() }
+            )
         }
 
         Section {
@@ -34,11 +39,10 @@ struct GitHubCopilotServiceConfigurationView: View {
                 .id(service.uuid)
         }
         #if AGENT_CLI_DEBUG
-        Section {
-            Button("service.github_copilot.debug_log.show_window") {
-                GitHubCopilotDebugWindowController.shared.toggle()
-            }
-        }
+        CLIDebugLogSection(
+            buttonTitleKey: "service.github_copilot.debug_log.show_window",
+            channel: GitHubCopilotRunner.debugChannel
+        )
         #endif
         StreamConfigurationView(
             service: service,
@@ -227,53 +231,5 @@ private struct CopilotModelSelection: View {
             .padding(.vertical, 6)
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: - CLIStatusRow
-
-/// A row that shows whether the `copilot` binary is detectable on this machine.
-private struct CLIStatusRow: View {
-    // MARK: Internal
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("service.github_copilot.name")
-                    .font(.body)
-                if let path = detectedPath {
-                    Text(path)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("service.github_copilot.risk_warning")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                } else {
-                    Text("service.github_copilot.not_installed")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            if detectedPath != nil {
-                Image(systemSymbol: .checkmarkCircleFill)
-                    .foregroundStyle(.green)
-            } else {
-                Image(systemSymbol: .xmarkCircleFill)
-                    .foregroundStyle(.red)
-            }
-        }
-        .onAppear { detect() }
-    }
-
-    // MARK: Private
-
-    @State private var detectedPath: String?
-
-    private func detect() {
-        Task.detached(priority: .utility) {
-            let path = GitHubCopilotRunner.detectBinaryPath()
-            await MainActor.run { detectedPath = path }
-        }
     }
 }

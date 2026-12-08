@@ -15,17 +15,10 @@ enum GitHubCopilotEnvironment {
     /// Parent values win; the login shell fills only authentication and network configuration.
     /// PATH is merged so CLI dependencies, including the `gh` authentication fallback, are found.
     static func resolve() -> [String: String] {
-        var environment = ProcessInfo.processInfo.environment
-        let shellEnvironment = loginShellEnvironment()
-        let merged = CLIEnvironment.mergePathEntries(environment["PATH"], shellEnvironment?["PATH"])
-        if !merged.isEmpty {
-            environment["PATH"] = merged
-        }
-        for key in shellKeys where key != "PATH" && environment[key] == nil {
-            if let value = shellEnvironment?[key], !value.isEmpty {
-                environment[key] = value
-            }
-        }
+        var environment = shellEnvironment.merge(
+            inherited: ProcessInfo.processInfo.environment,
+            loginShell: shellEnvironment.load()
+        )
         environment.removeValue(forKey: "COPILOT_ALLOW_ALL")
         return environment
     }
@@ -125,11 +118,13 @@ enum GitHubCopilotEnvironment {
         "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
         "https_proxy", "http_proxy", "all_proxy", "no_proxy",
     ]
-    private static let beginMarker = "__EZ_COPILOT_ENV_BEGIN__"
-    private static let endMarker = "__EZ_COPILOT_ENV_END__"
+    private static let shellEnvironment = CLIShellEnvironment(
+        allowedKeys: shellKeys,
+        beginSentinel: "__EZ_COPILOT_ENV_BEGIN__",
+        endSentinel: "__EZ_COPILOT_ENV_END__"
+    )
     private static let lock = NSLock()
     private static var cachedIsolation: (executable: URL, modified: Date, size: Int, arguments: [String])?
-    private static var cachedShellEnvironment: [String: String]?
 
     /// Some CLI releases keep running after printing help. A file in the disposable sandbox
     /// lets us wait for process termination without blocking on pipe capacity or EOF.
@@ -165,51 +160,5 @@ enum GitHubCopilotEnvironment {
             throw parseGitHubCopilotError(fromStdout: "", stderr: help)
         }
         return help
-    }
-
-    /// Match Codex's shell recovery without importing unrelated Codex credentials.
-    /// Shell output is kept in memory and never logged because it may contain tokens.
-    private static func loginShellEnvironment() -> [String: String]? {
-        lock.lock()
-        defer { lock.unlock() }
-        if let cachedShellEnvironment { return cachedShellEnvironment }
-
-        let shell = GitHubCopilotRunner.resolveLoginShellPath(
-            environmentShell: ProcessInfo.processInfo.environment["SHELL"]
-        )
-        let sourceRC: String
-        switch URL(fileURLWithPath: shell).lastPathComponent {
-        case "zsh":
-            sourceRC = #"if [ -r "$HOME/.zshrc" ]; then . "$HOME/.zshrc" >/dev/null 2>/dev/null; fi"#
-        case "bash":
-            sourceRC = #"if [ -r "$HOME/.bashrc" ]; then . "$HOME/.bashrc" >/dev/null 2>/dev/null; fi"#
-        default:
-            sourceRC = ""
-        }
-        let command = #"""
-        \#(sourceRC)
-        printf '%s\n' '\#(beginMarker)'
-        for key in \#(shellKeys.joined(separator: " ")); do
-          if value=$(/usr/bin/printenv "$key"); then
-            printf '%s=%s\0' "$key" "$value"
-          fi
-        done
-        printf '\n%s\n' '\#(endMarker)'
-        """#
-        guard let output = GitHubCopilotRunner.runViaLoginShell(command),
-              let begin = output.range(of: beginMarker),
-              let end = output.range(of: endMarker, range: begin.upperBound ..< output.endIndex)
-        else { return nil }
-
-        var environment: [String: String] = [:]
-        for rawEntry in output[begin.upperBound ..< end.lowerBound].split(separator: "\0") {
-            let entry = rawEntry.trimmingCharacters(in: .newlines)
-            guard let separator = entry.firstIndex(of: "=") else { continue }
-            let key = String(entry[..<separator])
-            guard shellKeys.contains(key) else { continue }
-            environment[key] = String(entry[entry.index(after: separator)...])
-        }
-        cachedShellEnvironment = environment
-        return environment
     }
 }

@@ -56,6 +56,7 @@ final class ClaudeCodeService: StreamService {
     }
 
     public override func cancelStream() {
+        streamBridge.invalidate()
         runner?.cancel()
         runner = nil
     }
@@ -65,14 +66,6 @@ final class ClaudeCodeService: StreamService {
     }
 
     /// Spawns `claude -p` and streams its stdout as text delta chunks.
-    ///
-    /// The base class `streamTranslate` handles chunk accumulation, `isStreamFinished`,
-    /// `getFinalResultText`, and error propagation, so this method only needs to
-    /// assemble the prompt and hand the stream to the runner.
-    ///
-    /// The system message is separated from the conversation and passed via `--system-prompt`
-    /// so it replaces Claude Code's default system prompt (which is large and tool-heavy).
-    /// The remaining user/assistant messages are passed as the `-p` prompt.
     public override func contentStreamTranslate(
         _ text: String,
         from: Language,
@@ -88,79 +81,50 @@ final class ClaudeCodeService: StreamService {
             enableSystemPrompt: true
         )
 
-        // Split the message list into a system prompt and a conversation prompt.
-        // The system message goes to `--system-prompt` to replace Claude Code's default
-        // (which loads tool descriptions, hooks, etc.).
-        // User / assistant messages are joined with role prefixes as the `-p` prompt.
+        // Separate system instructions for `--system-prompt` so Claude Code's
+        // large default tool/agent prompt is replaced.
         let messages = chatMessageDicts(chatQueryParam)
-        let systemPrompt = messages
-            .filter { $0.role == .system }
-            .map(\.content)
-            .joined(separator: "\n\n")
-        let conversationMessages = messages.filter { $0.role != .system }
+        let formatted = CLIStreamPrompt.splitSystemAndConversation(from: messages)
 
-        let conversationPrompt = conversationMessages
-            .map { "\($0.role.rawValue): \($0.content)" }
-            .joined(separator: "\n\n")
-
-        // Cancel any in-flight runner before replacing it so the previous subprocess
-        // does not continue consuming CPU/quota after a new request starts.
-        runner?.cancel()
+        let selectedModel = Defaults[modelKey]
+        let selectedEffort = Defaults[effortKey].cliValue
         let currentRunner = ClaudeCodeRunner()
-        runner = currentRunner
-        let baseStream = currentRunner.run(
-            prompt: conversationPrompt,
-            systemPrompt: systemPrompt.isEmpty ? nil : systemPrompt,
-            model: Defaults[modelKey],
-            effort: Defaults[effortKey].cliValue
-        )
 
-        // Wrap the stream to capture token usage after the run completes.
-        return AsyncThrowingStream { [weak self] continuation in
-            let task = Task {
-                do {
-                    for try await chunk in baseStream {
-                        continuation.yield(chunk)
-                    }
-                    self?.tokenUsage = currentRunner.tokenUsage
-                    #if AGENT_CLI_DEBUG
-                    if let usage = currentRunner.tokenUsage {
-                        // Route usage stats to the debug window only — not into the
-                        // translation stream, which would corrupt displayed text and auto-copy.
-                        ClaudeCodeDebugLogger.shared.post(
-                            "[USAGE] in \(usage.inputTokens) · cache-write \(usage.cacheCreationInputTokens) · cache-read \(usage.cacheReadInputTokens) · out \(usage.outputTokens)"
-                        )
-                    }
-                    #endif
-                    continuation.finish()
-                } catch is CancellationError {
-                    // Task cancellation is user-initiated — finish cleanly without an error.
-                    self?.tokenUsage = currentRunner.tokenUsage
-                    continuation.finish()
-                } catch {
-                    self?.tokenUsage = currentRunner.tokenUsage
-                    // Preserve LocalizedError.errorDescription for ClaudeCodeError.
-                    // QueryError.queryError(from:) uses String(describing:) as a fallback,
-                    // which shows raw enum text. Cast first; only use localizedDescription
-                    // (which calls errorDescription) when the error is not already a QueryError.
-                    let queryError: QueryError
-                    if let qe = error as? QueryError {
-                        queryError = qe
-                    } else {
-                        queryError = QueryError(type: .api, message: error.localizedDescription)
-                    }
-                    continuation.finish(throwing: queryError)
+        return streamBridge.makeStream(
+            cancelPrevious: {
+                cancelStream()
+                runner = currentRunner
+            },
+            prepareNewRequest: {
+                tokenUsage = nil
+            },
+            run: { yield in
+                let usage = try await currentRunner.run(
+                    prompt: formatted.conversationPrompt,
+                    systemPrompt: formatted.systemPrompt,
+                    model: selectedModel,
+                    effort: selectedEffort,
+                    onDelta: yield
+                )
+                #if AGENT_CLI_DEBUG
+                if let usage {
+                    // Route usage stats to the debug window only — not into the
+                    // translation stream, which would corrupt displayed text and auto-copy.
+                    CLIDebugLogCenter.shared.post(
+                        "[USAGE] in \(usage.inputTokens) · cache-write \(usage.cacheCreationInputTokens) · cache-read \(usage.cacheReadInputTokens) · out \(usage.outputTokens)",
+                        channelID: ClaudeCodeRunner.debugChannel.id
+                    )
                 }
-            }
-            // Cancel the inner task when the stream consumer drops the stream early
-            // (e.g. a new query starts before this one finishes). Cancelling the task
-            // propagates CancellationError into the for-await loop, which causes
-            // ClaudeCodeRunner's own onTermination handler to fire and stop the subprocess.
-            continuation.onTermination = { _ in
-                task.cancel()
+                #endif
+                return usage
+            },
+            onCancel: {
                 currentRunner.cancel()
+            },
+            onUsage: { [weak self] usage in
+                self?.tokenUsage = usage
             }
-        }
+        )
     }
 
     // MARK: Internal
@@ -179,11 +143,6 @@ final class ClaudeCodeService: StreamService {
     }
 
     /// Free-form model override without the base class's valid-model coercion.
-    ///
-    /// The configuration view accepts any alias or full model name, so the base
-    /// getter — which resets values missing from `validModels` back to the default —
-    /// would silently discard a custom model the first time anything reads `model`
-    /// (e.g. the local HTTP server's fallback-model label).
     override var model: String {
         get { Defaults[modelKey] }
         set { Defaults[modelKey] = newValue }
@@ -191,10 +150,6 @@ final class ClaudeCodeService: StreamService {
 
     /// Stored effort override. `.default` means "do not pass `--effort`"; other
     /// cases map to the CLI's accepted levels (`low`…`max`).
-    ///
-    /// Uses the `cliEffort` slot rather than `reasoningEffort`, which the base
-    /// class already claims with the incompatible `ReasoningEffort` enum — sharing
-    /// that key would misdecode stored values if the base picker were ever enabled.
     var effortKey: Defaults.Key<ClaudeCodeEffort> {
         serviceDefaultsKey(.cliEffort, defaultValue: .default)
     }
@@ -207,16 +162,11 @@ final class ClaudeCodeService: StreamService {
 
     // MARK: Private
 
+    private let streamBridge = CLIStreamBridge()
     private var runner: ClaudeCodeRunner?
 
     /// One-time migration for users whose stored model was persisted as an empty
-    /// string before model switching shipped: the base `model` getter, with the old
-    /// `defaultModels` of `[""]`, wrote `""` into `modelKey` as a read side effect
-    /// (e.g. via ActionManager logging or the local HTTP server). Left in place,
-    /// that stored value would shadow the registered `sonnet` default, omit
-    /// `--model`, and silently move translation to the CLI's own default model.
-    /// After this migration runs once, an empty value means a deliberate clear
-    /// ("use the CLI default") and is preserved.
+    /// string before model switching shipped.
     private func migrateLegacyEmptyModelIfNeeded() {
         guard !Defaults[modelMigratedKey] else { return }
         Defaults[modelMigratedKey] = true

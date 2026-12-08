@@ -30,7 +30,12 @@ struct ClaudeCodeServiceConfigurationView: View {
         // Section renders directly inside the outer Form provided by ServiceTab,
         // so no nested Form is needed here.
         Section {
-            CLIStatusRow()
+            CLIInstallationStatusRow(
+                titleKey: "service.claude_code.name",
+                riskWarningKey: "service.claude_code.risk_warning",
+                notInstalledKey: "service.claude_code.not_installed",
+                detectPath: { ClaudeCodeRunner.detectBinaryPath() }
+            )
         }
 
         // Model + effort overrides. The model field accepts an alias (sonnet, opus,
@@ -47,11 +52,10 @@ struct ClaudeCodeServiceConfigurationView: View {
             )
         }
         #if AGENT_CLI_DEBUG
-        Section {
-            Button("service.claude_code.debug_log.show_window") {
-                ClaudeCodeDebugWindowController.shared.toggle()
-            }
-        }
+        CLIDebugLogSection(
+            buttonTitleKey: "service.claude_code.debug_log.show_window",
+            channel: ClaudeCodeRunner.debugChannel
+        )
         #endif
         // Reuse StreamConfigurationView for the remaining toggles/prompt sections.
         StreamConfigurationView(
@@ -129,52 +133,4 @@ private struct ModelInputRow: View {
     @State private var isShowingHelp = false
 
     @Default private var model: String
-}
-
-// MARK: - CLIStatusRow
-
-/// A row that shows whether the `claude` binary is detectable on this machine.
-private struct CLIStatusRow: View {
-    // MARK: Internal
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("service.claude_code.name")
-                    .font(.body)
-                if let path = detectedPath {
-                    Text(path)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("service.claude_code.risk_warning")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                } else {
-                    Text("service.claude_code.not_installed")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            if detectedPath != nil {
-                Image(systemSymbol: .checkmarkCircleFill)
-                    .foregroundStyle(.green)
-            } else {
-                Image(systemSymbol: .xmarkCircleFill)
-                    .foregroundStyle(.red)
-            }
-        }
-        .onAppear { detect() }
-    }
-
-    // MARK: Private
-
-    @State private var detectedPath: String?
-
-    private func detect() {
-        Task.detached(priority: .utility) {
-            let path = ClaudeCodeRunner.detectBinaryPath()
-            await MainActor.run { detectedPath = path }
-        }
-    }
 }

@@ -133,11 +133,7 @@ func parseError(fromStdout stdout: String, stderr: String) -> ClaudeCodeError {
     }
 
     // 2. Fall back to stderr inspection (authentication errors, unknown CLI failures).
-    let cleaned = stderr
-        .components(separatedBy: "\n")
-        .filter { !$0.contains("MallocStackLogging") }
-        .joined(separator: "\n")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleaned = CLIErrorMatching.cleanedStderr(stderr)
 
     if isClaudeAuthenticationMessage(cleaned) {
         return .notLoggedIn

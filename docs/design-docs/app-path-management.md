@@ -36,7 +36,8 @@ Easydict 自主管理的持久文件统一位于：
 │   │   ├── Crash/           # 应用捕获的崩溃日志
 │   │   └── Image/           # OCR 调试图片
 │   ├── codex-cli/           # Codex 调用日志
-│   └── claude-code/         # Claude Code 调用日志
+│   ├── claude-code/         # Claude Code 调用日志
+│   └── github-copilot/      # GitHub Copilot 调用日志
 └── cache/
     ├── audio/               # 可重新获取的发音音频
     ├── mdict-metadata/      # 可重新生成的 MDict 元数据
@@ -105,7 +106,7 @@ Codex home。
 ## 日志查看与导出
 
 菜单栏的“日志目录”使用 `logs/app`，只打开常规应用日志、崩溃日志和 OCR 调试文件。“导出日志”
-使用 `logs`，将 `app`、`codex-cli` 和 `claude-code` 一并打包，以便提供完整调试材料。
+使用 `logs`，将 `app`、`codex-cli`、`claude-code` 和 `github-copilot` 一并打包，以便提供完整调试材料。
 
 服务调用日志会记录 command、prompt、stdout 和 stderr，可能包含用户输入、翻译原文或模型响应。
 用户导出并分享完整日志包前需要将其视为可能包含敏感内容的调试材料。

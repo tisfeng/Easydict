@@ -132,13 +132,13 @@ func parseCodexFailure(fromStdout stdout: String, stderr: String) -> CodexFailur
         return .quota(stdoutQuotaMessage)
     }
 
-    let cleaned = stderr
-        .components(separatedBy: "\n")
-        .filter { !$0.contains("MallocStackLogging") }
-        .filter { !$0.contains("Reading additional input from stdin") }
-        .filter { !$0.contains("Shell cwd was reset to") }
-        .joined(separator: "\n")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleaned = CLIErrorMatching.cleanedStderr(
+        stderr,
+        ignoringSubstrings: [
+            "Reading additional input from stdin",
+            "Shell cwd was reset to",
+        ]
+    )
 
     if isCodexAuthenticationMessage(cleaned) {
         return .authentication(cleaned)
@@ -187,27 +187,6 @@ func parseCodexTokenUsage(from stdout: String, durationMs: Int = 0) -> CodexToke
         )
     }
     return latestUsage
-}
-
-/// Parses one newline-delimited JSON line from `codex exec --json` output and
-/// returns the assistant text when the event is an `item.completed` carrying an
-/// `agent_message`.
-///
-/// Codex does not stream token deltas on this path. It may emit multiple
-/// completed `agent_message` items during one run, so the runner decides which
-/// parsed message is terminal. Other events (`thread.started`,
-/// `turn.started`, `turn.completed`, reasoning items, …) return `nil`.
-///
-/// - Parameter decoder: Caller-supplied decoder to avoid per-call allocation on the hot path.
-func extractCodexText(from line: String, decoder: JSONDecoder = JSONDecoder()) -> String? {
-    guard let data = line.data(using: .utf8),
-          let event = try? decoder.decode(CodexCLIStreamLine.self, from: data),
-          event.type == "item.completed",
-          event.item?.type == "agent_message",
-          let text = event.item?.text,
-          !text.isEmpty
-    else { return nil }
-    return text
 }
 
 // MARK: - CodexCLIStreamLine

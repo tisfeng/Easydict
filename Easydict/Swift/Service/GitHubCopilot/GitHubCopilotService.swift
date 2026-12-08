@@ -48,8 +48,7 @@ final class GitHubCopilotService: StreamService {
     }
 
     public override func cancelStream() {
-        translationTask?.cancel()
-        translationTask = nil
+        streamBridge.invalidate()
         runner?.cancel()
         runner = nil
     }
@@ -77,65 +76,48 @@ final class GitHubCopilotService: StreamService {
             enableSystemPrompt: true
         )
 
-        let combinedPrompt = chatMessageDicts(chatQueryParam)
-            .map { "\($0.role.rawValue): \($0.content)" }
-            .joined(separator: "\n\n")
-
-        // Cancel any in-flight runner before replacing it so the previous subprocess does not
-        // keep consuming the user's Copilot quota after a new request starts.
-        cancelStream()
+        let combinedPrompt = CLIStreamPrompt.combinedRolePrefixed(from: chatMessageDicts(chatQueryParam))
         let currentRunner = GitHubCopilotRunner()
-        runner = currentRunner
         let selectedModel = model
         let selectedEffort = Defaults[effortKey]
 
-        return AsyncThrowingStream { [weak self] continuation in
-            let task = Task {
-                do {
-                    let models = await MainActor.run { GitHubCopilotModelStore.shared.snapshot?.models ?? [] }
-                    try Task.checkCancellation()
-                    let baseStream = currentRunner.run(
-                        prompt: combinedPrompt, model: selectedModel, effort: selectedEffort, models: models
+        return streamBridge.makeStream(
+            cancelPrevious: {
+                cancelStream()
+                runner = currentRunner
+            },
+            prepareNewRequest: {
+                tokenUsage = nil
+            },
+            run: { yield in
+                let models = await MainActor.run { GitHubCopilotModelStore.shared.snapshot?.models ?? [] }
+                try Task.checkCancellation()
+                let usage = try await currentRunner.run(
+                    prompt: combinedPrompt,
+                    model: selectedModel,
+                    effort: selectedEffort,
+                    models: models,
+                    onDelta: yield
+                )
+                #if AGENT_CLI_DEBUG
+                if let usage {
+                    // Usage goes to the debug window only — yielding it would corrupt the
+                    // translated text and any auto-copy of the result.
+                    CLIDebugLogCenter.shared.post(
+                        "[USAGE] premium-requests \(usage.premiumRequests) · api \(usage.apiDurationMs)ms · session \(usage.sessionDurationMs)ms",
+                        channelID: GitHubCopilotRunner.debugChannel.id
                     )
-                    for try await chunk in baseStream {
-                        continuation.yield(chunk)
-                    }
-                    self?.tokenUsage = currentRunner.tokenUsage
-                    #if AGENT_CLI_DEBUG
-                    if let usage = currentRunner.tokenUsage {
-                        // Usage goes to the debug window only — yielding it would corrupt the
-                        // translated text and any auto-copy of the result.
-                        GitHubCopilotDebugLogger.shared.post(
-                            "[USAGE] premium-requests \(usage.premiumRequests) · api \(usage.apiDurationMs)ms · session \(usage.sessionDurationMs)ms"
-                        )
-                    }
-                    #endif
-                    continuation.finish()
-                } catch is CancellationError {
-                    self?.tokenUsage = currentRunner.tokenUsage
-                    continuation.finish()
-                } catch {
-                    self?.tokenUsage = currentRunner.tokenUsage
-                    // Preserve the localized `errorDescription` for GitHubCopilotError: the
-                    // generic QueryError conversion would fall back to `String(describing:)`
-                    // and surface raw enum text instead of an actionable message.
-                    let queryError: QueryError
-                    if let queryErrorValue = error as? QueryError {
-                        queryError = queryErrorValue
-                    } else {
-                        queryError = QueryError(type: .api, message: error.localizedDescription)
-                    }
-                    continuation.finish(throwing: queryError)
                 }
-            }
-            self?.translationTask = task
-            // Cancelling the task propagates into the for-await loop, which fires the runner's
-            // own onTermination handler and stops the subprocess.
-            continuation.onTermination = { _ in
-                task.cancel()
+                #endif
+                return usage
+            },
+            onCancel: {
                 currentRunner.cancel()
+            },
+            onUsage: { [weak self] usage in
+                self?.tokenUsage = usage
             }
-        }
+        )
     }
 
     // MARK: Internal
@@ -191,6 +173,6 @@ final class GitHubCopilotService: StreamService {
 
     // MARK: Private
 
+    private let streamBridge = CLIStreamBridge()
     private var runner: GitHubCopilotRunner?
-    private var translationTask: Task<(), Never>?
 }

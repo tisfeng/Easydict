@@ -1,5 +1,5 @@
 //
-//  CodexCLIRunnerEnvironmentTests.swift
+//  CodexCLIInstallationTests.swift
 //  EasydictTests
 //
 //  Created by long2ice on 2026/09/13.
@@ -10,10 +10,10 @@
 import Foundation
 import Testing
 
-// MARK: - CodexCLIRunnerEnvironmentTests
+// MARK: - CodexCLIInstallationTests
 
-@Suite("CodexCLIRunner environment")
-struct CodexCLIRunnerEnvironmentTests {
+@Suite("CodexCLIInstallation")
+struct CodexCLIInstallationTests {
     @Test("buildProcessEnvironment merges, deduplicates, and trims PATH")
     func buildProcessEnvironmentPathHandling() {
         let cases: [([String: String], [String: String]?, String?)] = [

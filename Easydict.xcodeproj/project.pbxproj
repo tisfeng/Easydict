@@ -7,6 +7,19 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E2026C110000000000000001 /* CLIExecutableLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C110000000000000065 /* CLIExecutableLocator.swift */; };
+		E2026C110000000000000002 /* CLIShellEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C110000000000000066 /* CLIShellEnvironment.swift */; };
+		E2026C110000000000000003 /* CLILineBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C110000000000000067 /* CLILineBuffer.swift */; };
+		E2026C110000000000000004 /* CLIProcessRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C110000000000000068 /* CLIProcessRunner.swift */; };
+		E2026C110000000000000005 /* CLIRunLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C110000000000000069 /* CLIRunLogger.swift */; };
+		E2026C110000000000000006 /* CLIDebugWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C11000000000000006A /* CLIDebugWindowController.swift */; };
+		E2026C110000000000000007 /* CLIErrorMatching.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C11000000000000006B /* CLIErrorMatching.swift */; };
+		E2026C110000000000000008 /* CLIStreamBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C11000000000000006C /* CLIStreamBridge.swift */; };
+		E2026C110000000000000009 /* CLIStreamPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C11000000000000006D /* CLIStreamPrompt.swift */; };
+		E2026C11000000000000000A /* CLIInstallationStatusRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C11000000000000006E /* CLIInstallationStatusRow.swift */; };
+		E2026C11000000000000000C /* CodexCLIInstallationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C110000000000000070 /* CodexCLIInstallationTests.swift */; };
+		E2026C11000000000000000D /* CLIProcessRunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C110000000000000071 /* CLIProcessRunnerTests.swift */; };
+		E2026C11000000000000000E /* CLIExecutableLocatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C110000000000000072 /* CLIExecutableLocatorTests.swift */; };
 		02DEDC04202604300000007E /* MarkdownRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02DEDC042026043000000002 /* MarkdownRenderer.swift */; };
 		02DEDC04202604300000008E /* MarkdownLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02DEDC042026043000000003 /* MarkdownLabel.swift */; };
 		02DEDC04202604300000009E /* MarkdownToggleButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02DEDC042026043000000004 /* MarkdownToggleButton.swift */; };
@@ -474,7 +487,6 @@
 		13A893BFBE2B4FD695223394 /* GitHubCopilotCatalogClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C335534370E4C3DB5E2B412 /* GitHubCopilotCatalogClient.swift */; };
 		1460E92BF8B9455E95020DA2 /* OCRStreamingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABDD6BB67A5A4D4786F78427 /* OCRStreamingTests.swift */; };
 		160FFB115AB94E47A2E92B32 /* CodexCLIInstallation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B2F627F710741E5A3375395 /* CodexCLIInstallation.swift */; };
-		1A2B3C4D5E6F7A8B9C0D1E2F /* ClaudeCodeLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B3C4D5E6F7A8B9C0D1E2F3A /* ClaudeCodeLogger.swift */; };
 		1C647D712E6F41BEAF443672 /* DeepSeekFormulaImageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91C428CF6D1245C295219E19 /* DeepSeekFormulaImageTests.swift */; };
 		1CC83D91B3954BE7894CC2C8 /* MDictReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA76B47A0150434485FCBBAD /* MDictReaderTests.swift */; };
 		2210AC46040448348911D2B1 /* QueryUsageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E42C7E80B650424CB13CBF01 /* QueryUsageStore.swift */; };
@@ -562,7 +574,6 @@
 		9E1C686A824E4CA69C2EAFC0 /* CodexServiceConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EE2835086A04913BCD93989 /* CodexServiceConfig.swift */; };
 		A0A000010000000000000001 /* TokenHubService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0A000010000000000000002 /* TokenHubService.swift */; };
 		A0A000010000000000000004 /* TokenHubServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0A000010000000000000005 /* TokenHubServiceTests.swift */; };
-		A0CCFCC574EE46559C7C6E39 /* ClaudeCodeDebugWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCD19E15F95144B0B2CAF66F /* ClaudeCodeDebugWindow.swift */; };
 		A12760012026090500000001 /* ReverseTranslationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A12760012026090500000002 /* ReverseTranslationTests.swift */; };
 		A13180022026091600000001 /* AppleDictionaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13180012026091600000001 /* AppleDictionaryTests.swift */; };
 		A13F30938343423C89FB9B4C /* ClaudeCodeCLIRunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEF157E4DBC341E1BC49A9C6 /* ClaudeCodeCLIRunnerTests.swift */; };
@@ -616,21 +627,15 @@
 		C0DE13030004000000000002 /* CodexAppServerProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE13030003000000000002 /* CodexAppServerProcess.swift */; };
 		C0DE13032026091400000001 /* CodexDirectoryMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE13032026091400000002 /* CodexDirectoryMigration.swift */; };
 		C0DEC11E0001000000000001 /* CodexService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000001 /* CodexService.swift */; };
-		C0DEC11E0001000000000002 /* CodexCLIRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000002 /* CodexCLIRunner.swift */; };
 		C0DEC11E0001000000000003 /* CodexCLIError.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000003 /* CodexCLIError.swift */; };
 		C0DEC11E0001000000000004 /* CodexExecEventParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000004 /* CodexExecEventParser.swift */; };
-		C0DEC11E0001000000000005 /* CodexCLILogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000005 /* CodexCLILogger.swift */; };
-		C0DEC11E0001000000000006 /* CodexCLIDebugWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000006 /* CodexCLIDebugWindow.swift */; };
 		C0DEC11E0001000000000007 /* CodexCLIServiceConfigurationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000007 /* CodexCLIServiceConfigurationView.swift */; };
 		C0DEC11E0001000000000010 /* CodexServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000010 /* CodexServiceTests.swift */; };
-		C0DEC11E0001000000000013 /* CodexCLIRunnerEnvironmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000013 /* CodexCLIRunnerEnvironmentTests.swift */; };
 		C0DEC11E0001000000000014 /* CodexReasoningEffort.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000014 /* CodexReasoningEffort.swift */; };
 		C0DEC11E0001000000000015 /* CodexAccountTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000015 /* CodexAccountTestSupport.swift */; };
-		C0FFEEBF2026092400000000 /* GitHubCopilotDebugWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000000 /* GitHubCopilotDebugWindow.swift */; };
 		C0FFEEBF2026092400000001 /* GitHubCopilotEffort.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000001 /* GitHubCopilotEffort.swift */; };
 		C0FFEEBF2026092400000002 /* GitHubCopilotError.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000002 /* GitHubCopilotError.swift */; };
 		C0FFEEBF2026092400000003 /* GitHubCopilotEventParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000003 /* GitHubCopilotEventParser.swift */; };
-		C0FFEEBF2026092400000004 /* GitHubCopilotLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000004 /* GitHubCopilotLogger.swift */; };
 		C0FFEEBF2026092400000005 /* GitHubCopilotModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000005 /* GitHubCopilotModel.swift */; };
 		C0FFEEBF2026092400000006 /* GitHubCopilotRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000006 /* GitHubCopilotRunner.swift */; };
 		C0FFEEBF2026092400000007 /* GitHubCopilotService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000007 /* GitHubCopilotService.swift */; };
@@ -713,6 +718,19 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		E2026C110000000000000065 /* CLIExecutableLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIExecutableLocator.swift; sourceTree = "<group>"; };
+		E2026C110000000000000066 /* CLIShellEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIShellEnvironment.swift; sourceTree = "<group>"; };
+		E2026C110000000000000067 /* CLILineBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLILineBuffer.swift; sourceTree = "<group>"; };
+		E2026C110000000000000068 /* CLIProcessRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIProcessRunner.swift; sourceTree = "<group>"; };
+		E2026C110000000000000069 /* CLIRunLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIRunLogger.swift; sourceTree = "<group>"; };
+		E2026C11000000000000006A /* CLIDebugWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIDebugWindowController.swift; sourceTree = "<group>"; };
+		E2026C11000000000000006B /* CLIErrorMatching.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIErrorMatching.swift; sourceTree = "<group>"; };
+		E2026C11000000000000006C /* CLIStreamBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIStreamBridge.swift; sourceTree = "<group>"; };
+		E2026C11000000000000006D /* CLIStreamPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIStreamPrompt.swift; sourceTree = "<group>"; };
+		E2026C11000000000000006E /* CLIInstallationStatusRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIInstallationStatusRow.swift; sourceTree = "<group>"; };
+		E2026C110000000000000070 /* CodexCLIInstallationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLIInstallationTests.swift; sourceTree = "<group>"; };
+		E2026C110000000000000071 /* CLIProcessRunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIProcessRunnerTests.swift; sourceTree = "<group>"; };
+		E2026C110000000000000072 /* CLIExecutableLocatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIExecutableLocatorTests.swift; sourceTree = "<group>"; };
 		003F53EF2A8C452998524A99 /* UtilityFunctionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityFunctionsTests.swift; sourceTree = "<group>"; };
 		0166A3BEE8AAEEC2E92E47C3 /* OCRTranslationRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTranslationRoutingTests.swift; sourceTree = "<group>"; };
 		02DEDC042026043000000002 /* MarkdownRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownRenderer.swift; sourceTree = "<group>"; };
@@ -1289,7 +1307,6 @@
 		27FE98082B3DD536000AD654 /* SettingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingView.swift; sourceTree = "<group>"; };
 		27FE980A2B3DD5D1000AD654 /* MenuItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuItemView.swift; sourceTree = "<group>"; };
 		2B2F627F710741E5A3375395 /* CodexCLIInstallation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLIInstallation.swift; sourceTree = "<group>"; };
-		2B3C4D5E6F7A8B9C0D1E2F3A /* ClaudeCodeLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeLogger.swift; sourceTree = "<group>"; };
 		2C482B465C164A73BA9F6B56 /* GitHubCopilotModelCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotModelCatalog.swift; sourceTree = "<group>"; };
 		30215FF66EE44A0F932E70CF /* MDictDictionary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictDictionary.swift; sourceTree = "<group>"; };
 		31403DE83981485E87880B1F /* CodexTokenUsage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexTokenUsage.swift; sourceTree = "<group>"; };
@@ -1418,21 +1435,15 @@
 		C0DE13030003000000000002 /* CodexAppServerProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexAppServerProcess.swift; sourceTree = "<group>"; };
 		C0DE13032026091400000002 /* CodexDirectoryMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexDirectoryMigration.swift; sourceTree = "<group>"; };
 		C0DEC11E0002000000000001 /* CodexService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexService.swift; sourceTree = "<group>"; };
-		C0DEC11E0002000000000002 /* CodexCLIRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLIRunner.swift; sourceTree = "<group>"; };
 		C0DEC11E0002000000000003 /* CodexCLIError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLIError.swift; sourceTree = "<group>"; };
 		C0DEC11E0002000000000004 /* CodexExecEventParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexExecEventParser.swift; sourceTree = "<group>"; };
-		C0DEC11E0002000000000005 /* CodexCLILogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLILogger.swift; sourceTree = "<group>"; };
-		C0DEC11E0002000000000006 /* CodexCLIDebugWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLIDebugWindow.swift; sourceTree = "<group>"; };
 		C0DEC11E0002000000000007 /* CodexCLIServiceConfigurationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLIServiceConfigurationView.swift; sourceTree = "<group>"; };
 		C0DEC11E0002000000000010 /* CodexServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexServiceTests.swift; sourceTree = "<group>"; };
-		C0DEC11E0002000000000013 /* CodexCLIRunnerEnvironmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLIRunnerEnvironmentTests.swift; sourceTree = "<group>"; };
 		C0DEC11E0002000000000014 /* CodexReasoningEffort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexReasoningEffort.swift; sourceTree = "<group>"; };
 		C0DEC11E0002000000000015 /* CodexAccountTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexAccountTestSupport.swift; sourceTree = "<group>"; };
-		C0FFEEFD2026092400000000 /* GitHubCopilotDebugWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotDebugWindow.swift; sourceTree = "<group>"; };
 		C0FFEEFD2026092400000001 /* GitHubCopilotEffort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotEffort.swift; sourceTree = "<group>"; };
 		C0FFEEFD2026092400000002 /* GitHubCopilotError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotError.swift; sourceTree = "<group>"; };
 		C0FFEEFD2026092400000003 /* GitHubCopilotEventParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotEventParser.swift; sourceTree = "<group>"; };
-		C0FFEEFD2026092400000004 /* GitHubCopilotLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotLogger.swift; sourceTree = "<group>"; };
 		C0FFEEFD2026092400000005 /* GitHubCopilotModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotModel.swift; sourceTree = "<group>"; };
 		C0FFEEFD2026092400000006 /* GitHubCopilotRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotRunner.swift; sourceTree = "<group>"; };
 		C0FFEEFD2026092400000007 /* GitHubCopilotService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotService.swift; sourceTree = "<group>"; };
@@ -1460,7 +1471,6 @@
 		CA9CF8AA2D2E6EB7000C1860 /* YoudaoDictResponseV4.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YoudaoDictResponseV4.swift; sourceTree = "<group>"; };
 		CB8C42FD2C441B74004EC86F /* BaiduApiTranslate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BaiduApiTranslate.swift; sourceTree = "<group>"; };
 		CB8C42FE2C441B74004EC86F /* BaiduApiResponse.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BaiduApiResponse.swift; sourceTree = "<group>"; };
-		CCD19E15F95144B0B2CAF66F /* ClaudeCodeDebugWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeDebugWindow.swift; sourceTree = "<group>"; };
 		CDA80C110000000000000002 /* OCRFormulaImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRFormulaImageTests.swift; sourceTree = "<group>"; };
 		CFF517B31357FC07D98440EE /* CodexComponentManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexComponentManager.swift; sourceTree = "<group>"; };
 		D2BDD519F8FC435085E73F8F /* GitHubCopilotServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotServiceTests.swift; sourceTree = "<group>"; };
@@ -1538,6 +1548,43 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		E2026C1100000000000000C9 /* CLI */ = {
+			isa = PBXGroup;
+			children = (
+				E2026C110000000000000067 /* CLILineBuffer.swift */,
+				E2026C110000000000000068 /* CLIProcessRunner.swift */,
+				E2026C110000000000000069 /* CLIRunLogger.swift */,
+				E2026C11000000000000006A /* CLIDebugWindowController.swift */,
+			);
+			path = CLI;
+			sourceTree = "<group>";
+		};
+		E2026C1100000000000000CA /* LLMCLI */ = {
+			isa = PBXGroup;
+			children = (
+				E2026C11000000000000006B /* CLIErrorMatching.swift */,
+				E2026C11000000000000006C /* CLIStreamBridge.swift */,
+				E2026C11000000000000006D /* CLIStreamPrompt.swift */,
+			);
+			path = LLMCLI;
+			sourceTree = "<group>";
+		};
+		E2026C1100000000000000CB /* CLI */ = {
+			isa = PBXGroup;
+			children = (
+				E2026C110000000000000071 /* CLIProcessRunnerTests.swift */,
+			);
+			path = CLI;
+			sourceTree = "<group>";
+		};
+		E2026C1100000000000000CC /* Environment */ = {
+			isa = PBXGroup;
+			children = (
+				E2026C110000000000000072 /* CLIExecutableLocatorTests.swift */,
+			);
+			path = Environment;
+			sourceTree = "<group>";
+		};
 		02DEDC042026043000000001 /* Markdown */ = {
 			isa = PBXGroup;
 			children = (
@@ -2172,6 +2219,7 @@
 		03779F0A2BB25688008D3C42 /* Service */ = {
 			isa = PBXGroup;
 			children = (
+				E2026C1100000000000000CA /* LLMCLI */,
 				031C66E72EDB00200025D190 /* Dictionary */,
 				54A84CEDD3AD444B860067F8 /* Model */,
 				03D0F0202F00000100ABCDEF /* Baidu */,
@@ -2252,6 +2300,8 @@
 		0377C0912F13EAFE00302A2C /* Environment */ = {
 			isa = PBXGroup;
 			children = (
+				E2026C110000000000000065 /* CLIExecutableLocator.swift */,
+				E2026C110000000000000066 /* CLIShellEnvironment.swift */,
 				0377C0902F13EAFE00302A2C /* BuildConfig.swift */,
 				4EE03B5C680B43D48C5684B1 /* CLIEnvironment.swift */,
 			);
@@ -3400,6 +3450,8 @@
 		141F5505BB90A4CC1D55C12A /* Utility */ = {
 			isa = PBXGroup;
 			children = (
+				E2026C1100000000000000CB /* CLI */,
+				E2026C1100000000000000CC /* Environment */,
 				03A884762F13000100D5C0DE /* AppleScript */,
 				031153402EDB0BA20083521F /* String */,
 				03D486512E3F211C009313B3 /* Regex */,
@@ -3632,7 +3684,7 @@
 		70688AE83E3B4CDCB7AC4899 /* LocalCLI */ = {
 			isa = PBXGroup;
 			children = (
-				C0DEC11E0002000000000013 /* CodexCLIRunnerEnvironmentTests.swift */,
+				E2026C110000000000000070 /* CodexCLIInstallationTests.swift */,
 			);
 			path = LocalCLI;
 			sourceTree = "<group>";
@@ -3760,10 +3812,7 @@
 			isa = PBXGroup;
 			children = (
 				C0DEC11E0002000000000003 /* CodexCLIError.swift */,
-				C0DEC11E0002000000000005 /* CodexCLILogger.swift */,
-				C0DEC11E0002000000000002 /* CodexCLIRunner.swift */,
 				2B2F627F710741E5A3375395 /* CodexCLIInstallation.swift */,
-				C0DEC11E0002000000000006 /* CodexCLIDebugWindow.swift */,
 			);
 			path = LocalCLI;
 			sourceTree = "<group>";
@@ -3897,11 +3946,9 @@
 		C0FFEE6A2026092400000001 /* GitHubCopilot */ = {
 			isa = PBXGroup;
 			children = (
-				C0FFEEFD2026092400000000 /* GitHubCopilotDebugWindow.swift */,
 				C0FFEEFD2026092400000001 /* GitHubCopilotEffort.swift */,
 				C0FFEEFD2026092400000002 /* GitHubCopilotError.swift */,
 				C0FFEEFD2026092400000003 /* GitHubCopilotEventParser.swift */,
-				C0FFEEFD2026092400000004 /* GitHubCopilotLogger.swift */,
 				C0FFEEFD2026092400000005 /* GitHubCopilotModel.swift */,
 				3C335534370E4C3DB5E2B412 /* GitHubCopilotCatalogClient.swift */,
 				2C482B465C164A73BA9F6B56 /* GitHubCopilotModelCatalog.swift */,
@@ -4024,6 +4071,7 @@
 		EA9943DD2B534BAE00EE7B97 /* Utility */ = {
 			isa = PBXGroup;
 			children = (
+				E2026C1100000000000000C9 /* CLI */,
 				C45DF36C72434BC789260597 /* AppPathManager */,
 				4D4D6D6F0000000000000024 /* DarkReader */,
 				0377C0912F13EAFE00302A2C /* Environment */,
@@ -4099,6 +4147,7 @@
 		EAED41EA2B54A4900005FE0A /* ServiceConfigurationView */ = {
 			isa = PBXGroup;
 			children = (
+				E2026C11000000000000006E /* CLIInstallationStatusRow.swift */,
 				03280B802C23FE4A00E75A24 /* StreamConfigurationView.swift */,
 				0AC8A83E2B689E68006DA5CC /* ServiceSecretConfigreValidatable.swift */,
 				0AC8A83C2B6685EE006DA5CC /* SecureTextField.swift */,
@@ -4120,10 +4169,8 @@
 				22A43B01567C41CA8CF4109B /* ClaudeCodeEffort.swift */,
 				471884F63A2B43A3BF8F1C7D /* ClaudeCodeError.swift */,
 				4D5E6F7A8B9C0D1E2F3A4B5C /* ClaudeCodeEventParser.swift */,
-				2B3C4D5E6F7A8B9C0D1E2F3A /* ClaudeCodeLogger.swift */,
 				223DDDB5B2984382B5744C3C /* ClaudeCodeRunner.swift */,
 				0E05FAE652054152B23EB28E /* ClaudeCodeService.swift */,
-				CCD19E15F95144B0B2CAF66F /* ClaudeCodeDebugWindow.swift */,
 			);
 			path = ClaudeCode;
 			sourceTree = "<group>";
@@ -4599,6 +4646,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E2026C11000000000000000C /* CodexCLIInstallationTests.swift in Sources */,
+				E2026C11000000000000000D /* CLIProcessRunnerTests.swift in Sources */,
+				E2026C11000000000000000E /* CLIExecutableLocatorTests.swift in Sources */,
 				1CC83D91B3954BE7894CC2C8 /* MDictReaderTests.swift in Sources */,
 				02DEDC0420260430000000BE /* MarkdownRendererTests.swift in Sources */,
 				A12760012026090500000001 /* ReverseTranslationTests.swift in Sources */,
@@ -4642,7 +4692,6 @@
 				A13180022026091600000001 /* AppleDictionaryTests.swift in Sources */,
 				A13F30938343423C89FB9B4C /* ClaudeCodeCLIRunnerTests.swift in Sources */,
 				513C5A1DEDCB410184268D48 /* ClaudeCodeServiceTests.swift in Sources */,
-				C0DEC11E0001000000000013 /* CodexCLIRunnerEnvironmentTests.swift in Sources */,
 				7D28AFA6EE47AC3B8AEDBA05 /* CodexConfigMigrationTests.swift in Sources */,
 				A6089B0337D52C729C9E4CEE /* CodexCommandProcessTests.swift in Sources */,
 				F75B6CC4141600C1B89E350C /* CodexStreamInvalidationTests.swift in Sources */,
@@ -4673,6 +4722,16 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E2026C110000000000000001 /* CLIExecutableLocator.swift in Sources */,
+				E2026C110000000000000002 /* CLIShellEnvironment.swift in Sources */,
+				E2026C110000000000000003 /* CLILineBuffer.swift in Sources */,
+				E2026C110000000000000004 /* CLIProcessRunner.swift in Sources */,
+				E2026C110000000000000005 /* CLIRunLogger.swift in Sources */,
+				E2026C110000000000000006 /* CLIDebugWindowController.swift in Sources */,
+				E2026C110000000000000007 /* CLIErrorMatching.swift in Sources */,
+				E2026C110000000000000008 /* CLIStreamBridge.swift in Sources */,
+				E2026C110000000000000009 /* CLIStreamPrompt.swift in Sources */,
+				E2026C11000000000000000A /* CLIInstallationStatusRow.swift in Sources */,
 				BFC431E797E945B795B81589 /* AppPathManager.swift in Sources */,
 				44476FC198C54239B507098E /* AppPathManager+Codex.swift in Sources */,
 				78F5EB4FCA084046AD550B98 /* AppPathManager+Logs.swift in Sources */,
@@ -4928,15 +4987,12 @@
 				C415C0AD2B450D4800A9D231 /* GeminiService.swift in Sources */,
 				29519C9FFC6C41828386F089 /* ClaudeCodeError.swift in Sources */,
 				3C4D5E6F7A8B9C0D1E2F3A4B /* ClaudeCodeEventParser.swift in Sources */,
-				1A2B3C4D5E6F7A8B9C0D1E2F /* ClaudeCodeLogger.swift in Sources */,
 				EDE0A51A08BB4905843AAD48 /* ClaudeCodeEffort.swift in Sources */,
 				F02EB0F1EC964084A816E36F /* ClaudeCodeRunner.swift in Sources */,
 				2A2FFF4289154137B673F7FA /* ClaudeCodeService.swift in Sources */,
-				C0FFEEBF2026092400000000 /* GitHubCopilotDebugWindow.swift in Sources */,
 				C0FFEEBF2026092400000001 /* GitHubCopilotEffort.swift in Sources */,
 				C0FFEEBF2026092400000002 /* GitHubCopilotError.swift in Sources */,
 				C0FFEEBF2026092400000003 /* GitHubCopilotEventParser.swift in Sources */,
-				C0FFEEBF2026092400000004 /* GitHubCopilotLogger.swift in Sources */,
 				C0FFEEBF2026092400000005 /* GitHubCopilotModel.swift in Sources */,
 				13A893BFBE2B4FD695223394 /* GitHubCopilotCatalogClient.swift in Sources */,
 				7F78F6CC528545E58216E75F /* GitHubCopilotModelCatalog.swift in Sources */,
@@ -4946,12 +5002,9 @@
 				43D9DD6610A34B56B85C8811 /* GitHubCopilotEnvironment.swift in Sources */,
 				C0FFEEBF2026092400000007 /* GitHubCopilotService.swift in Sources */,
 				C0FFEEBF2026092400000008 /* GitHubCopilotServiceConfigurationView.swift in Sources */,
-				A0CCFCC574EE46559C7C6E39 /* ClaudeCodeDebugWindow.swift in Sources */,
 				24D3321DBBE84C798A32C595 /* ClaudeCodeServiceConfigurationView.swift in Sources */,
 				C0DEC11E0001000000000003 /* CodexCLIError.swift in Sources */,
 				C0DEC11E0001000000000004 /* CodexExecEventParser.swift in Sources */,
-				C0DEC11E0001000000000005 /* CodexCLILogger.swift in Sources */,
-				C0DEC11E0001000000000002 /* CodexCLIRunner.swift in Sources */,
 				F4C6EA3FA8C749079032F8DE /* CodexTokenUsage.swift in Sources */,
 				C0DEC11E0001000000000001 /* CodexService.swift in Sources */,
 				72A02E402B9A4327A208E0AE /* CodexAccessMode.swift in Sources */,
@@ -4973,7 +5026,6 @@
 				0610BFD2DE5CD00950F314E2 /* CodexConnectionCheck.swift in Sources */,
 				126B89658F8B4B520F4E1FBC /* CodexRequestCoordinator.swift in Sources */,
 				DE948D64CB926DD8B42428EB /* CodexAccount.swift in Sources */,
-				C0DEC11E0001000000000006 /* CodexCLIDebugWindow.swift in Sources */,
 				C0DEC11E0001000000000007 /* CodexCLIServiceConfigurationView.swift in Sources */,
 				6808374D0730B5F9ADF6DD84 /* CodexManagedAccountView.swift in Sources */,
 				C0DEC11E0001000000000014 /* CodexReasoningEffort.swift in Sources */,

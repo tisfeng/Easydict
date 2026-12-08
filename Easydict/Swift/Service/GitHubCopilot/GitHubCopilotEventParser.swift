@@ -50,11 +50,7 @@ private func isCopilotQuotaMessage(_ message: String) -> Bool {
 
 /// Removes the noisy macOS crash-reporting line the CLI can emit on stderr.
 private func cleanedStderr(_ stderr: String) -> String {
-    stderr
-        .components(separatedBy: "\n")
-        .filter { !$0.contains("MallocStackLogging") }
-        .joined(separator: "\n")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
+    CLIErrorMatching.cleanedStderr(stderr)
 }
 
 /// Classifies one raw message into a `GitHubCopilotError`.

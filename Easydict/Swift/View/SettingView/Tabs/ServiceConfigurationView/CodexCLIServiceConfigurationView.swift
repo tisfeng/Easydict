@@ -41,7 +41,12 @@ struct CodexCLIServiceConfigurationView: View {
                         .foregroundStyle(.orange)
                 }
             } else {
-                CodexCLIStatusRow()
+                CLIInstallationStatusRow(
+                    titleKey: "service.codex_cli.name",
+                    riskWarningKey: "service.codex_cli.risk_warning",
+                    notInstalledKey: "service.codex_cli.not_installed",
+                    detectPath: { CodexCLIInstallation.detectBinaryPath() }
+                )
                 if !localEfforts.contains(localEffort) {
                     Text("service.codex_cli.local.unsupported_effort")
                         .font(.caption)
@@ -97,15 +102,6 @@ struct CodexCLIServiceConfigurationView: View {
                 }
             }
         }
-        #if AGENT_CLI_DEBUG
-        if accessMode == .localCLI {
-            Section {
-                Button("service.codex_cli.debug_log.show_window") {
-                    CodexCLIDebugWindowController.shared.toggle()
-                }
-            }
-        }
-        #endif
         StreamConfigurationView(
             service: service,
             showAPIKeySection: false,
@@ -186,53 +182,5 @@ struct CodexCLIServiceConfigurationView: View {
         let configuration = CodexServiceConfig(uuid: service.uuid)
         guard configuration.mode == .managed, canValidateManagedConnection else { return }
         account.validate(configuration: configuration)
-    }
-}
-
-// MARK: - CodexCLIStatusRow
-
-/// A row that shows whether the `codex` binary is detectable on this machine.
-private struct CodexCLIStatusRow: View {
-    // MARK: Internal
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("service.codex_cli.name")
-                    .font(.body)
-                if let path = detectedPath {
-                    Text(path)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("service.codex_cli.risk_warning")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                } else {
-                    Text("service.codex_cli.not_installed")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            if detectedPath != nil {
-                Image(systemSymbol: .checkmarkCircleFill)
-                    .foregroundStyle(.green)
-            } else {
-                Image(systemSymbol: .xmarkCircleFill)
-                    .foregroundStyle(.red)
-            }
-        }
-        .onAppear { detect() }
-    }
-
-    // MARK: Private
-
-    @State private var detectedPath: String?
-
-    private func detect() {
-        Task.detached(priority: .utility) {
-            let path = CodexCLIInstallation.detectBinaryPath()
-            await MainActor.run { detectedPath = path }
-        }
     }
 }
