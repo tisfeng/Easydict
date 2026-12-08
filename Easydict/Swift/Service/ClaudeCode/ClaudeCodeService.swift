@@ -111,7 +111,7 @@ final class ClaudeCodeService: StreamService {
                     // Route usage stats to the debug window only — not into the
                     // translation stream, which would corrupt displayed text and auto-copy.
                     CLIDebugLogCenter.shared.post(
-                        "[USAGE] in \(usage.inputTokens) · cache-write \(usage.cacheCreationInputTokens) · cache-read \(usage.cacheReadInputTokens) · out \(usage.outputTokens)",
+                        "[USAGE] in \(usage.inputTokens) · cache-write \(usage.cacheCreationInputTokens) · cache-read \(usage.cacheReadInputTokens) · out \(usage.outputTokens)\n",
                         channelID: ClaudeCodeRunner.debugChannel.id
                     )
                 }

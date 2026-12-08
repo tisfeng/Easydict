@@ -104,7 +104,7 @@ final class GitHubCopilotService: StreamService {
                     // Usage goes to the debug window only — yielding it would corrupt the
                     // translated text and any auto-copy of the result.
                     CLIDebugLogCenter.shared.post(
-                        "[USAGE] premium-requests \(usage.premiumRequests) · api \(usage.apiDurationMs)ms · session \(usage.sessionDurationMs)ms",
+                        "[USAGE] premium-requests \(usage.premiumRequests) · api \(usage.apiDurationMs)ms · session \(usage.sessionDurationMs)ms\n",
                         channelID: GitHubCopilotRunner.debugChannel.id
                     )
                 }

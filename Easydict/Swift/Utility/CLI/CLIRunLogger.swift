@@ -81,8 +81,9 @@ final class CLIRunLogger: @unchecked Sendable {
         Prompt: \(prompt)
         ---
         [STDOUT]
+
         """
-        write(header + "\n")
+        write(header)
         CLIDebugLogCenter.shared.post(header, channelID: channel.id)
     }
 
@@ -98,8 +99,9 @@ final class CLIRunLogger: @unchecked Sendable {
 
         [STDERR] \(stderr.isEmpty ? "(none)" : stderr)
         [EXIT] code=\(exitCode)  duration=\(String(format: "%.1f", duration))s
+
         """
-        write(footer + "\n")
+        write(footer)
         CLIDebugLogCenter.shared.post(footer, channelID: channel.id)
         pruneOldLogs()
     }

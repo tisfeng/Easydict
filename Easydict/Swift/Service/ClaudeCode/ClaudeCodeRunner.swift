@@ -194,13 +194,6 @@ final class ClaudeCodeRunner: @unchecked Sendable {
         let usage = parseTokenUsage(from: controlBuffer)
         tokenUsage = usage
 
-        #if AGENT_CLI_DEBUG
-        CLIDebugLogCenter.shared.post(
-            "[EXIT] code=\(result.exitCode)  duration=\(String(format: "%.1f", result.duration))s",
-            channelID: Self.debugChannel.id
-        )
-        #endif
-
         if result.wasCancelled {
             throw CancellationError()
         }

@@ -226,13 +226,6 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         let usage = parseGitHubCopilotUsage(from: controlBuffer)
         tokenUsage = usage
 
-        #if AGENT_CLI_DEBUG
-        CLIDebugLogCenter.shared.post(
-            "[EXIT] code=\(result.exitCode)  duration=\(String(format: "%.1f", result.duration))s",
-            channelID: Self.debugChannel.id
-        )
-        #endif
-
         if let abortError = result.abortError {
             throw abortError
         }
