@@ -4,7 +4,7 @@
 
 - `skills-lock.json` 登记的 6 个受管 Skill（`code-maintenance`、`git-commit`、`review`、`review-pr`、`submit-pr`、`worktree-rebase-merge`）以完整快照保存在 `.agents/skills/`，供离线审查与执行。
 - 普通任务禁止手工修改受管快照或 `skills-lock.json` 中的 hash；仅在用户明确要求升级时通过安装器同步。
-- `release-easydict` 与 `maintainer-inbox` 是项目专属 Skill，不进入 `skills-lock.json`。
+- `release-easydict`、`maintainer-inbox` 与 `submit-issue` 是项目专属 Skill，不进入 `skills-lock.json`。
 - `.claude/skills` 指向 `.agents/skills`，不是独立副本。
 - 同步或升级后须核对目录 hash、`skills-lock.json`、项目专属 Skill 与符号链接，并运行 `.agents/scripts/agent-preflight.py` 及受影响 Skill 测试。
 

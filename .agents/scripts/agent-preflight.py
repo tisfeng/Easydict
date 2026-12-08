@@ -243,13 +243,18 @@ def check_project_skill_tests(repo_root: Path, touched_paths: set[Path], skip_sk
         return "SKIP", []
     touch_inbox = any(p.parts[:3] == (".agents", "skills", "maintainer-inbox") for p in touched_paths)
     touch_release = any(p.parts[:3] == (".agents", "skills", "release-easydict") for p in touched_paths)
-    if not touch_inbox and not touch_release:
+    touch_submit_issue = any(p.parts[:3] == (".agents", "skills", "submit-issue") for p in touched_paths)
+    if not touch_inbox and not touch_release and not touch_submit_issue:
         return "SKIP", []
     errors, notes, ran_any = [], [], False
     if touch_inbox:
         ran_any = True
         if (res := subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".agents/skills/maintainer-inbox/tests"], cwd=repo_root, text=True, capture_output=True)).returncode != 0:
             errors.append(f"maintainer-inbox tests failed:\n{(res.stdout + res.stderr).strip()}")
+    if touch_submit_issue:
+        ran_any = True
+        if (res := subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".agents/skills/submit-issue/tests"], cwd=repo_root, text=True, capture_output=True)).returncode != 0:
+            errors.append(f"submit-issue tests failed:\n{(res.stdout + res.stderr).strip()}")
     if touch_release:
         if ASC_WORKFLOW_REL_PATH in touched_paths and (repo_root / ASC_WORKFLOW_REL_PATH).is_file():
             if asc_bin := shutil.which("asc"):
