@@ -13,7 +13,9 @@
 &lt;li&gt;Keep screenshot text and translations visible as the window grows near the bottom of the screen by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1445"&gt;#1445&lt;/a&gt;&lt;/li&gt;
 &lt;/ul&gt;
 &lt;p&gt;Upgrading from 2.27.0? This release also includes math formula recognition in screenshots, the Explain service, and Baidu Qianfan translation. See the &lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.28.0"&gt;2.28.0 beta notes&lt;/a&gt;.&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.0...2.28.1"&gt;2.28.0...2.28.1&lt;/a&gt;&lt;/p&gt;</description>
+&lt;p&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.0...2.28.1"&gt;2.28.0...2.28.1&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;img width="400" style="max-width: 100%; height: auto;" alt="DeepL 网页翻译修复后正常返回译文 / DeepL web translation returns a result after the fix" src="https://github.com/user-attachments/assets/c9262a44-678d-4b32-babe-1f62921b649e" /&gt;&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;DeepL web translation returns a result after the fix. / 修复后，DeepL 网页翻译正常返回译文。&lt;/em&gt;&lt;/p&gt;</description>
             <description xml:lang="zh-Hans">&lt;h1&gt;🐞 修复：DeepL 网页翻译出现 HTTP 429 错误&lt;/h1&gt;
 &lt;h2&gt;更新内容&lt;/h2&gt;
 &lt;ul&gt;
@@ -22,7 +24,9 @@
 &lt;li&gt;修复靠近屏幕底部截图时翻译窗口展开不足的问题，方便查看识别原文和译文，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1445"&gt;#1445&lt;/a&gt;&lt;/li&gt;
 &lt;/ul&gt;
 &lt;p&gt;从 2.27.0 升级的用户也可以使用数学公式截图识别、「这是什么」AI 解释和百度千帆翻译。详见 &lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.28.0"&gt;2.28.0 beta 更新说明&lt;/a&gt;。&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.0...2.28.1"&gt;2.28.0...2.28.1&lt;/a&gt;&lt;/p&gt;</description>
+&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.0...2.28.1"&gt;2.28.0...2.28.1&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;img width="400" style="max-width: 100%; height: auto;" alt="DeepL 网页翻译修复后正常返回译文 / DeepL web translation returns a result after the fix" src="https://github.com/user-attachments/assets/c9262a44-678d-4b32-babe-1f62921b649e" /&gt;&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;DeepL web translation returns a result after the fix. / 修复后，DeepL 网页翻译正常返回译文。&lt;/em&gt;&lt;/p&gt;</description>
             <description xml:lang="zh-Hant">&lt;h1&gt;🐞 修复：DeepL 网页翻译出现 HTTP 429 错误&lt;/h1&gt;
 &lt;h2&gt;更新内容&lt;/h2&gt;
 &lt;ul&gt;
@@ -31,7 +35,9 @@
 &lt;li&gt;修复靠近屏幕底部截图时翻译窗口展开不足的问题，方便查看识别原文和译文，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1445"&gt;#1445&lt;/a&gt;&lt;/li&gt;
 &lt;/ul&gt;
 &lt;p&gt;从 2.27.0 升级的用户也可以使用数学公式截图识别、「这是什么」AI 解释和百度千帆翻译。详见 &lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.28.0"&gt;2.28.0 beta 更新说明&lt;/a&gt;。&lt;/p&gt;
-&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.0...2.28.1"&gt;2.28.0...2.28.1&lt;/a&gt;&lt;/p&gt;</description>
+&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.0...2.28.1"&gt;2.28.0...2.28.1&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;img width="400" style="max-width: 100%; height: auto;" alt="DeepL 网页翻译修复后正常返回译文 / DeepL web translation returns a result after the fix" src="https://github.com/user-attachments/assets/c9262a44-678d-4b32-babe-1f62921b649e" /&gt;&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;DeepL web translation returns a result after the fix. / 修复后，DeepL 网页翻译正常返回译文。&lt;/em&gt;&lt;/p&gt;</description>
             <sparkle:version>72</sparkle:version>
             <sparkle:shortVersionString>2.28.1</sparkle:shortVersionString>
             <sparkle:fullReleaseNotesLink>https://github.com/tisfeng/Easydict/releases/tag/2.28.1</sparkle:fullReleaseNotesLink>
