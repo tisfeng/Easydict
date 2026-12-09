@@ -78,7 +78,6 @@ final class CrashReportArchiver: @unchecked Sendable {
     private struct ReportEntry {
         let url: URL
         let modificationDate: Date
-        let archiveFilename: String
     }
 
     private let sourceDirectories: [URL]
@@ -108,13 +107,12 @@ final class CrashReportArchiver: @unchecked Sendable {
             }
 
             let desiredFilenames = Set(
-                sortReportsNewestFirst(Array(combined.values))
+                combined.sorted { isNewer($0.value, than: $1.value) }
                     .prefix(maxRetainedReports)
-                    .map(\.archiveFilename)
+                    .map(\.key)
             )
 
-            for candidate in sortReportsNewestFirst(Array(sourceCandidates.values)) {
-                let filename = candidate.archiveFilename
+            for (filename, candidate) in sourceCandidates.sorted(by: { isNewer($0.value, than: $1.value) }) {
                 guard desiredFilenames.contains(filename), existingReports[filename] == nil else {
                     continue
                 }
@@ -153,9 +151,7 @@ final class CrashReportArchiver: @unchecked Sendable {
             let values = try? archivedURL.resourceValues(forKeys: [.contentModificationDateKey])
             let modificationDate = values?.contentModificationDate ?? .distantPast
             if existing[filename] == nil || archivedURL.lastPathComponent == filename {
-                existing[filename] = ReportEntry(
-                    url: archivedURL, modificationDate: modificationDate, archiveFilename: filename
-                )
+                existing[filename] = ReportEntry(url: archivedURL, modificationDate: modificationDate)
             }
         }
         return existing
@@ -179,9 +175,7 @@ final class CrashReportArchiver: @unchecked Sendable {
                 let filename = archiveFilename(for: sourceURL)
                 let values = try? sourceURL.resourceValues(forKeys: [.contentModificationDateKey])
                 let modificationDate = values?.contentModificationDate ?? .distantPast
-                let entry = ReportEntry(
-                    url: sourceURL, modificationDate: modificationDate, archiveFilename: filename
-                )
+                let entry = ReportEntry(url: sourceURL, modificationDate: modificationDate)
 
                 if let existing = matchingReports[filename], existing.modificationDate >= entry.modificationDate {
                     continue
@@ -208,11 +202,18 @@ final class CrashReportArchiver: @unchecked Sendable {
             return filename
         }
         guard let timestamp = filename.extract(withPattern: pattern),
-              let normalized = timestamp.normalizedFileTimestamp(from: dateFormat),
               let range = filename.range(of: timestamp, options: .backwards) else {
             return filename
         }
-        return filename.replacingCharacters(in: range, with: normalized)
+
+        let formatter = String.fileTimestampFormatter()
+        let archiveFormat = formatter.dateFormat
+        // Preserve the original wall-clock time across both formats.
+        formatter.timeZone = .gmt
+        formatter.dateFormat = dateFormat
+        guard let date = formatter.date(from: timestamp) else { return filename }
+        formatter.dateFormat = archiveFormat
+        return filename.replacingCharacters(in: range, with: formatter.string(from: date))
     }
 
     /// Keep the old path if a normalized filename is already occupied or the move fails.
@@ -223,13 +224,11 @@ final class CrashReportArchiver: @unchecked Sendable {
         return destination
     }
 
-    private func sortReportsNewestFirst(_ reports: [ReportEntry]) -> [ReportEntry] {
-        reports.sorted { lhs, rhs in
-            if lhs.modificationDate != rhs.modificationDate {
-                return lhs.modificationDate > rhs.modificationDate
-            }
-            return lhs.url.lastPathComponent > rhs.url.lastPathComponent
+    private func isNewer(_ lhs: ReportEntry, than rhs: ReportEntry) -> Bool {
+        if lhs.modificationDate != rhs.modificationDate {
+            return lhs.modificationDate > rhs.modificationDate
         }
+        return lhs.url.lastPathComponent > rhs.url.lastPathComponent
     }
 
     private func shouldArchiveReport(at url: URL) -> Bool {
@@ -320,14 +319,12 @@ final class CrashReportArchiver: @unchecked Sendable {
             guard !isSymbolicLink(at: url), isRegularFile(at: url) else { return nil }
             let values = try? url.resourceValues(forKeys: [.contentModificationDateKey])
             let modificationDate = values?.contentModificationDate ?? .distantPast
-            return ReportEntry(
-                url: url, modificationDate: modificationDate, archiveFilename: url.lastPathComponent
-            )
+            return ReportEntry(url: url, modificationDate: modificationDate)
         }
 
         guard reports.count > maxRetainedReports else { return }
 
-        let sortedReports = sortReportsNewestFirst(reports)
+        let sortedReports = reports.sorted(by: isNewer)
         for obsoleteReport in sortedReports.dropFirst(maxRetainedReports) {
             try? fileManager.removeItem(at: obsoleteReport.url)
         }

@@ -175,48 +175,10 @@ extension String {
 // MARK: - File Timestamps
 
 extension String {
-    enum FileTimestampStyle {
-        case seconds
-        case milliseconds
-        case hyphenatedSeconds
-
-        // MARK: Fileprivate
-
-        fileprivate var dateFormat: String {
-            switch self {
-            case .seconds: return "yyyy-MM-dd_HH.mm.ss"
-            case .milliseconds: return Self.seconds.dateFormat + ".SSS"
-            case .hyphenatedSeconds: return "yyyy-MM-dd_HH-mm-ss"
-            }
-        }
-    }
-
-    static func fileTimestamp(
-        from date: Date = .now,
-        style: FileTimestampStyle = .seconds,
-        timeZone: TimeZone = .current
-    )
-        -> String {
-        fileTimestampFormatter(style: style, timeZone: timeZone).string(from: date)
-    }
-
-    /// Rewrites a timestamp without changing its original wall-clock time.
-    func normalizedFileTimestamp(from sourceFormat: String) -> String? {
-        let formatter = Self.fileTimestampFormatter(style: .seconds, timeZone: .gmt)
-        formatter.dateFormat = sourceFormat
-        guard let date = formatter.date(from: self) else { return nil }
-        formatter.dateFormat = FileTimestampStyle.seconds.dateFormat
-        return formatter.string(from: date)
-    }
-
-    private static func fileTimestampFormatter(style: FileTimestampStyle, timeZone: TimeZone) -> DateFormatter {
+    static func fileTimestampFormatter(includingMilliseconds: Bool = false) -> DateFormatter {
         let formatter = DateFormatter()
-        // The hyphenated style retains the existing CLI log naming locale.
-        if style != .hyphenatedSeconds {
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-        }
-        formatter.timeZone = timeZone
-        formatter.dateFormat = style.dateFormat
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH.mm.ss" + (includingMilliseconds ? ".SSS" : "")
         return formatter
     }
 }

@@ -35,7 +35,8 @@ extension NSImage {
     /// Save the image to the Downloads directory as PNG.
     @discardableResult
     func saveToDownloads(fileName: String? = nil) -> Bool {
-        let name = fileName ?? "Airy_Screenshot_\(String.fileTimestamp(style: .milliseconds)).png"
+        let name = fileName
+            ?? "Airy_Screenshot_\(String.fileTimestampFormatter(includingMilliseconds: true).string(from: .now)).png"
         let imageURL = URL.downloadsDirectory.appending(path: name)
         let scuccess = write(to: imageURL, using: .png)
         if scuccess {

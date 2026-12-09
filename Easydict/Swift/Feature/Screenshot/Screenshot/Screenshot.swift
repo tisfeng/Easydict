@@ -210,7 +210,8 @@ extension Screenshot {
     /// Saves a screenshot before pruning the oldest diagnostic captures.
     static func saveDiagnosticScreenshot(_ image: NSImage, in directory: URL) {
         let prefix = "snip_image"
-        let filename = "\(prefix)_\(String.fileTimestamp(style: .milliseconds))"
+        let timestamp = String.fileTimestampFormatter(includingMilliseconds: true).string(from: .now)
+        let filename = "\(prefix)_\(timestamp)"
         let fileManager = FileManager.default
         var file = directory.appendingPathComponent("\(filename).png")
         if fileManager.fileExists(atPath: file.path) {

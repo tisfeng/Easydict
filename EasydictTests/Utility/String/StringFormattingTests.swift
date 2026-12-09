@@ -13,17 +13,16 @@ import Testing
 /// Tests for String formatting and text normalization extensions
 @Suite("String Formatting", .tags(.utilities, .unit))
 struct StringFormattingTests {
-    @Test("File timestamp styles preserve existing filename formats")
-    func fileTimestampStyles() {
+    @Test("File timestamps optionally include milliseconds")
+    func fileTimestamps() {
         let date = Date(timeIntervalSince1970: 1_700_000_000.123)
-        #expect(String.fileTimestamp(from: date, timeZone: .gmt) == "2023-11-14_22.13.20")
-        #expect(String.fileTimestamp(from: date, style: .milliseconds, timeZone: .gmt) == "2023-11-14_22.13.20.123")
+        let seconds = String.fileTimestampFormatter()
+        let milliseconds = String.fileTimestampFormatter(includingMilliseconds: true)
+        seconds.timeZone = .gmt
+        milliseconds.timeZone = .gmt
 
-        let cliFormatter = DateFormatter()
-        cliFormatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        cliFormatter.timeZone = .gmt
-        #expect(String.fileTimestamp(from: date, style: .hyphenatedSeconds, timeZone: .gmt) == cliFormatter
-            .string(from: date))
+        #expect(seconds.string(from: date) == "2023-11-14_22.13.20")
+        #expect(milliseconds.string(from: date) == "2023-11-14_22.13.20.123")
     }
 
     @Test("Word segmentation", arguments: [
