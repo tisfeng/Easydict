@@ -49,12 +49,12 @@ extension NSImage {
     /// Generate image filename with timestamp.
     ///
     /// - Returns: Filename `Airy_Screenshot_2025-10-27_15.19.39.022`
-    func timestampFileName() -> String {
+    func timestampFileName(prefix: String = "Airy_Screenshot") -> String {
         let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
         dateFormatter.dateFormat = "yyyy-MM-dd_HH.mm.ss.SSS"
         let timestamp = dateFormatter.string(from: Date())
-        let filename = "Airy_Screenshot_\(timestamp)"
-        return filename
+        return "\(prefix)_\(timestamp)"
     }
 
     /// Write the image to a file using the specified format.
