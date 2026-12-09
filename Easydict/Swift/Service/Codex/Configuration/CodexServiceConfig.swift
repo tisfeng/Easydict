@@ -20,7 +20,15 @@ struct CodexServiceConfig: Equatable {
         self.uuid = uuid
         self.mode = Defaults[CodexAccessMode.key(uuid: uuid)]
         self.model = Defaults[Self.modelKey(uuid: uuid, mode: mode)]
-        self.effort = Defaults[Self.effortKey(uuid: uuid, mode: mode)]
+        // Avoid writing UserDefaults while CodexRequestCoordinator holds its NSLock,
+        // since Defaults observers call back into invalidate() on the same lock.
+        let effortKey = Self.effortKey(uuid: uuid, mode: mode, migrate: false)
+        if UserDefaults.standard.object(forKey: effortKey.name) as? String
+            == CodexConfigMigration.retiredMinimalEffortRawValue {
+            self.effort = .low
+        } else {
+            self.effort = Defaults[effortKey]
+        }
     }
 
     // MARK: Internal
@@ -57,7 +65,7 @@ struct CodexServiceConfig: Equatable {
         -> CodexReasoningEffort {
         guard let selected = localModel(model, in: models), effort != .default,
               !selected.efforts.contains(effort) else { return effort }
-        return effort == .minimal && selected.efforts.contains(.low) ? .low : .default
+        return .default
     }
 
     static func modelKey(uuid: String, mode: CodexAccessMode) -> Defaults.Key<String> {
@@ -69,12 +77,21 @@ struct CodexServiceConfig: Equatable {
         )
     }
 
-    static func effortKey(uuid: String, mode: CodexAccessMode) -> Defaults.Key<CodexReasoningEffort> {
-        serivceConfigurationKey(
+    static func effortKey(
+        uuid: String,
+        mode: CodexAccessMode,
+        migrate: Bool = true
+    )
+        -> Defaults.Key<CodexReasoningEffort> {
+        let key: Defaults.Key<CodexReasoningEffort> = serivceConfigurationKey(
             mode == .managed ? .codexManagedReasoningEffort : .reasoningEffort,
             serviceType: .codexCLI,
             id: uuid,
             defaultValue: .default
         )
+        if migrate {
+            CodexConfigMigration.migrateMinimalEffortIfNeeded(forKey: key.name)
+        }
+        return key
     }
 }

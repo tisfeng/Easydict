@@ -18,7 +18,7 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - uses: tisfeng/issues-translate-action@v2.10.0
+      - uses: tisfeng/issues-translate-action@v2.10.1
         with:
           IS_MODIFY_TITLE: false
           PRIMARY_LANGUAGE: zh-CN

@@ -255,14 +255,14 @@ private struct AddServiceSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(requirementGroups) { group in
-                            VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Text(verbatim: group.title)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.secondary)
 
-                                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 12) {
+                                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 8) {
                                     ForEach(group.items) { item in
                                         AddServiceTile(
                                             item: item,
@@ -303,8 +303,8 @@ private struct AddServiceSheet: View {
                 .frame(width: 76)
             }
         }
-        .padding(18)
-        .frame(width: 640, height: 540)
+        .padding(16)
+        .frame(width: 780, height: 580)
         .onDisappear { additionTask?.cancel() }
     }
 
@@ -318,9 +318,7 @@ private struct AddServiceSheet: View {
     @EnvironmentObject private var viewModel: ServiceTabViewModel
 
     private var gridColumns: [GridItem] {
-        [
-            GridItem(.adaptive(minimum: 142, maximum: 180), spacing: 12),
-        ]
+        Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
     }
 
     private var selectedServiceItems: [ServiceListItem] {
@@ -370,17 +368,24 @@ private struct AddServiceTile: View {
 
     var body: some View {
         Button(action: addAction) {
-            HStack(spacing: 10) {
-                ServiceIcon(type: item.type, iconSize: 26, containerSize: 32)
+            HStack(spacing: 6) {
+                ServiceIcon(type: item.type, iconSize: 22, containerSize: 24)
 
                 Text(verbatim: item.name)
+                    .font(.callout)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
+
+                if isSelected {
+                    Image(systemSymbol: .checkmarkCircleFill)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.accentColor)
+                }
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
@@ -389,9 +394,15 @@ private struct AddServiceTile: View {
                 .fill(Color(nsColor: .controlBackgroundColor))
                 .overlay {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(.primary.opacity(isSelected || isHovered ? 0.08 : 0))
+                        .fill(overlayColor)
                 }
         }
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(borderColor, lineWidth: borderWidth)
+        }
+        .animation(.easeOut(duration: 0.12), value: isSelected)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.12)) {
                 isHovered = hovering
@@ -402,6 +413,36 @@ private struct AddServiceTile: View {
     // MARK: Private
 
     @State private var isHovered = false
+
+    private var overlayColor: Color {
+        switch (isSelected, isHovered) {
+        case (true, true):
+            Color.accentColor.opacity(0.20)
+        case (true, false):
+            Color.accentColor.opacity(0.14)
+        case (false, true):
+            Color.primary.opacity(0.06)
+        case (false, false):
+            Color.clear
+        }
+    }
+
+    private var borderColor: Color {
+        switch (isSelected, isHovered) {
+        case (true, true):
+            Color.accentColor
+        case (true, false):
+            Color.accentColor.opacity(0.80)
+        case (false, true):
+            Color.primary.opacity(0.24)
+        case (false, false):
+            Color.primary.opacity(0.14)
+        }
+    }
+
+    private var borderWidth: CGFloat {
+        isSelected ? 1.5 : 1
+    }
 }
 
 // MARK: - ServiceIcon

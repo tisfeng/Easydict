@@ -6,6 +6,10 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Foundation
+
+// MARK: - CodexTokenUsage
+
 /// Token usage and elapsed time for a Codex request.
 struct CodexTokenUsage {
     /// New input tokens for the current request.
@@ -27,5 +31,20 @@ struct CodexTokenUsage {
     /// Sum of all token categories.
     var totalTokens: Int {
         inputTokens + cachedInputTokens + outputTokens + reasoningOutputTokens
+    }
+}
+
+extension CodexTokenUsage {
+    init?(appServerNotification params: [String: Any], durationMs: Int) {
+        guard let tokenUsage = params["tokenUsage"] as? [String: Any],
+              let last = tokenUsage["last"] as? [String: Any]
+        else { return nil }
+        self.init(
+            inputTokens: (last["inputTokens"] as? NSNumber)?.intValue ?? 0,
+            cachedInputTokens: (last["cachedInputTokens"] as? NSNumber)?.intValue ?? 0,
+            outputTokens: (last["outputTokens"] as? NSNumber)?.intValue ?? 0,
+            reasoningOutputTokens: (last["reasoningOutputTokens"] as? NSNumber)?.intValue ?? 0,
+            durationMs: durationMs
+        )
     }
 }

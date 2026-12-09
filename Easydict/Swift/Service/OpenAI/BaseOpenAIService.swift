@@ -29,6 +29,10 @@ public class BaseOpenAIService: StreamService {
         nonStreamingTask = nil
     }
 
+    // MARK: Public
+
+    public override var deliversIncrementalTextResults: Bool { usesStreamingTransport }
+
     // MARK: Internal
 
     typealias OpenAIChatMessage = ChatQuery.ChatCompletionMessageParam

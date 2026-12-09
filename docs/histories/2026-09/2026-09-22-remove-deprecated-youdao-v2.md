@@ -1,6 +1,6 @@
 ## 2026-09-22 | 任务：移除废弃的有道词典 V2 解析路径
 
-**Links:** [执行计划](../../exec-plans/completed/2026-09/2026-09-22-remove-deprecated-youdao-v2.md)
+**Links:** None
 
 ### 执行上下文
 
@@ -43,8 +43,7 @@
   残留；V4 解析器、`YoudaoDictResponseV4` 与 4 个 v4 样例引用仍在。
 - `EASYDICT_RELEASE_PACKAGING=YES xcodebuild build -workspace Easydict.xcworkspace -scheme Easydict`：
   `** BUILD SUCCEEDED **`（日志显示 `SwiftFormat skipped` / `SwiftLint skipped`）。
-- 首次未加开关的完整构建在 Lint 阶段（SwiftLint 全量扫描）持续 35 分钟以上仍未结束；按
-  仓库既有做法（见 [2026-09-10-openai-test-cleanup](2026-09-10-openai-test-cleanup.md)）使用
+- 首次未加开关的完整构建在 Lint 阶段（SwiftLint 全量扫描）持续 35 分钟以上仍未结束；使用
   项目自带开关跳过 Format/Lint 后完成编译，编译错误检查不受影响。
 - 产物检查：`DerivedData/.../Easydict-debug.app/Contents/Resources` 内 v2 样例为 0 个，
   v4 样例仍在（4 个）。

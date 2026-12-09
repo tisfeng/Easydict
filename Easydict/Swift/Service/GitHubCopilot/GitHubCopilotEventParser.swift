@@ -65,6 +65,14 @@ private func classify(message: String) -> GitHubCopilotError {
     if isCopilotQuotaMessage(message) {
         return .quotaExceeded(message: message)
     }
+    let reason = message.lowercased()
+    let invalidOption = reason.contains("invalid value") &&
+        (reason.contains("for '--model ") || reason.contains("for '--reasoning-effort "))
+    if invalidOption || reason.contains("unknown model:") || reason.contains("unsupported reasoning effort")
+        || reason
+        .range(of: #"model "[^"]+" (?:from --model flag )?is not available"#, options: .regularExpression) != nil {
+        return .modelUnavailable(message: message)
+    }
     return .cliError(message: message)
 }
 

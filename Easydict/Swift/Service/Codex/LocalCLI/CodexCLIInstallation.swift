@@ -85,7 +85,7 @@ enum CodexCLIInstallation {
     )
         -> [String: String] {
         var environment = inheritedEnvironment
-        let merged = mergePathEntries(environment["PATH"], loginShellEnvironment?["PATH"])
+        let merged = CLIEnvironment.mergePathEntries(environment["PATH"], loginShellEnvironment?["PATH"])
         if !merged.isEmpty {
             environment["PATH"] = merged
         }
@@ -232,27 +232,30 @@ enum CodexCLIInstallation {
         throw CodexCLIError.notInstalled
     }
 
-    /// Merges two colon-separated `PATH` strings, preserving order and removing duplicates.
-    static func mergePathEntries(_ first: String?, _ second: String?) -> String {
-        var seen = Set<String>()
-        var result: [String] = []
-        for source in [first, second] {
-            guard let source else { continue }
-            for entry in source.split(separator: ":", omittingEmptySubsequences: true) {
-                let value = String(entry)
-                if seen.insert(value).inserted {
-                    result.append(value)
-                }
-            }
-        }
-        return result.joined(separator: ":")
-    }
-
     /// Returns the detected `codex` binary path, or `nil` if not found.
     ///
     /// Used by the configuration view status row.
     static func detectBinaryPath() -> String? {
         try? detectCodexBinary()
+    }
+
+    /// Reads configured MCP server names from `config.toml` so local App Server
+    /// cold starts can disable them on the first launch without a restart.
+    static func configuredMCPServerNames(
+        environment: [String: String] = buildProcessEnvironment(),
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    )
+        -> [String] {
+        let codexHomeURL: URL
+        if let codexHomePath = environment["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !codexHomePath.isEmpty {
+            codexHomeURL = URL(fileURLWithPath: codexHomePath, isDirectory: true)
+        } else {
+            codexHomeURL = homeDirectory.appendingPathComponent(".codex", isDirectory: true)
+        }
+        let configURL = codexHomeURL.appendingPathComponent("config.toml", isDirectory: false)
+        guard let contents = try? String(contentsOf: configURL, encoding: .utf8) else { return [] }
+        return CodexMCPIsolation().configuredServerNames(in: contents)
     }
 
     /// Reuse the installed CLI's account, provider and environment.
@@ -270,6 +273,13 @@ enum CodexCLIInstallation {
             "-c", "project_doc_max_bytes=0",
             "-c", "analytics.enabled=false",
             "-c", "feedback.enabled=false",
+            "-c", "skills.bundled.enabled=false",
+            "-c", "skills.include_instructions=false",
+            "-c", "check_for_update_on_startup=false",
+            "-c", "features.memories=false",
+            "-c", "features.goals=false",
+            "-c", "features.skill_search=false",
+            "-c", "features.remote_plugin=false",
         ] + (try CodexMCPIsolation().disablingArguments(for: serverNames))
             + disabledToolFeatures.flatMap { ["--disable", $0] }
     }

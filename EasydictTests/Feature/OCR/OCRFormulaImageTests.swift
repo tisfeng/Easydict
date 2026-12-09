@@ -1,7 +1,6 @@
 import AppKit
-import Testing
-
 @testable import Easydict
+import Testing
 
 // MARK: - OCRFormulaImageTests
 

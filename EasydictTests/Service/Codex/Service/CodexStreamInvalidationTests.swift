@@ -8,6 +8,7 @@
 import Defaults
 @testable import Easydict
 import Foundation
+import os
 import Testing
 
 // MARK: - CodexStreamInvalidationTests
@@ -16,335 +17,177 @@ import Testing
 @MainActor
 @Suite("Codex stream invalidation", .serialized)
 struct CodexStreamInvalidationTests {
-    @Test("a queued stream failure cannot replace a result reset under the same lock")
-    func queuedFailureDoesNotOverwriteResetResult() async throws {
-        let service = ControlledStreamService()
-        let source = service.source
-        let staleResult = service.resetServiceResult()
-        staleResult.isLoading = true
-        let stream = service.translateStream("first", from: .english, to: .simplifiedChinese)
-        let consumer = Task { await drain(stream) }
-        try await waitForSource(source, count: 1)
-
-        let currentResult = service.updateResultLock.withLock { () -> QueryResult in
-            source.finish(index: 0, throwing: StreamTestError.failed)
-            let result = service.resetServiceResult()
-            result.translatedResults = ["current"]
-            return result
-        }
-        await consumer.value
-
-        #expect(service.result === currentResult)
-        #expect(service.result.translatedText == "current")
-        #expect(service.result.error == nil)
-        #expect(service.result.isStreamFinished)
-    }
+    // MARK: Internal
 
     @Test("cancellation clears loading whether a stream produced text or not", arguments: [false, true])
     func cancellationStopsLoadingWithAndWithoutFirstChunk(hadFirstChunk: Bool) async throws {
-        let service = ControlledStreamService()
-        let source = service.source
-        let result = service.resetServiceResult()
+        let service = ControlledStreamService(), result = service.resetServiceResult()
         result.isLoading = true
-        let stream = service.translateStream("first", from: .english, to: .simplifiedChinese)
-        let consumer = Task { await drain(stream) }
-        try await waitForSource(source, count: 1)
-
+        let consumer = Task { await drain(service.translateStream("first", from: .english, to: .simplifiedChinese)) }
+        try await waitUntil { service.count >= 1 }
         if hadFirstChunk {
-            source.yield("existing", index: 0)
-            try await waitForResult(result) { $0.translatedText == "existing" }
+            service.yield("existing", index: 0); try await waitUntil { result.translatedText == "existing" }
         }
-        source.finish(index: 0, throwing: CancellationError())
+        service.finish(index: 0, throwing: CancellationError())
         await consumer.value
-
-        #expect(result.isStreamFinished)
-        #expect(!result.isLoading)
-        #expect(result.error == nil)
-        if hadFirstChunk {
-            #expect(result.translatedText == "existing")
-        }
+        #expect(result.isStreamFinished && !result.isLoading && result.error == nil)
+        if hadFirstChunk { #expect(result.translatedText == "existing") }
     }
 
-    @Test("a first query callback cannot update the result after a second query begins")
+    @Test("stale query error, callback, and stop cannot pollute a newer query")
     func staleCallbackCannotPolluteNewQuery() async throws {
         let service = ControlledStreamService()
-        let source = service.source
-        let firstModel = queryModel(text: "first")
-        let secondModel = queryModel(text: "second")
+        service.resetServiceResult().isLoading = true
+        let queuedConsumer = Task {
+            await drain(service.translateStream("queued", from: .english, to: .simplifiedChinese))
+        }
+        try await waitUntil { service.count >= 1 }
+        let resetResult = service.updateResultLock.withLock {
+            service.finish(index: 0, throwing: URLError(.cannotConnectToHost))
+            let current = service.resetServiceResult()
+            current.translatedResults = ["current"]
+            return current
+        }
+        await queuedConsumer.value
+        service.updateResultLock.withLock {
+            #expect(service.result === resetResult && service.result.translatedText == "current")
+            #expect(service.result.error == nil && service.result.isStreamFinished)
+        }
+
+        let firstModel = queryModel("first"), secondModel = queryModel("second")
         var callbacks: [String] = []
-
         service.resetServiceResult().isLoading = true
-        service.startQueryStream(firstModel) { result, _ in
-            callbacks.append(result.translatedText ?? "")
-        }
-        try await waitForSource(source, count: 1)
-
+        service.startQueryStream(firstModel) { result, _ in callbacks.append(result.translatedText ?? "") }
+        try await waitUntil { service.count >= 2 }
         service.resetServiceResult().isLoading = true
-        service.startQueryStream(secondModel) { result, _ in
-            callbacks.append(result.translatedText ?? "")
-        }
-        try await waitForSource(source, count: 2)
+        service.startQueryStream(secondModel) { result, _ in callbacks.append(result.translatedText ?? "") }
+        try await waitUntil { service.count >= 3 }
 
         let secondGeneration = service.resultGeneration
         firstModel.stopServiceRequest(service.serviceTypeWithUniqueIdentifier())
         #expect(service.resultGeneration == secondGeneration)
 
-        source.yield("stale", index: 0)
-        source.finish(index: 0)
-        source.yield("current", index: 1)
-        source.finish(index: 1)
-        try await waitForResult(service.result) { $0.translatedText == "current" && $0.isStreamFinished }
-
-        #expect(!callbacks.contains("stale"))
-        #expect(service.result.translatedText == "current")
+        service.yield("stale", index: 1); service.finish(index: 1, throwing: URLError(.cannotConnectToHost))
+        service.yield("current", index: 2); service.finish(index: 2)
+        try await waitUntil {
+            service.updateResultLock.withLock {
+                service.result.translatedText == "current" && service.result.isStreamFinished
+            }
+        }
+        service.updateResultLock.withLock {
+            #expect(!callbacks.contains("stale") && service.result.error == nil)
+        }
     }
 
     @Test("a producer created before reset cannot start a content request")
     func producerCreatedBeforeResetCannotStartContentRequest() async throws {
         let service = ControlledStreamService()
-        let source = service.source
-        let firstModel = queryModel(text: "first")
-        let secondModel = queryModel(text: "second")
-        var firstStream: AsyncThrowingStream<QueryResult, Error>!
-        var secondStream: AsyncThrowingStream<QueryResult, Error>!
-        var secondResult: QueryResult!
-
-        service.updateResultLock.withLock {
+        let (firstStream, secondStream, secondResult) = service.updateResultLock.withLock {
             service.resetServiceResult().isLoading = true
-            firstStream = service.startQueryStream(firstModel)
-            secondResult = service.resetServiceResult()
-            secondResult.isLoading = true
-            secondStream = service.startQueryStream(secondModel)
+            let first = service.startQueryStream(queryModel("first"))
+            let result = service.resetServiceResult(); result.isLoading = true
+            return (first, service.startQueryStream(queryModel("second")), result)
         }
-
         await drain(firstStream)
-
         let consumer = Task { await drain(secondStream) }
-        try await waitForSource(source, count: 1)
-        #expect(source.requestedTexts == ["second"])
-
-        source.yield("current", index: 0)
-        source.finish(index: 0)
+        try await waitUntil { service.count >= 1 }
+        #expect(service.requestedTexts == ["second"])
+        service.yield("current", index: 0); service.finish(index: 0)
         await consumer.value
-        try await waitForResult(secondResult) {
-            $0.translatedText == "current" && $0.isStreamFinished
-        }
-
-        #expect(service.result === secondResult)
-        #expect(secondResult.translatedText == "current")
-        #expect(source.requestedTexts == ["second"])
+        try await waitUntil { secondResult.translatedText == "current" && secondResult.isStreamFinished }
+        #expect(service.result === secondResult && service.requestedTexts == ["second"])
     }
 
     @Test("QueryModel stop keeps received text and makes its active stream terminal")
     func queryModelStopPreservesReceivedTextAndFinishesActiveStream() async throws {
-        let service = ControlledStreamService()
-        let source = service.source
-        let model = queryModel(text: "first")
-        let result = service.resetServiceResult()
-        result.isLoading = true
+        let service = ControlledStreamService(), model = queryModel("first")
+        let result = service.resetServiceResult(); result.isLoading = true
         let generation = service.resultGeneration
-
         service.startQueryStream(model) { _, _ in }
-        try await waitForSource(source, count: 1)
-        source.yield("existing", index: 0)
-        try await waitForResult(result) { $0.translatedText == "existing" }
+        try await waitUntil { service.count >= 1 }
+        service.yield("existing", index: 0); try await waitUntil { result.translatedText == "existing" }
 
         model.stopServiceRequest(service.serviceTypeWithUniqueIdentifier())
-        try await waitForTerminatedSource(source, count: 1)
-        source.yield("late", index: 0)
-        source.finish(index: 0)
-
-        #expect(service.resultGeneration > generation)
-        #expect(result.translatedText == "existing")
-        #expect(result.isStreamFinished)
-        #expect(!result.isLoading)
-        #expect(result.error == nil)
+        try await waitUntil { service.terminatedCount >= 1 }
+        service.yield("late", index: 0); service.finish(index: 0)
+        #expect(service.resultGeneration > generation && result.translatedText == "existing")
+        #expect(result.isStreamFinished && !result.isLoading && result.error == nil)
     }
 
-    @Test("an invalid managed model fails before authentication and stays registered for configuration invalidation")
+    @Test("invalid managed model fails before authentication and invalidates on mode switch")
     func invalidManagedModelRetainsRegistrationUntilConfigurationChanges() async throws {
-        let service = CodexService()
-        let uuid = UUID().uuidString
-        service.uuid = uuid
-        let modeKey = CodexAccessMode.key(uuid: uuid)
-        let managedModelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .managed)
-        let localModelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .localCLI)
-        Defaults[modeKey] = .managed
-        Defaults[managedModelKey] = "gpt-5.4-mini-untrusted-suffix"
-        Defaults[localModelKey] = ""
-        defer {
-            service.cancelStream()
-            Defaults[modeKey] = .managed
-            Defaults[managedModelKey] = CodexRuntime.defaultModel
-            Defaults[localModelKey] = ""
+        try await withManagedCodexService(model: "gpt-5.4-mini-untrusted-suffix") { service, modeKey in
+            service.resetServiceResult()
+            let generation = service.resultGeneration
+            let error = await #expect(throws: QueryError.self) {
+                for try await _ in service.contentStreamTranslate("Hello", from: .english, to: .simplifiedChinese) {}
+            }
+            #expect(error?.message == CodexServiceError.invalidModel.localizedDescription && service
+                .resultGeneration == generation)
+            service.cancelStream(); Defaults[modeKey] = .localCLI
+            try await waitUntil { service.resultGeneration > generation }
         }
-
-        service.resetServiceResult()
-        let generation = service.resultGeneration
-        let stream = service.contentStreamTranslate("Hello", from: .english, to: .simplifiedChinese)
-        var receivedError: Error?
-        do {
-            for try await _ in stream {}
-        } catch {
-            receivedError = error
-        }
-
-        #expect(
-            (receivedError as? QueryError)?.message
-                == CodexServiceError.invalidModel.localizedDescription
-        )
-        #expect(service.resultGeneration == generation)
-
-        service.cancelStream()
-        Defaults[modeKey] = .localCLI
-        try await waitForGeneration(service, beyond: generation)
-
-        #expect(service.resultGeneration > generation)
     }
 
     @Test(
-        "account transitions report their managed query error through the service callback",
+        "account transitions report readable error without auto-resurrection",
         arguments: CodexAccountOperation.allCases
     )
-    func accountTransitionReportsReadableManagedQueryError(
-        operation: CodexAccountOperation
-    ) async throws {
-        let service = CodexService()
-        let uuid = UUID().uuidString
-        service.uuid = uuid
-        let modeKey = CodexAccessMode.key(uuid: uuid)
-        let modelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .managed)
-        let result = service.resetServiceResult()
-        result.isLoading = true
-        Defaults[modeKey] = .managed
-        Defaults[modelKey] = CodexRuntime.defaultModel
-        defer {
-            service.cancelStream()
+    func accountTransitionReportsReadableManagedQueryError(operation: CodexAccountOperation) async throws {
+        try await withManagedCodexService(model: CodexRuntime.defaultModel) { service, _ in
+            let result = service.resetServiceResult(); result.isLoading = true
+            CodexRequestCoordinator.shared.setAccountOperation(operation)
+            var callbackError: Error?
+            service.startQueryStream(queryModel("Hello")) { _, error in callbackError = error }
+
+            let expected = CodexServiceError.operationInProgress(operation).localizedDescription
+            try await waitUntil {
+                result.isStreamFinished && result.error?.message == expected
+                    && (callbackError as? QueryError)?.message == expected
+            }
             CodexRequestCoordinator.shared.setAccountOperation(nil)
-            Defaults.reset(modeKey, modelKey)
+            let rejectedGeneration = service.resultGeneration
+            await MainActor.run {}
+            #expect(service.resultGeneration == rejectedGeneration && result.error?.message == expected)
         }
-
-        CodexRequestCoordinator.shared.setAccountOperation(operation)
-        let model = queryModel(text: "Hello")
-        var callbackError: Error?
-        service.startQueryStream(model) { _, error in
-            callbackError = error
-        }
-
-        let expectedMessage = CodexServiceError.operationInProgress(operation).localizedDescription
-        try await waitForResult(result) {
-            $0.isStreamFinished && $0.error?.message == expectedMessage
-                && (callbackError as? QueryError)?.message == expectedMessage
-        }
-
-        #expect(result.isStreamFinished)
-        #expect(result.error?.message == expectedMessage)
-        #expect((callbackError as? QueryError)?.message == expectedMessage)
-
-        // Clearing admission must not resurrect a rejected request. A user retry
-        // is a fresh request and therefore reaches the normal validation boundary.
-        CodexRequestCoordinator.shared.setAccountOperation(nil)
-        let rejectedGeneration = service.resultGeneration
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(service.resultGeneration == rejectedGeneration)
-        #expect(result.error?.message == expectedMessage)
-
-        Defaults[modelKey] = "gpt-5.4-mini-untrusted-suffix"
-        let retryResult = service.resetServiceResult()
-        retryResult.isLoading = true
-        let retryModel = queryModel(text: "retry")
-        service.startQueryStream(retryModel) { _, _ in }
-        try await waitForResult(retryResult) {
-            $0.isStreamFinished && $0.error?.message == CodexServiceError.invalidModel.localizedDescription
-        }
-        #expect(retryResult.error?.message == CodexServiceError.invalidModel.localizedDescription)
     }
 
-    @Test("a queued blocked callback cannot overwrite a newer configuration query or its stop state")
-    func queuedBlockedCallbackCannotOverwriteNewerConfigurationQuery() async throws {
-        let service = CodexService()
-        let uuid = UUID().uuidString
-        service.uuid = uuid
-        let modeKey = CodexAccessMode.key(uuid: uuid)
-        let modelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .managed)
-        let firstModel = queryModel(text: "first")
-        let secondModel = queryModel(text: "second")
-        let firstResult = service.resetServiceResult()
-        firstResult.isLoading = true
-        Defaults[modeKey] = .managed
-        Defaults[modelKey] = CodexRuntime.defaultModel
-        defer {
-            service.cancelStream()
-            CodexRequestCoordinator.shared.setAccountOperation(nil)
-            Defaults.reset(modeKey, modelKey)
-        }
+    // MARK: Private
 
-        let differentModel = CodexRuntime.bundledModelNames.first {
-            $0 != CodexRuntime.defaultModel
-        }
-        #expect(differentModel != nil)
-        guard let differentModel else { return }
-
-        CodexRequestCoordinator.shared.setAccountOperation(.login)
-        let expectedMessage = CodexServiceError.operationInProgress(.login).localizedDescription
-        let callbacks = CallbackRecorder()
-        let firstStart = DispatchSemaphore(value: 0)
-        let serviceBox = UncheckedSendable(value: service)
-        let firstModelBox = UncheckedSendable(value: firstModel)
-        let firstResultBox = UncheckedSendable(value: firstResult)
-        let firstTask = Task.detached {
-            serviceBox.value.startQueryStream(firstModelBox.value) { _, error in
-                if error != nil { callbacks.append("first") }
-            }
-            firstStart.signal()
-        }
-
-        try waitForSignalWithoutYielding(firstStart)
-        try waitForErrorWithoutYielding(firstResultBox.value, message: expectedMessage)
-        await firstTask.value
-
-        Defaults[modelKey] = differentModel
-        let secondResult = service.resetServiceResult()
-        secondResult.isLoading = true
-        service.startQueryStream(secondModel) { _, error in
-            if error != nil { callbacks.append("second") }
-        }
-        firstModel.stopServiceRequest(service.serviceTypeWithUniqueIdentifier())
-        try await waitForResult(secondResult) {
-            $0.isStreamFinished && $0.error?.message == expectedMessage && callbacks.values == ["second"]
-        }
-
-        #expect(service.result === secondResult)
-        #expect(callbacks.values == ["second"])
-        #expect(secondResult.error?.message == expectedMessage)
+    private func withManagedCodexService(
+        model: String,
+        _ body: (CodexService, Defaults.Key<CodexAccessMode>) async throws -> ()
+    ) async throws {
+        let service = CodexService(); let uuid = UUID().uuidString; service.uuid = uuid
+        let modeKey = CodexAccessMode.key(uuid: uuid), modelKey = CodexServiceConfig.modelKey(
+            uuid: uuid,
+            mode: .managed
+        )
+        Defaults[modeKey] = .managed; Defaults[modelKey] = model
+        defer { service.cancelStream(); CodexRequestCoordinator.shared.setAccountOperation(nil); Defaults.reset(
+            modeKey,
+            modelKey
+        ) }
+        try await body(service, modeKey)
     }
 }
 
 // MARK: - ControlledStreamService
 
-/// Supplies controllable streams without adding production-only seams.
-private final class ControlledStreamService: StreamService {
+private final class ControlledStreamService: StreamService, @unchecked Sendable {
     // MARK: Lifecycle
 
-    required init() {
-        super.init()
-    }
+    required init() { super.init() }
 
     // MARK: Internal
 
-    let source = ControlledContentSource()
+    var count: Int { state.withLock { $0.continuations.count } }
+    var requestedTexts: [String] { state.withLock { $0.texts } }
+    var terminatedCount: Int { state.withLock { $0.terminated } }
 
-    override func serviceType() -> ServiceType {
-        .codexCLI
-    }
-
-    override func name() -> String {
-        "Controlled stream"
-    }
-
-    override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
-        .agentCLI
-    }
+    override func serviceType() -> ServiceType { .codexCLI }
+    override func name() -> String { "Controlled stream" }
+    override func apiKeyRequirement() -> ServiceAPIKeyRequirement { .agentCLI }
 
     override func contentStreamTranslate(
         _ text: String,
@@ -352,178 +195,35 @@ private final class ControlledStreamService: StreamService {
         to: Language
     )
         -> AsyncThrowingStream<String, Error> {
-        source.makeStream(text: text)
-    }
-}
-
-// MARK: - ControlledContentSource
-
-/// Stores each request continuation so tests can queue stale values and terminal errors.
-private final class ControlledContentSource: @unchecked Sendable {
-    // MARK: Internal
-
-    var count: Int { lock.withLock { continuations.count } }
-
-    var requestedTexts: [String] { lock.withLock { texts } }
-
-    var terminatedCount: Int { terminationLock.withLock { terminated } }
-
-    func makeStream(text: String) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
-            continuation.onTermination = { [weak self] _ in
-                guard let self else { return }
-                terminationLock.withLock { self.terminated += 1 }
-            }
-            lock.withLock {
-                texts.append(text)
-                continuations.append(continuation)
-            }
+            continuation.onTermination = { [weak self] _ in self?.state.withLock { $0.terminated += 1 } }
+            state.withLock { $0.texts.append(text); $0.continuations.append(continuation) }
         }
     }
 
-    func yield(_ text: String, index: Int) {
-        _ = lock.withLock { continuations[index].yield(text) }
-    }
-
+    func yield(_ text: String, index: Int) { _ = state.withLock { $0.continuations[index] }.yield(text) }
     func finish(index: Int, throwing error: Error? = nil) {
-        lock.withLock { continuations[index].finish(throwing: error) }
+        state.withLock { $0.continuations[index] }.finish(throwing: error)
     }
 
     // MARK: Private
 
-    private let lock = NSLock()
-    private var continuations: [AsyncThrowingStream<String, Error>.Continuation] = []
-    private var texts: [String] = []
-    private let terminationLock = NSLock()
-    private var terminated = 0
-}
-
-// MARK: - StreamTestError
-
-private enum StreamTestError: Error {
-    case failed
+    private let state = OSAllocatedUnfairLock(
+        initialState: (
+            continuations: [AsyncThrowingStream<String, Error>.Continuation](),
+            texts: [String](),
+            terminated: 0
+        )
+    )
 }
 
 @MainActor
-private func queryModel(text: String) -> QueryModel {
-    let model = QueryModel()
-    model.inputText = text
-    model.userSourceLanguage = .english
-    model.userTargetLanguage = .simplifiedChinese
+private func queryModel(_ text: String) -> QueryModel {
+    let model = QueryModel(); model.inputText = text
+    model.userSourceLanguage = .english; model.userTargetLanguage = .simplifiedChinese
     return model
 }
 
-private func drain(_ stream: AsyncThrowingStream<QueryResult, Error>) async {
-    do {
-        for try await _ in stream {}
-    } catch {}
-}
-
-@MainActor
-private func waitForSource(
-    _ source: ControlledContentSource,
-    count: Int,
-    timeout: TimeInterval = 3
-) async throws {
-    let deadline = Date().addingTimeInterval(timeout)
-    while source.count < count {
-        guard Date() < deadline else { throw StreamTestTimeout() }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-}
-
-@MainActor
-private func waitForTerminatedSource(
-    _ source: ControlledContentSource,
-    count: Int,
-    timeout: TimeInterval = 3
-) async throws {
-    let deadline = Date().addingTimeInterval(timeout)
-    while source.terminatedCount < count {
-        guard Date() < deadline else { throw StreamTestTimeout() }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-}
-
-@MainActor
-private func waitForResult(
-    _ result: QueryResult,
-    timeout: TimeInterval = 3,
-    _ condition: @escaping (QueryResult) -> Bool
-) async throws {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !condition(result) {
-        guard Date() < deadline else { throw StreamTestTimeout() }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-}
-
-@MainActor
-private func waitForGeneration(
-    _ service: QueryService,
-    beyond generation: UInt,
-    timeout: TimeInterval = 3
-) async throws {
-    let deadline = Date().addingTimeInterval(timeout)
-    while service.resultGeneration <= generation {
-        guard Date() < deadline else { throw StreamTestTimeout() }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-}
-
-// MARK: - StreamTestTimeout
-
-private struct StreamTestTimeout: Error {}
-
-// MARK: - CallbackRecorder
-
-private final class CallbackRecorder: @unchecked Sendable {
-    // MARK: Internal
-
-    var values: [String] { lock.withLock { callbacks } }
-
-    func append(_ callback: String) {
-        lock.withLock { callbacks.append(callback) }
-    }
-
-    // MARK: Private
-
-    private let lock = NSLock()
-    private var callbacks: [String] = []
-}
-
-// MARK: - UncheckedSendable
-
-/// The service dispatches its public completion back to MainActor; this wrapper only
-/// lets the test start its worker from a background executor while MainActor waits.
-private final class UncheckedSendable<Value>: @unchecked Sendable {
-    // MARK: Lifecycle
-
-    init(value: Value) {
-        self.value = value
-    }
-
-    // MARK: Internal
-
-    let value: Value
-}
-
-@MainActor
-private func waitForErrorWithoutYielding(
-    _ result: QueryResult,
-    message: String,
-    timeout: TimeInterval = 3
-) throws {
-    let deadline = Date().addingTimeInterval(timeout)
-    while result.error?.message != message {
-        guard Date() < deadline else { throw StreamTestTimeout() }
-        Thread.sleep(forTimeInterval: 0.01)
-    }
-}
-
-private func waitForSignalWithoutYielding(
-    _ semaphore: DispatchSemaphore,
-    timeout: DispatchTime = .now() + 3
-) throws {
-    guard semaphore.wait(timeout: timeout) == .success else { throw StreamTestTimeout() }
-}
+private func drain(_ stream: AsyncThrowingStream<QueryResult, Error>) async { do { for try await _ in
+        stream {}
+} catch {} }

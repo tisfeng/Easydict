@@ -1,7 +1,6 @@
 ## 2026-10-29 | 任务：修复 Vision OCR 间歇性失败
 
-**Links:** [Issue #1376](https://github.com/tisfeng/Easydict/issues/1376) ·
-[执行计划](../../exec-plans/completed/2026-10/2026-10-29-vision-ocr-fallback.md)
+**Links:** [Issue #1376](https://github.com/tisfeng/Easydict/issues/1376)
 
 ### 执行上下文
 

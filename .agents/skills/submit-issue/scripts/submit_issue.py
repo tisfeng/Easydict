@@ -1,0 +1,564 @@
+#!/usr/bin/env python3
+"""Plan and safely create or reuse a GitHub Issue for Easydict."""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from typing import Any, Sequence
+from urllib.parse import urlsplit
+
+
+ASSETS_DIR = Path(__file__).resolve().parents[1] / "assets"
+LANGS = ("zh", "en")
+NO_RESPONSE = "_No response_"
+KIND_SPECS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
+    "bug": (
+        "bug",
+        ("description", "reproducible", "steps", "expected", "app_version", "device"),
+        ("logs", "solution"),
+    ),
+    "feature": (
+        "enhancement",
+        ("description", "use_case"),
+        ("solution",),
+    ),
+}
+ALL_CONTENT_FIELDS = (
+    "description", "reproducible", "steps", "expected",
+    "app_version", "device", "logs", "solution", "use_case",
+)
+WILLING_TO_PR_LABELS: dict[tuple[str, str], str] = {
+    ("bug", "zh"): "我愿意提交 PR 来解决该问题",
+    ("bug", "en"): "I'm willing to submit a PR to fix this issue",
+    ("feature", "zh"): "我愿意提交 PR 实现该功能",
+    ("feature", "en"): "I'm willing to submit a PR to implement this feature",
+}
+SCREENSHOT_NOTICES = {
+    "zh": "请在 GitHub Issue 页面补充截图或录屏。",
+    "en": "Please add screenshots or recordings on the GitHub Issue page.",
+}
+SECTION_HEADERS = {
+    "screenshots": {"zh": "### 截图", "en": "### Screenshot"},
+    "references": {"zh": "### 关联上下文", "en": "### References"},
+}
+VAGUE_VERSION_VALUES = {"latest", "最新", "最新版本", "n/a", "none", "unknown", "未知", "tbd"}
+VERSION_TOKEN_RE = re.compile(r"(?<!\d)\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.-]+)?(?![\d.])")
+REPRODUCIBLE_TRUE = {"yes", "true", "reproducible", "可重现"}
+REPRODUCIBLE_FALSE = {"no", "false", "non-reproducible", "不可重现"}
+REPRODUCIBLE_PREFIXES = ("可重现", "不可重现", "reproducible", "non-reproducible")
+
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
+VIDEO_EXTS = {".mp4", ".mov", ".webm"}
+MEDIA_EXTS = IMAGE_EXTS | VIDEO_EXTS
+ARCHIVE_LOG_EXTS = {".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".log", ".txt"}
+REPO_SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+TITLE_PREFIX_RE = re.compile(
+    r"^(?:🐞\s*(?:反馈问题[：:]|Bug Report[：:])?|🚀\s*(?:功能建议[：:]|Feature Request[：:])?)\s*",
+    re.IGNORECASE,
+)
+REFERENCE_RES = (
+    re.compile(r"^#[1-9]\d*$"),
+    re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9]\d*$"),
+    re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:issues|pull)/[1-9]\d*/?$"),
+)
+GITHUB_REMOTE_RES = (
+    re.compile(r"^git@github\.com:(?P<repo>.+?)(?:\.git)?$"),
+    re.compile(r"^ssh://git@github\.com/(?P<repo>.+?)(?:\.git)?$"),
+    re.compile(r"^https://github\.com/(?P<repo>.+?)(?:\.git)?/?$"),
+)
+
+REPO_GRAPHQL = """query($owner:String!,$name:String!){
+  repository(owner:$owner,name:$name){
+    nameWithOwner isFork isArchived hasIssuesEnabled
+    labels(first:100){ nodes { name } pageInfo { hasNextPage } }
+    parent {
+      nameWithOwner isArchived hasIssuesEnabled
+      labels(first:100){ nodes { name } pageInfo { hasNextPage } }
+    }
+  }
+}"""
+
+
+class SubmitIssueError(RuntimeError):
+    """Raised when Issue planning or submission is unsafe or invalid."""
+
+
+@dataclass(frozen=True)
+class RepoMetadata:
+    name_with_owner: str
+    is_archived: bool
+    has_issues_enabled: bool
+    labels: list[str]
+    labels_complete: bool
+
+
+@contextmanager
+def optional_git_locks():
+    prev = os.environ.get("GIT_OPTIONAL_LOCKS")
+    os.environ["GIT_OPTIONAL_LOCKS"] = "0"
+    try:
+        yield
+    finally:
+        if prev is None:
+            os.environ.pop("GIT_OPTIONAL_LOCKS", None)
+        else:
+            os.environ["GIT_OPTIONAL_LOCKS"] = prev
+
+
+def run_command(cmd: Sequence[str], *, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
+    res = subprocess.run(list(cmd), cwd=cwd, check=False, capture_output=True, text=True)
+    if check and res.returncode != 0:
+        detail = res.stderr.strip() or res.stdout.strip()
+        raise SubmitIssueError(f"command failed ({res.returncode}): {' '.join(cmd)}\n{detail}")
+    return res
+
+
+def run_json(cmd: Sequence[str], *, cwd: Path) -> Any:
+    res = run_command(cmd, cwd=cwd)
+    try:
+        return json.loads(res.stdout)
+    except json.JSONDecodeError as err:
+        raise SubmitIssueError(f"command did not return valid JSON: {' '.join(cmd)}") from err
+
+
+def validate_single_line(value: str, label: str) -> None:
+    if not value.strip() or len(value.splitlines()) != 1 or re.search(r"[\x00-\x1f\x7f]", value):
+        raise SubmitIssueError(f"{label} must be a non-empty single line")
+
+
+def validate_https_url(url: str, label: str) -> None:
+    try:
+        p = urlsplit(url)
+        ok = p.scheme == "https" and bool(p.hostname) and p.username is None and p.password is None
+    except ValueError:
+        ok = False
+    if not ok or re.search(r"[\s\x00-\x1f\x7f<>\\]", url):
+        raise SubmitIssueError(f"{label} must be a valid HTTPS URL")
+
+
+def validate_app_version(value: str) -> str:
+    cleaned = value.strip()
+    validate_single_line(cleaned, "bug issue --app-version")
+    if cleaned.casefold() in VAGUE_VERSION_VALUES or not VERSION_TOKEN_RE.search(cleaned):
+        raise SubmitIssueError(
+            "bug issue --app-version must include a concrete Easydict version number (e.g. '2.28.1'), "
+            f"got {value!r}"
+        )
+    return cleaned
+
+
+def normalize_reproducible(value: str, lang: str) -> str:
+    cleaned = value.strip()
+    validate_single_line(cleaned, "bug issue --reproducible")
+    folded = cleaned.casefold()
+    if folded in REPRODUCIBLE_TRUE:
+        return "可重现" if lang == "zh" else "Reproducible"
+    if folded in REPRODUCIBLE_FALSE:
+        return "不可重现" if lang == "zh" else "Non-reproducible"
+    for prefix in REPRODUCIBLE_PREFIXES:
+        if folded.startswith(prefix) and (len(cleaned) == len(prefix) or not cleaned[len(prefix)].isalnum()):
+            return cleaned
+    raise SubmitIssueError(
+        "bug issue --reproducible must state whether the bug is reproducible "
+        "(e.g. '可重现', '不可重现', 'Reproducible', 'Non-reproducible')"
+    )
+
+
+def normalize_repo(remote_url: str) -> str | None:
+    cleaned = remote_url.strip()
+    for pat in GITHUB_REMOTE_RES:
+        if m := pat.match(cleaned):
+            return m.group("repo").removesuffix(".git").rstrip("/")
+    return None
+
+
+def _parse_repo_node(node: dict[str, Any]) -> RepoMetadata:
+    conn = node.get("labels") or {}
+    names = [n["name"] for n in (conn.get("nodes") or []) if isinstance(n, dict) and isinstance(n.get("name"), str)]
+    return RepoMetadata(
+        name_with_owner=node["nameWithOwner"],
+        is_archived=bool(node.get("isArchived")),
+        has_issues_enabled=bool(node.get("hasIssuesEnabled")),
+        labels=names,
+        labels_complete=not (conn.get("pageInfo") or {}).get("hasNextPage", False),
+    )
+
+
+def fetch_repo_and_root(cwd: Path, repository: str) -> tuple[RepoMetadata, RepoMetadata]:
+    """Fetch repo + parent + labels in 1 GraphQL call."""
+    owner, name = repository.split("/", 1)
+    payload = run_json(
+        ["gh", "api", "graphql", "-f", f"query={REPO_GRAPHQL}", "-f", f"owner={owner}", "-f", f"name={name}"],
+        cwd=cwd,
+    )
+    node = ((payload.get("data") or {}) if isinstance(payload, dict) else {}).get("repository")
+    if not isinstance(node, dict) or not isinstance(node.get("nameWithOwner"), str):
+        raise SubmitIssueError(f"cannot resolve GitHub repository metadata: {repository}")
+    repo_meta = _parse_repo_node(node)
+    parent = node.get("parent")
+    root_meta = _parse_repo_node(parent) if bool(node.get("isFork")) and isinstance(parent, dict) else repo_meta
+    return repo_meta, root_meta
+
+
+def resolve_repository(args: argparse.Namespace, cwd: Path) -> RepoMetadata:
+    requested = args.repo or os.environ.get("GH_REPO")
+    if requested:
+        cleaned = requested.strip()
+        if REPO_SLUG_RE.fullmatch(cleaned) is None:
+            raise SubmitIssueError(f"expected owner/repo repository format, got {requested!r}")
+        repo_meta, _ = fetch_repo_and_root(cwd, cleaned)
+        target = repo_meta
+    else:
+        repos: list[str] = []
+        for line in run_command(["git", "remote", "-v"], cwd=cwd).stdout.splitlines():
+            m = re.match(r"^\S+\t(.+) \(fetch\)$", line)
+            if m and (r := normalize_repo(m.group(1))) and r not in repos:
+                repos.append(r)
+        if not repos:
+            raise SubmitIssueError("no GitHub remote is configured; pass --repo owner/repo")
+        with ThreadPoolExecutor(max_workers=min(4, len(repos))) as pool:
+            fetched = list(pool.map(lambda r: fetch_repo_and_root(cwd, r), repos))
+        roots: dict[str, RepoMetadata] = {}
+        for _, root in fetched:
+            roots.setdefault(root.name_with_owner.casefold(), root)
+        if len(roots) != 1:
+            raise SubmitIssueError(
+                f"cannot determine target repository from remotes; candidates: {', '.join(r.name_with_owner for r in roots.values())}. Pass --repo."
+            )
+        target = next(iter(roots.values()))
+
+    if target.is_archived:
+        raise SubmitIssueError(f"repository {target.name_with_owner} is archived and cannot accept new issues")
+    if not target.has_issues_enabled:
+        raise SubmitIssueError(f"issues are disabled on repository {target.name_with_owner}")
+    return target
+
+
+def resolve_labels(cwd: Path, target: RepoMetadata, kind: str, requested_labels: Sequence[str], *, no_default: bool) -> tuple[tuple[str, ...], bool]:
+    if target.labels_complete:
+        raw_names = target.labels
+    else:
+        payload = run_json(["gh", "label", "list", "--repo", target.name_with_owner, "--limit", "1000", "--json", "name"], cwd=cwd)
+        raw_names = [item["name"] for item in payload if isinstance(item, dict) and isinstance(item.get("name"), str)]
+
+    available = {name.casefold(): name for name in raw_names}
+    if requested_labels:
+        resolved: list[str] = []
+        missing: list[str] = []
+        seen: set[str] = set()
+        for raw in requested_labels:
+            cleaned = raw.strip()
+            validate_single_line(cleaned, "issue label")
+            folded = cleaned.casefold()
+            if folded in seen:
+                raise SubmitIssueError(f"duplicate issue label: {cleaned!r}")
+            seen.add(folded)
+            if folded in available:
+                resolved.append(available[folded])
+            else:
+                missing.append(cleaned)
+        if missing:
+            raise SubmitIssueError(f"unknown repository label(s) for {target.name_with_owner}: {', '.join(missing)}")
+        return tuple(resolved), False
+
+    if not no_default:
+        default_name = KIND_SPECS[kind][0]
+        if canonical := available.get(default_name.casefold()):
+            return (canonical,), True
+    return (), False
+
+
+def render_issue_body(
+    args: argparse.Namespace,
+    *,
+    staged_attachments: Sequence[tuple[str, str, bool]] = (),
+) -> tuple[str, bool]:
+    kind = args.kind
+    lang = args.lang
+    _, required, optional = KIND_SPECS[kind]
+    title = args.title.strip()
+    if not title or "\n" in title or "\r" in title or len(title) > 256 or re.search(r"[\x00-\x1f\x7f]", title):
+        raise SubmitIssueError("Issue title must be a non-empty single line <= 256 characters")
+
+    allowed = set(required) | set(optional)
+    values: dict[str, str] = {}
+    for field in ALL_CONTENT_FIELDS:
+        val = getattr(args, field).strip()
+        if field not in allowed and val:
+            raise SubmitIssueError(f"--{field.replace('_', '-')} is not supported for issue kind {kind!r}")
+        if field in allowed:
+            if field == "reproducible":
+                values[field] = normalize_reproducible(val, lang)
+            elif field == "app_version":
+                values[field] = validate_app_version(val)
+            elif field == "device":
+                validate_single_line(val, "bug issue --device")
+                values[field] = val
+            elif field in required and not val:
+                raise SubmitIssueError(f"{kind} issue --{field.replace('_', '-')} must not be empty")
+            else:
+                values[field] = val or NO_RESPONSE
+
+    refs: list[str] = []
+    seen_refs: set[str] = set()
+    for raw in args.reference:
+        cleaned = raw.strip()
+        validate_single_line(cleaned, "reference")
+        target = cleaned.split(maxsplit=1)[0]
+        if not any(p.fullmatch(target) for p in REFERENCE_RES):
+            validate_https_url(target, "reference target")
+        key = target.rstrip("/").casefold()
+        if key in seen_refs:
+            raise SubmitIssueError(f"duplicate reference: {target!r}")
+        seen_refs.add(key)
+        refs.append("- " + " — ".join(cleaned.split(maxsplit=1)))
+
+    screenshots: list[str] = []
+    for label, url in args.screenshot:
+        validate_single_line(label, "screenshot label")
+        validate_https_url(url.strip(), "screenshot URL")
+        escaped = re.sub(r"([\\\[\]])", r"\\\1", label.strip())
+        screenshots.append(f"![{escaped}](<{url.strip()}>)")
+
+    for label, rel_path, is_vid in staged_attachments:
+        if not is_vid:
+            escaped = re.sub(r"([\\\[\]])", r"\\\1", label)
+            screenshots.append(f"![{escaped}](./{rel_path})")
+
+    screenshot_note = getattr(args, "screenshot_note", "").strip()
+    if screenshot_note:
+        screenshots.append(screenshot_note)
+
+    has_media = bool(args.screenshot or staged_attachments or screenshot_note)
+    needs_screenshots = args.screenshots_incomplete or (args.has_screenshots and not has_media)
+    if args.screenshots_incomplete or (needs_screenshots and not staged_attachments):
+        screenshots.append(SCREENSHOT_NOTICES[lang])
+
+    mark = "x" if getattr(args, "willing_to_pr", False) else " "
+    values["willing_to_pr"] = f"- [{mark}] {WILLING_TO_PR_LABELS[(kind, lang)]}"
+    values["screenshots"] = "\n\n".join(screenshots) if screenshots else NO_RESPONSE
+
+    template = (ASSETS_DIR / f"{kind}_{lang}.md").read_text(encoding="utf-8")
+    body = re.sub(r"\{\{([a-z_]+)\}\}", lambda m: values[m.group(1)], template).rstrip()
+
+    if kind == "feature" and screenshots:
+        body += f"\n\n{SECTION_HEADERS['screenshots'][lang]}\n\n" + "\n\n".join(screenshots)
+    if refs:
+        body += f"\n\n{SECTION_HEADERS['references'][lang]}\n\n" + "\n".join(refs)
+
+    return body + "\n", needs_screenshots
+
+
+def attachment_files(args: argparse.Namespace) -> tuple[tuple[str, Path, bool], ...]:
+    raw_items = getattr(args, "screenshot_file", ())
+    files: list[tuple[str, Path, bool]] = []
+    for label, path_str in raw_items:
+        cleaned = label.strip()
+        validate_single_line(cleaned, "attachment label")
+        path = Path(path_str).absolute()
+        suffix = path.suffix.lower()
+        if suffix not in MEDIA_EXTS:
+            if suffix in ARCHIVE_LOG_EXTS:
+                raise SubmitIssueError(
+                    f"unsupported attachment file type {suffix!r}: {path}. "
+                    "Summarize logs in --logs or upload archives on GitHub web UI."
+                )
+            raise SubmitIssueError(f"unsupported attachment file type: {path}")
+        files.append((cleaned, path, suffix in VIDEO_EXTS))
+    if len(files) > 50:
+        raise SubmitIssueError("--screenshot-file accepts at most 50 files")
+    img_labels = [lbl for lbl, _, is_vid in files if not is_vid]
+    if len(set(img_labels)) != len(img_labels):
+        raise SubmitIssueError("--screenshot-file image labels must be distinct")
+    if len({p.resolve() for _, p, _ in files}) != len(files):
+        raise SubmitIssueError("the same attachment file cannot be attached twice")
+    for _, path, _ in files:
+        if not path.is_file() or path.stat().st_size <= 0:
+            raise SubmitIssueError(f"attachment file is missing or empty: {path}")
+    return tuple(files)
+
+
+def search_duplicates(cwd: Path, repository: str, title: str, explicit_query: str | None) -> list[dict[str, Any]]:
+    if explicit_query is not None:
+        query = re.sub(r"[\x00-\x1f\x7f]+", " ", explicit_query).strip()[:120]
+    else:
+        stripped = TITLE_PREFIX_RE.sub("", title.strip())
+        query = re.sub(r"\s+", " ", re.sub(r'["\'\x00-\x1f\x7f]+', " ", stripped)).strip(" :-：")[:120]
+    if not query:
+        return []
+    payload = run_json(
+        ["gh", "issue", "list", "--repo", repository, "--state", "all", "--limit", "10", "--search", query, "--json", "number,title,url,state,labels"],
+        cwd=cwd,
+    )
+    return [
+        {
+            "number": item.get("number"), "title": item.get("title"), "url": item.get("url"),
+            "state": item.get("state"),
+            "labels": [l["name"] for l in (item.get("labels") or []) if isinstance(l, dict) and isinstance(l.get("name"), str)],
+        }
+        for item in payload if isinstance(item, dict)
+    ]
+
+
+def verify_issue(issue: dict[str, Any], title: str, labels: Sequence[str], body: str, *, check_body: bool = True) -> None:
+    mismatches: list[str] = []
+    if issue.get("state") != "OPEN":
+        mismatches.append(f"state: expected 'OPEN', got {issue.get('state')!r}")
+    if issue.get("title") != title:
+        mismatches.append(f"title: expected {title!r}, got {issue.get('title')!r}")
+    actual_labels = sorted(l["name"] for l in (issue.get("labels") or []) if isinstance(l, dict) and isinstance(l.get("name"), str))
+    if actual_labels != sorted(labels):
+        mismatches.append(f"labels: expected {sorted(labels)!r}, got {actual_labels!r}")
+    if check_body:
+        actual_body = (issue.get("body") or "").replace("\r\n", "\n").rstrip()
+        if actual_body != body.replace("\r\n", "\n").rstrip():
+            mismatches.append("body differs from the generated Issue body")
+    if mismatches:
+        raise SubmitIssueError("existing or created Issue failed verification:\n- " + "\n- ".join(mismatches))
+
+
+def plan_command(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
+    body, needs_screenshots = render_issue_body(args)
+    title = args.title.strip()
+    explicit_repo = args.repo or os.environ.get("GH_REPO")
+    with optional_git_locks():
+        if explicit_repo and REPO_SLUG_RE.fullmatch(explicit_repo.strip()):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_repo = pool.submit(resolve_repository, args, cwd)
+                f_dups = pool.submit(search_duplicates, cwd, explicit_repo.strip(), title, args.search_query)
+                target = f_repo.result()
+                duplicates = f_dups.result()
+        else:
+            target = resolve_repository(args, cwd)
+            duplicates = search_duplicates(cwd, target.name_with_owner, title, args.search_query)
+        labels, default_applied = resolve_labels(cwd, target, args.kind, args.label, no_default=args.no_default_label)
+    return {
+        "mode": "plan", "repository": target.name_with_owner, "kind": args.kind, "lang": args.lang,
+        "labels": list(labels), "default_label_applied": default_applied,
+        "title": title, "body": body, "needs_screenshots": needs_screenshots,
+        "potential_duplicates": duplicates,
+    }
+
+
+def apply_command(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
+    body, needs_screenshots = render_issue_body(args)
+    files = attachment_files(args)
+    title = args.title.strip()
+
+    target = resolve_repository(args, cwd)
+    labels, default_applied = resolve_labels(cwd, target, args.kind, args.label, no_default=args.no_default_label)
+
+    cleaned = re.sub(r'["\x00-\x1f\x7f]+', " ", title).strip()
+    search_cmd = ["gh", "issue", "list", "--repo", target.name_with_owner, "--state", "open", "--limit", "100"]
+    if cleaned and re.search(r"[0-9A-Za-z\u4e00-\u9fff]", cleaned):
+        search_cmd.extend(("--search", f'in:title "{cleaned}"'))
+    search_cmd.extend(("--json", "number,title,url,body,state,labels"))
+    open_issues = [i for i in run_json(search_cmd, cwd=cwd) if isinstance(i, dict) and i.get("title") == title]
+    if len(open_issues) > 1:
+        raise SubmitIssueError("multiple open Issues exist with the same exact title")
+
+    warning = ""
+    if open_issues:
+        issue = open_issues[0]
+        verify_issue(issue, title, labels, body, check_body=not files)
+        issue_action = "reused"
+    else:
+        staged_refs = tuple(
+            (lbl, f"attachments/attachment-{idx}{path.suffix.lower()}", is_vid)
+            for idx, (lbl, path, is_vid) in enumerate(files, start=1)
+        )
+        upload_body = render_issue_body(args, staged_attachments=staged_refs)[0] if files else body
+        with tempfile.TemporaryDirectory(prefix="submit-issue-") as tmpdir:
+            body_file = Path(tmpdir) / "body.md"
+            body_file.write_text(upload_body, encoding="utf-8")
+            cmd = ["gh", "issue", "create", "--repo", target.name_with_owner, "--title", title, "--body-file", str(body_file)]
+            for lbl in labels:
+                cmd.extend(("--label", lbl))
+            attach_dir = Path(tmpdir) / "attachments"
+            if files:
+                attach_dir.mkdir()
+            for idx, (lbl, path, is_vid) in enumerate(files, start=1):
+                staged = attach_dir / f"attachment-{idx}{path.suffix.lower()}"
+                shutil.copyfile(path, staged)
+                cmd.extend(("--attach", str(staged) if is_vid else f"{staged}#{lbl}"))
+            res = run_command(cmd, cwd=cwd, check=not files)
+        url = res.stdout.strip().splitlines()[-1] if res.stdout.strip() else ""
+        if not re.fullmatch(rf"https://github\.com/{re.escape(target.name_with_owner)}/issues/[1-9]\d*", url):
+            raise SubmitIssueError(f"gh issue create did not return an Issue URL: {res.stderr.strip()}")
+        if res.returncode != 0:
+            warning = res.stderr.strip()
+        issue = run_json(["gh", "issue", "view", url, "--repo", target.name_with_owner, "--json", "number,title,url,body,state,labels"], cwd=cwd)
+        verify_issue(issue, title, labels, body, check_body=not files)
+        issue_action = "created"
+
+    result: dict[str, Any] = {
+        "mode": "apply", "repository": target.name_with_owner, "kind": args.kind, "lang": args.lang,
+        "labels": list(labels), "default_label_applied": default_applied,
+        "issue_action": issue_action, "issue_number": issue.get("number"), "issue_url": issue.get("url"),
+        "issue_verification": {"status": "passed", "state": issue.get("state"), "title": issue.get("title"), "labels": list(labels)},
+        "needs_screenshots": args.screenshots_incomplete or (needs_screenshots and not files),
+    }
+    if warning:
+        result["attachment_warning"] = warning
+    return result
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Plan or submit an Easydict GitHub Issue.")
+    subs = parser.add_subparsers(dest="command", required=True)
+    for cmd in ("plan", "apply"):
+        sub = subs.add_parser(cmd)
+        sub.add_argument("--repo", help="Target repository in owner/repo format")
+        sub.add_argument("--repo-root", help="Working directory or local git checkout")
+        sub.add_argument("--label", action="append", default=[], help="Explicit repository label")
+        sub.add_argument("--no-default-label", action="store_true")
+        sub.add_argument("--kind", choices=tuple(KIND_SPECS), required=True)
+        sub.add_argument("--lang", choices=LANGS, default="zh")
+        sub.add_argument("--title", required=True)
+        for field in ALL_CONTENT_FIELDS:
+            sub.add_argument(f"--{field.replace('_', '-')}", default="")
+        sub.add_argument("--reference", action="append", default=[])
+        sub.add_argument("--willing-to-pr", action="store_true")
+        sub.add_argument("--has-screenshots", action="store_true")
+        sub.add_argument("--screenshot", action="append", nargs=2, default=[], metavar=("LABEL", "URL"))
+        sub.add_argument("--screenshot-note", default="")
+        sub.add_argument("--screenshots-incomplete", action="store_true")
+        if cmd == "plan":
+            sub.add_argument("--search-query")
+        else:
+            sub.add_argument("--screenshot-file", action="append", nargs=2, default=[], metavar=("LABEL", "PATH"))
+    return parser
+
+
+def main() -> int:
+    try:
+        args = build_parser().parse_args()
+        base = Path(args.repo_root).resolve() if args.repo_root else Path.cwd().resolve()
+        if not base.is_dir():
+            raise SubmitIssueError(f"--repo-root directory does not exist: {base}")
+        if args.repo or os.environ.get("GH_REPO"):
+            cwd = base
+        else:
+            with optional_git_locks():
+                cwd = Path(run_command(["git", "rev-parse", "--show-toplevel"], cwd=base).stdout.strip()).resolve()
+        res = plan_command(args, cwd) if args.command == "plan" else apply_command(args, cwd)
+        print(json.dumps(res, ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
+    except SubmitIssueError as err:
+        print(f"submit-issue: error: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -90,6 +90,15 @@ body:
       placeholder: 你的解决方案
 
   - type: input
+    id: app_version
+    attributes:
+      label: 应用版本
+      description: 请提供当前使用的 Easydict 版本号，可在菜单栏图标下拉第一行（或「设置 -> 关于」）查看，如 `2.28.1`。
+      placeholder: "2.28.1"
+    validations:
+      required: true
+
+  - type: input
     id: device
     attributes:
       label: 设备型号 && 系统版本

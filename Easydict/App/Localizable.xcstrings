@@ -12809,52 +12809,6 @@
         }
       }
     },
-    "service.codex_cli.reasoning_effort.minimal" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Minimal"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mínimo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最小"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Minimálne"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "انتہائی کم"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最小"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最小"
-          }
-        }
-      }
-    },
     "service.codex_cli.reasoning_effort.ultra" : {
       "localizations" : {
         "en" : {
@@ -16729,52 +16683,6 @@
         }
       }
     },
-    "service.github_copilot.cli_error %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CLI error: %@\nIf the model or reasoning level is unavailable, refresh the model list in GitHub Copilot service settings."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Error del CLI: %@\nSi el modelo o el nivel de razonamiento no está disponible, actualiza la lista de modelos en los ajustes del servicio GitHub Copilot."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CLI エラー：%@\nモデルや推論レベルが利用できない場合は、GitHub Copilot のサービス設定でモデル一覧を更新してください。"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chyba CLI: %@\nAk model alebo úroveň uvažovania nie je dostupná, obnovte zoznam modelov v nastaveniach služby GitHub Copilot."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CLI میں خرابی: %@\nاگر ماڈل یا استدلال کی سطح دستیاب نہ ہو تو GitHub Copilot سروس کی ترتیبات میں ماڈلز کی فہرست تازہ کریں۔"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CLI 错误：%@\n若模型或推理程度不可用，请在 GitHub Copilot 服务设置中刷新模型列表。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CLI 錯誤：%@\n若模型或推理程度無法使用，請在 GitHub Copilot 服務設定中重新整理模型列表。"
-          }
-        }
-      }
-    },
     "service.github_copilot.cli_error.unknown" : {
       "comment" : "Fallback message when the CLI exits with a non-zero code but produces no stderr output",
       "localizations" : {
@@ -17518,6 +17426,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "GitHub Copilot 風險提示"
+          }
+        }
+      }
+    },
+    "service.github_copilot.model_unavailable %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI error: %@\nIn GitHub Copilot service settings, refresh the model list and select an available model and reasoning level."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error del CLI: %@\nEn los ajustes del servicio GitHub Copilot, actualiza la lista de modelos y selecciona un modelo y un nivel de razonamiento disponibles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI エラー：%@\nGitHub Copilot のサービス設定でモデル一覧を更新し、利用可能なモデルと推論レベルを選んでください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chyba CLI: %@\nV nastaveniach služby GitHub Copilot obnovte zoznam modelov a vyberte dostupný model a úroveň uvažovania."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI میں خرابی: %@\nGitHub Copilot سروس کی ترتیبات میں ماڈلز کی فہرست تازہ کریں اور دستیاب ماڈل اور استدلال کی سطح منتخب کریں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI 错误：%@\n请在 GitHub Copilot 服务设置中刷新模型列表，并选择可用的模型和推理强度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI 錯誤：%@\n請在 GitHub Copilot 服務設定中重新整理模型列表，並選擇可用的模型與推理強度。"
           }
         }
       }

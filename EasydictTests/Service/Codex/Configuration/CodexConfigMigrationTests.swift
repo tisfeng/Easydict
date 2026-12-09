@@ -5,6 +5,7 @@
 //  Created by Alfred on 2026/09/07.
 //
 
+import Defaults
 @testable import Easydict
 import Foundation
 import Testing
@@ -13,116 +14,100 @@ import Testing
 
 @Suite("Codex config migration")
 struct CodexConfigMigrationTests {
-    @Test("does not treat factory defaults as persisted Codex history")
-    func ignoresEmptyAndUnrelatedSnapshots() {
-        #expect(CodexConfigMigration.legacyUUIDs(in: [:]).isEmpty)
-
+    @Test("discovers legacy Codex UUIDs from persisted Codex evidence only")
+    func legacySnapshotDiscovery() {
         let snapshot: [String: Any] = [
-            "kAllServiceTypesKey-window-a": ["OpenAI", "DeepSeek"],
-            "EZOpenAIModel_orphaned_Key": "",
-        ]
-
-        #expect(CodexConfigMigration.legacyUUIDs(in: snapshot).isEmpty)
-    }
-
-    @Test("finds default and custom Codex instances persisted by separate windows")
-    func findsPersistedInstancesAcrossWindowLists() {
-        let snapshot: [String: Any] = [
-            "kAllServiceTypesKey-window-a": ["CodexCLI", "CodexCLI#first"],
+            "kAllServiceTypesKey-window-a": ["OpenAI", "CodexCLI", "CodexCLI#first"],
             "kAllServiceTypesKey-window-b": ["CodexCLI#second"],
+            "EZOpenAIModel_orphaned_Key": "",
+            "kServiceInfoStorageKey-CodexCLI-disabled-instance-serviceUsageStatus": Data(),
+            "EZCodexCLIModel_removed-instance_Key": "",
+            "EZCodexCLIReasoningEffort_retired_Key": "ultra",
+            "kQueryServiceRecordKey": ["OpenAI": ["queryCount": NSNumber(value: 1)]],
         ]
-
-        #expect(CodexConfigMigration.legacyUUIDs(in: snapshot) == Set(["", "first", "second"]))
+        #expect(CodexConfigMigration.legacyUUIDs(in: snapshot) == Set([
+            "",
+            "first",
+            "second",
+            "disabled-instance",
+            "removed-instance",
+            "retired",
+        ]))
     }
 
-    @Test("finds disabled legacy instance from archived service info data")
-    func findsDisabledInstanceFromServiceInfoData() {
-        let uuid = "disabled-instance"
-        let snapshot: [String: Any] = [
-            "kServiceInfoStorageKey-CodexCLI-\(uuid)-serviceUsageStatus": Data(),
-        ]
-
-        #expect(CodexConfigMigration.legacyUUIDs(in: snapshot) == Set([uuid]))
-    }
-
-    @Test("finds removed Codex instance when empty model settings remain")
-    func findsRemovedInstanceFromEmptyConfiguration() {
-        let uuid = "removed-instance"
-        let snapshot: [String: Any] = [
-            "EZCodexCLIModel_\(uuid)_Key": "",
-            "EZCodexCLIReasoningEffort_\(uuid)_Key": "",
-        ]
-
-        #expect(CodexConfigMigration.legacyUUIDs(in: snapshot) == Set([uuid]))
-    }
-
-    @Test("recognizes retired managed settings without normalizing their values")
-    func recognizesLegacySelectionsAsMigrationEvidence() {
-        let uuid = "retired-managed-selection"
-        let modelKey = "EZCodexCLIModel_\(uuid)_Key"
-        let effortKey = "EZCodexCLIReasoningEffort_\(uuid)_Key"
-        let snapshot: [String: Any] = [
-            modelKey: "gpt-5.4-mini",
-            effortKey: "ultra",
-        ]
-
-        #expect(CodexConfigMigration.legacyUUIDs(in: snapshot) == Set([uuid]))
-        #expect(snapshot[modelKey] as? String == "gpt-5.4-mini")
-        #expect(snapshot[effortKey] as? String == "ultra")
-    }
-
-    @Test("does not infer migration from an unread default model")
-    func ignoresDefaultModelThatWasNeverPersisted() {
-        let snapshot: [String: Any] = ["kQueryServiceRecordKey": queryRecord(service: "OpenAI", count: 1)]
-
-        #expect(CodexConfigMigration.legacyUUIDs(in: snapshot).isEmpty)
-    }
-
-    @Test("retains explicit current and future access-mode values")
-    func excludesInstancesThatAlreadyHaveAnyModeValue() {
-        let managedUUID = "managed"
-        let localUUID = "local"
-        let futureUUID = "future"
-        let snapshot: [String: Any] = [
-            "kAllServiceTypesKey-window": [
-                "CodexCLI#\(managedUUID)",
-                "CodexCLI#\(localUUID)",
-                "CodexCLI#\(futureUUID)",
-            ],
-            CodexAccessMode.key(uuid: managedUUID).name: CodexAccessMode.managed.rawValue,
-            CodexAccessMode.key(uuid: localUUID).name: CodexAccessMode.localCLI.rawValue,
-            CodexAccessMode.key(uuid: futureUUID).name: "a-future-mode",
-        ]
-
-        #expect(CodexConfigMigration.legacyUUIDs(in: snapshot).isEmpty)
-    }
-
-    @Test("uses only a positive persisted Codex query count as legacy evidence")
-    func requiresPositiveCodexQueryCount() {
-        let noQueries: [String: Any] = ["kQueryServiceRecordKey": queryRecord(service: "CodexCLI", count: 0)]
-        let negativeQueries: [String: Any] = ["kQueryServiceRecordKey": queryRecord(service: "CodexCLI", count: -1)]
-        let positiveQueries: [String: Any] = ["kQueryServiceRecordKey": queryRecord(service: "CodexCLI", count: 1)]
-
-        #expect(CodexConfigMigration.legacyUUIDs(in: noQueries).isEmpty)
-        #expect(CodexConfigMigration.legacyUUIDs(in: negativeQueries).isEmpty)
-        #expect(CodexConfigMigration.legacyUUIDs(in: positiveQueries) == Set([""]))
-    }
-
-    @Test("becomes a no-op after the caller writes the migrated mode")
-    func isIdempotentAfterModeWrite() {
-        let uuid = "legacy-instance"
+    @Test("excludes instances with explicit current or future access modes and becomes idempotent")
+    func excludesExistingModesAndIdempotency() {
         var snapshot: [String: Any] = [
-            "kAllServiceTypesKey-window": ["CodexCLI#\(uuid)"],
+            "kAllServiceTypesKey-window": ["CodexCLI#managed", "CodexCLI#local", "CodexCLI#future", "CodexCLI#legacy"],
+            CodexAccessMode.key(uuid: "managed").name: CodexAccessMode.managed.rawValue,
+            CodexAccessMode.key(uuid: "local").name: CodexAccessMode.localCLI.rawValue,
+            CodexAccessMode.key(uuid: "future").name: "a-future-mode",
         ]
-
-        #expect(CodexConfigMigration.legacyUUIDs(in: snapshot) == Set([uuid]))
-
-        snapshot[CodexAccessMode.key(uuid: uuid).name] = CodexAccessMode.localCLI.rawValue
-
+        #expect(CodexConfigMigration.legacyUUIDs(in: snapshot) == Set(["legacy"]))
+        snapshot[CodexAccessMode.key(uuid: "legacy").name] = CodexAccessMode.localCLI.rawValue
         #expect(CodexConfigMigration.legacyUUIDs(in: snapshot).isEmpty)
     }
-}
 
-private func queryRecord(service: String, count: Int) -> [String: [String: Any]] {
-    [service: ["queryCount": NSNumber(value: count)]]
+    @Test("requires positive query count for query-record fallback")
+    func queryRecordCountThreshold() {
+        for count in [-1, 0] {
+            #expect(CodexConfigMigration.legacyUUIDs(in: [
+                "kQueryServiceRecordKey": ["CodexCLI": ["queryCount": NSNumber(value: count)]],
+            ]).isEmpty)
+        }
+        #expect(CodexConfigMigration.legacyUUIDs(in: [
+            "kQueryServiceRecordKey": ["CodexCLI": ["queryCount": NSNumber(value: 1)]],
+        ]) == Set([""]))
+    }
+
+    @Test("detects retired minimal effort across local, managed, default, and custom keys")
+    func detectsMinimalEffortKeysAcrossModesAndInstances() {
+        let customUUID = "custom-\(UUID().uuidString)"
+        let snapshot: [String: Any] = [
+            "EZCodexCLIReasoningEffortKey": "minimal",
+            "EZCodexCLIReasoningEffort_\(customUUID)_Key": "minimal",
+            "EZCodexCLICodexManagedReasoningEffortKey": "minimal",
+            "EZCodexCLICodexManagedReasoningEffort_\(customUUID)_Key": "high",
+            "EZOpenAIReasoningEffortKey": "minimal",
+        ]
+
+        #expect(CodexConfigMigration.minimalEffortKeys(in: snapshot) == [
+            "EZCodexCLICodexManagedReasoningEffortKey",
+            "EZCodexCLIReasoningEffortKey",
+            "EZCodexCLIReasoningEffort_\(customUUID)_Key",
+        ])
+    }
+
+    @Test("effortKey migrates persisted minimal to low before typed read")
+    func effortKeyMigratesPersistedMinimalToLowBeforeTypedRead() {
+        let uuid = "minimal-migration-\(UUID().uuidString)"
+        let localKeyName = "EZCodexCLIReasoningEffort_\(uuid)_Key"
+        let managedKeyName = "EZCodexCLICodexManagedReasoningEffort_\(uuid)_Key"
+        let modeKey = CodexAccessMode.key(uuid: uuid)
+        UserDefaults.standard.set("minimal", forKey: localKeyName)
+        UserDefaults.standard.set("minimal", forKey: managedKeyName)
+        defer {
+            UserDefaults.standard.removeObject(forKey: modeKey.name)
+            UserDefaults.standard.removeObject(forKey: localKeyName)
+            UserDefaults.standard.removeObject(forKey: managedKeyName)
+        }
+
+        // Read-only configuration snapshot resolves unmigrated minimal to low without mutating storage.
+        let managedSnapshot = CodexServiceConfig(uuid: uuid)
+        #expect(managedSnapshot.effort == .low)
+        #expect(UserDefaults.standard.string(forKey: managedKeyName) == "minimal")
+
+        Defaults[modeKey] = .localCLI
+        let localSnapshot = CodexServiceConfig(uuid: uuid)
+        #expect(localSnapshot.effort == .low)
+        #expect(UserDefaults.standard.string(forKey: localKeyName) == "minimal")
+
+        let localKey = CodexServiceConfig.effortKey(uuid: uuid, mode: .localCLI)
+        let managedKey = CodexServiceConfig.effortKey(uuid: uuid, mode: .managed)
+
+        #expect(Defaults[localKey] == .low)
+        #expect(Defaults[managedKey] == .low)
+        #expect(UserDefaults.standard.string(forKey: localKeyName) == "low")
+        #expect(UserDefaults.standard.string(forKey: managedKeyName) == "low")
+    }
 }

@@ -9,19 +9,9 @@ import Defaults
 @testable import Easydict
 import Foundation
 
-// MARK: - AccountStatusFailure
-
-enum AccountStatusFailure {
-    case none
-    case keychain
-}
-
 // MARK: - LoginValidationFailure
 
-enum LoginValidationFailure: CaseIterable {
-    case statusSignedOut
-    case execSignedOut
-}
+enum LoginValidationFailure: CaseIterable { case statusSignedOut, execSignedOut }
 
 // MARK: - AccountFixture
 
@@ -30,78 +20,59 @@ final class AccountFixture {
     // MARK: Lifecycle
 
     init(
-        initiallySignedIn: Bool,
-        loginDelay: Int,
-        validationDelay: Int,
-        firstStatusDelayedAndSignedIn: Bool,
-        secondStatusDelay: Int,
-        statusFailure: AccountStatusFailure,
-        loginValidationFailure: LoginValidationFailure?,
-        release: CodexRuntimeRelease
+        initiallySignedIn: Bool = false,
+        blockCommand: String? = nil,
+        keychainFailure: Bool = false,
+        loginValidationFailure: LoginValidationFailure? = nil,
+        release: CodexRuntimeRelease = .legacy,
+        installUserSkill: Bool = false
     ) throws {
         self.release = release
         self.directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("Easydict-CodexAccountTests-\(UUID().uuidString)", isDirectory: true)
-        let package = directory.appendingPathComponent("runtime", isDirectory: true)
-        let bin = package.appendingPathComponent("bin", isDirectory: true)
-        self.executable = bin.appendingPathComponent("codex")
+        self.executable = directory.appendingPathComponent("runtime/bin/codex")
         self.stateFile = directory.appendingPathComponent("signed-in")
         self.logFile = directory.appendingPathComponent("invocations")
         self.execArgumentsFile = directory.appendingPathComponent("exec-arguments")
-        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(
-            at: directory.appendingPathComponent("home"),
-            withIntermediateDirectories: true
+        for subdir in ["runtime/bin", "home", "codex-home", "work"] {
+            try FileManager.default.createDirectory(
+                at: directory.appendingPathComponent(subdir),
+                withIntermediateDirectories: true
+            )
+        }
+        if installUserSkill {
+            let skillDir = directory.appendingPathComponent("home/.agents/skills/example", isDirectory: true)
+            try FileManager.default.createDirectory(at: skillDir, withIntermediateDirectories: true)
+            try Data("test skill".utf8).write(to: skillDir.appendingPathComponent("SKILL.md"))
+        }
+        try FileManager.default.copyItem(
+            at: try CodexRuntimeDescriptor.load(release: release).catalogURL,
+            to: directory.appendingPathComponent("translation-models.json")
         )
-        try FileManager.default.createDirectory(
-            at: directory.appendingPathComponent("codex-home"),
-            withIntermediateDirectories: true
-        )
-        try FileManager.default.createDirectory(
-            at: directory.appendingPathComponent("work"),
-            withIntermediateDirectories: true
-        )
-        let catalog = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("scripts/codex-runtime/\(release.rawValue)/translation-models.json")
-        try FileManager.default.copyItem(at: catalog, to: directory.appendingPathComponent("translation-models.json"))
         if initiallySignedIn { FileManager.default.createFile(atPath: stateFile.path, contents: Data()) }
-        let scriptOptions = ScriptOptions(
-            loginDelay: loginDelay,
-            validationDelay: validationDelay,
-            firstStatusDelayedAndSignedIn: firstStatusDelayedAndSignedIn,
-            secondStatusDelay: secondStatusDelay,
-            statusFailure: statusFailure,
+        let script = buildScript(
+            blockCommand: blockCommand,
+            keychainFailure: keychainFailure,
             loginValidationFailure: loginValidationFailure
         )
-        try script(options: scriptOptions).write(to: executable, atomically: true, encoding: .utf8)
+        try script.write(to: executable, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
     }
 
-    deinit {
-        try? FileManager.default.removeItem(at: directory)
-    }
+    deinit { try? FileManager.default.removeItem(at: directory) }
 
     // MARK: Internal
 
     let directory: URL
 
     var execArguments: [String] {
-        (try? String(contentsOf: execArgumentsFile, encoding: .utf8))?
-            .split(separator: "\n").map(String.init) ?? []
-    }
-
-    var execModel: String? {
-        guard let marker = execArguments.firstIndex(of: "-m"), execArguments.indices.contains(marker + 1)
-        else { return nil }
-        return execArguments[marker + 1]
+        (try? String(contentsOf: execArgumentsFile, encoding: .utf8))?.split(separator: "\n").map(String.init) ?? []
     }
 
     @MainActor
-    func account() -> CodexAccount {
-        let runtime = runtime()
-        return CodexAccount(runtimeFactory: { runtime }, coordinator: CodexRequestCoordinator())
+    func account(coordinator: CodexRequestCoordinator = CodexRequestCoordinator()) -> CodexAccount {
+        let rt = runtime()
+        return CodexAccount(runtimeFactory: { rt }, coordinator: coordinator)
     }
 
     func runtime() -> CodexRuntime {
@@ -116,248 +87,86 @@ final class AccountFixture {
     }
 
     func invocationCount(_ name: String) -> Int {
-        guard let log = try? String(contentsOf: logFile, encoding: .utf8) else { return 0 }
-        return log.split(separator: "\n").filter { $0 == Substring(name) }.count
+        ((try? String(contentsOf: logFile, encoding: .utf8)) ?? "").split(separator: "\n")
+            .filter { $0 == Substring(name) }.count
     }
 
     func setSignedIn(_ signedIn: Bool) throws {
         if signedIn {
             FileManager.default.createFile(atPath: stateFile.path, contents: Data())
-        } else if FileManager.default.fileExists(atPath: stateFile.path) {
-            try FileManager.default.removeItem(at: stateFile)
+        } else {
+            try? FileManager.default.removeItem(at: stateFile)
         }
     }
 
     // MARK: Private
 
-    private struct ScriptOptions {
-        let loginDelay: Int
-        let validationDelay: Int
-        let firstStatusDelayedAndSignedIn: Bool
-        let secondStatusDelay: Int
-        let statusFailure: AccountStatusFailure
-        let loginValidationFailure: LoginValidationFailure?
-    }
+    private let executable: URL, release: CodexRuntimeRelease, stateFile: URL, logFile: URL, execArgumentsFile: URL
 
-    private let executable: URL
-    private let release: CodexRuntimeRelease
-    private let stateFile: URL
-    private let logFile: URL
-    private let execArgumentsFile: URL
-
-    private func script(options: ScriptOptions)
+    private func buildScript(
+        blockCommand: String?,
+        keychainFailure: Bool,
+        loginValidationFailure: LoginValidationFailure?
+    )
         -> String {
-        let log = shellQuoted(logFile.path)
-        let state = shellQuoted(stateFile.path)
-        let statusCount = shellQuoted(directory.appendingPathComponent("status-count").path)
-        let execArguments = shellQuoted(execArgumentsFile.path)
-        let failure = options.statusFailure == .keychain ? "yes" : "no"
-        let initialStatusDelay = options.firstStatusDelayedAndSignedIn ? "yes" : "no"
-        let validationStatusSignedOut = options.loginValidationFailure == .statusSignedOut ? "yes" : "no"
-        let validationExecSignedOut = options.loginValidationFailure == .execSignedOut ? "yes" : "no"
+        let countPath = directory.appendingPathComponent("status-count").path
         return """
         #!/bin/sh
-        log=\(log)
-        state=\(state)
-        status_count=\(statusCount)
+        log=\(shellQuoted(logFile.path)); state=\(shellQuoted(stateFile.path)); sc=\(shellQuoted(countPath))
         if [ "$1" = "login" ] && [ "$2" = "status" ]; then
           printf 'status\\n' >> "$log"
-          count=0
-          if [ -f "$status_count" ]; then count=$(cat "$status_count"); fi
-          count=$((count + 1))
-          printf '%s' "$count" > "$status_count"
-          if [ \(failure) = yes ]; then
-            printf 'Keychain access denied\\n'
-            exit 1
-          fi
-          if [ \(initialStatusDelay) = yes ] && [ "$count" = 1 ]; then
-            trap '' TERM
-            sleep 0.4
-            printf 'Logged in using ChatGPT\\n'
-            exit 0
-          fi
-          if [ "$count" = 2 ]; then sleep \(options.secondStatusDelay); fi
-          if [ \(validationStatusSignedOut) = yes ] && [ "$count" = 3 ]; then
-            printf 'Not logged in\\n'
-            exit 1
-          fi
-          if [ -f "$state" ]; then
-            printf 'Logged in using ChatGPT\\n'
-            exit 0
-          fi
-          printf 'Not logged in\\n'
-          exit 1
+          c=0; [ -f "$sc" ] && c=$(cat "$sc"); c=$((c + 1)); printf '%s' "$c" > "$sc"
+          [ \(keychainFailure ? 1 : 0) = 1 ] && { printf 'Keychain access denied\\n'; exit 1; }
+          [ \(loginValidationFailure == .statusSignedOut ? 1 : 0) = 1 ] && [ "$c" = 3 ] && { printf 'Not logged in\\n'; exit 1; }
+          [ -f "$state" ] && { printf 'Logged in using ChatGPT\\n'; exit 0; }
+          printf 'Not logged in\\n'; exit 1
         fi
         if [ "$1" = "login" ]; then
-          printf 'login\\n' >> "$log"
-          sleep \(options.loginDelay)
-          : > "$state"
-          exit 0
+          printf 'login\\n' >> "$log"; [ \(blockCommand == "login" ? 1 : 0) = 1 ] && sleep 5; : > "$state"; exit 0
         fi
         if [ "$1" = "exec" ]; then
-          printf 'exec\\n' >> "$log"
-          shift
-          printf '%s\\n' "$@" > \(execArguments)
-          sleep \(options.validationDelay)
-          if [ \(validationExecSignedOut) = yes ]; then
-            printf '%s\\n' '{"type":"turn.failed","error":"Not logged in. Please run codex login."}'
-            exit 1
-          fi
-          printf '%s\\n' '{"type":"thread.started"}'
-          printf '%s\\n' '{"type":"turn.started"}'
-          printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"你好"}}'
-          printf '%s\\n' '{"type":"turn.completed"}'
+          printf 'exec\\n' >> "$log"; shift; printf '%s\\n' "$@" > \(shellQuoted(execArgumentsFile.path))
+          [ \(blockCommand == "exec" ? 1 : 0) = 1 ] && sleep 5
+          [ \(loginValidationFailure == .execSignedOut ? 1 : 0) = 1 ] && {
+            printf '%s\\n' '{"type":"turn.failed","error":"Not logged in. Please run codex login."}'; exit 1
+          }
+          printf '%s\\n' '{"type":"thread.started"}' '{"type":"turn.started"}'
+          printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"你好"}}' '{"type":"turn.completed"}'
           exit 0
         fi
-        if [ "$1" = "logout" ]; then
-          printf 'logout\\n' >> "$log"
-          rm -f "$state"
-          exit 0
-        fi
-        printf 'unexpected\\n' >&2
+        [ "$1" = "logout" ] && { printf 'logout\\n' >> "$log"; rm -f "$state"; exit 0; }
         exit 2
         """
     }
 }
 
 @MainActor
-func withAccountFixture<T>(
-    initiallySignedIn: Bool = false,
-    loginDelay: Int = 0,
-    validationDelay: Int = 0,
-    firstStatusDelayedAndSignedIn: Bool = false,
-    secondStatusDelay: Int = 0,
-    statusFailure: AccountStatusFailure = .none,
-    loginValidationFailure: LoginValidationFailure? = nil,
-    release: CodexRuntimeRelease = .legacy,
-    _ body: (AccountFixture) async throws -> T
-) async throws
-    -> T {
-    let fixture = try AccountFixture(
-        initiallySignedIn: initiallySignedIn,
-        loginDelay: loginDelay,
-        validationDelay: validationDelay,
-        firstStatusDelayedAndSignedIn: firstStatusDelayedAndSignedIn,
-        secondStatusDelay: secondStatusDelay,
-        statusFailure: statusFailure,
-        loginValidationFailure: loginValidationFailure,
-        release: release
-    )
-    return try await body(fixture)
-}
-
-@MainActor
-func waitForAccount(
-    timeout: TimeInterval = 4,
-    _ condition: @escaping @MainActor () -> Bool
-) async throws {
+func waitUntil(timeout: TimeInterval = 4, _ condition: @escaping @MainActor () -> Bool) async throws {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition() {
-        guard Date() < deadline else { throw AccountTestTimeout() }
-        try await Task.sleep(for: .milliseconds(20))
-    }
-}
-
-func waitForRuntimeFactory(
-    _ gate: RuntimeFactoryGate,
-    timeout: TimeInterval = 4
-) async throws {
-    let deadline = Date().addingTimeInterval(timeout)
-    while !(await gate.isWaiting) {
-        guard Date() < deadline else { throw AccountTestTimeout() }
+        guard Date() < deadline else { throw CancellationError() }
         try await Task.sleep(for: .milliseconds(20))
     }
 }
 
 @MainActor
 func accountIsSignedOut(_ account: CodexAccount) -> Bool {
-    if case .signedOut = account.state { return true }
-    return false
+    if case .signedOut = account.state { return true }; return false
 }
 
-func installManagedConfiguration(
-    uuid: String, model: String, effort: CodexReasoningEffort
-) {
-    Defaults[CodexAccessMode.key(uuid: uuid)] = .managed
-    Defaults[CodexServiceConfig.modelKey(uuid: uuid, mode: .managed)] = model
-    Defaults[CodexServiceConfig.effortKey(uuid: uuid, mode: .managed)] = effort
+func withManagedConfiguration<T>(
+    model: String = "gpt-5.5",
+    effort: CodexReasoningEffort = .high,
+    _ body: (String, CodexServiceConfig) async throws -> T
+) async throws
+    -> T {
+    let uuid = UUID().uuidString
+    let modeKey = CodexAccessMode.key(uuid: uuid)
+    let modelKey = CodexServiceConfig.modelKey(uuid: uuid, mode: .managed)
+    let effortKey = CodexServiceConfig.effortKey(uuid: uuid, mode: .managed)
+    Defaults[modeKey] = .managed; Defaults[modelKey] = model; Defaults[effortKey] = effort
+    defer { Defaults.reset(modeKey, modelKey, effortKey) }
+    return try await body(uuid, CodexServiceConfig(uuid: uuid))
 }
 
-func resetManagedConfiguration(uuid: String) {
-    Defaults.reset(
-        CodexAccessMode.key(uuid: uuid),
-        CodexServiceConfig.modelKey(uuid: uuid, mode: .managed),
-        CodexServiceConfig.effortKey(uuid: uuid, mode: .managed)
-    )
-}
-
-// MARK: - AccountTestTimeout
-
-private struct AccountTestTimeout: Error {}
-
-// MARK: - AccountRegistrationCancellation
-
-final class AccountRegistrationCancellation: @unchecked Sendable {
-    // MARK: Internal
-
-    var count: Int { lock.withLock { value } }
-    var isEmpty: Bool { count == 0 }
-
-    func record() {
-        lock.withLock { value += 1 }
-    }
-
-    // MARK: Private
-
-    private let lock = NSLock()
-    private var value = 0
-}
-
-// MARK: - RuntimeFactoryCallCounter
-
-/// Counts managed-runtime resolution attempts made after static selection validation.
-actor RuntimeFactoryCallCounter {
-    // MARK: Internal
-
-    var count: Int { value }
-
-    func record() {
-        value += 1
-    }
-
-    // MARK: Private
-
-    private var value = 0
-}
-
-// MARK: - DelayedRuntimeFailure
-
-struct DelayedRuntimeFailure: Error {}
-
-// MARK: - RuntimeFactoryGate
-
-/// Suspends resolution until the test releases the continuation after invalidation.
-actor RuntimeFactoryGate {
-    // MARK: Internal
-
-    var isWaiting: Bool { continuation != nil }
-
-    func wait() async {
-        await withCheckedContinuation { continuation in
-            self.continuation = continuation
-        }
-    }
-
-    func release() {
-        continuation?.resume()
-        continuation = nil
-    }
-
-    // MARK: Private
-
-    private var continuation: CheckedContinuation<(), Never>?
-}
-
-private func shellQuoted(_ value: String) -> String {
-    "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
-}
+private func shellQuoted(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }

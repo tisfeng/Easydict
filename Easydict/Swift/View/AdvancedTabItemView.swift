@@ -25,7 +25,7 @@ struct AdvancedTabItemView: View {
                 .overlay(
                     Image(systemSymbol: icon)
                         .font(.system(size: 12))
-                        .foregroundColor(.white)
+                        .foregroundStyle(.white)
                 )
 
             VStack(alignment: .leading, spacing: 8) {
@@ -33,7 +33,7 @@ struct AdvancedTabItemView: View {
                 if let subtitleText {
                     Text(subtitleText)
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
             }
         }

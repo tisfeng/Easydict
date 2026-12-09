@@ -1,107 +1,66 @@
 # 构建与测试
 
-## 测试与验证原则
+<a id="测试与验证原则"></a>
 
-- 除新增服务外，仅在用户当前明确授权时新增或扩写测试及其配套 fixture、mock、helper 或生产 hook。
-  未获授权可运行、分析现有测试，并在交付时建议补充。获授权时优先扩展现有用例，避免为简单实现
-  增加生产抽象、mock 或 hook。
-- 服务测试必须调用真实服务，使用实际可用的 endpoint，并从用户本机配置读取所需的 API key、
-  登录态或 CLI 配置。禁止在测试代码中写入真实密钥、伪造 endpoint 或凭据，以及用模拟响应代替
-  真实服务结果。测试必须对实际返回的译文、识图文本等关键结果做断言。缺少本机配置时，明确记录
-  跳过原因。跳过的用例计为未验证。
-- 新增服务必须有专属验证测试文件，并由实现者在本机运行通过。依赖 CLI、登录态、密钥、语言包等本机配置的
-  测试标记为 `.tags(.requiresLocalEnvironment)`。测试套件中只有部分用例依赖本机时，将标签加在
-  对应的 `@Test` 上。
-- `Easydict` scheme 的共享默认计划 `Default` 排除该标签。`LocalEnvironment` 只选择该标签。
-  在 Xcode 中通过 **Product > Test Plan > LocalEnvironment** 切换计划，再点击用例旁的运行按钮。
-  完成后切回 `Default`，因为 ⌘U 使用当前选中的计划。
-- 命令行可通过 `-testPlan LocalEnvironment` 选择计划，再用
-  `'-only-testing:EasydictTests/CodexFormulaImageTests/testRecognizesFormulaImage()'` 选择一个用例。
+## 交付验证与门禁
 
-## 测试与工程文件组织
+### 必跑交付门禁
 
-- 测试按主要业务归属映射源码目录，例如 `Easydict/Swift/Service/OpenAI/` 对应
-  `EasydictTests/Service/OpenAI/`。现有目录随任务渐进调整。
-- 每个测试文件聚焦一个类型或行为领域，最多一个 `@Suite`。接近文件规模限制时按职责拆分，
-  保留覆盖、标签、actor 隔离、共享状态恢复与串行边界。`.serialized` 只在单个 suite 内生效。
-- 单文件 helper 留在本地，同领域工具就近放置，跨目录复用的工具和 fixture 放入
-  `EasydictTests/Support/<Domain>/`，资源放入对应测试资源目录。
-- 新增、移动或删除 Xcode 管理的源码或运行时资源时，同步 `Easydict.xcodeproj/project.pbxproj`
-  的 group、文件和 build phase 引用，包括测试 target 的 Sources。文档仅在作为运行时资源发布时加入工程。
+- **源码、测试、工程配置、依赖或运行时资源变更（以及 rebase/merge 合入后）**：交付前须基于最终代码树通过以下两项：
+  1. **Xcode 零项目警告构建**：运行 `.agents/scripts/agent-xcodebuild.sh build-for-testing`（覆盖同一最终代码的 `test` 可替代；无本机签名配置时传 `CODE_SIGNING_ALLOWED=NO`），退出码须为 `0` 且 `Project warnings: 0`（涵盖项目编译警告与内嵌 SwiftLint 警告；禁止传 `EASYDICT_RELEASE_PACKAGING=YES` 绕过）。第三方依赖或工具链提示记为 `Other warnings`，可归属我方配置的新增问题一并处理。
+  2. **静态预检**：运行 `.agents/scripts/agent-preflight.py`（包含已提交范围时传 `--base <ref>`），且 `swiftlint` 须实际运行通过（不得 `SKIP`）。
+- **仅修改文档或构建图外脚本**：免除 `xcodebuild`，只须通过 `.agents/scripts/agent-preflight.py`；脚本路径、参数或行为有变时额外运行受影响脚本入口或单元测试。
 
-## 选择验证
+### 风险匹配附加验证
 
-按变更风险选择最小充分的检查，影响范围不清时再扩大。报告实际结果，区分通过、失败、未运行和受阻。
-
-- 仅改文档、注释或 Xcode 构建图之外的脚本与配置时，做相应静态检查。Markdown 检查格式、相对链接、
-  锚点和规则一致性。每次变更运行 `git diff --check`，变更的 `.xcstrings` 或 JSON 用 `jq -e .`，
-  Shell 脚本用 `bash -n`。
-- 生产源码、工程配置、依赖或运行时资源有实质变化时，用 `xcodebuild build` 覆盖受影响配置。
-  修复 bug 或修改可测试行为、测试源码及其 target 引用时，用 `xcodebuild test` 覆盖相关行为。
-  同配置测试通过即可覆盖构建检查，Release、Archive、签名等未覆盖项另行验证。
-- 重复运行兼容测试时，先 `build-for-testing` 生成产物，再用 `test-without-building` 验证结果。
-- 每次运行 `xcodebuild` 均显式指定 `-derivedDataPath`，使用当前 checkout 专属的
-  `~/Library/Developer/Xcode/DerivedData/Easydict-Agent/<checkout-id>`。并行构建须使用不同
-  DerivedData。目录损坏时只删除当前 checkout 的 `agent_dd` 并重建。
-- 构建、运行和测试沿用项目 bundle ID，除非用户明确要求覆盖 `PRODUCT_BUNDLE_IDENTIFIER`。
-  构建、测试和归档由 Xcode 管理 `ENABLE_PREVIEWS`，Agent 不通过命令行或环境变量设置。
-  常规构建和测试按项目配置运行 SwiftFormat。
-
-## 应用实例与界面验证
-
-- `xcodebuild test` 和 `test-without-building` 使用独立测试宿主。按偏好、文件、快捷键等共享资源的
-  实际冲突决定是否隔离或串行。仅运行测试时保留用户的调试会话。
-- 界面验收只复用本次构建的实例。新构建完成后，核对 bundle ID、产物路径、PID 和实例数，
-  无需询问，直接停止目标 Easydict Debug 应用或其 Xcode 调试会话。确认退出后按新产物路径启动并复核进程。
-  自动替换仅限目标 Debug 实例。多实例启动（`open -n`）须由用户明确要求。
-- 区分测试宿主和应用实例。目标不明、旧实例未退出或自动化异常时暂停启动，仅查询进程排查，
-  并继续其余可执行的验证。
-- 验收结束后，仅退出本任务启动的实例并恢复临时设置。需要恢复原应用时，按原路径启动一次并查询确认。
-
-### 界面验证与截图
-
-凡是改变用户可见结果或交互的改动，交付前须实测并截图。PR 审查以准确的 head 构建实测，
-并在审查授权内报告发现。
-
-1. 用固定、脱敏的输入从正常入口走通受影响路径，实测关键边界和交互。记录构建对应的提交或
-   工作区状态。受阻时注明原因、已有证据和缺失场景。
-2. 截取相关窗口或区域并检查效果。有必要对照时使用相同输入、窗口宽度和主题。截图无法证明的
-   操作另记实测结果，必要时录屏。修复后用最终构建重测并重新截图。
-3. 将脱敏截图存到仓库外，交付时内嵌关键截图并注明场景、输入和结果。区分本次实测、单测、
-   CI、作者截图和未验证场景。
-
-## 常用命令
+| 变更 | 附加运行 | 何时验证 UI |
+| --- | --- | --- |
+| 业务逻辑、缺陷修复 | 运行覆盖该行为的定向测试 | 用户可见结果或操作反馈有变时 |
+| 新增或修改翻译服务 | 新增服务跑专属真实服务测试；修改请求、鉴权或解析逻辑时跑对应真实服务用例 | 调用通过后在查询窗口核对同一服务 |
+| 界面或交互 | 先跑相关逻辑测试 | 用本次构建逐项验证改动的交互 |
+| 工程、依赖、资源 | 运行受影响测试 target 的相关用例 | 影响展示或操作时 |
 
 ```bash
-# 每个 checkout 一个 agent 专用 DerivedData，与 Xcode 默认目录互不相交
-set -o pipefail
-checkout_id="$(git rev-parse --show-toplevel | sed -e "s|^$HOME/||" -e 's|^\.||' -e 's|/|_|g')"
-agent_dd="$HOME/Library/Developer/Xcode/DerivedData/Easydict-Agent/$checkout_id"
-
-# 构建
-xcodebuild build \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -derivedDataPath "$agent_dd" | xcbeautify
-
-# 运行测试
-xcodebuild test \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -derivedDataPath "$agent_dd" | xcbeautify
-
-# 构建可复用的测试产物
-xcodebuild build-for-testing \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -derivedDataPath "$agent_dd" | xcbeautify
-
-# 复用已构建产物运行指定 suite 或方法，-only-testing 支持 <Suite> 与 <Suite>/<test>
-xcodebuild test-without-building \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -derivedDataPath "$agent_dd" \
-  -only-testing:EasydictTests/UtilityFunctionsTests | xcbeautify
+.agents/scripts/agent-xcodebuild.sh build-for-testing CODE_SIGNING_ALLOWED=NO
+.agents/scripts/agent-xcodebuild.sh test-without-building -only-testing:EasydictTests/UtilityFunctionsTests
+.agents/scripts/agent-preflight.py          # 包含已提交范围时传 --base <ref>
 ```
 
-保留 `set -o pipefail`，以便通过 `xcbeautify` 输出时仍能发现 `xcodebuild` 失败。
+脚本选项、DerivedData 复用及 `agent-preflight.py` 检查明细见 [`.agents/scripts/README.md`](../../.agents/scripts/README.md)。本地验证只覆盖 Debug 构建与测试，Release、Archive 与签名另行验证。
+
+## 翻译服务验证
+
+1. **真实服务边界**：
+   - 直接调用产品使用的函数和真实可用 endpoint，断言实际返回的译文或识图结果，不用模拟响应替代真实结果。
+   - 禁止在测试代码中写入真实密钥或伪造凭据；本机密钥或 CLI 登录态仅用于可信本地验证（外部 PR 沿用 [维护收件箱](../../.agents/skills/maintainer-inbox/SKILL.md#验收与合并) 的隔离与限额边界）。
+   - 新增服务须有专属测试文件并在本机运行通过；修改已有服务时优先运行覆盖改动路径的现有真实用例，未运行或缺少覆盖时明确记录缺口。
+2. **本地环境计划**：需要本机凭据或登录态的 suite / `@Test` 加上 `.tags(.requiresLocalEnvironment)`（如 [千帆用例](../../EasydictTests/Service/Qianfan/QianfanServiceTests.swift)）。在 Xcode 中切到 **LocalEnvironment** 计划运行后记得切回 **Default**（⌘U 复用当前选中计划），或运行：
+
+   ```bash
+   .agents/scripts/agent-xcodebuild.sh test -testPlan LocalEnvironment \
+     '-only-testing:EasydictTests/QianfanServiceTests/validatesQianfanTranslation()'
+   ```
+
+3. **实机核对**：核对测试报告中目标用例已执行通过（缺少凭据或语言包跳过计为未验证），随后在查询窗口用同一服务、输入和语言对核对译文（涉及流式输出、取消或错误提示时一并验证）。
+
+<a id="应用实例与界面验证"></a>
+
+## 界面验证与截图
+
+### 应用实例与调试会话
+
+- 命令行测试使用独立测试宿主，保留用户的调试会话。
+- 需要运行应用进行测试或 UI 验收时，统一通过 [`.agents/scripts/agent-debug-app.py`](../../.agents/scripts/agent-debug-app.py) 管理 Debug 实例（仅操作 `com.izual.Easydict-debug`，绝不触碰正式版 `com.izual.Easydict`）：先运行 `status` 核对归属；若确认 Xcode 已有调试会话或冲突 Debug 实例在运行，**默认已授权直接执行 `stop` 停止，无需询问用户确认**；随后 `launch` 从本次工作树 DerivedData 启动并校验 PID（多实例仅在用户明确要求时传 `--allow-multiple`）；验证完成后先在界面还原临时设置，再运行 `cleanup` 退出测试实例并由 Xcode 恢复原调试会话，最后恢复持久设置。
+- 仅在归属不明或脚本启停/恢复失败时保留现场并如实报告，不回退为 bare `open` 拉起脱离管理的进程。
+
+### 实测、截图与证据交付
+
+- 用固定、脱敏输入从正常入口走通改动路径并覆盖关键边界；PR 审查涉及界面时同样按本节实测并说明覆盖与限制。
+- 将脱敏截图保存在仓库外并在交付时附上（对照场景保持输入、窗口宽度和主题一致；交互时序可补录屏），注明场景、输入和结果，明确区分本次实测、单测、CI、作者截图与未验证场景。
+- 修复后须用最终产物重测并重新截图；任一环节受阻时说明原因与缺失场景。
+
+## 测试与工程文件约定
+
+- 修复缺陷或新增功能时，允许补充紧凑、聚焦核心行为或回归边界的测试；禁止编造凑数或仅测琐碎 getter/常量的低价值测试；引入生产代码测试 hook 或重型 mock/fixture 基础设施前须先征得用户确认。
+- 测试目录按业务对应源码，每个文件聚焦一个类型或行为（最多一个 `@Suite`）；跨目录复用的辅助工具放 `EasydictTests/Support/<Domain>/`，资源放 `EasydictTests/Resources/`。并发测试存在共享资源冲突时隔离或串行（`.serialized` 仅作用于本 suite）。
+- 增删或移动 Xcode 管理的源码、测试或运行时资源时同步 `project.pbxproj`；只将应用运行时需要的文档加入 target。

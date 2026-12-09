@@ -29,7 +29,7 @@ struct OCRBandView: View {
 
                     Text(verbatim: "\(bands.count) bands detected")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal)
 
@@ -86,11 +86,11 @@ struct OCRBandCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: "Band \(bandIndex + 1)")
                         .font(.headline)
-                        .foregroundColor(.primary)
+                        .foregroundStyle(.primary)
 
                     Text(verbatim: "\(band.sections.count) sections")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
 
                 Spacer()
@@ -202,13 +202,13 @@ struct OCRSectionCard: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Color.blue.opacity(0.2))
-                            .foregroundColor(.blue)
+                            .foregroundStyle(.blue)
                             .cornerRadius(4)
                     }
 
                     Text(verbatim: "\(observations.count) text observations")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
 
                 Spacer()
@@ -221,7 +221,7 @@ struct OCRSectionCard: View {
                             : firstObs.prefix20
                     Text(previewText)
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
