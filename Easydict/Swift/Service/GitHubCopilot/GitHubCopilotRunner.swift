@@ -2,20 +2,43 @@
 //  GitHubCopilotRunner.swift
 //  Easydict
 //
-//  Created by tisfeng on 2026/09/24.
-//
 
+import Darwin
 import Foundation
+
+// MARK: - GitHubCopilotUsage
+
+/// Usage reported by the Copilot CLI across both one-shot (`-p`) and ACP runs.
+struct GitHubCopilotUsage {
+    // MARK: Lifecycle
+
+    init(
+        premiumRequests: Double? = nil,
+        sessionDurationMs: Int,
+        apiDurationMs: Int? = nil,
+        inputTokens: Int? = nil,
+        outputTokens: Int? = nil
+    ) {
+        self.premiumRequests = premiumRequests
+        self.sessionDurationMs = sessionDurationMs
+        self.apiDurationMs = apiDurationMs
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+    }
+
+    // MARK: Internal
+
+    let premiumRequests: Double?
+    let sessionDurationMs: Int
+    let apiDurationMs: Int?
+    let inputTokens: Int?
+    let outputTokens: Int?
+}
 
 // MARK: - GitHubCopilotRunner
 
-/// Wraps one `copilot -p` subprocess and delivers streaming text deltas.
-///
-/// The CLI emits one JSON event per line under `--output-format json`. The runner extracts
-/// `assistant.message_delta` text and forwards it to callers; every other event type is
-/// retained as a control line for post-exit error, fallback, and usage parsing.
-///
-/// Each instance represents exactly one subprocess invocation. Create a new instance per request.
+/// Executes GitHub Copilot translations via persistent ACP (with `-p` fallback),
+/// sandboxed authentication forwarding, and single-pass JSON event parsing.
 final class GitHubCopilotRunner: @unchecked Sendable {
     // MARK: Lifecycle
 
@@ -23,7 +46,6 @@ final class GitHubCopilotRunner: @unchecked Sendable {
 
     // MARK: Internal
 
-    /// Disposable per-request directories: a redirected CLI home and an empty working directory.
     struct Sandbox {
         let root: URL
         let homeDirectory: URL
@@ -31,11 +53,11 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         let logDirectory: URL
     }
 
-    /// Placeholder tool name passed to `--available-tools`.
-    ///
-    /// `--available-tools` is an allowlist that hides every tool not named in it, so naming a
-    /// tool that does not exist removes the tool surface entirely. Verified against
-    /// Copilot CLI 1.0.86: the reported `tool_count` drops from 19 to 0.
+    struct CLICapabilities: Equatable, Sendable {
+        let isolationArguments: [String]
+        let supportsACP: Bool
+    }
+
     static let disabledToolsSentinel = "__easydict_tools_disabled__"
 
     static let debugChannel = CLIDebugChannel(
@@ -46,13 +68,66 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         showInFinderTitle: { String(localized: "service.github_copilot.debug_log.show_in_finder") }
     )
 
-    /// Usage populated when the subprocess terminates normally.
-    /// `nil` when the process has not finished or the `result` event was absent.
     private(set) var tokenUsage: GitHubCopilotUsage?
 
-    /// Returns the detected `copilot` binary path, or `nil` if not found.
     static func detectBinaryPath() -> String? {
         locator.detectPath()
+    }
+
+    /// Parent values win; login shell fills auth and proxy keys, never `COPILOT_ALLOW_ALL`.
+    static func resolveEnvironment() -> [String: String] {
+        var environment = shellEnvironment.merge(
+            inherited: ProcessInfo.processInfo.environment,
+            loginShell: shellEnvironment.load()
+        )
+        environment.removeValue(forKey: "COPILOT_ALLOW_ALL")
+        return environment
+    }
+
+    static func fingerprintEnvironment(_ environment: [String: String]) -> [String: String] {
+        var result: [String: String] = [:]
+        for key in shellKeys {
+            if let value = environment[key] {
+                result[key] = value
+            }
+        }
+        return result
+    }
+
+    /// Probes and caches isolation flags and ACP support for the given binary.
+    static func capabilities(
+        binary: String,
+        workingDirectory: URL,
+        environment: [String: String]
+    ) throws
+        -> CLICapabilities {
+        let executable = URL(fileURLWithPath: binary).resolvingSymlinksInPath()
+        let metadata = try? executable.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        if let modified = metadata?.contentModificationDate, let size = metadata?.fileSize,
+           let cached = capabilitiesLock.withLock({ cachedCapabilities }),
+           cached.executable == executable, cached.modified == modified, cached.size == size {
+            return cached.capabilities
+        }
+
+        let help = try readHelp(binary: binary, workingDirectory: workingDirectory, environment: environment)
+        let parsed = capabilities(help: help)
+        if let modified = metadata?.contentModificationDate, let size = metadata?.fileSize {
+            capabilitiesLock.withLock { cachedCapabilities = (executable, modified, size, parsed) }
+        }
+        return parsed
+    }
+
+    /// Parses isolation arguments and ACP support from `copilot --help` output.
+    static func capabilities(help: String) -> CLICapabilities {
+        let options = help.split(whereSeparator: \.isNewline).compactMap {
+            $0.split(whereSeparator: { $0.isWhitespace || $0 == "[" || $0 == "=" }).first
+        }
+        var arguments = ["--no-auto-update", "--no-custom-instructions", "--disable-builtin-mcps"]
+        if options.contains("--no-remote") {
+            arguments.append("--no-remote")
+        }
+        arguments.append(options.contains("--sync-session") ? "--sync-session=off" : "--no-remote-export")
+        return CLICapabilities(isolationArguments: arguments, supportsACP: options.contains("--acp"))
     }
 
     /// Builds the argument list for one `copilot -p` invocation.
@@ -74,18 +149,13 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         if !trimmedModel.isEmpty {
             arguments += ["--model", trimmedModel]
         }
-        if let effort, !effort.isEmpty {
+        if let effort = effort?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty {
             arguments += ["--reasoning-effort", effort]
         }
-        // Variadic; keep last so it cannot consume another flag as a tool name.
         arguments += ["--available-tools", disabledToolsSentinel]
         return arguments
     }
 
-    /// Builds the subprocess environment.
-    ///
-    /// `COPILOT_HOME` is redirected to a disposable per-request directory so session state
-    /// does not accumulate in the user's own CLI state, and `COPILOT_ALLOW_ALL` is stripped.
     static func buildProcessEnvironment(
         homeDirectoryPath: String,
         inheritedEnvironment: [String: String] = ProcessInfo.processInfo.environment
@@ -97,7 +167,6 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         return environment
     }
 
-    /// Creates the disposable sandbox for one invocation.
     static func makeSandboxDirectory() throws -> Sandbox {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("easydict-copilot-\(UUID().uuidString)", isDirectory: true)
@@ -107,7 +176,8 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         do {
             for directory in [root, home, working, logs] {
                 try FileManager.default.createDirectory(
-                    at: directory, withIntermediateDirectories: true,
+                    at: directory,
+                    withIntermediateDirectories: true,
                     attributes: [.posixPermissions: 0o700]
                 )
             }
@@ -118,27 +188,44 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         return Sandbox(root: root, homeDirectory: home, workingDirectory: working, logDirectory: logs)
     }
 
-    /// Removes the sandbox, discarding sessions, logs, and caches written during the run.
     static func removeSandbox(_ sandbox: Sandbox) {
         do {
             try FileManager.default.removeItem(at: sandbox.root)
         } catch let error as NSError where error.code == NSFileNoSuchFileError {
-            // Already gone; nothing to clean up.
+            return
         } catch {
             logError("Failed to remove GitHub Copilot sandbox at \(sandbox.root.path): \(error)")
         }
     }
 
-    /// Runs `copilot` via persistent ACP session when supported, falling back to one-shot `-p`
-    /// if ACP initialization fails before any text arrives.
-    ///
-    /// - Throws: `GitHubCopilotError.unexpectedToolUse` if the CLI reports a tool request
-    ///   despite the removed tool surface.
+    /// Reads only typed account state from the user's Copilot config file for sandbox forwarding.
+    static func encodedAuthenticationData(environment: [String: String]) throws -> Data? {
+        let userHome = environment["HOME"] ?? NSHomeDirectory()
+        let configuredHome = environment["COPILOT_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? (userHome as NSString).appendingPathComponent(".copilot")
+        let source = URL(fileURLWithPath: (configuredHome as NSString).expandingTildeInPath)
+            .appendingPathComponent("config.json")
+        guard FileManager.default.fileExists(atPath: source.path) else { return nil }
+
+        let decoder = JSONDecoder()
+        decoder.allowsJSON5 = true
+        let state = try decoder.decode(AccountState.self, from: Data(contentsOf: source))
+        guard state.lastLoggedInUser != nil || state.loggedInUsers?.isEmpty == false else { return nil }
+        return try JSONEncoder().encode(state)
+    }
+
+    static func prepareAuthentication(in directory: URL, environment: [String: String]) throws {
+        guard let data = try encodedAuthenticationData(environment: environment) else { return }
+        let destination = directory.appendingPathComponent("config.json")
+        try data.write(to: destination, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+    }
+
+    /// Runs `copilot` via persistent ACP session when supported, falling back to `-p` before streaming.
     func run(
         prompt: String,
         model: String,
         effort: String?,
-        models: [GitHubCopilotModel],
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> GitHubCopilotUsage? {
@@ -147,18 +234,10 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         }
         try checkNotCancelled()
 
-        let environment = GitHubCopilotEnvironment.resolve()
+        let environment = Self.resolveEnvironment()
         try checkNotCancelled()
 
-        let resolvedModel = model.isEmpty
-            ? try GitHubCopilotEnvironment.defaultModel(environment: environment) : model
-        // Resolve CLI defaults from local settings before checking saved capabilities.
-        // Unknown models omit the override; translation never refreshes the catalog.
-        let supportedEfforts = models.first { $0.id == resolvedModel && $0.isAvailable }?
-            .reasoningEfforts ?? []
-        let resolvedEffort = effort.flatMap { supportedEfforts.contains($0) ? $0 : nil }
-
-        let capabilities = try GitHubCopilotEnvironment.capabilities(
+        let capabilities = try Self.capabilities(
             binary: binaryPath,
             workingDirectory: FileManager.default.temporaryDirectory,
             environment: environment
@@ -167,8 +246,8 @@ final class GitHubCopilotRunner: @unchecked Sendable {
 
         let params = GitHubCopilotRequestParameters(
             prompt: prompt,
-            model: resolvedModel,
-            effort: resolvedEffort,
+            model: model,
+            effort: effort,
             binaryPath: binaryPath,
             environment: environment,
             isolationArguments: capabilities.isolationArguments
@@ -195,7 +274,6 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         return try await runOneShot(params, onDelta: onDelta)
     }
 
-    /// Terminates any active ACP request or one-shot subprocess.
     func cancel() {
         let cancelACP = cancelStateLock.withLock { () -> (@Sendable () -> ())? in
             isCancelled = true
@@ -209,14 +287,21 @@ final class GitHubCopilotRunner: @unchecked Sendable {
 
     // MARK: Private
 
-    /// Mutable parsing state accessed only on `CLIProcessRunner`'s serial output queue
-    /// and after `processRunner.run` completes.
+    private struct Account: Codable {
+        let host: String
+        let login: String
+    }
+
+    private struct AccountState: Codable {
+        let lastLoggedInUser: Account?
+        let loggedInUsers: [Account]?
+    }
+
     private final class LineState: @unchecked Sendable {
         let decoder = JSONDecoder()
         var stream = GitHubCopilotStreamState()
     }
 
-    /// Tracks whether at least one text delta was already delivered to the caller.
     private final class YieldTracker: @unchecked Sendable {
         // MARK: Internal
 
@@ -229,6 +314,17 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         private var yielded = false
     }
 
+    private static let shellKeys = [
+        "PATH", "COPILOT_HOME", "COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN",
+        "COPILOT_GH_HOST", "GH_HOST", "GH_CONFIG_DIR", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS",
+        "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
+        "https_proxy", "http_proxy", "all_proxy", "no_proxy",
+    ]
+    private static let shellEnvironment = CLIShellEnvironment(
+        allowedKeys: shellKeys,
+        beginSentinel: "__EZ_COPILOT_ENV_BEGIN__",
+        endSentinel: "__EZ_COPILOT_ENV_END__"
+    )
     private static let locator = CLIExecutableLocator(
         binaryName: "copilot",
         fallbackPaths: [
@@ -237,11 +333,50 @@ final class GitHubCopilotRunner: @unchecked Sendable {
             "\(NSHomeDirectory())/.local/bin/copilot",
         ]
     )
+    private static let capabilitiesLock = NSLock()
+    private static var cachedCapabilities: (
+        executable: URL, modified: Date, size: Int, capabilities: CLICapabilities
+    )?
 
     private let processRunner = CLIProcessRunner()
     private let cancelStateLock = NSLock()
     private var isCancelled = false
     private var cancelHook: (@Sendable () -> ())?
+
+    private static func readHelp(
+        binary: String,
+        workingDirectory: URL,
+        environment: [String: String]
+    ) throws
+        -> String {
+        let capture = FileManager.default.temporaryDirectory
+            .appendingPathComponent("easydict-copilot-help-\(UUID().uuidString).txt")
+        try Data().write(to: capture, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: capture) }
+        let output = try FileHandle(forWritingTo: capture)
+        defer { try? output.close() }
+
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: binary)
+        probe.arguments = ["--no-auto-update", "--help"]
+        probe.currentDirectoryURL = workingDirectory
+        probe.environment = environment
+        probe.standardInput = FileHandle.nullDevice
+        probe.standardOutput = output
+        probe.standardError = output
+        let exited = DispatchSemaphore(value: 0)
+        probe.terminationHandler = { _ in exited.signal() }
+        try probe.run()
+        guard exited.wait(timeout: .now() + 10) == .success else {
+            if probe.isRunning { kill(probe.processIdentifier, SIGKILL) }
+            throw URLError(.timedOut)
+        }
+        let help = try String(contentsOf: capture, encoding: .utf8)
+        guard probe.terminationStatus == 0 else {
+            throw parseGitHubCopilotError(fromStdout: "", stderr: help)
+        }
+        return help
+    }
 
     private func checkNotCancelled() throws {
         try Task.checkCancellation()
@@ -292,13 +427,12 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         -> GitHubCopilotUsage? {
         let sandbox = try Self.makeSandboxDirectory()
         defer { Self.removeSandbox(sandbox) }
-        try GitHubCopilotEnvironment.prepareAuthentication(
-            in: sandbox.homeDirectory, environment: params.environment
-        )
+        try Self.prepareAuthentication(in: sandbox.homeDirectory, environment: params.environment)
 
         let logger = makeDebugLogger(command: "\(params.binaryPath) -p <prompt>", prompt: params.prompt)
         let processEnvironment = Self.buildProcessEnvironment(
-            homeDirectoryPath: sandbox.homeDirectory.path, inheritedEnvironment: params.environment
+            homeDirectoryPath: sandbox.homeDirectory.path,
+            inheritedEnvironment: params.environment
         )
         let invocation = CLIInvocation(
             executableURL: URL(fileURLWithPath: params.binaryPath),
@@ -343,9 +477,167 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         }
 
         if !state.stream.didYieldText, let fallback = state.stream.fallbackMessage {
-            // Some CLI versions only emit a complete message instead of incremental deltas.
             onDelta(fallback)
         }
         return usage
     }
+}
+
+// MARK: - Event Parsing & Error Classification
+
+func classifyGitHubCopilotError(message: String) -> GitHubCopilotError {
+    let lowercased = message.lowercased()
+    if lowercased.contains("not logged in")
+        || lowercased.contains("not authenticated")
+        || lowercased.contains("no authentication")
+        || lowercased.contains("please login")
+        || lowercased.contains("please log in")
+        || lowercased.contains("please sign-in")
+        || lowercased.contains("please sign in")
+        || lowercased.contains("please run /login")
+        || lowercased.contains("unauthorized")
+        || lowercased.contains("not licensed") {
+        return .notLoggedIn
+    }
+    if lowercased.contains("rate limit")
+        || lowercased.contains("quota")
+        || lowercased.contains("usage limit")
+        || lowercased.contains("out of requests") {
+        return .quotaExceeded(message: message)
+    }
+    let invalidOption = lowercased.contains("invalid value") &&
+        (lowercased.contains("for '--model ") || lowercased.contains("for '--reasoning-effort "))
+    let invalidACPSelection = lowercased.contains("invalid modelid")
+        || lowercased.contains("does not support reasoning_effort")
+    if invalidOption || invalidACPSelection || lowercased.contains("unknown model:")
+        || lowercased.contains("unsupported reasoning effort")
+        || lowercased
+        .range(of: #"model "[^"]+" (?:from --model flag )?is not available"#, options: .regularExpression) != nil {
+        return .modelUnavailable(message: message)
+    }
+    return .cliError(message: message)
+}
+
+func parseGitHubCopilotError(fromStdout stdout: String, stderr: String) -> GitHubCopilotError {
+    var state = GitHubCopilotStreamState()
+    let decoder = JSONDecoder()
+    for line in stdout.components(separatedBy: "\n") where !line.isEmpty {
+        _ = state.consume(line: line, decoder: decoder)
+    }
+    return state.resolveError(stderr: stderr)
+}
+
+func toolRequestCount(from line: String) -> Int {
+    guard let data = line.data(using: .utf8),
+          let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          root["type"] as? String == "assistant.message",
+          let payload = root["data"] as? [String: Any],
+          let requests = payload["toolRequests"]
+    else { return 0 }
+
+    if requests is NSNull { return 0 }
+    guard let list = requests as? [Any] else { return 1 }
+    return list.count
+}
+
+// MARK: - GitHubCopilotStreamState
+
+struct GitHubCopilotStreamState {
+    enum EventAction: Equatable {
+        case none
+        case delta(String)
+        case unexpectedToolUse
+    }
+
+    private(set) var didYieldText = false
+    private(set) var fallbackMessage: String?
+    private(set) var stdoutErrorMessage: String?
+    private(set) var usage: GitHubCopilotUsage?
+
+    mutating func consume(line: String, decoder: JSONDecoder = JSONDecoder()) -> EventAction {
+        if line.contains("assistant.message"), toolRequestCount(from: line) > 0 {
+            return .unexpectedToolUse
+        }
+
+        guard let data = line.data(using: .utf8),
+              let event = try? decoder.decode(GitHubCopilotJSONLine.self, from: data)
+        else {
+            return .none
+        }
+
+        switch event.type {
+        case "assistant.message_delta":
+            if let delta = event.data?.deltaContent {
+                didYieldText = true
+                return .delta(delta)
+            }
+        case "assistant.message":
+            if fallbackMessage == nil,
+               let content = event.data?.content,
+               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                fallbackMessage = content
+            }
+        case "session.error":
+            if stdoutErrorMessage == nil {
+                for candidate in [event.data?.error, event.data?.message] {
+                    guard let candidate else { continue }
+                    let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { continue }
+                    stdoutErrorMessage = trimmed
+                    break
+                }
+            }
+        case "result":
+            if usage == nil,
+               let rawUsage = event.usage,
+               let premiumRequests = rawUsage.premiumRequests {
+                usage = GitHubCopilotUsage(
+                    premiumRequests: premiumRequests,
+                    sessionDurationMs: rawUsage.sessionDurationMs ?? 0,
+                    apiDurationMs: rawUsage.totalApiDurationMs ?? 0
+                )
+            }
+        default:
+            break
+        }
+
+        return .none
+    }
+
+    func resolveError(stderr: String) -> GitHubCopilotError {
+        if let stdoutErrorMessage {
+            return classifyGitHubCopilotError(message: stdoutErrorMessage)
+        }
+        let stderrText = CLIErrorMatching.cleanedStderr(stderr)
+        if !stderrText.isEmpty {
+            return classifyGitHubCopilotError(message: stderrText)
+        }
+        return .cliError(message: String(localized: "service.github_copilot.cli_error.unknown"))
+    }
+}
+
+// MARK: - GitHubCopilotJSONLine
+
+private struct GitHubCopilotJSONLine: Decodable {
+    let type: String
+    let data: GitHubCopilotEventData?
+    let exitCode: Int?
+    let usage: GitHubCopilotRawUsage?
+}
+
+// MARK: - GitHubCopilotEventData
+
+private struct GitHubCopilotEventData: Decodable {
+    let deltaContent: String?
+    let content: String?
+    let message: String?
+    let error: String?
+}
+
+// MARK: - GitHubCopilotRawUsage
+
+private struct GitHubCopilotRawUsage: Decodable {
+    let premiumRequests: Double?
+    let totalApiDurationMs: Int?
+    let sessionDurationMs: Int?
 }

@@ -243,10 +243,12 @@ public final class DetectManager: NSObject {
         var streamedText = ""
         var lastProgressTime = Date.distantPast
         let requestLanguage = requestModel.queryFromLanguage
+        let requestConfig = (service as? StreamService)?.ocrTranslationConfiguration
         let requestID = UUID()
         latestOCRRequestID = requestID
         ocrTask = performOCR(using: service, onDelta: { [weak self] delta in
             guard let self, latestOCRRequestID == requestID,
+                  (service as? StreamService)?.ocrTranslationConfiguration == requestConfig,
                   queryModel === requestModel, requestModel.ocrImage === requestImage,
                   requestModel.actionType == requestAction,
                   requestModel.inputText == requestInput,
@@ -272,8 +274,10 @@ public final class DetectManager: NSObject {
                   requestModel.ocrImage === requestImage, requestModel.actionType == requestAction,
                   requestModel.inputText == requestInput else { return }
 
-            // Another window can change the shared language without starting a new request here.
-            guard requestModel.queryFromLanguage == requestLanguage else {
+            // Another window or settings edit can change language or model without starting a new request here.
+            guard requestModel.queryFromLanguage == requestLanguage,
+                  (service as? StreamService)?.ocrTranslationConfiguration == requestConfig
+            else {
                 completion(requestModel, CocoaError(.userCancelled))
                 return
             }

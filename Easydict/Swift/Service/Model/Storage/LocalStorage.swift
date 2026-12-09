@@ -20,12 +20,6 @@ final class LocalStorage: NSObject {
         self.userDefaults = userDefaults
         self.queryUsageStore = QueryUsageStore(userDefaults: userDefaults)
         super.init()
-        if let domain = Bundle.main.bundleIdentifier {
-            let snapshot = userDefaults.persistentDomain(forName: domain) ?? [:]
-            for key in CodexConfigMigration.minimalEffortKeys(in: snapshot) {
-                userDefaults.set(CodexReasoningEffort.low.rawValue, forKey: key)
-            }
-        }
         setup()
     }
 
@@ -448,7 +442,7 @@ final class LocalStorage: NSObject {
         }
 
         // Newly added non-CLI services are enabled by default and ready to query;
-        // CLI services remain disabled until the user accepts their risk notice.
+        // CLI services start disabled until configured and enabled by the user.
         let serviceInfo = QueryServiceConfiguration(
             uuid: metadata.uuid,
             type: metadata.serviceType,

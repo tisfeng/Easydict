@@ -1,19 +1,142 @@
 //
-//  CodexMCPIsolation.swift
+//  CodexCLI.swift
 //  Easydict
-//
-//  Created by tisfeng on 2026/11/20.
 //
 
 import Foundation
 
-/// The shared OCR/translation contract: no enabled MCP servers and a verified
-/// read-only ephemeral thread before submitting any source text or image.
+// MARK: - CodexCLIInstallation
+
+/// Resolves the executable, environment, and App Server launch flags for local Codex CLI.
+enum CodexCLIInstallation {
+    // MARK: Internal
+
+    static let disabledToolFeatures = [
+        "shell_tool",
+        "shell_snapshot",
+        "browser_use",
+        "browser_use_external",
+        "in_app_browser",
+        "computer_use",
+        "image_generation",
+        "apps",
+        "plugins",
+        "hooks",
+        "multi_agent",
+        "skill_mcp_dependency_install",
+        "tool_call_mcp_elicitation",
+        "tool_suggest",
+        "workspace_dependencies",
+    ]
+
+    static func buildProcessEnvironment(
+        inheritedEnvironment: [String: String] = ProcessInfo.processInfo.environment,
+        loginShellEnvironment: [String: String]? = CodexCLIInstallation.loginShellEnvironment()
+    )
+        -> [String: String] {
+        shellEnvironment.merge(inherited: inheritedEnvironment, loginShell: loginShellEnvironment)
+    }
+
+    static func loginShellEnvironment() -> [String: String]? {
+        shellEnvironment.load()
+    }
+
+    static func extractLoginShellEnvironment(from output: String) -> [String: String]? {
+        shellEnvironment.extract(from: output)
+    }
+
+    static func loginShellEnvironmentCommand(shellPath: String) -> String {
+        shellEnvironment.command(shellPath: shellPath)
+    }
+
+    static func detectCodexBinary() throws -> String {
+        guard let path = locator.detectPath() else {
+            throw CodexError.notInstalled
+        }
+        return path
+    }
+
+    static func detectBinaryPath() -> String? {
+        locator.detectPath()
+    }
+
+    /// Reads configured MCP server names from `config.toml` so cold starts disable them up front.
+    static func configuredMCPServerNames(
+        environment: [String: String] = buildProcessEnvironment(),
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    )
+        -> [String] {
+        let codexHomeURL: URL
+        if let codexHomePath = environment["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !codexHomePath.isEmpty {
+            codexHomeURL = URL(fileURLWithPath: codexHomePath, isDirectory: true)
+        } else {
+            codexHomeURL = homeDirectory.appendingPathComponent(".codex", isDirectory: true)
+        }
+        let configURL = codexHomeURL.appendingPathComponent("config.toml", isDirectory: false)
+        guard let contents = try? String(contentsOf: configURL, encoding: .utf8) else { return [] }
+        return CodexMCPIsolation().configuredServerNames(in: contents)
+    }
+
+    /// Configures `codex app-server` with strict tool, memory, web-search, and MCP isolation.
+    static func configureAppServer(_ process: Process, disablingMCPServers serverNames: [String] = []) throws {
+        let executable = try detectCodexBinary()
+        var environment = buildProcessEnvironment()
+        environment["RUST_LOG"] = "off"
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.environment = environment
+        process.currentDirectoryURL = FileManager.default.temporaryDirectory
+        process.arguments = [
+            "app-server", "--listen", "stdio://",
+            "-c", #"history.persistence="none""#,
+            "-c", #"model_reasoning_effort="low""#,
+            "-c", #"web_search="disabled""#,
+            "-c", "project_doc_max_bytes=0",
+            "-c", "analytics.enabled=false",
+            "-c", "feedback.enabled=false",
+            "-c", "skills.bundled.enabled=false",
+            "-c", "skills.include_instructions=false",
+            "-c", "check_for_update_on_startup=false",
+            "-c", "features.memories=false",
+            "-c", "features.goals=false",
+            "-c", "features.skill_search=false",
+            "-c", "features.remote_plugin=false",
+        ] + (try CodexMCPIsolation().disablingArguments(for: serverNames))
+            + disabledToolFeatures.flatMap { ["--disable", $0] }
+    }
+
+    // MARK: Private
+
+    private static let loginShellEnvironmentKeys = [
+        "PATH", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN",
+        "CODEX_HOME", "CODEX_CA_CERTIFICATE", "SSL_CERT_FILE",
+        "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
+        "https_proxy", "http_proxy", "all_proxy", "no_proxy",
+    ]
+
+    private static let locator = CLIExecutableLocator(
+        binaryName: "codex",
+        fallbackPaths: [
+            "\(NSHomeDirectory())/.local/bin/codex",
+            "\(NSHomeDirectory())/.codex/bin/codex",
+            "/usr/local/bin/codex",
+            "/opt/homebrew/bin/codex",
+        ]
+    )
+
+    private static let shellEnvironment = CLIShellEnvironment(
+        allowedKeys: loginShellEnvironmentKeys,
+        beginSentinel: "__EZ_CODEX_ENV_BEGIN__",
+        endSentinel: "__EZ_CODEX_ENV_END__"
+    )
+}
+
+// MARK: - CodexMCPIsolation
+
+/// Enforces zero enabled MCP servers and a read-only ephemeral thread before sending user content.
 struct CodexMCPIsolation {
     // MARK: Internal
 
-    /// Reads the effective configuration, treating omitted `enabled` as true.
-    /// A missing or malformed server table cannot establish isolation.
     func enabledServers(in response: [String: Any]) -> [String]? {
         guard let configuration = response["config"] as? [String: Any],
               let servers = configuration["mcp_servers"] as? [String: Any] else { return nil }
@@ -29,8 +152,6 @@ struct CodexMCPIsolation {
         return enabled.sorted()
     }
 
-    /// Empty TOML tables merge rather than clear inherited servers. Override
-    /// each enabled value, quoting literal table keys instead of dotted paths.
     func disablingArguments(for serverNames: [String]) throws -> [String] {
         guard !serverNames.isEmpty else { return [] }
         let encoder = JSONEncoder()
@@ -54,8 +175,6 @@ struct CodexMCPIsolation {
         return sandbox["networkAccess"] as? Bool == false
     }
 
-    /// Extracts configured MCP server names from `config.toml` table headers
-    /// such as `[mcp_servers.name]` or `[mcp_servers."name".env]`.
     func configuredServerNames(in configTOML: String) -> [String] {
         var names = Set<String>()
         for rawLine in configTOML.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {

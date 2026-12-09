@@ -138,7 +138,9 @@ struct EasydictApp: App {
 
     @MainActor
     private static func performPostLaunchTasks() {
-        GitHubCopilotModelStore.shared.startAutomaticRefresh()
+        ClaudeCodeService.catalogStore.startAutomaticRefresh()
+        GitHubCopilotService.catalogStore.startAutomaticRefresh()
+        CodexService.catalogStore.startAutomaticRefresh()
         Task.detached(priority: .utility) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
             try? await Task.sleep(for: .seconds(20))
@@ -149,7 +151,11 @@ struct EasydictApp: App {
     /// Persist queued writes synchronously; an asynchronous task may not run before exit.
     @MainActor
     private static func performTerminationTasks() {
-        GitHubCopilotModelStore.shared.stopAutomaticRefresh()
+        ClaudeCodeService.catalogStore.stopAutomaticRefresh()
+        GitHubCopilotService.catalogStore.stopAutomaticRefresh()
+        CodexService.catalogStore.stopAutomaticRefresh()
+        CodexAppServer.shared.shutdownSync()
+        GitHubCopilotACPClient.shared.shutdownSync()
         VocabularyNotebookService.shared.flush()
     }
 }

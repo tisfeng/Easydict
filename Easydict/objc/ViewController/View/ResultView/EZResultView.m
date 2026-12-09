@@ -40,8 +40,8 @@
 
 - (void)setup {
     [NSNotificationCenter.defaultCenter addObserver:self
-                                          selector:@selector(copilotModelsDidChange:)
-                                              name:NSNotification.githubCopilotModelsDidChange
+                                          selector:@selector(cliModelsDidChange:)
+                                              name:NSNotification.cliModelsDidChange
                                             object:nil];
     self.wantsLayer = YES;
     self.layer.cornerRadius = EZCornerRadius_8;
@@ -504,10 +504,15 @@
     [self setNeedsUpdateConstraints:YES];
 }
 
-- (void)copilotModelsDidChange:(NSNotification *)notification {
-    if ([self.service isKindOfClass:EZGitHubCopilotService.class]) {
-        [self updateServiceModelButton];
+- (void)cliModelsDidChange:(NSNotification *)notification {
+    if (![self.service isKindOfClass:EZCLIService.class]) {
+        return;
     }
+    NSString *providerID = notification.userInfo[UserInfoKey.serviceType];
+    if ([providerID isKindOfClass:NSString.class] && ![providerID isEqualToString:self.service.serviceType]) {
+        return;
+    }
+    [self updateServiceModelButton];
 }
 
 #pragma mark - Animation

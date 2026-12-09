@@ -111,34 +111,6 @@ struct CodexStreamInvalidationTests {
         #expect(service.resultGeneration > generation && result.translatedText == "existing")
         #expect(result.isStreamFinished && !result.isLoading && result.error == nil)
     }
-
-    @Test("retired managed mode rejects translation and recovers when cleared")
-    func retiredManagedModeRejectsAndRecoversOnMigration() async throws {
-        let service = CodexService()
-        let uuid = UUID().uuidString
-        service.uuid = uuid
-        let modeKeyName = CodexConfigMigration.accessModeKeyName(uuid: uuid)
-        let modelKey = CodexServiceConfig.modelKey(uuid: uuid)
-        UserDefaults.standard.set("managed", forKey: modeKeyName)
-        Defaults[modelKey] = "local-model"
-        defer {
-            service.cancelStream()
-            UserDefaults.standard.removeObject(forKey: modeKeyName)
-            Defaults.reset(modelKey)
-        }
-
-        service.resetServiceResult()
-        let generation = service.resultGeneration
-        let error = await #expect(throws: QueryError.self) {
-            for try await _ in service.contentStreamTranslate("Hello", from: .english, to: .simplifiedChinese) {}
-        }
-        #expect(error?.message == CodexServiceError.managedModeRetired.localizedDescription && service
-            .resultGeneration == generation)
-
-        CodexServiceConfig.clearRetiredManagedMode(uuid: uuid)
-        CodexRequestCoordinator.shared.invalidate(uuid: uuid)
-        try await waitUntil { service.resultGeneration > generation }
-    }
 }
 
 // MARK: - ControlledStreamService

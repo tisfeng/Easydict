@@ -28,8 +28,8 @@ struct GitHubCopilotServiceTests {
     @Test("translation and catalog isolation follow the installed CLI options")
     func sessionArguments() {
         let common = ["--no-auto-update", "--no-custom-instructions", "--disable-builtin-mcps"]
-        let legacy = GitHubCopilotEnvironment.capabilities(help: "  --no-remote\n  --no-remote-export")
-        let current = GitHubCopilotEnvironment.capabilities(help: "  --sync-session[=<on|off>]\n  --acp")
+        let legacy = GitHubCopilotRunner.capabilities(help: "  --no-remote\n  --no-remote-export")
+        let current = GitHubCopilotRunner.capabilities(help: "  --sync-session[=<on|off>]\n  --acp")
         #expect(legacy.isolationArguments == common + ["--no-remote", "--no-remote-export"] && !legacy.supportsACP)
         #expect(current.isolationArguments == common + ["--sync-session=off"] && current.supportsACP)
         for isolation in [legacy.isolationArguments, current.isolationArguments] {
@@ -58,38 +58,39 @@ struct GitHubCopilotServiceTests {
 
     @Test("ACP parser filters startup info chunks, extracts real deltas, and flags tool calls")
     func acpParserContracts() {
-        func parse(_ json: String) -> GitHubCopilotACPParser.Message? {
-            GitHubCopilotACPParser.parseMessage(Data(json.utf8))
-        }
+        let startupUpdate = GitHubCopilotACPParser.parseNotification(
+            method: "session/update",
+            params: [
+                "sessionId": "s1",
+                "update": [
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": ["type": "text", "text": "Info: Disabled tools"],
+                ],
+            ]
+        )
+        #expect(startupUpdate == .ignored)
 
-        let startupNotice = #"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","#
-            + #""update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Info: Disabled tools"}}}}"#
-        if case .ignored = parse(startupNotice) {} else {
-            Issue.record("Expected startup notice without messageId to be ignored")
-        }
+        let realChunk = GitHubCopilotACPParser.parseNotification(
+            method: "session/update",
+            params: [
+                "sessionId": "s1",
+                "update": [
+                    "sessionUpdate": "agent_message_chunk",
+                    "messageId": "m1",
+                    "content": ["type": "text", "text": "你好"],
+                ],
+            ]
+        )
+        #expect(realChunk == .textDelta(sessionID: "s1", delta: "你好"))
 
-        let realChunk = #"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","#
-            + #""update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"你好"}}}}"#
-        if case let .sessionTextDelta(sid, delta) = parse(realChunk) {
-            #expect(sid == "s1" && delta == "你好")
-        } else {
-            Issue.record("Expected real text delta with messageId")
-        }
-
-        let toolCall = #"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","#
-            + #""update":{"sessionUpdate":"tool_call","toolCallId":"t1"}}}"#
-        if case let .sessionUnexpectedToolUse(sid) = parse(toolCall) {
-            #expect(sid == "s1")
-        } else {
-            Issue.record("Expected tool_call to flag unexpectedToolUse")
-        }
-
-        let permReq = #"{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s1"}}"#
-        if case let .serverRequest(_, method, sid) = parse(permReq) {
-            #expect(method == "session/request_permission" && sid == "s1")
-        } else {
-            Issue.record("Expected serverRequest for permission prompt")
-        }
+        let toolCall = GitHubCopilotACPParser.parseNotification(
+            method: "session/update",
+            params: [
+                "sessionId": "s1",
+                "update": ["sessionUpdate": "tool_call", "toolCallId": "t1"],
+            ]
+        )
+        #expect(toolCall == .unexpectedToolUse(sessionID: "s1"))
 
         #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "cancelled", didYieldText: true)
             is CancellationError)
@@ -139,8 +140,8 @@ struct GitHubCopilotServiceTests {
 
     @Test("local Copilot CLI returns available models through the catalog", .tags(.requiresLocalEnvironment))
     func validatesLocalCopilotCatalog() async throws {
-        let snapshot = try await GitHubCopilotModelCatalog.load()
-        #expect(snapshot.models.contains { !$0.id.isEmpty && $0.isAvailable })
+        let snapshot = try await GitHubCopilotCatalogClient.fetchModelCatalog()
+        #expect(snapshot.models.contains { !$0.id.isEmpty })
     }
 
     @Test("local Copilot CLI translates through the real service path", .tags(.requiresLocalEnvironment))

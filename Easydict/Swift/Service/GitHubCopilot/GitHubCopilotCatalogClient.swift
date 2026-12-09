@@ -2,16 +2,46 @@
 //  GitHubCopilotCatalogClient.swift
 //  Easydict
 //
-//  Created by tisfeng on 2026/09/27.
-//
 
 import Darwin
 import Foundation
 
-/// A bounded, cancellable, single-use JSON-RPC client for model metadata.
-/// Blocking pipe I/O runs on a dispatch worker, never the UI or a cooperative executor.
+// MARK: - GitHubCopilotCatalogClient
+
+/// Bounded single-use `Content-Length` JSON-RPC client for `copilot --server --stdio` `models.list`.
 final class GitHubCopilotCatalogClient: @unchecked Sendable {
     // MARK: Internal
+
+    /// Fetches available GitHub Copilot models and normalizes them into `CLIModelCatalogSnapshot`.
+    static func fetchModelCatalog() async throws -> CLIModelCatalogSnapshot {
+        let task = Task.detached(priority: .userInitiated) {
+            guard let binary = GitHubCopilotRunner.detectBinaryPath() else {
+                throw GitHubCopilotError.notInstalled
+            }
+            let environment = GitHubCopilotRunner.resolveEnvironment()
+            let sandbox = try GitHubCopilotRunner.makeSandboxDirectory()
+            defer { GitHubCopilotRunner.removeSandbox(sandbox) }
+            try Task.checkCancellation()
+            try GitHubCopilotRunner.prepareAuthentication(in: sandbox.homeDirectory, environment: environment)
+
+            let client = GitHubCopilotCatalogClient()
+            let models = try await client.models(
+                binary: binary,
+                workingDirectory: sandbox.workingDirectory,
+                logDirectory: sandbox.logDirectory,
+                environment: GitHubCopilotRunner.buildProcessEnvironment(
+                    homeDirectoryPath: sandbox.homeDirectory.path,
+                    inheritedEnvironment: environment
+                )
+            )
+            return CLIModelCatalogSnapshot(models: models, fetchedAt: Date())
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
 
     func models(
         binary: String,
@@ -19,14 +49,16 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
         logDirectory: URL,
         environment: [String: String]
     ) async throws
-        -> [GitHubCopilotModel] {
+        -> [CLIModel] {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     do {
                         let result = try self.readModels(
-                            binary: binary, workingDirectory: workingDirectory,
-                            logDirectory: logDirectory, environment: environment
+                            binary: binary,
+                            workingDirectory: workingDirectory,
+                            logDirectory: logDirectory,
+                            environment: environment
                         )
                         continuation.resume(returning: result)
                     } catch {
@@ -41,11 +73,34 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
 
     // MARK: Private
 
+    private struct RawModel: Decodable {
+        struct Capabilities: Decodable {
+            struct Supports: Decodable {
+                let reasoningEffort: Bool?
+                let vision: Bool?
+            }
+
+            let supports: Supports?
+        }
+
+        struct Policy: Decodable {
+            let state: String
+        }
+
+        let id: String
+        let name: String
+        let capabilities: Capabilities?
+        let policy: Policy?
+        let supportedReasoningEfforts: [String]?
+
+        var isAvailable: Bool { policy?.state != "disabled" }
+    }
+
     private struct Reply: Decodable {
         struct Payload: Decodable {
             let ok: Bool?
             let protocolVersion: Int?
-            let models: [GitHubCopilotModel]?
+            let models: [RawModel]?
         }
 
         struct Failure: Decodable {
@@ -61,22 +116,47 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
     private var cancelled = false
     private let maximumMessageSize = 4 * 1024 * 1024
 
+    private static func convertModels(_ rawModels: [RawModel]) -> [CLIModel] {
+        var seen = Set<String>()
+        let available = rawModels.filter { !$0.id.isEmpty && $0.isAvailable && seen.insert($0.id).inserted }
+        let preferredDefault = available.first(where: { $0.id == "gpt-6-luna" })?.id
+            ?? available.first(where: { $0.id != "auto" })?.id
+            ?? available.first?.id
+
+        return available.map { raw in
+            let efforts: [String] = if raw.id != "auto", raw.capabilities?.supports?.reasoningEffort == true {
+                CLIReasoningEffort.normalizedEfforts(raw.supportedReasoningEfforts ?? [])
+            } else {
+                []
+            }
+            return CLIModel(
+                id: raw.id,
+                displayName: raw.name,
+                supportedReasoningEfforts: efforts,
+                isDefault: raw.id == preferredDefault,
+                supportsImages: raw.capabilities?.supports?.vision ?? false
+            )
+        }
+    }
+
     private func readModels(
         binary: String,
         workingDirectory: URL,
         logDirectory: URL,
         environment: [String: String]
     ) throws
-        -> [GitHubCopilotModel] {
+        -> [CLIModel] {
         let process = Process()
         let input = Pipe()
         let output = Pipe()
         let errors = Pipe()
         process.executableURL = URL(fileURLWithPath: binary)
-        let isolation = try GitHubCopilotEnvironment.isolationArguments(
-            binary: binary, workingDirectory: workingDirectory, environment: environment
+        let capabilities = try GitHubCopilotRunner.capabilities(
+            binary: binary,
+            workingDirectory: workingDirectory,
+            environment: environment
         )
-        process.arguments = ["--server", "--stdio", "--log-dir", logDirectory.path] + isolation
+        process.arguments = ["--server", "--stdio", "--log-dir", logDirectory.path] + capabilities.isolationArguments
         process.currentDirectoryURL = workingDirectory
         process.environment = environment
         process.standardInput = input
@@ -105,7 +185,7 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
             pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0),
             pollfd(fd: errors.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0),
         ]
-        var bytes = [UInt8](repeating: 0, count: 65536)
+        var bytes = [UInt8](repeating: 0, count: 65_536)
         var connected = false
         while ProcessInfo.processInfo.systemUptime < deadline {
             try checkCancellation()
@@ -123,7 +203,7 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
                 }
                 if index == 1 {
                     stderr.append(contentsOf: bytes.prefix(count))
-                    stderr = Data(stderr.suffix(65536))
+                    stderr = Data(stderr.suffix(65_536))
                     continue
                 }
                 buffer.append(contentsOf: bytes.prefix(count))
@@ -135,18 +215,14 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
                         throw parseGitHubCopilotError(fromStdout: "", stderr: error.message)
                     }
                     if reply.id == 1, !connected {
-                        // Protocols 3 and 4 use the same connect and models.list payloads.
                         guard reply.result?.ok == true, let version = reply.result?.protocolVersion,
                               (3 ... 4).contains(version) else {
                             throw GitHubCopilotError.catalogUnavailable
                         }
                         connected = true
                         try send(id: 2, method: "models.list", to: input.fileHandleForWriting)
-                    } else if reply.id == 2, connected, let models = reply.result?.models {
-                        var seen = Set<String>()
-                        let uniqueModels = models.filter { !$0.id.isEmpty && seen.insert($0.id).inserted }
-                        guard !uniqueModels.isEmpty else { throw GitHubCopilotError.catalogUnavailable }
-                        return uniqueModels
+                    } else if reply.id == 2, connected, let rawModels = reply.result?.models {
+                        return Self.convertModels(rawModels)
                     }
                 }
             }
@@ -170,7 +246,6 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
         try handle.write(contentsOf: frame)
     }
 
-    /// Handles both fragmented headers/bodies and multiple frames in one read.
     private func nextMessage(in buffer: inout Data) throws -> Data? {
         guard let separator = buffer.range(of: Data("\r\n\r\n".utf8)) else { return nil }
         guard let header = String(data: buffer[..<separator.lowerBound], encoding: .utf8) else {

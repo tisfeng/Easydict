@@ -2,21 +2,12 @@
 //  ClaudeCodeRunner.swift
 //  Easydict
 //
-//  Created by Karl on 2026/04/07.
-//  Copyright © 2026 izual. All rights reserved.
-//
 
 import Foundation
 
 // MARK: - ClaudeCodeRunner
 
-/// Wraps a `claude -p --print` subprocess and delivers streaming text deltas.
-///
-/// Uses `--print --verbose --output-format stream-json --include-partial-messages` so the CLI emits
-/// one JSON event per line. The runner extracts `content_block_delta` text deltas and forwards them
-/// to callers, giving token-by-token granularity identical to the Anthropic API SSE stream.
-///
-/// Each instance represents exactly one subprocess invocation. Create a new instance per translation request.
+/// Wraps `claude -p --print` for streaming translation and `initialize` probing for model discovery.
 final class ClaudeCodeRunner: @unchecked Sendable {
     // MARK: Lifecycle
 
@@ -24,9 +15,6 @@ final class ClaudeCodeRunner: @unchecked Sendable {
 
     // MARK: Internal
 
-    /// Model passed via `--model` when the caller does not override it.
-    /// `sonnet` keeps translation on a fast, capable model instead of whatever
-    /// the CLI default happens to be.
     static let defaultModel = "sonnet"
 
     static let debugChannel = CLIDebugChannel(
@@ -37,22 +25,13 @@ final class ClaudeCodeRunner: @unchecked Sendable {
         showInFinderTitle: { String(localized: "service.claude_code.debug_log.show_in_finder") }
     )
 
-    /// Token usage populated when the subprocess terminates normally.
-    /// `nil` if the process has not yet finished or the `result` event was absent.
     private(set) var tokenUsage: CLITokenUsage?
 
-    /// Returns the detected `claude` binary path, or `nil` if not found.
     static func detectBinaryPath() -> String? {
         locator.detectPath()
     }
 
-    /// Builds the argument list for a `claude -p --print` invocation.
-    ///
-    /// The current Claude Code CLI requires `--verbose` when `--print` is combined
-    /// with `--output-format stream-json`. `model` defaults to `defaultModel` so
-    /// translation uses a fast, capable model instead of whatever the CLI default
-    /// happens to be; pass an empty string to fall back to the CLI default.
-    /// `effort` maps to `--effort`; `nil` or empty keeps the CLI default.
+    /// Builds arguments for an isolated one-shot `claude` translation run.
     static func buildArguments(
         prompt: String,
         systemPrompt: String?,
@@ -67,15 +46,15 @@ final class ClaudeCodeRunner: @unchecked Sendable {
             "--output-format", "stream-json",
             "--include-partial-messages",
             "--no-session-persistence",
-            "--tools", "", // disable all built-in tools
-            "--strict-mcp-config", // ignore user MCP config; no --mcp-config = no servers
-            "--setting-sources", "", // skip all settings files to prevent plugin hooks
+            "--tools", "",
+            "--strict-mcp-config",
+            "--setting-sources", "",
         ]
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedModel.isEmpty {
             arguments += ["--model", trimmedModel]
         }
-        if let effort, !effort.isEmpty {
+        if let effort = effort?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty {
             arguments += ["--effort", effort]
         }
         if let systemPrompt, !systemPrompt.isEmpty {
@@ -84,10 +63,7 @@ final class ClaudeCodeRunner: @unchecked Sendable {
         return arguments
     }
 
-    /// Loads string env vars from the user's Claude settings file.
-    ///
-    /// Returns an empty dictionary if the file is missing, unreadable, malformed,
-    /// has no `env` object, or the `env` object contains non-string values.
+    /// Loads allowlisted `env` variables from `~/.claude/settings.json` for auth/proxy passthrough.
     static func loadClaudeSettingsEnvironment(settingsURL: URL? = nil) -> [String: String] {
         let resolvedSettingsURL = settingsURL
             ?? URL(fileURLWithPath: NSHomeDirectory())
@@ -95,23 +71,15 @@ final class ClaudeCodeRunner: @unchecked Sendable {
             .appendingPathComponent("settings.json")
 
         guard let settingsData = try? Data(contentsOf: resolvedSettingsURL),
-              let settings = try? JSONDecoder().decode(
-                  ClaudeUserSettings.self,
-                  from: settingsData
-              ),
-              let environment = settings.env else {
+              let settings = try? JSONDecoder().decode(ClaudeUserSettings.self, from: settingsData),
+              let environment = settings.env
+        else {
             return [:]
         }
-
         return environment
     }
 
-    /// Builds the subprocess environment for the Claude CLI invocation.
-    ///
-    /// Claude settings sources remain disabled, but the user's configured
-    /// `env` block is injected explicitly so auth and proxy settings still
-    /// reach the subprocess. An explicit effort selection takes precedence
-    /// over inherited and settings-file values.
+    /// Builds the child environment, always overriding external `CLAUDE_CODE_EFFORT_LEVEL`.
     static func buildProcessEnvironment(
         settingsURL: URL? = nil,
         inheritedEnvironment: [String: String] = ProcessInfo.processInfo.environment,
@@ -119,17 +87,87 @@ final class ClaudeCodeRunner: @unchecked Sendable {
     )
         -> [String: String] {
         var processEnvironment = inheritedEnvironment
-        let settingsEnvironment = loadClaudeSettingsEnvironment(settingsURL: settingsURL)
-
-        for (key, value) in settingsEnvironment {
+        for (key, value) in loadClaudeSettingsEnvironment(settingsURL: settingsURL) {
             processEnvironment[key] = value
         }
 
-        if let effort, !effort.isEmpty {
+        // Easydict controls reasoning effort exclusively; never inherit shell/settings effort overrides.
+        processEnvironment.removeValue(forKey: "CLAUDE_CODE_EFFORT_LEVEL")
+        if let effort = effort?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty {
             processEnvironment["CLAUDE_CODE_EFFORT_LEVEL"] = effort
         }
-
         return processEnvironment
+    }
+
+    /// Parses `models` from a Claude CLI `control_response` (`initialize`) payload.
+    ///
+    /// Supports the Anthropic Agent SDK wire envelope (`response.response.models`) as well as
+    /// flat test payloads (`response.models` / `models`).
+    static func parseInitializeModels(from root: [String: Any]) -> [CLIModel] {
+        let outer = (root["response"] as? [String: Any]) ?? root
+        if outer["subtype"] as? String == "error" {
+            return []
+        }
+        let inner = (outer["response"] as? [String: Any]) ?? outer
+        guard let entries = inner["models"] as? [[String: Any]] else { return [] }
+
+        var seen = Set<String>()
+        var parsed: [CLIModel] = []
+        for entry in entries {
+            let rawID = (entry["value"] as? String ?? entry["id"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !rawID.isEmpty, seen.insert(rawID).inserted else { continue }
+
+            let supportsEffort = entry["supportsEffort"] as? Bool ?? true
+            let rawEfforts = entry["supportedEffortLevels"] as? [String] ?? []
+            let efforts: [String] = if supportsEffort {
+                rawEfforts.isEmpty
+                    ? CLIReasoningEffort.fallbackEfforts
+                    : CLIReasoningEffort.normalizedEfforts(rawEfforts)
+            } else {
+                []
+            }
+
+            parsed.append(CLIModel(
+                id: rawID,
+                displayName: entry["displayName"] as? String,
+                supportedReasoningEfforts: efforts,
+                isDefault: rawID == defaultModel,
+                supportsImages: true
+            ))
+        }
+
+        if !parsed.isEmpty, !parsed.contains(where: \.isDefault) {
+            let first = parsed[0]
+            parsed[0] = CLIModel(
+                id: first.id,
+                displayName: first.displayName,
+                supportedReasoningEfforts: first.supportedReasoningEfforts,
+                isDefault: true,
+                supportsImages: first.supportsImages
+            )
+        }
+        return parsed
+    }
+
+    /// Queries available models from `claude` via `stream-json` `initialize` handshake.
+    static func fetchModelCatalog() async throws -> CLIModelCatalogSnapshot {
+        guard let binaryPath = locator.detectPath() else {
+            throw ClaudeCodeError.notInstalled
+        }
+        let environment = buildProcessEnvironment()
+        let response = try await probeInitialize(binaryPath: binaryPath, environment: environment)
+        let outer = response["response"] as? [String: Any]
+        if outer?["subtype"] as? String == "error",
+           let errorMessage = outer?["error"] as? String,
+           !errorMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw ClaudeCodeError.cliError(message: errorMessage)
+        }
+        let models = parseInitializeModels(from: response)
+        guard !models.isEmpty else {
+            throw ClaudeCodeError.cliError(message: String(localized: "service.claude_code.cli_error.unknown"))
+        }
+        return CLIModelCatalogSnapshot(models: models, fetchedAt: Date())
     }
 
     /// Runs `claude -p --print` with isolated flags and forwards text delta chunks as they arrive.
@@ -166,7 +204,6 @@ final class ClaudeCodeRunner: @unchecked Sendable {
                 effort: effort
             ),
             environment: Self.buildProcessEnvironment(effort: effort),
-            // Use a neutral working directory so claude does not scan user folders.
             workingDirectoryURL: FileManager.default.temporaryDirectory
         )
 
@@ -193,22 +230,39 @@ final class ClaudeCodeRunner: @unchecked Sendable {
         return usage
     }
 
-    /// Terminates the subprocess if it is running.
     func cancel() {
         processRunner.cancel()
     }
 
     // MARK: Private
 
-    /// User-scoped Claude settings used only for explicit env injection.
     private struct ClaudeUserSettings: Decodable {
         let env: [String: String]?
     }
 
-    /// Mutable parsing state accessed only on `CLIProcessRunner`'s serial output queue.
     private final class LineState: @unchecked Sendable {
         let decoder = JSONDecoder()
         var stream = ClaudeCodeStreamState()
+    }
+
+    private final class ProbeBox: @unchecked Sendable {
+        // MARK: Internal
+
+        func finish(_ continuation: CheckedContinuation<[String: Any], Error>, result: Result<[String: Any], Error>) {
+            let shouldResume = lock.withLock { () -> Bool in
+                guard !finished else { return false }
+                finished = true
+                return true
+            }
+            if shouldResume {
+                continuation.resume(with: result)
+            }
+        }
+
+        // MARK: Private
+
+        private let lock = NSLock()
+        private var finished = false
     }
 
     private static let locator = CLIExecutableLocator(
@@ -222,4 +276,70 @@ final class ClaudeCodeRunner: @unchecked Sendable {
     )
 
     private let processRunner = CLIProcessRunner()
+
+    private static func probeInitialize(
+        binaryPath: String,
+        environment: [String: String]
+    ) async throws
+        -> [String: Any] {
+        let process = CLIJSONLProcess(queueLabel: "com.easydict.claude-probe-io")
+        defer { process.terminate() }
+
+        let requestID = "init-\(UUID().uuidString)"
+        let box = ProbeBox()
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let timeoutWork = DispatchWorkItem {
+                    process.terminate()
+                    box.finish(continuation, result: .failure(URLError(.timedOut)))
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: timeoutWork)
+
+                do {
+                    try process.start(
+                        configure: { child in
+                            child.executableURL = URL(fileURLWithPath: binaryPath)
+                            child.arguments = [
+                                "--input-format", "stream-json",
+                                "--output-format", "stream-json",
+                                "--verbose",
+                                "--no-session-persistence",
+                                "--tools", "",
+                                "--strict-mcp-config",
+                                "--setting-sources", "",
+                            ]
+                            child.environment = environment
+                            child.currentDirectoryURL = FileManager.default.temporaryDirectory
+                        },
+                        messageReceived: { data in
+                            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                                  json["type"] as? String == "control_response",
+                                  (json["request_id"] as? String) == requestID
+                                  || ((json["response"] as? [String: Any])?["request_id"] as? String) == requestID
+                            else { return }
+                            timeoutWork.cancel()
+                            box.finish(continuation, result: .success(json))
+                        },
+                        terminated: { stderrData in
+                            timeoutWork.cancel()
+                            let stderr = String(data: stderrData, encoding: .utf8) ?? ""
+                            let err = parseError(fromStdout: "", stderr: stderr)
+                            box.finish(continuation, result: .failure(err))
+                        }
+                    )
+                    try process.send([
+                        "type": "control_request",
+                        "request_id": requestID,
+                        "request": ["subtype": "initialize"],
+                    ])
+                } catch {
+                    timeoutWork.cancel()
+                    box.finish(continuation, result: .failure(error))
+                }
+            }
+        } onCancel: {
+            process.terminate()
+        }
+    }
 }

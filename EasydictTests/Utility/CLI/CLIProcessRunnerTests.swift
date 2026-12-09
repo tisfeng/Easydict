@@ -255,10 +255,68 @@ struct CLIProcessRunnerTests {
             chunks.append(chunk)
         }
         releaseFirst.set()
-        for try await _ in stream1 {}
+        await #expect(throws: CancellationError.self) {
+            for try await _ in stream1 {}
+        }
 
         #expect(chunks == ["ok"])
         #expect(recordedUsage.snapshot() == ["reset-1", "reset-2", "usage-2"])
+    }
+
+    @Test("CLIReasoningEffort strips minimal/default and resolves lowest supported tier")
+    func reasoningEffortResolution() {
+        #expect(CLIReasoningEffort.normalizedEfforts(["max", "minimal", "low", "default", "none"]) == [
+            "none", "low", "max",
+        ])
+        #expect(CLIReasoningEffort.resolvedEffort(saved: "minimal", supported: ["low", "medium", "high"]) == "low")
+        #expect(CLIReasoningEffort.resolvedEffort(saved: "", supported: ["none", "low", "medium"]) == "none")
+        #expect(CLIReasoningEffort.resolvedEffort(saved: "high", supported: ["low", "high"]) == "high")
+        #expect(CLIReasoningEffort.resolvedEffort(saved: "high", supported: []) == nil)
+    }
+
+    @Test("CLIJSONRPCConnection correlates requests, notifications, and remote errors")
+    func jsonRPCConnectionRoundTrip() async throws {
+        let connection = CLIJSONRPCConnection(queueLabel: "com.easydict.test-rpc", includeJSONRPCVersion: true)
+        let notes = LockedLines()
+        _ = try await connection.connect(
+            configure: { process in
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+                process.arguments = [
+                    "-u", "-c",
+                    """
+                    import json, sys
+                    for raw in sys.stdin:
+                        obj = json.loads(raw)
+                        method = obj.get("method")
+                        if method == "ping":
+                            sys.stdout.write(json.dumps({"jsonrpc":"2.0","method":"event","params":{"v":1}}) + "\\n")
+                            sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":obj["id"],"result":{"ok":True}}) + "\\n")
+                        elif method == "fail":
+                            sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":obj["id"],"error":{"message":"boom"}}) + "\\n")
+                        elif method == "empty":
+                            sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":obj["id"]}) + "\\n")
+                        sys.stdout.flush()
+                    """,
+                ]
+            },
+            onMessage: { _, message in
+                if case let .notification(method, params) = message {
+                    notes.append("\(method):\(params["v"] ?? "")")
+                }
+            },
+            onTerminated: { _, _ in }
+        )
+
+        let res = try await connection.sendRequest(method: "ping", params: [:])
+        #expect(res["ok"] as? Bool == true)
+        await #expect(throws: CLIJSONRPCError.remoteError("boom")) {
+            _ = try await connection.sendRequest(method: "fail", params: [:])
+        }
+        await #expect(throws: CLIJSONRPCError.invalidResponse) {
+            _ = try await connection.sendRequest(method: "empty", params: [:])
+        }
+        await connection.close()
+        #expect(notes.snapshot() == ["event:1"])
     }
 
     // MARK: Private

@@ -114,20 +114,48 @@ struct ClaudeCodeCLIRunnerTests {
         )
         let explicit = ClaudeCodeRunner.buildProcessEnvironment(
             settingsURL: valid,
-            inheritedEnvironment: ["PATH": "/usr/local/bin"],
+            inheritedEnvironment: ["PATH": "/usr/local/bin", "CLAUDE_CODE_EFFORT_LEVEL": "high"],
             effort: "low"
         )
         #expect(explicit["CLAUDE_CODE_EFFORT_LEVEL"] == "low" && explicit["ANTHROPIC_AUTH_TOKEN"] == "tok")
         #expect(explicit["PATH"] == "/usr/local/bin")
-        let fromSettings = ClaudeCodeRunner.buildProcessEnvironment(
+        let stripped = ClaudeCodeRunner.buildProcessEnvironment(
             settingsURL: valid,
             inheritedEnvironment: ["CLAUDE_CODE_EFFORT_LEVEL": "high"]
         )
-        #expect(fromSettings["CLAUDE_CODE_EFFORT_LEVEL"] == "max")
-        #expect(ClaudeCodeRunner.buildProcessEnvironment(
-            settingsURL: missing,
-            inheritedEnvironment: [:]
-        )["CLAUDE_CODE_EFFORT_LEVEL"] == nil)
+        #expect(stripped["CLAUDE_CODE_EFFORT_LEVEL"] == nil)
+        #expect(stripped["ANTHROPIC_AUTH_TOKEN"] == "tok")
+    }
+
+    @Test("parseInitializeModels parses nested control_response models and omits efforts when unsupported")
+    func parseInitializeModelsContracts() {
+        let payload: [String: Any] = [
+            "type": "control_response",
+            "response": [
+                "subtype": "success",
+                "request_id": "init-1",
+                "response": [
+                    "models": [
+                        [
+                            "value": "sonnet",
+                            "displayName": "Sonnet 4.6",
+                            "supportsEffort": true,
+                            "supportedEffortLevels": ["low", "medium", "high"],
+                        ],
+                        [
+                            "value": "claude-haiku-3",
+                            "displayName": "Haiku 3",
+                            "supportsEffort": false,
+                        ],
+                    ],
+                ],
+            ],
+        ]
+        let parsed = ClaudeCodeRunner.parseInitializeModels(from: payload)
+        #expect(parsed.count == 2)
+        #expect(parsed[0].id == "sonnet" && parsed[0].isDefault)
+        #expect(parsed[0].supportedReasoningEfforts == ["low", "medium", "high"])
+        #expect(parsed[1].id == "claude-haiku-3" && !parsed[1].supportsReasoning)
     }
 
     // MARK: Private

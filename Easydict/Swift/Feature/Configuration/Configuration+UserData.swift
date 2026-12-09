@@ -32,7 +32,10 @@ extension MyConfiguration {
     @MainActor
     func resetUserDefaultsData() {
         guard let bundleIdentifier = Bundle.main.bundleIdentifier else { return }
-        CodexRequestCoordinator.shared.reset()
+        Task {
+            await CodexAppServer.shared.invalidate()
+            await GitHubCopilotACPClient.shared.shutdown()
+        }
         UserDefaults.standard.removePersistentDomain(forName: bundleIdentifier)
     }
 

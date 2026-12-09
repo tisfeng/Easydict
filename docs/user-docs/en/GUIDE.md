@@ -145,10 +145,9 @@ Focused setup guides:
 ### Codex translation
 
 In Settings → Services, add Codex and confirm the status row shows the detected `codex` CLI path.
-Easydict uses the Codex CLI you installed and authenticated, along with its existing configuration
-and `~/.codex/config.toml` defaults (unless overridden in Settings). Users upgrading from the
-retired built-in ChatGPT sign-in mode will see a migration notice in Settings to switch explicitly
-to the local Codex CLI.
+Easydict uses the Codex CLI you installed and authenticated, with model and reasoning effort choices
+cached from the CLI and controlled by Easydict in Settings (defaulting to the lowest supported tier
+for the selected model).
 
 ### GitHub Copilot translate
 
