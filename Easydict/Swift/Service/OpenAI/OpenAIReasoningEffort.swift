@@ -26,6 +26,7 @@ enum OpenAIReasoningEffort: String, CaseIterable, Defaults.Serializable {
     case medium
     case high
     case xhigh
+    case max
 
     // MARK: Internal
 
@@ -44,7 +45,7 @@ enum OpenAIReasoningEffort: String, CaseIterable, Defaults.Serializable {
             .medium
         case .high:
             .high
-        case .xhigh:
+        case .max, .xhigh:
             // Not modeled by the SDK enum yet; encoded verbatim.
             .customValue(rawValue)
         }
@@ -70,6 +71,8 @@ extension OpenAIReasoningEffort: EnumLocalizedStringConvertible {
             "service.openai.reasoning_effort.high"
         case .xhigh:
             "service.openai.reasoning_effort.xhigh"
+        case .max:
+            "service.openai.reasoning_effort.max"
         }
     }
 }

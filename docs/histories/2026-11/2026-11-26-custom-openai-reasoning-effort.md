@@ -16,13 +16,13 @@ Custom OpenAI 设置页缺少思考强度（reasoning effort）选项。要求�
 
 ### 变更
 
-- 新增 `OpenAIReasoningEffort`（default/none/minimal/low/medium/high/xhigh），映射到 SDK 的
-  `ChatQuery.ReasoningEffort`；`default` 不发送字段，`xhigh` 通过 `.customValue` 发送。
+- 新增 `OpenAIReasoningEffort`（default/none/minimal/low/medium/high/xhigh/max），映射到 SDK 的
+  `ChatQuery.ReasoningEffort`；`default` 不发送字段，`xhigh` 与 `max` 通过 `.customValue` 发送。
 - `BaseOpenAIService` 新增 `supportsOpenAIReasoningEffort` 门控与按实例 uuid 隔离的
   `OpenAIReasoningEffort` 存储键，门控开启时覆盖 `reasoningEffort` 并把所选值并入
   `ocrTranslationConfiguration`；`CustomOpenAIService` 开启门控。
 - `StreamConfigurationView` 在“使用模型”下方显示下拉框，复用
-  `service.configuration.reasoning_effort.title`；`Localizable.xcstrings` 新增 7 个
+  `service.configuration.reasoning_effort.title`；`Localizable.xcstrings` 新增 8 个
   `service.openai.reasoning_effort.*` key（en/es/ja/sk/ur/zh-Hans/zh-Hant）。
 - 新增 `OpenAIReasoningEffortTests`，覆盖默认省略字段、各档位编码进流式请求体、多实例隔离及内置
   OpenAI 不发送。该测试为 `.unit` 请求体编码测试，不发起网络请求，`example.invalid` 仅作占位 URL，
@@ -30,13 +30,17 @@ Custom OpenAI 设置页缺少思考强度（reasoning effort）选项。要求�
 
 ### 设计意图
 
-共享 `ReasoningEffort`（off/high/max）为 DeepSeek 设计：`max` 不是 OpenAI 标准值，`off` 只省略字段，
+共享 `ReasoningEffort`（off/high/max）为 DeepSeek 设计：其档位不覆盖 OpenAI 的低档位，`off` 只省略字段，
 不能关闭思考，因此不直接为 Custom OpenAI 打开 `supportsReasoningEffort`。改用 OpenAI 标准档位
 和独立存储键，避免与 `.reasoningEffort` 槽位的类型冲突；默认不发送，保证已有用户与不支持该字段
 的网关行为不变。请求注入复用 `openAIChatQuery` 这一流式与非流式共同入口，不改传输层。
 与 PR #1364 的区别：本次只提供预设档位下拉框，不包含 extra body 与自由文本输入，也不重构请求编码。
 
 用户提到可用 Antigravity 辅助测试，据此视为获准新增一个聚焦的请求体编码测试。
+
+2026-12-09 跟进：PR #1422 协作者评论“gpt有max的吧”。OpenAI API 参考的 `reasoning_effort` 取值包含
+`max`，因此补充 `max` 档位；SDK 枚举未建模，与 `xhigh` 一样原样编码。文案复用 Codex 的
+“Maximum/最高”，与现有“Extra High/极高”区分。各模型实际接受的档位不同，不支持时由服务端报错。
 
 ### 验证
 
@@ -51,6 +55,9 @@ Custom OpenAI 设置页缺少思考强度（reasoning effort）选项。要求�
   reasoning tokens，`low` 及以上的输出与 `default/none/minimal` 不同。opencode 网关因缺少
   `x-opencode-session` 请求头返回 400，与本次改动无关（见 #1306/#1307），不计入验证。
 - 未验证：经应用界面发起的真实流式请求（请求体编码已由单元测试覆盖）。
+- 2026-12-09 补充 `max` 后：`xcodebuild build-for-testing`（同样覆盖 `CODE_SIGN_ENTITLEMENTS`）成功；
+  `-only-testing:EasydictTests/OpenAIReasoningEffortTests` 4 个测试通过，参数化用例增至 7 个并包含 `max`。
+  未重新做界面截图与真实端点验证；`max` 能否被接受取决于提供方与模型。
 
 ### 受影响文件
 
