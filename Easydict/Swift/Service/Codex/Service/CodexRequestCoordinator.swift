@@ -11,17 +11,11 @@ import Foundation
 
 // MARK: - CodexRequestCoordinator
 
-/// Coordinates only Codex requests across factory-created service instances.
+/// Coordinates Codex requests across factory-created service instances.
 /// Registrations outlive process exit until the owning stream releases them, so
 /// configuration changes also invalidate queued text and usage from finished work.
 final class CodexRequestCoordinator: @unchecked Sendable {
     // MARK: Internal
-
-    /// A tracked request may deliver a rejection without being allowed to execute.
-    enum Admission: Equatable {
-        case allowed
-        case blocked(CodexAccountOperation)
-    }
 
     static let shared = CodexRequestCoordinator()
 
@@ -31,52 +25,29 @@ final class CodexRequestCoordinator: @unchecked Sendable {
         observers[uuid] = []
         lock.unlock()
         var subscriptions = Set<AnyCancellable>()
-        Defaults.publisher(CodexAccessMode.key(uuid: uuid), options: [])
+        Defaults.publisher(CodexServiceConfig.modelKey(uuid: uuid), options: [])
             .sink { [weak self] _ in
                 self?.invalidate(uuid: uuid)
-                Task { @MainActor in
-                    CodexAccount.shared.configurationChanged(origin: uuid)
-                    CodexAccount.shared.cancelLogin(origin: uuid)
-                    if Defaults[CodexAccessMode.key(uuid: uuid)] == .localCLI {
-                        CodexComponentManager.shared.modeChanged(origin: uuid)
-                    }
-                }
-            }.store(in: &subscriptions)
-        for mode in CodexAccessMode.allCases {
-            Defaults.publisher(CodexServiceConfig.modelKey(uuid: uuid, mode: mode), options: [])
-                .sink { [weak self] _ in
-                    self?.invalidate(uuid: uuid, mode: mode)
-                    if mode == .managed {
-                        Task { @MainActor in CodexAccount.shared.configurationChanged(origin: uuid) }
-                    }
-                }
-                .store(in: &subscriptions)
-            Defaults.publisher(CodexServiceConfig.effortKey(uuid: uuid, mode: mode), options: [])
-                .sink { [weak self] _ in
-                    self?.invalidate(uuid: uuid, mode: mode)
-                    if mode == .managed {
-                        Task { @MainActor in CodexAccount.shared.configurationChanged(origin: uuid) }
-                    }
-                }
-                .store(in: &subscriptions)
-        }
+            }
+            .store(in: &subscriptions)
+        Defaults.publisher(CodexServiceConfig.effortKey(uuid: uuid), options: [])
+            .sink { [weak self] _ in
+                self?.invalidate(uuid: uuid)
+            }
+            .store(in: &subscriptions)
         lock.withLock { observers[uuid] = subscriptions }
     }
 
-    @discardableResult
     func register(
         token: UUID,
         configuration: CodexServiceConfig,
         cancel: @escaping () -> ()
-    ) throws
-        -> Admission {
+    ) throws {
         try lock.withLock {
             guard configuration == CodexServiceConfig(uuid: configuration.uuid) else {
                 throw CancellationError()
             }
             requests[token] = Registration(configuration: configuration, cancel: cancel)
-            if configuration.mode == .managed, let accountOperation { return .blocked(accountOperation) }
-            return .allowed
         }
     }
 
@@ -91,27 +62,15 @@ final class CodexRequestCoordinator: @unchecked Sendable {
         _ = lock.withLock { requests.removeValue(forKey: token) }
     }
 
-    func invalidate(uuid: String? = nil, mode: CodexAccessMode? = nil) {
-        let callbacks = lock.withLock { removeRequests(uuid: uuid, mode: mode) }
-        for callback in callbacks { callback() }
-    }
-
-    /// Change admission and invalidate older requests atomically; callbacks run unlocked.
-    func setAccountOperation(_ operation: CodexAccountOperation?) {
-        let callbacks = lock.withLock { () -> [() -> ()] in
-            accountOperation = operation
-            return operation == nil ? [] : removeRequests(mode: .managed)
-        }
+    func invalidate(uuid: String? = nil) {
+        let callbacks = lock.withLock { removeRequests(uuid: uuid) }
         for callback in callbacks { callback() }
     }
 
     @MainActor
     func reset() {
-        // The account owns admission and advances its operation generation before
-        // an older account task can finish and release the reset's gate.
-        CodexAccount.shared.reset()
-        invalidate(mode: .localCLI)
-        CodexComponentManager.shared.cancel()
+        invalidate()
+        Task { await CodexAppServer.shared.invalidate() }
     }
 
     // MARK: Private
@@ -124,14 +83,10 @@ final class CodexRequestCoordinator: @unchecked Sendable {
     private let lock = NSLock()
     private var requests: [UUID: Registration] = [:]
     private var observers: [String: Set<AnyCancellable>] = [:]
-    private var accountOperation: CodexAccountOperation?
 
     /// Called only under lock; executing callbacks here would reverse the service lock order.
-    private func removeRequests(uuid: String? = nil, mode: CodexAccessMode? = nil) -> [() -> ()] {
-        let matches = requests.filter {
-            (uuid == nil || $0.value.configuration.uuid == uuid)
-                && (mode == nil || $0.value.configuration.mode == mode)
-        }
+    private func removeRequests(uuid: String? = nil) -> [() -> ()] {
+        let matches = requests.filter { uuid == nil || $0.value.configuration.uuid == uuid }
         for token in matches.keys { requests.removeValue(forKey: token) }
         return matches.values.map(\.cancel)
     }

@@ -16,13 +16,12 @@ final class CodexAppServerRequest: @unchecked Sendable {
         prompt: String,
         model: String,
         effort: String?,
-        runtime: CodexRuntime?,
         imageURL: String? = nil,
         outputSchema: [String: Any]? = nil,
         deltaReceived: @escaping @Sendable (String) -> ()
     ) async throws
         -> CodexAppServer.Response {
-        let server = runtime == nil ? CodexAppServer.localCLI : CodexAppServer.managed
+        let server = CodexAppServer.shared
         let requestID = try lock.withLock { () -> UUID in
             if cancelled { throw CancellationError() }
             let requestID = UUID()
@@ -37,7 +36,6 @@ final class CodexAppServerRequest: @unchecked Sendable {
                         prompt: prompt,
                         model: model,
                         effort: effort,
-                        runtime: runtime,
                         imageURL: imageURL,
                         outputSchema: outputSchema,
                         isCancelled: { [weak self] in self?.isCancelled ?? true },
@@ -48,7 +46,7 @@ final class CodexAppServerRequest: @unchecked Sendable {
                 return result
             } catch {
                 clearAppServerRequest(requestID)
-                if runtime == nil, error as? CodexServiceError == .loginRequired {
+                if error as? CodexServiceError == .loginRequired {
                     throw CodexCLIError.notLoggedIn
                 }
                 throw error

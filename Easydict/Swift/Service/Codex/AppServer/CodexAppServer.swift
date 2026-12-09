@@ -19,51 +19,20 @@ actor CodexAppServer {
 
     // MARK: Internal
 
-    static let managed = CodexAppServer()
-    static let localCLI = CodexAppServer()
-
-    func runtime() async throws -> CodexRuntime {
-        if let runtime = session?.runtime { return runtime }
-        if let cachedRuntime { return cachedRuntime }
-        if let runtimeLoad { return try await runtimeLoad.task.value }
-
-        let identifier = UUID()
-        let task = Task.detached(priority: .userInitiated) {
-            try await CodexRuntime.installed()
-        }
-        runtimeLoad = (identifier, task)
-        do {
-            let runtime = try await task.value
-            if runtimeLoad?.identifier == identifier {
-                runtimeLoad = nil
-                cachedRuntime = runtime
-                scheduleIdleShutdown()
-            }
-            return runtime
-        } catch {
-            if runtimeLoad?.identifier == identifier { runtimeLoad = nil }
-            throw error
-        }
-    }
+    static let shared = CodexAppServer()
 
     func translate(_ translation: TranslationRequest) async throws
         -> Response {
         try Task.checkCancellation()
         guard !translation.isCancelled() else { throw CancellationError() }
-        let model: String
-        if translation.runtime != nil {
-            try CodexRuntime.validateSelection(model: translation.model, effort: translation.effort)
-            model = translation.model
-        } else {
-            try CodexReasoningEffort.validateLocalOverride(
-                translation.effort, supportedEfforts: CodexReasoningEffort.allCases
-            )
-            model = translation.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        try CodexReasoningEffort.validateLocalOverride(
+            translation.effort, supportedEfforts: CodexReasoningEffort.allCases
+        )
+        let model = translation.model.trimmingCharacters(in: .whitespacesAndNewlines)
 
         idleTask?.cancel()
         idleTask = nil
-        let session = try await ensureSession(runtime: translation.runtime)
+        let session = try await ensureSession()
         try Task.checkCancellation()
         guard !translation.isCancelled() else { throw CancellationError() }
 
@@ -88,7 +57,7 @@ actor CodexAppServer {
                     session: session,
                     method: "config/read",
                     params: [
-                        "cwd": (translation.runtime?.workingDirectory ?? FileManager.default.temporaryDirectory).path,
+                        "cwd": FileManager.default.temporaryDirectory.path,
                     ],
                     translationIdentifier: translation.identifier
                 )
@@ -109,7 +78,6 @@ actor CodexAppServer {
                 method: "thread/start",
                 params: threadParameters(
                     model: model,
-                    runtime: translation.runtime,
                     isOCR: translation.imageURL != nil
                 ),
                 translationIdentifier: translation.identifier
@@ -133,8 +101,7 @@ actor CodexAppServer {
             if let effort = Self.resolvedTurnEffort(
                 explicitEffort: translation.effort,
                 threadResponse: response.object,
-                configuredEffort: configuredEffort,
-                isLocalCLI: translation.runtime == nil
+                configuredEffort: configuredEffort
             ) {
                 turnParameters["effort"] = effort
             }
@@ -194,7 +161,7 @@ actor CodexAppServer {
         idleTask = nil
         defer { scheduleIdleShutdown() }
 
-        let session = try await ensureSession(runtime: nil)
+        let session = try await ensureSession()
         defer { session.needsIsolationRecheck = true }
         let response = try await request(
             session: session, method: "account/read", params: ["refreshToken": false]
@@ -208,11 +175,8 @@ actor CodexAppServer {
         }
     }
 
-    /// Stops the shared process before credentials or managed component identity changes.
+    /// Stops the shared process before configuration or credentials change.
     func invalidate() {
-        runtimeLoad?.task.cancel()
-        runtimeLoad = nil
-        cachedRuntime = nil
         stopSession(error: CancellationError())
     }
 
@@ -232,15 +196,13 @@ actor CodexAppServer {
     private final class Session {
         // MARK: Lifecycle
 
-        init(runtime: CodexRuntime?, process: CodexAppServerProcess) {
-            self.runtime = runtime
+        init(process: CodexAppServerProcess) {
             self.process = process
         }
 
         // MARK: Internal
 
         let identifier = UUID()
-        let runtime: CodexRuntime?
         let process: CodexAppServerProcess
         let messages = MessageChannel()
         var initialized = false
@@ -302,8 +264,6 @@ actor CodexAppServer {
     private static let idleTimeout: TimeInterval = 1800
 
     private var session: Session?
-    private var cachedRuntime: CodexRuntime?
-    private var runtimeLoad: (identifier: UUID, task: Task<CodexRuntime, Error>)?
     private var nextRequestID = 1
     private var pendingResponses: [Int: PendingResponse] = [:]
     private var translations: [UUID: TranslationState] = [:]
@@ -316,7 +276,7 @@ actor CodexAppServer {
         idleTask = nil
         defer { scheduleIdleShutdown() }
 
-        let session = try await ensureSession(runtime: nil)
+        let session = try await ensureSession()
         defer { session.needsIsolationRecheck = true }
         var models: [LocalModel] = []
         var identifiers = Set<String>()
@@ -349,29 +309,26 @@ actor CodexAppServer {
 
 extension CodexAppServer {
     private func ensureSession(
-        runtime: CodexRuntime?,
         disablingMCPServers serverNames: [String]? = nil,
         allowMCPRetry: Bool = true
     ) async throws
         -> Session {
-        if let session, runtimeMatches(runtime, session.runtime) {
+        if let session {
             if session.initialized { return session }
             try await withCheckedThrowingContinuation { continuation in
                 session.readiness.append(continuation)
             }
             // Isolation may have replaced the initial connection while waiting.
-            guard let readySession = self.session, readySession.initialized,
-                  runtimeMatches(runtime, readySession.runtime) else { throw CodexServiceError.invalidResponse }
+            guard let readySession = self.session, readySession.initialized else {
+                throw CodexServiceError.invalidResponse
+            }
             return readySession
         }
-        if session != nil { stopSession(error: CancellationError()) }
 
-        let effectiveServerNames = serverNames ??
-            (runtime == nil ? CodexCLIInstallation.configuredMCPServerNames() : [])
-        let process = CodexAppServerProcess(runtime: runtime, disablingMCPServers: effectiveServerNames)
-        let session = Session(runtime: runtime, process: process)
+        let effectiveServerNames = serverNames ?? CodexCLIInstallation.configuredMCPServerNames()
+        let process = CodexAppServerProcess(disablingMCPServers: effectiveServerNames)
+        let session = Session(process: process)
         self.session = session
-        cachedRuntime = runtime
         session.messageTask = Task { [weak self, weak session] in
             guard let session else { return }
             for await data in session.messages.stream {
@@ -409,7 +366,7 @@ extension CodexAppServer {
             let configuration = try await request(
                 session: session,
                 method: "config/read",
-                params: ["cwd": (runtime?.workingDirectory ?? FileManager.default.temporaryDirectory).path]
+                params: ["cwd": FileManager.default.temporaryDirectory.path]
             )
             guard let enabledServers = CodexMCPIsolation().enabledServers(in: configuration.object) else {
                 throw CodexServiceError.isolationFailed
@@ -417,7 +374,7 @@ extension CodexAppServer {
             guard self.session === session else { throw CancellationError() }
             session.configuredReasoningEffort = Self.configuredReasoningEffort(in: configuration.object)
             if !enabledServers.isEmpty {
-                guard runtime == nil, allowMCPRetry else { throw CodexServiceError.isolationFailed }
+                guard allowMCPRetry else { throw CodexServiceError.isolationFailed }
                 // Keep concurrent callers waiting until the replacement connection
                 // has passed the same checks. No thread exists on this connection.
                 let combinedServers = Array(Set(effectiveServerNames).union(enabledServers)).sorted()
@@ -426,7 +383,6 @@ extension CodexAppServer {
                 failSession(session, error: CodexServiceError.isolationFailed, terminate: true)
                 do {
                     let replacement = try await ensureSession(
-                        runtime: runtime,
                         disablingMCPServers: combinedServers,
                         allowMCPRetry: false
                     )
@@ -445,13 +401,12 @@ extension CodexAppServer {
         } catch {
             // Pre-seeded TOML hints can fail startup if config.toml changed or contains
             // an entry Codex rejects with invalid transport; fall back once to clean probing.
-            if runtime == nil, !effectiveServerNames.isEmpty, allowMCPRetry, self.session === session {
+            if !effectiveServerNames.isEmpty, allowMCPRetry, self.session === session {
                 let readiness = session.readiness
                 session.readiness.removeAll()
                 failSession(session, error: error, terminate: true)
                 do {
                     let replacement = try await ensureSession(
-                        runtime: runtime,
                         disablingMCPServers: [],
                         allowMCPRetry: true
                     )
@@ -748,8 +703,7 @@ extension CodexAppServer {
               let threadID = state.threadID
         else { return }
         state.threadReleased = true
-        let method = (session.runtime?.release ?? .modern) == .modern ? "thread/delete" : "thread/unsubscribe"
-        sendWithoutWaiting(session: session, method: method, params: ["threadId": threadID])
+        sendWithoutWaiting(session: session, method: "thread/unsubscribe", params: ["threadId": threadID])
     }
 
     private func remove(_ state: TranslationState) {
@@ -766,7 +720,6 @@ extension CodexAppServer {
     private func failSession(_ failedSession: Session, error: Error, terminate: Bool) {
         guard session === failedSession else { return }
         session = nil
-        cachedRuntime = nil
         idleTask?.cancel()
         idleTask = nil
 
@@ -795,7 +748,7 @@ extension CodexAppServer {
     }
 
     private func scheduleIdleShutdown() {
-        guard translations.isEmpty, session != nil || cachedRuntime != nil else { return }
+        guard translations.isEmpty, session != nil else { return }
         idleTask?.cancel()
         idleTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.idleTimeout))
@@ -806,20 +759,10 @@ extension CodexAppServer {
 
     private func stopIfIdle() {
         guard translations.isEmpty else { return }
-        cachedRuntime = nil
         stopSession(error: CancellationError())
     }
 
     private func elapsedMilliseconds(_ state: TranslationState) -> Int {
         Int((ProcessInfo.processInfo.systemUptime - state.started) * 1000)
-    }
-
-    private func runtimeMatches(_ lhs: CodexRuntime?, _ rhs: CodexRuntime?) -> Bool {
-        guard let lhs, let rhs else { return lhs == nil && rhs == nil }
-        return lhs.release == rhs.release
-            && lhs.executable == rhs.executable
-            && lhs.codexHome == rhs.codexHome
-            && lhs.workingDirectory == rhs.workingDirectory
-            && lhs.catalogURL == rhs.catalogURL
     }
 }

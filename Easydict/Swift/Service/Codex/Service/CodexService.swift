@@ -13,10 +13,10 @@ import Foundation
 
 // MARK: - CodexService
 
-/// A translation service using either the bundled ChatGPT runtime or the local CLI.
+/// A translation service using the user-installed Codex CLI via App Server.
 ///
-/// Both modes stream through their own App Server process with independent
-/// ephemeral threads, so there is no cross-query conversation state.
+/// Queries stream through an App Server process with independent ephemeral
+/// threads, so there is no cross-query conversation state.
 @objc(EZCodexCLIService)
 final class CodexService: StreamService {
     // MARK: Lifecycle
@@ -109,17 +109,17 @@ final class CodexService: StreamService {
         return AsyncThrowingStream { [weak self] continuation in
             guard let self else { continuation.finish(); return }
             do {
-                let admission = try CodexRequestCoordinator.shared
+                try CodexRequestCoordinator.shared
                     .register(token: token, configuration: configuration) { [weak self] in
                         self?.invalidateConfiguration(token: token, generation: generation)
                     }
-                if case let .blocked(reason) = admission {
-                    finish(continuation, error: CodexServiceError.operationInProgress(reason), token: token)
-                    return
-                }
             } catch {
                 invalidateConfiguration(token: token, generation: generation)
                 continuation.finish(throwing: error)
+                return
+            }
+            guard !CodexServiceConfig.hasRetiredManagedMode(uuid: uuid) else {
+                finish(continuation, error: CodexServiceError.managedModeRetired, token: token)
                 return
             }
             let request: CodexAppServerRequest
@@ -136,18 +136,10 @@ final class CodexService: StreamService {
             }
             let task = Task {
                 do {
-                    if configuration.mode == .managed {
-                        try CodexRuntime.validateSelection(
-                            model: configuration.model, effort: configuration.effort.cliValue
-                        )
-                    }
-                    let runtime = configuration.mode == .managed ? try await CodexAppServer.managed
-                        .runtime() : nil
                     let response = try await request.runUsingAppServer(
                         prompt: combinedPrompt,
                         model: configuration.model,
-                        effort: configuration.effort.cliValue,
-                        runtime: runtime
+                        effort: configuration.effort.cliValue
                     ) { chunk in
                         do {
                             try self.updateResultLock.withLock {
@@ -184,7 +176,6 @@ final class CodexService: StreamService {
             String(reflecting: type(of: self)),
             serviceTypeWithUniqueIdentifier(),
             uuid,
-            configuration.mode.rawValue,
             configuration.model,
             configuration.effort.rawValue,
             String(enableCustomPrompt), String(enableStreaming),
@@ -195,15 +186,7 @@ final class CodexService: StreamService {
 
     override var model: String {
         get { CodexServiceConfig(uuid: uuid).model }
-        set {
-            let mode = Defaults[accessModeKey]
-            if mode == .managed, !CodexRuntime.bundledModelNames.contains(newValue) { return }
-            Defaults[CodexServiceConfig.modelKey(uuid: uuid, mode: mode)] = newValue
-        }
-    }
-
-    override var validModels: [String] {
-        Defaults[accessModeKey] == .managed ? CodexRuntime.bundledModelNames : super.validModels
+        set { Defaults[modelKey] = newValue }
     }
 
     /// Stored reasoning-effort override. `.default` means "do not override
@@ -211,17 +194,7 @@ final class CodexService: StreamService {
     /// `modelKey` is inherited from `StreamService` and resolves to an empty
     /// default, which the runner treats as "use codex CLI default".
     var reasoningEffortKey: Defaults.Key<CodexReasoningEffort> {
-        CodexServiceConfig.effortKey(uuid: uuid, mode: .localCLI)
-    }
-
-    var accessModeKey: Defaults.Key<CodexAccessMode> { CodexAccessMode.key(uuid: uuid) }
-
-    var managedModelKey: Defaults.Key<String> {
-        CodexServiceConfig.modelKey(uuid: uuid, mode: .managed)
-    }
-
-    var managedReasoningEffortKey: Defaults.Key<CodexReasoningEffort> {
-        CodexServiceConfig.effortKey(uuid: uuid, mode: .managed)
+        CodexServiceConfig.effortKey(uuid: uuid)
     }
 
     override func recognizeImage(_ imageURL: String, prompt: String) async throws -> String {
@@ -248,31 +221,18 @@ final class CodexService: StreamService {
         return try await recognizeImage(imageURL, prompt: prompt, outputSchema: schema, onDelta: onDelta)
     }
 
-    /// Keeps fixed subscriptions: local model edits preserve automatic query behavior,
-    /// while mode/auth/managed model changes refresh UI without sending current text.
+    /// Keeps fixed subscriptions for name and local model updates.
     func setupCodexSubscribers() {
         CodexRequestCoordinator.shared.observe(uuid: uuid)
         Defaults.publisher(nameKey, options: [])
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.notifyServiceConfigurationChanged() }
             .store(in: &cancellables)
-        Defaults.publisher(accessModeKey, options: [])
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.notifyServiceConfigurationChanged() }
-            .store(in: &cancellables)
         Defaults.publisher(modelKey, options: [])
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                guard let self, Defaults[accessModeKey] == .localCLI else { return }
-                notifyServiceConfigurationChanged(autoQuery: true)
+                self?.notifyServiceConfigurationChanged(autoQuery: true)
             }.store(in: &cancellables)
-        Defaults.publisher(managedModelKey, options: [])
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self, Defaults[accessModeKey] == .managed else { return }
-                notifyServiceConfigurationChanged()
-            }
-            .store(in: &cancellables)
     }
 
     // MARK: Private
@@ -286,6 +246,9 @@ final class CodexService: StreamService {
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> String {
+        guard !CodexServiceConfig.hasRetiredManagedMode(uuid: uuid) else {
+            throw CodexServiceError.managedModeRetired
+        }
         updateResultLock.withLock { tokenUsage = nil }
         let configuration = CodexServiceConfig(uuid: uuid)
         let coordinator = CodexRequestCoordinator.shared
@@ -293,17 +256,12 @@ final class CodexService: StreamService {
         let token = UUID()
         coordinator.observe(uuid: uuid)
         defer { coordinator.remove(token) }
-        let admission = try coordinator.register(token: token, configuration: configuration) { runner.cancel() }
-        if case let .blocked(reason) = admission {
-            throw CodexServiceError.operationInProgress(reason)
-        }
-        let runtime = configuration.mode == .managed ? try await CodexAppServer.managed.runtime() : nil
+        try coordinator.register(token: token, configuration: configuration) { runner.cancel() }
         try Task.checkCancellation()
         let response = try await runner.runUsingAppServer(
             prompt: prompt,
             model: configuration.model,
             effort: configuration.effort.cliValue,
-            runtime: runtime,
             imageURL: imageURL,
             outputSchema: outputSchema,
             deltaReceived: { delta in

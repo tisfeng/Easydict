@@ -11,18 +11,16 @@ import Foundation
 
 // MARK: - CodexServiceConfig
 
-/// Captures mode and model settings without invoking StreamService's model getter.
-/// Fixed storage keys keep managed settings separate from the external CLI values.
+/// Captures local Codex CLI model and reasoning-effort settings for one service instance.
 struct CodexServiceConfig: Equatable {
     // MARK: Lifecycle
 
     init(uuid: String) {
         self.uuid = uuid
-        self.mode = Defaults[CodexAccessMode.key(uuid: uuid)]
-        self.model = Defaults[Self.modelKey(uuid: uuid, mode: mode)]
+        self.model = Defaults[Self.modelKey(uuid: uuid)]
         // Avoid writing UserDefaults while CodexRequestCoordinator holds its NSLock,
         // since Defaults observers call back into invalidate() on the same lock.
-        let effortKey = Self.effortKey(uuid: uuid, mode: mode, migrate: false)
+        let effortKey = Self.effortKey(uuid: uuid, migrate: false)
         if UserDefaults.standard.object(forKey: effortKey.name) as? String
             == CodexConfigMigration.retiredMinimalEffortRawValue {
             self.effort = .low
@@ -34,22 +32,24 @@ struct CodexServiceConfig: Equatable {
     // MARK: Internal
 
     let uuid: String
-    let mode: CodexAccessMode
     let model: String
     let effort: CodexReasoningEffort
 
+    static func hasRetiredManagedMode(uuid: String, in userDefaults: UserDefaults = .standard) -> Bool {
+        userDefaults.string(forKey: CodexConfigMigration.accessModeKeyName(uuid: uuid))
+            == CodexConfigMigration.retiredManagedModeRawValue
+    }
+
+    static func clearRetiredManagedMode(uuid: String, in userDefaults: UserDefaults = .standard) {
+        userDefaults.removeObject(forKey: CodexConfigMigration.accessModeKeyName(uuid: uuid))
+    }
+
     static func reasoningEfforts(
-        mode: CodexAccessMode, model: String,
+        model: String,
         localModels: [CodexAppServer.LocalModel] = []
     )
         -> [CodexReasoningEffort] {
-        switch mode {
-        case .localCLI:
-            [.default] + (localModel(model, in: localModels)?.efforts.filter { $0 != .default } ?? [])
-        case .managed:
-            [.default] + (CodexRuntime.bundledCatalog?.models.first { $0.slug == model }?
-                .supported_reasoning_levels.compactMap { CodexReasoningEffort(rawValue: $0.effort) } ?? [])
-        }
+        [.default] + (localModel(model, in: localModels)?.efforts.filter { $0 != .default } ?? [])
     }
 
     static func localModel(_ model: String, in models: [CodexAppServer.LocalModel])
@@ -68,23 +68,13 @@ struct CodexServiceConfig: Equatable {
         return .default
     }
 
-    static func modelKey(uuid: String, mode: CodexAccessMode) -> Defaults.Key<String> {
-        serivceConfigurationKey(
-            mode == .managed ? .codexManagedModel : .model,
-            serviceType: .codexCLI,
-            id: uuid,
-            defaultValue: mode == .managed ? CodexRuntime.defaultModel : ""
-        )
+    static func modelKey(uuid: String) -> Defaults.Key<String> {
+        serivceConfigurationKey(.model, serviceType: .codexCLI, id: uuid, defaultValue: "")
     }
 
-    static func effortKey(
-        uuid: String,
-        mode: CodexAccessMode,
-        migrate: Bool = true
-    )
-        -> Defaults.Key<CodexReasoningEffort> {
+    static func effortKey(uuid: String, migrate: Bool = true) -> Defaults.Key<CodexReasoningEffort> {
         let key: Defaults.Key<CodexReasoningEffort> = serivceConfigurationKey(
-            mode == .managed ? .codexManagedReasoningEffort : .reasoningEffort,
+            .reasoningEffort,
             serviceType: .codexCLI,
             id: uuid,
             defaultValue: .default

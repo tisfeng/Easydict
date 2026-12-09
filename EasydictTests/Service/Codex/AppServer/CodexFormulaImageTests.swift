@@ -82,18 +82,16 @@ struct CodexFormulaImageTests {
         -> T {
         let service = CodexService()
         service.uuid = UUID().uuidString
-        let modeKey = CodexAccessMode.key(uuid: service.uuid)
-        let modelKey = CodexServiceConfig.modelKey(uuid: service.uuid, mode: .localCLI)
-        let effortKey = CodexServiceConfig.effortKey(uuid: service.uuid, mode: .localCLI)
-        defer { service.cancelStream(); Defaults.reset(modeKey, modelKey, effortKey) }
-        Defaults[modeKey] = .localCLI
+        let modelKey = CodexServiceConfig.modelKey(uuid: service.uuid)
+        let effortKey = CodexServiceConfig.effortKey(uuid: service.uuid)
+        defer { service.cancelStream(); Defaults.reset(modelKey, effortKey) }
         Defaults[modelKey] = model
         Defaults[effortKey] = .low
         return try await body(service)
     }
 
     private func configuredLocalModel() async throws -> CodexAppServer.LocalModel {
-        let server = CodexAppServer.localCLI
+        let server = CodexAppServer.shared
         let models: [CodexAppServer.LocalModel]
         do {
             try await server.requireLocalAccountIfNeeded()
@@ -103,7 +101,7 @@ struct CodexFormulaImageTests {
         } catch CodexCLIError.notLoggedIn {
             try Test.cancel("Run codex login or configure local Codex credentials before running this test")
         }
-        let configuredModel = Defaults[CodexServiceConfig.modelKey(uuid: "", mode: .localCLI)]
+        let configuredModel = Defaults[CodexServiceConfig.modelKey(uuid: "")]
         return try #require(CodexServiceConfig.localModel(configuredModel, in: models))
     }
 }

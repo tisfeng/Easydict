@@ -112,7 +112,7 @@ recognition language in settings.
 Apple OCR is the default. To use Codex or OpenAI for screenshot translation, clipboard images,
 or silent screenshot OCR, configure a vision-capable model in Settings → Services. Select that
 service in Settings → Advanced → OCR Settings. The image is sent to the selected provider.
-Codex OCR supports Local CLI and ChatGPT sign-in with the managed component on macOS 13 or later.
+Codex OCR uses your local Codex CLI with a vision-capable model.
 Formulas are transcribed as editable LaTeX. Translation uses the services enabled for the window.
 The screenshot OCR preview uses Apple OCR.
 
@@ -144,12 +144,11 @@ Focused setup guides:
 
 ### Codex translation
 
-In Settings → Services, add Codex and choose a mode in Advanced Settings:
-
-- **Local Codex CLI**: Use the Codex CLI you installed and authenticated, with its existing configuration.
-- **ChatGPT sign-in (built-in)**: Download the Codex component in Easydict, then sign in to your
-  ChatGPT account in the browser. You do not need to install the CLI yourself. Availability and
-  usage limits depend on your account.
+In Settings → Services, add Codex and confirm the status row shows the detected `codex` CLI path.
+Easydict uses the Codex CLI you installed and authenticated, along with its existing configuration
+and `~/.codex/config.toml` defaults (unless overridden in Settings). Users upgrading from the
+retired built-in ChatGPT sign-in mode will see a migration notice in Settings to switch explicitly
+to the local Codex CLI.
 
 ### GitHub Copilot translate
 

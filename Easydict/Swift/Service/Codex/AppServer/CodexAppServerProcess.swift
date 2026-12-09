@@ -13,8 +13,7 @@ import Foundation
 final class CodexAppServerProcess: @unchecked Sendable {
     // MARK: Lifecycle
 
-    init(runtime: CodexRuntime?, disablingMCPServers serverNames: [String] = []) {
-        self.runtime = runtime
+    init(disablingMCPServers serverNames: [String] = []) {
         self.disabledMCPServers = serverNames
     }
 
@@ -32,18 +31,7 @@ final class CodexAppServerProcess: @unchecked Sendable {
     ) throws {
         let context = Context()
         let process = Process()
-        if let runtime {
-            process.executableURL = runtime.executable
-            process.arguments = runtime.appServerArguments()
-            process.environment = CodexRuntime.environment(
-                home: runtime.home,
-                codexHome: runtime.codexHome,
-                executable: runtime.executable
-            )
-            process.currentDirectoryURL = runtime.workingDirectory
-        } else {
-            try CodexCLIInstallation.configureAppServer(process, disablingMCPServers: disabledMCPServers)
-        }
+        try CodexCLIInstallation.configureAppServer(process, disablingMCPServers: disabledMCPServers)
         process.standardInput = context.stdinPipe
         process.standardOutput = context.stdoutPipe
         process.standardError = context.stderrPipe
@@ -118,7 +106,6 @@ final class CodexAppServerProcess: @unchecked Sendable {
     private static let maximumLineSize = 20 * 1024 * 1024
     private static let maximumStderrSize = 1024 * 1024
 
-    private let runtime: CodexRuntime?
     private let disabledMCPServers: [String]
     private let stateLock = NSLock()
     private let writeLock = NSLock()

@@ -6,8 +6,8 @@
 
 ## 背景
 
-Easydict 的应用日志、OCR 调试图片、音频缓存、MDict 元数据、服务调用日志和托管 Codex
-运行时最初由各功能分别拼接路径。这种做法带来三个问题：
+Easydict 的应用日志、OCR 调试图片、音频缓存、MDict 元数据以及各 CLI 服务调用日志
+最初由各功能分别拼接路径。这种做法带来三个问题：
 
 - 路径规则分散，调用方容易选择不同的系统目录或重复创建目录。
 - 固定使用 `Easydict` 的路径无法按实际 bundle ID 隔离 Debug 与 Release 数据。
@@ -27,9 +27,6 @@ Easydict 自主管理的持久文件统一位于：
 
 ```text
 ~/Library/Application Support/<bundle-id>/
-├── codex/
-│   ├── components/          # 固定版本的托管 Codex 运行组件
-│   └── state/               # 隔离的 CODEX_HOME 与运行状态
 ├── logs/
 │   ├── app/
 │   │   ├── Default/         # CocoaLumberjack 应用日志
@@ -59,7 +56,7 @@ Easydict 自主管理文件的新写入位置。系统临时目录只用于生�
 ## 路径所有权与 API 边界
 
 `AppPathManager.current` 从 `Bundle.main.bundleIdentifier` 和系统提供的用户目录构建路径。
-主类型保存不可变的路径上下文，并提供显式目录创建能力；分类扩展按 Codex、日志和缓存业务域
+主类型保存不可变的路径上下文，并提供显式目录创建能力；分类扩展按日志和缓存业务域
 组织当前与历史路径。
 
 读取路径不会创建目录。写入方必须在写入前调用 `ensureDirectoryExists(at:attributes:)`，从而让
@@ -89,20 +86,6 @@ Easydict 自主管理文件的新写入位置。系统临时目录只用于生�
 协调器在单次进程中只执行一次。失败会写入系统日志，不阻止应用启动；下一次应用启动会重新检查
 仍然存在的旧路径。
 
-## 托管 Codex 迁移边界
-
-托管 Codex 目录包含可执行组件、登录状态和隔离配置，因此使用独立的
-`CodexDirectoryMigration`，不参与通用目录合并。它在首次解析应用级 Codex component store 时运行：
-
-- 新位置固定为当前 bundle ID 下的 `codex`。
-- 依次识别 bundle 级 `codex-managed` 和旧共享 `Easydict/codex-managed`。
-- 目标已存在时由目标优先，旧目录不合并、不覆盖，只记录警告。
-- 迁移前后都要求目录不是符号链接，并且 group 与 other 没有访问权限。
-- 迁移使用原子移动；并发进程已经完成相同移动时接受现有目标。
-
-这条边界优先保护托管运行时的配置隔离和权限，不尝试自动合并两个可能具有不同身份或状态的
-Codex home。
-
 ## 日志查看与导出
 
 菜单栏的“日志目录”使用 `logs/app`，只打开常规应用日志、崩溃日志和 OCR 调试文件。“导出日志”
@@ -116,7 +99,8 @@ Codex home。
 - 将可重新生成的缓存放入 Application Support 不是 macOS 的典型默认布局，但能让应用自主管理
   文件集中在 bundle 根目录下；通过 `isExcludedFromBackup` 避免把这些缓存当作用户数据备份。
 - 通用迁移选择保留冲突副本，会短期增加磁盘占用，但比静默覆盖或删除更容易恢复。
-- Codex 迁移不合并目录，可能需要用户手动处理极少数双目录场景，但避免混合身份和外部配置。
+- 已退役的旧版托管 Codex 目录（`codex/`、`codex-managed/`）保留在用户磁盘上，不自动合并或覆盖，
+  由用户按需清理。
 
 ## 新增路径的要求
 

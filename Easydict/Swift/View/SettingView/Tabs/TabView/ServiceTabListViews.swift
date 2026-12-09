@@ -97,7 +97,7 @@ private struct ServiceItemView: View {
                 viewModel.setServiceEnabled(true, for: item)
             }
         } message: {
-            Text(codexAccessMode.enableMessage)
+            Text("service.codex_cli.enable_risk_alert.message")
         }
         .alert(
             "service.github_copilot.enable_risk_alert.title",
@@ -120,7 +120,6 @@ private struct ServiceItemView: View {
     @State private var showClaudeCodeRiskAlert = false
     @State private var showCodexCLIRiskAlert = false
     @State private var showGitHubCopilotRiskAlert = false
-    @State private var codexAccessMode: CodexAccessMode = .managed
 
     @EnvironmentObject private var viewModel: ServiceTabViewModel
 
@@ -135,8 +134,6 @@ private struct ServiceItemView: View {
         if item.type == .claudeCode {
             showClaudeCodeRiskAlert = true
         } else if item.type == .codexCLI {
-            guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: item.id) else { return }
-            codexAccessMode = Defaults[CodexAccessMode.key(uuid: metadata.uuid)]
             showCodexCLIRiskAlert = true
         } else if item.type == .gitHubCopilot {
             showGitHubCopilotRiskAlert = true

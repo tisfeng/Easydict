@@ -7,7 +7,6 @@
 //
 
 import Defaults
-import SFSafeSymbols
 import SwiftUI
 
 // MARK: - CodexCLIServiceConfigurationView
@@ -21,11 +20,11 @@ struct CodexCLIServiceConfigurationView: View {
 
     init(service: CodexService) {
         self.service = service
-        self._accessMode = .init(service.accessModeKey)
-        self._managedModel = .init(service.managedModelKey)
-        self._managedEffort = .init(service.managedReasoningEffortKey)
         self._localEffort = .init(service.reasoningEffortKey)
         self._localModel = .init(service.modelKey)
+        self._needsManagedMigration = State(
+            initialValue: CodexServiceConfig.hasRetiredManagedMode(uuid: service.uuid)
+        )
         CodexRequestCoordinator.shared.observe(uuid: service.uuid)
     }
 
@@ -33,72 +32,46 @@ struct CodexCLIServiceConfigurationView: View {
 
     var body: some View {
         Section {
-            if accessMode == .managed {
-                CodexManagedAccountView(configuration: CodexServiceConfig(uuid: service.uuid))
-                if !isManagedModelSupported || !managedEfforts.contains(managedEffort) {
-                    Text("service.codex_cli.managed.unsupported_selection")
+            CLIInstallationStatusRow(
+                titleKey: "service.codex_cli.name",
+                riskWarningKey: "service.codex_cli.risk_warning",
+                notInstalledKey: "service.codex_cli.not_installed",
+                detectPath: { CodexCLIInstallation.detectBinaryPath() }
+            )
+            if needsManagedMigration {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("service.codex_cli.managed_retired.notice")
                         .font(.caption)
                         .foregroundStyle(.orange)
+                    Button("service.codex_cli.managed_retired.switch_button") {
+                        CodexServiceConfig.clearRetiredManagedMode(uuid: service.uuid)
+                        CodexRequestCoordinator.shared.invalidate(uuid: service.uuid)
+                        needsManagedMigration = false
+                    }
                 }
-            } else {
-                CLIInstallationStatusRow(
-                    titleKey: "service.codex_cli.name",
-                    riskWarningKey: "service.codex_cli.risk_warning",
-                    notInstalledKey: "service.codex_cli.not_installed",
-                    detectPath: { CodexCLIInstallation.detectBinaryPath() }
-                )
-                if !localEfforts.contains(localEffort) {
-                    Text("service.codex_cli.local.unsupported_effort")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
+            }
+            if !localEfforts.contains(localEffort) {
+                Text("service.codex_cli.local.unsupported_effort")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
             }
         }
 
-        // Managed `.default` effort uses the selected model's catalog default.
-        // Local CLI empty/default values defer to ~/.codex/config.toml instead.
+        // Empty model / `.default` effort defers to ~/.codex/config.toml.
         Section("service.codex_cli.advanced") {
-            StaticPickerCell(
-                titleKey: "service.codex_cli.mode.title",
-                key: service.accessModeKey,
-                values: CodexAccessMode.allCases
+            InputCell(
+                textFieldTitleKey: "service.configuration.codex_cli.model.title",
+                key: service.modelKey,
+                placeholder: "service.configuration.codex_cli.model.placeholder"
             )
-            if accessMode == .managed {
-                Picker("service.configuration.codex_cli.model.title", selection: managedModelSelection) {
-                    ForEach(CodexRuntime.bundledModelNames, id: \.self) { model in
-                        Text(verbatim: model).tag(Optional(model))
-                    }
+            Picker("service.configuration.codex_cli.reasoning_effort.title", selection: localEffortSelection) {
+                if localEffortSelection.wrappedValue == nil {
+                    Text("service.codex_cli.managed.select_effort")
+                        .tag(nil as CodexReasoningEffort?)
+                        .disabled(true)
                 }
-                Picker(
-                    "service.configuration.codex_cli.reasoning_effort.title",
-                    selection: managedEffortSelection
-                ) {
-                    if managedEffortSelection.wrappedValue == nil {
-                        Text("service.codex_cli.managed.select_effort")
-                            .tag(nil as CodexReasoningEffort?)
-                            .disabled(true)
-                    }
-                    ForEach(managedEfforts, id: \.self) { effort in
-                        Text(effort == .default ? "service.codex_cli.managed.reasoning_default" : effort.title)
-                            .tag(Optional(effort))
-                    }
-                }
-                .disabled(!isManagedModelSupported)
-            } else {
-                InputCell(
-                    textFieldTitleKey: "service.configuration.codex_cli.model.title",
-                    key: service.modelKey,
-                    placeholder: "service.configuration.codex_cli.model.placeholder"
-                )
-                Picker("service.configuration.codex_cli.reasoning_effort.title", selection: localEffortSelection) {
-                    if localEffortSelection.wrappedValue == nil {
-                        Text("service.codex_cli.managed.select_effort")
-                            .tag(nil as CodexReasoningEffort?)
-                            .disabled(true)
-                    }
-                    ForEach(localEfforts, id: \.self) { effort in
-                        Text(effort.title).tag(Optional(effort))
-                    }
+                ForEach(localEfforts, id: \.self) { effort in
+                    Text(effort.title).tag(Optional(effort))
                 }
             }
         }
@@ -109,22 +82,20 @@ struct CodexCLIServiceConfigurationView: View {
             showSupportedModelsSection: false,
             showUsedModelSection: false,
             showThinkTagContent: false,
-            validationAction: accessMode == .managed ? validateManagedConnection : nil,
-            validationDisabled: accessMode == .managed && !canValidateManagedConnection
+            validationDisabled: needsManagedMigration
         )
-        .task(id: "\(accessMode.rawValue):\(localModel)") {
-            guard accessMode == .localCLI else { return }
+        .task(id: localModel) {
             let requestedModel = localModel
             do {
-                let discovered = try await CodexAppServer.localCLI.availableLocalModels()
+                let discovered = try await CodexAppServer.shared.availableLocalModels()
                 try Task.checkCancellation()
-                guard accessMode == .localCLI, localModel == requestedModel else { return }
+                guard localModel == requestedModel else { return }
                 localModels = discovered
                 localEffort = CodexServiceConfig.compatibleLocalEffort(
                     localEffort, model: localModel, models: discovered
                 )
             } catch {
-                guard !Task.isCancelled, accessMode == .localCLI, localModel == requestedModel else { return }
+                guard !Task.isCancelled, localModel == requestedModel else { return }
                 // A failed scan must not advertise preset capabilities or change saved choices.
                 localModels = []
             }
@@ -133,54 +104,20 @@ struct CodexCLIServiceConfigurationView: View {
 
     // MARK: Private
 
-    @ObservedObject private var account = CodexAccount.shared
-    @ObservedObject private var component = CodexComponentManager.shared
     @State private var localModels: [CodexAppServer.LocalModel] = []
+    @State private var needsManagedMigration: Bool
 
     private let service: CodexService
-    @Default private var accessMode: CodexAccessMode
-    @Default private var managedModel: String
-    @Default private var managedEffort: CodexReasoningEffort
     @Default private var localEffort: CodexReasoningEffort
     @Default private var localModel: String
 
-    private var canValidateManagedConnection: Bool {
-        component.isReady && !component.isBusy && account.isSignedIn && !account.isBusy
-    }
-
-    private var isManagedModelSupported: Bool {
-        CodexRuntime.bundledModelNames.contains(managedModel)
-    }
-
-    private var managedModelSelection: Binding<String?> {
-        Binding(get: { isManagedModelSupported ? managedModel : nil }, set: { model in
-            if let model { managedModel = model }
-        })
-    }
-
-    private var managedEffortSelection: Binding<CodexReasoningEffort?> {
-        Binding(get: { managedEfforts.contains(managedEffort) ? managedEffort : nil }, set: { effort in
-            if let effort { managedEffort = effort }
-        })
-    }
-
     private var localEfforts: [CodexReasoningEffort] {
-        CodexServiceConfig.reasoningEfforts(mode: .localCLI, model: localModel, localModels: localModels)
+        CodexServiceConfig.reasoningEfforts(model: localModel, localModels: localModels)
     }
 
     private var localEffortSelection: Binding<CodexReasoningEffort?> {
         Binding(get: { localEfforts.contains(localEffort) ? localEffort : nil }, set: { effort in
             if let effort { localEffort = effort }
         })
-    }
-
-    private var managedEfforts: [CodexReasoningEffort] {
-        CodexServiceConfig.reasoningEfforts(mode: .managed, model: managedModel)
-    }
-
-    private func validateManagedConnection() {
-        let configuration = CodexServiceConfig(uuid: service.uuid)
-        guard configuration.mode == .managed, canValidateManagedConnection else { return }
-        account.validate(configuration: configuration)
     }
 }
