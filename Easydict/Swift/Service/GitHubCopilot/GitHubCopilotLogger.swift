@@ -27,9 +27,7 @@ final class GitHubCopilotLogger: @unchecked Sendable {
         formatter.formatOptions = [.withInternetDateTime]
         self.timestamp = formatter.string(from: Date())
 
-        let fileFormatter = DateFormatter()
-        fileFormatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        let dateString = fileFormatter.string(from: Date())
+        let dateString = String.fileTimestamp(style: .hyphenatedSeconds)
         self.fileName = "\(dateString)_\(UUID().uuidString.lowercased()).log"
     }
 

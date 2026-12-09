@@ -24,9 +24,7 @@ final class CodexCLILogger: @unchecked Sendable {
         formatter.formatOptions = [.withInternetDateTime]
         self.timestamp = formatter.string(from: Date())
 
-        let fileFormatter = DateFormatter()
-        fileFormatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        let dateStr = fileFormatter.string(from: Date())
+        let dateStr = String.fileTimestamp(style: .hyphenatedSeconds)
         let uuid = UUID().uuidString.lowercased()
         self.fileName = "\(dateStr)_\(uuid).log"
     }

@@ -7,11 +7,25 @@
 //
 
 @testable import Easydict
+import Foundation
 import Testing
 
 /// Tests for String formatting and text normalization extensions
 @Suite("String Formatting", .tags(.utilities, .unit))
 struct StringFormattingTests {
+    @Test("File timestamp styles preserve existing filename formats")
+    func fileTimestampStyles() {
+        let date = Date(timeIntervalSince1970: 1_700_000_000.123)
+        #expect(String.fileTimestamp(from: date, timeZone: .gmt) == "2023-11-14_22.13.20")
+        #expect(String.fileTimestamp(from: date, style: .milliseconds, timeZone: .gmt) == "2023-11-14_22.13.20.123")
+
+        let cliFormatter = DateFormatter()
+        cliFormatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        cliFormatter.timeZone = .gmt
+        #expect(String.fileTimestamp(from: date, style: .hyphenatedSeconds, timeZone: .gmt) == cliFormatter
+            .string(from: date))
+    }
+
     @Test("Word segmentation", arguments: [
         ("key_value", "key value"),
         ("LaTeX", "LaTeX"),
