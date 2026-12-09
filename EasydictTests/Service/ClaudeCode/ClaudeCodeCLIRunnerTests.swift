@@ -80,6 +80,14 @@ struct ClaudeCodeCLIRunnerTests {
         #expect(usage?.totalInputTokens == 125 && usage?.outputTokens == 50 && usage?.durationMs == 1200)
         #expect(usage?.totalCostUSD == 0.005)
         #expect(parseTokenUsage(from: #"{"type":"result","subtype":"success","is_error":true,"usage":{}}"#) == nil)
+
+        var stream = ClaudeCodeStreamState()
+        let decoder = JSONDecoder()
+        #expect(stream.consume(line: delta, decoder: decoder) == "Hello")
+        #expect(stream.consume(line: #"{"type":"rate_limit_event"}"#, decoder: decoder) == nil)
+        #expect(stream.consume(line: result, decoder: decoder) == nil)
+        #expect(stream.usage?.totalInputTokens == 125)
+        #expect(stream.resolveError(stderr: "") == .quotaExceeded(message: nil))
     }
 
     @Test("settings environment loading and explicit > settings > inherited precedence")

@@ -627,6 +627,7 @@
 		C0FFEEBF2026092400000003 /* GitHubCopilotEventParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000003 /* GitHubCopilotEventParser.swift */; };
 		C0FFEEBF2026092400000005 /* GitHubCopilotModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000005 /* GitHubCopilotModel.swift */; };
 		C0FFEEBF2026092400000006 /* GitHubCopilotRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000006 /* GitHubCopilotRunner.swift */; };
+		C0FFEEBF2026120900000001 /* GitHubCopilotACPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026120900000001 /* GitHubCopilotACPClient.swift */; };
 		C0FFEEBF2026092400000007 /* GitHubCopilotService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000007 /* GitHubCopilotService.swift */; };
 		C0FFEEBF2026092400000008 /* GitHubCopilotServiceConfigurationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEEFD2026092400000008 /* GitHubCopilotServiceConfigurationView.swift */; };
 		C415C0AD2B450D4800A9D231 /* GeminiService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C415C0AC2B450D4800A9D231 /* GeminiService.swift */; };
@@ -1416,6 +1417,7 @@
 		C0FFEEFD2026092400000003 /* GitHubCopilotEventParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotEventParser.swift; sourceTree = "<group>"; };
 		C0FFEEFD2026092400000005 /* GitHubCopilotModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotModel.swift; sourceTree = "<group>"; };
 		C0FFEEFD2026092400000006 /* GitHubCopilotRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotRunner.swift; sourceTree = "<group>"; };
+		C0FFEEFD2026120900000001 /* GitHubCopilotACPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotACPClient.swift; sourceTree = "<group>"; };
 		C0FFEEFD2026092400000007 /* GitHubCopilotService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotService.swift; sourceTree = "<group>"; };
 		C0FFEEFD2026092400000008 /* GitHubCopilotServiceConfigurationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotServiceConfigurationView.swift; sourceTree = "<group>"; };
 		C3594F7282DE23CFECAD0C78 /* CodexRequestCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexRequestCoordinatorTests.swift; sourceTree = "<group>"; };
@@ -3897,6 +3899,7 @@
 				9D62DA53787E49EC9011BB14 /* GitHubCopilotModelStore.swift */,
 				FBAB49A71BBA4870A9C4FF0C /* GitHubCopilotModelCache.swift */,
 				C0FFEEFD2026092400000006 /* GitHubCopilotRunner.swift */,
+				C0FFEEFD2026120900000001 /* GitHubCopilotACPClient.swift */,
 				43D9DD6610A34B56B85C8812 /* GitHubCopilotEnvironment.swift */,
 				43D9DD6610A34B56B85C8814 /* GitHubCopilot-LICENSE.txt */,
 				C0FFEEFD2026092400000007 /* GitHubCopilotService.swift */,
@@ -4900,6 +4903,7 @@
 				8FA639CB01DB48FFB856FAF6 /* GitHubCopilotModelStore.swift in Sources */,
 				49DAA0A4B12B418BA7791B8F /* GitHubCopilotModelCache.swift in Sources */,
 				C0FFEEBF2026092400000006 /* GitHubCopilotRunner.swift in Sources */,
+				C0FFEEBF2026120900000001 /* GitHubCopilotACPClient.swift in Sources */,
 				43D9DD6610A34B56B85C8811 /* GitHubCopilotEnvironment.swift in Sources */,
 				C0FFEEBF2026092400000007 /* GitHubCopilotService.swift in Sources */,
 				C0FFEEBF2026092400000008 /* GitHubCopilotServiceConfigurationView.swift in Sources */,

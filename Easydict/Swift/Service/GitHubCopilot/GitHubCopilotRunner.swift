@@ -129,7 +129,8 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         }
     }
 
-    /// Runs `copilot -p` with isolation flags and forwards text deltas as they arrive.
+    /// Runs `copilot` via persistent ACP session when supported, falling back to one-shot `-p`
+    /// if ACP initialization fails before any text arrives.
     ///
     /// - Throws: `GitHubCopilotError.unexpectedToolUse` if the CLI reports a tool request
     ///   despite the removed tool surface.
@@ -144,13 +145,11 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         guard let binaryPath = Self.locator.detectPath() else {
             throw GitHubCopilotError.notInstalled
         }
-        try Task.checkCancellation()
+        try checkNotCancelled()
 
         let environment = GitHubCopilotEnvironment.resolve()
-        try Task.checkCancellation()
+        try checkNotCancelled()
 
-        let sandbox = try Self.makeSandboxDirectory()
-        defer { Self.removeSandbox(sandbox) }
         let resolvedModel = model.isEmpty
             ? try GitHubCopilotEnvironment.defaultModel(environment: environment) : model
         // Resolve CLI defaults from local settings before checking saved capabilities.
@@ -158,34 +157,152 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         let supportedEfforts = models.first { $0.id == resolvedModel && $0.isAvailable }?
             .reasoningEfforts ?? []
         let resolvedEffort = effort.flatMap { supportedEfforts.contains($0) ? $0 : nil }
-        try GitHubCopilotEnvironment.prepareAuthentication(
-            in: sandbox.homeDirectory, environment: environment
+
+        let capabilities = try GitHubCopilotEnvironment.capabilities(
+            binary: binaryPath,
+            workingDirectory: FileManager.default.temporaryDirectory,
+            environment: environment
+        )
+        try checkNotCancelled()
+
+        let params = GitHubCopilotRequestParameters(
+            prompt: prompt,
+            model: resolvedModel,
+            effort: resolvedEffort,
+            binaryPath: binaryPath,
+            environment: environment,
+            isolationArguments: capabilities.isolationArguments
         )
 
-        let logger: CLIRunLogger?
+        if capabilities.supportsACP {
+            let yieldTracker = YieldTracker()
+            do {
+                let usage = try await runViaACP(params) { delta in
+                    yieldTracker.markYielded()
+                    onDelta(delta)
+                }
+                tokenUsage = usage
+                return usage
+            } catch let fallbackError as GitHubCopilotACPFallbackError where !yieldTracker.didYield() {
+                try checkNotCancelled()
+                logWarn(
+                    "GitHub Copilot ACP failed before streaming, falling back to -p: "
+                        + "\(fallbackError.underlying.localizedDescription)"
+                )
+            }
+        }
+
+        return try await runOneShot(params, onDelta: onDelta)
+    }
+
+    /// Terminates any active ACP request or one-shot subprocess.
+    func cancel() {
+        let cancelACP = cancelStateLock.withLock { () -> (@Sendable () -> ())? in
+            isCancelled = true
+            let hook = cancelHook
+            cancelHook = nil
+            return hook
+        }
+        cancelACP?()
+        processRunner.cancel()
+    }
+
+    // MARK: Private
+
+    /// Mutable parsing state accessed only on `CLIProcessRunner`'s serial output queue
+    /// and after `processRunner.run` completes.
+    private final class LineState: @unchecked Sendable {
+        let decoder = JSONDecoder()
+        var stream = GitHubCopilotStreamState()
+    }
+
+    /// Tracks whether at least one text delta was already delivered to the caller.
+    private final class YieldTracker: @unchecked Sendable {
+        func markYielded() { lock.withLock { yielded = true } }
+        func didYield() -> Bool { lock.withLock { yielded } }
+
+        private let lock = NSLock()
+        private var yielded = false
+    }
+
+    private static let locator = CLIExecutableLocator(
+        binaryName: "copilot",
+        fallbackPaths: [
+            "/opt/homebrew/bin/copilot",
+            "/usr/local/bin/copilot",
+            "\(NSHomeDirectory())/.local/bin/copilot",
+        ]
+    )
+
+    private let processRunner = CLIProcessRunner()
+    private let cancelStateLock = NSLock()
+    private var isCancelled = false
+    private var cancelHook: (@Sendable () -> ())?
+
+    private func checkNotCancelled() throws {
+        try Task.checkCancellation()
+        if cancelStateLock.withLock({ isCancelled }) {
+            throw CancellationError()
+        }
+    }
+
+    private func makeDebugLogger(command: String, prompt: String) -> CLIRunLogger? {
         #if AGENT_CLI_DEBUG
-        logger = CLIRunLogger(
-            channel: Self.debugChannel,
-            command: "\(binaryPath) -p <prompt>",
-            prompt: prompt
-        )
+        CLIRunLogger(channel: Self.debugChannel, command: command, prompt: prompt)
         #else
-        logger = nil
+        nil
         #endif
+    }
 
-        let processEnvironment = Self.buildProcessEnvironment(
-            homeDirectoryPath: sandbox.homeDirectory.path, inheritedEnvironment: environment
+    private func runViaACP(
+        _ params: GitHubCopilotRequestParameters,
+        onDelta: @escaping @Sendable (String) -> ()
+    ) async throws
+        -> GitHubCopilotUsage? {
+        let logger = makeDebugLogger(command: "\(params.binaryPath) --acp --stdio", prompt: params.prompt)
+        let task = Task {
+            try await GitHubCopilotACPClient.shared.run(params, logger: logger, onDelta: onDelta)
+        }
+        let cancelledBeforeRegister = cancelStateLock.withLock { () -> Bool in
+            if isCancelled { return true }
+            cancelHook = { task.cancel() }
+            return false
+        }
+        if cancelledBeforeRegister {
+            task.cancel()
+        }
+        defer {
+            cancelStateLock.withLock { cancelHook = nil }
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func runOneShot(
+        _ params: GitHubCopilotRequestParameters,
+        onDelta: @escaping @Sendable (String) -> ()
+    ) async throws
+        -> GitHubCopilotUsage? {
+        let sandbox = try Self.makeSandboxDirectory()
+        defer { Self.removeSandbox(sandbox) }
+        try GitHubCopilotEnvironment.prepareAuthentication(
+            in: sandbox.homeDirectory, environment: params.environment
         )
-        let isolation = try GitHubCopilotEnvironment.isolationArguments(
-            binary: binaryPath, workingDirectory: sandbox.workingDirectory, environment: processEnvironment
+
+        let logger = makeDebugLogger(command: "\(params.binaryPath) -p <prompt>", prompt: params.prompt)
+        let processEnvironment = Self.buildProcessEnvironment(
+            homeDirectoryPath: sandbox.homeDirectory.path, inheritedEnvironment: params.environment
         )
         let invocation = CLIInvocation(
-            executableURL: URL(fileURLWithPath: binaryPath),
+            executableURL: URL(fileURLWithPath: params.binaryPath),
             arguments: Self.buildArguments(
-                prompt: prompt,
-                model: resolvedModel,
-                effort: resolvedEffort,
-                isolationArguments: isolation,
+                prompt: params.prompt,
+                model: params.model,
+                effort: params.effort,
+                isolationArguments: params.isolationArguments,
                 logDirectoryPath: sandbox.logDirectory.path
             ),
             environment: processEnvironment,
@@ -227,29 +344,4 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         }
         return usage
     }
-
-    /// Terminates the subprocess if it is running.
-    func cancel() {
-        processRunner.cancel()
-    }
-
-    // MARK: Private
-
-    /// Mutable parsing state accessed only on `CLIProcessRunner`'s serial output queue
-    /// and after `processRunner.run` completes.
-    private final class LineState: @unchecked Sendable {
-        let decoder = JSONDecoder()
-        var stream = GitHubCopilotStreamState()
-    }
-
-    private static let locator = CLIExecutableLocator(
-        binaryName: "copilot",
-        fallbackPaths: [
-            "/opt/homebrew/bin/copilot",
-            "/usr/local/bin/copilot",
-            "\(NSHomeDirectory())/.local/bin/copilot",
-        ]
-    )
-
-    private let processRunner = CLIProcessRunner()
 }

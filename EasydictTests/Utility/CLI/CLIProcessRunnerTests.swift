@@ -148,6 +148,65 @@ struct CLIProcessRunnerTests {
         #expect(result.duration < 3)
     }
 
+    // MARK: - CLIJSONLProcess
+
+    @Test("CLIJSONLProcess frames lines, serializes large async writes, and caps stderr")
+    func jsonlProcessFramesWritesAndCapsStderr() async throws {
+        let jsonl = CLIJSONLProcess(maximumStderrSize: 128)
+        let lines = LockedLines()
+        let terminated = LockedFlag()
+        let exitStderr = LockedLines()
+
+        try jsonl.start(
+            configure: { process in
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+                process.arguments = [
+                    "-u", "-c",
+                    """
+                    import json, sys
+                    sys.stderr.write("E" * 512)
+                    sys.stderr.flush()
+                    for raw in sys.stdin:
+                        obj = json.loads(raw)
+                        if obj.get("op") == "quit":
+                            sys.stdout.write(json.dumps({"bye": True}) + "\\n")
+                            sys.stdout.flush()
+                            break
+                        sys.stdout.write(json.dumps({"id": obj["id"], "len": len(obj["body"])}) + "\\n")
+                        sys.stdout.flush()
+                    """,
+                ]
+            },
+            messageReceived: { data in
+                if let text = String(data: data, encoding: .utf8) {
+                    lines.append(text)
+                }
+            },
+            terminated: { stderr in
+                exitStderr.append(String(data: stderr, encoding: .utf8) ?? "")
+                terminated.set()
+            }
+        )
+
+        let largeBody = String(repeating: "x", count: 120_000)
+        try jsonl.send(["id": 1, "body": largeBody])
+        try jsonl.send(["id": 2, "body": "second"])
+        try jsonl.send(["op": "quit"])
+
+        let deadline = Date().addingTimeInterval(5)
+        while !terminated.isSet(), Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        #expect(terminated.isSet())
+        let received = lines.snapshot()
+        #expect(received.count == 3)
+        #expect(received.first?.contains("120000") == true)
+        #expect(received.dropFirst().first?.contains("\"id\": 2") == true || received.dropFirst().first?.contains("\"id\":2") == true)
+        #expect(received.last?.contains("bye") == true)
+        #expect((exitStderr.snapshot().first?.utf8.count ?? 0) == 128)
+    }
+
     @Test("CLIStreamBridge prevents superseded request from overwriting newer tokenUsage")
     func streamBridgeIgnoresSupersededUsage() async throws {
         let bridge = CLIStreamBridge()

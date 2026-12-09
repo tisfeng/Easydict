@@ -87,21 +87,38 @@ enum GitHubCopilotEnvironment {
     /// trusted directories can never be carried over from the user's application state.
     /// Read on every request so a subsequent `copilot login` or account switch takes effect.
     static func prepareAuthentication(in directory: URL, environment: [String: String]) throws {
+        guard let data = try encodedAuthenticationData(environment: environment) else { return }
+
+        let destination = directory.appendingPathComponent("config.json")
+        try data.write(to: destination, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+    }
+
+    /// Reads and encodes only the typed account state from the user's Copilot config file.
+    static func encodedAuthenticationData(environment: [String: String]) throws -> Data? {
         let userHome = environment["HOME"] ?? NSHomeDirectory()
         let configuredHome = environment["COPILOT_HOME"].flatMap { $0.isEmpty ? nil : $0 }
             ?? (userHome as NSString).appendingPathComponent(".copilot")
         let source = URL(fileURLWithPath: (configuredHome as NSString).expandingTildeInPath)
             .appendingPathComponent("config.json")
-        guard FileManager.default.fileExists(atPath: source.path) else { return }
+        guard FileManager.default.fileExists(atPath: source.path) else { return nil }
 
         let decoder = JSONDecoder()
         decoder.allowsJSON5 = true
         let state = try decoder.decode(AccountState.self, from: Data(contentsOf: source))
-        guard state.lastLoggedInUser != nil || state.loggedInUsers?.isEmpty == false else { return }
+        guard state.lastLoggedInUser != nil || state.loggedInUsers?.isEmpty == false else { return nil }
+        return try JSONEncoder().encode(state)
+    }
 
-        let destination = directory.appendingPathComponent("config.json")
-        try JSONEncoder().encode(state).write(to: destination, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+    /// Returns the subset of resolved environment keys relevant to CLI launch and auth state.
+    static func fingerprintEnvironment(_ environment: [String: String]) -> [String: String] {
+        var result: [String: String] = [:]
+        for key in shellKeys {
+            if let value = environment[key] {
+                result[key] = value
+            }
+        }
+        return result
     }
 
     /// Reads only the saved model preference; hooks, permissions and tools remain isolated.
@@ -158,7 +175,8 @@ enum GitHubCopilotEnvironment {
         environment: [String: String]
     ) throws
         -> String {
-        let capture = workingDirectory.deletingLastPathComponent().appendingPathComponent("cli-help.txt")
+        let capture = FileManager.default.temporaryDirectory
+            .appendingPathComponent("easydict-copilot-help-\(UUID().uuidString).txt")
         try Data().write(to: capture, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: capture) }
         let output = try FileHandle(forWritingTo: capture)
