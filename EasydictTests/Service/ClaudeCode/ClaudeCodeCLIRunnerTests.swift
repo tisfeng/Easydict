@@ -66,8 +66,8 @@ struct ClaudeCodeCLIRunnerTests {
         }
     }
 
-    @Test("extractTextDelta, parseTokenUsage, and resolveLoginShellPath")
-    func parsingAndShellHelpers() {
+    @Test("extractTextDelta and parseTokenUsage")
+    func parsingHelpers() {
         let delta = #"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"#
             + #""delta":{"type":"text_delta","text":"Hello"}}}"#
         let result = #"{"type":"result","subtype":"success","is_error":false,"duration_ms":1200,"#
@@ -80,8 +80,6 @@ struct ClaudeCodeCLIRunnerTests {
         #expect(usage?.totalInputTokens == 125 && usage?.outputTokens == 50 && usage?.durationMs == 1200)
         #expect(usage?.totalCostUSD == 0.005)
         #expect(parseTokenUsage(from: #"{"type":"result","subtype":"success","is_error":true,"usage":{}}"#) == nil)
-        #expect(ClaudeCodeRunner.resolveLoginShellPath(environmentShell: "/bin/sh") == "/bin/sh")
-        #expect(ClaudeCodeRunner.resolveLoginShellPath(environmentShell: "/tmp/not-a-shell") == "/bin/zsh")
     }
 
     @Test("settings environment loading and explicit > settings > inherited precedence")

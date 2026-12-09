@@ -41,16 +41,6 @@ final class ClaudeCodeRunner: @unchecked Sendable {
     /// `nil` if the process has not yet finished or the `result` event was absent.
     private(set) var tokenUsage: CLITokenUsage?
 
-    /// Runs `which <name>` directly without a login shell.
-    static func runWhich(_ name: String) -> String? {
-        CLIEnvironment.runWhich(name)
-    }
-
-    /// Resolves which shell executable should run login-shell detection.
-    static func resolveLoginShellPath(environmentShell: String?) -> String {
-        CLIEnvironment.resolveLoginShellPath(environmentShell: environmentShell)
-    }
-
     /// Returns the detected `claude` binary path, or `nil` if not found.
     static func detectBinaryPath() -> String? {
         locator.detectPath()
@@ -182,16 +172,13 @@ final class ClaudeCodeRunner: @unchecked Sendable {
 
         let state = LineState()
         let result = try await processRunner.run(invocation, logger: logger) { line in
-            if let delta = extractTextDelta(from: line, decoder: state.decoder) {
+            if let delta = state.stream.consume(line: line, decoder: state.decoder) {
                 onDelta(delta)
-            } else {
-                state.controlLines.append(line)
             }
             return .continueReading
         }
 
-        let controlBuffer = state.controlLines.joined(separator: "\n")
-        let usage = parseTokenUsage(from: controlBuffer)
+        let usage = state.stream.usage
         tokenUsage = usage
 
         if result.wasCancelled {
@@ -201,7 +188,7 @@ final class ClaudeCodeRunner: @unchecked Sendable {
             throw readError
         }
         if result.exitCode != 0 {
-            throw parseError(fromStdout: controlBuffer, stderr: result.stderr)
+            throw state.stream.resolveError(stderr: result.stderr)
         }
         return usage
     }
@@ -221,7 +208,7 @@ final class ClaudeCodeRunner: @unchecked Sendable {
     /// Mutable parsing state accessed only on `CLIProcessRunner`'s serial output queue.
     private final class LineState: @unchecked Sendable {
         let decoder = JSONDecoder()
-        var controlLines: [String] = []
+        var stream = ClaudeCodeStreamState()
     }
 
     private static let locator = CLIExecutableLocator(

@@ -12,6 +12,12 @@ import Foundation
 enum GitHubCopilotEnvironment {
     // MARK: Internal
 
+    /// Capabilities probed once per CLI executable binary.
+    struct CLICapabilities: Equatable, Sendable {
+        let isolationArguments: [String]
+        let supportsACP: Bool
+    }
+
     /// Parent values win; the login shell fills only authentication and network configuration.
     /// PATH is merged so CLI dependencies, including the `gh` authentication fallback, are found.
     static func resolve() -> [String: String] {
@@ -23,32 +29,32 @@ enum GitHubCopilotEnvironment {
         return environment
     }
 
-    /// Inspect the same binary, directory and environment that will run the request. CLI 1.0.103
-    /// retired the remote-control switch; history sync has its own independently named option.
-    static func isolationArguments(
+    /// Probes and caches isolation flags and ACP support for the given binary.
+    static func capabilities(
         binary: String,
         workingDirectory: URL,
         environment: [String: String]
     ) throws
-        -> [String] {
+        -> CLICapabilities {
         // CLI help starts the runtime on older installations. Reuse it until the executable changes.
         let executable = URL(fileURLWithPath: binary).resolvingSymlinksInPath()
         let metadata = try? executable.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         if let modified = metadata?.contentModificationDate, let size = metadata?.fileSize,
-           let cached = lock.withLock({ cachedIsolation }),
+           let cached = lock.withLock({ cachedCapabilities }),
            cached.executable == executable, cached.modified == modified, cached.size == size {
-            return cached.arguments
+            return cached.capabilities
         }
 
         let help = try readHelp(binary: binary, workingDirectory: workingDirectory, environment: environment)
-        let arguments = isolationArguments(help: help)
+        let parsed = capabilities(help: help)
         if let modified = metadata?.contentModificationDate, let size = metadata?.fileSize {
-            lock.withLock { cachedIsolation = (executable, modified, size, arguments) }
+            lock.withLock { cachedCapabilities = (executable, modified, size, parsed) }
         }
-        return arguments
+        return parsed
     }
 
-    static func isolationArguments(help: String) -> [String] {
+    /// Parses isolation arguments and ACP support from `copilot --help` output.
+    static func capabilities(help: String) -> CLICapabilities {
         let options = help.split(whereSeparator: \.isNewline).compactMap {
             $0.split(whereSeparator: { $0.isWhitespace || $0 == "[" || $0 == "=" }).first
         }
@@ -57,7 +63,23 @@ enum GitHubCopilotEnvironment {
             arguments.append("--no-remote")
         }
         arguments.append(options.contains("--sync-session") ? "--sync-session=off" : "--no-remote-export")
-        return arguments
+        return CLICapabilities(isolationArguments: arguments, supportsACP: options.contains("--acp"))
+    }
+
+    /// Inspect the same binary, directory and environment that will run the request. CLI 1.0.103
+    /// retired the remote-control switch; history sync has its own independently named option.
+    static func isolationArguments(
+        binary: String,
+        workingDirectory: URL,
+        environment: [String: String]
+    ) throws
+        -> [String] {
+        try capabilities(binary: binary, workingDirectory: workingDirectory, environment: environment)
+            .isolationArguments
+    }
+
+    static func isolationArguments(help: String) -> [String] {
+        capabilities(help: help).isolationArguments
     }
 
     /// Copies only account identifiers into the disposable home. The CLI uses them to look up
@@ -124,7 +146,9 @@ enum GitHubCopilotEnvironment {
         endSentinel: "__EZ_COPILOT_ENV_END__"
     )
     private static let lock = NSLock()
-    private static var cachedIsolation: (executable: URL, modified: Date, size: Int, arguments: [String])?
+    private static var cachedCapabilities: (
+        executable: URL, modified: Date, size: Int, capabilities: CLICapabilities
+    )?
 
     /// Some CLI releases keep running after printing help. A file in the disposable sandbox
     /// lets us wait for process termination without blocking on pipe capacity or EOF.

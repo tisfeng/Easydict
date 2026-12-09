@@ -75,128 +75,136 @@ private func stdoutErrorMessage(from line: CLIStreamJSONLine) -> String? {
     return nil
 }
 
-/// Parses a `ClaudeCodeError` by inspecting stdout JSON events first, then falling back to stderr.
-///
-/// The Claude Code CLI reports quota / rate-limit failures via a `rate_limit_event` JSON line
-/// written to **stdout**, accompanied by a `result` line whose `result` field contains the
-/// human-readable message (e.g. "You've hit your limit · resets 3am"). The stderr at that
-/// point contains only macOS system noise, so checking stderr alone produces an empty message.
-func parseError(fromStdout stdout: String, stderr: String) -> ClaudeCodeError {
-    // 1. Scan stdout for a rate_limit_event — this is the authoritative quota signal.
-    //    Also capture auth and generic error messages emitted in stdout events.
-    var hasRateLimitEvent = false
-    var stdoutAuthMessage: String?
-    var stdoutQuotaMessage: String?
-    var stdoutGenericMessage: String?
-    let decoder = JSONDecoder()
+// MARK: - ClaudeCodeStreamState
 
-    for line in stdout.components(separatedBy: "\n") where !line.isEmpty {
-        guard let data = line.data(using: .utf8) else { continue }
-        if let event = try? decoder.decode(CLIStreamJSONLine.self, from: data) {
-            if event.type == "rate_limit_event" {
-                hasRateLimitEvent = true
+/// Single-pass accumulator for newline-delimited JSON events from `claude --output-format stream-json`.
+struct ClaudeCodeStreamState {
+    private(set) var hasRateLimitEvent = false
+    private(set) var stdoutAuthMessage: String?
+    private(set) var stdoutQuotaMessage: String?
+    private(set) var stdoutGenericMessage: String?
+    private(set) var usage: CLITokenUsage?
+
+    /// Decodes one stdout JSON line once, returning an incremental text delta if present.
+    mutating func consume(line: String, decoder: JSONDecoder = JSONDecoder()) -> String? {
+        guard let data = line.data(using: .utf8),
+              let event = try? decoder.decode(CLIStreamJSONLine.self, from: data)
+        else {
+            return nil
+        }
+
+        if event.type == "stream_event",
+           let inner = event.event,
+           inner.type == "content_block_delta",
+           let delta = inner.delta,
+           delta.type == "text_delta" {
+            return delta.text
+        }
+
+        if event.type == "rate_limit_event" {
+            hasRateLimitEvent = true
+        }
+
+        if let message = stdoutErrorMessage(from: event) {
+            if stdoutGenericMessage == nil {
+                stdoutGenericMessage = message
             }
-
-            if let message = stdoutErrorMessage(from: event) {
-                if stdoutGenericMessage == nil {
-                    stdoutGenericMessage = message
-                }
-                if stdoutAuthMessage == nil, isClaudeAuthenticationMessage(message) {
-                    stdoutAuthMessage = message
-                }
-                if stdoutQuotaMessage == nil, isClaudeQuotaMessage(message) {
-                    stdoutQuotaMessage = message
-                }
+            if stdoutAuthMessage == nil, isClaudeAuthenticationMessage(message) {
+                stdoutAuthMessage = message
             }
-
-            if let errorValue = event.error {
-                if stdoutAuthMessage == nil, isClaudeAuthenticationMessage(errorValue) {
-                    stdoutAuthMessage = stdoutErrorMessage(from: event) ?? errorValue
-                }
-                if stdoutQuotaMessage == nil, isClaudeQuotaMessage(errorValue) {
-                    stdoutQuotaMessage = stdoutErrorMessage(from: event) ?? errorValue
-                }
+            if stdoutQuotaMessage == nil, isClaudeQuotaMessage(message) {
+                stdoutQuotaMessage = message
             }
         }
+
+        if let errorValue = event.error {
+            if stdoutAuthMessage == nil, isClaudeAuthenticationMessage(errorValue) {
+                stdoutAuthMessage = stdoutErrorMessage(from: event) ?? errorValue
+            }
+            if stdoutQuotaMessage == nil, isClaudeQuotaMessage(errorValue) {
+                stdoutQuotaMessage = stdoutErrorMessage(from: event) ?? errorValue
+            }
+        }
+
+        if usage == nil,
+           event.type == "result",
+           let rawUsage = event.usage {
+            let hasAnyTokenField = rawUsage.inputTokens != nil
+                || rawUsage.cacheCreationInputTokens != nil
+                || rawUsage.cacheReadInputTokens != nil
+                || rawUsage.outputTokens != nil
+            if hasAnyTokenField {
+                usage = CLITokenUsage(
+                    inputTokens: rawUsage.inputTokens ?? 0,
+                    cacheCreationInputTokens: rawUsage.cacheCreationInputTokens ?? 0,
+                    cacheReadInputTokens: rawUsage.cacheReadInputTokens ?? 0,
+                    outputTokens: rawUsage.outputTokens ?? 0,
+                    totalCostUSD: event.totalCostUSD ?? 0,
+                    durationMs: event.durationMs ?? 0
+                )
+            }
+        }
+
+        return nil
     }
 
-    if hasRateLimitEvent {
-        return .quotaExceeded(message: stdoutQuotaMessage ?? stdoutGenericMessage)
-    }
+    /// Resolves the final failure from accumulated stdout events and trailing stderr.
+    func resolveError(stderr: String) -> ClaudeCodeError {
+        if hasRateLimitEvent {
+            return .quotaExceeded(message: stdoutQuotaMessage ?? stdoutGenericMessage)
+        }
+        if stdoutAuthMessage != nil {
+            return .notLoggedIn
+        }
+        if let stdoutQuotaMessage {
+            return .quotaExceeded(message: stdoutQuotaMessage)
+        }
 
-    if stdoutAuthMessage != nil {
-        return .notLoggedIn
-    }
+        let cleaned = CLIErrorMatching.cleanedStderr(stderr)
+        if isClaudeAuthenticationMessage(cleaned) {
+            return .notLoggedIn
+        }
+        if isClaudeQuotaMessage(cleaned) {
+            return .quotaExceeded(message: nil)
+        }
+        if let stdoutGenericMessage, !stdoutGenericMessage.isEmpty {
+            return .cliError(message: stdoutGenericMessage)
+        }
 
-    if let stdoutQuotaMessage {
-        return .quotaExceeded(message: stdoutQuotaMessage)
+        // Fall back to a localized generic message so the caller never receives an empty error.
+        let message = cleaned.isEmpty ? String(localized: "service.claude_code.cli_error.unknown") : cleaned
+        return .cliError(message: message)
     }
+}
 
-    // 2. Fall back to stderr inspection (authentication errors, unknown CLI failures).
-    let cleaned = CLIErrorMatching.cleanedStderr(stderr)
-
-    if isClaudeAuthenticationMessage(cleaned) {
-        return .notLoggedIn
+/// Parses a `ClaudeCodeError` by inspecting stdout JSON events first, then falling back to stderr.
+func parseError(fromStdout stdout: String, stderr: String) -> ClaudeCodeError {
+    var state = ClaudeCodeStreamState()
+    let decoder = JSONDecoder()
+    for line in stdout.components(separatedBy: "\n") where !line.isEmpty {
+        _ = state.consume(line: line, decoder: decoder)
     }
-    if isClaudeQuotaMessage(cleaned) {
-        return .quotaExceeded(message: nil)
-    }
-    if let stdoutGenericMessage, !stdoutGenericMessage.isEmpty {
-        return .cliError(message: stdoutGenericMessage)
-    }
-    // Use the cleaned stderr text if available; fall back to a localized generic message so
-    // the caller never receives an empty string that gives the user no actionable information.
-    let message = cleaned.isEmpty ? String(localized: "service.claude_code.cli_error.unknown") : cleaned
-    return .cliError(message: message)
+    return state.resolveError(stderr: stderr)
 }
 
 /// Scans stdout for the `result` event and extracts token usage.
-///
-/// Returns `nil` if no `result` event is found or the usage fields are missing
-/// (e.g. the run was rate-limited before any tokens were consumed).
 func parseTokenUsage(from stdout: String) -> CLITokenUsage? {
+    var state = ClaudeCodeStreamState()
+    let decoder = JSONDecoder()
     for line in stdout.components(separatedBy: "\n") where !line.isEmpty {
-        guard let data = line.data(using: .utf8),
-              let event = try? JSONDecoder().decode(CLIStreamJSONLine.self, from: data),
-              event.type == "result",
-              let usage = event.usage
-        else { continue }
-
-        let hasAnyTokenField = usage.inputTokens != nil
-            || usage.cacheCreationInputTokens != nil
-            || usage.cacheReadInputTokens != nil
-            || usage.outputTokens != nil
-        guard hasAnyTokenField else { return nil }
-
-        return CLITokenUsage(
-            inputTokens: usage.inputTokens ?? 0,
-            cacheCreationInputTokens: usage.cacheCreationInputTokens ?? 0,
-            cacheReadInputTokens: usage.cacheReadInputTokens ?? 0,
-            outputTokens: usage.outputTokens ?? 0,
-            totalCostUSD: event.totalCostUSD ?? 0,
-            durationMs: event.durationMs ?? 0
-        )
+        _ = state.consume(line: line, decoder: decoder)
+        if let usage = state.usage {
+            return usage
+        }
     }
     return nil
 }
 
 /// Parses one newline-delimited JSON line from `--output-format stream-json` output and
 /// returns the text delta string when the line represents a `content_block_delta` event.
-///
-/// All other event types (system, rate_limit, result, etc.) return `nil` and are skipped.
-///
-/// - Parameter decoder: Caller-supplied decoder to avoid per-call allocation on the hot path.
 func extractTextDelta(from line: String, decoder: JSONDecoder = JSONDecoder()) -> String? {
-    guard let data = line.data(using: .utf8),
-          let wrapper = try? decoder.decode(CLIStreamJSONLine.self, from: data),
-          wrapper.type == "stream_event",
-          let inner = wrapper.event,
-          inner.type == "content_block_delta",
-          let delta = inner.delta,
-          delta.type == "text_delta",
-          let text = delta.text
-    else { return nil }
-    return text
+    var state = ClaudeCodeStreamState()
+    return state.consume(line: line, decoder: decoder)
 }
 
 // MARK: - CLIStreamJSONLine

@@ -50,21 +50,6 @@ final class GitHubCopilotRunner: @unchecked Sendable {
     /// `nil` when the process has not finished or the `result` event was absent.
     private(set) var tokenUsage: GitHubCopilotUsage?
 
-    /// Runs `which <name>` directly, without a login shell.
-    static func runWhich(_ name: String) -> String? {
-        CLIEnvironment.runWhich(name)
-    }
-
-    /// Resolves which shell executable should run login-shell detection.
-    static func resolveLoginShellPath(environmentShell: String?) -> String {
-        CLIEnvironment.resolveLoginShellPath(environmentShell: environmentShell)
-    }
-
-    /// Runs a command via the user's login shell, returning trimmed stdout or nil on failure.
-    static func runViaLoginShell(_ command: String) -> String? {
-        CLIEnvironment.runViaLoginShell(command)
-    }
-
     /// Returns the detected `copilot` binary path, or `nil` if not found.
     static func detectBinaryPath() -> String? {
         locator.detectPath()
@@ -209,21 +194,18 @@ final class GitHubCopilotRunner: @unchecked Sendable {
 
         let state = LineState()
         let result = try await processRunner.run(invocation, logger: logger) { line in
-            if toolRequestCount(from: line) > 0 {
-                state.controlLines.append(line)
-                return .abort(GitHubCopilotError.unexpectedToolUse)
-            }
-            if let delta = extractMessageDelta(from: line, decoder: state.decoder) {
-                state.didYieldText = true
+            switch state.stream.consume(line: line, decoder: state.decoder) {
+            case let .delta(delta):
                 onDelta(delta)
-            } else {
-                state.controlLines.append(line)
+                return .continueReading
+            case .unexpectedToolUse:
+                return .abort(GitHubCopilotError.unexpectedToolUse)
+            case .none:
+                return .continueReading
             }
-            return .continueReading
         }
 
-        let controlBuffer = state.controlLines.joined(separator: "\n")
-        let usage = parseGitHubCopilotUsage(from: controlBuffer)
+        let usage = state.stream.usage
         tokenUsage = usage
 
         if let abortError = result.abortError {
@@ -236,18 +218,12 @@ final class GitHubCopilotRunner: @unchecked Sendable {
             throw readError
         }
         if result.exitCode != 0 {
-            throw parseGitHubCopilotError(fromStdout: controlBuffer, stderr: result.stderr)
+            throw state.stream.resolveError(stderr: result.stderr)
         }
 
-        if !state.didYieldText {
+        if !state.stream.didYieldText, let fallback = state.stream.fallbackMessage {
             // Some CLI versions only emit a complete message instead of incremental deltas.
-            let fallback = state.controlLines
-                .lazy
-                .compactMap { extractMessageContent(from: $0, decoder: state.decoder) }
-                .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            if let fallback {
-                onDelta(fallback)
-            }
+            onDelta(fallback)
         }
         return usage
     }
@@ -263,8 +239,7 @@ final class GitHubCopilotRunner: @unchecked Sendable {
     /// and after `processRunner.run` completes.
     private final class LineState: @unchecked Sendable {
         let decoder = JSONDecoder()
-        var controlLines: [String] = []
-        var didYieldText = false
+        var stream = GitHubCopilotStreamState()
     }
 
     private static let locator = CLIExecutableLocator(

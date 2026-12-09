@@ -86,10 +86,7 @@ final class CodexService: StreamService {
         )
 
         // Preserve the existing role-prefixed translation prompt in the text turn.
-        let messages = chatMessageDicts(chatQueryParam)
-        let combinedPrompt = messages
-            .map { "\($0.role.rawValue): \($0.content)" }
-            .joined(separator: "\n\n")
+        let combinedPrompt = CLIStreamPrompt.combinedRolePrefixed(from: chatMessageDicts(chatQueryParam))
 
         let configuration = CodexServiceConfig(uuid: uuid)
         CodexRequestCoordinator.shared.observe(uuid: uuid)
@@ -150,10 +147,7 @@ final class CodexService: StreamService {
                             request.cancel()
                         }
                     }
-                    try self.updateResultLock.withLock {
-                        guard CodexRequestCoordinator.shared.isCurrent(token) else { throw CancellationError() }
-                        self.tokenUsage = response.usage
-                    }
+                    try self.commitUsageIfCurrent(response.usage, token: token)
                     continuation.finish()
                 } catch {
                     self.finish(continuation, error: error, token: token)
@@ -270,11 +264,15 @@ final class CodexService: StreamService {
             }
         )
         try Task.checkCancellation()
-        try updateResultLock.withLock {
-            guard coordinator.isCurrent(token) else { throw CancellationError() }
-            tokenUsage = response.usage
-        }
+        try commitUsageIfCurrent(response.usage, token: token)
         return response.text
+    }
+
+    private func commitUsageIfCurrent(_ usage: CodexTokenUsage?, token: UUID) throws {
+        try updateResultLock.withLock {
+            guard CodexRequestCoordinator.shared.isCurrent(token) else { throw CancellationError() }
+            tokenUsage = usage
+        }
     }
 
     /// Rejections and execution failures use the same result identity and error boundary.

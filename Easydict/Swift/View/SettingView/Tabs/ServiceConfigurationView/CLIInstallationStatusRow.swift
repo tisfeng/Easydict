@@ -92,3 +92,23 @@ struct CLIDebugLogSection: View {
     }
 }
 #endif
+
+// MARK: - CLIStreamConfigurationView
+
+/// Shared settings footer for CLI-backed services that hide API-key, endpoint, and model-list sections.
+struct CLIStreamConfigurationView: View {
+    let service: StreamService
+    var validationDisabled = false
+
+    var body: some View {
+        StreamConfigurationView(
+            service: service,
+            showAPIKeySection: false,
+            showEndpointSection: false,
+            showSupportedModelsSection: false,
+            showUsedModelSection: false,
+            showThinkTagContent: false,
+            validationDisabled: validationDisabled
+        )
+    }
+}

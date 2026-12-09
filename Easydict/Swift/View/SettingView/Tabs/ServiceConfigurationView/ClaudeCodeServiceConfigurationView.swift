@@ -58,14 +58,7 @@ struct ClaudeCodeServiceConfigurationView: View {
         )
         #endif
         // Reuse StreamConfigurationView for the remaining toggles/prompt sections.
-        StreamConfigurationView(
-            service: service,
-            showAPIKeySection: false,
-            showEndpointSection: false,
-            showSupportedModelsSection: false,
-            showUsedModelSection: false,
-            showThinkTagContent: false
-        )
+        CLIStreamConfigurationView(service: service)
     }
 
     // MARK: Private

@@ -57,7 +57,7 @@ struct CodexCLIInstallationTests {
     @Test("loginShellEnvironmentCommand and resolveLoginShellPath handle shell variants")
     func loginShellCommandsAndPathResolution() throws {
         let zsh = CodexCLIInstallation.loginShellEnvironmentCommand(shellPath: "/bin/zsh")
-        #expect(zsh.contains(#". "$HOME/.zshrc""#) && zsh.contains("CODEX_API_KEY"))
+        #expect(zsh.contains(#". "$HOME/.zshrc""#) && zsh.contains("/usr/bin/env -0"))
         #expect(try #require(zsh.range(of: ".zshrc")?.lowerBound) <
             #require(zsh.range(of: "__EZ_CODEX_ENV_BEGIN__")?.lowerBound))
 
@@ -69,8 +69,8 @@ struct CodexCLIInstallationTests {
         let fish = CodexCLIInstallation.loginShellEnvironmentCommand(shellPath: "/usr/local/bin/fish")
         #expect(!fish.contains(".zshrc") && !fish.contains(".bashrc") && fish.contains("__EZ_CODEX_ENV_BEGIN__"))
 
-        #expect(CodexCLIInstallation.resolveLoginShellPath(environmentShell: "/bin/sh") == "/bin/sh")
-        #expect(CodexCLIInstallation.resolveLoginShellPath(environmentShell: "/tmp/not-a-shell") == "/bin/zsh")
+        #expect(CLIEnvironment.resolveLoginShellPath(environmentShell: "/bin/sh") == "/bin/sh")
+        #expect(CLIEnvironment.resolveLoginShellPath(environmentShell: "/tmp/not-a-shell") == "/bin/zsh")
     }
 
     @Test("extractLoginShellEnvironment handles banners, sentinels, allowlist, and spaces")

@@ -196,14 +196,14 @@ actor CodexAppServer {
     private final class Session {
         // MARK: Lifecycle
 
-        init(process: CodexAppServerProcess) {
+        init(process: CLIJSONLProcess) {
             self.process = process
         }
 
         // MARK: Internal
 
         let identifier = UUID()
-        let process: CodexAppServerProcess
+        let process: CLIJSONLProcess
         let messages = MessageChannel()
         var initialized = false
         var needsIsolationRecheck = false
@@ -308,25 +308,36 @@ actor CodexAppServer {
 }
 
 extension CodexAppServer {
-    private func ensureSession(
-        disablingMCPServers serverNames: [String]? = nil,
-        allowMCPRetry: Bool = true
-    ) async throws
-        -> Session {
+    private func ensureSession() async throws -> Session {
         if let session {
             if session.initialized { return session }
             try await withCheckedThrowingContinuation { continuation in
                 session.readiness.append(continuation)
             }
-            // Isolation may have replaced the initial connection while waiting.
+            // Isolation retry may have replaced the initial connection while waiting.
             guard let readySession = self.session, readySession.initialized else {
                 throw CodexServiceError.invalidResponse
             }
             return readySession
         }
 
-        let effectiveServerNames = serverNames ?? CodexCLIInstallation.configuredMCPServerNames()
-        let process = CodexAppServerProcess(disablingMCPServers: effectiveServerNames)
+        let effectiveServerNames = CodexCLIInstallation.configuredMCPServerNames()
+        let initial = startSession()
+        do {
+            return try await verifyAndFinalize(initial, disablingMCPServers: effectiveServerNames, allowRetry: true)
+        } catch {
+            // Pre-seeded TOML hints can fail startup if config.toml changed or contains
+            // an entry Codex rejects with invalid transport; fall back once to clean probing.
+            if !effectiveServerNames.isEmpty, self.session === initial {
+                return try await retryReplacement(from: initial, disablingMCPServers: [], allowRetry: true)
+            }
+            failSession(initial, error: error, terminate: true)
+            throw error
+        }
+    }
+
+    private func startSession() -> Session {
+        let process = CLIJSONLProcess(queueLabel: "com.easydict.codex-managed-app-server-io")
         let session = Session(process: process)
         self.session = session
         session.messageTask = Task { [weak self, weak session] in
@@ -336,88 +347,86 @@ extension CodexAppServer {
                 await self?.receive(data, from: session.process.identifier)
             }
         }
+        return session
+    }
+
+    private func verifyAndFinalize(
+        _ session: Session,
+        disablingMCPServers serverNames: [String],
+        allowRetry: Bool
+    ) async throws
+        -> Session {
+        try session.process.start(
+            configure: { try CodexCLIInstallation.configureAppServer($0, disablingMCPServers: serverNames) },
+            messageReceived: { [weak session] data in
+                session?.messages.continuation.yield(data)
+            },
+            terminated: { [weak self, weak session] stderr in
+                guard let session else { return }
+                session.messages.continuation.finish()
+                Task {
+                    await session.messageTask?.value
+                    await self?.processTerminated(session.process.identifier, stderr: stderr)
+                }
+            }
+        )
+        _ = try await request(
+            session: session,
+            method: "initialize",
+            params: [
+                "clientInfo": [
+                    "name": "easydict",
+                    "title": "Easydict",
+                    "version": Bundle.main
+                        .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+                ],
+            ]
+        )
+        try session.process.send(["method": "initialized"])
+        let configuration = try await request(
+            session: session,
+            method: "config/read",
+            params: ["cwd": FileManager.default.temporaryDirectory.path]
+        )
+        guard let enabledServers = CodexMCPIsolation().enabledServers(in: configuration.object) else {
+            throw CodexServiceError.isolationFailed
+        }
+        guard self.session === session else { throw CancellationError() }
+        session.configuredReasoningEffort = Self.configuredReasoningEffort(in: configuration.object)
+        if !enabledServers.isEmpty {
+            guard allowRetry else { throw CodexServiceError.isolationFailed }
+            let combinedServers = Array(Set(serverNames).union(enabledServers)).sorted()
+            return try await retryReplacement(
+                from: session, disablingMCPServers: combinedServers, allowRetry: false
+            )
+        }
+        session.initialized = true
+        let readiness = session.readiness
+        session.readiness.removeAll()
+        readiness.forEach { $0.resume() }
+        return session
+    }
+
+    private func retryReplacement(
+        from previous: Session,
+        disablingMCPServers serverNames: [String],
+        allowRetry: Bool
+    ) async throws
+        -> Session {
+        // Keep concurrent callers waiting until the replacement connection passes the same checks.
+        let readiness = previous.readiness
+        previous.readiness.removeAll()
+        failSession(previous, error: CodexServiceError.isolationFailed, terminate: true)
+        let replacement = startSession()
         do {
-            try process.start(
-                messageReceived: { [weak session] data in
-                    session?.messages.continuation.yield(data)
-                },
-                terminated: { [weak self, weak session] stderr in
-                    guard let session else { return }
-                    session.messages.continuation.finish()
-                    Task {
-                        await session.messageTask?.value
-                        await self?.processTerminated(session.process.identifier, stderr: stderr)
-                    }
-                }
+            let ready = try await verifyAndFinalize(
+                replacement, disablingMCPServers: serverNames, allowRetry: allowRetry
             )
-            _ = try await request(
-                session: session,
-                method: "initialize",
-                params: [
-                    "clientInfo": [
-                        "name": "easydict",
-                        "title": "Easydict",
-                        "version": Bundle.main
-                            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
-                    ],
-                ]
-            )
-            try process.send(["method": "initialized"])
-            let configuration = try await request(
-                session: session,
-                method: "config/read",
-                params: ["cwd": FileManager.default.temporaryDirectory.path]
-            )
-            guard let enabledServers = CodexMCPIsolation().enabledServers(in: configuration.object) else {
-                throw CodexServiceError.isolationFailed
-            }
-            guard self.session === session else { throw CancellationError() }
-            session.configuredReasoningEffort = Self.configuredReasoningEffort(in: configuration.object)
-            if !enabledServers.isEmpty {
-                guard allowMCPRetry else { throw CodexServiceError.isolationFailed }
-                // Keep concurrent callers waiting until the replacement connection
-                // has passed the same checks. No thread exists on this connection.
-                let combinedServers = Array(Set(effectiveServerNames).union(enabledServers)).sorted()
-                let readiness = session.readiness
-                session.readiness.removeAll()
-                failSession(session, error: CodexServiceError.isolationFailed, terminate: true)
-                do {
-                    let replacement = try await ensureSession(
-                        disablingMCPServers: combinedServers,
-                        allowMCPRetry: false
-                    )
-                    readiness.forEach { $0.resume() }
-                    return replacement
-                } catch {
-                    readiness.forEach { $0.resume(throwing: error) }
-                    throw error
-                }
-            }
-            session.initialized = true
-            let readiness = session.readiness
-            session.readiness.removeAll()
             readiness.forEach { $0.resume() }
-            return session
+            return ready
         } catch {
-            // Pre-seeded TOML hints can fail startup if config.toml changed or contains
-            // an entry Codex rejects with invalid transport; fall back once to clean probing.
-            if !effectiveServerNames.isEmpty, allowMCPRetry, self.session === session {
-                let readiness = session.readiness
-                session.readiness.removeAll()
-                failSession(session, error: error, terminate: true)
-                do {
-                    let replacement = try await ensureSession(
-                        disablingMCPServers: [],
-                        allowMCPRetry: true
-                    )
-                    readiness.forEach { $0.resume() }
-                    return replacement
-                } catch {
-                    readiness.forEach { $0.resume(throwing: error) }
-                    throw error
-                }
-            }
-            failSession(session, error: error, terminate: true)
+            readiness.forEach { $0.resume(throwing: error) }
+            failSession(replacement, error: error, terminate: true)
             throw error
         }
     }

@@ -56,6 +56,17 @@ struct CLIProcessResult: Sendable {
     let duration: TimeInterval
     let readError: Error?
     let abortError: Error?
+
+    static func cancelled(duration: TimeInterval = 0) -> CLIProcessResult {
+        CLIProcessResult(
+            exitCode: 0,
+            wasCancelled: true,
+            stderr: "",
+            duration: duration,
+            readError: nil,
+            abortError: nil
+        )
+    }
 }
 
 // MARK: - CLIProcessRunner
@@ -79,30 +90,14 @@ final class CLIProcessRunner: @unchecked Sendable {
     ) async throws
         -> CLIProcessResult {
         if checkIsCancelled() {
-            return CLIProcessResult(
-                exitCode: 0,
-                wasCancelled: true,
-                stderr: "",
-                duration: 0,
-                readError: nil,
-                abortError: nil
-            )
+            return .cancelled()
         }
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 Task.detached(priority: .userInitiated) { [weak self] in
                     guard let self else {
-                        continuation.resume(
-                            returning: CLIProcessResult(
-                                exitCode: 0,
-                                wasCancelled: true,
-                                stderr: "",
-                                duration: 0,
-                                readError: nil,
-                                abortError: nil
-                            )
-                        )
+                        continuation.resume(returning: .cancelled())
                         return
                     }
                     execute(
@@ -380,16 +375,7 @@ final class CLIProcessRunner: @unchecked Sendable {
         }
 
         guard setProcessIfNotCancelled(process) else {
-            continuation.resume(
-                returning: CLIProcessResult(
-                    exitCode: 0,
-                    wasCancelled: true,
-                    stderr: "",
-                    duration: 0,
-                    readError: nil,
-                    abortError: nil
-                )
-            )
+            continuation.resume(returning: .cancelled())
             return
         }
 

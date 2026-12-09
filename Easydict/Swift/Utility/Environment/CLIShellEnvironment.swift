@@ -32,18 +32,13 @@ final class CLIShellEnvironment: @unchecked Sendable {
 
     // MARK: Internal
 
-    /// Builds the shell script that sources rc files and prints allowlisted `KEY=value` pairs.
+    /// Builds the shell script that sources rc files and prints NUL-delimited `KEY=value` pairs.
     func command(shellPath: String) -> String {
-        let keys = allowedKeys.joined(separator: " ")
         let rcSource = CLIEnvironment.loginShellRCSource(shellPath: shellPath)
         return #"""
         \#(rcSource)
         printf '%s\n' '\#(beginSentinel)'
-        for key in \#(keys); do
-          if value=$(/usr/bin/printenv "$key"); then
-            printf '%s=%s\0' "$key" "$value"
-          fi
-        done
+        /usr/bin/env -0
         printf '\n%s\n' '\#(endSentinel)'
         """#
     }
@@ -61,11 +56,9 @@ final class CLIShellEnvironment: @unchecked Sendable {
 
         var environment: [String: String] = [:]
         let framedOutput = output[beginRange.upperBound ..< endRange.lowerBound]
-        for rawEntry in framedOutput.split(separator: "\0", omittingEmptySubsequences: false) {
-            let entry = rawEntry.trimmingCharacters(in: .newlines)
-            guard !entry.isEmpty,
-                  let separatorIndex = entry.firstIndex(of: "=")
-            else {
+            .trimmingCharacters(in: .newlines)
+        for entry in framedOutput.split(separator: "\0") {
+            guard let separatorIndex = entry.firstIndex(of: "=") else {
                 continue
             }
 

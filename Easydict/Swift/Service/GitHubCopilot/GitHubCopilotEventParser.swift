@@ -54,7 +54,7 @@ private func cleanedStderr(_ stderr: String) -> String {
 }
 
 /// Classifies one raw message into a `GitHubCopilotError`.
-private func classify(message: String) -> GitHubCopilotError {
+func classifyGitHubCopilotError(message: String) -> GitHubCopilotError {
     if isCopilotAuthenticationMessage(message) {
         return .notLoggedIn
     }
@@ -64,7 +64,10 @@ private func classify(message: String) -> GitHubCopilotError {
     let reason = message.lowercased()
     let invalidOption = reason.contains("invalid value") &&
         (reason.contains("for '--model ") || reason.contains("for '--reasoning-effort "))
-    if invalidOption || reason.contains("unknown model:") || reason.contains("unsupported reasoning effort")
+    let invalidACPSelection = reason.contains("invalid modelid")
+        || reason.contains("does not support reasoning_effort")
+    if invalidOption || invalidACPSelection || reason.contains("unknown model:")
+        || reason.contains("unsupported reasoning effort")
         || reason
         .range(of: #"model "[^"]+" (?:from --model flag )?is not available"#, options: .regularExpression) != nil {
         return .modelUnavailable(message: message)
@@ -72,75 +75,111 @@ private func classify(message: String) -> GitHubCopilotError {
     return .cliError(message: message)
 }
 
-/// Parses the CLI failure reason, preferring stdout event messages over stderr text.
-///
-/// Failed runs are usually reported on stderr only (for example an unusable `--model`
-/// value exits 1 with no stdout events at all), so stderr is the fallback rather than
-/// an afterthought. Stdout is scanned first because an event payload carries the
-/// structured reason when the CLI does report one there.
-func parseGitHubCopilotError(fromStdout stdout: String, stderr: String) -> GitHubCopilotError {
-    var stdoutMessage: String?
-    let decoder = JSONDecoder()
+// MARK: - GitHubCopilotStreamState
 
-    for line in stdout.components(separatedBy: "\n") where !line.isEmpty {
+/// Single-pass accumulator for newline-delimited JSON events from `copilot -p --output-format json`.
+struct GitHubCopilotStreamState {
+    enum EventAction: Equatable {
+        case none
+        case delta(String)
+        case unexpectedToolUse
+    }
+
+    private(set) var didYieldText = false
+    private(set) var fallbackMessage: String?
+    private(set) var stdoutErrorMessage: String?
+    private(set) var usage: GitHubCopilotUsage?
+
+    /// Decodes one stdout JSON line once and returns whether to yield text or abort.
+    mutating func consume(line: String, decoder: JSONDecoder = JSONDecoder()) -> EventAction {
+        // Check `toolRequests` fail-closed via JSONSerialization before typed decoding so
+        // schema changes on an `assistant.message` event cannot mask unexpected tool calls.
+        if line.contains("assistant.message"), toolRequestCount(from: line) > 0 {
+            return .unexpectedToolUse
+        }
+
         guard let data = line.data(using: .utf8),
-              let event = try? decoder.decode(GitHubCopilotJSONLine.self, from: data),
-              event.type == "session.error"
-        else { continue }
-        guard stdoutMessage == nil else { break }
+              let event = try? decoder.decode(GitHubCopilotJSONLine.self, from: data)
+        else {
+            return .none
+        }
 
-        for candidate in [event.data?.error, event.data?.message] {
-            guard let candidate else { continue }
-            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
-            stdoutMessage = trimmed
+        switch event.type {
+        case "assistant.message_delta":
+            if let delta = event.data?.deltaContent {
+                didYieldText = true
+                return .delta(delta)
+            }
+        case "assistant.message":
+            if fallbackMessage == nil,
+               let content = event.data?.content,
+               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                fallbackMessage = content
+            }
+        case "session.error":
+            if stdoutErrorMessage == nil {
+                for candidate in [event.data?.error, event.data?.message] {
+                    guard let candidate else { continue }
+                    let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { continue }
+                    stdoutErrorMessage = trimmed
+                    break
+                }
+            }
+        case "result":
+            if usage == nil,
+               let rawUsage = event.usage,
+               let premiumRequests = rawUsage.premiumRequests {
+                usage = GitHubCopilotUsage(
+                    premiumRequests: premiumRequests,
+                    sessionDurationMs: rawUsage.sessionDurationMs ?? 0,
+                    apiDurationMs: rawUsage.totalApiDurationMs ?? 0
+                )
+            }
+        default:
             break
         }
+
+        return .none
     }
 
-    let stderrText = cleanedStderr(stderr)
+    /// Resolves the final failure, preferring structured stdout reasons over stderr.
+    func resolveError(stderr: String) -> GitHubCopilotError {
+        if let stdoutErrorMessage {
+            return classifyGitHubCopilotError(message: stdoutErrorMessage)
+        }
+        let stderrText = cleanedStderr(stderr)
+        if !stderrText.isEmpty {
+            return classifyGitHubCopilotError(message: stderrText)
+        }
+        return .cliError(message: String(localized: "service.github_copilot.cli_error.unknown"))
+    }
+}
 
-    // A structured stdout reason wins over stderr, which can also carry unrelated
-    // warnings from the CLI's startup path.
-    if let stdoutMessage {
-        return classify(message: stdoutMessage)
+/// Parses the CLI failure reason, preferring stdout event messages over stderr text.
+func parseGitHubCopilotError(fromStdout stdout: String, stderr: String) -> GitHubCopilotError {
+    var state = GitHubCopilotStreamState()
+    let decoder = JSONDecoder()
+    for line in stdout.components(separatedBy: "\n") where !line.isEmpty {
+        _ = state.consume(line: line, decoder: decoder)
     }
-    if !stderrText.isEmpty {
-        return classify(message: stderrText)
-    }
-    return .cliError(message: String(localized: "service.github_copilot.cli_error.unknown"))
+    return state.resolveError(stderr: stderr)
 }
 
 /// Scans stdout for the `result` event and extracts usage.
-///
-/// Returns `nil` when no `result` event is present, which happens if the run failed
-/// before any model request was made.
 func parseGitHubCopilotUsage(from stdout: String) -> GitHubCopilotUsage? {
+    var state = GitHubCopilotStreamState()
     let decoder = JSONDecoder()
     for line in stdout.components(separatedBy: "\n") where !line.isEmpty {
-        guard let data = line.data(using: .utf8),
-              let event = try? decoder.decode(GitHubCopilotJSONLine.self, from: data),
-              event.type == "result",
-              let usage = event.usage
-        else { continue }
-
-        guard let premiumRequests = usage.premiumRequests else { return nil }
-        return GitHubCopilotUsage(
-            premiumRequests: premiumRequests,
-            sessionDurationMs: usage.sessionDurationMs ?? 0,
-            apiDurationMs: usage.totalApiDurationMs ?? 0
-        )
+        _ = state.consume(line: line, decoder: decoder)
+        if let usage = state.usage {
+            return usage
+        }
     }
     return nil
 }
 
 /// Extracts the streamed assistant text from one CLI output line.
-///
-/// Only `assistant.message_delta` carries translatable output. `assistant.reasoning_delta`
-/// shares the `deltaContent` field but holds model reasoning, and `assistant.message`
-/// repeats the complete text after streaming — taking either would corrupt the result.
-///
-/// - Parameter decoder: Caller-supplied decoder to avoid per-call allocation on the hot path.
 func extractMessageDelta(from line: String, decoder: JSONDecoder = JSONDecoder()) -> String? {
     guard let data = line.data(using: .utf8),
           let event = try? decoder.decode(GitHubCopilotJSONLine.self, from: data),
@@ -151,15 +190,9 @@ func extractMessageDelta(from line: String, decoder: JSONDecoder = JSONDecoder()
 
 /// Returns the number of tool requests the CLI reported for one output line.
 ///
-/// Translation runs with `--available-tools` pointing at a non-existent tool, which
-/// removes the entire tool surface (verified as `tool_count: 0`). A non-zero result
-/// means that guarantee no longer holds, so the caller must reject the response
-/// instead of presenting text produced alongside a tool call.
-///
 /// Uses `JSONSerialization` rather than `JSONDecoder` on purpose: a strict decode of the
 /// whole event fails when the CLI changes the shape of a tool request, which would report
-/// zero tool activity exactly when the guard matters most. Any toolRequests value that
-/// cannot be read as a list is therefore treated as activity rather than as absence.
+/// zero tool activity exactly when the guard matters most.
 func toolRequestCount(from line: String) -> Int {
     guard let data = line.data(using: .utf8),
           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -176,10 +209,6 @@ func toolRequestCount(from line: String) -> Int {
 }
 
 /// Extracts the complete assistant text from one `assistant.message` line.
-///
-/// Used only as a fallback when a run produced no `assistant.message_delta` at all, which would
-/// mean the CLI no longer streams incremental output. Yielding this alongside deltas would
-/// duplicate the text, so callers must check that no delta was received first.
 func extractMessageContent(from line: String, decoder: JSONDecoder = JSONDecoder()) -> String? {
     guard let data = line.data(using: .utf8),
           let event = try? decoder.decode(GitHubCopilotJSONLine.self, from: data),

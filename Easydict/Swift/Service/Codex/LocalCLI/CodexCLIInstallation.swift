@@ -36,21 +36,6 @@ enum CodexCLIInstallation {
         "workspace_dependencies",
     ]
 
-    /// Runs `which <name>` directly (without a login shell).
-    ///
-    /// Used by unit tests, which run in an environment where PATH is already set correctly.
-    static func runWhich(_ name: String) -> String? {
-        CLIEnvironment.runWhich(name)
-    }
-
-    /// Resolves which shell executable should run login-shell detection.
-    ///
-    /// Accepts the user's configured shell when it is an absolute executable path,
-    /// and otherwise falls back to `/bin/zsh`.
-    static func resolveLoginShellPath(environmentShell: String?) -> String {
-        CLIEnvironment.resolveLoginShellPath(environmentShell: environmentShell)
-    }
-
     /// Builds the subprocess environment for the Codex CLI invocation.
     ///
     /// Parent values win, but Finder / Dock launches often miss shell-profile values.

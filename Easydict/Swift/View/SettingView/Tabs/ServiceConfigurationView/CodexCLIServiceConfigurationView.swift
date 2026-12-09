@@ -75,13 +75,8 @@ struct CodexCLIServiceConfigurationView: View {
                 }
             }
         }
-        StreamConfigurationView(
+        CLIStreamConfigurationView(
             service: service,
-            showAPIKeySection: false,
-            showEndpointSection: false,
-            showSupportedModelsSection: false,
-            showUsedModelSection: false,
-            showThinkTagContent: false,
             validationDisabled: needsManagedMigration
         )
         .task(id: localModel) {

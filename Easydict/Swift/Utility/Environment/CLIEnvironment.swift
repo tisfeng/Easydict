@@ -39,26 +39,6 @@ enum CLIEnvironment {
         return environmentShell
     }
 
-    /// Runs `which <name>` directly without a login shell.
-    static func runWhich(_ name: String) -> String? {
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/which")
-        process.arguments = [name]
-        process.standardOutput = pipe
-        process.standardError = Pipe()
-        do {
-            try process.run()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { return nil }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let path = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return path?.isEmpty == false ? path : nil
-        } catch {
-            return nil
-        }
-    }
-
     /// Returns the shell snippet that sources the runtime rc file for zsh or bash.
     static func loginShellRCSource(shellPath: String) -> String {
         switch URL(fileURLWithPath: shellPath).lastPathComponent {

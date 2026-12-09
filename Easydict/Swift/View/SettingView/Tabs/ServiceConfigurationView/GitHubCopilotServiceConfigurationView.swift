@@ -44,14 +44,7 @@ struct GitHubCopilotServiceConfigurationView: View {
             channel: GitHubCopilotRunner.debugChannel
         )
         #endif
-        StreamConfigurationView(
-            service: service,
-            showAPIKeySection: false,
-            showEndpointSection: false,
-            showSupportedModelsSection: false,
-            showUsedModelSection: false,
-            showThinkTagContent: false
-        )
+        CLIStreamConfigurationView(service: service)
     }
 
     // MARK: Private

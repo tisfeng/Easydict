@@ -70,13 +70,6 @@ final class CLIExecutableLocator: @unchecked Sendable {
         return nil
     }
 
-    /// Clears the cached executable path.
-    func clearCache() {
-        cacheLock.lock()
-        defer { cacheLock.unlock() }
-        cachedPath = nil
-    }
-
     // MARK: Private
 
     private let binaryName: String

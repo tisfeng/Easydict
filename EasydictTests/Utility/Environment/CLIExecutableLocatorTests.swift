@@ -77,6 +77,10 @@ struct CLIExecutableLocatorTests {
             beginSentinel: "__BEGIN__",
             endSentinel: "__END__"
         )
+        #expect(CLIEnvironment.resolveLoginShellPath(environmentShell: "/bin/sh") == "/bin/sh")
+        #expect(CLIEnvironment.resolveLoginShellPath(environmentShell: "/tmp/not-a-shell") == "/bin/zsh")
+        #expect(envHelper.command(shellPath: "/bin/zsh").contains("/usr/bin/env -0"))
+
         let output = """
         banner noise
         __BEGIN__
