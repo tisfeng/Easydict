@@ -14,6 +14,7 @@ import Testing
 
 /// Behavior tests for ``MarkdownRenderer``.
 @Suite("Markdown Renderer", .tags(.markdown, .unit))
+@MainActor
 struct MarkdownRendererTests {
     // MARK: Internal
 
@@ -139,12 +140,74 @@ struct MarkdownRendererTests {
     @Test("Supported delimiters typeset fractions and retain TeX source", arguments: [
         #"$\frac{1}{2}$"#, #"\(\frac{1}{2}\)"#, #"$$\frac{1}{2}$$"#, #"\[\frac{1}{2}\]"#,
         #"$$\begin{align*}x &= 1 \\ y &= 2\end{align*}$$"#,
+        "\\begin{equation}\n\\frac{1}{2}\n\\end{equation}",
+        #"\begin{align*}x &= 1 \\ y &= 2\end{align*}"#,
     ])
     func mathematicalDelimiters(source: String) throws {
+        #expect(MarkdownBlockParser().containsMath(source))
         let result = renderer.render(source)
         let attachment = try #require(result.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
         #expect(attachment.bounds.height > baseSize)
         #expect(result.attribute(.markdownMathSource, at: 0, effectiveRange: nil) as? String == source)
+    }
+
+    @Test("Display equations accept Markdown escapes and common TeX commands")
+    func displayEquationCompatibility() throws {
+        let formulas = [
+            #"$$S = \left\\{ x \in \mathbb{R} \\;\middle|\\; x \text{ 满足 } x\_{1} < x < x\_{2} \right\\}$$"#,
+            #"$$y = \operatorname\*{arg\\,min}\_{x\in S} F(x)$$"#,
+            #"$$E = \sup\_{t\in\mathbb{R}} \big(F(t)\big)$$"#,
+            #"$$\\|u\_{k}\\|\_\infty < \gamma$$"#,
+        ]
+        let source = formulas.map { $0 + "\\" }.joined(separator: "\n")
+        let result = renderer.render(source)
+        let range = NSRange(location: 0, length: result.length)
+        var sources: [String] = []
+        result.enumerateAttribute(.markdownMathSource, in: range) { value, _, _ in
+            if let source = value as? String { sources.append(source) }
+        }
+        #expect(sources == formulas.map { $0 + "\\" })
+        #expect(result.string == Array(repeating: "\u{FFFC}", count: formulas.count).joined(separator: "\n"))
+
+        let escaped = renderer.render(formulas[3])
+        let normal = renderer.render(#"$$\|u_{k}\|_\infty < \gamma$$"#)
+        let escapedAttachment = try #require(escaped.attribute(
+            .attachment,
+            at: 0,
+            effectiveRange: nil
+        ) as? NSTextAttachment)
+        let normalAttachment = try #require(normal.attribute(
+            .attachment,
+            at: 0,
+            effectiveRange: nil
+        ) as? NSTextAttachment)
+        #expect(escapedAttachment.bounds.size == normalAttachment.bounds.size)
+    }
+
+    @Test("Display equations retain non-Latin text within LaTeX text groups")
+    func nonLatinMathText() throws {
+        let result = renderer.render(#"$$\text{内解析，且}$$"#)
+        let attachment = try #require(result.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
+        #expect(attachment.bounds.width > baseSize * 3)
+    }
+
+    @MainActor
+    @Test("Math fences render in translation labels and preserve their source")
+    func mathFencesInTranslationResult() throws {
+        let fence = "```math\n" + #"\frac{1}{2}"# + "\n```"
+        let source = "Result:\n" + fence + "\nEnd."
+        #expect(MarkdownLabel.containsMath(source))
+
+        let label = TranslationResultLabel(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
+        label.text = source
+        let storage = try #require(label.textStorage)
+        let range = (storage.string as NSString).range(of: "\u{FFFC}")
+        try #require(range.location != NSNotFound)
+        #expect(storage.attribute(.attachment, at: range.location, effectiveRange: nil) is NSTextAttachment)
+        #expect(storage.attribute(.markdownMathSource, at: range.location, effectiveRange: nil) as? String == fence)
+
+        let incomplete = "```math\n" + #"\frac{1}{"#
+        #expect(renderer.render(incomplete).string == incomplete)
     }
 
     @MainActor
