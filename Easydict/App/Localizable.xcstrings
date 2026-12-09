@@ -8317,98 +8317,6 @@
         }
       }
     },
-    "query.formula.edit_source" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit LaTeX Source"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Editar código LaTeX"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LaTeX ソースを編集"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Upraviť zdroj LaTeX"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "LaTeX ماخذ میں ترمیم کریں"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "编辑 LaTeX 源码"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "編輯 LaTeX 原始碼"
-          }
-        }
-      }
-    },
-    "query.formula.show_preview" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show Formula Preview"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrar vista previa de fórmulas"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "数式のプレビューを表示"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zobraziť náhľad vzorcov"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "فارمولے کا پیش منظر دکھائیں"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "预览公式"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "預覽公式"
-          }
-        }
-      }
-    },
     "query_failed" : {
       "localizations" : {
         "en" : {
@@ -8497,6 +8405,98 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在應用程式中查詢"
+          }
+        }
+      }
+    },
+    "query.formula.edit_source" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit LaTeX Source"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editar código LaTeX"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LaTeX ソースを編集"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upraviť zdroj LaTeX"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LaTeX ماخذ میں ترمیم کریں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑 LaTeX 源码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯 LaTeX 原始碼"
+          }
+        }
+      }
+    },
+    "query.formula.show_preview" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Formula Preview"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar vista previa de fórmulas"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数式のプレビューを表示"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobraziť náhľad vzorcov"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فارمولے کا پیش منظر دکھائیں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预览公式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預覽公式"
           }
         }
       }
@@ -10084,329 +10084,6 @@
         }
       }
     },
-    "service.codex_cli.cli_error.unknown" : {
-      "comment" : "Fallback message when the CLI exits with a non-zero code but produces no stderr output",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "non-zero exit, no stderr output"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "salida distinta de cero, sin salida de stderr"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "終了コードが非ゼロですが、stderr 出力がありません"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "nenulový exit kód, žiadny stderr výstup"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "غیر صفر ایگزٹ کوڈ، stderr پر کوئی آؤٹ پٹ نہیں"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "退出码非零，无 stderr 输出"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "退出碼非零，無 stderr 輸出"
-          }
-        }
-      }
-    },
-    "service.codex_cli.component.cancelling" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancelling download…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancelando la descarga…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ダウンロードをキャンセル中…"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ruší sa sťahovanie…"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ڈاؤن لوڈ منسوخ ہو رہا ہے…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在取消下载…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在取消下載…"
-          }
-        }
-      }
-    },
-    "service.codex_cli.component.checking" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checking Codex component…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comprobando el componente Codex…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codexコンポーネントを確認中…"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kontroluje sa komponent Codex…"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex جزو چیک ہو رہا ہے…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在检查 Codex 组件…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在檢查 Codex 元件…"
-          }
-        }
-      }
-    },
-    "service.codex_cli.component.download" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Download Codex component"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Descargar componente Codex"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codexコンポーネントをダウンロード"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stiahnuť komponent Codex"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex جزو ڈاؤن لوڈ کریں"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下载 Codex 组件"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下載 Codex 元件"
-          }
-        }
-      }
-    },
-    "service.codex_cli.component.downloading" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Downloading Codex…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Descargando Codex…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codexをダウンロード中…"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sťahuje sa Codex…"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex ڈاؤن لوڈ ہو رہا ہے…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在下载 Codex…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在下載 Codex…"
-          }
-        }
-      }
-    },
-    "service.codex_cli.component.installing" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verifying and installing…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verificando e instalando…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "検証してインストール中…"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Overuje sa a inštaluje…"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "توثیق اور تنصیب جاری ہے…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在校验并安装…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在驗證並安裝…"
-          }
-        }
-      }
-    },
-    "service.codex_cli.component.missing" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Download the official Codex component to sign in with ChatGPT."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Descarga el componente oficial de Codex para iniciar sesión con ChatGPT."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ChatGPTでログインするには、公式Codexコンポーネントをダウンロードしてください。"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Na prihlásenie cez ChatGPT si stiahnite oficiálny komponent Codex."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ChatGPT میں سائن اِن کرنے کے لیے سرکاری Codex جزو ڈاؤن لوڈ کریں۔"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下载官方 Codex 组件后，即可使用 ChatGPT 登录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下載官方 Codex 元件後，即可使用 ChatGPT 登入。"
-          }
-        }
-      }
-    },
     "service.codex_cli.enable_risk_alert.message" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10501,49 +10178,49 @@
         }
       }
     },
-    "service.codex_cli.isolation_failed": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex isolation checks failed. No text or image was sent."
+    "service.codex_cli.isolation_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex isolation checks failed. No text or image was sent."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudieron verificar las restricciones de Codex. No se envió ningún texto ni imagen."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron verificar las restricciones de Codex. No se envió ningún texto ni imagen."
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex の隔離状態を確認できませんでした。テキストや画像は送信されていません。"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex の隔離状態を確認できませんでした。テキストや画像は送信されていません。"
           }
         },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kontrola izolácie Codexu zlyhala. Nebol odoslaný žiadny text ani obrázok."
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrola izolácie Codexu zlyhala. Nebol odoslaný žiadny text ani obrázok."
           }
         },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex کی علیحدگی کی جانچ ناکام ہو گئی۔ کوئی متن یا تصویر نہیں بھیجی گئی۔"
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex کی علیحدگی کی جانچ ناکام ہو گئی۔ کوئی متن یا تصویر نہیں بھیجی گئی۔"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex 隔离检查未通过，未发送文本或图片。"
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 隔离检查未通过，未发送文本或图片。"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codex 隔離檢查未通過，未傳送文字或圖片。"
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex 隔離檢查未通過，未傳送文字或圖片。"
           }
         }
       }
@@ -10590,6 +10267,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已儲存的思考程度不在 Easydict 的本機 CLI 相容選項中。請在進階設定中選擇「預設」或其他可用選項。原儲存值未被修改。"
+          }
+        }
+      }
+    },
+    "service.codex_cli.managed_retired.error" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in ChatGPT sign-in has been retired. Please switch this Codex service to Local Codex CLI in Settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El inicio de sesión integrado con ChatGPT se ha retirado. Cambia este servicio de Codex a CLI local de Codex en Ajustes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内蔵 ChatGPT サインインは廃止されました。設定で Codex サービスをローカル Codex CLI に切り替えてください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vstavané prihlásenie ChatGPT bolo ukončené. Prepnite túto službu Codex v nastaveniach na lokálny Codex CLI."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بلٹ ان ChatGPT سائن ان ختم کر دیا گیا ہے۔ براہ کرم ترتیبات میں اس Codex سروس کو لوکل Codex CLI پر منتقل کریں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置 ChatGPT 登录方式已下线，请在设置中将此 Codex 服务切换为本机 Codex CLI。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內建 ChatGPT 登入方式已下線，請在設定中將此 Codex 服務切換為本機 Codex CLI。"
+          }
+        }
+      }
+    },
+    "service.codex_cli.managed_retired.notice" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in ChatGPT sign-in has been retired. Switch to your local Codex CLI to continue using Codex."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El inicio de sesión integrado con ChatGPT se ha retirado. Cambia al CLI local de Codex para seguir usando Codex."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内蔵 ChatGPT サインインは廃止されました。Codex を引き続き使うにはローカル Codex CLI に切り替えてください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vstavané prihlásenie ChatGPT bolo ukončené. Naďalej používajte Codex prepnutím na lokálny Codex CLI."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بلٹ ان ChatGPT سائن ان ختم کر دیا گیا ہے۔ Codex استعمال جاری رکھنے کے لیے لوکل Codex CLI پر منتقل ہوں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置 ChatGPT 登录方式已下线，请确认切换至本机 Codex CLI 以继续使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內建 ChatGPT 登入方式已下線，請確認切換至本機 Codex CLI 以繼續使用。"
+          }
+        }
+      }
+    },
+    "service.codex_cli.managed_retired.switch_button" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to Local Codex CLI"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar a Codex CLI local"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカル Codex CLI に切り替え"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepnúť na lokálny Codex CLI"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لوکل Codex CLI پر منتقل کریں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换为本机 Codex CLI"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換為本機 Codex CLI"
           }
         }
       }
@@ -10913,144 +10728,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所選模型目前無法處理截圖，請選擇支援圖片的模型。"
-          }
-        }
-      }
-    },
-    "service.codex_cli.managed_retired.error" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Built-in ChatGPT sign-in has been retired. Please switch this Codex service to Local Codex CLI in Settings."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El inicio de sesión integrado con ChatGPT se ha retirado. Cambia este servicio de Codex a CLI local de Codex en Ajustes."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内蔵 ChatGPT サインインは廃止されました。設定で Codex サービスをローカル Codex CLI に切り替えてください。"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vstavané prihlásenie ChatGPT bolo ukončené. Prepnite túto službu Codex v nastaveniach na lokálny Codex CLI."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بلٹ ان ChatGPT سائن ان ختم کر دیا گیا ہے۔ براہ کرم ترتیبات میں اس Codex سروس کو لوکل Codex CLI پر منتقل کریں۔"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内置 ChatGPT 登录方式已下线，请在设置中将此 Codex 服务切换为本机 Codex CLI。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "內建 ChatGPT 登入方式已下線，請在設定中將此 Codex 服務切換為本機 Codex CLI。"
-          }
-        }
-      }
-    },
-    "service.codex_cli.managed_retired.notice" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Built-in ChatGPT sign-in has been retired. Switch to your local Codex CLI to continue using Codex."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El inicio de sesión integrado con ChatGPT se ha retirado. Cambia al CLI local de Codex para seguir usando Codex."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内蔵 ChatGPT サインインは廃止されました。Codex を引き続き使うにはローカル Codex CLI に切り替えてください。"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vstavané prihlásenie ChatGPT bolo ukončené. Naďalej používajte Codex prepnutím na lokálny Codex CLI."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "بلٹ ان ChatGPT سائن ان ختم کر دیا گیا ہے۔ Codex استعمال جاری رکھنے کے لیے لوکل Codex CLI پر منتقل ہوں۔"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内置 ChatGPT 登录方式已下线，请确认切换至本机 Codex CLI 以继续使用。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "內建 ChatGPT 登入方式已下線，請確認切換至本機 Codex CLI 以繼續使用。"
-          }
-        }
-      }
-    },
-    "service.codex_cli.managed_retired.switch_button" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to Local Codex CLI"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambiar a Codex CLI local"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ローカル Codex CLI に切り替え"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prepnúť na lokálny Codex CLI"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لوکل Codex CLI پر منتقل کریں"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切换为本机 Codex CLI"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切換為本機 Codex CLI"
           }
         }
       }
@@ -19737,144 +19414,6 @@
         }
       }
     },
-    "setting.advance.ocr_service" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OCR Service"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Servicio de OCR"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OCR サービス"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Služba OCR"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OCR سروس"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OCR 服务"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OCR 服務"
-          }
-        }
-      }
-    },
-    "setting.advance.ocr_service.apple" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple OCR"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OCR de Apple"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple OCR"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple OCR"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple OCR"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple OCR"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple OCR"
-          }
-        }
-      }
-    },
-    "setting.advance.ocr_service.description" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Applies to screenshot translation, clipboard images, and silent screenshot OCR. Codex, OpenAI, and DeepSeek require a vision-capable model. Images are sent to the selected provider."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se aplica a la traducción de capturas e imágenes del portapapeles y al OCR silencioso. Codex, OpenAI y DeepSeek requieren un modelo compatible con imágenes. Las imágenes se envían al proveedor seleccionado."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクリーンショット翻訳、クリップボード画像の翻訳、サイレント OCR に適用されます。Codex、OpenAI、DeepSeek には画像対応モデルが必要です。画像は選択したプロバイダーに送信されます。"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Platí pre preklad snímok obrazovky a obrázkov zo schránky aj pre tiché OCR snímok. Codex, OpenAI a DeepSeek vyžadujú model s podporou obrázkov. Obrázky sa odošlú vybranému poskytovateľovi."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "اسکرین شاٹ کے ترجمے، کلپ بورڈ کی تصاویر اور خاموش اسکرین شاٹ OCR پر لاگو ہوتا ہے۔ Codex، OpenAI اور DeepSeek کے لیے تصاویر قبول کرنے والا ماڈل درکار ہے۔ تصاویر منتخب فراہم کنندہ کو بھیجی جاتی ہیں۔"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用于截图翻译、剪贴板图片和静默截图 OCR。Codex、OpenAI 和 DeepSeek 需要支持图片的模型，图片会发送给所选服务。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用於截圖翻譯、剪貼簿圖片和靜默截圖 OCR。Codex、OpenAI 和 DeepSeek 需要支援圖片的模型，圖片會傳送給所選服務。"
-          }
-        }
-      }
-    },
     "setting.advance.http_port" : {
       "localizations" : {
         "en" : {
@@ -20055,6 +19594,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "滑鼠划詞查詢"
+          }
+        }
+      }
+    },
+    "setting.advance.ocr_service" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR Service"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servicio de OCR"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR サービス"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Služba OCR"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR سروس"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR 服务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR 服務"
+          }
+        }
+      }
+    },
+    "setting.advance.ocr_service.apple" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple OCR"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR de Apple"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple OCR"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple OCR"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple OCR"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple OCR"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple OCR"
+          }
+        }
+      }
+    },
+    "setting.advance.ocr_service.description" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to screenshot translation, clipboard images, and silent screenshot OCR. Codex, OpenAI, and DeepSeek require a vision-capable model. Images are sent to the selected provider."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se aplica a la traducción de capturas e imágenes del portapapeles y al OCR silencioso. Codex, OpenAI y DeepSeek requieren un modelo compatible con imágenes. Las imágenes se envían al proveedor seleccionado."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクリーンショット翻訳、クリップボード画像の翻訳、サイレント OCR に適用されます。Codex、OpenAI、DeepSeek には画像対応モデルが必要です。画像は選択したプロバイダーに送信されます。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Platí pre preklad snímok obrazovky a obrázkov zo schránky aj pre tiché OCR snímok. Codex, OpenAI a DeepSeek vyžadujú model s podporou obrázkov. Obrázky sa odošlú vybranému poskytovateľovi."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسکرین شاٹ کے ترجمے، کلپ بورڈ کی تصاویر اور خاموش اسکرین شاٹ OCR پر لاگو ہوتا ہے۔ Codex، OpenAI اور DeepSeek کے لیے تصاویر قبول کرنے والا ماڈل درکار ہے۔ تصاویر منتخب فراہم کنندہ کو بھیجی جاتی ہیں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于截图翻译、剪贴板图片和静默截图 OCR。Codex、OpenAI 和 DeepSeek 需要支持图片的模型，图片会发送给所选服务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用於截圖翻譯、剪貼簿圖片和靜默截圖 OCR。Codex、OpenAI 和 DeepSeek 需要支援圖片的模型，圖片會傳送給所選服務。"
           }
         }
       }

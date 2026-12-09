@@ -90,6 +90,14 @@ struct GitHubCopilotServiceTests {
         } else {
             Issue.record("Expected serverRequest for permission prompt")
         }
+
+        #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "cancelled", didYieldText: true)
+            is CancellationError)
+        #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "end_turn", didYieldText: true) == nil)
+        #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "end_turn", didYieldText: false)
+            is GitHubCopilotACPFallbackError)
+        #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "max_tokens", didYieldText: true)
+            is GitHubCopilotError)
     }
 
     @Test("single-pass GitHubCopilotStreamState handles deltas, fallback, tool guard, error, and usage")

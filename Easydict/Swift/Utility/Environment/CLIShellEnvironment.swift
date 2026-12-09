@@ -19,15 +19,31 @@ final class CLIShellEnvironment: @unchecked Sendable {
         allowedKeys: [String],
         beginSentinel: String,
         endSentinel: String,
-        runLoginShell: @escaping @Sendable (String, String) -> String? = { command, shellPath in
-            CLIEnvironment.runViaLoginShell(command, shellPath: shellPath)
+        runLoginShellData: @escaping @Sendable (String, String) -> Data? = { command, shellPath in
+            CLIEnvironment.runViaLoginShellData(command, shellPath: shellPath)
         }
     ) {
         self.allowedKeys = allowedKeys
         self.allowedKeySet = Set(allowedKeys)
         self.beginSentinel = beginSentinel
         self.endSentinel = endSentinel
-        self.runLoginShell = runLoginShell
+        self.runLoginShellData = runLoginShellData
+    }
+
+    convenience init(
+        allowedKeys: [String],
+        beginSentinel: String,
+        endSentinel: String,
+        runLoginShell: @escaping @Sendable (String, String) -> String?
+    ) {
+        self.init(
+            allowedKeys: allowedKeys,
+            beginSentinel: beginSentinel,
+            endSentinel: endSentinel,
+            runLoginShellData: { command, shellPath in
+                runLoginShell(command, shellPath).map { Data($0.utf8) }
+            }
+        )
     }
 
     // MARK: Internal
@@ -45,28 +61,37 @@ final class CLIShellEnvironment: @unchecked Sendable {
 
     /// Extracts allowlisted `KEY=value` pairs framed by sentinels, returning `nil` if either sentinel is absent.
     func extract(from output: String) -> [String: String]? {
-        guard let beginRange = output.range(of: beginSentinel),
-              let endRange = output.range(
-                  of: endSentinel,
-                  range: beginRange.upperBound ..< output.endIndex
-              )
+        extract(fromData: Data(output.utf8))
+    }
+
+    /// Extracts allowlisted `KEY=value` pairs from raw bytes, ignoring invalid UTF-8 in unallowlisted entries.
+    func extract(fromData data: Data) -> [String: String]? {
+        let beginData = Data(beginSentinel.utf8)
+        let endData = Data(endSentinel.utf8)
+        guard let beginRange = data.range(of: beginData),
+              let endRange = data.range(of: endData, in: beginRange.upperBound ..< data.endIndex)
         else {
             return nil
         }
 
+        var framed = Data(data[beginRange.upperBound ..< endRange.lowerBound])
+        while framed.first == 0x0A || framed.first == 0x0D {
+            framed.removeFirst()
+        }
+        while framed.last == 0x0A || framed.last == 0x0D {
+            framed.removeLast()
+        }
+
         var environment: [String: String] = [:]
-        let framedOutput = output[beginRange.upperBound ..< endRange.lowerBound]
-            .trimmingCharacters(in: .newlines)
-        for entry in framedOutput.split(separator: "\0") {
-            guard let separatorIndex = entry.firstIndex(of: "=") else {
+        for entry in framed.split(separator: 0x00) {
+            guard let eqIndex = entry.firstIndex(of: 0x3D),
+                  let key = String(data: entry[..<eqIndex], encoding: .utf8),
+                  allowedKeySet.contains(key),
+                  let value = String(data: entry[entry.index(after: eqIndex)...], encoding: .utf8)
+            else {
                 continue
             }
-
-            let key = String(entry[..<separatorIndex])
-            guard allowedKeySet.contains(key) else { continue }
-
-            let valueStart = entry.index(after: separatorIndex)
-            environment[key] = String(entry[valueStart...])
+            environment[key] = value
         }
         return environment
     }
@@ -84,8 +109,8 @@ final class CLIShellEnvironment: @unchecked Sendable {
             environmentShell: ProcessInfo.processInfo.environment["SHELL"]
         )
         let script = command(shellPath: shellPath)
-        if let output = runLoginShell(script, shellPath),
-           let environment = extract(from: output) {
+        if let output = runLoginShellData(script, shellPath),
+           let environment = extract(fromData: output) {
             cachedEnvironment = environment
             return environment
         }
@@ -124,7 +149,7 @@ final class CLIShellEnvironment: @unchecked Sendable {
     private let allowedKeySet: Set<String>
     private let beginSentinel: String
     private let endSentinel: String
-    private let runLoginShell: @Sendable (String, String) -> String?
+    private let runLoginShellData: @Sendable (String, String) -> Data?
     private let cacheLock = NSLock()
     private var cachedEnvironment: [String: String]?
 }

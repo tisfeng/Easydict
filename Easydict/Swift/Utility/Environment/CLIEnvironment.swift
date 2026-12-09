@@ -51,11 +51,20 @@ enum CLIEnvironment {
         }
     }
 
-    /// Runs a command via the user's login shell, returning trimmed stdout or `nil` on failure.
+    /// Runs a command via the user's login shell, returning trimmed UTF-8 stdout or `nil` on failure.
+    static func runViaLoginShell(_ command: String, shellPath: String? = nil) -> String? {
+        guard let outputData = runViaLoginShellData(command, shellPath: shellPath),
+              let path = String(data: outputData, encoding: .utf8)?
+                  .trimmingCharacters(in: .whitespacesAndNewlines)
+        else { return nil }
+        return path.isEmpty ? nil : path
+    }
+
+    /// Runs a command via the user's login shell, returning raw stdout bytes or `nil` on failure.
     ///
     /// Uses `-l` so the shell sources the user's profile and picks up their full PATH.
     /// Redirects stderr to `/dev/null` and drains stdout concurrently to avoid 64 KB pipe deadlocks.
-    static func runViaLoginShell(_ command: String, shellPath: String? = nil) -> String? {
+    static func runViaLoginShellData(_ command: String, shellPath: String? = nil) -> Data? {
         let shell = shellPath ?? resolveLoginShellPath(
             environmentShell: ProcessInfo.processInfo.environment["SHELL"]
         )
@@ -79,9 +88,7 @@ enum CLIEnvironment {
             try? devNullHandle?.close()
             readGroup.wait()
             guard process.terminationStatus == 0 else { return nil }
-            let path = String(data: outputData, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return path?.isEmpty == false ? path : nil
+            return outputData.isEmpty ? nil : outputData
         } catch {
             try? devNullHandle?.close()
             return nil

@@ -218,8 +218,12 @@ final class GitHubCopilotRunner: @unchecked Sendable {
 
     /// Tracks whether at least one text delta was already delivered to the caller.
     private final class YieldTracker: @unchecked Sendable {
+        // MARK: Internal
+
         func markYielded() { lock.withLock { yielded = true } }
         func didYield() -> Bool { lock.withLock { yielded } }
+
+        // MARK: Private
 
         private let lock = NSLock()
         private var yielded = false

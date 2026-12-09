@@ -328,7 +328,7 @@ extension CodexAppServer {
         } catch {
             // Pre-seeded TOML hints can fail startup if config.toml changed or contains
             // an entry Codex rejects with invalid transport; fall back once to clean probing.
-            if !effectiveServerNames.isEmpty, self.session === initial {
+            if !effectiveServerNames.isEmpty, session === initial {
                 return try await retryReplacement(from: initial, disablingMCPServers: [], allowRetry: true)
             }
             failSession(initial, error: error, terminate: true)

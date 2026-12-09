@@ -202,7 +202,8 @@ struct CLIProcessRunnerTests {
         let received = lines.snapshot()
         #expect(received.count == 3)
         #expect(received.first?.contains("120000") == true)
-        #expect(received.dropFirst().first?.contains("\"id\": 2") == true || received.dropFirst().first?.contains("\"id\":2") == true)
+        #expect(received.dropFirst().first?.contains("\"id\": 2") == true || received.dropFirst().first?
+            .contains("\"id\":2") == true)
         #expect(received.last?.contains("bye") == true)
         #expect((exitStderr.snapshot().first?.utf8.count ?? 0) == 128)
     }

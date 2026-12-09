@@ -103,8 +103,19 @@ final class GitHubCopilotService: StreamService {
                 if let usage {
                     // Usage goes to the debug window only — yielding it would corrupt the
                     // translated text and any auto-copy of the result.
+                    var parts: [String] = []
+                    if let premium = usage.premiumRequests {
+                        parts.append("premium-requests \(premium)")
+                    }
+                    if let input = usage.inputTokens, let output = usage.outputTokens {
+                        parts.append("tokens in=\(input) out=\(output)")
+                    }
+                    if let apiMs = usage.apiDurationMs {
+                        parts.append("api \(apiMs)ms")
+                    }
+                    parts.append("session \(usage.sessionDurationMs)ms")
                     CLIDebugLogCenter.shared.post(
-                        "[USAGE] premium-requests \(usage.premiumRequests) · api \(usage.apiDurationMs)ms · session \(usage.sessionDurationMs)ms\n",
+                        "[USAGE] " + parts.joined(separator: " · ") + "\n",
                         channelID: GitHubCopilotRunner.debugChannel.id
                     )
                 }

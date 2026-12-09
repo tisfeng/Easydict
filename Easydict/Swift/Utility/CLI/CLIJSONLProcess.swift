@@ -58,17 +58,23 @@ final class CLIJSONLProcess: @unchecked Sendable {
         _ = fcntl(context.stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
 
         self.messageReceived = messageReceived
-        self.terminationReceived = terminated
+        terminationReceived = terminated
         self.context = context
 
         context.stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
             self?.ioQueue.async { [weak self] in self?.appendStdout(data) }
         }
         context.stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
             self?.ioQueue.async { [weak self] in self?.appendStderr(data) }
         }
         process.terminationHandler = { [weak self] terminatedProcess in
@@ -127,20 +133,25 @@ final class CLIJSONLProcess: @unchecked Sendable {
         }
     }
 
-    /// Stops the subprocess and schedules safe stdin closure on `writeQueue`.
+    /// Stops the subprocess (`SIGTERM` escalating to `SIGKILL` after 2s) and closes stdin.
     func terminate() {
         let (currentProcess, currentContext) = stateLock.withLock { () -> (Process?, Context?) in
             let current = process
             process = nil
             return (current, context)
         }
+        if let currentProcess, currentProcess.isRunning {
+            currentProcess.terminate()
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
+                if currentProcess.isRunning {
+                    kill(currentProcess.processIdentifier, SIGKILL)
+                }
+            }
+        }
         if let currentContext {
             writeQueue.async {
                 try? currentContext.stdinPipe.fileHandleForWriting.close()
             }
-        }
-        if currentProcess?.isRunning == true {
-            currentProcess?.terminate()
         }
     }
 

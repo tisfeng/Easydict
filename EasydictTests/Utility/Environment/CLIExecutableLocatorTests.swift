@@ -99,6 +99,11 @@ struct CLIExecutableLocatorTests {
         #expect(merged["PATH"] == "/usr/bin:/opt/homebrew/bin")
         #expect(merged["DEMO_TOKEN"] == "abc=123")
         #expect(merged["EMPTY_ALLOWED"] == "")
+
+        var rawData = Data("__BEGIN__\nIGNORED_BIN=".utf8)
+        rawData.append(contentsOf: [0xFF, 0xFE, 0x00])
+        rawData.append(Data("DEMO_TOKEN=safe_val\0\n__END__\n".utf8))
+        #expect(envHelper.extract(fromData: rawData)?["DEMO_TOKEN"] == "safe_val")
     }
 }
 

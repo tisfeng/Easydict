@@ -9,17 +9,36 @@ import Foundation
 
 // MARK: - GitHubCopilotUsage
 
-/// Usage reported in the `result` event of the Copilot CLI's `--output-format json` output.
-///
-/// The Copilot CLI does not report token counts; it reports premium request consumption,
-/// which is the unit GitHub bills Copilot usage in.
+/// Usage reported by the Copilot CLI across both one-shot (`-p`) and ACP runs.
 struct GitHubCopilotUsage {
-    /// Premium requests consumed by this invocation.
-    let premiumRequests: Double
-    /// Wall-clock duration of the whole session in milliseconds.
+    // MARK: Lifecycle
+
+    init(
+        premiumRequests: Double? = nil,
+        sessionDurationMs: Int,
+        apiDurationMs: Int? = nil,
+        inputTokens: Int? = nil,
+        outputTokens: Int? = nil
+    ) {
+        self.premiumRequests = premiumRequests
+        self.sessionDurationMs = sessionDurationMs
+        self.apiDurationMs = apiDurationMs
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+    }
+
+    // MARK: Internal
+
+    /// Premium requests consumed (reported by one-shot `result`; `nil` for ACP).
+    let premiumRequests: Double?
+    /// Wall-clock duration of the session or request in milliseconds.
     let sessionDurationMs: Int
-    /// Time spent in model API calls in milliseconds.
-    let apiDurationMs: Int
+    /// Time spent in model API calls in milliseconds (reported by one-shot `result`).
+    let apiDurationMs: Int?
+    /// Input tokens reported by ACP `session/prompt` result, when available.
+    let inputTokens: Int?
+    /// Output tokens reported by ACP `session/prompt` result, when available.
+    let outputTokens: Int?
 }
 
 // MARK: - Parse helpers

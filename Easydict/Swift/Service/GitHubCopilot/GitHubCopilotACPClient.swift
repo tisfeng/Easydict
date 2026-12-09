@@ -10,7 +10,7 @@ import Foundation
 
 // MARK: - GitHubCopilotACPFallbackError
 
-/// Signals an ACP transport/protocol startup failure before any text was yielded,
+/// Signals an ACP transport/protocol failure before any text was yielded,
 /// allowing callers to fall back cleanly to one-shot `copilot -p`.
 struct GitHubCopilotACPFallbackError: Error {
     let underlying: Error
@@ -32,6 +32,8 @@ struct GitHubCopilotRequestParameters: Sendable {
 
 /// Pure JSON-RPC / ACP message parser for `copilot --acp --stdio`.
 enum GitHubCopilotACPParser {
+    // MARK: Internal
+
     enum Message: @unchecked Sendable {
         case response(id: Int, result: [String: Any]?, errorMessage: String?)
         case serverRequest(id: Any, method: String, sessionID: String?)
@@ -95,6 +97,28 @@ enum GitHubCopilotACPParser {
         }
     }
 
+    /// Evaluates the ACP `session/prompt` `stopReason` after all updates arrive.
+    static func validatePromptCompletion(
+        stopReason: String?,
+        didYieldText: Bool
+    )
+        -> Error? {
+        if stopReason == "cancelled" {
+            return CancellationError()
+        }
+        if stopReason == nil || stopReason == "end_turn" {
+            guard didYieldText else {
+                return GitHubCopilotACPFallbackError(
+                    underlying: GitHubCopilotError.cliError(message: "ACP turn produced no text")
+                )
+            }
+            return nil
+        }
+        return GitHubCopilotError.cliError(message: "GitHub Copilot stopped early: \(stopReason ?? "unknown")")
+    }
+
+    // MARK: Private
+
     private static func integerID(_ rawID: Any) -> Int? {
         if let number = rawID as? NSNumber, CFBooleanGetTypeID() != CFGetTypeID(number) {
             return number.intValue
@@ -103,7 +127,7 @@ enum GitHubCopilotACPParser {
     }
 }
 
-// MARK: - Helper Types
+// MARK: - ACPLaunchFingerprint
 
 private struct ACPLaunchFingerprint: Equatable {
     let binaryPath: String
@@ -131,12 +155,16 @@ private struct ACPLaunchFingerprint: Equatable {
     }
 }
 
+// MARK: - ACPPendingRequest
+
 private struct ACPPendingRequest {
     let sessionID: UUID
     let continuation: CheckedContinuation<[String: Any], Error>
     let timeoutTask: Task<(), Never>
     let mapError: @Sendable (String) -> Error
 }
+
+// MARK: - ACPActiveSession
 
 private final class ACPActiveSession {
     // MARK: Lifecycle
@@ -156,6 +184,8 @@ private final class ACPActiveSession {
     var unexpectedToolUse = false
 }
 
+// MARK: - ACPMessageChannel
+
 private final class ACPMessageChannel: @unchecked Sendable {
     // MARK: Lifecycle
 
@@ -170,6 +200,8 @@ private final class ACPMessageChannel: @unchecked Sendable {
     let stream: AsyncStream<Data>
     let continuation: AsyncStream<Data>.Continuation
 }
+
+// MARK: - ACPDaemonSession
 
 private final class ACPDaemonSession {
     // MARK: Lifecycle
@@ -192,9 +224,53 @@ private final class ACPDaemonSession {
     let sandbox: GitHubCopilotRunner.Sandbox
     let messages = ACPMessageChannel()
     var initialized = false
+    var supportsSessionClose = true
+    var retired = false
     var messageTask: Task<(), Never>?
     var readiness: [CheckedContinuation<(), Error>] = []
     var activeSessions: [String: ACPActiveSession] = [:]
+}
+
+// MARK: - ACPTerminationGuard
+
+/// Synchronously terminates the daemon and removes its sandbox during `NSApplication.willTerminate`.
+private final class ACPTerminationGuard: @unchecked Sendable {
+    // MARK: Internal
+
+    func register(process: CLIJSONLProcess, sandbox: GitHubCopilotRunner.Sandbox) {
+        lock.withLock {
+            currentProcess = process
+            currentSandbox = sandbox
+        }
+    }
+
+    func clear(sandbox: GitHubCopilotRunner.Sandbox) {
+        lock.withLock {
+            if currentSandbox?.root == sandbox.root {
+                currentProcess = nil
+                currentSandbox = nil
+            }
+        }
+    }
+
+    func terminateSynchronously() {
+        let (process, sandbox) = lock.withLock { () -> (CLIJSONLProcess?, GitHubCopilotRunner.Sandbox?) in
+            let captured = (currentProcess, currentSandbox)
+            currentProcess = nil
+            currentSandbox = nil
+            return captured
+        }
+        process?.terminate()
+        if let sandbox {
+            GitHubCopilotRunner.removeSandbox(sandbox)
+        }
+    }
+
+    // MARK: Private
+
+    private let lock = NSLock()
+    private var currentProcess: CLIJSONLProcess?
+    private var currentSandbox: GitHubCopilotRunner.Sandbox?
 }
 
 // MARK: - GitHubCopilotACPClient
@@ -205,11 +281,13 @@ actor GitHubCopilotACPClient {
     // MARK: Lifecycle
 
     private init() {
+        let guardRef = terminationGuard
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: nil
         ) { _ in
+            guardRef.terminateSynchronously()
             Task { await GitHubCopilotACPClient.shared.shutdown() }
         }
     }
@@ -249,11 +327,18 @@ actor GitHubCopilotACPClient {
             activeState?.cancelFallbackTask?.cancel()
             if let daemon = activeDaemon, let sessionID = createdSessionID {
                 daemon.activeSessions.removeValue(forKey: sessionID)
-                sendWithoutWaiting(
-                    process: daemon.process,
-                    method: "session/close",
-                    params: ["sessionId": sessionID]
-                )
+                if daemon.supportsSessionClose {
+                    sendWithoutWaiting(
+                        process: daemon.process,
+                        method: "session/close",
+                        params: ["sessionId": sessionID]
+                    )
+                } else {
+                    daemon.retired = true
+                    if daemon.activeSessions.isEmpty {
+                        failDaemon(daemon, error: CancellationError(), terminate: true)
+                    }
+                }
             }
             finishLogger(stderr: "ACP request aborted", exitCode: 1)
             scheduleIdleShutdown()
@@ -266,6 +351,7 @@ actor GitHubCopilotACPClient {
                 environment: params.environment
             )
             activeDaemon = daemon
+            try Task.checkCancellation()
 
             let sessionID = try await createSession(on: daemon)
             createdSessionID = sessionID
@@ -273,20 +359,23 @@ actor GitHubCopilotACPClient {
             let state = ACPActiveSession(onDelta: onDelta, logger: logger)
             daemon.activeSessions[sessionID] = state
             activeState = state
+            try Task.checkCancellation()
 
             try await configureSession(sessionID, on: daemon, model: params.model, effort: params.effort)
-            try await executePrompt(params.prompt, sessionID: sessionID, on: daemon, state: state)
+            try Task.checkCancellation()
 
+            let promptResult = try await executePrompt(params.prompt, sessionID: sessionID, on: daemon, state: state)
             let elapsedMs = max(0, Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1000))
+            let promptUsage = promptResult["usage"] as? [String: Any]
             finishLogger(stderr: "", exitCode: 0)
             return GitHubCopilotUsage(
-                premiumRequests: 0,
                 sessionDurationMs: elapsedMs,
-                apiDurationMs: elapsedMs
+                inputTokens: promptUsage?["inputTokens"] as? Int,
+                outputTokens: promptUsage?["outputTokens"] as? Int
             )
         } catch let error as GitHubCopilotError {
-            if case .notLoggedIn = error {
-                stopDaemon(error: error)
+            if case .notLoggedIn = error, let activeDaemon {
+                failDaemon(activeDaemon, error: error, terminate: true)
             }
             finishLogger(stderr: error.localizedDescription, exitCode: 1)
             throw error
@@ -307,11 +396,16 @@ actor GitHubCopilotACPClient {
     private static let requestTimeout: TimeInterval = 20
     private static let promptTimeout: TimeInterval = 120
 
+    private let terminationGuard = ACPTerminationGuard()
     private var daemon: ACPDaemonSession?
     private var nextRequestID = 1
     private var pendingRequests: [Int: ACPPendingRequest] = [:]
     private var idleTask: Task<(), Never>?
+}
 
+// MARK: - Session & Transport Helpers
+
+extension GitHubCopilotACPClient {
     private func createSession(on daemon: ACPDaemonSession) async throws -> String {
         do {
             let result = try await request(
@@ -334,7 +428,9 @@ actor GitHubCopilotACPClient {
         } catch let error as GitHubCopilotACPFallbackError {
             throw error
         } catch let error as GitHubCopilotError {
-            throw error
+            if case .notLoggedIn = error { throw error }
+            if case .quotaExceeded = error { throw error }
+            throw GitHubCopilotACPFallbackError(underlying: error)
         } catch {
             throw GitHubCopilotACPFallbackError(underlying: error)
         }
@@ -371,7 +467,8 @@ actor GitHubCopilotACPClient {
         sessionID: String,
         on daemon: ACPDaemonSession,
         state: ACPActiveSession
-    ) async throws {
+    ) async throws
+        -> [String: Any] {
         let promptResult: [String: Any]
         do {
             promptResult = try await withTaskCancellationHandler {
@@ -404,9 +501,13 @@ actor GitHubCopilotACPClient {
         if state.unexpectedToolUse {
             throw GitHubCopilotError.unexpectedToolUse
         }
-        if promptResult["stopReason"] as? String == "cancelled" {
-            throw CancellationError()
+        if let completionError = GitHubCopilotACPParser.validatePromptCompletion(
+            stopReason: promptResult["stopReason"] as? String,
+            didYieldText: state.didYieldText
+        ) {
+            throw completionError
         }
+        return promptResult
     }
 
     private func ensureSession(
@@ -416,15 +517,24 @@ actor GitHubCopilotACPClient {
     ) async throws
         -> ACPDaemonSession {
         if let existing = daemon {
-            if existing.fingerprint != fingerprint, existing.activeSessions.isEmpty, existing.readiness.isEmpty {
+            if existing.fingerprint != fingerprint {
+                guard existing.activeSessions.isEmpty, existing.readiness.isEmpty else {
+                    throw GitHubCopilotACPFallbackError(
+                        underlying: GitHubCopilotError.cliError(message: "Active ACP daemon uses different config")
+                    )
+                }
                 stopDaemon(error: CancellationError())
+            } else if existing.retired {
+                throw GitHubCopilotACPFallbackError(
+                    underlying: GitHubCopilotError.cliError(message: "ACP daemon is retiring")
+                )
             } else if existing.initialized {
                 return existing
             } else {
                 try await withCheckedThrowingContinuation { continuation in
                     existing.readiness.append(continuation)
                 }
-                guard let ready = daemon, ready.initialized else {
+                guard let ready = daemon, ready.initialized, !ready.retired, ready.fingerprint == fingerprint else {
                     throw GitHubCopilotACPFallbackError(
                         underlying: GitHubCopilotError.cliError(message: "ACP session failed to initialize")
                     )
@@ -441,7 +551,9 @@ actor GitHubCopilotACPClient {
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as GitHubCopilotError {
-            throw error
+            if case .notLoggedIn = error { throw error }
+            if case .quotaExceeded = error { throw error }
+            throw GitHubCopilotACPFallbackError(underlying: error)
         } catch let error as GitHubCopilotACPFallbackError {
             throw error
         } catch {
@@ -470,13 +582,15 @@ actor GitHubCopilotACPClient {
         let process = CLIJSONLProcess(queueLabel: "com.easydict.copilot-acp-io")
         let newDaemon = ACPDaemonSession(fingerprint: fingerprint, process: process, sandbox: sandbox)
         daemon = newDaemon
-        newDaemon.messageTask = Task { [weak self, weak newDaemon] in
+        terminationGuard.register(process: process, sandbox: sandbox)
+        let messageTask = Task { [weak self, weak newDaemon] in
             guard let newDaemon else { return }
             for await data in newDaemon.messages.stream {
                 guard !Task.isCancelled else { return }
                 await self?.receive(data, from: newDaemon.process.identifier)
             }
         }
+        newDaemon.messageTask = messageTask
 
         let processEnv = GitHubCopilotRunner.buildProcessEnvironment(
             homeDirectoryPath: sandbox.homeDirectory.path,
@@ -500,11 +614,11 @@ actor GitHubCopilotACPClient {
                 messageReceived: { [weak newDaemon] data in
                     newDaemon?.messages.continuation.yield(data)
                 },
-                terminated: { [weak self, weak newDaemon] stderr in
+                terminated: { [weak self, weak newDaemon, messageTask] stderr in
                     guard let newDaemon else { return }
                     newDaemon.messages.continuation.finish()
                     Task {
-                        await newDaemon.messageTask?.value
+                        await messageTask.value
                         await self?.processTerminated(newDaemon.process.identifier, stderr: stderr)
                     }
                 }
@@ -520,7 +634,7 @@ actor GitHubCopilotACPClient {
         do {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
                 ?? "unknown"
-            _ = try await request(
+            let initResult = try await request(
                 daemon: newDaemon,
                 method: "initialize",
                 params: [
@@ -531,6 +645,10 @@ actor GitHubCopilotACPClient {
                 timeout: Self.requestTimeout
             )
             guard daemon === newDaemon else { throw CancellationError() }
+            let sessionCapabilities = (initResult["agentCapabilities"] as? [String: Any])?[
+                "sessionCapabilities"
+            ] as? [String: Any]
+            newDaemon.supportsSessionClose = sessionCapabilities?["close"] != nil
             newDaemon.initialized = true
             let waiters = newDaemon.readiness
             newDaemon.readiness.removeAll()
@@ -551,8 +669,11 @@ actor GitHubCopilotACPClient {
         mapError: @escaping @Sendable (String) -> Error = { GitHubCopilotError.cliError(message: $0) }
     ) async throws
         -> [String: Any] {
+        try Task.checkCancellation()
         guard self.daemon === daemon else {
-            throw GitHubCopilotError.cliError(message: "ACP daemon is not running")
+            throw GitHubCopilotACPFallbackError(
+                underlying: GitHubCopilotError.cliError(message: "ACP daemon is not running")
+            )
         }
         let identifier = nextRequestID
         nextRequestID &+= 1
@@ -583,10 +704,6 @@ actor GitHubCopilotACPClient {
         }
     }
 
-    private func sendNotification(process: CLIJSONLProcess, method: String, params: [String: Any]) {
-        try? process.send(["jsonrpc": "2.0", "method": method, "params": params], options: [])
-    }
-
     private func sendWithoutWaiting(process: CLIJSONLProcess, method: String, params: [String: Any]) {
         let identifier = nextRequestID
         nextRequestID &+= 1
@@ -598,10 +715,9 @@ actor GitHubCopilotACPClient {
 
     private func cancelSession(_ sessionID: String, on processIdentifier: UUID) {
         guard let daemon, daemon.process.identifier == processIdentifier else { return }
-        sendNotification(
-            process: daemon.process,
-            method: "session/cancel",
-            params: ["sessionId": sessionID]
+        try? daemon.process.send(
+            ["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": sessionID]],
+            options: []
         )
         guard let active = daemon.activeSessions[sessionID],
               let requestID = active.promptRequestID,
@@ -714,6 +830,7 @@ actor GitHubCopilotACPClient {
         failed.activeSessions.removeAll()
         if terminate { failed.process.terminate() }
         GitHubCopilotRunner.removeSandbox(failed.sandbox)
+        terminationGuard.clear(sandbox: failed.sandbox)
     }
 
     private func processTerminated(_ identifier: UUID, stderr: Data) {
@@ -726,7 +843,7 @@ actor GitHubCopilotACPClient {
     }
 
     private func scheduleIdleShutdown() {
-        guard let daemon, daemon.activeSessions.isEmpty else { return }
+        guard let daemon, daemon.activeSessions.isEmpty, !daemon.retired else { return }
         idleTask?.cancel()
         idleTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.idleTimeout))
