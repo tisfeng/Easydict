@@ -1,9 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%lld" : {
-      "shouldTranslate" : false
-    },
     "Alignment Error" : {
       "comment" : "Error description",
       "localizations" : {
@@ -34,7 +31,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "对齐错误"
           }
         },
         "zh-Hant" : {
@@ -157,7 +154,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "缓冲区过小"
           }
         },
         "zh-Hant" : {
@@ -198,7 +195,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "解码错误"
           }
         },
         "zh-Hant" : {
@@ -238,7 +235,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "Easydict"
           }
         },
         "zh-Hant" : {
@@ -278,7 +275,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "Easydict 🍃"
           }
         },
         "zh-Hant" : {
@@ -359,7 +356,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "无法分配内存"
           }
         },
         "zh-Hant" : {
@@ -446,7 +443,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "当前算法未实现此功能"
           }
         },
         "zh-Hant" : {
@@ -527,7 +524,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "传给加密或解密算法的参数无效"
           }
         },
         "zh-Hant" : {
@@ -568,7 +565,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "无法正确解码或解密输入数据"
           }
         },
         "zh-Hant" : {
@@ -609,7 +606,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "加密算法的输入长度未正确对齐"
           }
         },
         "zh-Hant" : {
@@ -650,7 +647,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "提供的缓冲区不足以执行指定操作"
           }
         },
         "zh-Hant" : {
@@ -731,7 +728,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "内存错误"
           }
         },
         "zh-Hant" : {
@@ -772,7 +769,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "参数错误"
           }
         },
         "zh-Hant" : {
@@ -853,7 +850,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "成功"
           }
         },
         "zh-Hant" : {
@@ -894,7 +891,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "未实现的功能"
           }
         },
         "zh-Hant" : {
@@ -935,7 +932,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "未知错误"
           }
         },
         "zh-Hant" : {
@@ -7540,7 +7537,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "无窗口"
           }
         },
         "zh-Hant" : {
@@ -17109,6 +17106,7 @@
       }
     },
     "setting.advance.header.general_settings" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17385,6 +17383,7 @@
       }
     },
     "setting.advance.hide_main_window" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -19134,6 +19133,7 @@
       }
     },
     "setting.general.font.header" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23017,7 +23017,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ""
+            "value" : "未知选项"
           }
         },
         "zh-Hant" : {
