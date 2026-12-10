@@ -71,23 +71,17 @@ enum ToastPlacement {
 enum Toast {
     // MARK: Internal
 
-    /// Shows a transient toast banner with optional kind, placement, duration, and accessibility text.
+    /// Shows a transient toast banner with optional kind, placement, and duration.
     static func show(
         _ message: String,
         kind: ToastKind = .info,
         placement: ToastPlacement = .top(),
-        duration: TimeInterval? = nil,
-        accessibilityAnnouncement: String? = nil
+        duration: TimeInterval? = nil
     ) {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
         let resolvedDuration = resolveDuration(duration) ?? kind.defaultDuration
-        let announcement: ToastAnnouncement = if let accessibilityAnnouncement {
-            .text(accessibilityAnnouncement)
-        } else {
-            .automatic
-        }
         let coalesceKey: String? = if case .top = placement {
             "banner:\(kind.rawValue):\(trimmed)"
         } else {
@@ -98,10 +92,9 @@ enum Toast {
             let options = ToastOptions(
                 placement: placement.packagePlacement,
                 duration: resolvedDuration,
-                coalesceKey: coalesceKey,
-                announcement: announcement
+                coalesceKey: coalesceKey
             )
-            ToastCenter.shared.show(trimmed, kind: kind.packageKind, options: options)
+            MacToast.Toast.show(trimmed, kind: kind.packageKind, options: options)
         }
     }
 
@@ -112,7 +105,6 @@ enum Toast {
         duration: TimeInterval = 1.0
     ) {
         let resolvedDuration = resolveDuration(duration) ?? .seconds(1)
-        let copiedText = String(localized: "toast.copied_to_clipboard")
 
         Task { @MainActor in
             let placement: MacToast.ToastPlacement = if let point {
@@ -123,15 +115,14 @@ enum Toast {
             let options = ToastOptions(
                 placement: placement,
                 duration: resolvedDuration,
-                coalesceKey: "copied_hud",
-                announcement: .text(copiedText)
+                coalesceKey: "copied_hud"
             )
-            ToastCenter.shared.show(options: options) {
+            MacToast.Toast.show(options: options) {
                 ToastIconHUDView(
                     systemImage: SFSymbol.checkmark.rawValue,
-                    tint: .green,
-                    accessibilityLabel: copiedText
+                    tint: .green
                 )
+                .accessibilityLabel(Text("toast.copied_to_clipboard"))
             }
         }
     }
@@ -139,7 +130,7 @@ enum Toast {
     /// Immediately dismisses any visible toast.
     static func hide() {
         Task { @MainActor in
-            ToastCenter.shared.dismissAll()
+            MacToast.Toast.dismissAll()
         }
     }
 
@@ -166,22 +157,6 @@ public final class EZToastBridge: NSObject {
     /// Shows a banner toast at the top of the specified screen.
     public static func showMessage(_ message: String, kind: ToastKind, screen: NSScreen?) {
         Toast.show(message, kind: kind, placement: .top(screen: screen))
-    }
-
-    /// Shows a banner toast at the top of the specified screen with an optional VoiceOver announcement override.
-    @objc(showMessage:kind:screen:announcement:)
-    public static func showMessage(
-        _ message: String,
-        kind: ToastKind,
-        screen: NSScreen?,
-        announcement: String?
-    ) {
-        Toast.show(
-            message,
-            kind: kind,
-            placement: .top(screen: screen),
-            accessibilityAnnouncement: announcement
-        )
     }
 
     /// Shows a banner toast anchored near a global AppKit point.

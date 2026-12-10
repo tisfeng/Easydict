@@ -556,13 +556,9 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             message = returnValue;
         }
 
-        NSString *announcement = (isSuccess && [actionKey isEqualToString:EZReadValueOfKeyKey])
-            ? NSLocalizedString(@"toast.copied_to_clipboard", nil)
-            : nil;
         [EZToastBridge showMessage:message
                               kind:isSuccess ? EZToastKindSuccess : EZToastKindError
-                            screen:self.view.window.screen
-                      announcement:announcement];
+                            screen:self.view.window.screen];
 
         if (!isSuccess) {
             return;
