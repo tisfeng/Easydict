@@ -53,6 +53,10 @@ struct GeneralTab: View {
                             .tag(option)
                     }
                 }
+                Toggle(
+                    "setting.general.language.treat_chinese_variants_as_same_language",
+                    isOn: $treatChineseVariantsAsSameLanguage
+                )
             } header: {
                 Text("setting.general.query_language.header")
             }
@@ -279,6 +283,7 @@ struct GeneralTab: View {
 
     // Query language
     @Default(.languageDetectOptimize) private var languageDetectOptimize
+    @Default(.treatChineseVariantsAsSameLanguage) private var treatChineseVariantsAsSameLanguage
 
     // Input textfield
     @Default(.clearQueryWhenInputTranslate) private var clearInput

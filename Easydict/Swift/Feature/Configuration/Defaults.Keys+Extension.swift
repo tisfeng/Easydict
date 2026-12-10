@@ -72,6 +72,11 @@ extension Defaults.Keys {
         "EZConfiguration_kLanguageDetectOptimizeTypeKey",
         default: LanguageDetectOptimize.none
     )
+    /// Treat Simplified and Traditional Chinese as the same language when choosing the target language.
+    static let treatChineseVariantsAsSameLanguage = Key<Bool>(
+        "EZConfiguration_kTreatChineseVariantsAsSameLanguageKey",
+        default: false
+    )
     static let defaultTTSServiceType = Key<TTSServiceType>(
         "EZConfiguration_kDefaultTTSServiceTypeKey",
         default: TTSServiceType.youdao
