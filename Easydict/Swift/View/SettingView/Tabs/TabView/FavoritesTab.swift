@@ -93,7 +93,7 @@ struct FavoritesTab: View {
             }
         }
         .borderedCard()
-        .padding(20)
+        .padding(16)
         .onReceive(
             Defaults.publisher(.favorites)
                 .receive(on: DispatchQueue.main)

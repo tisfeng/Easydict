@@ -56,6 +56,7 @@ struct EasydictApp: App {
     // MARK: Lifecycle
 
     init() {
+        QueryRecordManager.migrateQueryRecordsPreferenceIfNeeded()
         _ = Self.applicationLifecycleSubscriptions
     }
 

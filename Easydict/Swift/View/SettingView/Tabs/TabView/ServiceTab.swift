@@ -7,6 +7,7 @@
 //
 
 import Combine
+import Defaults
 import Foundation
 import SwiftUI
 
@@ -16,11 +17,14 @@ struct ServiceTab: View {
     // MARK: Internal
 
     var body: some View {
-        HSplitView {
-            VStack(spacing: 16) {
-                WindowTypePicker(windowType: $viewModel.windowType)
-                    .padding(.horizontal, 12)
-                    .padding(.top)
+        HStack(alignment: .top, spacing: 16) {
+            VStack(spacing: 12) {
+                if visibleWindowTypes.count > 1 {
+                    WindowTypePicker(
+                        windowType: $viewModel.windowType,
+                        windowTypes: visibleWindowTypes
+                    )
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     List(
@@ -44,15 +48,23 @@ struct ServiceTab: View {
                     ServiceListControls()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
             }
-            .frame(minWidth: 270, maxWidth: 320, maxHeight: .infinity)
+            .frame(width: 288)
+            .frame(maxHeight: .infinity)
+            .padding(.vertical, 20)
 
             ServiceDetailView()
-                .layoutPriority(1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .padding(.leading, 40)
+        .padding(.trailing, 20)
         .environmentObject(viewModel)
+        .onAppear {
+            viewModel.syncVisibleWindowTypes(visibleWindowTypes)
+        }
+        .onChange(of: visibleWindowTypes) { newValue in
+            viewModel.syncVisibleWindowTypes(newValue)
+        }
         .onChange(of: viewModel.windowType) { _ in
             viewModel.handleWindowTypeChange()
         }
@@ -62,9 +74,21 @@ struct ServiceTab: View {
 
     @StateObject private var viewModel: ServiceTabViewModel = .init()
 
+    @Default(.hideMainWindow) private var hideMainWindow
+    @Default(.mouseSelectTranslateWindowType) private var mouseSelectTranslateWindowType
+    @Default(.shortcutSelectTranslateWindowType) private var shortcutSelectTranslateWindowType
+
     private let serviceHasUpdatedNotification = NotificationCenter.default
         .publisher(for: .serviceHasUpdated)
         .receive(on: DispatchQueue.main)
+
+    private var visibleWindowTypes: [EZWindowType] {
+        ServiceTabViewModel.visibleWindowTypes(
+            hideMainWindow: hideMainWindow,
+            mouseWindowType: mouseSelectTranslateWindowType,
+            shortcutWindowType: shortcutSelectTranslateWindowType
+        )
+    }
 }
 
 // MARK: - ServiceTabSelection
@@ -103,6 +127,34 @@ class ServiceTabViewModel: ObservableObject {
     var canRemoveSelectedServices: Bool {
         let selectedCount = selectedServiceItems.count
         return selectedCount > 0 && selectedCount < serviceItems.count
+    }
+
+    /// Computes which window types should appear in the service settings sidebar.
+    /// Fixed window is always available; mini appears when selected for mouse or shortcut
+    /// translation; main appears only when the main window is enabled.
+    static func visibleWindowTypes(
+        hideMainWindow: Bool,
+        mouseWindowType: EZWindowType,
+        shortcutWindowType: EZWindowType
+    )
+        -> [EZWindowType] {
+        var types: [EZWindowType] = [.fixed]
+        if mouseWindowType == .mini || shortcutWindowType == .mini {
+            types.append(.mini)
+        }
+        if !hideMainWindow {
+            types.append(.main)
+        }
+        return types
+    }
+
+    /// Ensures `windowType` stays within `visibleTypes`, falling back to `.fixed` when hidden.
+    func syncVisibleWindowTypes(_ visibleTypes: [EZWindowType]) {
+        guard !visibleTypes.contains(windowType) else { return }
+        let fallback = visibleTypes.first ?? .fixed
+        guard windowType != fallback else { return }
+        windowType = fallback
+        handleWindowTypeChange()
     }
 
     /// Refresh services when the window type changes.
@@ -419,9 +471,11 @@ private struct ServiceDetailView: View {
 private struct WindowTypePicker: View {
     @Binding var windowType: EZWindowType
 
+    let windowTypes: [EZWindowType]
+
     var body: some View {
         Picker(selection: $windowType) {
-            ForEach([EZWindowType]([.fixed, .mini, .main]), id: \.rawValue) { windowType in
+            ForEach(windowTypes, id: \.rawValue) { windowType in
                 Text(windowType.localizedStringResource)
                     .tag(windowType)
             }

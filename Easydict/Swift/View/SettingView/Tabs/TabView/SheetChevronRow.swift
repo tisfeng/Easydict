@@ -8,6 +8,119 @@
 import SFSafeSymbols
 import SwiftUI
 
+// MARK: - SettingRowLabel
+
+/// Clean label with a primary title and optional secondary footnote description.
+struct SettingRowLabel: View {
+    let titleKey: LocalizedStringKey
+    var subtitleKey: LocalizedStringKey?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(titleKey)
+            if let subtitleKey {
+                Text(subtitleKey)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - ModalSheetContainer
+
+/// Standardized modal sheet wrapper with an optional header and bottom-right Done button.
+struct ModalSheetContainer<Content: View>: View {
+    // MARK: Lifecycle
+
+    init(
+        titleKey: LocalizedStringKey? = nil,
+        width: CGFloat? = 560,
+        height: CGFloat? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.titleKey = titleKey
+        self.width = width
+        self.height = height
+        self.content = content
+    }
+
+    // MARK: Internal
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let titleKey {
+                Text(titleKey)
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
+                    .padding(.bottom, 12)
+
+                Divider()
+            }
+
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button("setting.sheet.done") {
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .frame(width: width, height: height)
+        .frame(minHeight: height == nil ? 260 : nil, maxHeight: height == nil ? 640 : nil)
+        .onExitCommand {
+            dismiss()
+        }
+    }
+
+    // MARK: Private
+
+    @Environment(\.dismiss) private var dismiss
+
+    private let titleKey: LocalizedStringKey?
+    private let width: CGFloat?
+    private let height: CGFloat?
+    private let content: () -> Content
+}
+
+// MARK: - SheetChevronTextLabel
+
+/// Standard row label used by `SheetChevronRow` convenience initializers.
+struct SheetChevronTextLabel: View {
+    let titleKey: LocalizedStringKey
+    var subtitleKey: LocalizedStringKey?
+    var trailingText: String?
+    var trailingKey: LocalizedStringKey?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SettingRowLabel(titleKey: titleKey, subtitleKey: subtitleKey)
+
+            Spacer(minLength: 8)
+
+            if let trailingText {
+                Text(verbatim: trailingText)
+                    .foregroundStyle(.secondary)
+            } else if let trailingKey {
+                Text(trailingKey)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - SheetChevronRow
+
 /// Opens settings in a sheet from a full-width, keyboard-accessible navigation row.
 struct SheetChevronRow<Label: View, Content: View>: View {
     // MARK: Internal
@@ -22,7 +135,8 @@ struct SheetChevronRow<Label: View, Content: View>: View {
             HStack {
                 label()
                 Image(systemSymbol: .chevronRight)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
@@ -30,10 +144,43 @@ struct SheetChevronRow<Label: View, Content: View>: View {
         .buttonStyle(.plain)
         .sheet(isPresented: $isPresented) {
             content()
+                .environment(\.locale, locale)
         }
     }
 
     // MARK: Private
 
+    @Environment(\.locale) private var locale
     @State private var isPresented = false
+}
+
+extension SheetChevronRow {
+    /// Creates a standard text navigation row that presents `content` inside `ModalSheetContainer`.
+    init<InnerContent: View>(
+        _ titleKey: LocalizedStringKey,
+        subtitleKey: LocalizedStringKey? = nil,
+        trailingText: String? = nil,
+        trailingKey: LocalizedStringKey? = nil,
+        sheetTitle: LocalizedStringKey? = nil,
+        width: CGFloat? = 560,
+        height: CGFloat? = nil,
+        @ViewBuilder content: @escaping () -> InnerContent
+    ) where Label == SheetChevronTextLabel, Content == ModalSheetContainer<InnerContent> {
+        self.label = {
+            SheetChevronTextLabel(
+                titleKey: titleKey,
+                subtitleKey: subtitleKey,
+                trailingText: trailingText,
+                trailingKey: trailingKey
+            )
+        }
+        self.content = {
+            ModalSheetContainer(
+                titleKey: sheetTitle ?? titleKey,
+                width: width,
+                height: height,
+                content: content
+            )
+        }
+    }
 }

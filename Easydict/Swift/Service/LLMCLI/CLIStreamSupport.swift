@@ -18,7 +18,6 @@ final class CLIDebugFileLogger: @unchecked Sendable {
 
     init(logDirectory: @escaping @Sendable () -> URL, command: String, prompt: String) {
         self.logDirectory = logDirectory
-        self.saveLocally = Defaults[.localAutoSave]
         self.command = command
         self.prompt = prompt
     }
@@ -31,7 +30,6 @@ final class CLIDebugFileLogger: @unchecked Sendable {
         duration: TimeInterval,
         usage: String = ""
     ) {
-        guard saveLocally, Defaults[.localAutoSave] else { return }
         let timestamp = ISO8601DateFormatter().string(from: Date())
         let fileName = "\(timestamp.replacingOccurrences(of: ":", with: "-"))_\(UUID().uuidString.lowercased()).log"
         let usageLine = usage.isEmpty ? "" : "\n[USAGE] \(usage)"
@@ -54,7 +52,6 @@ final class CLIDebugFileLogger: @unchecked Sendable {
     // MARK: Private
 
     private let logDirectory: @Sendable () -> URL
-    private let saveLocally: Bool
     private let command: String
     private let prompt: String
     private let queue = DispatchQueue(label: "com.easydict.cli-debug-logger", qos: .utility)
