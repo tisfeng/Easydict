@@ -44,10 +44,15 @@
 - `.agents/scripts/agent-xcodebuild.sh build-for-testing CODE_SIGNING_ALLOWED=NO`（含 PR #1449 复审修复后最终构建）：退出码 0，`Project warnings: 0`
 - `.agents/scripts/agent-xcodebuild.sh test-without-building CODE_SIGNING_ALLOWED=NO`（9 个 CLI / Codex / Copilot / Claude / OCR / ServiceTabAddition 离线套件）：38/38 全部通过（2.976s）
 - `.agents/scripts/agent-xcodebuild.sh test-without-building CODE_SIGNING_ALLOWED=NO -testPlan LocalEnvironment`（`GitHubCopilotServiceTests` + `CodexFormulaImageTests/testRecognizesFormulaImage()`）：3/3 全部通过（17.890s）
-- **实机 UI 交互与清理验证（通过）**：
-  - 使用 [agent-debug-app.py](../../../.agents/scripts/agent-debug-app.py) 完成 `stop` → `launch`（最终构建 `Easydict-debug.app`）→ `cleanup`（退出测试实例并恢复原 Xcode 调试会话）。
-  - 通过 Accessibility 实测「设置 → 服务」详情面板：GitHub Copilot（`/opt/homebrew/bin/copilot`，模型 Picker 首项「CLI 默认模型」、共 18 项，无自定义输入框）与 Codex（`/opt/homebrew/bin/codex`，模型 Picker 显示「CLI 默认：GPT-6.2-Sol」、思考程度「低」，无自定义输入框），`sheets=0`。
+- **实机 UI 交互、三项 CLI 并发查询与清理验证（通过）**：
+  - 使用 [agent-debug-app.py](../../../.agents/scripts/agent-debug-app.py) 完成 `stop` → `launch`（最终构建 `Easydict-debug.app`）→ UI 验证与截图 → 恢复原有服务开关与移除临时服务项 → `cleanup`（退出测试实例并按原环境状态交还控制权）。
+  - 实测「设置 → 服务」三项 CLI 面板并逐一截图核验：
+    - **Codex**（`/opt/homebrew/bin/codex`）：模型 Picker 首项显示「CLI 默认：GPT-6.2-Sol」（共 9 项，无自定义输入框），思考程度「低」，点击「验证」弹出「验证成功 🎉」。
+    - **GitHub Copilot**（`/opt/homebrew/bin/copilot`）：模型 Picker 首项显示「CLI 默认模型」（共 18 项，无自定义输入框），思考程度支持「低/中/高/极高/最大」，点击「验证」弹出「验证成功 🎉」。
+    - **Claude Code**（`/opt/homebrew/bin/claude`，本机安装 `claude-code 2.1.332` 且 `claude auth status` 为 `loggedIn: false`）：点击刷新从真实 `claude` CLI 拉取模型目录（「CLI 默认：Opus」、Opus、Fable、Sonnet、Haiku）与思考程度（「低/中/高/极高/最大」，已彻底移除 `minimal`），点击「验证」按预期显示本地化未登录提示「验证失败 💔 / 💥 失败, API 错误: Claude Code 未登录，请运行 `claude` 完成登录」。
+  - 通过 AppleEvent `easydictd://query?text=Good%20morning%2C%20Easydict%21` 拉起 `Easydict-debug.app` 侧悬浮查询窗口并发查询三项 CLI 并截图核验：`Codex` 输出「早上好，Easydict!」，`GitHub Copilot`（`GPT-6.1 Terra`）输出中文译文（前置夹带一条本地 `copilot-cli 1.0.123` 关于 `/login` 权限与 `"easydict_tools_disabled"` allowlist 的提示文本），`Claude Code` 显示上述未登录提示错误卡。
 
 ### 后续事项
 
-- 在具备已登录 `claude` CLI 账号或真机界面窗口验证时，可按需补充 `ClaudeCodeService` 端到端翻译与可视化截图复核。
+- 在本机执行 `claude` 完成账号登录后，可按需补充 `ClaudeCodeService` 真机查询窗口成功译文截图复核。
+- 若后续需要过滤新版 `copilot-cli` 在 ACP agent 文本流中前置输出的环境 `Warning:/Info:` 提示，可另行作为独立改进评估处理。
