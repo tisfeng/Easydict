@@ -9,12 +9,13 @@
 ```bash
 .agents/scripts/agent-xcodebuild.sh build
 .agents/scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/UtilityFunctionsTests
+.agents/scripts/agent-xcodebuild.sh test -testPlan LocalEnvironment '-only-testing:EasydictTests/QianfanServiceTests/validatesQianfanTranslation()'
 .agents/scripts/agent-xcodebuild.sh build-for-testing
 .agents/scripts/agent-xcodebuild.sh test-without-building -only-testing:EasydictTests/UtilityFunctionsTests
 .agents/scripts/agent-xcodebuild.sh prune   # 手动清理孤儿 worktree 或闲置超 3 天的 DerivedData
 ```
 
-- 固定使用 `Easydict.xcworkspace`、`Easydict` scheme 和 Debug 配置；其他 `xcodebuild` 参数直接追加（锁定依赖加 `-onlyUsePackageVersionsFromResolvedFile`，无本机签名配置加 `CODE_SIGNING_ALLOWED=NO`）。
+- 固定使用 `Easydict.xcworkspace`、`Easydict` scheme 和 Debug 配置；其他 `xcodebuild` 参数直接追加（锁定依赖加 `-onlyUsePackageVersionsFromResolvedFile`，无本机签名配置加 `CODE_SIGNING_ALLOWED=NO`）；`test-without-building` 须复用同一工作树、同一配置与同一测试计划的最终构建产物。
 - 每个 DerivedData 目录通过 `.easydict-build.lock` 串行隔离；接入 `xcbeautify` 等管道前先设 `set -o pipefail`。
 - `build` / `build-for-testing` / `test` 会汇总 `Project warnings` 并在存在项目自身编译器或 SwiftLint 警告时返回非零退出码；第三方依赖或工具链提示另记为 `Other warnings`。
 
@@ -27,7 +28,9 @@
 .agents/scripts/agent-preflight.py --skip-skill-tests   # 跳过项目专属 Skill 测试
 ```
 
-依次检查：空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 相对链接/锚点、受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict` / `submit-issue`）以及 `swiftlint lint --strict`（仅变更 `.swift` 且未改 `.swiftlint.yml` 时定向检查变更文件，否则全仓检查）。
+预检涵盖空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 相对链接与锚点、增量测试控制策略（`test_policy`：拦截生产测试 hook、运行时方法替换、`URLProtocol` / 本地 HTTP 服务替身及临时测试残留），以及受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict` / `submit-issue`）。
+
+`swiftlint lint --strict` 仅在涉及 `Easydict/`、`EasydictTests/`、`BuildTools/Package.swift`、`BuildTools/Empty.swift`、`.swiftlint.yml` 或 `Easydict.xcodeproj/project.pbxproj` 变更时运行；若此时找不到 `swiftlint` 二进制将直接失败（仅文档或构建图外脚本变更会跳过）。涉及 Swift 变更且 `.swiftlint.yml` 未变更时定向检查变更的 Swift 文件，否则全仓检查。
 
 ## Debug 实例管理（`agent-debug-app.py`）
 

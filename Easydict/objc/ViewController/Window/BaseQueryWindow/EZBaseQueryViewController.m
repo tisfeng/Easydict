@@ -87,7 +87,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 @property (nonatomic, assign) CGFloat lastLayoutWidth;
 @property (nonatomic, assign) EZResultGrowth pendingResultGrowth;
 @property (nonatomic, assign) EZResultGrowth inputResultGrowth;
-@property (nonatomic, assign) NSUInteger streamingGrowthStage;
+@property (nonatomic, assign) QueryWindowStreamingStage streamingGrowthStage;
 
 @property (nonatomic, assign) BOOL isInputFieldCellVisible;
 @property (nonatomic, assign) BOOL isSelectLanguageCellVisible;
@@ -1518,7 +1518,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (void)resetResultGrowth {
     self.pendingResultGrowth = EZResultGrowthNone;
-    self.streamingGrowthStage = 0;
+    self.streamingGrowthStage = QueryWindowStreamingStageInitial;
 }
 
 - (NSArray<EZQueryResult *> *)resetAllResults {
@@ -2082,21 +2082,18 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         showingWindowHeight = MIN(showingWindowHeight, visibleHeight);
     }
     if (!canMoveForResults || resultGrowth != EZResultGrowthBatch) {
-        if (canMoveForResults && resultGrowth == EZResultGrowthIncremental && self.streamingGrowthStage < 2 &&
-            showingWindowHeight - heightToScreenBottom >= EZLayoutGeometryTolerance_0_5) {
+        if (canMoveForResults && resultGrowth == EZResultGrowthIncremental) {
             CGFloat maximumHeight = [EZLayoutManager.shared maximumWindowSize:self.windowType].height;
-            CGFloat viewportLimit = MIN(visibleHeight, maximumHeight);
-            CGFloat firstStageHeight = MIN(visibleHeight * 0.4, viewportLimit);
-            // When the existing space already reaches the first target, use the second target.
-            BOOL canUseFirstStage = self.streamingGrowthStage == 0 &&
-                firstStageHeight - heightToScreenBottom >= EZLayoutGeometryTolerance_0_5;
-            NSUInteger nextStage = canUseFirstStage ? 1 : 2;
-            CGFloat targetViewportHeight = canUseFirstStage ? firstStageHeight : MIN(visibleHeight * 0.7, viewportLimit);
-            CGFloat addedHeight = targetViewportHeight - heightToScreenBottom;
-            if (addedHeight >= EZLayoutGeometryTolerance_0_5) {
-                topLeft.y += addedHeight;
-                heightToScreenBottom = targetViewportHeight;
-                self.streamingGrowthStage = nextStage;
+            QueryWindowStreamingGrowth *growth = [QueryWindowStreamingGrowth
+                calculateWithContentHeight:showingWindowHeight
+                           availableHeight:heightToScreenBottom
+                       visibleScreenHeight:visibleHeight
+                       maximumWindowHeight:maximumHeight
+                                     stage:self.streamingGrowthStage];
+            if (growth.stage != self.streamingGrowthStage) {
+                topLeft.y += growth.viewportHeight - heightToScreenBottom;
+                heightToScreenBottom = growth.viewportHeight;
+                self.streamingGrowthStage = growth.stage;
             }
         }
         // Keep the top edge fixed and scroll content beyond the usable space below it.

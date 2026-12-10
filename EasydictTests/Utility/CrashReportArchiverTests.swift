@@ -21,12 +21,16 @@ struct CrashReportArchiverTests {
         let sandbox = try makeSandbox()
         defer { cleanupSandbox(sandbox) }
 
-        let matchingReports = [
-            "Easydict-crash.ips": makeIPSData(body: #"{"faultingThread":0,"termination":{"code":6}}"#),
-            "ExcUserFault_Easydict.ips": makeIPSData(bugType: "288"),
+        let matchingReports: [(source: String, archived: String, contents: Data)] = [
+            (
+                "Easydict-2026-12-03-224957.ips",
+                "Easydict-2026-12-03_22.49.57.ips",
+                makeIPSData(body: #"{"faultingThread":0,"termination":{"code":6}}"#)
+            ),
+            ("ExcUserFault_Easydict.ips", "ExcUserFault_Easydict.ips", makeIPSData(bugType: "288")),
         ]
-        for (filename, data) in matchingReports {
-            try writeReport(filename, in: sandbox.primarySource, data: data)
+        for report in matchingReports {
+            try writeReport(report.source, in: sandbox.primarySource, data: report.contents)
         }
         try writeReport(
             "Easydict-debug.ips",
@@ -37,10 +41,14 @@ struct CrashReportArchiverTests {
 
         let archiver = makeArchiver(sandbox: sandbox)
         #expect(archiver.archiveSystemCrashReports() == matchingReports.count)
+        #expect(archiver.archiveSystemCrashReports() == 0)
         let archivedFiles = try Set(FileManager.default.contentsOfDirectory(atPath: sandbox.destination.path))
-        #expect(archivedFiles == Set(matchingReports.keys))
-        for (filename, data) in matchingReports {
-            #expect(try Data(contentsOf: sandbox.destination.appendingPathComponent(filename)) == data)
+        #expect(archivedFiles == Set(matchingReports.map(\.archived)))
+        for report in matchingReports {
+            #expect(try Data(contentsOf: sandbox.destination.appendingPathComponent(report.archived)) == report
+                .contents)
+            #expect(try Data(contentsOf: sandbox.primarySource.appendingPathComponent(report.source)) == report
+                .contents)
         }
     }
 
@@ -159,10 +167,9 @@ struct CrashReportArchiverTests {
         defer { cleanupSandbox(sandbox) }
 
         try FileManager.default.createDirectory(at: sandbox.destination, withIntermediateDirectories: true)
-        let legacyName = "Crash(Signal) 2026-01-01 00:00:00.log"
-        let legacyURL = sandbox.destination.appendingPathComponent(legacyName)
+        let legacyName = "Crash(Signal) 2026-01-01_00.00.00.log"
         let legacyData = Data("legacy crash log\nline 2\n".utf8)
-        try legacyData.write(to: legacyURL)
+        try writeReport("Crash(Signal) 2026-01-01 00:00:00.log", in: sandbox.destination, data: legacyData)
 
         let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
         try writeReport("preexisting.ips", in: sandbox.destination, modifiedAt: baseDate.addingTimeInterval(-60))
@@ -176,7 +183,7 @@ struct CrashReportArchiverTests {
         #expect(archiver.archiveSystemCrashReports() == 0)
         let remainingFiles = try Set(FileManager.default.contentsOfDirectory(atPath: sandbox.destination.path))
         #expect(remainingFiles == [legacyName, "a-newest.ips", "b-newer.ips"])
-        #expect(try Data(contentsOf: legacyURL) == legacyData)
+        #expect(try Data(contentsOf: sandbox.destination.appendingPathComponent(legacyName)) == legacyData)
     }
 
     @Test("Skips older source reports when destination already holds newer reports", .tags(.utilities, .unit))
@@ -187,18 +194,22 @@ struct CrashReportArchiverTests {
         try FileManager.default.createDirectory(at: sandbox.destination, withIntermediateDirectories: true)
         let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
         let newerData = makeIPSData(body: #"{"source":"archive"}"#)
+        let oldName = "Easydict-2026-12-03-225001.ips"
+        let archiveName = "Easydict-2026-12-03_22.50.01.ips"
         try writeReport(
-            "archived-newer.ips",
+            oldName,
             in: sandbox.destination,
             data: newerData,
             modifiedAt: baseDate.addingTimeInterval(60)
         )
+        try writeReport(oldName, in: sandbox.primarySource, modifiedAt: baseDate.addingTimeInterval(120))
         try writeReport("source-older.ips", in: sandbox.primarySource, modifiedAt: baseDate)
 
         let archiver = makeArchiver(sandbox: sandbox, maxRetainedReports: 1)
         #expect(archiver.archiveSystemCrashReports() == 0)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: sandbox.destination.path) == ["archived-newer.ips"])
-        #expect(try Data(contentsOf: sandbox.destination.appendingPathComponent("archived-newer.ips")) == newerData)
+        #expect(archiver.archiveSystemCrashReports() == 0)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: sandbox.destination.path) == [archiveName])
+        #expect(try Data(contentsOf: sandbox.destination.appendingPathComponent(archiveName)) == newerData)
     }
 
     @Test("Replaces a zero-byte destination report", .tags(.utilities, .unit))

@@ -27,10 +27,6 @@ extension AppPathManager {
         appLogDirectory.appendingPathComponent("Image", isDirectory: true)
     }
 
-    var snipImageFileURL: URL {
-        ocrImageDirectory.appendingPathComponent("snip_image.png", isDirectory: false)
-    }
-
     var ocrCroppedImageFileURL: URL {
         ocrImageDirectory.appendingPathComponent("ocr_cropped_image.png", isDirectory: false)
     }

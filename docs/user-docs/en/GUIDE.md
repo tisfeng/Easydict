@@ -192,7 +192,7 @@ its behavior, so please report it.
 
 ## History and results
 
-- **Save locally** in Settings → Privacy enables query history, saving the latest screenshot, and logging recognized OCR text. It defaults to off. Turning it off stops new saves and retains existing files and history.
+- **Save locally** in Settings → Privacy enables query history, saving up to 10 recent screenshots with timestamps, and logging recognized OCR text. It defaults to off. Turning it off stops new saves and retains existing files and history.
 - Favorites keep entries you want to revisit.
 - Markdown returned by AI services is rendered as rich text; copied content remains available as text.
 - Service cards can be retried, copied, or collapsed depending on the current window and state.

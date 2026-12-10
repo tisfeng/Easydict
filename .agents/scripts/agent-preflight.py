@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import argparse, hashlib, importlib.metadata, json, os, re, shutil, subprocess, sys, unicodedata
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
@@ -17,9 +17,22 @@ MD_LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)]+)\)")
 HTML_ANCHOR_RE = re.compile(r"""<a\s+(?:[^>]*?\s)?(?:id|name)=["']([^"']+)["']""", re.IGNORECASE)
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.*)$")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+HUNK_HEADER_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+SOURCE_EXTS = {".swift", ".m", ".mm", ".h"}
+TEMP_TEST_FILENAME_RE = re.compile(r"(?:Temp|Temporary)Tests\.swift$")
+TEMP_TEST_MARKER_RE = re.compile(r"(?:Temp|Temporary)Tests\b|TEMPORARY TEST")
+COMMENT_LINE_RE = re.compile(r"^\s*(?://|/\*|\*)")
+PROD_TEST_IMPORT_RE = re.compile(
+    r'^\s*(?:@testable\s+)?import\s+(?:XCTest|Testing)\b|^\s*#(?:import|include)\s+[<"](?:XCTest|Testing)/'
+)
+PROD_TEST_ENV_RE = re.compile(r"\bXCTestConfigurationFilePath\b")
+TEST_SWIZZLE_RE = re.compile(
+    r"\b(?:objc_allocateClassPair|object_setClass|method_exchangeImplementations|class_replaceMethod|imp_implementationWithBlock)\b"
+)
+TEST_URLPROTOCOL_RE = re.compile(r":\s*URLProtocol\b|\.protocolClasses\s*=")
+TEST_LOCAL_SERVER_RE = re.compile(r"\b(?:http\.server|BaseHTTPRequestHandler|HTTPServer)\b")
+PBXPROJ_TEST_ENTRY_RE = re.compile(r"[A-Za-z0-9_+]+Tests\.(?:swift|m|mm)\b")
 SWIFTLINT_REL_PATH = Path("SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint")
-ASC_WORKFLOW_REL_PATH = Path(".agents/skills/release-easydict/scripts/asc-workflow.json")
-UV_OFFLINE_MARKERS = ("No solution found", "Failed to fetch", "network is disabled", "Could not connect")
 
 
 def git_output(repo_root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -225,63 +238,191 @@ def find_swiftlint_binary(repo_root: Path) -> Path | None:
     return max(candidates, key=lambda p: p.stat().st_mtime) if candidates else None
 
 
+def _parse_diff_added_lines(diff_text: str) -> list[tuple[Path, int, str]]:
+    items: list[tuple[Path, int, str]] = []
+    current_path: Path | None = None
+    next_lineno = 0
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            target = line[4:]
+            current_path = Path(target[2:]) if target.startswith("b/") else None
+            next_lineno = 0
+            continue
+        if line.startswith("@@ "):
+            if match := HUNK_HEADER_RE.match(line):
+                next_lineno = int(match.group(1))
+            continue
+        if current_path is None or next_lineno <= 0:
+            continue
+        if line.startswith("+") and not line.startswith("+++"):
+            items.append((current_path, next_lineno, line[1:]))
+            next_lineno += 1
+        elif not line.startswith("-"):
+            next_lineno += 1
+    return items
+
+
+def _collect_added_lines(
+    repo_root: Path,
+    base_ref: str | None,
+    untracked: list[Path],
+    has_staged: bool,
+) -> list[tuple[Path, int, str]]:
+    items: list[tuple[Path, int, str]] = []
+    seen: set[tuple[Path, int, str]] = set()
+
+    def extend_from_diff(args: tuple[str, ...]) -> None:
+        res = git_output(repo_root, *args, check=False)
+        if res.returncode != 0:
+            return
+        for entry in _parse_diff_added_lines(res.stdout):
+            if entry not in seen:
+                seen.add(entry)
+                items.append(entry)
+
+    has_head = git_output(repo_root, "rev-parse", "--verify", "HEAD", check=False).returncode == 0
+    if base_ref:
+        extend_from_diff(("diff", "--no-color", "--no-ext-diff", "-U0", base_ref))
+    elif has_head:
+        extend_from_diff(("diff", "--no-color", "--no-ext-diff", "-U0", "HEAD"))
+    if has_staged:
+        if base_ref:
+            extend_from_diff(("diff", "--cached", "--no-color", "--no-ext-diff", "-U0", base_ref))
+        elif has_head:
+            extend_from_diff(("diff", "--cached", "--no-color", "--no-ext-diff", "-U0"))
+        else:
+            extend_from_diff(("diff", "--cached", "--no-color", "--no-ext-diff", "-U0"))
+
+    for rel in untracked:
+        fp = repo_root / rel
+        if not fp.is_file():
+            continue
+        raw = fp.read_bytes()
+        if b"\x00" in raw[:8192]:
+            continue
+        for lineno, line in enumerate(raw.decode("utf-8", errors="replace").splitlines(), 1):
+            entry = (rel, lineno, line)
+            if entry not in seen:
+                seen.add(entry)
+                items.append(entry)
+    return items
+
+
+def _is_swiftlint_target(path: Path) -> bool:
+    return path.suffix == ".swift" and bool(path.parts) and (
+        path.parts[0] in {"Easydict", "EasydictTests"}
+        or path.as_posix() in {"BuildTools/Package.swift", "BuildTools/Empty.swift"}
+    )
+
+
 def check_swiftlint(repo_root: Path, skip_swiftlint: bool, changed_paths: list[Path] | None = None, touched_paths: set[Path] | None = None) -> tuple[str, list[str]]:
-    if skip_swiftlint:
+    touched = touched_paths or set()
+    swift_targets = [p for p in (changed_paths or ()) if _is_swiftlint_target(p)]
+    needs_swiftlint = (
+        bool(swift_targets)
+        or any(_is_swiftlint_target(p) for p in touched)
+        or Path(".swiftlint.yml") in touched
+        or Path("Easydict.xcodeproj/project.pbxproj") in touched
+    )
+    if not needs_swiftlint or skip_swiftlint:
         return "SKIP", []
     if (binary := find_swiftlint_binary(repo_root)) is None:
-        return "SKIP", ["swiftlint binary not found in PATH or Easydict DerivedData"]
+        return "FAIL", ["swiftlint binary not found in PATH or Easydict DerivedData (required for Swift/project changes)"]
     cmd = [str(binary), "lint", "--strict", "--quiet"]
-    swift_targets = [p for p in (changed_paths or ()) if p.suffix == ".swift" and (p.parts[0] in {"Easydict", "EasydictTests"} or p.as_posix() in {"BuildTools/Package.swift", "BuildTools/Empty.swift"})]
-    if swift_targets and Path(".swiftlint.yml") not in (touched_paths or ()):
+    if swift_targets and Path(".swiftlint.yml") not in touched:
         cmd.extend(["--", *(p.as_posix() for p in swift_targets)])
     res = subprocess.run(cmd, cwd=repo_root, text=True, capture_output=True)
     return ("PASS", []) if res.returncode == 0 else ("FAIL", [(res.stdout + res.stderr).strip()])
 
 
+def check_test_policy(
+    repo_root: Path,
+    base_ref: str | None,
+    added_paths: list[Path],
+    touched_paths: set[Path],
+    untracked: list[Path],
+    has_staged: bool,
+) -> tuple[str, list[str]]:
+    added_lines = _collect_added_lines(repo_root, base_ref, untracked, has_staged)
+    if not touched_paths and not added_paths and not added_lines:
+        return "SKIP", []
+
+    errors: list[str] = []
+    seen_errors: set[str] = set()
+    pbxproj_path = Path("Easydict.xcodeproj/project.pbxproj")
+
+    def add_error(msg: str) -> None:
+        if msg not in seen_errors:
+            seen_errors.add(msg)
+            errors.append(msg)
+
+    for rel in sorted({*added_paths, *(p for p, _, _ in added_lines)}):
+        if TEMP_TEST_FILENAME_RE.search(rel.name):
+            add_error(f"{rel}: temporary test file must be removed before delivery")
+
+    touched_test_files: set[str] = {
+        p.as_posix()
+        for p in touched_paths
+        if p.parts and p.parts[0] == "EasydictTests" and p.suffix in SOURCE_EXTS and (repo_root / p).is_file()
+    }
+
+    for rel, lineno, line in added_lines:
+        if not rel.parts:
+            continue
+        top = rel.parts[0]
+        is_source = rel.suffix in SOURCE_EXTS
+        is_temp_marker_scope = (
+            top == "EasydictTests" or rel == pbxproj_path or rel.suffix == ".xctestplan"
+        )
+        if is_temp_marker_scope and TEMP_TEST_MARKER_RE.search(line):
+            add_error(f"{rel}:{lineno}: temporary test marker or reference must be removed before delivery")
+        if rel == pbxproj_path and PBXPROJ_TEST_ENTRY_RE.search(line):
+            touched_test_files.add(rel.as_posix())
+        if not is_source or COMMENT_LINE_RE.match(line):
+            continue
+        if top == "Easydict":
+            if PROD_TEST_IMPORT_RE.search(line):
+                add_error(f"{rel}:{lineno}: production code must not import test frameworks")
+            if PROD_TEST_ENV_RE.search(line):
+                add_error(f"{rel}:{lineno}: production code must not branch on XCTestConfigurationFilePath")
+        elif top == "EasydictTests":
+            if TEST_SWIZZLE_RE.search(line):
+                add_error(f"{rel}:{lineno}: test code must not add Objective-C runtime swizzling or dynamic class replacement")
+            if TEST_URLPROTOCOL_RE.search(line):
+                add_error(f"{rel}:{lineno}: test code must not add custom URLProtocol network interceptors")
+            if TEST_LOCAL_SERVER_RE.search(line):
+                add_error(f"{rel}:{lineno}: test code must not add embedded local HTTP server fixtures")
+
+    if errors:
+        return "FAIL", errors
+    if touched_test_files:
+        files_list = ", ".join(sorted(touched_test_files))
+        return "PASS", [f"review reminder: test changes detected ({files_list}) — verify long-term test admission"]
+    return "PASS", []
+
+
 def check_project_skill_tests(repo_root: Path, touched_paths: set[Path], skip_skill_tests: bool) -> tuple[str, list[str]]:
     if skip_skill_tests:
         return "SKIP", []
-    touch_inbox = any(p.parts[:3] == (".agents", "skills", "maintainer-inbox") for p in touched_paths)
-    touch_release = any(p.parts[:3] == (".agents", "skills", "release-easydict") for p in touched_paths)
-    touch_submit_issue = any(p.parts[:3] == (".agents", "skills", "submit-issue") for p in touched_paths)
-    if not touch_inbox and not touch_release and not touch_submit_issue:
+
+    skills_root = Path(".agents/skills")
+    selected = [
+        name for name in ("maintainer-inbox", "submit-issue", "release-easydict")
+        if any(path.is_relative_to(skills_root / name) for path in touched_paths)
+    ]
+    if not selected:
         return "SKIP", []
-    errors, notes, ran_any = [], [], False
-    if touch_inbox:
-        ran_any = True
-        if (res := subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".agents/skills/maintainer-inbox/tests"], cwd=repo_root, text=True, capture_output=True)).returncode != 0:
-            errors.append(f"maintainer-inbox tests failed:\n{(res.stdout + res.stderr).strip()}")
-    if touch_submit_issue:
-        ran_any = True
-        if (res := subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".agents/skills/submit-issue/tests"], cwd=repo_root, text=True, capture_output=True)).returncode != 0:
-            errors.append(f"submit-issue tests failed:\n{(res.stdout + res.stderr).strip()}")
-    if touch_release:
-        if ASC_WORKFLOW_REL_PATH in touched_paths and (repo_root / ASC_WORKFLOW_REL_PATH).is_file():
-            if asc_bin := shutil.which("asc"):
-                ran_any = True
-                if (ar := subprocess.run([asc_bin, "workflow", "validate", "--file", ASC_WORKFLOW_REL_PATH.as_posix()], cwd=repo_root, text=True, capture_output=True)).returncode != 0:
-                    errors.append(f"asc workflow validate failed:\n{(ar.stdout + ar.stderr).strip()}")
-            else:
-                notes.append("asc workflow validate skipped: asc CLI not found in PATH")
-        try:
-            has_md = importlib.metadata.version("Markdown") == "3.8.1"
-        except importlib.metadata.PackageNotFoundError:
-            has_md = False
-        uv_bin = None if has_md else shutil.which("uv")
-        cmd = [sys.executable, "-B", ".agents/skills/release-easydict/tests/run_fast.py"] if has_md else ([uv_bin, "run", "--with", "Markdown==3.8.1", "python3", "-B", ".agents/skills/release-easydict/tests/run_fast.py"] if uv_bin else None)
-        if not cmd:
-            notes.append("release-easydict tests skipped: Markdown==3.8.1 and uv not found (install .agents/skills/release-easydict/scripts/requirements.txt)")
-        else:
-            res = subprocess.run(cmd, cwd=repo_root, text=True, capture_output=True)
-            combined = (res.stdout + res.stderr).strip()
-            if res.returncode == 0:
-                ran_any = True
-            elif uv_bin and "Ran " not in combined and any(m in combined for m in UV_OFFLINE_MARKERS):
-                notes.append("release-easydict tests skipped: uv could not fetch Markdown==3.8.1 offline")
-            else:
-                ran_any = True
-                errors.append(f"release-easydict tests failed:\n{combined}")
-    return ("FAIL", errors + notes) if errors else (("SKIP", notes) if not ran_any and notes else ("PASS", notes))
+
+    errors = []
+    for name in selected:
+        suite = skills_root / name / "tests"
+        res = subprocess.run(
+            [sys.executable, "-B", "-m", "unittest", "discover", "-s", suite.as_posix()],
+            cwd=repo_root, text=True, capture_output=True,
+        )
+        if res.returncode != 0:
+            errors.append(f"{name} tests failed:\n{(res.stdout + res.stderr).strip()}")
+    return ("FAIL", errors) if errors else ("PASS", [])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -299,6 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         ("json_xcstrings", check_json_and_xcstrings, (repo_root, changed, args.base), {}),
         ("added_source_files", check_added_source_files, (repo_root, added), {}),
         ("markdown_links", check_markdown_links, (repo_root, changed), {}),
+        ("test_policy", check_test_policy, (repo_root, args.base, added, touched, untracked, has_staged), {}),
         ("skill_tests", check_project_skill_tests, (repo_root, touched, args.skip_skill_tests), {}),
         ("swiftlint", check_swiftlint, (repo_root, args.skip_swiftlint, changed, touched), {}),
     ]
