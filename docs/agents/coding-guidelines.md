@@ -27,6 +27,6 @@
 
 ## 本地化
 
-- 所有用户可见文本必须本地化，不在 SwiftUI、AppKit、脚本或打包 web 资源中硬编码。
-- `Localizable.xcstrings` 是主 String Catalog；新增 key 或修改语义时更新所有受影响 locale。
-- 直接使用静态 String Catalog key 并本地化完整句子（传入运行时参数），不动态拼接 key 或本地化片段。公共翻译指南见 [`docs/user-docs/en/How-to-translate-Easydict.md`](../user-docs/en/How-to-translate-Easydict.md) 及中文对应文档。
+- 应用自身的 UI 文案与面向用户的固定提示使用 `Localizable.xcstrings` 本地化；新增 key 或调整语义时同步更新受影响 locale，优先使用静态 key 完整句并传入运行时参数。
+- 外部接口、CLI、协议或系统返回的原始信息与底层技术报错可直接原样展示，不强制本地化。
+- 公共翻译指南见 [`docs/user-docs/en/How-to-translate-Easydict.md`](../user-docs/en/How-to-translate-Easydict.md) 及中文对应文档。

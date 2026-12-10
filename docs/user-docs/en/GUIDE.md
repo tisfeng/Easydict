@@ -112,7 +112,7 @@ recognition language in settings.
 Apple OCR is the default. To use Codex or OpenAI for screenshot translation, clipboard images,
 or silent screenshot OCR, configure a vision-capable model in Settings → Services. Select that
 service in Settings → Advanced → OCR Settings. The image is sent to the selected provider.
-Codex OCR supports Local CLI and ChatGPT sign-in with the managed component on macOS 13 or later.
+Codex OCR uses your local Codex CLI with a vision-capable model.
 Formulas are transcribed as editable LaTeX. Translation uses the services enabled for the window.
 The screenshot OCR preview uses Apple OCR.
 
@@ -144,19 +144,17 @@ Focused setup guides:
 
 ### Codex translation
 
-In Settings → Services, add Codex and choose a mode in Advanced Settings:
-
-- **Local Codex CLI**: Use the Codex CLI you installed and authenticated, with its existing configuration.
-- **ChatGPT sign-in (built-in)**: Download the Codex component in Easydict, then sign in to your
-  ChatGPT account in the browser. You do not need to install the CLI yourself. Availability and
-  usage limits depend on your account.
+In Settings → Services, add Codex and confirm the status row shows the detected `codex` CLI path.
+Easydict uses the Codex CLI you installed and authenticated, with model and reasoning effort choices
+cached from the CLI and controlled by Easydict in Settings (defaulting to the lowest supported tier
+for the selected model). Users previously signed in via the retired built-in ChatGPT option should install and authenticate the local `codex` CLI instead.
 
 ### GitHub Copilot translate
 
 The GitHub Copilot service uses the official `copilot` CLI installed on your machine, so install and
 authorize it first:
 
-1. Install it via Homebrew (`brew install --cask copilot-cli`) or another official method.
+1. Install an ACP-capable (`--acp`) Copilot CLI via Homebrew (`brew install --cask copilot-cli`) or another official method.
 2. By default, run `copilot login` in a terminal to authorize GitHub, or export a supported GitHub token environment variable.
 3. In Settings → Services, add GitHub Copilot and confirm the status row shows the detected CLI path.
 
@@ -168,25 +166,11 @@ directory containing only account identifiers, plaintext credentials stored in t
 login shell to the CLI, caching values read from the login shell in memory for the app session.
 Available usage depends on your Copilot plan.
 
-Each translation spawns an independent CLI process, so no conversation state carries over. To reduce
-risk, Easydict runs it with isolation flags: no tools are available, built-in MCP is disabled, custom
-instructions from the working directory are not loaded, remote control is off, and CLI auto-update is
-disabled. It also runs with a disposable configuration directory, so translated text does not remain
-in the session records under `~/.copilot`. That directory holds only this request's temporary data
-and is deleted once the process exits.
+Translations reuse an on-demand, isolated `copilot --acp --stdio` daemon with separate per-query sessions so no conversation context carries over. To reduce risk, Easydict runs it with isolation flags: no tools are available, built-in MCP is disabled, custom instructions from the working directory are not loaded, remote control is off, and CLI auto-update is disabled. It also runs with an isolated temporary configuration directory containing only account identifiers, so translated text does not remain under `~/.copilot` and the temporary directory is removed when the process exits.
 
-Use the refresh button in GitHub Copilot service settings to retrieve and save the available models
-and their reasoning levels. When Copilot is enabled in any query window, Easydict also refreshes
-in the background about five seconds after launch, then every 24 hours while the app is running.
-Settings and query windows use the saved list immediately, including after restarting Easydict;
-opening a menu or starting a translation does not refresh it. You can refresh manually after
-upgrading the CLI or changing accounts. A failed refresh keeps the previous list until the next
-scheduled or manual refresh. Quitting the app stops the timer; the next launch schedules it again.
+Use the refresh button in service settings to retrieve and save the available models and their reasoning levels. When a CLI service is enabled in any query window, Easydict also checks the cache about five seconds after launch and hourly while the app is running, refreshing in the background when the cache is missing or older than 24 hours. Settings and query windows use the saved list immediately, including after restarting Easydict; opening a menu or starting a translation does not refresh it. You can refresh manually after upgrading the CLI or changing accounts. A failed refresh keeps the previous list until the next scheduled or manual refresh. Quitting the app stops the timer; the next launch schedules it again.
 
-Selecting "CLI default model" uses the model saved in the CLI's current local settings. The reasoning
-picker offers the levels saved for the selected model; "Default" leaves the choice to the CLI.
-If a model or reasoning level is no longer available, refresh the list in settings. If the service
-reports that the CLI is missing or not signed in, complete the install and login steps above.
+Selecting "CLI default model" follows the CLI's current local configuration or account default. The reasoning picker displays only the levels supported for the selected model (defaulting to the lowest supported tier and never inheriting external effort settings). If a model or reasoning level is no longer available, refresh the list in settings. If the service reports that the CLI is missing or not signed in, complete the install and login steps above.
 
 If the CLI requests a tool during a translation, Easydict aborts that request immediately and reports
 an error. That indicates the isolation guarantee no longer holds, which usually means the CLI changed

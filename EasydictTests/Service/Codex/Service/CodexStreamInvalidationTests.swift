@@ -17,8 +17,6 @@ import Testing
 @MainActor
 @Suite("Codex stream invalidation", .serialized)
 struct CodexStreamInvalidationTests {
-    // MARK: Internal
-
     @Test("cancellation clears loading whether a stream produced text or not", arguments: [false, true])
     func cancellationStopsLoadingWithAndWithoutFirstChunk(hadFirstChunk: Bool) async throws {
         let service = ControlledStreamService(), result = service.resetServiceResult()
@@ -113,63 +111,6 @@ struct CodexStreamInvalidationTests {
         #expect(service.resultGeneration > generation && result.translatedText == "existing")
         #expect(result.isStreamFinished && !result.isLoading && result.error == nil)
     }
-
-    @Test("invalid managed model fails before authentication and invalidates on mode switch")
-    func invalidManagedModelRetainsRegistrationUntilConfigurationChanges() async throws {
-        try await withManagedCodexService(model: "gpt-5.4-mini-untrusted-suffix") { service, modeKey in
-            service.resetServiceResult()
-            let generation = service.resultGeneration
-            let error = await #expect(throws: QueryError.self) {
-                for try await _ in service.contentStreamTranslate("Hello", from: .english, to: .simplifiedChinese) {}
-            }
-            #expect(error?.message == CodexServiceError.invalidModel.localizedDescription && service
-                .resultGeneration == generation)
-            service.cancelStream(); Defaults[modeKey] = .localCLI
-            try await waitUntil { service.resultGeneration > generation }
-        }
-    }
-
-    @Test(
-        "account transitions report readable error without auto-resurrection",
-        arguments: CodexAccountOperation.allCases
-    )
-    func accountTransitionReportsReadableManagedQueryError(operation: CodexAccountOperation) async throws {
-        try await withManagedCodexService(model: CodexRuntime.defaultModel) { service, _ in
-            let result = service.resetServiceResult(); result.isLoading = true
-            CodexRequestCoordinator.shared.setAccountOperation(operation)
-            var callbackError: Error?
-            service.startQueryStream(queryModel("Hello")) { _, error in callbackError = error }
-
-            let expected = CodexServiceError.operationInProgress(operation).localizedDescription
-            try await waitUntil {
-                result.isStreamFinished && result.error?.message == expected
-                    && (callbackError as? QueryError)?.message == expected
-            }
-            CodexRequestCoordinator.shared.setAccountOperation(nil)
-            let rejectedGeneration = service.resultGeneration
-            await MainActor.run {}
-            #expect(service.resultGeneration == rejectedGeneration && result.error?.message == expected)
-        }
-    }
-
-    // MARK: Private
-
-    private func withManagedCodexService(
-        model: String,
-        _ body: (CodexService, Defaults.Key<CodexAccessMode>) async throws -> ()
-    ) async throws {
-        let service = CodexService(); let uuid = UUID().uuidString; service.uuid = uuid
-        let modeKey = CodexAccessMode.key(uuid: uuid), modelKey = CodexServiceConfig.modelKey(
-            uuid: uuid,
-            mode: .managed
-        )
-        Defaults[modeKey] = .managed; Defaults[modelKey] = model
-        defer { service.cancelStream(); CodexRequestCoordinator.shared.setAccountOperation(nil); Defaults.reset(
-            modeKey,
-            modelKey
-        ) }
-        try await body(service, modeKey)
-    }
 }
 
 // MARK: - ControlledStreamService
@@ -227,3 +168,12 @@ private func queryModel(_ text: String) -> QueryModel {
 private func drain(_ stream: AsyncThrowingStream<QueryResult, Error>) async { do { for try await _ in
         stream {}
 } catch {} }
+
+@MainActor
+func waitUntil(timeout: TimeInterval = 4, _ condition: @escaping @MainActor () -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(timeout)
+    while !condition() {
+        guard Date() < deadline else { throw CancellationError() }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}

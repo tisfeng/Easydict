@@ -10,9 +10,11 @@ DEBUG_BUNDLE_ID = "com.izual.Easydict-debug"
 DEBUG_EXEC_SUFFIX = "/Easydict-debug.app/Contents/MacOS/Easydict-debug"
 STATE_RELATIVE_PATH = Path(".tmp/agent-debug-session.json")
 DEFAULT_SCHEME = "Easydict"
+XCODE_BUNDLE_ID = "com.apple.dt.Xcode"
+XCODE_PROC_RE = re.compile(r"(?:^|/)Xcode[^/]*\.app/Contents/MacOS/Xcode(?:\s|$)")
 TEST_HOST_ANCESTOR_RE = re.compile(r"(?:^|/)(?:xcodebuild|xctest|XCTRunner)(?:\s|$)", re.IGNORECASE)
 _XCODE_WS_SCRIPT = (
-    'tell application "Xcode"\nset out to {}\nrepeat with ws in workspace documents\n'
+    f'tell application id "{XCODE_BUNDLE_ID}"\nset out to {{}}\nrepeat with ws in workspace documents\n'
     'set {p, s, r} to {"", "", false}\ntry\nset p to path of ws\nend try\ntry\nset s to name of active scheme of ws\nend try\n'
     'try\nrepeat with ar in scheme action results of ws\nif status of ar is running then set r to true\nend repeat\nend try\n'
     'set end of out to (p & tab & s & tab & (r as string))\nend repeat\n'
@@ -75,7 +77,7 @@ def find_debug_instances(procs: list[tuple[int, int, str]] | None = None) -> lis
 
 
 def _xcode_in_procs(procs: list[tuple[int, int, str]]) -> bool:
-    return any(a == "Xcode" or a.endswith("/Xcode.app/Contents/MacOS/Xcode") or "/Xcode.app/Contents/MacOS/Xcode " in a for _, _, a in procs)
+    return any(a == "Xcode" or bool(XCODE_PROC_RE.search(a)) for _, _, a in procs)
 
 
 def run_xcode_applescript(script: str, *, xcode_running: bool | None = None) -> tuple[bool, str]:
@@ -192,11 +194,11 @@ def cmd_stop(repo_root: Path) -> int:
         if len(attached) > 1:
             return _err("Multiple debugger-attached Easydict-debug instances; ownership ambiguous.")
         xcode_running = _xcode_in_procs(procs)
-        xcode_state, xcode_note = find_easydict_xcode_workspace(require_running=True, xcode_running=xcode_running)
+        xcode_state, xcode_note = find_easydict_xcode_workspace(require_running=False, xcode_running=xcode_running)
         if not xcode_state or not xcode_state.get("workspace_path"):
             return _err(f"Debugger-attached instance found, but {xcode_note or 'Easydict Xcode workspace could not be confirmed.'}")
         ws_path = xcode_state["workspace_path"]
-        ok, detail = run_xcode_applescript(f'tell application "Xcode" to stop (first workspace document whose path is {json.dumps(ws_path)})', xcode_running=xcode_running)
+        ok, detail = run_xcode_applescript(f'tell application id "{XCODE_BUNDLE_ID}" to stop (first workspace document whose path is {json.dumps(ws_path)})', xcode_running=xcode_running)
         if not ok:
             return _err(f"Failed to stop Xcode debug session cleanly: {detail}")
         if not wait_for_pid_exit(attached[0]["pid"], timeout=12.0):
@@ -261,7 +263,7 @@ def cmd_cleanup(repo_root: Path, no_restore: bool, timeout_seconds: float) -> in
             return 0
         if target_ws.get("scheme") != DEFAULT_SCHEME:
             return _err(f"Xcode restore status: not_started (active scheme {target_ws.get('scheme')!r} != {DEFAULT_SCHEME!r})")
-        ok, detail = run_xcode_applescript(f'tell application "Xcode" to run (first workspace document whose path is {json.dumps(ws_path)})', xcode_running=True)
+        ok, detail = run_xcode_applescript(f'tell application id "{XCODE_BUNDLE_ID}" to run (first workspace document whose path is {json.dumps(ws_path)})', xcode_running=True)
         if not ok:
             return _err(f"Xcode restore status: start_failed ({detail})")
         if (attached := _poll_until(lambda: next((i["pid"] for i in find_debug_instances() if i["debugger_attached"]), None), timeout=timeout_seconds)) is None:

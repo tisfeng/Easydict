@@ -1471,6 +1471,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                 return;
             }
 
+            // Stop any active stream before discarding the old service so stale
+            // updates cannot leak after configuration changes replace the instance.
+            [self.queryModel stopServiceRequest:service.serviceTypeWithUniqueIdentifier];
+
             // For some strange reason, the old service can not be deallocated, this will cause a memory leak, and we also need to cancel old services subscribers.
             if ([service isKindOfClass:EZStreamService.class]) {
                 [((EZStreamService *)service) cancelSubscribers];
