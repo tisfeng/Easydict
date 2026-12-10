@@ -11,8 +11,11 @@
 
 ## 语言与迁移
 
-- 新功能与新增独立源码文件默认使用 Swift/SwiftUI（既有 Objective-C 可通过 `<Easydict-Swift.h>` 调用）；除非存在必须由 Objective-C/C 承载的底层集成或桥接约束，否则不新建 `.h`/`.m` 文件。
-- 现有 Objective-C 允许直接修复 bug，不要求顺带迁移；迁移只在任务范围内进行。
+- **语言**：新功能与新增独立源码文件默认使用 Swift（既有 Objective-C 可通过 `<Easydict-Swift.h>` 调用）；除非存在必须由 Objective-C/C 承载的底层集成或桥接约束，否则不新建 `.h`/`.m` 文件。
+- **UI 框架边界**：将语言选择与 UI 框架解耦，按交互职责选择 SwiftUI 或 Swift + AppKit：
+  - 设置页、调试窗口、静态信息展示与常规独立面板优先使用 SwiftUI。
+  - 核心查词窗口、悬浮/弹窗、窗口定位与尺寸约束、焦点/快捷键响应、复杂文本编辑及高频滚动列表优先使用 Swift + AppKit；避免通过依赖 SwiftUI 底层私有视图或零散命中补丁维持窗口行为。
+- **Objective-C 迁移**：现有 Objective-C 允许直接修复 bug，不要求顺带迁移；迁移只在任务范围内进行。后续迁移核心查词窗口等 AppKit 界面时，优先迁移为 Swift + AppKit，而非强行重写为纯 SwiftUI。
 
 ## Swift 组织与实践
 
