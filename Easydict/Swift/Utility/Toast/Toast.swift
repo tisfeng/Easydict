@@ -6,8 +6,8 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
-import Accessibility
 import AppKit
+import MacToast
 import SFSafeSymbols
 import SwiftUI
 
@@ -23,38 +23,25 @@ public enum ToastKind: Int {
 
     // MARK: Internal
 
-    var symbol: SFSymbol {
+    var packageKind: MacToast.ToastKind {
         switch self {
         case .info:
-            .infoCircleFill
+            .info
         case .success:
-            .checkmarkCircleFill
+            .success
         case .warning:
-            .exclamationmarkTriangleFill
+            .warning
         case .error:
-            .xmarkCircleFill
+            .error
         }
     }
 
-    var tint: Color {
-        switch self {
-        case .info:
-            .blue
-        case .success:
-            .green
-        case .warning:
-            .orange
-        case .error:
-            .red
-        }
-    }
-
-    var defaultDuration: TimeInterval {
+    var defaultDuration: Duration {
         switch self {
         case .info, .success:
-            2.0
+            .seconds(2)
         case .error, .warning:
-            4.0
+            .seconds(4)
         }
     }
 }
@@ -68,18 +55,22 @@ enum ToastPlacement {
 
     // MARK: Internal
 
-    var isNear: Bool {
-        if case .near = self {
-            return true
+    var packagePlacement: MacToast.ToastPlacement {
+        switch self {
+        case let .top(screen):
+            .top(screen: screen)
+        case let .near(point):
+            .near(point: point)
         }
-        return false
     }
 }
 
 // MARK: - Toast
 
-/// Lightweight non-activating toast API for Swift callers.
+/// App-level toast adapter forwarding presentation requests to `MacToast`.
 enum Toast {
+    // MARK: Internal
+
     /// Shows a transient toast banner with optional kind, placement, duration, and accessibility text.
     static func show(
         _ message: String,
@@ -88,14 +79,29 @@ enum Toast {
         duration: TimeInterval? = nil,
         accessibilityAnnouncement: String? = nil
     ) {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let resolvedDuration = resolveDuration(duration) ?? kind.defaultDuration
+        let announcement: ToastAnnouncement = if let accessibilityAnnouncement {
+            .text(accessibilityAnnouncement)
+        } else {
+            .automatic
+        }
+        let coalesceKey: String? = if case .top = placement {
+            "banner:\(kind.rawValue):\(trimmed)"
+        } else {
+            nil
+        }
+
         Task { @MainActor in
-            ToastPresenter.shared.show(
-                message: message,
-                kind: kind,
-                placement: placement,
-                duration: duration,
-                accessibilityAnnouncement: accessibilityAnnouncement
+            let options = ToastOptions(
+                placement: placement.packagePlacement,
+                duration: resolvedDuration,
+                coalesceKey: coalesceKey,
+                announcement: announcement
             )
+            ToastCenter.shared.show(trimmed, kind: kind.packageKind, options: options)
         }
     }
 
@@ -105,16 +111,44 @@ enum Toast {
         on screen: NSScreen? = nil,
         duration: TimeInterval = 1.0
     ) {
+        let resolvedDuration = resolveDuration(duration) ?? .seconds(1)
+        let copiedText = String(localized: "toast.copied_to_clipboard")
+
         Task { @MainActor in
-            ToastPresenter.shared.showCopied(near: point, screen: screen, duration: duration)
+            let placement: MacToast.ToastPlacement = if let point {
+                .near(point: point, screen: screen)
+            } else {
+                .cursor(screen: screen)
+            }
+            let options = ToastOptions(
+                placement: placement,
+                duration: resolvedDuration,
+                coalesceKey: "copied_hud",
+                announcement: .text(copiedText)
+            )
+            ToastCenter.shared.show(options: options) {
+                ToastIconHUDView(
+                    systemImage: SFSymbol.checkmark.rawValue,
+                    tint: .green,
+                    accessibilityLabel: copiedText
+                )
+            }
         }
     }
 
     /// Immediately dismisses any visible toast.
     static func hide() {
         Task { @MainActor in
-            ToastPresenter.shared.hide()
+            ToastCenter.shared.dismissAll()
         }
+    }
+
+    // MARK: Private
+
+    private static func resolveDuration(_ duration: TimeInterval?) -> Duration? {
+        guard let duration else { return nil }
+        guard duration.isFinite else { return .seconds(4) }
+        return .seconds(min(max(duration, 0.5), 30.0))
     }
 }
 
@@ -179,203 +213,5 @@ public final class EZToastBridge: NSObject {
     @objc(showCopiedNear:hasPoint:screen:)
     public static func showCopied(near point: NSPoint, hasPoint: Bool, screen: NSScreen?) {
         Toast.showCopied(near: hasPoint ? point : nil, on: screen)
-    }
-}
-
-// MARK: - ToastPresenter
-
-@MainActor
-private final class ToastPresenter {
-    // MARK: Internal
-
-    static let shared = ToastPresenter()
-
-    func show(
-        message: String,
-        kind: ToastKind,
-        placement: ToastPlacement,
-        duration: TimeInterval?,
-        accessibilityAnnouncement: String?
-    ) {
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        let resolvedDuration = resolveDuration(duration ?? kind.defaultDuration)
-        guard let targetScreen = resolveScreen(for: placement) else { return }
-
-        let screenID = screenIdentifier(for: targetScreen)
-        let signature = Signature.banner(trimmed, kind, screenID: screenID, isNear: placement.isNear)
-        if !placement.isNear, shouldCoalesce(signature: signature) {
-            scheduleDismiss(for: activeToken, after: resolvedDuration)
-            return
-        }
-
-        let token = UUID()
-        activeToken = token
-        lastSignature = signature
-        lastShownAt = Date()
-
-        let bannerView = ToastBannerView(message: trimmed, kind: kind)
-        panelController.present(bannerView, token: token, on: targetScreen) { size, visibleFrame in
-            switch placement {
-            case .top:
-                ToastLayoutCalculator.topOrigin(panelSize: size, visibleFrame: visibleFrame)
-            case let .near(point):
-                ToastLayoutCalculator.nearOrigin(
-                    panelSize: size,
-                    anchorPoint: point,
-                    visibleFrame: visibleFrame
-                )
-            }
-        }
-
-        announce(accessibilityAnnouncement ?? trimmed)
-        scheduleDismiss(for: token, after: resolvedDuration)
-    }
-
-    func showCopied(near point: NSPoint?, screen: NSScreen?, duration: TimeInterval) {
-        let anchor = point ?? NSEvent.mouseLocation
-        guard let targetScreen = resolveScreen(for: .near(point: anchor), preferredScreen: screen) else {
-            return
-        }
-
-        let resolvedDuration = resolveDuration(duration)
-        let screenID = screenIdentifier(for: targetScreen)
-        let signature = Signature.copiedHUD(screenID: screenID)
-        if shouldCoalesceCopiedHUD(signature: signature, anchor: anchor) {
-            scheduleDismiss(for: activeToken, after: resolvedDuration)
-            return
-        }
-
-        let token = UUID()
-        activeToken = token
-        lastSignature = signature
-        lastCopiedAnchor = anchor
-        lastShownAt = Date()
-
-        panelController.present(ToastCopiedHUDView(), token: token, on: targetScreen) { size, visibleFrame in
-            ToastLayoutCalculator.nearOrigin(
-                panelSize: size,
-                anchorPoint: anchor,
-                visibleFrame: visibleFrame
-            )
-        }
-
-        announce(String(localized: "toast.copied_to_clipboard"))
-        scheduleDismiss(for: token, after: resolvedDuration)
-    }
-
-    func hide() {
-        dismissTask?.cancel()
-        dismissTask = nil
-        let token = activeToken
-        activeToken = nil
-        lastSignature = nil
-        lastCopiedAnchor = nil
-        lastShownAt = nil
-        panelController.dismiss(token: token)
-    }
-
-    // MARK: Private
-
-    private enum Signature: Equatable {
-        case banner(String, ToastKind, screenID: UInt32?, isNear: Bool)
-        case copiedHUD(screenID: UInt32?)
-    }
-
-    private let panelController = ToastPanelController()
-    private let coalesceInterval: TimeInterval = 0.4
-
-    private var activeToken: UUID?
-    private var dismissTask: Task<(), Never>?
-    private var lastSignature: Signature?
-    private var lastCopiedAnchor: NSPoint?
-    private var lastShownAt: Date?
-
-    private func resolveDuration(_ duration: TimeInterval) -> TimeInterval {
-        guard duration.isFinite else { return 4.0 }
-        return min(max(duration, 0.5), 30.0)
-    }
-
-    private func resolveScreen(
-        for placement: ToastPlacement,
-        preferredScreen: NSScreen? = nil
-    )
-        -> NSScreen? {
-        if let preferredScreen,
-           let matchedScreen = NSScreen.screens.first(where: { $0.isSameScreen(preferredScreen) }) {
-            return matchedScreen
-        }
-        switch placement {
-        case let .top(screen):
-            if let screen,
-               let matchedScreen = NSScreen.screens.first(where: { $0.isSameScreen(screen) }) {
-                return matchedScreen
-            }
-            return NSScreen.currentMouseScreen() ?? NSScreen.main ?? NSScreen.screens.first
-        case let .near(point):
-            return NSScreen.screens.first { $0.frame.contains(point) }
-                ?? NSScreen.currentMouseScreen()
-                ?? NSScreen.main
-                ?? NSScreen.screens.first
-        }
-    }
-
-    private func screenIdentifier(for screen: NSScreen) -> UInt32? {
-        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-    }
-
-    private func shouldCoalesce(signature: Signature) -> Bool {
-        guard activeToken != nil,
-              let lastSignature,
-              lastSignature == signature,
-              let lastShownAt else {
-            return false
-        }
-        return Date().timeIntervalSince(lastShownAt) < coalesceInterval
-    }
-
-    private func shouldCoalesceCopiedHUD(signature: Signature, anchor: NSPoint) -> Bool {
-        guard shouldCoalesce(signature: signature),
-              let lastCopiedAnchor else {
-            return false
-        }
-        return hypot(anchor.x - lastCopiedAnchor.x, anchor.y - lastCopiedAnchor.y) <= 4.0
-    }
-
-    private func scheduleDismiss(for token: UUID?, after duration: TimeInterval) {
-        dismissTask?.cancel()
-        guard let token else { return }
-
-        dismissTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.finishAutoDismiss(token: token)
-        }
-    }
-
-    private func finishAutoDismiss(token: UUID) {
-        guard token == activeToken else { return }
-        dismissTask = nil
-        activeToken = nil
-        lastSignature = nil
-        lastCopiedAnchor = nil
-        lastShownAt = nil
-        panelController.dismiss(token: token)
-    }
-
-    private func announce(_ text: String) {
-        if #available(macOS 14.0, *) {
-            AccessibilityNotification.Announcement(text).post()
-        } else {
-            NSAccessibility.post(
-                element: NSApp as Any,
-                notification: .announcementRequested,
-                userInfo: [
-                    .announcement: text,
-                    .priority: NSAccessibilityPriorityLevel.high.rawValue,
-                ]
-            )
-        }
     }
 }

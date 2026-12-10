@@ -1,5 +1,5 @@
 {
-  "originHash" : "5eee33fc97ef5350cb96bc79cf269bb9192e9fb7900b9890d7f13d273dab9632",
+  "originHash" : "f56573ef026d442b241e3e98569d05b12a9e6727b76b0a1e07a5de542e7f58e4",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -205,6 +205,15 @@
       "state" : {
         "revision" : "a0bc79961d7be727d258d33d5a6b2f1023270ba1",
         "version" : "1.22.5"
+      }
+    },
+    {
+      "identity" : "mactoast",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/tisfeng/MacToast.git",
+      "state" : {
+        "revision" : "b68baa9823db457efd7fe46b12e0fd26547f73ec",
+        "version" : "0.1.0"
       }
     },
     {
