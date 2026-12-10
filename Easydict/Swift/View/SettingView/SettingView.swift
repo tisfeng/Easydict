@@ -6,20 +6,47 @@
 //  Copyright © 2023 izual. All rights reserved.
 //
 
+import Defaults
 import SFSafeSymbols
 import SwiftUI
 
 // MARK: - SettingTab
 
-enum SettingTab: Int {
+enum SettingTab: String, CaseIterable, Identifiable {
     case general
+    case translation
+    case screenshot
     case service
-    case disabled
-    case advanced
-    case shortcut
-    case privacy
-    case favorites
-    case about
+
+    // MARK: Internal
+
+    var id: String { rawValue }
+
+    var titleKey: LocalizedStringKey {
+        switch self {
+        case .general:
+            "setting_general"
+        case .translation:
+            "setting.tab.translation"
+        case .screenshot:
+            "setting.tab.screenshot_ocr"
+        case .service:
+            "service"
+        }
+    }
+
+    var icon: SFSymbol {
+        switch self {
+        case .general:
+            .gearshape
+        case .translation:
+            .characterBubble
+        case .screenshot:
+            .viewfinder
+        case .service:
+            .squareStack3dUp
+        }
+    }
 }
 
 // MARK: - SettingView
@@ -30,75 +57,64 @@ struct SettingView: View {
     var body: some View {
         TabView(selection: $selection) {
             GeneralTab()
-                .tabItem { Label("setting_general", systemSymbol: .gear) }
+                .tabItem { Label(SettingTab.general.titleKey, systemSymbol: SettingTab.general.icon) }
                 .tag(SettingTab.general)
 
+            TranslationTab()
+                .tabItem {
+                    Label(SettingTab.translation.titleKey, systemSymbol: SettingTab.translation.icon)
+                }
+                .tag(SettingTab.translation)
+
+            ScreenshotTab()
+                .tabItem {
+                    Label(SettingTab.screenshot.titleKey, systemSymbol: SettingTab.screenshot.icon)
+                }
+                .tag(SettingTab.screenshot)
+
             ServiceTab()
-                .tabItem { Label("service", systemSymbol: .briefcase) }
+                .tabItem { Label(SettingTab.service.titleKey, systemSymbol: SettingTab.service.icon) }
                 .tag(SettingTab.service)
-
-            FavoritesTab()
-                .tabItem { Label("favorites.tab", systemSymbol: .star) }
-                .tag(SettingTab.favorites)
-
-            DisabledAppTab()
-                .tabItem { Label("disabled_app_list", systemSymbol: .nosign) }
-                .tag(SettingTab.disabled)
-
-            ShortcutTab()
-                .tabItem { Label("shortcut", systemSymbol: .commandSquare) }
-                .tag(SettingTab.shortcut)
-
-            AdvancedTab()
-                .tabItem { Label("advanced", systemSymbol: .gearshape2) }
-                .tag(SettingTab.advanced)
-
-            PrivacyTab()
-                .tabItem { Label("privacy", systemSymbol: .handRaisedSquare) }
-                .tag(SettingTab.privacy)
-
-            AboutTab()
-                .tabItem { Label("setting.about", systemSymbol: .infoBubble) }
-                .tag(SettingTab.about)
         }
         .background(
             WindowAccessor(window: $window.didSet(execute: { _ in
-                // reset frame when first launch
-                resizeWindowFrame()
+                configureWindowFrame()
             }))
         )
-        .onChange(of: selection) { _ in
-            resizeWindowFrame()
+        .onAppear {
+            let savedTab = SettingTab(rawValue: settingsSelectedTab) ?? .general
+            if selection != savedTab {
+                selection = savedTab
+            }
+        }
+        .onChange(of: selection) { newValue in
+            if settingsSelectedTab != newValue.rawValue {
+                settingsSelectedTab = newValue.rawValue
+            }
+            configureWindowFrame()
         }
     }
 
-    func resizeWindowFrame() {
+    func configureWindowFrame() {
         guard let window else { return }
 
         // Disable zoom button, refer: https://stackoverflow.com/a/66039864/8378840
         window.standardWindowButton(.zoomButton)?.isEnabled = false
 
-        // Keep the settings page Windows all the same width to avoid strange animations.
-        let height: Double = switch selection {
-        case .disabled:
-            500
-        case .privacy:
-            340
-        case .about:
-            300
-        case .favorites:
-            640
-        default:
-            defaultSettingsWindowHeight
-        }
-
-        let newSize = CGSize(width: settingsWindowWidth, height: height)
+        let visibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+        let targetWidth = visibleFrame.map { min(settingsWindowWidth, max(720, $0.width - 40)) }
+            ?? settingsWindowWidth
+        let targetHeight = visibleFrame.map { min(settingsWindowHeight, max(520, $0.height - 40)) }
+            ?? settingsWindowHeight
+        let newSize = CGSize(width: targetWidth, height: targetHeight)
 
         let originalFrame = window.frame
-        let newY = originalFrame.origin.y + originalFrame.size.height - newSize.height
-        let newRect = NSRect(origin: CGPoint(x: originalFrame.origin.x, y: newY), size: newSize)
+        if originalFrame.size != newSize {
+            let newY = originalFrame.origin.y + originalFrame.size.height - newSize.height
+            let newRect = NSRect(origin: CGPoint(x: originalFrame.origin.x, y: newY), size: newSize)
+            window.setFrame(newRect, display: true, animate: false)
+        }
 
-        window.setFrame(newRect, display: true, animate: false)
         // macOS 27: keep the sidebar below the title bar by removing the
         // `.fullSizeContentView` style SwiftUI keeps after resize. Older macOS
         // versions are unaffected.
@@ -111,11 +127,13 @@ struct SettingView: View {
 
     // MARK: Private
 
-    @State private var selection = SettingTab.general
+    @State private var selection = SettingTab(rawValue: Defaults[.settingsSelectedTab]) ?? .general
     @State private var window: NSWindow?
 
+    @Default(.settingsSelectedTab) private var settingsSelectedTab
+
     private let settingsWindowWidth: Double = 960
-    private let defaultSettingsWindowHeight: Double = 720
+    private let settingsWindowHeight: Double = 760
 }
 
 #Preview {
