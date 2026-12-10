@@ -33,6 +33,13 @@ TEST_URLPROTOCOL_RE = re.compile(r":\s*URLProtocol\b|\.protocolClasses\s*=")
 TEST_LOCAL_SERVER_RE = re.compile(r"\b(?:http\.server|BaseHTTPRequestHandler|HTTPServer)\b")
 PBXPROJ_TEST_ENTRY_RE = re.compile(r"[A-Za-z0-9_+]+Tests\.(?:swift|m|mm)\b")
 SWIFTLINT_REL_PATH = Path("SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint")
+PBXPROJ_REL_PATH = Path("Easydict.xcodeproj/project.pbxproj")
+DEBUG_XCCONFIG_REL_PATH = Path("Easydict-debug.xcconfig")
+DEBUG_SIGNING_ALLOWED = {
+    "DEVELOPMENT_TEAM": {"$(DEVELOPMENT_TEAM)"},
+    "CODE_SIGN_STYLE": {"$CODE_SIGN_STYLE", "$(CODE_SIGN_STYLE)"},
+    "CODE_SIGN_IDENTITY": {"$CODE_SIGN_IDENTITY", "$(CODE_SIGN_IDENTITY)"},
+}
 
 
 def git_output(repo_root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -401,6 +408,78 @@ def check_test_policy(
     return "PASS", []
 
 
+def _validate_pbxproj_debug_signing(raw_bytes: bytes, label: str) -> list[str]:
+    res = subprocess.run(["plutil", "-convert", "json", "-o", "-", "--", "-"], input=raw_bytes, capture_output=True)
+    if res.returncode != 0:
+        return [f"{label}: plutil failed ({(res.stderr or res.stdout).decode('utf-8', errors='replace').strip()})"]
+    try:
+        objects = json.loads(res.stdout).get("objects")
+    except (UnicodeDecodeError, json.JSONDecodeError, AttributeError) as exc:
+        return [f"{label}: invalid plist JSON ({exc})"]
+    if not isinstance(objects, dict):
+        return [f"{label}: missing objects dictionary"]
+    errors: list[str] = []
+    debug_count = 0
+    for cfg_id, obj in sorted(objects.items()):
+        if not isinstance(obj, dict) or obj.get("isa") != "XCBuildConfiguration" or obj.get("name") != "Debug":
+            continue
+        debug_count += 1
+        settings = obj.get("buildSettings")
+        if not isinstance(settings, dict):
+            errors.append(f"{label}: Debug {cfg_id} missing buildSettings")
+            continue
+        for key, value in sorted(settings.items()):
+            if key in DEBUG_SIGNING_ALLOWED and (not isinstance(value, str) or value not in DEBUG_SIGNING_ALLOWED[key]):
+                errors.append(
+                    f"{label}: Debug {cfg_id}: {key} = {value!r} forbidden (omit or use {' / '.join(sorted(DEBUG_SIGNING_ALLOWED[key]))})"
+                )
+            elif any(key.startswith(f"{base}[") for base in DEBUG_SIGNING_ALLOWED):
+                errors.append(f"{label}: Debug {cfg_id}: conditional {key} = {value!r} forbidden")
+    return errors if debug_count else [f"{label}: no Debug XCBuildConfiguration found"]
+
+
+def _validate_debug_xcconfig(raw_bytes: bytes, label: str) -> list[str]:
+    decls: list[tuple[str, str]] = []
+    includes: list[str] = []
+    after_include = False
+    for raw_line in raw_bytes.decode("utf-8", errors="replace").splitlines():
+        line = raw_line.split("//", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("#include"):
+            includes.append(line)
+        elif "=" in line:
+            key, val = (part.strip() for part in line.split("=", 1))
+            if key in DEBUG_SIGNING_ALLOWED or any(key.startswith(f"{base}[") for base in DEBUG_SIGNING_ALLOWED):
+                decls.append((key, val))
+                after_include = after_include or bool(includes)
+    expected = [("CODE_SIGN_IDENTITY", "-"), ("CODE_SIGN_STYLE", "Manual"), ("DEVELOPMENT_TEAM", "")]
+    errors: list[str] = []
+    if sorted(decls) != expected:
+        errors.append(f"{label}: Debug signing defaults must be {expected!r}, got {decls!r}")
+    if includes != ['#include? "Easydict-debug.local.xcconfig"'] or after_include:
+        errors.append(f'{label}: must end with \'#include? "Easydict-debug.local.xcconfig"\' after signing defaults')
+    return errors
+
+
+def check_debug_signing(repo_root: Path) -> tuple[str, list[str]]:
+    errors: list[str] = []
+    for rel, validator in ((PBXPROJ_REL_PATH, _validate_pbxproj_debug_signing), (DEBUG_XCCONFIG_REL_PATH, _validate_debug_xcconfig)):
+        rel_str = rel.as_posix()
+        fp = repo_root / rel
+        wt_bytes = fp.read_bytes() if fp.is_file() else None
+        if wt_bytes is None:
+            errors.append(f"{rel_str}: missing file")
+        else:
+            errors.extend(validator(wt_bytes, rel_str))
+        staged = subprocess.run(["git", "--no-optional-locks", "-C", str(repo_root), "cat-file", "-p", f":{rel_str}"], capture_output=True)
+        if staged.returncode != 0:
+            errors.append(f"{rel_str} (staged): missing or unreadable in Git index")
+        elif staged.stdout != wt_bytes:
+            errors.extend(validator(staged.stdout, f"{rel_str} (staged)"))
+    return ("FAIL" if errors else "PASS"), errors
+
+
 def check_project_skill_tests(repo_root: Path, touched_paths: set[Path], skip_skill_tests: bool) -> tuple[str, list[str]]:
     if skip_skill_tests:
         return "SKIP", []
@@ -430,20 +509,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", help="Base Git ref to include committed changes (<base>..HEAD).")
     parser.add_argument("--skip-swiftlint", action="store_true", help="Skip SwiftLint strict check.")
     parser.add_argument("--skip-skill-tests", action="store_true", help="Skip project skill test suites.")
+    parser.add_argument("--only", choices=("debug_signing",), help="Run only the debug_signing check.")
     args = parser.parse_args(argv)
     repo_root = Path(__file__).resolve().parents[2]
-    changed, added, touched, untracked, has_working, has_staged = _collect_git_state(repo_root, args.base)
-    specs = [
-        ("whitespace_conflicts", check_whitespace_and_conflicts, (repo_root, args.base), {"untracked": untracked, "has_working": has_working, "has_staged": has_staged}),
-        ("shell_syntax", check_shell_syntax, (repo_root, changed), {}),
-        ("python_syntax", check_python_syntax, (repo_root, changed), {}),
-        ("json_xcstrings", check_json_and_xcstrings, (repo_root, changed, args.base), {}),
-        ("added_source_files", check_added_source_files, (repo_root, added), {}),
-        ("markdown_links", check_markdown_links, (repo_root, changed), {}),
-        ("test_policy", check_test_policy, (repo_root, args.base, added, touched, untracked, has_staged), {}),
-        ("skill_tests", check_project_skill_tests, (repo_root, touched, args.skip_skill_tests), {}),
-        ("swiftlint", check_swiftlint, (repo_root, args.skip_swiftlint, changed, touched), {}),
-    ]
+    if args.only == "debug_signing":
+        specs = [("debug_signing", check_debug_signing, (repo_root,), {})]
+    else:
+        changed, added, touched, untracked, has_working, has_staged = _collect_git_state(repo_root, args.base)
+        specs = [
+            ("whitespace_conflicts", check_whitespace_and_conflicts, (repo_root, args.base), {"untracked": untracked, "has_working": has_working, "has_staged": has_staged}),
+            ("shell_syntax", check_shell_syntax, (repo_root, changed), {}),
+            ("python_syntax", check_python_syntax, (repo_root, changed), {}),
+            ("json_xcstrings", check_json_and_xcstrings, (repo_root, changed, args.base), {}),
+            ("added_source_files", check_added_source_files, (repo_root, added), {}),
+            ("markdown_links", check_markdown_links, (repo_root, changed), {}),
+            ("debug_signing", check_debug_signing, (repo_root,), {}),
+            ("test_policy", check_test_policy, (repo_root, args.base, added, touched, untracked, has_staged), {}),
+            ("skill_tests", check_project_skill_tests, (repo_root, touched, args.skip_skill_tests), {}),
+            ("swiftlint", check_swiftlint, (repo_root, args.skip_swiftlint, changed, touched), {}),
+        ]
     with ThreadPoolExecutor(max_workers=len(specs)) as pool:
         results = [(n, *f.result()) for n, f in [(n, pool.submit(fn, *fa, **fk)) for n, fn, fa, fk in specs]]
     for name, status, details in results:
