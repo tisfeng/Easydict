@@ -2,7 +2,6 @@
 
 **Links:** [DetectBarcodesRequest](https://developer.apple.com/documentation/vision/detectbarcodesrequest) ·
 [VisionError.requestCancelled](https://developer.apple.com/documentation/vision/visionerror/requestcancelled%28_%3A%29) ·
-[执行计划](../../exec-plans/completed/2026-11/2026-11-02-modern-qr-detection.md) ·
 [既有 OCR golden 差异](2026-11-02-ocr-accurate-retry.md)
 
 ### 执行上下文

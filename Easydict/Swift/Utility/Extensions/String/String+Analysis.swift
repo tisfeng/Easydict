@@ -10,28 +10,6 @@ import AppKit
 import Foundation
 import NaturalLanguage
 
-// MARK: - Language Detection
-
-extension String {
-    /// Detect the dominant language of the text
-
-    func detectLanguage() -> NLLanguage? {
-        guard !isEmpty else { return nil }
-        let recognizer = NLLanguageRecognizer()
-        recognizer.processString(self)
-
-        // Get dominant language and normalize Chinese variants
-        guard let language = recognizer.dominantLanguage else { return nil }
-
-        // Normalize Traditional Chinese to Simplified Chinese for testing consistency
-        if language == .traditionalChinese {
-            return .simplifiedChinese
-        }
-
-        return language
-    }
-}
-
 // MARK: - Query Type Analysis
 
 extension String {

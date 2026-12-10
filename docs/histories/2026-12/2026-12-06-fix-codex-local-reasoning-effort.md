@@ -1,6 +1,6 @@
 ## 2026-12-07 | 任务：移除 Codex 失效的 minimal 思考程度并静默迁移为 low
 
-**Links:** [Issue #1230](https://github.com/tisfeng/Easydict/issues/1230), [PR #1437](https://github.com/tisfeng/Easydict/pull/1437), [执行计划](../../exec-plans/completed/2026-12/2026-12-06-fix-codex-local-reasoning-effort.md)
+**Links:** [Issue #1230](https://github.com/tisfeng/Easydict/issues/1230), [PR #1437](https://github.com/tisfeng/Easydict/pull/1437)
 
 ### 执行上下文
 
@@ -18,7 +18,7 @@
 - 在 `CodexConfigMigration` 新增 `minimalEffortKeys(in:)` 与 `migrateMinimalEffortIfNeeded(forKey:in:)`，同时覆盖 `EZCodexCLIReasoningEffort*` 与 `EZCodexCLICodexManagedReasoningEffort*` 两套键族，并在 `LocalStorage.init()` 启动时自动将已保存的 `"minimal"` 静默迁移为 `"low"`。
 - 在 `CodexServiceConfig.effortKey(uuid:mode:migrate:)` 中支持 `migrate: false` 无写回读取（在 `init(uuid:)` 中直接将原始 `"minimal"` 解析为 `.low`，避免 `CodexRequestCoordinator` 锁内写入 `Defaults` 触发 KVO 死锁）；`CodexService.reasoningEffortKey` 统一复用 `CodexServiceConfig.effortKey(uuid: uuid, mode: .localCLI)`。
 - 在 `CodexAppServer` 的 `Session` 中保存 `configuredReasoningEffort`，在 `thread/start` 前本地捕获配置并通过 `resolvedTurnEffort(explicitEffort:threadResponse:configuredEffort:isLocalCLI:)` 将继承自用户 `~/.codex/config.toml` 的本机 `"minimal"` 在 `turn/start` 透明替换为 `"low"`。
-- 更新 `CodexServiceTests` 与 `CodexConfigMigrationTests`，新增托管键/本机键快照不变量与迁移测试以及 `resolvedTurnEffort` 替换测试，并完成 [执行计划](../../exec-plans/completed/2026-12/2026-12-06-fix-codex-local-reasoning-effort.md) 归档。
+- 更新 `CodexServiceTests` 与 `CodexConfigMigrationTests`，新增托管键/本机键快照不变量与迁移测试以及 `resolvedTurnEffort` 替换测试。
 
 ### 设计意图
 

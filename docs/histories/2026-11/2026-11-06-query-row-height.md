@@ -1,6 +1,6 @@
 ## 2026-11-06 | 任务：修复服务模型设置触发的查询行高崩溃
 
-**Links:** [执行计划](../../exec-plans/completed/2026-11/2026-11-06-query-row-height.md)
+**Links:** None
 
 ### 执行上下文
 

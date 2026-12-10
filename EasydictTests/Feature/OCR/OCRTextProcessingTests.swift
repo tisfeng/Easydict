@@ -14,7 +14,7 @@ import Testing
 /// Tests for OCR text processing and normalization
 @Suite("OCR Processing English Text", .tags(.ocr, .unit))
 struct OCRTextProcessingTests {
-    let normalizer = OCRTextNormalizer(language: .english)
+    let normalizer = OCRTextNormalizer(metrics: OCRSection(language: .english))
 
     @Test("Preserves version ellipsis and normalizes spacing and decimals")
     func spacingAndEllipsisPreservation() {

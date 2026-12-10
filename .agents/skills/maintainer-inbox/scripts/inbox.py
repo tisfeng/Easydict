@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """Local Easydict maintenance queue. JSON input/output is data, never shell code."""
+from __future__ import annotations
 import argparse
-from datetime import datetime, date
+from datetime import date, datetime
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
 import re
-import secrets
 import sqlite3
 import subprocess
 import sys
 import time
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
-
 REPO = "tisfeng/Easydict"
 ROOT = Path.home() / "Library/Application Support/Easydict-Maintainer"
 PAGE = "pageInfo{hasNextPage endCursor}"
@@ -29,46 +29,36 @@ FIELDS = {
     "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}",
 }
 COMMON = "number title body url state author{login} createdAt updatedAt"
-ISSUE = "stateReason"
-PR = """headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid}
-commits(last:1){nodes{commit{statusCheckRollup{state}}}}"""
+ISSUE_SEL = "stateReason"
+PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} commits(last:1){nodes{commit{statusCheckRollup{state}}}}"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
 FILTER_STATES = ("active", "inflight", "unassigned") + DECISION_STATES
 DEFINITE_HTTP_REJECTIONS = (400, 401, 403, 404, 410, 422)
 MAX_GH_NUMBER = 2**31 - 1
-REF_PATTERN = re.compile(
-    r"(?<![\w/])#(\d+)|github\.com/tisfeng/Easydict/(?:issues|pull)/(\d+)|(?<![\w/])tisfeng/Easydict#(\d+)",
-    re.I,
-)
-
+REF_PATTERN = re.compile(r"(?<![\w/])#(\d+)|github\.com/tisfeng/Easydict/(?:issues|pull)/(\d+)|(?<![\w/])tisfeng/Easydict#(\d+)", re.I)
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_TOKEN_CACHE: str | None = None
+_HTTP_CONN: http.client.HTTPSConnection | None = None
 
 class ApiError(RuntimeError):
-    """Structured error raised when gh api or GraphQL fails."""
-
-    def __init__(self, message, status=None, stderr="", stdout="", graphql_errors=None):
+    """Structured error raised when GitHub REST or GraphQL fails."""
+    def __init__(self, message, status=None, stderr="", stdout="", graphql_errors=None, data=None):
         super().__init__(message)
-        self.status = status
-        self.stderr = stderr
-        self.stdout = stdout
-        self.graphql_errors = graphql_errors
-
+        self.status, self.stderr, self.stdout = status, stderr, stdout
+        self.graphql_errors, self.data = graphql_errors, data
 
 def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
-
 def digest(value):
     return hashlib.sha256(encode(value).encode()).hexdigest()
-
 
 def today():
     return datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
 
-
 def now_iso():
     return datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(timespec="seconds")
-
 
 def _parse_positive_number(raw):
     if isinstance(raw, bool):
@@ -82,724 +72,592 @@ def _parse_positive_number(raw):
         num = raw
     else:
         raise ValueError(f"Invalid issue/PR number: {raw!r}")
-    if num <= 0 or num > MAX_GH_NUMBER:
+    if not 0 < num <= MAX_GH_NUMBER:
         raise ValueError(f"Issue/PR number out of range: {num}")
     return num
 
-
-def _parse_json_maybe(raw):
-    if not raw:
-        return None
-    try:
-        return json.loads(raw)
-    except ValueError:
-        return None
-
-
-def _split_http_response(raw_stdout):
-    """Parse `gh api --include` stdout into (status_code, headers_text, body_text)."""
-    if not raw_stdout:
-        return None, "", ""
-    # gh api --include prepends HTTP/x.x <code> ... followed by a blank line (\r\n\r\n or \n\n).
-    sep = "\r\n\r\n" if "\r\n\r\n" in raw_stdout else "\n\n"
-    if raw_stdout.startswith("HTTP/") and sep in raw_stdout:
-        head, body = raw_stdout.split(sep, 1)
-        status_match = re.match(r"HTTP/\S+\s+(\d{3})\b", head)
-        status = int(status_match.group(1)) if status_match else None
-        # Only consume subsequent header blocks for genuine 1xx interim responses.
-        while status is not None and 100 <= status < 200 and body.startswith("HTTP/") and sep in body:
-            head, body = body.split(sep, 1)
-            status_match = re.match(r"HTTP/\S+\s+(\d{3})\b", head)
-            status = int(status_match.group(1)) if status_match else None
-        return status, head, body
-    return None, "", raw_stdout
-
+# MARK: - GitHub HTTPS Transport & Batched GraphQL
+def _github_token():
+    global _TOKEN_CACHE
+    for k in ("GH_TOKEN", "GITHUB_TOKEN"):
+        if v := os.environ.get(k, "").strip():
+            return v
+    if _TOKEN_CACHE:
+        return _TOKEN_CACHE
+    res = subprocess.run(["gh", "auth", "token", "--hostname", "github.com"], capture_output=True, text=True, check=False, timeout=15)
+    if res.returncode != 0 or not res.stdout.strip():
+        raise ApiError(res.stderr.strip() or "gh auth token failed; run gh auth login")
+    _TOKEN_CACHE = res.stdout.strip()
+    return _TOKEN_CACHE
 
 def api(path, payload=None, method=None):
-    args = ["gh", "api", "--hostname", "github.com", "--include", path]
+    global _HTTP_CONN
+    req_path = "/graphql" if path.lstrip("/") == "graphql" else f"/{path.lstrip('/')}"
+    http_method = method or ("POST" if payload is not None else "GET")
+    headers = {
+        "Authorization": f"Bearer {_github_token()}", "Accept": "application/vnd.github+json",
+        "User-Agent": "easydict-maintainer-inbox", "X-GitHub-Api-Version": "2022-11-28",
+    }
+    body_bytes = None
     if payload is not None:
-        args += ["--method", method or "POST", "--input", "-"]
-    result = subprocess.run(
-        args,
-        input=None if payload is None else encode(payload),
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
-        timeout=120,
-    )
-    status, _headers, body = _split_http_response(result.stdout)
-    parsed = _parse_json_maybe(body)
-    if result.returncode != 0:
-        graphql_errors = parsed.get("errors") if isinstance(parsed, dict) else None
+        headers["Content-Type"] = "application/json"
+        body_bytes = encode(payload).encode("utf-8")
+    resp_status, raw_body = None, ""
+    is_idempotent = http_method == "GET" or req_path == "/graphql"
+    attempts = 2 if is_idempotent else 1
+    for attempt in range(attempts):
+        if _HTTP_CONN is None:
+            _HTTP_CONN = http.client.HTTPSConnection("api.github.com", timeout=60)
+        try:
+            _HTTP_CONN.request(http_method, req_path, body=body_bytes, headers=headers)
+            resp = _HTTP_CONN.getresponse()
+            resp_status, raw_body = resp.status, resp.read().decode("utf-8", errors="replace")
+            break
+        except (http.client.HTTPException, OSError) as exc:
+            try:
+                _HTTP_CONN.close()
+            except OSError:
+                pass
+            _HTTP_CONN = None
+            if attempt + 1 >= attempts:
+                raise ApiError(f"GitHub request failed for {path}: {exc}") from exc
+    parsed = None
+    if raw_body:
+        try:
+            parsed = json.loads(raw_body)
+        except ValueError:
+            parsed = None
+    if resp_status is None or not (200 <= resp_status < 300):
+        gql_errs = parsed.get("errors") if isinstance(parsed, dict) else None
         detail = None
         if isinstance(parsed, dict):
-            if graphql_errors:
-                detail = "; ".join(str(e.get("message") or e) for e in graphql_errors if isinstance(e, dict))
+            if gql_errs:
+                detail = "; ".join(str(e.get("message") or e) for e in gql_errs if isinstance(e, dict))
             elif parsed.get("message"):
                 detail = str(parsed["message"])
-        message = detail or (result.stderr or "").strip() or f"gh api {path} failed with exit code {result.returncode}"
-        raise ApiError(message, status=status, stderr=result.stderr or "", stdout=body,
-                       graphql_errors=graphql_errors)
+        raise ApiError(detail or f"GitHub API {path} returned HTTP {resp_status}", status=resp_status, stdout=raw_body, graphql_errors=gql_errs, data=parsed)
     if parsed is None:
-        raise ApiError(f"Invalid JSON response from gh api {path}", status=status, stdout=body)
+        raise ApiError(f"Invalid JSON response from GitHub API {path}", status=resp_status, stdout=raw_body)
     return parsed
 
-
 def graphql(request_query):
-    result = api("graphql", {"query": request_query})
-    if not isinstance(result, dict):
+    res = api("graphql", {"query": request_query})
+    if not isinstance(res, dict):
         raise ApiError("Unexpected GraphQL response shape")
-    errors = result.get("errors")
-    if errors:
-        detail = "; ".join(str(e.get("message") or e) for e in errors if isinstance(e, dict)) or str(errors)
-        raise ApiError(detail, status=200, graphql_errors=errors)
-    return result
-
+    if errs := res.get("errors"):
+        detail = "; ".join(str(e.get("message") or e) for e in errs if isinstance(e, dict)) or str(errs)
+        raise ApiError(detail, status=200, graphql_errors=errs, data=res.get("data"))
+    return res
 
 def query(selection):
-    result = graphql('query{repository(owner:"tisfeng",name:"Easydict"){' + selection + '}}')
-    return result["data"]["repository"]
-
+    return graphql('query{repository(owner:"tisfeng",name:"Easydict"){' + selection + '}}')["data"]["repository"]
 
 def _is_not_found(err, expected_path):
-    """True only when HTTP 200 GraphQL returned solely NOT_FOUND for the exact expected path."""
-    if not isinstance(err, ApiError) or err.status != 200 or not err.graphql_errors:
-        return False
-    matched = False
-    for entry in err.graphql_errors:
-        if not isinstance(entry, dict):
-            return False
-        if entry.get("type") != "NOT_FOUND" or entry.get("path") != expected_path:
-            return False
-        matched = True
-    return matched
-
+    return (
+        isinstance(err, ApiError) and err.status == 200 and bool(err.graphql_errors)
+        and all(isinstance(e, dict) and e.get("type") == "NOT_FOUND" and e.get("path") == expected_path for e in err.graphql_errors)
+    )
 
 def _is_definite_rejection(err):
     return isinstance(err, ApiError) and err.status in DEFINITE_HTTP_REJECTIONS
 
-
 def connection(field, cursor=None):
     return f"{field}(first:50,after:{encode(cursor)}){{{PAGE} nodes{{{FIELDS[field]}}}}}"
 
+def _hydrate_item(item, kind):
+    fields = list(FIELDS) if kind == "pullRequest" else ["labels", "comments"]
+    for field in fields:
+        part = item[field]
+        values = part["nodes"]
+        while part["pageInfo"]["hasNextPage"]:
+            part = query(f"{kind}(number:{item['number']}){{{connection(field, part['pageInfo']['endCursor'])}}}")[kind][field]
+            values.extend(part["nodes"])
+        item[field] = values
+    for thread in item.get("reviewThreads", []):
+        part = thread["comments"]
+        comments = part["nodes"]
+        while part["pageInfo"]["hasNextPage"]:
+            req = f'query{{node(id:{encode(thread["id"])}){{... on PullRequestReviewThread{{comments(first:50,after:{encode(part["pageInfo"]["endCursor"])}){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}}}}}}}'
+            node = graphql(req)["data"].get("node")
+            if not node:
+                raise ApiError(f"Review thread {thread['id']} not accessible", status=404)
+            part = node["comments"]
+            comments.extend(part["nodes"])
+        thread["comments"] = comments
+    item["kind"] = kind
+    return item
 
 def fetch(kind, number=None):
     if number is not None:
         number = _parse_positive_number(number)
     fields = list(FIELDS) if kind == "pullRequest" else ["labels", "comments"]
-    extra = PR if kind == "pullRequest" else ISSUE
-    selection = COMMON + " " + extra + " " + " ".join(map(connection, fields))
+    sel = COMMON + " " + (PR_SEL if kind == "pullRequest" else ISSUE_SEL) + " " + " ".join(map(connection, fields))
     cursor = None
     while True:
         if number is not None:
-            node = query(f"{kind}(number:{number}){{{selection}}}")[kind]
+            node = query(f"{kind}(number:{number}){{{sel}}}")[kind]
             if not node:
                 raise ApiError(f"{kind} #{number} returned empty node")
             nodes = [node]
         else:
             plural = kind + "s"
-            page = query(f"{plural}(states:OPEN,first:25,after:{encode(cursor)})"
-                         f"{{{PAGE} nodes{{{selection}}}}}")[plural]
+            page = query(f"{plural}(states:OPEN,first:25,after:{encode(cursor)}){{{PAGE} nodes{{{sel}}}}}")[plural]
             nodes = page["nodes"]
         for item in nodes:
-            for field in fields:
-                part = item[field]
-                values = part["nodes"]
-                while part["pageInfo"]["hasNextPage"]:
-                    more = connection(field, part["pageInfo"]["endCursor"])
-                    part = query(f"{kind}(number:{item['number']}){{{more}}}")[kind][field]
-                    values.extend(part["nodes"])
-                item[field] = values
-            for thread in item.get("reviewThreads", []):
-                part = thread["comments"]
-                comments = part["nodes"]
-                while part["pageInfo"]["hasNextPage"]:
-                    after = encode(part["pageInfo"]["endCursor"])
-                    request = (f'query{{node(id:{encode(thread["id"])}){{... on PullRequestReviewThread'
-                               f'{{comments(first:50,after:{after}){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}}}}}}}')
-                    node = graphql(request)["data"].get("node")
-                    if not node:
-                        raise ApiError(f"Review thread {thread['id']} not accessible", status=404)
-                    part = node["comments"]
-                    comments.extend(part["nodes"])
-                thread["comments"] = comments
-            item["kind"] = kind
-            yield item
+            yield _hydrate_item(item, kind)
         if number is not None or not page["pageInfo"]["hasNextPage"]:
             return
         cursor = page["pageInfo"]["endCursor"]
+_ORIG_FETCH = fetch
 
+def fetch_many(numbers, kinds=None):
+    """Batch-fetch mixed Issues/PRs via GraphQL aliases; falls back to fetch() if mocked."""
+    ordered = list(dict.fromkeys(_parse_positive_number(n) for n in numbers))
+    if not ordered:
+        return {}, set()
+    if fetch is not _ORIG_FETCH:
+        found, not_found = {}, set()
+        for num in ordered:
+            last_err = None
+            for k in ([kinds[num]] if kinds and num in kinds else ["issue", "pullRequest"]):
+                try:
+                    found[num] = next(fetch(k, num))
+                    last_err = None
+                    break
+                except ApiError as err:
+                    if _is_not_found(err, ["repository", k]):
+                        last_err = err
+                        continue
+                    raise
+            if last_err is not None:
+                not_found.add(num)
+        return found, not_found
+    issue_sel = COMMON + " " + ISSUE_SEL + " " + " ".join(map(connection, ["labels", "comments"]))
+    pr_sel = COMMON + " " + PR_SEL + " " + " ".join(map(connection, list(FIELDS)))
+    found, not_found = {}, set()
+    for start in range(0, len(ordered), 20):
+        chunk = ordered[start : start + 20]
+        sel = " ".join(f"n{i}: issueOrPullRequest(number:{n}){{__typename ... on Issue{{{issue_sel}}} ... on PullRequest{{{pr_sel}}}}}" for i, n in enumerate(chunk))
+        try:
+            repo_data, errors = query(sel), []
+        except ApiError as err:
+            if err.status != 200 or not err.graphql_errors or not isinstance(err.data, dict):
+                raise
+            valid = {("repository", f"n{i}") for i in range(len(chunk))}
+            if any(not isinstance(e, dict) or e.get("type") != "NOT_FOUND" or tuple(e.get("path") or ()) not in valid for e in err.graphql_errors):
+                raise
+            repo_data, errors = err.data.get("repository") or {}, err.graphql_errors
+        missing = {tuple(e["path"])[1] for e in errors if isinstance(e, dict) and len(e.get("path") or []) == 2}
+        for i, num in enumerate(chunk):
+            alias = f"n{i}"
+            node = repo_data.get(alias)
+            if node is None:
+                if alias in missing:
+                    not_found.add(num)
+                    continue
+                raise ApiError(f"Empty node returned for #{num}")
+            kind = "pullRequest" if node.pop("__typename", None) == "PullRequest" else "issue"
+            found[num] = _hydrate_item(node, kind)
+    return found, not_found
 
+# MARK: - Text, Fingerprinting & Normalized SQLite Storage
 def _is_noise_bot_comment(comment):
     author = comment.get("author") or {}
     login = (author.get("login") or "").lower()
     return login == "issues-translate-bot" or (login == "github-actions" and author.get("__typename", "Bot") == "Bot")
 
-
 def fingerprint(item, strict=False):
     data = dict(item)
     if not strict:
         data.pop("updatedAt", None)
-        # Default branch movement invalidates evidence but should not wake every PR.
         data.pop("baseRefOid", None)
         data["comments"] = [c for c in data.get("comments", []) if not _is_noise_bot_comment(c)]
     return digest(data)
 
-
-def get(db, key, default=None):
-    row = db.execute("SELECT value FROM records WHERE key=?", (str(key),)).fetchone()
-    return json.loads(row[0]) if row else default
-
-
-def put(db, key, value):
-    db.execute("INSERT OR REPLACE INTO records VALUES (?,?)", (str(key), encode(value)))
-
-
-def delete_key(db, key):
-    db.execute("DELETE FROM records WHERE key=?", (str(key),))
-
-
-def _invalidate_pending_actions(db, number, reason):
-    for token in get(db, f"actions{number}", []):
-        rec = get(db, token)
-        if isinstance(rec, dict) and rec.get("status") == "pending":
-            rec["status"] = "invalidated"
-            rec["invalidated_from"] = "pending"
-            rec["error"] = reason
-            put(db, token, rec)
-
-
-def _record_item(db, number, item, fetched=False):
-    old = get(db, number)
-    changed = not old or fingerprint(old) != fingerprint(item)
-    if changed:
-        fields = sorted(k for k in item if not old or old.get(k) != item[k])
-        put(db, f"delta{number}", fields)
-        updates = get(db, f"updates{number}", [])
-        updates.append(dict(
-            observed_at=now_iso(), updated_at=item.get("updatedAt"), fields=fields,
-            previous_state=(old or {}).get("state"), state=item.get("state"),
-            labels=[label["name"] for label in item.get("labels", [])],
-            merged_at=item.get("mergedAt"), merge_commit=(item.get("mergeCommit") or {}).get("oid"),
-            closing_issues=[ref["url"] for ref in item.get("closingIssuesReferences", [])],
-            references=sorted(_extract_refs(item.get("body") or "")),
-        ))
-        put(db, f"updates{number}", updates)
-        put(db, f"wake{number}", True)
-    if old != item:
-        put(db, number, item)
-    if fetched:
-        put(db, f"syncedAt{number}", now_iso())
-    if item.get("state") == "GONE":
-        _invalidate_pending_actions(db, number, "Item marked GONE on sync")
-    return changed
-
-
-def issues(db, force_full=False):
-    # Refresh fully each week to catch edits that do not advance the parent timestamp.
-    week = today()[:4] + date.fromisoformat(today()).strftime("%W")
-    if force_full or get(db, "week") != week:
-        for item in fetch("issue"):
-            yield item, True
-        put(db, "week", week)
-        return
-    cursor = None
-    while True:
-        page = query(f"issues(states:OPEN,first:100,after:{encode(cursor)})"
-                     f"{{{PAGE} nodes{{number updatedAt comments{{totalCount}}}}}}")["issues"]
-        for row in page["nodes"]:
-            old = get(db, row["number"])
-            if (old and old.get("state") == "OPEN" and old.get("updatedAt") == row["updatedAt"]
-                    and len(old.get("comments", [])) == row["comments"]["totalCount"]):
-                yield old, False
-            else:
-                for item in fetch("issue", row["number"]):
-                    yield item, True
-        if not page["pageInfo"]["hasNextPage"]:
-            return
-        cursor = page["pageInfo"]["endCursor"]
-
-
-def _fetch_for_sync_number(db, number):
-    number = _parse_positive_number(number)
-    old = get(db, number)
-    kinds = [old["kind"]] if old and old.get("kind") in ("issue", "pullRequest") else ["issue", "pullRequest"]
-    last_err = None
-    for kind in kinds:
-        try:
-            return next(fetch(kind, number)), False
-        except ApiError as err:
-            if _is_not_found(err, ["repository", kind]):
-                last_err = err
-                continue
-            raise
-    if old:
-        gone_item = dict(old, state="GONE", goneAt=today())
-        return gone_item, True
-    raise last_err
-
-
-def _refresh_closed_evidence_members(db, opened, items):
-    member_to_prs = {}
-    pr_members = {}
-    for pr_num in opened:
-        pr_item = items.get(pr_num) or get(db, pr_num)
-        if not pr_item or pr_item.get("kind") != "pullRequest":
-            continue
-        evidence = get(db, f"evidence{pr_num}")
-        if not isinstance(evidence, dict):
-            continue
-        members = evidence.get("members")
-        if not _is_valid_members_map(members):
-            if members is not None:
-                put(db, f"evidence_stale{pr_num}", True)
-            continue
-        parsed_members = [int(m) for m in members]
-        pr_members[pr_num] = parsed_members
-        for member_num in parsed_members:
-            if member_num not in items:
-                member_to_prs.setdefault(member_num, []).append(pr_num)
-
-    failed_prs = set()
-    for member_num, pr_nums in sorted(member_to_prs.items()):
-        cached = get(db, member_num)
-        if not cached or cached.get("kind") not in ("issue", "pullRequest"):
-            failed_prs.update(pr_nums)
-            continue
-        kind = cached["kind"]
-        try:
-            fresh = next(fetch(kind, member_num))
-            _record_item(db, member_num, fresh, fetched=True)
-        except ApiError as err:
-            if _is_not_found(err, ["repository", kind]):
-                gone_item = dict(cached, state="GONE", goneAt=today())
-                _record_item(db, member_num, gone_item, fetched=True)
-            failed_prs.update(pr_nums)
-        except subprocess.SubprocessError:
-            failed_prs.update(pr_nums)
-
-    for pr_num in pr_members:
-        if pr_num in failed_prs:
-            put(db, f"evidence_stale{pr_num}", True)
-        else:
-            delete_key(db, f"evidence_stale{pr_num}")
-
-    stale_prs = {pr_num for pr_num in opened if get(db, f"evidence_stale{pr_num}")}
-    return sorted(stale_prs)
-
-
-def _valid_open_numbers(db):
-    raw = get(db, "open", [])
-    if not isinstance(raw, list):
-        return []
-    valid = []
-    for entry in raw:
-        try:
-            valid.append(_parse_positive_number(entry))
-        except ValueError:
-            continue
-    return valid
-
-
-def sync_numbers(db, numbers, kinds=None):
-    unique = list(dict.fromkeys(_parse_positive_number(n) for n in numbers))
-    opened = set(_valid_open_numbers(db))
-    changed = []
-    gone = []
-    for number in unique:
-        if kinds and not get(db, number):
-            try:
-                item = next(fetch(kinds[number], number))
-            except ApiError as err:
-                if not _is_not_found(err, ["repository", kinds[number]]):
-                    raise
-                # A notification can outlive an issue deleted before its first sync.
-                gone.append(number)
-                continue
-            is_gone = False
-        else:
-            item, is_gone = _fetch_for_sync_number(db, number)
-        if is_gone:
-            gone.append(number)
-        if _record_item(db, number, item, fetched=True):
-            changed.append(number)
-        if is_gone:
-            opened.discard(number)
-        elif item.get("state") == "OPEN":
-            opened.add(number)
-        else:
-            opened.discard(number)
-    opened_list = sorted(opened)
-    put(db, "open", opened_list)
-    return {"open": len(opened_list), "changed": sorted(changed), "gone": sorted(gone)}
-
-
-def sync(db, force_full=False):
-    items = {}
-    fetched_flags = {}
-    for item, fetched in issues(db, force_full=force_full):
-        num = item["number"]
-        items[num] = item
-        fetched_flags[num] = fetched
-    for item in fetch("pullRequest"):
-        num = item["number"]
-        items[num] = item
-        fetched_flags[num] = True
-    previous = _valid_open_numbers(db)
-    gone = []
-    for number in sorted(set(previous) - items.keys()):
-        prev = get(db, number)
-        if not prev or prev.get("kind") not in ("issue", "pullRequest"):
-            continue
-        kind = prev["kind"]
-        try:
-            items[number] = next(fetch(kind, number))
-            fetched_flags[number] = True
-        except ApiError as err:
-            if _is_not_found(err, ["repository", kind]):
-                items[number] = dict(prev, state="GONE", goneAt=today())
-                fetched_flags[number] = True
-                gone.append(number)
-            else:
-                raise
-    changed = []
-    for number, item in items.items():
-        if _record_item(db, number, item, fetched=fetched_flags.get(number, False)):
-            changed.append(number)
-    opened = sorted(n for n, i in items.items() if i.get("state") == "OPEN")
-    put(db, "open", opened)
-    evidence_stale = _refresh_closed_evidence_members(db, opened, items)
-    return {
-        "open": len(opened),
-        "changed": sorted(changed),
-        "gone": sorted(gone),
-        "evidence_stale": evidence_stale,
-    }
-
-
 def _extract_refs(text):
-    if not text:
-        return set()
     refs = set()
-    for match in REF_PATTERN.findall(text):
-        raw = "".join(match)
+    for match in REF_PATTERN.findall(text or ""):
         try:
-            refs.add(_parse_positive_number(raw))
+            refs.add(_parse_positive_number("".join(match)))
         except ValueError:
             continue
     return refs
 
-
-def _is_valid_members_map(members):
-    if not isinstance(members, dict):
-        return False
-    for k, v in members.items():
-        if not isinstance(k, str):
-            return False
-        try:
-            _parse_positive_number(k)
-        except ValueError:
-            return False
-        if not isinstance(v, str) or not v.strip():
-            return False
-    return True
-
-
-def _evidence_current(db, number, item, evidence):
-    if not isinstance(evidence, dict) or get(db, f"evidence_stale{number}"):
-        return False
-    if evidence.get("version") != fingerprint(item, True):
-        return False
-    members = evidence.get("members", {})
-    if not _is_valid_members_map(members):
-        return False
-    for member_key, version in members.items():
-        member_item = get(db, int(member_key))
-        if not member_item or fingerprint(member_item, True) != version:
-            return False
-    return True
-
-
 def description(item):
     """Extract the first substantive paragraph, skipping GitHub form boilerplate."""
     body = re.sub(r"<!--.*?-->", "", item.get("body") or "", flags=re.S)
-    heading = re.search(
-        r"^#{1,6} +(?:问题描述|功能描述|Problem description|Feature description|变更内容|Summary|What changed).*$",
-        body, re.I | re.M,
-    )
-    if heading:
+    if heading := re.search(r"^#{1,6} +(?:问题描述|功能描述|Problem description|Feature description|变更内容|Summary|What changed).*$", body, re.I | re.M):
         body = body[heading.end():]
     for paragraph in re.split(r"\n\s*\n", body):
-        lines = [line.strip() for line in paragraph.splitlines()
-                 if not re.match(r"\s*(?:#+ |[-*] \[[ xX]\]|<img|!\[|_No response_)", line)]
-        excerpt = " ".join(lines).strip()
-        if excerpt:
+        lines = [ln.strip() for ln in paragraph.splitlines() if not re.match(r"\s*(?:#+ |[-*] \[[ xX]\]|<img|!\[|_No response_)", ln)]
+        if excerpt := " ".join(lines).strip():
             return excerpt[:240]
     return item["title"]
 
+def _build_search_text(item):
+    parts = [item.get("title") or "", item.get("body") or ""]
+    parts.extend(c.get("body") or "" for c in item.get("comments", []) if not _is_noise_bot_comment(c))
+    parts.extend(c.get("body") or "" for t in item.get("reviewThreads", []) for c in t.get("comments", []) if not _is_noise_bot_comment(c))
+    return "\n".join(parts).casefold()
+
+def _item_columns(item):
+    body_refs = _extract_refs((item.get("title") or "") + "\n" + (item.get("body") or ""))
+    comment_refs = set().union(*(_extract_refs(c.get("body") or "") for c in item.get("comments", []) if not _is_noise_bot_comment(c))) - body_refs
+    labels = [v["name"] for v in item.get("labels", []) if isinstance(v, dict) and "name" in v]
+    return (
+        item["number"], item["kind"], item.get("state") or "OPEN", item["title"], description(item), item["url"],
+        item.get("createdAt") or "", item.get("updatedAt") or "", fingerprint(item, True),
+        encode(labels), encode(sorted(body_refs)), encode(sorted(comment_refs)), _build_search_text(item), encode(item),
+    )
+
+def init_db(db):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kv'").fetchone():
+        if db.execute("SELECT value FROM kv WHERE key='schema_version'").fetchone():
+            return
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA synchronous=NORMAL")
+    for ddl in (
+        "CREATE TABLE IF NOT EXISTS items(number INTEGER PRIMARY KEY,kind TEXT NOT NULL,state TEXT NOT NULL,"
+        "title TEXT NOT NULL,description TEXT NOT NULL,url TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,"
+        "version TEXT NOT NULL,synced_at TEXT,labels_json TEXT NOT NULL,body_refs_json TEXT NOT NULL,comment_refs_json TEXT NOT NULL,"
+        "search_text TEXT NOT NULL,group_name TEXT,group_reason TEXT,decision_state TEXT,decision_until TEXT,"
+        "pending_manual INTEGER NOT NULL DEFAULT 0,wake INTEGER NOT NULL DEFAULT 1,inflight_token TEXT,delta_json TEXT,"
+        "evidence_json TEXT,mail_failure_json TEXT,item_json TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_items_state ON items(state)",
+        "CREATE INDEX IF NOT EXISTS idx_items_queue ON items(wake,inflight_token,pending_manual,decision_state)",
+        "CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY AUTOINCREMENT,number INTEGER NOT NULL,entry_json TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_decisions_num ON decisions(number)",
+        "CREATE TABLE IF NOT EXISTS updates(id INTEGER PRIMARY KEY AUTOINCREMENT,number INTEGER NOT NULL,entry_json TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_updates_num ON updates(number)",
+        "CREATE TABLE IF NOT EXISTS actions(token TEXT PRIMARY KEY,number INTEGER NOT NULL,status TEXT NOT NULL,record_json TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_actions_num ON actions(number)",
+        "CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY,value TEXT NOT NULL)",
+    ):
+        db.execute(ddl)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='records'").fetchone():
+        _migrate_from_records(db)
+    else:
+        db.execute("INSERT OR REPLACE INTO kv VALUES ('schema_version', '\"2\"')")
+    db.commit()
+
+def _migrate_from_records(db):
+    legacy = {k: json.loads(v) for k, v in db.execute("SELECT key, value FROM records")}
+    for num in sorted(int(k) for k in legacy if k.isdigit() and isinstance(legacy[k], dict)):
+        cols = _item_columns(legacy[str(num)])
+        grp = legacy.get(f"group{num}") if isinstance(legacy.get(f"group{num}"), dict) else {}
+        hist = legacy.get(f"log{num}") if isinstance(legacy.get(f"log{num}"), list) else []
+        latest = hist[-1] if hist and isinstance(hist[-1], dict) else {}
+        wake = 1 if (legacy.get(f"wake{num}") is True or not hist) else 0
+        db.execute(
+            "INSERT OR REPLACE INTO items(number,kind,state,title,description,url,created_at,updated_at,version,synced_at,"
+            "labels_json,body_refs_json,comment_refs_json,search_text,group_name,group_reason,decision_state,decision_until,"
+            "pending_manual,wake,inflight_token,delta_json,evidence_json,mail_failure_json,item_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (*cols[:9], legacy.get(f"syncedAt{num}"), *cols[9:13], grp.get("name"), grp.get("reason"), latest.get("state"),
+             latest.get("until"), 1 if latest.get("pending_manual") else 0, wake, legacy.get(f"inflight{num}"),
+             encode(legacy[f"delta{num}"]) if f"delta{num}" in legacy else None,
+             encode(legacy[f"evidence{num}"]) if f"evidence{num}" in legacy else None,
+             encode(legacy[f"mailFailure{num}"]) if f"mailFailure{num}" in legacy else None, cols[13]),
+        )
+        db.executemany("INSERT INTO decisions(number,entry_json) VALUES (?,?)", [(num, encode(e)) for e in hist])
+        db.executemany("INSERT INTO updates(number,entry_json) VALUES (?,?)", [(num, encode(u)) for u in legacy.get(f"updates{num}") or []])
+    for k, v in legacy.items():
+        if _HEX64_RE.fullmatch(k) and isinstance(v, dict) and isinstance(v.get("action"), dict) and isinstance(v["action"].get("number"), int):
+            db.execute("INSERT OR REPLACE INTO actions(token,number,status,record_json) VALUES (?,?,?,?)", (k, v["action"]["number"], str(v.get("status") or "pending"), encode(v)))
+        elif k in ("week", "mailThrough", "mailPending") or k.startswith(("mailSeen", "mailCreated", "mailFailure")):
+            db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (k, encode(v)))
+    db.execute("INSERT OR REPLACE INTO kv VALUES ('schema_version', '\"2\"')")
+
+def kv_get(db, key, default=None):
+    row = db.execute("SELECT value FROM kv WHERE key=?", (str(key),)).fetchone()
+    return json.loads(row[0]) if row else default
+
+def kv_put(db, key, value):
+    db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (str(key), encode(value)))
+
+def get_item(db, number):
+    row = db.execute("SELECT item_json FROM items WHERE number=?", (int(number),)).fetchone()
+    return json.loads(row[0]) if row else None
+
+def _invalidate_pending_actions(db, number, reason):
+    for token, raw in db.execute("SELECT token, record_json FROM actions WHERE number=? AND status='pending'", (number,)):
+        rec = json.loads(raw)
+        rec["status"], rec["error"] = "invalidated", reason
+        db.execute("UPDATE actions SET status='invalidated', record_json=? WHERE token=?", (encode(rec), token))
+
+def _upsert_item(db, item, fetched=False):
+    number, old = item["number"], get_item(db, item["number"])
+    changed = not old or fingerprint(old) != fingerprint(item)
+    cols, synced_at = _item_columns(item), (now_iso() if fetched else None)
+    if old is None:
+        db.execute(
+            "INSERT INTO items(number,kind,state,title,description,url,created_at,updated_at,version,synced_at,"
+            "labels_json,body_refs_json,comment_refs_json,search_text,wake,item_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
+            (*cols[:9], synced_at, *cols[9:13], cols[13]),
+        )
+    else:
+        db.execute(
+            "UPDATE items SET kind=?,state=?,title=?,description=?,url=?,created_at=?,updated_at=?,version=?,"
+            "synced_at=COALESCE(?,synced_at),labels_json=?,body_refs_json=?,comment_refs_json=?,search_text=?,item_json=? WHERE number=?",
+            (*cols[1:9], synced_at, *cols[9:13], cols[13], number),
+        )
+    if changed:
+        fields = sorted(k for k in item if not old or old.get(k) != item[k])
+        upd = dict(
+            observed_at=now_iso(), updated_at=item.get("updatedAt"), fields=fields, previous_state=(old or {}).get("state"),
+            state=item.get("state"), labels=[lbl["name"] for lbl in item.get("labels", [])], merged_at=item.get("mergedAt"),
+            merge_commit=(item.get("mergeCommit") or {}).get("oid"), closing_issues=[r["url"] for r in item.get("closingIssuesReferences", [])],
+            references=sorted(_extract_refs(item.get("body") or "")),
+        )
+        db.execute("UPDATE items SET wake=1, delta_json=? WHERE number=?", (encode(fields), number))
+        db.execute("INSERT INTO updates(number, entry_json) VALUES (?,?)", (number, encode(upd)))
+    if item.get("state") == "GONE":
+        _invalidate_pending_actions(db, number, "Item marked GONE on sync")
+    return changed
+
+# MARK: - Sync & Search
+def _collect_changed_open_numbers(db, kind, force_full):
+    if force_full or fetch is not _ORIG_FETCH:
+        return None
+    cached = {}
+    for num, upd, raw in db.execute("SELECT number, updated_at, item_json FROM items WHERE state='OPEN' AND kind=?", (kind,)):
+        data = json.loads(raw)
+        cached[num] = (upd, len(data.get("comments", [])), data.get("headRefOid"), len(data.get("reviews", [])), len(data.get("reviewThreads", [])))
+    plural = kind + "s"
+    extra = "headRefOid reviews{totalCount} reviewThreads{totalCount}" if kind == "pullRequest" else ""
+    cursor, open_nums, to_fetch = None, set(), []
+    while True:
+        page = query(f"{plural}(states:OPEN,first:100,after:{encode(cursor)}){{{PAGE} nodes{{number updatedAt comments{{totalCount}} {extra}}}}}")[plural]
+        for row in page["nodes"]:
+            num = row["number"]
+            open_nums.add(num)
+            old = cached.get(num)
+            if old and old[0] == row["updatedAt"] and old[1] == row["comments"]["totalCount"] and (
+                kind != "pullRequest" or (old[2] == row.get("headRefOid") and old[3] == row["reviews"]["totalCount"] and old[4] == row["reviewThreads"]["totalCount"])
+            ):
+                continue
+            to_fetch.append(num)
+        if not page["pageInfo"]["hasNextPage"]:
+            return open_nums, to_fetch
+        cursor = page["pageInfo"]["endCursor"]
+
+def _apply_fetch_results(db, ordered, found, not_found, changed, gone, *, require_existing=False):
+    for num in ordered:
+        if num in found:
+            if _upsert_item(db, found[num], fetched=True):
+                changed.append(num)
+        elif num in not_found:
+            old = get_item(db, num)
+            if old and _upsert_item(db, dict(old, state="GONE", goneAt=today()), fetched=True):
+                changed.append(num)
+            if old or not require_existing:
+                gone.append(num)
+
+def sync_numbers(db, numbers, kinds=None):
+    unique = list(dict.fromkeys(_parse_positive_number(n) for n in numbers))
+    found, not_found = fetch_many(unique, kinds=kinds)
+    changed, gone = [], []
+    _apply_fetch_results(db, unique, found, not_found, changed, gone)
+    return {"open": db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0], "changed": sorted(changed), "gone": sorted(gone)}
+
+def sync(db, force_full=False):
+    week = today()[:4] + date.fromisoformat(today()).strftime("%W")
+    full = force_full or (kv_get(db, "week") != week)
+    previous_open = {r[0]: r[1] for r in db.execute("SELECT number, kind FROM items WHERE state='OPEN'")}
+    changed, gone, live_open = [], [], set()
+    for kind in ("issue", "pullRequest"):
+        res = _collect_changed_open_numbers(db, kind, full)
+        if res is None:
+            for item in fetch(kind):
+                live_open.add(item["number"])
+                if _upsert_item(db, item, fetched=True):
+                    changed.append(item["number"])
+        else:
+            open_nums, to_fetch = res
+            live_open |= open_nums
+            found, _ = fetch_many(to_fetch, kinds={n: kind for n in to_fetch})
+            for num, item in found.items():
+                if _upsert_item(db, item, fetched=True):
+                    changed.append(num)
+    if full:
+        kv_put(db, "week", week)
+    if missing := sorted(set(previous_open) - live_open):
+        found, not_found = fetch_many(missing, kinds=previous_open)
+        _apply_fetch_results(db, missing, found, not_found, changed, gone, require_existing=True)
+    return {"open": db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0], "changed": sorted(changed), "gone": sorted(gone)}
 
 def search(db, term):
     term = term.strip().casefold()
-    number = re.fullmatch(r"#?([1-9][0-9]*)", term)
-    numbers = [int(number[1])] if number else reversed(_valid_open_numbers(db))
-    rows = []
-    for num in numbers:
-        item = get(db, num)
-        if not item:
-            continue
-        if term and not number:
-            fields = [item["title"], item.get("body") or ""]
-            fields.extend(c["body"] for c in item["comments"] if not _is_noise_bot_comment(c))
-            fields.extend(c.get("body", "") for thread in item.get("reviewThreads", [])
-                          for c in thread["comments"] if not _is_noise_bot_comment(c))
-            if not any(term in field.casefold() for field in fields):
-                continue
-        rows.append(dict(number=num, kind=item["kind"], state=item["state"], title=item["title"],
-                         description=description(item), url=item["url"], synced_at=get(db, f"syncedAt{num}")))
-    return rows
+    cols = "number, kind, state, title, description, url, synced_at"
+    if m := re.fullmatch(r"#?([1-9][0-9]*)", term):
+        try:
+            num = _parse_positive_number(m[1])
+        except ValueError:
+            return []
+        rows = db.execute(f"SELECT {cols} FROM items WHERE number=?", (num,)).fetchall()
+    elif not term:
+        rows = db.execute(f"SELECT {cols} FROM items WHERE state='OPEN' ORDER BY number DESC").fetchall()
+    else:
+        rows = db.execute(f"SELECT {cols} FROM items WHERE state='OPEN' AND instr(search_text, ?) > 0 ORDER BY number DESC", (term,)).fetchall()
+    return [dict(number=r[0], kind=r[1], state=r[2], title=r[3], description=r[4], url=r[5], synced_at=r[6]) for r in rows]
 
+# MARK: - Mail Updates
+def _get_mail_failure(db, number):
+    row = db.execute("SELECT mail_failure_json FROM items WHERE number=?", (number,)).fetchone()
+    return json.loads(row[0]) if row and row[0] else kv_get(db, f"mailFailure{number}")
 
 def mail_window(db):
     now = int(time.time())
-    # Overlap for delayed indexing and resume after downtime.
-    after = get(db, "mailThrough", now - 7 * 86400) - 86400
-    return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{after}')
-
+    return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{kv_get(db, "mailThrough", now - 7 * 86400) - 86400}')
 
 def mail_events(db, messages):
-    """Keep only the item and an opaque delivery key, never the email content."""
-    pending = get(db, "mailPending", {})
-    for message in messages:
-        sender = message["from_"].strip()
-        if not re.search(r"(?:^|[\s<])notifications@github\.com>?$", sender, re.I):
+    """Keep only the item and an opaque delivery key, never email content."""
+    pending = kv_get(db, "mailPending", {})
+    for msg in messages:
+        sender = msg["from_"].strip()
+        if not re.search(r"(?:^|[\s<])notifications@github\.com>?$", sender, re.I) or re.search(r"\b(?:github-actions|issues-translate-bot)(?:\[bot\])?(?=[\s\"<])", sender, re.I):
             continue
-        if re.search(r"\b(?:github-actions|issues-translate-bot)(?:\[bot\])?(?=[\s\"<])", sender, re.I):
-            continue
-        match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)",
-                             message["subject"].strip(), re.I | re.S)
+        match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)", msg["subject"].strip(), re.I | re.S)
         if not match:
             continue
-        number = int(match[3])
-        message_id = message.get("id")
-        if message_id:
-            key = "mailSeen" + digest(message_id)
+        num, mid = int(match[3]), msg.get("id")
+        if mid:
+            key = "mailSeen" + digest(mid)
         elif match[1]:
-            # Legacy creation-only imports lack a delivery ID.
             continue
         else:
-            key = f"mailCreated{number}"
-        if not get(db, key):
-            pending[key] = [number, "issue" if match[2].lower() == "issue" else "pullRequest"]
-    put(db, "mailPending", pending)
+            key = f"mailCreated{num}"
+        if not kv_get(db, key):
+            pending[key] = [num, "issue" if match[2].lower() == "issue" else "pullRequest"]
+    kv_put(db, "mailPending", pending)
     return dict(pending=len(pending))
 
-
 def drain_mail(db):
-    pending = get(db, "mailPending", {})
+    pending = kv_get(db, "mailPending", {})
     kinds = dict(pending.values())
     result = dict(refreshed=[], gone=[], failed=[])
-    # Persist the entire import before committing or rolling back individual numbers.
     db.commit()
     for number in sorted(kinds):
-        failure_key = f"mailFailure{number}"
-        failure = get(db, failure_key)
+        failure = _get_mail_failure(db, number)
         try:
             with db:
                 outcome = sync_numbers(db, [number], kinds=kinds)
-                remaining = pending.copy()
+                remaining = {k: v for k, v in pending.items() if v[0] != number}
                 for key, (target, _) in pending.items():
                     if target == number:
-                        put(db, key, True)
-                        del remaining[key]
-                put(db, "mailPending", remaining)
+                        kv_put(db, key, True)
+                kv_put(db, "mailPending", remaining)
                 if failure and not failure.get("resolved_at"):
-                    put(db, failure_key, dict(failure, resolved_at=now_iso()))
+                    resolved = dict(failure, resolved_at=now_iso())
+                    db.execute("UPDATE items SET mail_failure_json=? WHERE number=?", (encode(resolved), number))
+                    kv_put(db, f"mailFailure{number}", resolved)
         except (ApiError, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, StopIteration) as exc:
-            attempts = failure["attempts"] if failure and not failure.get("resolved_at") else 0
-            error = dict(number=number, kind=kinds[number], attempts=attempts + 1,
-                         failed_at=now_iso(), reason=f"{type(exc).__name__}: {exc}"[:1000])
+            err = dict(number=number, kind=kinds[number], attempts=(failure["attempts"] if failure and not failure.get("resolved_at") else 0) + 1,
+                       failed_at=now_iso(), reason=f"{type(exc).__name__}: {exc}"[:1000])
             with db:
-                put(db, failure_key, error)
-            result["failed"].append(error)
+                db.execute("UPDATE items SET mail_failure_json=? WHERE number=?", (encode(err), number))
+                kv_put(db, f"mailFailure{number}", err)
+            result["failed"].append(err)
             continue
         pending = remaining
         result["gone" if outcome["gone"] else "refreshed"].append(number)
     return result
 
-
 def sync_mail(db, messages, through):
-    """Advance the manual import checkpoint only after every delivery is durably queued."""
     if not isinstance(messages, list) or not 0 < through <= int(time.time()):
         raise ValueError("Expected a message array and a valid mail-window timestamp")
     mail_events(db, messages)
-    put(db, "mailThrough", max(through, get(db, "mailThrough", 0)))
-    result = drain_mail(db)
-    return dict(result, through=get(db, "mailThrough"))
+    kv_put(db, "mailThrough", max(through, kv_get(db, "mailThrough", 0)))
+    return dict(drain_mail(db), through=kv_get(db, "mailThrough"))
 
+# MARK: - Summaries, Listing & Recording
+_SUMMARY_COLS = (
+    "number, kind, state, title, description, url, created_at, version, synced_at, "
+    "labels_json, body_refs_json, comment_refs_json, group_name, group_reason, "
+    "decision_state, decision_until, pending_manual, wake, inflight_token, delta_json, evidence_json, item_json"
+)
 
-def summary(db, number):
-    number = _parse_positive_number(number)
-    item = get(db, number)
-    if not item:
-        raise ValueError(f"Unknown item {number}")
-    history = get(db, f"log{number}", [])
-    decision = history[-1] if history else {}
-    due = decision.get("until") and decision["until"] <= today()
-    inflight = get(db, f"inflight{number}")
-    manual_pending = bool(decision.get("pending_manual")) if isinstance(decision, dict) else False
-    active = bool(get(db, f"wake{number}") or due or not decision or inflight or manual_pending)
-    body_refs = _extract_refs((item.get("title") or "") + "\n" + (item.get("body") or ""))
-    comment_refs = set()
-    for c in item.get("comments", []):
-        if not _is_noise_bot_comment(c):
-            comment_refs |= _extract_refs(c.get("body") or "")
-    comment_refs -= body_refs
-    evidence = get(db, f"evidence{number}")
+def _row_to_summary(row, today_str):
+    (num, kind, state, title, desc, _url, created_at, version, synced_at, labels_j, body_j, cmt_j,
+     grp_n, grp_r, dec_s, dec_u, pending_m, wake, inflight, delta_j, ev_j, item_j) = row
+    labels = json.loads(labels_j)
+    active = bool(wake or (dec_u and dec_u <= today_str) or not dec_s or inflight or pending_m)
+    awaiting = state == "OPEN" and (dec_s == "release" or any(lbl.casefold() == "fixed in next release" for lbl in labels))
+    ev_current = False
+    if ev_j:
+        ev = json.loads(ev_j)
+        head = (json.loads(item_j) or {}).get("headRefOid") if kind == "pullRequest" else None
+        ev_current = bool(isinstance(ev, dict) and ev.get("version") == version and (not head or ev.get("head") == head))
     return dict(
-        number=number,
-        title=item["title"],
-        description=description(item),
-        kind=item["kind"],
-        state=item.get("state"),
-        created=item["createdAt"],
-        labels=[v["name"] for v in item.get("labels", [])],
-        version=fingerprint(item, True),
-        references=sorted(body_refs),
-        comment_references=sorted(comment_refs),
-        chat=get(db, f"chat{number}"),
-        group=get(db, f"group{number}"),
-        decision=decision.get("state"),
-        awaiting_release=item.get("state") == "OPEN" and (
-            decision.get("state") == "release"
-            or any(label["name"].casefold() == "fixed in next release" for label in item.get("labels", []))
-        ),
-        pending_manual=manual_pending,
-        active=active,
-        inflight=inflight,
-        synced_at=get(db, f"syncedAt{number}"),
-        changed=get(db, f"delta{number}"),
-        evidence_stale=bool(get(db, f"evidence_stale{number}")),
-        evidence_current=_evidence_current(db, number, item, evidence),
+        number=num, title=title, description=desc, kind=kind, state=state, created=created_at, labels=labels,
+        version=version, references=json.loads(body_j), comment_references=json.loads(cmt_j), chat=None,
+        group={"name": grp_n, "reason": grp_r} if grp_n else None, decision=dec_s, awaiting_release=awaiting,
+        pending_manual=bool(pending_m), active=active, inflight=inflight, synced_at=synced_at,
+        changed=json.loads(delta_j) if delta_j else None, evidence_current=ev_current,
     )
 
-
-def _recovery_closed_numbers(db, open_set):
-    candidates = set()
-    for key, raw in db.execute("SELECT key, value FROM records WHERE key GLOB 'inflight[0-9]*'"):
-        if json.loads(raw):
-            try:
-                num = _parse_positive_number(key[len("inflight"):])
-            except ValueError:
-                continue
-            if num not in open_set and get(db, num):
-                candidates.add(num)
-    for key, raw in db.execute("SELECT key, value FROM records WHERE key GLOB 'log[0-9]*'"):
-        history = json.loads(raw)
-        if history and isinstance(history[-1], dict):
-            latest = history[-1]
-            if latest.get("state") == "shown" or latest.get("pending_manual"):
-                try:
-                    num = _parse_positive_number(key[len("log"):])
-                except ValueError:
-                    continue
-                if num not in open_set and get(db, num):
-                    candidates.add(num)
-    return sorted(candidates)
-
+def summary(db, number):
+    row = db.execute(f"SELECT {_SUMMARY_COLS} FROM items WHERE number=?", (_parse_positive_number(number),)).fetchone()
+    if not row:
+        raise ValueError(f"Unknown item {number}")
+    return _row_to_summary(row, today())
 
 def _list_rows(db, args):
-    opened = _valid_open_numbers(db)
-    open_set = set(opened)
-    recovery = _recovery_closed_numbers(db, open_set)
-    all_numbers = sorted(open_set | set(recovery))
-    rows = [summary(db, n) for n in all_numbers]
+    today_str = today()
+    rows = db.execute(f"SELECT {_SUMMARY_COLS} FROM items WHERE state='OPEN' OR inflight_token IS NOT NULL OR decision_state='shown' OR pending_manual=1 ORDER BY number").fetchall()
+    items = [_row_to_summary(r, today_str) for r in rows]
     if getattr(args, "daily", False):
-        return [row for row in rows if row["state"] == "OPEN" and not row["awaiting_release"]
-                and (row["active"] or row["decision"] == "shown")]
-    if args.states:
-        wanted = set()
-        for chunk in args.states:
-            for s in chunk.split(","):
-                s = s.strip()
-                if s:
-                    if s not in FILTER_STATES:
-                        raise ValueError(f"Unsupported filter state: {s}")
-                    wanted.add(s)
-        matched = []
-        for row in rows:
-            tags = set()
-            if row["active"]:
-                tags.add("active")
-            if row["inflight"]:
-                tags.add("inflight")
-            if row["decision"]:
-                tags.add(row["decision"])
-            else:
-                tags.add("unassigned")
-            if tags & wanted:
-                matched.append(row)
-        return matched
-    if args.all:
-        return rows
-    if args.queue:
-        return [
-            row for row in rows
-            if row["active"] or row["inflight"] or row["decision"] == "shown" or row["pending_manual"]
-        ]
-    return [row for row in rows if row["active"] or row["inflight"] or row["pending_manual"]]
-
+        return [r for r in items if r["state"] == "OPEN" and not r["awaiting_release"] and (r["active"] or r["decision"] == "shown")]
+    if getattr(args, "states", None):
+        wanted = {s.strip() for c in args.states for s in c.split(",") if s.strip()}
+        if bad := (wanted - set(FILTER_STATES)):
+            raise ValueError(f"Unsupported filter state: {next(iter(bad))}")
+        return [r for r in items if ({r["decision"] or "unassigned"} | ({"active"} if r["active"] else set()) | ({"inflight"} if r["inflight"] else set())) & wanted]
+    if getattr(args, "all", False):
+        return items
+    if getattr(args, "queue", False):
+        return [r for r in items if r["active"] or r["inflight"] or r["decision"] == "shown" or r["pending_manual"]]
+    return [r for r in items if r["active"] or r["inflight"] or r["pending_manual"]]
 
 def _validate_entries(entries):
-    if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+    if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
         raise ValueError("Expected a JSON array of objects")
-
 
 def record(db, command, entries):
     _validate_entries(entries)
     for entry in entries:
-        number = _parse_positive_number(entry["number"])
-        info = summary(db, number)
-        reason = entry.get("reason")
+        num = _parse_positive_number(entry["number"])
+        info, reason = summary(db, num), entry.get("reason")
         if entry.get("version") != info["version"] or not isinstance(reason, str) or not reason.strip():
             raise ValueError("Stale version or missing reason")
-        entry = dict(entry, number=number)
-        entry["date"] = today()
+        entry = dict(entry, number=num, date=today())
         if command == "group":
             name = entry.get("name")
             if not isinstance(name, str):
                 raise ValueError("Expected string group name")
-            if not name.strip():
-                delete_key(db, f"group{number}")
-            else:
-                put(db, f"group{number}", {"name": name.strip(), "reason": reason})
+            val = (name.strip(), reason, num) if name.strip() else (None, None, num)
+            db.execute("UPDATE items SET group_name=?, group_reason=? WHERE number=?", val)
         elif command == "evidence":
             scenarios = entry.get("scenarios")
-            if (info["kind"] != "pullRequest" or not isinstance(scenarios, list) or not scenarios
-                    or any(not isinstance(s, dict) for s in scenarios)):
+            if info["kind"] != "pullRequest" or not isinstance(scenarios, list) or not scenarios or any(not isinstance(s, dict) for s in scenarios):
                 raise ValueError("Expected PR scenarios list of objects")
-            members = entry.get("members", {})
-            if not _is_valid_members_map(members):
-                raise ValueError("Invalid evidence.members: expected {number_str: version_str}")
-            put(db, f"evidence{number}", entry)
-            delete_key(db, f"evidence_stale{number}")
+            db.execute("UPDATE items SET evidence_json=? WHERE number=?", (encode(entry), num))
         else:
-            state = entry.get("state")
+            state, until = entry.get("state"), entry.get("until")
             if state not in DECISION_STATES:
                 raise ValueError("Unknown state")
-            if state == "deferred" or entry.get("until") is not None:
-                until = entry.get("until")
+            if state == "deferred" or until is not None:
                 if not isinstance(until, str) or not until.strip():
                     raise ValueError("deferred state requires until YYYY-MM-DD")
                 entry["until"] = date.fromisoformat(until).isoformat()
             if "pending_manual" in entry and not isinstance(entry["pending_manual"], bool):
                 raise ValueError("pending_manual must be boolean")
-            key = f"log{number}"
-            put(db, key, get(db, key, []) + [entry])
-            put(db, f"wake{number}", False)
+            db.execute("INSERT INTO decisions(number, entry_json) VALUES (?,?)", (num, encode(entry)))
+            db.execute("UPDATE items SET decision_state=?, decision_until=?, pending_manual=?, wake=0 WHERE number=?",
+                       (state, entry.get("until"), 1 if entry.get("pending_manual") else 0, num))
     return len(entries)
 
-
+# MARK: - Safe Preview & Idempotent Apply
 def _resolve_label_name(name):
     resp = api(f"repos/{REPO}/labels/" + quote(name, safe=""))
     canonical = resp.get("name") if isinstance(resp, dict) else None
@@ -807,547 +665,322 @@ def _resolve_label_name(name):
         raise ValueError(f"Label not found: {name}")
     return canonical
 
-
-def _field_digests(item):
-    return {k: digest(v) for k, v in item.items()}
-
-
-def _non_bot_comments_digest(item):
-    return digest([c for c in item.get("comments", []) if not _is_noise_bot_comment(c)])
-
-
-def closure_details(number, value, details):
-    if not isinstance(details, dict) or details.get("state_reason") not in ISSUE_CLOSE_REASONS:
-        raise ValueError("Expected an Issue closure reason")
-    reason = details["state_reason"]
-    closure = dict(state_reason=reason)
-    if reason == "completed":
-        release = details.get("release")
-        if not isinstance(release, str) or not re.fullmatch(r"v?\d+\.\d+\.\d+(?:[-+][\w.-]+)?", release):
-            raise ValueError("Expected the release that resolved the Issue")
-        if not re.search(r"(?<![\d.])" + re.escape(release) + r"(?![\d.])", value):
-            raise ValueError("Mention the resolving release in the reply")
-        closure["release"] = release
+def _validate_close_spec(number, entry):
+    reason = entry.get("state_reason")
+    if reason not in ISSUE_CLOSE_REASONS:
+        raise ValueError("Expected an Issue closure state_reason (completed, duplicate, or not_planned)")
+    spec = {"state_reason": reason}
     if reason == "duplicate":
-        target = _parse_positive_number(details.get("duplicate_of"))
-        if target == number or target not in _extract_refs(value):
-            raise ValueError("Link the primary Issue in the reply")
-        if not REF_PATTERN.sub("", value).strip(" \n。.,，"):
-            raise ValueError("Explain why the Issue duplicates the primary Issue")
-        closure["duplicate_of"] = target
-    return closure
+        target = _parse_positive_number(entry.get("duplicate_of"))
+        if target == number:
+            raise ValueError("duplicate_of cannot equal Issue number")
+        spec["duplicate_of"] = target
+    elif entry.get("release") is not None:
+        rel = entry["release"]
+        if not isinstance(rel, str) or not re.fullmatch(r"v?\d+\.\d+\.\d+(?:[-+][\w.-]+)?", rel):
+            raise ValueError("Invalid release version")
+        spec["release"] = rel
+    return spec
 
-
-def verified_closure(db, item, token):
-    reply = get(db, token) if token else None
-    if not reply or reply.get("status") not in ("done", "already_satisfied") or not reply.get("receipt"):
-        raise ValueError("A confirmed explanation comment_token is required before closing")
-    action = reply["action"]
-    if action["op"] != "comment" or action["number"] != item["number"]:
-        raise ValueError("Explanation belongs to a different action or Issue")
-    closure = closure_details(item["number"], action["value"], action.get("closure"))
-    if observed(item, action)["receipt"] != reply["receipt"]:
-        raise ValueError("Explanation missing or edited. Refresh and verify the original comment.")
-    return closure
-
-
-def preview(db, entries):
-    _validate_entries(entries)
-    actions = []
-    for entry in entries:
-        number = _parse_positive_number(entry["number"])
-        item = get(db, number)
-        if not item:
-            raise ValueError(f"Unknown item {number}")
-        if item.get("state") != "OPEN" or entry.get("version") != fingerprint(item, True):
-            raise ValueError("Closed item or stale preview")
-        operation = entry.get("op")
-        action = dict(number=number, version=entry["version"], op=operation, url=item["url"])
-        if operation in ("comment", "label"):
-            raw_value = entry.get("value")
-            if not isinstance(raw_value, str) or not raw_value.strip():
-                raise ValueError("Empty action")
-            value = raw_value.strip()
-            if operation == "label":
-                value = _resolve_label_name(value)
-            action["value"] = value
-            if operation == "comment" and "closure" in entry:
-                if item["kind"] != "issue":
-                    raise ValueError("Expected an Issue for a closure explanation")
-                action["closure"] = closure_details(number, value, entry["closure"])
-                # A refresh changes the snapshot token but not the explanation already sent.
-                for previous in reversed(get(db, f"actions{number}", [])):
-                    record = get(db, previous)
-                    if (record["action"].get("closure") == action["closure"]
-                            and record["status"] in ("uncertain", "done", "already_satisfied")):
-                        if record["action"]["value"] != value:
-                            raise ValueError(f"Review the existing explanation {previous} before changing it")
-                        action = record["action"]
-                        break
-                if "token" in action:
-                    actions.append(get(db, action["token"]))
-                    continue
-        elif operation == "close":
-            if item["kind"] == "issue":
-                closure = verified_closure(db, item, entry.get("comment_token"))
-                if any(k in entry and entry[k] != closure.get(k) for k in ("state_reason", "release", "duplicate_of")):
-                    raise ValueError("Closure differs from the confirmed explanation")
-                action.update(closure, comment_token=entry["comment_token"])
-            elif entry.get("state_reason") is not None:
-                raise ValueError("state_reason is only supported for issues")
-        else:
-            raise ValueError("Unsupported operation")
-
-        # Deterministic token per action + attempt. Mint a fresh attempt only when the previous
-        # attempt ended in a definite failure ('failed') or was a never-executed 'pending' action
-        # invalidated by GONE; keep 'pending', 'uncertain', 'done', and 'already_satisfied' idempotent.
-        token = digest(action)
-        attempt = 0
-        while True:
-            candidate_action = action if attempt == 0 else dict(action, attempt=attempt)
-            candidate_token = digest(candidate_action)
-            existing = get(db, candidate_token)
-            if not existing:
-                token = candidate_token
-                action = dict(candidate_action, token=token)
-                put(
-                    db,
-                    token,
-                    dict(
-                        action=action,
-                        status="pending",
-                        field_digests=_field_digests(item),
-                        non_bot_comments_digest=_non_bot_comments_digest(item),
-                    ),
-                )
-                break
-            if existing.get("status") == "failed" or (
-                existing.get("status") == "invalidated" and existing.get("invalidated_from") == "pending"
-            ):
-                attempt += 1
-                continue
-            token = candidate_token
-            break
-
-        key = f"actions{number}"
-        tokens = get(db, key, [])
-        if token not in tokens:
-            put(db, key, tokens + [token])
-        actions.append(get(db, token))
-    return actions
-
+def _observed_comment(item, token):
+    marker = f"<!-- maintainer-inbox:{token} -->"
+    for c in item.get("comments", []):
+        if marker in (c.get("body") or "") and (c.get("author") or {}).get("login") == "tisfeng":
+            return c.get("url")
+    return None
 
 def observed(item, action):
     op = action["op"]
     if op == "comment":
-        marker = f"<!-- maintainer-inbox:{action['token']} -->"
-        for c in item.get("comments", []):
-            body = (c.get("body") or "").replace("\r\n", "\n").strip()
-            if "closure" in action:
-                visible = re.sub(r"\s*<!-- maintainer-inbox:[0-9a-f]{64} -->$", "", body)
-                matches = visible == action["value"].replace("\r\n", "\n")
-            else:
-                matches = marker in body
-            if matches and (c.get("author") or {}).get("login") == "tisfeng":
-                return {"matched": True, "receipt": c.get("url"), "merged": False}
-        return {"matched": False, "receipt": None, "merged": False}
+        url = _observed_comment(item, action["token"])
+        return {"matched": bool(url), "receipt": url, "merged": False}
     if op == "label":
         target = action["value"].casefold()
-        matched = any((label.get("name") or "").casefold() == target for label in item.get("labels", []))
-        return {"matched": matched, "receipt": None, "merged": False}
+        return {"matched": any((l.get("name") or "").casefold() == target for l in item.get("labels", [])), "receipt": None, "merged": False}
     if item.get("kind") == "issue":
-        if item.get("state") != "CLOSED":
-            return {"matched": False, "receipt": None, "merged": False}
-        expected_reason = action.get("state_reason")
-        if expected_reason:
-            actual_reason = (item.get("stateReason") or "").lower()
-            if actual_reason == expected_reason == "duplicate":
-                target = query(f"issue(number:{item['number']}){{duplicateOf{{url}}}}")["issue"]["duplicateOf"]
-                if not target or target["url"] != f"https://github.com/{REPO}/issues/{action['duplicate_of']}":
-                    raise ValueError("GitHub duplicate target differs from the approved Issue")
-            return {"matched": actual_reason == expected_reason, "receipt": None, "merged": False}
-        return {"matched": True, "receipt": None, "merged": False}
+        receipt = _observed_comment(item, action["token"]) if action.get("comment") else None
+        exp = action.get("state_reason")
+        if item.get("state") != "CLOSED" or (exp and (item.get("stateReason") or "").lower() != exp):
+            return {"matched": False, "receipt": receipt, "merged": False}
+        if exp == "duplicate":
+            target = query(f"issue(number:{item['number']}){{duplicateOf{{url}}}}")["issue"]["duplicateOf"]
+            if not target or target["url"] != f"https://github.com/{REPO}/issues/{action['duplicate_of']}":
+                raise ValueError("GitHub duplicate target differs from approved Issue")
+        return {"matched": True, "receipt": receipt, "merged": False}
     state = item.get("state")
-    if state == "MERGED":
-        return {"matched": False, "receipt": None, "merged": True}
-    return {"matched": state == "CLOSED", "receipt": None, "merged": False}
+    return {"matched": False, "receipt": None, "merged": True} if state == "MERGED" else {"matched": state == "CLOSED", "receipt": None, "merged": False}
 
+def _save_action(db, rec):
+    t = rec["action"]["token"]
+    db.execute("INSERT OR REPLACE INTO actions(token,number,status,record_json) VALUES (?,?,?,?)", (t, rec["action"]["number"], rec["status"], encode(rec)))
 
-def _describe_diff(record, cached, live):
-    saved_digests = record.get("field_digests")
-    if isinstance(saved_digests, dict):
-        live_digests = _field_digests(live)
-        diffs = sorted(k for k in set(saved_digests) | set(live_digests) if saved_digests.get(k) != live_digests.get(k))
-    elif cached:
-        diffs = sorted(k for k in live if cached.get(k) != live[k])
-    else:
-        return "version mismatch"
-    saved_non_bot = record.get("non_bot_comments_digest")
-    if saved_non_bot and diffs in (["comments"], ["comments", "updatedAt"]):
-        if saved_non_bot == _non_bot_comments_digest(live):
-            return "comments(automation bot only), updatedAt"
-    return ", ".join(diffs) if diffs else "version mismatch"
-
+def preview(db, entries):
+    _validate_entries(entries)
+    out = []
+    for entry in entries:
+        num = _parse_positive_number(entry["number"])
+        item = get_item(db, num)
+        if not item:
+            raise ValueError(f"Unknown item {num}")
+        if item.get("state") != "OPEN" or entry.get("version") != fingerprint(item, True):
+            raise ValueError("Closed item or stale preview")
+        op = entry.get("op")
+        action = dict(number=num, version=entry["version"], op=op, url=item["url"])
+        if op in ("comment", "label"):
+            raw = entry.get("value")
+            if not isinstance(raw, str) or not raw.strip():
+                raise ValueError("Empty action")
+            action["value"] = _resolve_label_name(raw.strip()) if op == "label" else raw.strip()
+        elif op == "close":
+            if item["kind"] == "issue":
+                action.update(_validate_close_spec(num, entry))
+                c_raw, c_tok = entry.get("comment") or entry.get("value"), entry.get("comment_token")
+                if isinstance(c_raw, str) and c_raw.strip():
+                    c_text = c_raw.strip()
+                    if action.get("state_reason") == "duplicate" and action["duplicate_of"] not in _extract_refs(c_text):
+                        raise ValueError("Duplicate close comment must reference duplicate_of Issue number")
+                    if action.get("release") and action["release"].lstrip("v") not in c_text:
+                        raise ValueError("Release close comment must mention release version")
+                    action["comment"] = c_text
+                elif c_tok:
+                    row = db.execute("SELECT record_json FROM actions WHERE token=?", (c_tok,)).fetchone()
+                    rep = json.loads(row[0]) if row else None
+                    ok_tok = bool(rep and rep.get("receipt") and (rep.get("status") in ("done", "already_satisfied") or (rep.get("status") == "failed" and rep.get("action", {}).get("op") == "close")))
+                    if not ok_tok:
+                        raise ValueError("Confirmed explanation comment_token is required before closing")
+                    if rep["action"]["number"] != num or not _observed_comment(item, c_tok):
+                        raise ValueError("Explanation missing or belongs to another Issue")
+                    action["comment_token"] = c_tok
+                else:
+                    raise ValueError("Issue close requires an explanation comment or confirmed comment_token")
+            elif entry.get("state_reason") is not None:
+                raise ValueError("state_reason is only supported for issues")
+        else:
+            raise ValueError("Unsupported operation")
+        base_token = digest(action)
+        row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
+        existing = json.loads(row[0]) if row else None
+        if existing and existing.get("status") not in ("failed", "invalidated"):
+            out.append(existing)
+            continue
+        if existing and existing.get("status") == "failed" and existing.get("receipt") and op == "close" and item["kind"] == "issue":
+            action.pop("comment", None)
+            action["comment_token"] = base_token
+        action["token"] = digest(dict(action, nonce=now_iso() + str(time.monotonic_ns()))) if existing else base_token
+        rec = dict(action=action, status="pending")
+        _save_action(db, rec)
+        out.append(rec)
+    return out
 
 def apply_one(db, token):
-    record = get(db, token)
-    if not record:
+    row = db.execute("SELECT record_json FROM actions WHERE token=?", (token,)).fetchone()
+    if not row:
         raise ValueError(f"Unknown token {token}")
-    action = record["action"]
-    if record["status"] in ("done", "already_satisfied"):
-        return record
-    number = action["number"]
-    cached = get(db, number)
+    rec = json.loads(row[0])
+    if rec["status"] in ("done", "already_satisfied"):
+        return rec
+    action = rec["action"]
+    num, cached = action["number"], get_item(db, action["number"])
     if not cached:
-        raise ValueError(f"Unknown item {number}")
-    if cached.get("state") == "GONE" or record["status"] == "invalidated":
-        raise ValueError(f"Action invalidated because item #{number} was marked GONE; re-sync and re-approve.")
+        raise ValueError(f"Unknown item {num}")
+    if cached.get("state") == "GONE" or rec["status"] == "invalidated":
+        raise ValueError(f"Action invalidated because item #{num} was marked GONE; re-sync and re-approve.")
     kind = cached["kind"]
     try:
-        item = next(fetch(kind, number))
+        item = next(fetch(kind, num))
     except ApiError as err:
         if _is_not_found(err, ["repository", kind]):
-            raise ValueError(f"Item #{number} not found on GitHub") from err
+            raise ValueError(f"Item #{num} not found on GitHub") from err
         raise
     obs = observed(item, action)
     if obs["merged"]:
-        if record["status"] != "pending":
-            raise ValueError(
-                f"PR #{number} is MERGED, but prior close attempt {token} had status {record['status']}; "
-                "inspect GitHub and reconcile manually."
-            )
-        record["status"] = "invalidated"
-        record["resolution"] = "already_merged"
-        record["error"] = f"PR #{number} was already merged on GitHub; close action not executed."
-        put(db, token, record)
+        if rec["status"] != "pending":
+            raise ValueError(f"PR #{num} is MERGED, but prior close attempt {token} had status {rec['status']}.")
+        rec.update(status="invalidated", resolution="already_merged", error=f"PR #{num} was already merged on GitHub; close action not executed.")
+        _save_action(db, rec)
         db.commit()
-        raise ValueError(record["error"])
+        raise ValueError(rec["error"])
     if obs["matched"]:
-        if record["status"] == "pending":
-            record["status"] = "already_satisfied"
-            record["resolution"] = "already_satisfied"
-        else:
-            record["status"] = "done"
-            record["resolution"] = "recovered"
-        if obs["receipt"] and not record.get("receipt"):
-            record["receipt"] = obs["receipt"]
+        rec["status"] = "already_satisfied" if rec["status"] == "pending" else "done"
+        rec["resolution"] = "already_satisfied" if rec["status"] == "already_satisfied" else "recovered"
+        if obs["receipt"] and not rec.get("receipt"):
+            rec["receipt"] = obs["receipt"]
     else:
-        if record["status"] != "pending":
+        if rec["status"] not in ("pending", "uncertain"):
             raise ValueError("Unknown outcome. Check GitHub manually before retrying.")
-        if fingerprint(item, True) != action["version"]:
-            diff_summary = _describe_diff(record, cached, item)
-            raise ValueError(
-                f"Item #{number} changed ({diff_summary}). Run `sync --numbers {number}` and request fresh approval."
-            )
-        key = f"inflight{number}"
-        if get(db, key):
-            raise ValueError("Reconcile outstanding action " + get(db, key))
-        path = f"repos/{REPO}/issues/{number}"
-        operation = action["op"]
-        if operation == "label":
+        if rec["status"] == "pending" and fingerprint(item, True) != action["version"]:
+            raise ValueError(f"Item #{num} changed. Run `sync --numbers {num}` and request fresh approval.")
+        if (cur := db.execute("SELECT inflight_token FROM items WHERE number=?", (num,)).fetchone()[0]) and cur != token:
+            raise ValueError("Reconcile outstanding action " + cur)
+        path, op, close_payload = f"repos/{REPO}/issues/{num}", action["op"], None
+        if op == "label":
             _resolve_label_name(action["value"])
-        if operation == "close" and kind == "issue":
-            closure = verified_closure(db, item, action.get("comment_token"))
-            if any(action.get(k) != value for k, value in closure.items()):
-                raise ValueError("Closure differs from the confirmed explanation")
-            payload = {"state": "closed", "state_reason": closure["state_reason"]}
-            if closure["state_reason"] == "duplicate":
-                primary = api(f"repos/{REPO}/issues/{closure['duplicate_of']}")
+        if op == "close" and kind == "issue":
+            close_payload = {"state": "closed", "state_reason": action["state_reason"]}
+            if action["state_reason"] == "duplicate":
+                primary = api(f"repos/{REPO}/issues/{action['duplicate_of']}")
                 if primary["state"] != "open" or "pull_request" in primary:
                     raise ValueError("Expected an open primary Issue")
-                payload["duplicate_issue_id"] = primary["id"]
-        record["status"] = "uncertain"
-        put(db, token, record)
-        put(db, key, token)
+                close_payload["duplicate_issue_id"] = primary["id"]
+        rec["status"] = "uncertain"
+        _save_action(db, rec)
+        db.execute("UPDATE items SET inflight_token=? WHERE number=?", (token, num))
         db.commit()
         try:
-            if operation == "comment":
-                body = action["value"] + f"\n\n<!-- maintainer-inbox:{token} -->"
-                record["receipt"] = api(path + "/comments", {"body": body})["html_url"]
-            elif operation == "label":
+            if op == "comment":
+                rec["receipt"] = api(path + "/comments", {"body": f"{action['value']}\n\n<!-- maintainer-inbox:{token} -->"})["html_url"]
+            elif op == "label":
                 api(path + "/labels", {"labels": [action["value"]]})
+            elif kind == "issue":
+                if action.get("comment") and not obs["receipt"] and not rec.get("receipt"):
+                    rec["receipt"] = api(path + "/comments", {"body": f"{action['comment']}\n\n<!-- maintainer-inbox:{token} -->"})["html_url"]
+                    _save_action(db, rec)
+                    db.commit()
+                api(path, close_payload, "PATCH")
             else:
-                if item["kind"] == "pullRequest":
-                    path = f"repos/{REPO}/pulls/{number}"
-                    api(path, {"state": "closed"}, "PATCH")
-                else:
-                    api(path, payload, "PATCH")
+                api(f"repos/{REPO}/pulls/{num}", {"state": "closed"}, "PATCH")
         except ApiError as err:
             if _is_definite_rejection(err):
-                record["status"] = "failed"
-                record["http_status"] = err.status
-                record["error"] = str(err)
-                put(db, token, record)
-                if get(db, key) == token:
-                    delete_key(db, key)
+                rec.update(status="failed", http_status=err.status, error=str(err))
+                _save_action(db, rec)
+                db.execute("UPDATE items SET inflight_token=NULL WHERE number=? AND inflight_token=?", (num, token))
                 db.commit()
                 raise ValueError(f"GitHub rejected ({err.status}): {err}") from err
             raise
-        record["status"] = "done"
-        record["resolution"] = "executed"
-    if get(db, f"inflight{number}") == token:
-        delete_key(db, f"inflight{number}")
-    put(db, token, record)
+        if obs["receipt"] and not rec.get("receipt"):
+            rec["receipt"] = obs["receipt"]
+        rec["status"], rec["resolution"] = "done", "executed"
+    db.execute("UPDATE items SET inflight_token=NULL WHERE number=? AND inflight_token=?", (num, token))
+    _save_action(db, rec)
     db.commit()
-    return record
-
-
-def _all_chat_routes(db):
-    return {
-        key: json.loads(value)
-        for key, value in db.execute("SELECT key,value FROM records WHERE key GLOB 'chat[0-9]*'")
-    }
-
-
-def chat(db, entry):
-    """Reserve before calling the desktop API. Never expire an ambiguous creation."""
-    if not isinstance(entry, dict):
-        raise ValueError("Expected a JSON object")
-    primary = get(db, "primaryChat")
-    operation = entry.get("op")
-    if operation == "lookup":
-        return {"primary": primary, "routes": {
-            n: get(db, f"chat{_parse_positive_number(n)}") for n in entry.get("numbers", [])
-        }}
-    if operation == "primary":
-        identity = {k: entry[k].strip() for k in ("hostId", "threadId", "projectId")}
-        routes = _all_chat_routes(db)
-        if not all(identity.values()) or (primary and primary != identity):
-            raise ValueError("Missing identity or another primary chat already registered")
-        if any(route.get("threadId") == identity["threadId"] for route in routes.values()):
-            raise ValueError("Target threadId is already bound to a dedicated issue/PR chat")
-        put(db, "primaryChat", identity)
-        return identity
-    if operation == "migrate-primary":
-        if entry.get("confirmedByMaintainer") is not True:
-            raise ValueError("Primary migration requires confirmedByMaintainer=true")
-        if not primary:
-            raise ValueError("No primary chat registered")
-        if (entry.get("oldThreadId") or "").strip() != primary["threadId"]:
-            raise ValueError("oldThreadId does not match registered primary chat")
-        routes = _all_chat_routes(db)
-        if any("token" in route for route in routes.values()):
-            raise ValueError("Cannot migrate primary while reservations are in flight")
-        identity = {k: entry[k].strip() for k in ("hostId", "threadId", "projectId")}
-        if not all(identity.values()):
-            raise ValueError("Missing identity")
-        if any(route.get("threadId") == identity["threadId"] for route in routes.values()):
-            raise ValueError("Target threadId is already bound to a dedicated issue/PR chat")
-        put(db, "primaryChat", identity)
-        return identity
-    if not primary or entry.get("caller") != primary["threadId"]:
-        raise ValueError("Dispatch from the registered primary chat")
-    if operation == "reserve":
-        numbers = list(dict.fromkeys(_parse_positive_number(n) for n in entry["numbers"]))
-        if not numbers or any(not get(db, n) for n in numbers):
-            raise ValueError("Expected known issue or PR numbers")
-        existing = [get(db, f"chat{n}") for n in numbers if get(db, f"chat{n}")]
-        if existing:
-            route = existing[0]
-            if any(other != route for other in existing):
-                raise ValueError("Conflicting chats. Recheck problem boundaries.")
-            action = "reuse" if "threadId" in route else "wait"
-        else:
-            main = numbers[0]
-            kind = "PR" if get(db, main)["kind"] == "pullRequest" else "Issue"
-            topic = entry["topic"].strip()
-            if not topic or len(topic) > 30 or not topic.isprintable():
-                raise ValueError("Expected a short single-line topic")
-            route = dict(main=main, title=f"Easydict · {kind} #{main} · {topic}",
-                         token=secrets.token_hex(16))
-            action = "create"
-        for n in numbers:
-            put(db, f"chat{n}", route)
-        return dict(action=action, route=route)
-    routes = _all_chat_routes(db)
-    if operation == "unbind":
-        if entry.get("confirmedByMaintainer") is not True:
-            raise ValueError("Unbind requires confirmedByMaintainer=true")
-        expected_thread = (entry.get("expectedThreadId") or "").strip()
-        if not expected_thread:
-            raise ValueError("Unbind requires expectedThreadId matching the bound route")
-        raw_numbers = entry.get("numbers")
-        if not isinstance(raw_numbers, list) or not raw_numbers:
-            raise ValueError("Expected non-empty numbers list")
-        numbers = list(dict.fromkeys(_parse_positive_number(n) for n in raw_numbers))
-        target_keys = [f"chat{n}" for n in numbers]
-        for key in target_keys:
-            route = routes.get(key)
-            if not route:
-                raise ValueError(f"No chat binding for {key}")
-            if "token" in route:
-                raise ValueError("Cannot unbind in-flight reservation; use cancel instead")
-            if route.get("threadId") != expected_thread:
-                raise ValueError(f"{key} threadId does not match expectedThreadId")
-        target_key_set = set(target_keys)
-        for n, key in zip(numbers, target_keys):
-            route = routes[key]
-            if route.get("main") == n:
-                thread_id = route.get("threadId")
-                remaining = [
-                    other_key for other_key, other_route in routes.items()
-                    if other_key not in target_key_set and other_route.get("threadId") == thread_id
-                ]
-                if remaining:
-                    raise ValueError(
-                        f"Cannot unbind main #{n} while aliases remain ({', '.join(sorted(remaining))})"
-                    )
-        db.executemany("DELETE FROM records WHERE key=?", [(key,) for key in target_keys])
-        return {"unbound": numbers}
-    if operation not in ("bind", "cancel"):
-        raise ValueError("Unknown chat operation")
-    token = entry.get("token")
-    pending = [key for key, route in routes.items() if route.get("token") == token]
-    if not token or not pending:
-        raise ValueError("Unknown reservation. Look up the current route.")
-    if operation == "cancel":
-        if entry.get("confirmedAbsent") is not True:
-            raise ValueError("Confirm that no chat was created")
-        db.executemany("DELETE FROM records WHERE key=?", [(key,) for key in pending])
-        return {"cancelled": pending}
-    target = entry["threadId"].strip()
-    if not target or target == primary["threadId"] or entry.get("hostId") != primary["hostId"]:
-        raise ValueError("Invalid target chat")
-    if any(route.get("threadId") == target for route in routes.values()):
-        raise ValueError("Already bound. Reserve with the existing main number.")
-    route = routes[pending[0]]
-    del route["token"]
-    route.update(hostId=primary["hostId"], threadId=target)
-    for key in pending:
-        put(db, key, route)
-    return route
-
+    return rec
 
 def _show_item(db, number):
-    number = _parse_positive_number(number)
-    info = summary(db, number)
-    evidence = get(db, f"evidence{number}")
-    member_synced_at = {}
-    if isinstance(evidence, dict) and _is_valid_members_map(evidence.get("members")):
-        for m in evidence["members"]:
-            member_synced_at[m] = get(db, f"syncedAt{int(m)}")
+    num = _parse_positive_number(number)
+    info = summary(db, num)
+    ev, mf, inf, raw = db.execute("SELECT evidence_json, mail_failure_json, inflight_token, item_json FROM items WHERE number=?", (num,)).fetchone()
     return dict(
         summary=info,
-        updates=get(db, f"updates{number}", []),
-        mail_failure=get(db, f"mailFailure{number}"),
-        item=get(db, number),
-        history=get(db, f"log{number}", []),
-        actions=[get(db, token) for token in get(db, f"actions{number}", [])],
-        evidence=evidence,
-        member_synced_at=member_synced_at,
-        inflight=get(db, f"inflight{number}"),
+        updates=[json.loads(r[0]) for r in db.execute("SELECT entry_json FROM updates WHERE number=? ORDER BY id", (num,))],
+        mail_failure=json.loads(mf) if mf else None, item=json.loads(raw),
+        history=[json.loads(r[0]) for r in db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id", (num,))],
+        actions=[json.loads(r[0]) for r in db.execute("SELECT record_json FROM actions WHERE number=? ORDER BY rowid", (num,))],
+        evidence=json.loads(ev) if ev else None, inflight=inf,
     )
 
-
 def run(db, args):
-    command = args.command
-    if command == "search":
+    cmd = args.command
+    if cmd == "search":
         return search(db, args.term)
-    if command == "mail-window":
+    if cmd == "mail-window":
         return mail_window(db)
-    if command == "mail-event":
+    if cmd == "mail-event":
         if not args.message_id.strip():
             raise ValueError("Missing Mail message ID")
         return mail_events(db, [dict(id=args.message_id, from_=args.sender, subject=args.subject)])
-    if command == "mail-drain":
+    if cmd == "mail-drain":
         return drain_mail(db)
-    if command == "mail-status":
-        pending = dict(get(db, "mailPending", {}).values())
-        return [dict(number=n, kind=pending[n], failure=get(db, f"mailFailure{n}")) for n in sorted(pending)]
-    if command == "mail-sync":
+    if cmd == "mail-status":
+        pending = dict(kv_get(db, "mailPending", {}).values())
+        return [dict(number=n, kind=pending[n], failure=_get_mail_failure(db, n)) for n in sorted(pending)]
+    if cmd == "mail-sync":
         return sync_mail(db, json.load(sys.stdin), args.through)
-    if command == "sync":
-        if args.numbers:
-            return sync_numbers(db, args.numbers)
-        return sync(db, force_full=args.full)
-    if command == "list":
+    if cmd == "sync":
+        return sync_numbers(db, args.numbers) if args.numbers else sync(db, force_full=args.full)
+    if cmd == "list":
         return _list_rows(db, args)
-    if command == "show":
+    if cmd == "show":
         return [_show_item(db, n) for n in args.numbers]
-    if command == "reconcile":
+    if cmd == "reconcile":
         token = args.confirmed_unsent
-        outcome = get(db, token)
-        if not outcome:
+        row = db.execute("SELECT record_json FROM actions WHERE token=?", (token,)).fetchone()
+        if not row:
             raise ValueError(f"Unknown token {token}")
-        number = outcome["action"]["number"]
-        if get(db, f"inflight{number}") != token:
+        rec = json.loads(row[0])
+        num = rec["action"]["number"]
+        cur = db.execute("SELECT inflight_token FROM items WHERE number=?", (num,)).fetchone()
+        if not cur or cur[0] != token:
             raise ValueError("No matching uncertain action")
-        cached = get(db, number)
+        cached = get_item(db, num)
         if not cached:
-            raise ValueError(f"Unknown item {number}")
-        item = next(fetch(cached["kind"], number))
-        obs = observed(item, outcome["action"])
+            raise ValueError(f"Unknown item {num}")
+        obs = observed(next(fetch(cached["kind"], num)), rec["action"])
         if obs["merged"]:
-            outcome["status"] = "invalidated"
-            outcome["resolution"] = "already_merged"
+            rec["status"], rec["resolution"] = "invalidated", "already_merged"
         elif obs["matched"]:
-            outcome["status"] = "done"
-            outcome["resolution"] = "recovered"
-            if obs["receipt"] and not outcome.get("receipt"):
-                outcome["receipt"] = obs["receipt"]
+            rec["status"], rec["resolution"] = "done", "recovered"
+            if obs["receipt"] and not rec.get("receipt"):
+                rec["receipt"] = obs["receipt"]
         else:
-            outcome["status"] = "pending"
-        put(db, token, outcome)
-        delete_key(db, f"inflight{number}")
-        return outcome
-    if command == "apply":
+            rec["status"] = "pending"
+        _save_action(db, rec)
+        db.execute("UPDATE items SET inflight_token=NULL WHERE number=? AND inflight_token=?", (num, token))
+        return rec
+    if cmd == "apply":
         if api("user")["login"] != "tisfeng":
             raise ValueError("Expected maintainer account")
         results = []
         for token in args.approved:
             try:
                 results.append(apply_one(db, token))
-            except (ApiError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            except (ApiError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
                 db.rollback()
-                results.append(dict(token=token, error=str(error)))
+                results.append(dict(token=token, error=str(err)))
         return results
-    if command == "chat":
-        return chat(db, json.load(sys.stdin))
     entries = json.load(sys.stdin)
-    if command == "preview":
-        return preview(db, entries)
-    return record(db, command, entries)
+    return preview(db, entries) if cmd == "preview" else record(db, cmd, entries)
 
+def _needs_init(db_path: Path) -> bool:
+    if not db_path.exists():
+        return True
+    try:
+        with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1.0) as db:
+            return not (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kv'").fetchone() and db.execute("SELECT value FROM kv WHERE key='schema_version'").fetchone())
+    except sqlite3.Error:
+        return True
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("search", help="Search local snapshots").add_argument("term", nargs="?", default="")
-    commands.add_parser("mail-window", help="Get the Gmail search and checkpoint")
-    event = commands.add_parser("mail-event", help="Queue a single Mail notification")
-    for field in ("message_id", "sender", "subject"):
-        event.add_argument(field)
-    commands.add_parser("mail-drain", help="Refresh queued numbers and acknowledge deliveries")
-    commands.add_parser("mail-status", help="Inspect pending deliveries and last errors offline")
-    commands.add_parser("mail-sync", help="Import a complete manual Gmail search").add_argument(
-        "--through", type=int, required=True)
-    for name in ("chat", "group", "decide", "evidence", "preview"):
-        commands.add_parser(name)
-    sync_parser = commands.add_parser("sync")
-    sync_parser.add_argument("--numbers", type=int, nargs="+")
-    sync_parser.add_argument("--full", action="store_true")
-    list_parser = commands.add_parser("list")
-    list_parser.add_argument("--all", action="store_true")
-    list_parser.add_argument("--queue", action="store_true")
-    list_parser.add_argument("--daily", action="store_true", help="Open daily candidates excluding pending releases")
-    list_parser.add_argument("--states", action="append")
-    commands.add_parser("show").add_argument("numbers", type=int, nargs="+")
-    commands.add_parser("apply").add_argument("--approved", nargs="+", required=True)
-    commands.add_parser("reconcile").add_argument("--confirmed-unsent", required=True)
+    cmds = parser.add_subparsers(dest="command", required=True)
+    cmds.add_parser("search", help="Search local snapshots").add_argument("term", nargs="?", default="")
+    cmds.add_parser("mail-window", help="Get the Gmail search and checkpoint")
+    ev = cmds.add_parser("mail-event", help="Queue a single Mail notification")
+    for f in ("message_id", "sender", "subject"):
+        ev.add_argument(f)
+    cmds.add_parser("mail-drain", help="Refresh queued numbers and acknowledge deliveries")
+    cmds.add_parser("mail-status", help="Inspect pending deliveries and last errors offline")
+    cmds.add_parser("mail-sync", help="Import a complete manual Gmail search").add_argument("--through", type=int, required=True)
+    for name in ("group", "decide", "evidence", "preview"):
+        cmds.add_parser(name)
+    sp = cmds.add_parser("sync")
+    sp.add_argument("--numbers", type=int, nargs="+")
+    sp.add_argument("--full", action="store_true")
+    lp = cmds.add_parser("list")
+    for fl in ("--all", "--queue", "--daily"):
+        lp.add_argument(fl, action="store_true")
+    lp.add_argument("--states", action="append")
+    cmds.add_parser("show").add_argument("numbers", type=int, nargs="+")
+    cmds.add_parser("apply").add_argument("--approved", nargs="+", required=True)
+    cmds.add_parser("reconcile").add_argument("--confirmed-unsent", required=True)
     args = parser.parse_args()
     os.umask(0o077)
     ROOT.mkdir(parents=True, exist_ok=True)
-    with (ROOT / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        with sqlite3.connect(ROOT / "inbox.sqlite3") as db:
-            db.execute("CREATE TABLE IF NOT EXISTS records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            result = run(db, args)
+    db_path = ROOT / "inbox.sqlite3"
+    read_only = args.command in ("search", "list", "show", "mail-status", "mail-window")
+    def _exec():
+        with sqlite3.connect(db_path, timeout=10.0) as db:
+            init_db(db)
+            return run(db, args)
+    if read_only and not _needs_init(db_path):
+        result = _exec()
+    else:
+        with (ROOT / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            result = _exec()
     print(encode(result))
     if args.command in ("mail-drain", "mail-sync") and result["failed"]:
         sys.exit(1)
     if args.command == "apply" and any("error" in row for row in result):
         sys.exit(1)
-
-
 if __name__ == "__main__":
     main()

@@ -1,6 +1,6 @@
 ## 2026-11-30 | 任务：修复 Copilot CLI 翻译和模型目录
 
-**Links:** [执行计划](../../exec-plans/completed/2026-11/2026-11-30-copilot-cli-launch-options.md) · [Copilot CLI 1.0.103 变更](https://github.com/github/copilot-cli/releases/tag/v1.0.103) · [CLI 参数文档](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference)
+**Links:** [Copilot CLI 1.0.103 变更](https://github.com/github/copilot-cli/releases/tag/v1.0.103) · [CLI 参数文档](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference)
 
 ### 执行上下文
 

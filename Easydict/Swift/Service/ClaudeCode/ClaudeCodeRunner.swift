@@ -33,28 +33,6 @@ final class ClaudeCodeRunner: @unchecked Sendable {
     /// `nil` if the process has not yet finished or the `result` event was absent.
     private(set) var tokenUsage: CLITokenUsage?
 
-    /// Runs `which <name>` directly (without a login shell).
-    ///
-    /// Used by unit tests, which run in an environment where PATH is already set correctly.
-    static func runWhich(_ name: String) -> String? {
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/which")
-        process.arguments = [name]
-        process.standardOutput = pipe
-        process.standardError = Pipe() // suppress stderr
-        do {
-            try process.run()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { return nil }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let path = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return path?.isEmpty == false ? path : nil
-        } catch {
-            return nil
-        }
-    }
-
     /// Resolves which shell executable should run login-shell detection.
     ///
     /// Accepts the user's configured shell when it is an absolute executable path,

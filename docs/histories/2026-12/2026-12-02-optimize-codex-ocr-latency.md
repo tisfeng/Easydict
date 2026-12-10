@@ -1,6 +1,6 @@
 ## 2026-12-02 | 任务：优化本机 Codex CLI OCR 与翻译启动耗时
 
-**Links:** [执行计划](../../exec-plans/completed/2026-12/2026-12-02-optimize-codex-ocr-latency.md)
+**Links:** None
 
 ### 执行上下文
 
