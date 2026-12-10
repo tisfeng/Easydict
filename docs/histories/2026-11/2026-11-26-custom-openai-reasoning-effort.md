@@ -1,7 +1,6 @@
 ## 2026-11-26 | 任务：为 Custom OpenAI 增加思考强度设置
 
-**Links:** [#1353](https://github.com/tisfeng/Easydict/issues/1353)；相关未合并 PR #1364；
-[计划](../../exec-plans/completed/2026-11/2026-11-26-custom-openai-reasoning-effort.md)
+**Links:** [#1353](https://github.com/tisfeng/Easydict/issues/1353)；相关未合并 PR #1364
 
 ### 执行上下文
 
@@ -69,7 +68,6 @@ Custom OpenAI 设置页缺少思考强度（reasoning effort）选项。要求�
 - `Easydict/App/Localizable.xcstrings`
 - `Easydict.xcodeproj/project.pbxproj`
 - `EasydictTests/Service/OpenAI/OpenAIReasoningEffortTests.swift`
-- `docs/exec-plans/completed/2026-11/2026-11-26-custom-openai-reasoning-effort.md`
 
 ### 后续事项
 

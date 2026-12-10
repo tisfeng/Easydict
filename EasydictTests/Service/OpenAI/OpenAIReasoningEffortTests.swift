@@ -7,10 +7,9 @@
 //
 
 import Defaults
+@testable import Easydict
 import Foundation
 import Testing
-
-@testable import Easydict
 
 /// Tests how OpenAI-compatible services encode `reasoning_effort` into chat completion requests.
 @Suite("OpenAI Reasoning Effort Request", .serialized, .tags(.unit))
