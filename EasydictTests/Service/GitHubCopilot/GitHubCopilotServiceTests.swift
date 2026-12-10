@@ -57,20 +57,36 @@ struct GitHubCopilotServiceTests {
     }
 
     @Test(
-        "ACP parser extracts text chunks with or without messageId, flags tool calls, and preserves fallback error descriptions"
+        "ACP parser ignores chunks without messageId, extracts real deltas, flags tool calls, and keeps fallback errors"
     )
     func acpParserContracts() {
-        let chunkWithoutID = GitHubCopilotACPParser.parseNotification(
+        let diagnosticChunk = GitHubCopilotACPParser.parseNotification(
             method: "session/update",
             params: [
                 "sessionId": "s1",
                 "update": [
                     "sessionUpdate": "agent_message_chunk",
-                    "content": ["type": "text", "text": "Hello"],
+                    "content": [
+                        "type": "text",
+                        "text": #"Info: Unknown tool name in the tool allowlist: "__easydict_tools_disabled__""#,
+                    ],
                 ],
             ]
         )
-        #expect(chunkWithoutID == .textDelta(sessionID: "s1", delta: "Hello"))
+        #expect(diagnosticChunk == .ignored)
+
+        let emptyMessageIDChunk = GitHubCopilotACPParser.parseNotification(
+            method: "session/update",
+            params: [
+                "sessionId": "s1",
+                "update": [
+                    "sessionUpdate": "agent_message_chunk",
+                    "messageId": "",
+                    "content": ["type": "text", "text": "Warning: temporary notice"],
+                ],
+            ]
+        )
+        #expect(emptyMessageIDChunk == .ignored)
 
         let realChunk = GitHubCopilotACPParser.parseNotification(
             method: "session/update",
@@ -157,5 +173,6 @@ struct GitHubCopilotServiceTests {
             "GitHub Copilot validation failed: \(result.error?.localizedDescription ?? "unknown error")"
         )
         #expect(result.translatedText?.isEmpty == false)
+        #expect(result.translatedText?.contains(GitHubCopilotRunner.disabledToolsSentinel) == false)
     }
 }

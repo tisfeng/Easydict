@@ -50,7 +50,12 @@ enum GitHubCopilotACPParser {
 
         switch kind {
         case "agent_message_chunk":
-            guard let content = update["content"] as? [String: Any],
+            // Copilot CLI emits diagnostic `Info:`/`Warning:` notices as `agent_message_chunk`
+            // without `messageId` during `session/prompt`; require `messageId` so only real model
+            // output streams through (if a future CLI omits it on real replies, `didYieldText == false`
+            // safely triggers `GitHubCopilotACPFallbackError` to one-shot `copilot -p`).
+            guard let messageID = update["messageId"] as? String, !messageID.isEmpty,
+                  let content = update["content"] as? [String: Any],
                   content["type"] as? String == "text" || content["type"] == nil,
                   let text = content["text"] as? String, !text.isEmpty
             else {
