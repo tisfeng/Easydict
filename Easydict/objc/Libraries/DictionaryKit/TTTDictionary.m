@@ -234,8 +234,8 @@ extern CFArrayRef DCSCopyRecordsForSearchString(DCSDictionaryRef, CFStringRef, u
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         NSMutableArray *mutableActiveDictionaries = [NSMutableArray array];
-        // DictionaryServices owns and reuses this array and writes it to its cache later, so bridge it without
-        // taking ownership; releasing it here crashes the app when that cache is written.
+        // DCSGetActiveDictionaries follows the Core Foundation Get rule (DictionaryServices retains ownership),
+        // so bridge without taking ownership to avoid over-releasing the array.
         NSArray *activeDictionaries = (__bridge NSArray *)DCSGetActiveDictionaries();
         for (id dictionary in activeDictionaries) {
             TTTDictionary *activeDictionary = [[TTTDictionary alloc] initWithDictionaryRef:(__bridge DCSDictionaryRef)dictionary];

@@ -37,8 +37,8 @@ struct AppleDictionaryTests {
         let getActiveDictionaries = unsafeBitCast(symbol, to: GetActiveDictionaries.self)
 
         let dictionaries = TTTDictionary.activeDictionaries()
-        // DictionaryServices returns the same array on every call and writes it to its cache, so reading it again
-        // crashes if the wrapper released it.
+        // DictionaryServices owns the active-dictionaries array (Get rule), so a subsequent read crashes if
+        // the wrapper over-released it.
         let activeList = try #require(getActiveDictionaries()?.takeUnretainedValue())
         #expect((activeList as NSArray).count == dictionaries.count)
     }
