@@ -1,6 +1,6 @@
 # 任务历史
 
-`docs/histories/` 是仓库唯一的任务记录目录（原 `docs/exec-plans/` 已合并取消）：
+`docs/histories/` 是仓库唯一的任务记录目录：
 
 - `YYYY-MM/`：按完成月份存放的高价值历史记录。
 - [`template.md`](template.md)：标准模板（保留必填字段、章节和顺序）。
