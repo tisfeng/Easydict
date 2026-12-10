@@ -20,7 +20,7 @@ struct ClaudeCodeServiceTests {
         isolated.uuid = "test-\(UUID().uuidString)"
         defer { Defaults.reset(isolated.modelKey, isolated.cliEffortDefaultsKey) }
 
-        #expect(isolated.model == "sonnet")
-        #expect(isolated.resolvedCLIReasoningEffort == "low")
+        #expect(isolated.model.isEmpty)
+        #expect(CLIReasoningEffort.resolvedEffort(saved: "", supported: CLIReasoningEffort.fallbackEfforts) == "low")
     }
 }

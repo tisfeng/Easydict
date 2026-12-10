@@ -40,6 +40,12 @@ enum ClaudeCodeError: Error, LocalizedError, Equatable {
 /// Translation service backed by the locally installed `claude` CLI.
 @objc(EZClaudeCodeService)
 final class ClaudeCodeService: CLIService {
+    // MARK: Lifecycle
+
+    deinit {
+        cancelStream()
+    }
+
     // MARK: Public
 
     public private(set) var tokenUsage: CLITokenUsage?
@@ -54,8 +60,11 @@ final class ClaudeCodeService: CLIService {
 
     public override func cancelStream() {
         streamBridge.invalidate()
-        runner?.cancel()
-        runner = nil
+        let activeRunner = runnerLock.withLock { () -> ClaudeCodeRunner? in
+            defer { runner = nil }
+            return runner
+        }
+        activeRunner?.cancel()
     }
 
     public override func contentStreamTranslate(
@@ -76,13 +85,16 @@ final class ClaudeCodeService: CLIService {
         let messages = chatMessageDicts(chatQueryParam)
         let formatted = CLIStreamPrompt.splitSystemAndConversation(from: messages)
         let selectedModel = model
-        let selectedEffort = resolvedCLIReasoningEffort
+        let effectiveModelForEffort = selectedModel.isEmpty
+            ? (ClaudeCodeRunner.resolvedDefaultModel(environment: ClaudeCodeRunner.buildProcessEnvironment()) ?? "")
+            : selectedModel
+        let selectedEffort = resolvedCLIReasoningEffort(for: effectiveModelForEffort)
         let currentRunner = ClaudeCodeRunner()
 
         return streamBridge.makeStream(
             cancelPrevious: {
                 cancelStream()
-                runner = currentRunner
+                runnerLock.withLock { runner = currentRunner }
             },
             prepareNewRequest: {
                 tokenUsage = nil
@@ -124,8 +136,7 @@ final class ClaudeCodeService: CLIService {
             CLIModel(
                 id: "sonnet",
                 displayName: "Sonnet",
-                supportedReasoningEfforts: CLIReasoningEffort.fallbackEfforts,
-                isDefault: true
+                supportedReasoningEfforts: CLIReasoningEffort.fallbackEfforts
             ),
             CLIModel(
                 id: "haiku",
@@ -163,5 +174,6 @@ final class ClaudeCodeService: CLIService {
     // MARK: Private
 
     private let streamBridge = CLIStreamBridge()
+    private let runnerLock = NSLock()
     private var runner: ClaudeCodeRunner?
 }

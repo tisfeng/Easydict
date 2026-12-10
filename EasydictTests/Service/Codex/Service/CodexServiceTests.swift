@@ -56,7 +56,7 @@ struct CodexServiceTests {
         #expect(parsed[1].id == "text-only" && !parsed[1].supportsImages && !parsed[1].supportsReasoning)
     }
 
-    @Test("persisted model and effort resolve without legacy config.toml or minimal contamination")
+    @Test("persisted model defaults to CLI default and effort strips retired minimal without contamination")
     func modelAndEffortResolution() {
         let service = CodexService()
         let uuid = UUID().uuidString
@@ -66,15 +66,14 @@ struct CodexServiceTests {
             Defaults.reset(service.modelKey, service.cliEffortDefaultsKey)
         }
 
+        #expect(service.model.isEmpty)
+
         Defaults[service.modelKey] = "gpt-6.2-sol"
-        Defaults[service.cliEffortDefaultsKey] = "minimal"
         #expect(service.model == "gpt-6.2-sol")
-        #expect(service.resolvedCLIReasoningEffort == "low")
 
-        Defaults[service.cliEffortDefaultsKey] = "high"
-        #expect(service.resolvedCLIReasoningEffort == "high")
-
-        Defaults[service.cliEffortDefaultsKey] = "unknown-tier"
-        #expect(service.resolvedCLIReasoningEffort == "low")
+        let supported = ["low", "medium", "high"]
+        #expect(CLIReasoningEffort.resolvedEffort(saved: "minimal", supported: supported) == "low")
+        #expect(CLIReasoningEffort.resolvedEffort(saved: "high", supported: supported) == "high")
+        #expect(CLIReasoningEffort.resolvedEffort(saved: "unknown-tier", supported: supported) == "low")
     }
 }

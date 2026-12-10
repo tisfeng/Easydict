@@ -61,7 +61,6 @@ actor CodexAppServer {
         let effort: String?
         var imageURL: String?
         var outputSchema: [String: Any]?
-        let isCancelled: @Sendable () -> Bool
         let deltaReceived: @Sendable (String) -> ()
     }
 
@@ -133,15 +132,19 @@ actor CodexAppServer {
 
     func translate(_ translation: TranslationRequest) async throws -> Response {
         try Task.checkCancellation()
-        guard !translation.isCancelled() else { throw CancellationError() }
 
         let model = translation.model.trimmingCharacters(in: .whitespacesAndNewlines)
         idleTask?.cancel()
         idleTask = nil
 
-        let session = try await ensureSession()
-        try Task.checkCancellation()
-        guard !translation.isCancelled() else { throw CancellationError() }
+        let session: SessionState
+        do {
+            session = try await ensureSession()
+            try Task.checkCancellation()
+        } catch {
+            scheduleIdleShutdown()
+            throw error
+        }
 
         let state = TranslationState(
             identifier: translation.identifier,
@@ -170,7 +173,7 @@ actor CodexAppServer {
             }
 
             try Task.checkCancellation()
-            guard translations[translation.identifier] === state, !translation.isCancelled() else {
+            guard translations[translation.identifier] === state else {
                 throw CancellationError()
             }
 
@@ -190,7 +193,6 @@ actor CodexAppServer {
             guard CodexMCPIsolation().acceptsThread(response) else { throw CodexError.isolationFailed }
 
             try Task.checkCancellation()
-            guard !translation.isCancelled() else { throw CancellationError() }
 
             var input: [[String: Any]] = [["type": "text", "text": translation.prompt]]
             if let imageURL = translation.imageURL {
@@ -278,7 +280,16 @@ actor CodexAppServer {
         } while cursor != nil
 
         let models = Self.parseModelList(from: pages)
-        return CLIModelCatalogSnapshot(models: models, fetchedAt: Date())
+        let configResponse = try? await sendMappedRequest(
+            sessionID: session.id,
+            method: "config/read",
+            params: ["cwd": FileManager.default.temporaryDirectory.path]
+        )
+        let configuredModel = ((configResponse?["config"] as? [String: Any])?["model"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let defaultModelID = (configuredModel?.isEmpty == false ? configuredModel : nil)
+            ?? models.first(where: \.isDefault)?.id
+        return CLIModelCatalogSnapshot(models: models, defaultModelID: defaultModelID, fetchedAt: Date())
     }
 
     /// Checks whether the active local provider requires signing into Codex.
@@ -495,7 +506,7 @@ extension CodexAppServer {
                 tag: translationID,
                 timeout: Self.requestTimeout
             )
-        } catch let CLIJSONRPCError.remoteError(message) {
+        } catch let CLIJSONRPCError.remoteError(_, message) {
             throw Self.translationError(message)
         } catch CLIJSONRPCError.timeout {
             throw CodexError.timeout

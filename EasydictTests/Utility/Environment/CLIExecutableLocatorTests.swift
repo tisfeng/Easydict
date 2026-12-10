@@ -11,63 +11,51 @@ import Testing
 
 @Suite("CLIExecutableLocator")
 struct CLIExecutableLocatorTests {
-    @Test("filters login-shell banners, caches result, and revalidates executable availability")
-    func locatorFiltersBannerCachesAndRevalidates() throws {
+    @Test("firstExecutablePath filters login-shell banners and non-matching executables")
+    func firstExecutablePathFiltersBanner() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
+
+        let otherURL = dir.appendingPathComponent("other-cli")
+        try "#!/bin/sh\nexit 0\n".write(to: otherURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: otherURL.path)
 
         let binaryURL = dir.appendingPathComponent("demo-cli")
         try "#!/bin/sh\nexit 0\n".write(to: binaryURL, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binaryURL.path)
 
-        let probeCount = LockedCounter()
-        let locator = CLIExecutableLocator(
-            binaryName: "demo-cli",
-            fallbackPaths: [],
-            runLoginShell: { _ in
-                probeCount.increment()
-                return """
-                Welcome banner
-                /usr/bin/other-cli
-                \(binaryURL.path)
-                """
-            }
-        )
+        let raw = """
+        Welcome banner
+        \(otherURL.path)
+        \(binaryURL.path)
+        """
+        #expect(CLIExecutableLocator.firstExecutablePath(in: raw, binaryName: "demo-cli") == binaryURL.path)
 
-        #expect(locator.detectPath() == binaryURL.path)
-        #expect(locator.detectPath() == binaryURL.path)
-        #expect(probeCount.value() == 1)
-
-        // Removing the executable invalidates the cached path on next lookup.
         try FileManager.default.removeItem(at: binaryURL)
-        #expect(locator.detectPath() == nil)
-        #expect(probeCount.value() == 2)
+        #expect(CLIExecutableLocator.firstExecutablePath(in: raw, binaryName: "demo-cli") == nil)
     }
 
-    @Test("falls back to candidate paths when login shell returns nothing")
+    @Test("detectPath locates real fallback executable and returns nil when absent")
     func locatorFallbackPaths() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let fallbackURL = dir.appendingPathComponent("demo-cli")
+        let uniqueName = "easydict-missing-\(UUID().uuidString)"
+        let fallbackURL = dir.appendingPathComponent(uniqueName)
         try "#!/bin/sh\nexit 0\n".write(to: fallbackURL, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fallbackURL.path)
 
         let locator = CLIExecutableLocator(
-            binaryName: "demo-cli",
-            fallbackPaths: ["/nonexistent/demo-cli", fallbackURL.path],
-            runLoginShell: { _ in nil }
+            binaryName: uniqueName,
+            fallbackPaths: ["/nonexistent/\(uniqueName)", fallbackURL.path]
         )
         #expect(locator.detectPath() == fallbackURL.path)
+        #expect(locator.detectPath() == fallbackURL.path)
 
-        let missingLocator = CLIExecutableLocator(
-            binaryName: "demo-cli",
-            fallbackPaths: ["/nonexistent/demo-cli"],
-            runLoginShell: { _ in nil }
-        )
-        #expect(missingLocator.detectPath() == nil)
+        try FileManager.default.removeItem(at: fallbackURL)
+        #expect(locator.detectPath() == nil)
     }
 
     @Test("CLIShellEnvironment parses sentinel-framed output and merges allowlisted keys")
@@ -87,7 +75,7 @@ struct CLIExecutableLocatorTests {
         PATH=/opt/homebrew/bin:/usr/bin\0DEMO_TOKEN=abc=123\0IGNORED=secret\0
         __END__
         """
-        let extracted = envHelper.extract(from: output)
+        let extracted = envHelper.extract(fromData: Data(output.utf8))
         #expect(extracted?["PATH"] == "/opt/homebrew/bin:/usr/bin")
         #expect(extracted?["DEMO_TOKEN"] == "abc=123")
         #expect(extracted?["IGNORED"] == nil)
@@ -105,23 +93,4 @@ struct CLIExecutableLocatorTests {
         rawData.append(Data("DEMO_TOKEN=safe_val\0\n__END__\n".utf8))
         #expect(envHelper.extract(fromData: rawData)?["DEMO_TOKEN"] == "safe_val")
     }
-}
-
-// MARK: - LockedCounter
-
-private final class LockedCounter: @unchecked Sendable {
-    // MARK: Internal
-
-    func increment() {
-        lock.withLock { count += 1 }
-    }
-
-    func value() -> Int {
-        lock.withLock { count }
-    }
-
-    // MARK: Private
-
-    private let lock = NSLock()
-    private var count = 0
 }

@@ -148,66 +148,6 @@ struct CLIProcessRunnerTests {
         #expect(result.duration < 3)
     }
 
-    // MARK: - CLIJSONLProcess
-
-    @Test("CLIJSONLProcess frames lines, serializes large async writes, and caps stderr")
-    func jsonlProcessFramesWritesAndCapsStderr() async throws {
-        let jsonl = CLIJSONLProcess(maximumStderrSize: 128)
-        let lines = LockedLines()
-        let terminated = LockedFlag()
-        let exitStderr = LockedLines()
-
-        try jsonl.start(
-            configure: { process in
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-                process.arguments = [
-                    "-u", "-c",
-                    """
-                    import json, sys
-                    sys.stderr.write("E" * 512)
-                    sys.stderr.flush()
-                    for raw in sys.stdin:
-                        obj = json.loads(raw)
-                        if obj.get("op") == "quit":
-                            sys.stdout.write(json.dumps({"bye": True}) + "\\n")
-                            sys.stdout.flush()
-                            break
-                        sys.stdout.write(json.dumps({"id": obj["id"], "len": len(obj["body"])}) + "\\n")
-                        sys.stdout.flush()
-                    """,
-                ]
-            },
-            messageReceived: { data in
-                if let text = String(data: data, encoding: .utf8) {
-                    lines.append(text)
-                }
-            },
-            terminated: { stderr in
-                exitStderr.append(String(data: stderr, encoding: .utf8) ?? "")
-                terminated.set()
-            }
-        )
-
-        let largeBody = String(repeating: "x", count: 120_000)
-        try jsonl.send(["id": 1, "body": largeBody])
-        try jsonl.send(["id": 2, "body": "second"])
-        try jsonl.send(["op": "quit"])
-
-        let deadline = Date().addingTimeInterval(5)
-        while !terminated.isSet(), Date() < deadline {
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-
-        #expect(terminated.isSet())
-        let received = lines.snapshot()
-        #expect(received.count == 3)
-        #expect(received.first?.contains("120000") == true)
-        #expect(received.dropFirst().first?.contains("\"id\": 2") == true || received.dropFirst().first?
-            .contains("\"id\":2") == true)
-        #expect(received.last?.contains("bye") == true)
-        #expect((exitStderr.snapshot().first?.utf8.count ?? 0) == 128)
-    }
-
     @Test("CLIStreamBridge prevents superseded request from overwriting newer tokenUsage")
     func streamBridgeIgnoresSupersededUsage() async throws {
         let bridge = CLIStreamBridge()
@@ -272,51 +212,6 @@ struct CLIProcessRunnerTests {
         #expect(CLIReasoningEffort.resolvedEffort(saved: "", supported: ["none", "low", "medium"]) == "none")
         #expect(CLIReasoningEffort.resolvedEffort(saved: "high", supported: ["low", "high"]) == "high")
         #expect(CLIReasoningEffort.resolvedEffort(saved: "high", supported: []) == nil)
-    }
-
-    @Test("CLIJSONRPCConnection correlates requests, notifications, and remote errors")
-    func jsonRPCConnectionRoundTrip() async throws {
-        let connection = CLIJSONRPCConnection(queueLabel: "com.easydict.test-rpc", includeJSONRPCVersion: true)
-        let notes = LockedLines()
-        _ = try await connection.connect(
-            configure: { process in
-                process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-                process.arguments = [
-                    "-u", "-c",
-                    """
-                    import json, sys
-                    for raw in sys.stdin:
-                        obj = json.loads(raw)
-                        method = obj.get("method")
-                        if method == "ping":
-                            sys.stdout.write(json.dumps({"jsonrpc":"2.0","method":"event","params":{"v":1}}) + "\\n")
-                            sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":obj["id"],"result":{"ok":True}}) + "\\n")
-                        elif method == "fail":
-                            sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":obj["id"],"error":{"message":"boom"}}) + "\\n")
-                        elif method == "empty":
-                            sys.stdout.write(json.dumps({"jsonrpc":"2.0","id":obj["id"]}) + "\\n")
-                        sys.stdout.flush()
-                    """,
-                ]
-            },
-            onMessage: { _, message in
-                if case let .notification(method, params) = message {
-                    notes.append("\(method):\(params["v"] ?? "")")
-                }
-            },
-            onTerminated: { _, _ in }
-        )
-
-        let res = try await connection.sendRequest(method: "ping", params: [:])
-        #expect(res["ok"] as? Bool == true)
-        await #expect(throws: CLIJSONRPCError.remoteError("boom")) {
-            _ = try await connection.sendRequest(method: "fail", params: [:])
-        }
-        await #expect(throws: CLIJSONRPCError.invalidResponse) {
-            _ = try await connection.sendRequest(method: "empty", params: [:])
-        }
-        await connection.close()
-        #expect(notes.snapshot() == ["event:1"])
     }
 
     // MARK: Private

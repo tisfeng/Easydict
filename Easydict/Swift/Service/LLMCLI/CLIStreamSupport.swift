@@ -174,19 +174,17 @@ class CLIService: StreamService {
     // MARK: Internal
 
     override var defaultModels: [String] {
-        let defaultID = cliCatalogStore.defaultModelID
-        return defaultID.isEmpty ? [] : [defaultID]
+        [""]
     }
 
     override var synchronizesModelWithSupportedModels: Bool { false }
 
     override var model: String {
         get {
-            let saved = Defaults[modelKey].trimmingCharacters(in: .whitespacesAndNewlines)
-            return saved.isEmpty ? cliCatalogStore.defaultModelID : saved
+            Defaults[modelKey].trimmingCharacters(in: .whitespacesAndNewlines)
         }
         set {
-            Defaults[modelKey] = newValue
+            Defaults[modelKey] = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
@@ -203,11 +201,11 @@ class CLIService: StreamService {
     }
 
     @MainActor override var modelDisplayName: String {
-        cliCatalogStore.title(for: model)
+        model.isEmpty ? String(localized: "service.cli.model.default") : cliCatalogStore.title(for: model)
     }
 
     @MainActor override var selectableModels: [String] {
-        var ids = cliCatalogStore.models.map(\.id)
+        var ids = [""] + cliCatalogStore.models.map(\.id)
         let current = model
         if !current.isEmpty, !ids.contains(current) {
             ids.append(current)
@@ -248,12 +246,7 @@ class CLIService: StreamService {
 
     /// Effective reasoning effort sent to the CLI: user's valid choice or the lowest supported tier.
     var resolvedCLIReasoningEffort: String? {
-        let modelID = model
-        let supported = cliCatalogStore.model(for: modelID)?.supportedReasoningEfforts ?? []
-        return CLIReasoningEffort.resolvedEffort(
-            saved: Defaults[cliEffortDefaultsKey],
-            supported: supported
-        )
+        resolvedCLIReasoningEffort(for: model)
     }
 
     @MainActor
@@ -263,9 +256,26 @@ class CLIService: StreamService {
 
     @MainActor
     override func selectModel(_ identifier: String) {
-        if Defaults[modelKey] != identifier {
-            Defaults[modelKey] = identifier
+        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        if Defaults[modelKey] != trimmed {
+            Defaults[modelKey] = trimmed
         }
+        let savedEffort = Defaults[cliEffortDefaultsKey].trimmingCharacters(in: .whitespacesAndNewlines)
+        if !savedEffort.isEmpty {
+            let supported = cliCatalogStore.model(for: trimmed)?.supportedReasoningEfforts ?? []
+            if !supported.contains(savedEffort) {
+                Defaults[cliEffortDefaultsKey] = ""
+            }
+        }
+    }
+
+    /// Resolves the reasoning effort for a specific effective `modelID` against cached capabilities.
+    func resolvedCLIReasoningEffort(for modelID: String) -> String? {
+        let supported = cliCatalogStore.model(for: modelID)?.supportedReasoningEfforts ?? []
+        return CLIReasoningEffort.resolvedEffort(
+            saved: Defaults[cliEffortDefaultsKey],
+            supported: supported
+        )
     }
 
     /// Detects the installed CLI executable path without throwing.

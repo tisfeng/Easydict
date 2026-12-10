@@ -126,7 +126,7 @@ struct CLIModel: Codable, Hashable, Sendable, Identifiable {
 struct CLIModelCatalogSnapshot: Codable, Sendable {
     // MARK: Lifecycle
 
-    init(models: [CLIModel], fetchedAt: Date? = Date()) {
+    init(models: [CLIModel], defaultModelID: String? = nil, fetchedAt: Date? = Date()) {
         self.models = models.map {
             CLIModel(
                 id: $0.id,
@@ -136,12 +136,15 @@ struct CLIModelCatalogSnapshot: Codable, Sendable {
                 supportsImages: $0.supportsImages
             )
         }
+        let trimmedDefault = defaultModelID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.defaultModelID = trimmedDefault.isEmpty ? nil : trimmedDefault
         self.fetchedAt = fetchedAt
     }
 
     // MARK: Internal
 
     let models: [CLIModel]
+    let defaultModelID: String?
     let fetchedAt: Date?
 }
 
@@ -192,9 +195,23 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
     let providerID: String
     let fallbackModels: [CLIModel]
 
-    var defaultModelID: String {
-        let currentModels = currentModelsSnapshot
-        return currentModels.first(where: \.isDefault)?.id ?? currentModels.first?.id ?? ""
+    var resolvedDefaultModelID: String? {
+        let snapshot = snapshotLock.withLock { snapshotCache }
+        if let explicitDefault = snapshot.defaultModelID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !explicitDefault.isEmpty {
+            return explicitDefault
+        }
+        return snapshot.models.first(where: \.isDefault)?.id
+    }
+
+    var defaultModelTitle: String {
+        guard let identifier = resolvedDefaultModelID, !identifier.isEmpty else {
+            return String(localized: "service.cli.model.default")
+        }
+        return String(
+            format: String(localized: "service.cli.model.default_value %@"),
+            title(for: identifier)
+        )
     }
 
     var currentModelsSnapshot: [CLIModel] {
@@ -205,13 +222,18 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
         let currentModels = currentModelsSnapshot
         let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            return currentModels.first(where: \.isDefault) ?? currentModels.first
+            guard let resolvedDefaultModelID, !resolvedDefaultModelID.isEmpty else { return nil }
+            return currentModels.first { $0.id == resolvedDefaultModelID }
         }
         return currentModels.first { $0.id == trimmed }
     }
 
     func title(for identifier: String) -> String {
-        model(for: identifier)?.displayName ?? identifier
+        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return defaultModelTitle
+        }
+        return model(for: trimmed)?.displayName ?? trimmed
     }
 
     /// Starts the daily background refresh timer (first check fires shortly after launch).
@@ -272,6 +294,7 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
                 guard !rawSnapshot.models.isEmpty else { return }
                 let normalized = CLIModelCatalogSnapshot(
                     models: rawSnapshot.models,
+                    defaultModelID: rawSnapshot.defaultModelID,
                     fetchedAt: rawSnapshot.fetchedAt ?? Date()
                 )
                 try Self.saveCache(normalized, to: cacheURL)
@@ -311,7 +334,11 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
               let snapshot = try? JSONDecoder().decode(CLIModelCatalogSnapshot.self, from: data),
               !snapshot.models.isEmpty
         else { return nil }
-        return CLIModelCatalogSnapshot(models: snapshot.models, fetchedAt: snapshot.fetchedAt)
+        return CLIModelCatalogSnapshot(
+            models: snapshot.models,
+            defaultModelID: snapshot.defaultModelID,
+            fetchedAt: snapshot.fetchedAt
+        )
     }
 
     private static func saveCache(_ snapshot: CLIModelCatalogSnapshot, to url: URL) throws {

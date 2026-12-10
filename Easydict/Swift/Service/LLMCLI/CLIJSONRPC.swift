@@ -22,13 +22,7 @@ enum CLIJSONLProcessError: Error {
 final class CLIJSONLProcess: @unchecked Sendable {
     // MARK: Lifecycle
 
-    init(
-        maximumLineSize: Int = 20 * 1024 * 1024,
-        maximumStderrSize: Int = 1024 * 1024,
-        queueLabel: String = "com.easydict.cli-jsonl-io"
-    ) {
-        self.maximumLineSize = maximumLineSize
-        self.maximumStderrSize = maximumStderrSize
+    init(queueLabel: String = "com.easydict.cli-jsonl-io") {
         self.ioQueue = DispatchQueue(label: queueLabel, qos: .userInitiated)
         self.writeQueue = DispatchQueue(label: "\(queueLabel).write", qos: .userInitiated)
     }
@@ -169,8 +163,8 @@ final class CLIJSONLProcess: @unchecked Sendable {
         var stderrBuffer = Data()
     }
 
-    private let maximumLineSize: Int
-    private let maximumStderrSize: Int
+    private let maximumLineSize = 20 * 1024 * 1024
+    private let maximumStderrSize = 1024 * 1024
     private let stateLock = NSLock()
     private let ioQueue: DispatchQueue
     private let writeQueue: DispatchQueue
@@ -179,6 +173,37 @@ final class CLIJSONLProcess: @unchecked Sendable {
     private var isTerminated = false
     private var messageReceived: (@Sendable (Data) -> ())?
     private var terminationReceived: (@Sendable (Data) -> ())?
+
+    private static func readRemainingBytes(from handle: FileHandle, timeout: TimeInterval = 0.5) -> Data {
+        let fd = handle.fileDescriptor
+        guard fd >= 0 else { return Data() }
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        while true {
+            let remainingMs = Int32(max(0, (deadline - ProcessInfo.processInfo.systemUptime) * 1000))
+            guard remainingMs > 0 else { break }
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&pfd, 1, remainingMs)
+            if ready < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            if ready == 0 {
+                break
+            }
+            let count = buffer.withUnsafeMutableBytes {
+                Darwin.read(fd, $0.baseAddress, $0.count)
+            }
+            if count < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            if count == 0 { break }
+            result.append(contentsOf: buffer.prefix(count))
+        }
+        return result
+    }
 
     private func appendStdout(_ data: Data) {
         guard let context else { return }
@@ -219,8 +244,8 @@ final class CLIJSONLProcess: @unchecked Sendable {
         context.stdoutPipe.fileHandleForReading.readabilityHandler = nil
         context.stderrPipe.fileHandleForReading.readabilityHandler = nil
         ioQueue.sync {}
-        let remainingStdout = context.stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let remainingStderr = context.stderrPipe.fileHandleForReading.readDataToEndOfFile()
+        let remainingStdout = Self.readRemainingBytes(from: context.stdoutPipe.fileHandleForReading)
+        let remainingStderr = Self.readRemainingBytes(from: context.stderrPipe.fileHandleForReading)
         try? context.stdoutPipe.fileHandleForReading.close()
         try? context.stderrPipe.fileHandleForReading.close()
         writeQueue.async {
@@ -245,7 +270,7 @@ final class CLIJSONLProcess: @unchecked Sendable {
 enum CLIJSONRPCError: Error, Equatable {
     case notConnected
     case timeout
-    case remoteError(String)
+    case remoteError(code: Int?, message: String)
     case invalidResponse
 }
 
@@ -326,6 +351,7 @@ actor CLIJSONRPCConnection {
     func connect(
         configure: (Process) throws -> (),
         onSyncTerminate: (@Sendable () -> ())? = nil,
+        mapTerminationError: (@Sendable (Data) -> Error)? = nil,
         onMessage: @escaping @Sendable (UUID, CLIJSONRPCMessage) async -> (),
         onTerminated: @escaping @Sendable (UUID, Data) async -> ()
     ) throws
@@ -342,6 +368,7 @@ actor CLIJSONRPCConnection {
             id: sessionID,
             process: process,
             continuation: continuation,
+            mapTerminationError: mapTerminationError,
             onMessage: onMessage,
             onTerminated: onTerminated
         )
@@ -381,6 +408,7 @@ actor CLIJSONRPCConnection {
         params: [String: Any] = [:],
         tag: UUID? = nil,
         timeout: TimeInterval = 30,
+        closeOnTimeout: Bool = true,
         onRequestID: ((Int) -> ())? = nil
     ) async throws
         -> [String: Any] {
@@ -404,6 +432,7 @@ actor CLIJSONRPCConnection {
             pendingResponses[identifier] = PendingResponse(
                 sessionID: currentSessionID,
                 tag: tag,
+                closeOnTimeout: closeOnTimeout,
                 continuation: continuation,
                 timeoutTask: timeoutTask
             )
@@ -551,6 +580,7 @@ actor CLIJSONRPCConnection {
     private struct PendingResponse {
         let sessionID: UUID
         let tag: UUID?
+        let closeOnTimeout: Bool
         let continuation: CheckedContinuation<[String: Any], Error>
         let timeoutTask: Task<(), Never>?
     }
@@ -562,12 +592,14 @@ actor CLIJSONRPCConnection {
             id: UUID,
             process: CLIJSONLProcess,
             continuation: AsyncStream<Data>.Continuation,
+            mapTerminationError: (@Sendable (Data) -> Error)?,
             onMessage: @escaping @Sendable (UUID, CLIJSONRPCMessage) async -> (),
             onTerminated: @escaping @Sendable (UUID, Data) async -> ()
         ) {
             self.id = id
             self.process = process
             self.continuation = continuation
+            self.mapTerminationError = mapTerminationError
             self.onMessage = onMessage
             self.onTerminated = onTerminated
         }
@@ -577,6 +609,7 @@ actor CLIJSONRPCConnection {
         let id: UUID
         let process: CLIJSONLProcess
         let continuation: AsyncStream<Data>.Continuation
+        let mapTerminationError: (@Sendable (Data) -> Error)?
         let onMessage: @Sendable (UUID, CLIJSONRPCMessage) async -> ()
         let onTerminated: @Sendable (UUID, Data) async -> ()
         var didNotifyTermination = false
@@ -628,9 +661,10 @@ actor CLIJSONRPCConnection {
                     return
                 }
                 if let error = object["error"] as? [String: Any] {
+                    let code = (error["code"] as? NSNumber)?.intValue
                     let message = (error["message"] as? String)?
                         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    pending.continuation.resume(throwing: CLIJSONRPCError.remoteError(message))
+                    pending.continuation.resume(throwing: CLIJSONRPCError.remoteError(code: code, message: message))
                 } else if let result = object["result"] as? [String: Any] {
                     pending.continuation.resume(returning: result)
                 } else if object["result"] is NSNull {
@@ -657,14 +691,17 @@ actor CLIJSONRPCConnection {
         else { return }
         pendingResponses.removeValue(forKey: identifier)
         pending.continuation.resume(throwing: CLIJSONRPCError.timeout)
-        close(sessionID: sessionID, error: CLIJSONRPCError.timeout, terminate: true, notifyTerminated: true)
+        if pending.closeOnTimeout {
+            close(sessionID: sessionID, error: CLIJSONRPCError.timeout, terminate: true, notifyTerminated: true)
+        }
     }
 
     private func handleProcessTermination(sessionID: UUID, stderr: Data) async {
         guard let session, session.id == sessionID else { return }
         session.didNotifyTermination = true
         let onTerminated = session.onTerminated
-        close(sessionID: sessionID, error: CLIJSONRPCError.notConnected, terminate: false, notifyTerminated: false)
+        let closeError = session.mapTerminationError?(stderr) ?? CLIJSONRPCError.notConnected
+        close(sessionID: sessionID, error: closeError, terminate: false, notifyTerminated: false)
         await onTerminated(sessionID, stderr)
     }
 }

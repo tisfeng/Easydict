@@ -228,6 +228,19 @@ final class CLIProcessRunner: @unchecked Sendable {
         let continuation: CheckedContinuation<CLIProcessResult, Error>
         let buffers = OutputBuffers()
         let ioQueue = DispatchQueue(label: "com.easydict.cli-process-runner-io", qos: .userInitiated)
+
+        func shouldStopReading() -> Bool {
+            readLock.withLock { stopReading }
+        }
+
+        func markStopReading() {
+            readLock.withLock { stopReading = true }
+        }
+
+        // MARK: Private
+
+        private let readLock = NSLock()
+        private var stopReading = false
     }
 
     private let stateLock = NSLock()
@@ -279,11 +292,21 @@ final class CLIProcessRunner: @unchecked Sendable {
         context: InvocationContext
     ) {
         DispatchQueue.global(qos: .userInitiated).async {
+            let fd = handle.fileDescriptor
             do {
                 var bytes = [UInt8](repeating: 0, count: 65_536)
-                while true {
+                while !context.shouldStopReading() {
+                    var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                    let ready = poll(&descriptor, 1, 100)
+                    if ready < 0 {
+                        let pollErrno = errno
+                        if pollErrno == EINTR { continue }
+                        throw NSError(domain: NSPOSIXErrorDomain, code: Int(pollErrno))
+                    }
+                    if ready == 0 { continue }
+
                     let count = bytes.withUnsafeMutableBytes {
-                        Darwin.read(handle.fileDescriptor, $0.baseAddress, $0.count)
+                        Darwin.read(fd, $0.baseAddress, $0.count)
                     }
                     if count < 0 {
                         let readErrno = errno
@@ -294,6 +317,7 @@ final class CLIProcessRunner: @unchecked Sendable {
 
                     let data = Data(bytes.prefix(count))
                     context.ioQueue.sync {
+                        guard !context.buffers.didFinalize else { return }
                         if isStandardOutput {
                             let lines = context.buffers.lineBuffer.append(data)
                             if let logger = context.logger, !lines.isEmpty {
@@ -307,6 +331,7 @@ final class CLIProcessRunner: @unchecked Sendable {
                 }
             } catch {
                 context.ioQueue.async {
+                    guard !context.buffers.didFinalize else { return }
                     if context.buffers.readError == nil {
                         context.buffers.readError = error
                     }
@@ -428,6 +453,17 @@ final class CLIProcessRunner: @unchecked Sendable {
             context.ioQueue.async {
                 context.buffers.exitCode = exitCode
                 Self.finishIfReady(context)
+                // Bound the post-exit pipe wait so a grandchild holding stdout/stderr open
+                // cannot stall cancellation or completion indefinitely.
+                if !context.buffers.didFinalize {
+                    context.ioQueue.asyncAfter(deadline: .now() + 2) {
+                        guard !context.buffers.didFinalize else { return }
+                        context.markStopReading()
+                        context.buffers.stdoutFinished = true
+                        context.buffers.stderrFinished = true
+                        Self.finishIfReady(context)
+                    }
+                }
             }
         }
 

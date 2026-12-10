@@ -56,19 +56,21 @@ struct GitHubCopilotServiceTests {
         }
     }
 
-    @Test("ACP parser filters startup info chunks, extracts real deltas, and flags tool calls")
+    @Test(
+        "ACP parser extracts text chunks with or without messageId, flags tool calls, and preserves fallback error descriptions"
+    )
     func acpParserContracts() {
-        let startupUpdate = GitHubCopilotACPParser.parseNotification(
+        let chunkWithoutID = GitHubCopilotACPParser.parseNotification(
             method: "session/update",
             params: [
                 "sessionId": "s1",
                 "update": [
                     "sessionUpdate": "agent_message_chunk",
-                    "content": ["type": "text", "text": "Info: Disabled tools"],
+                    "content": ["type": "text", "text": "Hello"],
                 ],
             ]
         )
-        #expect(startupUpdate == .ignored)
+        #expect(chunkWithoutID == .textDelta(sessionID: "s1", delta: "Hello"))
 
         let realChunk = GitHubCopilotACPParser.parseNotification(
             method: "session/update",
@@ -99,6 +101,9 @@ struct GitHubCopilotServiceTests {
             is GitHubCopilotACPFallbackError)
         #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "max_tokens", didYieldText: true)
             is GitHubCopilotError)
+
+        let fallback = GitHubCopilotACPFallbackError(underlying: GitHubCopilotError.notLoggedIn)
+        #expect(fallback.localizedDescription == GitHubCopilotError.notLoggedIn.localizedDescription)
     }
 
     @Test("single-pass GitHubCopilotStreamState handles deltas, fallback, tool guard, error, and usage")

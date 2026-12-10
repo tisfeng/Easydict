@@ -109,32 +109,12 @@ final class CLIShellEnvironment: @unchecked Sendable {
     init(
         allowedKeys: [String],
         beginSentinel: String,
-        endSentinel: String,
-        runLoginShellData: @escaping @Sendable (String, String) -> Data? = { command, shellPath in
-            CLIEnvironment.runViaLoginShellData(command, shellPath: shellPath)
-        }
+        endSentinel: String
     ) {
         self.allowedKeys = allowedKeys
         self.allowedKeySet = Set(allowedKeys)
         self.beginSentinel = beginSentinel
         self.endSentinel = endSentinel
-        self.runLoginShellData = runLoginShellData
-    }
-
-    convenience init(
-        allowedKeys: [String],
-        beginSentinel: String,
-        endSentinel: String,
-        runLoginShell: @escaping @Sendable (String, String) -> String?
-    ) {
-        self.init(
-            allowedKeys: allowedKeys,
-            beginSentinel: beginSentinel,
-            endSentinel: endSentinel,
-            runLoginShellData: { command, shellPath in
-                runLoginShell(command, shellPath).map { Data($0.utf8) }
-            }
-        )
     }
 
     // MARK: Internal
@@ -148,11 +128,6 @@ final class CLIShellEnvironment: @unchecked Sendable {
         /usr/bin/env -0
         printf '\n%s\n' '\#(endSentinel)'
         """#
-    }
-
-    /// Extracts allowlisted `KEY=value` pairs framed by sentinels, returning `nil` if either sentinel is absent.
-    func extract(from output: String) -> [String: String]? {
-        extract(fromData: Data(output.utf8))
     }
 
     /// Extracts allowlisted `KEY=value` pairs from raw bytes, ignoring invalid UTF-8 in unallowlisted entries.
@@ -200,7 +175,7 @@ final class CLIShellEnvironment: @unchecked Sendable {
             environmentShell: ProcessInfo.processInfo.environment["SHELL"]
         )
         let script = command(shellPath: shellPath)
-        if let output = runLoginShellData(script, shellPath),
+        if let output = CLIEnvironment.runViaLoginShellData(script, shellPath: shellPath),
            let environment = extract(fromData: output) {
             cachedEnvironment = environment
             return environment
@@ -240,7 +215,6 @@ final class CLIShellEnvironment: @unchecked Sendable {
     private let allowedKeySet: Set<String>
     private let beginSentinel: String
     private let endSentinel: String
-    private let runLoginShellData: @Sendable (String, String) -> Data?
     private let cacheLock = NSLock()
     private var cachedEnvironment: [String: String]?
 }
@@ -255,19 +229,25 @@ final class CLIShellEnvironment: @unchecked Sendable {
 final class CLIExecutableLocator: @unchecked Sendable {
     // MARK: Lifecycle
 
-    init(
-        binaryName: String,
-        fallbackPaths: [String],
-        runLoginShell: @escaping @Sendable (String) -> String? = { CLIEnvironment.runViaLoginShell($0) },
-        isExecutable: @escaping @Sendable (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
-    ) {
+    init(binaryName: String, fallbackPaths: [String]) {
         self.binaryName = binaryName
         self.fallbackPaths = fallbackPaths
-        self.runLoginShell = runLoginShell
-        self.isExecutable = isExecutable
     }
 
     // MARK: Internal
+
+    /// Extracts the first executable path matching `binaryName` from raw `which` output,
+    /// ignoring any login-shell startup banners emitted before the resolved path.
+    static func firstExecutablePath(in rawOutput: String, binaryName: String) -> String? {
+        rawOutput
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first {
+                !$0.isEmpty
+                    && URL(fileURLWithPath: $0).lastPathComponent == binaryName
+                    && FileManager.default.isExecutableFile(atPath: $0)
+            }
+    }
 
     /// Returns the detected executable path, or `nil` if the binary cannot be found.
     func detectPath() -> String? {
@@ -275,29 +255,19 @@ final class CLIExecutableLocator: @unchecked Sendable {
         defer { cacheLock.unlock() }
 
         if let cached = cachedPath {
-            if isExecutable(cached) {
+            if FileManager.default.isExecutableFile(atPath: cached) {
                 return cached
             }
             cachedPath = nil
         }
 
         var resolvedPath: String?
-
-        // Login shell scripts can emit banners before `which` output, so inspect each line
-        // and accept only the first executable matching the expected basename.
-        if let raw = runLoginShell("which \(binaryName)") {
-            resolvedPath = raw
-                .components(separatedBy: "\n")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .first {
-                    !$0.isEmpty
-                        && URL(fileURLWithPath: $0).lastPathComponent == binaryName
-                        && isExecutable($0)
-                }
+        if let raw = CLIEnvironment.runViaLoginShell("which \(binaryName)") {
+            resolvedPath = Self.firstExecutablePath(in: raw, binaryName: binaryName)
         }
 
         if resolvedPath == nil {
-            for candidate in fallbackPaths where isExecutable(candidate) {
+            for candidate in fallbackPaths where FileManager.default.isExecutableFile(atPath: candidate) {
                 resolvedPath = candidate
                 break
             }
@@ -314,8 +284,6 @@ final class CLIExecutableLocator: @unchecked Sendable {
 
     private let binaryName: String
     private let fallbackPaths: [String]
-    private let runLoginShell: @Sendable (String) -> String?
-    private let isExecutable: @Sendable (String) -> Bool
     private let cacheLock = NSLock()
     private var cachedPath: String?
 }

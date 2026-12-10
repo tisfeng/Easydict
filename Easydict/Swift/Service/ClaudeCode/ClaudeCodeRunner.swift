@@ -65,18 +65,27 @@ final class ClaudeCodeRunner: @unchecked Sendable {
 
     /// Loads allowlisted `env` variables from `~/.claude/settings.json` for auth/proxy passthrough.
     static func loadClaudeSettingsEnvironment(settingsURL: URL? = nil) -> [String: String] {
-        let resolvedSettingsURL = settingsURL
-            ?? URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent(".claude")
-            .appendingPathComponent("settings.json")
+        loadClaudeSettings(settingsURL: settingsURL)?.env ?? [:]
+    }
 
-        guard let settingsData = try? Data(contentsOf: resolvedSettingsURL),
-              let settings = try? JSONDecoder().decode(ClaudeUserSettings.self, from: settingsData),
-              let environment = settings.env
-        else {
-            return [:]
+    /// Loads the top-level `model` preference from `~/.claude/settings.json`, if configured.
+    static func loadClaudeSettingsModel(settingsURL: URL? = nil) -> String? {
+        let trimmed = loadClaudeSettings(settingsURL: settingsURL)?.model?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Resolves the CLI's effective default model using `ANTHROPIC_MODEL > ~/.claude/settings.json`.
+    static func resolvedDefaultModel(
+        environment: [String: String],
+        settingsURL: URL? = nil
+    )
+        -> String? {
+        if let envModel = environment["ANTHROPIC_MODEL"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !envModel.isEmpty {
+            return envModel
         }
-        return environment
+        return loadClaudeSettingsModel(settingsURL: settingsURL)
     }
 
     /// Builds the child environment, always overriding external `CLAUDE_CODE_EFFORT_LEVEL`.
@@ -99,27 +108,46 @@ final class ClaudeCodeRunner: @unchecked Sendable {
         return processEnvironment
     }
 
-    /// Parses `models` from a Claude CLI `control_response` (`initialize`) payload.
+    /// Parses models and the resolved CLI default model ID from a Claude `initialize` payload.
     ///
     /// Supports the Anthropic Agent SDK wire envelope (`response.response.models`) as well as
     /// flat test payloads (`response.models` / `models`).
-    static func parseInitializeModels(from root: [String: Any]) -> [CLIModel] {
+    static func parseInitializeCatalog(
+        from root: [String: Any],
+        configuredDefaultModel: String? = nil
+    )
+        -> (models: [CLIModel], defaultModelID: String?) {
         let outer = (root["response"] as? [String: Any]) ?? root
         if outer["subtype"] as? String == "error" {
-            return []
+            return ([], nil)
         }
         let inner = (outer["response"] as? [String: Any]) ?? outer
-        guard let entries = inner["models"] as? [[String: Any]] else { return [] }
+        guard let entries = inner["models"] as? [[String: Any]] else { return ([], nil) }
 
         var seen = Set<String>()
-        var parsed: [CLIModel] = []
+        var defaultResolvedModel: String?
+        var parsedEntries: [(model: CLIModel, resolvedID: String?)] = []
+
         for entry in entries {
             let rawID = (entry["value"] as? String ?? entry["id"] as? String)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !rawID.isEmpty, seen.insert(rawID).inserted else { continue }
+            guard !rawID.isEmpty else { continue }
 
-            let supportsEffort = entry["supportsEffort"] as? Bool ?? true
+            let resolvedID = (entry["resolvedModel"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if rawID == "default" {
+                if let resolvedID, !resolvedID.isEmpty {
+                    defaultResolvedModel = resolvedID
+                }
+                continue
+            }
+
+            guard seen.insert(rawID).inserted else { continue }
+
             let rawEfforts = entry["supportedEffortLevels"] as? [String] ?? []
+            // Models such as Haiku 4.5 omit `supportsEffort` and `supportedEffortLevels`;
+            // treat reasoning effort as supported only when explicitly advertised.
+            let supportsEffort = (entry["supportsEffort"] as? Bool == true) || !rawEfforts.isEmpty
             let efforts: [String] = if supportsEffort {
                 rawEfforts.isEmpty
                     ? CLIReasoningEffort.fallbackEfforts
@@ -128,26 +156,39 @@ final class ClaudeCodeRunner: @unchecked Sendable {
                 []
             }
 
-            parsed.append(CLIModel(
+            let item = CLIModel(
                 id: rawID,
                 displayName: entry["displayName"] as? String,
                 supportedReasoningEfforts: efforts,
-                isDefault: rawID == defaultModel,
+                isDefault: false,
                 supportsImages: true
-            ))
+            )
+            parsedEntries.append((item, resolvedID))
         }
 
-        if !parsed.isEmpty, !parsed.contains(where: \.isDefault) {
-            let first = parsed[0]
-            parsed[0] = CLIModel(
-                id: first.id,
-                displayName: first.displayName,
-                supportedReasoningEfforts: first.supportedReasoningEfforts,
-                isDefault: true,
-                supportsImages: first.supportsImages
+        let trimmedConfigured = configuredDefaultModel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedDefaultID: String? = if !trimmedConfigured.isEmpty {
+            parsedEntries.first { $0.model.id == trimmedConfigured || $0.resolvedID == trimmedConfigured }?.model.id
+                ?? trimmedConfigured
+        } else if let defaultResolvedModel, !defaultResolvedModel.isEmpty {
+            parsedEntries.first { $0.model.id == defaultResolvedModel || $0.resolvedID == defaultResolvedModel }?.model
+                .id
+                ?? defaultResolvedModel
+        } else {
+            parsedEntries.first(where: { $0.model.id == defaultModel })?.model.id
+                ?? parsedEntries.first?.model.id
+        }
+
+        let models = parsedEntries.map { entry in
+            CLIModel(
+                id: entry.model.id,
+                displayName: entry.model.displayName,
+                supportedReasoningEfforts: entry.model.supportedReasoningEfforts,
+                isDefault: entry.model.id == resolvedDefaultID,
+                supportsImages: entry.model.supportsImages
             )
         }
-        return parsed
+        return (models, resolvedDefaultID)
     }
 
     /// Queries available models from `claude` via `stream-json` `initialize` handshake.
@@ -163,11 +204,16 @@ final class ClaudeCodeRunner: @unchecked Sendable {
            !errorMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw ClaudeCodeError.cliError(message: errorMessage)
         }
-        let models = parseInitializeModels(from: response)
-        guard !models.isEmpty else {
+        let configuredDefault = resolvedDefaultModel(environment: environment)
+        let catalog = parseInitializeCatalog(from: response, configuredDefaultModel: configuredDefault)
+        guard !catalog.models.isEmpty else {
             throw ClaudeCodeError.cliError(message: String(localized: "service.claude_code.cli_error.unknown"))
         }
-        return CLIModelCatalogSnapshot(models: models, fetchedAt: Date())
+        return CLIModelCatalogSnapshot(
+            models: catalog.models,
+            defaultModelID: catalog.defaultModelID,
+            fetchedAt: Date()
+        )
     }
 
     /// Runs `claude -p --print` with isolated flags and forwards text delta chunks as they arrive.
@@ -195,15 +241,27 @@ final class ClaudeCodeRunner: @unchecked Sendable {
         logger = nil
         #endif
 
+        let environment = Self.buildProcessEnvironment(effort: effort)
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveModel: String
+        if !trimmedModel.isEmpty {
+            effectiveModel = trimmedModel
+        } else if let envModel = environment["ANTHROPIC_MODEL"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !envModel.isEmpty {
+            // Omit `--model` so Claude Code honors `ANTHROPIC_MODEL` over `settings.json`.
+            effectiveModel = ""
+        } else {
+            effectiveModel = Self.loadClaudeSettingsModel() ?? ""
+        }
         let invocation = CLIInvocation(
             executableURL: URL(fileURLWithPath: binaryPath),
             arguments: Self.buildArguments(
                 prompt: prompt,
                 systemPrompt: systemPrompt,
-                model: model,
+                model: effectiveModel,
                 effort: effort
             ),
-            environment: Self.buildProcessEnvironment(effort: effort),
+            environment: environment,
             workingDirectoryURL: FileManager.default.temporaryDirectory
         )
 
@@ -238,6 +296,7 @@ final class ClaudeCodeRunner: @unchecked Sendable {
 
     private struct ClaudeUserSettings: Decodable {
         let env: [String: String]?
+        let model: String?
     }
 
     private final class LineState: @unchecked Sendable {
@@ -276,6 +335,20 @@ final class ClaudeCodeRunner: @unchecked Sendable {
     )
 
     private let processRunner = CLIProcessRunner()
+
+    private static func loadClaudeSettings(settingsURL: URL? = nil) -> ClaudeUserSettings? {
+        let resolvedSettingsURL = settingsURL
+            ?? URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent(".claude")
+            .appendingPathComponent("settings.json")
+
+        guard let settingsData = try? Data(contentsOf: resolvedSettingsURL),
+              let settings = try? JSONDecoder().decode(ClaudeUserSettings.self, from: settingsData)
+        else {
+            return nil
+        }
+        return settings
+    }
 
     private static func probeInitialize(
         binaryPath: String,

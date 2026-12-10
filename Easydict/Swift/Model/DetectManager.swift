@@ -35,6 +35,9 @@ public final class DetectManager: NSObject {
     }
 
     deinit {
+        if let ocrConfigObserver {
+            NotificationCenter.default.removeObserver(ocrConfigObserver)
+        }
         ocrTask?.cancel()
         combinedOCRRequest?.cancel()
     }
@@ -71,6 +74,10 @@ public final class DetectManager: NSObject {
     }
 
     public func cancelOCR() {
+        if let ocrConfigObserver {
+            NotificationCenter.default.removeObserver(ocrConfigObserver)
+            self.ocrConfigObserver = nil
+        }
         combinedOCRRequest?.cancel()
         combinedOCRRequest = nil
         latestOCRRequestID = nil
@@ -266,6 +273,10 @@ public final class DetectManager: NSObject {
             }
 
             guard latestOCRRequestID == requestID else { return }
+            if let ocrConfigObserver {
+                NotificationCenter.default.removeObserver(ocrConfigObserver)
+                self.ocrConfigObserver = nil
+            }
             ocrTask = nil
             latestOCRRequestID = nil
 
@@ -303,6 +314,21 @@ public final class DetectManager: NSObject {
 
             completion(queryModel, error)
         }
+        if ocrTask != nil, let streamService = service as? StreamService {
+            ocrConfigObserver = NotificationCenter.default.addObserver(
+                forName: .serviceHasUpdated,
+                object: nil,
+                queue: .main
+            ) { [weak self, weak streamService] _ in
+                guard let self,
+                      let streamService,
+                      latestOCRRequestID == requestID,
+                      streamService.ocrTranslationConfiguration != requestConfig
+                else { return }
+                cancelOCR()
+                completion(requestModel, CocoaError(.userCancelled))
+            }
+        }
     }
 
     // MARK: Private
@@ -316,6 +342,7 @@ public final class DetectManager: NSObject {
 
     private var latestOCRRequestID: UUID?
     private var ocrTask: Task<(), Never>?
+    private var ocrConfigObserver: NSObjectProtocol?
 
     private var allowsDetachedDetection = false
 

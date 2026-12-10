@@ -124,7 +124,6 @@ final class CodexService: CLIService {
                         prompt: combinedPrompt,
                         model: selectedModel,
                         effort: selectedEffort,
-                        isCancelled: { false },
                         deltaReceived: yield
                     )
                 )
@@ -232,7 +231,6 @@ final class CodexService: CLIService {
                     effort: selectedEffort,
                     imageURL: imageURL,
                     outputSchema: outputSchema,
-                    isCancelled: { false },
                     deltaReceived: onDelta
                 )
             )

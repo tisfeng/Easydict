@@ -24,17 +24,23 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
             try Task.checkCancellation()
             try GitHubCopilotRunner.prepareAuthentication(in: sandbox.homeDirectory, environment: environment)
 
+            let configuredDefault = GitHubCopilotRunner.configuredDefaultModel(environment: environment)
             let client = GitHubCopilotCatalogClient()
-            let models = try await client.models(
+            let rawModels = try await client.models(
                 binary: binary,
                 workingDirectory: sandbox.workingDirectory,
                 logDirectory: sandbox.logDirectory,
                 environment: GitHubCopilotRunner.buildProcessEnvironment(
                     homeDirectoryPath: sandbox.homeDirectory.path,
                     inheritedEnvironment: environment
-                )
+                ),
+                defaultModelID: configuredDefault
             )
-            return CLIModelCatalogSnapshot(models: models, fetchedAt: Date())
+            return CLIModelCatalogSnapshot(
+                models: rawModels,
+                defaultModelID: configuredDefault,
+                fetchedAt: Date()
+            )
         }
         return try await withTaskCancellationHandler {
             try await task.value
@@ -47,7 +53,8 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
         binary: String,
         workingDirectory: URL,
         logDirectory: URL,
-        environment: [String: String]
+        environment: [String: String],
+        defaultModelID: String? = nil
     ) async throws
         -> [CLIModel] {
         try await withTaskCancellationHandler {
@@ -58,7 +65,8 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
                             binary: binary,
                             workingDirectory: workingDirectory,
                             logDirectory: logDirectory,
-                            environment: environment
+                            environment: environment,
+                            defaultModelID: defaultModelID
                         )
                         continuation.resume(returning: result)
                     } catch {
@@ -116,12 +124,10 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
     private var cancelled = false
     private let maximumMessageSize = 4 * 1024 * 1024
 
-    private static func convertModels(_ rawModels: [RawModel]) -> [CLIModel] {
+    private static func convertModels(_ rawModels: [RawModel], defaultModelID: String?) -> [CLIModel] {
         var seen = Set<String>()
         let available = rawModels.filter { !$0.id.isEmpty && $0.isAvailable && seen.insert($0.id).inserted }
-        let preferredDefault = available.first(where: { $0.id == "gpt-6-luna" })?.id
-            ?? available.first(where: { $0.id != "auto" })?.id
-            ?? available.first?.id
+        let trimmedDefault = defaultModelID?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         return available.map { raw in
             let efforts: [String] = if raw.id != "auto", raw.capabilities?.supports?.reasoningEffort == true {
@@ -133,7 +139,7 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
                 id: raw.id,
                 displayName: raw.name,
                 supportedReasoningEfforts: efforts,
-                isDefault: raw.id == preferredDefault,
+                isDefault: trimmedDefault != nil && raw.id == trimmedDefault,
                 supportsImages: raw.capabilities?.supports?.vision ?? false
             )
         }
@@ -143,7 +149,8 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
         binary: String,
         workingDirectory: URL,
         logDirectory: URL,
-        environment: [String: String]
+        environment: [String: String],
+        defaultModelID: String?
     ) throws
         -> [CLIModel] {
         let process = Process()
@@ -222,7 +229,7 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
                         connected = true
                         try send(id: 2, method: "models.list", to: input.fileHandleForWriting)
                     } else if reply.id == 2, connected, let rawModels = reply.result?.models {
-                        return Self.convertModels(rawModels)
+                        return Self.convertModels(rawModels, defaultModelID: defaultModelID)
                     }
                 }
             }

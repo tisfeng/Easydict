@@ -54,49 +54,18 @@ struct CodexCLIInstallationTests {
         #expect(env["PATH"] == "/opt/homebrew/bin" && env["SHELL"] == nil)
     }
 
-    @Test("loginShellEnvironmentCommand and resolveLoginShellPath handle shell variants")
-    func loginShellCommandsAndPathResolution() throws {
-        let zsh = CodexCLIInstallation.loginShellEnvironmentCommand(shellPath: "/bin/zsh")
-        #expect(zsh.contains(#". "$HOME/.zshrc""#) && zsh.contains("/usr/bin/env -0"))
-        #expect(try #require(zsh.range(of: ".zshrc")?.lowerBound) <
-            #require(zsh.range(of: "__EZ_CODEX_ENV_BEGIN__")?.lowerBound))
-
-        let bash = CodexCLIInstallation.loginShellEnvironmentCommand(shellPath: "/bin/bash")
-        #expect(bash.contains(#". "$HOME/.bashrc""#) && !bash.contains(".zshrc"))
-        #expect(try #require(bash.range(of: ".bashrc")?.lowerBound) <
-            #require(bash.range(of: "__EZ_CODEX_ENV_BEGIN__")?.lowerBound))
-
-        let fish = CodexCLIInstallation.loginShellEnvironmentCommand(shellPath: "/usr/local/bin/fish")
-        #expect(!fish.contains(".zshrc") && !fish.contains(".bashrc") && fish.contains("__EZ_CODEX_ENV_BEGIN__"))
-
-        #expect(CLIEnvironment.resolveLoginShellPath(environmentShell: "/bin/sh") == "/bin/sh")
-        #expect(CLIEnvironment.resolveLoginShellPath(environmentShell: "/tmp/not-a-shell") == "/bin/zsh")
+    @Test("CodexMCPIsolation parses TOML headers and disables servers via CLI flags")
+    func mcpIsolationArguments() throws {
+        let toml = """
+        [mcp_servers.alpha]
+        command = "alpha"
+        [mcp_servers."beta.srv".env]
+        KEY = "1"
+        """
+        let isolation = CodexMCPIsolation()
+        let names = isolation.configuredServerNames(in: toml)
+        #expect(names == ["alpha", "beta.srv"])
+        let args = try isolation.disablingArguments(for: names)
+        #expect(args == ["-c", #"mcp_servers={"alpha"={enabled=false},"beta.srv"={enabled=false}}"#])
     }
-
-    @Test("extractLoginShellEnvironment handles banners, sentinels, allowlist, and spaces")
-    func extractLoginShellEnvironmentCases() {
-        let framed = framedLoginShellEnvironment(
-            [
-                "PATH=/Applications/Some Tool.app/Contents/MacOS:/usr/bin",
-                "OPENAI_API_KEY=sk-test=value",
-                "CODEX_HOME=/Users/test/Codex Home",
-                "SHELL=/bin/zsh",
-            ],
-            banner: "Welcome to zsh"
-        )
-        let parsed = CodexCLIInstallation.extractLoginShellEnvironment(from: framed)
-        #expect(parsed?["PATH"] == "/Applications/Some Tool.app/Contents/MacOS:/usr/bin")
-        #expect(parsed?["OPENAI_API_KEY"] == "sk-test=value")
-        #expect(parsed?["CODEX_HOME"] == "/Users/test/Codex Home" && parsed?["SHELL"] == nil)
-
-        #expect(CodexCLIInstallation.extractLoginShellEnvironment(from: "PATH=/usr/bin:/bin") == nil)
-        #expect(CodexCLIInstallation
-            .extractLoginShellEnvironment(from: framedLoginShellEnvironment(["SHELL=/bin/zsh"]))?.isEmpty == true)
-    }
-}
-
-private func framedLoginShellEnvironment(_ entries: [String], banner: String = "") -> String {
-    [banner, "__EZ_CODEX_ENV_BEGIN__", entries.joined(separator: "\0") + "\0", "__EZ_CODEX_ENV_END__"]
-        .filter { !$0.isEmpty }
-        .joined(separator: "\n")
 }

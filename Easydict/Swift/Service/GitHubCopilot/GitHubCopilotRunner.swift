@@ -214,6 +214,24 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         return try JSONEncoder().encode(state)
     }
 
+    /// Reads only the user's saved Copilot CLI `model` preference from `$COPILOT_HOME/settings.json`.
+    static func configuredDefaultModel(environment: [String: String]) -> String? {
+        let userHome = environment["HOME"] ?? NSHomeDirectory()
+        let configuredHome = environment["COPILOT_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? (userHome as NSString).appendingPathComponent(".copilot")
+        let source = URL(fileURLWithPath: (configuredHome as NSString).expandingTildeInPath)
+            .appendingPathComponent("settings.json")
+        guard FileManager.default.fileExists(atPath: source.path),
+              let data = try? Data(contentsOf: source)
+        else { return nil }
+
+        let decoder = JSONDecoder()
+        decoder.allowsJSON5 = true
+        let trimmed = (try? decoder.decode(ModelPreference.self, from: data))?.model?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     static func prepareAuthentication(in directory: URL, environment: [String: String]) throws {
         guard let data = try encodedAuthenticationData(environment: environment) else { return }
         let destination = directory.appendingPathComponent("config.json")
@@ -244,9 +262,14 @@ final class GitHubCopilotRunner: @unchecked Sendable {
         )
         try checkNotCancelled()
 
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveModel = trimmedModel.isEmpty
+            ? (Self.configuredDefaultModel(environment: environment) ?? "")
+            : trimmedModel
+
         let params = GitHubCopilotRequestParameters(
             prompt: prompt,
-            model: model,
+            model: effectiveModel,
             effort: effort,
             binaryPath: binaryPath,
             environment: environment,
@@ -295,6 +318,10 @@ final class GitHubCopilotRunner: @unchecked Sendable {
     private struct AccountState: Codable {
         let lastLoggedInUser: Account?
         let loggedInUsers: [Account]?
+    }
+
+    private struct ModelPreference: Decodable {
+        let model: String?
     }
 
     private final class LineState: @unchecked Sendable {

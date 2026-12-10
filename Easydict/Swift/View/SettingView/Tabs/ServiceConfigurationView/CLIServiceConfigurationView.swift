@@ -124,6 +124,7 @@ private struct CLIModelConfigurationRows: View {
         LabeledContent("service.cli.model.title") {
             HStack(spacing: 8) {
                 Picker("service.cli.model.title", selection: modelSelection) {
+                    Text(verbatim: catalogStore.defaultModelTitle).tag("")
                     ForEach(displayedModels) { item in
                         Text(verbatim: item.displayName).tag(item.id)
                     }
@@ -174,8 +175,7 @@ private struct CLIModelConfigurationRows: View {
     @Default private var effort: String
 
     private var activeModelID: String {
-        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? catalogStore.defaultModelID : trimmed
+        model.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var displayedModels: [CLIModel] {
@@ -196,12 +196,6 @@ private struct CLIModelConfigurationRows: View {
             get: { activeModelID },
             set: { newValue in
                 service.selectModel(newValue)
-                if !effort.isEmpty {
-                    let newSupported = catalogStore.model(for: newValue)?.supportedReasoningEfforts ?? []
-                    if !newSupported.contains(effort) {
-                        effort = ""
-                    }
-                }
             }
         )
     }

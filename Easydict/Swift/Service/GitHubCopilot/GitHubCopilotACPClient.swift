@@ -9,8 +9,12 @@ import Foundation
 
 /// Signals an ACP transport/protocol failure before any text was yielded,
 /// allowing callers to fall back cleanly to one-shot `copilot -p`.
-struct GitHubCopilotACPFallbackError: Error {
+struct GitHubCopilotACPFallbackError: Error, LocalizedError {
     let underlying: Error
+
+    var errorDescription: String? {
+        underlying.localizedDescription
+    }
 }
 
 // MARK: - GitHubCopilotRequestParameters
@@ -46,8 +50,7 @@ enum GitHubCopilotACPParser {
 
         switch kind {
         case "agent_message_chunk":
-            guard let messageID = update["messageId"] as? String, !messageID.isEmpty,
-                  let content = update["content"] as? [String: Any],
+            guard let content = update["content"] as? [String: Any],
                   content["type"] as? String == "text" || content["type"] == nil,
                   let text = content["text"] as? String, !text.isEmpty
             else {
@@ -120,21 +123,24 @@ actor GitHubCopilotACPClient {
 
         defer {
             activeState?.cancelFallbackTask?.cancel()
-            if let daemon = activeDaemon, let sessionID = createdSessionID {
-                daemon.activeSessions.removeValue(forKey: sessionID)
-                if daemon.supportsSessionClose {
-                    Task { [connection] in
-                        try? await connection.sendUnawaitedRequest(
-                            sessionID: daemon.sessionID,
-                            method: "session/close",
-                            params: ["sessionId": sessionID]
-                        )
+            if let daemon = activeDaemon {
+                daemon.inFlightReservations = max(0, daemon.inFlightReservations - 1)
+                if let sessionID = createdSessionID {
+                    daemon.activeSessions.removeValue(forKey: sessionID)
+                    if daemon.supportsSessionClose {
+                        Task { [connection] in
+                            try? await connection.sendUnawaitedRequest(
+                                sessionID: daemon.sessionID,
+                                method: "session/close",
+                                params: ["sessionId": sessionID]
+                            )
+                        }
+                    } else {
+                        daemon.retired = true
                     }
-                } else {
-                    daemon.retired = true
-                    if daemon.activeSessions.isEmpty {
-                        closeDaemon(daemon, error: CancellationError())
-                    }
+                }
+                if daemon.retired, daemon.activeSessions.isEmpty, daemon.inFlightReservations == 0 {
+                    closeDaemon(daemon, error: CancellationError())
                 }
             }
             finishLogger(stderr: "ACP request aborted", exitCode: 1)
@@ -150,7 +156,7 @@ actor GitHubCopilotACPClient {
             activeDaemon = daemon
             try Task.checkCancellation()
 
-            let sessionID = try await createSession(on: daemon)
+            let (sessionID, configOptionIDs) = try await createSession(on: daemon)
             createdSessionID = sessionID
 
             let state = ActiveSession(onDelta: onDelta, logger: logger)
@@ -158,7 +164,13 @@ actor GitHubCopilotACPClient {
             activeState = state
             try Task.checkCancellation()
 
-            try await configureSession(sessionID, on: daemon, model: params.model, effort: params.effort)
+            try await configureSession(
+                sessionID,
+                configOptionIDs: configOptionIDs,
+                on: daemon,
+                model: params.model,
+                effort: params.effort
+            )
             try Task.checkCancellation()
 
             let promptResult = try await executePrompt(params.prompt, sessionID: sessionID, on: daemon, state: state)
@@ -233,6 +245,7 @@ actor GitHubCopilotACPClient {
         let logger: CLIRunLogger?
         var promptRequestID: Int?
         var cancelFallbackTask: Task<(), Never>?
+        var isPromptActive = false
         var didYieldText = false
         var unexpectedToolUse = false
     }
@@ -254,6 +267,7 @@ actor GitHubCopilotACPClient {
         var initialized = false
         var supportsSessionClose = true
         var retired = false
+        var inFlightReservations = 0
         var activeSessions: [String: ActiveSession] = [:]
     }
 
@@ -280,33 +294,40 @@ extension GitHubCopilotACPClient {
         environment: [String: String]
     ) async throws
         -> DaemonState {
-        if let startup = startupTask {
-            if startup.fingerprint == fingerprint {
-                let ready = try await startup.task.value
-                try Task.checkCancellation()
-                return ready
-            }
-            _ = try? await startup.task.value
-            try Task.checkCancellation()
-        }
-
-        if let existing = daemon {
-            if existing.fingerprint != fingerprint {
-                guard existing.activeSessions.isEmpty else {
+        while true {
+            if let startup = startupTask {
+                guard startup.fingerprint == fingerprint else {
                     throw GitHubCopilotACPFallbackError(
-                        underlying: GitHubCopilotError.cliError(message: "Active ACP daemon uses different config")
+                        underlying: GitHubCopilotError.cliError(message: "ACP daemon is starting with different config")
                     )
                 }
-                closeDaemon(existing, error: CancellationError())
-            } else if existing.retired {
-                throw GitHubCopilotACPFallbackError(
-                    underlying: GitHubCopilotError.cliError(message: "ACP daemon is retiring")
-                )
-            } else if existing.initialized {
-                return existing
-            } else {
-                closeDaemon(existing, error: CancellationError())
+                let ready = try await startup.task.value
+                try Task.checkCancellation()
+                guard !ready.retired, daemon === ready else { continue }
+                ready.inFlightReservations += 1
+                return ready
             }
+
+            if let existing = daemon {
+                if existing.fingerprint != fingerprint {
+                    guard existing.activeSessions.isEmpty, existing.inFlightReservations == 0 else {
+                        throw GitHubCopilotACPFallbackError(
+                            underlying: GitHubCopilotError.cliError(message: "Active ACP daemon uses different config")
+                        )
+                    }
+                    closeDaemon(existing, error: CancellationError())
+                } else if existing.retired {
+                    throw GitHubCopilotACPFallbackError(
+                        underlying: GitHubCopilotError.cliError(message: "ACP daemon is retiring")
+                    )
+                } else if existing.initialized {
+                    existing.inFlightReservations += 1
+                    return existing
+                } else {
+                    closeDaemon(existing, error: CancellationError())
+                }
+            }
+            break
         }
 
         let startupID = UUID()
@@ -362,6 +383,10 @@ extension GitHubCopilotACPClient {
         startupTask = (startupID, fingerprint, task)
         let ready = try await task.value
         try Task.checkCancellation()
+        guard !ready.retired, daemon === ready else {
+            return try await ensureDaemon(fingerprint: fingerprint, authData: authData, environment: environment)
+        }
+        ready.inFlightReservations += 1
         return ready
     }
 
@@ -404,6 +429,16 @@ extension GitHubCopilotACPClient {
                 },
                 onSyncTerminate: {
                     GitHubCopilotRunner.removeSandbox(sandbox)
+                },
+                mapTerminationError: { stderr in
+                    let stderrText = String(data: stderr, encoding: .utf8) ?? ""
+                    let error = parseGitHubCopilotError(fromStdout: "", stderr: stderrText)
+                    switch error {
+                    case .modelUnavailable, .notLoggedIn, .quotaExceeded:
+                        return error
+                    default:
+                        return GitHubCopilotACPFallbackError(underlying: error)
+                    }
                 },
                 onMessage: { [weak self] sessionID, message in
                     await self?.handleRPCMessage(message, sessionID: sessionID)
@@ -452,7 +487,8 @@ extension GitHubCopilotACPClient {
         }
     }
 
-    private func createSession(on target: DaemonState) async throws -> String {
+    private func createSession(on target: DaemonState) async throws
+        -> (sessionID: String, configOptionIDs: Set<String>?) {
         do {
             let result = try await sendMappedRequest(
                 sessionID: target.sessionID,
@@ -468,7 +504,10 @@ extension GitHubCopilotACPClient {
                     underlying: GitHubCopilotError.cliError(message: "ACP session/new missing sessionId")
                 )
             }
-            return sessionID
+            let configOptionIDs: Set<String>? = (result["configOptions"] as? [[String: Any]]).map { options in
+                Set(options.compactMap { $0["id"] as? String })
+            }
+            return (sessionID, configOptionIDs)
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as GitHubCopilotACPFallbackError {
@@ -484,27 +523,60 @@ extension GitHubCopilotACPClient {
 
     private func configureSession(
         _ acpSessionID: String,
+        configOptionIDs: Set<String>?,
         on target: DaemonState,
         model: String,
         effort: String?
     ) async throws {
+        var currentOptionIDs = configOptionIDs
+
+        @discardableResult
+        func applyOption(configID: String, value: String) async throws -> [String: Any] {
+            if let currentOptionIDs, !currentOptionIDs.contains(configID) {
+                throw GitHubCopilotACPFallbackError(
+                    underlying: GitHubCopilotError.cliError(message: "ACP session does not advertise \(configID)")
+                )
+            }
+            do {
+                return try await sendMappedRequest(
+                    sessionID: target.sessionID,
+                    method: "session/set_config_option",
+                    params: ["sessionId": acpSessionID, "configId": configID, "value": value],
+                    timeout: Self.requestTimeout,
+                    mapRemoteError: { _, message in
+                        let classified = classifyGitHubCopilotError(message: message)
+                        switch classified {
+                        case .modelUnavailable, .notLoggedIn, .quotaExceeded:
+                            return classified
+                        default:
+                            return GitHubCopilotACPFallbackError(underlying: classified)
+                        }
+                    }
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as GitHubCopilotACPFallbackError {
+                throw error
+            } catch let error as GitHubCopilotError {
+                switch error {
+                case .modelUnavailable, .notLoggedIn, .quotaExceeded:
+                    throw error
+                default:
+                    throw GitHubCopilotACPFallbackError(underlying: error)
+                }
+            } catch {
+                throw GitHubCopilotACPFallbackError(underlying: error)
+            }
+        }
+
         if !model.isEmpty {
-            _ = try await sendMappedRequest(
-                sessionID: target.sessionID,
-                method: "session/set_config_option",
-                params: ["sessionId": acpSessionID, "configId": "model", "value": model],
-                timeout: Self.requestTimeout,
-                mapRemoteError: { classifyGitHubCopilotError(message: $0) }
-            )
+            let response = try await applyOption(configID: "model", value: model)
+            if let updatedOptions = response["configOptions"] as? [[String: Any]] {
+                currentOptionIDs = Set(updatedOptions.compactMap { $0["id"] as? String })
+            }
         }
         if let effort, !effort.isEmpty {
-            _ = try await sendMappedRequest(
-                sessionID: target.sessionID,
-                method: "session/set_config_option",
-                params: ["sessionId": acpSessionID, "configId": "reasoning_effort", "value": effort],
-                timeout: Self.requestTimeout,
-                mapRemoteError: { classifyGitHubCopilotError(message: $0) }
-            )
+            try await applyOption(configID: "reasoning_effort", value: effort)
         }
     }
 
@@ -515,6 +587,9 @@ extension GitHubCopilotACPClient {
         state: ActiveSession
     ) async throws
         -> [String: Any] {
+        state.isPromptActive = true
+        defer { state.isPromptActive = false }
+
         let promptResult: [String: Any]
         do {
             promptResult = try await withTaskCancellationHandler {
@@ -526,16 +601,26 @@ extension GitHubCopilotACPClient {
                         "prompt": [["type": "text", "text": prompt]],
                     ],
                     timeout: Self.promptTimeout,
+                    closeOnTimeout: false,
                     onRequestID: { state.promptRequestID = $0 },
-                    mapRemoteError: { classifyGitHubCopilotError(message: $0) }
+                    mapRemoteError: { _, message in classifyGitHubCopilotError(message: message) }
                 )
             } onCancel: { [weak self] in
                 Task { await self?.cancelACPSession(acpSessionID, daemonSessionID: target.sessionID) }
             }
-        } catch let error as GitHubCopilotError {
-            throw error
         } catch {
-            if state.unexpectedToolUse { throw GitHubCopilotError.unexpectedToolUse }
+            if state.unexpectedToolUse {
+                throw GitHubCopilotError.unexpectedToolUse
+            }
+            if error is URLError {
+                await cancelACPSession(acpSessionID, daemonSessionID: target.sessionID)
+            }
+            if let copilotError = error as? GitHubCopilotError {
+                throw copilotError
+            }
+            if let fallback = error as? GitHubCopilotACPFallbackError {
+                throw state.didYieldText ? fallback.underlying : fallback
+            }
             if !state.didYieldText, !(error is CancellationError) {
                 throw GitHubCopilotACPFallbackError(underlying: error)
             }
@@ -559,8 +644,11 @@ extension GitHubCopilotACPClient {
         method: String,
         params: [String: Any],
         timeout: TimeInterval,
+        closeOnTimeout: Bool = true,
         onRequestID: ((Int) -> ())? = nil,
-        mapRemoteError: @Sendable (String) -> Error = { GitHubCopilotError.cliError(message: $0) }
+        mapRemoteError: @Sendable (Int?, String) -> Error = { _, message in
+            GitHubCopilotError.cliError(message: message)
+        }
     ) async throws
         -> [String: Any] {
         do {
@@ -569,10 +657,11 @@ extension GitHubCopilotACPClient {
                 method: method,
                 params: params,
                 timeout: timeout,
+                closeOnTimeout: closeOnTimeout,
                 onRequestID: onRequestID
             )
-        } catch let CLIJSONRPCError.remoteError(message) {
-            throw mapRemoteError(message.isEmpty ? "ACP request failed" : message)
+        } catch let CLIJSONRPCError.remoteError(code, message) {
+            throw mapRemoteError(code, message.isEmpty ? "ACP request failed" : message)
         } catch CLIJSONRPCError.timeout {
             throw URLError(.timedOut)
         } catch CLIJSONRPCError.notConnected {
@@ -619,7 +708,9 @@ extension GitHubCopilotACPClient {
         case let .notification(method, params):
             switch GitHubCopilotACPParser.parseNotification(method: method, params: params) {
             case let .textDelta(acpSessionID, delta):
-                guard let active = daemon.activeSessions[acpSessionID] else { return }
+                guard let active = daemon.activeSessions[acpSessionID],
+                      active.isPromptActive
+                else { return }
                 active.didYieldText = true
                 active.logger?.appendStdout(delta)
                 active.onDelta(delta)
@@ -662,7 +753,7 @@ extension GitHubCopilotACPClient {
     }
 
     private func scheduleIdleShutdown() {
-        guard let daemon, daemon.activeSessions.isEmpty else { return }
+        guard let daemon, daemon.activeSessions.isEmpty, daemon.inFlightReservations == 0 else { return }
         idleTask?.cancel()
         idleTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.idleTimeout))
@@ -672,7 +763,7 @@ extension GitHubCopilotACPClient {
     }
 
     private func stopIfIdle() {
-        guard let daemon, daemon.activeSessions.isEmpty else { return }
+        guard let daemon, daemon.activeSessions.isEmpty, daemon.inFlightReservations == 0 else { return }
         closeDaemon(daemon, error: CancellationError())
     }
 }

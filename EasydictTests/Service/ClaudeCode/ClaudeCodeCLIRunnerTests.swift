@@ -110,8 +110,13 @@ struct ClaudeCodeCLIRunnerTests {
 
         let valid = try write(
             "settings.json",
-            #"{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","ANTHROPIC_AUTH_TOKEN":"tok"}}"#
+            #"{"model":"opus","env":{"CLAUDE_CODE_EFFORT_LEVEL":"max","ANTHROPIC_AUTH_TOKEN":"tok"}}"#
         )
+        #expect(ClaudeCodeRunner.loadClaudeSettingsModel(settingsURL: valid) == "opus")
+        #expect(ClaudeCodeRunner.loadClaudeSettingsModel(settingsURL: missing) == nil)
+        #expect(ClaudeCodeRunner.resolvedDefaultModel(environment: ["ANTHROPIC_MODEL": "sonnet"], settingsURL: valid) ==
+            "sonnet")
+        #expect(ClaudeCodeRunner.resolvedDefaultModel(environment: [:], settingsURL: valid) == "opus")
         let explicit = ClaudeCodeRunner.buildProcessEnvironment(
             settingsURL: valid,
             inheritedEnvironment: ["PATH": "/usr/local/bin", "CLAUDE_CODE_EFFORT_LEVEL": "high"],
@@ -127,8 +132,8 @@ struct ClaudeCodeCLIRunnerTests {
         #expect(stripped["ANTHROPIC_AUTH_TOKEN"] == "tok")
     }
 
-    @Test("parseInitializeModels parses nested control_response models and omits efforts when unsupported")
-    func parseInitializeModelsContracts() {
+    @Test("parseInitializeCatalog resolves default entry and omits efforts when supportsEffort is absent")
+    func parseInitializeCatalogContracts() {
         let payload: [String: Any] = [
             "type": "control_response",
             "response": [
@@ -137,25 +142,46 @@ struct ClaudeCodeCLIRunnerTests {
                 "response": [
                     "models": [
                         [
-                            "value": "sonnet",
-                            "displayName": "Sonnet 4.6",
+                            "value": "default",
+                            "resolvedModel": "claude-opus-5-5",
+                            "displayName": "Default (recommended)",
                             "supportsEffort": true,
                             "supportedEffortLevels": ["low", "medium", "high"],
                         ],
                         [
-                            "value": "claude-haiku-3",
-                            "displayName": "Haiku 3",
-                            "supportsEffort": false,
+                            "value": "opus",
+                            "resolvedModel": "claude-opus-5-5",
+                            "displayName": "Opus 5.5",
+                            "supportsEffort": true,
+                            "supportedEffortLevels": ["low", "medium", "high"],
+                        ],
+                        [
+                            "value": "sonnet",
+                            "resolvedModel": "claude-sonnet-5-5",
+                            "displayName": "Sonnet 5.5",
+                            "supportsEffort": true,
+                            "supportedEffortLevels": ["low", "medium", "high"],
+                        ],
+                        [
+                            "value": "claude-haiku-4-5",
+                            "displayName": "Haiku 4.5",
+                            "supportsThinkingOff": true,
                         ],
                     ],
                 ],
             ],
         ]
-        let parsed = ClaudeCodeRunner.parseInitializeModels(from: payload)
-        #expect(parsed.count == 2)
-        #expect(parsed[0].id == "sonnet" && parsed[0].isDefault)
-        #expect(parsed[0].supportedReasoningEfforts == ["low", "medium", "high"])
-        #expect(parsed[1].id == "claude-haiku-3" && !parsed[1].supportsReasoning)
+        let catalog = ClaudeCodeRunner.parseInitializeCatalog(from: payload)
+        #expect(catalog.models.count == 3)
+        #expect(catalog.defaultModelID == "opus")
+        #expect(catalog.models[0].id == "opus" && catalog.models[0].isDefault)
+        #expect(catalog.models[0].supportedReasoningEfforts == ["low", "medium", "high"])
+        #expect(!catalog.models[1].isDefault)
+        #expect(catalog.models[2].id == "claude-haiku-4-5" && !catalog.models[2].supportsReasoning)
+
+        let overridden = ClaudeCodeRunner.parseInitializeCatalog(from: payload, configuredDefaultModel: "sonnet")
+        #expect(overridden.defaultModelID == "sonnet")
+        #expect(overridden.models.first(where: { $0.id == "sonnet" })?.isDefault == true)
     }
 
     // MARK: Private

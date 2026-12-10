@@ -41,14 +41,6 @@ enum CodexCLIInstallation {
         shellEnvironment.load()
     }
 
-    static func extractLoginShellEnvironment(from output: String) -> [String: String]? {
-        shellEnvironment.extract(from: output)
-    }
-
-    static func loginShellEnvironmentCommand(shellPath: String) -> String {
-        shellEnvironment.command(shellPath: shellPath)
-    }
-
     static func detectCodexBinary() throws -> String {
         guard let path = locator.detectPath() else {
             throw CodexError.notInstalled

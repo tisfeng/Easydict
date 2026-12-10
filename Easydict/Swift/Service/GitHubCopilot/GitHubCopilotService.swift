@@ -49,6 +49,12 @@ enum GitHubCopilotError: Error, LocalizedError, Equatable {
 /// Translation service backed by the locally installed `copilot` CLI (persistent ACP with `-p` fallback).
 @objc(EZGitHubCopilotService)
 final class GitHubCopilotService: CLIService {
+    // MARK: Lifecycle
+
+    deinit {
+        cancelStream()
+    }
+
     // MARK: Public
 
     public private(set) var tokenUsage: GitHubCopilotUsage?
@@ -63,8 +69,11 @@ final class GitHubCopilotService: CLIService {
 
     public override func cancelStream() {
         streamBridge.invalidate()
-        runner?.cancel()
-        runner = nil
+        let activeRunner = runnerLock.withLock { () -> GitHubCopilotRunner? in
+            defer { runner = nil }
+            return runner
+        }
+        activeRunner?.cancel()
     }
 
     public override func contentStreamTranslate(
@@ -85,12 +94,15 @@ final class GitHubCopilotService: CLIService {
         let combinedPrompt = CLIStreamPrompt.combinedRolePrefixed(from: chatMessageDicts(chatQueryParam))
         let currentRunner = GitHubCopilotRunner()
         let selectedModel = model
-        let selectedEffort = resolvedCLIReasoningEffort
+        let effectiveModelForEffort = selectedModel.isEmpty
+            ? (GitHubCopilotRunner.configuredDefaultModel(environment: GitHubCopilotRunner.resolveEnvironment()) ?? "")
+            : selectedModel
+        let selectedEffort = resolvedCLIReasoningEffort(for: effectiveModelForEffort)
 
         return streamBridge.makeStream(
             cancelPrevious: {
                 cancelStream()
-                runner = currentRunner
+                runnerLock.withLock { runner = currentRunner }
             },
             prepareNewRequest: {
                 tokenUsage = nil
@@ -141,8 +153,7 @@ final class GitHubCopilotService: CLIService {
             CLIModel(
                 id: "gpt-6-luna",
                 displayName: "GPT-6 Luna",
-                supportedReasoningEfforts: ["none"] + CLIReasoningEffort.fallbackEfforts,
-                isDefault: true
+                supportedReasoningEfforts: ["none"] + CLIReasoningEffort.fallbackEfforts
             ),
             CLIModel(
                 id: "claude-haiku-4.5",
@@ -179,5 +190,6 @@ final class GitHubCopilotService: CLIService {
     // MARK: Private
 
     private let streamBridge = CLIStreamBridge()
+    private let runnerLock = NSLock()
     private var runner: GitHubCopilotRunner?
 }
