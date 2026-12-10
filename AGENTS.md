@@ -32,6 +32,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 - 重要任务 history 记录：[`histories/README.md`](docs/histories/README.md)
 - 外部 Skills 与同步边界：[`skills.md`](docs/agents/skills.md)
 - 产品与技术设计：[`design-docs/README.md`](docs/design-docs/README.md)
+- 通用 UI 设计与交互规范（含设置界面与功能显隐）：[`ui-design.md`](docs/design-docs/ui-design.md)（改动用户界面或用户可见选项时默认采用）
 - 批量维护 GitHub Issue/PR：[`maintainer-inbox`](.agents/skills/maintainer-inbox/SKILL.md)
 - 提交 GitHub Issue：[`submit-issue`](.agents/skills/submit-issue/SKILL.md)
 - Git 分支命名：[`branch-naming.md`](.agents/skills/git-commit/references/branch-naming.md)
