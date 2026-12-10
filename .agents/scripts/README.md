@@ -27,7 +27,9 @@
 .agents/scripts/agent-preflight.py --skip-skill-tests   # 跳过项目专属 Skill 测试
 ```
 
-依次检查：空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 相对链接/锚点、受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict` / `submit-issue`）以及 `swiftlint lint --strict`（仅变更 `.swift` 且未改 `.swiftlint.yml` 时定向检查变更文件，否则全仓检查）。
+预检涵盖空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 相对链接与锚点，以及受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict` / `submit-issue`）。
+
+`swiftlint lint --strict` 在有符合检查范围的 Swift 文件发生变更且 `.swiftlint.yml` 未变更时定向检查这些文件，否则全仓检查。定向检查范围包括 `Easydict/`、`EasydictTests/` 下的 Swift 文件，以及 `BuildTools/Package.swift` 和 `BuildTools/Empty.swift`。
 
 ## Debug 实例管理（`agent-debug-app.py`）
 

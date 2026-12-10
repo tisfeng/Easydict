@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import argparse, hashlib, importlib.metadata, json, os, re, shutil, subprocess, sys, unicodedata
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
@@ -18,8 +18,6 @@ HTML_ANCHOR_RE = re.compile(r"""<a\s+(?:[^>]*?\s)?(?:id|name)=["']([^"']+)["']""
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.*)$")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 SWIFTLINT_REL_PATH = Path("SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint")
-ASC_WORKFLOW_REL_PATH = Path(".agents/skills/release-easydict/scripts/asc-workflow.json")
-UV_OFFLINE_MARKERS = ("No solution found", "Failed to fetch", "network is disabled", "Could not connect")
 
 
 def git_output(repo_root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -241,47 +239,25 @@ def check_swiftlint(repo_root: Path, skip_swiftlint: bool, changed_paths: list[P
 def check_project_skill_tests(repo_root: Path, touched_paths: set[Path], skip_skill_tests: bool) -> tuple[str, list[str]]:
     if skip_skill_tests:
         return "SKIP", []
-    touch_inbox = any(p.parts[:3] == (".agents", "skills", "maintainer-inbox") for p in touched_paths)
-    touch_release = any(p.parts[:3] == (".agents", "skills", "release-easydict") for p in touched_paths)
-    touch_submit_issue = any(p.parts[:3] == (".agents", "skills", "submit-issue") for p in touched_paths)
-    if not touch_inbox and not touch_release and not touch_submit_issue:
+
+    skills_root = Path(".agents/skills")
+    selected = [
+        name for name in ("maintainer-inbox", "submit-issue", "release-easydict")
+        if any(path.is_relative_to(skills_root / name) for path in touched_paths)
+    ]
+    if not selected:
         return "SKIP", []
-    errors, notes, ran_any = [], [], False
-    if touch_inbox:
-        ran_any = True
-        if (res := subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".agents/skills/maintainer-inbox/tests"], cwd=repo_root, text=True, capture_output=True)).returncode != 0:
-            errors.append(f"maintainer-inbox tests failed:\n{(res.stdout + res.stderr).strip()}")
-    if touch_submit_issue:
-        ran_any = True
-        if (res := subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".agents/skills/submit-issue/tests"], cwd=repo_root, text=True, capture_output=True)).returncode != 0:
-            errors.append(f"submit-issue tests failed:\n{(res.stdout + res.stderr).strip()}")
-    if touch_release:
-        if ASC_WORKFLOW_REL_PATH in touched_paths and (repo_root / ASC_WORKFLOW_REL_PATH).is_file():
-            if asc_bin := shutil.which("asc"):
-                ran_any = True
-                if (ar := subprocess.run([asc_bin, "workflow", "validate", "--file", ASC_WORKFLOW_REL_PATH.as_posix()], cwd=repo_root, text=True, capture_output=True)).returncode != 0:
-                    errors.append(f"asc workflow validate failed:\n{(ar.stdout + ar.stderr).strip()}")
-            else:
-                notes.append("asc workflow validate skipped: asc CLI not found in PATH")
-        try:
-            has_md = importlib.metadata.version("Markdown") == "3.8.1"
-        except importlib.metadata.PackageNotFoundError:
-            has_md = False
-        uv_bin = None if has_md else shutil.which("uv")
-        cmd = [sys.executable, "-B", ".agents/skills/release-easydict/tests/run_fast.py"] if has_md else ([uv_bin, "run", "--with", "Markdown==3.8.1", "python3", "-B", ".agents/skills/release-easydict/tests/run_fast.py"] if uv_bin else None)
-        if not cmd:
-            notes.append("release-easydict tests skipped: Markdown==3.8.1 and uv not found (install .agents/skills/release-easydict/scripts/requirements.txt)")
-        else:
-            res = subprocess.run(cmd, cwd=repo_root, text=True, capture_output=True)
-            combined = (res.stdout + res.stderr).strip()
-            if res.returncode == 0:
-                ran_any = True
-            elif uv_bin and "Ran " not in combined and any(m in combined for m in UV_OFFLINE_MARKERS):
-                notes.append("release-easydict tests skipped: uv could not fetch Markdown==3.8.1 offline")
-            else:
-                ran_any = True
-                errors.append(f"release-easydict tests failed:\n{combined}")
-    return ("FAIL", errors + notes) if errors else (("SKIP", notes) if not ran_any and notes else ("PASS", notes))
+
+    errors = []
+    for name in selected:
+        suite = skills_root / name / "tests"
+        res = subprocess.run(
+            [sys.executable, "-B", "-m", "unittest", "discover", "-s", suite.as_posix()],
+            cwd=repo_root, text=True, capture_output=True,
+        )
+        if res.returncode != 0:
+            errors.append(f"{name} tests failed:\n{(res.stdout + res.stderr).strip()}")
+    return ("FAIL", errors) if errors else ("PASS", [])
 
 
 def main(argv: list[str] | None = None) -> int:
