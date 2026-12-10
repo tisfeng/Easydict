@@ -26,7 +26,6 @@ final class CLIDebugFileLogger: @unchecked Sendable {
     // MARK: Internal
 
     func writeCompletion(
-        stdoutSummary: String = "",
         stderr: String,
         exitCode: Int,
         duration: TimeInterval,
@@ -41,7 +40,7 @@ final class CLIDebugFileLogger: @unchecked Sendable {
         Command: \(command)
         Prompt: \(prompt)
         ---
-        \(stdoutSummary)[STDERR] \(stderr.isEmpty ? "(none)" : stderr)\(usageLine)
+        [STDERR] \(stderr.isEmpty ? "(none)" : stderr)\(usageLine)
         [EXIT] code=\(exitCode)  duration=\(String(format: "%.1f", duration))s
 
         """
@@ -272,14 +271,6 @@ class CLIService: StreamService {
     }
 
     var cliNotInstalledKey: String { fatalError(mustOverride) }
-
-    @MainActor var selectedCLIModel: CLIModel? {
-        cliCatalogStore.model(for: model)
-    }
-
-    @MainActor var supportedCLIReasoningEfforts: [String] {
-        selectedCLIModel?.supportedReasoningEfforts ?? []
-    }
 
     @MainActor
     override func modelSelectionTitle(for identifier: String) -> String {

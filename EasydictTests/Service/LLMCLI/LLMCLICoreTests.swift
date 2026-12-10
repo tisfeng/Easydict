@@ -46,9 +46,8 @@ struct LLMCLICoreTests {
 
     @Test("CLIModelCatalogStore resolves alias IDs after refresh")
     func catalogStoreResolvesAliases() async {
-        let cacheURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("easydict-cli-catalog-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: cacheURL) }
+        // Point cacheURL at a non-writable path so background saveCache fails harmlessly with no disk cleanup race.
+        let cacheURL = URL(fileURLWithPath: "/dev/null/easydict-cli-catalog-\(UUID().uuidString).json")
 
         let store = CLIModelCatalogStore(
             providerID: "test-cli",

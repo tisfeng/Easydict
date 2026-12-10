@@ -64,7 +64,8 @@ enum ClaudeCodeRunner {
            !envModel.isEmpty {
             defaultModel = envModel
         } else if let fileModel = settings?.model?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !fileModel.isEmpty {
+                  !fileModel.isEmpty,
+                  fileModel != "default" {
             defaultModel = fileModel
         } else {
             defaultModel = nil
@@ -110,7 +111,7 @@ enum ClaudeCodeRunner {
         }
 
         let trimmedConfigured = configuredDefaultModel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let resolvedDefaultID: String? = if !trimmedConfigured.isEmpty {
+        let resolvedDefaultID: String? = if !trimmedConfigured.isEmpty, trimmedConfigured != "default" {
             parsedEntries.first { $0.id == trimmedConfigured || $0.aliases.contains(trimmedConfigured) }?.id
                 ?? trimmedConfigured
         } else if let defaultResolvedModel, !defaultResolvedModel.isEmpty {

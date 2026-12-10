@@ -454,6 +454,7 @@ actor GitHubCopilotACPClient {
     private var daemon: DaemonState?
     private var startupTask: (id: UUID, fingerprint: LaunchFingerprint, task: Task<DaemonState, Error>)?
     private var idleTask: Task<(), Never>?
+    private var closeWaiters: [UUID: [UUID: CheckedContinuation<(), Error>]] = [:]
 
     private nonisolated static func copilotHomeURL(environment: [String: String]) -> URL {
         let userHome = environment["HOME"] ?? NSHomeDirectory()
@@ -525,7 +526,9 @@ extension GitHubCopilotACPClient {
                     }
                     closeDaemon(existing, error: CancellationError())
                 } else if existing.retired {
-                    throw GitHubCopilotError.cliError(message: "ACP daemon is retiring")
+                    try await waitForDaemonClose(sessionID: existing.sessionID)
+                    try Task.checkCancellation()
+                    continue
                 } else if existing.initialized {
                     existing.inFlightReservations += 1
                     return existing
@@ -646,7 +649,8 @@ extension GitHubCopilotACPClient {
                 "cwd": target.sandbox.workingDirectory.path,
                 "mcpServers": [] as [Any],
             ],
-            timeout: Self.requestTimeout
+            timeout: Self.requestTimeout,
+            closeOnTimeout: false
         )
         guard let sessionID = result["sessionId"] as? String, !sessionID.isEmpty else {
             throw GitHubCopilotError.cliError(message: "ACP session/new missing sessionId")
@@ -675,7 +679,8 @@ extension GitHubCopilotACPClient {
                 sessionID: target.sessionID,
                 method: "session/set_config_option",
                 params: ["sessionId": acpSessionID, "configId": configID, "value": value],
-                timeout: Self.requestTimeout
+                timeout: Self.requestTimeout,
+                closeOnTimeout: false
             )
             if let updated = response["configOptions"] {
                 options = Self.optionValues(from: updated)
@@ -831,10 +836,36 @@ extension GitHubCopilotACPClient {
             active.cancelFallbackTask?.cancel()
         }
         target.activeSessions.removeAll()
+        if let waiters = closeWaiters.removeValue(forKey: target.sessionID) {
+            for continuation in waiters.values { continuation.resume() }
+        }
         Task { [connection, sandbox = target.sandbox] in
             await connection.close(sessionID: target.sessionID, error: error, terminate: terminate)
             Self.removeSandbox(sandbox)
         }
+    }
+
+    private func waitForDaemonClose(sessionID: UUID) async throws {
+        guard daemon?.sessionID == sessionID else { return }
+        try Task.checkCancellation()
+        let waiterID = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard daemon?.sessionID == sessionID else { return continuation.resume() }
+                if Task.isCancelled { return continuation.resume(throwing: CancellationError()) }
+                closeWaiters[sessionID, default: [:]][waiterID] = continuation
+            }
+        } onCancel: {
+            Task { await self.cancelCloseWaiter(waiterID, sessionID: sessionID) }
+        }
+    }
+
+    private func cancelCloseWaiter(_ waiterID: UUID, sessionID: UUID) {
+        guard var waiters = closeWaiters[sessionID],
+              let continuation = waiters.removeValue(forKey: waiterID)
+        else { return }
+        closeWaiters[sessionID] = waiters.isEmpty ? nil : waiters
+        continuation.resume(throwing: CancellationError())
     }
 
     private func scheduleIdleShutdown() {

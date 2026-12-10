@@ -147,14 +147,14 @@ Focused setup guides:
 In Settings → Services, add Codex and confirm the status row shows the detected `codex` CLI path.
 Easydict uses the Codex CLI you installed and authenticated, with model and reasoning effort choices
 cached from the CLI and controlled by Easydict in Settings (defaulting to the lowest supported tier
-for the selected model).
+for the selected model). Users previously signed in via the retired built-in ChatGPT option should install and authenticate the local `codex` CLI instead.
 
 ### GitHub Copilot translate
 
 The GitHub Copilot service uses the official `copilot` CLI installed on your machine, so install and
 authorize it first:
 
-1. Install it via Homebrew (`brew install --cask copilot-cli`) or another official method.
+1. Install an ACP-capable (`--acp`) Copilot CLI via Homebrew (`brew install --cask copilot-cli`) or another official method.
 2. By default, run `copilot login` in a terminal to authorize GitHub, or export a supported GitHub token environment variable.
 3. In Settings → Services, add GitHub Copilot and confirm the status row shows the detected CLI path.
 

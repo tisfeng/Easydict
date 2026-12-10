@@ -13471,6 +13471,30 @@
             "value" : "Installed GitHub Copilot CLI does not support ACP (--acp). Update Copilot CLI and retry."
           }
         },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Copilot CLI instalado no admite ACP (--acp). Actualiza Copilot CLI e inténtalo de nuevo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インストール済みの GitHub Copilot CLI は ACP（--acp）に対応していません。Copilot CLI を更新して再試行してください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nainštalované GitHub Copilot CLI nepodporuje ACP (--acp). Aktualizujte Copilot CLI a skúste to znova."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انسٹال شدہ GitHub Copilot CLI ACP (--acp) کی معاونت نہیں کرتا۔ Copilot CLI اپ ڈیٹ کر کے دوبارہ کوشش کریں۔"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",

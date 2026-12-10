@@ -131,7 +131,7 @@ Easydict 支持 Apple、百度、Bing、Google 和有道 TTS，默认使用有�
 
 在“设置 → 服务”中添加 Codex 后，确认顶部状态行显示已检测到本机 `codex` CLI 路径。
 Easydict 直接复用你本机已安装并登录的 Codex CLI，并通过 CLI 获取与缓存模型列表和推理等级，
-由 Easydict 统一控制选项（默认使用当前模型的最低支持档位）。
+由 Easydict 统一控制选项（默认使用当前模型的最低支持档位）。原通过应用内 ChatGPT 托管登录使用 Codex 的用户需改用本机安装并登录的 `codex` CLI。
 
 手动点击服务设置右下角的“验证”时，会使用当前服务选择的模型和推理等级验证翻译。修改模型或
 推理等级后建议重新验证。
@@ -140,7 +140,7 @@ Easydict 直接复用你本机已安装并登录的 Codex CLI，并通过 CLI �
 
 GitHub Copilot 服务使用你本机安装的官方 `copilot` CLI，因此需要先完成安装和授权：
 
-1. 通过 Homebrew 安装（`brew install --cask copilot-cli`），或使用官方其他安装方式；
+1. 通过 Homebrew 安装（`brew install --cask copilot-cli`），或使用官方其他安装方式（需使用支持 `--acp` 的版本）；
 2. 默认在终端执行 `copilot login` 完成 GitHub 授权，或改用导出受支持的 GitHub token 环境变量；
 3. 在“设置 → 服务”添加 GitHub Copilot，确认状态行显示已检测到 CLI 路径。
 

@@ -29,8 +29,7 @@ struct StreamConfigurationView: View {
         showDictionaryToggle: Bool = true,
         showUsageStatusPicker: Bool = true,
         showThinkTagContent: Bool = true,
-        showStreamingToggle: Bool = false,
-        validationAction: (() -> ())? = nil
+        showStreamingToggle: Bool = false
     ) {
         self.service = service
 
@@ -46,7 +45,6 @@ struct StreamConfigurationView: View {
         self.showUsageStatusPicker = showUsageStatusPicker
         self.showThinkTagSection = showThinkTagContent
         self.showStreamingToggle = showStreamingToggle
-        self.validationAction = validationAction
 
         // Disable user to edit built-in supported models.
         self.isEditable = service.serviceType() != .builtInAI
@@ -72,7 +70,6 @@ struct StreamConfigurationView: View {
     let showUsageStatusPicker: Bool
     let showThinkTagSection: Bool
     let showStreamingToggle: Bool
-    let validationAction: (() -> ())?
 
     var isEditable = true
 
@@ -85,8 +82,7 @@ struct StreamConfigurationView: View {
     var body: some View {
         ServiceConfigurationSecretSectionView(
             service: service,
-            observeKeys: service.observeKeys,
-            validationAction: validationAction
+            observeKeys: service.observeKeys
         ) {
             if showCustomNameSection {
                 InputCell(

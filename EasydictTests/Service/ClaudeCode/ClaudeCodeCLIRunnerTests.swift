@@ -85,5 +85,11 @@ struct ClaudeCodeCLIRunnerTests {
             "high",
         ])
         #expect(catalog.models.first(where: { $0.id == "haiku" })?.supportedReasoningEfforts.isEmpty == true)
+
+        let implicitDefault = ClaudeCodeRunner.parseInitializeCatalog(
+            from: payload,
+            configuredDefaultModel: "default"
+        )
+        #expect(implicitDefault.defaultModelID == "sonnet")
     }
 }

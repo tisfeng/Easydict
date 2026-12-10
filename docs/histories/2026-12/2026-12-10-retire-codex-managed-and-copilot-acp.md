@@ -39,6 +39,9 @@
 - **Plan B 二轮极简与独立 Codex 审查加固**：
   - 全链路移除 `CLIModel.displayName` 并直接展示模型原始 ID，将三项 CLI 服务 `fallbackModels` 精简为各自 1 条（不附带 `displayName`），移除 `CLIDebugTools.swift` 与 8 个 `debug_log.*` 本地化键；GitHub Copilot 彻底切至 ACP-only（当 `session/new` 初始 `currentValue` 已匹配时跳过冗余 `session/set_config_option`，移除 `GitHubCopilotRunner.swift`）。
   - 基于 Codex 只读独立审查修复全部 8 项问题：Claude 单次翻译改用 `/dev/null` stdin（消除约 3 秒退出等待）、`runCaptureData` 以共享截止时间 `poll` 防止后台子进程挂死、`CLIJSONLProcess` 解除回调循环引用、`CLIStreamBridge` 原子分配请求代际、`CLIModelCatalogStore.ensureCacheLoaded()` 确保首轮请求前完成磁盘缓存加载、补充 `service.github_copilot.acp_unsupported` 本地化键，并强化 [LLMCLICoreTests.swift](../../../EasydictTests/Service/LLMCLI/LLMCLICoreTests.swift) 异步并发与环境合并测试。
+- **PR #1449 全量审计与规范收尾**：
+  - 修订 [coding-guidelines.md](../../../docs/agents/coding-guidelines.md#本地化) 本地化规则，明确仅应用自身 UI 与固定提示强制本地化，外部接口/CLI/协议返回的原始信息与底层技术报错可原样展示。
+  - 修复全 PR 审计确认的问题：还原 `Easydict.xcodeproj/project.pbxproj` Debug `DEVELOPMENT_TEAM` 夹带修改；在 [GitHubCopilotACPClient.swift](../../../Easydict/Swift/Service/GitHubCopilot/GitHubCopilotACPClient.swift) 为 `session/new` 与 `session/set_config_option` 设置 `closeOnTimeout: false`，并在 `retired` 等待期加入 `closeWaiters` 排空等待（`PRRT_kwDOIcFqE87CbwoO`）；在 [CLIJSONRPC.swift](../../../Easydict/Swift/Service/LLMCLI/CLIJSONRPC.swift) 恢复 `.sortedKeys` 序列化保证 OCR 原文顺序并在安装回调前锁定启动状态；[ClaudeCodeRunner.swift](../../../Easydict/Swift/Service/ClaudeCode/ClaudeCodeRunner.swift) 对 `"model": "default"` 走已解析默认模型；[CLIModelCatalog.swift](../../../Easydict/Swift/Service/LLMCLI/CLIModelCatalog.swift) 忽略缺少 `fetchedAt` 的旧缓存；补全 `service.github_copilot.acp_unsupported` 7 种语言；移除失去调用方的 `supportsReasoning`、`selectedCLIModel`、`supportedCLIReasoningEfforts`、`stdoutSummary` 与 `validationAction`，并同步 [app-path-management.md](../../../docs/design-docs/app-path-management.md) 与用户指南。
 
 ### 验证
 

@@ -195,47 +195,48 @@ final class CLIJSONLProcess: @unchecked Sendable {
     ) throws {
         let context = Context(useNullStdin: useNullStdin)
         let process = Process()
-        try configure(process)
-        if let stdinPipe = context.stdinPipe {
-            process.standardInput = stdinPipe
-            _ = fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        } else {
-            process.standardInput = FileHandle.nullDevice
-        }
-        process.standardOutput = context.stdoutPipe
-        process.standardError = context.stderrPipe
-
-        self.messageReceived = messageReceived
-        terminationReceived = terminated
-        self.context = context
-
-        context.stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self, context] handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                self?.ioQueue.async { context.stdoutEOF = true }
-                return
-            }
-            self?.ioQueue.async { [weak self] in self?.appendStdout(data) }
-        }
-        context.stderrPipe.fileHandleForReading.readabilityHandler = { [weak self, context] handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                self?.ioQueue.async { context.stderrEOF = true }
-                return
-            }
-            self?.ioQueue.async { [weak self] in self?.appendStderr(data) }
-        }
-        process.terminationHandler = { [weak self] terminatedProcess in
-            self?.finish(terminatedProcess)
-        }
-
-        try stateLock.withLock {
-            guard !isTerminated, self.process == nil else { throw CLIJSONLProcessError.notRunning }
-            self.process = process
-        }
         do {
+            try configure(process)
+            if let stdinPipe = context.stdinPipe {
+                process.standardInput = stdinPipe
+                _ = fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            } else {
+                process.standardInput = FileHandle.nullDevice
+            }
+            process.standardOutput = context.stdoutPipe
+            process.standardError = context.stderrPipe
+
+            try stateLock.withLock {
+                guard !isTerminated, self.process == nil else { throw CLIJSONLProcessError.notRunning }
+                self.process = process
+            }
+
+            self.messageReceived = messageReceived
+            terminationReceived = terminated
+            self.context = context
+
+            context.stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self, context] handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                    self?.ioQueue.async { context.stdoutEOF = true }
+                    return
+                }
+                self?.ioQueue.async { [weak self] in self?.appendStdout(data) }
+            }
+            context.stderrPipe.fileHandleForReading.readabilityHandler = { [weak self, context] handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                    self?.ioQueue.async { context.stderrEOF = true }
+                    return
+                }
+                self?.ioQueue.async { [weak self] in self?.appendStderr(data) }
+            }
+            process.terminationHandler = { [weak self] terminatedProcess in
+                self?.finish(terminatedProcess)
+            }
+
             try process.run()
             if stateLock.withLock({ isTerminated }) {
                 stateLock.withLock { self.process = nil }
@@ -246,7 +247,12 @@ final class CLIJSONLProcess: @unchecked Sendable {
             try? context.stdoutPipe.fileHandleForWriting.close()
             try? context.stderrPipe.fileHandleForWriting.close()
         } catch {
-            stateLock.withLock { self.process = nil }
+            stateLock.withLock {
+                if self.process === process { self.process = nil }
+            }
+            self.messageReceived = nil
+            terminationReceived = nil
+            self.context = nil
             context.stdoutPipe.fileHandleForReading.readabilityHandler = nil
             context.stderrPipe.fileHandleForReading.readabilityHandler = nil
             process.terminationHandler = nil
@@ -262,7 +268,8 @@ final class CLIJSONLProcess: @unchecked Sendable {
 
     /// Serializes a JSON line synchronously and writes it asynchronously on `writeQueue`.
     func send(_ message: [String: Any]) throws {
-        var data = try JSONSerialization.data(withJSONObject: message)
+        // Keep keys deterministically ordered so structured output emits `original` before `translation`.
+        var data = try JSONSerialization.data(withJSONObject: message, options: [.sortedKeys])
         data.append(0x0A)
         let activeProcess = try stateLock.withLock { () -> Process in
             guard let process, process.isRunning else {

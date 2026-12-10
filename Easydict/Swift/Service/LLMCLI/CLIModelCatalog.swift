@@ -107,8 +107,6 @@ struct CLIModel: Codable, Hashable, Sendable, Identifiable {
     let supportedReasoningEfforts: [String]
     let isDefault: Bool
     let supportsImages: Bool
-
-    var supportsReasoning: Bool { !supportedReasoningEfforts.isEmpty }
 }
 
 // MARK: - CLIModelCatalogSnapshot
@@ -307,6 +305,7 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
         guard FileManager.default.fileExists(atPath: url.path),
               let data = try? Data(contentsOf: url),
               let snapshot = try? JSONDecoder().decode(CLIModelCatalogSnapshot.self, from: data),
+              snapshot.fetchedAt != nil,
               !snapshot.models.isEmpty
         else { return nil }
         return snapshot
