@@ -20,12 +20,15 @@ struct CLIServiceConfigurationView: View {
     // MARK: Internal
 
     var body: some View {
+        let serviceID = service.serviceTypeWithUniqueIdentifier()
+
         Section {
             CLIInstallationStatusRow(
                 title: service.name(),
                 notInstalledKey: LocalizedStringKey(service.cliNotInstalledKey),
                 detectPath: { [service] in service.detectCLIBinaryPath() }
             )
+            .id(serviceID)
         }
 
         Section {
@@ -33,7 +36,7 @@ struct CLIServiceConfigurationView: View {
                 service: service,
                 catalogStore: service.cliCatalogStore
             )
-            .id(service.uuid)
+            .id(serviceID)
         }
 
         #if AGENT_CLI_DEBUG

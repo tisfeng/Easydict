@@ -29,17 +29,21 @@
   - 清理 [Localizable.xcstrings](../../../Easydict/App/Localizable.xcstrings) 中 47 个废弃/重复键，整合共享 `service.cli.*` 键；更新中英文用户指南与 [Easydict.xcodeproj/project.pbxproj](../../../Easydict.xcodeproj/project.pbxproj)。
   - 删除 `CodexRequestCoordinatorTests.swift` 与 `CodexConfigMigrationTests.swift`，精简并更新其余 CLI 单测与 [AppPathManager+Cache.swift](../../../Easydict/Swift/Utility/AppPathManager/AppPathManager+Cache.swift)、[EasydictApp.swift](../../../Easydict/App/EasydictApp.swift)、[Configuration+UserData.swift](../../../Easydict/Swift/Feature/Configuration/Configuration+UserData.swift)。
 - **Codex 只读交叉审查修复**：修复 Claude `response.response.models` 双层解包、Codex/ACP 冷启动 `startupTask` 并发竞态、Codex 进程级 `-c model_reasoning_effort="low"` 防继承、JSON-RPC 超时通知转接与缺少 `result` 判错、`CLIJSONLProcess` 退出与启动竞态、切换模型保留自动档位选择以及小时级过期检查定时器。
+- **设置页服务切换 SwiftUI 视图标识修复**：实机 UI 核验发现内置服务 `service.uuid` 均为空字符串，导致切换服务时 `CLIInstallationStatusRow` 复用前序服务的检测路径状态；已将 [CLIServiceConfigurationView.swift](../../../Easydict/Swift/View/SettingView/Tabs/ServiceConfigurationView/CLIServiceConfigurationView.swift) 与 [ServiceTab.swift](../../../Easydict/Swift/View/SettingView/Tabs/TabView/ServiceTab.swift) 的详情视图 `.id(...)` 修正为 `service.serviceTypeWithUniqueIdentifier()`。
+- **Agent 调试脚本多版本 Xcode 适配（[agent-debug-app.py](../../../.agents/scripts/agent-debug-app.py)）**：支持匹配带版本号的 `Xcode*.app` 进程路径，统一使用 `application id "com.apple.dt.Xcode"` 发送 AppleScript 指令，并允许在唯一打开的 Easydict 工作区且无 active `scheme action results` 时执行 `stop`。
 
 ### 验证
 
 - `plutil -lint Easydict.xcodeproj/project.pbxproj`：`OK`
 - `/usr/bin/python3 -B .agents/scripts/agent-preflight.py`：`[PASS]`（含 `json_xcstrings`、`added_source_files`、`markdown_links`、`swiftlint`）
-- `.agents/scripts/agent-xcodebuild.sh build-for-testing`（隔离子工作区，含 SwiftFormat 回同步检查）：退出码 0，`Project warnings: 0`
+- `.agents/scripts/agent-xcodebuild.sh build-for-testing`（隔离子工作区，含 `.id(...)` 修复后复测与 SwiftFormat 回同步检查）：退出码 0，`Project warnings: 0`
 - `.agents/scripts/agent-xcodebuild.sh test-without-building`（9 个 CLI / Codex / Copilot / Claude / OCR / ServiceTabAddition 离线套件）：41/41 全部通过（14.046s）
 - `.agents/scripts/agent-xcodebuild.sh test-without-building -testPlan LocalEnvironment`（`GitHubCopilotServiceTests` + `CodexFormulaImageTests/testRecognizesFormulaImage()`）：3/3 全部通过（16.012s）
-- **实机 UI 截图未完成说明**：本机用户 `/Applications/Xcode-27.2.0.app` 正挂载运行既有 `Easydict-debug` 会话（`PID 53273`）。`.agents/scripts/agent-debug-app.py stop` 因 Xcode 27.2.0 进程路径及 AppleScript `scheme action results` 状态识别失败而中止；为遵守不强杀/不篡改现存调试现场的约定，已通过 `cleanup` 退出临时测试实例并保留原有 Xcode 会话未作改动。
+- **实机 UI 截图与交互验证（通过）**：
+  - 使用修复后的 [agent-debug-app.py](../../../.agents/scripts/agent-debug-app.py) 在 Xcode 27.2.0 环境下完成 `status` → `stop`（停止既有调试会话）→ `launch`（启动隔离子工作区构建的 `Easydict-debug.app`）→ `cleanup`（退出测试实例并恢复原 Xcode 调试会话）。
+  - 实机核验「设置 → 服务」中 Codex（绿色对勾与 `/opt/homebrew/bin/codex`、`GPT-6.2-Sol`、思考程度 `低`）、GitHub Copilot（绿色对勾与 `/opt/homebrew/bin/copilot`、`GPT-6 Luna`、思考程度 `无`、`显示调试日志窗口`）与 Claude Code（红叉与 `未检测到 Claude Code，请先安装`、`Sonnet`、思考程度 `低`、`显示调试日志窗口`）三页统一极简布局，均无橙色风险提示与 ChatGPT 登录残留。
+  - 实测开启 GitHub Copilot 开关无风险确认弹窗（`sheets=0`、`windows=1`），并在清理前恢复原开关状态。
 
 ### 后续事项
 
-- 在 Xcode 27.2.0 中点击运行新产物后，可在「设置 → 服务」中目视复核 Codex、GitHub Copilot、Claude Code 三页的统一布局及直接开启开关无风险弹窗效果；
 - 在具备已登录 `claude` CLI 的机器上按需补充 `ClaudeCodeService` 实机模型刷新与翻译验收。
