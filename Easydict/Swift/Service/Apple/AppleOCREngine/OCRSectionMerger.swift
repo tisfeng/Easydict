@@ -48,12 +48,9 @@ class OCRSectionMerger {
             observations: sortedObservations, strategies: mergeStrategies
         )
 
-        for (index, observation) in sortedObservations.enumerated() {
-            // The merge strategy starts from the second observation.
-            // `mergeStrategy` was set in `analyzeMergeStrategies`.
-            if let mergeStrategy = observation.mergeStrategy {
-                log(" [\(index)]: strategy: \(mergeStrategy)")
-            }
+        for (index, mergeStrategy) in mergeStrategies.enumerated() {
+            let observationIndex = index + 1
+            log(" [\(observationIndex)]: strategy: \(mergeStrategy), \(sortedObservations[observationIndex].prefix20)")
         }
 
         return mergedText
@@ -89,11 +86,13 @@ class OCRSectionMerger {
 
         // Process each observation starting from the second one.
         for i in 1 ..< observations.count {
-            var current = observations[i]
+            let current = observations[i]
             let previous = observations[i - 1]
             let pair = OCRObservationPair(current: current, previous: previous)
 
             log("\n📋 Analyzing pair [\(i - 1) → \(i)]:")
+            log("  Previous: \(previous.firstText.prefix20)")
+            log("  Current:  \(current.firstText.prefix20)")
 
             // Perform a comprehensive analysis to determine the merge strategy.
             let mergeStrategy = determineMergeStrategy(
@@ -103,7 +102,6 @@ class OCRSectionMerger {
             )
 
             mergeStrategies.append(mergeStrategy)
-            current.mergeStrategy = mergeStrategy
 
             // Update context based on the strategy decision.
             updateParagraphContext(
