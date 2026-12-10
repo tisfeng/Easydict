@@ -2,14 +2,21 @@
 //  CLIEnvironment.swift
 //  Easydict
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
 import Foundation
 
 // MARK: - CLIEnvironment
 
-/// Shared environment and login-shell helpers for local CLI integrations.
+/// Shared login-shell environment snapshot and stderr helpers for local CLI services.
 enum CLIEnvironment {
-    /// Merges colon-separated paths in order, dropping duplicate and empty entries.
+    // MARK: Internal
+
+    static let beginMarker = "__EZ_CLI_ENV_BEGIN__"
+    static let endMarker = "__EZ_CLI_ENV_END__"
+
+    /// Merges colon-separated PATH entries in order, dropping duplicate and empty items.
     static func mergePathEntries(_ inherited: String?, _ loginShell: String?) -> String {
         var seen = Set<String>()
         var result: [String] = []
@@ -25,207 +32,123 @@ enum CLIEnvironment {
         return result.joined(separator: ":")
     }
 
-    /// Resolves which shell executable should run login-shell detection.
-    ///
-    /// Accepts the user's configured shell when it is an absolute executable path,
-    /// and otherwise falls back to `/bin/zsh`.
-    static func resolveLoginShellPath(environmentShell: String?) -> String {
-        guard let environmentShell,
-              environmentShell.hasPrefix("/"),
-              FileManager.default.isExecutableFile(atPath: environmentShell)
-        else {
-            return "/bin/zsh"
-        }
-        return environmentShell
-    }
-
-    /// Returns the shell snippet that sources the runtime rc file for zsh or bash.
-    static func loginShellRCSource(shellPath: String) -> String {
-        switch URL(fileURLWithPath: shellPath).lastPathComponent {
-        case "zsh":
-            return #"if [ -r "$HOME/.zshrc" ]; then . "$HOME/.zshrc" >/dev/null 2>/dev/null; fi"#
-        case "bash":
-            return #"if [ -r "$HOME/.bashrc" ]; then . "$HOME/.bashrc" >/dev/null 2>/dev/null; fi"#
-        default:
-            return ""
-        }
-    }
-
-    /// Runs a command via the user's login shell, returning trimmed UTF-8 stdout or `nil` on failure.
-    static func runViaLoginShell(_ command: String, shellPath: String? = nil) -> String? {
-        guard let outputData = runViaLoginShellData(command, shellPath: shellPath),
-              let path = String(data: outputData, encoding: .utf8)?
-                  .trimmingCharacters(in: .whitespacesAndNewlines)
-        else { return nil }
-        return path.isEmpty ? nil : path
-    }
-
-    /// Runs a command via the user's login shell, returning raw stdout bytes or `nil` on failure.
-    ///
-    /// Uses `-l` so the shell sources the user's profile and picks up their full PATH.
-    /// Redirects stderr to `/dev/null` and drains stdout concurrently to avoid 64 KB pipe deadlocks.
-    static func runViaLoginShellData(_ command: String, shellPath: String? = nil) -> Data? {
-        let shell = shellPath ?? resolveLoginShellPath(
-            environmentShell: ProcessInfo.processInfo.environment["SHELL"]
-        )
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: shell)
-        process.arguments = ["-l", "-c", command]
-        process.standardOutput = pipe
-        let devNullHandle = try? FileHandle(forWritingTo: URL(fileURLWithPath: "/dev/null"))
-        process.standardError = devNullHandle ?? Pipe()
-        do {
-            try process.run()
-            var outputData = Data()
-            let readGroup = DispatchGroup()
-            readGroup.enter()
-            DispatchQueue.global(qos: .userInitiated).async {
-                outputData = pipe.fileHandleForReading.readDataToEndOfFile()
-                readGroup.leave()
-            }
-            process.waitUntilExit()
-            try? devNullHandle?.close()
-            readGroup.wait()
-            guard process.terminationStatus == 0 else { return nil }
-            return outputData.isEmpty ? nil : outputData
-        } catch {
-            try? devNullHandle?.close()
-            return nil
-        }
-    }
-}
-
-// MARK: - CLIShellEnvironment
-
-/// Loads, parses, caches, and merges allowlisted environment variables from the user's login shell.
-///
-/// macOS GUI launches from Finder or Dock do not inherit variables exported in `~/.zshrc` or
-/// `~/.bashrc`. Framing `/usr/bin/env -0` output with sentinels recovers those variables safely
-/// even when profile scripts print banners to stdout.
-final class CLIShellEnvironment: @unchecked Sendable {
-    // MARK: Lifecycle
-
-    init(
-        allowedKeys: [String],
-        beginSentinel: String,
-        endSentinel: String
-    ) {
-        self.allowedKeys = allowedKeys
-        self.allowedKeySet = Set(allowedKeys)
-        self.beginSentinel = beginSentinel
-        self.endSentinel = endSentinel
-    }
-
-    // MARK: Internal
-
-    /// Builds the shell script that sources rc files and prints NUL-delimited `KEY=value` pairs.
-    func command(shellPath: String) -> String {
-        let rcSource = CLIEnvironment.loginShellRCSource(shellPath: shellPath)
-        return #"""
-        \#(rcSource)
-        printf '%s\n' '\#(beginSentinel)'
-        /usr/bin/env -0
-        printf '\n%s\n' '\#(endSentinel)'
-        """#
-    }
-
-    /// Extracts allowlisted `KEY=value` pairs from raw bytes, ignoring invalid UTF-8 in unallowlisted entries.
-    func extract(fromData data: Data) -> [String: String]? {
-        let beginData = Data(beginSentinel.utf8)
-        let endData = Data(endSentinel.utf8)
-        guard let beginRange = data.range(of: beginData),
-              let endRange = data.range(of: endData, in: beginRange.upperBound ..< data.endIndex)
-        else {
-            return nil
-        }
-
-        var framed = Data(data[beginRange.upperBound ..< endRange.lowerBound])
-        while framed.first == 0x0A || framed.first == 0x0D {
-            framed.removeFirst()
-        }
-        while framed.last == 0x0A || framed.last == 0x0D {
-            framed.removeLast()
-        }
-
-        var environment: [String: String] = [:]
-        for entry in framed.split(separator: 0x00) {
-            guard let eqIndex = entry.firstIndex(of: 0x3D),
-                  let key = String(data: entry[..<eqIndex], encoding: .utf8),
-                  allowedKeySet.contains(key),
-                  let value = String(data: entry[entry.index(after: eqIndex)...], encoding: .utf8)
-            else {
-                continue
-            }
-            environment[key] = value
-        }
-        return environment
-    }
-
-    /// Returns cached allowlisted variables from the user's login shell, probing once per instance.
-    func load() -> [String: String]? {
-        cacheLock.lock()
-        defer { cacheLock.unlock() }
-
-        if let cachedEnvironment {
-            return cachedEnvironment
-        }
-
-        let shellPath = CLIEnvironment.resolveLoginShellPath(
-            environmentShell: ProcessInfo.processInfo.environment["SHELL"]
-        )
-        let script = command(shellPath: shellPath)
-        if let output = CLIEnvironment.runViaLoginShellData(script, shellPath: shellPath),
-           let environment = extract(fromData: output) {
-            cachedEnvironment = environment
-            return environment
-        }
-        return nil
-    }
-
-    /// Merges `loginShell` into `inherited`, keeping inherited values (including empty strings)
-    /// and deduplicating `PATH` entries in order.
-    func merge(
+    /// Merges `loginShell` values into `inherited` (where `inherited` always wins) for `allowedKeys`.
+    static func merge(
         inherited: [String: String],
-        loginShell: [String: String]?
+        loginShell: [String: String]? = sharedLoginShellEnvironment(),
+        allowedKeys: [String]
     )
         -> [String: String] {
         var environment = inherited
-        let mergedPath = CLIEnvironment.mergePathEntries(environment["PATH"], loginShell?["PATH"])
+        let mergedPath = mergePathEntries(environment["PATH"], loginShell?["PATH"])
         if !mergedPath.isEmpty {
             environment["PATH"] = mergedPath
         }
-
         for key in allowedKeys where key != "PATH" {
             guard environment[key] == nil,
                   let value = loginShell?[key],
                   !value.isEmpty
-            else {
-                continue
-            }
+            else { continue }
             environment[key] = value
         }
-
         return environment
+    }
+
+    /// Extracts NUL-delimited `KEY=value` pairs framed by login-shell sentinels, skipping invalid UTF-8 entries.
+    static func extractEnvironment(from data: Data) -> [String: String]? {
+        let beginData = Data(beginMarker.utf8)
+        let endData = Data(endMarker.utf8)
+        guard let beginRange = data.range(of: beginData),
+              let endRange = data.range(of: endData, in: beginRange.upperBound ..< data.endIndex)
+        else { return nil }
+
+        var result: [String: String] = [:]
+        for entry in data[beginRange.upperBound ..< endRange.lowerBound].split(separator: 0x00) {
+            guard let eqIndex = entry.firstIndex(of: 0x3D) else { continue }
+            var keySlice = entry[..<eqIndex]
+            while keySlice.first == 0x0A || keySlice.first == 0x0D {
+                keySlice = keySlice.dropFirst()
+            }
+            guard let key = String(data: keySlice, encoding: .utf8),
+                  !key.isEmpty,
+                  let value = String(data: entry[entry.index(after: eqIndex)...], encoding: .utf8)
+            else { continue }
+            result[key] = value
+        }
+        return result
+    }
+
+    /// Returns a cached login-shell environment snapshot, probed at most once with a 5-second cap.
+    static func sharedLoginShellEnvironment() -> [String: String]? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if didLoadLoginShell {
+            return cachedLoginShell
+        }
+        didLoadLoginShell = true
+        let shellPath = resolveLoginShellPath(ProcessInfo.processInfo.environment["SHELL"])
+        if let output = runLoginShellCapture(script: shellCaptureScript(shellPath: shellPath), shellPath: shellPath) {
+            cachedLoginShell = extractEnvironment(from: output)
+        }
+        return cachedLoginShell
+    }
+
+    /// Strips noisy macOS runtime lines from stderr and trims surrounding whitespace.
+    static func cleanedStderr(_ stderr: String, ignoringSubstrings: [String] = []) -> String {
+        let ignored = ["MallocStackLogging"] + ignoringSubstrings
+        return stderr
+            .components(separatedBy: "\n")
+            .filter { line in !ignored.contains { line.contains($0) } }
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: Private
 
-    private let allowedKeys: [String]
-    private let allowedKeySet: Set<String>
-    private let beginSentinel: String
-    private let endSentinel: String
-    private let cacheLock = NSLock()
-    private var cachedEnvironment: [String: String]?
+    private static let cacheLock = NSLock()
+    private static var didLoadLoginShell = false
+    private static var cachedLoginShell: [String: String]?
+
+    private static func resolveLoginShellPath(_ configured: String?) -> String {
+        guard let configured,
+              configured.hasPrefix("/"),
+              FileManager.default.isExecutableFile(atPath: configured)
+        else { return "/bin/zsh" }
+        return configured
+    }
+
+    private static func shellCaptureScript(shellPath: String) -> String {
+        let rcSource = switch URL(fileURLWithPath: shellPath).lastPathComponent {
+        case "zsh":
+            #"if [ -r "$HOME/.zshrc" ]; then . "$HOME/.zshrc" >/dev/null 2>/dev/null; fi"#
+        case "bash":
+            #"if [ -r "$HOME/.bashrc" ]; then . "$HOME/.bashrc" >/dev/null 2>/dev/null; fi"#
+        default:
+            ""
+        }
+        return """
+        \(rcSource)
+        printf '%s\\n' '\(beginMarker)'
+        /usr/bin/env -0
+        printf '\\n%s\\n' '\(endMarker)'
+        """
+    }
+
+    private static func runLoginShellCapture(script: String, shellPath: String) -> Data? {
+        guard let result = try? CLIJSONLProcess.runCaptureData(timeout: 5, combineStderr: false, configure: { process in
+                  process.executableURL = URL(fileURLWithPath: shellPath)
+                  process.arguments = ["-l", "-c", script]
+              }),
+              result.exitCode == 0,
+              !result.data.isEmpty
+        else { return nil }
+        return result.data
+    }
 }
 
 // MARK: - CLIExecutableLocator
 
-/// Locates and caches a local CLI executable via the user's login shell and fallback paths.
-///
-/// The cached path is revalidated on each lookup so an uninstall or upgrade is detected
-/// automatically, while holding a lock during slow-path discovery prevents concurrent
-/// first-time callers from spawning redundant login shells.
+/// Locates and caches a local CLI executable using the merged login-shell PATH and fallback paths.
 final class CLIExecutableLocator: @unchecked Sendable {
     // MARK: Lifecycle
 
@@ -236,46 +159,32 @@ final class CLIExecutableLocator: @unchecked Sendable {
 
     // MARK: Internal
 
-    /// Extracts the first executable path matching `binaryName` from raw `which` output,
-    /// ignoring any login-shell startup banners emitted before the resolved path.
-    static func firstExecutablePath(in rawOutput: String, binaryName: String) -> String? {
-        rawOutput
-            .components(separatedBy: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first {
-                !$0.isEmpty
-                    && URL(fileURLWithPath: $0).lastPathComponent == binaryName
-                    && FileManager.default.isExecutableFile(atPath: $0)
-            }
-    }
-
-    /// Returns the detected executable path, or `nil` if the binary cannot be found.
+    /// Returns the detected executable path, or `nil` when absent.
     func detectPath() -> String? {
         cacheLock.lock()
         defer { cacheLock.unlock() }
 
+        let fileManager = FileManager.default
         if let cached = cachedPath {
-            if FileManager.default.isExecutableFile(atPath: cached) {
+            if fileManager.isExecutableFile(atPath: cached) {
                 return cached
             }
             cachedPath = nil
         }
 
-        var resolvedPath: String?
-        if let raw = CLIEnvironment.runViaLoginShell("which \(binaryName)") {
-            resolvedPath = Self.firstExecutablePath(in: raw, binaryName: binaryName)
-        }
+        let mergedPath = CLIEnvironment.mergePathEntries(
+            ProcessInfo.processInfo.environment["PATH"],
+            CLIEnvironment.sharedLoginShellEnvironment()?["PATH"]
+        )
+        let searchCandidates = mergedPath.split(separator: ":").map {
+            URL(fileURLWithPath: String($0), isDirectory: true)
+                .appendingPathComponent(binaryName)
+                .path
+        } + fallbackPaths
 
-        if resolvedPath == nil {
-            for candidate in fallbackPaths where FileManager.default.isExecutableFile(atPath: candidate) {
-                resolvedPath = candidate
-                break
-            }
-        }
-
-        if let path = resolvedPath {
-            cachedPath = path
-            return path
+        for candidate in searchCandidates where fileManager.isExecutableFile(atPath: candidate) {
+            cachedPath = candidate
+            return candidate
         }
         return nil
     }

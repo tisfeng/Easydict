@@ -2,32 +2,22 @@
 //  CodexServiceTests.swift
 //  EasydictTests
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
-import Defaults
 @testable import Easydict
-import Foundation
 import Testing
-
-// MARK: - CodexServiceTests
 
 @Suite("CodexService", .serialized)
 struct CodexServiceTests {
-    @Test("exposes CLIService contract, factory registration, and reasoning tiers")
-    func serviceContractAndReasoning() {
-        let service = QueryServiceFactory.shared.service(withTypeId: ServiceType.codexCLI.rawValue)
-        #expect(service is CodexService && service is CLIService)
-        #expect(service?.serviceType() == .codexCLI && service?.apiKeyRequirement() == .agentCLI)
-        #expect(!CLIReasoningEffort.fallbackEfforts.contains("minimal"))
-    }
-
     @Test("parseModelList strips retired minimal effort and captures capabilities")
-    func parseModelListContracts() {
+    func parseModelList() {
         let pages: [[String: Any]] = [
             [
                 "data": [
                     [
                         "model": "gpt-6.2-sol",
-                        "displayName": "GPT-6.2 Sol",
+                        "displayName": "GPT-6.2-Sol",
                         "isDefault": true,
                         "inputModalities": ["text", "image"],
                         "supportedReasoningEfforts": [
@@ -37,43 +27,59 @@ struct CodexServiceTests {
                         ],
                     ],
                     [
-                        "model": "hidden-model",
-                        "hidden": true,
+                        "model": "text-only-codex",
+                        "inputModalities": ["text"],
+                        "supportedReasoningEfforts": [
+                            ["reasoningEffort": "default"],
+                        ],
                     ],
                     [
-                        "model": "text-only",
-                        "inputModalities": ["text"],
-                        "supportedReasoningEfforts": [],
+                        "model": "hidden-model",
+                        "hidden": true,
                     ],
                 ],
             ],
         ]
 
-        let parsed = CodexAppServer.parseModelList(from: pages)
-        #expect(parsed.count == 2)
-        #expect(parsed[0].id == "gpt-6.2-sol" && parsed[0].isDefault && parsed[0].supportsImages)
-        #expect(parsed[0].supportedReasoningEfforts == ["low", "high"])
-        #expect(parsed[1].id == "text-only" && !parsed[1].supportsImages && !parsed[1].supportsReasoning)
+        let models = CodexAppServer.parseModelList(from: pages)
+        #expect(models.count == 2)
+        #expect(models[0].id == "gpt-6.2-sol")
+        #expect(models[0].isDefault)
+        #expect(models[0].supportsImages)
+        #expect(models[0].supportedReasoningEfforts == ["low", "high"])
+        #expect(models[1].id == "text-only-codex")
+        #expect(!models[1].supportsImages)
+        #expect(models[1].supportedReasoningEfforts.isEmpty)
     }
 
-    @Test("persisted model defaults to CLI default and effort strips retired minimal without contamination")
-    func modelAndEffortResolution() {
-        let service = CodexService()
-        let uuid = UUID().uuidString
-        service.uuid = uuid
-        defer {
-            service.cancelSubscribers()
-            Defaults.reset(service.modelKey, service.cliEffortDefaultsKey)
-        }
+    @Test("CodexMCPIsolation extracts server headers, disabling flags, and sandbox validation")
+    func mcpIsolation() throws {
+        let isolation = CodexMCPIsolation()
+        let toml = """
+        [mcp_servers.alpha]
+        command = "alpha"
 
-        #expect(service.model.isEmpty)
+        [mcp_servers."beta-server".env]
+        KEY = "VALUE"
+        """
+        let names = isolation.configuredServerNames(in: toml)
+        #expect(names == ["alpha", "beta-server"])
+        #expect(try isolation.disablingArguments(for: names) == [
+            "-c",
+            #"mcp_servers={"alpha"={enabled=false},"beta-server"={enabled=false}}"#,
+        ])
 
-        Defaults[service.modelKey] = "gpt-6.2-sol"
-        #expect(service.model == "gpt-6.2-sol")
-
-        let supported = ["low", "medium", "high"]
-        #expect(CLIReasoningEffort.resolvedEffort(saved: "minimal", supported: supported) == "low")
-        #expect(CLIReasoningEffort.resolvedEffort(saved: "high", supported: supported) == "high")
-        #expect(CLIReasoningEffort.resolvedEffort(saved: "unknown-tier", supported: supported) == "low")
+        let validThread: [String: Any] = [
+            "thread": ["id": "thr-1", "ephemeral": true],
+            "sandbox": ["type": "readOnly", "networkAccess": false],
+            "approvalPolicy": "never",
+        ]
+        #expect(isolation.acceptsThread(validThread))
+        let networkedThread: [String: Any] = [
+            "thread": ["id": "thr-1", "ephemeral": true],
+            "sandbox": ["type": "readOnly", "networkAccess": true],
+            "approvalPolicy": "never",
+        ]
+        #expect(!isolation.acceptsThread(networkedThread))
     }
 }

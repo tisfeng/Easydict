@@ -2,6 +2,8 @@
 //  GitHubCopilotService.swift
 //  Easydict
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
 import Defaults
 import Foundation
@@ -46,7 +48,7 @@ enum GitHubCopilotError: Error, LocalizedError, Equatable {
 
 // MARK: - GitHubCopilotService
 
-/// Translation service backed by the locally installed `copilot` CLI (persistent ACP with `-p` fallback).
+/// Translation service backed by the locally installed `copilot --acp --stdio` CLI.
 @objc(EZGitHubCopilotService)
 final class GitHubCopilotService: CLIService {
     // MARK: Lifecycle
@@ -69,11 +71,6 @@ final class GitHubCopilotService: CLIService {
 
     public override func cancelStream() {
         streamBridge.invalidate()
-        let activeRunner = runnerLock.withLock { () -> GitHubCopilotRunner? in
-            defer { runner = nil }
-            return runner
-        }
-        activeRunner?.cancel()
     }
 
     public override func contentStreamTranslate(
@@ -90,54 +87,50 @@ final class GitHubCopilotService: CLIService {
             queryType: queryType,
             enableSystemPrompt: true
         )
-
         let combinedPrompt = CLIStreamPrompt.combinedRolePrefixed(from: chatMessageDicts(chatQueryParam))
-        let currentRunner = GitHubCopilotRunner()
         let selectedModel = model
-        let effectiveModelForEffort = selectedModel.isEmpty
-            ? (GitHubCopilotRunner.configuredDefaultModel(environment: GitHubCopilotRunner.resolveEnvironment()) ?? "")
-            : selectedModel
-        let selectedEffort = resolvedCLIReasoningEffort(for: effectiveModelForEffort)
 
         return streamBridge.makeStream(
-            cancelPrevious: {
-                cancelStream()
-                runnerLock.withLock { runner = currentRunner }
-            },
             prepareNewRequest: {
                 tokenUsage = nil
             },
-            run: { yield in
-                let usage = try await currentRunner.run(
-                    prompt: combinedPrompt,
-                    model: selectedModel,
-                    effort: selectedEffort,
-                    onDelta: yield
+            run: { [weak self] yield in
+                guard let binaryPath = GitHubCopilotACPClient.detectBinaryPath() else {
+                    throw GitHubCopilotError.notInstalled
+                }
+                try Task.checkCancellation()
+
+                let environment = GitHubCopilotACPClient.resolveEnvironment()
+                let capabilities = try GitHubCopilotACPClient.capabilities(
+                    binary: binaryPath,
+                    environment: environment
                 )
-                #if AGENT_CLI_DEBUG
-                if let usage {
-                    var parts: [String] = []
-                    if let premium = usage.premiumRequests {
-                        parts.append("premium-requests \(premium)")
-                    }
-                    if let input = usage.inputTokens, let output = usage.outputTokens {
-                        parts.append("tokens in=\(input) out=\(output)")
-                    }
-                    if let apiMs = usage.apiDurationMs {
-                        parts.append("api \(apiMs)ms")
-                    }
-                    parts.append("session \(usage.sessionDurationMs)ms")
-                    CLIDebugLogCenter.shared.post(
-                        "[USAGE] " + parts.joined(separator: " · ") + "\n",
-                        channelID: GitHubCopilotRunner.debugChannel.id
+                guard capabilities.supportsACP else {
+                    throw GitHubCopilotError.cliError(
+                        message: String(localized: "service.github_copilot.acp_unsupported")
                     )
                 }
-                #endif
-                return usage
+                try Task.checkCancellation()
+                await self?.cliCatalogStore.ensureCacheLoaded()
+
+                let effectiveModel = selectedModel.isEmpty
+                    ? (GitHubCopilotACPClient.configuredDefaultModel(environment: environment) ?? "")
+                    : selectedModel
+                let selectedEffort = self?.resolvedCLIReasoningEffort(for: effectiveModel)
+
+                return try await GitHubCopilotACPClient.shared.translate(
+                    GitHubCopilotACPClient.TranslationRequest(
+                        prompt: combinedPrompt,
+                        model: effectiveModel,
+                        effort: selectedEffort,
+                        binaryPath: binaryPath,
+                        environment: environment,
+                        isolationArguments: capabilities.isolationArguments
+                    ),
+                    onDelta: yield
+                )
             },
-            onCancel: {
-                currentRunner.cancel()
-            },
+            onCancel: {},
             onUsage: { [weak self] usage in
                 self?.tokenUsage = usage
             }
@@ -152,17 +145,8 @@ final class GitHubCopilotService: CLIService {
         fallbackModels: [
             CLIModel(
                 id: "gpt-6-luna",
-                displayName: "GPT-6 Luna",
-                supportedReasoningEfforts: ["none"] + CLIReasoningEffort.fallbackEfforts
-            ),
-            CLIModel(
-                id: "claude-haiku-4.5",
-                displayName: "Claude Haiku 4.5"
-            ),
-            CLIModel(
-                id: "claude-sonnet-4.6",
-                displayName: "Claude Sonnet 4.6",
-                supportedReasoningEfforts: CLIReasoningEffort.fallbackEfforts
+                supportedReasoningEfforts: ["none"] + CLIReasoningEffort.fallbackEfforts,
+                isDefault: true
             ),
         ],
         fetcher: {
@@ -179,17 +163,11 @@ final class GitHubCopilotService: CLIService {
 
     override var cliNotInstalledKey: String { "service.github_copilot.not_installed" }
 
-    override var cliDebugChannel: CLIDebugChannel? { GitHubCopilotRunner.debugChannel }
-
-    override var cliDebugButtonTitleKey: String? { "service.github_copilot.debug_log.show_window" }
-
     override func detectCLIBinaryPath() -> String? {
-        GitHubCopilotRunner.detectBinaryPath()
+        GitHubCopilotACPClient.detectBinaryPath()
     }
 
     // MARK: Private
 
     private let streamBridge = CLIStreamBridge()
-    private let runnerLock = NSLock()
-    private var runner: GitHubCopilotRunner?
 }

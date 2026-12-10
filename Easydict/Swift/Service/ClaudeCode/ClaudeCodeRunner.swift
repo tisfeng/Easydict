@@ -2,36 +2,28 @@
 //  ClaudeCodeRunner.swift
 //  Easydict
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
 import Foundation
 
 // MARK: - ClaudeCodeRunner
 
 /// Wraps `claude -p --print` for streaming translation and `initialize` probing for model discovery.
-final class ClaudeCodeRunner: @unchecked Sendable {
-    // MARK: Lifecycle
-
-    init() {}
-
+enum ClaudeCodeRunner {
     // MARK: Internal
 
+    struct ExecutionEnvironment: Equatable {
+        let environment: [String: String]
+        let defaultModel: String?
+    }
+
     static let defaultModel = "sonnet"
-
-    static let debugChannel = CLIDebugChannel(
-        id: "claude-code",
-        logDirectory: { AppPathManager.current.claudeCodeLogDirectory },
-        windowTitle: { String(localized: "service.claude_code.debug_log.window_title") },
-        clearTitle: { String(localized: "service.claude_code.debug_log.clear") },
-        showInFinderTitle: { String(localized: "service.claude_code.debug_log.show_in_finder") }
-    )
-
-    private(set) var tokenUsage: CLITokenUsage?
 
     static func detectBinaryPath() -> String? {
         locator.detectPath()
     }
 
-    /// Builds arguments for an isolated one-shot `claude` translation run.
     static func buildArguments(
         prompt: String,
         systemPrompt: String?,
@@ -40,93 +32,60 @@ final class ClaudeCodeRunner: @unchecked Sendable {
     )
         -> [String] {
         var arguments = [
-            "-p", prompt,
-            "--print",
-            "--verbose",
-            "--output-format", "stream-json",
-            "--include-partial-messages",
-            "--no-session-persistence",
-            "--tools", "",
-            "--strict-mcp-config",
-            "--setting-sources", "",
+            "-p", prompt, "--print", "--verbose",
+            "--output-format", "stream-json", "--include-partial-messages",
+            "--no-session-persistence", "--tools", "",
+            "--strict-mcp-config", "--setting-sources", "",
         ]
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedModel.isEmpty {
-            arguments += ["--model", trimmedModel]
-        }
+        if !trimmedModel.isEmpty { arguments += ["--model", trimmedModel] }
         if let effort = effort?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty {
             arguments += ["--effort", effort]
         }
-        if let systemPrompt, !systemPrompt.isEmpty {
-            arguments += ["--system-prompt", systemPrompt]
-        }
+        if let systemPrompt, !systemPrompt.isEmpty { arguments += ["--system-prompt", systemPrompt] }
         return arguments
     }
 
-    /// Loads allowlisted `env` variables from `~/.claude/settings.json` for auth/proxy passthrough.
-    static func loadClaudeSettingsEnvironment(settingsURL: URL? = nil) -> [String: String] {
-        loadClaudeSettings(settingsURL: settingsURL)?.env ?? [:]
-    }
-
-    /// Loads the top-level `model` preference from `~/.claude/settings.json`, if configured.
-    static func loadClaudeSettingsModel(settingsURL: URL? = nil) -> String? {
-        let trimmed = loadClaudeSettings(settingsURL: settingsURL)?.model?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? nil : trimmed
-    }
-
-    /// Resolves the CLI's effective default model using `ANTHROPIC_MODEL > ~/.claude/settings.json`.
-    static func resolvedDefaultModel(
-        environment: [String: String],
-        settingsURL: URL? = nil
-    )
-        -> String? {
-        if let envModel = environment["ANTHROPIC_MODEL"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !envModel.isEmpty {
-            return envModel
+    /// Loads one snapshot of `~/.claude/settings.json` (cached by mtime/size) for env and model resolution.
+    static func resolveExecutionEnvironment(effort: String? = nil) -> ExecutionEnvironment {
+        let settings = loadCachedSettings()
+        var env = ProcessInfo.processInfo.environment
+        for (key, value) in settings?.env ?? [:] {
+            env[key] = value
         }
-        return loadClaudeSettingsModel(settingsURL: settingsURL)
-    }
-
-    /// Builds the child environment, always overriding external `CLAUDE_CODE_EFFORT_LEVEL`.
-    static func buildProcessEnvironment(
-        settingsURL: URL? = nil,
-        inheritedEnvironment: [String: String] = ProcessInfo.processInfo.environment,
-        effort: String? = nil
-    )
-        -> [String: String] {
-        var processEnvironment = inheritedEnvironment
-        for (key, value) in loadClaudeSettingsEnvironment(settingsURL: settingsURL) {
-            processEnvironment[key] = value
-        }
-
         // Easydict controls reasoning effort exclusively; never inherit shell/settings effort overrides.
-        processEnvironment.removeValue(forKey: "CLAUDE_CODE_EFFORT_LEVEL")
+        env.removeValue(forKey: "CLAUDE_CODE_EFFORT_LEVEL")
         if let effort = effort?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty {
-            processEnvironment["CLAUDE_CODE_EFFORT_LEVEL"] = effort
+            env["CLAUDE_CODE_EFFORT_LEVEL"] = effort
         }
-        return processEnvironment
+
+        let defaultModel: String?
+        if let envModel = env["ANTHROPIC_MODEL"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !envModel.isEmpty {
+            defaultModel = envModel
+        } else if let fileModel = settings?.model?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !fileModel.isEmpty {
+            defaultModel = fileModel
+        } else {
+            defaultModel = nil
+        }
+        return ExecutionEnvironment(environment: env, defaultModel: defaultModel)
     }
 
-    /// Parses models and the resolved CLI default model ID from a Claude `initialize` payload.
-    ///
-    /// Supports the Anthropic Agent SDK wire envelope (`response.response.models`) as well as
-    /// flat test payloads (`response.models` / `models`).
+    /// Parses models, resolved aliases, and default ID from a Claude `initialize` payload.
     static func parseInitializeCatalog(
         from root: [String: Any],
         configuredDefaultModel: String? = nil
     )
         -> (models: [CLIModel], defaultModelID: String?) {
         let outer = (root["response"] as? [String: Any]) ?? root
-        if outer["subtype"] as? String == "error" {
-            return ([], nil)
-        }
+        if outer["subtype"] as? String == "error" { return ([], nil) }
         let inner = (outer["response"] as? [String: Any]) ?? outer
         guard let entries = inner["models"] as? [[String: Any]] else { return ([], nil) }
 
         var seen = Set<String>()
         var defaultResolvedModel: String?
-        var parsedEntries: [(model: CLIModel, resolvedID: String?)] = []
+        var parsedEntries: [(id: String, aliases: [String], efforts: [String])] = []
 
         for entry in entries {
             let rawID = (entry["value"] as? String ?? entry["id"] as? String)?
@@ -136,76 +95,54 @@ final class ClaudeCodeRunner: @unchecked Sendable {
             let resolvedID = (entry["resolvedModel"] as? String)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if rawID == "default" {
-                if let resolvedID, !resolvedID.isEmpty {
-                    defaultResolvedModel = resolvedID
-                }
+                if let resolvedID, !resolvedID.isEmpty { defaultResolvedModel = resolvedID }
                 continue
             }
-
             guard seen.insert(rawID).inserted else { continue }
 
             let rawEfforts = entry["supportedEffortLevels"] as? [String] ?? []
-            // Models such as Haiku 4.5 omit `supportsEffort` and `supportedEffortLevels`;
-            // treat reasoning effort as supported only when explicitly advertised.
             let supportsEffort = (entry["supportsEffort"] as? Bool == true) || !rawEfforts.isEmpty
-            let efforts: [String] = if supportsEffort {
-                rawEfforts.isEmpty
-                    ? CLIReasoningEffort.fallbackEfforts
-                    : CLIReasoningEffort.normalizedEfforts(rawEfforts)
-            } else {
-                []
-            }
-
-            let item = CLIModel(
-                id: rawID,
-                displayName: entry["displayName"] as? String,
-                supportedReasoningEfforts: efforts,
-                isDefault: false,
-                supportsImages: true
-            )
-            parsedEntries.append((item, resolvedID))
+            let efforts = supportsEffort
+                ? (rawEfforts.isEmpty ? CLIReasoningEffort.fallbackEfforts : rawEfforts)
+                : []
+            let aliases = (resolvedID != nil && !resolvedID!.isEmpty && resolvedID != rawID) ? [resolvedID!] : []
+            parsedEntries.append((rawID, aliases, efforts))
         }
 
         let trimmedConfigured = configuredDefaultModel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let resolvedDefaultID: String? = if !trimmedConfigured.isEmpty {
-            parsedEntries.first { $0.model.id == trimmedConfigured || $0.resolvedID == trimmedConfigured }?.model.id
+            parsedEntries.first { $0.id == trimmedConfigured || $0.aliases.contains(trimmedConfigured) }?.id
                 ?? trimmedConfigured
         } else if let defaultResolvedModel, !defaultResolvedModel.isEmpty {
-            parsedEntries.first { $0.model.id == defaultResolvedModel || $0.resolvedID == defaultResolvedModel }?.model
-                .id
+            parsedEntries.first { $0.id == defaultResolvedModel || $0.aliases.contains(defaultResolvedModel) }?.id
                 ?? defaultResolvedModel
         } else {
-            parsedEntries.first(where: { $0.model.id == defaultModel })?.model.id
-                ?? parsedEntries.first?.model.id
+            parsedEntries.first(where: { $0.id == defaultModel })?.id ?? parsedEntries.first?.id
         }
 
         let models = parsedEntries.map { entry in
             CLIModel(
-                id: entry.model.id,
-                displayName: entry.model.displayName,
-                supportedReasoningEfforts: entry.model.supportedReasoningEfforts,
-                isDefault: entry.model.id == resolvedDefaultID,
-                supportsImages: entry.model.supportsImages
+                id: entry.id,
+                aliases: entry.aliases,
+                supportedReasoningEfforts: entry.efforts,
+                isDefault: entry.id == resolvedDefaultID,
+                supportsImages: true
             )
         }
         return (models, resolvedDefaultID)
     }
 
-    /// Queries available models from `claude` via `stream-json` `initialize` handshake.
     static func fetchModelCatalog() async throws -> CLIModelCatalogSnapshot {
-        guard let binaryPath = locator.detectPath() else {
-            throw ClaudeCodeError.notInstalled
-        }
-        let environment = buildProcessEnvironment()
-        let response = try await probeInitialize(binaryPath: binaryPath, environment: environment)
+        guard let binaryPath = locator.detectPath() else { throw ClaudeCodeError.notInstalled }
+        let execution = resolveExecutionEnvironment()
+        let response = try await probeInitialize(binaryPath: binaryPath, environment: execution.environment)
         let outer = response["response"] as? [String: Any]
         if outer?["subtype"] as? String == "error",
            let errorMessage = outer?["error"] as? String,
            !errorMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw ClaudeCodeError.cliError(message: errorMessage)
         }
-        let configuredDefault = resolvedDefaultModel(environment: environment)
-        let catalog = parseInitializeCatalog(from: response, configuredDefaultModel: configuredDefault)
+        let catalog = parseInitializeCatalog(from: response, configuredDefaultModel: execution.defaultModel)
         guard !catalog.models.isEmpty else {
             throw ClaudeCodeError.cliError(message: String(localized: "service.claude_code.cli_error.unknown"))
         }
@@ -216,80 +153,72 @@ final class ClaudeCodeRunner: @unchecked Sendable {
         )
     }
 
-    /// Runs `claude -p --print` with isolated flags and forwards text delta chunks as they arrive.
-    func run(
-        prompt: String,
-        systemPrompt: String? = nil,
-        model: String = ClaudeCodeRunner.defaultModel,
-        effort: String? = nil,
+    static func run(
+        prompt: (systemPrompt: String?, conversationPrompt: String),
+        model: String,
+        effort: String?,
+        execution: ExecutionEnvironment,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> CLITokenUsage? {
-        guard let binaryPath = Self.locator.detectPath() else {
-            throw ClaudeCodeError.notInstalled
-        }
+        guard let binaryPath = locator.detectPath() else { throw ClaudeCodeError.notInstalled }
         try Task.checkCancellation()
 
-        let logger: CLIRunLogger?
-        #if AGENT_CLI_DEBUG
-        logger = CLIRunLogger(
-            channel: Self.debugChannel,
-            command: "\(binaryPath) -p <prompt>",
-            prompt: prompt
-        )
-        #else
-        logger = nil
-        #endif
-
-        let environment = Self.buildProcessEnvironment(effort: effort)
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         let effectiveModel: String
         if !trimmedModel.isEmpty {
             effectiveModel = trimmedModel
-        } else if let envModel = environment["ANTHROPIC_MODEL"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !envModel.isEmpty {
-            // Omit `--model` so Claude Code honors `ANTHROPIC_MODEL` over `settings.json`.
+        } else if let envModel = execution.environment["ANTHROPIC_MODEL"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !envModel.isEmpty {
+            // Omit `--model` so Claude CLI respects `ANTHROPIC_MODEL`.
             effectiveModel = ""
         } else {
-            effectiveModel = Self.loadClaudeSettingsModel() ?? ""
+            effectiveModel = execution.defaultModel ?? ""
         }
-        let invocation = CLIInvocation(
-            executableURL: URL(fileURLWithPath: binaryPath),
-            arguments: Self.buildArguments(
-                prompt: prompt,
-                systemPrompt: systemPrompt,
-                model: effectiveModel,
-                effort: effort
-            ),
-            environment: environment,
-            workingDirectoryURL: FileManager.default.temporaryDirectory
+
+        let arguments = buildArguments(
+            prompt: prompt.conversationPrompt,
+            systemPrompt: prompt.systemPrompt,
+            model: effectiveModel,
+            effort: effort
+        )
+        let state = LineState()
+        let startedAt = ProcessInfo.processInfo.systemUptime
+
+        let result = try await CLIJSONLProcess.runStreaming(
+            configure: { child in
+                child.executableURL = URL(fileURLWithPath: binaryPath)
+                child.arguments = arguments
+                child.environment = execution.environment
+                child.currentDirectoryURL = FileManager.default.temporaryDirectory
+            },
+            onLine: { line in
+                if let delta = state.consume(line) { onDelta(delta) }
+            }
         )
 
-        let state = LineState()
-        let result = try await processRunner.run(invocation, logger: logger) { line in
-            if let delta = state.stream.consume(line: line, decoder: state.decoder) {
-                onDelta(delta)
-            }
-            return .continueReading
-        }
+        let usage = state.usage()
+        #if AGENT_CLI_DEBUG
+        let usageLine = usage.map {
+            "in \($0.inputTokens) · cache-write \($0.cacheCreationInputTokens) · "
+                + "cache-read \($0.cacheReadInputTokens) · out \($0.outputTokens)"
+        } ?? ""
+        CLIDebugFileLogger(
+            logDirectory: { AppPathManager.current.claudeCodeLogDirectory },
+            command: "\(binaryPath) -p <prompt>",
+            prompt: prompt.conversationPrompt
+        ).writeCompletion(
+            stderr: result.stderr,
+            exitCode: result.exitCode,
+            duration: ProcessInfo.processInfo.systemUptime - startedAt,
+            usage: usageLine
+        )
+        #endif
 
-        let usage = state.stream.usage
-        tokenUsage = usage
-
-        if result.wasCancelled {
-            throw CancellationError()
-        }
-        if let readError = result.readError {
-            throw readError
-        }
-        if result.exitCode != 0 {
-            throw state.stream.resolveError(stderr: result.stderr)
-        }
+        if result.wasCancelled { throw CancellationError() }
+        if result.exitCode != 0 { throw state.resolveError(stderr: result.stderr) }
         return usage
-    }
-
-    func cancel() {
-        processRunner.cancel()
     }
 
     // MARK: Private
@@ -300,28 +229,25 @@ final class ClaudeCodeRunner: @unchecked Sendable {
     }
 
     private final class LineState: @unchecked Sendable {
-        let decoder = JSONDecoder()
-        var stream = ClaudeCodeStreamState()
-    }
-
-    private final class ProbeBox: @unchecked Sendable {
         // MARK: Internal
 
-        func finish(_ continuation: CheckedContinuation<[String: Any], Error>, result: Result<[String: Any], Error>) {
-            let shouldResume = lock.withLock { () -> Bool in
-                guard !finished else { return false }
-                finished = true
-                return true
-            }
-            if shouldResume {
-                continuation.resume(with: result)
-            }
+        func consume(_ line: String) -> String? {
+            lock.withLock { stream.consume(line: line, decoder: decoder) }
+        }
+
+        func usage() -> CLITokenUsage? {
+            lock.withLock { stream.usage }
+        }
+
+        func resolveError(stderr: String) -> ClaudeCodeError {
+            lock.withLock { stream.resolveError(stderr: stderr) }
         }
 
         // MARK: Private
 
         private let lock = NSLock()
-        private var finished = false
+        private let decoder = JSONDecoder()
+        private var stream = ClaudeCodeStreamState()
     }
 
     private static let locator = CLIExecutableLocator(
@@ -333,21 +259,32 @@ final class ClaudeCodeRunner: @unchecked Sendable {
             "/opt/homebrew/bin/claude",
         ]
     )
+    private static let settingsLock = NSLock()
+    private nonisolated(unsafe) static var cachedSettings: (
+        path: String, modified: Date, size: Int, settings: ClaudeUserSettings?
+    )?
 
-    private let processRunner = CLIProcessRunner()
-
-    private static func loadClaudeSettings(settingsURL: URL? = nil) -> ClaudeUserSettings? {
-        let resolvedSettingsURL = settingsURL
-            ?? URL(fileURLWithPath: NSHomeDirectory())
+    private static func loadCachedSettings() -> ClaudeUserSettings? {
+        let settingsURL = URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent(".claude")
             .appendingPathComponent("settings.json")
+        guard FileManager.default.fileExists(atPath: settingsURL.path) else { return nil }
+        let meta = try? settingsURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
 
-        guard let settingsData = try? Data(contentsOf: resolvedSettingsURL),
-              let settings = try? JSONDecoder().decode(ClaudeUserSettings.self, from: settingsData)
-        else {
-            return nil
+        if let modified = meta?.contentModificationDate, let size = meta?.fileSize {
+            if let hit = settingsLock.withLock({ cachedSettings }),
+               hit.path == settingsURL.path, hit.modified == modified, hit.size == size {
+                return hit.settings
+            }
         }
-        return settings
+
+        let decoded = (try? Data(contentsOf: settingsURL)).flatMap {
+            try? JSONDecoder().decode(ClaudeUserSettings.self, from: $0)
+        }
+        if let modified = meta?.contentModificationDate, let size = meta?.fileSize {
+            settingsLock.withLock { cachedSettings = (settingsURL.path, modified, size, decoded) }
+        }
+        return decoded
     }
 
     private static func probeInitialize(
@@ -355,17 +292,35 @@ final class ClaudeCodeRunner: @unchecked Sendable {
         environment: [String: String]
     ) async throws
         -> [String: Any] {
+        final class ContinuationBox: @unchecked Sendable {
+            func set(_ continuation: CheckedContinuation<[String: Any], Error>) {
+                lock.withLock { self.continuation = continuation }
+            }
+
+            func resume(with result: Result<[String: Any], Error>) {
+                let captured = lock.withLock { () -> CheckedContinuation<[String: Any], Error>? in
+                    defer { continuation = nil }
+                    return continuation
+                }
+                captured?.resume(with: result)
+            }
+
+            private let lock = NSLock()
+            private var continuation: CheckedContinuation<[String: Any], Error>?
+        }
+
         let process = CLIJSONLProcess(queueLabel: "com.easydict.claude-probe-io")
         defer { process.terminate() }
 
         let requestID = "init-\(UUID().uuidString)"
-        let box = ProbeBox()
+        let box = ContinuationBox()
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
+                box.set(continuation)
                 let timeoutWork = DispatchWorkItem {
                     process.terminate()
-                    box.finish(continuation, result: .failure(URLError(.timedOut)))
+                    box.resume(with: .failure(URLError(.timedOut)))
                 }
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: timeoutWork)
 
@@ -374,13 +329,9 @@ final class ClaudeCodeRunner: @unchecked Sendable {
                         configure: { child in
                             child.executableURL = URL(fileURLWithPath: binaryPath)
                             child.arguments = [
-                                "--input-format", "stream-json",
-                                "--output-format", "stream-json",
-                                "--verbose",
-                                "--no-session-persistence",
-                                "--tools", "",
-                                "--strict-mcp-config",
-                                "--setting-sources", "",
+                                "--input-format", "stream-json", "--output-format", "stream-json",
+                                "--verbose", "--no-session-persistence",
+                                "--tools", "", "--strict-mcp-config", "--setting-sources", "",
                             ]
                             child.environment = environment
                             child.currentDirectoryURL = FileManager.default.temporaryDirectory
@@ -392,13 +343,12 @@ final class ClaudeCodeRunner: @unchecked Sendable {
                                   || ((json["response"] as? [String: Any])?["request_id"] as? String) == requestID
                             else { return }
                             timeoutWork.cancel()
-                            box.finish(continuation, result: .success(json))
+                            box.resume(with: .success(json))
                         },
-                        terminated: { stderrData in
+                        terminated: { stderrData, _ in
                             timeoutWork.cancel()
                             let stderr = String(data: stderrData, encoding: .utf8) ?? ""
-                            let err = parseError(fromStdout: "", stderr: stderr)
-                            box.finish(continuation, result: .failure(err))
+                            box.resume(with: .failure(parseClaudeCodeError(fromStdout: "", stderr: stderr)))
                         }
                     )
                     try process.send([
@@ -408,7 +358,7 @@ final class ClaudeCodeRunner: @unchecked Sendable {
                     ])
                 } catch {
                     timeoutWork.cancel()
-                    box.finish(continuation, result: .failure(error))
+                    box.resume(with: .failure(error))
                 }
             }
         } onCancel: {

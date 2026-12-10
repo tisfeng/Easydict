@@ -2,6 +2,8 @@
 //  CLIServiceConfigurationView.swift
 //  Easydict
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
 import Defaults
 import SFSafeSymbols
@@ -38,17 +40,6 @@ struct CLIServiceConfigurationView: View {
             )
             .id(serviceID)
         }
-
-        #if AGENT_CLI_DEBUG
-        if let channel = service.cliDebugChannel,
-           let titleKey = service.cliDebugButtonTitleKey {
-            Section {
-                Button(LocalizedStringKey(titleKey)) {
-                    CLIDebugWindowController.toggle(for: channel)
-                }
-            }
-        }
-        #endif
 
         StreamConfigurationView(
             service: service,
@@ -96,8 +87,7 @@ private struct CLIInstallationStatusRow: View {
         }
         .task {
             let detect = detectPath
-            let resolved = await Task.detached(priority: .utility) { detect() }.value
-            detectedPath = resolved
+            detectedPath = await Task.detached(priority: .utility) { detect() }.value
         }
     }
 
@@ -126,7 +116,7 @@ private struct CLIModelConfigurationRows: View {
                 Picker("service.cli.model.title", selection: modelSelection) {
                     Text(verbatim: catalogStore.defaultModelTitle).tag("")
                     ForEach(displayedModels) { item in
-                        Text(verbatim: item.displayName).tag(item.id)
+                        Text(verbatim: item.id).tag(item.id)
                     }
                 }
                 .labelsHidden()
@@ -182,7 +172,7 @@ private struct CLIModelConfigurationRows: View {
         var list = catalogStore.models
         let current = activeModelID
         if !current.isEmpty, !list.contains(where: { $0.id == current }) {
-            list.append(CLIModel(id: current, displayName: current))
+            list.append(CLIModel(id: current))
         }
         return list
     }
@@ -194,9 +184,7 @@ private struct CLIModelConfigurationRows: View {
     private var modelSelection: Binding<String> {
         Binding(
             get: { activeModelID },
-            set: { newValue in
-                service.selectModel(newValue)
-            }
+            set: { service.selectModel($0) }
         )
     }
 
@@ -204,7 +192,7 @@ private struct CLIModelConfigurationRows: View {
         Binding(
             get: {
                 CLIReasoningEffort.resolvedEffort(saved: effort, supported: supportedEfforts)
-                    ?? supportedEfforts[0]
+                    ?? supportedEfforts.first ?? ""
             },
             set: { effort = $0 }
         )

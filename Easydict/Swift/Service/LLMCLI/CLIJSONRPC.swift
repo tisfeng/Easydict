@@ -2,6 +2,8 @@
 //  CLIJSONRPC.swift
 //  Easydict
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
 import Darwin
 import Foundation
@@ -13,12 +15,18 @@ enum CLIJSONLProcessError: Error {
     case notRunning
 }
 
+// MARK: - CLIStreamingResult
+
+/// Terminal summary produced after a streaming subprocess exits and both pipes finish draining.
+struct CLIStreamingResult: Sendable {
+    let exitCode: Int
+    let stderr: String
+    let wasCancelled: Bool
+}
+
 // MARK: - CLIJSONLProcess
 
-/// Owns one long-lived CLI subprocess speaking newline-delimited JSON over stdio.
-///
-/// Frames stdout lines, bounds stderr capture, and serializes non-blocking stdin writes
-/// onto a dedicated write queue so large requests (e.g. base64 images) do not block callers.
+/// Owns one subprocess speaking newline-delimited data/JSON over stdio, plus one-shot helpers.
 final class CLIJSONLProcess: @unchecked Sendable {
     // MARK: Lifecycle
 
@@ -35,36 +43,186 @@ final class CLIJSONLProcess: @unchecked Sendable {
 
     let identifier = UUID()
 
+    var isTerminatedState: Bool {
+        stateLock.withLock { isTerminated }
+    }
+
+    /// Runs a CLI command and streams complete UTF-8 stdout lines until exit and EOF.
+    static func runStreaming(
+        configure: @escaping @Sendable (Process) throws -> (),
+        onLine: @escaping @Sendable (String) -> ()
+    ) async throws
+        -> CLIStreamingResult {
+        try Task.checkCancellation()
+        let process = CLIJSONLProcess(queueLabel: "com.easydict.cli-stream-io")
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let box = StreamingBox(continuation: continuation)
+                do {
+                    try process.start(
+                        useNullStdin: true,
+                        configure: configure,
+                        messageReceived: { data in
+                            if let line = String(data: data, encoding: .utf8), !line.isEmpty {
+                                onLine(line)
+                            }
+                        },
+                        terminated: { [weak process] stderrData, exitCode in
+                            let stderr = String(data: stderrData, encoding: .utf8) ?? ""
+                            box.finish(result: .success(CLIStreamingResult(
+                                exitCode: exitCode,
+                                stderr: stderr,
+                                wasCancelled: process?.isTerminatedState ?? false
+                            )))
+                        }
+                    )
+                } catch {
+                    process.terminate()
+                    box.finish(result: .failure(error))
+                }
+            }
+        } onCancel: {
+            process.terminate()
+        }
+    }
+
+    /// Runs a quick command in memory and captures stdout (plus stderr when `combineStderr`) up to `timeout` seconds.
+    static func runCaptureData(
+        timeout: TimeInterval = 10,
+        combineStderr: Bool = true,
+        configure: (Process) throws -> ()
+    ) throws
+        -> (exitCode: Int, data: Data) {
+        let child = Process()
+        let pipe = Pipe()
+        try configure(child)
+        child.standardInput = FileHandle.nullDevice
+        child.standardOutput = pipe
+        child.standardError = combineStderr ? pipe : FileHandle.nullDevice
+
+        let exited = DispatchSemaphore(value: 0)
+        child.terminationHandler = { _ in exited.signal() }
+        do {
+            try child.run()
+        } catch {
+            child.terminationHandler = nil
+            try? pipe.fileHandleForReading.close()
+            try? pipe.fileHandleForWriting.close()
+            throw error
+        }
+        try? pipe.fileHandleForWriting.close()
+
+        let readFD = pipe.fileHandleForReading.fileDescriptor
+        defer { try? pipe.fileHandleForReading.close() }
+
+        let maximumCaptureSize = 2 * 1024 * 1024
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        var processExited = false
+        var idleAfterExitStart: TimeInterval?
+
+        while true {
+            if !processExited, exited.wait(timeout: .now()) == .success {
+                processExited = true
+            }
+            let remainingSeconds = deadline - ProcessInfo.processInfo.systemUptime
+            if remainingSeconds <= 0 {
+                break
+            }
+            let pollMs = Int32(min(max(1, Int(remainingSeconds * 1000)), 100))
+            var descriptor = pollfd(fd: readFD, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&descriptor, 1, pollMs)
+            if ready < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            if ready == 0 {
+                if processExited {
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if let start = idleAfterExitStart {
+                        if now - start >= 0.1 { break }
+                    } else {
+                        idleAfterExitStart = now
+                    }
+                }
+                continue
+            }
+            idleAfterExitStart = nil
+            let count = buffer.withUnsafeMutableBytes { Darwin.read(readFD, $0.baseAddress, $0.count) }
+            if count < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            if count == 0 { break }
+            let appendCount = min(count, max(0, maximumCaptureSize - data.count))
+            if appendCount > 0 {
+                data.append(contentsOf: buffer.prefix(appendCount))
+            }
+            if data.count >= maximumCaptureSize { break }
+        }
+
+        if !processExited {
+            let remaining = max(0, deadline - ProcessInfo.processInfo.systemUptime)
+            if remaining == 0 || exited.wait(timeout: .now() + remaining) == .timedOut {
+                if child.isRunning { child.terminate() }
+                if exited.wait(timeout: .now() + 1) == .timedOut, child.isRunning {
+                    kill(child.processIdentifier, SIGKILL)
+                }
+                throw URLError(.timedOut)
+            }
+        }
+        return (Int(child.terminationStatus), data)
+    }
+
+    /// Runs a quick command in memory and captures combined UTF-8 stdout/stderr up to `timeout` seconds.
+    static func runCapture(
+        timeout: TimeInterval = 10,
+        configure: (Process) throws -> ()
+    ) throws
+        -> (exitCode: Int, output: String) {
+        let result = try runCaptureData(timeout: timeout, combineStderr: true, configure: configure)
+        return (result.exitCode, String(data: result.data, encoding: .utf8) ?? "")
+    }
+
     /// Starts the subprocess after letting `configure` set its executable, arguments, and environment.
     func start(
+        useNullStdin: Bool = false,
         configure: (Process) throws -> (),
         messageReceived: @escaping @Sendable (Data) -> (),
-        terminated: @escaping @Sendable (Data) -> ()
+        terminated: @escaping @Sendable (Data, Int) -> ()
     ) throws {
-        let context = Context()
+        let context = Context(useNullStdin: useNullStdin)
         let process = Process()
         try configure(process)
-        process.standardInput = context.stdinPipe
+        if let stdinPipe = context.stdinPipe {
+            process.standardInput = stdinPipe
+            _ = fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        } else {
+            process.standardInput = FileHandle.nullDevice
+        }
         process.standardOutput = context.stdoutPipe
         process.standardError = context.stderrPipe
-        _ = fcntl(context.stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
 
         self.messageReceived = messageReceived
         terminationReceived = terminated
         self.context = context
 
-        context.stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        context.stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self, context] handle in
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
+                self?.ioQueue.async { context.stdoutEOF = true }
                 return
             }
             self?.ioQueue.async { [weak self] in self?.appendStdout(data) }
         }
-        context.stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        context.stderrPipe.fileHandleForReading.readabilityHandler = { [weak self, context] handle in
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
+                self?.ioQueue.async { context.stderrEOF = true }
                 return
             }
             self?.ioQueue.async { [weak self] in self?.appendStderr(data) }
@@ -84,8 +242,7 @@ final class CLIJSONLProcess: @unchecked Sendable {
                 process.terminate()
                 throw CLIJSONLProcessError.notRunning
             }
-            // Close child-side ends in the parent so readers observe EOF reliably.
-            try? context.stdinPipe.fileHandleForReading.close()
+            try? context.stdinPipe?.fileHandleForReading.close()
             try? context.stdoutPipe.fileHandleForWriting.close()
             try? context.stderrPipe.fileHandleForWriting.close()
         } catch {
@@ -93,8 +250,8 @@ final class CLIJSONLProcess: @unchecked Sendable {
             context.stdoutPipe.fileHandleForReading.readabilityHandler = nil
             context.stderrPipe.fileHandleForReading.readabilityHandler = nil
             process.terminationHandler = nil
-            try? context.stdinPipe.fileHandleForReading.close()
-            try? context.stdinPipe.fileHandleForWriting.close()
+            try? context.stdinPipe?.fileHandleForReading.close()
+            try? context.stdinPipe?.fileHandleForWriting.close()
             try? context.stdoutPipe.fileHandleForReading.close()
             try? context.stdoutPipe.fileHandleForWriting.close()
             try? context.stderrPipe.fileHandleForReading.close()
@@ -104,11 +261,8 @@ final class CLIJSONLProcess: @unchecked Sendable {
     }
 
     /// Serializes a JSON line synchronously and writes it asynchronously on `writeQueue`.
-    func send(
-        _ message: [String: Any],
-        options: JSONSerialization.WritingOptions = [.sortedKeys]
-    ) throws {
-        var data = try JSONSerialization.data(withJSONObject: message, options: options)
+    func send(_ message: [String: Any]) throws {
+        var data = try JSONSerialization.data(withJSONObject: message)
         data.append(0x0A)
         let activeProcess = try stateLock.withLock { () -> Process in
             guard let process, process.isRunning else {
@@ -116,14 +270,12 @@ final class CLIJSONLProcess: @unchecked Sendable {
             }
             return process
         }
-        guard let context else { throw CLIJSONLProcessError.notRunning }
+        guard let stdinPipe = context?.stdinPipe else { throw CLIJSONLProcessError.notRunning }
 
         writeQueue.async { [weak self] in
-            guard let self else { return }
-            let stillActive = stateLock.withLock { self.process === activeProcess }
-            guard stillActive else { return }
+            guard let self, stateLock.withLock({ self.process === activeProcess }) else { return }
             do {
-                try context.stdinPipe.fileHandleForWriting.write(contentsOf: data)
+                try stdinPipe.fileHandleForWriting.write(contentsOf: data)
             } catch {
                 terminate()
             }
@@ -146,21 +298,54 @@ final class CLIJSONLProcess: @unchecked Sendable {
                 }
             }
         }
-        if let currentContext {
+        if let stdinPipe = currentContext?.stdinPipe {
             writeQueue.async {
-                try? currentContext.stdinPipe.fileHandleForWriting.close()
+                try? stdinPipe.fileHandleForWriting.close()
             }
         }
     }
 
     // MARK: Private
 
+    private final class StreamingBox: @unchecked Sendable {
+        // MARK: Lifecycle
+
+        init(continuation: CheckedContinuation<CLIStreamingResult, Error>) {
+            self.continuation = continuation
+        }
+
+        // MARK: Internal
+
+        func finish(result: Result<CLIStreamingResult, Error>) {
+            let captured = lock.withLock { () -> CheckedContinuation<CLIStreamingResult, Error>? in
+                defer { continuation = nil }
+                return continuation
+            }
+            captured?.resume(with: result)
+        }
+
+        // MARK: Private
+
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<CLIStreamingResult, Error>?
+    }
+
     private final class Context: @unchecked Sendable {
-        let stdinPipe = Pipe()
+        // MARK: Lifecycle
+
+        init(useNullStdin: Bool) {
+            self.stdinPipe = useNullStdin ? nil : Pipe()
+        }
+
+        // MARK: Internal
+
+        let stdinPipe: Pipe?
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
         var stdoutBuffer = Data()
         var stderrBuffer = Data()
+        var stdoutEOF = false
+        var stderrEOF = false
     }
 
     private let maximumLineSize = 20 * 1024 * 1024
@@ -172,9 +357,9 @@ final class CLIJSONLProcess: @unchecked Sendable {
     private var context: Context?
     private var isTerminated = false
     private var messageReceived: (@Sendable (Data) -> ())?
-    private var terminationReceived: (@Sendable (Data) -> ())?
+    private var terminationReceived: (@Sendable (Data, Int) -> ())?
 
-    private static func readRemainingBytes(from handle: FileHandle, timeout: TimeInterval = 0.5) -> Data {
+    private static func readRemainingBytes(from handle: FileHandle, timeout: TimeInterval = 0.2) -> Data {
         let fd = handle.fileDescriptor
         guard fd >= 0 else { return Data() }
         var result = Data()
@@ -183,18 +368,14 @@ final class CLIJSONLProcess: @unchecked Sendable {
         while true {
             let remainingMs = Int32(max(0, (deadline - ProcessInfo.processInfo.systemUptime) * 1000))
             guard remainingMs > 0 else { break }
-            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-            let ready = poll(&pfd, 1, remainingMs)
+            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&descriptor, 1, remainingMs)
             if ready < 0 {
                 if errno == EINTR { continue }
                 break
             }
-            if ready == 0 {
-                break
-            }
-            let count = buffer.withUnsafeMutableBytes {
-                Darwin.read(fd, $0.baseAddress, $0.count)
-            }
+            if ready == 0 { break }
+            let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
             if count < 0 {
                 if errno == EINTR { continue }
                 break
@@ -235,7 +416,11 @@ final class CLIJSONLProcess: @unchecked Sendable {
         guard let context else { return }
         context.stderrBuffer.append(data)
         if context.stderrBuffer.count > maximumStderrSize {
-            context.stderrBuffer = Data(context.stderrBuffer.suffix(maximumStderrSize))
+            var trimmed = context.stderrBuffer.suffix(maximumStderrSize)
+            while let first = trimmed.first, (first & 0xC0) == 0x80 {
+                trimmed = trimmed.dropFirst()
+            }
+            context.stderrBuffer = Data(trimmed)
         }
     }
 
@@ -243,14 +428,19 @@ final class CLIJSONLProcess: @unchecked Sendable {
         guard let context else { return }
         context.stdoutPipe.fileHandleForReading.readabilityHandler = nil
         context.stderrPipe.fileHandleForReading.readabilityHandler = nil
-        ioQueue.sync {}
-        let remainingStdout = Self.readRemainingBytes(from: context.stdoutPipe.fileHandleForReading)
-        let remainingStderr = Self.readRemainingBytes(from: context.stderrPipe.fileHandleForReading)
+        let (stdoutAlreadyEOF, stderrAlreadyEOF) = ioQueue.sync { (context.stdoutEOF, context.stderrEOF) }
+        let remainingStdout = stdoutAlreadyEOF ? Data() : Self
+            .readRemainingBytes(from: context.stdoutPipe.fileHandleForReading)
+        let remainingStderr = stderrAlreadyEOF ? Data() : Self
+            .readRemainingBytes(from: context.stderrPipe.fileHandleForReading)
         try? context.stdoutPipe.fileHandleForReading.close()
         try? context.stderrPipe.fileHandleForReading.close()
-        writeQueue.async {
-            try? context.stdinPipe.fileHandleForWriting.close()
+        if let stdinPipe = context.stdinPipe {
+            writeQueue.async {
+                try? stdinPipe.fileHandleForWriting.close()
+            }
         }
+        let exitCode = Int(terminatedProcess.terminationStatus)
         ioQueue.async { [weak self] in
             guard let self else { return }
             if !remainingStdout.isEmpty { context.stdoutBuffer.append(remainingStdout) }
@@ -259,7 +449,10 @@ final class CLIJSONLProcess: @unchecked Sendable {
             stateLock.withLock {
                 if self.process === terminatedProcess { self.process = nil }
             }
-            terminationReceived?(context.stderrBuffer)
+            let callback = terminationReceived
+            terminationReceived = nil
+            messageReceived = nil
+            callback?(context.stderrBuffer, exitCode)
         }
     }
 }
@@ -285,7 +478,6 @@ enum CLIJSONRPCMessage: @unchecked Sendable {
 
 // MARK: - CLIJSONRPCTerminationGuard
 
-/// Thread-safe handle allowing synchronous process teardown during `NSApplication.willTerminate`.
 private final class CLIJSONRPCTerminationGuard: @unchecked Sendable {
     // MARK: Internal
 
@@ -325,28 +517,16 @@ private final class CLIJSONRPCTerminationGuard: @unchecked Sendable {
 // MARK: - CLIJSONRPCConnection
 
 /// Shared actor managing one persistent JSON-RPC over JSONL stdio session.
-///
-/// Handles subprocess ownership, sequential request IDs, timeouts, response matching,
-/// inbound notifications / server requests, and synchronous termination on app exit.
 actor CLIJSONRPCConnection {
     // MARK: Lifecycle
 
-    init(
-        queueLabel: String,
-        includeJSONRPCVersion: Bool,
-        writingOptions: JSONSerialization.WritingOptions = [.sortedKeys]
-    ) {
+    init(queueLabel: String, includeJSONRPCVersion: Bool) {
         self.queueLabel = queueLabel
         self.includeJSONRPCVersion = includeJSONRPCVersion
-        self.writingOptions = writingOptions
     }
 
     // MARK: Internal
 
-    var isConnected: Bool { session != nil }
-    var activeSessionID: UUID? { session?.id }
-
-    /// Launches a fresh subprocess session and begins forwarding inbound messages.
     @discardableResult
     func connect(
         configure: (Process) throws -> (),
@@ -386,7 +566,7 @@ actor CLIJSONRPCConnection {
             try process.start(
                 configure: configure,
                 messageReceived: { continuation.yield($0) },
-                terminated: { [weak self, messageTask = newSession.messageTask] stderr in
+                terminated: { [weak self, messageTask = newSession.messageTask] stderr, _ in
                     continuation.finish()
                     Task {
                         await messageTask?.value
@@ -401,7 +581,6 @@ actor CLIJSONRPCConnection {
         }
     }
 
-    /// Sends a JSON-RPC request and awaits its response, bounded by `timeout`.
     func sendRequest(
         sessionID: UUID? = nil,
         method: String,
@@ -437,17 +616,11 @@ actor CLIJSONRPCConnection {
                 timeoutTask: timeoutTask
             )
 
-            var payload: [String: Any] = [
-                "id": identifier,
-                "method": method,
-                "params": params,
-            ]
-            if includeJSONRPCVersion {
-                payload["jsonrpc"] = "2.0"
-            }
+            var payload: [String: Any] = ["id": identifier, "method": method, "params": params]
+            if includeJSONRPCVersion { payload["jsonrpc"] = "2.0" }
 
             do {
-                try session.process.send(payload, options: writingOptions)
+                try session.process.send(payload)
             } catch {
                 if let removed = pendingResponses.removeValue(forKey: identifier) {
                     removed.timeoutTask?.cancel()
@@ -458,85 +631,50 @@ actor CLIJSONRPCConnection {
         }
     }
 
-    /// Sends a fire-and-forget JSON-RPC notification (no `id`).
-    func sendNotification(
-        sessionID: UUID? = nil,
-        method: String,
-        params: [String: Any]? = nil
-    ) throws {
+    func sendNotification(sessionID: UUID? = nil, method: String, params: [String: Any]? = nil) throws {
         guard let session, sessionID == nil || session.id == sessionID else {
             throw CLIJSONRPCError.notConnected
         }
         var payload: [String: Any] = ["method": method]
-        if let params {
-            payload["params"] = params
-        }
-        if includeJSONRPCVersion {
-            payload["jsonrpc"] = "2.0"
-        }
-        try session.process.send(payload, options: writingOptions)
+        if let params { payload["params"] = params }
+        if includeJSONRPCVersion { payload["jsonrpc"] = "2.0" }
+        try session.process.send(payload)
     }
 
-    /// Sends a fire-and-forget JSON-RPC request without waiting for a response.
-    func sendUnawaitedRequest(
-        sessionID: UUID? = nil,
-        method: String,
-        params: [String: Any] = [:]
-    ) throws {
+    func sendUnawaitedRequest(sessionID: UUID? = nil, method: String, params: [String: Any] = [:]) throws {
         guard let session, sessionID == nil || session.id == sessionID else {
             throw CLIJSONRPCError.notConnected
         }
         let identifier = nextRequestID
         nextRequestID &+= 1
-        var payload: [String: Any] = [
-            "id": identifier,
-            "method": method,
-            "params": params,
-        ]
-        if includeJSONRPCVersion {
-            payload["jsonrpc"] = "2.0"
-        }
-        try session.process.send(payload, options: writingOptions)
+        var payload: [String: Any] = ["id": identifier, "method": method, "params": params]
+        if includeJSONRPCVersion { payload["jsonrpc"] = "2.0" }
+        try session.process.send(payload)
     }
 
-    /// Sends a JSON-RPC error response to a server-initiated request.
-    func sendErrorResponse(
-        sessionID: UUID? = nil,
-        id: Any,
-        code: Int,
-        message: String
-    ) throws {
+    func sendErrorResponse(sessionID: UUID? = nil, id: Any, code: Int, message: String) throws {
         guard let session, sessionID == nil || session.id == sessionID else {
             throw CLIJSONRPCError.notConnected
         }
-        var payload: [String: Any] = [
-            "id": id,
-            "error": ["code": code, "message": message],
-        ]
-        if includeJSONRPCVersion {
-            payload["jsonrpc"] = "2.0"
-        }
-        try session.process.send(payload, options: writingOptions)
+        var payload: [String: Any] = ["id": id, "error": ["code": code, "message": message]]
+        if includeJSONRPCVersion { payload["jsonrpc"] = "2.0" }
+        try session.process.send(payload)
     }
 
-    /// Cancels one pending request locally without shutting down the session.
     func cancelRequest(_ requestID: Int, error: Error = CancellationError()) {
         guard let pending = pendingResponses.removeValue(forKey: requestID) else { return }
         pending.timeoutTask?.cancel()
         pending.continuation.resume(throwing: error)
     }
 
-    /// Cancels all pending requests associated with `tag` without shutting down the session.
     func cancelRequests(tag: UUID, error: Error = CancellationError()) {
-        let matches = pendingResponses.filter { $0.value.tag == tag }
-        for (identifier, pending) in matches {
+        for (identifier, pending) in pendingResponses where pending.tag == tag {
             pendingResponses.removeValue(forKey: identifier)
             pending.timeoutTask?.cancel()
             pending.continuation.resume(throwing: error)
         }
     }
 
-    /// Closes the current session (or a matching `sessionID`) and fails all its pending requests.
     func close(
         sessionID: UUID? = nil,
         error: Error = CancellationError(),
@@ -551,8 +689,7 @@ actor CLIJSONRPCConnection {
         session.messageTask?.cancel()
         session.messageTask = nil
 
-        let matching = pendingResponses.filter { $0.value.sessionID == session.id }
-        for (identifier, pending) in matching {
+        for (identifier, pending) in pendingResponses where pending.sessionID == session.id {
             pendingResponses.removeValue(forKey: identifier)
             pending.timeoutTask?.cancel()
             pending.continuation.resume(throwing: error)
@@ -570,7 +707,6 @@ actor CLIJSONRPCConnection {
         }
     }
 
-    /// Synchronously stops any active subprocess without waiting on the actor executor.
     nonisolated func terminateSynchronously() {
         terminationGuard.terminateSynchronously()
     }
@@ -618,7 +754,6 @@ actor CLIJSONRPCConnection {
 
     private let queueLabel: String
     private let includeJSONRPCVersion: Bool
-    private let writingOptions: JSONSerialization.WritingOptions
     private let terminationGuard = CLIJSONRPCTerminationGuard()
 
     private var session: Session?
@@ -644,11 +779,7 @@ actor CLIJSONRPCConnection {
             if let method {
                 await session.onMessage(
                     sessionID,
-                    .serverRequest(
-                        id: rawID,
-                        method: method,
-                        params: object["params"] as? [String: Any] ?? [:]
-                    )
+                    .serverRequest(id: rawID, method: method, params: object["params"] as? [String: Any] ?? [:])
                 )
                 return
             }
@@ -662,8 +793,7 @@ actor CLIJSONRPCConnection {
                 }
                 if let error = object["error"] as? [String: Any] {
                     let code = (error["code"] as? NSNumber)?.intValue
-                    let message = (error["message"] as? String)?
-                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let message = (error["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     pending.continuation.resume(throwing: CLIJSONRPCError.remoteError(code: code, message: message))
                 } else if let result = object["result"] as? [String: Any] {
                     pending.continuation.resume(returning: result)

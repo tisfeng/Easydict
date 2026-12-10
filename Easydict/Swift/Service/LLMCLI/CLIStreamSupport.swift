@@ -2,17 +2,69 @@
 //  CLIStreamSupport.swift
 //  Easydict
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
 import Combine
 import Defaults
 import Foundation
 
+// MARK: - CLIDebugFileLogger
+
+#if AGENT_CLI_DEBUG
+/// Lightweight file-only CLI request logger enabled in `AGENT_CLI_DEBUG` builds.
+final class CLIDebugFileLogger: @unchecked Sendable {
+    // MARK: Lifecycle
+
+    init(logDirectory: @escaping @Sendable () -> URL, command: String, prompt: String) {
+        self.logDirectory = logDirectory
+        self.saveLocally = Defaults[.localAutoSave]
+        self.command = command
+        self.prompt = prompt
+    }
+
+    // MARK: Internal
+
+    func writeCompletion(
+        stdoutSummary: String = "",
+        stderr: String,
+        exitCode: Int,
+        duration: TimeInterval,
+        usage: String = ""
+    ) {
+        guard saveLocally, Defaults[.localAutoSave] else { return }
+        let timestamp = ISO8601DateFormatter().string(from: Date())
+        let fileName = "\(timestamp.replacingOccurrences(of: ":", with: "-"))_\(UUID().uuidString.lowercased()).log"
+        let usageLine = usage.isEmpty ? "" : "\n[USAGE] \(usage)"
+        let body = """
+        [REQUEST] \(timestamp)
+        Command: \(command)
+        Prompt: \(prompt)
+        ---
+        \(stdoutSummary)[STDERR] \(stderr.isEmpty ? "(none)" : stderr)\(usageLine)
+        [EXIT] code=\(exitCode)  duration=\(String(format: "%.1f", duration))s
+
+        """
+        queue.async { [logDirectory] in
+            let dir = logDirectory()
+            try? AppPathManager.current.ensureDirectoryExists(at: dir)
+            try? Data(body.utf8).write(to: dir.appendingPathComponent(fileName), options: .atomic)
+        }
+    }
+
+    // MARK: Private
+
+    private let logDirectory: @Sendable () -> URL
+    private let saveLocally: Bool
+    private let command: String
+    private let prompt: String
+    private let queue = DispatchQueue(label: "com.easydict.cli-debug-logger", qos: .utility)
+}
+#endif
+
 // MARK: - CLIStreamBridge
 
-/// Bridges one-shot CLI runner execution into `AsyncThrowingStream<String, Error>`.
-///
-/// Tracks the latest active request ID and task so a superseded or cancelled request
-/// stops pre-launch work immediately and cannot overwrite newer `tokenUsage` state.
+/// Bridges async CLI execution into `AsyncThrowingStream<String, Error>` with generation-safe cancellation.
 final class CLIStreamBridge: @unchecked Sendable {
     // MARK: Lifecycle
 
@@ -20,32 +72,30 @@ final class CLIStreamBridge: @unchecked Sendable {
 
     // MARK: Internal
 
-    /// Starts a new stream, cancelling any prior in-flight request tracked by this bridge.
-    ///
-    /// `prepareNewRequest` runs under `lock` atomically with switching `activeRequestID`
-    /// (and should only reset lightweight state such as `tokenUsage = nil`, without acquiring
-    /// external runner locks).
     func makeStream<Usage>(
-        cancelPrevious: () -> (),
         prepareNewRequest: () -> () = {},
         run: @escaping @Sendable (_ yield: @escaping @Sendable (String) -> ()) async throws -> Usage?,
         onCancel: @escaping @Sendable () -> (),
         onUsage: @escaping @Sendable (Usage?) -> ()
     )
         -> AsyncThrowingStream<String, Error> {
-        cancelPrevious()
-        let requestID = UUID()
-        lock.withLock {
+        let (requestID, previousCancel) = lock.withLock { () -> (UUID, (@Sendable () -> ())?) in
+            let nextID = UUID()
             activeTask?.cancel()
             activeTask = nil
-            activeRequestID = requestID
+            let oldCancel = activeCancel
+            activeCancel = onCancel
+            activeRequestID = nextID
             prepareNewRequest()
+            return (nextID, oldCancel)
         }
+        previousCancel?()
 
         return AsyncThrowingStream { [weak self] continuation in
             let task = Task.detached(priority: .userInitiated) { [weak self] in
+                var completedNormally = false
                 defer {
-                    self?.clearTaskIfCurrent(requestID)
+                    self?.clearIfCurrent(requestID, clearCancel: completedNormally)
                 }
                 do {
                     try Task.checkCancellation()
@@ -53,40 +103,38 @@ final class CLIStreamBridge: @unchecked Sendable {
                         continuation.yield(chunk)
                     }
                     try Task.checkCancellation()
-                    self?.commitUsageIfCurrent(requestID) {
-                        onUsage(usage)
-                    }
+                    completedNormally = true
+                    self?.commitUsageIfCurrent(requestID) { onUsage(usage) }
                     continuation.finish()
                 } catch is CancellationError {
                     continuation.finish(throwing: CancellationError())
                 } catch {
-                    // Preserve LocalizedError.errorDescription for CLI error enums.
-                    // QueryError.queryError(from:) uses String(describing:) as a fallback,
-                    // which would expose raw enum text instead of a localized message.
                     let queryError = (error as? QueryError)
                         ?? QueryError(type: .api, message: error.localizedDescription)
                     continuation.finish(throwing: queryError)
                 }
             }
 
-            self?.storeTaskIfCurrent(task, for: requestID)
+            self?.storeTaskIfCurrent(task, for: requestID, fallbackCancel: onCancel)
 
-            continuation.onTermination = { _ in
+            continuation.onTermination = { [weak self] _ in
                 task.cancel()
-                onCancel()
+                self?.cancelIfCurrent(requestID, fallbackCancel: onCancel)
             }
         }
     }
 
-    /// Invalidates the currently tracked request and cancels any pre-launch task.
     func invalidate() {
-        let taskToCancel = lock.withLock { () -> Task<(), Never>? in
+        let (taskToCancel, cancelHook) = lock.withLock { () -> (Task<(), Never>?, (@Sendable () -> ())?) in
             activeRequestID = nil
-            let current = activeTask
+            let task = activeTask
+            let hook = activeCancel
             activeTask = nil
-            return current
+            activeCancel = nil
+            return (task, hook)
         }
         taskToCancel?.cancel()
+        cancelHook?()
     }
 
     // MARK: Private
@@ -94,6 +142,7 @@ final class CLIStreamBridge: @unchecked Sendable {
     private let lock = NSLock()
     private var activeRequestID: UUID?
     private var activeTask: Task<(), Never>?
+    private var activeCancel: (@Sendable () -> ())?
 
     private func commitUsageIfCurrent(_ requestID: UUID, commit: () -> ()) {
         lock.withLock {
@@ -102,7 +151,7 @@ final class CLIStreamBridge: @unchecked Sendable {
         }
     }
 
-    private func storeTaskIfCurrent(_ task: Task<(), Never>, for requestID: UUID) {
+    private func storeTaskIfCurrent(_ task: Task<(), Never>, for requestID: UUID, fallbackCancel: () -> ()) {
         let shouldCancel = lock.withLock { () -> Bool in
             guard activeRequestID == requestID else { return true }
             activeTask = task
@@ -110,14 +159,29 @@ final class CLIStreamBridge: @unchecked Sendable {
         }
         if shouldCancel {
             task.cancel()
+            fallbackCancel()
         }
     }
 
-    private func clearTaskIfCurrent(_ requestID: UUID) {
+    private func cancelIfCurrent(_ requestID: UUID, fallbackCancel: () -> ()) {
+        let hook = lock.withLock { () -> (@Sendable () -> ())? in
+            guard activeRequestID == requestID else { return nil }
+            let captured = activeCancel
+            activeCancel = nil
+            return captured
+        }
+        if let hook {
+            hook()
+        } else {
+            fallbackCancel()
+        }
+    }
+
+    private func clearIfCurrent(_ requestID: UUID, clearCancel: Bool) {
         lock.withLock {
-            if activeRequestID == requestID {
-                activeTask = nil
-            }
+            guard activeRequestID == requestID else { return }
+            activeTask = nil
+            if clearCancel { activeCancel = nil }
         }
     }
 }
@@ -126,7 +190,6 @@ final class CLIStreamBridge: @unchecked Sendable {
 
 /// Formats `ChatMessage` arrays into prompt strings expected by local LLM CLIs.
 enum CLIStreamPrompt {
-    /// Splits system instructions from user/assistant messages for CLIs with a dedicated system flag.
     static func splitSystemAndConversation(
         from messages: [ChatMessage]
     )
@@ -142,7 +205,6 @@ enum CLIStreamPrompt {
         return (systemPrompt.isEmpty ? nil : systemPrompt, conversationPrompt)
     }
 
-    /// Concatenates all messages with role prefixes for CLIs without a separate system-prompt flag.
     static func combinedRolePrefixed(from messages: [ChatMessage]) -> String {
         messages
             .map { "\($0.role.rawValue): \($0.content)" }
@@ -153,10 +215,6 @@ enum CLIStreamPrompt {
 // MARK: - CLIService
 
 /// Shared base class for all local LLM CLI translation services.
-///
-/// Unifies catalog-backed model selection, reasoning effort persistence (always
-/// controlled by Easydict, defaulting to the lowest supported tier), settings UI,
-/// quick-model menu notifications, and subscription management.
 @objc(EZCLIService)
 class CLIService: StreamService {
     // MARK: Public
@@ -173,19 +231,13 @@ class CLIService: StreamService {
 
     // MARK: Internal
 
-    override var defaultModels: [String] {
-        [""]
-    }
+    override var defaultModels: [String] { [""] }
 
     override var synchronizesModelWithSupportedModels: Bool { false }
 
     override var model: String {
-        get {
-            Defaults[modelKey].trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        set {
-            Defaults[modelKey] = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        get { Defaults[modelKey].trimmingCharacters(in: .whitespacesAndNewlines) }
+        set { Defaults[modelKey] = newValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
     override var ocrTranslationConfiguration: [String] {
@@ -201,7 +253,7 @@ class CLIService: StreamService {
     }
 
     @MainActor override var modelDisplayName: String {
-        model.isEmpty ? String(localized: "service.cli.model.default") : cliCatalogStore.title(for: model)
+        model.isEmpty ? String(localized: "service.cli.model.default") : model
     }
 
     @MainActor override var selectableModels: [String] {
@@ -213,45 +265,26 @@ class CLIService: StreamService {
         return ids
     }
 
-    /// Catalog store supplying cached and refreshed models for this CLI service.
-    var cliCatalogStore: CLIModelCatalogStore {
-        fatalError(mustOverride)
-    }
+    var cliCatalogStore: CLIModelCatalogStore { fatalError(mustOverride) }
 
-    /// UserDefaults key storing the raw reasoning effort string (never `minimal` / `default`).
     var cliEffortDefaultsKey: Defaults.Key<String> {
         serviceDefaultsKey(.cliEffort, defaultValue: "")
     }
 
-    /// Localization key shown when the CLI binary is not installed.
-    var cliNotInstalledKey: String {
-        fatalError(mustOverride)
-    }
+    var cliNotInstalledKey: String { fatalError(mustOverride) }
 
-    /// Optional debug log channel shown in `AGENT_CLI_DEBUG` builds.
-    var cliDebugChannel: CLIDebugChannel? { nil }
-
-    /// Optional debug button title localization key for `AGENT_CLI_DEBUG` builds.
-    var cliDebugButtonTitleKey: String? { nil }
-
-    /// Resolves the model metadata matching the currently selected model ID.
     @MainActor var selectedCLIModel: CLIModel? {
         cliCatalogStore.model(for: model)
     }
 
-    /// Supported reasoning effort tiers for the currently selected model (no `minimal`).
     @MainActor var supportedCLIReasoningEfforts: [String] {
         selectedCLIModel?.supportedReasoningEfforts ?? []
     }
 
-    /// Effective reasoning effort sent to the CLI: user's valid choice or the lowest supported tier.
-    var resolvedCLIReasoningEffort: String? {
-        resolvedCLIReasoningEffort(for: model)
-    }
-
     @MainActor
     override func modelSelectionTitle(for identifier: String) -> String {
-        cliCatalogStore.title(for: identifier)
+        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? cliCatalogStore.defaultModelTitle : trimmed
     }
 
     @MainActor
@@ -269,19 +302,13 @@ class CLIService: StreamService {
         }
     }
 
-    /// Resolves the reasoning effort for a specific effective `modelID` against cached capabilities.
     func resolvedCLIReasoningEffort(for modelID: String) -> String? {
         let supported = cliCatalogStore.model(for: modelID)?.supportedReasoningEfforts ?? []
-        return CLIReasoningEffort.resolvedEffort(
-            saved: Defaults[cliEffortDefaultsKey],
-            supported: supported
-        )
+        return CLIReasoningEffort.resolvedEffort(saved: Defaults[cliEffortDefaultsKey], supported: supported)
     }
 
-    /// Detects the installed CLI executable path without throwing.
     func detectCLIBinaryPath() -> String? { nil }
 
-    /// Subscribes to name, model, and effort changes so live query windows refresh cleanly.
     func setupCLISubscribers() {
         Defaults.publisher(nameKey, options: [])
             .removeDuplicates()
@@ -291,20 +318,14 @@ class CLIService: StreamService {
             }
             .store(in: &cancellables)
 
-        Defaults.publisher(modelKey, options: [])
-            .removeDuplicates()
-            .throttle(for: 0.1, scheduler: DispatchQueue.main, latest: true)
-            .sink { [weak self] _ in
-                self?.notifyServiceConfigurationChanged(autoQuery: true)
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(cliEffortDefaultsKey, options: [])
-            .removeDuplicates()
-            .throttle(for: 0.1, scheduler: DispatchQueue.main, latest: true)
-            .sink { [weak self] _ in
-                self?.notifyServiceConfigurationChanged(autoQuery: true)
-            }
-            .store(in: &cancellables)
+        Publishers.Merge(
+            Defaults.publisher(modelKey, options: []).removeDuplicates(),
+            Defaults.publisher(cliEffortDefaultsKey, options: []).removeDuplicates()
+        )
+        .throttle(for: 0.1, scheduler: DispatchQueue.main, latest: true)
+        .sink { [weak self] _ in
+            self?.notifyServiceConfigurationChanged(autoQuery: true)
+        }
+        .store(in: &cancellables)
     }
 }

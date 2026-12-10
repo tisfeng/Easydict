@@ -2,6 +2,8 @@
 //  ClaudeCodeService.swift
 //  Easydict
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
 import Defaults
 import Foundation
@@ -60,11 +62,6 @@ final class ClaudeCodeService: CLIService {
 
     public override func cancelStream() {
         streamBridge.invalidate()
-        let activeRunner = runnerLock.withLock { () -> ClaudeCodeRunner? in
-            defer { runner = nil }
-            return runner
-        }
-        activeRunner?.cancel()
     }
 
     public override func contentStreamTranslate(
@@ -81,46 +78,40 @@ final class ClaudeCodeService: CLIService {
             queryType: queryType,
             enableSystemPrompt: true
         )
-
-        let messages = chatMessageDicts(chatQueryParam)
-        let formatted = CLIStreamPrompt.splitSystemAndConversation(from: messages)
+        let formatted = CLIStreamPrompt.splitSystemAndConversation(from: chatMessageDicts(chatQueryParam))
         let selectedModel = model
-        let effectiveModelForEffort = selectedModel.isEmpty
-            ? (ClaudeCodeRunner.resolvedDefaultModel(environment: ClaudeCodeRunner.buildProcessEnvironment()) ?? "")
-            : selectedModel
-        let selectedEffort = resolvedCLIReasoningEffort(for: effectiveModelForEffort)
-        let currentRunner = ClaudeCodeRunner()
 
         return streamBridge.makeStream(
-            cancelPrevious: {
-                cancelStream()
-                runnerLock.withLock { runner = currentRunner }
-            },
             prepareNewRequest: {
                 tokenUsage = nil
             },
-            run: { yield in
-                let usage = try await currentRunner.run(
-                    prompt: formatted.conversationPrompt,
-                    systemPrompt: formatted.systemPrompt,
-                    model: selectedModel,
-                    effort: selectedEffort,
-                    onDelta: yield
-                )
-                #if AGENT_CLI_DEBUG
-                if let usage {
-                    CLIDebugLogCenter.shared.post(
-                        "[USAGE] in \(usage.inputTokens) · cache-write \(usage.cacheCreationInputTokens) · "
-                            + "cache-read \(usage.cacheReadInputTokens) · out \(usage.outputTokens)\n",
-                        channelID: ClaudeCodeRunner.debugChannel.id
+            run: { [weak self] yield in
+                await self?.cliCatalogStore.ensureCacheLoaded()
+                let initialEnv = ClaudeCodeRunner.resolveExecutionEnvironment()
+                let effectiveModelForEffort = selectedModel.isEmpty
+                    ? (initialEnv.defaultModel ?? "")
+                    : selectedModel
+                let selectedEffort = self?.resolvedCLIReasoningEffort(for: effectiveModelForEffort)
+
+                var executionEnv = initialEnv
+                if let selectedEffort, !selectedEffort.isEmpty {
+                    var updated = initialEnv.environment
+                    updated["CLAUDE_CODE_EFFORT_LEVEL"] = selectedEffort
+                    executionEnv = ClaudeCodeRunner.ExecutionEnvironment(
+                        environment: updated,
+                        defaultModel: initialEnv.defaultModel
                     )
                 }
-                #endif
-                return usage
+
+                return try await ClaudeCodeRunner.run(
+                    prompt: formatted,
+                    model: selectedModel,
+                    effort: selectedEffort,
+                    execution: executionEnv,
+                    onDelta: yield
+                )
             },
-            onCancel: {
-                currentRunner.cancel()
-            },
+            onCancel: {},
             onUsage: { [weak self] usage in
                 self?.tokenUsage = usage
             }
@@ -135,18 +126,8 @@ final class ClaudeCodeService: CLIService {
         fallbackModels: [
             CLIModel(
                 id: "sonnet",
-                displayName: "Sonnet",
-                supportedReasoningEfforts: CLIReasoningEffort.fallbackEfforts
-            ),
-            CLIModel(
-                id: "haiku",
-                displayName: "Haiku",
-                supportedReasoningEfforts: CLIReasoningEffort.fallbackEfforts
-            ),
-            CLIModel(
-                id: "opus",
-                displayName: "Opus",
-                supportedReasoningEfforts: CLIReasoningEffort.fallbackEfforts
+                supportedReasoningEfforts: CLIReasoningEffort.fallbackEfforts,
+                isDefault: true
             ),
         ],
         fetcher: {
@@ -163,10 +144,6 @@ final class ClaudeCodeService: CLIService {
 
     override var cliNotInstalledKey: String { "service.claude_code.not_installed" }
 
-    override var cliDebugChannel: CLIDebugChannel? { ClaudeCodeRunner.debugChannel }
-
-    override var cliDebugButtonTitleKey: String? { "service.claude_code.debug_log.show_window" }
-
     override func detectCLIBinaryPath() -> String? {
         ClaudeCodeRunner.detectBinaryPath()
     }
@@ -174,6 +151,4 @@ final class ClaudeCodeService: CLIService {
     // MARK: Private
 
     private let streamBridge = CLIStreamBridge()
-    private let runnerLock = NSLock()
-    private var runner: ClaudeCodeRunner?
 }

@@ -352,7 +352,6 @@ struct CombinedOCRTranslationTests {
         guard let codexService = service as? CodexService else { return }
         do {
             let server = CodexAppServer.shared
-            try await server.requireLocalAccountIfNeeded()
             let snapshot = try await server.fetchModelCatalog()
             let targetModel = codexService.model
             guard let selected = snapshot.models.first(where: { $0.id == targetModel })

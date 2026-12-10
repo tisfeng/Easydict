@@ -94,7 +94,6 @@ struct CodexFormulaImageTests {
         let server = CodexAppServer.shared
         let snapshot: CLIModelCatalogSnapshot
         do {
-            try await server.requireLocalAccountIfNeeded()
             snapshot = try await server.fetchModelCatalog()
         } catch CodexError.notInstalled {
             try Test.cancel("Install the Codex CLI before running this test")

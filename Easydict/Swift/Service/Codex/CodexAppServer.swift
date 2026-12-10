@@ -2,6 +2,8 @@
 //  CodexAppServer.swift
 //  Easydict
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
 import Foundation
 
@@ -14,14 +16,6 @@ struct CodexTokenUsage {
     let outputTokens: Int
     let reasoningOutputTokens: Int
     let durationMs: Int
-
-    var totalInputTokens: Int {
-        inputTokens + cachedInputTokens
-    }
-
-    var totalTokens: Int {
-        inputTokens + cachedInputTokens + outputTokens + reasoningOutputTokens
-    }
 }
 
 extension CodexTokenUsage {
@@ -84,12 +78,11 @@ actor CodexAppServer {
                 guard let identifier = entry["model"] as? String, !identifier.isEmpty,
                       identifiers.insert(identifier).inserted else { continue }
                 let options = entry["supportedReasoningEfforts"] as? [[String: Any]] ?? []
-                let rawEfforts = options.compactMap { $0["reasoningEffort"] as? String }
-                let efforts = CLIReasoningEffort.normalizedEfforts(rawEfforts)
+                let efforts = CLIReasoningEffort
+                    .normalizedEfforts(options.compactMap { $0["reasoningEffort"] as? String })
                 let modalities = entry["inputModalities"] as? [String] ?? []
                 models.append(CLIModel(
                     id: identifier,
-                    displayName: entry["displayName"] as? String,
                     supportedReasoningEfforts: efforts,
                     isDefault: entry["isDefault"] as? Bool == true,
                     supportsImages: modalities.contains("image")
@@ -173,9 +166,7 @@ actor CodexAppServer {
             }
 
             try Task.checkCancellation()
-            guard translations[translation.identifier] === state else {
-                throw CancellationError()
-            }
+            guard translations[translation.identifier] === state else { throw CancellationError() }
 
             let response = try await sendMappedRequest(
                 sessionID: session.id,
@@ -195,16 +186,12 @@ actor CodexAppServer {
             try Task.checkCancellation()
 
             var input: [[String: Any]] = [["type": "text", "text": translation.prompt]]
-            if let imageURL = translation.imageURL {
-                input.append(["type": "image", "url": imageURL])
-            }
+            if let imageURL = translation.imageURL { input.append(["type": "image", "url": imageURL]) }
             var turnParameters: [String: Any] = ["threadId": threadID, "input": input]
             if let effort = translation.effort?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty {
                 turnParameters["effort"] = effort
             }
-            if let schema = translation.outputSchema {
-                turnParameters["outputSchema"] = schema
-            }
+            if let schema = translation.outputSchema { turnParameters["outputSchema"] = schema }
 
             let turnResponse = try await sendMappedRequest(
                 sessionID: session.id,
@@ -216,9 +203,7 @@ actor CodexAppServer {
                   let turn = turnResponse["turn"] as? [String: Any],
                   let turnID = turn["id"] as? String
             else { throw state.failure ?? CodexError.invalidResponse }
-            if let eventTurnID = state.turnID, eventTurnID != turnID {
-                throw CodexError.invalidResponse
-            }
+            if let eventTurnID = state.turnID, eventTurnID != turnID { throw CodexError.invalidResponse }
             state.turnID = turnID
             if let failure = state.failure {
                 interrupt(state, session: session)
@@ -237,9 +222,7 @@ actor CodexAppServer {
         guard let state = translations[requestID], state.failure == nil else { return }
         state.failure = CancellationError()
         if state.threadID != nil, state.turnID != nil {
-            Task { [connection] in
-                await connection.cancelRequests(tag: requestID)
-            }
+            Task { [connection] in await connection.cancelRequests(tag: requestID) }
         }
         if let session, session.id == state.sessionID {
             interrupt(state, session: session)
@@ -264,54 +247,16 @@ actor CodexAppServer {
         repeat {
             var params: [String: Any] = ["includeHidden": false, "limit": 100]
             if let cursor { params["cursor"] = cursor }
-            let response = try await sendMappedRequest(
-                sessionID: session.id,
-                method: "model/list",
-                params: params
-            )
-            guard response["data"] is [[String: Any]] else {
-                throw CodexError.invalidResponse
-            }
+            let response = try await sendMappedRequest(sessionID: session.id, method: "model/list", params: params)
+            guard response["data"] is [[String: Any]] else { throw CodexError.invalidResponse }
             pages.append(response)
             cursor = response["nextCursor"] as? String
-            if let cursor, !cursors.insert(cursor).inserted {
-                throw CodexError.invalidResponse
-            }
+            if let cursor, !cursors.insert(cursor).inserted { throw CodexError.invalidResponse }
         } while cursor != nil
 
         let models = Self.parseModelList(from: pages)
-        let configResponse = try? await sendMappedRequest(
-            sessionID: session.id,
-            method: "config/read",
-            params: ["cwd": FileManager.default.temporaryDirectory.path]
-        )
-        let configuredModel = ((configResponse?["config"] as? [String: Any])?["model"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let defaultModelID = (configuredModel?.isEmpty == false ? configuredModel : nil)
-            ?? models.first(where: \.isDefault)?.id
+        let defaultModelID = session.configuredModel ?? models.first(where: \.isDefault)?.id
         return CLIModelCatalogSnapshot(models: models, defaultModelID: defaultModelID, fetchedAt: Date())
-    }
-
-    /// Checks whether the active local provider requires signing into Codex.
-    func requireLocalAccountIfNeeded() async throws {
-        idleTask?.cancel()
-        idleTask = nil
-        defer { scheduleIdleShutdown() }
-
-        let session = try await ensureSession()
-        defer { session.needsIsolationRecheck = true }
-        let response = try await sendMappedRequest(
-            sessionID: session.id,
-            method: "account/read",
-            params: ["refreshToken": false]
-        )
-        guard let requiresOpenAIAuth = response["requiresOpenaiAuth"] as? Bool,
-              let account = response["account"],
-              account is NSNull || account is [String: Any]
-        else { throw CodexError.invalidResponse }
-        if requiresOpenAIAuth, account is NSNull {
-            throw CodexError.notLoggedIn
-        }
     }
 
     func invalidate() {
@@ -336,16 +281,13 @@ actor CodexAppServer {
         let id: UUID
         var initialized = false
         var needsIsolationRecheck = false
+        var configuredModel: String?
     }
 
     private final class TranslationState {
         // MARK: Lifecycle
 
-        init(
-            identifier: UUID,
-            sessionID: UUID,
-            deltaReceived: @escaping @Sendable (String) -> ()
-        ) {
+        init(identifier: UUID, sessionID: UUID, deltaReceived: @escaping @Sendable (String) -> ()) {
             self.identifier = identifier
             self.sessionID = sessionID
             self.deltaReceived = deltaReceived
@@ -377,8 +319,7 @@ actor CodexAppServer {
 
     private let connection = CLIJSONRPCConnection(
         queueLabel: "com.easydict.codex-app-server-io",
-        includeJSONRPCVersion: false,
-        writingOptions: [.sortedKeys]
+        includeJSONRPCVersion: false
     )
     private var session: SessionState?
     private var startupTask: (id: UUID, task: Task<SessionState, Error>)?
@@ -391,9 +332,7 @@ actor CodexAppServer {
 
 extension CodexAppServer {
     private func ensureSession() async throws -> SessionState {
-        if let session, session.initialized {
-            return session
-        }
+        if let session, session.initialized { return session }
         if let startup = startupTask {
             let ready = try await startup.task.value
             try Task.checkCancellation()
@@ -403,22 +342,10 @@ extension CodexAppServer {
         let startupID = UUID()
         let task = Task<SessionState, Error> {
             defer {
-                if self.startupTask?.id == startupID {
-                    self.startupTask = nil
-                }
+                if self.startupTask?.id == startupID { self.startupTask = nil }
             }
             let serverNames = CodexCLIInstallation.configuredMCPServerNames()
-            do {
-                return try await startAndVerify(disablingMCPServers: serverNames, allowRetry: true)
-            } catch {
-                if !serverNames.isEmpty, !Task.isCancelled {
-                    return try await retryReplacement(from: session, disablingMCPServers: [], allowRetry: true)
-                }
-                if let session {
-                    failSession(session, error: error, terminate: true)
-                }
-                throw error
-            }
+            return try await startAndVerify(disablingMCPServers: serverNames, allowRetry: true)
         }
         startupTask = (startupID, task)
         let ready = try await task.value
@@ -436,9 +363,7 @@ extension CodexAppServer {
             onMessage: { [weak self] sessionID, message in
                 await self?.handleRPCMessage(message, sessionID: sessionID)
             },
-            onTerminated: { [weak self] sessionID, _ in
-                await self?.handleProcessTermination(sessionID: sessionID)
-            }
+            onTerminated: { [weak self] sessionID, _ in await self?.handleProcessTermination(sessionID: sessionID) }
         )
         let current = SessionState(id: sessionID)
         session = current
@@ -448,13 +373,7 @@ extension CodexAppServer {
             _ = try await sendMappedRequest(
                 sessionID: sessionID,
                 method: "initialize",
-                params: [
-                    "clientInfo": [
-                        "name": "easydict",
-                        "title": "Easydict",
-                        "version": version,
-                    ],
-                ]
+                params: ["clientInfo": ["name": "easydict", "title": "Easydict", "version": version]]
             )
             try await connection.sendNotification(sessionID: sessionID, method: "initialized")
             let configuration = try await sendMappedRequest(
@@ -468,27 +387,19 @@ extension CodexAppServer {
             guard session === current else { throw CancellationError() }
             if !enabledServers.isEmpty {
                 guard allowRetry else { throw CodexError.isolationFailed }
+                failSession(current, error: CodexError.isolationFailed, terminate: true)
                 let combined = Array(Set(serverNames).union(enabledServers)).sorted()
-                return try await retryReplacement(from: current, disablingMCPServers: combined, allowRetry: false)
+                return try await startAndVerify(disablingMCPServers: combined, allowRetry: false)
             }
+            let configuredModel = ((configuration["config"] as? [String: Any])?["model"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            current.configuredModel = configuredModel?.isEmpty == false ? configuredModel : nil
             current.initialized = true
             return current
         } catch {
             failSession(current, error: error, terminate: true)
             throw error
         }
-    }
-
-    private func retryReplacement(
-        from previous: SessionState?,
-        disablingMCPServers serverNames: [String],
-        allowRetry: Bool
-    ) async throws
-        -> SessionState {
-        if let previous {
-            failSession(previous, error: CodexError.isolationFailed, terminate: true)
-        }
-        return try await startAndVerify(disablingMCPServers: serverNames, allowRetry: allowRetry)
     }
 
     private func sendMappedRequest(
@@ -519,9 +430,7 @@ extension CodexAppServer {
         guard let session, session.id == sessionID else { return }
         switch message {
         case .malformed, .serverRequest:
-            // Translation mode disables tools and approvals, so server-initiated requests abort isolation.
             failSession(session, error: CodexError.invalidResponse, terminate: true)
-
         case let .notification(method, params):
             receiveNotification(method: method, params: params, session: session)
         }
@@ -546,11 +455,12 @@ extension CodexAppServer {
             state.streamedText += delta
             state.deltaReceived(delta)
         case "item/completed", "item/started":
-            guard let item = params["item"] as? [String: Any], validate(item: item) else {
+            guard let item = params["item"] as? [String: Any],
+                  let type = item["type"] as? String, Self.allowedItemTypes.contains(type) else {
                 fail(state, error: CodexError.invalidResponse, session: session)
                 return
             }
-            if method == "item/completed", item["type"] as? String == "agentMessage" {
+            if method == "item/completed", type == "agentMessage" {
                 state.completedText = item["text"] as? String
             }
         case "thread/tokenUsage/updated":
@@ -582,15 +492,14 @@ extension CodexAppServer {
         }
         guard status == "completed",
               let items = turn["items"] as? [[String: Any]],
-              items.allSatisfy({ validate(item: $0) })
+              items.allSatisfy({ item in (item["type"] as? String).map(Self.allowedItemTypes.contains) == true })
         else {
             fail(state, error: CodexError.invalidResponse, session: session)
             return
         }
 
         let finalText = items.compactMap { item -> String? in
-            guard item["type"] as? String == "agentMessage" else { return nil }
-            return item["text"] as? String
+            (item["type"] as? String == "agentMessage") ? (item["text"] as? String) : nil
         }.last ?? state.completedText ?? state.streamedText
 
         guard !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -607,7 +516,7 @@ extension CodexAppServer {
             return
         }
 
-        let result = Response(
+        let response = Response(
             text: finalText,
             usage: state.usage.map {
                 CodexTokenUsage(
@@ -619,7 +528,7 @@ extension CodexAppServer {
                 )
             }
         )
-        finish(state, result: .success(result), releaseThread: true)
+        finish(state, result: .success(response), releaseThread: true)
     }
 
     private func threadParameters(model: String, isOCR: Bool) -> [String: Any] {
@@ -635,11 +544,6 @@ extension CodexAppServer {
         ]
         if !model.isEmpty { parameters["model"] = model }
         return parameters
-    }
-
-    private func validate(item: [String: Any]) -> Bool {
-        guard let type = item["type"] as? String else { return false }
-        return Self.allowedItemTypes.contains(type)
     }
 
     private func result(for state: TranslationState) async throws -> Response {
@@ -659,9 +563,7 @@ extension CodexAppServer {
     private func timeout(_ requestID: UUID) {
         guard let state = translations[requestID], state.failure == nil else { return }
         state.failure = CodexError.timeout
-        if let session, session.id == state.sessionID {
-            interrupt(state, session: session)
-        }
+        if let session, session.id == state.sessionID { interrupt(state, session: session) }
         if state.continuation != nil {
             finish(state, result: .failure(CodexError.timeout), releaseThread: true)
         }
@@ -739,12 +641,9 @@ extension CodexAppServer {
         session = nil
         idleTask?.cancel()
         idleTask = nil
-
-        let active = Array(translations.values.filter { $0.sessionID == target.id })
-        for state in active {
+        for state in translations.values where state.sessionID == target.id {
             finish(state, result: .failure(error), releaseThread: false)
         }
-
         Task { [connection] in
             await connection.close(sessionID: target.id, error: error, terminate: terminate)
         }

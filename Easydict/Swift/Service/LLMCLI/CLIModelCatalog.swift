@@ -2,6 +2,8 @@
 //  CLIModelCatalog.swift
 //  Easydict
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
 import Combine
 import Foundation
@@ -9,20 +11,13 @@ import Foundation
 // MARK: - CLIReasoningEffort
 
 /// Canonical reasoning effort utilities shared across all CLI services.
-///
-/// Retired levels (`minimal`) and inherited external config markers (`default`)
-/// are stripped and never surfaced. Unless the user explicitly selects a supported
-/// level, Easydict defaults to the lowest supported tier for the selected model.
 enum CLIReasoningEffort {
     // MARK: Internal
 
-    /// Canonical tier order from lightest/fastest to deepest. Zero `minimal`.
     static let orderedTiers = ["none", "low", "medium", "high", "xhigh", "max", "ultra"]
-
-    /// Standard preset used when a CLI does not advertise per-model effort levels.
     static let fallbackEfforts = ["low", "medium", "high", "xhigh", "max"]
 
-    /// Normalizes, deduplicates, strips retired values, and orders raw effort strings.
+    /// Normalizes, deduplicates, strips retired (`minimal`) and inherited (`default`) entries, and orders tiers.
     static func normalizedEfforts(_ rawEfforts: [String]) -> [String] {
         var seen = Set<String>()
         var result: [String] = []
@@ -39,40 +34,29 @@ enum CLIReasoningEffort {
     }
 
     /// Resolves `saved` against `supported` tiers, falling back to the lowest tier.
-    ///
-    /// Returns `nil` when the model does not support reasoning (`supported` is empty).
     static func resolvedEffort(saved: String, supported: [String]) -> String? {
-        let available = normalizedEfforts(supported)
-        guard !available.isEmpty else { return nil }
+        guard !supported.isEmpty else { return nil }
         let candidate = saved.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !candidate.isEmpty,
            candidate != "default",
            candidate != "minimal",
-           available.contains(candidate) {
+           supported.contains(candidate) {
             return candidate
         }
-        return available.first
+        return supported.first
     }
 
     /// Returns the localized UI label for a reasoning effort tier.
     static func localizedTitle(for effort: String) -> String {
         switch effort.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "none":
-            String(localized: "service.cli.effort.none")
-        case "low":
-            String(localized: "service.cli.effort.low")
-        case "medium":
-            String(localized: "service.cli.effort.medium")
-        case "high":
-            String(localized: "service.cli.effort.high")
-        case "xhigh":
-            String(localized: "service.cli.effort.xhigh")
-        case "max":
-            String(localized: "service.cli.effort.max")
-        case "ultra":
-            String(localized: "service.cli.effort.ultra")
-        default:
-            effort.capitalized
+        case "none": String(localized: "service.cli.effort.none")
+        case "low": String(localized: "service.cli.effort.low")
+        case "medium": String(localized: "service.cli.effort.medium")
+        case "high": String(localized: "service.cli.effort.high")
+        case "xhigh": String(localized: "service.cli.effort.xhigh")
+        case "max": String(localized: "service.cli.effort.max")
+        case "ultra": String(localized: "service.cli.effort.ultra")
+        default: effort.capitalized
         }
     }
 
@@ -94,30 +78,37 @@ struct CLIModel: Codable, Hashable, Sendable, Identifiable {
 
     init(
         id: String,
-        displayName: String? = nil,
+        aliases: [String] = [],
         supportedReasoningEfforts: [String] = [],
         isDefault: Bool = false,
         supportsImages: Bool = true
     ) {
         self.id = id
-        let trimmedName = displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        self.displayName = trimmedName.isEmpty ? id : trimmedName
+        self.aliases = aliases
         self.supportedReasoningEfforts = CLIReasoningEffort.normalizedEfforts(supportedReasoningEfforts)
         self.isDefault = isDefault
         self.supportsImages = supportsImages
     }
 
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.aliases = try container.decodeIfPresent([String].self, forKey: .aliases) ?? []
+        let rawEfforts = try container.decodeIfPresent([String].self, forKey: .supportedReasoningEfforts) ?? []
+        self.supportedReasoningEfforts = CLIReasoningEffort.normalizedEfforts(rawEfforts)
+        self.isDefault = try container.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+        self.supportsImages = try container.decodeIfPresent(Bool.self, forKey: .supportsImages) ?? true
+    }
+
     // MARK: Internal
 
     let id: String
-    let displayName: String
+    let aliases: [String]
     let supportedReasoningEfforts: [String]
     let isDefault: Bool
     let supportsImages: Bool
 
-    var supportsReasoning: Bool {
-        !supportedReasoningEfforts.isEmpty
-    }
+    var supportsReasoning: Bool { !supportedReasoningEfforts.isEmpty }
 }
 
 // MARK: - CLIModelCatalogSnapshot
@@ -127,15 +118,7 @@ struct CLIModelCatalogSnapshot: Codable, Sendable {
     // MARK: Lifecycle
 
     init(models: [CLIModel], defaultModelID: String? = nil, fetchedAt: Date? = Date()) {
-        self.models = models.map {
-            CLIModel(
-                id: $0.id,
-                displayName: $0.displayName,
-                supportedReasoningEfforts: $0.supportedReasoningEfforts,
-                isDefault: $0.isDefault,
-                supportsImages: $0.supportsImages
-            )
-        }
+        self.models = models
         let trimmedDefault = defaultModelID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.defaultModelID = trimmedDefault.isEmpty ? nil : trimmedDefault
         self.fetchedAt = fetchedAt
@@ -150,11 +133,7 @@ struct CLIModelCatalogSnapshot: Codable, Sendable {
 
 // MARK: - CLIModelCatalogStore
 
-/// Manages cached and live-discovered model catalogs per CLI provider.
-///
-/// Serves cached or fallback models immediately for zero-latency settings and menu
-/// rendering, refreshes stale catalogs automatically (24h TTL for enabled services),
-/// and allows manual refresh from Settings.
+/// Manages cached and live-discovered model catalogs per CLI provider off the main thread.
 final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
     // MARK: Lifecycle
 
@@ -167,19 +146,17 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
     ) {
         self.providerID = providerID
         self.cacheURL = cacheURL
-        self.fallbackModels = fallbackModels
         self.fetcher = fetcher
         self.isEnabled = isEnabled
 
-        if let cached = Self.loadCache(from: cacheURL), !cached.models.isEmpty {
-            self._models = Published(initialValue: cached.models)
-            self._lastUpdated = Published(initialValue: cached.fetchedAt)
-            snapshotLock.withLock { self.snapshotCache = cached }
-        } else {
-            let fallbackSnapshot = CLIModelCatalogSnapshot(models: fallbackModels, fetchedAt: nil)
-            self._models = Published(initialValue: fallbackModels)
-            self._lastUpdated = Published(initialValue: nil)
-            snapshotLock.withLock { self.snapshotCache = fallbackSnapshot }
+        let fallbackSnapshot = CLIModelCatalogSnapshot(models: fallbackModels, fetchedAt: nil)
+        self._models = Published(initialValue: fallbackModels)
+        self._lastUpdated = Published(initialValue: nil)
+        self.state = IndexedState(snapshot: fallbackSnapshot)
+
+        self.initialCacheLoadTask = Task.detached(priority: .utility) { [weak self] in
+            guard let cached = Self.loadCache(from: cacheURL) else { return }
+            await self?.applyCachedSnapshot(cached)
         }
     }
 
@@ -193,58 +170,30 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
     @Published private(set) var lastError: String?
 
     let providerID: String
-    let fallbackModels: [CLIModel]
 
     var resolvedDefaultModelID: String? {
-        let snapshot = snapshotLock.withLock { snapshotCache }
-        if let explicitDefault = snapshot.defaultModelID?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !explicitDefault.isEmpty {
-            return explicitDefault
-        }
-        return snapshot.models.first(where: \.isDefault)?.id
+        stateLock.withLock { state.defaultModelID }
     }
 
     var defaultModelTitle: String {
         guard let identifier = resolvedDefaultModelID, !identifier.isEmpty else {
             return String(localized: "service.cli.model.default")
         }
-        return String(
-            format: String(localized: "service.cli.model.default_value %@"),
-            title(for: identifier)
-        )
+        return String(format: String(localized: "service.cli.model.default_value %@"), identifier)
     }
 
-    var currentModelsSnapshot: [CLIModel] {
-        snapshotLock.withLock { snapshotCache.models }
+    func ensureCacheLoaded() async {
+        await initialCacheLoadTask?.value
     }
 
     func model(for identifier: String) -> CLIModel? {
-        let currentModels = currentModelsSnapshot
-        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            guard let resolvedDefaultModelID, !resolvedDefaultModelID.isEmpty else { return nil }
-            return currentModels.first { $0.id == resolvedDefaultModelID }
-        }
-        return currentModels.first { $0.id == trimmed }
+        stateLock.withLock { state.model(for: identifier) }
     }
 
-    func title(for identifier: String) -> String {
-        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            return defaultModelTitle
-        }
-        return model(for: trimmed)?.displayName ?? trimmed
-    }
-
-    /// Starts the daily background refresh timer (first check fires shortly after launch).
     @MainActor
     func startAutomaticRefresh() {
         guard automaticRefreshTimer == nil else { return }
-        let timer = Timer(
-            fire: Date(timeIntervalSinceNow: 5),
-            interval: 60 * 60,
-            repeats: true
-        ) { [weak self] _ in
+        let timer = Timer(fire: Date(timeIntervalSinceNow: 5), interval: 60 * 60, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 await self?.refreshAutomaticallyIfNeeded()
             }
@@ -253,7 +202,6 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    /// Stops automatic refresh and cancels any in-flight refresh task.
     @MainActor
     func stopAutomaticRefresh() {
         automaticRefreshTimer?.invalidate()
@@ -261,7 +209,6 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
         refreshTask?.cancel()
     }
 
-    /// Refreshes the catalog if there is no cache yet or the cached snapshot is older than `maxAge`.
     @MainActor
     func refreshIfStale(maxAge: TimeInterval = CLIModelCatalogStore.staleAge) async {
         let isStale = lastUpdated.map { Date().timeIntervalSince($0) >= maxAge } ?? true
@@ -269,9 +216,9 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
         await refresh()
     }
 
-    /// Fetches fresh models from the CLI and persists them atomically to disk.
+    /// Fetches fresh models from the CLI, publishes immediately, and persists off-main.
     @MainActor
-    func refresh(force _: Bool = true) async {
+    func refresh() async {
         if let refreshTask {
             await refreshTask.value
             return
@@ -281,8 +228,6 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
 
         let fetcher = fetcher
         let cacheURL = cacheURL
-        let providerID = providerID
-
         let task = Task { [weak self] in
             defer {
                 self?.isRefreshing = false
@@ -297,17 +242,10 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
                     defaultModelID: rawSnapshot.defaultModelID,
                     fetchedAt: rawSnapshot.fetchedAt ?? Date()
                 )
-                try Self.saveCache(normalized, to: cacheURL)
-                guard let self else { return }
-                snapshotLock.withLock { self.snapshotCache = normalized }
-                models = normalized.models
-                lastUpdated = normalized.fetchedAt
-                lastError = nil
-                NotificationCenter.default.post(
-                    name: .cliModelsDidChange,
-                    object: nil,
-                    userInfo: [UserInfoKey.serviceType: providerID]
-                )
+                self?.publish(normalized)
+                Task.detached(priority: .utility) {
+                    try? Self.saveCache(normalized, to: cacheURL)
+                }
             } catch is CancellationError {
                 return
             } catch {
@@ -320,11 +258,48 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
 
     // MARK: Private
 
+    private struct IndexedState {
+        // MARK: Lifecycle
+
+        init(snapshot: CLIModelCatalogSnapshot) {
+            var map: [String: CLIModel] = [:]
+            for item in snapshot.models {
+                map[item.id] = item
+                for alias in item.aliases where map[alias] == nil {
+                    map[alias] = item
+                }
+            }
+            self.byKey = map
+            if let explicit = snapshot.defaultModelID?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !explicit.isEmpty {
+                self.defaultModelID = map[explicit]?.id ?? explicit
+            } else {
+                self.defaultModelID = snapshot.models.first(where: \.isDefault)?.id
+            }
+            self.snapshot = snapshot
+        }
+
+        // MARK: Internal
+
+        let snapshot: CLIModelCatalogSnapshot
+        let defaultModelID: String?
+        let byKey: [String: CLIModel]
+
+        func model(for identifier: String) -> CLIModel? {
+            let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                return defaultModelID.flatMap { byKey[$0] }
+            }
+            return byKey[trimmed]
+        }
+    }
+
     private let cacheURL: URL
     private let fetcher: @Sendable () async throws -> CLIModelCatalogSnapshot
     private let isEnabled: @Sendable () -> Bool
-    private let snapshotLock = NSLock()
-    private var snapshotCache = CLIModelCatalogSnapshot(models: [], fetchedAt: nil)
+    private var initialCacheLoadTask: Task<(), Never>?
+    private let stateLock = NSLock()
+    private var state: IndexedState
     @MainActor private var refreshTask: Task<(), Never>?
     @MainActor private var automaticRefreshTimer: Timer?
 
@@ -334,22 +309,32 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
               let snapshot = try? JSONDecoder().decode(CLIModelCatalogSnapshot.self, from: data),
               !snapshot.models.isEmpty
         else { return nil }
-        return CLIModelCatalogSnapshot(
-            models: snapshot.models,
-            defaultModelID: snapshot.defaultModelID,
-            fetchedAt: snapshot.fetchedAt
-        )
+        return snapshot
     }
 
     private static func saveCache(_ snapshot: CLIModelCatalogSnapshot, to url: URL) throws {
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(snapshot)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(snapshot)
         try data.write(to: url, options: .atomic)
+    }
+
+    @MainActor
+    private func applyCachedSnapshot(_ cached: CLIModelCatalogSnapshot) {
+        guard lastUpdated == nil else { return }
+        publish(cached)
+    }
+
+    @MainActor
+    private func publish(_ snapshot: CLIModelCatalogSnapshot) {
+        stateLock.withLock { state = IndexedState(snapshot: snapshot) }
+        models = snapshot.models
+        lastUpdated = snapshot.fetchedAt
+        lastError = nil
+        NotificationCenter.default.post(
+            name: .cliModelsDidChange,
+            object: nil,
+            userInfo: [UserInfoKey.serviceType: providerID]
+        )
     }
 
     @MainActor

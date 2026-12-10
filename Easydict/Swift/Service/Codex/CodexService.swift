@@ -2,6 +2,8 @@
 //  CodexService.swift
 //  Easydict
 //
+//  Copyright © 2026 izual. All rights reserved.
+//
 
 import Defaults
 import Foundation
@@ -80,13 +82,6 @@ final class CodexService: CLIService {
 
     public override func cancelStream() {
         streamBridge.invalidate()
-        let currentID = activeLock.withLock { () -> UUID? in
-            defer { activeRequestID = nil }
-            return activeRequestID
-        }
-        if let currentID {
-            Task { await CodexAppServer.shared.cancel(currentID) }
-        }
     }
 
     public override func contentStreamTranslate(
@@ -106,18 +101,15 @@ final class CodexService: CLIService {
 
         let combinedPrompt = CLIStreamPrompt.combinedRolePrefixed(from: chatMessageDicts(chatQueryParam))
         let selectedModel = model
-        let selectedEffort = resolvedCLIReasoningEffort
         let requestID = UUID()
 
         return streamBridge.makeStream(
-            cancelPrevious: {
-                cancelStream()
-                activeLock.withLock { activeRequestID = requestID }
-            },
             prepareNewRequest: {
                 tokenUsage = nil
             },
-            run: { yield in
+            run: { [weak self] yield in
+                await self?.cliCatalogStore.ensureCacheLoaded()
+                let selectedEffort = self?.resolvedCLIReasoningEffort(for: selectedModel)
                 let response = try await CodexAppServer.shared.translate(
                     CodexAppServer.TranslationRequest(
                         identifier: requestID,
@@ -146,14 +138,8 @@ final class CodexService: CLIService {
         fallbackModels: [
             CLIModel(
                 id: "gpt-6.2-sol",
-                displayName: "GPT-6.2 Sol",
                 supportedReasoningEfforts: CLIReasoningEffort.fallbackEfforts,
                 isDefault: true
-            ),
-            CLIModel(
-                id: "gpt-6-luna",
-                displayName: "GPT-6 Luna",
-                supportedReasoningEfforts: CLIReasoningEffort.fallbackEfforts
             ),
         ],
         fetcher: {
@@ -209,8 +195,6 @@ final class CodexService: CLIService {
     // MARK: Private
 
     private let streamBridge = CLIStreamBridge()
-    private let activeLock = NSLock()
-    private var activeRequestID: UUID?
 
     private func recognizeImage(
         _ imageURL: String,
@@ -221,7 +205,8 @@ final class CodexService: CLIService {
         -> String {
         let requestID = UUID()
         let selectedModel = model
-        let selectedEffort = resolvedCLIReasoningEffort
+        await cliCatalogStore.ensureCacheLoaded()
+        let selectedEffort = resolvedCLIReasoningEffort(for: selectedModel)
         return try await withTaskCancellationHandler {
             let response = try await CodexAppServer.shared.translate(
                 CodexAppServer.TranslationRequest(
