@@ -5437,7 +5437,7 @@
 			repositoryURL = "https://github.com/apple/swift-nio-http2.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.44.0;
+				minimumVersion = 1.45.0;
 			};
 		};
 		C4BE8E1A2C72E5C500F53204 /* XCRemoteSwiftPackageReference "LaunchAtLogin-Modern" */ = {
