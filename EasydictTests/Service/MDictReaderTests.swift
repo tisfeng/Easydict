@@ -18,20 +18,27 @@ import zlib
 struct MDictReaderTests {
     // MARK: Internal
 
-    // MARK: - Header, Encoding & Keyword Links
+    // MARK: - Header attribute extraction
 
-    @Test("Extracts XML header attributes, encrypted flags, and decodes preferred encoding")
-    func headerAndEncodingHelpers() throws {
-        let header = #"<Dictionary GeneratedByEngineVersion="2.0" Format="Html" "#
-            + #"KeyCaseSensitive="No" Encoding="utf-8" Title="Test Dict" />"#
+    @Test("Extract attribute from XML-like header text")
+    func testExtractAttribute() {
+        let header = """
+        <Dictionary GeneratedByEngineVersion="2.0" Format="Html" \
+        KeyCaseSensitive="No" Encoding="utf-8" Title="Test Dict" />
+        """
         #expect(MDictReader.extractAttribute("Format", from: header) == "Html")
         #expect(MDictReader.extractAttribute("Title", from: header) == "Test Dict")
         #expect(MDictReader.extractAttribute("KeyCaseSensitive", from: header) == "No")
         #expect(MDictReader.extractAttribute("Missing", from: header) == nil)
+    }
 
-        for (raw, expected) in [("0", 0), ("No", 0), ("2", 2), ("Yes", 1)] {
-            #expect(MDictReader.parseEncryptedValue(raw) == expected)
-        }
+    @Test("Encrypted header value supports legacy strings")
+    func testParseEncryptedValue() {
+        #expect(MDictReader.parseEncryptedValue("0") == 0)
+        #expect(MDictReader.parseEncryptedValue("No") == 0)
+        #expect(MDictReader.parseEncryptedValue("2") == 2)
+        #expect(MDictReader.parseEncryptedValue("Yes") == 1)
+    }
 
     // MARK: - Compact stylesheet
 
@@ -77,6 +84,7 @@ struct MDictReaderTests {
             CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
         ))
         let data = try #require("发音样式".data(using: encoding))
+
         #expect(MDictDictionary.decodeResourceText(data, preferredEncoding: encoding) == "发音样式")
     }
 
@@ -91,7 +99,8 @@ struct MDictReaderTests {
     func testExternalMDictLookupFlow() throws {
         let (mdxURL, mddURL) = try #require(Self.externalDictionaryURLs)
         let reader = try MDictReader(url: mdxURL)
-        let definitions = try ["hello", "apple", "good", "test", "dictionary"].compactMap { try reader.lookup($0) }
+        let words = ["hello", "apple", "good", "test", "dictionary"]
+        let definitions = try words.compactMap { try reader.lookup($0) }
 
         #expect(!definitions.isEmpty)
         #expect(definitions.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
@@ -99,40 +108,62 @@ struct MDictReaderTests {
             Issue.record("Expected at least one local resource reference")
             return
         }
-        let resource = try MDictDictionary(mdxURL: mdxURL, mddURLs: [mddURL]).lookupResource(resourceKey)
+
+        let dictionary = try MDictDictionary(mdxURL: mdxURL, mddURLs: [mddURL])
+        let resource = try dictionary.lookupResource(resourceKey)
         #expect(resource?.isEmpty == false)
     }
 
-    @Test("Resolves keyword link records, duplicate keys, and skips fuzzy fallback on link targets")
-    func keywordLinkResolution() throws {
-        for (records, query, expected) in [
-            (
-                [("book", "<div>book definition</div>"), ("books", "@@@LINK=book")],
-                "books",
-                "<div>book definition</div>"
-            ),
-            (
-                [
-                    ("book", "<div>book definition</div>"),
-                    ("books", "@@@LINK=book"),
-                    ("books", "<div>books variant</div>"),
-                ],
-                "books",
-                "<div>book definition</div>\n<div>books variant</div>"
-            ),
-            ([("alias", "@@@LINK=boook"), ("book", "<div>book definition</div>")], "alias", "@@@LINK=boook"),
-        ] {
-            let mdxURL = try Self.makeTemporaryMDX(records: records)
-            defer { try? FileManager.default.removeItem(at: mdxURL) }
-            #expect(try MDictDictionary(mdxURL: mdxURL).lookup(query) == expected)
-        }
+    @Test("MDict lookup follows keyword link records")
+    func testLookupFollowsKeywordLinkRecords() throws {
+        let mdxURL = try Self.makeTemporaryMDX(records: [
+            "book": "<div>book definition</div>",
+            "books": "@@@LINK=book",
+        ])
+        defer { try? FileManager.default.removeItem(at: mdxURL) }
 
+        let dictionary = try MDictDictionary(mdxURL: mdxURL)
+
+        #expect(try dictionary.lookup("books") == "<div>book definition</div>")
+    }
+
+    @Test("MDict lookup resolves keyword link records among duplicate keys")
+    func testLookupResolvesKeywordLinksAmongDuplicateKeys() throws {
+        let mdxURL = try Self.makeTemporaryMDX(records: [
+            ("book", "<div>book definition</div>"),
+            ("books", "@@@LINK=book"),
+            ("books", "<div>books variant</div>"),
+        ])
+        defer { try? FileManager.default.removeItem(at: mdxURL) }
+
+        let dictionary = try MDictDictionary(mdxURL: mdxURL)
+
+        #expect(
+            try dictionary.lookup("books")
+                == "<div>book definition</div>\n<div>books variant</div>"
+        )
+    }
+
+    @Test("MDict keyword link targets do not use fuzzy fallback")
+    func testKeywordLinkTargetsDoNotUseFuzzyFallback() throws {
+        let mdxURL = try Self.makeTemporaryMDX(records: [
+            "alias": "@@@LINK=boook",
+            "book": "<div>book definition</div>",
+        ])
+        defer { try? FileManager.default.removeItem(at: mdxURL) }
+
+        let dictionary = try MDictDictionary(mdxURL: mdxURL)
+
+        #expect(try dictionary.lookup("alias") == "@@@LINK=boook")
+    }
+
+    @Test("MDict keyword link marker trims target word")
+    func testLinkedKeywordTrimsTargetWord() {
         #expect(MDictDictionary.linkedKeyword(in: "\n@@@LINK=heads-up\n") == "heads-up")
         #expect(MDictDictionary.linkedKeyword(in: "@@@LINK=  book  ") == "book")
         #expect(MDictDictionary.linkedKeyword(in: "<div>book</div>") == nil)
     }
 
-    // MARK: - Decompression, Digest, Search & Binary Reading
     @Test("Compact dictionary expands placeholders using the stylesheet")
     func testCompactPlaceholdersExpanded() throws {
         let mdxURL = try Self.makeTemporaryMDX(
@@ -482,6 +513,56 @@ struct MDictReaderTests {
         #expect(html.contains("data:image/png;base64,"))
     }
 
+    @Test("Dotted segments in a stylesheet url() resolve against the archive root")
+    func testDottedSegmentsResolveInMDD() throws {
+        // A stylesheet at `css/theme.css` referencing `url(../images/icon.png)` means
+        // `\images\icon.png`, and `url(./icon.png)` means `\css\icon.png`. The archive
+        // compares keys exactly, so the dotted path has to be standardized before the
+        // lookup; otherwise both references stay relative and the nil-base page with its
+        // `data:`/`blob:`-only CSP cannot load them.
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<link rel="stylesheet" href="css/theme.css">"#)],
+            files: [:]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        try Self.makeTemporaryMDD(records: [
+            #"css\theme.css"#: "a{background:url(../images/icon.png)}b{background:url(./local.png)}",
+            #"images\icon.png"#: "PARENTDIRIMAGE",
+            #"css\local.png"#: "SAMEDIRIMAGE",
+        ]).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(!html.contains("url(../images/icon.png)"))
+        #expect(!html.contains("url(./local.png)"))
+        #expect(html.components(separatedBy: "data:image/png;base64,").count == 3)
+    }
+
+    @Test("A dotted path cannot climb above the archive root")
+    func testDottedPathCannotEscapeArchiveRoot() throws {
+        // Standardizing `..` must not turn into a way to reach outside: a path that
+        // climbs past the root has no archive equivalent and resolves to nothing.
+        let fixture = try Self.makeSidecarFixture(
+            entries: [("word", #"<link rel="stylesheet" href="css/theme.css">"#)],
+            files: [:]
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+
+        let mddURL = fixture.root.appendingPathComponent("Fixture.mdd")
+        try Self.makeTemporaryMDD(records: [
+            #"css\theme.css"#: "a{background:url(../../../outside.png)}",
+        ]).write(to: mddURL)
+
+        let dictionary = try MDictDictionary(mdxURL: fixture.mdxURL, mddURLs: [mddURL])
+        let html = try #require(try dictionary.lookup("word"))
+
+        #expect(!html.contains("data:image/png;base64,"))
+        #expect(html.contains("outside.png"))
+    }
+
     @Test("Stylesheet url() escape from a subdirectory is rejected")
     func testSidecarStylesheetRejectsEscapingURL() throws {
         let css = "body{background:url(../../secret.png)}"
@@ -719,76 +800,155 @@ struct MDictReaderTests {
 
     // MARK: - Decompression
 
-    @Test("Decompression handles zlib, uncompressed, LZO literal/back-reference, and rejects unsupported types")
-    func decompressionCases() throws {
-        let zlibOriginal = Data("Hello, MDict decompression test!".utf8)
-        #expect(try MDictReader.decompressBlock(
-            Data([0x02, 0, 0, 0, 0, 0, 0, 0]) + zlibCompress(zlibOriginal),
-            decompressedSize: zlibOriginal.count
-        ) == zlibOriginal)
+    @Test("Zlib decompression round-trip")
+    func testZlibDecompression() throws {
+        let original = Data("Hello, MDict decompression test!".utf8)
+        let compressed = try zlibCompress(original)
 
-        let rawPayload = Data("raw data".utf8)
-        #expect(try MDictReader
-            .decompressBlock(uncompressedBlock(rawPayload), decompressedSize: rawPayload.count) == rawPayload)
+        var block = Data([0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        block.append(compressed)
 
-        let lzoLiteral = Data("Hello, LZO!".utf8)
-        let lzoCompressed = Data([UInt8(lzoLiteral.count + 17)]) + lzoLiteral + Data([0x11, 0x00, 0x00])
-        #expect(try MDictReader.decompressBlock(
-            Data([0x01, 0, 0, 0, 0, 0, 0, 0]) + lzoCompressed,
-            decompressedSize: lzoLiteral.count
-        ) == lzoLiteral)
+        let decompressed = try MDictReader.decompressBlock(block, decompressedSize: original.count)
+        #expect(decompressed == original)
+    }
 
-        let lzoBackref = Data([0x14, 0x61, 0x62, 0x63, 0x09, 0x00, 0x63, 0x09, 0x00, 0x63, 0x11, 0x00, 0x00])
-        #expect(try MDictReader
-            .decompressBlock(Data([0x01, 0, 0, 0, 0, 0, 0, 0]) + lzoBackref, decompressedSize: 9) ==
-            Data("abcabcabc".utf8))
+    @Test("Uncompressed block passthrough")
+    func testUncompressedBlock() throws {
+        let payload = Data("raw data".utf8)
+        var block = Data([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        block.append(payload)
+
+        let result = try MDictReader.decompressBlock(block, decompressedSize: payload.count)
+        #expect(result == payload)
+    }
+
+    @Test("LZO decompression supports literal stream")
+    func testLZOLiteralDecompression() throws {
+        let payload = Data("Hello, LZO!".utf8)
+        var compressed = Data([UInt8(payload.count + 17)])
+        compressed.append(payload)
+        compressed.append(Data([0x11, 0x00, 0x00]))
+
+        var block = Data([0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        block.append(compressed)
+
+        let result = try MDictReader.decompressBlock(block, decompressedSize: payload.count)
+        #expect(result == payload)
+    }
+
+    @Test("LZO decompression supports short back references")
+    func testLZOBackReferenceDecompression() throws {
+        let payload = Data("abcabcabc".utf8)
+        let compressed = Data([
+            0x14, 0x61, 0x62, 0x63,
+            0x09, 0x00, 0x63,
+            0x09, 0x00, 0x63,
+            0x11, 0x00, 0x00,
+        ])
+
+        var block = Data([0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        block.append(compressed)
+
+        let result = try MDictReader.decompressBlock(block, decompressedSize: payload.count)
+        #expect(result == payload)
+    }
+
+    @Test("Unsupported compression type throws MDictError")
+    func testUnsupportedCompression() {
+        var block = Data([0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        block.append(Data("data".utf8))
 
         #expect(throws: MDictError.self) {
-            try MDictReader.decompressBlock(Data([0x03, 0, 0, 0, 0, 0, 0, 0]) + Data("data".utf8), decompressedSize: 4)
+            try MDictReader.decompressBlock(block, decompressedSize: 4)
         }
     }
 
-    @Test("Decrypt header preservation, RIPEMD-128 vectors, search index, inflection, and binary helpers")
-    func digestIndexInflectionAndBinaryHelpers() {
-        let encrypted = Data([0x02, 0, 0, 0, 0xE9, 0x04, 0x8C, 0xE8, 0xAA, 0xBB, 0xCC, 0xDD])
-        #expect(MDictReader.decryptKeyBlockInfo(encrypted).prefix(8) == encrypted.prefix(8))
+    @Test("Encrypted key block info keeps compression header")
+    func testEncryptedKeyBlockInfoKeepsCompressionHeader() {
+        var block = Data([0x02, 0x00, 0x00, 0x00, 0xE9, 0x04, 0x8C, 0xE8])
+        block.append(Data([0xAA, 0xBB, 0xCC, 0xDD]))
 
-        for (input, digest) in [
-            ("", "cdf26213a150dc3ecb610f18f6b38b46"),
-            ("a", "86be7afa339d0fc7cfc785e72f578d33"),
-            ("abc", "c14a12199c66e4ba84636b0f69144c77"),
-        ] {
-            #expect(hex(MDictReader.ripemd128Digest(Data(input.utf8))) == digest)
-        }
+        let decrypted = MDictReader.decryptKeyBlockInfo(block)
+        #expect(decrypted.prefix(8) == block.prefix(8))
+    }
 
+    @Test("RIPEMD-128 matches standard test vectors")
+    func testRIPEMD128Digest() {
+        #expect(hex(MDictReader.ripemd128Digest(Data())) == "cdf26213a150dc3ecb610f18f6b38b46")
+        #expect(hex(MDictReader.ripemd128Digest(Data("a".utf8))) == "86be7afa339d0fc7cfc785e72f578d33")
+        #expect(hex(MDictReader.ripemd128Digest(Data("abc".utf8))) == "c14a12199c66e4ba84636b0f69144c77")
+    }
+
+    @Test("Search index finds prefix substring and fuzzy candidates")
+    func testSearchIndexCandidates() {
         let entries = ["apple", "application", "pineapple", "banana"].enumerated().map {
             MDictKeyEntry(word: $0.element, recordOffset: UInt64($0.offset), globalIndex: $0.offset)
         }
         let index = MDictSearchIndex(entries: entries, caseSensitive: false)
+
         #expect(Array(index.candidates(for: "app", limit: 3).prefix(2)) == ["apple", "application"])
         #expect(index.candidates(for: "eap", limit: 3).first == "pineapple")
         #expect(index.candidates(for: "applf", limit: 3).contains("apple"))
+    }
 
+    @Test("Inflection candidates include common base forms")
+    func testInflectionCandidates() {
         #expect(MDictInflection.candidates(for: "studies").contains("study"))
         #expect(MDictInflection.candidates(for: "running").contains("run"))
         #expect(MDictInflection.candidates(for: "larger").contains("large"))
-
-        #expect(MDictReader.readUInt32BE(Data([0x00, 0x01, 0x00, 0x00]), at: 0) == 0x0001_0000)
-        #expect(MDictReader.readUInt64BE(Data([0, 0, 0, 0, 0, 0x01, 0, 0]), at: 0) == 0x0000_0000_0001_0000)
-        #expect(MDictReader.findNullTerminator(Data([0x41, 0x42, 0x00, 0x43]), from: 0, terminatorSize: 1) == 2)
-        #expect(MDictReader
-            .findNullTerminator(Data([0x41, 0x00, 0x42, 0x00, 0x00, 0x00]), from: 0, terminatorSize: 2) == 4)
     }
 
     @Test("Truncated MDX throws instead of crashing")
     func testTruncatedMDXThrows() throws {
-        var data = Self
-            .headerPrefix(header: #"<Dictionary GeneratedByEngineVersion="2.0" Format="Html" Encoding="utf-8" />"#)
+        let header = """
+        <Dictionary GeneratedByEngineVersion="2.0" Format="Html" Encoding="utf-8" />
+        """
+        let headerData = Data(header.utf16LittleEndianBytes)
+        var data = Data([
+            UInt8((headerData.count >> 24) & 0xFF),
+            UInt8((headerData.count >> 16) & 0xFF),
+            UInt8((headerData.count >> 8) & 0xFF),
+            UInt8(headerData.count & 0xFF),
+        ])
+        data.append(headerData)
+        data.append(Data([0x00, 0x00, 0x00, 0x00]))
         data.append(Data([0x00, 0x01]))
-        let url = Self.temporaryMDXURL()
+
+        let url = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("mdx")
         try data.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
-        #expect(throws: MDictError.self) { try MDictReader(url: url) }
+
+        #expect(throws: MDictError.self) {
+            try MDictReader(url: url)
+        }
+    }
+
+    // MARK: - Binary reading
+
+    @Test("ReadUInt32BE interprets big-endian bytes correctly")
+    func testReadUInt32BE() {
+        let data = Data([0x00, 0x01, 0x00, 0x00])
+        #expect(MDictReader.readUInt32BE(data, at: 0) == 0x0001_0000)
+    }
+
+    @Test("ReadUInt64BE interprets big-endian bytes correctly")
+    func testReadUInt64BE() {
+        let data = Data([0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00])
+        #expect(MDictReader.readUInt64BE(data, at: 0) == 0x0000_0000_0001_0000)
+    }
+
+    @Test("findNullTerminator locates single-byte null")
+    func testFindNullTerminatorSingleByte() {
+        let data = Data([0x41, 0x42, 0x00, 0x43])
+        #expect(MDictReader.findNullTerminator(data, from: 0, terminatorSize: 1) == 2)
+    }
+
+    @Test("findNullTerminator locates double-byte null for UTF-16")
+    func testFindNullTerminatorDoubleByte() {
+        let data = Data([0x41, 0x00, 0x42, 0x00, 0x00, 0x00])
+        #expect(MDictReader.findNullTerminator(data, from: 0, terminatorSize: 2) == 4)
     }
 
     // MARK: Private
@@ -809,10 +969,12 @@ struct MDictReaderTests {
         + "\""
 
     private static var externalDictionaryURLs: (mdx: URL, mdd: URL)? {
-        let env = ProcessInfo.processInfo.environment
-        guard let mdx = env["EASYDICT_MDICT_INTEGRATION_MDX"], !mdx.isEmpty,
-              let mdd = env["EASYDICT_MDICT_INTEGRATION_MDD"], !mdd.isEmpty else { return nil }
-        return (URL(fileURLWithPath: mdx), URL(fileURLWithPath: mdd))
+        let environment = ProcessInfo.processInfo.environment
+        guard let mdxPath = environment["EASYDICT_MDICT_INTEGRATION_MDX"], !mdxPath.isEmpty,
+              let mddPath = environment["EASYDICT_MDICT_INTEGRATION_MDD"], !mddPath.isEmpty
+        else { return nil }
+
+        return (URL(fileURLWithPath: mdxPath), URL(fileURLWithPath: mddPath))
     }
 
     private static func firstResourceKey(in html: String) -> String? {
@@ -822,18 +984,24 @@ struct MDictReaderTests {
         ]
         for pattern in patterns {
             guard let regex = try? NSRegularExpression(pattern: pattern),
-                  let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
-                  let range = Range(match.range(at: 1), in: html) else { continue }
-            let key = String(html[range]), lower = key.lowercased()
-            if !lower.hasPrefix("http://"), !lower.hasPrefix("https://"), !lower.hasPrefix("data:"),
-               !lower.hasPrefix("#") {
-                return key
-            }
+                  let match = regex.firstMatch(
+                      in: html,
+                      range: NSRange(html.startIndex..., in: html)
+                  ),
+                  let range = Range(match.range(at: 1), in: html)
+            else { continue }
+            let key = String(html[range])
+            let lowercased = key.lowercased()
+            guard !lowercased.hasPrefix("http://"),
+                  !lowercased.hasPrefix("https://"),
+                  !lowercased.hasPrefix("data:"),
+                  !lowercased.hasPrefix("#")
+            else { continue }
+            return key
         }
         return nil
     }
 
-    private static func headerPrefix(header: String) -> Data {
     private static func makeTemporaryMDX(records: [String: String]) throws -> URL {
         let orderedRecords = records.map { (key: $0.key, value: $0.value) }
             .sorted { $0.key < $1.key }
@@ -982,26 +1150,11 @@ struct MDictReaderTests {
         var data = Data()
         data.appendUInt32BE(UInt32(headerData.count))
         data.append(headerData)
-        data.append(Data([0, 0, 0, 0]))
-        return data
-    }
+        data.append(Data([0x00, 0x00, 0x00, 0x00]))
 
-    private static func temporaryMDXURL() -> URL {
-        URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
-            .appendingPathExtension("mdx")
-    }
-
-    private static func makeTemporaryMDX(records: [(String, String)]) throws -> URL {
-        let ordered = records.enumerated()
-            .sorted { $0.element.0 == $1.element.0 ? $0.offset < $1.offset : $0.element.0 < $1.element.0 }
-            .map { (key: $0.element.0, value: $0.element.1) }
-        var data = headerPrefix(
-            header: #"<Dictionary GeneratedByEngineVersion="2.0" Format="Html" "#
-                + #"KeyCaseSensitive="No" Encoding="utf-8" Title="Test Dict" />"#
-        )
-
-        var keyBlock = Data(), recordBlock = Data()
-        for record in ordered {
+        var keyBlock = Data()
+        var recordBlock = Data()
+        for record in orderedRecords {
             keyBlock.appendUInt64BE(UInt64(recordBlock.count))
             keyBlock.append(Data(record.key.utf8))
             keyBlock.append(0)
@@ -1010,49 +1163,53 @@ struct MDictReaderTests {
 
         let keyBlockBytes = uncompressedBlock(keyBlock)
         var keyInfo = Data()
-        keyInfo.appendUInt64BE(UInt64(ordered.count))
-        keyInfo.appendBoundary(ordered[0].key)
-        keyInfo.appendBoundary(ordered[ordered.count - 1].key)
+        keyInfo.appendUInt64BE(UInt64(orderedRecords.count))
+        keyInfo.appendBoundary(orderedRecords[0].key)
+        keyInfo.appendBoundary(orderedRecords[orderedRecords.count - 1].key)
         keyInfo.appendUInt64BE(UInt64(keyBlockBytes.count))
         keyInfo.appendUInt64BE(UInt64(keyBlock.count))
         let keyInfoBytes = uncompressedBlock(keyInfo)
 
         data.appendUInt64BE(1)
-        data.appendUInt64BE(UInt64(ordered.count))
+        data.appendUInt64BE(UInt64(orderedRecords.count))
         data.appendUInt64BE(UInt64(keyInfo.count))
         data.appendUInt64BE(UInt64(keyInfoBytes.count))
         data.appendUInt64BE(UInt64(keyBlockBytes.count))
-        data.append(Data([0, 0, 0, 0]))
+        data.append(Data([0x00, 0x00, 0x00, 0x00]))
         data.append(keyInfoBytes)
         data.append(keyBlockBytes)
 
         let recordBlockBytes = uncompressedBlock(recordBlock)
         data.appendUInt64BE(1)
-        data.appendUInt64BE(UInt64(ordered.count))
+        data.appendUInt64BE(UInt64(orderedRecords.count))
         data.appendUInt64BE(16)
         data.appendUInt64BE(UInt64(recordBlockBytes.count))
         data.appendUInt64BE(UInt64(recordBlockBytes.count))
         data.appendUInt64BE(UInt64(recordBlock.count))
         data.append(recordBlockBytes)
 
-        let url = temporaryMDXURL()
+        let url = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("mdx")
         try data.write(to: url)
         return url
     }
 
-    private static func uncompressedBlock(_ payload: Data) -> Data { Data([0, 0, 0, 0, 0, 0, 0, 0]) + payload }
-
-    private func uncompressedBlock(_ payload: Data) -> Data { Self.uncompressedBlock(payload) }
+    private static func uncompressedBlock(_ payload: Data) -> Data {
+        var data = Data([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        data.append(payload)
+        return data
+    }
 
     private func zlibCompress(_ source: Data) throws -> Data {
         var outputSize = compressBound(uLong(source.count))
         var output = Data(count: Int(outputSize))
-        let status = source.withUnsafeBytes { src in
-            output.withUnsafeMutableBytes { dst in
+        let status = source.withUnsafeBytes { sourceBytes in
+            output.withUnsafeMutableBytes { outputBytes in
                 compress2(
-                    dst.baseAddress!.assumingMemoryBound(to: Bytef.self),
+                    outputBytes.baseAddress!.assumingMemoryBound(to: Bytef.self),
                     &outputSize,
-                    src.baseAddress!.assumingMemoryBound(to: Bytef.self),
+                    sourceBytes.baseAddress!.assumingMemoryBound(to: Bytef.self),
                     uLong(source.count),
                     Z_DEFAULT_COMPRESSION
                 )
@@ -1063,29 +1220,36 @@ struct MDictReaderTests {
         return output
     }
 
-    private func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+    private func hex(_ bytes: [UInt8]) -> String {
+        bytes.map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 extension String {
-    fileprivate var utf16LittleEndianBytes: [UInt8] { utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] } }
+    fileprivate var utf16LittleEndianBytes: [UInt8] {
+        utf16.flatMap { unit in
+            [UInt8(unit & 0xFF), UInt8(unit >> 8)]
+        }
+    }
 }
 
 extension Data {
     fileprivate mutating func appendUInt32BE(_ value: UInt32) {
-        append(contentsOf: [
-            UInt8((value >> 24) & 0xFF),
-            UInt8((value >> 16) & 0xFF),
-            UInt8((value >> 8) & 0xFF),
-            UInt8(value & 0xFF),
-        ])
+        append(UInt8((value >> 24) & 0xFF))
+        append(UInt8((value >> 16) & 0xFF))
+        append(UInt8((value >> 8) & 0xFF))
+        append(UInt8(value & 0xFF))
     }
 
     fileprivate mutating func appendUInt64BE(_ value: UInt64) {
-        for shift in stride(from: 56, through: 0, by: -8) { append(UInt8((value >> UInt64(shift)) & 0xFF)) }
+        for shift in stride(from: 56, through: 0, by: -8) {
+            append(UInt8((value >> UInt64(shift)) & 0xFF))
+        }
     }
 
     fileprivate mutating func appendBoundary(_ key: String) {
-        append(contentsOf: [UInt8((key.utf8.count >> 8) & 0xFF), UInt8(key.utf8.count & 0xFF)])
+        append(UInt8((key.utf8.count >> 8) & 0xFF))
+        append(UInt8(key.utf8.count & 0xFF))
         append(Data(key.utf8))
         append(0)
     }

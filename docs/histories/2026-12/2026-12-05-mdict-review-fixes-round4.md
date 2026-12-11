@@ -1,4 +1,4 @@
-## 2026-12-05 | 任务：修复 PR #1431 第四轮 Codex 审查发现
+## 2026-12-05 | 任务：修复 PR #1431 第四、五轮 Codex 审查发现
 
 <!-- 文件名：2026-12-05-mdict-review-fixes-round4.md -->
 
@@ -12,7 +12,7 @@
 
 ### 用户请求
 
-修复第四轮 Codex 审查提出的三条 finding。三条是同一处资源解析层的三个面：
+修复 Codex 审查提出的 finding：第四轮三条、第五轮一条。前者是同一处资源解析层的三个面：
 sidecar 读取缺少文件类型限制（P1，安全）、MDD 分支未使用目录、以及两个 history 文件
 不符合模板。
 
@@ -63,6 +63,28 @@ sidecar 读取缺少文件类型限制（P1，安全）、MDD 分支未使用目
 - 6 词典汇总表（长度 / link / script / style / data URI 计数）与第三轮完全一致。
 - 构建：`BUILD SUCCEEDED`；遗留 `file_length` 1037/900 与 `type_body_length` 526/500
   两条既有 warning，未触及 error 阈值。
+
+### 追加：带点号段的资源路径（第五轮 finding）
+
+`css/theme.css` 写 `url(../images/icon.png)` 或 `url(./icon.png)` 时，目录限定拼接会把
+仍含 `..` / `.` 的键交给 `lookupResource`。`matchingEntries` 逐字符比较键，归档里存的是
+规范化的 `\images\icon.png`，因此永远匹配不上，资源保持相对 URL，在无 base URL 且只允许
+`data:` / `blob:` 的 CSP 页面上无法加载。
+
+修复放在 `resourceKeyCandidates`——所有归档查找的唯一入口，而不是只处理带 `baseDirectory`
+的调用。新增 `standardizedResourcePath(_:)` 消解 `.` 与 `..`；向上越过归档根的路径返回
+`nil`，因此归一化不会变成新的越界途径。
+
+顺带修正一处编辑失误：插入该方法时漏掉了 `for` 循环的闭合括号，整个类被套进方法体内，
+编译器报 `Unexpected end of file at 1063:1`。用逐行大括号累计定位到具体行后补回。
+
+### 验证（第五轮追加）
+
+- `MDictReaderTests`：52/52 通过（新增 `testDottedSegmentsResolveInMDD` 覆盖 `../` 与
+  `./` 两种写法、`testDottedPathCannotEscapeArchiveRoot` 覆盖越过根的路径）。
+- 8 部词典改动前后输出逐字节比对，全部 `SAME`。
+- 构建：`BUILD SUCCEEDED`；`file_length` 1063/900、`type_body_length` 544/500 两条既有
+  warning，未触及 error 阈值。
 
 ### 未做
 

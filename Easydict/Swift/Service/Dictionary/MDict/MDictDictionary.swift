@@ -259,6 +259,25 @@ final class MDictDictionary: @unchecked Sendable {
         return directory
     }
 
+    /// Resolves `.` and `..` segments in a resource path, or `nil` when the path
+    /// climbs above the archive root.
+    private static func standardizedResourcePath(_ path: String) -> String? {
+        var segments: [String] = []
+        for segment in path.replacingOccurrences(of: "\\", with: "/")
+            .components(separatedBy: "/") {
+            switch segment {
+            case "", ".":
+                continue
+            case "..":
+                guard !segments.isEmpty else { return nil }
+                segments.removeLast()
+            default:
+                segments.append(segment)
+            }
+        }
+        return segments.joined(separator: "/")
+    }
+
     private func loadedMDDReaders() -> [MDictReader] {
         if let cachedMDDReaders {
             return cachedMDDReaders
@@ -366,13 +385,20 @@ final class MDictDictionary: @unchecked Sendable {
         let decoded = (key.removingPercentEncoding ?? key)
             .components(separatedBy: CharacterSet(charactersIn: "?#"))
             .first ?? key
-        let normalized = decoded.replacingOccurrences(of: "/", with: "\\")
+        // A stylesheet in `css/` may reference `url(../images/icon.png)`. The archive
+        // stores that as `\images\icon.png`, and `matchingEntries` compares keys
+        // exactly, so forwarding the unstandardized path would never match. Resolve
+        // `.` and `..` here, the single entry point for archive lookups, rather than
+        // only for keys that happen to carry a base directory.
+        guard let standardized = Self.standardizedResourcePath(decoded) else { return [] }
+        let normalized = standardized.replacingOccurrences(of: "/", with: "\\")
         let withoutSlash = normalized.hasPrefix("\\")
             ? String(normalized.dropFirst())
             : normalized
         let withSlash = normalized.hasPrefix("\\") ? normalized : "\\\(normalized)"
         var seen = Set<String>()
-        return [decoded, normalized, withSlash, withoutSlash].filter { seen.insert($0).inserted }
+        return [standardized, normalized, withSlash, withoutSlash]
+            .filter { seen.insert($0).inserted }
     }
 
     /// - Parameter baseDirectory: Directory the referencing document was loaded from,
