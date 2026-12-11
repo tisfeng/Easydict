@@ -659,6 +659,15 @@ actor CLIJSONRPCConnection {
         try session.process.send(payload)
     }
 
+    func sendResultResponse(sessionID: UUID? = nil, id: Any, result: [String: Any]) throws {
+        guard let session, sessionID == nil || session.id == sessionID else {
+            throw CLIJSONRPCError.notConnected
+        }
+        var payload: [String: Any] = ["id": id, "result": result]
+        if includeJSONRPCVersion { payload["jsonrpc"] = "2.0" }
+        try session.process.send(payload)
+    }
+
     func sendErrorResponse(sessionID: UUID? = nil, id: Any, code: Int, message: String) throws {
         guard let session, sessionID == nil || session.id == sessionID else {
             throw CLIJSONRPCError.notConnected

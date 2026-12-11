@@ -159,6 +159,18 @@ Easydict 将认证交给官方 CLI。默认情况下，`copilot login` 从系统
 如果 CLI 在翻译过程中请求使用工具，Easydict 会立即中止该次请求并提示错误。这是隔离预期
 的异常信号，通常意味着 CLI 行为已变更，请反馈该问题。
 
+### Antigravity 翻译
+
+Antigravity 服务使用你本机安装的官方 `agy` CLI，因此需要先完成安装和登录：
+
+1. 安装支持 `acp --stdio` 的 Antigravity CLI（`agy`）；
+2. 在终端运行 `agy` 或 `agy acp --login` 完成登录（或按官方 CLI 文档配置 `GEMINI_API_KEY` / Google Cloud ADC）；
+3. 在“设置 → 服务”添加 Antigravity，确认状态行显示已检测到 CLI 路径。
+
+翻译复用按需启动的隔离 `agy acp --stdio` 持久化会话（仅传递一次性翻译文本，禁用默认自定义扩展与 MCP，并在临时空目录与沙盒模式下运行）。每次查询结束并关闭会话后，Easydict 会精准清理本次创建的临时会话记录，避免污染你本机的 Antigravity 对话历史。
+
+模型列表和推理强度（`thought_level`）同样通过 ACP 动态获取并缓存；推理强度由 Easydict 统一控制并默认选择当前模型支持的最低档位。如果 CLI 在翻译过程中请求权限或调用工具，Easydict 会立即拒绝并中止本次请求。
+
 ## 查询记录与结果
 
 - 在“设置 → 隐私”开启“本地自动保存”后，Easydict 会保存查询历史、最近 10 张截图（文件名带时间戳）和 OCR 原文日志。默认关闭，关闭后停止新增记录，已有文件和历史会保留。

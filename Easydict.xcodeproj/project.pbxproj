@@ -583,6 +583,10 @@
 		B95E8E65988E4351BF03462E /* UtilityFunctionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 003F53EF2A8C452998524A99 /* UtilityFunctionsTests.swift */; };
 		BFC431E797E945B795B81589 /* AppPathManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FED70C029AC2438A8EBE25F1 /* AppPathManager.swift */; };
 		C09AC0F264D246FC90F9A277 /* AppleServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0652043BE29F4DEC887CAA78 /* AppleServiceTests.swift */; };
+		A91700012026121100000001 /* AntigravityCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91700012026121100000101 /* AntigravityCLI.swift */; };
+		A91700022026121100000001 /* AntigravityACPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91700022026121100000101 /* AntigravityACPClient.swift */; };
+		A91700032026121100000001 /* AntigravityCLIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91700032026121100000101 /* AntigravityCLIService.swift */; };
+		A91700042026121100000001 /* AntigravityCLIServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91700042026121100000101 /* AntigravityCLIServiceTests.swift */; };
 		C0DE13030004000000000001 /* CodexAppServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE13030003000000000001 /* CodexAppServer.swift */; };
 		C0DEC11E0001000000000001 /* CodexService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000001 /* CodexService.swift */; };
 		C0DEC11E0001000000000010 /* CodexServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC11E0002000000000010 /* CodexServiceTests.swift */; };
@@ -1333,6 +1337,10 @@
 		AC2026102200000000000000 /* MarkdownBlockParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownBlockParser.swift; sourceTree = "<group>"; };
 		AC2026102200000000000001 /* MarkdownInlineRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownInlineRenderer.swift; sourceTree = "<group>"; };
 		AC2026102200000000000002 /* MarkdownMathRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownMathRenderer.swift; sourceTree = "<group>"; };
+		A91700012026121100000101 /* AntigravityCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityCLI.swift; sourceTree = "<group>"; };
+		A91700022026121100000101 /* AntigravityACPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityACPClient.swift; sourceTree = "<group>"; };
+		A91700032026121100000101 /* AntigravityCLIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityCLIService.swift; sourceTree = "<group>"; };
+		A91700042026121100000101 /* AntigravityCLIServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityCLIServiceTests.swift; sourceTree = "<group>"; };
 		AEF157E4DBC341E1BC49A9C6 /* ClaudeCodeCLIRunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeCLIRunnerTests.swift; sourceTree = "<group>"; };
 		B4D8B2EC2F9E1D880088A304 /* EZWindowPatch.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZWindowPatch.h; sourceTree = "<group>"; };
 		B4D8B2ED2F9E1D8D0088A304 /* EZWindowPatch.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZWindowPatch.m; sourceTree = "<group>"; };
@@ -2102,6 +2110,7 @@
 				C415C0AB2B450C4500A9D231 /* Gemini */,
 				ED3EC55898A147C8B7CAFBD5 /* ClaudeCode */,
 				C0FFEE6A2026092400000001 /* GitHubCopilot */,
+				A91700052026121100000001 /* Antigravity */,
 				C0DEC11E0003000000000001 /* Codex */,
 				03792EA02C3830E60074A145 /* Ollama */,
 				C4D1ADE12C3F340500A19D02 /* AITool */,
@@ -2897,6 +2906,7 @@
 				179EFB3D68574DE5817C8AB9 /* ClaudeCode */,
 				C0DEC11E0003000000000002 /* Codex */,
 				B331A1873DA14AAE94B73AA0 /* GitHubCopilot */,
+				A91700062026121100000001 /* Antigravity */,
 				A0A000010000000000000006 /* TokenHub */,
 				A74B55A1C000000000000006 /* Qianfan */,
 			);
@@ -3720,6 +3730,24 @@
 			path = Codex;
 			sourceTree = "<group>";
 		};
+		A91700052026121100000001 /* Antigravity */ = {
+			isa = PBXGroup;
+			children = (
+				A91700012026121100000101 /* AntigravityCLI.swift */,
+				A91700022026121100000101 /* AntigravityACPClient.swift */,
+				A91700032026121100000101 /* AntigravityCLIService.swift */,
+			);
+			path = Antigravity;
+			sourceTree = "<group>";
+		};
+		A91700062026121100000001 /* Antigravity */ = {
+			isa = PBXGroup;
+			children = (
+				A91700042026121100000101 /* AntigravityCLIServiceTests.swift */,
+			);
+			path = Antigravity;
+			sourceTree = "<group>";
+		};
 		C0FFEE6A2026092400000001 /* GitHubCopilot */ = {
 			isa = PBXGroup;
 			children = (
@@ -4440,6 +4468,7 @@
 				C0DEC11E0001000000000010 /* CodexServiceTests.swift in Sources */,
 				7F0BA03A76D0413ABEEDE5F8 /* CodexFormulaImageTests.swift in Sources */,
 				A3963A91D1E14EA7A29881E1 /* GitHubCopilotServiceTests.swift in Sources */,
+				A91700042026121100000001 /* AntigravityCLIServiceTests.swift in Sources */,
 				A0A000010000000000000004 /* TokenHubServiceTests.swift in Sources */,
 				A74B55A1C000000000000004 /* QianfanServiceTests.swift in Sources */,
 				030732D42F24862A0001382A /* OCRTextProcessingTests.swift in Sources */,
@@ -4724,6 +4753,9 @@
 				13A893BFBE2B4FD695223394 /* GitHubCopilotCatalogClient.swift in Sources */,
 				C0FFEEBF2026120900000001 /* GitHubCopilotACPClient.swift in Sources */,
 				C0FFEEBF2026092400000007 /* GitHubCopilotService.swift in Sources */,
+				A91700012026121100000001 /* AntigravityCLI.swift in Sources */,
+				A91700022026121100000001 /* AntigravityACPClient.swift in Sources */,
+				A91700032026121100000001 /* AntigravityCLIService.swift in Sources */,
 				C0DEC11E0001000000000001 /* CodexService.swift in Sources */,
 				C0DE13030004000000000001 /* CodexAppServer.swift in Sources */,
 				0333D4C02E5C6EBE00CD4613 /* ShortcutManager.swift in Sources */,

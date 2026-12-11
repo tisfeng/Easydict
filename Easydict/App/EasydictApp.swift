@@ -141,6 +141,7 @@ struct EasydictApp: App {
         ClaudeCodeService.catalogStore.startAutomaticRefresh()
         GitHubCopilotService.catalogStore.startAutomaticRefresh()
         CodexService.catalogStore.startAutomaticRefresh()
+        AntigravityCLIService.catalogStore.startAutomaticRefresh()
         Task.detached(priority: .utility) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
             try? await Task.sleep(for: .seconds(20))
@@ -154,8 +155,10 @@ struct EasydictApp: App {
         ClaudeCodeService.catalogStore.stopAutomaticRefresh()
         GitHubCopilotService.catalogStore.stopAutomaticRefresh()
         CodexService.catalogStore.stopAutomaticRefresh()
+        AntigravityCLIService.catalogStore.stopAutomaticRefresh()
         CodexAppServer.shared.shutdownSync()
         GitHubCopilotACPClient.shared.shutdownSync()
+        AntigravityACPClient.shared.shutdownSync()
         VocabularyNotebookService.shared.flush()
     }
 }

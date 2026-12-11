@@ -176,6 +176,18 @@ If the CLI requests a tool during a translation, Easydict aborts that request im
 an error. That indicates the isolation guarantee no longer holds, which usually means the CLI changed
 its behavior, so please report it.
 
+### Antigravity translation
+
+The Antigravity service uses the official `agy` CLI installed on your Mac, so install and authenticate it first:
+
+1. Install an `acp --stdio`-capable Antigravity CLI (`agy`).
+2. Run `agy` or `agy acp --login` in a terminal to sign in (or configure `GEMINI_API_KEY` / Google Cloud ADC per the official CLI docs).
+3. In Settings → Services, add Antigravity and confirm the status row shows the detected CLI path.
+
+Translation reuses an on-demand isolated `agy acp --stdio` session (sending single-turn translation text only, with default customizations and MCP disabled, running inside an empty temporary working directory and sandbox mode). After each session closes, Easydict cleans up only the conversation IDs it created so your local Antigravity history stays clean.
+
+The model list and reasoning effort (`thought_level`) are fetched dynamically and cached via ACP; Easydict controls the effort tier and defaults to the lowest tier supported by the selected model. If the CLI asks for permissions or attempts a tool call during translation, Easydict denies it and aborts the turn.
+
 ## History and results
 
 - **Save locally** in Settings → Privacy enables query history, saving up to 10 recent screenshots with timestamps, and logging recognized OCR text. It defaults to off. Turning it off stops new saves and retains existing files and history.

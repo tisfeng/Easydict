@@ -9309,6 +9309,374 @@
         }
       }
     },
+    "service.antigravity_cli.acp_unsupported" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installed Antigravity CLI does not support ACP (acp --stdio). Update Antigravity CLI and retry."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El CLI de Antigravity instalado no admite ACP (acp --stdio). Actualiza Antigravity CLI e inténtalo de nuevo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インストール済みの Antigravity CLI は ACP（acp --stdio）に対応していません。Antigravity CLI を更新して再試行してください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nainštalované Antigravity CLI nepodporuje ACP (acp --stdio). Aktualizujte Antigravity CLI a skúste to znova."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انسٹال شدہ Antigravity CLI ACP (acp --stdio) کی معاونت نہیں کرتا۔ Antigravity CLI اپ ڈیٹ کر کے دوبارہ کوشش کریں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安装的 Antigravity CLI 不支持 ACP（acp --stdio），请升级 Antigravity CLI 后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已安裝的 Antigravity CLI 不支援 ACP（acp --stdio），請升級 Antigravity CLI 後重試。"
+          }
+        }
+      }
+    },
+    "service.antigravity_cli.cli_error.unknown" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "non-zero exit, no stderr output"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "salida distinta de cero, sin salida de stderr"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了コードが非ゼロですが、stderr 出力がありません"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nenulový exit kód, žiadny stderr výstup"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غیر صفر ایگزٹ کوڈ، stderr پر کوئی آؤٹ پٹ نہیں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出码非零，无 stderr 输出"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出碼非零，無 stderr 輸出"
+          }
+        }
+      }
+    },
+    "service.antigravity_cli.model_unavailable %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI error: %@\nIn Antigravity service settings, refresh the model list and select an available model and reasoning level."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error del CLI: %@\nEn los ajustes del servicio Antigravity, actualiza la lista de modelos y selecciona un modelo y un nivel de razonamiento disponibles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI エラー：%@\nAntigravity のサービス設定でモデル一覧を更新し、利用可能なモデルと推論レベルを選んでください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chyba CLI: %@\nV nastaveniach služby Antigravity obnovte zoznam modelov a vyberte dostupný model a úroveň uvažovania."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI میں خرابی: %@\nAntigravity سروس کی ترتیبات میں ماڈلز کی فہرست تازہ کریں اور دستیاب ماڈل اور استدلال کی سطح منتخب کریں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI 错误：%@\n请在 Antigravity 服务设置中刷新模型列表，并选择可用的模型和推理强度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI 錯誤：%@\n請在 Antigravity 服務設定中重新整理模型列表，並選擇可用的模型與推理強度。"
+          }
+        }
+      }
+    },
+    "service.antigravity_cli.name" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity"
+          }
+        }
+      }
+    },
+    "service.antigravity_cli.not_installed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI not found. Please install it first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró el CLI de Antigravity. Instálalo primero."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI が見つかりません。先にインストールしてください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI sa nenašiel. Najprv ho nainštalujte."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI نہیں ملا۔ براہِ کرم پہلے اسے نصب کریں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到 Antigravity CLI，请先安装。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到 Antigravity CLI，請先安裝。"
+          }
+        }
+      }
+    },
+    "service.antigravity_cli.not_logged_in" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI is not logged in. Run `agy` or `agy acp --login` to sign in."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI no tiene sesión iniciada. Ejecuta `agy` o `agy acp --login` para iniciar sesión."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI にログインしていません。`agy` または `agy acp --login` を実行してサインインしてください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI nie je prihlásený. Spustite `agy` alebo `agy acp --login` na prihlásenie."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI میں لاگ اِن نہیں ہیں۔ سائن اِن کرنے کے لیے `agy` یا `agy acp --login` چلائیں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI 未登录，请运行 `agy` 或 `agy acp --login` 登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI 未登入，請執行 `agy` 或 `agy acp --login` 登入。"
+          }
+        }
+      }
+    },
+    "service.antigravity_cli.quota_exceeded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity usage limit reached."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se alcanzó el límite de uso de Antigravity."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity の利用上限に達しました。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bol dosiahnutý limit využitia Antigravity."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity کے استعمال کی حد پوری ہو گئی ہے۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已达 Antigravity 使用上限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已達 Antigravity 使用上限。"
+          }
+        }
+      }
+    },
+    "service.antigravity_cli.unexpected_tool_use" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity attempted a tool call, which translation does not allow. The response was discarded."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity intentó usar una herramienta, lo que la traducción no permite. Se descartó la respuesta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity がツールの使用を試みましたが、翻訳では許可されていません。応答は破棄されました。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity sa pokúsil použiť nástroj, čo preklad neumožňuje. Odpoveď bola zahodená."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity نے ٹول کال کرنے کی کوشش کی، جس کی ترجمے میں اجازت نہیں۔ جواب مسترد کر دیا گیا۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity 尝试调用工具，翻译场景不允许，已丢弃该响应。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity 嘗試呼叫工具，翻譯情境不允許，已丟棄該回應。"
+          }
+        }
+      }
+    },
     "service.claude_code.cli_error %@" : {
       "localizations" : {
         "en" : {
