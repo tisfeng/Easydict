@@ -7,6 +7,7 @@
 //
 
 import Combine
+import SFSafeSymbols
 import SwiftUI
 
 // MARK: - DisabledAppViewModel
@@ -156,13 +157,13 @@ private struct ListToolbar: View {
         VStack(spacing: 0) {
             Divider()
             HStack(spacing: 0) {
-                ListButton(systemName: "plus") {
+                ListButton(symbol: .plus) {
                     disabledAppViewModel.isImporting.toggle()
                 }
                 .disabled(false)
                 Divider()
                     .padding(.vertical, 1)
-                ListButton(systemName: "minus") {
+                ListButton(symbol: .minus) {
                     disabledAppViewModel.removeDisabledApp()
                 }
                 .disabled(disabledAppViewModel.selectedAppModels.isEmpty)
@@ -184,14 +185,14 @@ private struct ListToolbar: View {
 private struct ListButton: View {
     // MARK: Internal
 
-    var systemName: String
+    var symbol: SFSymbol
     var action: () -> ()
 
     var body: some View {
         Button(action: {
             action()
         }) {
-            Image(systemName: systemName)
+            Image(systemSymbol: symbol)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 10, height: 10)

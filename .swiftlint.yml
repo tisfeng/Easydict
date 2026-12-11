@@ -69,6 +69,19 @@ trailing_comma:
   severity: warning
   mandatory_comma: true
 
+custom_rules:
+  no_foreground_color:
+    name: "No Deprecated foregroundColor"
+    regex: '\.foregroundColor\s*\('
+    message: "Use .foregroundStyle(...) instead of deprecated .foregroundColor(...)."
+    severity: error
+
+  use_sf_safe_symbols:
+    name: "Use SFSafeSymbols"
+    regex: '\b(?:(?:NS)?Image\(\s*(?:systemName|systemSymbolName)\s*:|(?:Label|Button)\([^)\n]*\bsystemImage\s*:)'
+    message: "Use SFSafeSymbols (systemSymbol:) instead of hardcoded SF Symbol names."
+    severity: error
+
 # Limit directory traversal to project sources. Top-level `excluded` entries
 # make SwiftLint 0.62.2 traverse large generated directories even with `included`.
 included:

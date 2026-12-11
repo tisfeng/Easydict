@@ -78,9 +78,9 @@ extension NSPasteboard {
 
         // 3. Try Apple PDF pasteboard type (fallback for specific apps)
         if let applePDFType = availableTypes.first(where: {
-            $0.rawValue == "Apple PDF pasteboard type"
-        }),
-            let pdfData = data(forType: applePDFType) {
+               $0.rawValue == "Apple PDF pasteboard type"
+           }),
+           let pdfData = data(forType: applePDFType) {
             print("Found Apple PDF data in pasteboard, size: \(pdfData.count) bytes")
             if let image = createImageFromPDFData(pdfData) {
                 print("Successfully created image from Apple PDF data")

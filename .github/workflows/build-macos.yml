@@ -1,0 +1,49 @@
+name: macOS Build
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-macos-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (macOS)
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check Debug signing configuration
+        run: python3 .agents/scripts/agent-preflight.py --only debug_signing
+
+      - name: Show build environment
+        run: |
+          xcodebuild -version
+          xcrun swiftc --version
+          sw_vers -productVersion
+
+      - name: Build Easydict
+        run: |
+          xcodebuild build \
+            -workspace Easydict.xcworkspace \
+            -scheme Easydict \
+            -configuration Debug \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/EasydictBuild" \
+            ARCHS=arm64 \
+            EASYDICT_RELEASE_PACKAGING=YES \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run SwiftLint
+        run: |
+          SWIFTLINT_CMD="$RUNNER_TEMP/EasydictBuild/SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint"
+          test -x "$SWIFTLINT_CMD"
+          "$SWIFTLINT_CMD" lint --strict

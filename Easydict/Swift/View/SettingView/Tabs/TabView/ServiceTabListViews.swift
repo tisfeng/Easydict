@@ -71,78 +71,14 @@ private struct ServiceItemView: View {
         .listRowInsets(.init())
         .padding(.vertical, 8)
         .contentShape(Rectangle())
-        .alert(
-            "service.claude_code.enable_risk_alert.title",
-            isPresented: $showClaudeCodeRiskAlert
-        ) {
-            Button("cancel", role: .cancel) {
-                showClaudeCodeRiskAlert = false
-            }
-            Button("ok") {
-                showClaudeCodeRiskAlert = false
-                viewModel.setServiceEnabled(true, for: item)
-            }
-        } message: {
-            Text("service.claude_code.enable_risk_alert.message")
-        }
-        .alert(
-            "service.codex_cli.enable_risk_alert.title",
-            isPresented: $showCodexCLIRiskAlert
-        ) {
-            Button("cancel", role: .cancel) {
-                showCodexCLIRiskAlert = false
-            }
-            Button("ok") {
-                showCodexCLIRiskAlert = false
-                viewModel.setServiceEnabled(true, for: item)
-            }
-        } message: {
-            Text(codexAccessMode.enableMessage)
-        }
-        .alert(
-            "service.github_copilot.enable_risk_alert.title",
-            isPresented: $showGitHubCopilotRiskAlert
-        ) {
-            Button("cancel", role: .cancel) {
-                showGitHubCopilotRiskAlert = false
-            }
-            Button("ok") {
-                showGitHubCopilotRiskAlert = false
-                viewModel.setServiceEnabled(true, for: item)
-            }
-        } message: {
-            Text("service.github_copilot.enable_risk_alert.message")
-        }
     }
 
     // MARK: Private
 
-    @State private var showClaudeCodeRiskAlert = false
-    @State private var showCodexCLIRiskAlert = false
-    @State private var showGitHubCopilotRiskAlert = false
-    @State private var codexAccessMode: CodexAccessMode = .managed
-
     @EnvironmentObject private var viewModel: ServiceTabViewModel
 
-    /// Toggles the service on or off. Enabling Claude Code, Codex CLI, or GitHub Copilot
-    /// first prompts a risk confirmation; other services enable directly.
     private func toggleEnabled() {
-        guard !item.enabled else {
-            viewModel.setServiceEnabled(false, for: item)
-            return
-        }
-
-        if item.type == .claudeCode {
-            showClaudeCodeRiskAlert = true
-        } else if item.type == .codexCLI {
-            guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: item.id) else { return }
-            codexAccessMode = Defaults[CodexAccessMode.key(uuid: metadata.uuid)]
-            showCodexCLIRiskAlert = true
-        } else if item.type == .gitHubCopilot {
-            showGitHubCopilotRiskAlert = true
-        } else {
-            viewModel.setServiceEnabled(true, for: item)
-        }
+        viewModel.setServiceEnabled(!item.enabled, for: item)
     }
 }
 
@@ -255,14 +191,14 @@ private struct AddServiceSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(requirementGroups) { group in
-                            VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Text(verbatim: group.title)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.secondary)
 
-                                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 12) {
+                                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 8) {
                                     ForEach(group.items) { item in
                                         AddServiceTile(
                                             item: item,
@@ -303,8 +239,8 @@ private struct AddServiceSheet: View {
                 .frame(width: 76)
             }
         }
-        .padding(18)
-        .frame(width: 640, height: 540)
+        .padding(16)
+        .frame(width: 780, height: 580)
         .onDisappear { additionTask?.cancel() }
     }
 
@@ -318,9 +254,7 @@ private struct AddServiceSheet: View {
     @EnvironmentObject private var viewModel: ServiceTabViewModel
 
     private var gridColumns: [GridItem] {
-        [
-            GridItem(.adaptive(minimum: 142, maximum: 180), spacing: 12),
-        ]
+        Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
     }
 
     private var selectedServiceItems: [ServiceListItem] {
@@ -370,17 +304,24 @@ private struct AddServiceTile: View {
 
     var body: some View {
         Button(action: addAction) {
-            HStack(spacing: 10) {
-                ServiceIcon(type: item.type, iconSize: 26, containerSize: 32)
+            HStack(spacing: 6) {
+                ServiceIcon(type: item.type, iconSize: 22, containerSize: 24)
 
                 Text(verbatim: item.name)
+                    .font(.callout)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
+
+                if isSelected {
+                    Image(systemSymbol: .checkmarkCircleFill)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.accentColor)
+                }
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
@@ -389,9 +330,15 @@ private struct AddServiceTile: View {
                 .fill(Color(nsColor: .controlBackgroundColor))
                 .overlay {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(.primary.opacity(isSelected || isHovered ? 0.08 : 0))
+                        .fill(overlayColor)
                 }
         }
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(borderColor, lineWidth: borderWidth)
+        }
+        .animation(.easeOut(duration: 0.12), value: isSelected)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.12)) {
                 isHovered = hovering
@@ -402,6 +349,36 @@ private struct AddServiceTile: View {
     // MARK: Private
 
     @State private var isHovered = false
+
+    private var overlayColor: Color {
+        switch (isSelected, isHovered) {
+        case (true, true):
+            Color.accentColor.opacity(0.20)
+        case (true, false):
+            Color.accentColor.opacity(0.14)
+        case (false, true):
+            Color.primary.opacity(0.06)
+        case (false, false):
+            Color.clear
+        }
+    }
+
+    private var borderColor: Color {
+        switch (isSelected, isHovered) {
+        case (true, true):
+            Color.accentColor
+        case (true, false):
+            Color.accentColor.opacity(0.80)
+        case (false, true):
+            Color.primary.opacity(0.24)
+        case (false, false):
+            Color.primary.opacity(0.14)
+        }
+    }
+
+    private var borderWidth: CGFloat {
+        isSelected ? 1.5 : 1
+    }
 }
 
 // MARK: - ServiceIcon

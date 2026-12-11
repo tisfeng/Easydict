@@ -60,6 +60,7 @@ FOUNDATION_EXPORT EZServiceType const EZServiceTypeClaude;
 FOUNDATION_EXPORT EZServiceType const EZServiceTypeCodexCLI;
 FOUNDATION_EXPORT EZServiceType const EZServiceTypeMDict;
 FOUNDATION_EXPORT EZServiceType const EZServiceTypeGitHubCopilot;
+FOUNDATION_EXPORT EZServiceType const EZServiceTypeAntigravityCLI;
 
 FOUNDATION_EXPORT NSString *const EZQueryTextTypeKey;
 FOUNDATION_EXPORT NSString *const EZIntelligentQueryTextTypeKey;

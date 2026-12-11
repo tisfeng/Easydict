@@ -25,9 +25,10 @@ struct AppleScriptExecutor {
     /// - Throws: `QueryError` when script creation, execution, or timeout handling fails.
     @discardableResult
     func run(_ appleScript: String, timeout: TimeInterval = 10) async throws -> String? {
+        let startedAt = DispatchTime.now()
         do {
             return try await Task.withTimeout(seconds: timeout) {
-                try await executeOnBackgroundQueue(appleScript)
+                try await executeOnBackgroundQueue(appleScript, deadline: startedAt + timeout)
             }
         } catch is TaskTimeoutError {
             throw makeAppleScriptError(
@@ -39,19 +40,28 @@ struct AppleScriptExecutor {
 
     // MARK: Private
 
+    private static let scriptQueue = DispatchQueue(label: "com.izual.Easydict.apple-script", qos: .userInitiated)
+
     /// Executes `NSAppleScript` on a background queue and returns the script string result.
     ///
     /// This backend intentionally runs work off the main thread to avoid blocking UI-sensitive
     /// AppleScript call sites such as browser text insertion and selection. Timeout remains
     /// best-effort only, because a running script cannot be interrupted once started.
     ///
-    /// - Parameter appleScript: The AppleScript source string to execute.
+    /// - Parameters:
+    ///   - appleScript: The AppleScript source string to execute.
+    ///   - deadline: Latest time at which the script can start.
     /// - Returns: The script's optional string result.
     /// - Throws: `QueryError` when script creation or execution fails.
     @discardableResult
-    private func executeOnBackgroundQueue(_ appleScript: String) async throws -> String? {
+    private func executeOnBackgroundQueue(_ appleScript: String, deadline: DispatchTime) async throws -> String? {
         try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global().async {
+            Self.scriptQueue.async {
+                guard DispatchTime.now() < deadline else {
+                    continuation.resume(throwing: TaskTimeoutError())
+                    return
+                }
+
                 guard let script = NSAppleScript(source: appleScript) else {
                     continuation.resume(
                         throwing: makeAppleScriptError(

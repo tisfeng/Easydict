@@ -1,6 +1,6 @@
 ## 2026-10-14 | 任务：统一 App 级常量到 AppConstants
 
-**Links:** [2026-10-14-ezconst-swift-cleanup.md](2026-10-14-ezconst-swift-cleanup.md)
+**Links:** None
 
 ### 执行上下文
 

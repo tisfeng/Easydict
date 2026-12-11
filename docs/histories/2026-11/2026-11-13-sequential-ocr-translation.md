@@ -1,6 +1,6 @@
 ## 2026-11-13 | 任务：单次图片请求顺序流式识图与翻译
 
-**Links:** [PR #1403](https://github.com/tisfeng/Easydict/pull/1403)、[上游建议](https://github.com/tisfeng/Easydict/pull/1391#issuecomment-6786692042)、[计划](../../exec-plans/completed/2026-11/2026-11-13-sequential-ocr-translation.md)
+**Links:** [PR #1403](https://github.com/tisfeng/Easydict/pull/1403)、[上游建议](https://github.com/tisfeng/Easydict/pull/1391#issuecomment-6786692042)
 
 ### 执行上下文
 

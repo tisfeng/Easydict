@@ -1,6 +1,6 @@
 ## 2026-11-09 | 任务：复用上游公式渲染并修复截图回归
 
-**Links:** [PR #1391](https://github.com/tisfeng/Easydict/pull/1391) · [PR #1375](https://github.com/tisfeng/Easydict/pull/1375) · [执行计划](../../exec-plans/completed/2026-11/2026-11-09-shared-formula-rendering.md)
+**Links:** [PR #1391](https://github.com/tisfeng/Easydict/pull/1391) · [PR #1375](https://github.com/tisfeng/Easydict/pull/1375)
 
 ### 执行上下文
 

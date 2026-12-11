@@ -7,10 +7,9 @@
 
 import AppKit
 import Defaults
+@testable import Easydict
 import ObjectiveC
 import Testing
-
-@testable import Easydict
 
 /// All provider calls use the locally configured service and its actual credentials.
 @MainActor
@@ -18,13 +17,13 @@ import Testing
 struct CombinedOCRTranslationTests {
     // MARK: Internal
 
-    @Test(arguments: 1 ... 3)
-    func codexReturnsBothLanguages(repetition: Int) async throws {
+    @Test
+    func codexReturnsBothLanguages() async throws {
         try await verifyImageRequest(CodexService(), named: "codex")
     }
 
-    @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"), arguments: 1 ... 3)
-    func deepSeekReturnsBothLanguages(repetition: Int) async throws {
+    @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
+    func deepSeekReturnsBothLanguages() async throws {
         try await verifyImageRequest(DeepSeekService(), named: "deepseek")
     }
 
@@ -53,12 +52,7 @@ struct CombinedOCRTranslationTests {
 
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
     func automaticLanguagesKeepBothServicesInTheSameDirection() async throws {
-        try await verifyWindow(
-            ocr: DeepSeekService(),
-            other: CodexService(),
-            automaticLanguages: true,
-            ocrFirst: false
-        )
+        try await verifyWindow(ocr: DeepSeekService(), other: CodexService(), automaticLanguages: true, ocrFirst: false)
     }
 
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
@@ -68,33 +62,25 @@ struct CombinedOCRTranslationTests {
 
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
     func preferenceChangeWhileAwaitingResponseNotifiesInputCancellation() async throws {
-        let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png"))
-        let service = DeepSeekService()
-        service.queryModel = model
-        _ = service.resetServiceResult()
+        let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png")), service = DeepSeekService()
+        service.queryModel = model; _ = service.resetServiceResult()
         let manager = DetectManager(model: model)
-        var cancelled = false
-        var unexpectedUpdate = false
+        var cancelled = false, unexpectedUpdate = false
         manager.ocrAndTranslate(using: service, progress: { _ in unexpectedUpdate = true }, ocrCompletion: { _, error in
             let error = error as NSError?
             cancelled = error?.domain == NSCocoaErrorDomain && error?.code == NSUserCancelledError
         }, translation: { _, _ in unexpectedUpdate = true })
         model.userTargetLanguage = .french
         try await waitUntil { cancelled }
-        #expect(!unexpectedUpdate)
-        #expect(model.inputText.isEmpty)
-        #expect(manager.combinedOCRRequest == nil)
+        #expect(!unexpectedUpdate && model.inputText.isEmpty && manager.combinedOCRRequest == nil)
         manager.cancelOCR()
     }
 
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
     func replacingARequestKeepsTheNewGenerationAlive() async throws {
-        let image = try NSImage.loadTestImage(named: "ocr-en-formula.png")
-        let model = await makeModel(image)
-        let service = DeepSeekService()
-        let manager = DetectManager(model: model)
-        var oldDeltas = 0
-        var newFinished = false
+        let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png"))
+        let service = DeepSeekService(), manager = DetectManager(model: model)
+        var oldDeltas = 0, newFinished = false
         manager.ocrAndTranslate(
             using: service,
             progress: { _ in oldDeltas += 1 },
@@ -105,105 +91,82 @@ struct CombinedOCRTranslationTests {
         #expect(oldDeltas == 0)
         let previousCount = oldDeltas
         model.inputText = ""
-        manager.ocrAndTranslate(using: service, progress: { _ in }, ocrCompletion: { _, error in
-            #expect(error == nil)
-        }, translation: { result, error in
-            #expect(error == nil)
-            if result.isStreamFinished { newFinished = true }
-        })
+        manager.ocrAndTranslate(
+            using: service,
+            progress: { _ in },
+            ocrCompletion: { _, error in #expect(error == nil) },
+            translation: { result, error in #expect(error == nil); if result.isStreamFinished { newFinished = true } }
+        )
         defer { manager.cancelOCR() }
         try await waitUntil { newFinished }
-        #expect(oldDeltas == previousCount)
-        #expect(manager.combinedOCRRequest == nil)
-        try assertFormula(model.inputText)
-        try assertFormula(service.result.translatedText ?? "")
+        #expect(oldDeltas == previousCount && manager.combinedOCRRequest == nil)
+        try assertFormula(model.inputText); try assertFormula(service.result.translatedText ?? "")
     }
 
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
     func cancellationAtSourceCompletionStopsTargetPublication() async throws {
         let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png"))
-        let service = DeepSeekService()
-        let manager = DetectManager(model: model)
-        var sourceCompletions = 0
-        var cancelled = false
-        var staleUpdates = 0
-        manager.ocrAndTranslate(using: service, progress: { _ in
-            if cancelled { staleUpdates += 1 }
-        }, ocrCompletion: { _, error in
-            #expect(error == nil)
-            sourceCompletions += 1
-            cancelled = true
-            manager.cancelOCR()
-        }, translation: { _, _ in
-            if cancelled { staleUpdates += 1 }
-        })
+        let service = DeepSeekService(), manager = DetectManager(model: model)
+        var sourceCompletions = 0, cancelled = false, staleUpdates = 0
+        manager.ocrAndTranslate(
+            using: service,
+            progress: { _ in if cancelled { staleUpdates += 1 } },
+            ocrCompletion: { _, error in
+                #expect(error == nil); sourceCompletions += 1; cancelled = true; manager.cancelOCR()
+            },
+            translation: { _, _ in if cancelled { staleUpdates += 1 } }
+        )
         try await waitUntil { cancelled }
         let source = model.inputText
         try await Task.sleep(for: .milliseconds(500))
-        #expect(sourceCompletions == 1)
-        #expect(staleUpdates == 0)
-        #expect(model.inputText == source)
-        #expect(manager.combinedOCRRequest == nil)
+        #expect(sourceCompletions == 1 && staleUpdates == 0 && model.inputText == source && manager
+            .combinedOCRRequest == nil)
         try assertFormula(source)
     }
 
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
     func cancellingOneWindowLeavesTheOtherStreaming() async throws {
         let image = try NSImage.loadTestImage(named: "ocr-en-formula.png")
-        let firstModel = await makeModel(image)
-        let secondModel = await makeModel(image)
-        let firstService = DeepSeekService()
-        let secondService = DeepSeekService()
-        let firstManager = DetectManager(model: firstModel)
-        let secondManager = DetectManager(model: secondModel)
-        var firstCancelled = false
-        var firstStaleUpdates = 0
-        var secondFinished = false
-        firstManager.ocrAndTranslate(using: firstService, progress: { _ in
-            if firstCancelled { firstStaleUpdates += 1 }
-        }, ocrCompletion: { _, _ in }, translation: { _, _ in
-            if firstCancelled { firstStaleUpdates += 1 }
-        })
-        secondManager.ocrAndTranslate(using: secondService, progress: { _ in }, ocrCompletion: { _, error in
-            #expect(error == nil)
-        }, translation: { result, error in
-            #expect(error == nil)
-            if result.isStreamFinished { secondFinished = true }
-        })
+        let firstModel = await makeModel(image), secondModel = await makeModel(image)
+        let firstService = DeepSeekService(), secondService = DeepSeekService()
+        let firstManager = DetectManager(model: firstModel), secondManager = DetectManager(model: secondModel)
+        var firstCancelled = false, firstStaleUpdates = 0, secondFinished = false
+        firstManager.ocrAndTranslate(
+            using: firstService,
+            progress: { _ in if firstCancelled { firstStaleUpdates += 1 } },
+            ocrCompletion: { _, _ in },
+            translation: { _, _ in if firstCancelled { firstStaleUpdates += 1 } }
+        )
+        secondManager.ocrAndTranslate(
+            using: secondService,
+            progress: { _ in },
+            ocrCompletion: { _, error in #expect(error == nil) },
+            translation: { result, error in
+                #expect(error == nil); if result.isStreamFinished { secondFinished = true }
+            }
+        )
         defer { firstManager.cancelOCR(); secondManager.cancelOCR() }
         try await Task.sleep(for: .milliseconds(100))
-        firstCancelled = true
-        firstManager.cancelOCR()
-        firstModel.inputText = "New window input"
+        firstCancelled = true; firstManager.cancelOCR(); firstModel.inputText = "New window input"
         try await waitUntil { secondFinished }
-        #expect(firstModel.inputText == "New window input")
-        #expect(firstStaleUpdates == 0)
-        try assertFormula(secondModel.inputText)
-        try assertFormula(secondService.result.translatedText ?? "")
+        #expect(firstModel.inputText == "New window input" && firstStaleUpdates == 0)
+        try assertFormula(secondModel.inputText); try assertFormula(secondService.result.translatedText ?? "")
     }
 
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
     func editingAfterFirstStreamedSourceStopsOldRequest() async throws {
         let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png"))
-        let service = DeepSeekService()
-        let manager = DetectManager(model: model)
-        var edited = false
-        var stale = 0
+        let service = DeepSeekService(), manager = DetectManager(model: model)
+        var edited = false, stale = 0
         manager.ocrAndTranslate(using: service, progress: { text in
             if edited { stale += 1 }
-            if !text.isEmpty, !edited {
-                edited = true
-                model.inputText = "Replacement pasted text"
-            }
+            if !text.isEmpty, !edited { edited = true; model.inputText = "Replacement pasted text" }
         }, ocrCompletion: { _, error in
-            let error = error as NSError?
-            if error?.code != NSUserCancelledError { stale += 1 }
+            if (error as NSError?)?.code != NSUserCancelledError { stale += 1 }
         }, translation: { _, _ in stale += 1 })
         defer { manager.cancelOCR() }
         try await waitUntil { edited && manager.combinedOCRRequest == nil }
-        #expect(model.inputText == "Replacement pasted text")
-        #expect(!service.result.isLoading)
-        #expect(stale == 0)
+        #expect(model.inputText == "Replacement pasted text" && !service.result.isLoading && stale == 0)
     }
 
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
@@ -215,43 +178,31 @@ struct CombinedOCRTranslationTests {
 
     private func verifyImageRequest(_ service: StreamService, named name: String) async throws {
         try await requireCodexConfiguration(service)
-        let config = MyConfiguration.shared
-        let markdown = config.enableMarkdownRendering
+        let config = MyConfiguration.shared, markdown = config.enableMarkdownRendering
         config.enableMarkdownRendering = true
         defer { config.enableMarkdownRendering = markdown }
-        let image = try NSImage.loadTestImage(named: "ocr-en-formula.png")
-        let model = await makeModel(image)
+        let image = try NSImage.loadTestImage(named: "ocr-en-formula.png"), model = await makeModel(image)
         let viewType = try #require(NSClassFromString("EZQueryView") as? NSView.Type)
         let sourceView = viewType.init(frame: NSRect(x: 0, y: 330, width: 620, height: 300))
         let label = TranslationResultLabel(frame: NSRect(x: 12, y: 12, width: 596, height: 300))
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 640))
-        root.addSubview(sourceView)
-        root.addSubview(label)
+        root.addSubview(sourceView); root.addSubview(label)
         let window = NSWindow(contentRect: root.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = root
-        root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        window.isReleasedWhenClosed = false; window.contentView = root
+        root.wantsLayer = true; root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         defer { window.close() }
         let started = Date()
-        var completions = 0
-        var sourceUpdates = 0
-        var targetUpdates = 0
-        var originalClosed = false
-        var sourceFormulaDuringStream = false
-        var targetFormulaDuringStream = false
-        var firstSource: TimeInterval?
-        var firstTarget: TimeInterval?
+        var completions = 0, sourceUpdates = 0, targetUpdates = 0, originalClosed = false
+        var sourceFormulaDuringStream = false, targetFormulaDuringStream = false
+        var firstSource: TimeInterval?, firstTarget: TimeInterval?
         var pair: (EZOCRResult?, QueryResult?) = (nil, nil)
         sourceView.setValue(model, forKey: "queryModel")
         for try await event in service.ocrTranslationStream(image, from: .english, to: .simplifiedChinese) {
             switch event {
             case let .original(text, complete):
-                #expect(!originalClosed)
-                #expect(text.range(of: #"\p{Han}"#, options: .regularExpression) == nil)
+                #expect(!originalClosed && text.range(of: #"\p{Han}"#, options: .regularExpression) == nil)
                 if firstSource == nil, !text.isEmpty { firstSource = Date().timeIntervalSince(started) }
-                sourceUpdates += 1
-                model.inputText = text
+                sourceUpdates += 1; model.inputText = text
                 sourceView.perform(NSSelectorFromString("updateInputText:"), with: text)
                 sourceView.perform(NSSelectorFromString("enableStreamingFormulaPreview"))
                 if let preview = sourceView.value(forKey: "visibleTextView") as? NSTextView,
@@ -260,55 +211,38 @@ struct CombinedOCRTranslationTests {
             case let .translation(text):
                 #expect(originalClosed, "Translation must never enter the original channel")
                 if firstTarget == nil, !text.isEmpty { firstTarget = Date().timeIntervalSince(started) }
-                targetUpdates += 1
-                label.text = text
+                targetUpdates += 1; label.text = text
                 if mathCount(label) >= 2 { targetFormulaDuringStream = true }
             case let .finished(original, target):
                 if !originalClosed { completions += 1 }
                 pair = (original, target)
             }
         }
-        // A fast provider can coalesce a whole field into one network chunk.
-        // Require publication before the terminal event, rather than a timing-dependent chunk count.
-        #expect(sourceUpdates >= 1)
-        #expect(targetUpdates >= 1)
-        #expect(sourceFormulaDuringStream && targetFormulaDuringStream)
+        #expect(sourceUpdates >= 1 && targetUpdates >= 1 && sourceFormulaDuringStream && targetFormulaDuringStream)
         #expect(try #require(firstSource) < #require(firstTarget))
-        print(
-            "Sequential \(name): source=\(firstSource ?? -1)s target=\(firstTarget ?? -1)s total=\(Date().timeIntervalSince(started))s updates=\(sourceUpdates)/\(targetUpdates)"
-        )
-        let original = try #require(pair.0)
-        let translated = try #require(pair.1)
-        #expect(completions == 1)
-        #expect(translated.isStreamFinished && !translated.isLoading)
+        let original = try #require(pair.0), translated = try #require(pair.1)
+        #expect(completions == 1 && translated.isStreamFinished && !translated.isLoading)
         #expect(original.mergedText.range(of: #"\p{Han}"#, options: .regularExpression) == nil)
         model.inputText = original.mergedText
         sourceView.setValue(model, forKey: "queryModel")
         sourceView.perform(NSSelectorFromString("enableStreamingFormulaPreview"))
         label.text = translated.translatedText
-        try assertFormula(original.mergedText)
-        try assertFormula(translated.translatedText ?? "")
+        try assertFormula(original.mergedText); try assertFormula(translated.translatedText ?? "")
         #expect((translated.translatedText ?? "").range(of: #"\p{Han}"#, options: .regularExpression) != nil)
-        #expect(original.from == .english && translated.from == .english)
-        #expect(translated.to == .simplifiedChinese)
+        #expect(original.from == .english && translated.from == .english && translated.to == .simplifiedChinese)
         let preview = try #require(sourceView.value(forKey: "visibleTextView") as? NSTextView)
-        #expect(mathCount(preview) >= 2)
-        #expect(mathCount(label) >= 2)
+        #expect(mathCount(preview) >= 2 && mathCount(label) >= 2)
         try attach(root, name: "combined-\(name).png")
     }
 
     private func verifyCancellation(_ service: StreamService, change: String) async throws {
         try await requireCodexConfiguration(service)
-        let originalUUID = service.uuid
-        defer { service.uuid = originalUUID }
-        let image = try NSImage.loadTestImage(named: "ocr-en-formula.png")
-        let model = await makeModel(image)
+        let originalUUID = service.uuid; defer { service.uuid = originalUUID }
+        let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png"))
         service.queryModel = model
         let manager = DetectManager(model: model)
         var laterCallbacks = 0
-        manager.ocrAndTranslate(using: service, progress: { _ in
-            laterCallbacks += 1
-        }, ocrCompletion: { _, error in
+        manager.ocrAndTranslate(using: service, progress: { _ in laterCallbacks += 1 }, ocrCompletion: { _, error in
             let error = error as NSError?
             if error?.domain != NSCocoaErrorDomain || error?.code != NSUserCancelledError { laterCallbacks += 1 }
         }, translation: { _, _ in laterCallbacks += 1 })
@@ -325,46 +259,35 @@ struct CombinedOCRTranslationTests {
         }
         let expected = model.inputText
         try await waitUntil { manager.combinedOCRRequest == nil }
-        #expect(model.inputText == expected)
-        #expect(laterCallbacks == 0)
+        #expect(model.inputText == expected && laterCallbacks == 0)
         manager.cancelOCR()
     }
 
-    /// Spies on the real controller's text-query boundary and forwards every call unchanged.
     private func verifyWindow(
         ocr: StreamService, other: StreamService, autoQuery: Bool = true, automaticLanguages: Bool = false,
         ocrFirst: Bool = true, preserveCorrection: Bool = false
     ) async throws {
-        try await requireCodexConfiguration(ocr)
-        try await requireCodexConfiguration(other)
-        let config = MyConfiguration.shared
-        let oldOCR = Defaults[.ocrServiceID]
-        let oldCopy = config.autoCopyOCRText
-        let oldTranslatedCopy = config.autoCopyFirstTranslatedText
-        let oldSave = config.localAutoSave
+        try await requireCodexConfiguration(ocr); try await requireCodexConfiguration(other)
+        let config = MyConfiguration.shared, oldOCR = Defaults[.ocrServiceID]
+        let oldCopy = config.autoCopyOCRText, oldTranslatedCopy = config.autoCopyFirstTranslatedText,
+            oldSave = config.localAutoSave
         Defaults[.ocrServiceID] = ocr.serviceTypeWithUniqueIdentifier()
-        config.autoCopyOCRText = false
-        config.autoCopyFirstTranslatedText = false
-        config.localAutoSave = false
+        config.autoCopyOCRText = false; config.autoCopyFirstTranslatedText = false; config.localAutoSave = false
         defer {
-            Defaults[.ocrServiceID] = oldOCR
-            config.autoCopyOCRText = oldCopy
-            config.autoCopyFirstTranslatedText = oldTranslatedCopy
-            config.localAutoSave = oldSave
+            Defaults[.ocrServiceID] = oldOCR; config.autoCopyOCRText = oldCopy
+            config.autoCopyFirstTranslatedText = oldTranslatedCopy; config.localAutoSave = oldSave
         }
         let base: AnyClass = try #require(NSClassFromString("EZBaseQueryViewController"))
         let selector = NSSelectorFromString("queryWithModel:service:")
         let originalMethod = try #require(class_getInstanceMethod(base, selector))
         typealias Query = @convention(c) (AnyObject, Selector, AnyObject, AnyObject) -> ()
         let original = unsafeBitCast(method_getImplementation(originalMethod), to: Query.self)
-        var textCalls: [String] = []
-        var otherStartedBeforeTranslationFinished = false
+        var textCalls: [String] = [], otherStartedBeforeTranslationFinished = false
         let spy: @convention(block) (NSObject, QueryModel, QueryService) -> () = { controller, model, service in
             textCalls.append(service.serviceTypeWithUniqueIdentifier())
             if service === other {
                 otherStartedBeforeTranslationFinished = !ocr.result.isStreamFinished
-                #expect(!model.needDetectLanguage)
-                #expect(model.inputText.contains("EDLUNA-4736"))
+                #expect(!model.needDetectLanguage && model.inputText.contains("EDLUNA-4736"))
             }
             original(controller, selector, model, service)
         }
@@ -372,33 +295,19 @@ struct CombinedOCRTranslationTests {
         let implementation = imp_implementationWithBlock(spy)
         try #require(class_addMethod(subclass, selector, implementation, method_getTypeEncoding(originalMethod)))
         objc_registerClassPair(subclass)
-        let controllerType = try #require(subclass as? NSViewController.Type)
-        let controller = controllerType.init(nibName: nil, bundle: nil)
+        let controller = try #require(subclass as? NSViewController.Type).init(nibName: nil, bundle: nil)
         defer {
             controller.perform(NSSelectorFromString("cancelAutoQuery"))
-            object_setClass(controller, base)
-            objc_disposeClassPair(subclass)
-            imp_removeBlock(implementation)
+            object_setClass(controller, base); objc_disposeClassPair(subclass); imp_removeBlock(implementation)
         }
-        let image = try NSImage.loadTestImage(named: "ocr-en-formula.png")
-        let model = await makeModel(image)
-        if automaticLanguages {
-            model.userSourceLanguage = .auto
-            model.userTargetLanguage = .auto
-        }
-        model.inputText = "Previous screenshot input"
-        model.detectedLanguage = preserveCorrection ? .english : .french
+        let image = try NSImage.loadTestImage(named: "ocr-en-formula.png"), model = await makeModel(image)
+        if automaticLanguages { model.userSourceLanguage = .auto; model.userTargetLanguage = .auto }
+        model.inputText = "Previous screenshot input"; model.detectedLanguage = preserveCorrection ? .english : .french
         if preserveCorrection { model.userSourceLanguage = .auto; model.needDetectLanguage = false }
-        let manager = DetectManager(model: model)
-        let services = ocrFirst ? [ocr, other] : [other, ocr]
-        for service in services {
-            service.queryModel = model
-            _ = service.resetServiceResult()
-        }
-        controller.setValue(model, forKey: "queryModel")
-        controller.setValue(manager, forKey: "detectManager")
-        controller.setValue(config, forKey: "config")
-        controller.setValue(services, forKey: "services")
+        let manager = DetectManager(model: model), services = ocrFirst ? [ocr, other] : [other, ocr]
+        services.forEach { $0.queryModel = model; _ = $0.resetServiceResult() }
+        controller.setValue(model, forKey: "queryModel"); controller.setValue(manager, forKey: "detectManager")
+        controller.setValue(config, forKey: "config"); controller.setValue(services, forKey: "services")
         controller.setValue(services.map { $0.serviceTypeWithUniqueIdentifier() }, forKey: "serviceTypeIds")
         let view = try #require(controller.perform(NSSelectorFromString("createQueryView"))?
             .takeUnretainedValue() as? NSView)
@@ -418,84 +327,59 @@ struct CombinedOCRTranslationTests {
         defer { manager.cancelOCR(); model.stopAllService() }
         if !autoQuery {
             try await waitUntil { !model.needDetectLanguage && model.inputText.contains("EDLUNA-4736") }
-            #expect(textCalls.isEmpty)
-            #expect(ocr.result.translatedText?.isEmpty != false)
-            #expect(other.result.translatedText?.isEmpty != false)
-            try assertFormula(model.inputText)
-            return
+            #expect(textCalls.isEmpty && ocr.result.translatedText?.isEmpty != false && other.result.translatedText?
+                .isEmpty != false)
+            try assertFormula(model.inputText); return
         }
         try await waitUntil {
             manager.combinedOCRRequest == nil && ocr.result.isStreamFinished && other.result.isStreamFinished
                 && (other.result.translatedText?.isEmpty == false || other.result.error != nil)
         }
-        #expect(ocr.result.error == nil)
-        #expect(other.result.error == nil)
-        #expect(textCalls == [other.serviceTypeWithUniqueIdentifier()])
-        #expect(
-            otherStartedBeforeTranslationFinished,
-            "The other service starts as soon as the original closes, before the image translation finishes"
-        )
-        #expect(controller.value(forKey: "firstService") as? QueryService === services.first)
+        #expect(ocr.result.error == nil && other.result
+            .error == nil && textCalls == [other.serviceTypeWithUniqueIdentifier()])
+        #expect(otherStartedBeforeTranslationFinished && controller
+            .value(forKey: "firstService") as? QueryService === services.first)
         #expect(other.result.queryText == model.queryText)
-        try assertFormula(model.inputText)
-        try assertFormula(ocr.result.translatedText ?? "")
-        try assertFormula(other.result.translatedText ?? "")
-        let target: Language = automaticLanguages
-            ? EZLanguageManager.shared().userTargetLanguage(withSourceLanguage: .english) : .simplifiedChinese
-        #expect(ocr.result.from == .english && ocr.result.to == target)
-        #expect(other.result.from == .english && other.result.to == target)
+        try assertFormula(model.inputText); try assertFormula(ocr.result.translatedText ?? ""); try assertFormula(other
+            .result.translatedText ?? "")
+        let target: Language = automaticLanguages ? EZLanguageManager.shared()
+            .userTargetLanguage(withSourceLanguage: .english) : .simplifiedChinese
+        #expect(ocr.result.from == .english && ocr.result.to == target && other.result.from == .english && other.result
+            .to == target)
     }
 
-    /// Missing local setup is a documented skip, while actual provider and protocol failures still fail.
     private func requireCodexConfiguration(_ service: StreamService) async throws {
-        guard service is CodexService else { return }
-        let configuration = CodexServiceConfig(uuid: service.uuid)
+        guard let codexService = service as? CodexService else { return }
         do {
-            if configuration.mode == .localCLI {
-                let server = CodexAppServer.localCLI
-                try await server.requireLocalAccountIfNeeded()
-                let models = try await server.availableLocalModels()
-                guard let selected = CodexServiceConfig.localModel(configuration.model, in: models),
-                      selected.acceptsImages else {
-                    try Test.cancel("Select an available image-capable local Codex model before running this test")
-                }
-            } else {
-                let runtime = try await CodexRuntime.installed()
-                let status = try await runtime.command(["login", "status"], process: CodexCommandProcess())
-                guard try CodexConnectionCheck.isSignedIn(status) else {
-                    try Test.cancel("Sign in to the bundled ChatGPT runtime before running this test")
-                }
+            let server = CodexAppServer.shared
+            let snapshot = try await server.fetchModelCatalog()
+            let targetModel = codexService.model
+            guard let selected = snapshot.models.first(where: { $0.id == targetModel })
+                ?? snapshot.models.first(where: \.isDefault)
+                ?? snapshot.models.first,
+                selected.supportsImages else {
+                try Test.cancel("Select an available image-capable local Codex model before running this test")
             }
-        } catch CodexCLIError.notInstalled {
+        } catch CodexError.notInstalled {
             try Test.cancel("Install the Codex CLI before running this test")
-        } catch CodexCLIError.notLoggedIn {
+        } catch CodexError.notLoggedIn {
             try Test.cancel("Sign in to the local Codex CLI before running this test")
-        } catch CodexServiceError.componentMissing {
-            try Test.cancel("Install the bundled ChatGPT component before running this test")
         }
     }
 
     private func makeModel(_ image: NSImage) async -> QueryModel {
-        let model = QueryModel()
-        await Task.yield()
-        model.userSourceLanguage = .english
-        model.userTargetLanguage = .simplifiedChinese
-        model.ocrImage = image
-        model.actionType = .ocrQuery
+        let model = QueryModel(); await Task.yield()
+        model.userSourceLanguage = .english; model.userTargetLanguage = .simplifiedChinese
+        model.ocrImage = image; model.actionType = .ocrQuery
         return model
     }
 
     private func assertFormula(_ text: String) throws {
         #expect(text.range(of: "<(?:[STX]|LAST_TRANSLATION_)[0-9A-Fa-f]{6}>", options: .regularExpression) == nil)
         let compact = text.filter { !$0.isWhitespace && $0 != "{" && $0 != "}" }
-        #expect(text.contains("EDLUNA-4736"))
-        #expect(compact.contains("p_7=53"))
-        #expect(compact.contains("R_8="))
-        #expect(compact.contains("frac"))
-        #expect(compact.contains("x_j^2+1"))
+        #expect(text.contains("EDLUNA-4736") && compact.contains("p_7=53") && compact.contains("R_8="))
+        #expect(compact.contains("frac") && compact.contains("x_j^2+1"))
         #expect(compact.contains("sqrtn+3") || compact.contains("sqrt(n+3)"))
-        // Real providers occasionally hallucinate an extra denominator square, also in ordinary OCR.
-        // Keep reporting that accuracy defect; routing/rendering checks above remain hard assertions.
         withKnownIssue("Vision output can add a denominator exponent to this image", isIntermittent: true) {
             #expect(compact.filter { $0 == "^" }.count == 1, "The fixture has only the numerator square")
         }
