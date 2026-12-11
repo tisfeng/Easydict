@@ -38,6 +38,7 @@ macOS 版本、网络环境、账号权限和上游接口状态。
 | Claude Code (`ClaudeCode`) | CLI | 调用已安装并登录的 Claude Code CLI。 |
 | Codex (`CodexCLI`) | CLI | 使用已在本机安装并登录的 Codex CLI。见 [Codex 翻译](./GUIDE.md#codex-翻译)。 |
 | GitHub Copilot (`GitHubCopilot`) | CLI | 调用已在本机安装并登录的 Copilot CLI。见 [GitHub Copilot 配置](./GUIDE.md#github-copilot-翻译)。 |
+| Antigravity (`AntigravityCLI`) | CLI | 调用已在本机安装并登录的 Antigravity CLI（`agy`）。见 [Antigravity 翻译](./GUIDE.md#antigravity-翻译)。 |
 | Gemini (`Gemini`) | 用户密钥 | 使用 Gemini API。 |
 | Claude (`Claude`) | 用户密钥 | 使用 Anthropic Claude API。 |
 | Ollama (`Ollama`) | 无需密钥 | 调用本机或自定义地址上的 Ollama 服务。 |

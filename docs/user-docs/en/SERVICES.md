@@ -41,6 +41,7 @@ The Services settings use these access types:
 | Claude Code (`ClaudeCode`) | CLI | Calls an installed and authenticated Claude Code CLI. |
 | Codex (`CodexCLI`) | CLI | Uses the locally installed and authenticated Codex CLI. See [Codex translation](./GUIDE.md#codex-translation). |
 | GitHub Copilot (`GitHubCopilot`) | CLI | Uses the locally installed and authenticated Copilot CLI. See [GitHub Copilot setup](./GUIDE.md#github-copilot-translate). |
+| Antigravity (`AntigravityCLI`) | CLI | Uses the locally installed and authenticated Antigravity CLI (`agy`). See [Antigravity translation](./GUIDE.md#antigravity-translation). |
 | Gemini (`Gemini`) | User key | Uses the Gemini API. |
 | Claude (`Claude`) | User key | Uses the Anthropic Claude API. |
 | Ollama (`Ollama`) | No key | Calls Ollama on this Mac or at a custom server URL. |

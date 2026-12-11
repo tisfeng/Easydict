@@ -43,6 +43,10 @@ extension AppPathManager {
         logsDirectory.appendingPathComponent("github-copilot", isDirectory: true)
     }
 
+    var antigravityCLILogDirectory: URL {
+        logsDirectory.appendingPathComponent("antigravity-cli", isDirectory: true)
+    }
+
     /// The previous CocoaLumberjack-compatible log root.
     var legacyAppLogDirectory: URL {
         cachesDirectory.appendingPathComponent("MMLogs", isDirectory: true)

@@ -291,25 +291,30 @@ final class CLIJSONLProcess: @unchecked Sendable {
 
     /// Stops the subprocess (`SIGTERM` escalating to `SIGKILL` after 2s) and closes stdin.
     func terminate() {
-        let (currentProcess, currentContext) = stateLock.withLock { () -> (Process?, Context?) in
-            isTerminated = true
-            let current = process
-            process = nil
-            return (current, context)
-        }
+        let (currentProcess, currentContext) = beginTermination()
         if let currentProcess, currentProcess.isRunning {
             currentProcess.terminate()
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
-                if currentProcess.isRunning {
-                    kill(currentProcess.processIdentifier, SIGKILL)
-                }
+                if currentProcess.isRunning { kill(currentProcess.processIdentifier, SIGKILL) }
             }
         }
-        if let stdinPipe = currentContext?.stdinPipe {
-            writeQueue.async {
-                try? stdinPipe.fileHandleForWriting.close()
-            }
-        }
+        closeStdin(currentContext)
+    }
+
+    /// Stops the subprocess and waits up to `timeout` seconds before escalating to `SIGKILL`.
+    func terminateAndWait(timeout: TimeInterval = 2) {
+        let (currentProcess, currentContext) = beginTermination()
+        closeStdin(currentContext)
+        guard let currentProcess, currentProcess.isRunning else { return }
+        currentProcess.terminate()
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        while currentProcess.isRunning,
+              ProcessInfo.processInfo.systemUptime < deadline { Thread.sleep(forTimeInterval: 0.02) }
+        guard currentProcess.isRunning else { return }
+        kill(currentProcess.processIdentifier, SIGKILL)
+        let killDeadline = ProcessInfo.processInfo.systemUptime + 0.5
+        while currentProcess.isRunning,
+              ProcessInfo.processInfo.systemUptime < killDeadline { Thread.sleep(forTimeInterval: 0.02) }
     }
 
     // MARK: Private
@@ -391,6 +396,23 @@ final class CLIJSONLProcess: @unchecked Sendable {
             result.append(contentsOf: buffer.prefix(count))
         }
         return result
+    }
+
+    private func beginTermination() -> (Process?, Context?) {
+        stateLock.withLock {
+            isTerminated = true
+            let current = process
+            process = nil
+            return (current, context)
+        }
+    }
+
+    private func closeStdin(_ currentContext: Context?) {
+        if let stdinPipe = currentContext?.stdinPipe {
+            writeQueue.async {
+                try? stdinPipe.fileHandleForWriting.close()
+            }
+        }
     }
 
     private func appendStdout(_ data: Data) {
@@ -659,6 +681,15 @@ actor CLIJSONRPCConnection {
         try session.process.send(payload)
     }
 
+    func sendResultResponse(sessionID: UUID? = nil, id: Any, result: [String: Any]) throws {
+        guard let session, sessionID == nil || session.id == sessionID else {
+            throw CLIJSONRPCError.notConnected
+        }
+        var payload: [String: Any] = ["id": id, "result": result]
+        if includeJSONRPCVersion { payload["jsonrpc"] = "2.0" }
+        try session.process.send(payload)
+    }
+
     func sendErrorResponse(sessionID: UUID? = nil, id: Any, code: Int, message: String) throws {
         guard let session, sessionID == nil || session.id == sessionID else {
             throw CLIJSONRPCError.notConnected
@@ -688,29 +719,13 @@ actor CLIJSONRPCConnection {
         terminate: Bool = true,
         notifyTerminated: Bool = false
     ) {
-        guard let session, sessionID == nil || session.id == sessionID else { return }
-        self.session = nil
-        terminationGuard.clear(processID: session.id)
+        _ = detachSession(sessionID: sessionID, error: error, terminate: terminate, notifyTerminated: notifyTerminated)
+    }
 
-        session.continuation.finish()
-        session.messageTask?.cancel()
-        session.messageTask = nil
-
-        for (identifier, pending) in pendingResponses where pending.sessionID == session.id {
-            pendingResponses.removeValue(forKey: identifier)
-            pending.timeoutTask?.cancel()
-            pending.continuation.resume(throwing: error)
-        }
-
-        if terminate {
-            session.process.terminate()
-        }
-
-        if notifyTerminated, !session.didNotifyTermination {
-            session.didNotifyTermination = true
-            let callback = session.onTerminated
-            let closedID = session.id
-            Task { await callback(closedID, Data()) }
+    func closeAndWait(sessionID: UUID? = nil, error: Error = CancellationError(), terminate: Bool = true) async {
+        let process = detachSession(sessionID: sessionID, error: error, terminate: false, notifyTerminated: false)
+        if terminate, let process {
+            await Task.detached(priority: .utility) { process.terminateAndWait() }.value
         }
     }
 
@@ -772,6 +787,40 @@ actor CLIJSONRPCConnection {
             return number.intValue
         }
         return nil
+    }
+
+    private func detachSession(
+        sessionID: UUID?,
+        error: Error,
+        terminate: Bool,
+        notifyTerminated: Bool
+    )
+        -> CLIJSONLProcess? {
+        guard let session, sessionID == nil || session.id == sessionID else { return nil }
+        self.session = nil
+        terminationGuard.clear(processID: session.id)
+
+        session.continuation.finish()
+        session.messageTask?.cancel()
+        session.messageTask = nil
+
+        for (identifier, pending) in pendingResponses where pending.sessionID == session.id {
+            pendingResponses.removeValue(forKey: identifier)
+            pending.timeoutTask?.cancel()
+            pending.continuation.resume(throwing: error)
+        }
+
+        if terminate {
+            session.process.terminate()
+        }
+
+        if notifyTerminated, !session.didNotifyTermination {
+            session.didNotifyTermination = true
+            let callback = session.onTerminated
+            let closedID = session.id
+            Task { await callback(closedID, Data()) }
+        }
+        return session.process
     }
 
     private func handleRawMessage(_ data: Data, sessionID: UUID) async {

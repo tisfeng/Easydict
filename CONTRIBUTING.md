@@ -29,9 +29,13 @@ review。建议选择当前最新、适合复杂编程任务的 GPT 或 Claude �
 
 ## 开始开发
 
-从源码构建请参阅[开发者构建指南](docs/user-docs/zh/GUIDE.md#开发者构建)。使用 Xcode
-打开 `Easydict.xcworkspace`，选择 `Easydict` scheme 后编译或运行；请使用 workspace，
-而不是 `Easydict.xcodeproj`。修改前请先理解涉及的实际行为、调用关系和架构边界。
+当前源码需要 macOS 13+、Xcode 16+ 和 CocoaPods：
+
+1. 克隆仓库并切换到 `dev` 分支，在仓库根目录运行 `pod install`。
+2. 使用 Xcode 打开 `Easydict.xcworkspace`（不要打开 `Easydict.xcodeproj`），选择 `Easydict` scheme 编译运行。
+3. 经常调试划词或 OCR 时，建议配置本地 Apple Development 签名（避免 ad-hoc 重建重置权限）：运行 `./scripts/setup-team.sh`（支持传 Team ID、`--adhoc` 或 `--uninstall`）。
+
+修改前请先理解涉及的实际行为、调用关系和架构边界。
 
 ## 提交 Pull Request
 
