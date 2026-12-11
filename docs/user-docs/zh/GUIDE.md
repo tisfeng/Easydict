@@ -172,7 +172,7 @@ Easydict 将认证交给官方 CLI。默认情况下，`copilot login` 从系统
 
 | 快捷键 | 操作 |
 | --- | --- |
-| `Return` / `Shift + Return` | 查询 / 输入换行。 |
+| `Return` / `Shift + Return` | 查询 / 输入换行。在“通用”设置中开启“Enter 换行，Shift + Enter 查询”后，两者对调。 |
 | `Command + K` | 清空输入。 |
 | `Command + Shift + K` | 清空输入和结果。 |
 | `Command + Shift + C` | 复制查询文本。 |
