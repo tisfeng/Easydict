@@ -8,7 +8,7 @@
 
 - **源码、测试、工程配置、依赖或运行时资源变更（以及 rebase/merge 合入后）**：交付前须基于最终代码树通过以下两项：
   1. **Xcode 零项目警告构建**：运行 `.agents/scripts/agent-xcodebuild.sh build-for-testing`（覆盖同一最终代码的 `test` 可替代；无本机签名配置时传 `CODE_SIGNING_ALLOWED=NO`），退出码须为 `0` 且 `Project warnings: 0`（涵盖项目编译警告与内嵌 SwiftLint 警告；禁止传 `EASYDICT_RELEASE_PACKAGING=YES` 绕过）。第三方依赖或工具链提示记为 `Other warnings`，可归属我方配置的新增问题一并处理。
-  2. **静态预检**：运行 `.agents/scripts/agent-preflight.py`（包含已提交范围时传 `--base <ref>`），且 `swiftlint` 与 `test_policy` 须实际 `[PASS]`（不得 `SKIP`）。
+  2. **静态预检**：运行 `.agents/scripts/agent-preflight.py`（包含已提交范围时传 `--base <ref>`），`debug_signing` 与脚本适用范围内的检查须全部通过。
 - **仅修改文档或构建图外脚本**：免除 `xcodebuild` 与 `swiftlint`，只须通过 `.agents/scripts/agent-preflight.py`；脚本路径、参数或行为有变时额外运行受影响脚本入口或单元测试。
 
 ### 风险匹配附加验证
@@ -27,7 +27,7 @@
 1. **真实服务边界**：
    - 直接调用产品使用的函数和真实可用 endpoint，断言实际返回的译文或识图结果。禁止构造假登录、网络拦截桩或用模拟响应充当真实服务验收。
    - 禁止在测试代码中写入真实密钥或伪造凭据；本机密钥或 CLI 登录态仅用于可信本地验证（外部 PR 沿用 [维护收件箱](../../.agents/skills/maintainer-inbox/SKILL.md#验收与合并) 的隔离与限额边界）。
-   - 新增服务须有专属测试文件并在本机运行通过；修改已有服务时优先运行覆盖改动路径的现有真实用例；请求、鉴权、解析或流式路径未运行或缺少覆盖时须列为未验证缺口。
+   - 新增服务须补齐真实服务验证并在本机运行通过；修改已有服务时优先运行覆盖改动路径的现有真实用例；请求、鉴权、解析或流式路径未运行或缺少覆盖时须列为未验证缺口。
 2. **本地环境计划**：需要本机凭据、本地 CLI 登录态或修改本机系统状态的 suite / `@Test` 加上 `.tags(.requiresLocalEnvironment)`（如 [千帆用例](../../EasydictTests/Service/Qianfan/QianfanServiceTests.swift)）。在 Xcode 中切到 **LocalEnvironment** 计划运行后记得切回 **Default**，或通过 `.agents/scripts/agent-xcodebuild.sh test -testPlan LocalEnvironment` 定向运行（用法见脚本 README）。
 3. **实机核对**：核对测试报告中目标用例已执行通过（缺少凭据或语言包跳过计为未验证），随后在查询窗口用同一服务、输入和语言对核对译文（涉及流式输出、取消或错误提示时一并验证）。
 
@@ -53,3 +53,4 @@
 - **一次性临时测试与强制清理**：简单或 UI 改动确需自动核对边界时，可使用一次性临时测试（优先在仓库外验证；接入测试 target 时统一命名为 `*TempTests.swift` / `*TemporaryTests.swift` 或标注 `// TEMPORARY TEST`）。**无论通过、失败还是中止，验证结束即彻底删除**，交付前核对源码、测试目录、`project.pbxproj` 与 `.xctestplan` 零残留（由 `agent-preflight.py` 的 `test_policy` 兜底拦截）。
 - 测试目录按业务对应源码，每个测试文件聚焦一个类型或行为；跨目录复用的轻量辅助放 `EasydictTests/Support/<Domain>/`，资源放 `EasydictTests/Resources/`。并发测试存在共享资源冲突时隔离或串行（`.serialized` 仅作用于本 suite）。
 - 增删或移动 Xcode 管理的源码、测试或运行时资源时同步 `project.pbxproj`（区分工程导航器引用、target Sources 与打包资源）；只将应用运行时需要的文档加入 target。
+- **Debug 签名配置**：本机 Debug 签名仅通过被忽略的 `Easydict-debug.local.xcconfig`（`scripts/setup-team.sh`）配置，受跟踪文件的 Debug 签名由 `debug_signing` 校验。

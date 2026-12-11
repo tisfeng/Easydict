@@ -35,4 +35,3 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 - 批量维护 GitHub Issue/PR：[`maintainer-inbox`](.agents/skills/maintainer-inbox/SKILL.md)
 - 提交 GitHub Issue：[`submit-issue`](.agents/skills/submit-issue/SKILL.md)
 - Git 分支命名：[`branch-naming.md`](.agents/skills/git-commit/references/branch-naming.md)
-- 公共使用与贡献文档：[`en/zh`](docs/user-docs/)

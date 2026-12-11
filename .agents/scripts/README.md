@@ -22,13 +22,14 @@
 ## 静态预检（`agent-preflight.py`）
 
 ```bash
-.agents/scripts/agent-preflight.py                      # 检查未提交变更
+.agents/scripts/agent-preflight.py                      # 运行预检
 .agents/scripts/agent-preflight.py --base <ref>         # 包含 <ref>..HEAD 已提交范围
+.agents/scripts/agent-preflight.py --only debug_signing # 仅检查 Debug 签名
 .agents/scripts/agent-preflight.py --skip-swiftlint     # 跳过 SwiftLint（仅临时排查，不得用于交付）
 .agents/scripts/agent-preflight.py --skip-skill-tests   # 跳过项目专属 Skill 测试
 ```
 
-预检涵盖空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 相对链接与锚点、增量测试控制策略（`test_policy`：拦截生产测试 hook、运行时方法替换、`URLProtocol` / 本地 HTTP 服务替身及临时测试残留），以及受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict` / `submit-issue`）。
+预检涵盖空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 相对链接与锚点、Debug 签名（`debug_signing`：同时校验工作树与暂存区）、增量测试控制策略（`test_policy`：拦截生产测试 hook、运行时方法替换、`URLProtocol` / 本地 HTTP 服务替身及临时测试残留），以及受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict` / `submit-issue`）。
 
 `swiftlint lint --strict` 仅在涉及 `Easydict/`、`EasydictTests/`、`BuildTools/Package.swift`、`BuildTools/Empty.swift`、`.swiftlint.yml` 或 `Easydict.xcodeproj/project.pbxproj` 变更时运行；若此时找不到 `swiftlint` 二进制将直接失败（仅文档或构建图外脚本变更会跳过）。涉及 Swift 变更且 `.swiftlint.yml` 未变更时定向检查变更的 Swift 文件，否则全仓检查。
 
