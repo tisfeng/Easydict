@@ -170,6 +170,53 @@ struct ServiceTabAdditionTests {
         #expect(viewModel.serviceItems.map(\.id) == [ServiceType.youdao.rawValue, ServiceType.deepL.rawValue])
     }
 
+    @Test("ServiceTabViewModel dynamically filters visible window types")
+    func visibleWindowTypesFollowsWindowPreferences() {
+        #expect(
+            ServiceTabViewModel.visibleWindowTypes(
+                hideMainWindow: true,
+                mouseWindowType: .fixed,
+                shortcutWindowType: .fixed
+            ) == [.fixed]
+        )
+        #expect(
+            ServiceTabViewModel.visibleWindowTypes(
+                hideMainWindow: false,
+                mouseWindowType: .fixed,
+                shortcutWindowType: .fixed
+            ) == [.fixed, .main]
+        )
+        #expect(
+            ServiceTabViewModel.visibleWindowTypes(
+                hideMainWindow: true,
+                mouseWindowType: .mini,
+                shortcutWindowType: .fixed
+            ) == [.fixed, .mini]
+        )
+        #expect(
+            ServiceTabViewModel.visibleWindowTypes(
+                hideMainWindow: false,
+                mouseWindowType: .fixed,
+                shortcutWindowType: .mini
+            ) == [.fixed, .mini, .main]
+        )
+    }
+
+    @Test("ServiceTabViewModel falls back to fixed window when active window becomes hidden")
+    func fallsBackToFixedWhenActiveWindowBecomesHidden() {
+        let snapshot = StorageSnapshot.captureAndReset()
+        defer { snapshot.restore() }
+
+        let viewModel = ServiceTabViewModel(windowType: .main)
+        viewModel.selectItems([.service(ServiceType.youdao.rawValue)])
+
+        viewModel.syncVisibleWindowTypes([.fixed])
+
+        #expect(viewModel.windowType == .fixed)
+        #expect(viewModel.selectedItems == [.windowConfiguration])
+        #expect(viewModel.selectedService == nil)
+    }
+
     // MARK: Private
 
     private final class NotificationRecorder: @unchecked Sendable {

@@ -24,7 +24,7 @@ See [Contributing Guide](../../../CONTRIBUTING.md#开始开发) for source build
 | Silent screenshot OCR | `Option + Shift + S` | Recognize text from an area and copy to clipboard |
 | Show mini window | `Option + F` | Open the mini query window |
 
-Customize global shortcuts (including clipboard translation and translate/polish-and-replace) in Settings → Shortcuts.
+Customize global shortcuts (including clipboard translation and translate/polish-and-replace) in Settings → Translation → More Shortcuts and Settings → Screenshot & OCR → More Shortcuts.
 
 ## Permissions
 
@@ -36,7 +36,7 @@ Grant permissions as needed under System Settings → Privacy & Security (rebuil
 
 ## OCR and text to speech
 
-- **OCR**: uses Apple Vision OCR by default (including QR codes). In Settings → Advanced → OCR Settings, you can enable Youdao fallback or switch to a vision-capable OpenAI / Codex model (math formulas are kept as editable LaTeX).
+- **OCR**: uses Apple Vision OCR by default (including QR codes). In Settings → Screenshot & OCR, you can enable Youdao fallback or switch to a vision-capable OpenAI / Codex model (math formulas are kept as editable LaTeX).
 - **TTS**: supports Apple, Baidu, Bing, Google, and Youdao; configure default voice and auto-play in TTS settings.
 
 ## Service settings
@@ -63,7 +63,7 @@ Install an ACP-capable `agy` CLI and sign in with `agy` or `agy acp --login`. Tr
 
 ## Privacy and results
 
-- Enable **Save locally** in Settings → Privacy (off by default) to keep query history and up to 10 recent screenshots.
+- Enable **Favorites & History** in Settings → General (off by default) to record query history and add/view favorites; up to 10 recent diagnostic screenshots are retained automatically in the app log directory.
 - AI responses render Markdown; results support favorites, copy, retry, and collapse.
 
 ## In-app shortcuts

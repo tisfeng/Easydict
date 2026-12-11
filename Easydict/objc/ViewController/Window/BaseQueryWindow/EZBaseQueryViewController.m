@@ -611,7 +611,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     self.queryView.isTypingChinese = NO;
     [self.queryView startLoadingAnimation:YES];
 
-    BOOL saveOCRLocally = MyConfiguration.shared.localAutoSave;
+    BOOL recordQueryHistory = MyConfiguration.shared.enableQueryRecords;
     EZResultGrowth combinedGrowth = combinedService.deliversIncrementalOCRTranslation ? EZResultGrowthIncremental : EZResultGrowthBatch;
     __block BOOL receivedOCRProgress = NO;
     mm_weakify(self);
@@ -635,9 +635,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
         // !!!: inputText should be used here, not queryText, queryText may be modified, such as easydict://query?text=xxx
         NSString *inputText = queryModel.inputText;
-        if (saveOCRLocally && MyConfiguration.shared.localAutoSave && inputText.length && !error) {
-            MMLogInfo(@"ocr result: %@", inputText);
-        }
 
         NSDictionary *dict = @{
             @"detectedLanguage" : queryModel.detectedLanguage,
@@ -713,7 +710,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                                           translation:^(EZQueryResult *result, NSError *error) {
             mm_strongify(self);
             [self handleQueryResult:result error:error model:self.queryModel service:combinedService
-                          queryText:result.queryText saveLocally:saveOCRLocally growth:combinedGrowth];
+                          queryText:result.queryText recordHistory:recordQueryHistory growth:combinedGrowth];
         }];
     } else {
         [self.detectManager ocrAndDetectTextWithProgress:progress completion:ocrCompletion];
@@ -985,7 +982,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     MMLogInfo(@"query: %@ --> %@", queryModel.queryFromLanguage, queryModel.queryTargetLanguage);
 
-    if (MyConfiguration.shared.localAutoSave && queryModel.queryText.length) {
+    if (MyConfiguration.shared.enableQueryRecords && queryModel.queryText.length) {
         [QueryRecordManager.shared addRecordWithQueryText:queryModel.queryText
                                              fromLanguage:queryModel.queryFromLanguage
                                                toLanguage:queryModel.queryTargetLanguage
@@ -1028,12 +1025,12 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (void)queryWithModel:(EZQueryModel *)queryModel service:(EZQueryService *)service {
     NSString *queryText = [queryModel.queryText copy];
-    BOOL saveLocally = MyConfiguration.shared.localAutoSave;
+    BOOL recordHistory = MyConfiguration.shared.enableQueryRecords;
     // Keep terminal callbacks on the same policy as the partial results from this request.
     EZResultGrowth growth = service.deliversIncrementalTextResults ? EZResultGrowthIncremental : EZResultGrowthBatch;
     [self queryWithModel:queryModel service:service completion:^(EZQueryResult *result, NSError *_Nullable error) {
         [self handleQueryResult:result error:error model:queryModel service:service
-                      queryText:queryText saveLocally:saveLocally growth:growth];
+                      queryText:queryText recordHistory:recordHistory growth:growth];
     }];
 }
 
@@ -1043,7 +1040,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                     model:(EZQueryModel *)queryModel
                   service:(EZQueryService *)service
                 queryText:(NSString *)queryText
-              saveLocally:(BOOL)saveLocally
+            recordHistory:(BOOL)recordHistory
                    growth:(EZResultGrowth)growth {
     if (error) {
         MMLogError(@"service: %@, query error code: %ld", service.serviceType, (long)error.code);
@@ -1066,7 +1063,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     if (service == self.firstService) {
         BOOL shouldRecord = !service.isStream || result.isStreamFinished;
-        if (saveLocally && MyConfiguration.shared.localAutoSave && shouldRecord && result.error == nil
+        if (recordHistory && MyConfiguration.shared.enableQueryRecords && shouldRecord && result.error == nil
             && result.translatedText.length && queryText.length) {
             [QueryRecordManager.shared updateTranslatedResult:result.translatedText
                                                   forQueryText:queryText
