@@ -575,6 +575,9 @@
 		AC2026102200000000001001 /* MarkdownInlineRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2026102200000000000001 /* MarkdownInlineRenderer.swift */; };
 		AC2026102200000000001002 /* MarkdownMathRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2026102200000000000002 /* MarkdownMathRenderer.swift */; };
 		AC2026102200000000002000 /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = AC2026102200000000002001 /* SwiftMath */; };
+		AF16B2A60000000000000001 /* QwenMTService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF16B2A60000000000000004 /* QwenMTService.swift */; };
+		AF16B2A60000000000000002 /* QwenMTService+Language.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF16B2A60000000000000005 /* QwenMTService+Language.swift */; };
+		AF16B2A60000000000000003 /* QwenMTServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF16B2A60000000000000006 /* QwenMTServiceTests.swift */; };
 		B11F773A639D431BB1D320F3 /* AppPathManager+Cache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BE8364C45FA492183DC4477 /* AppPathManager+Cache.swift */; };
 		B4D8B2EE2F9E1D8D0088A304 /* EZWindowPatch.m in Sources */ = {isa = PBXBuildFile; fileRef = B4D8B2ED2F9E1D8D0088A304 /* EZWindowPatch.m */; };
 		B5F79F2B083D66197051E6F5 /* StreamService+OCRTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDA48718FC17AD76132B1F8F /* StreamService+OCRTranslation.swift */; };
@@ -1338,6 +1341,9 @@
 		AC2026102200000000000001 /* MarkdownInlineRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownInlineRenderer.swift; sourceTree = "<group>"; };
 		AC2026102200000000000002 /* MarkdownMathRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownMathRenderer.swift; sourceTree = "<group>"; };
 		AEF157E4DBC341E1BC49A9C6 /* ClaudeCodeCLIRunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeCLIRunnerTests.swift; sourceTree = "<group>"; };
+		AF16B2A60000000000000004 /* QwenMTService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QwenMTService.swift; sourceTree = "<group>"; };
+		AF16B2A60000000000000005 /* QwenMTService+Language.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QwenMTService+Language.swift"; sourceTree = "<group>"; };
+		AF16B2A60000000000000006 /* QwenMTServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QwenMTServiceTests.swift; sourceTree = "<group>"; };
 		B4D8B2EC2F9E1D880088A304 /* EZWindowPatch.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZWindowPatch.h; sourceTree = "<group>"; };
 		B4D8B2ED2F9E1D8D0088A304 /* EZWindowPatch.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZWindowPatch.m; sourceTree = "<group>"; };
 		B9F10001B3C24D5E8A000001 /* MDictHeaderParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictHeaderParser.swift; sourceTree = "<group>"; };
@@ -2103,6 +2109,7 @@
 				036D627F2BCAB5C6002C95C7 /* BuiltInAI */,
 				0A9AFBA92B7F8D6A0064C9A8 /* CustomOpenAI */,
 				A74B55A1C000000000000003 /* Qianfan */,
+				AF16B2A60000000000000007 /* QwenMT */,
 				C415C0AB2B450C4500A9D231 /* Gemini */,
 				ED3EC55898A147C8B7CAFBD5 /* ClaudeCode */,
 				C0FFEE6A2026092400000001 /* GitHubCopilot */,
@@ -2903,6 +2910,7 @@
 				B331A1873DA14AAE94B73AA0 /* GitHubCopilot */,
 				A0A000010000000000000006 /* TokenHub */,
 				A74B55A1C000000000000006 /* Qianfan */,
+				AF16B2A60000000000000008 /* QwenMT */,
 			);
 			path = Service;
 			sourceTree = "<group>";
@@ -3669,6 +3677,23 @@
 				A74B55A1C000000000000005 /* QianfanServiceTests.swift */,
 			);
 			path = Qianfan;
+			sourceTree = "<group>";
+		};
+		AF16B2A60000000000000007 /* QwenMT */ = {
+			isa = PBXGroup;
+			children = (
+				AF16B2A60000000000000004 /* QwenMTService.swift */,
+				AF16B2A60000000000000005 /* QwenMTService+Language.swift */,
+			);
+			path = QwenMT;
+			sourceTree = "<group>";
+		};
+		AF16B2A60000000000000008 /* QwenMT */ = {
+			isa = PBXGroup;
+			children = (
+				AF16B2A60000000000000006 /* QwenMTServiceTests.swift */,
+			);
+			path = QwenMT;
 			sourceTree = "<group>";
 		};
 		B331A1873DA14AAE94B73AA0 /* GitHubCopilot */ = {
@@ -4449,6 +4474,7 @@
 				A3963A91D1E14EA7A29881E1 /* GitHubCopilotServiceTests.swift in Sources */,
 				A0A000010000000000000004 /* TokenHubServiceTests.swift in Sources */,
 				A74B55A1C000000000000004 /* QianfanServiceTests.swift in Sources */,
+				AF16B2A60000000000000003 /* QwenMTServiceTests.swift in Sources */,
 				030732D42F24862A0001382A /* OCRTextProcessingTests.swift in Sources */,
 				030732D52F24862A0001382A /* OCRTestSample+Chinese.swift in Sources */,
 				030732D72F24862A0001382A /* OCRQRCodeTests.swift in Sources */,
@@ -4629,6 +4655,8 @@
 				96099AE22B5D40330055C4DD /* ShortcutTab.swift in Sources */,
 				03D0F0122F00000100ABCDEF /* BaiduService.swift in Sources */,
 				A74B55A1C000000000000001 /* QianfanService.swift in Sources */,
+				AF16B2A60000000000000001 /* QwenMTService.swift in Sources */,
+				AF16B2A60000000000000002 /* QwenMTService+Language.swift in Sources */,
 				03BB2DEB29F57DC000447EDD /* NSImage+EZSymbolmage.m in Sources */,
 				03B0230629231FA6001C7E63 /* EZLabel.m in Sources */,
 				EA1013442B5DBDB1005E43F9 /* KeyCombo+Defaults.Serializable.swift in Sources */,
