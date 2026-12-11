@@ -749,7 +749,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                 if (combinedService && [combinedService canReuseOCRTranslationForModel:queryModel]) {
                     [self queryAllSerives:queryModel excludingService:combinedService];
                 } else {
-                    [self startQueryText:inputText actionType:actionType continuingOCR:YES];
+                    [self startQueryText:finalText actionType:actionType continuingOCR:YES];
                 }
             }
         }
