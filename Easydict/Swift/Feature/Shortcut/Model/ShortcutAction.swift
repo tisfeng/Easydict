@@ -152,7 +152,7 @@ extension ShortcutAction {
                             : "shortcut_auto_select_text.off",
                         comment: ""
                     )
-                    EZToast.showText(message)
+                    Toast.show(message, kind: .info)
                 }
             ),
             .silentScreenshotOCR: .init(
