@@ -559,7 +559,9 @@
 		A74B55A1C000000000000004 /* QianfanServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A74B55A1C000000000000005 /* QianfanServiceTests.swift */; };
 		A77009152026000000000001 /* AppPathMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009152026000000000002 /* AppPathMigration.swift */; };
 		A77009162026000000000001 /* CrashReportArchiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009162026000000000002 /* CrashReportArchiver.swift */; };
+		A77009182026000000000001 /* LogArchiveExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009182026000000000002 /* LogArchiveExporter.swift */; };
 		A77009172026000000000001 /* CrashReportArchiverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009172026000000000002 /* CrashReportArchiverTests.swift */; };
+		A77009192026000000000001 /* LogArchiveExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009192026000000000002 /* LogArchiveExporterTests.swift */; };
 		A7D6B2E1F1104D91840C3001 /* QRCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7D6B2E1F1104D91840C3002 /* QRCode.swift */; };
 		A94F9CB9D704426DB91B25D3 /* DeviceSystemInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54300FF4F544CC2A180FE53 /* DeviceSystemInfo.swift */; };
 		A9F10001B3C24D5E8A000001 /* MDictHeaderParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F10001B3C24D5E8A000001 /* MDictHeaderParser.swift */; };
@@ -1330,7 +1332,9 @@
 		A74B55A1C000000000000005 /* QianfanServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QianfanServiceTests.swift; sourceTree = "<group>"; };
 		A77009152026000000000002 /* AppPathMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPathMigration.swift; sourceTree = "<group>"; };
 		A77009162026000000000002 /* CrashReportArchiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportArchiver.swift; sourceTree = "<group>"; };
+		A77009182026000000000002 /* LogArchiveExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogArchiveExporter.swift; sourceTree = "<group>"; };
 		A77009172026000000000002 /* CrashReportArchiverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportArchiverTests.swift; sourceTree = "<group>"; };
+		A77009192026000000000002 /* LogArchiveExporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogArchiveExporterTests.swift; sourceTree = "<group>"; };
 		A7D6B2E1F1104D91840C3002 /* QRCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCode.swift; sourceTree = "<group>"; };
 		AA0000022E00000000000001 /* QueryRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryRecord.swift; sourceTree = "<group>"; };
 		ABDD6BB67A5A4D4786F78427 /* OCRStreamingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRStreamingTests.swift; sourceTree = "<group>"; };
@@ -3331,6 +3335,7 @@
 				8033C170F2954D79899C1339 /* SystemUtilitiesTests.swift */,
 				03A8846D2F12000100D5C0DE /* TaskTimeoutTests.swift */,
 				A77009172026000000000002 /* CrashReportArchiverTests.swift */,
+				A77009192026000000000002 /* LogArchiveExporterTests.swift */,
 				A1D1807D2F8D100100B1C0D1 /* ThrottleGateTests.swift */,
 				003F53EF2A8C452998524A99 /* UtilityFunctionsTests.swift */,
 			);
@@ -3462,6 +3467,7 @@
 			children = (
 				14921B68C1D645268F93668E /* AnalyticsService.swift */,
 				A77009162026000000000002 /* CrashReportArchiver.swift */,
+				A77009182026000000000002 /* LogArchiveExporter.swift */,
 			);
 			path = Logging;
 			sourceTree = "<group>";
@@ -4440,6 +4446,7 @@
 				0312584F2E1802650072320C /* AppleLanguageDetectorTests.swift in Sources */,
 				03A8846E2F12000100D5C0DE /* TaskTimeoutTests.swift in Sources */,
 				A77009172026000000000001 /* CrashReportArchiverTests.swift in Sources */,
+				A77009192026000000000001 /* LogArchiveExporterTests.swift in Sources */,
 				A1D1807E2F8D100100B1C0D1 /* ThrottleGateTests.swift in Sources */,
 				B95E8E65988E4351BF03462E /* UtilityFunctionsTests.swift in Sources */,
 				A73120261023000000000001 /* LocalizationTests.swift in Sources */,
@@ -4892,6 +4899,7 @@
 				0A9AFBAB2B7F8D7E0064C9A8 /* CustomOpenAIService.swift in Sources */,
 				A2016EDA90ED45B5B66FA986 /* AnalyticsService.swift in Sources */,
 				A77009162026000000000001 /* CrashReportArchiver.swift in Sources */,
+				A77009182026000000000001 /* LogArchiveExporter.swift in Sources */,
 				034E309A2E17809C0079E371 /* OCRTextProcessor.swift in Sources */,
 				03BDA7C02A26DA280079D04F /* XPMArgumentPackage.m in Sources */,
 				039223BC2E4B41950052F695 /* OCRDebugView.swift in Sources */,
@@ -5469,7 +5477,7 @@
 			repositoryURL = "https://github.com/apple/swift-nio-http2.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.44.0;
+				minimumVersion = 1.45.0;
 			};
 		};
 		C4BE8E1A2C72E5C500F53204 /* XCRemoteSwiftPackageReference "LaunchAtLogin-Modern" */ = {
