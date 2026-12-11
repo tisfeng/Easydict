@@ -180,7 +180,7 @@ its behavior, so please report it.
 
 - **Save locally** in Settings → Privacy enables query history, saving up to 10 recent screenshots with timestamps, and logging recognized OCR text. It defaults to off. Turning it off stops new saves and retains existing files and history.
 - Favorites keep entries you want to revisit.
-- Markdown returned by AI services is rendered as rich text; copied content remains available as text.
+- Markdown returned by AI services is rendered as rich text. Display equations support `$$`, `\[...\]`, `math` fences, and LaTeX environments such as `equation` and `align`. Copying a formula preserves its original LaTeX.
 - Service cards can be retried, copied, or collapsed depending on the current window and state.
 
 ## In-app shortcuts
