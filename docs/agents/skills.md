@@ -10,13 +10,13 @@
 
 ## 来源基线：`tisfeng/skills`
 
-- **核对日期**：2026-12-08
-- **版本与引用**：`v0.14.0`（tag `7f60f31e2be7e16d5f4913ab02e4ababe77807cc`，peeled commit `2339e6f31d531a7eacbfc6137ce243a2c6f05f0e`）
+- **核对日期**：2026-12-11
+- **版本与引用**：`v0.15.0`（tag `2e42b83a1c50e7ac9b03c0defb366e35821b4843`，peeled commit `5ee7c1c50cef04e673a4df4249faf7b9eb989df9`）
 - **安装命令**（仓库根目录执行；若默认 npm cache 权限异常，传独立 `npm_config_cache`）：
 
 ```bash
 npx -y skills@1.5.25 add \
-  https://github.com/tisfeng/skills/tree/v0.14.0 \
+  https://github.com/tisfeng/skills/tree/v0.15.0 \
   --skill code-maintenance git-commit review review-pr submit-pr worktree-rebase-merge \
   --agent codex --yes --copy --full-depth
 ```
