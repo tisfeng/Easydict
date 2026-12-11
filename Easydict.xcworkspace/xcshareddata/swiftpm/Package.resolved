@@ -212,8 +212,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/tisfeng/MacToast.git",
       "state" : {
-        "revision" : "ea35db6b3ea0e51e942f336a6060c3145ab7c113",
-        "version" : "0.2.0"
+        "revision" : "9e81c21c143946b7a735de5e665ab203c6147958",
+        "version" : "0.3.0"
       }
     },
     {
