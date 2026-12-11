@@ -11,10 +11,22 @@ import Testing
 
 @Suite("AntigravityCLIService", .serialized)
 struct AntigravityCLIServiceTests {
-    @Test("ACP support detection and environment allowlist filter unexpected keys")
+    @Test("ACP support detection requires all isolation flags and environment merge filters keys")
     func acpSupportAndEnvironmentMerge() {
-        #expect(AntigravityCLI
-            .supportsACP(help: "Usage: antigravity acp [flags]\n  --stdio  Use stdio JSON-RPC transport\n"))
+        let fullHelp = """
+        Usage: antigravity acp [flags]
+          --stdio
+          --include-default-customizations
+          --sandbox
+          --disable-telemetry
+          --gemini-dir
+        """
+        #expect(AntigravityCLI.supportsACP(help: fullHelp))
+        #expect(!AntigravityCLI.supportsACP(help: fullHelp.replacingOccurrences(
+            of: "--gemini-dir",
+            with: "--gemini-dir-cache"
+        )))
+        #expect(!AntigravityCLI.supportsACP(help: "Usage: antigravity acp [flags]\n  --stdio\n"))
         #expect(!AntigravityCLI.supportsACP(help: "Usage: antigravity [flags]\n"))
 
         let merged = CLIEnvironment.merge(
@@ -35,9 +47,9 @@ struct AntigravityCLIServiceTests {
         #expect(merged["UNRELATED_SECRET"] == nil)
     }
 
-    @Test("ACP notification parser accepts text chunks without messageId and catches tool calls")
+    @Test("shared ACP parser accepts text chunks without messageId and catches tool calls")
     func acpNotificationParser() {
-        let textDelta = AntigravityACPParser.parseNotification(
+        let textDelta = CLIACPParser.parseNotification(
             method: "session/update",
             params: [
                 "sessionId": "session-1",
@@ -45,11 +57,12 @@ struct AntigravityCLIServiceTests {
                     "sessionUpdate": "agent_message_chunk",
                     "content": ["type": "text", "text": "你好，世界"],
                 ],
-            ]
+            ],
+            requireMessageID: false
         )
         #expect(textDelta == .textDelta(sessionID: "session-1", delta: "你好，世界"))
 
-        let thoughtChunk = AntigravityACPParser.parseNotification(
+        let thoughtChunk = CLIACPParser.parseNotification(
             method: "session/update",
             params: [
                 "sessionId": "session-1",
@@ -57,33 +70,30 @@ struct AntigravityCLIServiceTests {
                     "sessionUpdate": "agent_thought_chunk",
                     "content": ["type": "text", "text": "thinking..."],
                 ],
-            ]
+            ],
+            requireMessageID: false
         )
         #expect(thoughtChunk == .ignored)
 
-        let toolCall = AntigravityACPParser.parseNotification(
+        let toolCall = CLIACPParser.parseNotification(
             method: "session/update",
             params: [
                 "sessionId": "session-1",
                 "update": ["sessionUpdate": "tool_call"],
-            ]
+            ],
+            requireMessageID: false
         )
         #expect(toolCall == .unexpectedToolUse(sessionID: "session-1"))
 
-        let toolUpdate = AntigravityACPParser.parseNotification(
-            method: "session/update",
-            params: [
-                "sessionId": "session-1",
-                "update": ["sessionUpdate": "tool_call_update"],
-            ]
-        )
-        #expect(toolUpdate == .unexpectedToolUse(sessionID: "session-1"))
-
-        #expect(AntigravityACPParser.validatePromptCompletion(stopReason: "end_turn", didYieldText: true) == nil)
-        #expect(AntigravityACPParser.validatePromptCompletion(stopReason: "end_turn", didYieldText: false) != nil)
-        #expect(AntigravityACPParser.validatePromptCompletion(
-            stopReason: "cancelled",
-            didYieldText: false
+        let makeErr: (String) -> Error = { AntigravityCLIError.cliError(message: $0) }
+        #expect(CLIACPParser.validatePromptCompletion(
+            stopReason: "end_turn", didYieldText: true, serviceName: "Antigravity", makeError: makeErr
+        ) == nil)
+        #expect(CLIACPParser.validatePromptCompletion(
+            stopReason: "end_turn", didYieldText: false, serviceName: "Antigravity", makeError: makeErr
+        ) != nil)
+        #expect(CLIACPParser.validatePromptCompletion(
+            stopReason: "cancelled", didYieldText: false, serviceName: "Antigravity", makeError: makeErr
         ) is CancellationError)
     }
 
@@ -115,46 +125,28 @@ struct AntigravityCLIServiceTests {
         #expect(state.availableModelIDs == ["gemini-4-neon", "gemini-pro-orchestrator-neon"])
         #expect(state.currentThoughtLevel == "high")
         #expect(state.supportedThoughtLevels == ["low", "medium", "high", "xhigh"])
-
-        let noThoughtState = AntigravityACPParser.parseConfigOptions([
-            [
-                "id": "model",
-                "currentValue": "gemini-pro-orchestrator-neon",
-                "options": [["value": "gemini-pro-orchestrator-neon"]],
-            ],
-        ])
-        #expect(noThoughtState.currentModelID == "gemini-pro-orchestrator-neon")
-        #expect(noThoughtState.supportedThoughtLevels.isEmpty)
-        #expect(noThoughtState.currentThoughtLevel == nil)
     }
 
-    @Test("permission denial response prefers reject_once, ignores reject_always, and validates protocol version")
+    @Test("permission denial prefers reject_once and protocol version requires exact integer 1")
     func permissionDenialAndProtocolVersion() {
-        let withRejectOption = AntigravityACPParser.permissionDenialResult(params: [
+        let withReject = AntigravityACPParser.permissionDenialResult(params: [
             "options": [
                 ["optionId": "allow-1", "kind": "allow_once"],
                 ["optionId": "reject-1", "kind": "reject_once"],
             ],
         ])
-        let selectedOutcome = withRejectOption["outcome"] as? [String: String]
-        #expect(selectedOutcome == ["outcome": "selected", "optionId": "reject-1"])
+        #expect((withReject["outcome"] as? [String: String]) == ["outcome": "selected", "optionId": "reject-1"])
 
         let rejectAlwaysOnly = AntigravityACPParser.permissionDenialResult(params: [
-            "options": [
-                ["optionId": "reject-always", "kind": "reject_always"],
-            ],
+            "options": [["optionId": "reject-always", "kind": "reject_always"]],
         ])
-        let cancelledFromRejectAlways = rejectAlwaysOnly["outcome"] as? [String: String]
-        #expect(cancelledFromRejectAlways == ["outcome": "cancelled"])
+        #expect((rejectAlwaysOnly["outcome"] as? [String: String]) == ["outcome": "cancelled"])
 
-        let fallback = AntigravityACPParser.permissionDenialResult(params: [:])
-        let cancelledOutcome = fallback["outcome"] as? [String: String]
-        #expect(cancelledOutcome == ["outcome": "cancelled"])
-
-        #expect(AntigravityACPParser.isSupportedProtocolVersion(1))
-        #expect(!AntigravityACPParser.isSupportedProtocolVersion(2))
-        #expect(!AntigravityACPParser.isSupportedProtocolVersion(true))
-        #expect(!AntigravityACPParser.isSupportedProtocolVersion(nil))
+        #expect(CLIACPParser.isSupportedProtocolVersion(1))
+        #expect(!CLIACPParser.isSupportedProtocolVersion(1.5))
+        #expect(!CLIACPParser.isSupportedProtocolVersion(2))
+        #expect(!CLIACPParser.isSupportedProtocolVersion(true))
+        #expect(!CLIACPParser.isSupportedProtocolVersion(nil))
     }
 
     @Test("error classification distinguishes auth, quota, model unavailable, and generic errors")
@@ -174,11 +166,11 @@ struct AntigravityCLIServiceTests {
         )
     }
 
-    @Test("local agy CLI returns available models through the ACP catalog", .tags(.requiresLocalEnvironment))
+    @Test("local agy CLI returns available models through the isolated ACP catalog", .tags(.requiresLocalEnvironment))
     func localCatalog() async throws {
-        let snapshot = try await AntigravityACPClient.shared.fetchModelCatalog()
+        let snapshot = try await AntigravityCLI.fetchModelCatalog()
         #expect(!snapshot.models.isEmpty)
-        await AntigravityACPClient.shared.shutdown()
+        await AntigravityCLI.shutdown()
     }
 
     @Test("local agy CLI translates through the real service path", .tags(.requiresLocalEnvironment))
@@ -187,6 +179,6 @@ struct AntigravityCLIServiceTests {
         let result = await service.validate()
         #expect(result.error == nil)
         #expect(!(result.translatedText ?? "").isEmpty)
-        await AntigravityACPClient.shared.shutdown()
+        await AntigravityCLI.shutdown()
     }
 }

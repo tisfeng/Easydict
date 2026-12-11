@@ -59,7 +59,7 @@ final class AntigravityCLIService: CLIService {
 
     // MARK: Public
 
-    public private(set) var tokenUsage: AntigravityUsage?
+    public private(set) var tokenUsage: CLIACPUsage?
 
     public override func serviceType() -> ServiceType {
         .antigravityCLI
@@ -108,8 +108,8 @@ final class AntigravityCLIService: CLIService {
                 try Task.checkCancellation()
                 await self?.cliCatalogStore.ensureCacheLoaded()
 
-                return try await AntigravityACPClient.shared.translate(
-                    AntigravityACPClient.TranslationRequest(
+                return try await AntigravityCLI.translate(
+                    AntigravityCLI.TranslationRequest(
                         prompt: combinedPrompt,
                         model: selectedModel,
                         savedEffort: savedEffort,
@@ -140,7 +140,7 @@ final class AntigravityCLIService: CLIService {
             ),
         ],
         fetcher: {
-            try await AntigravityACPClient.shared.fetchModelCatalog()
+            try await AntigravityCLI.fetchModelCatalog()
         },
         isEnabled: {
             [EZWindowType.main, .mini, .fixed].contains {

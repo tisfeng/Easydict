@@ -7,62 +7,15 @@
 
 import Foundation
 
-// MARK: - AntigravityUsage
-
-/// Usage metrics reported by an Antigravity ACP turn.
-struct AntigravityUsage {
-    let sessionDurationMs: Int
-    let inputTokens: Int?
-    let outputTokens: Int?
-    let thoughtTokens: Int?
-    let cachedReadTokens: Int?
-}
-
 // MARK: - AntigravityACPParser
 
-/// Pure ACP notification, configuration, and completion parser for `agy acp --stdio`.
+/// Antigravity-specific ACP `configOptions` and permission-denial helpers.
 enum AntigravityACPParser {
-    enum SessionUpdate: Equatable {
-        case textDelta(sessionID: String, delta: String)
-        case unexpectedToolUse(sessionID: String)
-        case ignored
-    }
-
     struct ConfigOptionsState: Equatable {
         let currentModelID: String?
         let availableModelIDs: [String]
         let currentThoughtLevel: String?
         let supportedThoughtLevels: [String]
-    }
-
-    static func isSupportedProtocolVersion(_ rawValue: Any?) -> Bool {
-        guard let number = rawValue as? NSNumber,
-              CFBooleanGetTypeID() != CFGetTypeID(number)
-        else { return false }
-        return number.intValue == 1
-    }
-
-    static func parseNotification(method: String, params: [String: Any]) -> SessionUpdate {
-        guard method == "session/update",
-              let sessionID = params["sessionId"] as? String, !sessionID.isEmpty,
-              let update = params["update"] as? [String: Any],
-              let kind = update["sessionUpdate"] as? String
-        else { return .ignored }
-
-        switch kind {
-        case "agent_message_chunk":
-            guard let content = update["content"] as? [String: Any],
-                  content["type"] as? String == "text" || content["type"] == nil,
-                  let text = content["text"] as? String, !text.isEmpty
-            else { return .ignored }
-            return .textDelta(sessionID: sessionID, delta: text)
-
-        case "tool_call", "tool_call_update":
-            return .unexpectedToolUse(sessionID: sessionID)
-
-        default:
-            return .ignored
-        }
     }
 
     static func parseConfigOptions(_ rawOptions: Any?) -> ConfigOptionsState {
@@ -87,9 +40,7 @@ enum AntigravityACPParser {
             let options = item["options"] as? [[String: Any]] ?? []
 
             if identifier == "model" || category == "model" {
-                if let currentValue, !currentValue.isEmpty {
-                    currentModelID = currentValue
-                }
+                if let currentValue, !currentValue.isEmpty { currentModelID = currentValue }
                 var seen = Set<String>()
                 availableModelIDs = options.compactMap { option in
                     guard let value = (option["value"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -99,9 +50,7 @@ enum AntigravityACPParser {
                     return value
                 }
             } else if identifier == "thought_level" || category == "thought_level" {
-                if let currentValue, !currentValue.isEmpty {
-                    currentThoughtLevel = currentValue.lowercased()
-                }
+                if let currentValue, !currentValue.isEmpty { currentThoughtLevel = currentValue.lowercased() }
                 rawThoughtLevels = options.compactMap { $0["value"] as? String }
             }
         }
@@ -124,111 +73,20 @@ enum AntigravityACPParser {
         }
         return ["outcome": ["outcome": "cancelled"]]
     }
-
-    static func validatePromptCompletion(stopReason: String?, didYieldText: Bool) -> Error? {
-        if stopReason == "cancelled" {
-            return CancellationError()
-        }
-        if stopReason == nil || stopReason == "end_turn" {
-            return didYieldText ? nil : AntigravityCLIError.cliError(message: "ACP turn produced no text")
-        }
-        return AntigravityCLIError.cliError(message: "Antigravity stopped early: \(stopReason ?? "unknown")")
-    }
-}
-
-// MARK: - AntigravitySessionCleanupTracker
-
-/// Thread-safe registry of Easydict-created ACP session IDs for async and synchronous quit cleanup.
-final class AntigravitySessionCleanupTracker: @unchecked Sendable {
-    // MARK: Internal
-
-    func record(sessionID: String, binaryPath: String, environment: [String: String]) {
-        lock.withLock {
-            knownSessions[sessionID] = (binaryPath, environment)
-        }
-    }
-
-    func markPendingAsync(_ sessionID: String) {
-        lock.withLock {
-            pendingAsyncRetryCounts[sessionID] = 0
-        }
-    }
-
-    func takeAsyncBatch() -> (sessionIDs: [String], binaryPath: String, environment: [String: String])? {
-        lock.withLock {
-            let eligible = pendingAsyncRetryCounts.compactMap { id, retries -> String? in
-                guard retries < 3, knownSessions[id] != nil else { return nil }
-                return id
-            }
-            guard let firstID = eligible.first, let context = knownSessions[firstID] else { return nil }
-            let sameContextIDs = eligible.filter {
-                guard let candidate = knownSessions[$0] else { return false }
-                return candidate.binaryPath == context.binaryPath
-            }
-            return (sameContextIDs, context.binaryPath, context.environment)
-        }
-    }
-
-    func finishAsyncBatch(_ ids: [String], succeeded: Bool) {
-        lock.withLock {
-            for id in ids {
-                if succeeded {
-                    knownSessions.removeValue(forKey: id)
-                    pendingAsyncRetryCounts.removeValue(forKey: id)
-                } else {
-                    let next = (pendingAsyncRetryCounts[id] ?? 0) + 1
-                    if next >= 3 {
-                        pendingAsyncRetryCounts.removeValue(forKey: id)
-                    } else {
-                        pendingAsyncRetryCounts[id] = next
-                    }
-                }
-            }
-        }
-    }
-
-    func hasPendingAsyncWork() -> Bool {
-        lock.withLock {
-            pendingAsyncRetryCounts.contains { id, retries in
-                retries < 3 && knownSessions[id] != nil
-            }
-        }
-    }
-
-    func snapshotAllAndClear() -> [(sessionIDs: [String], binaryPath: String, environment: [String: String])] {
-        lock.withLock {
-            guard !knownSessions.isEmpty else { return [] }
-            var grouped: [String: (binaryPath: String, environment: [String: String], ids: [String])] = [:]
-            for (id, ctx) in knownSessions {
-                if var existing = grouped[ctx.binaryPath] {
-                    existing.ids.append(id)
-                    grouped[ctx.binaryPath] = existing
-                } else {
-                    grouped[ctx.binaryPath] = (ctx.binaryPath, ctx.environment, [id])
-                }
-            }
-            knownSessions.removeAll()
-            pendingAsyncRetryCounts.removeAll()
-            return grouped.values.map { ($0.ids, $0.binaryPath, $0.environment) }
-        }
-    }
-
-    // MARK: Private
-
-    private let lock = NSLock()
-    private var knownSessions: [String: (binaryPath: String, environment: [String: String])] = [:]
-    private var pendingAsyncRetryCounts: [String: Int] = [:]
 }
 
 // MARK: - AntigravityCLI
 
-/// Discovery, environment, isolation, and conversation cleanup helpers for the local `agy` CLI.
+/// Discovery, environment, isolation, and ACP transport wrapper for the local `agy` CLI.
 enum AntigravityCLI {
     // MARK: Internal
 
-    struct Sandbox {
-        let root: URL
-        let workingDirectory: URL
+    struct TranslationRequest {
+        let prompt: String
+        let model: String
+        let savedEffort: String
+        let binaryPath: String
+        let environment: [String: String]
     }
 
     static let shellKeys = [
@@ -264,15 +122,11 @@ enum AntigravityCLI {
         locator.detectPath()
     }
 
-    /// Merges inherited env with allowlisted login-shell auth and proxy variables.
     static func resolveEnvironment() -> [String: String] {
-        CLIEnvironment.merge(
-            inherited: ProcessInfo.processInfo.environment,
-            allowedKeys: shellKeys
-        )
+        CLIEnvironment.merge(inherited: ProcessInfo.processInfo.environment, allowedKeys: shellKeys)
     }
 
-    /// Probes and caches whether the resolved `agy` binary supports `acp --stdio`.
+    /// Probes and caches whether `agy` supports `acp` with all required isolation flags.
     static func supportsACP(binary: String, environment: [String: String]) throws -> Bool {
         let executable = URL(fileURLWithPath: binary).resolvingSymlinksInPath()
         let metadata = try? executable.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
@@ -292,10 +146,14 @@ enum AntigravityCLI {
             probe.currentDirectoryURL = FileManager.default.temporaryDirectory
             probe.environment = environment
         }
-        guard exitCode == 0 else {
+        let supported: Bool
+        if exitCode == 0 {
+            supported = supportsACP(help: output)
+        } else if isUnknownSubcommand(output) {
+            supported = false
+        } else {
             throw classifyError(message: CLIEnvironment.cleanedStderr(output))
         }
-        let supported = supportsACP(help: output)
         if let modified = metadata?.contentModificationDate, let size = metadata?.fileSize {
             cachedACPSupport = (executable, modified, size, supported)
         }
@@ -303,62 +161,107 @@ enum AntigravityCLI {
     }
 
     static func supportsACP(help: String) -> Bool {
-        help.contains("--stdio")
+        let options = Set(help.split(whereSeparator: \.isNewline).compactMap {
+            $0.split(whereSeparator: { $0.isWhitespace || $0 == "[" || $0 == "=" }).first.map(String.init)
+        })
+        return requiredACPFlags.allSatisfy { options.contains($0) }
     }
 
-    static func makeSandboxDirectory() throws -> Sandbox {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("easydict-antigravity-\(UUID().uuidString)", isDirectory: true)
-        let working = root.appendingPathComponent("work", isDirectory: true)
-        do {
-            for directory in [root, working] {
-                try FileManager.default.createDirectory(
-                    at: directory,
-                    withIntermediateDirectories: true,
-                    attributes: [.posixPermissions: 0o700]
-                )
+    static func fetchModelCatalog() async throws -> CLIModelCatalogSnapshot {
+        guard let binaryPath = detectBinaryPath() else { throw AntigravityCLIError.notInstalled }
+        try Task.checkCancellation()
+
+        let environment = resolveEnvironment()
+        guard try supportsACP(binary: binaryPath, environment: environment) else {
+            throw AntigravityCLIError.acpUnsupported
+        }
+        try Task.checkCancellation()
+
+        let launch = makeLaunchConfig(binaryPath: binaryPath, environment: environment)
+        return try await client.withSession(launch: launch) { context in
+            let initialConfig = AntigravityACPParser.parseConfigOptions(context.initialConfigOptions)
+            let defaultModelID = initialConfig.currentModelID
+            var models: [CLIModel] = []
+            models.reserveCapacity(initialConfig.availableModelIDs.count)
+
+            for modelID in initialConfig.availableModelIDs {
+                try Task.checkCancellation()
+                let efforts: [String]
+                if modelID == initialConfig.currentModelID {
+                    efforts = initialConfig.supportedThoughtLevels
+                } else {
+                    let response = try await context.sendRequest(
+                        "session/set_config_option",
+                        ["sessionId": context.sessionID, "configId": "model", "value": modelID]
+                    )
+                    efforts = AntigravityACPParser.parseConfigOptions(response["configOptions"]).supportedThoughtLevels
+                }
+                models.append(CLIModel(
+                    id: modelID,
+                    supportedReasoningEfforts: efforts,
+                    isDefault: defaultModelID != nil && modelID == defaultModelID,
+                    supportsImages: false
+                ))
             }
-        } catch {
-            try? FileManager.default.removeItem(at: root)
-            throw error
-        }
-        return Sandbox(root: root, workingDirectory: working)
-    }
 
-    static func removeSandbox(_ sandbox: Sandbox) {
-        try? FileManager.default.removeItem(at: sandbox.root)
-    }
-
-    /// Deletes closed ACP conversation artifacts created by Easydict using exact session IDs.
-    @discardableResult
-    static func cleanConversations(
-        sessionIDs: [String],
-        binaryPath: String,
-        environment: [String: String],
-        timeout: TimeInterval = 10
-    )
-        -> Bool {
-        var seen = Set<String>()
-        let uniqueIDs = sessionIDs.compactMap { raw -> String? in
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
-            return trimmed
-        }
-        guard !uniqueIDs.isEmpty else { return true }
-
-        guard let result = try? CLIJSONLProcess.runCaptureData(
-            timeout: timeout,
-            combineStderr: false,
-            configure: { process in
-                process.executableURL = URL(fileURLWithPath: binaryPath)
-                process.arguments = ["conversations", "clean", "--yes"] + uniqueIDs
-                process.currentDirectoryURL = FileManager.default.temporaryDirectory
-                process.environment = environment
+            guard !models.isEmpty else {
+                throw AntigravityCLIError.cliError(message: "Antigravity CLI returned an empty model catalog")
             }
-        ) else {
-            return false
+            return CLIModelCatalogSnapshot(models: models, defaultModelID: defaultModelID, fetchedAt: Date())
         }
-        return result.exitCode == 0
+    }
+
+    static func translate(
+        _ request: TranslationRequest,
+        onDelta: @escaping @Sendable (String) -> ()
+    ) async throws
+        -> CLIACPUsage {
+        let launch = makeLaunchConfig(binaryPath: request.binaryPath, environment: request.environment)
+        return try await client.translate(
+            launch: launch,
+            prompt: request.prompt,
+            debugCommand: "\(request.binaryPath) acp --stdio",
+            debugLogDirectory: { AppPathManager.current.antigravityCLILogDirectory },
+            configureSession: { context in
+                var config = AntigravityACPParser.parseConfigOptions(context.initialConfigOptions)
+                let trimmedModel = request.model.trimmingCharacters(in: .whitespacesAndNewlines)
+
+                if !trimmedModel.isEmpty, config.currentModelID != trimmedModel {
+                    let response = try await context.sendRequest(
+                        "session/set_config_option",
+                        ["sessionId": context.sessionID, "configId": "model", "value": trimmedModel]
+                    )
+                    config = AntigravityACPParser.parseConfigOptions(response["configOptions"])
+                    if config.currentModelID != trimmedModel {
+                        throw AntigravityCLIError.modelUnavailable(message: "Unknown model ID: \(trimmedModel)")
+                    }
+                }
+
+                if let targetEffort = CLIReasoningEffort.resolvedEffort(
+                    saved: request.savedEffort,
+                    supported: config.supportedThoughtLevels
+                ), config.currentThoughtLevel != targetEffort {
+                    let response = try await context.sendRequest(
+                        "session/set_config_option",
+                        ["sessionId": context.sessionID, "configId": "thought_level", "value": targetEffort]
+                    )
+                    config = AntigravityACPParser.parseConfigOptions(response["configOptions"])
+                    if config.currentThoughtLevel != targetEffort {
+                        throw AntigravityCLIError
+                            .modelUnavailable(message: "Unsupported thought_level: \(targetEffort)")
+                    }
+                }
+            },
+            onDelta: onDelta
+        )
+    }
+
+    static func shutdown() async {
+        await client.shutdown()
+    }
+
+    static func shutdownSync() {
+        client.shutdownSync()
     }
 
     static func classifyError(code: Int? = nil, message: String) -> AntigravityCLIError {
@@ -396,6 +299,14 @@ enum AntigravityCLI {
 
     // MARK: Private
 
+    private static let requiredACPFlags = [
+        "--stdio",
+        "--include-default-customizations",
+        "--sandbox",
+        "--disable-telemetry",
+        "--gemini-dir",
+    ]
+
     private static let locator = CLIExecutableLocator(
         binaryName: "agy",
         fallbackPaths: [
@@ -411,4 +322,63 @@ enum AntigravityCLI {
         size: Int,
         supported: Bool
     )?
+
+    private static let client = CLIACPClient(policy: .init(
+        queueLabel: "com.easydict.antigravity-acp-io",
+        serviceName: "Antigravity",
+        idleTimeout: 120,
+        requireMessageID: false,
+        strictProtocolVersion1: true,
+        respondToServerRequest: { method, params in
+            if method == "session/request_permission" {
+                return .result(AntigravityACPParser.permissionDenialResult(params: params))
+            }
+            return .error(code: -32601, message: "Method not supported")
+        },
+        mapRemoteError: { code, message in classifyError(code: code, message: message) },
+        mapTerminationError: { message in classifyError(message: message) },
+        makeUnexpectedToolUseError: { AntigravityCLIError.unexpectedToolUse },
+        makeCLIError: { AntigravityCLIError.cliError(message: $0) }
+    ))
+
+    private static func makeLaunchConfig(
+        binaryPath: String,
+        environment: [String: String]
+    )
+        -> CLIACPClient.LaunchConfig {
+        let fingerprint = CLIACPClient.LaunchFingerprint.make(
+            binaryPath: binaryPath,
+            environment: environment,
+            allowedKeys: shellKeys
+        )
+        return CLIACPClient.LaunchConfig(
+            fingerprint: fingerprint,
+            makeSandbox: { try CLIACPSandbox.make(prefix: "easydict-antigravity", subdirectories: ["gemini"]) },
+            configureProcess: { child, sandbox in
+                let geminiDir = sandbox.directories["gemini"]?.path ?? sandbox.root.path
+                child.executableURL = URL(fileURLWithPath: fingerprint.binaryPath)
+                child.arguments = [
+                    "acp",
+                    "--stdio",
+                    "--include-default-customizations=false",
+                    "--sandbox",
+                    "--disable-telemetry",
+                    "--gemini-dir", geminiDir,
+                ]
+                child.environment = environment
+                child.currentDirectoryURL = sandbox.workingDirectory
+            },
+            sessionNewMeta: {
+                ["antigravity": ["systemPrompt": ["append": translationInstructions]]]
+            }
+        )
+    }
+
+    private static func isUnknownSubcommand(_ output: String) -> Bool {
+        let lower = output.lowercased()
+        return lower.contains("unknown command")
+            || lower.contains("unrecognized subcommand")
+            || lower.contains("unknown subcommand")
+            || lower.contains("invalid command")
+    }
 }

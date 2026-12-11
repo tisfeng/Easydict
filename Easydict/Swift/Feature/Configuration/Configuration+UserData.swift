@@ -35,7 +35,7 @@ extension MyConfiguration {
         Task {
             await CodexAppServer.shared.invalidate()
             await GitHubCopilotACPClient.shared.shutdown()
-            await AntigravityACPClient.shared.shutdown()
+            await AntigravityCLI.shutdown()
         }
         UserDefaults.standard.removePersistentDomain(forName: bundleIdentifier)
     }

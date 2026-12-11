@@ -584,7 +584,6 @@
 		BFC431E797E945B795B81589 /* AppPathManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FED70C029AC2438A8EBE25F1 /* AppPathManager.swift */; };
 		C09AC0F264D246FC90F9A277 /* AppleServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0652043BE29F4DEC887CAA78 /* AppleServiceTests.swift */; };
 		A91700012026121100000001 /* AntigravityCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91700012026121100000101 /* AntigravityCLI.swift */; };
-		A91700022026121100000001 /* AntigravityACPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91700022026121100000101 /* AntigravityACPClient.swift */; };
 		A91700032026121100000001 /* AntigravityCLIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91700032026121100000101 /* AntigravityCLIService.swift */; };
 		A91700042026121100000001 /* AntigravityCLIServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91700042026121100000101 /* AntigravityCLIServiceTests.swift */; };
 		C0DE13030004000000000001 /* CodexAppServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE13030003000000000001 /* CodexAppServer.swift */; };
@@ -623,6 +622,7 @@
 		DCF176F22B57CED700CA6026 /* Configuration+UserData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF176F12B57CED700CA6026 /* Configuration+UserData.swift */; };
 		E2026C120000000000000001 /* CLIEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000101 /* CLIEnvironment.swift */; };
 		E2026C120000000000000003 /* CLIJSONRPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000103 /* CLIJSONRPC.swift */; };
+		E2026C120000000000000006 /* CLIACPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000106 /* CLIACPClient.swift */; };
 		E2026C120000000000000004 /* CLIModelCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000104 /* CLIModelCatalog.swift */; };
 		E2026C120000000000000005 /* CLIStreamSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000105 /* CLIStreamSupport.swift */; };
 		E2026C120000000000000007 /* ClaudeCodeParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000107 /* ClaudeCodeParser.swift */; };
@@ -1338,7 +1338,6 @@
 		AC2026102200000000000001 /* MarkdownInlineRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownInlineRenderer.swift; sourceTree = "<group>"; };
 		AC2026102200000000000002 /* MarkdownMathRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownMathRenderer.swift; sourceTree = "<group>"; };
 		A91700012026121100000101 /* AntigravityCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityCLI.swift; sourceTree = "<group>"; };
-		A91700022026121100000101 /* AntigravityACPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityACPClient.swift; sourceTree = "<group>"; };
 		A91700032026121100000101 /* AntigravityCLIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityCLIService.swift; sourceTree = "<group>"; };
 		A91700042026121100000101 /* AntigravityCLIServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityCLIServiceTests.swift; sourceTree = "<group>"; };
 		AEF157E4DBC341E1BC49A9C6 /* ClaudeCodeCLIRunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeCLIRunnerTests.swift; sourceTree = "<group>"; };
@@ -1387,6 +1386,7 @@
 		DCF176F12B57CED700CA6026 /* Configuration+UserData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Configuration+UserData.swift"; sourceTree = "<group>"; };
 		E2026C120000000000000101 /* CLIEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIEnvironment.swift; sourceTree = "<group>"; };
 		E2026C120000000000000103 /* CLIJSONRPC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIJSONRPC.swift; sourceTree = "<group>"; };
+		E2026C120000000000000106 /* CLIACPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIACPClient.swift; sourceTree = "<group>"; };
 		E2026C120000000000000104 /* CLIModelCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIModelCatalog.swift; sourceTree = "<group>"; };
 		E2026C120000000000000105 /* CLIStreamSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIStreamSupport.swift; sourceTree = "<group>"; };
 		E2026C120000000000000107 /* ClaudeCodeParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeParser.swift; sourceTree = "<group>"; };
@@ -3734,7 +3734,6 @@
 			isa = PBXGroup;
 			children = (
 				A91700012026121100000101 /* AntigravityCLI.swift */,
-				A91700022026121100000101 /* AntigravityACPClient.swift */,
 				A91700032026121100000101 /* AntigravityCLIService.swift */,
 			);
 			path = Antigravity;
@@ -3848,6 +3847,7 @@
 			children = (
 				E2026C120000000000000101 /* CLIEnvironment.swift */,
 				E2026C120000000000000103 /* CLIJSONRPC.swift */,
+				E2026C120000000000000106 /* CLIACPClient.swift */,
 				E2026C120000000000000104 /* CLIModelCatalog.swift */,
 				E2026C120000000000000105 /* CLIStreamSupport.swift */,
 			);
@@ -4491,6 +4491,7 @@
 			files = (
 				E2026C120000000000000001 /* CLIEnvironment.swift in Sources */,
 				E2026C120000000000000003 /* CLIJSONRPC.swift in Sources */,
+				E2026C120000000000000006 /* CLIACPClient.swift in Sources */,
 				E2026C120000000000000004 /* CLIModelCatalog.swift in Sources */,
 				E2026C120000000000000005 /* CLIStreamSupport.swift in Sources */,
 				E2026C120000000000000007 /* ClaudeCodeParser.swift in Sources */,
@@ -4754,7 +4755,6 @@
 				C0FFEEBF2026120900000001 /* GitHubCopilotACPClient.swift in Sources */,
 				C0FFEEBF2026092400000007 /* GitHubCopilotService.swift in Sources */,
 				A91700012026121100000001 /* AntigravityCLI.swift in Sources */,
-				A91700022026121100000001 /* AntigravityACPClient.swift in Sources */,
 				A91700032026121100000001 /* AntigravityCLIService.swift in Sources */,
 				C0DEC11E0001000000000001 /* CodexService.swift in Sources */,
 				C0DE13030004000000000001 /* CodexAppServer.swift in Sources */,

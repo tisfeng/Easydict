@@ -158,7 +158,7 @@ struct EasydictApp: App {
         AntigravityCLIService.catalogStore.stopAutomaticRefresh()
         CodexAppServer.shared.shutdownSync()
         GitHubCopilotACPClient.shared.shutdownSync()
-        AntigravityACPClient.shared.shutdownSync()
+        AntigravityCLI.shutdownSync()
         VocabularyNotebookService.shared.flush()
     }
 }
