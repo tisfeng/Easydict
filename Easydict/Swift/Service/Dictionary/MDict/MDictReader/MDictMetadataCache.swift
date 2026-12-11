@@ -87,7 +87,10 @@ final class MDictMetadataCache {
         let modificationTime: TimeInterval
     }
 
-    private static let schemaVersion = 2
+    /// Bump whenever `MDictHeader` or `MDictCachedMetadata` changes shape so stale entries
+    /// are discarded instead of decoding into missing fields.
+    /// Version 3 added the `Compact` and `StyleSheet` header fields.
+    private static let schemaVersion = 3
 
     private let fileManager = FileManager.default
     private let cacheDirectory: URL
