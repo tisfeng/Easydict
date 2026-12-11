@@ -407,9 +407,15 @@ static EZWindowManager *_instance;
 
     // Log selected text when querying.
     [self logSelectedTextEvent];
+    BOOL isSelectedTextAction = (self.actionType == EZActionTypeAutoSelectQuery || self.actionType == EZActionTypeShortcutQuery);
+    BOOL shouldAppendText = MyConfiguration.shared.enableAppendMode && isSelectedTextAction && queryText.length > 0 && queryViewController.inputText.length > 0;
+    BOOL shouldSkipReset = window.isPin || (MyConfiguration.shared.enableAppendMode && isSelectedTextAction && queryText.length > 0 && window.isVisible && autoQuery);
+    NSString *targetText = shouldAppendText
+        ? [queryViewController combinePreviousText:queryViewController.inputText withNewText:queryText]
+        : queryText;
 
     void (^updateQueryText)(void) = ^{
-        [queryViewController updateQueryTextAndParagraphStyle:queryText actionType:self.actionType];
+        [queryViewController updateQueryTextAndParagraphStyle:targetText actionType:self.actionType];
     };
     void (^startQueryBlock)(BOOL) = ^(BOOL needFocus) {
         [queryViewController detectQueryText:nil];
@@ -420,7 +426,7 @@ static EZWindowManager *_instance;
         }
 
         if (autoQuery) {
-            [queryViewController startQueryText:queryText actionType:self.actionType];
+            [queryViewController startQueryText:targetText actionType:self.actionType];
         }
 
         // TODO: Maybe we should remove this option, it seems useless.
@@ -433,7 +439,7 @@ static EZWindowManager *_instance;
         }
     };
 
-    if (!window.isPin) {
+    if (!shouldSkipReset) {
         BOOL isMousePositionedSelection = isSelectionQuery && queryText.length > 0 && [self usesMousePositionForWindowType:windowType];
         NSScreen *targetScreen = isMousePositionedSelection ? [EZCoordinateUtils screenOfMousePosition] : nil;
         // Reset tableView and window height first, avoid being affected by previous window height.
