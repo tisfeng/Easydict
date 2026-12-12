@@ -37,7 +37,7 @@ description: 本地查询 Easydict Issue 和 PR、按编号刷新或处理到信
 
 ## 验收与合并
 
-- 使用同级 `review-pr/scripts/review_snapshot.py` 只读收集完整线程、CI 与 diff，配合同级 `review` 审查；禁止触发写线程。
+- 按 [PR 取证流程](../review-pr/references/evidence-workflow.md) 用 `pr_review_api.py collect` 只读收集线程与 CI，另行核对同一 PR 快照的准确 diff，配合同级 `review` 审查。禁止回复或关闭线程。
 - 复杂或交互改动先独立选择验收场景；外部 PR 仅在无个人钥匙串、签名和 GitHub 写凭证的隔离环境运行，遵循宿主 `docs/agents/build-and-test.md`。
 - 合并需明确批准，检查通过后用 `gh pr merge --match-head-commit`，关联修复记为 `release`。
 
