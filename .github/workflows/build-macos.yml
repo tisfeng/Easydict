@@ -21,6 +21,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check Debug signing configuration
+        run: python3 .agents/scripts/agent-preflight.py --only debug_signing
+
       - name: Show build environment
         run: |
           xcodebuild -version

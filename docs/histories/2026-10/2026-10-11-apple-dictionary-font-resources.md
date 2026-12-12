@@ -1,6 +1,6 @@
 ## 2026-10-11 | 任务：修复 Apple Dictionary 图标字体资源
 
-**Links:** [PR #1351](https://github.com/tisfeng/Easydict/pull/1351)、[计划](../../exec-plans/completed/2026-10/2026-10-11-apple-dictionary-font-resources.md)
+**Links:** [PR #1351](https://github.com/tisfeng/Easydict/pull/1351)
 
 ### 执行上下文
 

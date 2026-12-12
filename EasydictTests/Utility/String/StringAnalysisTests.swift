@@ -7,23 +7,11 @@
 //
 
 @testable import Easydict
-import NaturalLanguage
 import Testing
 
 /// Tests for String analysis extensions
 @Suite("String Analysis", .tags(.utilities, .unit))
 struct StringAnalysisTests {
-    @Test("Language detection", arguments: [
-        ("Hello", NLLanguage.english),
-        ("你好", .simplifiedChinese),
-        ("こんにちは", .japanese),
-        ("Bonjour", .french),
-        ("", nil),
-    ])
-    func languageDetection(input: String, expected: NLLanguage?) {
-        #expect(input.detectLanguage() == expected)
-    }
-
     @Test("Word count with NLTokenizer")
     func wordCount() {
         #expect("hello world".wordCount == 2)

@@ -13,7 +13,7 @@ import Testing
 
 @Suite("OCR Processing Chinese Text", .tags(.ocr, .unit))
 struct OCRTextProcessingChineseTests {
-    let normalizer = OCRTextNormalizer(language: .simplifiedChinese)
+    let normalizer = OCRTextNormalizer(metrics: OCRSection(language: .simplifiedChinese))
 
     @Test("Normalizes Chinese punctuation, spacing, and symbols while preserving code, decimals, and URLs")
     func chineseTextNormalization() {

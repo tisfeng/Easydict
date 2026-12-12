@@ -172,6 +172,17 @@ extension String {
     }
 }
 
+// MARK: - File Timestamps
+
+extension String {
+    static func fileTimestampFormatter(includingMilliseconds: Bool = false) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH.mm.ss" + (includingMilliseconds ? ".SSS" : "")
+        return formatter
+    }
+}
+
 // MARK: - ObjC Compatibility
 
 @objc

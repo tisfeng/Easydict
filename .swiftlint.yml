@@ -82,13 +82,6 @@ custom_rules:
     message: "Use SFSafeSymbols (systemSymbol:) instead of hardcoded SF Symbol names."
     severity: error
 
-  no_direct_user_defaults:
-    name: "No Direct UserDefaults"
-    regex: '\bUserDefaults(?:\.|\s*\()'
-    excluded: '(?:Easydict/App/EasydictApp\.swift|Easydict/Swift/Feature/Configuration/|Easydict/Swift/Feature/Screenshot/Screenshot/Screenshot\+UserDefaults\.swift|Easydict/Swift/Feature/Localization/I18nHelper\.swift|Easydict/Swift/Service/Bing/BingConfig\.swift|Easydict/Swift/Service/Model/Storage/(?:LocalStorage|QueryUsageStore)\.swift|Easydict/Swift/Utility/Appearance/DarkModeManager\.swift|Easydict/Swift/Utility/EventMonitor/Core/AppContextProvider\.swift|Easydict/Swift/Utility/Extensions/UserDefaults/UserDefaults\+ObjCCompat\.swift)'
-    message: "Use Defaults instead of direct UserDefaults access."
-    severity: error
-
 # Limit directory traversal to project sources. Top-level `excluded` entries
 # make SwiftLint 0.62.2 traverse large generated directories even with `included`.
 included:

@@ -1,30 +1,23 @@
 #!/usr/bin/env python3
-"""Core safety and concurrency invariants for maintainer-inbox scripts/inbox.py."""
-from contextlib import redirect_stdout
-import io
+"""Core safety, migration, and query invariants for maintainer-inbox scripts/inbox.py."""
 import json
-from multiprocessing import Process, Queue
 from pathlib import Path
 import sqlite3
-import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
-
 import inbox  # noqa: E402
 
-
-def make_item(number, *, state="OPEN", comments=None):
-    return {
+def make_item(number, *, state="OPEN", comments=None, kind="issue"):
+    base = {
         "number": number,
         "title": f"Item #{number}",
         "body": "Body",
-        "url": f"https://github.com/tisfeng/Easydict/issues/{number}",
+        "url": f"https://github.com/tisfeng/Easydict/{'pull' if kind == 'pullRequest' else 'issues'}/{number}",
         "state": state,
         "stateReason": None,
         "author": {"login": "alice"},
@@ -32,296 +25,197 @@ def make_item(number, *, state="OPEN", comments=None):
         "updatedAt": "2026-12-04T00:00:00Z",
         "labels": [],
         "comments": comments or [],
-        "kind": "issue",
+        "kind": kind,
     }
-
-
-def _concurrent_reserve_worker(root_str, caller, numbers, topic, queue):
-    inbox.ROOT = Path(root_str)
-    payload = {"op": "reserve", "caller": caller, "numbers": numbers, "topic": topic}
-    buf, orig_stdin = io.StringIO(), sys.stdin
-    try:
-        sys.stdin = io.StringIO(json.dumps(payload))
-        with patch.object(sys, "argv", ["inbox.py", "chat"]), redirect_stdout(buf):
-            inbox.main()
-        queue.put(("ok", json.loads(buf.getvalue())))
-    except Exception as exc:  # pragma: no cover
-        queue.put(("err", repr(exc)))
-    finally:
-        sys.stdin = orig_stdin
-
+    if kind == "pullRequest":
+        base.update({"headRefOid": "abc123", "baseRefOid": "def456", "baseRefName": "dev", "files": [], "reviews": [], "reviewThreads": [], "closingIssuesReferences": []})
+    return base
 
 class InboxCoreInvariantsTest(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmpdir.name)
         self.db = sqlite3.connect(":memory:")
-        self.db.execute("CREATE TABLE IF NOT EXISTS records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-
+        inbox.init_db(self.db)
     def tearDown(self):
         self.db.close()
         self.tmpdir.cleanup()
-
-    def test_search_reads_old_snapshots_without_network(self):
-        item = make_item(1)
-        item["body"] = "### 请先确认\n- [x] README\n\n### 问题描述\n\nOCR 乱码"
-        self.seed(item, make_item(2, state="CLOSED"))
-        with patch.object(inbox, "api", side_effect=AssertionError):
-            self.assertEqual(inbox.search(self.db, "ocr")[0]["description"], "OCR 乱码")
-            self.assertEqual(len(inbox.search(self.db, "")), 1)
-            self.assertEqual(inbox.search(self.db, "#2")[0]["state"], "CLOSED")
-
-    def test_manual_import_retries_only_failed_number(self):
-        issue = dict(from_="alice notifications@github.com", subject="[tisfeng/Easydict] test (Issue #1)")
-        pr = dict(from_="bob <notifications@github.com>", subject="[tisfeng/Easydict] test (PR #2)")
-        messages = [issue, issue, pr, dict(issue, subject="Re: [tisfeng/Easydict] reply (Issue #3)"),
-                    dict(pr, subject="[other/Easydict] test (PR #4)"),
-                    dict(issue, from_="other@example.com", subject="[tisfeng/Easydict] test (Issue #5)")]
-        through = inbox.mail_window(self.db)["through"]
-        with patch.object(inbox, "fetch", side_effect=[inbox.ApiError("offline"),
-                          iter([dict(make_item(2), kind="pullRequest")])]):
-            result = inbox.sync_mail(self.db, messages, through)
-        self.assertEqual(result["refreshed"], [2])
-        self.assertIn("offline", result["failed"][0]["reason"])
-        self.assertIsNone(inbox.get(self.db, 1))
-        self.assertEqual(inbox.get(self.db, "mailThrough"), through)
-        with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([dict(make_item(n), kind=k)])) as fetch:
-            self.assertEqual(inbox.sync_mail(self.db, messages, through)["refreshed"], [1])
-            self.assertEqual(inbox.sync_mail(self.db, messages, through)["refreshed"], [])
-            fetch.assert_called_once_with("issue", 1)
-        self.assertIn("resolved_at", inbox.get(self.db, "mailFailure1"))
-        self.assertEqual(inbox.get(self.db, 2)["kind"], "pullRequest")
-
-    def test_mail_replies_deduplicate_by_delivery_and_survive_failed_drain(self):
-        issue = dict(id="a", from_="alice <notifications@github.com>",
-                     subject="Re: [tisfeng/Easydict] test (Issue #1)")
-        pr = dict(issue, id="b", subject="Re: [tisfeng/Easydict] review (PR #2)")
-        bot = dict(issue, id="bot", from_='"github-actions[bot]" <notifications@github.com>')
-        inbox.put(self.db, "mailCreated1", True)
-        with self.db:
-            self.assertEqual(inbox.mail_events(self.db, [issue, pr, bot, issue])["pending"], 2)
-        with patch.object(inbox, "fetch", side_effect=inbox.ApiError("offline")):
-            self.assertEqual(len(inbox.drain_mail(self.db)["failed"]), 2)
-        with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([dict(make_item(n), kind=k)])):
-            self.assertEqual(inbox.drain_mail(self.db)["refreshed"], [1, 2])
-            self.assertEqual(inbox.mail_events(self.db, [issue, pr, bot])["pending"], 0)
-            inbox.mail_events(self.db, [dict(issue, id="c")])
-            self.assertEqual(inbox.drain_mail(self.db)["refreshed"], [1])
-
-    def test_daily_excludes_release_items_even_after_changes(self):
-        self.seed(dict(make_item(1), labels=[{"name": "fixed in next release"}]), make_item(2), make_item(3))
-        inbox.put(self.db, "log2", [{"state": "release"}])
-        inbox.put(self.db, "wake2", True)
-        rows = inbox._list_rows(self.db, inbox.argparse.Namespace(daily=True))
-        self.assertEqual([r["number"] for r in rows], [3])
-        pr = dict(make_item(4), kind="pullRequest")
-        inbox._record_item(self.db, 4, pr)
-        merged = dict(pr, state="MERGED", mergeCommit={"oid": "abc"},
-                      closingIssuesReferences=[{"url": make_item(1)["url"]}])
-        inbox._record_item(self.db, 4, merged)
-        inbox._record_item(self.db, 4, merged)
-        updates = inbox._show_item(self.db, 4)["updates"]
-        self.assertEqual(len(updates), 2)
-        self.assertEqual(updates[-1]["previous_state"], "OPEN")
-        self.assertEqual(updates[-1]["merge_commit"], "abc")
-
-    def test_close_requires_confirmed_unchanged_explanation_and_reuses_it(self):
-        item = make_item(1)
-        self.seed(item)
-
-        def preview(op, **fields):
-            entry = dict(number=1, version=inbox.fingerprint(item, True), op=op, **fields)
-            return inbox.preview(self.db, [entry])[0]["action"]["token"]
-
-        reply = dict(value="2.23.0 已支持回译。", closure=dict(state_reason="completed", release="2.23.0"))
-        with self.assertRaises(ValueError):
-            preview("comment", **dict(reply, value="已完成"))
-        with self.assertRaises(ValueError):
-            preview("close")
-        token = preview("comment", **reply)
-        with patch.object(inbox, "fetch", side_effect=lambda *args: iter([item])), patch.object(inbox, "api") as api:
-            api.side_effect = inbox.ApiError("timeout")
-            with self.assertRaises(inbox.ApiError):
-                inbox.apply_one(self.db, token)
-            with self.assertRaises(ValueError):
-                preview("close", comment_token=token)
-            item["comments"].append(dict(author={"login": "tisfeng"}, url="receipt",
-                                         body=api.call_args.args[1]["body"]))
-            self.seed(item)
-            self.assertEqual(preview("comment", **reply), token)
-            self.assertEqual(inbox.apply_one(self.db, token)["resolution"], "recovered")
-            close = preview("close", comment_token=token)
-            api.side_effect = inbox.ApiError("rejected", status=422)
-            with self.assertRaises(ValueError):
-                inbox.apply_one(self.db, close)
-            self.assertEqual(preview("comment", **reply), token)
-            retry = preview("close", comment_token=token)
-            self.assertNotEqual(close, retry)
-            original = item["comments"][0]["body"]
-            item["comments"][0]["body"] = "已编辑"
-            self.seed(item)
-            with self.assertRaises(ValueError):
-                preview("close", comment_token=token)
-            with self.assertRaises(ValueError):
-                inbox.apply_one(self.db, retry)
-            item["comments"][0]["body"] = original
-            api.side_effect = None
-            inbox.apply_one(self.db, retry)
-            self.assertEqual([call.args[0].endswith("/comments") for call in api.call_args_list],
-                             [True, False, False])
-
-    def test_duplicate_reuses_existing_comment_and_binds_native_target(self):
-        body = "也是重启后图标消失的问题，统一在 #2 跟进。"
-        item = make_item(1, comments=[dict(author={"login": "tisfeng"}, body=body, url="receipt")])
-        self.seed(item)
-        entry = dict(number=1, version=inbox.fingerprint(item, True))
-        comment = dict(entry, op="comment", value=body, closure=dict(state_reason="duplicate", duplicate_of=2))
-        with self.assertRaises(ValueError):
-            inbox.preview(self.db, [dict(comment, value="统一在 #20 跟进。")])
-        token = inbox.preview(self.db, [comment])[0]["action"]["token"]
-        with patch.object(inbox, "fetch", side_effect=lambda *args: iter([item])), patch.object(inbox, "api") as api:
-            self.assertEqual(inbox.apply_one(self.db, token)["status"], "already_satisfied")
-            api.assert_not_called()
-            close = dict(entry, op="close", comment_token=token)
-            with self.assertRaises(ValueError):
-                inbox.preview(self.db, [dict(close, duplicate_of=3)])
-            action = inbox.preview(self.db, [close])[0]["action"]
-            api.return_value = dict(state="open", id=123)
-            inbox.apply_one(self.db, action["token"])
-            self.assertEqual(api.call_args.args[1],
-                             dict(state="closed", state_reason="duplicate", duplicate_issue_id=123))
-
     def seed(self, *items):
-        opened = []
         for item in items:
-            num = item["number"]
-            inbox.put(self.db, num, item)
-            if item["state"] == "OPEN":
-                opened.append(num)
-        inbox.put(self.db, "open", sorted(opened))
-        inbox.put(self.db, "week", inbox.today()[:4] + inbox.date.fromisoformat(inbox.today()).strftime("%W"))
+            inbox._upsert_item(self.db, item, fetched=True)
+        inbox.kv_put(self.db, "week", inbox.today()[:4] + inbox.date.fromisoformat(inbox.today()).strftime("%W"))
         self.db.commit()
-
-    def test_write_safety_status_parsing_and_comment_recovery(self):
-        body_http = "HTTP/2.0 502 Bad Gateway\r\nContent-Type: text/plain\r\n\r\nHTTP/2.0 422\r\n\r\n{\"status\":422}"
-        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(["gh"], 1, stdout=body_http, stderr="err")):
-            with self.assertRaises(inbox.ApiError) as ctx_502:
-                inbox.api("repos/tisfeng/Easydict/issues/800/comments", {"body": "x"})
-        self.assertEqual(ctx_502.exception.status, 502)
-        self.assertFalse(inbox._is_definite_rejection(ctx_502.exception))
-
-        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(["gh"], 1, stdout='{"status":422}', stderr="err")):
-            with self.assertRaises(inbox.ApiError) as ctx_none:
-                inbox.api("repos/tisfeng/Easydict/issues/800/comments", {"body": "x"})
-        self.assertIsNone(ctx_none.exception.status)
-        self.assertFalse(inbox._is_definite_rejection(ctx_none.exception))
-
-        issue1, issue2 = make_item(800), make_item(801)
-        self.seed(issue1, issue2)
-        ver1, ver2 = inbox.fingerprint(issue1, True), inbox.fingerprint(issue2, True)
-        tok1 = inbox.preview(self.db, [{"number": 800, "version": ver1, "op": "comment", "value": "a"}])[0]["action"]["token"]
-        tok2 = inbox.preview(self.db, [{"number": 801, "version": ver2, "op": "comment", "value": "b"}])[0]["action"]["token"]
-
-        with patch.object(inbox, "fetch", return_value=iter([issue1])), \
-             patch.object(inbox, "api", side_effect=inbox.ApiError("Validation Failed", status=422)):
-            with self.assertRaises(ValueError):
-                inbox.apply_one(self.db, tok1)
-        self.assertEqual(inbox.get(self.db, tok1)["status"], "failed")
-        self.assertIsNone(inbox.get(self.db, "inflight800"))
-        retry_entry = inbox.preview(self.db, [{"number": 800, "version": ver1, "op": "comment", "value": "a"}])[0]
-        self.assertNotEqual(retry_entry["action"]["token"], tok1)
-        self.assertEqual(retry_entry["status"], "pending")
-
-        with patch.object(inbox, "fetch", return_value=iter([issue2])), \
-             patch.object(inbox, "api", side_effect=inbox.ApiError("timeout", status=None)):
+    def test_offline_search_cjk_english_and_daily_exclusion(self):
+        i1 = make_item(1)
+        i1["body"] = "### 请先确认\n- [x] README\n\n### 问题描述\n\nOCR 识别中文乱码"
+        i2 = dict(make_item(2), labels=[{"name": "fixed in next release"}])
+        i3 = make_item(3, state="CLOSED")
+        self.seed(i1, i2, i3, make_item(4))
+        inbox.record(self.db, "decide", [{"number": 4, "version": inbox.fingerprint(make_item(4), True), "state": "release", "reason": "fixed"}])
+        with patch.object(inbox, "api", side_effect=AssertionError):
+            self.assertEqual(inbox.search(self.db, "ocr")[0]["description"], "OCR 识别中文乱码")
+            self.assertEqual(inbox.search(self.db, "乱码")[0]["number"], 1)
+            self.assertEqual(inbox.search(self.db, "#3")[0]["state"], "CLOSED")
+            self.assertEqual(inbox.search(self.db, "99999999999999999999"), [])
+            daily = inbox._list_rows(self.db, inbox.argparse.Namespace(daily=True))
+            self.assertEqual([r["number"] for r in daily], [1])
+    def test_legacy_records_migration_preserves_state(self):
+        legacy_db = sqlite3.connect(":memory:")
+        legacy_db.execute("CREATE TABLE records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        item = make_item(42)
+        ver = inbox.fingerprint(item, True)
+        tok = inbox.digest({"number": 42, "version": ver, "op": "comment", "value": "hi"})
+        rows = {
+            "42": item,
+            "open": [42],
+            "group42": {"name": "OCR", "reason": "same root"},
+            "log42": [{"number": 42, "state": "shown", "reason": "triage", "version": ver}],
+            "wake42": False,
+            "actions42": [tok],
+            tok: {"action": {"number": 42, "op": "comment", "value": "hi", "token": tok}, "status": "done", "receipt": "url"},
+            "mailThrough": 1700000000,
+        }
+        for k, v in rows.items():
+            legacy_db.execute("INSERT INTO records VALUES (?,?)", (k, inbox.encode(v)))
+        legacy_db.commit()
+        inbox.init_db(legacy_db)
+        info = inbox.summary(legacy_db, 42)
+        self.assertEqual(info["group"]["name"], "OCR")
+        self.assertEqual(info["decision"], "shown")
+        self.assertEqual(inbox.kv_get(legacy_db, "mailThrough"), 1700000000)
+        self.assertEqual(inbox._show_item(legacy_db, 42)["actions"][0]["receipt"], "url")
+        legacy_db.close()
+    def test_mail_deduplication_bot_filter_and_isolated_retry(self):
+        issue = dict(id="a", from_="alice <notifications@github.com>", subject="[tisfeng/Easydict] bug (Issue #1)")
+        pr = dict(id="b", from_="bob <notifications@github.com>", subject="Re: [tisfeng/Easydict] pr (PR #2)")
+        bot = dict(id="bot", from_='"github-actions[bot]" <notifications@github.com>', subject="[tisfeng/Easydict] ci (PR #3)")
+        through = inbox.mail_window(self.db)["through"]
+        with patch.object(inbox, "fetch", side_effect=[inbox.ApiError("offline"), iter([make_item(2, kind="pullRequest")])]):
+            res = inbox.sync_mail(self.db, [issue, issue, pr, bot], through)
+        self.assertEqual(res["refreshed"], [2])
+        self.assertEqual(res["failed"][0]["number"], 1)
+        with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([make_item(n, kind=k)])) as f:
+            res2 = inbox.sync_mail(self.db, [issue, pr, bot], through)
+            self.assertEqual(res2["refreshed"], [1])
+            self.assertEqual(inbox.sync_mail(self.db, [issue, pr, bot], through)["refreshed"], [])
+            f.assert_called_once_with("issue", 1)
+    def test_sync_not_found_gone_and_rollback_on_other_errors(self):
+        i100, i101 = make_item(100), make_item(101)
+        self.seed(i100, i101)
+        tok = inbox.preview(self.db, [{"number": 101, "version": inbox.fingerprint(i101, True), "op": "comment", "value": "hi"}])[0]["action"]["token"]
+        self.db.commit()
+        err502 = inbox.ApiError("Bad Gateway", status=502, graphql_errors=[{"type": "NOT_FOUND", "path": ["repository", "issue"]}])
+        with patch.object(inbox, "fetch", side_effect=lambda k, n=None: iter([i100]) if n is None else (_ for _ in ()).throw(err502)):
             with self.assertRaises(inbox.ApiError):
-                inbox.apply_one(self.db, tok2)
-        self.assertEqual(inbox.get(self.db, tok2)["status"], "uncertain")
-        self.assertEqual(inbox.get(self.db, "inflight801"), tok2)
-        self.assertEqual(inbox.preview(self.db, [{"number": 801, "version": ver2, "op": "comment", "value": "b"}])[0]["action"]["token"], tok2)
-
-        live2 = make_item(801, comments=[{
-            "id": "c1", "url": "https://github.com/tisfeng/Easydict/issues/801#issuecomment-1",
-            "author": {"login": "tisfeng", "__typename": "User"},
-            "body": f"b\n\n<!-- maintainer-inbox:{tok2} -->", "updatedAt": "2026-12-04T01:00:00Z",
-        }])
-        with patch.object(inbox, "fetch", return_value=iter([live2])):
-            recovered = inbox.apply_one(self.db, tok2)
-        self.assertEqual(recovered["resolution"], "recovered")
-        self.assertEqual(recovered["receipt"], "https://github.com/tisfeng/Easydict/issues/801#issuecomment-1")
-        self.assertIsNone(inbox.get(self.db, "inflight801"))
-
-    def test_sync_not_found_gone_and_pending_invalidation(self):
-        issue_100, issue_101 = make_item(100), make_item(101)
-        self.seed(issue_100, issue_101)
-        ver_101 = inbox.fingerprint(issue_101, True)
-        old_token = inbox.preview(self.db, [{"number": 101, "version": ver_101, "op": "comment", "value": "hi"}])[0]["action"]["token"]
-        self.db.commit()
-
-        for err in (
-            inbox.ApiError("mixed", status=200, graphql_errors=[
-                {"type": "NOT_FOUND", "path": ["repository", "issue"]},
-                {"type": "FORBIDDEN", "path": ["repository", "issue", "comments"]},
-            ]),
-            inbox.ApiError("Bad Gateway", status=502, graphql_errors=[{"type": "NOT_FOUND", "path": ["repository", "issue"]}]),
-        ):
-            with patch.object(inbox, "issues", return_value=iter([(issue_100, False)])), \
-                 patch.object(inbox, "fetch", side_effect=lambda k, n=None, e=err: iter([]) if n is None else (_ for _ in ()).throw(e)):
-                with self.assertRaises(inbox.ApiError):
-                    inbox.sync(self.db)
-                self.db.rollback()
-            self.assertEqual(inbox.get(self.db, 101)["state"], "OPEN")
-
+                inbox.sync(self.db)
+            self.db.rollback()
+        self.assertEqual(inbox.get_item(self.db, 101)["state"], "OPEN")
         not_found = inbox.ApiError("not found", status=200, graphql_errors=[{"type": "NOT_FOUND", "path": ["repository", "issue"]}])
-        with patch.object(inbox, "issues", return_value=iter([(issue_100, False)])), \
-             patch.object(inbox, "fetch", side_effect=lambda k, n=None: iter([]) if n is None else (_ for _ in ()).throw(not_found)):
+        with patch.object(inbox, "fetch", side_effect=lambda k, n=None: iter([i100]) if n is None else (_ for _ in ()).throw(not_found)):
             res = inbox.sync(self.db)
         self.assertEqual(res["gone"], [101])
-        self.assertEqual(inbox.get(self.db, "open"), [100])
-        self.assertEqual(inbox.get(self.db, old_token)["status"], "invalidated")
-
-        with patch.object(inbox, "fetch", return_value=iter([issue_101])):
-            inbox.sync_numbers(self.db, [101])
-        with patch.object(inbox, "fetch", return_value=iter([issue_101])):
+        self.assertEqual(inbox.get_item(self.db, 101)["state"], "GONE")
+        with patch.object(inbox, "fetch", return_value=iter([i101])):
             with self.assertRaises(ValueError):
-                inbox.apply_one(self.db, old_token)
-        repreview = inbox.preview(self.db, [{"number": 101, "version": ver_101, "op": "comment", "value": "hi"}])[0]
-        self.assertNotEqual(repreview["action"]["token"], old_token)
-        self.assertEqual(repreview["status"], "pending")
-
-    def test_chat_role_exclusivity_and_multiprocess_reserve(self):
-        inbox.put(self.db, 900, make_item(900))
-        inbox.put(self.db, 901, make_item(901))
-        inbox.chat(self.db, {"op": "primary", "hostId": "h1", "threadId": "main-1", "projectId": "p1"})
-        token = inbox.chat(self.db, {"op": "reserve", "caller": "main-1", "numbers": [900, 901], "topic": "测试专题"})["route"]["token"]
-        inbox.chat(self.db, {"op": "bind", "caller": "main-1", "token": token, "hostId": "h1", "threadId": "t-900"})
-
+                inbox.apply_one(self.db, tok)
+    def test_compound_close_and_write_safety_recovery(self):
+        item = make_item(1)
+        pr = make_item(2, state="MERGED", kind="pullRequest")
+        self.seed(item, pr)
+        ver = inbox.fingerprint(item, True)
         with self.assertRaises(ValueError):
-            inbox.chat(self.db, {"op": "migrate-primary", "oldThreadId": "main-1", "hostId": "h1", "threadId": "t-900", "projectId": "p1", "confirmedByMaintainer": True})
-        with self.assertRaises(ValueError):
-            inbox.chat(self.db, {"op": "unbind", "caller": "main-1", "numbers": [901], "expectedThreadId": "wrong", "confirmedByMaintainer": True})
-        with self.assertRaises(ValueError):
-            inbox.chat(self.db, {"op": "unbind", "caller": "main-1", "numbers": [900], "expectedThreadId": "t-900", "confirmedByMaintainer": True})
-
-        with sqlite3.connect(self.root / "inbox.sqlite3") as file_db:
-            file_db.execute("CREATE TABLE IF NOT EXISTS records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            inbox.put(file_db, 950, make_item(950))
-            inbox.chat(file_db, {"op": "primary", "hostId": "h1", "threadId": "main-p", "projectId": "p1"})
-            file_db.commit()
-
-        q = Queue()
-        procs = [Process(target=_concurrent_reserve_worker, args=(str(self.root), "main-p", [950], "并发测试", q)) for _ in range(4)]
-        for proc in procs:
-            proc.start()
-        for proc in procs:
-            proc.join(timeout=15)
-            self.assertEqual(proc.exitcode, 0)
-        outcomes = [q.get(timeout=5) for _ in procs]
-        self.assertTrue(all(kind == "ok" for kind, _ in outcomes), outcomes)
-        self.assertEqual([p["action"] for _, p in outcomes].count("create"), 1)
-        self.assertEqual([p["action"] for _, p in outcomes].count("wait"), 3)
-        self.assertEqual(len({p["route"]["token"] for _, p in outcomes}), 1)
-
-
+            inbox.preview(self.db, [{"number": 1, "version": ver, "op": "close", "state_reason": "completed"}])
+        tok = inbox.preview(self.db, [{"number": 1, "version": ver, "op": "close", "comment": "统一在 #99 跟进。", "state_reason": "duplicate", "duplicate_of": 99}])[0]["action"]["token"]
+        calls = []
+        def fake_api(path, payload=None, method=None):
+            calls.append((method or ("POST" if payload is not None else "GET"), path))
+            if path == "repos/tisfeng/Easydict/issues/99":
+                return {"state": "open", "id": 9901}
+            if path.endswith("/comments"):
+                return {"html_url": "https://github.com/tisfeng/Easydict/issues/1#issuecomment-1"}
+            if path == "repos/tisfeng/Easydict/issues/1" and len(calls) == 3:
+                raise inbox.ApiError("timeout", status=502)
+            return {"state": "closed"}
+        with patch.object(inbox, "fetch", side_effect=lambda *_: iter([item])), patch.object(inbox, "api", side_effect=fake_api):
+            with self.assertRaises(inbox.ApiError):
+                inbox.apply_one(self.db, tok)
+            self.assertEqual(self.db.execute("SELECT inflight_token FROM items WHERE number=1").fetchone()[0], tok)
+            res = inbox.apply_one(self.db, tok)
+            self.assertEqual(res["status"], "done")
+            self.assertEqual(res["receipt"], "https://github.com/tisfeng/Easydict/issues/1#issuecomment-1")
+            self.assertEqual(sum(1 for _, p in calls if p.endswith("/comments")), 1)
+            self.assertIsNone(self.db.execute("SELECT inflight_token FROM items WHERE number=1").fetchone()[0])
+        # Definite 422 unlocks inflight and marks failed; MERGED PR refuses close.
+        i3 = make_item(3)
+        self.seed(i3)
+        t3 = inbox.preview(self.db, [{"number": 3, "version": inbox.fingerprint(i3, True), "op": "comment", "value": "x"}])[0]["action"]["token"]
+        with patch.object(inbox, "fetch", return_value=iter([i3])), patch.object(inbox, "api", side_effect=inbox.ApiError("Validation Failed", status=422)):
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, t3)
+        self.assertIsNone(self.db.execute("SELECT inflight_token FROM items WHERE number=3").fetchone()[0])
+        self.assertEqual(json.loads(self.db.execute("SELECT record_json FROM actions WHERE token=?", (t3,)).fetchone()[0])["status"], "failed")
+        pr_open = make_item(4, kind="pullRequest")
+        self.seed(pr_open)
+        tp = inbox.preview(self.db, [{"number": 4, "version": inbox.fingerprint(pr_open, True), "op": "close"}])[0]["action"]["token"]
+        with patch.object(inbox, "fetch", return_value=iter([make_item(4, state="MERGED", kind="pullRequest")])):
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, tp)
+    def test_api_retry_3xx_reconcile_failed_close_and_atomic_init(self):
+        # POST mutation must NOT retry on socket drop; GET may retry; 301 rejected
+        class Conn:
+            def __init__(self, responses):
+                self.responses, self.calls = list(responses), 0
+            def request(self, m, p, body=None, headers=None):
+                self.calls += 1
+            def getresponse(self):
+                nxt = self.responses.pop(0)
+                if isinstance(nxt, Exception):
+                    raise nxt
+                return type("R", (), {"status": nxt[0], "read": lambda s: nxt[1]})()
+            def close(self):
+                pass
+        fake_conns = [
+            Conn([TimeoutError("drop"), (200, b"{}")]),
+            Conn([TimeoutError("drop")]),
+            Conn([(200, b'{"ok":true}')]),
+            Conn([(301, b'{"message":"Moved"}')]),
+        ]
+        with patch.object(inbox, "_github_token", return_value="tok"), patch.object(inbox.http.client, "HTTPSConnection", side_effect=lambda *a, **kw: fake_conns.pop(0)):
+            inbox._HTTP_CONN = None
+            with self.assertRaises(inbox.ApiError):
+                inbox.api("repos/tisfeng/Easydict/issues/1/comments", {"body": "x"})
+            self.assertIsNone(inbox._HTTP_CONN)
+            self.assertEqual(inbox.api("repos/tisfeng/Easydict/issues/1"), {"ok": True})
+            inbox._HTTP_CONN = None
+            with self.assertRaises(inbox.ApiError):
+                inbox.api("repos/tisfeng/Easydict/issues/1")
+            inbox._HTTP_CONN = None
+        # Failed compound close comment_token + reconcile recovery + atomic _needs_init
+        i5 = make_item(5)
+        self.seed(i5)
+        t5 = inbox.preview(self.db, [{"number": 5, "version": inbox.fingerprint(i5, True), "op": "close", "state_reason": "completed", "comment": "Fixed in 2.28.0", "release": "2.28.0"}])[0]["action"]["token"]
+        with patch.object(inbox, "fetch", return_value=iter([i5])), patch.object(inbox, "api", side_effect=[{"html_url": "c5"}, inbox.ApiError("unprocessable", status=422)]):
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, t5)
+        i5_with_c = make_item(5, comments=[{"author": {"login": "tisfeng"}, "body": f"Fixed in 2.28.0\n\n<!-- maintainer-inbox:{t5} -->", "url": "c5"}])
+        self.seed(i5_with_c)
+        t5b = inbox.preview(self.db, [{"number": 5, "version": inbox.fingerprint(i5_with_c, True), "op": "close", "state_reason": "completed", "comment_token": t5}])[0]["action"]["token"]
+        with patch.object(inbox, "fetch", return_value=iter([i5_with_c])), patch.object(inbox, "api", return_value={"state": "closed"}):
+            self.assertEqual(inbox.apply_one(self.db, t5b)["status"], "done")
+        i6 = make_item(6)
+        self.seed(i6)
+        t6 = inbox.preview(self.db, [{"number": 6, "version": inbox.fingerprint(i6, True), "op": "comment", "value": "hi"}])[0]["action"]["token"]
+        self.db.execute("UPDATE items SET inflight_token=? WHERE number=6", (t6,))
+        with patch.object(inbox, "fetch", return_value=iter([i6])):
+            rec = inbox.run(self.db, inbox.argparse.Namespace(command="reconcile", confirmed_unsent=t6))
+        self.assertEqual(rec["status"], "pending")
+        dbp = Path(self.tmpdir.name) / "test.sqlite3"
+        self.assertTrue(inbox._needs_init(dbp))
+        with sqlite3.connect(dbp) as fdb:
+            fdb.execute("CREATE TABLE records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            fdb.commit()
+        self.assertTrue(inbox._needs_init(dbp))
+        with sqlite3.connect(dbp) as fdb:
+            inbox.init_db(fdb)
+        self.assertFalse(inbox._needs_init(dbp))
 if __name__ == "__main__":
     unittest.main()

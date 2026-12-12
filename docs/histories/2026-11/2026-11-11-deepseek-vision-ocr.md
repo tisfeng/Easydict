@@ -1,6 +1,6 @@
 ## 2026-11-11 | 任务：接入 DeepSeek 视觉 OCR
 
-**Links:** [执行计划](../../exec-plans/completed/2026-11/2026-11-11-deepseek-vision-ocr.md)、[PR #1391](https://github.com/tisfeng/Easydict/pull/1391)、[官方 Vision 文档](https://api-docs.deepseek.com/guides/vision/)、[模型能力文档](https://api-docs.deepseek.com/api/list-models/)
+**Links:** [PR #1391](https://github.com/tisfeng/Easydict/pull/1391)、[官方 Vision 文档](https://api-docs.deepseek.com/guides/vision/)、[模型能力文档](https://api-docs.deepseek.com/api/list-models/)
 
 ### 执行上下文
 

@@ -29,9 +29,8 @@ Apple Dictionary, MDict, Apple Translate, OpenAI, Gemini, Claude, DeepSeek, Olla
 Codex, DeepL, Google, and Bing. See the [services overview](./docs/user-docs/en/SERVICES.md) for
 the complete list and access requirements.
 
-[**Codex**](./docs/user-docs/en/GUIDE.md#codex-translation) supports two modes: **Local Codex CLI**
-uses the CLI you installed and authenticated; **ChatGPT sign-in (built-in)** downloads the Codex
-component in Easydict and lets you sign in without installing the CLI yourself.
+[**Codex**](./docs/user-docs/en/GUIDE.md#codex-translation) uses the local Codex CLI you
+installed and authenticated.
 
 ![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
 

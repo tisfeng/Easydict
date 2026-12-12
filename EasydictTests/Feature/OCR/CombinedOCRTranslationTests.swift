@@ -349,30 +349,21 @@ struct CombinedOCRTranslationTests {
     }
 
     private func requireCodexConfiguration(_ service: StreamService) async throws {
-        guard service is CodexService else { return }
-        let configuration = CodexServiceConfig(uuid: service.uuid)
+        guard let codexService = service as? CodexService else { return }
         do {
-            if configuration.mode == .localCLI {
-                let server = CodexAppServer.localCLI
-                try await server.requireLocalAccountIfNeeded()
-                let models = try await server.availableLocalModels()
-                guard let selected = CodexServiceConfig.localModel(configuration.model, in: models),
-                      selected.acceptsImages else {
-                    try Test.cancel("Select an available image-capable local Codex model before running this test")
-                }
-            } else {
-                let runtime = try await CodexRuntime.installed()
-                let status = try await runtime.command(["login", "status"], process: CodexCommandProcess())
-                guard try CodexConnectionCheck.isSignedIn(status) else {
-                    try Test.cancel("Sign in to the bundled ChatGPT runtime before running this test")
-                }
+            let server = CodexAppServer.shared
+            let snapshot = try await server.fetchModelCatalog()
+            let targetModel = codexService.model
+            guard let selected = snapshot.models.first(where: { $0.id == targetModel })
+                ?? snapshot.models.first(where: \.isDefault)
+                ?? snapshot.models.first,
+                selected.supportsImages else {
+                try Test.cancel("Select an available image-capable local Codex model before running this test")
             }
-        } catch CodexCLIError.notInstalled {
+        } catch CodexError.notInstalled {
             try Test.cancel("Install the Codex CLI before running this test")
-        } catch CodexCLIError.notLoggedIn {
+        } catch CodexError.notLoggedIn {
             try Test.cancel("Sign in to the local Codex CLI before running this test")
-        } catch CodexServiceError.componentMissing {
-            try Test.cancel("Install the bundled ChatGPT component before running this test")
         }
     }
 

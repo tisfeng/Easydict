@@ -272,7 +272,9 @@ static EZWindowManager *_instance;
 /// Show floating window with OCR image, auto query or not.
 - (void)showFloatingWindowWithOCRImage:(NSImage *)image
                              autoQuery:(BOOL)autoQuery
-                            actionType:(EZActionType)actionType {
+                            actionType:(EZActionType)actionType
+                         captureScreen:(nullable NSScreen *)captureScreen
+                           capturePoint:(CGPoint)capturePoint {
     if (!image) {
         MMLogWarn(@"Image is nil, cannot show OCR window");
         return;
@@ -282,13 +284,38 @@ static EZWindowManager *_instance;
 
     EZWindowType windowType = MyConfiguration.shared.shortcutSelectTranslateWindowType;
     EZBaseQueryWindow *window = [self windowWithType:windowType];
+    NSScreen *targetScreen = [self usesMousePositionForWindowType:windowType] && !window.isPin ? captureScreen : nil;
+
+    if (targetScreen) {
+        window.resultGrowthAnchor = nil;
+        [EZLayoutManager.shared updateScreen:targetScreen];
+        self.screenVisibleFrame = targetScreen.visibleFrame;
+    }
 
     // Reset window height first, avoid being affected by previous window height.
     [window.queryViewController resetTableView:^{
         self.actionType = actionType;
-        [self showFloatingWindowType:windowType queryText:nil];
+        self.selectedText = nil;
+        if (captureScreen && window.isPin && window.isVisible) {
+            [self orderFrontWindowAndFocusInputTextView:window];
+        } else if (targetScreen) {
+            self.windowType = windowType;
+            if (MyConfiguration.shared.pinWindowWhenDisplayed) {
+                window.pin = YES;
+            }
+            CGFloat top = MIN(capturePoint.y, NSMaxY(targetScreen.visibleFrame));
+            CGPoint origin = CGPointMake(capturePoint.x, top - window.height);
+            [self showFloatingWindow:window atPoint:origin allowsResultGrowthToMoveWindow:YES];
+        } else {
+            [self showFloatingWindowType:windowType queryText:nil];
+        }
         [window.queryViewController startOCRImage:image actionType:actionType autoQuery:autoQuery];
     }];
+}
+
+- (BOOL)usesMousePositionForWindowType:(EZWindowType)windowType {
+    return (windowType == EZWindowTypeFixed && MyConfiguration.shared.fixedWindowPosition == EZShowWindowPositionMouse) ||
+        (windowType == EZWindowTypeMini && MyConfiguration.shared.miniWindowPosition == EZShowWindowPositionMouse);
 }
 
 /// Show floating window.
@@ -407,9 +434,7 @@ static EZWindowManager *_instance;
     };
 
     if (!window.isPin) {
-        BOOL usesMousePosition = (windowType == EZWindowTypeFixed && MyConfiguration.shared.fixedWindowPosition == EZShowWindowPositionMouse) ||
-            (windowType == EZWindowTypeMini && MyConfiguration.shared.miniWindowPosition == EZShowWindowPositionMouse);
-        BOOL isMousePositionedSelection = isSelectionQuery && queryText.length > 0 && usesMousePosition;
+        BOOL isMousePositionedSelection = isSelectionQuery && queryText.length > 0 && [self usesMousePositionForWindowType:windowType];
         NSScreen *targetScreen = isMousePositionedSelection ? [EZCoordinateUtils screenOfMousePosition] : nil;
         // Reset tableView and window height first, avoid being affected by previous window height.
         [queryViewController resetTableView:^{
@@ -881,9 +906,10 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
     // Close non-main floating window if not pinned. Fix https://github.com/tisfeng/Easydict/issues/126
     [self closeFloatingWindowIfNotPinnedOrMain];
 
-    [self captureWithCompletion:^(NSImage *_Nullable image) {
+    [self captureWithCompletion:^(NSImage *_Nullable image, NSScreen *_Nullable screen, CGPoint point) {
         BOOL autoQuery = MyConfiguration.shared.autoQueryOCRText;
-        [self showFloatingWindowWithOCRImage:image autoQuery:autoQuery actionType:EZActionTypeOCRQuery];
+        [self showFloatingWindowWithOCRImage:image autoQuery:autoQuery actionType:EZActionTypeOCRQuery
+                              captureScreen:screen capturePoint:point];
     }];
 }
 
@@ -891,7 +917,7 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
 - (void)silentScreenshotOCR {
     MMLogInfo(@"Silent screenshot and OCR");
 
-    [self captureWithCompletion:^(NSImage *_Nullable image) {
+    [self captureWithCompletion:^(NSImage *_Nullable image, NSScreen *_Nullable screen, CGPoint point) {
         if (!image) {
             return;
         }
@@ -906,7 +932,7 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
 - (void)screenshotOCR {
     MMLogInfo(@"Screenshot OCR");
 
-    [self captureWithCompletion:^(NSImage *_Nullable image) {
+    [self captureWithCompletion:^(NSImage *_Nullable image, NSScreen *_Nullable screen, CGPoint point) {
         if (!image) {
             MMLogWarn(@"Screenshot OCR skipped: captured image is nil");
             return;
@@ -931,7 +957,8 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
     NSImage *image = pasteboard.image;
     if (image) {
         BOOL autoQuery = [MyConfiguration.shared autoQueryOCRText];
-        [self showFloatingWindowWithOCRImage:image autoQuery:autoQuery actionType:EZActionTypePasteboardOCR];
+        [self showFloatingWindowWithOCRImage:image autoQuery:autoQuery actionType:EZActionTypePasteboardOCR
+                              captureScreen:nil capturePoint:CGPointZero];
         return;
     }
 
@@ -944,9 +971,9 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
 
 /**
  * Capture without changing the frontmost application
- * @param imageHandler Block to handle the captured image
+ * @param imageHandler Receives the captured image and its screen placement.
  */
-- (void)captureWithCompletion:(void (^)(NSImage *_Nullable image))imageHandler {
+- (void)captureWithCompletion:(void (^)(NSImage *_Nullable image, NSScreen *_Nullable screen, CGPoint point))imageHandler {
     MMLogInfo(@"Starting capture");
 
     [self saveFrontmostApplication];
@@ -956,11 +983,11 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
         return;
     }
 
-    void (^captureCompletion)(NSImage *_Nullable) = ^(NSImage *_Nullable image) {
+    [Screenshot.shared startCaptureWithCompletion:^(NSImage *_Nullable image, NSScreen *_Nullable screen, CGPoint point) {
         if (!image) {
             MMLogWarn(@"Failed to capture screenshot");
             if (imageHandler) {
-                imageHandler(nil);
+                imageHandler(nil, nil, CGPointZero);
             }
             return;
         }
@@ -968,11 +995,9 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
         MMLogInfo(@"Screenshot captured");
 
         if (imageHandler) {
-            imageHandler(image);
+            imageHandler(image, screen, point);
         }
-    };
-
-    [Screenshot.shared startCaptureWithCompletion:captureCompletion];
+    }];
 }
 
 #pragma mark - Application Shortcut
