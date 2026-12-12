@@ -47,6 +47,10 @@ struct MDictConfigurationView: View {
                 Text("service.mdict.hint.no_dictionaries")
                     .foregroundStyle(.secondary)
                     .font(.caption)
+            } else {
+                Text("service.mdict.resources.hint")
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
             }
         }
         .fileImporter(
@@ -116,6 +120,7 @@ private struct DictionaryRow: View {
                     .lineLimit(1)
             }
             Spacer()
+            resourceMenu
             Toggle(isOn: Binding(
                 get: { record.enabled },
                 set: { manager.setEnabled($0, for: record) }
@@ -136,9 +141,50 @@ private struct DictionaryRow: View {
             .controlSize(.small)
         }
         .padding(.vertical, 2)
+        .alert("service.mdict.resources.invalid", isPresented: $showInvalidSelection) {
+            Button("ok") {}
+        }
     }
 
     // MARK: Private
 
     @ObservedObject private var manager = MDictManager.shared
+    @State private var showInvalidSelection = false
+
+    private var resourceMenu: some View {
+        Menu {
+            Button("service.mdict.resources.choose") { chooseResources() }
+            if let access = record.resourceAccess {
+                ForEach(access.paths, id: \.self) { path in
+                    Text(verbatim: path)
+                }
+                Divider()
+                Button("service.mdict.resources.revoke") {
+                    manager.setResourceAccess(nil, for: record)
+                }
+            }
+        } label: {
+            Label("service.mdict.resources.title", systemSymbol: record.resourceAccess == nil ? .folder : .folderFill)
+                .labelStyle(.iconOnly)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("service.mdict.resources.title")
+    }
+
+    private func chooseResources() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = record.mdxURL.deletingLastPathComponent()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.folder] + MDictResources.extensions.compactMap { UTType(filenameExtension: $0) }
+        panel.message = String(localized: "service.mdict.resources.message")
+        guard panel.runModal() == .OK else { return }
+        guard let access = MDictResourceAccess(mdxURL: record.mdxURL, selection: panel.urls) else {
+            showInvalidSelection = true
+            return
+        }
+        manager.setResourceAccess(access, for: record)
+    }
 }

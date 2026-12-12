@@ -79,6 +79,9 @@ class MDictService: QueryService, @unchecked Sendable {
             throw QueryError(type: .noResult)
         }
 
+        // A dictionary may have been removed or its file access revoked during lookup.
+        let current = await MDictManager.shared.enabledDictionaries
+        guard dicts.elementsEqual(current, by: { $0 === $1 }) else { throw CancellationError() }
         result?.htmlString = htmlString
         return result ?? QueryResult()
     }
@@ -107,23 +110,8 @@ class MDictService: QueryService, @unchecked Sendable {
 
         return """
         <style>
-        /*
-         Shell rules carry an extra element selector so that dictionary stylesheets
-         cannot reach them. Two separate problems are handled here:
-
-         1. Specificity. A dictionary may ship bare element selectors, and those land
-            on this page's chrome because the entry HTML is inlined unscoped. OALD10
-            sets `details[open] { background-color: rgb(250, 222, 215) }` (0,1,1),
-            which beat the old `.mdict-section` (0,1,0) and tinted the card pink, plus
-            `html { font-size: 16px; line-height: 1.4 }`, which beat the old
-            `html, body` (0,0,1) on source order alone. `html:root` (0,1,1) guards the
-            root element, `html body` (0,0,2) guards the body and its descendants.
-         2. Missing declarations. A property this sheet never sets is unprotected no
-            matter how specific the selector is: `height` was absent, so the
-            dictionary's `14px` applied and collapsed the card to 14x14. Every
-            property a dictionary could plausibly set is therefore declared
-            explicitly, even where the value is just `auto`, `0` or `normal`.
-         */
+        /* Entries share a document. Guard the shell against common global rules such as
+           OALD10's details[open] background and fixed dimensions. */
         :root {
           color-scheme: light dark;
           --mdict-text: \(lightText);

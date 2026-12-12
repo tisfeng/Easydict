@@ -25,6 +25,19 @@ dictionary downloads.
 Easydict stores references to the original files; it does not copy them. Do not move, rename, or
 delete imported `.mdx` or `.mdd` files unless you plan to import them again.
 
+## Load extra dictionary files
+
+A stylesheet with the same name as the `.mdx` loads automatically. For example, `Book.mdx` can
+use `Book.css` in the same folder.
+
+For additional styles, scripts, images, fonts, audio or video, click the folder button next to the
+dictionary. Choose companion files or a dedicated dictionary folder within the MDX directory.
+Dictionary scripts can access supported files in the selected folders and their subfolders.
+Avoid granting access to your entire Downloads folder.
+
+Each selection replaces the previous one. To remove access, choose **Revoke Access to Extra Files**
+in the same menu and look up the word again.
+
 ## Manage dictionaries
 
 The MDict service settings let you:

@@ -14483,6 +14483,282 @@
         }
       }
     },
+    "service.mdict.resources.choose" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Files or Folders…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir archivos o carpetas…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルまたはフォルダを選択…"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybrať súbory alebo priečinky…"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فائلیں یا فولڈرز منتخب کریں…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择文件或文件夹…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇檔案或檔案夾…"
+          }
+        }
+      }
+    },
+    "service.mdict.resources.hint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the folder button to let a dictionary load extra styles, scripts and media. Only grant access to files you trust."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa el botón de carpeta para permitir que un diccionario cargue estilos, scripts y contenido multimedia adicionales. Autoriza solo archivos de confianza."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダボタンから辞書に追加のスタイル、スクリプト、メディアの読み込みを許可できます。信頼できるファイルのみ許可してください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tlačidlom priečinka povoľte slovníku načítať ďalšie štýly, skripty a médiá. Povoľte prístup iba k dôveryhodným súborom."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضافی اسٹائل، اسکرپٹ اور میڈیا لوڈ کرنے کی اجازت دینے کے لیے فولڈر کا بٹن استعمال کریں۔ صرف قابلِ اعتماد فائلوں تک رسائی دیں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点击文件夹按钮，允许词典加载额外的样式、脚本和媒体。请只授权可信的配套文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按一下檔案夾按鈕，允許字典載入額外的樣式、指令碼和媒體。請只授權可信任的配套檔案。"
+          }
+        }
+      }
+    },
+    "service.mdict.resources.invalid" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose supported files or folders inside the MDX folder."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige archivos compatibles o carpetas dentro de la carpeta del MDX."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MDX の保存先にある対応ファイルまたはフォルダを選択してください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vyberte podporované súbory alebo priečinky v priečinku súboru MDX."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MDX کے فولڈر میں موجود معاون فائلیں یا فولڈرز منتخب کریں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择 MDX 所在目录内支持的资源文件或文件夹。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請選擇 MDX 所在目錄內支援的資源檔案或檔案夾。"
+          }
+        }
+      }
+    },
+    "service.mdict.resources.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose companion files or a dedicated dictionary folder. The dictionary can read all supported files in selected folders and subfolders. This replaces the previous selection."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige archivos complementarios o una carpeta exclusiva del diccionario. El diccionario podrá leer todos los archivos compatibles de las carpetas y subcarpetas elegidas. Se reemplazará la selección anterior."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "付属ファイルまたは辞書専用のフォルダを選択してください。辞書は選択したフォルダとサブフォルダ内のすべての対応ファイルを読み取れます。以前の選択は置き換えられます。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vyberte sprievodné súbory alebo samostatný priečinok slovníka. Slovník môže čítať všetky podporované súbory vo vybraných priečinkoch a podpriečinkoch. Táto voľba nahradí predošlý výber."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "منسلک فائلیں یا لغت کے لیے مخصوص فولڈر منتخب کریں۔ لغت منتخب فولڈرز اور ان کے ذیلی فولڈرز کی تمام معاون فائلیں پڑھ سکے گی۔ یہ انتخاب پچھلے انتخاب کی جگہ لے گا۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择配套文件或词典专用文件夹。词典可读取所选文件夹及其子文件夹中所有支持的资源文件。本次选择会替换原有授权。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請選擇配套檔案或字典專用的檔案夾。字典可讀取所選檔案夾及其子檔案夾中所有支援的資源檔案。這次選擇會取代原有授權。"
+          }
+        }
+      }
+    },
+    "service.mdict.resources.revoke" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke Access to Extra Files"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revocar el acceso a archivos adicionales"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "追加ファイルへのアクセスを取り消す"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odobrať prístup k ďalším súborom"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضافی فائلوں تک رسائی منسوخ کریں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销额外文件访问权限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤銷額外檔案的取用權限"
+          }
+        }
+      }
+    },
+    "service.mdict.resources.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictionary Resources"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recursos del diccionario"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "辞書リソース"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zdroje slovníka"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لغت کے وسائل"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "词典资源"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字典資源"
+          }
+        }
+      }
+    },
     "service.mdict.section.dictionaries" : {
       "localizations" : {
         "en" : {
