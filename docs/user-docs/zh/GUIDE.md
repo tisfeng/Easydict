@@ -11,8 +11,8 @@ Easydict 是一款 macOS 词典和翻译应用，支持输入翻译、划词翻�
 
 ### 开发者构建
 
-请在搭载 Apple 芯片且运行 macOS Tahoe 26.6 或更高版本的 Mac 上，使用 Xcode 27 和
-CocoaPods 构建当前源码。
+构建当前源码需要 CocoaPods，推荐使用 Xcode 27（需搭载 Apple 芯片且运行 macOS Tahoe 26.6 或更高版本的 Mac）；
+Xcode 26.6 编译应用图标时会在 `actool` 失败。
 
 从源码编译与本地签名配置请见[贡献指南 · 开始开发](../../../CONTRIBUTING.md#开始开发)。
 
