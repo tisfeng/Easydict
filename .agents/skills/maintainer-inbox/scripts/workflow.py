@@ -8,9 +8,6 @@ import subprocess
 import inbox as core
 from inbox import kv_get, kv_put, now_iso, fingerprint
 
-STATES = {"needs decision", "in progress"}
-ISSUE = STATES | {"need more info", "pending closure", "ready", "fixed in next release"}
-PR = STATES | {"needs author", "needs review", "needs redesign"}
 PRIORITY = {"P0", "P1", "P2"}
 
 
@@ -48,7 +45,7 @@ def scan(db):
 
 
 def transition(item, request):
-    states = ISSUE if item["kind"] == "issue" else PR
+    states = core.ISSUE if item["kind"] == "issue" else core.PR
     old = {label["name"] for label in item["labels"]}
     steps = []
     for key, allowed in (("state", states), ("priority", PRIORITY)):
@@ -165,7 +162,7 @@ def merge_gate(db, item):
             or item["baseRefName"] != "dev" or item.get("reviewDecision") == "CHANGES_REQUESTED"
             or any(not t["isResolved"] for t in item["reviewThreads"])
             or any(l["name"] in {"needs decision", "needs redesign", "needs author"} for l in item["labels"])
-            or not item["files"] or any(not safe_path(f["path"]) for f in item["files"])):
+            or not item["files"]):
         raise ValueError("PR requires manual review")
     if (ev.get("head") != item["headRefOid"] or ev.get("base") != item["baseRefOid"]
             or ev.get("version") != fingerprint(item, True) or not isinstance(ev.get("independent_review"), str) or not ev["independent_review"].strip()
@@ -176,6 +173,8 @@ def merge_gate(db, item):
         raise ValueError("Missing current independent acceptance evidence")
     if core.api("user")["login"] != "tisfeng":
         raise ValueError("Unexpected maintainer account")
+    if not safe_files(item, ev):
+        raise ValueError("PR files require manual review")
     info = core.api(f"repos/{core.REPO}/pulls/{n}")
     if (info["mergeable_state"] != "clean" or info["head"]["sha"] != ev["head"]
             or info["base"]["sha"] != ev["base"] or info["commits"] >= 15):
@@ -185,7 +184,8 @@ def merge_gate(db, item):
     ]))
     if (not {"GitGuardian Security Checks", "Build (macOS)"} <= {c["name"] for c in checks}
             or any(c["state"] != "SUCCESS" for c in checks)
-            or fingerprint(next(core.fetch("pullRequest", n)), True) != ev["version"]):
+            or fingerprint(next(core.fetch("pullRequest", n)), True) != ev["version"]
+            or core.api(f"repos/{core.REPO}/branches/dev")["commit"]["sha"] != ev["base"]):
         raise ValueError("Checks incomplete or activity changed")
     return dict(head=ev["head"], base=ev["base"], number=n)
 
@@ -197,6 +197,31 @@ def safe_path(path):
             (path.startswith("docs/user-docs/") and path.endswith(".md")) or
             (path.startswith(("Easydict/", "EasydictTests/")) and
              path.endswith((".swift", ".m", ".h", ".strings", ".xcstrings"))))
+
+
+def safe_files(item, evidence):
+    paths = {f["path"] for f in item["files"]}
+    if all(map(safe_path, paths)):
+        return True
+    # Extra paths are allowed only alongside independently verified factual guidance.
+    if evidence.get("risk") != "docs" or evidence.get("docs_scope") != "guidance":
+        return False
+    if not any(p == "CONTRIBUTING.md" or (safe_path(p) and p.endswith(".md")) for p in paths):
+        return False
+    files = core.api(f"repos/{core.REPO}/pulls/{item['number']}/files?per_page=100")
+    if {f["filename"] for f in files} != paths:
+        return False
+    for f in files:
+        path, status = f["filename"], f["status"]
+        if path == "CONTRIBUTING.md":
+            if status != "modified":
+                return False
+        elif re.fullmatch(r"docs/histories/\d{4}-\d{2}/\d{4}-\d{2}-\d{2}-[\w-]+\.md", path):
+            if status != "added":
+                return False
+        elif not (safe_path(path) and path.endswith(".md") and status in {"added", "modified"}):
+            return False
+    return True
 
 
 def run(db, req):
@@ -227,7 +252,8 @@ def run(db, req):
         if not steps:
             return []
         action, label = steps[0]
-        return core.preview(db, [dict(number=n, version=req["version"], op=action, value=label)])
+        return core.preview(db, [dict(number=n, version=req["version"], op=action, value=label,
+                                      explanation=req.get("explanation"))])
     if op == "notice":
         return schedule(db, item, req["token"])
     if op == "expire":

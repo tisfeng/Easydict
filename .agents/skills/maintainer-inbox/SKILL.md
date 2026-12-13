@@ -50,6 +50,6 @@ description: 本地查询 Easydict Issue 和 PR、按编号刷新或按小时执
 
 ## 关闭前说明与公开操作
 
-- Issue 关闭必须先发说明再关闭，支持一次原子预览：`preview` 传入 `[{"number":1120,"version":"<sha256>","op":"close","comment":"也是重启后 PopClip 图标消失的问题，统一在 #1228 跟进。","state_reason":"duplicate","duplicate_of":1228}]`（或 `state_reason:"completed","release":"2.23.0"` / `not_planned`），PR 关闭不传 `state_reason`。
+- Issue 和 PR 改状态时按[标签规则](references/labels.md)在对应帖说明，关闭必须先发说明再关闭，支持一次原子预览：`preview` 传入 `[{"number":1120,"version":"<sha256>","op":"close","comment":"也是重启后 PopClip 图标消失的问题，统一在 #1228 跟进。","state_reason":"duplicate","duplicate_of":1228}]`（或 `state_reason:"completed","release":"2.23.0"` / `not_planned`），PR 关闭也须传 `comment` 或已核实的 `comment_token`，不传 `state_reason`。
 - `preview`（`comment`/`label`/`unlabel`/`close`）生成确定性 `token`，仅对用户明确批准或小时任务持续授权内的动作执行 `apply --approved TOKEN ...`。
 - 4xx 拒绝自动解锁记为 `failed`；超时/5xx 保留 `uncertain` 锁住，重查同一 `token` 只核对回执，禁止盲重发，仅维护者核实未发送后才运行 `reconcile --confirmed-unsent TOKEN`。

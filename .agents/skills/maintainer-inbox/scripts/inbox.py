@@ -33,6 +33,9 @@ COMMON = "number title body url state author{login} createdAt updatedAt"
 ISSUE_SEL = "stateReason"
 CI_SEL = "commits(last:1){nodes{commit{statusCheckRollup{state}}}}"
 PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
+STATES = {"needs decision", "in progress"}
+ISSUE = STATES | {"need more info", "pending closure", "ready", "fixed in next release"}
+PR = STATES | {"needs author", "needs review", "needs redesign"}
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
 FILTER_STATES = ("active", "inflight", "unassigned") + DECISION_STATES
@@ -716,8 +719,8 @@ def observed(item, action):
     if op in ("label", "unlabel"):
         target = action["value"].casefold()
         return {"matched": (op == "label") == any((l.get("name") or "").casefold() == target for l in item.get("labels", [])), "receipt": None, "merged": False}
+    receipt = _observed_comment(item, action["token"]) if action.get("comment") else None
     if item.get("kind") == "issue":
-        receipt = _observed_comment(item, action["token"]) if action.get("comment") else None
         exp = action.get("state_reason")
         if item.get("state") != "CLOSED" or (exp and (item.get("stateReason") or "").lower() != exp):
             return {"matched": False, "receipt": receipt, "merged": False}
@@ -727,11 +730,52 @@ def observed(item, action):
                 raise ValueError("GitHub duplicate target differs from approved Issue")
         return {"matched": True, "receipt": receipt, "merged": False}
     state = item.get("state")
-    return {"matched": False, "receipt": None, "merged": True} if state == "MERGED" else {"matched": state == "CLOSED", "receipt": None, "merged": False}
+    return {"matched": False, "receipt": None, "merged": True} if state == "MERGED" else {"matched": state == "CLOSED", "receipt": receipt, "merged": False}
 
 def _save_action(db, rec):
     t = rec["action"]["token"]
     db.execute("INSERT OR REPLACE INTO actions(token,number,status,record_json) VALUES (?,?,?,?)", (t, rec["action"]["number"], rec["status"], encode(rec)))
+
+def _check_status_explanation(item, action):
+    label = action["value"].casefold()
+    # Pending closure has its own notice and 24-hour receipt check.
+    if label not in ISSUE | PR or (label == "pending closure" and action["op"] == "label"):
+        return
+    if action["op"] == "unlabel" and any(
+        l["name"] in (ISSUE | PR) - {label} for l in item["labels"]
+    ):
+        return  # Cleanup after adding the new status.
+    url = action.get("explanation")
+    if not url or not any(c.get("url") == url and (c.get("author") or {}).get("login") == "tisfeng"
+                          and (c.get("body") or "").strip() for c in item["comments"]):
+        raise ValueError("Status change requires a verified maintainer explanation on this item")
+
+
+def _verified_explanation(db, item, token):
+    row = db.execute("SELECT record_json FROM actions WHERE token=?", (token,)).fetchone()
+    rec = json.loads(row[0]) if row else {}
+    action = rec.get("action", {})
+    body = action.get("comment") or action.get("value")
+    confirmed = rec.get("status") in ("done", "already_satisfied") or (
+        rec.get("status") == "failed" and action.get("op") == "close")
+    if not confirmed or not body or not rec.get("receipt") or action.get("number") != item["number"]:
+        return False
+    expected = f"{body}\n\n<!-- maintainer-inbox:{token} -->"
+    return any(c.get("url") == rec["receipt"] and (c.get("author") or {}).get("login") == "tisfeng"
+               and (c.get("body") or "").strip() == expected for c in item["comments"])
+
+
+def _prior_close_comment(db, action):
+    # Posting a comment changes the snapshot and therefore the next preview token.
+    rows = db.execute("SELECT token,record_json FROM actions WHERE number=? AND status='failed' ORDER BY rowid DESC",
+                      (action["number"],))
+    for token, data in rows:
+        rec = json.loads(data)
+        if rec.get("receipt") and all(rec["action"].get(k) == action.get(k)
+                                     for k in ("op", "comment", "state_reason", "release", "duplicate_of")):
+            return token
+    return None
+
 
 def preview(db, entries):
     _validate_entries(entries)
@@ -750,30 +794,31 @@ def preview(db, entries):
             if not isinstance(raw, str) or not raw.strip():
                 raise ValueError("Empty action")
             action["value"] = _resolve_label_name(raw.strip()) if op != "comment" else raw.strip()
+            if op != "comment":
+                if entry.get("explanation"):
+                    action["explanation"] = entry["explanation"]
+                _check_status_explanation(item, action)
         elif op == "close":
             if item["kind"] == "issue":
                 action.update(_validate_close_spec(num, entry))
-                c_raw, c_tok = entry.get("comment") or entry.get("value"), entry.get("comment_token")
-                if isinstance(c_raw, str) and c_raw.strip():
-                    c_text = c_raw.strip()
-                    if action.get("state_reason") == "duplicate" and action["duplicate_of"] not in _extract_refs(c_text):
-                        raise ValueError("Duplicate close comment must reference duplicate_of Issue number")
-                    if action.get("release") and action["release"].lstrip("v") not in c_text:
-                        raise ValueError("Release close comment must mention release version")
-                    action["comment"] = c_text
-                elif c_tok:
-                    row = db.execute("SELECT record_json FROM actions WHERE token=?", (c_tok,)).fetchone()
-                    rep = json.loads(row[0]) if row else None
-                    ok_tok = bool(rep and rep.get("receipt") and (rep.get("status") in ("done", "already_satisfied") or (rep.get("status") == "failed" and rep.get("action", {}).get("op") == "close")))
-                    if not ok_tok:
-                        raise ValueError("Confirmed explanation comment_token is required before closing")
-                    if rep["action"]["number"] != num or not _observed_comment(item, c_tok):
-                        raise ValueError("Explanation missing or belongs to another Issue")
-                    action["comment_token"] = c_tok
-                else:
-                    raise ValueError("Issue close requires an explanation comment or confirmed comment_token")
             elif entry.get("state_reason") is not None:
                 raise ValueError("state_reason is only supported for issues")
+            c_raw, c_tok = entry.get("comment") or entry.get("value"), entry.get("comment_token")
+            if isinstance(c_raw, str) and c_raw.strip():
+                c_text = c_raw.strip()
+                if action.get("state_reason") == "duplicate" and action["duplicate_of"] not in _extract_refs(c_text):
+                    raise ValueError("Duplicate close comment must reference duplicate_of Issue number")
+                if action.get("release") and action["release"].lstrip("v") not in c_text:
+                    raise ValueError("Release close comment must mention release version")
+                action["comment"] = c_text
+                c_tok = _prior_close_comment(db, action)
+            if c_tok:
+                if not _verified_explanation(db, item, c_tok):
+                    raise ValueError("Confirmed explanation comment_token is required before closing")
+                action.pop("comment", None)
+                action["comment_token"] = c_tok
+            elif "comment" not in action:
+                raise ValueError("Close requires an explanation comment or confirmed comment_token")
         else:
             raise ValueError("Unsupported operation")
         base_token = digest(action)
@@ -782,9 +827,6 @@ def preview(db, entries):
         if existing and existing.get("status") not in ("failed", "invalidated"):
             out.append(existing)
             continue
-        if existing and existing.get("status") == "failed" and existing.get("receipt") and op == "close" and item["kind"] == "issue":
-            action.pop("comment", None)
-            action["comment_token"] = base_token
         action["token"] = digest(dict(action, nonce=now_iso() + str(time.monotonic_ns()))) if existing else base_token
         rec = dict(action=action, status="pending", before=fingerprint(item))
         _save_action(db, rec)
@@ -835,11 +877,14 @@ def apply_one(db, token):
             raise ValueError("Reconcile outstanding action " + cur)
         if item["state"] != "OPEN":
             raise ValueError("Item no longer open")
-        if action.get("comment_token") and not _observed_comment(item, action["comment_token"]):
+        if action.get("comment_token") and not _verified_explanation(db, item, action["comment_token"]):
             raise ValueError("Missing explanation")
         path, op, close_payload = f"repos/{REPO}/issues/{num}", action["op"], None
         if op in ("label", "unlabel"):
+            _check_status_explanation(item, action)
             _resolve_label_name(action["value"])
+        if op == "close" and not (action.get("comment") or action.get("comment_token")):
+            raise ValueError("Missing close explanation")
         if op == "close" and kind == "issue":
             close_payload = {"state": "closed", "state_reason": action["state_reason"]}
             if action["state_reason"] == "duplicate":
@@ -858,7 +903,7 @@ def apply_one(db, token):
                 api(path + "/labels/" + quote(action["value"], safe=""), method="DELETE")
             elif op == "label":
                 api(path + "/labels", {"labels": [action["value"]]})
-            elif kind == "issue":
+            else:
                 if action.get("comment") and not obs["receipt"] and not rec.get("receipt"):
                     rec["receipt"] = api(path + "/comments", {"body": f"{action['comment']}\n\n<!-- maintainer-inbox:{token} -->"})["html_url"]
                     _save_action(db, rec)
@@ -872,9 +917,10 @@ def apply_one(db, token):
                     latest["comments"] = [c for c in latest["comments"] if c.get("url") != rec["receipt"]]
                     if fingerprint(latest) != fingerprint(item):
                         raise ValueError("New activity after explanation. Reassess before closing.")
-                api(path, close_payload, "PATCH")
-            else:
-                api(f"repos/{REPO}/pulls/{num}", {"state": "closed"}, "PATCH")
+                if kind == "issue":
+                    api(path, close_payload, "PATCH")
+                else:
+                    api(f"repos/{REPO}/pulls/{num}", {"state": "closed"}, "PATCH")
         except ApiError as err:
             if _is_definite_rejection(err):
                 rec.update(status="failed", http_status=err.status, error=str(err))
@@ -946,6 +992,9 @@ def run(db, args):
             rec["status"], rec["resolution"] = "done", "recovered"
             if obs["receipt"] and not rec.get("receipt"):
                 rec["receipt"] = obs["receipt"]
+        elif rec["action"]["op"] == "close" and (obs["receipt"] or rec.get("receipt")):
+            rec["status"], rec["resolution"] = "failed", "comment_only"
+            rec["receipt"] = rec.get("receipt") or obs["receipt"]
         else:
             rec["status"] = "pending"
         _save_action(db, rec)

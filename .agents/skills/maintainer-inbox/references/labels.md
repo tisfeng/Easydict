@@ -7,4 +7,10 @@
 - 共用：人工取舍 needs decision，正在验证、实现或审核 in progress。未分诊可无状态。
 - P0 为数据、隐私、严重崩溃或核心不可用，立即通知。P1 为高频故障、重要回归，P2 为一般缺陷和明确的改进。缺证据仍可标优先级。避免给未接受的需求承诺开发。
 
-传 `{"op":"labels","number":123,"version":"…","state":"ready","priority":"P1"}` 给 flow。省略字段保留原值，null 清除。每次只返回一步 preview，apply 后刷新，确认无新证据再按最新版本继续至空数组。保留维护者手改和待发布保护。普通类型标签用 preview label，清理过期标签用 unlabel。停用 PR wanted、help wanted、good first issue 引导。旧 priority、todo、please follow issue template 结合内容迁移，不改历史关闭项。
+## 状态变更说明
+
+每次实际切换或清除 Issue、PR 状态，在对应帖用简体中文一两句说明原因和下一步。先核对本轮已有维护者回复，补问、复审反馈或进度说明已覆盖本次变更就复用。不要用无关旧评论，也不要为同一次加标、清旧标、优先级调整或机器人翻译重复发言。
+
+先用 `preview comment`、`apply` 发说明，刷新核对作者、正文和 URL。用 `explanation` 传同帖维护者评论 URL，直接 `preview label/unlabel` 也遵守此规则。回复失败或结果未知先停止，按原 token 对账。标签已在但本次缺说明时只补回复。记录回执到 `decide`。待关闭按[专门流程](triage.md)先标再说明，未核实说明不得计时或关闭。关闭用主入口的原子操作。
+
+传 `{"op":"labels","number":123,"version":"…","state":"ready","priority":"P1","explanation":"<同帖说明 URL>"}` 给 flow。省略字段保留原值，null 清除。每次只返回一步 preview，apply 后刷新，确认无新证据再按最新版本继续至空数组。保留维护者手改和待发布保护。普通类型标签用 preview label，清理过期标签用 unlabel。停用 PR wanted、help wanted、good first issue 引导。旧 priority、todo、please follow issue template 结合内容迁移，不改历史关闭项。
