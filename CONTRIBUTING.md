@@ -27,7 +27,7 @@
 
 ## 开始开发
 
-当前源码需要 macOS 13+、Xcode 16+ 和 CocoaPods：
+构建当前源码需要 CocoaPods，推荐使用 Xcode 27（需搭载 Apple 芯片且运行 macOS Tahoe 26.6 或更高版本的 Mac）；Xcode 26.6 编译应用图标时会在 `actool` 失败。步骤如下：
 
 1. 克隆仓库并切换到 `dev` 分支，在仓库根目录运行 `pod install`。
 2. 使用 Xcode 打开 `Easydict.xcworkspace`（不要打开 `Easydict.xcodeproj`），选择 `Easydict` scheme 编译运行。

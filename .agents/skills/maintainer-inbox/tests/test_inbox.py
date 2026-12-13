@@ -161,10 +161,59 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertEqual(json.loads(self.db.execute("SELECT record_json FROM actions WHERE token=?", (t3,)).fetchone()[0])["status"], "failed")
         pr_open = make_item(4, kind="pullRequest")
         self.seed(pr_open)
-        tp = inbox.preview(self.db, [{"number": 4, "version": inbox.fingerprint(pr_open, True), "op": "close"}])[0]["action"]["token"]
+        close = dict(number=4, version=inbox.fingerprint(pr_open, True), op="close")
+        with self.assertRaisesRegex(ValueError, "explanation"):
+            inbox.preview(self.db, [close])
+        tp = inbox.preview(self.db, [dict(close, comment="已在 #3 实现，关闭这个 PR。")])[0]["action"]["token"]
         with patch.object(inbox, "fetch", return_value=iter([make_item(4, state="MERGED", kind="pullRequest")])):
             with self.assertRaises(ValueError):
                 inbox.apply_one(self.db, tp)
+    def test_pr_close_reuses_verified_comment(self):
+        pr = make_item(7, kind="pullRequest")
+        self.seed(pr)
+        close = dict(number=7, version=inbox.fingerprint(pr, True), op="close")
+        tok = inbox.preview(self.db, [dict(close, comment="已在 #3 实现。")])[0]["action"]["token"]
+        comment = dict(url="c7", author=dict(login="tisfeng"), body=f"已在 #3 实现。\n\n<!-- maintainer-inbox:{tok} -->")
+        posted = dict(pr, comments=[comment])
+        with patch.object(inbox, "fetch", side_effect=[iter([pr]), iter([posted])]), patch.object(
+                inbox, "api", side_effect=[{"html_url":"c7"}, inbox.ApiError("unprocessable", status=422)]) as api:
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, tok)
+            self.assertTrue(api.call_args_list[0].args[0].endswith("/issues/7/comments"))
+            self.assertTrue(api.call_args_list[1].args[0].endswith("/pulls/7"))
+        for key, value in (("url", "other"), ("body", "edited " + comment["body"])):
+            edited = dict(pr, comments=[dict(comment, **{key: value})])
+            self.seed(edited)
+            with self.assertRaisesRegex(ValueError, "explanation"):
+                inbox.preview(self.db, [dict(close, version=inbox.fingerprint(edited, True), comment_token=tok)])
+        self.seed(posted)
+        retry = inbox.preview(self.db, [dict(close, version=inbox.fingerprint(posted, True), comment_token=tok)])
+        same = inbox.preview(self.db, [dict(close, version=inbox.fingerprint(posted, True), comment="已在 #3 实现。")])
+        self.assertEqual(same, retry)
+        with patch.object(inbox, "fetch", return_value=iter([posted])), patch.object(inbox, "api") as api:
+            inbox.apply_one(self.db, retry[0]["action"]["token"])
+            api.assert_called_once_with("repos/tisfeng/Easydict/pulls/7", {"state":"closed"}, "PATCH")
+
+    def test_reconcile_after_pr_close_timeout(self):
+        pr = make_item(8, kind="pullRequest")
+        self.seed(pr)
+        close = dict(number=8, version=inbox.fingerprint(pr, True), op="close", comment="已有实现。")
+        tok = inbox.preview(self.db, [close])[0]["action"]["token"]
+        posted = dict(pr, comments=[dict(url="c8", author=dict(login="tisfeng"),
+                                         body=f"已有实现。\n\n<!-- maintainer-inbox:{tok} -->")])
+        with patch.object(inbox, "fetch", side_effect=[iter([pr]), iter([posted]), iter([posted])]), patch.object(
+                inbox, "api", side_effect=[{"html_url":"c8"}, inbox.ApiError("timeout", status=502)]):
+            with self.assertRaises(inbox.ApiError):
+                inbox.apply_one(self.db, tok)
+            result = inbox.run(self.db, inbox.argparse.Namespace(command="reconcile", confirmed_unsent=tok))
+            self.assertEqual(result["resolution"], "comment_only")
+        self.seed(posted)
+        retry = inbox.preview(self.db, [dict(close, version=inbox.fingerprint(posted, True))])
+        self.assertEqual(retry[0]["action"]["comment_token"], tok)
+        with patch.object(inbox, "fetch", return_value=iter([posted])), patch.object(inbox, "api") as api:
+            inbox.apply_one(self.db, retry[0]["action"]["token"])
+            api.assert_called_once_with("repos/tisfeng/Easydict/pulls/8", {"state":"closed"}, "PATCH")
+
     def test_api_retry_3xx_reconcile_failed_close_and_atomic_init(self):
         # POST mutation must NOT retry on socket drop; GET may retry; 301 rejected
         class Conn:
