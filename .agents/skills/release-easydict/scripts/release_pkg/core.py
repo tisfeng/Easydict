@@ -605,7 +605,7 @@ class ReleaseContext:
         if st.returncode != 0 or st.stdout:
             raise ReleaseError(f"release notes are untracked or modified in release worktree: {rel}")
         saved = self.state.data.get("notes")
-        current = notes.notes_metadata(self.notes_file, self.version)
+        current = notes.notes_metadata(self.notes_file, self.version, require_bilingual=True)
         if isinstance(saved, dict) and saved:
             for k, v in current.items():
                 if saved.get(k) != v:

@@ -51,7 +51,7 @@ _INLINE_NO_AUTO_RE = re.compile(
 )
 TRAILING_URL_PUNCT = ".,;:!?]}"
 
-class ReleaseNotesError(RuntimeError):
+class ReleaseNotesError(ReleaseError):
     """Raised when canonical release notes validation or verification fails."""
 
 class ReleaseContentError(RuntimeError):
@@ -179,6 +179,30 @@ def read_notes(path: Path, version: str) -> str:
         raise ReleaseNotesError("release notes must not contain YAML front matter")
     return text
 
+HEADING_PREFIXES = {
+    "# ✨ feat: ": "# ✨ 新功能：",
+    "# 🐞 fix: ": "# 🐞 修复：",
+    "# 🔒 security: ": "# 🔒 安全：",
+    "# 🚀 perf: ": "# 🚀 性能：",
+    "# 🔧 chore: ": "# 🔧 维护：",
+}
+
+def _validate_headings(en: str, zh: str, shared: str) -> None:
+    first = en.splitlines()[0]
+    prefix = next((p for p in HEADING_PREFIXES if first.startswith(p)), None)
+    if not prefix:
+        choices = ", ".join(p + "<summary>" for p in HEADING_PREFIXES)
+        raise ReleaseNotesError(f"invalid English heading, expected one of: {choices}")
+    for lang, body, expected in (("en", en, prefix), ("zh", zh, HEADING_PREFIXES[prefix])):
+        title = re.sub(r"\s+#+\s*$", "", body.splitlines()[0])
+        if not re.fullmatch(re.escape(expected) + r"\S.*", title):
+            raise ReleaseNotesError(f"invalid {lang} heading, expected {expected}<summary>")
+        # Count rendered headings so examples in fenced code blocks do not count.
+        if render_markdown(body).count("<h1>") != 1:
+            raise ReleaseNotesError(f"{lang} must have exactly one level-one heading")
+    if "<h1>" in render_markdown(shared):
+        raise ReleaseNotesError("shared section must not contain a level-one heading")
+
 def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[str, Any]:
     """Parse canonical notes into legacy single-section or validated bilingual en/zh sections."""
     norm = normalize_body(text)
@@ -218,6 +242,8 @@ def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[
     zh_body = "\n".join(lines[zh_s + 1 : zh_e]).strip()
     if not en_body or not zh_body:
         raise ReleaseNotesError("bilingual release notes en and zh sections must not be empty")
+    if require_bilingual:
+        _validate_headings(en_body, zh_body, shared_body)
     return {"mode": "bilingual", "en": en_body, "zh": zh_body, "shared": shared_body}
 
 def _compose_locale_markdown(section_body: str, shared_body: str) -> str:
@@ -576,7 +602,7 @@ def notes_cli(argv: list[str] | None = None) -> int:
             payload = read_json_object(a.input_json, error_type=ReleaseNotesError) if a.input_json else _gh_json(["gh", "release", "view", a.version, "--repo", a.repo, "--json", "body,tagName,url"])
             print(json.dumps({"markdown_sha256": verify_release(a.file, a.version, payload), "url": payload.get("url")}))
         return 0
-    except (ReleaseNotesError, ReleaseError, OSError, json.JSONDecodeError, subprocess.SubprocessError) as err:
+    except (ReleaseError, OSError, json.JSONDecodeError, subprocess.SubprocessError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
 
@@ -599,7 +625,7 @@ def content_cli(argv: list[str] | None = None) -> int:
         else:
             print(json.dumps(validate_pr_policy(a.notes, a.version, a.repo, git_dir=a.git_dir, release_ref=a.release_ref)))
         return 0
-    except (ReleaseContentError, ReleaseNotesError, ReleaseError, OSError) as err:
+    except (ReleaseContentError, ReleaseError, OSError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
 
@@ -613,6 +639,6 @@ def sync_notes_cli(argv: list[str] | None = None) -> int:
     try:
         print(json.dumps(sync_notes(a.version, repo=a.repo, notes_file=a.notes_file, execute=a.execute), ensure_ascii=False, indent=2))
         return 0
-    except (NotesSyncError, ReleaseNotesError, ReleaseError, OSError, subprocess.CalledProcessError) as err:
+    except (NotesSyncError, ReleaseError, OSError, subprocess.CalledProcessError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

@@ -55,9 +55,9 @@ installed and authenticated.
 
 ## Bugs and feature requests
 
-Search [existing issues](https://github.com/tisfeng/Easydict/issues) first. Include steps to reproduce the problem, logs, or a concrete use case. Our agents investigate clear reports and implement accepted changes that fit the project.
+Search [existing issues](https://github.com/tisfeng/Easydict/issues) first. Include steps to reproduce the problem, logs, or a concrete use case.
 
-We accept only high-quality pull requests. If you are unfamiliar with the codebase, lack relevant development experience, or cannot independently review and test changes made by your AI agent, please open a detailed issue instead. See the [contribution guide](./CONTRIBUTING.md).
+We welcome high-quality pull requests. If you’re new to the project or its codebase, have little experience with this kind of development, or are still learning to use AI coding agents, a detailed issue is enough. Maintainers will work with automated agents to fix confirmed bugs and implement requests that fit the project’s goals. See the [contribution guide](./CONTRIBUTING.md).
 
 ## Installation
 

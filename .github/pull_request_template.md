@@ -1,7 +1,7 @@
 > [!IMPORTANT]
-> 本项目只接受高质量的 PR。如果你不熟悉项目代码、缺少相关开发经验，或使用 AI Agent 时还不能独立审查和验证其改动，建议只提交详细的 Issue。对于信息完整、符合项目方向的反馈，维护者会安排自动化 Agent 验证问题并实现已确认的需求。请先阅读[贡献指南](https://github.com/tisfeng/Easydict/blob/dev/CONTRIBUTING.md)，确保你理解并验证了所有改动。
+> 我们欢迎高质量的 PR。如果你还不熟悉项目或代码、缺少相关开发经验，或者还在摸索怎么用 AI Agent 辅助开发，提个详细的 Issue 就好。维护者会和自动化 Agent 一起跟进，修复已确认的问题，实现符合项目方向的需求。请先阅读[贡献指南](https://github.com/tisfeng/Easydict/blob/dev/CONTRIBUTING.md)，确保你理解并验证了所有改动。
 >
-> We accept only high-quality pull requests. If you are unfamiliar with the codebase, lack relevant development experience, or cannot independently review and test changes made by your AI agent, please open a detailed issue instead. Our agents investigate clear reports and implement accepted changes that fit the project. Please review the contribution guide and test all changes.
+> We welcome high-quality pull requests. If you’re new to the project or its codebase, have little experience with this kind of development, or are still learning to use AI coding agents, a detailed issue is enough. Maintainers will work with automated agents to fix confirmed bugs and implement requests that fit the project’s goals. Please review the contribution guide and test all changes.
 
 ## 背景 / Context
 

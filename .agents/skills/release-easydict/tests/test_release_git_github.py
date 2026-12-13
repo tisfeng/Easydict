@@ -19,7 +19,11 @@ class ReleaseGitAndGitHubTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo, remote, _ = create_template_repo(Path(td))
             (repo / "changelog/7.8.9.md").parent.mkdir(parents=True, exist_ok=True)
-            (repo / "changelog/7.8.9.md").write_text("# ✨ feat: new\n\n* Feature by @tisfeng in [#1](https://github.com/tisfeng/Easydict/pull/1)\n", encoding="utf-8")
+            (repo / "changelog/7.8.9.md").write_text(
+                "<!-- release-notes:en:start -->\n# ✨ feat: new\n<!-- release-notes:en:end -->\n"
+                "<!-- release-notes:zh:start -->\n# ✨ 新功能：更新\n<!-- release-notes:zh:end -->\n",
+                encoding="utf-8",
+            )
             run_cmd(["git", "add", "changelog/7.8.9.md"], cwd=repo)
             run_cmd(["git", "commit", "-m", "docs: add 7.8.9 changelog"], cwd=repo)
             # Fast-path when remote_dev == local_dev creates zero dev-sync worktree

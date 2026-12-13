@@ -1031,7 +1031,7 @@ def _needs_init(db_path: Path) -> bool:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     cmds = parser.add_subparsers(dest="command", required=True)
-    cmds.add_parser("flow", help="Hourly workflow operation (JSON object on stdin)")
+    cmds.add_parser("flow", help="Maintenance workflow operation (JSON object on stdin)")
     cmds.add_parser("search", help="Search local snapshots").add_argument("term", nargs="?", default="")
     cmds.add_parser("mail-window", help="Get the Gmail search and checkpoint")
     cmds.add_parser("mail-drain", help="Refresh queued numbers and acknowledge deliveries")
