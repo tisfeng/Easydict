@@ -107,7 +107,7 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             run_cmd(["git", "merge", "--ff-only", "origin/dev"], cwd=repo)
             run_cmd(["git", "branch", "-f", "main", "origin/main"], cwd=repo)
             (repo / "changelog/7.8.8.md").write_text("# ✨ feat: improve!\n\n* Updated notes by @tisfeng in [#10](https://github.com/tisfeng/Easydict/pull/10)\n", encoding="utf-8")
-            rel_payload = {"databaseId": 77, "tagName": "7.8.8", "isDraft": False, "body": notes_body, "url": "https://github.com/tisfeng/Easydict/releases/tag/7.8.8"}
+            rel_payload = {"databaseId": 77, "tagName": "7.8.8", "isDraft": False, "isPrerelease": False, "body": notes_body, "url": "https://github.com/tisfeng/Easydict/releases/tag/7.8.8"}
             with patch.object(notes, "_gh_json", return_value=rel_payload):
                 prev = notes.sync_notes("7.8.8", notes_file=repo / "changelog/7.8.8.md", execute=False, source_root=repo)
                 self.assertTrue(prev["release_body_changed"])
@@ -128,13 +128,26 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             def selective_run(cmd, **kw):
                 if cmd[:3] == ["gh", "api", "--method"]:
                     gh_calls.append(cmd)
+                    rel_payload["body"] = cmd[-1].removeprefix("body=")
                     return notes.subprocess.CompletedProcess(cmd, 0, "{}", "")
                 return real_run(cmd, **kw)
             with patch.object(notes, "_gh_json", return_value=rel_payload), patch.object(notes, "validate_remote_url_matches_repository"), patch.object(notes.subprocess, "run", side_effect=selective_run):
                 linked = Path(td) / "linked-wt"
                 real_run(["git", "-C", str(repo), "worktree", "add", "--detach", str(linked), "origin/dev"], check=True, capture_output=True)
+                with patch.object(notes, "_checked_out_worktrees", side_effect=InterruptedError):
+                    with self.assertRaises(InterruptedError):
+                        notes.sync_notes("7.8.8", notes_file=ext_notes, execute=True, source_root=linked)
+                with patch.object(notes, "_gh_json", side_effect=[rel_payload, dict(rel_payload, body="manual edit")]):
+                    with self.assertRaisesRegex(notes.NotesSyncError, "Release changed"):
+                        notes.sync_notes("7.8.8", notes_file=ext_notes, execute=True, source_root=linked)
+                self.assertFalse(gh_calls)
+                with patch.object(notes, "_gh_json", return_value=dict(rel_payload, body="manual edit")):
+                    with self.assertRaisesRegex(notes.NotesSyncError, "drifted"):
+                        notes.sync_notes("7.8.8", notes_file=ext_notes, execute=True, source_root=linked)
                 res = notes.sync_notes("7.8.8", notes_file=ext_notes, execute=True, source_root=linked)
-            self.assertTrue(res["branches"]["main"]["changed"])
+            self.assertFalse(res["branches"]["main"]["changed"])  # Git already succeeded before interruption
+            for br in ("main", "dev"):
+                self.assertEqual(run_cmd(["git", "rev-parse", br], cwd=repo).stdout.strip(), res["branches"][br]["remote_oid"])
             self.assertEqual(len(gh_calls), 1)
             main_xml = run_cmd(["git", "--git-dir", str(remote), "cat-file", "-p", "refs/heads/main:appcast.xml"]).stdout
             self.assertIn("Updated notes", main_xml)

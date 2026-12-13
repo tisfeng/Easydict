@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 from typing import Any, Callable, Iterable
-from .core import atomic_write_json, atomic_write_text, file_lock, now_iso8601, read_json_object, resolve_lock_root, sha256_text
+from .core import ReleaseError, atomic_write_json, atomic_write_text, file_lock, now_iso8601, read_json_object, resolve_lock_root, sha256_text
 from .notes import classify_release_pr, normalize_body, verify_git_ancestry
 SCHEMA_VERSION = 3
 ASSOCIATIONS = {"fixes", "related", "rejected"}
@@ -36,7 +36,7 @@ H2_PATTERN = re.compile(r"^##(?!#)[ \t]+.*$", re.MULTILINE)
 NON_DIGEST_FIELDS = {"source_sha256", "decision_sha256", "plan_sha256", "generated_at", "executed", "executed_at"}
 IssueLoader = Callable[[str, int], dict[str, Any] | None]
 
-class ReleaseIssueError(RuntimeError):
+class ReleaseIssueError(ReleaseError):
     """Raised when release Issue follow-up inputs or GitHub updates fail."""
 
 def _run_json(cmd: list[str]) -> Any:
@@ -100,6 +100,13 @@ def fetch_issue_comments(repository: str, number: int) -> list[dict[str, Any]]:
     pages = _run_json(["gh", "api", "--paginate", "--slurp", f"repos/{repository}/issues/{number}/comments?per_page=100"])
     flat = [item for p in pages for item in (p if isinstance(p, list) else [p]) if isinstance(item, dict)] if isinstance(pages, list) else []
     return _norm_comments(flat)
+
+def latest_issue_transition(repository: str, number: int) -> int:
+    pages = _run_json(["gh", "api", "--paginate", "--slurp", f"repos/{repository}/issues/{number}/events?per_page=100"])
+    if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
+        raise ReleaseIssueError(f"cannot verify issue #{number} history")
+    return max((int(event["id"]) for page in pages for event in page
+                if event["event"] in ("closed", "reopened")), default=0)
 
 def fetch_pr(repository: str, number: int) -> dict[str, Any]:
     pr = _run_json(["gh", "pr", "view", str(number), "--repo", repository, "--json", "number,title,body,mergedAt,mergeCommit,url,author,closingIssuesReferences,commits,files,comments"])
@@ -214,9 +221,27 @@ def _validate_evidence(items: Any, label: str, *, required: bool) -> list[dict[s
         out.append({"url": item["url"].strip(), "summary": item["summary"].strip()})
     return out
 
+def candidate_provenance(content: dict[str, Any], repo: str, version: str) -> dict[str, Any]:
+    if content.get("source_sha256") != stable_hash(content):
+        raise ReleaseIssueError("release content integrity check failed")
+    release = content.get("release") or {}
+    if (content.get("repository") != repo or content.get("version") != version
+            or release.get("tag_name") != version or release.get("is_draft") is not False
+            or not release.get("database_id") or not content.get("body_sha256")):
+        raise ReleaseIssueError("release content does not match published repository/version")
+    return {"database_id": release["database_id"], "body_sha256": content["body_sha256"]}
+
+def validate_source(candidates: dict[str, Any], repo: str, version: str, release: dict[str, Any]) -> None:
+    if (candidates.get("repository") != repo or candidates.get("version") != version
+            or release.get("tag_name") != version or not release.get("database_id") or not release.get("body_sha256")
+            or candidates.get("provenance") != {k: release[k] for k in ("database_id", "body_sha256")}):
+        raise ReleaseIssueError("candidate source does not match published release; regenerate candidates and decisions")
+
 def validate_decisions(candidates: dict[str, Any], decisions: dict[str, Any]) -> dict[int, dict[str, Any]]:
     if candidates.get("schema_version") != SCHEMA_VERSION or decisions.get("schema_version") != SCHEMA_VERSION:
         raise ReleaseIssueError("candidates/decisions must use schema_version 3")
+    if candidates.get("source_sha256") != stable_hash(candidates):
+        raise ReleaseIssueError("candidate snapshot integrity check failed")
     if decisions.get("source_sha256") != candidates.get("source_sha256"):
         raise ReleaseIssueError("decisions source_sha256 does not match candidate snapshot")
     cand_map = {c.get("issue_number"): c for c in candidates.get("candidates") or [] if isinstance(c, dict)}
@@ -431,6 +456,11 @@ def execute_plan(
     comments_loader: Callable[[str, int], list[dict[str, Any]]] = fetch_issue_comments,
     issue_closer: Callable[[str, int], None] | None = None, trusted_authors: set[str] | None = None,
 ) -> dict[str, Any]:
+    validate_source(cands, repo, version, plan["release"])
+    if (plan.get("repository") != repo or plan.get("version") != version
+            or plan.get("source_sha256") != cands["source_sha256"] or plan.get("decision_sha256") != stable_hash(decs)
+            or validate_decisions(cands, decs) != dec_map):
+        raise ReleaseIssueError("execution plan does not match candidates and decisions")
     t_authors = trusted_authors if trusted_authors is not None else default_trusted_authors(repo)
     src_sha, dec_sha = cands["source_sha256"], stable_hash(decs)
     if state_path.exists():
@@ -455,6 +485,12 @@ def execute_plan(
         istate = str(issue["state"]).lower()
         existing = find_marker_comment(issue.get("comments") or [], version, "issue", inum, t_authors)
         prev_closed = st.get("closed") is True
+        transition = None
+        if "close_pending" in st:
+            transition = latest_issue_transition(repo, inum)
+            if istate == "closed" or transition != st["close_pending"]:
+                prev_closed = st["closed"] = True
+                st.pop("close_pending")
         close_need = (istate == "open") and not prev_closed
         if close_need and dec_map[inum].get("release_evidence") and FIXED_IN_NEXT_RELEASE not in (issue.get("labels") or []):
             item.update({
@@ -476,13 +512,20 @@ def execute_plan(
             st.update({"commented": True, "comment_already_present": True, "comment_id": existing.get("id"), "comment_url": existing.get("url")})
         res.update({"comment_id": st.get("comment_id"), "comment_url": st.get("comment_url")})
         if close_need:
+            st["close_pending"] = transition if transition is not None else latest_issue_transition(repo, inum)
+            atomic_write_json(state_path, ast)
             closer(repo, inum)
+            verified = issue_loader(repo, inum)
+            if not verified or verified.get("state", "").lower() != "closed" or verified.get("state_reason") != RELEASE_CLOSE_REASON:
+                raise ReleaseIssueError(f"issue #{inum} failed post-close verification")
+            st.pop("close_pending")
             st.update({"closed": True, "final_state": "CLOSED", "state_reason": RELEASE_CLOSE_REASON, "closed_at": now_iso8601()})
             res.update({"final_state": "CLOSED", "state_reason": RELEASE_CLOSE_REASON})
         else:
             st.update({"final_state": issue.get("state"), "state_reason": issue.get("state_reason")})
             res.update({"final_state": issue.get("state"), "state_reason": issue.get("state_reason")})
         item["result"] = res
+        atomic_write_json(state_path, ast)
     def _process_pr(item: dict[str, Any]) -> None:
         pnum = item["pr_number"]
         pst = ast["prs"].setdefault(str(pnum), {})
@@ -501,14 +544,13 @@ def execute_plan(
         if it["resolution"] != "resolved":
             it["result"] = {"comment": "not_applicable", "close": "not_applicable"}
     try:
-        if len(resolved_items) + len(pr_items) > 1 and issue_loader is fetch_issue:
+        # Serialize close checkpoints. PR notifications do not modify issue state.
+        for it in resolved_items:
+            _process_issue(it)
+        if len(pr_items) > 1 and issue_loader is fetch_issue:
             with ThreadPoolExecutor(max_workers=6) as pool:
-                futs = [pool.submit(_process_issue, it) for it in resolved_items] + [pool.submit(_process_pr, it) for it in pr_items]
-                for f in futs:
-                    f.result()
+                list(pool.map(_process_pr, pr_items))
         else:
-            for it in resolved_items:
-                _process_issue(it)
             for it in pr_items:
                 _process_pr(it)
     finally:
@@ -545,11 +587,12 @@ def issues_cli(argv: list[str] | None = None) -> int:
     try:
         if a.command == "collect":
             content = read_json(a.content)
+            provenance = candidate_provenance(content, a.repo, a.version)
             pr_nums = [int(x.get("pr_number") or x.get("number")) for k in ("entries", "prs") for x in (content.get(k) or []) if isinstance(x, dict) and (x.get("pr_number") or x.get("number"))]
             unique_prs = list(dict.fromkeys(pr_nums))
             with ThreadPoolExecutor(max_workers=min(8, max(1, len(unique_prs)))) as pool:
                 prs = list(pool.map(lambda n: fetch_pr(a.repo, n), unique_prs)) if unique_prs else []
-            cands = build_candidates(a.repo, a.version, prs, git_dir=a.git_dir, release_ref=a.release_ref, labeled_issue_numbers=fetch_open_labeled_issue_numbers(a.repo))
+            cands = build_candidates(a.repo, a.version, prs, provenance=provenance, git_dir=a.git_dir, release_ref=a.release_ref, labeled_issue_numbers=fetch_open_labeled_issue_numbers(a.repo))
             atomic_write_json(a.output, cands)
             print(json.dumps({"output": str(a.output), "prs": len(cands["prs"]), "ignored_prs": len(cands["ignored_prs"]), "candidates": len(cands["candidates"])}))
             return 0
@@ -566,6 +609,7 @@ def issues_cli(argv: list[str] | None = None) -> int:
         t_authors = default_trusted_authors(a.repo, a.trusted_author)
         cands, decs = read_json(a.candidates), read_json(a.decisions)
         rel = load_published_release(a.repo, a.version, None if execute else a.release_json)
+        validate_source(cands, a.repo, a.version, rel)
         dec_map = validate_decisions(cands, decs)
         plan = build_plan(cands, decs, rel, initial_channel=a.channel or rel["channel"], trusted_authors=t_authors)
         if not execute:

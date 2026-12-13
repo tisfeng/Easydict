@@ -40,6 +40,7 @@ description: 本地查询 Easydict Issue 和 PR、按编号刷新或定时执行
 
 - `group`：`[{"number":1433,"version":"<sha256>","name":"组名","reason":"..."}]`（`""` 解除分组）。
 - `decide`：`[{"number":1433,"version":"<sha256>","state":"shown|author|test|deferred|release|done","until":"YYYY-MM-DD","reason":"..."}]`（`deferred` 必传 `until`）。
+- 旧证据中的 `members` 记录关联项编号与版本。同步时也刷新已关闭的关联项，缺失、变化或刷新失败时须重新核实，合并前再在线比对。
 - `evidence`：`[{"number":1432,"version":"<sha256>","head":"<sha>","base":"<sha>","reason":"...","scenarios":[{"input":"...","expected":"...","actual":"...","status":"pass"}]}]`。
 
 ## 验收与合并
