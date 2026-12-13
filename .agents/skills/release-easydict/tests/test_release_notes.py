@@ -12,6 +12,33 @@ from helpers import appcast_document, appcast_item_xml, commit_remote_branch, cr
 from release_pkg import notes  # noqa: E402
 
 class ReleaseNotesAndSyncTests(unittest.TestCase):
+    def test_strict_bilingual_headings(self) -> None:
+        def validate(en: str, zh: str, shared: str = "Screenshot") -> None:
+            notes.parse_notes_sections(
+                f"{notes.EN_START_MARKER}\n{en}\n{notes.EN_END_MARKER}\n"
+                f"{notes.ZH_START_MARKER}\n{zh}\n{notes.ZH_END_MARKER}\n"
+                f"{notes.SHARED_START_MARKER}\n{shared}\n{notes.SHARED_END_MARKER}",
+                require_bilingual=True,
+            )
+
+        for icon, kind, label in (
+            ("✨", "feat", "新功能"), ("🐞", "fix", "修复"), ("🔒", "security", "安全"),
+            ("🚀", "perf", "性能"), ("🔧", "chore", "维护"),
+        ):
+            validate(f"# {icon} {kind}: change\n## Details", f"# {icon} {label}：更新")
+
+        en, zh = "# ✨ feat: add translation", "# ✨ 新功能：新增翻译"
+        validate(en, zh, "```sh\n# example\n```")
+        for args in (
+            ("No heading", zh), (en, "无标题"), ("# ✨ Antigravity translation", zh),
+            ("# 🐞 feat: change", zh), ("# ✨ feat：change", zh), ("# ✨ feat: ", zh),
+            ("# ✨ feat: ###", zh), (en, "# ✨ 新功能："),
+            (en, "# ✨ 新功能: 更新"), (en, "# 🐞 修复：更新"), (en, "# ✨ 新功能： 更新"),
+            (en + "\n# Another", zh), (en, zh + "\n# 重复"), (en, zh, "# Shared"),
+        ):
+            with self.subTest(args=args), self.assertRaisesRegex(notes.ReleaseNotesError, "heading"):
+                validate(*args)
+
     def test_stdlib_markdown_renderer_and_validation(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "2.28.0.md"

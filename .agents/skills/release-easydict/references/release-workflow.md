@@ -17,8 +17,24 @@
 
 1. 查看 `origin/main..origin/dev` 范围内的已合并 PR（排除自动化机器人如 `dependabot[bot]`、`github-actions[bot]`）及直接进 `dev` 的功能提交，逐一核对标题、Issue 关联、影响面与提交证据。
 2. `changelog/<version>.md` 使用单文件中英文双语分区（`<!-- release-notes:en:start/end -->` 先英文、后 `---`、`<!-- release-notes:zh:start/end -->` 中文，可选末尾 `<!-- release-notes:shared:start/end -->` 共用截图），两侧保留对应 PR/commit 链接（`* Title by @author in [#123](https://github.com/tisfeng/Easydict/pull/123)`），结尾可选附 `**Full Changelog**: ...`。
-3. 中英文正文各用一个简短的一级标题，聚焦同一项对用户最重要的变化。优先采用用户指定的重点，其余变化只写入正文，避免在标题中并列多个功能或追加“等改进”。例如 `# ✨ Antigravity translation` 和 `# ✨ 新增 Antigravity 翻译`。GitHub Release 名称仍使用版本号。
+3. 按[标题格式](#标题格式)选择一项核心变化，核对中英文首标题。GitHub Release 名称只用版本号。
 4. 严禁虚构、省略重要 PR、臆造贡献者、混用或手动编写不规范链接；`publish` / `draft` 预检强制双语结构完整性与 `changelog/<version>.md` SHA-256 锁定校验，并为 Sparkle appcast 生成 `en`、`zh-Hans`、`zh-Hant` 三个 `<description xml:lang="...">` 节点。
+
+## 标题格式
+
+优先采用用户指定的重点，否则选对用户影响最大的一项变化。中英文标题须概括同一件事，其余变化留在正文。只有能明确说明对用户影响的安全修复才作为标题候选。
+
+按[双语模板](../../../../changelog/README.md#文件约定)编写。英文和中文区块的首个非空行各写唯一的一级标题，使用下表同一行的前缀和简短摘要。英文冒号后留一个空格，中文全角冒号后直接写摘要。共享区块不写一级标题。
+
+| 英文 | 中文 |
+| --- | --- |
+| `# ✨ feat: add Antigravity CLI translation` | `# ✨ 新功能：新增 Antigravity CLI 翻译` |
+| `# 🐞 fix: <summary>` | `# 🐞 修复：<摘要>` |
+| `# 🔒 security: <summary>` | `# 🔒 安全：<摘要>` |
+| `# 🚀 perf: <summary>` | `# 🚀 性能：<摘要>` |
+| `# 🔧 chore: <summary>` | `# 🔧 维护：<摘要>` |
+
+提交前在仓库根目录运行 `python3 .agents/skills/release-easydict/scripts/release_notes.py validate --file changelog/<version>.md --version <version> --require-bilingual`。预检校验格式，编写者核对选题和语义。
 
 ## 生命周期命令
 
