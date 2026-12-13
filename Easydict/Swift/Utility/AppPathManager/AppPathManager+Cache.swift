@@ -22,8 +22,8 @@ extension AppPathManager {
         cacheDirectory.appendingPathComponent("mdict-metadata", isDirectory: true)
     }
 
-    var githubCopilotModelCatalogURL: URL {
-        cacheDirectory.appendingPathComponent("github-copilot", isDirectory: true)
+    func cliModelCatalogURL(for providerID: String) -> URL {
+        cacheDirectory.appendingPathComponent(providerID, isDirectory: true)
             .appendingPathComponent("models.json")
     }
 

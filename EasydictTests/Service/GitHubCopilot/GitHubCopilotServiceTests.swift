@@ -2,49 +2,99 @@
 //  GitHubCopilotServiceTests.swift
 //  EasydictTests
 //
-//  Created by tisfeng on 2026/09/27.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
-import Foundation
-import Testing
-
 @testable import Easydict
-
-// MARK: - GitHubCopilotServiceTests
+import Testing
 
 @Suite("GitHubCopilotService", .serialized)
 struct GitHubCopilotServiceTests {
-    @Test("service exposes its CLI-backed translation contract")
-    func serviceContract() {
-        let service = GitHubCopilotService()
+    @Test("isolation flags and COPILOT_MODEL default follow environment and CLI options")
+    func isolationAndConfiguredDefaultModel() {
+        let capabilities = GitHubCopilotACPClient.capabilities(help: "--acp\n--no-remote\n--sync-session\n")
+        #expect(capabilities.supportsACP)
+        #expect(capabilities.isolationArguments.contains("--no-remote"))
+        #expect(capabilities.isolationArguments.contains("--sync-session=off"))
 
-        #expect(service.serviceType() == .gitHubCopilot)
-        #expect(service.apiKeyRequirement() == .agentCLI)
-        #expect(service.hasPrivateAPIKey() == false)
-        #expect(service.isStream())
-        #expect(service.observeKeys.isEmpty)
-        #expect(!service.name().isEmpty)
+        let legacy = GitHubCopilotACPClient.capabilities(help: "")
+        #expect(!legacy.supportsACP)
+        #expect(legacy.isolationArguments.contains("--no-remote-export"))
+
+        #expect(GitHubCopilotACPClient
+            .configuredDefaultModel(environment: ["COPILOT_MODEL": "claude-opus-4.6"]) == "claude-opus-4.6")
     }
 
-    @Test("service is registered in the query service factory")
-    func factoryRegistration() {
-        let service = QueryServiceFactory.shared.service(
-            withTypeId: ServiceType.gitHubCopilot.rawValue
+    @Test("only model and reasoning selection errors suggest refreshing models")
+    func errorClassification() {
+        #expect(
+            GitHubCopilotACPClient.classifyError(message: "Invalid modelId: gpt-unknown")
+                == .modelUnavailable(message: "Invalid modelId: gpt-unknown")
         )
+        #expect(
+            GitHubCopilotACPClient.classifyError(message: "Invalid value for '--reasoning-effort': invalid")
+                == .modelUnavailable(message: "Invalid value for '--reasoning-effort': invalid")
+        )
+        #expect(
+            GitHubCopilotACPClient.classifyError(message: "No authentication information found. Please run /login")
+                == .notLoggedIn
+        )
+        #expect(
+            GitHubCopilotACPClient.classifyError(message: "Rate limit exceeded")
+                == .quotaExceeded(message: "Rate limit exceeded")
+        )
+    }
 
-        #expect(service is GitHubCopilotService)
+    @Test("ACP notification parser filters non-message chunks, tool calls, and empty completions")
+    func acpNotificationParser() {
+        let textDelta = GitHubCopilotACPParser.parseNotification(
+            method: "session/update",
+            params: [
+                "sessionId": "session-1",
+                "update": [
+                    "sessionUpdate": "agent_message_chunk",
+                    "messageId": "msg-1",
+                    "content": ["type": "text", "text": "你好"],
+                ],
+            ]
+        )
+        #expect(textDelta == .textDelta(sessionID: "session-1", delta: "你好"))
+
+        let missingMessageID = GitHubCopilotACPParser.parseNotification(
+            method: "session/update",
+            params: [
+                "sessionId": "session-1",
+                "update": [
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": ["type": "text", "text": "diagnostic warning"],
+                ],
+            ]
+        )
+        #expect(missingMessageID == .ignored)
+
+        let toolCall = GitHubCopilotACPParser.parseNotification(
+            method: "session/update",
+            params: [
+                "sessionId": "session-1",
+                "update": ["sessionUpdate": "tool_call"],
+            ]
+        )
+        #expect(toolCall == .unexpectedToolUse(sessionID: "session-1"))
+        #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "end_turn", didYieldText: true) == nil)
+        #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "end_turn", didYieldText: false) != nil)
+    }
+
+    @Test("local Copilot CLI returns available models through the catalog", .tags(.requiresLocalEnvironment))
+    func localCatalog() async throws {
+        let snapshot = try await GitHubCopilotCatalogClient.fetchModelCatalog()
+        #expect(!snapshot.models.isEmpty)
     }
 
     @Test("local Copilot CLI translates through the real service path", .tags(.requiresLocalEnvironment))
-    func validatesLocalCopilotTranslation() async {
+    func localTranslation() async {
         let service = GitHubCopilotService()
         let result = await service.validate()
-
-        #expect(
-            result.error == nil,
-            "GitHub Copilot validation failed: \(result.error?.localizedDescription ?? "unknown error")"
-        )
-        #expect(result.translatedText?.isEmpty == false)
+        #expect(result.error == nil)
+        #expect(!(result.translatedText ?? "").isEmpty)
     }
 }

@@ -6,10 +6,9 @@
 //
 
 import AppKit
+@testable import Easydict
 import os
 import Testing
-
-@testable import Easydict
 
 @Suite(.serialized, .tags(.requiresLocalEnvironment))
 struct DeepSeekFormulaImageTests {

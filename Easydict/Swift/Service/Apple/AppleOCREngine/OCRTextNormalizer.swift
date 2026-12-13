@@ -32,13 +32,6 @@ class OCRTextNormalizer {
         self.metrics = metrics
     }
 
-    /// Convenience initializer for testing with just a language
-    /// - Parameter language: The target language for text normalization
-    convenience init(language: Language) {
-        let metrics = OCRSection(language: language)
-        self.init(metrics: metrics)
-    }
-
     // MARK: Public
 
     /// Normalize and replace various text symbols for better readability and consistency

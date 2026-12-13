@@ -29,6 +29,7 @@ NSString *const EZServiceTypeGemini = @"Gemini";
 NSString *const EZServiceTypeOllama = @"Ollama";
 NSString *const EZServiceTypePolishing = @"Polishing";
 NSString *const EZServiceTypeSummary = @"Summary";
+NSString *const EZServiceTypeExplain = @"Explain";
 NSString *const EZServiceTypeDeepSeek = @"DeepSeek";
 NSString *const EZServiceTypeQianfan = @"Qianfan";
 NSString *const EZServiceTypeAppleDictionary = @"AppleDictionary";
@@ -41,6 +42,7 @@ NSString *const EZServiceTypeClaude = @"Claude";
 NSString *const EZServiceTypeCodexCLI = @"CodexCLI";
 NSString *const EZServiceTypeMDict = @"MDict";
 NSString *const EZServiceTypeGitHubCopilot = @"GitHubCopilot";
+NSString *const EZServiceTypeAntigravityCLI = @"AntigravityCLI";
 
 NSString *const EZQueryTextTypeKey = @"QueryTextType";
 NSString *const EZIntelligentQueryTextTypeKey = @"IntelligentQueryTextType";

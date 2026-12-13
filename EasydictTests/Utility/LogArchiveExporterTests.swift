@@ -1,0 +1,203 @@
+//
+//  LogArchiveExporterTests.swift
+//  EasydictTests
+//
+//  Created by tisfeng on 2026/12/09.
+//  Copyright © 2026 izual. All rights reserved.
+//
+
+@testable import Easydict
+import Foundation
+import Testing
+
+// MARK: - LogArchiveExporterTests
+
+@Suite("Log Archive Exporter", .tags(.utilities, .unit))
+struct LogArchiveExporterTests {
+    // MARK: Internal
+
+    @Test("Builds dot-separated archive base name", .tags(.utilities, .unit))
+    func testBuildsDotSeparatedArchiveBaseName() throws {
+        let exporter = LogArchiveExporter()
+        let date = try makeUTCDate("2026-11-23T10:36:27.839Z")
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+
+        #expect(
+            exporter.archiveBaseName(appName: "Easydict", date: date, timeZone: utc)
+                == "Easydict.log.2026-11-23.10-36-27-839"
+        )
+        #expect(
+            exporter.archiveBaseName(appName: "Easydict Debug", date: date, timeZone: utc)
+                == "Easydict.Debug.log.2026-11-23.10-36-27-839"
+        )
+        #expect(
+            exporter.archiveBaseName(appName: "   ", date: date, timeZone: utc)
+                == "Easydict.log.2026-11-23.10-36-27-839"
+        )
+    }
+
+    @Test("Wraps single child directory under matching root folder", .tags(.utilities, .unit))
+    func testWrapsSingleChildDirectoryUnderMatchingRootFolder() throws {
+        let sandbox = try makeSandbox()
+        defer { cleanupSandbox(sandbox) }
+
+        let defaultLog = sandbox.source.appendingPathComponent("app/Default/com.izual.Easydict.log", isDirectory: false)
+        let crashLog = sandbox.source.appendingPathComponent("app/Crash/Crash.log", isDirectory: false)
+        let imageFile = sandbox.source.appendingPathComponent("app/Image/snip_image.png", isDirectory: false)
+        try writeFile(defaultLog, contents: Data("default-log".utf8))
+        try writeFile(crashLog, contents: Data("crash-log".utf8))
+        try writeFile(imageFile, contents: Data([0x89, 0x50, 0x4E, 0x47]))
+
+        let exporter = LogArchiveExporter()
+        let date = try makeUTCDate("2026-11-23T10:36:27.839Z")
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+
+        let zipURL = try #require(
+            exporter.exportDirectory(
+                sandbox.source,
+                to: sandbox.destination,
+                appName: "Easydict",
+                date: date,
+                timeZone: utc
+            )
+        )
+        let expectedBaseName = "Easydict.log.2026-11-23.10-36-27-839"
+        #expect(zipURL.lastPathComponent == "\(expectedBaseName).zip")
+
+        let entries = try listZipEntries(at: zipURL)
+        #expect(!entries.isEmpty)
+        #expect(entries.allSatisfy { $0.hasPrefix("\(expectedBaseName)/app/") })
+        #expect(!entries.contains { $0.hasPrefix("app/") })
+
+        try unzip(zipURL, to: sandbox.extracted)
+        let topLevelItems = try FileManager.default.contentsOfDirectory(atPath: sandbox.extracted.path)
+        #expect(topLevelItems == [expectedBaseName])
+
+        let extractedRoot = sandbox.extracted.appendingPathComponent(expectedBaseName, isDirectory: true)
+        #expect(
+            try Data(contentsOf: extractedRoot.appendingPathComponent("app/Default/com.izual.Easydict.log"))
+                == Data("default-log".utf8)
+        )
+        #expect(
+            try Data(contentsOf: extractedRoot.appendingPathComponent("app/Crash/Crash.log"))
+                == Data("crash-log".utf8)
+        )
+        #expect(
+            try Data(contentsOf: extractedRoot.appendingPathComponent("app/Image/snip_image.png"))
+                == Data([0x89, 0x50, 0x4E, 0x47])
+        )
+    }
+
+    @Test("Preserves empty source and empty subdirectories under root folder", .tags(.utilities, .unit))
+    func testPreservesEmptySourceAndSubdirectories() throws {
+        let sandbox = try makeSandbox()
+        defer { cleanupSandbox(sandbox) }
+
+        let exporter = LogArchiveExporter()
+        let date = try makeUTCDate("2026-11-23T10:36:27.839Z")
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+
+        let emptyZipURL = try #require(
+            exporter.exportDirectory(
+                sandbox.source,
+                to: sandbox.destination,
+                appName: "Easydict",
+                date: date,
+                timeZone: utc
+            )
+        )
+        let expectedBaseName = "Easydict.log.2026-11-23.10-36-27-839"
+        let emptyExtractDir = sandbox.extracted.appendingPathComponent("empty", isDirectory: true)
+        try FileManager.default.createDirectory(at: emptyExtractDir, withIntermediateDirectories: true)
+        try unzip(emptyZipURL, to: emptyExtractDir)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: emptyExtractDir.path) == [expectedBaseName])
+
+        let emptySubdir = sandbox.source.appendingPathComponent("app/EmptyDir", isDirectory: true)
+        try FileManager.default.createDirectory(at: emptySubdir, withIntermediateDirectories: true)
+        let nestedZipURL = try #require(
+            exporter.exportDirectory(
+                sandbox.source,
+                to: sandbox.destination,
+                appName: "Easydict",
+                date: date.addingTimeInterval(1),
+                timeZone: utc
+            )
+        )
+        let nestedBaseName = "Easydict.log.2026-11-23.10-36-28-839"
+        let nestedExtractDir = sandbox.extracted.appendingPathComponent("nested", isDirectory: true)
+        try FileManager.default.createDirectory(at: nestedExtractDir, withIntermediateDirectories: true)
+        try unzip(nestedZipURL, to: nestedExtractDir)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: nestedExtractDir.path) == [nestedBaseName])
+
+        var isDir: ObjCBool = false
+        let extractedEmptySubdir = nestedExtractDir
+            .appendingPathComponent("\(nestedBaseName)/app/EmptyDir", isDirectory: true)
+        #expect(FileManager.default.fileExists(atPath: extractedEmptySubdir.path, isDirectory: &isDir))
+        #expect(isDir.boolValue)
+    }
+
+    // MARK: Private
+
+    private struct Sandbox {
+        let root: URL
+        let source: URL
+        let destination: URL
+        let extracted: URL
+    }
+
+    private func makeSandbox() throws -> Sandbox {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("EasydictLogArchiveTests-\(UUID().uuidString)", isDirectory: true)
+        let source = root.appendingPathComponent("logs", isDirectory: true)
+        let destination = root.appendingPathComponent("downloads", isDirectory: true)
+        let extracted = root.appendingPathComponent("extracted", isDirectory: true)
+
+        for directory in [source, destination, extracted] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        return Sandbox(root: root, source: source, destination: destination, extracted: extracted)
+    }
+
+    private func cleanupSandbox(_ sandbox: Sandbox) {
+        try? FileManager.default.removeItem(at: sandbox.root)
+    }
+
+    private func writeFile(_ fileURL: URL, contents: Data) throws {
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try contents.write(to: fileURL)
+    }
+
+    private func makeUTCDate(_ iso8601String: String) throws -> Date {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return try #require(formatter.date(from: iso8601String))
+    }
+
+    private func listZipEntries(at zipURL: URL) throws -> [String] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-Z1", zipURL.path]
+        let stdout = Pipe()
+        process.standardOutput = stdout
+        try process.run()
+        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+        let output = try #require(String(data: data, encoding: .utf8))
+        return output
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .map(String.init)
+    }
+
+    private func unzip(_ zipURL: URL, to destination: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-q", zipURL.path, "-d", destination.path]
+        try process.run()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+    }
+}
