@@ -53,23 +53,11 @@ installed and authenticated.
 
 **If you like this app, please consider giving it a [Star](https://github.com/tisfeng/Easydict) ⭐️, thanks! (^-^)**
 
-## Contributing
+## Bugs and feature requests
 
-Contributions through issues and pull requests are welcome. Read the Chinese
-[contribution guide](./CONTRIBUTING.md) for the development workflow and pull
-request requirements.
+Search [existing issues](https://github.com/tisfeng/Easydict/issues) first. Include steps to reproduce the problem, logs, or a concrete use case. Our agents investigate clear reports and implement accepted changes that fit the project.
 
-### AI Coding
-
-We welcome contributions assisted by programming agents such as `Codex` and
-`Claude`. Prefer the latest available GPT or Claude model suitable for complex
-coding tasks, and carefully review and test the final changes. See the Chinese
-[contribution guide](./CONTRIBUTING.md) for the Agent workflow and
-review requirements.
-
-## Issue/PR Triage Notes
-
-The maintainer has been quite busy recently and usually only has time to triage issues on weekends. PRs (especially bugfix PRs) are prioritized. Also, due to an overloaded inbox and notifications, some messages may not be seen or replied to promptly. Thanks for your understanding.
+We accept only high-quality pull requests. If you are unfamiliar with the codebase, lack relevant development experience, or cannot independently review and test changes made by your AI agent, please open a detailed issue instead. See the [contribution guide](./CONTRIBUTING.md).
 
 ## Installation
 

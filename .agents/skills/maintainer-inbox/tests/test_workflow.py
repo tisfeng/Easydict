@@ -1,0 +1,163 @@
+import json
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+from test_inbox import inbox, make_item
+import workflow as flow
+
+
+class Hourly(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        inbox.init_db(self.db)
+        self.addCleanup(self.db.close)
+        self.item = make_item(1)
+        self.seed()
+
+    def seed(self):
+        inbox._upsert_item(self.db, self.item)
+        self.version = inbox.fingerprint(self.item, True)
+
+    def invoke(self, op, **kwargs):
+        return flow.run(self.db, dict(op=op, number=1, version=self.version, **kwargs))
+
+    def test_notice(self):
+        self.item["labels"] = [{"name": "pending closure"}]
+        self.seed()
+        rec = inbox.preview(self.db, [dict(op="comment", value="一天后关闭", version=self.version, number=1)])[0]
+        tok = rec["action"]["token"]
+        with patch.object(inbox, "fetch", return_value=iter([self.item])), patch.object(inbox, "api", return_value={"html_url": "url"}):
+            inbox.apply_one(self.db, tok)
+        self.item["comments"].append(dict(url="url", author=dict(login="tisfeng"), body=f"一天后关闭\n\n<!-- maintainer-inbox:{tok} -->"))
+        self.seed()
+        notice = self.invoke("notice", token=tok)
+        with self.assertRaises(ValueError):
+            self.invoke("expire")
+        with patch.object(flow.time, "time", return_value=notice["deadline"]):
+            self.assertEqual(self.invoke("expire")[0]["action"]["comment_token"], tok)
+            for field, change in [("body", "updated"), ("labels", []), ("comments", self.item["comments"] + [{"body":"new"}])]:
+                self.assertEqual(flow.notice_status(dict(self.item, **{field:change}), notice), "reassess")
+
+    def test_closed_wakeup(self):
+        self.item["state"] = "CLOSED"
+        self.seed()
+        args = inbox.argparse.Namespace(queue=True)
+        self.assertEqual(inbox._list_rows(self.db, args)[0]["number"], 1)
+        inbox.record(self.db, "decide", [dict(number=1, version=self.version, state="done", reason="checked")])
+        self.assertFalse(inbox._list_rows(self.db, args))
+
+    def test_hourly(self):
+        self.invoke("reserve")
+        self.invoke("bind", thread="abc")
+        self.assertEqual(inbox.summary(self.db, 1)["chat"], "abc")
+        with self.assertRaises(ValueError):
+            self.invoke("bind", thread="def")
+        with self.assertRaises(ValueError):
+            self.invoke("reserve")
+        self.invoke("finish", result="done")
+        with self.assertRaises(ValueError):
+            self.invoke("reserve")
+        self.assertEqual(self.invoke("status")["tasks"]["1"]["thread"], "abc")
+
+    def test_mail(self):
+        rows = [dict(id=k, from_="github-actions[bot] <notifications@github.com>",
+                     subject="[tisfeng/Easydict] test (Issue #1)") for k in ("x", "y")]
+        inbox.mail_events(self.db, rows)
+        with self.assertRaises(ValueError):
+            self.invoke("mail", ids=["x"], status="read")
+        self.invoke("mail", ids=["x"], status="processed", reason="verified translation")
+        inbox.mail_events(self.db, rows)
+        self.assertEqual(self.invoke("status")["mail"]["processed"][1], ["x"])
+        self.invoke("mail", ids=["x"], status="read")
+        self.assertEqual(self.invoke("status")["mail"], {"new": {1:["y"]}})
+
+    def test_transition_and_cutoff(self):
+        self.item["labels"] = [{"name": k} for k in ("bug","need more info","P1","custom")]
+        self.seed()
+        self.assertFalse(inbox.summary(self.db, 1)["require_app_version"])
+        self.item["createdAt"] = "2026-12-08T10:08:02Z"
+        self.seed()
+        self.assertTrue(inbox.summary(self.db, 1)["require_app_version"])
+        self.assertEqual(flow.transition(self.item, dict(state="ready")), [("label","ready"),("unlabel","need more info")])
+        with self.assertRaises(ValueError):
+            self.invoke("labels", state="needs review")
+
+    @patch.object(inbox, "_resolve_label_name", side_effect=lambda name: name)
+    def test_status_explanation(self, _resolve):
+        status = "fixed in next release"
+        self.item["comments"] = [dict(author=dict(login="alice"), url="other", body="thanks"),
+                                 dict(author=dict(login="tisfeng"), url="reply", body="已在 #3 完成，下个版本发布。")]
+        self.seed()
+        for url in (None, "other", "missing"):
+            with self.assertRaisesRegex(ValueError, "explanation"):
+                self.invoke("labels", state=status, explanation=url)
+        with self.assertRaisesRegex(ValueError, "explanation"):
+            inbox.preview(self.db, [dict(number=1, version=self.version, op="label", value=status)])
+        self.assertEqual(self.invoke("labels", state=status, explanation="reply")[0]["action"]["value"], status)
+        self.assertEqual(self.invoke("labels", priority="P2")[0]["action"]["value"], "P2")
+        self.item["labels"] = [dict(name=status)]
+        self.seed()
+        self.assertEqual(self.invoke("labels", state=status), [])
+        with self.assertRaisesRegex(ValueError, "explanation"):
+            self.invoke("labels", state=None)
+        self.item["labels"] = [dict(name="pending closure")]
+        self.seed()
+        with self.assertRaisesRegex(ValueError, "explanation"):
+            self.invoke("labels", state=None)
+
+    def test_guidance_scope(self):
+        history = "docs/histories/2026-11/2026-11-23-xcode-build-guidance.md"
+        def check(paths, **evidence):
+            item = dict(number=1, files=[dict(path=p) for p in paths])
+            with patch.object(inbox, "api", return_value=[dict(filename=p, status=s) for p,s in paths.items()]):
+                return flow.safe_files(item, evidence)
+        paths = {"CONTRIBUTING.md":"modified", "docs/user-docs/zh/GUIDE.md":"modified", history:"added"}
+        ev = dict(risk="docs", docs_scope="guidance")
+        self.assertTrue(check(paths, **ev))
+        self.assertFalse(check(paths, risk="docs"))
+        self.assertFalse(check(paths, risk="cleanup", docs_scope="guidance"))
+        self.assertFalse(check({history:"added"}, **ev))
+        for path, change in ((history,"modified"), ("CONTRIBUTING.md","renamed"),
+                             ("docs/agents/rules.md","added"), ("Easydict/App.swift","modified")):
+            self.assertFalse(check({**paths, path:change}, **ev))
+
+    def test_ci_only_change(self):
+        self.item = dict(make_item(1, kind="pullRequest"), commits={"nodes":[]})
+        self.seed()
+        row = dict(number=1, updatedAt=self.item["updatedAt"], headRefOid="abc123",
+                   comments={"totalCount":0}, reviews={"totalCount":0}, reviewThreads={"totalCount":0},
+                   commits={"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]})
+        page = {"nodes":[row], "pageInfo":{"hasNextPage":False}}
+        with patch.object(inbox, "query", return_value={"pullRequests":page}):
+            self.assertEqual(inbox._collect_changed_open_numbers(self.db, "pullRequest", False)[1], [1])
+
+    def test_scan_and_gate(self):
+        self.item = dict(make_item(1, kind="pullRequest"), files=[{"path":"README.md"}], isDraft=False)
+        self.seed()
+        with patch.object(inbox, "api", side_effect=[[],[],[{"pull_request_url":"url/1"}]]), patch.object(inbox, "_collect_changed_open_numbers", return_value=([],[])), patch.object(inbox, "sync_numbers", return_value={}) as sync:
+            self.invoke("scan")
+            sync.assert_called_once_with(self.db,[1])
+        with self.assertRaises(ValueError):
+            self.invoke("gate")
+        inbox.record(self.db, "evidence", [dict(number=1, version=self.version, head="abc123", base="def456",
+            scenarios=[dict(status="pass",input="docs",expected="ok",actual="ok")], independent_review="review", risk="docs", reason="checked")])
+        good = self.db.execute("SELECT evidence_json FROM items WHERE number=1").fetchone()[0]
+        incomplete = dict(json.loads(good), scenarios=[dict(status="pass")])
+        self.db.execute("UPDATE items SET evidence_json=?", (json.dumps(incomplete),))
+        with self.assertRaises(ValueError):
+            self.invoke("gate")
+        self.db.execute("UPDATE items SET evidence_json=?", (good,))
+        checks = [dict(name=n,state="SUCCESS") for n in ("Build (macOS)","GitGuardian Security Checks")]
+        info = dict(login="tisfeng", mergeable_state="clean", head=dict(sha="abc123"), base=dict(sha="def456"), commits=1,
+                    commit=dict(sha="def456"))
+        with patch.object(inbox, "api", return_value=info), patch.object(flow.subprocess, "check_output",return_value=json.dumps(checks)), patch.object(inbox,"fetch",side_effect=lambda *args: iter([self.item])):
+            self.assertEqual(self.invoke("gate")["head"], "abc123")
+            info["commit"]["sha"] = "new-dev"
+            with self.assertRaisesRegex(ValueError, "activity changed"):
+                self.invoke("gate")
+            self.item["isDraft"] = True
+            self.seed()
+            with self.assertRaises(ValueError):
+                self.invoke("gate")
+        self.assertFalse(flow.safe_path(".github/workflows/ci.yml"))

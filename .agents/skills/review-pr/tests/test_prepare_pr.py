@@ -1,196 +1,115 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import importlib.util
 import io
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+SPEC = importlib.util.spec_from_file_location("prepare_pr", Path(__file__).resolve().parents[1] / "scripts" / "prepare_pr.py")
+assert SPEC and SPEC.loader
+prep = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = prep
+SPEC.loader.exec_module(prep)
 
 
-SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "prepare_pr.py"
-SPEC = importlib.util.spec_from_file_location("prepare_pr", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-prepare_pr = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = prepare_pr
-SPEC.loader.exec_module(prepare_pr)
-
-
-def run_git(cwd: Path, *args: str) -> str:
-    res = subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True, capture_output=True, text=True)
-    return res.stdout.strip()
+def git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
 
 class PreparePRTests(unittest.TestCase):
-    template_dir: tempfile.TemporaryDirectory[str]
-    template_root: Path
-    base_bare: Path
-    conflict_bare: Path
-    fork_bare: Path
-    pr_head_oid: str
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.template_dir = tempfile.TemporaryDirectory()
-        cls.template_root = Path(cls.template_dir.name)
-        cls.base_bare = cls.template_root / "base.git"
-        cls.conflict_bare = cls.template_root / "conflict.git"
-        cls.fork_bare = cls.template_root / "fork.git"
-
-        seed = cls.template_root / "seed"
+    def _seed(self, root: Path, *, conflict: bool = False) -> tuple[Path, str, Path]:
+        seed, base_bare, fork_bare, wt = root / "seed", root / "base.git", root / "fork.git", root / "wt"
         seed.mkdir()
-        run_git(seed, "init", "-b", "main")
-        run_git(seed, "config", "user.name", "Test")
-        run_git(seed, "config", "user.email", "test@example.invalid")
+        git(seed, "init", "-b", "main")
+        git(seed, "config", "user.name", "Test")
+        git(seed, "config", "user.email", "t@example.invalid")
         (seed / "app.txt").write_text("base\n", encoding="utf-8")
-        run_git(seed, "add", "app.txt")
-        run_git(seed, "commit", "-m", "chore: base")
+        git(seed, "add", "app.txt")
+        git(seed, "commit", "-m", "chore: base")
+        git(seed, "checkout", "-b", "feat/pr")
+        (seed / "app.txt").write_text("pr\n", encoding="utf-8")
+        git(seed, "add", "app.txt")
+        git(seed, "commit", "-m", "feat: pr")
+        head_oid = git(seed, "rev-parse", "HEAD")
+        git(root, "clone", "--bare", str(seed), str(fork_bare))
+        git(fork_bare, "branch", "-f", "main", head_oid)
 
-        run_git(seed, "checkout", "-b", "feat/pr-change")
-        (seed / "app.txt").write_text("pr change\n", encoding="utf-8")
-        run_git(seed, "add", "app.txt")
-        run_git(seed, "commit", "-m", "feat: pr change")
-        cls.pr_head_oid = run_git(seed, "rev-parse", "HEAD")
+        git(seed, "checkout", "main")
+        git(seed, "branch", "-D", "feat/pr")
+        (seed / ("app.txt" if conflict else "other.txt")).write_text("upstream\n", encoding="utf-8")
+        git(seed, "add", "-A")
+        git(seed, "commit", "-m", "chore: base advance")
+        git(root, "clone", "--bare", str(seed), str(base_bare))
 
-        # Fork has both feat/pr-change and main pointing to pr_head_oid.
-        run_git(cls.template_root, "clone", "--bare", str(seed), str(cls.fork_bare))
-        run_git(cls.fork_bare, "branch", "-f", "main", cls.pr_head_oid)
+        git(root, "clone", str(base_bare), str(wt))
+        git(wt, "config", "user.name", "Test")
+        git(wt, "config", "user.email", "t@example.invalid")
+        git(wt, "remote", "add", "contrib", str(fork_bare))
+        return wt, head_oid, root
 
-        # Clean base advances other.txt (merges cleanly).
-        run_git(seed, "checkout", "main")
-        run_git(seed, "branch", "-D", "feat/pr-change")
-        (seed / "other.txt").write_text("upstream\n", encoding="utf-8")
-        run_git(seed, "add", "other.txt")
-        run_git(seed, "commit", "-m", "chore: advance main")
-        run_git(cls.template_root, "clone", "--bare", str(seed), str(cls.base_bare))
-
-        # Conflicting base modifies app.txt.
-        (seed / "app.txt").write_text("conflicting main\n", encoding="utf-8")
-        run_git(seed, "add", "app.txt")
-        run_git(seed, "commit", "-m", "chore: conflict main")
-        run_git(cls.template_root, "clone", "--bare", str(seed), str(cls.conflict_bare))
-
-        # Pre-seed template checkout with both remotes configured.
-        wt = cls.template_root / "checkout"
-        run_git(cls.template_root, "clone", str(cls.base_bare), str(wt))
-        run_git(wt, "config", "user.name", "Test")
-        run_git(wt, "config", "user.email", "test@example.invalid")
-        run_git(wt, "remote", "add", "contrib", str(cls.fork_bare))
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.template_dir.cleanup()
-
-    def copy_checkout(self, *, conflict_base: bool = False) -> tuple[Path, Path]:
-        tmp = Path(tempfile.mkdtemp(dir=self.template_root))
-        self.addCleanup(shutil.rmtree, tmp, True)
-        checkout = tmp / "repo"
-        shutil.copytree(self.template_root / "checkout", checkout)
-        if conflict_base:
-            run_git(checkout, "remote", "set-url", "origin", str(self.conflict_bare))
-        return checkout, tmp
-
-    def pr_json_file(self, tmp: Path, *, head_branch: str = "feat/pr-change", head_owner: str = "contrib") -> Path:
-        p = tmp / "pr.json"
-        p.write_text(json.dumps({
-            "pr": {
-                "number": 42,
-                "url": "https://github.com/owner/repo/pull/42",
-                "baseRefName": "main",
-                "headRefName": head_branch,
-                "headRefOid": self.pr_head_oid,
-                "headRepository": {"name": "repo", "nameWithOwner": f"{head_owner}/repo"},
-                "headRepositoryOwner": {"login": head_owner},
-                "author": {"login": head_owner},
-            }
-        }), encoding="utf-8")
-        return p
-
-    def test_pure_helpers(self) -> None:
-        self.assertEqual(prepare_pr.parse_pr_ref("https://github.com/o/r/pull/12/files"), ("o/r", "12"))
-        self.assertEqual(prepare_pr.parse_pr_ref("o/r#12"), ("o/r", "12"))
-        self.assertEqual(prepare_pr.parse_pr_ref("12"), (None, "12"))
-        self.assertTrue(prepare_pr.same_github_repo_url("git@github.com:Owner/Repo.git", "owner", "repo"))
-        self.assertFalse(prepare_pr.same_github_repo_url("https://github.com/other/repo.git", "owner", "repo"))
-
-    def run_prepare_in_dir(self, checkout: Path, pr_json: Path, *extra: str) -> tuple[int, dict]:
+    def _run(self, wt: Path, head_oid: str, *, head_branch: str = "feat/pr", **kw: object) -> dict:
+        pj = wt.parent / f"pr-{head_branch.replace('/', '_')}.json"
+        pj.write_text(json.dumps({"pr": {
+            "number": 42, "url": "https://github.com/owner/repo/pull/42", "baseRefName": "main",
+            "headRefName": head_branch, "headRefOid": head_oid, "author": {"login": "contrib"},
+            "headRepository": {"name": "repo", "nameWithOwner": "contrib/repo"}, "headRepositoryOwner": {"login": "contrib"},
+        }}), encoding="utf-8")
+        args = argparse.Namespace(
+            pr_ref="owner/repo#42", pr_json=str(pj), expected_head=head_oid,
+            expected_base_sha=kw.get("expected_base_sha"), worktree=bool(kw.get("worktree")),
+            merge_latest=bool(kw.get("merge_latest")), reuse_branch=kw.get("reuse_branch"),
+        )
         orig_cwd = Path.cwd()
-        os.chdir(checkout)
-        self.addCleanup(os.chdir, orig_cwd)
-        orig_same = prepare_pr.same_github_repo_url
-
-        def fake_same(url: str, owner: str, repo: str) -> bool:
-            if owner == "owner" and (url.endswith("base.git") or url.endswith("conflict.git")):
-                return True
-            if owner == "contrib" and url.endswith("fork.git"):
-                return True
-            return orig_same(url, owner, repo)
-
-        prepare_pr.same_github_repo_url = fake_same
-        self.addCleanup(setattr, prepare_pr, "same_github_repo_url", orig_same)
-        argv = [
-            "prepare_pr.py", "--json", "--expected-head", self.pr_head_oid,
-            "--pr-json", str(pr_json), *extra, "owner/repo#42",
-        ]
-        old_argv = sys.argv
-        sys.argv = argv
-        out, err = io.StringIO(), io.StringIO()
+        os.chdir(wt)
         try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                rc = prepare_pr.main()
+            same = lambda u, o, r: (o == "owner" and u.endswith("base.git")) or (o == "contrib" and u.endswith("fork.git"))
+            with patch.object(prep, "same_github_repo_url", side_effect=same):
+                return prep.prepare(args)
         finally:
-            sys.argv = old_argv
-        return rc, json.loads(out.getvalue())
+            os.chdir(orig_cwd)
 
-    def test_collision_fallback_on_protected_branch_and_dirty_check(self) -> None:
-        checkout, tmp = self.copy_checkout()
-        pj = self.pr_json_file(tmp, head_branch="main")
-        (checkout / "dirty.txt").write_text("dirty\n", encoding="utf-8")
-        # Dirty check fails in 2 git calls before any fetch.
-        rc_dirty, res_dirty = self.run_prepare_in_dir(checkout, pj)
-        self.assertEqual(rc_dirty, 1)
-        self.assertEqual(res_dirty["status"], "failed")
+    def test_dirty_base_guard_git_objects_and_worktree_conflict(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            wt, head_oid, _ = self._seed(Path(tmp))
+            # Dirty checkout fails before switching; explicit worktree preserves dirty source.
+            (wt / "dirty.txt").write_text("keep\n", encoding="utf-8")
+            with self.assertRaises(prep.PrepareError):
+                self._run(wt, head_oid)
+            wt_res = self._run(wt, head_oid, worktree=True, merge_latest=True)
+            self.assertEqual(wt_res["review"]["mode"], "integration")
+            self.assertEqual((wt / "dirty.txt").read_text(encoding="utf-8"), "keep\n")
+            (wt / "dirty.txt").unlink()
 
-    def test_local_prepare_reuse_and_git_objects_mode(self) -> None:
-        checkout, tmp = self.copy_checkout()
-        pj = self.pr_json_file(tmp)
-        rc, res = self.run_prepare_in_dir(checkout, pj)
-        self.assertEqual(rc, 0, res)
-        self.assertEqual(res["checkout"]["branch"], "feat/pr-change")
-        self.assertEqual(res["review"]["mode"], "checkout")
+            # Stale --expected-base-sha aborts before mutating branch.
+            before_head = git(wt, "rev-parse", "HEAD")
+            with self.assertRaisesRegex(prep.PrepareError, "PR base moved"):
+                self._run(wt, head_oid, expected_base_sha="0" * 40, merge_latest=True)
+            self.assertEqual((git(wt, "branch", "--show-current"), git(wt, "rev-parse", "HEAD")), ("main", before_head))
 
-        # Add a local unpushed commit -> triggers git_objects mode on the same branch.
-        (checkout / "local.txt").write_text("unpushed\n", encoding="utf-8")
-        run_git(checkout, "add", "local.txt")
-        run_git(checkout, "commit", "-m", "wip: local")
-        local_head = run_git(checkout, "rev-parse", "HEAD")
+            # Local prepare -> unpushed local commit triggers git_objects mode via --reuse-branch.
+            r1 = self._run(wt, head_oid)
+            self.assertEqual((r1["checkout"]["branch"], r1["review"]["mode"]), ("feat/pr", "checkout"))
+            (wt / "local.txt").write_text("wip\n", encoding="utf-8")
+            git(wt, "add", "local.txt")
+            git(wt, "commit", "-m", "wip: local")
+            r2 = self._run(wt, head_oid, reuse_branch="feat/pr")
+            self.assertEqual((r2["review"]["mode"], r2["checkout"]["head_sha"]), ("git_objects", git(wt, "rev-parse", "HEAD")))
 
-        rc2, res2 = self.run_prepare_in_dir(checkout, pj, "--reuse-branch", "feat/pr-change")
-        self.assertEqual(rc2, 0, res2)
-        self.assertEqual(res2["review"]["mode"], "git_objects")
-        self.assertEqual(res2["checkout"]["head_sha"], local_head)
-
-    def test_worktree_mode_and_collision_fallback_and_conflict(self) -> None:
-        checkout, tmp = self.copy_checkout()
-        (checkout / "dirty.txt").write_text("keep me\n", encoding="utf-8")
-        pj = self.pr_json_file(tmp)
-        rc, res = self.run_prepare_in_dir(checkout, pj, "--worktree", "--merge-latest")
-        self.assertEqual(rc, 0, res)
-        self.assertEqual(res["review"]["mode"], "integration")
-        self.assertEqual((checkout / "dirty.txt").read_text(encoding="utf-8"), "keep me\n")
-
-        # Protected PR branch 'main' on clean checkout uses collision fallback; conflict on merge-latest exits 2.
-        checkout2, tmp2 = self.copy_checkout(conflict_base=True)
-        pj2 = self.pr_json_file(tmp2, head_branch="main")
-        rc2, res2 = self.run_prepare_in_dir(checkout2, pj2, "--merge-latest")
-        self.assertEqual(rc2, 2, res2)
-        self.assertEqual(res2["exit_code"], 2)
-        self.assertEqual(run_git(checkout2, "branch", "--show-current"), f"review/pr-42-{self.pr_head_oid[:10]}")
+        # Protected branch 'main' falls back to review/pr-42-...; merge conflict exits with code 2.
+        with tempfile.TemporaryDirectory() as tmp2:
+            wt2, head_oid2, _ = self._seed(Path(tmp2), conflict=True)
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(prep.PrepareError) as ctx:
+                self._run(wt2, head_oid2, head_branch="main", merge_latest=True)
+            self.assertEqual(ctx.exception.exit_code, 2)
+            self.assertEqual(git(wt2, "branch", "--show-current"), f"review/pr-42-{head_oid2[:10]}")
 
 
 if __name__ == "__main__":

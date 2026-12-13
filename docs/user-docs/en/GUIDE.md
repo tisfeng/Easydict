@@ -29,6 +29,8 @@ See [Contributing Guide](../../../CONTRIBUTING.md#开始开发) for source build
 
 Customize global shortcuts (including clipboard translation and translate/polish-and-replace) in Settings → Shortcuts.
 
+By default, the lookup icon can appear for any language. To hide it for one or more languages, check them under Settings → Advanced → Mouse Select Query → **Excluded languages**. Choose **No exclusions** to clear the list. The language and minimum length filters apply only to the icon. The selection shortcut ignores both filters.
+
 ## Permissions
 
 Grant permissions as needed under System Settings → Privacy & Security (rebuilding or re-signing may require re-granting):
@@ -106,6 +108,7 @@ end tell
 
 ## Troubleshooting
 
+- **No icon for English text, but `Option + D` works?** Easydict keeps any language you manually excluded before upgrading. Under Mouse Select Query → **Excluded languages**, uncheck **English** if it's selected. If only short words are affected, lower **Minimum character length**.
 - **Selection or screenshot not working**: check Accessibility / Screen Recording permission and restart Easydict; use screenshot OCR when an app blocks copying.
 - **Single service failing**: check that it is enabled, along with its API key, CLI login, or network.
 - **Unsupported language**: language coverage varies by provider; try another service.
