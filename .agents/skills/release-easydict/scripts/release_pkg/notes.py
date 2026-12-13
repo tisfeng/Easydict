@@ -5,6 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import hashlib
 import html
+from html.parser import HTMLParser
+from urllib.parse import urlsplit
 import json
 import os
 from pathlib import Path
@@ -15,7 +17,7 @@ import tempfile
 from typing import Any
 from .core import (
     DEFAULT_REPOSITORY, VERSION_RE, ReleaseError,
-    atomic_write_json, file_lock, read_json_object,
+    atomic_write_json, file_lock, read_json_object, require_idle_publication,
     resolve_lock_root, sha256_text, validate_remote_url_matches_repository,
 )
 IGNORED_BOT_LOGINS = {"app/dependabot", "app/github-actions", "dependabot[bot]", "github-actions[bot]"}
@@ -203,6 +205,39 @@ def _validate_headings(en: str, zh: str, shared: str) -> None:
     if "<h1>" in render_markdown(shared):
         raise ReleaseNotesError("shared section must not contain a level-one heading")
 
+class _ScreenshotParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.sources: set[str] = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "img":
+            return
+        values = dict(attrs)
+        src = (values.get("src") or "").strip()
+        try:
+            url = urlsplit(src)
+            valid = url.scheme == "https" and url.hostname and not url.username and not url.password
+        except ValueError:
+            valid = False
+        if not valid or len(values) != len(attrs) or not (values.get("alt") or "").strip():
+            raise ReleaseNotesError("screenshot requires a public HTTPS src and nonempty alt")
+        if src in self.sources or len(self.sources) >= 2:
+            raise ReleaseNotesError("use at most two distinct screenshots, each once")
+        self.sources.add(src)
+
+def _validate_screenshots(en: str, zh: str, shared: str) -> None:
+    parser = _ScreenshotParser()
+    for locale, section in (("en", en), ("zh", zh), ("shared", shared)):
+        rendered = render_markdown(section)
+        prose = re.sub(r"<code\b[^>]*>.*?</code>", "", rendered, flags=re.S)
+        if re.search(r"!\[|!<a |&lt;img\b", prose, re.I):
+            raise ReleaseNotesError("use shared HTML img for screenshots so Sparkle renders them")
+        parser.feed(rendered)
+        if locale != "shared" and parser.sources:
+            raise ReleaseNotesError("screenshots belong in the shared section")
+    parser.close()
+
 def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[str, Any]:
     """Parse canonical notes into legacy single-section or validated bilingual en/zh sections."""
     norm = normalize_body(text)
@@ -244,6 +279,7 @@ def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[
         raise ReleaseNotesError("bilingual release notes en and zh sections must not be empty")
     if require_bilingual:
         _validate_headings(en_body, zh_body, shared_body)
+        _validate_screenshots(en_body, zh_body, shared_body)
     return {"mode": "bilingual", "en": en_body, "zh": zh_body, "shared": shared_body}
 
 def _compose_locale_markdown(section_body: str, shared_body: str) -> str:
@@ -496,9 +532,14 @@ def _checked_out_worktrees(repo: Path) -> dict[str, Path]:
 
 def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path | None = None, execute: bool = False, source_root: Path | None = None) -> dict[str, Any]:
     from .git_appcast import update_appcast_description_bytes
+    if not VERSION_RE.fullmatch(version):
+        raise NotesSyncError("invalid version")
     root = (source_root or Path.cwd()).resolve()
     nfile = notes_file or (root / f"changelog/{version}.md")
     notes_text = read_notes(nfile, version)
+    sections = parse_notes_sections(notes_text)
+    if sections["mode"] == "bilingual":
+        _validate_screenshots(sections["en"], sections["zh"], sections["shared"])
     descriptions = render_appcast_descriptions(notes_text)
     if execute:
         for label, extra in (("fetch URL", []), ("push URL", ["--push"])):
@@ -510,9 +551,13 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
     lock_root = resolve_lock_root(root)
     mgr = file_lock(lock_root, "publish-global", {"version": version, "action": "sync-notes"}) if execute else nullcontext()
     with mgr, (file_lock(lock_root, version, {"version": version, "action": "sync-notes"}) if execute else nullcontext()):
+        if execute:
+            require_idle_publication(lock_root)
         _git_out(root, "fetch", "--no-tags", "--prune", "origin", "+refs/heads/main:refs/remotes/origin/main", "+refs/heads/dev:refs/remotes/origin/dev")
-        rel = _gh_json(["gh", "release", "view", version, "--repo", repo, "--json", "databaseId,tagName,isDraft,body,url"])
-        if rel.get("tagName") != version or rel.get("isDraft") is not False:
+        query = ["gh", "release", "view", version, "--repo", repo, "--json", "databaseId,tagName,isDraft,isPrerelease,body,url"]
+        rel = _gh_json(query)
+        if (rel.get("tagName") != version or rel.get("isDraft") is not False
+                or not rel.get("databaseId") or not isinstance(rel.get("isPrerelease"), bool)):
             raise NotesSyncError(f"GitHub Release {version} must be published (not Draft)")
         branch_plans: dict[str, dict[str, Any]] = {}
         for br in ("main", "dev"):
@@ -539,10 +584,41 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
                 leases.append(f"--force-with-lease=refs/heads/{br}:{info['remote_oid']}")
                 refspecs.append(f"{new_commit}:refs/heads/{br}")
                 new_heads[br] = new_commit
+        expected = {br: new_heads.get(br, info["remote_oid"]) for br, info in branch_plans.items()}
+        before = sha256_text(normalize_body(rel.get("body") or ""))
+        target = sha256_text(normalize_body(notes_text))
+        journal = lock_root / f"sync-notes-{version}.json"
+        def verify_snapshot(expected_heads: dict[str, str], allowed: set[str]) -> str:
+            refs = _git_out(root, "ls-remote", "origin", "refs/heads/main", "refs/heads/dev")
+            heads = {ref.split("/")[-1]: oid for oid, ref in (line.split() for line in refs.splitlines())}
+            if heads != expected_heads:
+                raise NotesSyncError("remote branches changed during notes sync")
+            current = _gh_json(query)
+            digest = sha256_text(normalize_body(current.get("body") or ""))
+            if digest not in allowed or any(current.get(k) != rel[k] for k in ("databaseId", "tagName", "isDraft", "isPrerelease")):
+                raise NotesSyncError("GitHub Release changed during notes sync")
+            return digest
+
+        bases = {br: info["remote_oid"] for br, info in branch_plans.items()}
+        checkpoint = {"repo": repo, "id": rel["databaseId"], "beta": rel["isPrerelease"],
+                      "before": before, "target": target, "heads": expected, "bases": bases}
+        if journal.exists():
+            saved = read_json_object(journal)
+            if (any(saved.get(k) != checkpoint[k] for k in ("repo", "id", "beta", "target"))
+                    or before not in (saved["before"], target) or bases not in (saved["heads"], saved["bases"])):
+                raise NotesSyncError(f"unfinished notes sync has drifted; review {journal}")
+            # An atomic push may already have succeeded before local branches were updated.
+            checkpoint["bases"] = saved["bases"]
+        if refspecs:
+            verify_snapshot(bases, {before, target})
+        atomic_write_json(journal, checkpoint)
         if refspecs:
             _git_out(root, "-c", "push.followTags=false", "push", "--atomic", *leases, "origin", *refspecs)
+        local_updates = {br: oid for br, oid in expected.items()
+                         if oid != checkpoint["bases"][br] and oid != branch_plans[br]["local_oid"]}
+        if local_updates:
             checked_out = _checked_out_worktrees(root)
-            for br, new_oid in new_heads.items():
+            for br, new_oid in local_updates.items():
                 co_wt = checked_out.get(br)
                 loc_oid = branch_plans[br]["local_oid"]
                 if co_wt is not None:
@@ -556,9 +632,11 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
                 elif subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", loc_oid, new_oid], capture_output=True, check=False).returncode == 0:
                     _git_out(root, "update-ref", f"refs/heads/{br}", new_oid, loc_oid)
                     summary["branches"][br]["local_update"] = "update-ref"
-        if release_changed:
+        if verify_snapshot(expected, {before, target}) != target:
             rid = rel["databaseId"]
             subprocess.run(["gh", "api", "--method", "PATCH", f"repos/{repo}/releases/{rid}", "-f", f"body={notes_text}"], check=True, capture_output=True, text=True)
+            verify_snapshot(expected, {target})
+        journal.unlink()
         return summary
 
 # MARK: - CLI Shims

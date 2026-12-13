@@ -39,6 +39,27 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaisesRegex(notes.ReleaseNotesError, "heading"):
                 validate(*args)
 
+    def test_shared_screenshot_contract(self) -> None:
+        img = '<img alt="Translation result" src="https://example.com/result.png" />'
+        def render(shared, local=""):
+            return notes.render_appcast_descriptions(
+                f"{notes.EN_START_MARKER}\n# ✨ feat: translation\n{local}\n{notes.EN_END_MARKER}\n"
+                f"{notes.ZH_START_MARKER}\n# ✨ 新功能：翻译\n{notes.ZH_END_MARKER}\n"
+                f"{notes.SHARED_START_MARKER}\n{shared}\n{notes.SHARED_END_MARKER}", require_bilingual=True)
+        for _, html in render(img):
+            self.assertEqual(html.count(img), 1)
+        second = img.replace("result.png", "other.png")
+        for _, html in render(img + "\n" + second):
+            self.assertEqual(html.count("<img"), 2)
+        render("`![example](url)`")
+        for bad in (img.replace("<img", "<IMG"), "![t][shot]\n\n[shot]: https://example.com/result.png",
+                    img.replace("https:", "http:"), img.replace("Translation result", ""),
+                    img + img, img + second + img.replace("result.png", "third.png"), "![image](https://example.com/a)"):
+            with self.subTest(bad=bad), self.assertRaises(notes.ReleaseNotesError):
+                render(bad)
+        with self.assertRaises(notes.ReleaseNotesError):
+            render("caption", img)
+
     def test_stdlib_markdown_renderer_and_validation(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "2.28.0.md"
@@ -61,13 +82,13 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             pb.write_text(
                 "<!-- release-notes:en:start -->\n# ✨ feat: OCR\n\n* Fix OCR by @tisfeng in [#1](https://github.com/tisfeng/Easydict/pull/1)\n<!-- release-notes:en:end -->\n\n---\n\n"
                 "<!-- release-notes:zh:start -->\n# ✨ 新功能：OCR\n\n* 修复 OCR，由 @tisfeng 贡献于 [#1](https://github.com/tisfeng/Easydict/pull/1)\n<!-- release-notes:zh:end -->\n\n"
-                "<!-- release-notes:shared:start -->\n<img width=\"400\" src=\"https://github.com/user-attachments/assets/abc\" />\n<!-- release-notes:shared:end -->\n",
+                "<!-- release-notes:shared:start -->\n<img width=\"400\" alt=\"OCR\" src=\"https://github.com/user-attachments/assets/abc\" />\n<!-- release-notes:shared:end -->\n",
                 encoding="utf-8",
             )
             descs = notes.render_appcast_descriptions(notes.read_notes(pb, "2.28.1"), require_bilingual=True)
             self.assertEqual([l for l, _ in descs], ["en", "zh-Hans", "zh-Hant"])
             self.assertEqual(descs[1][1], descs[2][1])
-            self.assertIn('<img width="400" src="https://github.com/user-attachments/assets/abc" />', descs[0][1])
+            self.assertIn('<img width="400" alt="OCR" src="https://github.com/user-attachments/assets/abc" />', descs[0][1])
             self.assertEqual(notes.parse_release_notes_entries(pb.read_text(encoding="utf-8"), "tisfeng/Easydict")["all_pr_numbers"], [1])
             for bad in ("---\ntitle: x\n---\nhi\n", "\ufeffhi\n", "a\r\nb\n"):
                 p.write_bytes(bad.encode("utf-8"))
@@ -86,7 +107,7 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             run_cmd(["git", "merge", "--ff-only", "origin/dev"], cwd=repo)
             run_cmd(["git", "branch", "-f", "main", "origin/main"], cwd=repo)
             (repo / "changelog/7.8.8.md").write_text("# ✨ feat: improve!\n\n* Updated notes by @tisfeng in [#10](https://github.com/tisfeng/Easydict/pull/10)\n", encoding="utf-8")
-            rel_payload = {"databaseId": 77, "tagName": "7.8.8", "isDraft": False, "body": notes_body, "url": "https://github.com/tisfeng/Easydict/releases/tag/7.8.8"}
+            rel_payload = {"databaseId": 77, "tagName": "7.8.8", "isDraft": False, "isPrerelease": False, "body": notes_body, "url": "https://github.com/tisfeng/Easydict/releases/tag/7.8.8"}
             with patch.object(notes, "_gh_json", return_value=rel_payload):
                 prev = notes.sync_notes("7.8.8", notes_file=repo / "changelog/7.8.8.md", execute=False, source_root=repo)
                 self.assertTrue(prev["release_body_changed"])
@@ -107,13 +128,26 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             def selective_run(cmd, **kw):
                 if cmd[:3] == ["gh", "api", "--method"]:
                     gh_calls.append(cmd)
+                    rel_payload["body"] = cmd[-1].removeprefix("body=")
                     return notes.subprocess.CompletedProcess(cmd, 0, "{}", "")
                 return real_run(cmd, **kw)
             with patch.object(notes, "_gh_json", return_value=rel_payload), patch.object(notes, "validate_remote_url_matches_repository"), patch.object(notes.subprocess, "run", side_effect=selective_run):
                 linked = Path(td) / "linked-wt"
                 real_run(["git", "-C", str(repo), "worktree", "add", "--detach", str(linked), "origin/dev"], check=True, capture_output=True)
+                with patch.object(notes, "_checked_out_worktrees", side_effect=InterruptedError):
+                    with self.assertRaises(InterruptedError):
+                        notes.sync_notes("7.8.8", notes_file=ext_notes, execute=True, source_root=linked)
+                with patch.object(notes, "_gh_json", side_effect=[rel_payload, dict(rel_payload, body="manual edit")]):
+                    with self.assertRaisesRegex(notes.NotesSyncError, "Release changed"):
+                        notes.sync_notes("7.8.8", notes_file=ext_notes, execute=True, source_root=linked)
+                self.assertFalse(gh_calls)
+                with patch.object(notes, "_gh_json", return_value=dict(rel_payload, body="manual edit")):
+                    with self.assertRaisesRegex(notes.NotesSyncError, "drifted"):
+                        notes.sync_notes("7.8.8", notes_file=ext_notes, execute=True, source_root=linked)
                 res = notes.sync_notes("7.8.8", notes_file=ext_notes, execute=True, source_root=linked)
-            self.assertTrue(res["branches"]["main"]["changed"])
+            self.assertFalse(res["branches"]["main"]["changed"])  # Git already succeeded before interruption
+            for br in ("main", "dev"):
+                self.assertEqual(run_cmd(["git", "rev-parse", br], cwd=repo).stdout.strip(), res["branches"][br]["remote_oid"])
             self.assertEqual(len(gh_calls), 1)
             main_xml = run_cmd(["git", "--git-dir", str(remote), "cat-file", "-p", "refs/heads/main:appcast.xml"]).stdout
             self.assertIn("Updated notes", main_xml)

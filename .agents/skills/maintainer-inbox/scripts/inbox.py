@@ -468,6 +468,29 @@ def sync_numbers(db, numbers, kinds=None):
     _apply_fetch_results(db, unique, found, not_found, changed, gone)
     return {"open": db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0], "changed": sorted(changed), "gone": sorted(gone)}
 
+def evidence_members(evidence):
+    members = evidence.get("members", {}) if isinstance(evidence, dict) else None
+    if not isinstance(members, dict):
+        return None
+    try:
+        return {_parse_positive_number(key): version for key, version in members.items()}
+    except ValueError:
+        return None
+
+def members_current(db, evidence, *, live=False):
+    members = evidence_members(evidence)
+    if not members:
+        return members is not None
+    if live:
+        found, _ = fetch_many(members)
+        return all(n in found and fingerprint(found[n], True) == version for n, version in members.items())
+    stale = kv_get(db, "staleEvidenceMembers", [])
+    for n, version in members.items():
+        row = db.execute("SELECT version,state FROM items WHERE number=?", (n,)).fetchone()
+        if n in stale or not row or row[1] == "GONE" or row[0] != version:
+            return False
+    return True
+
 def sync(db, force_full=False):
     week = today()[:4] + date.fromisoformat(today()).strftime("%W")
     full = force_full or (kv_get(db, "week") != week)
@@ -483,15 +506,27 @@ def sync(db, force_full=False):
         else:
             open_nums, to_fetch = res
             live_open |= open_nums
-            found, _ = fetch_many(to_fetch, kinds={n: kind for n in to_fetch})
-            for num, item in found.items():
-                if _upsert_item(db, item, fetched=True):
-                    changed.append(num)
+            found, not_found = fetch_many(to_fetch, kinds={n: kind for n in to_fetch})
+            _apply_fetch_results(db, to_fetch, found, not_found, changed, gone, require_existing=True)
     if full:
         kv_put(db, "week", week)
     if missing := sorted(set(previous_open) - live_open):
         found, not_found = fetch_many(missing, kinds=previous_open)
         _apply_fetch_results(db, missing, found, not_found, changed, gone, require_existing=True)
+    # Closed evidence members are absent from the open-item scan.
+    members = set()
+    for (raw,) in db.execute("SELECT evidence_json FROM items WHERE state='OPEN' AND evidence_json IS NOT NULL"):
+        members.update(evidence_members(json.loads(raw)) or {})
+    refresh = sorted(members - live_open - previous_open.keys())
+    stale = []
+    if refresh:
+        try:
+            found, not_found = fetch_many(refresh)
+        except ApiError:
+            stale = refresh
+        else:
+            _apply_fetch_results(db, refresh, found, not_found, changed, gone)
+    kv_put(db, "staleEvidenceMembers", stale)
     return {"open": db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0], "changed": sorted(changed), "gone": sorted(gone)}
 
 def search(db, term):
@@ -592,7 +627,7 @@ _SUMMARY_COLS = (
     "decision_state, decision_until, pending_manual, wake, inflight_token, delta_json, evidence_json, item_json"
 )
 
-def _row_to_summary(row, today_str):
+def _row_to_summary(db, row, today_str):
     (num, kind, state, title, desc, _url, created_at, version, synced_at, labels_j, body_j, cmt_j,
      grp_n, grp_r, dec_s, dec_u, pending_m, wake, inflight, delta_j, ev_j, item_j) = row
     labels = json.loads(labels_j)
@@ -602,7 +637,8 @@ def _row_to_summary(row, today_str):
     if ev_j:
         ev = json.loads(ev_j)
         head = (json.loads(item_j) or {}).get("headRefOid") if kind == "pullRequest" else None
-        ev_current = bool(isinstance(ev, dict) and ev.get("version") == version and (not head or ev.get("head") == head))
+        ev_current = bool(isinstance(ev, dict) and ev.get("version") == version and (not head or ev.get("head") == head)
+                          and members_current(db, ev))
     return dict(
         number=num, title=title, description=desc, kind=kind, state=state, created=created_at, labels=labels,
         require_app_version=kind == "issue" and "bug" in labels and created_at >= "2026-12-08T10:08:02Z",
@@ -616,7 +652,7 @@ def summary(db, number):
     row = db.execute(f"SELECT {_SUMMARY_COLS} FROM items WHERE number=?", (_parse_positive_number(number),)).fetchone()
     if not row:
         raise ValueError(f"Unknown item {number}")
-    info = _row_to_summary(row, today())
+    info = _row_to_summary(db, row, today())
     info["chat"] = kv_get(db, f"task:{number}", {}).get("thread")
     return info
 
@@ -624,7 +660,7 @@ def _list_rows(db, args):
     today_str = today()
     extra = " OR wake=1" if getattr(args, "queue", False) else ""
     rows = db.execute(f"SELECT {_SUMMARY_COLS} FROM items WHERE state='OPEN' OR inflight_token IS NOT NULL OR decision_state='shown' OR pending_manual=1{extra} ORDER BY number").fetchall()
-    items = [_row_to_summary(r, today_str) for r in rows]
+    items = [_row_to_summary(db, r, today_str) for r in rows]
     tasks = {k: json.loads(v).get("thread") for k, v in db.execute("SELECT key,value FROM kv WHERE key GLOB 'task:*'")}
     for item in items:
         item["chat"] = tasks.get("task:" + str(item["number"]))
