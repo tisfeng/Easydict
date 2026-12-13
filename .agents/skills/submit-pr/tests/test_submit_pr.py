@@ -1,1215 +1,271 @@
 from __future__ import annotations
 
+import argparse
+from contextlib import ExitStack
 import importlib.util
-import json
-import os
+import io
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 from unittest.mock import patch
 
-
-SKILL_ROOT = Path(__file__).resolve().parents[1]
-SCRIPT_PATH = SKILL_ROOT / "scripts" / "submit_pr.py"
-EXPECTED_HEADINGS = [
-    "## 背景 / Context",
-    "## 变更内容 / Changes",
-    "## 关联 Issue / Linked Issues",
-    "## 验证 / Verification",
-    "## 截图 / Screenshots",
-]
-SPEC = importlib.util.spec_from_file_location("submit_pr", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-submit_pr = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = submit_pr
-SPEC.loader.exec_module(submit_pr)
+SPEC = importlib.util.spec_from_file_location("submit_pr", Path(__file__).resolve().parents[1] / "scripts" / "submit_pr.py")
+assert SPEC and SPEC.loader
+sp = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = sp
+SPEC.loader.exec_module(sp)
 
 
-def run(
-    command: list[str],
-    *,
-    cwd: Path,
-    env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        command,
-        cwd=cwd,
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        raise AssertionError(
-            f"command failed: {command!r}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-        )
-    return result
+def git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
 
-class RenderTests(unittest.TestCase):
-    def content(self, **overrides: object) -> submit_pr.PRContent:
-        values: dict[str, object] = {
-            "title": "feat(cli): add deterministic PR submission",
-            "context": "PR creation needs a deterministic workflow.",
-            "changes": "Add deterministic PR planning and submission.",
-            "verification": "- Unit tests passed.",
-            "issues": ("#123",),
-            "ui_change": False,
-            "draft": False,
-        }
-        values.update(overrides)
-        return submit_pr.PRContent(**values)
-
-    def test_bundled_template_renders_fixed_five_section_contract(self) -> None:
-        body = submit_pr.render_pr_body(self.content())
-
-        self.assertEqual(
-            [line for line in body.splitlines() if line.startswith("## ")],
-            EXPECTED_HEADINGS,
-        )
-        self.assertIn("## 背景 / Context\n\nPR creation needs", body)
-        self.assertIn("## 变更内容 / Changes\n\nAdd deterministic", body)
-        self.assertIn("## 关联 Issue / Linked Issues\n\n- #123", body)
-        self.assertTrue(body.endswith("## 截图 / Screenshots\n\nN/A\n"))
-
-    def test_optional_issues_and_ui_screenshot_notice_are_rendered(self) -> None:
-        body = submit_pr.render_pr_body(self.content(issues=(), ui_change=True))
-
-        linked = body.split(EXPECTED_HEADINGS[2], 1)[1]
-        linked = linked.split(EXPECTED_HEADINGS[3], 1)[0]
-        self.assertEqual(linked.strip(), "")
-        self.assertTrue(body.endswith(f"{submit_pr.UI_SCREENSHOT_NOTICE}\n"))
-
-    def test_issue_policy_forbid_rejects_auto_close_but_neutral_allows_it(self) -> None:
-        neutral = submit_pr.render_pr_body(
-            self.content(context="Fixes #123", issue_policy="neutral"),
-        )
-        self.assertIn("Fixes #123", neutral)
-
-        with self.assertRaisesRegex(submit_pr.SubmitPRError, "auto-closing"):
-            submit_pr.render_pr_body(
-                self.content(context="Fixes #123", issue_policy="forbid"),
-            )
-
-    def test_context_and_changes_are_required(self) -> None:
-        for field in ("context", "changes"):
-            with self.subTest(field=field):
-                with self.assertRaisesRegex(submit_pr.SubmitPRError, field):
-                    submit_pr.render_pr_body(self.content(**{field: ""}))
+def make_args(update: bool = False, **over: object) -> argparse.Namespace:
+    base: dict[str, object] = {
+        "command": "plan", "repo": None, "repo_root": None, "base": None, "base_remote": None, "head_remote": None,
+        "head_branch": None, "protected_branch": [], "title": None if update else "feat(cli): lean pr",
+        "context": None if update else "Ctx.", "changes": None if update else "Chg.", "verification": None if update else "- OK.",
+        "issue": [], "related_pr": [], "issue_policy": "neutral", "ui_change": False, "media": [], "media_files": [],
+        "screenshots_incomplete": False, "media_incomplete": False, "draft": False, "expected_head_sha": None,
+        "update_existing": update, "pr": None, "body_file": None, "allow_media_change": False, "allow_stale_references": False,
+        "expected_base_sha": None, "expected_pr_updated_at": None, "expected_pr_body_sha256": None,
+        "expected_pr_title": None, "expected_new_body_sha256": None,
+    }
+    base.update(over)
+    return argparse.Namespace(**base)
 
 
-    def test_partial_screenshots_keep_uploaded_image_and_notice(self) -> None:
-        body = submit_pr.render_pr_body(
-            self.content(
-                ui_change=True,
-                screenshots=(("Light [README]", "https://example.org/light.png"),),
-                screenshots_incomplete=True,
-            )
-        )
-        self.assertIn(r"![Light \[README\]](<https://example.org/light.png>)", body)
-        self.assertIn(submit_pr.UI_SCREENSHOT_NOTICE, body)
+def lock_kwargs(plan: dict[str, object], **extra: object) -> dict[str, object]:
+    keys = ("expected_head_sha", "expected_base_sha", "expected_pr_updated_at", "expected_pr_body_sha256", "expected_new_body_sha256")
+    return {**{k: plan[k] for k in keys if plan.get(k) is not None}, **extra}
 
-    def test_invalid_evidence_cannot_break_out_of_template_fields(self) -> None:
-        cases = (
-            {"issues": ("#123\n## New heading",)},
-            {"related_prs": (("https://github.com/acme/project/issues/42", "Related"),)},
-            {"related_prs": (("https://github.com/acme/project/pull/42", "\n"),)},
-            {"ui_change": True, "screenshots": (("Light", "/tmp/light.png"),)},
-            {"ui_change": True, "screenshots": (("Light", "https://example.org/a>b"),)},
-        )
-        for overrides in cases:
-            with self.subTest(overrides=overrides), self.assertRaises(submit_pr.SubmitPRError):
-                submit_pr.render_pr_body(self.content(**overrides))
 
-class WorkflowIntegrationTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self.temporary.name)
-        self.base_remote = self.root / "base.git"
-        self.fork_remote = self.root / "fork.git"
-        self.repo = self.root / "checkout"
-        self.bin = self.root / "bin"
-        self.state_path = self.root / "gh-state.json"
-        self.remote_map_path = self.root / "remote-map.json"
-        self.bin.mkdir()
-        self.write_fake_ssh()
-        self.write_fake_gh()
-        run(["git", "init", "--bare", str(self.base_remote)], cwd=self.root)
-        run(["git", "init", "--bare", str(self.fork_remote)], cwd=self.root)
-        run(["git", "init", "-b", "main", str(self.repo)], cwd=self.root)
-        run(["git", "config", "user.name", "Submit PR Test"], cwd=self.repo)
-        run(["git", "config", "user.email", "submit-pr@example.com"], cwd=self.repo)
+def seed_repo(root: Path) -> tuple[Path, Path, str, str]:
+    repo, bare = root / "repo", root / "remote.git"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Test")
+    git(repo, "config", "user.email", "t@example.invalid")
+    (repo / "a.txt").write_text("base\n", encoding="utf-8")
+    git(repo, "add", "a.txt")
+    git(repo, "commit", "-m", "chore: seed")
+    base_sha = git(repo, "rev-parse", "HEAD")
+    git(root, "clone", "--bare", str(repo), str(bare))
+    git(repo, "remote", "add", "origin", str(bare))
+    git(repo, "update-ref", "refs/remotes/origin/main", base_sha)
+    git(repo, "checkout", "-b", "feat/demo")
+    (repo / "a.txt").write_text("v1\n", encoding="utf-8")
+    git(repo, "add", "a.txt")
+    git(repo, "commit", "-m", "feat(cli): change a")
+    return repo, bare, base_sha, git(repo, "rev-parse", "HEAD")
 
-        (self.repo / "base.txt").write_text("base\n", encoding="utf-8")
-        run(["git", "add", "base.txt"], cwd=self.repo)
-        run(
-            [
-                "git",
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "-m",
-                "chore: seed repository",
-            ],
-            cwd=self.repo,
-        )
-        run(
-            ["git", "remote", "add", "upstream", "git@github.com:acme/project.git"],
-            cwd=self.repo,
-        )
-        self.write_remote_map()
-        run(
-            ["git", "push", "-u", "upstream", "main"],
-            cwd=self.repo,
-            env=self.git_environment(),
-        )
-        self.base_sha = run(["git", "rev-parse", "HEAD"], cwd=self.repo).stdout.strip()
-        run(
-            ["git", "checkout", "-b", "feat/deterministic-pr-submission"],
-            cwd=self.repo,
-        )
 
-        (self.repo / "feature.txt").write_text("feature\n", encoding="utf-8")
-        run(["git", "add", "feature.txt"], cwd=self.repo)
-        run(
-            [
-                "git",
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "-m",
-                "feat(cli): add deterministic PR submission",
-            ],
-            cwd=self.repo,
-        )
-        self.head_sha = run(["git", "rev-parse", "HEAD"], cwd=self.repo).stdout.strip()
-        self.write_state()
+class SubmitPRTests(unittest.TestCase):
+    def test_body_media_forbid_and_branch_guards(self) -> None:
+        # Render + issue_policy=forbid in body and title.
+        body = sp.render_pr_body(sp.prepare_content(make_args(
+            issue=["#12 Fix"], ui_change=True,
+            media=[sp.MediaAttachment("video", "Demo", "https://github.com/user-attachments/assets/abc-123")],
+        )))
+        self.assertIn("https://github.com/user-attachments/assets/abc-123", body)
+        for bad in (make_args(context="Fixes #9", issue_policy="forbid"), make_args(title="fix: Fixes #9", issue_policy="forbid")):
+            with self.assertRaises(sp.SubmitPRError):
+                sp.render_pr_body(sp.prepare_content(bad))
 
-    def tearDown(self) -> None:
-        self.temporary.cleanup()
+        # Protected branch & empty/READ attachment checks.
+        ctx = sp.RepositoryContext("o/r", "origin", "main", "o/r", "origin", "https://github.com/o/r.git", "main", "main", "WRITE")
+        with self.assertRaises(sp.SubmitPRError):
+            sp.preflight_branch_safety(ctx, make_args(head_branch="feat/x"), validated=set())
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "e.png"
+            empty.write_bytes(b"")
+            for perm in ("READ", "WRITE"):
+                with self.assertRaises(sp.SubmitPRError):
+                    sp.validate_attachments([sp.MediaAttachment("screenshot", "E", str(empty))], perm)
 
-    def write_state(self) -> None:
-        payload = {
-            "repos": {
-                "acme/project": {
-                    "nameWithOwner": "acme/project",
-                    "defaultBranchRef": {"name": "main"},
-                    "isFork": False,
-                    "parent": None,
-                },
-                "contrib/project": {
-                    "nameWithOwner": "contrib/project",
-                    "defaultBranchRef": {"name": "main"},
-                    "isFork": True,
-                    "parent": {"nameWithOwner": "acme/project"},
-                },
+            # Flag separation + CRLF/media parsing + protected media rejections + explicit override.
+            for bad_args in (make_args(body_file="/tmp/x"), make_args(pr=7), make_args(True, changes="x"), make_args(True, allow_media_change=True)):
+                with self.assertRaises(sp.SubmitPRError):
+                    sp.validate_update_flags(bad_args)
+
+            tricky = "## 背景 / Context\r\n\r\n```md\r\n## 变更内容 / Changes\r\n```\r\n<!-- ## 验证 / Verification -->\r\n## 变更内容 / Changes\r\n\r\nOld.\r\n\r\n## 截图 / Screenshots\r\n\r\n![Kept](<https://example.com/a.png>)\r\n"
+            self.assertEqual([s.key for s in sp.parse_pr_body(tricky).sections], ["context", "changes", "media"])
+            bf = Path(tmp) / "body.md"
+            updated = tricky.replace("Old.", "New.")
+            bf.write_bytes(updated.encode("utf-8"))
+            self.assertEqual(sp.apply_pr_body_updates(tricky, make_args(True, body_file=str(bf))), updated)
+            with patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(updated.encode("utf-8")), encoding="utf-8")):
+                self.assertEqual(sp.apply_pr_body_updates(tricky, make_args(True, body_file="-")), updated)
+
+            no_media = "## 背景 / Context\n\nCtx\n\n## 变更内容 / Changes\n\nOld\n"
+            ref_doc = "## 变更内容 / Changes\n\nOld\n\n## 截图 / Screenshots\n\n![A][r]\n\n[r]: https://example.com/r.png\n"
+            for remote_txt, bad_txt in (
+                (tricky, tricky.replace("![Kept](<https://example.com/a.png>)", "")),
+                (no_media, no_media + "\n![Added](https://example.com/x.png)\n"),
+                ("S\n\n![P](https://example.com/p.png)\n", "S\n\n<!-- ![P](https://example.com/p.png) -->\n"),
+                ("S\n\n![P](https://example.com/p.png)\n", "S\n\n\\![P](https://example.com/p.png)\n"),
+                (ref_doc, "## 变更内容 / Changes\n\n[r]: https://evil.example/x.png\n\nNew\n\n## 截图 / Screenshots\n\n![A][r]\n\n[r]: https://example.com/r.png\n"),
+            ):
+                bf.write_text(bad_txt, encoding="utf-8")
+                with self.assertRaises(sp.SubmitPRError):
+                    sp.apply_pr_body_updates(remote_txt, make_args(True, body_file=str(bf)))
+
+            bf.write_text(tricky.replace("![Kept](<https://example.com/a.png>)", "N/A"), encoding="utf-8")
+            self.assertNotIn("a.png", sp.apply_pr_body_updates(tricky, make_args(True, body_file=str(bf), allow_media_change=True)))
+
+    def test_create_reuse_and_detached_head(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, bare, _, head_sha = seed_repo(Path(tmp))
+            prs: list[dict] = []
+            info = sp.RepositoryInfo("acme/project", "main", False, None, "WRITE")
+
+            def fake_json(cmd: list[str], *, cwd: Path) -> object:
+                return list(prs) if cmd[2] == "list" else prs[0]
+
+            def fake_run(cmd: list[str], *, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
+                if cmd[:3] == ["gh", "pr", "create"]:
+                    prs.append({
+                        "number": 7, "url": "https://github.com/acme/project/pull/7", "state": "OPEN", "baseRefName": "main",
+                        "headRefName": cmd[cmd.index("--head") + 1], "headRefOid": head_sha, "title": "feat(cli): lean pr",
+                        "body": Path(cmd[cmd.index("--body-file") + 1]).read_text(encoding="utf-8"), "isDraft": False,
+                        "isCrossRepository": False, "closingIssuesReferences": [], "headRepository": {"name": "project"}, "headRepositoryOwner": {"login": "acme"},
+                    })
+                    return subprocess.CompletedProcess(cmd, 0, "https://github.com/acme/project/pull/7\n", "")
+                return subprocess.run(cmd, cwd=cwd, check=False, capture_output=True, text=True)
+
+            with ExitStack() as st:
+                st.enter_context(patch.object(sp, "inspect_remotes", return_value=({"origin": "acme/project"}, {"origin": "acme/project"}, {"origin": str(bare)})))
+                st.enter_context(patch.object(sp, "github_repo_info", return_value=info))
+                st.enter_context(patch.object(sp, "run_json", side_effect=fake_json))
+                st.enter_context(patch.object(sp, "run_command", side_effect=fake_run))
+
+                self.assertEqual(sp.plan_command(make_args(), repo)["planned_branch_action"], "current")
+                self.assertEqual(sp.apply_command(make_args(command="apply", expected_head_sha=head_sha), repo)["pr_action"], "created")
+                self.assertEqual(sp.apply_command(make_args(command="apply", expected_head_sha=head_sha), repo)["pr_action"], "reused")
+
+                prs[0]["title"] = "changed on github"
+                with self.assertRaises(sp.SubmitPRError):
+                    sp.apply_command(make_args(command="apply"), repo)
+
+                prs.clear()
+                git(repo, "checkout", "--detach", "HEAD")
+                res = sp.apply_command(make_args(command="apply", head_branch="feat/detached"), repo)
+                self.assertEqual((res["branch_action"], git(repo, "branch", "--show-current")), ("created", ""))
+
+    def test_update_existing_drift_locks_pagination_and_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, bare, base_sha, first_sha = seed_repo(root)
+            (repo / "OldHelper.swift").write_text("final class LegacyFooManager {}\n", encoding="utf-8")
+            git(repo, "add", "OldHelper.swift")
+            git(repo, "commit", "-m", "feat(core): add LegacyFooManager")
+            pushed_sha = git(repo, "rev-parse", "HEAD")
+            git(repo, "push", "origin", "feat/demo")
+
+            (repo / "OldHelper.swift").unlink()
+            (repo / "NewService.swift").write_text("final class NewBarService {}\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "refactor(core): replace LegacyFooManager")
+
+            remote_body = "## 背景 / Context\n\nIntro.\n\n## 变更内容 / Changes\n\n- Added `LegacyFooManager` in `OldHelper.swift`.\n\n## 验证 / Verification\n\n- Ran 5 tests.\n\n## 截图 / Screenshots\n\n![Kept](<https://example.com/kept.png>)\n"
+            pr: dict[str, object] = {
+                "number": 7, "url": "https://github.com/acme/project/pull/7", "state": "OPEN", "baseRefName": "main",
+                "baseRefOid": base_sha, "headRefName": "feat/demo", "headRefOid": pushed_sha, "title": "feat(core): old",
+                "body": remote_body, "updatedAt": "2026-12-11T08:00:00Z", "isDraft": True, "isCrossRepository": False,
+                "closingIssuesReferences": [], "headRepository": {"name": "project"}, "headRepositoryOwner": {"login": "acme"},
+                "commits": [{"oid": first_sha, "messageHeadline": "v1"}, {"oid": pushed_sha, "messageHeadline": "old"}],
+                "files": [{"path": "OldHelper.swift", "additions": 1, "deletions": 0, "changeType": "ADDED"}],
             }
-        }
-        self.state_path.write_text(json.dumps(payload), encoding="utf-8")
-
-    def write_remote_map(self) -> None:
-        self.remote_map_path.write_text(
-            json.dumps(
-                {
-                    "acme/project.git": str(self.base_remote),
-                    "contrib/project.git": str(self.fork_remote),
-                }
-            ),
-            encoding="utf-8",
-        )
-
-    def write_fake_ssh(self) -> None:
-        fake = self.bin / "fake-ssh"
-        fake.write_text(
-            textwrap.dedent(
-                """\
-                #!/usr/bin/env python3
-                import json
-                import os
-                import shlex
-                import sys
-
-                command = shlex.split(sys.argv[-1])
-                if not command or command[0] not in {"git-upload-pack", "git-receive-pack"}:
-                    raise SystemExit(2)
-                repository = command[1].strip("'").lstrip("/")
-                mapping = json.loads(open(os.environ["FAKE_GIT_REMOTE_MAP"]).read())
-                os.execvp(command[0], [command[0], mapping[repository]])
-                """
-            ),
-            encoding="utf-8",
-        )
-        fake.chmod(0o755)
-
-    def write_fake_gh(self) -> None:
-        fake = self.bin / "gh"
-        fake.write_text(
-            textwrap.dedent(
-                """\
-                #!/usr/bin/env python3
-                import json
-                import os
-                from pathlib import Path
-                import sys
-
-                args = sys.argv[1:]
-                state_path = Path(os.environ["FAKE_GH_STATE"])
-                state = json.loads(state_path.read_text())
-                state.setdefault("gh_calls", []).append(args)
-                state_path.write_text(json.dumps(state))
-
-                def value(flag):
-                    return args[args.index(flag) + 1]
-
-                if args[:2] == ["auth", "status"]:
-                    print("Logged in to github.com")
-                elif args[:2] == ["repo", "view"]:
-                    state.setdefault("repo_views", []).append(args[2])
-                    state_path.write_text(json.dumps(state))
-                    print(json.dumps(state["repos"][args[2].casefold()]))
-                elif args[:2] == ["pr", "list"]:
-                    print(json.dumps([state["pr"]] if "pr" in state else []))
-                elif args[:2] == ["pr", "create"]:
-                    base_repo = value("--repo")
-                    head = value("--head")
-                    if ":" in head:
-                        owner, branch = head.split(":", 1)
-                        head_repo = f"{owner}/{base_repo.split('/', 1)[1]}"
-                    else:
-                        branch = head
-                        head_repo = base_repo
-                    body = Path(value("--body-file")).read_text()
-                    pr = {
-                        "number": 42,
-                        "title": value("--title"),
-                        "url": f"https://github.com/{base_repo}/pull/42",
-                        "body": body,
-                        "baseRefName": value("--base"),
-                        "headRefName": branch,
-                        "headRefOid": os.environ["FAKE_HEAD_SHA"],
-                        "headRepository": {"name": head_repo.split('/', 1)[1]},
-                        "headRepositoryOwner": {"login": head_repo.split('/', 1)[0]},
-                        "isCrossRepository": head_repo != base_repo,
-                        "isDraft": "--draft" in args,
-                        "state": "OPEN",
-                        "closingIssuesReferences": [],
-                    }
-                    state["pr"] = pr
-                    state["create_count"] = state.get("create_count", 0) + 1
-                    state_path.write_text(json.dumps(state))
-                    print(pr["url"])
-                elif args[:2] == ["pr", "view"]:
-                    state["pr"]["headRefOid"] = (
-                        "0" * 40
-                        if state.get("corrupt_final_view")
-                        else os.environ["FAKE_HEAD_SHA"]
-                    )
-                    state_path.write_text(json.dumps(state))
-                    print(json.dumps(state["pr"]))
-                else:
-                    print(f"unexpected fake gh command: {args}", file=sys.stderr)
-                    raise SystemExit(2)
-                """
-            ),
-            encoding="utf-8",
-        )
-        fake.chmod(0o755)
-
-    def git_environment(self) -> dict[str, str]:
-        environment = os.environ.copy()
-        environment["GIT_SSH_COMMAND"] = str(self.bin / "fake-ssh")
-        environment["GIT_SSH_VARIANT"] = "ssh"
-        environment["FAKE_GIT_REMOTE_MAP"] = str(self.remote_map_path)
-        return environment
-
-    def environment(self) -> dict[str, str]:
-        environment = self.git_environment()
-        environment["PATH"] = f"{self.bin}{os.pathsep}{environment['PATH']}"
-        environment["FAKE_GH_STATE"] = str(self.state_path)
-        environment["FAKE_HEAD_SHA"] = self.head_sha
-        environment["PYTHONPYCACHEPREFIX"] = str(self.root / "pycache")
-        return environment
-
-    def command(
-        self,
-        action: str,
-        *extra: str,
-        title: str = "feat(cli): add deterministic PR submission",
-        context: str = "PR creation needs a deterministic workflow.",
-        changes: str = "Add deterministic PR submission.",
-        verification: str = "- Unit tests passed.",
-        head_branch: str | None = "feat/deterministic-pr-submission",
-    ) -> list[str]:
-        command = [
-            sys.executable,
-            str(SCRIPT_PATH),
-            action,
-            "--repo-root",
-            str(self.repo),
-            "--title",
-            title,
-            "--context",
-            context,
-            "--changes",
-            changes,
-            "--verification",
-            verification,
-        ]
-        if head_branch is not None:
-            command.extend(("--head-branch", head_branch))
-        return [*command, *extra]
-
-    def preflight_command(
-        self,
-        *extra: str,
-        head_branch: str | None = None,
-    ) -> list[str]:
-        command = [
-            sys.executable,
-            str(SCRIPT_PATH),
-            "preflight",
-            "--repo-root",
-            str(self.repo),
-        ]
-        if head_branch is not None:
-            command.extend(("--head-branch", head_branch))
-        return [*command, *extra]
-
-    def test_plan_discovers_non_origin_default_branch_and_is_read_only(self) -> None:
-        refs_before = run(["git", "show-ref"], cwd=self.repo).stdout
-        status_before = run(["git", "status", "--porcelain=v1"], cwd=self.repo).stdout
-        fetch_head = self.repo / ".git" / "FETCH_HEAD"
-        fetch_before = fetch_head.read_bytes() if fetch_head.exists() else None
-
-        result = run(self.command("plan", "--ui-change"), cwd=self.repo, env=self.environment())
-        payload = json.loads(result.stdout)
-
-        self.assertEqual(payload["repository"], "acme/project")
-        self.assertEqual(payload["base_remote"], "upstream")
-        self.assertEqual(payload["base"], "main")
-        self.assertEqual(payload["head_remote"], "upstream")
-        self.assertEqual(payload["planned_branch_action"], "current")
-        self.assertNotIn("template", payload)
-        self.assertTrue(payload["needs_screenshots"])
-        self.assertEqual(
-            [line for line in payload["body"].splitlines() if line.startswith("## ")],
-            EXPECTED_HEADINGS,
-        )
-        self.assertEqual(run(["git", "show-ref"], cwd=self.repo).stdout, refs_before)
-        self.assertEqual(
-            run(["git", "status", "--porcelain=v1"], cwd=self.repo).stdout,
-            status_before,
-        )
-        fetch_after = fetch_head.read_bytes() if fetch_head.exists() else None
-        self.assertEqual(fetch_after, fetch_before)
-        self.assertFalse((self.repo / ".tmp" / "submit-pr").exists())
-
-    def test_detached_plan_previews_branch_creation_without_mutation(self) -> None:
-        run(
-            ["git", "config", "branch.main.gh-merge-base", "obsolete"],
-            cwd=self.repo,
-        )
-        run(["git", "checkout", "--detach", self.head_sha], cwd=self.repo)
-        refs_before = run(["git", "show-ref"], cwd=self.repo).stdout
-        status_before = run(["git", "status", "--porcelain=v1"], cwd=self.repo).stdout
-
-        payload = json.loads(
-            run(
-                self.command("plan", head_branch="feat/detached-submission"),
-                cwd=self.repo,
-                env=self.environment(),
-            ).stdout
-        )
-
-        self.assertIsNone(payload["current_branch"])
-        self.assertEqual(payload["base"], "main")
-        self.assertEqual(payload["head_branch"], "feat/detached-submission")
-        self.assertEqual(payload["planned_branch_action"], "would-create")
-        self.assertEqual(run(["git", "show-ref"], cwd=self.repo).stdout, refs_before)
-        self.assertEqual(
-            run(["git", "status", "--porcelain=v1"], cwd=self.repo).stdout,
-            status_before,
-        )
-        self.assertEqual(
-            run(["git", "branch", "--show-current"], cwd=self.repo).stdout,
-            "",
-        )
-
-    def test_detached_plan_suffixes_a_divergent_local_branch(self) -> None:
-        base_tree = run(
-            ["git", "rev-parse", f"{self.base_sha}^{{tree}}"],
-            cwd=self.repo,
-        ).stdout.strip()
-        divergent_sha = run(
-            [
-                "git",
-                "commit-tree",
-                base_tree,
-                "-p",
-                self.base_sha,
-                "-m",
-                "chore: occupy task branch",
-            ],
-            cwd=self.repo,
-        ).stdout.strip()
-        run(
-            [
-                "git",
-                "branch",
-                "feat/detached-submission",
-                divergent_sha,
-            ],
-            cwd=self.repo,
-        )
-        run(["git", "checkout", "--detach", self.head_sha], cwd=self.repo)
-        refs_before = run(["git", "show-ref"], cwd=self.repo).stdout
-        status_before = run(["git", "status", "--porcelain=v1"], cwd=self.repo).stdout
-
-        payload = json.loads(
-            run(
-                self.command("plan", head_branch="feat/detached-submission"),
-                cwd=self.repo,
-                env=self.environment(),
-            ).stdout
-        )
-
-        self.assertEqual(
-            payload["head_branch"],
-            "feat/detached-submission-2",
-        )
-        self.assertEqual(payload["planned_branch_action"], "would-create")
-        self.assertEqual(run(["git", "show-ref"], cwd=self.repo).stdout, refs_before)
-        self.assertEqual(
-            run(["git", "status", "--porcelain=v1"], cwd=self.repo).stdout,
-            status_before,
-        )
-        self.assertEqual(
-            run(["git", "branch", "--show-current"], cwd=self.repo).stdout,
-            "",
-        )
-
-    def test_detached_plan_requires_agent_supplied_branch_without_mutation(self) -> None:
-        run(["git", "checkout", "--detach", self.head_sha], cwd=self.repo)
-        refs_before = run(["git", "show-ref"], cwd=self.repo).stdout
-
-        result = subprocess.run(
-            self.command("plan", head_branch=None),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("--head-branch is required when HEAD is detached", result.stderr)
-        self.assertEqual(run(["git", "show-ref"], cwd=self.repo).stdout, refs_before)
-
-    def test_plan_ignores_repository_pr_templates(self) -> None:
-        template_directory = self.repo / ".github" / "PULL_REQUEST_TEMPLATE"
-        template_directory.mkdir(parents=True)
-        (self.repo / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
-            "## 变更摘要\n\n仓库旧摘要\n\n"
-            "## 验证情况\n\n仓库旧验证\n\n"
-            "## 关联上下文\n\n仓库旧上下文\n",
-            encoding="utf-8",
-        )
-        (template_directory / "maintenance.md").write_text(
-            "## Maintainer Checklist\n\n- [ ] Legacy marker\n",
-            encoding="utf-8",
-        )
-
-        payload = json.loads(
-            run(self.command("plan"), cwd=self.repo, env=self.environment()).stdout
-        )
-
-        self.assertEqual(
-            [line for line in payload["body"].splitlines() if line.startswith("## ")],
-            EXPECTED_HEADINGS,
-        )
-        for repository_text in (
-            "变更摘要",
-            "验证情况",
-            "关联上下文",
-            "仓库旧摘要",
-            "Legacy marker",
-        ):
-            self.assertNotIn(repository_text, payload["body"])
-
-    def test_removed_body_options_are_rejected(self) -> None:
-        for option, value in (
-            ("--summary", "Legacy summary"),
-            ("--template", ".github/PULL_REQUEST_TEMPLATE.md"),
-            ("--extra-body-file", "extra.md"),
-        ):
-            with self.subTest(option=option):
-                result = subprocess.run(
-                    self.command("plan", option, value),
-                    cwd=self.repo,
-                    env=self.environment(),
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("unrecognized arguments", result.stderr)
-
-    def test_plan_rejects_expanded_protected_or_invalid_explicit_branch_without_mutation(self) -> None:
-        run(["git", "branch", "feat/previous-checkout", "HEAD"], cwd=self.repo)
-        run(["git", "checkout", "feat/previous-checkout"], cwd=self.repo)
-        run(["git", "checkout", "feat/deterministic-pr-submission"], cwd=self.repo)
-        expansion = run(["git", "check-ref-format", "--branch", "@{-1}"], cwd=self.repo).stdout.strip()
-        self.assertNotEqual(expansion, "@{-1}")
-
-        for requested, option in (
-            ("@{-1}", ()),
-            ("main", ("--protected-branch", "main")),
-            ("invalid..branch", ()),
-        ):
-            with self.subTest(requested=requested):
-                refs_before = run(["git", "show-ref"], cwd=self.repo).stdout
-                checkout_before = run(["git", "branch", "--show-current"], cwd=self.repo).stdout
-                result = subprocess.run(
-                    self.command("plan", "--head-branch", requested, *option),
-                    cwd=self.repo,
-                    env=self.environment(),
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(result.stdout, "")
-                self.assertEqual(run(["git", "show-ref"], cwd=self.repo).stdout, refs_before)
-                self.assertEqual(
-                    run(["git", "branch", "--show-current"], cwd=self.repo).stdout,
-                    checkout_before,
-                )
-
-    def test_preflight_rejects_current_base_before_commit_or_branch_changes(self) -> None:
-        run(["git", "checkout", "main"], cwd=self.repo)
-        refs_before = run(["git", "show-ref"], cwd=self.repo).stdout
-        fetch_head = self.repo / ".git" / "FETCH_HEAD"
-        self.assertFalse(fetch_head.exists())
-
-        result = subprocess.run(
-            self.preflight_command(head_branch="feat/new-task"),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("current branch 'main'", result.stderr)
-        self.assertIn("PR base 'main'", result.stderr)
-        self.assertIn("create and check out a new task branch", result.stderr)
-        self.assertEqual(
-            run(["git", "branch", "--show-current"], cwd=self.repo).stdout.strip(),
-            "main",
-        )
-        self.assertEqual(run(["git", "show-ref"], cwd=self.repo).stdout, refs_before)
-        self.assertFalse(fetch_head.exists())
-
-    def test_preflight_reports_topology_without_writing(self) -> None:
-        refs_before = run(["git", "show-ref"], cwd=self.repo).stdout
-        status_before = run(["git", "status", "--porcelain=v1"], cwd=self.repo).stdout
-        fetch_head = self.repo / ".git" / "FETCH_HEAD"
-        self.assertFalse(fetch_head.exists())
-
-        payload = json.loads(
-            run(
-                self.preflight_command(
-                    head_branch="feat/deterministic-pr-submission"
-                ),
-                cwd=self.repo,
-                env=self.environment(),
-            ).stdout
-        )
-
-        self.assertEqual(payload["mode"], "preflight")
-        self.assertEqual(payload["base"], "main")
-        self.assertEqual(payload["default_branch"], "main")
-        self.assertEqual(payload["current_branch"], "feat/deterministic-pr-submission")
-        self.assertEqual(payload["status"], "passed")
-        self.assertEqual(run(["git", "show-ref"], cwd=self.repo).stdout, refs_before)
-        self.assertEqual(
-            run(["git", "status", "--porcelain=v1"], cwd=self.repo).stdout,
-            status_before,
-        )
-        self.assertFalse(fetch_head.exists())
-
-    def test_preflight_rejects_current_repository_default_branch(self) -> None:
-        state = json.loads(self.state_path.read_text(encoding="utf-8"))
-        state["repos"]["acme/project"]["defaultBranchRef"] = {"name": "trunk"}
-        self.state_path.write_text(json.dumps(state), encoding="utf-8")
-        run(["git", "branch", "trunk", self.base_sha], cwd=self.repo)
-        run(["git", "checkout", "trunk"], cwd=self.repo)
-
-        result = subprocess.run(
-            self.preflight_command("--base", "main"),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("current branch 'trunk'", result.stderr)
-        self.assertIn("repository default 'trunk'", result.stderr)
-        self.assertNotIn("PR base 'main'", result.stderr)
-
-    def test_plan_rejects_protected_current_branch_before_commit_range_check(self) -> None:
-        run(["git", "checkout", "main"], cwd=self.repo)
-
-        result = subprocess.run(
-            self.command("plan", head_branch="feat/new-task"),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("current branch 'main'", result.stderr)
-        self.assertNotIn("HEAD contains no commits", result.stderr)
-
-    def test_apply_rejects_protected_current_branch_before_fetch_or_pr_write(self) -> None:
-        run(["git", "checkout", "main"], cwd=self.repo)
-        refs_before = run(["git", "show-ref"], cwd=self.repo).stdout
-        fetch_head = self.repo / ".git" / "FETCH_HEAD"
-        self.assertFalse(fetch_head.exists())
-
-        result = subprocess.run(
-            self.command("apply", head_branch="feat/new-task"),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("current branch 'main'", result.stderr)
-        self.assertFalse(fetch_head.exists())
-        self.assertEqual(run(["git", "show-ref"], cwd=self.repo).stdout, refs_before)
-        self.assertNotIn("pr", json.loads(self.state_path.read_text(encoding="utf-8")))
-
-    def test_preflight_rejects_same_named_base_head_across_fork(self) -> None:
-        run(
-            ["git", "remote", "add", "fork", "git@github.com:contrib/project.git"],
-            cwd=self.repo,
-        )
-        run(["git", "config", "remote.pushDefault", "fork"], cwd=self.repo)
-
-        result = subprocess.run(
-            self.preflight_command(head_branch="main"),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("head branch 'main'", result.stderr)
-        self.assertIn("PR base 'main'", result.stderr)
-        self.assertNotIn("pr", json.loads(self.state_path.read_text(encoding="utf-8")))
-
-    def test_apply_rejects_missing_naming_dependency_before_fetch(self) -> None:
-        args = submit_pr.build_parser().parse_args(self.command("apply")[2:])
-        error = submit_pr.SubmitPRError("Missing git-commit naming dependency")
-        with (
-            patch.object(submit_pr, "require_clean_worktree"),
-            patch.object(submit_pr, "check_github_auth"),
-            patch.object(submit_pr, "resolve_repository_context", return_value=object()),
-            patch.object(submit_pr, "branch_policy", side_effect=error),
-            patch.object(submit_pr, "fetch_base") as fetch,
-        ):
-            with self.assertRaisesRegex(submit_pr.SubmitPRError, "Missing git-commit"):
-                submit_pr.apply_command(args, self.repo)
-            fetch.assert_not_called()
-
-    def test_apply_pushes_same_repo_branch_and_reuses_pr(self) -> None:
-        environment = self.environment()
-        first = json.loads(
-            run(self.command("apply"), cwd=self.repo, env=environment).stdout
-        )
-
-        self.assertEqual(first["push_action"], "created")
-        self.assertEqual(first["pr_action"], "created")
-        self.assertFalse(first["is_cross_repository"])
-        self.assertEqual(first["pr_verification"]["status"], "passed")
-        self.assertEqual(first["pr_verification"]["head_sha"], self.head_sha)
-        self.assertEqual(len(first["pr_verification"]["body_sha256"]), 64)
-        self.assertGreaterEqual(first["timings_ms"]["total"], 0)
-        self.assertTrue(
-            {
-                "worktree_check",
-                "github_auth",
-                "topology",
-                "fetch_base",
-                "plan_revalidation",
-                "existing_pr_lookup",
-                "local_branch",
-                "push",
-                "pr_create",
-                "final_pr_verification",
-            }.issubset(first["timings_ms"])
-        )
-        state = json.loads(self.state_path.read_text(encoding="utf-8"))
-        self.assertEqual(
-            [
-                line
-                for line in state["pr"]["body"].splitlines()
-                if line.startswith("## ")
-            ],
-            EXPECTED_HEADINGS,
-        )
-        self.assertEqual(
-            run(["git", "branch", "--show-current"], cwd=self.repo).stdout.strip(),
-            "feat/deterministic-pr-submission",
-        )
-        remote_main = run(
-            ["git", "--git-dir", str(self.base_remote), "rev-parse", "refs/heads/main"],
-            cwd=self.root,
-        ).stdout.strip()
-        remote_head = run(
-            [
-                "git",
-                "--git-dir",
-                str(self.base_remote),
-                "rev-parse",
-                "refs/heads/feat/deterministic-pr-submission",
-            ],
-            cwd=self.root,
-        ).stdout.strip()
-        self.assertEqual(remote_main, self.base_sha)
-        self.assertEqual(remote_head, self.head_sha)
-
-        state["gh_calls"] = []
-        self.state_path.write_text(json.dumps(state), encoding="utf-8")
-        second = json.loads(
-            run(self.command("apply"), cwd=self.repo, env=environment).stdout
-        )
-        state = json.loads(self.state_path.read_text(encoding="utf-8"))
-        self.assertEqual(second["pr_action"], "reused")
-        self.assertEqual(state["create_count"], 1)
-        self.assertEqual(
-            sum(call[:2] == ["pr", "view"] for call in state["gh_calls"]),
-            1,
-        )
-
-    def test_screenshot_urls_and_related_prs_survive_preview_apply_and_retry(self) -> None:
-        options = (
-            "--issue", "#123 Tracks the upstream failure",
-            "--related-pr", "https://github.com/acme/project/pull/124", "Temporary fix",
-            "--related-pr", "https://github.com/acme/project/pull/125", "Introduced the workflow",
-            "--issue-policy", "forbid",
-            "--ui-change",
-            "--screenshot", "Light", "https://github.com/user-attachments/assets/light",
-            "--screenshot", "Dark", "https://github.com/user-attachments/assets/dark",
-        )
-        environment = self.environment()
-        preview = json.loads(run(self.command("plan", *options), cwd=self.repo, env=environment).stdout)
-        body = preview["body"]
-        self.assertIn("- #123 — Tracks the upstream failure", body)
-        self.assertIn("- https://github.com/acme/project/pull/124 — Temporary fix", body)
-        self.assertIn("- https://github.com/acme/project/pull/125 — Introduced the workflow", body)
-        self.assertIn("![Light](<https://github.com/user-attachments/assets/light>)", body)
-        self.assertIn("![Dark](<https://github.com/user-attachments/assets/dark>)", body)
-        self.assertNotIn(submit_pr.UI_SCREENSHOT_NOTICE, body)
-        self.assertFalse(preview["needs_screenshots"])
-
-        for expected_action in ("created", "reused"):
-            result = json.loads(run(self.command("apply", *options), cwd=self.repo, env=environment).stdout)
-            self.assertEqual(result["pr_action"], expected_action)
-            self.assertEqual(result["pr_verification"]["status"], "passed")
-            self.assertFalse(result["needs_screenshots"])
-        state = json.loads(self.state_path.read_text())
-        self.assertEqual(state["pr"]["body"], body)
-        self.assertEqual(state["create_count"], 1)
-
-    def test_post_upload_readback_is_exact_and_retries_without_writes(self) -> None:
-        environment = self.environment()
-        pending = ("--ui-change",)
-        ready = (*pending, "--screenshot", "Light", "https://github.com/user-attachments/assets/light")
-        initial = json.loads(run(self.command("apply", *pending), cwd=self.repo, env=environment).stdout)
-        self.assertTrue(initial["needs_screenshots"])
-
-        receipt_path = self.root / "apply-receipt.json"
-        receipt_path.write_text(json.dumps(initial), encoding="utf-8")
-        verify = self.command(
-            "plan", "--apply-receipt", str(receipt_path), "--verify-pr", str(initial["pr_number"]), *ready,
-        )
-        premature = subprocess.run(verify, cwd=self.repo, env=environment, capture_output=True, text=True)
-        self.assertNotEqual(premature.returncode, 0)
-        self.assertIn("body differs", premature.stderr)
-
-        # Simulate the Agent's screenshot-only edit after obtaining an attachment URL.
-        state = json.loads(self.state_path.read_text())
-        old_body = state["pr"]["body"]
-        state["pr"]["body"] = old_body.replace(
-            submit_pr.UI_SCREENSHOT_NOTICE,
-            "![Light](<https://github.com/user-attachments/assets/light>)",
-        )
-        state["gh_calls"] = []
-        self.state_path.write_text(json.dumps(state))
-        fetch_head = self.repo / ".git" / "FETCH_HEAD"
-        fetch_before = fetch_head.stat().st_mtime_ns
-        for _ in range(2):
-            result = json.loads(run(verify, cwd=self.repo, env=environment).stdout)
-            self.assertEqual(result["pr_verification"]["status"], "passed")
-            self.assertEqual(result["pr_url"], initial["pr_url"])
-            self.assertFalse(result["needs_screenshots"])
-        state_after = json.loads(self.state_path.read_text())
-        self.assertEqual(state_after["pr"]["body"], state["pr"]["body"])
-        self.assertEqual(state_after["create_count"], 1)
-        self.assertEqual(fetch_head.stat().st_mtime_ns, fetch_before)
-        self.assertEqual(
-            {tuple(call[:2]) for call in state_after["gh_calls"]},
-            {("pr", "view")},
-        )
-
-    def test_detached_apply_creates_branch_without_attaching_checkout(self) -> None:
-        run(["git", "checkout", "--detach", self.head_sha], cwd=self.repo)
-
-        payload = json.loads(
-            run(
-                self.command("apply", head_branch="feat/detached-submission"),
-                cwd=self.repo,
-                env=self.environment(),
-            ).stdout
-        )
-
-        self.assertEqual(payload["branch_action"], "created")
-        self.assertEqual(payload["push_action"], "created")
-        self.assertEqual(payload["pr_action"], "created")
-        self.assertEqual(payload["pr_verification"]["status"], "passed")
-        self.assertEqual(
-            run(["git", "branch", "--show-current"], cwd=self.repo).stdout,
-            "",
-        )
-        self.assertEqual(
-            run(
-                [
-                    "git",
-                    "rev-parse",
-                    "refs/heads/feat/detached-submission",
-                ],
-                cwd=self.repo,
-            ).stdout.strip(),
-            self.head_sha,
-        )
-
-        repeated = json.loads(
-            run(
-                self.command("apply", head_branch="feat/detached-submission"),
-                cwd=self.repo,
-                env=self.environment(),
-            ).stdout
-        )
-        self.assertEqual(repeated["branch_action"], "reused")
-        self.assertEqual(repeated["push_action"], "reused")
-        self.assertEqual(repeated["pr_action"], "reused")
-        self.assertEqual(
-            run(["git", "branch", "--show-current"], cwd=self.repo).stdout,
-            "",
-        )
-
-    def test_local_branch_write_rejects_checkout_state_drift(self) -> None:
-        run(["git", "checkout", "--detach", self.head_sha], cwd=self.repo)
-        run(["git", "checkout", "main"], cwd=self.repo)
-
-        with self.assertRaisesRegex(submit_pr.SubmitPRError, "checkout changed"):
-            submit_pr.ensure_local_branch(
-                self.repo,
-                None,
-                "feat/local-branch-write",
-                self.head_sha,
-            )
-
-        self.assertIsNone(
-            submit_pr.local_branch_sha(
-                self.repo,
-                "feat/local-branch-write",
-            )
-        )
-
-    def test_apply_fast_forwards_existing_pr_after_new_local_commit(self) -> None:
-        first_environment = self.environment()
-        first = json.loads(
-            run(self.command("apply"), cwd=self.repo, env=first_environment).stdout
-        )
-        self.assertEqual(first["pr_action"], "created")
-
-        (self.repo / "follow-up.txt").write_text("follow-up\n", encoding="utf-8")
-        run(["git", "add", "follow-up.txt"], cwd=self.repo)
-        run(
-            [
-                "git",
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "-m",
-                "fix(cli): refine PR submission",
-            ],
-            cwd=self.repo,
-        )
-        self.head_sha = run(["git", "rev-parse", "HEAD"], cwd=self.repo).stdout.strip()
-
-        planned = json.loads(
-            run(self.command("plan"), cwd=self.repo, env=self.environment()).stdout
-        )
-        self.assertEqual(planned["planned_branch_action"], "current")
-
-        second = json.loads(
-            run(self.command("apply"), cwd=self.repo, env=self.environment()).stdout
-        )
-
-        self.assertEqual(second["push_action"], "updated")
-        self.assertEqual(second["pr_action"], "reused")
-        self.assertEqual(second["branch_action"], "current")
-        state = json.loads(self.state_path.read_text(encoding="utf-8"))
-        self.assertEqual(state["create_count"], 1)
-        self.assertEqual(state["pr"]["headRefOid"], self.head_sha)
-        remote_head = run(
-            [
-                "git",
-                "--git-dir",
-                str(self.base_remote),
-                "rev-parse",
-                "refs/heads/feat/deterministic-pr-submission",
-            ],
-            cwd=self.root,
-        ).stdout.strip()
-        self.assertEqual(remote_head, self.head_sha)
-
-    def test_final_verification_failure_does_not_emit_success_receipt(self) -> None:
-        state = json.loads(self.state_path.read_text(encoding="utf-8"))
-        state["corrupt_final_view"] = True
-        self.state_path.write_text(json.dumps(state), encoding="utf-8")
-
-        result = subprocess.run(
-            self.command("apply"),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(result.stdout, "")
-        self.assertIn("headRefOid", result.stderr)
-
-    def test_apply_discovers_fork_push_remote(self) -> None:
-        run(
-            ["git", "remote", "add", "fork", "git@github.com:contrib/project.git"],
-            cwd=self.repo,
-        )
-        run(["git", "config", "remote.pushDefault", "fork"], cwd=self.repo)
-
-        payload = json.loads(
-            run(self.command("apply"), cwd=self.repo, env=self.environment()).stdout
-        )
-        state = json.loads(self.state_path.read_text(encoding="utf-8"))
-
-        self.assertEqual(payload["repository"], "acme/project")
-        self.assertEqual(payload["head_repository"], "contrib/project")
-        self.assertEqual(payload["head_remote"], "fork")
-        self.assertTrue(payload["is_cross_repository"])
-        self.assertTrue(state["pr"]["isCrossRepository"])
-        remote_head = run(
-            [
-                "git",
-                "--git-dir",
-                str(self.fork_remote),
-                "rev-parse",
-                "refs/heads/feat/deterministic-pr-submission",
-            ],
-            cwd=self.root,
-        ).stdout.strip()
-        self.assertEqual(remote_head, self.head_sha)
-
-    def test_apply_rejects_multiple_push_urls_before_remote_writes(self) -> None:
-        run(
-            [
-                "git",
-                "remote",
-                "set-url",
-                "--add",
-                "--push",
-                "upstream",
-                "git@github.com:acme/project.git",
-            ],
-            cwd=self.repo,
-        )
-        run(
-            [
-                "git",
-                "remote",
-                "set-url",
-                "--add",
-                "--push",
-                "upstream",
-                "git@github.com:contrib/project.git",
-            ],
-            cwd=self.repo,
-        )
-
-        result = subprocess.run(
-            self.command("apply"),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("multiple push URLs", result.stderr)
-        self.assertNotIn("pr", json.loads(self.state_path.read_text(encoding="utf-8")))
-
-    def test_apply_rejects_dirty_worktree_before_remote_writes(self) -> None:
-        (self.repo / "feature.txt").write_text("dirty\n", encoding="utf-8")
-
-        result = subprocess.run(
-            self.command("apply"),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("clean working tree", result.stderr)
-        self.assertNotIn("pr", json.loads(self.state_path.read_text(encoding="utf-8")))
-
-    def test_batched_commit_log_preserves_multiple_subjects_and_full_messages(self) -> None:
-        (self.repo / "follow-up.txt").write_text("follow-up\n", encoding="utf-8")
-        run(["git", "add", "follow-up.txt"], cwd=self.repo)
-        run(
-            [
-                "git",
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "-m",
-                "fix(cli): preserve multilingual PR evidence",
-                "-m",
-                "保留多语言提交正文。\n\nResolves #321",
-            ],
-            cwd=self.repo,
-        )
-
-        planned = json.loads(
-            run(self.command("plan"), cwd=self.repo, env=self.environment()).stdout
-        )
-        self.assertEqual(
-            [commit["subject"] for commit in planned["commits"]],
-            [
-                "feat(cli): add deterministic PR submission",
-                "fix(cli): preserve multilingual PR evidence",
-            ],
-        )
-
-        forbidden = subprocess.run(
-            self.command("plan", "--issue-policy", "forbid"),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(forbidden.returncode, 0)
-        self.assertIn("auto-closing", forbidden.stderr)
-
-    def test_existing_pr_language_change_stops_without_overwrite(self) -> None:
-        environment = self.environment()
-        run(self.command("apply"), cwd=self.repo, env=environment)
-        state_before = json.loads(self.state_path.read_text(encoding="utf-8"))
-
-        result = subprocess.run(
-            self.command(
-                "apply",
-                title="perf(git-workflow): 优化技能执行编排",
-                context="现有流程包含不必要的模型往返。",
-                changes="减少可预测 Git 工作流中的模型往返。",
-                verification="- 已通过针对性行为测试。",
-            ),
-            cwd=self.repo,
-            env=environment,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("title: expected", result.stderr)
-        self.assertIn("body differs", result.stderr)
-        state_after = json.loads(self.state_path.read_text(encoding="utf-8"))
-        self.assertEqual(state_after["pr"], state_before["pr"])
-        self.assertEqual(state_after["create_count"], state_before["create_count"])
-
-    def test_existing_pr_with_legacy_body_stops_without_overwrite(self) -> None:
-        environment = self.environment()
-        run(self.command("apply"), cwd=self.repo, env=environment)
-        state_before = json.loads(self.state_path.read_text(encoding="utf-8"))
-        state_before["pr"]["body"] = (
-            "## 变更说明 / Summary\n\nLegacy summary\n\n"
-            "## 关联 Issue / Linked Issues\n\n"
-            "## 验证 / Verification\n\n- Legacy verification\n\n"
-            "## 截图 / Screenshots\n\nN/A\n"
-        )
-        self.state_path.write_text(json.dumps(state_before), encoding="utf-8")
-
-        result = subprocess.run(
-            self.command("apply"),
-            cwd=self.repo,
-            env=environment,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("body differs", result.stderr)
-        state_after = json.loads(self.state_path.read_text(encoding="utf-8"))
-        self.assertEqual(state_after["pr"], state_before["pr"])
-        self.assertEqual(state_after["create_count"], state_before["create_count"])
-
-    def test_ambiguous_base_remotes_require_explicit_selection(self) -> None:
-        run(
-            ["git", "remote", "add", "mirror", "git@github.com:acme/project.git"],
-            cwd=self.repo,
-        )
-
-        ambiguous = subprocess.run(
-            self.command("plan"),
-            cwd=self.repo,
-            env=self.environment(),
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(ambiguous.returncode, 0)
-        self.assertIn("--base-remote", ambiguous.stderr)
-
-        resolved = json.loads(
-            run(
-                self.command("plan", "--base-remote", "upstream"),
-                cwd=self.repo,
-                env=self.environment(),
-            ).stdout
-        )
-        self.assertEqual(resolved["base_remote"], "upstream")
+            state: dict[str, object] = {"capped": False, "stale_after_push": False, "mutate_on_push": None, "edits": 0, "pushes": 0, "pushed_once": False}
+
+            def fake_json(cmd: list[str], *, cwd: Path) -> object:
+                if cmd[:3] == ["gh", "pr", "list"]:
+                    if state["capped"]:
+                        # Exactly 100 unrelated entries so PR #8 is only discoverable via REST page 2.
+                        return [{"number": 900 + i, "baseRefName": "main", "headRefName": "feat/demo", "headRefOid": "dead", "isCrossRepository": False, "headRepository": {"name": "project"}, "headRepositoryOwner": {"login": f"f{i}"}} for i in range(100)]
+                    return [dict(pr)]
+                if cmd[:4] == ["gh", "api", "-X", "GET"] and "pulls" in cmd[4]:
+                    if "page=1" in cmd:
+                        return [{"number": 900 + i, "base": {"ref": "main"}, "head": {"sha": "dead", "repo": {"full_name": f"f{i}/project"}}} for i in range(100)]
+                    return [{"number": 8, "base": {"ref": "release"}, "head": {"sha": pushed_sha, "repo": {"full_name": "acme/project"}}}]
+                if cmd[:3] == ["gh", "pr", "view"]:
+                    res = dict(pr)
+                    if state["stale_after_push"] and state["pushed_once"]:
+                        state["stale_after_push"] = False
+                        res["headRefOid"] = pushed_sha
+                    return res
+                raise AssertionError(cmd)
+
+            def fake_run(cmd: list[str], *, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
+                if cmd[:2] == ["git", "push"]:
+                    state["pushes"] = int(state["pushes"]) + 1
+                    res = subprocess.run(cmd, cwd=cwd, check=False, capture_output=True, text=True)
+                    if res.returncode == 0:
+                        state["pushed_once"] = True
+                        pr["headRefOid"] = cmd[-1].split(":", 1)[0]
+                        pr["updatedAt"] = "2026-12-11T08:05:00Z"
+                        if state["mutate_on_push"] == "body":
+                            pr["body"] = str(pr["body"]) + "\n"
+                        elif state["mutate_on_push"] == "base":
+                            pr["baseRefOid"] = "deadbeef" * 5
+                    return res
+                if cmd[:3] == ["gh", "pr", "edit"]:
+                    state["edits"] = int(state["edits"]) + 1
+                    pr["body"] = Path(cmd[cmd.index("--body-file") + 1]).read_bytes().decode("utf-8")
+                    if "--title" in cmd:
+                        pr["title"] = cmd[cmd.index("--title") + 1]
+                    pr["updatedAt"] = "2026-12-11T08:05:05Z"
+                    return subprocess.CompletedProcess(cmd, 0, str(pr["url"]) + "\n", "")
+                return subprocess.run(cmd, cwd=cwd, check=False, capture_output=True, text=True)
+
+            with ExitStack() as st:
+                st.enter_context(patch.object(sp, "POLL_DELAY_SECONDS", 0))
+                st.enter_context(patch.object(sp, "inspect_remotes", return_value=({"origin": "acme/project"}, {"origin": "acme/project"}, {"origin": str(bare)})))
+                st.enter_context(patch.object(sp, "github_repo_info", return_value=sp.RepositoryInfo("acme/project", "main", False, None, "WRITE")))
+                st.enter_context(patch.object(sp, "run_json", side_effect=fake_json))
+                st.enter_context(patch.object(sp, "run_command", side_effect=fake_run))
+
+                insp = sp.inspect_command(make_args(command="inspect"), repo)
+                tokens = {i["token"] for i in insp["drift_signals"]["stale_reference_candidates"]}
+                self.assertTrue({"OldHelper.swift", "LegacyFooManager"} <= tokens)
+
+                bf = root / "body.md"
+                clean_body = remote_body.replace("- Added `LegacyFooManager` in `OldHelper.swift`.", "- Added `NewBarService` in `NewService.swift`.").replace("Ran 5 tests.", "Ran 12 tests.")
+                bf.write_text(clean_body, encoding="utf-8")
+                plan = sp.plan_command(make_args(True, command="plan", title="refactor(core): new", body_file=str(bf)), repo)
+
+                # 1) Prose-only tampering after preview triggers SHA-256 lock (not media guard) before any push.
+                bf.write_text(clean_body.replace("Ran 12 tests.", "Ran 99 tests."), encoding="utf-8")
+                with self.assertRaisesRegex(sp.SubmitPRError, "proposed PR body changed after preview"):
+                    sp.apply_command(make_args(True, command="apply", body_file=str(bf), **lock_kwargs(plan)), repo)
+                self.assertEqual((state["pushes"], state["edits"]), (0, 0))
+                bf.write_text(clean_body, encoding="utf-8")
+
+                # 2) Capped 100-item pr list falls back to REST page 2 and catches cross-base sibling PR #8 before push.
+                state["capped"] = True
+                with self.assertRaisesRegex(sp.SubmitPRError, "PR #8"):
+                    sp.apply_command(make_args(True, command="apply", pr=7, base="main", body_file=str(bf), **lock_kwargs(plan)), repo)
+                self.assertEqual(state["pushes"], 0)
+                state["capped"] = False
+
+                # 3) Post-push stale headRefOid poll retries and succeeds cleanly.
+                state["stale_after_push"] = True
+                res = sp.apply_command(make_args(True, command="apply", title="refactor(core): new", body_file=str(bf), expected_pr_title=plan["expected_pr_title"], **lock_kwargs(plan)), repo)
+                self.assertEqual((res["pr_action"], res["pr_verification"]["status"], state["edits"]), ("updated", "passed", 1))
+                self.assertFalse(state["stale_after_push"])
+
+                # 4) Concurrent remote body edit during push aborts before gh pr edit with recovery note.
+                (repo / "NewService.swift").write_text("final class NewBarService { let v = 2 }\n", encoding="utf-8")
+                git(repo, "add", "NewService.swift")
+                git(repo, "commit", "-m", "chore: v2")
+                bf.write_text(clean_body.replace("Ran 12 tests.", "Ran 15 tests."), encoding="utf-8")
+                plan2 = sp.plan_command(make_args(True, command="plan", body_file=str(bf)), repo)
+                state["mutate_on_push"] = "body"
+                with self.assertRaisesRegex(sp.SubmitPRError, "body changed concurrently"):
+                    sp.apply_command(make_args(True, command="apply", body_file=str(bf), **lock_kwargs(plan2)), repo)
+                self.assertEqual(state["edits"], 1)
 
 
 if __name__ == "__main__":

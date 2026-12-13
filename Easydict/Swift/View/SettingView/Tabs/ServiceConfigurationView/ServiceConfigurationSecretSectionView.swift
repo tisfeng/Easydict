@@ -19,13 +19,9 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
         service: QueryService,
         observeKeys: [Defaults.Key<String>],
         requiredKeys: [Defaults.Key<String>]? = nil,
-        validationAction: (() -> ())? = nil,
-        validationDisabled: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.service = service
-        self.validationAction = validationAction
-        self.validationDisabled = validationDisabled
         self.content = content()
         self.viewModel = ServiceValidationViewModel(
             service: service,
@@ -38,8 +34,6 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
 
     var service: QueryService
     let content: Content
-    let validationAction: (() -> ())?
-    let validationDisabled: Bool
 
     var header: some View {
         HStack(alignment: .lastTextBaseline) {
@@ -53,11 +47,7 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
             Spacer()
 
             Button {
-                if let validationAction {
-                    validationAction()
-                } else {
-                    validate()
-                }
+                validate()
             } label: {
                 Group {
                     if viewModel.isValidating {
@@ -69,7 +59,7 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
                     }
                 }
             }
-            .disabled(validationDisabled || viewModel.isValidateBtnDisabled || viewModel.isValidating)
+            .disabled(viewModel.isValidateBtnDisabled || viewModel.isValidating)
         }
     }
 

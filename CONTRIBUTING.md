@@ -1,21 +1,19 @@
 # 贡献指南
 
-欢迎通过 issue 和 Pull Request 参与 Easydict 的改进。
-
 ## 如何参与
 
-- 报告缺陷前，请搜索已有 issue，并提供复现步骤、版本和可公开的日志或截图。
-- 较大的功能、界面或架构变更，请先讨论目标和用户体验，再开始实现。
-- 范围明确的小修复、文档、本地化和测试改进可以直接提交 PR。
-- 每个 PR 保持聚焦，不混入无关改动、本地配置、密钥或用户数据。
+请先搜索已有 Issue，反馈缺陷时提供版本、复现步骤和日志，提出建议时描述实际场景和期望结果。
+
+## 代码贡献要求
+
+我们欢迎高质量的 PR。如果你还不熟悉项目或代码、缺少相关开发经验，或者还在摸索怎么用 AI Agent 辅助开发，提个详细的 Issue 就好。维护者会和自动化 Agent 一起跟进，修复已确认的问题，实现符合项目方向的需求。
+
+- 开发前请先沟通目标和实现方向，阅读 [AGENTS.md](AGENTS.md) 和相关模块的现有设计。
+- 确保能解释每项改动、独立排查问题、验证实际效果并跟进审查意见。
+- 保持范围聚焦，不混入无关修改、本地配置、密钥或用户数据。
+- 缺少必要验证、设计存在明显缺陷、引入不必要复杂度或需要大量返工的 PR 可能会被关闭。
 
 ## 使用编程 Agent
-
-Easydict 已深度集成 Agent 辅助开发流程。开始贡献前，强烈建议阅读
-[`AGENTS.md`](AGENTS.md)，并按其任务路由阅读相关规则。
-
-欢迎使用 Codex、Claude 等编程 Agent 阅读代码、分析问题、规划实现、生成补丁和参与
-review。建议选择当前最新、适合复杂编程任务的 GPT 或 Claude 模型。
 
 使用 Agent 不会转移贡献者的责任。提交者应理解最终代码，确认改动符合项目架构、代码
 规范和实际需求，并排除无关修改、虚构实现或未经验证的假设。
@@ -29,12 +27,17 @@ review。建议选择当前最新、适合复杂编程任务的 GPT 或 Claude �
 
 ## 开始开发
 
-从源码构建请参阅[开发者构建指南](docs/user-docs/zh/GUIDE.md#开发者构建)。使用 Xcode
-打开 `Easydict.xcworkspace`，选择 `Easydict` scheme 后编译或运行；请使用 workspace，
-而不是 `Easydict.xcodeproj`。修改前请先理解涉及的实际行为、调用关系和架构边界。
+构建当前源码需要 CocoaPods，推荐使用 Xcode 27（需搭载 Apple 芯片且运行 macOS Tahoe 26.6 或更高版本的 Mac）；Xcode 26.6 编译应用图标时会在 `actool` 失败。步骤如下：
+
+1. 克隆仓库并切换到 `dev` 分支，在仓库根目录运行 `pod install`。
+2. 使用 Xcode 打开 `Easydict.xcworkspace`（不要打开 `Easydict.xcodeproj`），选择 `Easydict` scheme 编译运行。
+3. 经常调试划词或 OCR 时，建议配置本地 Apple Development 签名（避免 ad-hoc 重建重置权限）：运行 `./scripts/setup-team.sh`（支持传 Team ID、`--adhoc` 或 `--uninstall`）。
+
+修改前请先理解涉及的实际行为、调用关系和架构边界。
 
 ## 提交 Pull Request
 
+- 使用 Agent 提交 PR 时，须先按[提交前确认](docs/agents/submit-pr.md)检查贡献者身份并完成必要确认。
 - PR 默认以 `dev` 为目标分支；维护者指定其他目标时以其为准。
 - 提交 PR 时使用独立任务分支作为来源分支，不直接使用 `dev` 或 `main`。
   这项要求仅适用于 PR 来源分支，不限制日常本地提交。
@@ -87,7 +90,7 @@ Codex 会按照适用的 [`AGENTS.md`](AGENTS.md) 规则提供额外审查；也
 ## 详细文档
 
 - [开发者构建指南](docs/user-docs/zh/GUIDE.md#开发者构建)
-- [架构与源码定位](docs/design-docs/application-architecture.md)
+- [产品与技术设计](docs/design-docs/README.md)
 - [构建与测试](docs/agents/build-and-test.md)
 - [编码规范（代码质量、Swift/API 与本地化）](docs/agents/coding-guidelines.md)
 - [Agent 开发入口](AGENTS.md)

@@ -20,12 +20,6 @@ final class LocalStorage: NSObject {
         self.userDefaults = userDefaults
         self.queryUsageStore = QueryUsageStore(userDefaults: userDefaults)
         super.init()
-        if let domain = Bundle.main.bundleIdentifier {
-            let snapshot = userDefaults.persistentDomain(forName: domain) ?? [:]
-            for uuid in CodexConfigMigration.legacyUUIDs(in: snapshot) {
-                Defaults[CodexAccessMode.key(uuid: uuid)] = .localCLI
-            }
-        }
         setup()
     }
 
@@ -136,28 +130,9 @@ final class LocalStorage: NSObject {
               let metadata = QueryServiceFactory.shared.metadata(withTypeId: serviceTypeId)
         else { return false }
 
-        let modeKey = metadata.serviceType == .codexCLI ? CodexAccessMode.key(uuid: metadata.uuid) : nil
-        let initialMode: CodexAccessMode?
-        if let modeKey, !hasStoredAccessMode(modeKey) {
-            // CLI discovery can block while the user's login shell runs.
-            let hasCLI = await Task.detached(priority: .utility) {
-                CodexCLIInstallation.detectBinaryPath() != nil
-            }.value
-            initialMode = hasCLI ? .localCLI : .managed
-        } else {
-            initialMode = nil
-        }
-
-        // Read both settings again after suspension so a concurrent addition or
-        // manual mode change takes precedence.
-        guard !Task.isCancelled else { return false }
         var serviceTypeIds = allServiceTypes(windowType)
         guard !containsServiceType(serviceTypeId, in: serviceTypeIds, metadata: metadata) else {
             return false
-        }
-        if let modeKey, let initialMode, !hasStoredAccessMode(modeKey) {
-            // Persist before membership so startup migration sees an initialized instance.
-            Defaults[modeKey] = initialMode
         }
         serviceTypeIds.append(serviceTypeId)
         setAllServiceTypes(serviceTypeIds, windowType: windowType)
@@ -220,11 +195,10 @@ final class LocalStorage: NSObject {
 
     func enabledServiceTypeIDs(_ windowType: EZWindowType) -> [String] {
         allServiceTypes(windowType).filter { typeId in
-            let components = serviceIdentifierComponents(from: typeId)
-            let baseType = ServiceType(rawValue: components.rawType)
+            let identifier = ServiceIdentifier(typeId)
             let info = serviceInfo(
-                withType: baseType,
-                serviceId: components.uuid,
+                withType: identifier.serviceType,
+                serviceId: identifier.uuid,
                 windowType: windowType
             )
             return info?.enabled == true
@@ -232,16 +206,15 @@ final class LocalStorage: NSObject {
     }
 
     func setServiceEnabled(_ enabled: Bool, serviceTypeId: String, windowType: EZWindowType) {
-        let components = serviceIdentifierComponents(from: serviceTypeId)
-        let baseType = ServiceType(rawValue: components.rawType)
+        let identifier = ServiceIdentifier(serviceTypeId)
         let info = serviceInfo(
-            withType: baseType,
-            serviceId: components.uuid,
+            withType: identifier.serviceType,
+            serviceId: identifier.uuid,
             windowType: windowType
         ) ??
             QueryServiceConfiguration(
-                uuid: components.uuid,
-                type: baseType,
+                uuid: identifier.uuid,
+                type: identifier.serviceType,
                 enabled: enabled,
                 enabledQuery: queryCount == 0,
                 windowType: windowType
@@ -384,13 +357,6 @@ final class LocalStorage: NSObject {
         ServiceType.builtInAI.rawValue,
     ]
 
-    private func hasStoredAccessMode(_ key: Defaults.Key<CodexAccessMode>) -> Bool {
-        guard let domain = Bundle.main.bundleIdentifier else {
-            return userDefaults.object(forKey: key.name) != nil
-        }
-        return userDefaults.persistentDomain(forName: domain)?[key.name] != nil
-    }
-
     /// Ensures all known services have stored defaults for each window type.
     private func setup() {
         let allWindowTypes: [EZWindowType] = [.mini, .fixed, .main]
@@ -399,21 +365,22 @@ final class LocalStorage: NSObject {
             let serviceTypeIds = allServiceTypes(windowType)
 
             for serviceTypeId in serviceTypeIds {
-                let components = serviceIdentifierComponents(from: serviceTypeId)
-                let rawType = components.rawType
-                let uuid = components.uuid
-                let baseType = ServiceType(rawValue: rawType)
+                let identifier = ServiceIdentifier(serviceTypeId)
 
-                if serviceInfo(withType: baseType, serviceId: uuid, windowType: windowType) == nil {
+                if serviceInfo(
+                    withType: identifier.serviceType,
+                    serviceId: identifier.uuid,
+                    windowType: windowType
+                ) == nil {
                     let serviceInfo = QueryServiceConfiguration(
-                        uuid: uuid,
-                        type: baseType,
+                        uuid: identifier.uuid,
+                        type: identifier.serviceType,
                         enabled: true,
                         enabledQuery: queryCount == 0,
                         windowType: windowType
                     )
 
-                    serviceInfo.enabled = defaultServiceTypeIDs.contains(rawType)
+                    serviceInfo.enabled = defaultServiceTypeIDs.contains(identifier.serviceType.rawValue)
                     setServiceInfo(serviceInfo, windowType: windowType)
                 }
             }
@@ -426,10 +393,11 @@ final class LocalStorage: NSObject {
     ///   - windowType: Window the service belongs to.
     private func updateServiceInfo(_ service: QueryService, windowType: EZWindowType) {
         let info = serviceInfo(withType: service.serviceType(), serviceId: service.uuid, windowType: windowType)
-        service.enabled = info?.enabled ?? true
-        service.enabledQuery = info?.enabledQuery ?? true
         service.windowType = windowType
         service.uuid = info?.uuid ?? service.uuid
+        service.enabled = info?.enabled ?? true
+        // The enabledQuery setter persists the value using the service's window and UUID.
+        service.enabledQuery = info?.enabledQuery ?? true
     }
 
     /// Builds the UserDefaults key for a service instance.
@@ -439,7 +407,7 @@ final class LocalStorage: NSObject {
     ///   - windowType: Window scope.
     /// - Returns: Namespaced storage key.
     private func key(forServiceType serviceType: ServiceType, serviceId: String, windowType: EZWindowType) -> String {
-        let baseType = baseServiceType(from: serviceType).rawValue
+        let baseType = ServiceIdentifier(serviceType.rawValue).serviceType.rawValue
         if serviceId.isEmpty {
             return "\(Constants.serviceInfoStorageKey)-\(baseType)-\(windowType.rawValue)"
         }
@@ -453,37 +421,36 @@ final class LocalStorage: NSObject {
         "\(Constants.allServiceTypesKey)-\(windowType.rawValue)"
     }
 
+    private func defaultEnabledOnAddition(for metadata: QueryServiceMetadata) -> Bool {
+        metadata.apiKeyRequirement != .agentCLI
+    }
+
     private func ensureServiceInfoForAddition(metadata: QueryServiceMetadata, windowType: EZWindowType) {
-        guard serviceInfo(
+        let shouldEnableOnAddition = defaultEnabledOnAddition(for: metadata)
+        if let existingInfo = serviceInfo(
             withType: metadata.serviceType,
             serviceId: metadata.uuid,
             windowType: windowType
-        ) == nil else {
+        ) {
+            // Re-adding a previously disabled non-CLI service turns it back on
+            // while preserving its persisted query setting and other configuration.
+            if shouldEnableOnAddition, !existingInfo.enabled {
+                existingInfo.enabled = true
+                setServiceInfo(existingInfo, windowType: windowType)
+            }
             return
         }
 
-        // A newly added service should join queries once the user enables it.
-        // Existing records return above and keep their persisted query setting.
+        // Newly added non-CLI services are enabled by default and ready to query;
+        // CLI services start disabled until configured and enabled by the user.
         let serviceInfo = QueryServiceConfiguration(
             uuid: metadata.uuid,
             type: metadata.serviceType,
-            enabled: false,
+            enabled: shouldEnableOnAddition,
             enabledQuery: true,
             windowType: windowType
         )
         setServiceInfo(serviceInfo, windowType: windowType)
-    }
-
-    private func serviceIdentifierComponents(from serviceTypeId: String)
-        -> (rawType: String, uuid: String) {
-        let components = serviceTypeId.split(
-            separator: "#",
-            maxSplits: 1,
-            omittingEmptySubsequences: false
-        )
-        let rawType = String(components.first ?? Substring(serviceTypeId))
-        let uuid = components.count > 1 ? String(components[1]) : ""
-        return (rawType, uuid)
     }
 
     private func containsServiceType(
@@ -492,16 +459,14 @@ final class LocalStorage: NSObject {
         metadata: QueryServiceMetadata
     )
         -> Bool {
-        let components = serviceIdentifierComponents(from: serviceTypeId)
-
-        return serviceTypeIds.contains { existingTypeId in
+        serviceTypeIds.contains { existingTypeId in
             if existingTypeId == serviceTypeId {
                 return true
             }
             guard !metadata.allowsMultipleInstances else {
                 return false
             }
-            return serviceIdentifierComponents(from: existingTypeId).rawType == components.rawType
+            return ServiceIdentifier(existingTypeId).serviceType == metadata.serviceType
         }
     }
 
@@ -565,7 +530,7 @@ final class LocalStorage: NSObject {
         windowType: EZWindowType
     )
         -> QueryServiceConfiguration {
-        let baseType = baseServiceType(from: info.type)
+        let baseType = ServiceIdentifier(info.type.rawValue).serviceType
         let normalizedUUID = info.uuid.isEmpty ? serviceId : info.uuid
 
         let normalizedInfo = QueryServiceConfiguration(
@@ -577,17 +542,6 @@ final class LocalStorage: NSObject {
         )
 
         return normalizedInfo
-    }
-
-    /// Returns a service type without any duplicated-instance suffix.
-    /// - Parameter serviceType: Service type that may contain a `#uuid` suffix.
-    /// - Returns: Base service type.
-    private func baseServiceType(from serviceType: ServiceType) -> ServiceType {
-        guard let separatorIndex = serviceType.rawValue.firstIndex(of: "#") else {
-            return serviceType
-        }
-        let rawValue = String(serviceType.rawValue[..<separatorIndex])
-        return ServiceType(rawValue: rawValue)
     }
 }
 

@@ -118,6 +118,9 @@ open class QueryService: NSObject {
         set { storedAudioPlayer = newValue }
     }
 
+    /// Whether a text query can publish incremental results with the current service configuration.
+    open var deliversIncrementalTextResults: Bool { isStream() }
+
     // MARK: - MJExtension
 
     /// Avoid MJExtension retain cycle.
@@ -481,6 +484,9 @@ open class QueryService: NSObject {
     }
 
     open func supportsOCR() -> Bool { false }
+
+    /// Whether one image request can return both the complete original and translation.
+    open func supportsOCRAndTranslation() -> Bool { false }
 
     /// Perform OCR for the given image.
     open func ocr(

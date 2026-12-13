@@ -80,7 +80,3 @@ optional，并默认返回 `nil`。`BaseOpenAIService` 继续直接透传该值�
 - 独立 reviewer 确认 SDK optional 编码、生产调用链和覆盖点符合目标，无未解决 finding。
 
 证明边界：未验证真实第三方模型、用户账户或网络环境下的端到端参数兼容性。
-
-## 计划
-
-见[已完成执行计划](../../exec-plans/completed/2026-09/2026-09-08-macpaw-openai-semantic-port.md)。

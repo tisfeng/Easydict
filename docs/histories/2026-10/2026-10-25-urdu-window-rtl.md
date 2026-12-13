@@ -1,8 +1,7 @@
 ## 2026-10-25 | 任务：实现 Urdu 全窗口界面方向
 
 **Links:** [PR #1374](https://github.com/tisfeng/Easydict/pull/1374) ·
-[RTL 评论](https://github.com/tisfeng/Easydict/pull/1374#discussion_r4366888318) ·
-[执行计划](../../exec-plans/completed/2026-10/2026-10-25-urdu-window-rtl.md)
+[RTL 评论](https://github.com/tisfeng/Easydict/pull/1374#discussion_r4366888318)
 
 ### 执行上下文
 

@@ -6,6 +6,7 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+import Defaults
 import FirebaseAnalytics
 import FirebaseCore
 import Foundation
@@ -20,28 +21,21 @@ final class AnalyticsService: NSObject {
     /// Configures crash logging services in non-debug builds.
     @objc(setupCrashLogService)
     static func setupCrashService() {
-        #if !DEBUG
+        guard !BuildConfig.isDebug else { return }
         configureFirebaseIfNeeded()
-        SentrySDK.start { options in
-            options.dsn = SecretKeyManager.keyValues["sentryDSN"]
-            options.debug = true
-            options.tracesSampleRate = NSNumber(value: 0.1)
-            options.swiftAsyncStacktraces = true
-        }
-        #endif
+        guard Defaults[.allowCrashLog] else { return }
+        startSentryIfNeeded()
     }
 
     /// Enables or disables crash logging, and always disables it in debug builds.
     static func setCrashEnabled(_ enabled: Bool) {
-        #if DEBUG
-        SentrySDK.close()
-        #else
+        guard !BuildConfig.isDebug else { return }
         if enabled {
-            setupCrashService()
+            configureFirebaseIfNeeded()
+            startSentryIfNeeded()
         } else {
-            SentrySDK.close()
+            stopSentryIfNeeded()
         }
-        #endif
     }
 
     /// Logs an analytics event with the given name and parameters.
@@ -50,13 +44,11 @@ final class AnalyticsService: NSObject {
     /// - Parameters should use string keys and values that are compatible with analytics.
     @objc(logEventWithName:parameters:)
     static func logEvent(withName name: String, parameters: [String: Any]?) {
-        guard MyConfiguration.shared.allowAnalytics else {
+        guard MyConfiguration.shared.allowAnalytics, !BuildConfig.isDebug else {
             return
         }
 
-        #if !DEBUG
         Analytics.logEvent(name, parameters: parameters)
-        #endif
     }
 
     /// Logs window appearance events.
@@ -121,5 +113,38 @@ final class AnalyticsService: NSObject {
     /// Ensures Firebase is configured only once.
     private static func configureFirebaseIfNeeded() {
         _ = firebaseConfigurationToken
+    }
+
+    private static func performOnMainThread(_ block: () -> ()) {
+        if Thread.isMainThread {
+            block()
+        } else {
+            DispatchQueue.main.sync(execute: block)
+        }
+    }
+
+    private static func startSentryIfNeeded() {
+        performOnMainThread {
+            guard !SentrySDK.isEnabled else { return }
+            SentrySDK.start { options in
+                options.dsn = SecretKeyManager.keyValues["sentryDSN"]
+                options.debug = true
+                options.sampleRate = NSNumber(value: 1.0)
+                options.tracesSampleRate = NSNumber(value: 0.1)
+                options.enableCaptureFailedRequests = false
+                options.appHangTimeoutInterval = 5.0
+                options.swiftAsyncStacktraces = true
+            }
+            if !SentrySDK.isEnabled {
+                SentrySDK.close()
+            }
+        }
+    }
+
+    private static func stopSentryIfNeeded() {
+        performOnMainThread {
+            guard SentrySDK.isEnabled else { return }
+            SentrySDK.close()
+        }
     }
 }

@@ -51,11 +51,6 @@ enum OCRConstants {
         return directory
     }
 
-    /// File for the source screenshot used during OCR diagnostics.
-    static var snipImageFileURL: URL {
-        AppPathManager.current.snipImageFileURL
-    }
-
     /// File for the cropped image used during OCR diagnostics.
     static var ocrCroppedImageFileURL: URL {
         AppPathManager.current.ocrCroppedImageFileURL

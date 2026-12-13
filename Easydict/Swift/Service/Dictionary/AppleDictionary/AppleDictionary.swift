@@ -444,13 +444,13 @@ extension AppleDictionary {
     )
         -> String {
         guard let fontFaceRegex = try? NSRegularExpression(
-            pattern: #"@font-face\s*\{[^}]*\}"#,
-            options: [.caseInsensitive, .dotMatchesLineSeparators]
-        ),
-            let urlRegex = try? NSRegularExpression(
-                pattern: #"url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)"#,
-                options: [.caseInsensitive]
-            )
+                  pattern: #"@font-face\s*\{[^}]*\}"#,
+                  options: [.caseInsensitive, .dotMatchesLineSeparators]
+              ),
+              let urlRegex = try? NSRegularExpression(
+                  pattern: #"url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)"#,
+                  options: [.caseInsensitive]
+              )
         else { return html }
 
         var resolvedHTML = html
@@ -502,11 +502,11 @@ extension AppleDictionary {
 
         // Check the size before the cache so a caller's smaller limit also applies to cached data.
         guard let resourceValues = try? resourceURL.resourceValues(
-            forKeys: [.fileSizeKey, .isRegularFileKey]
-        ),
-            resourceValues.isRegularFile == true,
-            let fileSize = resourceValues.fileSize,
-            fileSize <= maxFileSize
+                  forKeys: [.fileSizeKey, .isRegularFileKey]
+              ),
+              resourceValues.isRegularFile == true,
+              let fileSize = resourceValues.fileSize,
+              fileSize <= maxFileSize
         else {
             return nil
         }

@@ -104,15 +104,7 @@ struct AdvancedTab: View {
 
                 Group {
                     LabeledContent {
-                        Picker(selection: $autoShowQueryIconExcludedLanguage) {
-                            ForEach(Language.allAvailableOptions, id: \.rawValue) { option in
-                                Text(verbatim: "\(option.flagEmoji) \(option.localizedName)")
-                                    .tag(option)
-                            }
-                        } label: {
-                            EmptyView()
-                        }
-                        .labelsHidden()
+                        ExcludedLanguagesMenu()
                     } label: {
                         Text("setting.advance.auto_show_query_icon.condition.language")
                     }
@@ -130,7 +122,7 @@ struct AdvancedTab: View {
 
                     Text("setting.advance.auto_show_query_icon.condition.desc")
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.leading, 28)
                 .disabled(!autoShowQueryIcon)
@@ -236,7 +228,7 @@ struct AdvancedTab: View {
                 HStack {
                     Text("setting.advance.footer.query_text_processing_desc")
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                         .padding(.leading, 10)
 
                     Spacer()
@@ -494,7 +486,6 @@ struct AdvancedTab: View {
 
     // Mouse select query
     @Default(.autoShowQueryIcon) private var autoShowQueryIcon
-    @Default(.autoShowQueryIconExcludedLanguage) private var autoShowQueryIconExcludedLanguage
     @Default(.autoShowQueryIconMinTextLength) private var autoShowQueryIconMinTextLength
     @Default(.clickQuery) private var clickQuery
 
@@ -551,6 +542,58 @@ struct AdvancedTab: View {
         }
 
         vocabularyNotebookDirectory = directory
+    }
+}
+
+// MARK: - ExcludedLanguagesMenu
+
+private struct ExcludedLanguagesMenu: View {
+    // MARK: Internal
+
+    var body: some View {
+        Menu {
+            Button("setting.advance.auto_show_query_icon.condition.language.none") {
+                excludedLanguages.removeAll()
+            }
+            .disabled(excludedLanguages.isEmpty)
+            Divider()
+            languageOptions
+        } label: {
+            Text(verbatim: summary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+    }
+
+    // MARK: Private
+
+    @Default(.autoShowQueryIconExcludedLanguages) private var excludedLanguages
+
+    private var summary: String {
+        guard !excludedLanguages.isEmpty else {
+            return String(localized: "setting.advance.auto_show_query_icon.condition.language.none")
+        }
+        return excludedLanguages
+            .sorted { $0.rawValue < $1.rawValue }
+            .map { "\($0.flagEmoji) \($0.localizedName)" }
+            .joined(separator: ", ")
+    }
+
+    private var languageOptions: some View {
+        ForEach(Language.allAvailableOptions, id: \.rawValue) { language in
+            Toggle(isOn: Binding(
+                get: { excludedLanguages.contains(language) },
+                set: { isExcluded in
+                    if isExcluded {
+                        excludedLanguages.insert(language)
+                    } else {
+                        excludedLanguages.remove(language)
+                    }
+                }
+            )) {
+                Text(verbatim: "\(language.flagEmoji) \(language.localizedName)")
+            }
+        }
     }
 }
 

@@ -1,0 +1,196 @@
+"""Tests for Git sync/isolation, Draft/Publish ref safety, HTTP asset checks, workflow resume, and cleanup."""
+from __future__ import annotations
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from helpers import FakeRunner, appcast_document, appcast_item_xml, build_assets_payload, build_signed_zip, commit_remote_branch, create_template_repo, run_cmd  # noqa: E402
+from release_pkg import git_appcast, github  # noqa: E402
+from release_pkg.core import ReleaseContext, ReleaseError  # noqa: E402
+
+class ReleaseGitAndGitHubTests(unittest.TestCase):
+    def test_public_attachment_response(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ctx = ReleaseContext(Path(td), version="2.29.0", public_verify_attempts=1)
+            ctx.artifact_dir.mkdir(parents=True)
+            ctx.checksum_path.write_bytes(b"abc")
+            ctx.verify_dir.mkdir(parents=True, exist_ok=True)
+
+            def verify(mime="application/octet-stream", status=200, length=3, body=b"abc", name="SHA256SUMS.txt"):
+                (ctx.verify_dir / f"public-{name}.hdr").write_text(
+                    f"HTTP/2 302\n\nHTTP/2 {status}\nContent-Type: {mime}\nContent-Length: {length}\nContent-Range: bytes 0-0/3\n\n")
+                (ctx.verify_dir / f"public-{name}").write_bytes(body)
+                with patch.object(ReleaseContext, "run", return_value=subprocess.CompletedProcess([], 0)):
+                    github._verify_public_asset_url(ctx, name, 3)
+
+            for mime in ("text/plain", "text/plain; charset=utf-8", "application/octet-stream"):
+                verify(mime)
+            for args, reason in ((dict(mime="text/html"), "content-type"), (dict(status=206), "HTTP 200"),
+                                 (dict(length=4), "content-length"), (dict(body=b"abd"), "bytes differ")):
+                with self.subTest(args=args), self.assertRaisesRegex(ReleaseError, reason):
+                    verify(**args)
+            for name in ("Easydict.zip", "Easydict.dmg"):
+                verify(name=name, status=206, length=1)
+                with self.assertRaisesRegex(ReleaseError, "content-type"):
+                    verify("text/plain", name=name, status=206, length=1)
+
+    def test_sync_local_dev_fast_path_and_publish_unpushed_dev_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo, remote, _ = create_template_repo(Path(td))
+            (repo / "changelog/7.8.9.md").parent.mkdir(parents=True, exist_ok=True)
+            (repo / "changelog/7.8.9.md").write_text(
+                "<!-- release-notes:en:start -->\n# ✨ feat: new\n<!-- release-notes:en:end -->\n"
+                "<!-- release-notes:zh:start -->\n# ✨ 新功能：更新\n<!-- release-notes:zh:end -->\n",
+                encoding="utf-8",
+            )
+            run_cmd(["git", "add", "changelog/7.8.9.md"], cwd=repo)
+            run_cmd(["git", "commit", "-m", "docs: add 7.8.9 changelog"], cwd=repo)
+            # Fast-path when remote_dev == local_dev creates zero dev-sync worktree
+            ctx = ReleaseContext(source_root=repo, version="7.8.9", channel="beta")
+            with patch.object(ReleaseContext, "validate_remote_urls"):
+                git_appcast.step_sync_local_dev(ctx)
+                self.assertFalse(ctx.dev_sync_worktree.exists())
+                git_appcast.step_prepare_release_worktree(ctx)
+                self.assertTrue(ctx.worktree.is_dir())
+                vc = ctx.git("rev-parse", "HEAD", repo=ctx.worktree).stdout.strip()
+                ctx.state.section("release").update({"version": "7.8.9", "build_number": "41", "channel": "beta", "version_commit": vc})
+                shutil_appcast = appcast_document(appcast_item_xml("7.8.9", "41", "beta", "10", "sig"), appcast_item_xml("7.8.8", "40", "", "10", "prev"))
+                (ctx.worktree / "appcast.xml").write_text(shutil_appcast, encoding="utf-8")
+                ctx.git("add", "appcast.xml", repo=ctx.worktree)
+                ctx.git("commit", "-m", "build(release): add 7.8.9 appcast entry", repo=ctx.worktree)
+                git_appcast.step_push_draft_refs(ctx)
+                # Draft did NOT mutate origin/dev or origin/main
+                self.assertNotEqual(
+                    run_cmd(["git", "--git-dir", str(remote), "rev-parse", "refs/heads/main"]).stdout.strip(),
+                    ctx.state.section("draft_refs")["appcast_commit"],
+                )
+                # Adding unpushed local dev commit after Draft blocks step_prepare_publish_git
+                (repo / "extra.txt").write_text("unpushed\n", encoding="utf-8")
+                run_cmd(["git", "add", "extra.txt"], cwd=repo)
+                run_cmd(["git", "commit", "-m", "extra"], cwd=repo)
+                with self.assertRaises(ReleaseError):
+                    git_appcast.step_prepare_publish_git(ctx)
+                # Cleanly push dev & prepare publish + push published refs (including diverged main reconciliation)
+                run_cmd(["git", "reset", "--hard", ctx.state.section("source")["local_base"]], cwd=repo)
+                sig, _ = build_signed_zip(ctx.zip_path, "7.8.9", "41", "13.0")
+                ctx.dmg_path.parent.mkdir(parents=True, exist_ok=True)
+                ctx.dmg_path.write_bytes(b"dmg")
+                ctx.checksum_path.write_text("sum", encoding="utf-8")
+                final_xml = appcast_document(appcast_item_xml("7.8.9", "41", "beta", str(ctx.zip_path.stat().st_size), sig), appcast_item_xml("7.8.8", "40", "", "10", "prev"))
+                (ctx.worktree / "appcast.xml").write_text(final_xml, encoding="utf-8")
+                ctx.git("add", "appcast.xml", repo=ctx.worktree)
+                ctx.git("commit", "-m", "build(release): signed 7.8.9", repo=ctx.worktree)
+                git_appcast.step_push_draft_refs(ctx)
+                git_appcast.step_prepare_publish_git(ctx)
+                # An approved Draft must not follow a replaced tag or rewind a concurrent release commit.
+                tag_ref = f"refs/tags/{ctx.version}"
+                original = ctx.state.section("draft_refs")["tag_oid"]
+                remote_git = ["git", "--git-dir", str(remote), "update-ref"]
+                run_cmd(remote_git + [tag_ref, ctx.state.section("draft_refs")["appcast_commit"]])
+                with self.assertRaisesRegex(ReleaseError, "remote tag"):
+                    git_appcast.step_prepare_publish_git(ctx)
+                run_cmd(remote_git + [tag_ref, original])
+                moved = commit_remote_branch(remote, ctx.release_branch, {"extra": "other work"}, "concurrent")
+                rel_ref = f"refs/heads/{ctx.release_branch}"
+                with self.assertRaisesRegex(ReleaseError, "release branch moved"):
+                    git_appcast.step_push_published_refs(ctx)
+                self.assertEqual(ctx.remote_refs(rel_ref)[rel_ref], moved)
+                run_cmd(remote_git + [rel_ref, ctx.state.section("draft_refs")["appcast_commit"], moved])
+                # Simulate external commit landing on remote main AFTER prepare_publish_git
+                commit_remote_branch(remote, "main", {"changelog/7.8.8.md": "ok\n"}, "external changelog")
+                git_appcast.step_push_published_refs(ctx)
+                self.assertEqual(
+                    run_cmd(["git", "--git-dir", str(remote), "cat-file", "-p", "refs/heads/main:changelog/7.8.8.md"]).stdout,
+                    "ok\n",
+                )
+    def test_http_headers_assets_dry_run_and_cleanup_safety(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            art = root / "artifacts"
+            art.mkdir()
+            for n in ("Easydict.zip", "Easydict.dmg", "SHA256SUMS.txt"):
+                (art / n).write_bytes(n.encode("utf-8"))
+            github.validate_release_assets({"assets": build_assets_payload(art)}, art)
+            with self.assertRaises(ReleaseError):
+                github.validate_release_assets({"assets": build_assets_payload(art)[:-1]}, art)
+            assets = build_assets_payload(art)
+            next(a for a in assets if a["name"] == "SHA256SUMS.txt")["contentType"] = "application/octet-stream"
+            with self.assertRaises(ReleaseError):
+                github.validate_release_assets({"assets": assets}, art)
+            github.validate_http_headers("HTTP/2 206\r\ncontent-length: 1\r\ncontent-type: application/octet-stream\r\ncontent-range: bytes 0-0/12\r\n\r\n", status_code="206", length="1", content_type="application/octet-stream", range_total="12")
+            # Dry-run produces plan without creating .tmp/
+            ctx = ReleaseContext(source_root=root, version="9.9.9", channel="beta")
+            github.run_workflow(ctx, "release", dry_run=True)
+            self.assertFalse((root / ".tmp").exists())
+            # Cleanup refuses dirty worktree
+            vdir = root / ".tmp/release/7.8.9"
+            wt = vdir / "worktree"
+            wt.mkdir(parents=True)
+            run_cmd(["git", "init", str(wt)])
+            (wt / "dirty.txt").write_text("dirty", encoding="utf-8")
+            with self.assertRaises(ReleaseError):
+                github.cleanup("7.8.9", execute=False, source_root=root)
+            # Resume skips completed steps while new run clears stale completed_steps
+            called = []
+            with patch.object(github, "WORKFLOW_STEPS", {"prepare": [("s1", lambda c: called.append("s1")), ("s2", lambda c: called.append("s2"))]}):
+                ctx2 = ReleaseContext(source_root=root, version="8.8.8", channel="beta", run_mode="resume")
+                first = ReleaseContext(source_root=root, version="8.8.8", channel="beta")
+                with patch.dict(github.WORKFLOW_STEPS, prepare=[("s1", lambda c: None)]):
+                    github.run_workflow(first, "prepare", run_id="prepare-1")
+                github.run_workflow(ctx2, "prepare", run_id="prepare-1")
+                ctx_new = ReleaseContext(source_root=root, version="8.8.8", channel="beta", run_mode="new")
+                github.run_workflow(ctx_new, "prepare", run_id="prepare-0")
+                with self.assertRaisesRegex(ReleaseError, "stale run"):
+                    github.run_workflow(ReleaseContext(root, version="8.8.8", run_mode="resume"), "prepare", run_id="prepare-1")
+            self.assertEqual(called, ["s2", "s1", "s2"])
+            with self.assertRaisesRegex(ReleaseError, "completed publication"):
+                github.cleanup("8.8.8", execute=True, source_root=root)
+            self.assertTrue(ctx_new.state_path.exists())
+            # A failed follow-up must remain resumable until its own completion receipt exists.
+            run_cmd(["git", "init", str(root)])
+            run_cmd(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                     "commit", "--allow-empty", "-m", "seed"], cwd=root)
+            run_cmd(["git", "tag", "8.8.9"], cwd=root)
+            oid = run_cmd(["git", "rev-parse", "HEAD"], cwd=root).stdout.strip()
+            ctx3 = ReleaseContext(source_root=root, version="8.8.9", channel="beta")
+            snapshot = {"databaseId": 1, "tagName": "8.8.9", "name": "8.8.9", "isDraft": False,
+                        "isPrerelease": True, "url": ctx3.notes_url,
+                        "body": f"* Update by @tisfeng in https://github.com/tisfeng/Easydict/commit/{oid}"}
+            with patch.object(github, "WORKFLOW_STEPS", {"publish": [("publish_github_release", lambda c: None)]}), \
+                 patch.object(github, "fetch_release_snapshot", side_effect=[ReleaseError("offline"), snapshot]), \
+                 patch.object(github.issues, "fetch_open_labeled_issue_numbers", return_value=set()), \
+                 patch.object(github.issues, "_run_json", return_value=snapshot):
+                with self.assertRaisesRegex(ReleaseError, "offline"):
+                    github.run_workflow(ctx3, "publish", run_id="pub-1")
+                with self.assertRaisesRegex(ReleaseError, "resume pub-1"):
+                    github.run_workflow(ctx3, "publish", run_id="pub-2")
+                with self.assertRaisesRegex(ReleaseError, "completed publication"):
+                    github.cleanup("8.8.9", execute=True, source_root=root)
+                ctx3.run_mode = "resume"
+                github.run_workflow(ctx3, "publish", run_id="pub-1")
+            self.assertFalse(ctx3.release_dir.exists())
+            # Linked worktree merge fallback preserves base_a commits even when existing worktree held another commit
+            wt_repo, _, _ = create_template_repo(root / "mrepo")
+            (wt_repo / "a.txt").write_text("a\n", encoding="utf-8")
+            run_cmd(["git", "add", "a.txt"], cwd=wt_repo)
+            run_cmd(["git", "commit", "-m", "a"], cwd=wt_repo)
+            base_b = run_cmd(["git", "rev-parse", "HEAD"], cwd=wt_repo).stdout.strip()
+            run_cmd(["git", "reset", "--hard", "HEAD~1"], cwd=wt_repo)
+            (wt_repo / "b.txt").write_text("b\n", encoding="utf-8")
+            run_cmd(["git", "add", "b.txt"], cwd=wt_repo)
+            run_cmd(["git", "commit", "-m", "b"], cwd=wt_repo)
+            base_a = run_cmd(["git", "rev-parse", "HEAD"], cwd=wt_repo).stdout.strip()
+            fb = root / "mrepo/.tmp/release/1.0.0/publish-integration"
+            run_cmd(["git", "worktree", "add", "--detach", str(fb), base_b], cwd=wt_repo)
+            ctx_m = ReleaseContext(source_root=wt_repo, version="1.0.0")
+            merged = git_appcast._merge_tree_or_worktree(ctx_m, base_a, base_b, "m", fb, "pub")
+            self.assertTrue(ctx_m.is_ancestor(base_a, merged, repo=fb))
+            self.assertTrue(ctx_m.is_ancestor(base_b, merged, repo=fb))
+if __name__ == "__main__":
+    unittest.main()
