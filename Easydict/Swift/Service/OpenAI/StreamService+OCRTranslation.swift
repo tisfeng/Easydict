@@ -9,6 +9,9 @@ import AppKit
 import Foundation
 
 extension StreamService {
+    /// The combined image request uses the image transport's own streaming setting.
+    @objc var deliversIncrementalOCRTranslation: Bool { enableStreaming }
+
     /// Preserve dictionary, sentence-analysis and intelligent-query behavior after the source is known.
     @objc(canReuseOCRTranslationForModel:)
     public func canReuseOCRTranslation(for model: QueryModel) -> Bool {

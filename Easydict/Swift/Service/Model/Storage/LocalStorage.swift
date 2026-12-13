@@ -20,12 +20,6 @@ final class LocalStorage: NSObject {
         self.userDefaults = userDefaults
         self.queryUsageStore = QueryUsageStore(userDefaults: userDefaults)
         super.init()
-        if let domain = Bundle.main.bundleIdentifier {
-            let snapshot = userDefaults.persistentDomain(forName: domain) ?? [:]
-            for uuid in CodexConfigMigration.legacyUUIDs(in: snapshot) {
-                Defaults[CodexAccessMode.key(uuid: uuid)] = .localCLI
-            }
-        }
         setup()
     }
 
@@ -136,28 +130,9 @@ final class LocalStorage: NSObject {
               let metadata = QueryServiceFactory.shared.metadata(withTypeId: serviceTypeId)
         else { return false }
 
-        let modeKey = metadata.serviceType == .codexCLI ? CodexAccessMode.key(uuid: metadata.uuid) : nil
-        let initialMode: CodexAccessMode?
-        if let modeKey, !hasStoredAccessMode(modeKey) {
-            // CLI discovery can block while the user's login shell runs.
-            let hasCLI = await Task.detached(priority: .utility) {
-                CodexCLIInstallation.detectBinaryPath() != nil
-            }.value
-            initialMode = hasCLI ? .localCLI : .managed
-        } else {
-            initialMode = nil
-        }
-
-        // Read both settings again after suspension so a concurrent addition or
-        // manual mode change takes precedence.
-        guard !Task.isCancelled else { return false }
         var serviceTypeIds = allServiceTypes(windowType)
         guard !containsServiceType(serviceTypeId, in: serviceTypeIds, metadata: metadata) else {
             return false
-        }
-        if let modeKey, let initialMode, !hasStoredAccessMode(modeKey) {
-            // Persist before membership so startup migration sees an initialized instance.
-            Defaults[modeKey] = initialMode
         }
         serviceTypeIds.append(serviceTypeId)
         setAllServiceTypes(serviceTypeIds, windowType: windowType)
@@ -382,13 +357,6 @@ final class LocalStorage: NSObject {
         ServiceType.builtInAI.rawValue,
     ]
 
-    private func hasStoredAccessMode(_ key: Defaults.Key<CodexAccessMode>) -> Bool {
-        guard let domain = Bundle.main.bundleIdentifier else {
-            return userDefaults.object(forKey: key.name) != nil
-        }
-        return userDefaults.persistentDomain(forName: domain)?[key.name] != nil
-    }
-
     /// Ensures all known services have stored defaults for each window type.
     private func setup() {
         let allWindowTypes: [EZWindowType] = [.mini, .fixed, .main]
@@ -425,10 +393,11 @@ final class LocalStorage: NSObject {
     ///   - windowType: Window the service belongs to.
     private func updateServiceInfo(_ service: QueryService, windowType: EZWindowType) {
         let info = serviceInfo(withType: service.serviceType(), serviceId: service.uuid, windowType: windowType)
-        service.enabled = info?.enabled ?? true
-        service.enabledQuery = info?.enabledQuery ?? true
         service.windowType = windowType
         service.uuid = info?.uuid ?? service.uuid
+        service.enabled = info?.enabled ?? true
+        // The enabledQuery setter persists the value using the service's window and UUID.
+        service.enabledQuery = info?.enabledQuery ?? true
     }
 
     /// Builds the UserDefaults key for a service instance.
@@ -452,21 +421,32 @@ final class LocalStorage: NSObject {
         "\(Constants.allServiceTypesKey)-\(windowType.rawValue)"
     }
 
+    private func defaultEnabledOnAddition(for metadata: QueryServiceMetadata) -> Bool {
+        metadata.apiKeyRequirement != .agentCLI
+    }
+
     private func ensureServiceInfoForAddition(metadata: QueryServiceMetadata, windowType: EZWindowType) {
-        guard serviceInfo(
+        let shouldEnableOnAddition = defaultEnabledOnAddition(for: metadata)
+        if let existingInfo = serviceInfo(
             withType: metadata.serviceType,
             serviceId: metadata.uuid,
             windowType: windowType
-        ) == nil else {
+        ) {
+            // Re-adding a previously disabled non-CLI service turns it back on
+            // while preserving its persisted query setting and other configuration.
+            if shouldEnableOnAddition, !existingInfo.enabled {
+                existingInfo.enabled = true
+                setServiceInfo(existingInfo, windowType: windowType)
+            }
             return
         }
 
-        // A newly added service should join queries once the user enables it.
-        // Existing records return above and keep their persisted query setting.
+        // Newly added non-CLI services are enabled by default and ready to query;
+        // CLI services start disabled until configured and enabled by the user.
         let serviceInfo = QueryServiceConfiguration(
             uuid: metadata.uuid,
             type: metadata.serviceType,
-            enabled: false,
+            enabled: shouldEnableOnAddition,
             enabledQuery: true,
             windowType: windowType
         )

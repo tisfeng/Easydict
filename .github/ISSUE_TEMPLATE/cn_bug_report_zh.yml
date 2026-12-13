@@ -90,6 +90,15 @@ body:
       placeholder: 你的解决方案
 
   - type: input
+    id: app_version
+    attributes:
+      label: 应用版本
+      description: 请提供当前使用的 Easydict 版本号，可在菜单栏图标下拉第一行（或「设置 -> 关于」）查看，如 `2.28.1`。
+      placeholder: "2.28.1"
+    validations:
+      required: true
+
+  - type: input
     id: device
     attributes:
       label: 设备型号 && 系统版本
@@ -97,11 +106,3 @@ body:
       placeholder: Apple M1 Pro, macOS 14.0
     validations:
       required: true
-
-  - type: checkboxes
-    id: PR
-    attributes:
-      label: 是否愿意提交 PR 解决该问题？
-      description: 我们非常欢迎您提交 PR，当开发者人力不足时，提交 PR 是解决该问题最快的方式。如果对 objc 或 Swift 语言不熟悉，可以尝试使用 ChatGPT，也许它能帮到你。
-      options:
-        - label: 我愿意提交 PR 来解决该问题

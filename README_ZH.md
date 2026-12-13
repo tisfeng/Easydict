@@ -28,8 +28,7 @@ Easydict 开箱即用，能自动识别输入文本语言，支持输入翻译�
 DeepSeek、Ollama、Claude Code、Codex、DeepL、Google、Bing 等 20+ 词典、翻译、AI、
 本地模型和 CLI 服务。完整清单和配置条件见[服务总览](./docs/user-docs/zh/SERVICES.md)。
 
-[**Codex**](./docs/user-docs/zh/GUIDE.md#codex-翻译)支持两种方式：**本机 Codex CLI** 使用已安装并登录的 CLI；
-**ChatGPT 登录（内置）** 在 Easydict 中下载 Codex 组件后登录，无需自行安装 CLI。
+[**Codex**](./docs/user-docs/zh/GUIDE.md#codex-翻译)使用你在本机已安装并登录的 Codex CLI。
 
 ![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
 
@@ -52,20 +51,11 @@ DeepSeek、Ollama、Claude Code、Codex、DeepL、Google、Bing 等 20+ 词典�
 
 **如果觉得这个应用还不错，给个 [Star](https://github.com/tisfeng/Easydict) ⭐️ 支持一下吧 (^-^)**
 
-## 贡献
+## 问题反馈与功能建议
 
-欢迎通过 issue 和 Pull Request 参与 Easydict 的改进。开发流程和 PR 要求请参阅
-[贡献指南](./CONTRIBUTING.md)。
+请先搜索[已有 Issue](https://github.com/tisfeng/Easydict/issues)，再按模板提供复现步骤、运行日志或具体使用场景。
 
-### AI 辅助编程
-
-欢迎使用 `Codex`、`Claude` 等编程 Agent 参与 Easydict 的开发。建议选择当前最新、适合
-复杂编程任务的 GPT 或 Claude 模型，并仔细 review 和测试最终改动。Agent 开发流程和
-review 要求请参阅[贡献指南](./CONTRIBUTING.md)。
-
-## Issue/PR 处理说明
-
-开发者近期比较忙，通常只有周末才有时间集中处理 issue。我们会优先处理 PR（尤其是修复类 PR）。同时邮件和通知积压较多，部分反馈可能无法第一时间看到或回复，敬请理解。
+我们欢迎高质量的 PR。如果你还不熟悉项目或代码、缺少相关开发经验，或者还在摸索怎么用 AI Agent 辅助开发，提个详细的 Issue 就好。维护者会和自动化 Agent 一起跟进，修复已确认的问题，实现符合项目方向的需求。详见[贡献指南](./CONTRIBUTING.md)。
 
 ## 安装
 

@@ -1,6 +1,6 @@
 ## 2026-12-01 | 任务：改进划词图标窗口复用与隐藏生命周期
 
-**Links:** [Issue #1396](https://github.com/tisfeng/Easydict/issues/1396) · [PR #1354](https://github.com/tisfeng/Easydict/pull/1354) · [执行计划](../../exec-plans/completed/2026-12/2026-12-01-improve-selection-popup-lifecycle.md)
+**Links:** [Issue #1396](https://github.com/tisfeng/Easydict/issues/1396) · [PR #1354](https://github.com/tisfeng/Easydict/pull/1354)
 
 ### 执行上下文
 

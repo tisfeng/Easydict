@@ -1,6 +1,6 @@
 ## 2026-10-27 | 任务：恢复既有 UI 并限定结果文本方向
 
-**Links:** [PR #1374](https://github.com/tisfeng/Easydict/pull/1374)、[执行计划](../../exec-plans/completed/2026-10/2026-10-27-result-text-direction.md)
+**Links:** [PR #1374](https://github.com/tisfeng/Easydict/pull/1374)
 
 ### 执行上下文
 

@@ -38,6 +38,7 @@ class MyConfiguration: NSObject {
 
     override private init() {
         super.init()
+        migrateAutoShowQueryIconExcludedLanguage()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             observeKeys()
@@ -56,7 +57,7 @@ class MyConfiguration: NSObject {
     @DefaultsWrapper(.treatChineseVariantsAsSameLanguage) var treatChineseVariantsAsSameLanguage: Bool
 
     @DefaultsWrapper(.autoShowQueryIcon) var autoSelectText: Bool
-    @DefaultsWrapper(.autoShowQueryIconExcludedLanguage) var autoShowQueryIconExcludedLanguage: Language
+    @DefaultsWrapper(.autoShowQueryIconExcludedLanguages) var autoShowQueryIconExcludedLanguages: Set<Language>
     @DefaultsWrapper(.autoShowQueryIconMinTextLength) var autoShowQueryIconMinTextLength: Int
     @DefaultsWrapper(.enableForceGetSelectedText) var enableForceGetSelectedText: Bool
     @DefaultsWrapper(.clickQuery) var clickQuery: Bool
@@ -196,11 +197,11 @@ class MyConfiguration: NSObject {
             }
             .store(in: &cancellables)
 
-        Defaults.publisher(.autoShowQueryIconExcludedLanguage, options: [])
+        Defaults.publisher(.autoShowQueryIconExcludedLanguages, options: [])
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.didSetAutoShowQueryIconExcludedLanguage()
+                self?.didSetAutoShowQueryIconExcludedLanguages()
             }
             .store(in: &cancellables)
 
@@ -466,8 +467,21 @@ extension MyConfiguration {
         logSettings(["auto_select_sext": autoSelectText])
     }
 
-    fileprivate func didSetAutoShowQueryIconExcludedLanguage() {
-        logSettings(["auto_show_query_icon_excluded_language": autoShowQueryIconExcludedLanguage])
+    fileprivate func didSetAutoShowQueryIconExcludedLanguages() {
+        let languages = autoShowQueryIconExcludedLanguages.sorted { $0.rawValue < $1.rawValue }
+        logSettings(["auto_show_query_icon_excluded_languages": languages.formattedDescription])
+    }
+
+    /// Only migrate an explicit selection. The old registered default was the first language.
+    private func migrateAutoShowQueryIconExcludedLanguage() {
+        let legacyKey = Defaults.Key<Language?>("EZConfiguration_kAutoShowQueryIconExcludedLanguageKey")
+        guard let language = Defaults[legacyKey],
+              let bundleID = Bundle.main.bundleIdentifier,
+              let saved = UserDefaults.standard.persistentDomain(forName: bundleID),
+              saved[Defaults.Keys.autoShowQueryIconExcludedLanguages.name] == nil,
+              Language.allAvailableOptions.contains(language) else { return }
+
+        autoShowQueryIconExcludedLanguages = [language]
     }
 
     fileprivate func didSetAutoShowQueryIconMinTextLength() {

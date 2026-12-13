@@ -6,6 +6,7 @@
 //  Copyright © 2024 izual. All rights reserved.
 //
 
+import SFSafeSymbols
 import SwiftUI
 
 // MARK: - SecureTextField
@@ -35,7 +36,7 @@ struct SecureTextField: View {
             Button(action: {
                 showText.toggle()
             }) {
-                Image(systemName: showText ? "eye.slash.fill" : "eye.fill")
+                Image(systemSymbol: showText ? .eyeSlashFill : .eyeFill)
             }
         }
         .onChange(of: focus) { newValue in
