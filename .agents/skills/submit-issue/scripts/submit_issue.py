@@ -38,12 +38,6 @@ ALL_CONTENT_FIELDS = (
     "description", "reproducible", "steps", "expected",
     "app_version", "device", "logs", "solution", "use_case",
 )
-WILLING_TO_PR_LABELS: dict[tuple[str, str], str] = {
-    ("bug", "zh"): "我愿意提交 PR 来解决该问题",
-    ("bug", "en"): "I'm willing to submit a PR to fix this issue",
-    ("feature", "zh"): "我愿意提交 PR 实现该功能",
-    ("feature", "en"): "I'm willing to submit a PR to implement this feature",
-}
 SCREENSHOT_NOTICES = {
     "zh": "请在 GitHub Issue 页面补充截图或录屏。",
     "en": "Please add screenshots or recordings on the GitHub Issue page.",
@@ -345,8 +339,6 @@ def render_issue_body(
     if args.screenshots_incomplete or (needs_screenshots and not staged_attachments):
         screenshots.append(SCREENSHOT_NOTICES[lang])
 
-    mark = "x" if getattr(args, "willing_to_pr", False) else " "
-    values["willing_to_pr"] = f"- [{mark}] {WILLING_TO_PR_LABELS[(kind, lang)]}"
     values["screenshots"] = "\n\n".join(screenshots) if screenshots else NO_RESPONSE
 
     template = (ASSETS_DIR / f"{kind}_{lang}.md").read_text(encoding="utf-8")
@@ -529,7 +521,6 @@ def build_parser() -> argparse.ArgumentParser:
         for field in ALL_CONTENT_FIELDS:
             sub.add_argument(f"--{field.replace('_', '-')}", default="")
         sub.add_argument("--reference", action="append", default=[])
-        sub.add_argument("--willing-to-pr", action="store_true")
         sub.add_argument("--has-screenshots", action="store_true")
         sub.add_argument("--screenshot", action="append", nargs=2, default=[], metavar=("LABEL", "URL"))
         sub.add_argument("--screenshot-note", default="")
