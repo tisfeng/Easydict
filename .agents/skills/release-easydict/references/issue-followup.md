@@ -15,13 +15,15 @@
   - 若已有有效 `decisions.json`，同时生成待执行 `plan.json` 与四节中文 `summary.md`
 - **决策审阅（Agent 人工确认语义）**：当 `decisions.json` 尚不存在且存在候选 Issue 时，`publish`/`release` 会中止并提示编写 `.tmp/release/<version>/state/issue-followup/decisions.json` 后运行 `resume <run-id>`；Agent 必须按 [决策策略](issue-followup-policy.md) 写出完整覆盖全部候选的 `decisions.json`。
 - **执行与恢复**：
-  - `issue-followup apply <version> [--decisions-json PATH] [--input-json PATH] [--dry-run]`：锁定 `source_sha256` + `decision_sha256`，并发执行幂等检查（`<!-- easydict-release-notification:<version> -->` marker 去重）、评论与完成态关闭（PR 只发评论绝不关闭）。
+  - `issue-followup apply <version> [--decisions-json PATH] [--input-json PATH] [--dry-run]`：锁定 `source_sha256` + `decision_sha256`，逐项核对关闭状态，并发处理独立 PR 通知。执行幂等检查（`<!-- easydict-release-notification:<version> -->` marker 去重）、评论与完成态关闭（PR 只发评论绝不关闭）。
   - `issue-followup resume <version>`：按 `actions.json` 记录跳过已完成项目，断点续跑剩余通知或关闭动作。
 
 ## 状态目录与 Schema v3
 
 状态统一落在 `.tmp/release/<version>/state/issue-followup/`（所有工作流共享单一真相源）：
 
+- 执行前重新计算候选摘要，并核对仓库、版本、Release ID 和正文摘要。旧候选缺少来源或正文已变时，保留动作记录，重新采集候选并复核决策。
+- 关闭前持久化 Issue 事件位置和待确认状态，关闭后回读状态及原因。恢复时如发现新的关闭或重开事件，保留人工处理结果。
 - `decisions.json` 必须包含 `schema_version: 3`、`source_sha256` 与 `decisions` 数组；每条记录校验：
   - `issue_number` 与 `source_prs` 完全匹配候选
   - `associations` 全覆盖 `source_prs`，每项含 `relationship`（`fixes | related | rejected`）与非空 `evidence`

@@ -190,6 +190,10 @@ def is_lock_busy(lock_root: Path, name: str) -> bool:
     finally:
         os.close(fd)
 
+def require_idle_publication(lock_root: Path) -> None:
+    if (lock_root / _ACTIVE_PUB_FILE).exists():
+        raise ReleaseError("an unfinished publication must be resumed first")
+
 def check_active_publication(source_root: Path, version: str, *, release_id: int | None = None, env_map: dict[str, str] | None = None) -> None:
     path = resolve_lock_root(source_root, env_map) / _ACTIVE_PUB_FILE
     if not path.exists():

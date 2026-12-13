@@ -36,6 +36,15 @@
 
 提交前在仓库根目录运行 `python3 .agents/skills/release-easydict/scripts/release_notes.py validate --file changelog/<version>.md --version <version> --require-bilingual`。预检校验格式，编写者核对选题和语义。
 
+## 发布截图
+
+- 根据标题和用户实际操作判断。主功能涉及界面、查询、翻译、OCR 或其他可见结果时，必须展示真实使用效果。新增翻译服务应同时看见服务名、原文和译文，不能只展示设置页。可见修复优先展示恢复后的结果。纯后台、性能、崩溃等没有可展示界面时说明原因即可。
+- 通常一张，确需对照时两张。先核对关联 PR 的实测图、最终界面和隐私信息，不适用时按[界面验证与截图](../../../../docs/agents/build-and-test.md#界面验证与截图)重新实测。应配图却缺图时，暂停发布并说明原因，只有用户明确同意才省略。
+- 仅在双语日志末尾的 shared 区写一次 HTML `<img>`，使用公开 HTTPS 地址、描述性 alt、适当宽度和 `max-width: 100%; height: auto;`，附双语图注，断图时正文仍能独立阅读。参照 [2.28.1](../../../../changelog/2.28.1.md)。不要使用 Markdown 图片语法。
+- 创建草稿、发布或同步前，匿名 GET 检查最终返回 200、图片类型及可解码内容。人工核对截图与标题对应，报告数量和来源或免图依据。预览并回读 GitHub 正文及 Sparkle 三种语言，每张图在正文和各语言各出现一次，窄窗口不溢出。
+
+公开附件检查须区分 GitHub API 元数据和重定向后的 HTTP 响应。仅 SHA256SUMS.txt 下载允许纯文本或 application/octet-stream，仍核对 200、长度与本地产物逐字节一致。API 类型、安装包 Range 与 appcast 类型检查保持严格。
+
 ## 生命周期命令
 
 - **本地预检与构件验证**：`release-easydict.sh prepare <version> [--channel beta|stable] [--build-number N] [--force-clean] [--dry-run]`
@@ -45,14 +54,15 @@
 - **正式发布与收尾**：`release-easydict.sh publish <version> [--channel beta|stable] [--dry-run]`
   检查 `origin/dev`、`origin/main` 与 `origin/release/sync-<ver>` 基线未漂移、同步更新 `dev` 与 `main` 集成提交、公开 GitHub Release 并并发校验资产直链 `206`/完整性、推送引用与远端 `appcast.xml` 收敛（发布 `beta` 时若存在已公开的上一版 beta 则同步去掉其 prerelease 标记），随后自动执行 `issue-followup` 与隔离 worktree/分支清理。
 - **全流程发布**：`release-easydict.sh release <version> ...` 按 `draft` → `publish` → `issue-followup` → `cleanup` 顺序一次完成。
-- **断点恢复**：`release-easydict.sh resume <run-id> [--dry-run]` 依据 `.tmp/release/runs/<run-id>.json` 与 `.tmp/release/<version>/state.json` 跳过已完成步骤继续运行。
+- **断点恢复**：`release-easydict.sh resume <run-id> [--dry-run]` 依据 `.tmp/release/runs/<run-id>.json` 与 `.tmp/release/<version>/state.json` 核对运行 ID、仓库、分支和启动参数，只恢复同版本当前任务。旧记录缺少运行身份时保留现场，不能借用新任务的进度。
 
 ## 已发布日志的独立同步
 
-已发布版本只需修订 `changelog/<version>.md` 文案时：先保证工作树干净并推送相关改动到 `origin/dev` 与 `origin/main`（或通过 `--notes-file PATH` 指定文件），运行 `sync-notes <version>` 预览将变更的 GitHub Release 正文、远端 `appcast.xml` `<description>` 与本地分支提交，确认无误后运行 `sync-notes <version> --execute`。本地内置零依赖渲染器负责 Markdown → HTML5 确定性转换。
+已发布版本只需修订 `changelog/<version>.md` 文案时：先保证工作树干净并推送相关改动到 `origin/dev` 与 `origin/main`（或通过 `--notes-file PATH` 指定文件），运行 `sync-notes <version>` 预览将变更的 GitHub Release 正文、远端 `appcast.xml` `<description>` 与本地分支提交，确认无误后运行 `sync-notes <version> --execute`。同步前后核对发布 ID、渠道、正文与两个分支，未完成的发布会阻止同步。中断后用相同输入重试。若检测到并发修改，先对照共享锁目录的 `sync-notes-<version>.json`、远端正文和分支，确认保留哪些编辑后再归档记录并重新预览。
 
 ## Git 与状态边界
 
 - `state.json`、工作流运行记录 `.tmp/release/runs/<run-id>.json`、`completion/<run-id>.json`、隔离 worktree（`worktree`、`dev-sync`、`publish-integration`、`publish-main-integration`）以及共享增量构建缓存 `.tmp/release/cache` 均位于 `.gitignore` 忽略目录 `.tmp/release/` 下。
 - 对外发布阻塞失败一律 fail-closed（存在脏工作树、远端 ref 漂移、Draft 校验不一致、公证或直链校验失败时立即中止，保留状态供排障或 `resume`）。
-- 仅清理指定版本：`release-easydict.sh cleanup <version> [--execute]`（有脏 worktree 或活动锁时拒绝清理；缓存 `.tmp/release/cache` 保留）。
+- 发布前、推送前和最终验证时核对草稿 Tag 对象与指向提交。发布时只推送主分支和开发分支，临时发布分支漂移时停止，禁止回退。
+- 仅当运行记录、版本状态与完成凭据匹配时才能清理指定版本：`release-easydict.sh cleanup <version> [--execute]`（有脏 worktree 或活动锁时拒绝清理；缓存 `.tmp/release/cache` 保留）。
