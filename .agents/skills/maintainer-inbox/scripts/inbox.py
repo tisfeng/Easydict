@@ -745,9 +745,14 @@ def _check_status_explanation(item, action):
         l["name"] in (ISSUE | PR) - {label} for l in item["labels"]
     ):
         return  # Cleanup after adding the new status.
-    url = action.get("explanation")
+    require_explanation(item, action.get("explanation"))
+
+
+def require_explanation(item, url):
+    """Check the receipt here; the maintainer reviews its relevance to this change."""
     if not url or not any(c.get("url") == url and (c.get("author") or {}).get("login") == "tisfeng"
-                          and (c.get("body") or "").strip() for c in item["comments"]):
+                          and re.sub(r"<!--.*?-->", "", c.get("body") or "", flags=re.S).strip()
+                          for c in item["comments"]):
         raise ValueError("Status change requires a verified maintainer explanation on this item")
 
 

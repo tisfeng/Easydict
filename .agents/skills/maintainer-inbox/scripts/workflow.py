@@ -171,6 +171,7 @@ def merge_gate(db, item):
                 isinstance(s.get(k), str) and s[k].strip() for k in ("input", "expected", "actual")
             ) for s in ev["scenarios"])):
         raise ValueError("Missing current independent acceptance evidence")
+    core.require_explanation(item, ev.get("explanation"))
     if core.api("user")["login"] != "tisfeng":
         raise ValueError("Unexpected maintainer account")
     if not safe_files(item, ev):

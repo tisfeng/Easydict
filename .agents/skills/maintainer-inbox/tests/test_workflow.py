@@ -134,14 +134,27 @@ class Hourly(unittest.TestCase):
 
     def test_scan_and_gate(self):
         self.item = dict(make_item(1, kind="pullRequest"), files=[{"path":"README.md"}], isDraft=False)
+        self.item["comments"] = [
+            dict(author=dict(login="tisfeng"), url="reply", body="复审通过，准备合并。"),
+            dict(author=dict(login="alice"), url="other", body="谢谢"),
+            dict(author=dict(login="tisfeng"), url="empty", body=" <!-- maintainer-inbox:token --> "),
+        ]
         self.seed()
         with patch.object(inbox, "api", side_effect=[[],[],[{"pull_request_url":"url/1"}]]), patch.object(inbox, "_collect_changed_open_numbers", return_value=([],[])), patch.object(inbox, "sync_numbers", return_value={}) as sync:
             self.invoke("scan")
             sync.assert_called_once_with(self.db,[1])
         with self.assertRaises(ValueError):
             self.invoke("gate")
-        inbox.record(self.db, "evidence", [dict(number=1, version=self.version, head="abc123", base="def456",
-            scenarios=[dict(status="pass",input="docs",expected="ok",actual="ok")], independent_review="review", risk="docs", reason="checked")])
+        evidence = dict(number=1, version=self.version, head="abc123", base="def456",
+                        scenarios=[dict(status="pass", input="docs", expected="ok", actual="ok")],
+                        independent_review="review", risk="docs", reason="checked")
+        for url in (None, "missing", "other", "empty"):
+            inbox.record(self.db, "evidence", [dict(evidence, explanation=url)])
+            with self.subTest(url=url), patch.object(inbox, "api") as api:
+                with self.assertRaisesRegex(ValueError, "explanation"):
+                    self.invoke("gate")
+                api.assert_not_called()
+        inbox.record(self.db, "evidence", [dict(evidence, explanation="reply")])
         good = self.db.execute("SELECT evidence_json FROM items WHERE number=1").fetchone()[0]
         incomplete = dict(json.loads(good), scenarios=[dict(status="pass")])
         self.db.execute("UPDATE items SET evidence_json=?", (json.dumps(incomplete),))
@@ -153,6 +166,9 @@ class Hourly(unittest.TestCase):
                     commit=dict(sha="def456"))
         with patch.object(inbox, "api", return_value=info), patch.object(flow.subprocess, "check_output",return_value=json.dumps(checks)), patch.object(inbox,"fetch",side_effect=lambda *args: iter([self.item])):
             self.assertEqual(self.invoke("gate")["head"], "abc123")
+            with patch.object(inbox, "fetch", return_value=iter([dict(self.item, comments=[])])):
+                with self.assertRaisesRegex(ValueError, "activity changed"):
+                    self.invoke("gate")
             info["commit"]["sha"] = "new-dev"
             with self.assertRaisesRegex(ValueError, "activity changed"):
                 self.invoke("gate")
