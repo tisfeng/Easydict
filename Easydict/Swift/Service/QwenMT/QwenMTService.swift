@@ -16,6 +16,8 @@ import OpenAI
 class QwenMTService: StreamService {
     // MARK: Public
 
+    public override var deliversIncrementalTextResults: Bool { usesStreamingTransport }
+
     public override func name() -> String {
         String(localized: "service.qwen_mt.name")
     }

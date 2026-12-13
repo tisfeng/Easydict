@@ -638,9 +638,11 @@ public class StreamService: QueryService {
             )
         }
     }
+}
 
-    // MARK: Private
+// MARK: - Remote model errors
 
+extension StreamService {
     private func remoteModelError(statusCode: Int, data: Data?) -> QueryError {
         let message = data.flatMap(remoteModelErrorMessage)?.trim()
         if let message, !message.isEmpty {

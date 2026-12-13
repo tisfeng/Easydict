@@ -30,6 +30,10 @@
 - 已构建并安装可日常使用的个人版本，保留官方 bundle ID。
 - 2026-11-24 同步上游 `dev` 的 `72b3187e`，解决 `StreamService.swift` 中
   OCR 配置比较与 Qwen-MT 译文保留开关的冲突，两项属性均保留。
+- 2026-12-13 根据 [PR 审查意见](https://github.com/tisfeng/Easydict/pull/1406#issuecomment-7673824588)，
+  让查询窗口按实际传输方式处理结果。Plus 一次返回完整译文，Flash 和 Lite 逐步返回。
+  将 `StreamService` 的两个私有远程模型错误处理方法移到同文件扩展，解决类型超长问题。
+  真实接口测试在请求前核对实际模型，发生回退时立即中止该用例。
 
 ### 设计意图
 
@@ -70,6 +74,11 @@ Qwen-MT 的翻译参数和消息契约不同于通用聊天服务。独立服务
   Debug arm64 构建和 `Default` 计划的 `QwenMTServiceTests` 4 项通过。
   定向测试使用命令行临时 ad hoc 签名和 `CODE_SIGN_ENTITLEMENTS=`，SwiftFormat
   调整了测试文件的导入顺序。
+- 2026-12-13 在 macOS 27.2.1、Xcode 27.2 下使用临时 ad hoc 签名，Debug 构建项目警告为 0。
+  SwiftLint 严格检查 422 个文件通过，`Default` 4 项测试通过，三种模型的请求、传输与窗口标记一致。
+  `LocalEnvironment` 的 8 个真实接口用例通过。Plus 将 `The world is changing.` 译为 `世界正在变化。`
+  由于 Debug 应用缺少辅助功能权限，长文由测试宿主调用划词后的 `showFloating` 入口。
+  在可见高度 870 pt 的屏幕底边，未固定窗口从 218 pt 增长到 498 pt，完整显示简体中文译文。
 
 ### 受影响文件
 

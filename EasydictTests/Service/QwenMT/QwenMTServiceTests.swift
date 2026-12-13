@@ -5,6 +5,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Defaults
 @testable import Easydict
 import Foundation
 import Testing
@@ -57,10 +58,18 @@ struct QwenMTServiceTests {
         ]
     )
     func streamingMode(model: String, expected: Bool) throws {
-        let request = try QwenMTService().translationRequest(
-            text: "Hello", from: .english, to: .simplifiedChinese, model: model
+        let service = QwenMTService()
+        service.uuid = UUID().uuidString
+        defer { Defaults.reset(service.modelKey) }
+        service.model = model
+        try #require(service.model == model)
+
+        let request = try service.translationRequest(
+            text: "Hello", from: .english, to: .simplifiedChinese, model: service.model
         )
         #expect(request.stream == expected)
+        #expect(service.usesStreamingTransport == request.stream)
+        #expect(service.deliversIncrementalTextResults == request.stream)
     }
 
     @Test("maps Chinese variants, Hebrew, and Norwegian to provider language codes")
@@ -109,7 +118,7 @@ struct QwenMTServiceTests {
         let originalModel = service.model
         defer { service.model = originalModel }
         service.model = model
-        #expect(service.model == model)
+        try #require(service.model == model)
 
         let query = QueryModel()
         query.inputText = "The world is changing."
@@ -138,6 +147,7 @@ struct QwenMTServiceTests {
         let originalModel = service.model
         defer { service.model = originalModel }
         service.model = model
+        try #require(service.model == model)
         service.hideThinkTagContent = true
         service.resetServiceResult().isStreamFinished = false
 
