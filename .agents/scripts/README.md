@@ -9,25 +9,29 @@
 ```bash
 .agents/scripts/agent-xcodebuild.sh build
 .agents/scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/UtilityFunctionsTests
+.agents/scripts/agent-xcodebuild.sh test -testPlan LocalEnvironment '-only-testing:EasydictTests/QianfanServiceTests/validatesQianfanTranslation()'
 .agents/scripts/agent-xcodebuild.sh build-for-testing
 .agents/scripts/agent-xcodebuild.sh test-without-building -only-testing:EasydictTests/UtilityFunctionsTests
 .agents/scripts/agent-xcodebuild.sh prune   # 手动清理孤儿 worktree 或闲置超 3 天的 DerivedData
 ```
 
-- 固定使用 `Easydict.xcworkspace`、`Easydict` scheme 和 Debug 配置；其他 `xcodebuild` 参数直接追加（锁定依赖加 `-onlyUsePackageVersionsFromResolvedFile`，无本机签名配置加 `CODE_SIGNING_ALLOWED=NO`）。
+- 固定使用 `Easydict.xcworkspace`、`Easydict` scheme 和 Debug 配置；其他 `xcodebuild` 参数直接追加（锁定依赖加 `-onlyUsePackageVersionsFromResolvedFile`，无本机签名配置加 `CODE_SIGNING_ALLOWED=NO`）；`test-without-building` 须复用同一工作树、同一配置与同一测试计划的最终构建产物。
 - 每个 DerivedData 目录通过 `.easydict-build.lock` 串行隔离；接入 `xcbeautify` 等管道前先设 `set -o pipefail`。
 - `build` / `build-for-testing` / `test` 会汇总 `Project warnings` 并在存在项目自身编译器或 SwiftLint 警告时返回非零退出码；第三方依赖或工具链提示另记为 `Other warnings`。
 
 ## 静态预检（`agent-preflight.py`）
 
 ```bash
-.agents/scripts/agent-preflight.py                      # 检查未提交变更
+.agents/scripts/agent-preflight.py                      # 运行预检
 .agents/scripts/agent-preflight.py --base <ref>         # 包含 <ref>..HEAD 已提交范围
+.agents/scripts/agent-preflight.py --only debug_signing # 仅检查 Debug 签名
 .agents/scripts/agent-preflight.py --skip-swiftlint     # 跳过 SwiftLint（仅临时排查，不得用于交付）
 .agents/scripts/agent-preflight.py --skip-skill-tests   # 跳过项目专属 Skill 测试
 ```
 
-依次检查：空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 相对链接/锚点、受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict` / `submit-issue`）以及 `swiftlint lint --strict`（仅变更 `.swift` 且未改 `.swiftlint.yml` 时定向检查变更文件，否则全仓检查）。
+预检涵盖空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与增量 key 命名、新增源码命名与文件头、Markdown 相对链接与锚点、Debug 签名（`debug_signing`：同时校验工作树与暂存区）、增量测试控制策略（`test_policy`：拦截生产测试 hook、运行时方法替换、`URLProtocol` / 本地 HTTP 服务替身及临时测试残留），以及受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict` / `submit-issue`）。
+
+`swiftlint lint --strict` 仅在涉及 `Easydict/`、`EasydictTests/`、`BuildTools/Package.swift`、`BuildTools/Empty.swift`、`.swiftlint.yml` 或 `Easydict.xcodeproj/project.pbxproj` 变更时运行；若此时找不到 `swiftlint` 二进制将直接失败（仅文档或构建图外脚本变更会跳过）。涉及 Swift 变更且 `.swiftlint.yml` 未变更时定向检查变更的 Swift 文件，否则全仓检查。
 
 ## Debug 实例管理（`agent-debug-app.py`）
 
@@ -50,7 +54,6 @@
 | `EASYDICT_AGENT_DISABLE_CAS` | 启用共享 CAS、Swift/Clang 前缀映射并关闭 CLI 索引 | 设为 `1` 以用真实源码路径调试或绕过沙盒 CAS 限制 |
 | `EASYDICT_AGENT_PRUNE_DAYS` | `3`（默认 DerivedData 路径下清理孤儿或过期目录，构建时按 1 小时间隔节流；`prune` 子命令立即执行） | 调整保留天数，设为 `0` 关闭 |
 | `EASYDICT_AGENT_DISABLE_PRUNE` | 自动清理开启（尽量保留一份 `SourcePackages` 种子） | 设为 `1` 跳过清理 |
-| `EASYDICT_AGENT_ALLOW_WARNINGS` | 存在项目自身警告时构建失败 | 仅临时排障设为 `1`；交付门禁禁止使用 |
 
 - 首次构建由 [`prewarm-source-packages.py`](prewarm-source-packages.py) 按 `Package.resolved` 复用本机匹配的 `SourcePackages` 种子，无可用种子时回退 Xcode 解析。
 - 需要本机签名时从主工作树复制 `Easydict-debug.local.xcconfig`；需在保留本地源码断点的同时复用 SDK 编译缓存时，可在其中启用 `COMPILATION_CACHE_ENABLE_CACHING = YES` 并关闭 `SWIFT_ENABLE_PROJECT_PREFIX_MAPPING` / `CLANG_ENABLE_PROJECT_PREFIX_MAPPING`（对照见 [本机对照记录](../../docs/histories/2026-11/2026-11-30-agent-xcodebuild.md)）。

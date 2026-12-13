@@ -11,7 +11,6 @@ import SettingsAccess
 import SFSafeSymbols
 import Sparkle
 import SwiftUI
-import ZipArchive
 
 // MARK: - MenuItemView
 
@@ -223,22 +222,21 @@ struct MenuItemView: View {
         Task.detached(priority: .userInitiated) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
             try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-            let dateFormatter = DateFormatter()
-            dateFormatter.dateFormat = "yyyy-MM-dd HH-mm-ss-SSS"
-            let dataString = dateFormatter.string(from: Date())
             let downloadDirectory = FileManager.default.urls(
                 for: .downloadsDirectory, in: .userDomainMask
             )[0]
-            let zipPath = downloadDirectory.appendingPathComponent("Easydict log \(dataString).zip")
-                .path(percentEncoded: false)
-            let success = SSZipArchive.createZipFile(
-                atPath: zipPath,
-                withContentsOfDirectory: directoryURL.path(percentEncoded: false),
-                keepParentDirectory: false
+            let exporter = LogArchiveExporter()
+            let exportedURL = exporter.exportDirectory(
+                directoryURL,
+                to: downloadDirectory,
+                appName: "Easydict"
             )
             await MainActor.run {
-                if success {
-                    NSWorkspace.shared.selectFile(zipPath, inFileViewerRootedAtPath: "")
+                if let exportedURL {
+                    NSWorkspace.shared.selectFile(
+                        exportedURL.path(percentEncoded: false),
+                        inFileViewerRootedAtPath: ""
+                    )
                 } else {
                     logError("Export log failed")
                 }

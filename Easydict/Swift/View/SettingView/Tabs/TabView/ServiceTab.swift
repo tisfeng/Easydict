@@ -392,6 +392,7 @@ private struct ServiceDetailView: View {
                         AnyView(view)
                     }
                     .formStyle(.grouped)
+                    .id(service.serviceTypeWithUniqueIdentifier())
                 } else {
                     VStack {
                         Spacer()

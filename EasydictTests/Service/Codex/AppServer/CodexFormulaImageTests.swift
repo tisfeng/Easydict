@@ -19,9 +19,9 @@ struct CodexFormulaImageTests {
     func testRecognizesFormulaImage() async throws {
         let image = try NSImage.loadTestImage(named: "ocr-en-formula.png")
         let selected = try await configuredLocalModel()
-        #expect(selected.acceptsImages && selected.efforts.contains(.low))
+        #expect(selected.supportsImages && selected.supportedReasoningEfforts.contains("low"))
 
-        let result = try await withLocalCodexService(model: selected.identifier) { service in
+        let result = try await withLocalCodexService(model: selected.id) { service in
             let deltaCount = OSAllocatedUnfairLock(initialState: 0)
             let response = try await service.ocr(image, from: .english, to: .auto, onDelta: { _ in
                 deltaCount.withLock { $0 += 1 }
@@ -53,7 +53,7 @@ struct CodexFormulaImageTests {
         var renderedBeforeCompletion = false
         var finalText = ""
 
-        try await withLocalCodexService(model: selected.identifier) { service in
+        try await withLocalCodexService(model: selected.id) { service in
             for try await result in service.translateStream(source, from: .english, to: .simplifiedChinese) {
                 let text = result.translatedText ?? ""
                 label.text = text
@@ -82,28 +82,28 @@ struct CodexFormulaImageTests {
         -> T {
         let service = CodexService()
         service.uuid = UUID().uuidString
-        let modeKey = CodexAccessMode.key(uuid: service.uuid)
-        let modelKey = CodexServiceConfig.modelKey(uuid: service.uuid, mode: .localCLI)
-        let effortKey = CodexServiceConfig.effortKey(uuid: service.uuid, mode: .localCLI)
-        defer { service.cancelStream(); Defaults.reset(modeKey, modelKey, effortKey) }
-        Defaults[modeKey] = .localCLI
+        let modelKey = service.modelKey
+        let effortKey = service.cliEffortDefaultsKey
+        defer { service.cancelStream(); Defaults.reset(modelKey, effortKey) }
         Defaults[modelKey] = model
-        Defaults[effortKey] = .low
+        Defaults[effortKey] = "low"
         return try await body(service)
     }
 
-    private func configuredLocalModel() async throws -> CodexAppServer.LocalModel {
-        let server = CodexAppServer.localCLI
-        let models: [CodexAppServer.LocalModel]
+    private func configuredLocalModel() async throws -> CLIModel {
+        let server = CodexAppServer.shared
+        let snapshot: CLIModelCatalogSnapshot
         do {
-            try await server.requireLocalAccountIfNeeded()
-            models = try await server.availableLocalModels()
-        } catch CodexCLIError.notInstalled {
+            snapshot = try await server.fetchModelCatalog()
+        } catch CodexError.notInstalled {
             try Test.cancel("Install the Codex CLI before running this test")
-        } catch CodexCLIError.notLoggedIn {
+        } catch CodexError.notLoggedIn {
             try Test.cancel("Run codex login or configure local Codex credentials before running this test")
         }
-        let configuredModel = Defaults[CodexServiceConfig.modelKey(uuid: "", mode: .localCLI)]
-        return try #require(CodexServiceConfig.localModel(configuredModel, in: models))
+        let defaultID = CodexService().model
+        let resolved = snapshot.models.first { $0.id == defaultID }
+            ?? snapshot.models.first(where: \.isDefault)
+            ?? snapshot.models.first
+        return try #require(resolved)
     }
 }

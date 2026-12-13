@@ -13,7 +13,7 @@ description: "编排 Easydict macOS 的 draft、publish、release 和 resume，�
 
 ## 何时使用与参考路由
 
-- 编写或审阅 `changelog/<version>.md` 之前，按[内容决策](references/release-workflow.md#内容决策)筛选 PR 和提交。
+- 编写或审阅 `changelog/<version>.md` 之前，按[内容决策](references/release-workflow.md#内容决策)筛选 PR 和提交，并按[标题格式](references/release-workflow.md#标题格式)核对双语首标题。按[发布截图](references/release-workflow.md#发布截图)检查主功能实测图，草稿、发布与同步时均报告截图来源或豁免原因。
 - 执行 `prepare`、`draft`、`publish`、`release`、`resume`、`sync-notes` 或 `cleanup` 时，阅读 [Release 生命周期](references/release-workflow.md)。
 - 执行 `issue-followup plan|apply|resume <version>` 或处理发布的收尾阶段时，阅读 [references/issue-followup.md](references/issue-followup.md) 与 [references/issue-followup-policy.md](references/issue-followup-policy.md)。
 - 已发布版本仅修订展示文案时，按[已发布日志的独立同步](references/release-workflow.md#已发布日志的独立同步)走 `sync-notes`，不重跑构建或归档。

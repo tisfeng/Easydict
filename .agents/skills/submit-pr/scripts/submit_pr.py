@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import difflib
 from functools import lru_cache
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any, Iterator, Sequence
 from urllib.parse import urlsplit
 
@@ -33,6 +37,20 @@ PR_JSON_FIELDS = (
     "number,title,url,body,baseRefName,headRefName,headRefOid,"
     "headRepository,headRepositoryOwner,isCrossRepository,isDraft,state,closingIssuesReferences"
 )
+PR_VIEW_FIELDS = f"{PR_JSON_FIELDS},updatedAt,baseRefOid,commits,files"
+SECTION_HEADING_KEYS = {
+    "背景 / context": "context",
+    "变更内容 / changes": "changes",
+    "关联 issue / linked issues": "issues",
+    "验证 / verification": "verification",
+    "截图 / screenshots": "media",
+    "验证附件 / verification media": "media",
+}
+FENCE_LINE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+HEADING2_RE = re.compile(r"^ {0,3}##(?:[ \t]+(.*?))?[ \t]*$")
+BACKTICK_TOKEN_RE = re.compile(r"`([^`\n]+)`")
+PATH_SUFFIX_RE = re.compile(r"\.(?:py|swift|m|mm|h|hpp|c|cpp|ts|tsx|js|jsx|md|json|ya?ml|sh|toml|txt)$", re.IGNORECASE)
+IDENT_TOKEN_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]{3,}|[A-Za-z0-9_]+\.[A-Za-z0-9_]+)$")
 TITLE_RE = re.compile(
     r"^(?:feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)"
     r"(?:\([a-z0-9][a-z0-9._/-]*\))?!?:\s+\S.*$"
@@ -121,6 +139,7 @@ class RepositoryContext:
     default_branch: str
     current_branch: str | None
     base_viewer_permission: str | None = None
+    base_explicit: bool = True
 
     @property
     def cross_repository(self) -> bool:
@@ -180,18 +199,40 @@ def validate_single_line(value: str, label: str) -> None:
         raise SubmitPRError(f"{label} must be a non-empty single line")
 
 
-def validate_content(content: PRContent) -> None:
-    title = content.title.strip()
-    if not title or "\n" in title or "\r" in title or len(title) > 256:
-        raise SubmitPRError("PR title must be a non-empty single line <= 256 characters")
-    if TITLE_RE.fullmatch(title) is None:
-        raise SubmitPRError("PR title must use Angular-style type(scope): subject")
-    for field in ("context", "changes", "verification"):
-        if not getattr(content, field).strip():
-            raise SubmitPRError(f"PR {field} must not be empty")
+def normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
+
+def body_fingerprint(body: str) -> str:
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def bodies_equal(left: str, right: str) -> bool:
+    ln = normalize_newlines(left)
+    rn = normalize_newlines(right)
+    if ln.endswith("\n"):
+        ln = ln[:-1]
+    if rn.endswith("\n"):
+        rn = rn[:-1]
+    return ln == rn
+
+
+def validate_title_text(title: str) -> str:
+    cleaned = title.strip()
+    if not cleaned or "\n" in cleaned or "\r" in cleaned or len(cleaned) > 256:
+        raise SubmitPRError("PR title must be a non-empty single line <= 256 characters")
+    if TITLE_RE.fullmatch(cleaned) is None:
+        raise SubmitPRError("PR title must use Angular-style type(scope): subject")
+    return cleaned
+
+
+def validate_issues_and_media(
+    issues: Sequence[str],
+    related_prs: Sequence[tuple[str, str]],
+    media: Sequence[MediaAttachment],
+) -> None:
     seen: set[str] = set()
-    for issue in content.issues:
+    for issue in issues:
         validate_single_line(issue, "linked Issue")
         ref = issue.split(maxsplit=1)[0]
         if not any(p.fullmatch(ref) for p in ISSUE_RES):
@@ -202,7 +243,7 @@ def validate_content(content: PRContent) -> None:
         seen.add(key)
 
     seen.clear()
-    for url, rel in content.related_prs:
+    for url, rel in related_prs:
         if RELATED_PR_RE.fullmatch(url) is None:
             raise SubmitPRError(f"expected a GitHub pull request URL: {url!r}")
         validate_single_line(rel, "PR relationship")
@@ -211,7 +252,7 @@ def validate_content(content: PRContent) -> None:
             raise SubmitPRError("duplicate related PR reference")
         seen.add(key)
 
-    for item in content.media:
+    for item in media:
         validate_single_line(item.label, f"{item.kind} label")
         try:
             parsed = urlsplit(item.source)
@@ -222,12 +263,30 @@ def validate_content(content: PRContent) -> None:
             raise SubmitPRError(f"{item.kind} URL must be a valid HTTPS URL")
 
 
-def render_pr_body(content: PRContent, *, attach_on_create: bool = False) -> str:
-    validate_content(content)
-    links = [f"- {' — '.join(issue.split(maxsplit=1))}" for issue in content.issues]
-    links.extend(f"- {url} — {rel}" for url, rel in content.related_prs)
+def validate_content(content: PRContent) -> None:
+    title = validate_title_text(content.title)
+    if content.issue_policy == "forbid" and AUTO_CLOSE_RE.search(title):
+        raise SubmitPRError("PR title contains a GitHub auto-closing Issue reference")
+    for field in ("context", "changes", "verification"):
+        if not getattr(content, field).strip():
+            raise SubmitPRError(f"PR {field} must not be empty")
+    validate_issues_and_media(content.issues, content.related_prs, content.media)
+
+
+def render_issue_links(issues: Sequence[str], related_prs: Sequence[tuple[str, str]]) -> str:
+    links = [f"- {' — '.join(issue.split(maxsplit=1))}" for issue in issues]
+    links.extend(f"- {url} — {rel}" for url, rel in related_prs)
+    return "\n".join(links)
+
+
+def render_media_items(
+    media: Sequence[MediaAttachment],
+    *,
+    include_notice: bool,
+    use_media_heading: bool,
+) -> list[str]:
     media_items: list[str] = []
-    for item in content.media:
+    for item in media:
         escaped = re.sub(r"([\\\[\]])", r"\\\1", item.label)
         if item.kind == "screenshot":
             media_items.append(f"![{escaped}](<{item.source}>)")
@@ -235,13 +294,23 @@ def render_pr_body(content: PRContent, *, attach_on_create: bool = False) -> str
             media_items.append(item.source)
         else:
             media_items.append(f"[{escaped}](<{item.source}>)")
-    if content.media_incomplete or (content.needs_media and not attach_on_create):
-        media_items.append(UI_MEDIA_NOTICE if content.use_media_heading else UI_SCREENSHOT_NOTICE)
+    if include_notice:
+        media_items.append(UI_MEDIA_NOTICE if use_media_heading else UI_SCREENSHOT_NOTICE)
+    return media_items
+
+
+def render_pr_body(content: PRContent, *, attach_on_create: bool = False) -> str:
+    validate_content(content)
+    media_items = render_media_items(
+        content.media,
+        include_notice=content.media_incomplete or (content.needs_media and not attach_on_create),
+        use_media_heading=content.use_media_heading,
+    )
     media_section = "\n\n".join(media_items) or ("" if attach_on_create else "N/A")
     values = {
         "context": content.context.strip(),
         "changes": content.changes.strip(),
-        "issues": "\n".join(links),
+        "issues": render_issue_links(content.issues, content.related_prs),
         "verification": content.verification.strip(),
         "media_heading": "验证附件 / Verification Media" if content.use_media_heading else "截图 / Screenshots",
         "media": media_section,
@@ -276,6 +345,105 @@ def prepare_content(args: argparse.Namespace) -> PRContent:
         media_incomplete=args.screenshots_incomplete or args.media_incomplete,
         use_media_heading=args.media_incomplete or any(i.kind == "video" for i in (*media, *files)),
     )
+
+
+@dataclass(frozen=True)
+class PRSection:
+    heading_line: str
+    title: str
+    key: str | None
+    raw_after: str
+
+    @property
+    def content(self) -> str:
+        return normalize_newlines(self.raw_after).strip("\n")
+
+
+@dataclass(frozen=True)
+class ParsedPRBody:
+    preamble: str
+    sections: tuple[PRSection, ...]
+    duplicate_keys: tuple[str, ...]
+
+    @property
+    def is_template(self) -> bool:
+        return not self.duplicate_keys and any(s.key is not None for s in self.sections)
+
+    def by_key(self) -> dict[str, PRSection]:
+        return {s.key: s for s in self.sections if s.key is not None}
+
+
+def _iter_body_lines(body: str) -> Iterator[tuple[int, str, bool]]:
+    """Yield (offset, line_without_eol, is_visible) skipping fenced code blocks and HTML comment blocks."""
+    in_fence: tuple[str, int] | None = None
+    in_comment = False
+    for lm in re.finditer(r"[^\r\n]*(?:\r\n|\n|\r|$)", body):
+        chunk = lm.group(0)
+        if not chunk and lm.start() == len(body):
+            break
+        line = chunk.rstrip("\r\n")
+        if in_comment:
+            in_comment = "-->" not in line
+            yield lm.start(), line, False
+            continue
+        fm = FENCE_LINE_RE.match(line)
+        if fm and (in_fence is not None or not (fm.group(1)[0] == "`" and "`" in line[fm.end():])):
+            marker, trailing = fm.group(1), line[fm.end():]
+            if in_fence is None:
+                in_fence = (marker[0], len(marker))
+                yield lm.start(), line, False
+                continue
+            if marker[0] == in_fence[0] and len(marker) >= in_fence[1] and not trailing.strip():
+                in_fence = None
+                yield lm.start(), line, False
+                continue
+        if in_fence is not None:
+            yield lm.start(), line, False
+            continue
+        if line.lstrip().startswith("<!--"):
+            in_comment = "-->" not in line
+            yield lm.start(), line, False
+            continue
+        yield lm.start(), line, True
+
+
+def parse_pr_body(body: str) -> ParsedPRBody:
+    matches: list[tuple[int, int, str, str, str | None]] = []
+    for offset, line, visible in _iter_body_lines(body):
+        if visible and (hm := HEADING2_RE.match(line)):
+            raw_heading = hm.group(1) or ""
+            title = re.sub(r"(?:^|[ \t]+)#+$", "", raw_heading).strip()
+            if title:
+                key = SECTION_HEADING_KEYS.get(title.casefold())
+                matches.append((offset, offset + len(line), line, title, key))
+    if not matches:
+        return ParsedPRBody(body, (), ())
+    preamble = body[: matches[0][0]]
+    sections: list[PRSection] = []
+    seen_keys: set[str] = set()
+    dup_keys: list[str] = []
+    for idx, (_, line_end, heading_line, title, key) in enumerate(matches):
+        next_start = matches[idx + 1][0] if idx + 1 < len(matches) else len(body)
+        sections.append(PRSection(heading_line, title, key, body[line_end:next_start]))
+        if key is not None:
+            if key in seen_keys and key not in dup_keys:
+                dup_keys.append(key)
+            seen_keys.add(key)
+    return ParsedPRBody(preamble, tuple(sections), tuple(dup_keys))
+
+
+def extract_media_summary(media_text: str) -> dict[str, Any]:
+    images = [
+        {"label": m.group(1), "url": m.group(2)}
+        for m in re.finditer(r"!\[([^\]\\]*(?:\\.[^\]\\]*)*)\]\(<?(https://[^)\s>]+)>?\)", media_text)
+    ]
+    all_urls = list(dict.fromkeys(re.findall(r"https://[^\s)>]+", media_text)))
+    return {
+        "images": images,
+        "urls": all_urls,
+        "has_incomplete_notice": UI_SCREENSHOT_NOTICE in media_text or UI_MEDIA_NOTICE in media_text,
+        "is_na": media_text.strip().upper() == "N/A",
+    }
 
 
 def normalize_repo(remote_url: str) -> str | None:
@@ -409,10 +577,11 @@ def resolve_repository_context(args: argparse.Namespace, repo_root: Path) -> Rep
     if head_info.root.casefold() != base_repo.casefold():
         raise SubmitPRError(f"head repository {head_info.name_with_owner} is not in the {base_repo} fork network")
 
-    base_branch = args.base or (cfg.get(f"branch.{current}.gh-merge-base") if current else None) or base_info.default_branch
+    base_branch = args.base or (cfg.get(f"branch.{current}.gh-merge-base") if current else None)
+    base_explicit = base_branch is not None
     return RepositoryContext(
-        base_repo, base_remote, base_branch, head_info.name_with_owner, head_remote,
-        push_urls[head_remote], base_info.default_branch, current, base_info.viewer_permission,
+        base_repo, base_remote, base_branch or base_info.default_branch, head_info.name_with_owner, head_remote,
+        push_urls[head_remote], base_info.default_branch, current, base_info.viewer_permission, base_explicit,
     )
 
 
@@ -450,9 +619,12 @@ def preflight_branch_safety(context: RepositoryContext, args: argparse.Namespace
     return protected
 
 
+POLL_DELAY_SECONDS = 0.4
+
+
 def resolve_head_branch(
     repo_root: Path, context: RepositoryContext, protected: set[str],
-    requested: str | None, head_sha: str, *, include_remote: bool, validated: set[str],
+    requested: str | None, head_sha: str, *, include_remote: bool, validated: set[str], allow_suffix: bool = True,
 ) -> tuple[str, str]:
     current = context.current_branch
     if requested:
@@ -469,7 +641,8 @@ def resolve_head_branch(
         raise SubmitPRError(f"--head-branch is required {reason}")
 
     candidate_fn = branch_policy()["candidate_name"]
-    for suffix in range(1, 101):
+    max_suffix = 100 if allow_suffix else 1
+    for suffix in range(1, max_suffix + 1):
         cand = candidate_fn(requested, suffix)
         if cand in protected:
             continue
@@ -490,17 +663,18 @@ def resolve_head_branch(
             if local_sha is None:
                 return cand, "created"
             return cand, "reused" if local_sha == head_sha else "updated"
-    raise SubmitPRError("cannot find an available task branch name")
+    raise SubmitPRError("requested head branch diverged locally or remotely" if not allow_suffix else "cannot find an available task branch name")
 
 
-def ensure_commit_range(repo_root: Path, context: RepositoryContext, issue_policy: str) -> tuple[str, list[dict[str, str]], list[str]]:
+def ensure_commit_range(repo_root: Path, context: RepositoryContext, issue_policy: str) -> tuple[str, str, list[dict[str, str]], list[str]]:
     base_ref = f"refs/remotes/{context.base_remote}/{context.base_branch}"
     if run_command(["git", "show-ref", "--verify", base_ref], cwd=repo_root, check=False).returncode != 0:
         raise SubmitPRError(f"cached base {context.base_remote}/{context.base_branch} is missing; run apply or fetch it explicitly")
-    if not is_ancestor(repo_root, base_ref, "HEAD"):
-        raise SubmitPRError(f"HEAD does not contain {context.base_remote}/{context.base_branch}; automatic merge or rebase is disabled")
+    base_sha = git_out(repo_root, "rev-parse", base_ref)
     head_sha = git_out(repo_root, "rev-parse", "HEAD")
-    raw = run_command(["git", "log", "--reverse", "-z", "--format=%H%x00%s%x00%B", f"{base_ref}..HEAD"], cwd=repo_root).stdout
+    if not is_ancestor(repo_root, base_sha, head_sha):
+        raise SubmitPRError(f"HEAD does not contain {context.base_remote}/{context.base_branch}; automatic merge or rebase is disabled")
+    raw = run_command(["git", "log", "--reverse", "-z", "--format=%H%x00%s%x00%B", f"{base_sha}..{head_sha}"], cwd=repo_root).stdout
     if not raw:
         raise SubmitPRError(f"HEAD contains no commits beyond {context.base_remote}/{context.base_branch}")
     fields = [f for f in raw.split("\0")[:-1]] if raw.endswith("\0") else raw.split("\0")
@@ -510,8 +684,8 @@ def ensure_commit_range(repo_root: Path, context: RepositoryContext, issue_polic
         if issue_policy == "forbid" and AUTO_CLOSE_RE.search(msg):
             raise SubmitPRError(f"commit {chash} contains a GitHub auto-closing Issue reference")
         commits.append({"hash": chash, "subject": subj})
-    files = git_out(repo_root, "diff", "--name-only", f"{base_ref}...HEAD").splitlines()
-    return head_sha, commits, [f for f in files if f]
+    files = git_out(repo_root, "diff", "--no-ext-diff", "--name-only", f"{base_sha}...{head_sha}").splitlines()
+    return base_sha, head_sha, commits, [f for f in files if f]
 
 
 def parse_status(status_text: str) -> dict[str, list[str]]:
@@ -537,13 +711,13 @@ def build_plan(
     content = content or prepare_content(args)
     body = render_pr_body(content)
     status = parse_status(run_command(["git", "status", "--porcelain=v1", "--untracked-files=all"], cwd=repo_root).stdout.rstrip("\n") if status_text is None else status_text)
-    head_sha, commits, files = ensure_commit_range(repo_root, context, content.issue_policy)
+    base_sha, head_sha, commits, files = ensure_commit_range(repo_root, context, content.issue_policy)
     head_branch, branch_action = resolve_head_branch(repo_root, context, protected, args.head_branch, head_sha, include_remote=include_remote, validated=validated)
     head_owner = context.head_repository.split("/", 1)[0]
     head_query = f"{head_owner}:{head_branch}" if context.cross_repository else head_branch
     plan: dict[str, Any] = {
         "repository": context.base_repository, "base_remote": context.base_remote, "base": context.base_branch,
-        "head_repository": context.head_repository, "head_remote": context.head_remote,
+        "base_sha": base_sha, "head_repository": context.head_repository, "head_remote": context.head_remote,
         "head_branch": head_branch, "head_query": head_query, "is_cross_repository": context.cross_repository,
         "current_branch": context.current_branch, "head_sha": head_sha, "branch_action": branch_action,
         "protected_branches": sorted(protected), "draft": content.draft, "issue_policy": content.issue_policy,
@@ -555,52 +729,124 @@ def build_plan(
     return plan
 
 
-def list_open_prs(repo_root: Path, repository: str, base: str, head_query: str, *, is_cross: bool, head_repo: str) -> list[dict[str, Any]]:
-    if is_cross:
-        payload = run_json(
-            ["gh", "api", "-X", "GET", f"repos/{repository}/pulls", "-f", "state=open", "-f", f"base={base}", "-f", f"head={head_query}", "-f", "per_page=100"],
-            cwd=repo_root,
-        )
-        matched = [
-            item for item in payload
-            if isinstance(item, dict) and ((item.get("head") or {}).get("repo") or {}).get("full_name", "").casefold() == head_repo.casefold()
-        ]
-        if len(matched) > 1:
-            raise SubmitPRError("multiple open PRs exist for the same head/base")
-        if not matched:
-            return []
-        return [run_json(["gh", "pr", "view", str(matched[0]["number"]), "--repo", repository, "--json", PR_JSON_FIELDS], cwd=repo_root)]
+def fetch_pr_view(repo_root: Path, repository: str, pr_ref: int | str, *, fields: str = PR_VIEW_FIELDS) -> dict[str, Any]:
+    pr = run_json(["gh", "pr", "view", str(pr_ref), "--repo", repository, "--json", fields], cwd=repo_root)
+    if not isinstance(pr, dict):
+        raise SubmitPRError(f"unexpected gh pr view response for {repository}#{pr_ref}")
+    return pr
 
-    payload = run_json(
-        ["gh", "pr", "list", "--repo", repository, "--state", "open", "--base", base, "--head", head_query, "--limit", "100", "--json", PR_JSON_FIELDS],
-        cwd=repo_root,
-    )
+
+def _list_pulls_rest(
+    repo_root: Path, repository: str, base: str | None, head_query: str, *, head_repo: str,
+) -> list[dict[str, Any]]:
+    matched: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        api_cmd = [
+            "gh", "api", "-X", "GET", f"repos/{repository}/pulls",
+            "-f", "state=open", *(["-f", f"base={base}"] if base is not None else []),
+            "-f", f"head={head_query}", "-f", "per_page=100",
+            *(["-f", f"page={page}"] if page > 1 else []),
+        ]
+        payload = run_json(api_cmd, cwd=repo_root)
+        if not isinstance(payload, list):
+            raise SubmitPRError(f"unexpected pulls API response for {repository}")
+        for item in payload:
+            if (
+                isinstance(item, dict)
+                and ((item.get("head") or {}).get("repo") or {}).get("full_name", "").casefold() == head_repo.casefold()
+                and (base is None or ((item.get("base") or {}).get("ref") or base) == base)
+            ):
+                matched.append(item)
+        if len(payload) < 100:
+            return matched
+        page += 1
+        if page > 20:
+            raise SubmitPRError(f"open PR listing exceeded 2000 results for {repository} ({head_query})")
+
+
+def _finalize_open_prs(
+    repo_root: Path, repository: str, base: str | None, items: Sequence[dict[str, Any]],
+    *, detailed: bool, allow_multiple: bool, from_rest: bool,
+) -> list[dict[str, Any]]:
+    if allow_multiple:
+        return list(items)
+    if len(items) > 1:
+        if base is None:
+            bases = ", ".join(sorted({str(i.get("baseRefName") or "?") for i in items}))
+            raise SubmitPRError(f"multiple open PRs exist for this head branch (bases: {bases}); pass --base or --pr")
+        raise SubmitPRError("multiple open PRs exist for the same head/base")
+    if not items:
+        return []
+    if from_rest or detailed:
+        return [fetch_pr_view(repo_root, repository, items[0]["number"], fields=PR_VIEW_FIELDS if detailed else PR_JSON_FIELDS)]
+    return [items[0]]
+
+
+def list_open_prs(
+    repo_root: Path, repository: str, base: str | None, head_query: str,
+    *, is_cross: bool, head_repo: str, detailed: bool = False, allow_multiple: bool = False,
+) -> list[dict[str, Any]]:
+    def _rest_items(query: str) -> list[dict[str, Any]]:
+        return [
+            {"number": m.get("number"), "baseRefName": (m.get("base") or {}).get("ref"), "headRefOid": (m.get("head") or {}).get("sha")}
+            for m in _list_pulls_rest(repo_root, repository, base, query, head_repo=head_repo)
+        ]
+
+    if is_cross:
+        return _finalize_open_prs(repo_root, repository, base, _rest_items(head_query), detailed=detailed, allow_multiple=allow_multiple, from_rest=True)
+
+    list_cmd = [
+        "gh", "pr", "list", "--repo", repository, "--state", "open",
+        *(["--base", base] if base is not None else []),
+        "--head", head_query, "--limit", "100", "--json", PR_JSON_FIELDS,
+    ]
+    payload = run_json(list_cmd, cwd=repo_root)
+    if not isinstance(payload, list):
+        raise SubmitPRError(f"unexpected gh pr list response for {repository}")
+    # gh pr list --head ignores fork owner and caps at --limit; fall back to paginated REST if truncated.
+    if len(payload) >= 100:
+        owner = head_repo.split("/", 1)[0]
+        return _finalize_open_prs(repo_root, repository, base, _rest_items(f"{owner}:{head_query}"), detailed=detailed, allow_multiple=allow_multiple, from_rest=True)
+
     out = []
     for item in payload:
         if not isinstance(item, dict) or item.get("headRefName") != head_query or bool(item.get("isCrossRepository")) != is_cross:
+            continue
+        if base is not None and item.get("baseRefName") != base:
             continue
         owner = (item.get("headRepositoryOwner") or {}).get("login")
         name = (item.get("headRepository") or {}).get("name")
         if owner and name and f"{owner}/{name}".casefold() != head_repo.casefold():
             continue
         out.append(item)
-    return out
+    return _finalize_open_prs(repo_root, repository, base, out, detailed=detailed, allow_multiple=allow_multiple, from_rest=False)
 
 
-def verify_pr(pr: dict[str, Any], plan: dict[str, Any], *, require_head_sha: bool = True, check_body: bool = True) -> None:
+def verify_pr(
+    pr: dict[str, Any], plan: dict[str, Any],
+    *, require_head_sha: bool = True, require_base_sha: bool = False, check_body: bool = True, exact_trailing: bool = False,
+) -> None:
     expected = {
         "state": "OPEN", "baseRefName": plan["base"], "headRefName": plan["head_branch"],
         "title": plan["title"], "isDraft": plan["draft"], "isCrossRepository": plan["is_cross_repository"],
     }
     if require_head_sha:
         expected["headRefOid"] = plan["head_sha"]
+    if require_base_sha:
+        expected["baseRefOid"] = plan["base_sha"]
     mismatches = [f"{k}: expected {v!r}, got {pr.get(k)!r}" for k, v in expected.items() if pr.get(k) != v]
     num = pr.get("number")
     if type(num) is not int or num < 1 or pr.get("url") != f"https://github.com/{plan['repository']}/pull/{num}":
         mismatches.append("PR number/URL mismatch")
     if check_body:
         actual_body = pr.get("body")
-        if not isinstance(actual_body, str) or actual_body.replace("\r\n", "\n").rstrip() != plan["body"].replace("\r\n", "\n").rstrip():
+        if not isinstance(actual_body, str):
+            mismatches.append("body is missing")
+        elif exact_trailing:
+            if not bodies_equal(actual_body, plan["body"]):
+                mismatches.append("body differs from the expected PR body")
+        elif actual_body.replace("\r\n", "\n").rstrip() != plan["body"].replace("\r\n", "\n").rstrip():
             mismatches.append("body differs from the generated PR body")
     if plan["issue_policy"] == "forbid" and pr.get("closingIssuesReferences") != []:
         mismatches.append("closingIssuesReferences is missing or not empty")
@@ -609,6 +855,457 @@ def verify_pr(pr: dict[str, Any], plan: dict[str, Any], *, require_head_sha: boo
         mismatches.append("head repository mismatch")
     if mismatches:
         raise SubmitPRError("existing or created PR failed verification:\n- " + "\n- ".join(mismatches))
+
+
+def _diff_name_status_deleted(repo_root: Path, diff_range: str) -> list[str]:
+    raw = run_command(["git", "diff", "--no-ext-diff", "-z", "--name-status", diff_range], cwd=repo_root).stdout
+    if not raw:
+        return []
+    tokens = raw.split("\0")
+    if tokens and tokens[-1] == "":
+        tokens.pop()
+    deleted: list[str] = []
+    idx = 0
+    while idx < len(tokens):
+        status = tokens[idx]
+        idx += 1
+        if not status or idx >= len(tokens):
+            break
+        first_path = tokens[idx]
+        idx += 1
+        if status.startswith(("R", "C")):
+            if idx < len(tokens):
+                idx += 1
+            if status.startswith("R"):
+                deleted.append(first_path)
+        elif status == "D":
+            deleted.append(first_path)
+    return deleted
+
+
+def _deleted_diff_lines(repo_root: Path, diff_range: str) -> str:
+    raw = run_command(["git", "diff", "--no-ext-diff", "--no-color", "-U0", diff_range], cwd=repo_root).stdout
+    return "\n".join(line[1:] for line in raw.splitlines() if line.startswith("-") and not line.startswith("--- "))
+
+
+def analyze_pr_drift(
+    repo_root: Path, base_sha: str, remote_pr: dict[str, Any],
+    head_sha: str, local_commits: Sequence[dict[str, str]], local_files: Sequence[str],
+    target_body: str, target_title: str,
+) -> dict[str, Any]:
+    remote_head_oid = remote_pr.get("headRefOid")
+    remote_base_oid = remote_pr.get("baseRefOid")
+    remote_commits = remote_pr.get("commits") if isinstance(remote_pr.get("commits"), list) else []
+    remote_files = remote_pr.get("files") if isinstance(remote_pr.get("files"), list) else []
+    commits_truncated = len(remote_commits) >= 100
+    files_truncated = len(remote_files) >= 100
+
+    remote_commit_oids = {c.get("oid") for c in remote_commits if isinstance(c, dict) and c.get("oid")}
+    local_commit_hashes = {c["hash"] for c in local_commits}
+    new_local_commits = [] if commits_truncated else [c for c in local_commits if c["hash"] not in remote_commit_oids]
+    remote_only_commits = [] if commits_truncated else [
+        {"oid": c.get("oid"), "headline": c.get("messageHeadline")}
+        for c in remote_commits
+        if isinstance(c, dict) and c.get("oid") and c["oid"] not in local_commit_hashes
+    ]
+
+    remote_file_paths = [f.get("path") for f in remote_files if isinstance(f, dict) and isinstance(f.get("path"), str)]
+    local_file_set = set(local_files)
+    remote_file_set = set(remote_file_paths)
+    added_files_vs_remote = [] if files_truncated else [f for f in local_files if f not in remote_file_set]
+    removed_files_vs_remote = [] if files_truncated else [f for f in remote_file_paths if f not in local_file_set]
+    deleted_in_diff = _diff_name_status_deleted(repo_root, f"{base_sha}...{head_sha}")
+    can_diff_remote_head = bool(
+        remote_head_oid and remote_head_oid != head_sha
+        and run_command(["git", "cat-file", "-e", f"{remote_head_oid}^{{commit}}"], cwd=repo_root, check=False).returncode == 0
+        and is_ancestor(repo_root, remote_head_oid, head_sha)
+    )
+    if can_diff_remote_head:
+        deleted_in_diff = list(dict.fromkeys([*deleted_in_diff, *_diff_name_status_deleted(repo_root, f"{remote_head_oid}..{head_sha}")]))
+
+    parsed = parse_pr_body(target_body)
+    scan_sections: list[tuple[str, str]] = [("title", target_title)]
+    if parsed.is_template:
+        for key in ("context", "changes", "issues", "verification"):
+            if sec := parsed.by_key().get(key):
+                scan_sections.append((key, sec.content))
+    else:
+        scan_sections.append(("body", target_body))
+
+    ident_candidates: list[tuple[str, str]] = []
+    path_candidates: list[tuple[str, str]] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    for sec_name, text in scan_sections:
+        for m in BACKTICK_TOKEN_RE.finditer(text):
+            tok = m.group(1).strip()
+            if not tok or " " in tok or "://" in tok or (sec_name, tok) in seen_pairs:
+                continue
+            seen_pairs.add((sec_name, tok))
+            if "/" in tok or PATH_SUFFIX_RE.search(tok):
+                path_candidates.append((sec_name, tok))
+            elif IDENT_TOKEN_RE.fullmatch(tok):
+                ident_candidates.append((sec_name, tok))
+
+    deleted_path_set = set(deleted_in_diff) | set(removed_files_vs_remote)
+    stale_candidates: list[dict[str, str]] = []
+    seen_stale: set[tuple[str, str]] = set()
+    for sec_name, tok in path_candidates:
+        exists_at_head = run_command(["git", "cat-file", "-e", f"{head_sha}:{tok}"], cwd=repo_root, check=False).returncode == 0
+        if not exists_at_head and (
+            tok in deleted_path_set
+            or run_command(["git", "cat-file", "-e", f"{base_sha}:{tok}"], cwd=repo_root, check=False).returncode == 0
+        ):
+            seen_stale.add((sec_name, tok))
+            stale_candidates.append({"token": tok, "section": sec_name, "reason": "deleted_or_missing_path"})
+
+    for tok in sorted(deleted_path_set):
+        if run_command(["git", "cat-file", "-e", f"{head_sha}:{tok}"], cwd=repo_root, check=False).returncode == 0:
+            continue
+        pat = re.compile(rf"(?<![A-Za-z0-9_/-]){re.escape(tok)}(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_])")
+        for sec_name, text in scan_sections:
+            if (sec_name, tok) not in seen_stale and pat.search(text):
+                seen_stale.add((sec_name, tok))
+                stale_candidates.append({"token": tok, "section": sec_name, "reason": "deleted_or_missing_path"})
+
+    if ident_candidates:
+        unique_idents = sorted({tok for _, tok in ident_candidates})
+        grep_res = subprocess.run(
+            ["git", "grep", "-I", "-F", "-o", "-h", "-f", "-", head_sha, "--", ":(exclude)docs/histories/"],
+            cwd=repo_root, input="\n".join(unique_idents) + "\n", text=True, capture_output=True, check=False,
+        )
+        present_idents = set(grep_res.stdout.splitlines()) if grep_res.returncode in (0, 1) else set(unique_idents)
+        missing_idents = [tok for tok in unique_idents if tok not in present_idents]
+        if missing_idents:
+            deleted_blob = _deleted_diff_lines(repo_root, f"{base_sha}...{head_sha}")
+            if can_diff_remote_head:
+                deleted_blob += "\n" + _deleted_diff_lines(repo_root, f"{remote_head_oid}..{head_sha}")
+            absent_deleted = {tok for tok in missing_idents if tok in deleted_blob}
+            for sec_name, tok in ident_candidates:
+                if tok in absent_deleted:
+                    stale_candidates.append({"token": tok, "section": sec_name, "reason": "deleted_in_diff_and_absent_in_head"})
+
+    return {
+        "head_changed": remote_head_oid != head_sha,
+        "base_moved_remotely": bool(remote_base_oid and remote_base_oid != base_sha),
+        "remote_commits_truncated": commits_truncated,
+        "remote_files_truncated": files_truncated,
+        "new_local_commits": new_local_commits,
+        "remote_only_commits": remote_only_commits,
+        "added_files_vs_remote": added_files_vs_remote,
+        "removed_files_vs_remote": removed_files_vs_remote,
+        "deleted_files_in_diff": deleted_in_diff,
+        "stale_reference_candidates": stale_candidates,
+    }
+
+
+def _read_body_file(path_str: str) -> str:
+    if path_str == "-":
+        text = sys.stdin.buffer.read().decode("utf-8")
+    else:
+        p = Path(path_str)
+        if not p.is_file():
+            raise SubmitPRError(f"--body-file not found: {path_str}")
+        text = p.read_bytes().decode("utf-8")
+    if not text.strip():
+        raise SubmitPRError("--body-file must not be empty")
+    return text
+
+
+def validate_update_flags(args: argparse.Namespace) -> None:
+    update_existing = bool(getattr(args, "update_existing", False))
+    body_file = getattr(args, "body_file", None)
+    pr_num = getattr(args, "pr", None)
+    allow_media = bool(getattr(args, "allow_media_change", False))
+    allow_stale = bool(getattr(args, "allow_stale_references", False))
+
+    if not update_existing:
+        used = [
+            flag for flag, active in (
+                ("--pr", pr_num is not None), ("--body-file", body_file is not None),
+                ("--allow-media-change", allow_media), ("--allow-stale-references", allow_stale),
+                ("--expected-base-sha", getattr(args, "expected_base_sha", None) is not None),
+                ("--expected-pr-updated-at", getattr(args, "expected_pr_updated_at", None) is not None),
+                ("--expected-pr-body-sha256", getattr(args, "expected_pr_body_sha256", None) is not None),
+                ("--expected-pr-title", getattr(args, "expected_pr_title", None) is not None),
+                ("--expected-new-body-sha256", getattr(args, "expected_new_body_sha256", None) is not None),
+            ) if active
+        ]
+        if used:
+            raise SubmitPRError(f"{', '.join(used)} require --update-existing")
+        missing = [f"--{k}" for k in ("title", "context", "changes", "verification") if not getattr(args, k, None)]
+        if missing:
+            raise SubmitPRError(f"the following arguments are required when creating a PR: {', '.join(missing)}")
+        return
+
+    if pr_num is not None and pr_num < 1:
+        raise SubmitPRError("--pr must be a positive integer")
+    create_only = [
+        flag for flag, active in (
+            ("--context", args.context is not None), ("--changes", args.changes is not None),
+            ("--verification", args.verification is not None),
+            ("--issue", bool(args.issue)), ("--related-pr", bool(args.related_pr)),
+            ("--screenshot/--video", bool(args.media)), ("--screenshot-file/--video-file", bool(args.media_files)),
+            ("--ui-change", bool(args.ui_change)),
+            ("--screenshots-incomplete/--media-incomplete", bool(args.screenshots_incomplete or args.media_incomplete)),
+        ) if active
+    ]
+    if create_only:
+        raise SubmitPRError(
+            f"{', '.join(create_only)} are only for creating a PR; "
+            "with --update-existing, edit the remote body from inspect and pass --body-file <path|->"
+        )
+    if allow_media and body_file is None:
+        raise SubmitPRError("--allow-media-change requires --body-file")
+
+
+def _is_unescaped(text: str, pos: int) -> bool:
+    backslashes = 0
+    i = pos - 1
+    while i >= 0 and text[i] == "\\":
+        backslashes += 1
+        i -= 1
+    return backslashes % 2 == 0
+
+
+def _extract_media_tokens(body: str) -> Counter[tuple[str, str]]:
+    visible = "\n".join(line for _, line, ok in _iter_body_lines(body) if ok)
+    # Mask inline code spans and inline HTML comments with a boundary byte so skipped syntax cannot glue tokens.
+    visible = re.sub(r"(`+)[^\n`]*?\1", "\x00", visible)
+    visible = re.sub(r"<!--.*?-->", "\x00", visible)
+    tokens: Counter[tuple[str, str]] = Counter()
+    for m in re.finditer(
+        r"!\[([^\]\\]*(?:\\.[^\]\\]*)*)\]\([ \t]*(?:<([^\n<>]*)>|((?:[^\s()<>]+|\([^\s()<>]*\))+))(?:[ \t]+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?[ \t]*\)",
+        visible,
+    ):
+        if _is_unescaped(visible, m.start()):
+            dest = m.group(2) if m.group(2) is not None else m.group(3)
+            if "\x00" in dest:
+                raise SubmitPRError("default media protection cannot verify image destinations containing inline code or comments; pass --allow-media-change")
+            tokens[("img", dest)] += 1
+    for m in re.finditer(
+        r"(?<!!)\[[^\]\\]*(?:\\.[^\]\\]*)*\]\([ \t]*<?(https://[^\s()<>]+\.(?:mp4|mov|webm)(?:[?#][^\s()<>]*)?)>?[ \t]*\)",
+        visible,
+        re.I,
+    ):
+        if _is_unescaped(visible, m.start()):
+            tokens[("video", m.group(1))] += 1
+
+    ref_defs: dict[str, str] = {}
+    for m in re.finditer(
+        r"^ {0,3}\[([^\]\\]*(?:\\.[^\]\\]*)*)\]:[ \t]*(?:<([^\n<>]*)>|([^\s<>]+))(?:[ \t]+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?[ \t]*$",
+        visible,
+        re.M,
+    ):
+        if m.group(1).strip():
+            key = " ".join(m.group(1).split()).casefold()
+            dest = m.group(2) if m.group(2) is not None else m.group(3)
+            ref_defs.setdefault(key, dest)
+
+    for m in re.finditer(r"!\[([^\]\\]*(?:\\.[^\]\\]*)*)\]\[([^\]\\]*(?:\\.[^\]\\]*)*)\]", visible):
+        if _is_unescaped(visible, m.start()):
+            key = " ".join((m.group(2) or m.group(1)).split()).casefold()
+            if key in ref_defs:
+                tokens[("img", ref_defs[key])] += 1
+    for m in re.finditer(r"!\[([^\]\\]*(?:\\.[^\]\\]*)*)\](?!\[|\()", visible):
+        if _is_unescaped(visible, m.start()):
+            key = " ".join(m.group(1).split()).casefold()
+            if key in ref_defs:
+                tokens[("img", ref_defs[key])] += 1
+    for m in re.finditer(r"(?i)<(?:img|video)\b[^>]*\bsrc=[\"']([^\"']+)[\"']", visible):
+        tokens[("html", m.group(1))] += 1
+    for url in re.findall(r"https://github\.com/user-attachments/assets/[A-Za-z0-9-]+", visible):
+        tokens[("asset", url)] += 1
+    return tokens
+
+
+def _verify_preserved_media(remote_body: str, new_body: str) -> None:
+    remote_parsed = parse_pr_body(remote_body)
+    new_parsed = parse_pr_body(new_body)
+    if new_parsed.duplicate_keys:
+        raise SubmitPRError(f"--body-file has duplicate template sections ({', '.join(new_parsed.duplicate_keys)})")
+    remote_media = remote_parsed.by_key().get("media")
+    new_media = new_parsed.by_key().get("media")
+    if remote_media is not None:
+        if (
+            new_media is None
+            or new_media.heading_line != remote_media.heading_line
+            or new_media.raw_after.rstrip("\r\n") != remote_media.raw_after.rstrip("\r\n")
+        ):
+            raise SubmitPRError("remote media section is protected by default; pass --allow-media-change to modify media")
+    elif new_media is not None:
+        raise SubmitPRError("remote PR has no media section; pass --allow-media-change to add one")
+    else:
+        for notice in (UI_SCREENSHOT_NOTICE, UI_MEDIA_NOTICE):
+            if notice in new_body and notice not in remote_body:
+                raise SubmitPRError("remote PR has no media notice; pass --allow-media-change to add one")
+
+    if _extract_media_tokens(new_body) != _extract_media_tokens(remote_body):
+        raise SubmitPRError("remote media references are protected by default; pass --allow-media-change to add, hide, or remove media")
+
+
+def apply_pr_body_updates(remote_body: str, args: argparse.Namespace) -> str:
+    body_file = getattr(args, "body_file", None)
+    if body_file is None:
+        if args.issue_policy == "forbid" and AUTO_CLOSE_RE.search(remote_body):
+            raise SubmitPRError("PR body contains a GitHub auto-closing Issue reference")
+        return remote_body
+    new_body = _read_body_file(body_file)
+    if not getattr(args, "allow_media_change", False):
+        _verify_preserved_media(remote_body, new_body)
+    if args.issue_policy == "forbid" and AUTO_CLOSE_RE.search(new_body):
+        raise SubmitPRError("PR body contains a GitHub auto-closing Issue reference")
+    return new_body
+
+
+def _validate_pr_matches_context(pr: dict[str, Any], context: RepositoryContext, args: argparse.Namespace, *, check_base: bool) -> None:
+    pr_num = pr.get("number")
+    if pr.get("state") != "OPEN":
+        raise SubmitPRError(f"PR #{pr_num} is not OPEN (state={pr.get('state')!r})")
+    if check_base and pr.get("baseRefName") != context.base_branch:
+        raise SubmitPRError(f"PR #{pr_num} base is {pr.get('baseRefName')!r}, expected {context.base_branch!r}")
+    if bool(pr.get("isCrossRepository")) != context.cross_repository:
+        raise SubmitPRError(f"PR #{pr_num} cross-repository state mismatch")
+    exp_owner, exp_name = context.head_repository.split("/", 1)
+    if (pr.get("headRepositoryOwner") or {}).get("login") != exp_owner or (pr.get("headRepository") or {}).get("name") != exp_name:
+        raise SubmitPRError(f"PR #{pr_num} head repository does not match {context.head_repository}")
+    pr_head = pr.get("headRefName")
+    if not isinstance(pr_head, str) or not pr_head:
+        raise SubmitPRError(f"PR #{pr_num} has no headRefName")
+    if args.head_branch and args.head_branch != pr_head:
+        raise SubmitPRError(f"--head-branch {args.head_branch!r} does not match PR #{pr_num} head {pr_head!r}")
+
+
+def _adopt_pr_base(
+    pr: dict[str, Any], context: RepositoryContext, args: argparse.Namespace, validated: set[str],
+) -> tuple[RepositoryContext, set[str]]:
+    pr_base = pr.get("baseRefName")
+    if not context.base_explicit and isinstance(pr_base, str) and pr_base and pr_base != context.base_branch:
+        context = replace(context, base_branch=pr_base)
+    protected = preflight_branch_safety(context, args, validated=validated)
+    return context, protected
+
+
+def resolve_target_pr(
+    repo_root: Path, context: RepositoryContext, protected: set[str], args: argparse.Namespace,
+    head_sha: str, *, include_remote: bool, allow_missing: bool, allow_suffix: bool, validated: set[str],
+) -> tuple[RepositoryContext, set[str], str, str, dict[str, Any] | None]:
+    pr_num = getattr(args, "pr", None)
+    base_filter = context.base_branch if context.base_explicit else None
+    if pr_num is not None:
+        pr = fetch_pr_view(repo_root, context.base_repository, pr_num, fields=PR_VIEW_FIELDS)
+        _validate_pr_matches_context(pr, context, args, check_base=context.base_explicit)
+        context, protected = _adopt_pr_base(pr, context, args, validated)
+        pr_head = pr["headRefName"]
+        validate_branch_name(pr_head, validated=validated)
+        if pr_head in protected:
+            raise SubmitPRError(f"PR #{pr_num} head branch is protected: {pr_head!r}")
+        head_branch, branch_action = resolve_head_branch(
+            repo_root, context, protected, pr_head, head_sha,
+            include_remote=include_remote, validated=validated, allow_suffix=False,
+        )
+        return context, protected, head_branch, branch_action, pr
+
+    head_owner = context.head_repository.split("/", 1)[0]
+    current = context.current_branch
+    # For detached/non-task inspect, check whether the literal requested branch already has an open PR before falling back to -2.
+    if allow_suffix and (current is None or not branch_policy()["is_task_name"](current)) and args.head_branch:
+        validate_branch_name(args.head_branch, validated=validated)
+        if args.head_branch in protected:
+            raise SubmitPRError(f"head branch is protected: {args.head_branch!r}")
+        lit_query = f"{head_owner}:{args.head_branch}" if context.cross_repository else args.head_branch
+        lit_prs = list_open_prs(
+            repo_root, context.base_repository, base_filter, lit_query,
+            is_cross=context.cross_repository, head_repo=context.head_repository, detailed=True,
+        )
+        if lit_prs:
+            pr = lit_prs[0]
+            _validate_pr_matches_context(pr, context, args, check_base=context.base_explicit)
+            context, protected = _adopt_pr_base(pr, context, args, validated)
+            head_branch, branch_action = resolve_head_branch(
+                repo_root, context, protected, args.head_branch, head_sha,
+                include_remote=include_remote, validated=validated, allow_suffix=False,
+            )
+            return context, protected, head_branch, branch_action, pr
+
+    head_branch, branch_action = resolve_head_branch(
+        repo_root, context, protected, args.head_branch, head_sha,
+        include_remote=include_remote, validated=validated, allow_suffix=allow_suffix,
+    )
+    head_query = f"{head_owner}:{head_branch}" if context.cross_repository else head_branch
+    open_prs = list_open_prs(
+        repo_root, context.base_repository, base_filter, head_query,
+        is_cross=context.cross_repository, head_repo=context.head_repository, detailed=True,
+    )
+    if not open_prs:
+        if allow_missing:
+            return context, protected, head_branch, branch_action, None
+        raise SubmitPRError("no open PR exists for this head/base; omit --update-existing to create one")
+    pr = open_prs[0]
+    _validate_pr_matches_context(pr, context, args, check_base=context.base_explicit)
+    context, protected = _adopt_pr_base(pr, context, args, validated)
+    if head_branch in protected:
+        raise SubmitPRError(f"head branch is protected: {head_branch!r}")
+    return context, protected, head_branch, branch_action, pr
+
+
+def _remote_pr_snapshot(pr: dict[str, Any]) -> dict[str, Any]:
+    body = pr.get("body") if isinstance(pr.get("body"), str) else ""
+    parsed = parse_pr_body(body)
+    by_key = parsed.by_key()
+    media_sec = by_key.get("media")
+    return {
+        "number": pr.get("number"),
+        "url": pr.get("url"),
+        "state": pr.get("state"),
+        "title": pr.get("title") or "",
+        "body": body,
+        "body_sha256": body_fingerprint(body),
+        "updatedAt": pr.get("updatedAt"),
+        "baseRefName": pr.get("baseRefName"),
+        "baseRefOid": pr.get("baseRefOid"),
+        "headRefName": pr.get("headRefName"),
+        "headRefOid": pr.get("headRefOid"),
+        "isDraft": bool(pr.get("isDraft")),
+        "isCrossRepository": bool(pr.get("isCrossRepository")),
+        "commits": pr.get("commits") if isinstance(pr.get("commits"), list) else [],
+        "files": pr.get("files") if isinstance(pr.get("files"), list) else [],
+        "is_template_body": parsed.is_template,
+        "duplicate_sections": list(parsed.duplicate_keys),
+        "sections": {k: sec.content for k, sec in by_key.items()},
+        "media_summary": extract_media_summary(media_sec.content) if media_sec else None,
+    }
+
+
+def wait_for_pr_head(repo_root: Path, repository: str, pr_number: int, head_sha: str, *, attempts: int = 4) -> dict[str, Any]:
+    pr = fetch_pr_view(repo_root, repository, pr_number, fields=PR_VIEW_FIELDS)
+    for _ in range(max(0, attempts - 1)):
+        if pr.get("headRefOid") == head_sha:
+            return pr
+        if POLL_DELAY_SECONDS > 0:
+            time.sleep(POLL_DELAY_SECONDS)
+        pr = fetch_pr_view(repo_root, repository, pr_number, fields=PR_VIEW_FIELDS)
+    return pr
+
+
+def _verify_pr_concurrency(
+    pr: dict[str, Any], *, expected_updated_at: str | None, expected_body_sha256: str | None,
+    expected_title: str | None, require_updated_at: bool = True, context_note: str = "",
+) -> None:
+    prefix = f"{context_note}: " if context_note else ""
+    if require_updated_at and expected_updated_at is not None and pr.get("updatedAt") != expected_updated_at:
+        raise SubmitPRError(
+            f"{prefix}remote PR updatedAt changed concurrently: expected {expected_updated_at!r}, got {pr.get('updatedAt')!r}; re-run inspect/plan"
+        )
+    actual_body = pr.get("body") if isinstance(pr.get("body"), str) else ""
+    actual_fp = body_fingerprint(actual_body)
+    if expected_body_sha256 is not None and actual_fp != expected_body_sha256:
+        raise SubmitPRError(
+            f"{prefix}remote PR body changed concurrently: expected sha256 {expected_body_sha256}, got {actual_fp}; re-run inspect/plan"
+        )
+    if expected_title is not None and pr.get("title") != expected_title:
+        raise SubmitPRError(
+            f"{prefix}remote PR title changed concurrently: expected {expected_title!r}, got {pr.get('title')!r}; re-run inspect/plan"
+        )
 
 
 def validate_attachments(files: Sequence[MediaAttachment], viewer_perm: str | None) -> None:
@@ -667,21 +1364,341 @@ def preflight_command(args: argparse.Namespace, repo_root: Path) -> dict[str, An
     }
 
 
-def plan_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
+def _planned_branch_action(action: str) -> str:
+    return {"created": "would-create", "updated": "would-update", "reused": "would-reuse", "current": "current"}[action]
+
+
+def _collect_update_state(
+    args: argparse.Namespace, repo_root: Path, context: RepositoryContext, protected: set[str],
+    *, include_remote: bool, allow_missing: bool, allow_suffix: bool, status_text: str | None, validated: set[str],
+) -> tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, str]], list[str]]:
+    status = parse_status(
+        run_command(["git", "status", "--porcelain=v1", "--untracked-files=all"], cwd=repo_root).stdout.rstrip("\n")
+        if status_text is None else status_text
+    )
+    head_sha = git_out(repo_root, "rev-parse", "HEAD")
+    context, protected, head_branch, branch_action, pr = resolve_target_pr(
+        repo_root, context, protected, args, head_sha,
+        include_remote=include_remote, allow_missing=allow_missing, allow_suffix=allow_suffix, validated=validated,
+    )
+    base_sha, head_sha, commits, files = ensure_commit_range(repo_root, context, args.issue_policy)
+    head_owner = context.head_repository.split("/", 1)[0]
+    head_query = f"{head_owner}:{head_branch}" if context.cross_repository else head_branch
+    common: dict[str, Any] = {
+        "repository": context.base_repository, "base_remote": context.base_remote, "base": context.base_branch,
+        "base_sha": base_sha, "head_repository": context.head_repository, "head_remote": context.head_remote,
+        "head_branch": head_branch, "head_query": head_query, "is_cross_repository": context.cross_repository,
+        "current_branch": context.current_branch, "head_sha": head_sha, "branch_action": branch_action,
+        "protected_branches": sorted(protected), "working_tree": status,
+    }
+    return common, pr, commits, files
+
+
+def inspect_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
     with optional_git_locks():
         context = resolve_repository_context(args, repo_root)
         validated: set[str] = set()
         protected = preflight_branch_safety(context, args, validated=validated)
-        plan = build_plan(args, repo_root, context, protected, include_remote=False, validated=validated)
+        common, pr, commits, files = _collect_update_state(
+            args, repo_root, context, protected,
+            include_remote=False, allow_missing=True, allow_suffix=True, status_text=None, validated=validated,
+        )
+        action = common.pop("branch_action")
+        out: dict[str, Any] = {
+            "mode": "inspect", **common, "planned_branch_action": _planned_branch_action(action),
+            "local_range": {"base_sha": common["base_sha"], "head_sha": common["head_sha"], "commits": commits, "files": files},
+            "has_open_pr": pr is not None,
+        }
+        if pr is not None:
+            snap = _remote_pr_snapshot(pr)
+            out["remote_pr"] = snap
+            out["drift_signals"] = analyze_pr_drift(
+                repo_root, common["base_sha"], pr, common["head_sha"], commits, files, snap["body"], snap["title"],
+            )
+    return out
+
+
+def build_update_plan(
+    args: argparse.Namespace, repo_root: Path, context: RepositoryContext, protected: set[str],
+    *, include_remote: bool, status_text: str | None = None, validated: set[str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    common, pr, commits, files = _collect_update_state(
+        args, repo_root, context, protected,
+        include_remote=include_remote, allow_missing=False, allow_suffix=False, status_text=status_text, validated=validated,
+    )
+    assert pr is not None
+    base_sha, head_sha = common["base_sha"], common["head_sha"]
+    if include_remote and pr.get("baseRefOid") != base_sha:
+        raise SubmitPRError(
+            f"remote PR baseRefOid ({pr.get('baseRefOid')!r}) differs from fetched base ({base_sha!r}); re-run inspect/plan"
+        )
+
+    snap = _remote_pr_snapshot(pr)
+    _verify_pr_concurrency(
+        pr,
+        expected_updated_at=getattr(args, "expected_pr_updated_at", None),
+        expected_body_sha256=getattr(args, "expected_pr_body_sha256", None),
+        expected_title=getattr(args, "expected_pr_title", None),
+        context_note="inspect-to-plan mismatch",
+    )
+    if args.draft and not snap["isDraft"]:
+        raise SubmitPRError("--draft cannot be enabled on an existing non-draft PR during --update-existing")
+
+    remote_title = snap["title"]
+    if args.title is not None and args.title.strip() != remote_title:
+        proposed_title = validate_title_text(args.title)
+        has_title_drift = True
+    else:
+        proposed_title = remote_title
+        has_title_drift = False
+    if args.issue_policy == "forbid" and AUTO_CLOSE_RE.search(proposed_title):
+        raise SubmitPRError("PR title contains a GitHub auto-closing Issue reference")
+
+    proposed_body = apply_pr_body_updates(snap["body"], args)
+    has_body_drift = not bodies_equal(snap["body"], proposed_body)
+    body_diff = ""
+    if has_body_drift:
+        body_diff = "".join(difflib.unified_diff(
+            normalize_newlines(snap["body"]).splitlines(keepends=True),
+            normalize_newlines(proposed_body).splitlines(keepends=True),
+            fromfile=f"pr/{snap['number']}/remote.md",
+            tofile=f"pr/{snap['number']}/proposed.md",
+        ))
+
+    drift_signals = analyze_pr_drift(
+        repo_root, base_sha, pr, head_sha, commits, files, proposed_body, proposed_title,
+    )
+    plan: dict[str, Any] = {
+        **common,
+        "draft": snap["isDraft"],
+        "issue_policy": args.issue_policy,
+        "update_existing": True,
+        "pr_number": snap["number"],
+        "pr_url": snap["url"],
+        "remote_pr": snap,
+        "expected_head_sha": head_sha,
+        "expected_base_sha": base_sha,
+        "expected_pr_updated_at": snap["updatedAt"],
+        "expected_pr_body_sha256": snap["body_sha256"],
+        "expected_pr_title": remote_title,
+        "expected_new_body_sha256": body_fingerprint(proposed_body),
+        "title": proposed_title,
+        "body": proposed_body,
+        "has_title_drift": has_title_drift,
+        "has_body_drift": has_body_drift,
+        "has_substantive_drift": has_title_drift or has_body_drift,
+        "body_diff": body_diff,
+        "commits": commits,
+        "files": files,
+        "proposed_drift_signals": drift_signals,
+    }
+    return plan, pr
+
+
+def plan_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
+    validate_update_flags(args)
+    with optional_git_locks():
+        context = resolve_repository_context(args, repo_root)
+        validated: set[str] = set()
+        protected = preflight_branch_safety(context, args, validated=validated)
+        if getattr(args, "update_existing", False):
+            plan, _ = build_update_plan(args, repo_root, context, protected, include_remote=False, validated=validated)
+        else:
+            plan = build_plan(args, repo_root, context, protected, include_remote=False, validated=validated)
     action = plan.pop("branch_action")
-    plan["planned_branch_action"] = {"created": "would-create", "updated": "would-update", "reused": "would-reuse", "current": "current"}[action]
+    plan["planned_branch_action"] = _planned_branch_action(action)
     plan["mode"] = "plan"
     return plan
 
 
+def _list_all_open_prs_for_head(repo_root: Path, plan: dict[str, Any]) -> list[dict[str, Any]]:
+    return list_open_prs(
+        repo_root, plan["repository"], None, plan["head_query"],
+        is_cross=plan["is_cross_repository"], head_repo=plan["head_repository"], allow_multiple=True,
+    )
+
+
+def _ensure_no_stale_sibling_prs(
+    all_open: Sequence[dict[str, Any]],
+    *,
+    head_branch: str,
+    head_sha: str,
+    exclude_pr_number: int | None = None,
+) -> None:
+    if stale := [
+        p for p in all_open
+        if p.get("number") != exclude_pr_number and p.get("headRefOid") != head_sha
+    ]:
+        raise SubmitPRError(
+            f"pushing {head_branch!r} would advance open PR #{stale[0].get('number')} "
+            f"(base={stale[0].get('baseRefName')!r}) at head {stale[0].get('headRefOid')} without drift check; "
+            "use inspect and --update-existing on that PR (or separate the branches before pushing)"
+        )
+
+
+def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
+    missing_locks = [
+        flag for flag, val in (
+            ("--expected-head-sha", getattr(args, "expected_head_sha", None)),
+            ("--expected-base-sha", getattr(args, "expected_base_sha", None)),
+            ("--expected-pr-updated-at", getattr(args, "expected_pr_updated_at", None)),
+            ("--expected-pr-body-sha256", getattr(args, "expected_pr_body_sha256", None)),
+        ) if not val
+    ]
+    if getattr(args, "body_file", None) is not None and not getattr(args, "expected_new_body_sha256", None):
+        missing_locks.append("--expected-new-body-sha256")
+    if missing_locks:
+        raise SubmitPRError(f"apply --update-existing requires concurrency lock flags: {', '.join(missing_locks)}")
+
+    validated: set[str] = set()
+    context = resolve_repository_context(args, repo_root)
+    protected = preflight_branch_safety(context, args, validated=validated)
+    if not context.base_explicit:
+        head_sha = git_out(repo_root, "rev-parse", "HEAD")
+        context, protected, _, _, _ = resolve_target_pr(
+            repo_root, context, protected, args, head_sha,
+            include_remote=False, allow_missing=False, allow_suffix=False, validated=validated,
+        )
+
+    run_command(
+        ["git", "fetch", "--no-tags", context.base_remote, f"refs/heads/{context.base_branch}:refs/remotes/{context.base_remote}/{context.base_branch}"],
+        cwd=repo_root,
+    )
+    plan, pr = build_update_plan(args, repo_root, context, protected, include_remote=True, status_text="", validated=validated)
+    if plan["base_sha"] != args.expected_base_sha:
+        raise SubmitPRError(f"base moved after preview: expected {args.expected_base_sha}, got {plan['base_sha']}")
+    if plan["head_sha"] != args.expected_head_sha:
+        raise SubmitPRError(f"HEAD changed after preview: expected {args.expected_head_sha}, got {plan['head_sha']}")
+    expected_new_fp = getattr(args, "expected_new_body_sha256", None)
+    if expected_new_fp is not None and plan["expected_new_body_sha256"] != expected_new_fp:
+        raise SubmitPRError(
+            f"proposed PR body changed after preview: expected sha256 {expected_new_fp}, got {plan['expected_new_body_sha256']}"
+        )
+    stale_refs = plan["proposed_drift_signals"]["stale_reference_candidates"]
+    if stale_refs and not getattr(args, "allow_stale_references", False):
+        tokens = ", ".join(f"{item['token']} ({item['section']})" for item in stale_refs)
+        raise SubmitPRError(
+            f"PR description still references deleted/missing targets: {tokens}; "
+            "update the description or pass --allow-stale-references if intentionally mentioning removals"
+        )
+
+    all_open = _list_all_open_prs_for_head(repo_root, plan)
+    if any(p.get("number") != plan["pr_number"] and p.get("baseRefName") == plan["base"] for p in all_open):
+        raise SubmitPRError(f"multiple open PRs exist for {plan['head_branch']!r} -> {plan['base']!r}")
+    _ensure_no_stale_sibling_prs(
+        all_open,
+        head_branch=plan["head_branch"],
+        head_sha=plan["head_sha"],
+        exclude_pr_number=plan["pr_number"],
+    )
+
+    branch_action = ensure_local_branch(repo_root, plan["current_branch"], plan["head_branch"], plan["head_sha"])
+    push_action = push_head_branch(repo_root, context, plan["head_branch"], plan["head_sha"])
+
+    pr_number = plan["pr_number"]
+    repository = plan["repository"]
+    has_title_drift = plan["has_title_drift"]
+    has_body_drift = plan["has_body_drift"]
+    orig_title = plan["remote_pr"]["title"]
+    push_note = f"branch push {push_action} (head_sha={plan['head_sha']}), PR edit aborted before updating PR #{pr_number}"
+
+    if has_title_drift or has_body_drift:
+        try:
+            latest = wait_for_pr_head(repo_root, repository, pr_number, plan["head_sha"]) if push_action != "reused" else fetch_pr_view(repo_root, repository, pr_number)
+        except SubmitPRError as err:
+            raise SubmitPRError(f"{push_note}: {err}") from err
+        if latest.get("state") != "OPEN":
+            raise SubmitPRError(f"{push_note}: PR state is {latest.get('state')!r}")
+        if latest.get("headRefOid") != plan["head_sha"]:
+            raise SubmitPRError(f"{push_note}: remote PR headRefOid is {latest.get('headRefOid')!r}, expected {plan['head_sha']!r}")
+        if latest.get("baseRefOid") != plan["base_sha"]:
+            raise SubmitPRError(f"{push_note}: PR baseRefOid moved or missing ({latest.get('baseRefOid')!r} != {plan['base_sha']!r})")
+        if latest.get("baseRefName") != plan["base"] or latest.get("headRefName") != plan["head_branch"] or bool(latest.get("isDraft")) != plan["draft"]:
+            raise SubmitPRError(f"{push_note}: PR base/head/draft metadata changed concurrently")
+        _verify_pr_concurrency(
+            latest,
+            expected_updated_at=args.expected_pr_updated_at,
+            expected_body_sha256=args.expected_pr_body_sha256,
+            expected_title=orig_title,
+            require_updated_at=(push_action == "reused"),
+            context_note=push_note,
+        )
+        with tempfile.TemporaryDirectory(prefix="submit-pr-") as tmpdir:
+            cmd = ["gh", "pr", "edit", str(pr_number), "--repo", repository]
+            if has_title_drift:
+                cmd.extend(("--title", plan["title"]))
+            if has_body_drift:
+                body_path = Path(tmpdir) / "body.md"
+                body_path.write_bytes(plan["body"].encode("utf-8"))
+                cmd.extend(("--body-file", str(body_path)))
+            try:
+                run_command(cmd, cwd=repo_root)
+            except SubmitPRError as err:
+                raise SubmitPRError(f"{push_note}: {err}") from err
+        try:
+            pr = fetch_pr_view(repo_root, repository, pr_number)
+        except SubmitPRError as err:
+            raise SubmitPRError(
+                f"branch push {push_action} (head_sha={plan['head_sha']}) and gh pr edit executed for PR #{pr_number}, "
+                f"but post-edit verification read failed: {err}"
+            ) from err
+        pr_action = "updated"
+    else:
+        try:
+            pr = wait_for_pr_head(repo_root, repository, pr_number, plan["head_sha"]) if push_action != "reused" else pr
+        except SubmitPRError as err:
+            raise SubmitPRError(
+                f"branch push {push_action} (head_sha={plan['head_sha']}) succeeded for PR #{pr_number} (body untouched), "
+                f"but post-push verification read failed: {err}"
+            ) from err
+        pr_action = "reused"
+
+    verify_pr(
+        pr, plan,
+        require_head_sha=True,
+        require_base_sha=True,
+        check_body=True,
+        exact_trailing=True,
+    )
+    return {
+        "mode": "apply",
+        "update_existing": True,
+        "repository": repository,
+        "base_remote": plan["base_remote"],
+        "base": plan["base"],
+        "base_sha": plan["base_sha"],
+        "head_repository": plan["head_repository"],
+        "head_remote": plan["head_remote"],
+        "head": plan["head_branch"],
+        "head_sha": plan["head_sha"],
+        "is_cross_repository": plan["is_cross_repository"],
+        "draft": plan["draft"],
+        "issue_policy": plan["issue_policy"],
+        "branch_action": branch_action,
+        "push_action": push_action,
+        "pr_action": pr_action,
+        "title_updated": has_title_drift,
+        "body_updated": has_body_drift,
+        "pr_number": pr.get("number"),
+        "pr_url": pr.get("url"),
+        "pr_updated_at": pr.get("updatedAt"),
+        "pr_body_sha256": body_fingerprint(pr.get("body") or ""),
+        "pr_verification": {
+            "status": "passed",
+            "state": pr.get("state"),
+            "title": pr.get("title"),
+            "head_sha": pr.get("headRefOid"),
+        },
+    }
+
+
 def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
+    validate_update_flags(args)
     if run_command(["git", "status", "--porcelain=v1", "--untracked-files=all"], cwd=repo_root).stdout.strip():
         raise SubmitPRError("apply requires a clean working tree; commit staged content and preserve unstaged/untracked files")
+    if getattr(args, "update_existing", False):
+        return apply_update_existing(args, repo_root)
+
     content = prepare_content(args)
     files = content.media_files
     validated: set[str] = set()
@@ -694,10 +1711,25 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
     if args.expected_head_sha and plan["head_sha"] != args.expected_head_sha:
         raise SubmitPRError(f"HEAD changed after preview: expected {args.expected_head_sha}, got {plan['head_sha']}")
 
-    open_prs = list_open_prs(repo_root, plan["repository"], plan["base"], plan["head_query"], is_cross=plan["is_cross_repository"], head_repo=plan["head_repository"])
+    all_open = _list_all_open_prs_for_head(repo_root, plan)
+    open_prs = [p for p in all_open if p.get("baseRefName") == plan["base"]]
+    other_prs = [p for p in all_open if p.get("baseRefName") != plan["base"]]
     if len(open_prs) > 1:
         raise SubmitPRError("multiple open PRs exist for the same head/base")
+    if not context.base_explicit and not open_prs and other_prs:
+        raise SubmitPRError(
+            f"open PR #{other_prs[0].get('number')} already exists for {plan['head_branch']!r} targeting base {other_prs[0].get('baseRefName')!r}; "
+            "use inspect and --update-existing (or pass explicit --base to target another base)"
+        )
+    _ensure_no_stale_sibling_prs(other_prs, head_branch=plan["head_branch"], head_sha=plan["head_sha"])
     if open_prs:
+        if "headRepositoryOwner" not in open_prs[0]:
+            open_prs = [fetch_pr_view(repo_root, plan["repository"], open_prs[0]["number"], fields=PR_JSON_FIELDS)]
+        if open_prs[0].get("headRefOid") != plan["head_sha"]:
+            raise SubmitPRError(
+                f"open PR #{open_prs[0].get('number')} already exists at head {open_prs[0].get('headRefOid')}; "
+                "use inspect and --update-existing to run drift check before pushing new commits"
+            )
         verify_pr(open_prs[0], plan, require_head_sha=False, check_body=not files)
     elif files:
         validate_attachments(files, context.base_viewer_permission)
@@ -755,17 +1787,21 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Preflight, plan, or submit a GitHub PR from the current checkout.")
+    parser = argparse.ArgumentParser(description="Preflight, inspect, plan, or submit/update a GitHub PR from the current checkout.")
     subs = parser.add_subparsers(dest="command", required=True)
-    for cmd in ("preflight", "plan", "apply"):
+    for cmd in ("preflight", "inspect", "plan", "apply"):
         sub = subs.add_parser(cmd)
         for flag in ("--repo", "--repo-root", "--base", "--base-remote", "--head-remote", "--head-branch"):
             sub.add_argument(flag)
         sub.add_argument("--protected-branch", action="append", default=[])
         if cmd == "preflight":
             continue
+        if cmd == "inspect":
+            sub.add_argument("--pr", type=int)
+            sub.add_argument("--issue-policy", choices=("neutral", "allow", "forbid"), default="neutral")
+            continue
         for flag in ("--title", "--context", "--changes", "--verification"):
-            sub.add_argument(flag, required=True)
+            sub.add_argument(flag)
         sub.add_argument("--issue", action="append", default=[])
         sub.add_argument("--related-pr", action="append", nargs=2, default=[])
         sub.add_argument("--issue-policy", choices=("neutral", "allow", "forbid"), default="neutral")
@@ -776,8 +1812,18 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--screenshots-incomplete", action="store_true")
         sub.add_argument("--media-incomplete", action="store_true")
         sub.add_argument("--draft", action="store_true")
+        sub.add_argument("--update-existing", action="store_true")
+        sub.add_argument("--pr", type=int)
+        sub.add_argument("--body-file")
+        sub.add_argument("--allow-media-change", action="store_true")
+        sub.add_argument("--allow-stale-references", action="store_true")
+        sub.add_argument("--expected-pr-updated-at")
+        sub.add_argument("--expected-pr-body-sha256")
+        sub.add_argument("--expected-pr-title")
         if cmd == "apply":
             sub.add_argument("--expected-head-sha")
+            sub.add_argument("--expected-base-sha")
+            sub.add_argument("--expected-new-body-sha256")
     return parser
 
 
@@ -786,7 +1832,7 @@ def main() -> int:
         args = build_parser().parse_args()
         cwd = Path(args.repo_root).resolve() if args.repo_root else Path.cwd()
         repo_root = Path(git_out(cwd, "rev-parse", "--show-toplevel")).resolve()
-        handlers = {"preflight": preflight_command, "plan": plan_command, "apply": apply_command}
+        handlers = {"preflight": preflight_command, "inspect": inspect_command, "plan": plan_command, "apply": apply_command}
         print(json.dumps(handlers[args.command](args, repo_root), ensure_ascii=False, indent=2, sort_keys=True))
         return 0
     except SubmitPRError as err:

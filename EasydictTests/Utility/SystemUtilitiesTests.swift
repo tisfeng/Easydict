@@ -10,7 +10,7 @@
 import Testing
 
 /// Tests for system utilities and macOS integrations
-@Suite("System Utilities", .serialized, .tags(.system, .integration))
+@Suite("System Utilities", .serialized, .tags(.system, .integration, .requiresLocalEnvironment))
 struct SystemUtilitiesTests {
     @Test("Alert Volume Control")
     func testAlertVolume() async throws {

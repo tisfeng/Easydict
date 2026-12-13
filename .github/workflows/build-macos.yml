@@ -12,22 +12,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Check build scope
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - id: changes
+        name: Identify documentation-only changes
+        shell: python
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          import os
+          import re
+          import subprocess
+
+          # Inspect the actual merge result. A rename out of code must include the old path.
+          parents = subprocess.check_output(["git", "show", "-s", "--format=%P", "HEAD"]).decode().split()
+          if parents == [os.environ["BASE_SHA"], os.environ["HEAD_SHA"]]:
+              diff = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"])
+              paths = diff.split(b"\0")[:-1]
+              docs = re.compile(
+                  rb"README(?:_ZH)?\.md|CONTRIBUTING\.md|"
+                  rb"docs/user-docs/(?:en|zh)/(?!AGENTS\.md)[\w.-]+\.md|"
+                  rb"docs/histories/\d{4}-\d{2}/\d{4}-\d{2}-\d{2}-[\w-]+\.md"
+              )
+              if paths and all(docs.fullmatch(path) for path in paths):
+                  with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                      print("docs_only=true", file=output)
+
   build:
+    # Keep the required check on every PR. Unknown scope falls back to the full build.
     name: Build (macOS)
-    runs-on: xcode-27
+    needs: scope
+    if: ${{ !cancelled() }}
+    runs-on: ${{ needs.scope.outputs.docs_only == 'true' && 'ubuntu-latest' || 'xcode-27' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 2
           persist-credentials: false
 
+      - name: Check documentation diff
+        if: needs.scope.outputs.docs_only == 'true'
+        run: git diff --check HEAD^1 HEAD
+
+      - name: Check Debug signing configuration
+        if: needs.scope.outputs.docs_only != 'true'
+        run: python3 .agents/scripts/agent-preflight.py --only debug_signing
+
       - name: Show build environment
+        if: needs.scope.outputs.docs_only != 'true'
         run: |
           xcodebuild -version
           xcrun swiftc --version
           sw_vers -productVersion
 
       - name: Build Easydict
+        if: needs.scope.outputs.docs_only != 'true'
         run: |
           xcodebuild build \
             -workspace Easydict.xcworkspace \
@@ -40,6 +90,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Run SwiftLint
+        if: needs.scope.outputs.docs_only != 'true'
         run: |
           SWIFTLINT_CMD="$RUNNER_TEMP/EasydictBuild/SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint"
           test -x "$SWIFTLINT_CMD"

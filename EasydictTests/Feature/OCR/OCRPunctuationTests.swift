@@ -35,7 +35,7 @@ struct OCRPunctuationTests {
         ),
     ])
     func normalizesPunctuationByLanguage(language: Language, input: String, expectedFragments: [String]) {
-        let normalized = OCRTextNormalizer(language: language).normalizeText(input)
+        let normalized = OCRTextNormalizer(metrics: OCRSection(language: language)).normalizeText(input)
         for fragment in expectedFragments {
             #expect(normalized.contains(fragment))
         }
@@ -44,7 +44,7 @@ struct OCRPunctuationTests {
     @Test("Protects URLs, emails, file paths, and code during Chinese punctuation conversion")
     func preservesProtectedContentInChineseText() {
         let input = "访问网站 https://easydict.app, 或者邮箱 test@example.com. 文件在 C:/Users/file.txt, 代码是 array.map()."
-        let normalized = OCRTextNormalizer(language: .simplifiedChinese).normalizeText(input)
+        let normalized = OCRTextNormalizer(metrics: OCRSection(language: .simplifiedChinese)).normalizeText(input)
         for expected in ["https://easydict.app", "test@example.com", "C:/Users/file.txt", "array.map()", "，", "。"] {
             #expect(normalized.contains(expected))
         }

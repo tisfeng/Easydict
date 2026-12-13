@@ -78,7 +78,7 @@ struct ServiceTabAdditionTests {
         let windowType = EZWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
 
-        for serviceType in [ServiceType.claudeCode, .gitHubCopilot] {
+        for serviceType in [ServiceType.claudeCode, .gitHubCopilot, .antigravityCLI] {
             let added = await storage.addServiceType(serviceType.rawValue, windowType: windowType)
             #expect(added)
 
