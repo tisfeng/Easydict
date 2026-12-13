@@ -16,8 +16,9 @@
 ## 内容决策
 
 1. 查看 `origin/main..origin/dev` 范围内的已合并 PR（排除自动化机器人如 `dependabot[bot]`、`github-actions[bot]`）及直接进 `dev` 的功能提交，逐一核对标题、Issue 关联、影响面与提交证据。
-2. `changelog/<version>.md` 使用单文件中英文双语分区（`<!-- release-notes:en:start/end -->` 先英文、后 `---`、`<!-- release-notes:zh:start/end -->` 中文，可选末尾 `<!-- release-notes:shared:start/end -->` 共用截图），两侧保留对应 PR/commit 链接（`* Title by @author in [#123](https://github.com/tisfeng/Easydict/pull/123)`）与重点标题，结尾可选附 `**Full Changelog**: ...`。
-3. 严禁虚构、省略重要 PR、臆造贡献者、混用或手动编写不规范链接；`publish` / `draft` 预检强制双语结构完整性与 `changelog/<version>.md` SHA-256 锁定校验，并为 Sparkle appcast 生成 `en`、`zh-Hans`、`zh-Hant` 三个 `<description xml:lang="...">` 节点。
+2. `changelog/<version>.md` 使用单文件中英文双语分区（`<!-- release-notes:en:start/end -->` 先英文、后 `---`、`<!-- release-notes:zh:start/end -->` 中文，可选末尾 `<!-- release-notes:shared:start/end -->` 共用截图），两侧保留对应 PR/commit 链接（`* Title by @author in [#123](https://github.com/tisfeng/Easydict/pull/123)`），结尾可选附 `**Full Changelog**: ...`。
+3. 中英文正文各用一个简短的一级标题，聚焦同一项对用户最重要的变化。优先采用用户指定的重点，其余变化只写入正文，避免在标题中并列多个功能或追加“等改进”。例如 `# ✨ Antigravity translation` 和 `# ✨ 新增 Antigravity 翻译`。GitHub Release 名称仍使用版本号。
+4. 严禁虚构、省略重要 PR、臆造贡献者、混用或手动编写不规范链接；`publish` / `draft` 预检强制双语结构完整性与 `changelog/<version>.md` SHA-256 锁定校验，并为 Sparkle appcast 生成 `en`、`zh-Hans`、`zh-Hant` 三个 `<description xml:lang="...">` 节点。
 
 ## 生命周期命令
 
