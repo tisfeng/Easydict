@@ -1,4 +1,4 @@
-"""Persistent hourly operations. Called under the inbox file lock."""
+"""Persistent maintenance operations. Called under the inbox file lock."""
 from datetime import datetime, timezone
 import json
 import re
@@ -133,7 +133,7 @@ def task(db, req, number):
     now = int(time.time())
     if req["op"] == "reserve":
         if active or now - kv_get(db, "lastStart", 0) < 3600:
-            raise ValueError("Busy or hourly limit reached")
+            raise ValueError("Heavy task active or 60-minute minimum start interval not met")
         kv_put(db, "heavy", number)
         kv_put(db, "lastStart", now)
     elif active != number:
