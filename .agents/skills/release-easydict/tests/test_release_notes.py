@@ -39,6 +39,27 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaisesRegex(notes.ReleaseNotesError, "heading"):
                 validate(*args)
 
+    def test_shared_screenshot_contract(self) -> None:
+        img = '<img alt="Translation result" src="https://example.com/result.png" />'
+        def render(shared, local=""):
+            return notes.render_appcast_descriptions(
+                f"{notes.EN_START_MARKER}\n# ✨ feat: translation\n{local}\n{notes.EN_END_MARKER}\n"
+                f"{notes.ZH_START_MARKER}\n# ✨ 新功能：翻译\n{notes.ZH_END_MARKER}\n"
+                f"{notes.SHARED_START_MARKER}\n{shared}\n{notes.SHARED_END_MARKER}", require_bilingual=True)
+        for _, html in render(img):
+            self.assertEqual(html.count(img), 1)
+        second = img.replace("result.png", "other.png")
+        for _, html in render(img + "\n" + second):
+            self.assertEqual(html.count("<img"), 2)
+        render("`![example](url)`")
+        for bad in (img.replace("<img", "<IMG"), "![t][shot]\n\n[shot]: https://example.com/result.png",
+                    img.replace("https:", "http:"), img.replace("Translation result", ""),
+                    img + img, img + second + img.replace("result.png", "third.png"), "![image](https://example.com/a)"):
+            with self.subTest(bad=bad), self.assertRaises(notes.ReleaseNotesError):
+                render(bad)
+        with self.assertRaises(notes.ReleaseNotesError):
+            render("caption", img)
+
     def test_stdlib_markdown_renderer_and_validation(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "2.28.0.md"
@@ -61,13 +82,13 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             pb.write_text(
                 "<!-- release-notes:en:start -->\n# ✨ feat: OCR\n\n* Fix OCR by @tisfeng in [#1](https://github.com/tisfeng/Easydict/pull/1)\n<!-- release-notes:en:end -->\n\n---\n\n"
                 "<!-- release-notes:zh:start -->\n# ✨ 新功能：OCR\n\n* 修复 OCR，由 @tisfeng 贡献于 [#1](https://github.com/tisfeng/Easydict/pull/1)\n<!-- release-notes:zh:end -->\n\n"
-                "<!-- release-notes:shared:start -->\n<img width=\"400\" src=\"https://github.com/user-attachments/assets/abc\" />\n<!-- release-notes:shared:end -->\n",
+                "<!-- release-notes:shared:start -->\n<img width=\"400\" alt=\"OCR\" src=\"https://github.com/user-attachments/assets/abc\" />\n<!-- release-notes:shared:end -->\n",
                 encoding="utf-8",
             )
             descs = notes.render_appcast_descriptions(notes.read_notes(pb, "2.28.1"), require_bilingual=True)
             self.assertEqual([l for l, _ in descs], ["en", "zh-Hans", "zh-Hant"])
             self.assertEqual(descs[1][1], descs[2][1])
-            self.assertIn('<img width="400" src="https://github.com/user-attachments/assets/abc" />', descs[0][1])
+            self.assertIn('<img width="400" alt="OCR" src="https://github.com/user-attachments/assets/abc" />', descs[0][1])
             self.assertEqual(notes.parse_release_notes_entries(pb.read_text(encoding="utf-8"), "tisfeng/Easydict")["all_pr_numbers"], [1])
             for bad in ("---\ntitle: x\n---\nhi\n", "\ufeffhi\n", "a\r\nb\n"):
                 p.write_bytes(bad.encode("utf-8"))

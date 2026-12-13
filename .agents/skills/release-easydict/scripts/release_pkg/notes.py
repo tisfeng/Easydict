@@ -5,6 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import hashlib
 import html
+from html.parser import HTMLParser
+from urllib.parse import urlsplit
 import json
 import os
 from pathlib import Path
@@ -203,6 +205,39 @@ def _validate_headings(en: str, zh: str, shared: str) -> None:
     if "<h1>" in render_markdown(shared):
         raise ReleaseNotesError("shared section must not contain a level-one heading")
 
+class _ScreenshotParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.sources: set[str] = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "img":
+            return
+        values = dict(attrs)
+        src = (values.get("src") or "").strip()
+        try:
+            url = urlsplit(src)
+            valid = url.scheme == "https" and url.hostname and not url.username and not url.password
+        except ValueError:
+            valid = False
+        if not valid or len(values) != len(attrs) or not (values.get("alt") or "").strip():
+            raise ReleaseNotesError("screenshot requires a public HTTPS src and nonempty alt")
+        if src in self.sources or len(self.sources) >= 2:
+            raise ReleaseNotesError("use at most two distinct screenshots, each once")
+        self.sources.add(src)
+
+def _validate_screenshots(en: str, zh: str, shared: str) -> None:
+    parser = _ScreenshotParser()
+    for locale, section in (("en", en), ("zh", zh), ("shared", shared)):
+        rendered = render_markdown(section)
+        prose = re.sub(r"<code\b[^>]*>.*?</code>", "", rendered, flags=re.S)
+        if re.search(r"!\[|!<a |&lt;img\b", prose, re.I):
+            raise ReleaseNotesError("use shared HTML img for screenshots so Sparkle renders them")
+        parser.feed(rendered)
+        if locale != "shared" and parser.sources:
+            raise ReleaseNotesError("screenshots belong in the shared section")
+    parser.close()
+
 def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[str, Any]:
     """Parse canonical notes into legacy single-section or validated bilingual en/zh sections."""
     norm = normalize_body(text)
@@ -244,6 +279,7 @@ def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[
         raise ReleaseNotesError("bilingual release notes en and zh sections must not be empty")
     if require_bilingual:
         _validate_headings(en_body, zh_body, shared_body)
+        _validate_screenshots(en_body, zh_body, shared_body)
     return {"mode": "bilingual", "en": en_body, "zh": zh_body, "shared": shared_body}
 
 def _compose_locale_markdown(section_body: str, shared_body: str) -> str:
@@ -499,6 +535,9 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
     root = (source_root or Path.cwd()).resolve()
     nfile = notes_file or (root / f"changelog/{version}.md")
     notes_text = read_notes(nfile, version)
+    sections = parse_notes_sections(notes_text)
+    if sections["mode"] == "bilingual":
+        _validate_screenshots(sections["en"], sections["zh"], sections["shared"])
     descriptions = render_appcast_descriptions(notes_text)
     if execute:
         for label, extra in (("fetch URL", []), ("push URL", ["--push"])):

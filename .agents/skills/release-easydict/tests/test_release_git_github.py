@@ -15,6 +15,31 @@ from release_pkg import git_appcast, github  # noqa: E402
 from release_pkg.core import ReleaseContext, ReleaseError  # noqa: E402
 
 class ReleaseGitAndGitHubTests(unittest.TestCase):
+    def test_public_attachment_response(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ctx = ReleaseContext(Path(td), version="2.29.0", public_verify_attempts=1)
+            ctx.artifact_dir.mkdir(parents=True)
+            ctx.checksum_path.write_bytes(b"abc")
+            ctx.verify_dir.mkdir(parents=True, exist_ok=True)
+
+            def verify(mime="application/octet-stream", status=200, length=3, body=b"abc", name="SHA256SUMS.txt"):
+                (ctx.verify_dir / f"public-{name}.hdr").write_text(
+                    f"HTTP/2 302\n\nHTTP/2 {status}\nContent-Type: {mime}\nContent-Length: {length}\nContent-Range: bytes 0-0/3\n\n")
+                (ctx.verify_dir / f"public-{name}").write_bytes(body)
+                with patch.object(ReleaseContext, "run", return_value=subprocess.CompletedProcess([], 0)):
+                    github._verify_public_asset_url(ctx, name, 3)
+
+            for mime in ("text/plain", "text/plain; charset=utf-8", "application/octet-stream"):
+                verify(mime)
+            for args, reason in ((dict(mime="text/html"), "content-type"), (dict(status=206), "HTTP 200"),
+                                 (dict(length=4), "content-length"), (dict(body=b"abd"), "bytes differ")):
+                with self.subTest(args=args), self.assertRaisesRegex(ReleaseError, reason):
+                    verify(**args)
+            for name in ("Easydict.zip", "Easydict.dmg"):
+                verify(name=name, status=206, length=1)
+                with self.assertRaisesRegex(ReleaseError, "content-type"):
+                    verify("text/plain", name=name, status=206, length=1)
+
     def test_sync_local_dev_fast_path_and_publish_unpushed_dev_guard(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo, remote, _ = create_template_repo(Path(td))
@@ -80,6 +105,10 @@ class ReleaseGitAndGitHubTests(unittest.TestCase):
             github.validate_release_assets({"assets": build_assets_payload(art)}, art)
             with self.assertRaises(ReleaseError):
                 github.validate_release_assets({"assets": build_assets_payload(art)[:-1]}, art)
+            assets = build_assets_payload(art)
+            next(a for a in assets if a["name"] == "SHA256SUMS.txt")["contentType"] = "application/octet-stream"
+            with self.assertRaises(ReleaseError):
+                github.validate_release_assets({"assets": assets}, art)
             github.validate_http_headers("HTTP/2 206\r\ncontent-length: 1\r\ncontent-type: application/octet-stream\r\ncontent-range: bytes 0-0/12\r\n\r\n", status_code="206", length="1", content_type="application/octet-stream", range_total="12")
             # Dry-run produces plan without creating .tmp/
             ctx = ReleaseContext(source_root=root, version="9.9.9", channel="beta")

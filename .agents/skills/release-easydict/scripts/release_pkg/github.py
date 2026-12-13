@@ -42,13 +42,14 @@ def parse_http_headers(content: str, label: str = "HTTP response") -> tuple[str,
     return (lines[0] if lines else ""), {k.strip().lower(): v.strip() for ln in lines[1:] if ":" in ln for k, v in [ln.split(":", 1)]}
 
 def validate_http_headers(
-    content: str, *, status_code: str = "200", length: str, content_type: str, label: str = "public response", range_total: str | None = None
+    content: str, *, status_code: str = "200", length: str, content_type: str | tuple[str, ...], label: str = "public response", range_total: str | None = None
 ) -> None:
     status, headers = parse_http_headers(content, label)
     if not re.search(rf"\s{re.escape(status_code)}(?:\s|$)", status):
         raise ReleaseError(f"expected HTTP {status_code}, got {status or 'empty status'}")
     for hdr, expected in (("content-length", length), ("content-type", content_type)):
-        if headers.get(hdr, "") != expected:
+        allowed = (expected,) if isinstance(expected, str) else expected
+        if headers.get(hdr, "") not in allowed:
             raise ReleaseError(f"{label} {hdr} mismatch: expected={expected}, actual={headers.get(hdr, '')}")
     if range_total is not None:
         exp_range = f"bytes 0-0/{range_total}"
@@ -336,31 +337,32 @@ def _verify_public_asset_url(ctx: ReleaseContext, asset_name: str, expected_size
     ctx.verify_dir.mkdir(parents=True, exist_ok=True)
     hdr_p, body_p = ctx.verify_dir / f"public-{asset_name}.hdr", ctx.verify_dir / f"public-{asset_name}"
     is_bin = asset_name in ("Easydict.zip", "Easydict.dmg")
+    cmd = ["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", str(ctx.public_verify_timeout)]
+    if is_bin:
+        cmd.extend(["-H", "Range: bytes=0-0"])
+    cmd.extend(["-D", str(hdr_p), "-o", "/dev/null" if is_bin else str(body_p), url])
+    reason = "no attempts"
     for attempt in range(1, ctx.public_verify_attempts + 1):
-        ok = False
-        if is_bin:
-            res = ctx.run(["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", str(ctx.public_verify_timeout),
-                           "-H", "Range: bytes=0-0", "-D", str(hdr_p), "-o", "/dev/null", url], check=False)
-            if res.returncode == 0:
-                try:
-                    validate_http_headers(hdr_p.read_text(encoding="utf-8"), status_code="206", length="1", content_type="application/octet-stream", range_total=str(expected_size), label=f"public {asset_name}")
-                    ok = True
-                except ReleaseError:
-                    ok = False
-        else:
-            res = ctx.run(["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", str(ctx.public_verify_timeout),
-                           "-D", str(hdr_p), "-o", str(body_p), url], check=False)
-            if res.returncode == 0:
-                try:
-                    validate_http_headers(hdr_p.read_text(encoding="utf-8"), length=str(expected_size), content_type="text/plain; charset=utf-8", label=f"public {asset_name}")
-                    ok = body_p.read_bytes() == ctx.checksum_path.read_bytes()
-                except ReleaseError:
-                    ok = False
-        if ok:
+        res = ctx.run(cmd, check=False)
+        try:
+            if res.returncode:
+                raise ReleaseError(f"curl exit {res.returncode}")
+            headers = hdr_p.read_text(encoding="utf-8")
+            if is_bin:
+                validate_http_headers(headers, status_code="206", length="1", content_type="application/octet-stream",
+                                      range_total=str(expected_size), label=f"public {asset_name}")
+            else:
+                # GitHub can serve the text attachment as binary after redirect.
+                validate_http_headers(headers, length=str(expected_size), label=f"public {asset_name}",
+                                      content_type=("text/plain; charset=utf-8", "text/plain", "application/octet-stream"))
+                if body_p.read_bytes() != ctx.checksum_path.read_bytes():
+                    raise ReleaseError("checksum file bytes differ from local artifact")
             return
+        except ReleaseError as exc:
+            reason = str(exc)
         if attempt < ctx.public_verify_attempts and ctx.public_verify_interval > 0:
             time.sleep(ctx.public_verify_interval)
-    raise ReleaseError(f"public asset verification failed: {url}")
+    raise ReleaseError(f"public asset verification failed: {url} ({reason})")
 
 def step_publish_github_release(ctx: ReleaseContext) -> None:
     ctx.require_version()

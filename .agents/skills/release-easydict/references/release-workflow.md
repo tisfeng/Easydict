@@ -36,6 +36,15 @@
 
 提交前在仓库根目录运行 `python3 .agents/skills/release-easydict/scripts/release_notes.py validate --file changelog/<version>.md --version <version> --require-bilingual`。预检校验格式，编写者核对选题和语义。
 
+## 发布截图
+
+- 根据标题和用户实际操作判断。主功能涉及界面、查询、翻译、OCR 或其他可见结果时，必须展示真实使用效果。新增翻译服务应同时看见服务名、原文和译文，不能只展示设置页。可见修复优先展示恢复后的结果。纯后台、性能、崩溃等没有可展示界面时说明原因即可。
+- 通常一张，确需对照时两张。先核对关联 PR 的实测图、最终界面和隐私信息，不适用时按[界面验证与截图](../../../../docs/agents/build-and-test.md#界面验证与截图)重新实测。应配图却缺图时，暂停发布并说明原因，只有用户明确同意才省略。
+- 仅在双语日志末尾的 shared 区写一次 HTML `<img>`，使用公开 HTTPS 地址、描述性 alt、适当宽度和 `max-width: 100%; height: auto;`，附双语图注，断图时正文仍能独立阅读。参照 [2.28.1](../../../../changelog/2.28.1.md)。不要使用 Markdown 图片语法。
+- 创建草稿、发布或同步前，匿名 GET 检查最终返回 200、图片类型及可解码内容。人工核对截图与标题对应，报告数量和来源或免图依据。预览并回读 GitHub 正文及 Sparkle 三种语言，每张图在正文和各语言各出现一次，窄窗口不溢出。
+
+公开附件检查须区分 GitHub API 元数据和重定向后的 HTTP 响应。仅 SHA256SUMS.txt 下载允许纯文本或 application/octet-stream，仍核对 200、长度与本地产物逐字节一致。API 类型、安装包 Range 与 appcast 类型检查保持严格。
+
 ## 生命周期命令
 
 - **本地预检与构件验证**：`release-easydict.sh prepare <version> [--channel beta|stable] [--build-number N] [--force-clean] [--dry-run]`
