@@ -46,7 +46,9 @@ description: 本地查询 Easydict Issue 和 PR、按编号刷新或按小时执
 
 - 按 [PR 取证流程](../review-pr/references/evidence-workflow.md) 用 `pr_review_api.py collect` 只读收集线程与 CI，另行核对同一 PR 快照的准确 diff，配合同级 `review` 审查。手动收件箱查询禁止写线程。
 - 复杂或交互改动先独立选择验收场景；外部 PR 仅在无个人钥匙串、签名和 GitHub 写凭证的隔离环境运行，遵循宿主 `docs/agents/build-and-test.md`。
-- 手动合并需明确批准。检查通过并核实 [PR 合并说明](references/labels.md#状态变更说明)后，用 `gh pr merge --match-head-commit` 合并，确认结果并按[发布跟进](references/daily.md#发布跟进)处理关联 Issue。
+- 手动合并需明确批准。完成审查、本地验证和[合并说明](references/labels.md#状态变更说明)后，若仅涉及简单文档更正，或维护者已明确同意合并当前版本，无需等待排队或运行中的 CI。明确要求等待、检查失败或缺失、存在其他阻塞时不适用。head 或 base 变化后重新核实。
+- 用 `gh pr merge --match-head-commit` 锁定已审查的 head。仅在授权范围内使用管理员权限，并说明实际绕过的检查。合并后核实 PR 为 `MERGED` 且合并提交已进入目标分支，再按[发布跟进](references/daily.md#发布跟进)处理关联 Issue。
+- 小时任务仍须满足[低风险合并条件](references/auto-merge.md)，所有必需检查通过后才能合并，不适用手动例外。
 
 ## 关闭前说明与公开操作
 
