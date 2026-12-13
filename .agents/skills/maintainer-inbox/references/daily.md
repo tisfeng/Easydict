@@ -4,7 +4,7 @@
 
 ## 核对与交付
 
-1. 读取 `~/.codex/easydict-maintenance/ledger.json` 和最新日报，汇总当天 Gmail 处理结果、自动回复、任务、PR 和失败回执。
+1. 读取 `~/.codex/easydict-maintenance/ledger.json` 和最新日报，汇总当天 Gmail 处理结果、分支更新回执（见 `status.branches`）、自动回复、任务、PR 和失败回执。
 2. 分页读取本仓库开放 Issue/PR 及自上次扫描以来的状态变化，仅对新增、变化、消失编号运行 `sync --numbers`（缺库时先 `sync`）。仅机器人翻译不升优先级。
 3. 用 `list --all` 评估开放项，用 `list --queue` 恢复待决和在途动作；P0–P2 分级沿用原标准，完整修复待发布项移出待处理区。
 4. 先完成发布跟进，再从 `list --daily`（已排除 `fixed in next release` 与 `release` 项）选取最多 3 个独立问题；展开第 1 项，汇总标签、已完成与关闭数量。已修复待发布项单列，不占三个名额。

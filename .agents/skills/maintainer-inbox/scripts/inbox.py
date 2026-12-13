@@ -424,7 +424,7 @@ def _upsert_item(db, item, fetched=False):
     return changed
 
 # MARK: - Sync & Search
-def _collect_changed_open_numbers(db, kind, force_full):
+def _collect_changed_open_numbers(db, kind, force_full, branch_rows=None):
     if force_full or fetch is not _ORIG_FETCH:
         return None
     cached = {}
@@ -433,9 +433,14 @@ def _collect_changed_open_numbers(db, kind, force_full):
         cached[num] = (upd, len(data.get("comments", [])), data.get("headRefOid"), len(data.get("reviews", [])), len(data.get("reviewThreads", [])), data.get("commits"))
     plural = kind + "s"
     extra = "headRefOid reviews{totalCount} reviewThreads{totalCount} " + CI_SEL if kind == "pullRequest" else ""
+    if branch_rows is not None:
+        import branch_update
+        extra += " " + branch_update.FIELDS
     cursor, open_nums, to_fetch = None, set(), []
     while True:
         page = query(f"{plural}(states:OPEN,first:100,after:{encode(cursor)}){{{PAGE} nodes{{number updatedAt comments{{totalCount}} {extra}}}}}")[plural]
+        if branch_rows is not None:
+            branch_rows.extend(page["nodes"])
         for row in page["nodes"]:
             num = row["number"]
             open_nums.add(num)

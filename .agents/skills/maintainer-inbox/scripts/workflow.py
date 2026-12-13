@@ -6,6 +6,7 @@ import time
 import subprocess
 
 import inbox as core
+import branch_update
 from inbox import kv_get, kv_put, now_iso, fingerprint
 
 PRIORITY = {"P0", "P1", "P2"}
@@ -34,12 +35,14 @@ def scan(db):
                 break
             page += 1
     # Include review/CI changes on existing PRs even without a notification.
-    open_prs, changed = core._collect_changed_open_numbers(db, "pullRequest", False)
+    branches = []
+    open_prs, changed = core._collect_changed_open_numbers(db, "pullRequest", False, branches)
     numbers.update(changed)
     numbers.update(n for n, raw in db.execute("SELECT number,labels_json FROM items WHERE kind='pullRequest' AND state='OPEN'")
                    if {"needs review", "needs author", "in progress"}.intersection(json.loads(raw)) or n not in open_prs)
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
     result = core.sync_numbers(db, sorted(numbers))
+    result["branches"] = branch_update.plan(db, branches)
     kv_put(db, "gitThrough", end)
     return result
 
@@ -99,7 +102,9 @@ def status(db):
             mail.setdefault(rec["status"], {}).setdefault(rec["number"], []).append(mid)
     notices = {n: dict(v, state=notice_status(core.get_item(db, int(n)), v))
                for n, v in entries(db, "notice:") if v}
-    return dict(mail=mail, notices=notices, active=kv_get(db, "heavy"),
+    branches = {n: v for n, v in entries(db, "branch:")
+                if v["status"] == "pending" or v["at"][:10] == core.today()}
+    return dict(mail=mail, notices=notices, branches=branches, active=kv_get(db, "heavy"),
                 tasks=dict(entries(db, "task:")), lastStart=kv_get(db, "lastStart"),
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 
@@ -237,6 +242,8 @@ def run(db, req):
         kv_put(db, "report", core.today())
         return core.today()
     n = core._parse_positive_number(req["number"])
+    if op in ("update-branch", "check-branch"):
+        return branch_update.run(db, n, req)
     if op == "mail":
         return mail_update(db, req)
     item = core.get_item(db, n)
