@@ -219,6 +219,7 @@ private struct CLIModelConfigurationRows: View {
                 if let url =
                     URL(string: "https://learn.chatgpt.com/docs/pricing?codex-pricing-speed=fast#speed-multipliers") {
                     Link("service.cli.speed.pricing", destination: url)
+                        .foregroundStyle(Color.accentColor)
                 }
             case .claudeCode:
                 let supported = ["claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-mythos-5-2"]
@@ -227,6 +228,7 @@ private struct CLIModelConfigurationRows: View {
                 }
                 if let url = URL(string: "https://code.claude.com/docs/en/fast-mode#understand-the-cost-tradeoff") {
                     Link("service.cli.speed.pricing", destination: url)
+                        .foregroundStyle(Color.accentColor)
                 }
             default:
                 EmptyView()
