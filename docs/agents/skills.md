@@ -8,6 +8,8 @@
 - `.claude/skills` 指向 `.agents/skills`，不是独立副本。
 - 同步或升级后须核对目录 hash、`skills-lock.json`、项目专属 Skill 与符号链接，并运行 `.agents/scripts/agent-preflight.py` 及受影响 Skill 测试。
 
+精简或重构项目专属 Skill 前，逐项核对原有内容选择、输出格式、授权边界、失败恢复和验收规则。保留对应入口与可执行检查，关键行为补回归测试。删除或放宽规则须说明理由和影响。
+
 ## 来源基线：`tisfeng/skills`
 
 - **核对日期**：2026-12-13

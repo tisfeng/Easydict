@@ -98,6 +98,27 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             self.assertEqual(res2["refreshed"], [1])
             self.assertEqual(inbox.sync_mail(self.db, [issue, pr, bot], through)["refreshed"], [])
             f.assert_called_once_with("issue", 1)
+    def test_closed_member_refresh_invalidates_unchanged_pr_evidence(self):
+        pr, member = make_item(2, kind="pullRequest"), make_item(1, state="CLOSED")
+        self.seed(pr, member)
+        inbox.record(self.db, "evidence", [dict(number=2, version=inbox.fingerprint(pr, True),
+                     head=pr["headRefOid"], members={"1": inbox.fingerprint(member, True)},
+                     scenarios=[{"status": "pass"}], reason="verified linked issue")])
+        self.assertTrue(inbox.summary(self.db, 2)["evidence_current"])
+        with patch.object(inbox, "fetch", side_effect=lambda kind: iter([pr] if kind == "pullRequest" else [])):
+            with patch.object(inbox, "fetch_many", side_effect=inbox.ApiError("offline")):
+                inbox.sync(self.db)
+            self.assertFalse(inbox.summary(self.db, 2)["evidence_current"])
+            with patch.object(inbox, "fetch_many", return_value=({1: dict(member, body="new steps")}, set())):
+                inbox.sync(self.db)
+            self.assertFalse(inbox.summary(self.db, 2)["evidence_current"])
+            self.assertEqual(inbox.get_item(self.db, 1)["body"], "new steps")
+        # Listed as open, then deleted before the batched detail query.
+        with patch.object(inbox, "_collect_changed_open_numbers", side_effect=[({1}, [1]), ({2}, [])]), \
+             patch.object(inbox, "fetch_many", side_effect=[({}, {1}), ({}, set())]):
+            self.assertEqual(inbox.sync(self.db)["gone"], [1])
+        self.assertEqual(inbox.get_item(self.db, 1)["state"], "GONE")
+
     def test_sync_not_found_gone_and_rollback_on_other_errors(self):
         i100, i101 = make_item(100), make_item(101)
         self.seed(i100, i101)
