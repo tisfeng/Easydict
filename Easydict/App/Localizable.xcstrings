@@ -15963,43 +15963,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show the query icon only when the selected text language differs and the character count reaches this value."
+            "value" : "The icon appears when the selection meets the minimum length and its language is not excluded."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar el icono de consulta solo cuando el idioma del texto seleccionado sea diferente y la cantidad de caracteres alcance este valor."
+            "value" : "El icono aparece si el texto seleccionado alcanza la longitud mínima y su idioma no está excluido."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選択したテキストの言語が異なり、かつ文字数がこの値に達した場合のみクエリアイコンを表示します。"
+            "value" : "選択したテキストが最小文字数以上で、除外した言語でない場合にアイコンを表示します。"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show the query icon only when the selected text language differs and the character count reaches this value."
+            "value" : "Ikona sa zobrazí, ak má vybraný text minimálnu dĺžku a jeho jazyk nie je vylúčený."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تلاش کا آئیکن صرف تب دکھائیں جب منتخب متن کی زبان مختلف ہو اور حروف کی تعداد اس قدر تک پہنچ جائے۔"
+            "value" : "آئیکن تب دکھائی دیتا ہے جب منتخب متن کی لمبائی کم از کم حد تک پہنچ جائے اور اس کی زبان کو خارج نہ کیا گیا ہو۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅当选中文本语言≠指定语言 且 字符数≥该值时显示查询图标。"
+            "value" : "选中文本达到最小字符长度，且语言未被排除时，显示查询图标。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "僅當選取文本語言≠指定語言 且 字元數≥該值時顯示查詢圖示。"
+            "value" : "選取的文字達到最小字元長度，且語言未被排除時，顯示查詢圖示。"
           }
         }
       }
@@ -16009,43 +16009,89 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show only when selected text language is not"
+            "value" : "Excluded languages"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar solo cuando el idioma del texto seleccionado no sea"
+            "value" : "Idiomas excluidos"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選択テキストの言語が次でない場合のみ表示"
+            "value" : "除外する言語"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show only when selected text language is not"
+            "value" : "Vylúčené jazyky"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "صرف تب دکھائیں جب منتخب متن کی زبان یہ نہ ہو"
+            "value" : "خارج کردہ زبانیں"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅当选中文本语言不是"
+            "value" : "排除语言"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "僅當選取文本語言不是"
+            "value" : "排除語言"
+          }
+        }
+      }
+    },
+    "setting.advance.auto_show_query_icon.condition.language.none" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No exclusions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No excluir ningún idioma"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "言語を除外しない"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nevylúčiť žiadny jazyk"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کوئی زبان خارج نہ کریں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不排除任何语言"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不排除任何語言"
           }
         }
       }

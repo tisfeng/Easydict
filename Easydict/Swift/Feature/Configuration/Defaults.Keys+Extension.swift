@@ -33,9 +33,8 @@ extension Defaults.Keys {
     )
 
     static let autoShowQueryIcon = Key<Bool>("EZConfiguration_kAutoSelectTextKey", default: true)
-    static let autoShowQueryIconExcludedLanguage = Key<Language>(
-        "EZConfiguration_kAutoShowQueryIconExcludedLanguageKey",
-        default: Defaults[.firstLanguage]
+    static let autoShowQueryIconExcludedLanguages = Key<Set<Language>>(
+        "EZConfiguration_kAutoShowQueryIconExcludedLanguagesKey", default: []
     )
     static let autoShowQueryIconMinTextLength = Key<Int>(
         "EZConfiguration_kAutoShowQueryIconMinTextLengthKey",

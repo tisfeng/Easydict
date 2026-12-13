@@ -3,6 +3,82 @@
     <channel>
         <title>Easydict</title>
         <item>
+            <title>2.29.0</title>
+            <pubDate>Sun, 13 Dec 2026 23:29:08 +0800</pubDate>
+            <description xml:lang="en">&lt;h1&gt;✨ feat: add Antigravity CLI translation&lt;/h1&gt;
+&lt;p&gt;&lt;strong&gt;If you use Codex&lt;/strong&gt;, Easydict no longer offers built-in ChatGPT sign-in. Install the Codex CLI, run &lt;code&gt;codex login&lt;/code&gt; in Terminal, then verify Codex in Settings → Services. GitHub Copilot now requires a CLI version that supports ACP.&lt;/p&gt;
+&lt;h2&gt;What's Changed&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Look up words and translate text with Antigravity. Sign in to an ACP-compatible &lt;code&gt;agy&lt;/code&gt; CLI, then add and enable Antigravity in Settings → Services. Contributed by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1451"&gt;#1451&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Refresh available models in the redesigned Codex, Claude Code and GitHub Copilot settings by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/pull/1449"&gt;#1449&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Choose multiple languages for which to hide the selection icon, or clear the list. No languages are excluded by default. Your saved exclusions carry over. Thanks to @yaobii-lab for the original proposal. Implemented by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/e6e6d24510884d3347e1ff5b987c7c3833634f0a"&gt;e6e6d24&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Enable new non-CLI services by default and keep current results visible when you rearrange disabled services by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/fb76c67316ac17f8b96973fdd15970e75141732f"&gt;fb76c67&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Fix a crash that could occur after Easydict read the list of active Apple dictionaries by @vvzvlad in &lt;a href="https://github.com/tisfeng/Easydict/pull/1443"&gt;#1443&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Keep the 10 most recent OCR screenshots when local saving is enabled. Check exported logs for sensitive images before sharing. Contributed by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/f24a0c918fbc6f5e9219ae71f651f214423dccee"&gt;f24a0c9&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Extract exported logs into a folder named after the ZIP file by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/abfb5f2c5b9cbef9dcac952aa5eefe1f272645ae"&gt;abfb5f2&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Run background AppleScripts one at a time and skip expired requests by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/a14b7087f9970740dcaa27ff6ca0185c24d8970a"&gt;a14b708&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Update SwiftNIO HTTP/2 to 1.45.0 by @tisfeng in &lt;a href="https://github.com/tisfeng/Easydict/commit/909bb6527f8dc7b4ef7ef74e23eee2278f319b4f"&gt;909bb65&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;Documentation&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Explain how language exclusions and minimum text length affect the selection icon by @lysrain21 in &lt;a href="https://github.com/tisfeng/Easydict/pull/1454"&gt;#1454&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Recommend Xcode 27 for building from source by @ZainnQureshii in &lt;a href="https://github.com/tisfeng/Easydict/pull/1417"&gt;#1417&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.1...2.29.0"&gt;2.28.1...2.29.0&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;img width="400" style="max-width: 100%; height: auto;" alt="Antigravity CLI translation result / Antigravity CLI 翻译结果" src="https://github.com/user-attachments/assets/00713abb-49e5-4d19-a998-34cdd36d78ae" /&gt;&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;Antigravity translates “Good morning, Easydict!” into Chinese. / Antigravity 将「Good morning, Easydict!」译为「早上好，Easydict!」。&lt;/em&gt;&lt;/p&gt;</description>
+            <description xml:lang="zh-Hans">&lt;h1&gt;✨ 新功能：新增 Antigravity CLI 翻译&lt;/h1&gt;
+&lt;p&gt;&lt;strong&gt;Codex 用户请注意&lt;/strong&gt;，Easydict 已移除内置的 ChatGPT 登录。请安装 Codex CLI，在终端运行 &lt;code&gt;codex login&lt;/code&gt; 登录，然后前往「设置 → 服务」验证 Codex。GitHub Copilot 用户也需要使用支持 ACP 的 CLI 版本。&lt;/p&gt;
+&lt;h2&gt;更新内容&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;新增 Antigravity 查词和文本翻译。安装并登录支持 ACP 的 &lt;code&gt;agy&lt;/code&gt; CLI 后，即可在「设置 → 服务」中添加并启用 Antigravity，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1451"&gt;#1451&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;统一 Codex、Claude Code 和 GitHub Copilot 的设置界面，支持刷新可用模型列表，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1449"&gt;#1449&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;划词图标默认不排除任何语言，可多选排除或一键清空。升级后保留手动设置的排除项。感谢 @yaobii-lab 提供多选方案，由 @tisfeng 实现于 &lt;a href="https://github.com/tisfeng/Easydict/commit/e6e6d24510884d3347e1ff5b987c7c3833634f0a"&gt;e6e6d24&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;新添加的普通服务默认启用，CLI 服务需手动开启。调整未启用服务的顺序时保留当前查询结果，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/fb76c67316ac17f8b96973fdd15970e75141732f"&gt;fb76c67&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复读取已启用的 Apple 词典列表后可能发生的崩溃，由 @vvzvlad 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1443"&gt;#1443&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;开启本地自动保存后，最多保留最近 10 张 OCR 截图。导出的日志可能包含这些图片，分享前请检查内容。由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/f24a0c918fbc6f5e9219ae71f651f214423dccee"&gt;f24a0c9&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;导出的日志解压后放入与压缩包同名的文件夹，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/abfb5f2c5b9cbef9dcac952aa5eefe1f272645ae"&gt;abfb5f2&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;后台 AppleScript 改为逐个执行，跳过排队时已超时的请求，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/a14b7087f9970740dcaa27ff6ca0185c24d8970a"&gt;a14b708&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;将 SwiftNIO HTTP/2 升级至 1.45.0，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/909bb6527f8dc7b4ef7ef74e23eee2278f319b4f"&gt;909bb65&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;文档&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;说明排除语言和最小字符长度如何影响划词图标的显示，由 @lysrain21 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1454"&gt;#1454&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;更新源码构建指南，推荐使用 Xcode 27，由 @ZainnQureshii 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1417"&gt;#1417&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.1...2.29.0"&gt;2.28.1...2.29.0&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;img width="400" style="max-width: 100%; height: auto;" alt="Antigravity CLI translation result / Antigravity CLI 翻译结果" src="https://github.com/user-attachments/assets/00713abb-49e5-4d19-a998-34cdd36d78ae" /&gt;&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;Antigravity translates “Good morning, Easydict!” into Chinese. / Antigravity 将「Good morning, Easydict!」译为「早上好，Easydict!」。&lt;/em&gt;&lt;/p&gt;</description>
+            <description xml:lang="zh-Hant">&lt;h1&gt;✨ 新功能：新增 Antigravity CLI 翻译&lt;/h1&gt;
+&lt;p&gt;&lt;strong&gt;Codex 用户请注意&lt;/strong&gt;，Easydict 已移除内置的 ChatGPT 登录。请安装 Codex CLI，在终端运行 &lt;code&gt;codex login&lt;/code&gt; 登录，然后前往「设置 → 服务」验证 Codex。GitHub Copilot 用户也需要使用支持 ACP 的 CLI 版本。&lt;/p&gt;
+&lt;h2&gt;更新内容&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;新增 Antigravity 查词和文本翻译。安装并登录支持 ACP 的 &lt;code&gt;agy&lt;/code&gt; CLI 后，即可在「设置 → 服务」中添加并启用 Antigravity，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1451"&gt;#1451&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;统一 Codex、Claude Code 和 GitHub Copilot 的设置界面，支持刷新可用模型列表，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1449"&gt;#1449&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;划词图标默认不排除任何语言，可多选排除或一键清空。升级后保留手动设置的排除项。感谢 @yaobii-lab 提供多选方案，由 @tisfeng 实现于 &lt;a href="https://github.com/tisfeng/Easydict/commit/e6e6d24510884d3347e1ff5b987c7c3833634f0a"&gt;e6e6d24&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;新添加的普通服务默认启用，CLI 服务需手动开启。调整未启用服务的顺序时保留当前查询结果，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/fb76c67316ac17f8b96973fdd15970e75141732f"&gt;fb76c67&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;修复读取已启用的 Apple 词典列表后可能发生的崩溃，由 @vvzvlad 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1443"&gt;#1443&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;开启本地自动保存后，最多保留最近 10 张 OCR 截图。导出的日志可能包含这些图片，分享前请检查内容。由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/f24a0c918fbc6f5e9219ae71f651f214423dccee"&gt;f24a0c9&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;导出的日志解压后放入与压缩包同名的文件夹，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/abfb5f2c5b9cbef9dcac952aa5eefe1f272645ae"&gt;abfb5f2&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;后台 AppleScript 改为逐个执行，跳过排队时已超时的请求，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/a14b7087f9970740dcaa27ff6ca0185c24d8970a"&gt;a14b708&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;将 SwiftNIO HTTP/2 升级至 1.45.0，由 @tisfeng 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/commit/909bb6527f8dc7b4ef7ef74e23eee2278f319b4f"&gt;909bb65&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;文档&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;说明排除语言和最小字符长度如何影响划词图标的显示，由 @lysrain21 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1454"&gt;#1454&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;更新源码构建指南，推荐使用 Xcode 27，由 @ZainnQureshii 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1417"&gt;#1417&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.1...2.29.0"&gt;2.28.1...2.29.0&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;img width="400" style="max-width: 100%; height: auto;" alt="Antigravity CLI translation result / Antigravity CLI 翻译结果" src="https://github.com/user-attachments/assets/00713abb-49e5-4d19-a998-34cdd36d78ae" /&gt;&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;Antigravity translates “Good morning, Easydict!” into Chinese. / Antigravity 将「Good morning, Easydict!」译为「早上好，Easydict!」。&lt;/em&gt;&lt;/p&gt;</description>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>75</sparkle:version>
+            <sparkle:shortVersionString>2.29.0</sparkle:shortVersionString>
+            <sparkle:fullReleaseNotesLink>https://github.com/tisfeng/Easydict/releases/tag/2.29.0</sparkle:fullReleaseNotesLink>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/tisfeng/Easydict/releases/download/2.29.0/Easydict.zip" length="41253030" type="application/octet-stream" sparkle:edSignature="Acx+GWwTFUON8u2CXCuOwv4ptud7kDhEhCPPmK5Mv52VtNqfAcAqZAWKecpabW1oEONQakVaL9YOQstXgtq5Cw==" />
+        </item>
+        <item>
             <title>2.28.1</title>
             <pubDate>Tue, 08 Dec 2026 02:51:16 +0800</pubDate>
             <description xml:lang="en">&lt;h1&gt;🐞 fix: restore DeepL translation after HTTP 429 errors&lt;/h1&gt;
@@ -70,7 +146,6 @@
 &lt;li&gt;@FrancisCheng777 made their first contribution in &lt;a href="https://github.com/tisfeng/Easydict/pull/1354"&gt;#1354&lt;/a&gt;&lt;/li&gt;
 &lt;/ul&gt;
 &lt;p&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a href="https://github.com/tisfeng/Easydict/compare/2.27.0...2.28.0"&gt;2.27.0...2.28.0&lt;/a&gt;&lt;/p&gt;</description>
-            <sparkle:channel>beta</sparkle:channel>
             <sparkle:version>71</sparkle:version>
             <sparkle:shortVersionString>2.28.0</sparkle:shortVersionString>
             <sparkle:fullReleaseNotesLink>https://github.com/tisfeng/Easydict/releases/tag/2.28.0</sparkle:fullReleaseNotesLink>

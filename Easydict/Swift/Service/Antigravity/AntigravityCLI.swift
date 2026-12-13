@@ -123,7 +123,10 @@ enum AntigravityCLI {
     }
 
     static func resolveEnvironment() -> [String: String] {
-        CLIEnvironment.merge(inherited: ProcessInfo.processInfo.environment, allowedKeys: shellKeys)
+        var environment = CLIEnvironment.merge(inherited: ProcessInfo.processInfo.environment, allowedKeys: shellKeys)
+        // Xcode's malloc diagnostics can break agy's parsing of macOS Keychain output.
+        environment.removeValue(forKey: "MallocStackLogging")
+        return environment
     }
 
     /// Probes and caches whether `agy` supports `acp` with all required isolation flags.
