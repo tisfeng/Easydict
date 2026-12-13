@@ -89,7 +89,7 @@ extension MDictReader {
     static func parseStyleSheet(_ rawValue: String?) -> [String: MDictStyleTagPair] {
         guard let rawValue, !rawValue.isEmpty else { return [:] }
 
-        let normalized = rawValue
+        let normalized = unescapeXMLAttribute(rawValue)
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
         let lines = normalized.components(separatedBy: "\n")
@@ -98,8 +98,8 @@ extension MDictReader {
         var index = 0
         while index + 2 < lines.count {
             let number = lines[index].trimmingCharacters(in: .whitespacesAndNewlines)
-            let open = unescapeXMLAttribute(lines[index + 1])
-            let close = unescapeXMLAttribute(lines[index + 2])
+            let open = lines[index + 1]
+            let close = lines[index + 2]
             if !number.isEmpty {
                 styleSheet[number] = MDictStyleTagPair(open: open, close: close)
             }
@@ -111,19 +111,25 @@ extension MDictReader {
     /// Reverses the XML escaping applied to MDict header attribute values.
     static func unescapeXMLAttribute(_ value: String) -> String {
         guard value.contains("&") else { return value }
-        var result = value
-        // Ampersand is decoded last so `&amp;lt;` becomes `&lt;` rather than `<`.
-        let entities = [
-            ("&lt;", "<"),
-            ("&gt;", ">"),
-            ("&quot;", "\""),
-            ("&apos;", "'"),
-            ("&amp;", "&"),
-        ]
-        for (entity, replacement) in entities {
-            result = result.replacingOccurrences(of: entity, with: replacement)
+        // Match the original input once so an escaped ampersand cannot start another reference.
+        let reference = try! Regex(#"&(?:lt|gt|quot|apos|amp|#[0-9]+|#x[0-9a-fA-F]+);"#)
+        return value.replacing(reference) { match in
+            let token = value[match.range]
+            switch token {
+            case "&lt;": return "<"
+            case "&gt;": return ">"
+            case "&quot;": return "\""
+            case "&apos;": return "'"
+            case "&amp;": return "&"
+            default:
+                let hex = token.hasPrefix("&#x")
+                let digits = token.dropFirst(hex ? 3 : 2).dropLast()
+                guard let number = UInt32(digits, radix: hex ? 16 : 10),
+                      let scalar = Unicode.Scalar(number)
+                else { return String(token) }
+                return String(scalar)
+            }
         }
-        return result
     }
 
     static func extractAttribute(_ name: String, from text: String) -> String? {

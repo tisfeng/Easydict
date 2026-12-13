@@ -338,6 +338,33 @@ extension MDictReaderTests {
         }
     }
 
+    @Test("Compact headers decode numeric XML references once before grouping style lines")
+    func encodedCompactStyles() throws {
+        let styles = "1&#10;&lt;b&gt;&#xA;&#60;/b&#62;&#13;&#10;2&#10;&#10;&#10;3&#10;&amp;#10;&#10;&#38;lt;"
+        let attributes = #"Compact="Yes" StyleSheet="\#(styles)""#
+        try Self.withDictionary([("word", "`1`bold`2`plain`3`end")], attributes: attributes) { mdx, _ in
+            let actual = try MDictDictionary(mdxURL: mdx).lookup("word")
+            #expect(actual == "<b>bold</b>plain&#10;end&lt;")
+        }
+    }
+
+    @Test("Inline and companion scripts resolve media assignments without rewriting rejected script sources")
+    func scriptMediaAssignments() throws {
+        let html = #"<script>var image = new Image(); image.src = 'icon.png';</script><script src="run.js"></script>"#
+            + #"<script src="disk.png"></script>"#
+        let files = ["run.js": "video.poster='disk.png';", "disk.png": "b"]
+        try Self.withDictionary([("word", html)], files: files, archive: ["icon.png": "a"]) { mdx, mdd in
+            let restricted = try #require(try MDictDictionary(mdxURL: mdx, mddURLs: mdd).lookup("word"))
+            #expect(restricted.contains("image.src = 'data:image/png;base64,YQ=='"))
+            #expect(restricted.contains(#"<script src="run.js"></script>"#))
+            let access = try #require(MDictResourceAccess(mdxURL: mdx, selection: [mdx.deletingLastPathComponent()]))
+            let dict = try MDictDictionary(mdxURL: mdx, mddURLs: mdd, resourceAccess: access)
+            let result = try #require(try dict.lookup("word"))
+            #expect(result.contains("video.poster='data:image/png;base64,Yg=='"))
+            #expect(result.contains(#"<script src="disk.png"></script>"#))
+        }
+    }
+
     @Test("Existing records default to no additional access and persist only the user's selection")
     func resourceSelection() throws {
         let legacy = #"{"mdxPath":"Fixture.mdx","mddPaths":[],"enabled":true,"title":"Fixture"}"#

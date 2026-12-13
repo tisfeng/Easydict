@@ -89,8 +89,8 @@ final class MDictMetadataCache {
 
     /// Bump whenever `MDictHeader` or `MDictCachedMetadata` changes shape so stale entries
     /// are discarded instead of decoding into missing fields.
-    /// Version 3 added the `Compact` and `StyleSheet` header fields.
-    private static let schemaVersion = 3
+    /// Version 4 reparses compact stylesheets with XML-encoded line breaks.
+    private static let schemaVersion = 4
 
     private let fileManager = FileManager.default
     private let cacheDirectory: URL

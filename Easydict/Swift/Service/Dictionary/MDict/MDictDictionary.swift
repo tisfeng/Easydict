@@ -233,7 +233,7 @@ private final class MDictEntryRenderer {
             of: "entry://",
             with: "mdict-entry://"
         )
-        result = replaceScriptLinks(in: result)
+        result = replaceScriptMedia(in: replaceScriptLinks(in: result))
         // Resolve document URLs before inserting external CSS so each URL sees only its own directory.
         result = replaceCSSResources(in: result)
         result = replaceStylesheetLinks(in: result)
@@ -251,6 +251,8 @@ private final class MDictEntryRenderer {
     private static let soundLinkRegex = makeRegex(
         "(?i)(?<![A-Za-z0-9_-])(?:mdict-sound|sound)://([^\"'\\s)<>]+)"
     )
+    private static let scriptBodyRegex = makeRegex(#"(?is)<script\b[^>]*>(.*?)</script\s*>"#)
+    private static let mediaAssignmentRegex = makeRegex(#"(\.\s*(?:src|poster)\s*=\s*["'])([^"']+)(["'])"#)
     private static let mediaTagRegex = makeRegex(#"(?i)<(?:img|source|audio|video|track|input|embed)\b[^>]*>"#)
     private static let resourceAttributeRegex = makeRegex("(?i)((?:src|poster)\\s*=\\s*[\"'])([^\"']+)([\"'])")
     private static let sourceSetRegex = makeRegex("(?i)(srcset\\s*=\\s*[\"'])([^\"']+)([\"'])")
@@ -375,20 +377,36 @@ private final class MDictEntryRenderer {
         }
     }
 
+    /// Resolve literal media assignments in inline and companion scripts, leaving the opening tag alone.
+    private func replaceScriptMedia(in html: String) -> String {
+        replaceMatches(in: html, regex: Self.scriptBodyRegex) { match, source in
+            guard let full = Range(match.range, in: source),
+                  let body = Range(match.range(at: 1), in: source)
+            else { return nil }
+            let rewritten = replaceResourceAttributes(in: String(source[body]), regex: Self.mediaAssignmentRegex)
+            guard rewritten != source[body] else { return nil }
+            return String(source[full.lowerBound ..< body.lowerBound]) + rewritten +
+                source[body.upperBound ..< full.upperBound]
+        }
+    }
+
     // A <script src> rejected by the script loader must never be retried as a media reference.
     private func replaceMediaTags(in html: String) -> String {
         replaceMatches(in: html, regex: Self.mediaTagRegex) { match, source in
             guard let range = Range(match.range, in: source) else { return nil }
             let tag = String(source[range])
-            let rewritten = replaceSourceSets(in: replaceResourceAttributes(in: tag))
+            let rewritten = replaceSourceSets(in: replaceResourceAttributes(
+                in: tag,
+                regex: Self.resourceAttributeRegex
+            ))
             return rewritten == tag ? nil : rewritten
         }
     }
 
-    private func replaceResourceAttributes(in html: String) -> String {
+    private func replaceResourceAttributes(in html: String, regex: NSRegularExpression) -> String {
         replaceMatches(
             in: html,
-            regex: Self.resourceAttributeRegex
+            regex: regex
         ) { match, source in
             guard let prefixRange = Range(match.range(at: 1), in: source),
                   let keyRange = Range(match.range(at: 2), in: source),
