@@ -135,11 +135,17 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             if path == "repos/tisfeng/Easydict/issues/1" and len(calls) == 3:
                 raise inbox.ApiError("timeout", status=502)
             return {"state": "closed"}
-        with patch.object(inbox, "fetch", side_effect=lambda *_: iter([item])), patch.object(inbox, "api", side_effect=fake_api):
+        published = dict(item, comments=[dict(url="https://github.com/tisfeng/Easydict/issues/1#issuecomment-1", author=dict(login="tisfeng"),
+                                             body=f"统一在 #99 跟进。\n\n<!-- maintainer-inbox:{tok} -->")])
+        with patch.object(inbox, "fetch", side_effect=[iter([item]), iter([published]), iter([published]), iter([item])]), patch.object(inbox, "api", side_effect=fake_api):
             with self.assertRaises(inbox.ApiError):
                 inbox.apply_one(self.db, tok)
             self.assertEqual(self.db.execute("SELECT inflight_token FROM items WHERE number=1").fetchone()[0], tok)
-            res = inbox.apply_one(self.db, tok)
+            with self.assertRaisesRegex(ValueError, "Reconcile"):
+                inbox.apply_one(self.db, tok)
+            item["state"], item["stateReason"] = "CLOSED", "DUPLICATE"
+            with patch.object(inbox, "query", return_value={"issue":{"duplicateOf":{"url":"https://github.com/tisfeng/Easydict/issues/99"}}}):
+                res = inbox.apply_one(self.db, tok)
             self.assertEqual(res["status"], "done")
             self.assertEqual(res["receipt"], "https://github.com/tisfeng/Easydict/issues/1#issuecomment-1")
             self.assertEqual(sum(1 for _, p in calls if p.endswith("/comments")), 1)
@@ -193,10 +199,10 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         i5 = make_item(5)
         self.seed(i5)
         t5 = inbox.preview(self.db, [{"number": 5, "version": inbox.fingerprint(i5, True), "op": "close", "state_reason": "completed", "comment": "Fixed in 2.28.0", "release": "2.28.0"}])[0]["action"]["token"]
-        with patch.object(inbox, "fetch", return_value=iter([i5])), patch.object(inbox, "api", side_effect=[{"html_url": "c5"}, inbox.ApiError("unprocessable", status=422)]):
+        i5_with_c = make_item(5, comments=[{"author": {"login": "tisfeng"}, "body": f"Fixed in 2.28.0\n\n<!-- maintainer-inbox:{t5} -->", "url": "c5"}])
+        with patch.object(inbox, "fetch", side_effect=[iter([i5]), iter([i5_with_c])]), patch.object(inbox, "api", side_effect=[{"html_url": "c5"}, inbox.ApiError("unprocessable", status=422)]):
             with self.assertRaises(ValueError):
                 inbox.apply_one(self.db, t5)
-        i5_with_c = make_item(5, comments=[{"author": {"login": "tisfeng"}, "body": f"Fixed in 2.28.0\n\n<!-- maintainer-inbox:{t5} -->", "url": "c5"}])
         self.seed(i5_with_c)
         t5b = inbox.preview(self.db, [{"number": 5, "version": inbox.fingerprint(i5_with_c, True), "op": "close", "state_reason": "completed", "comment_token": t5}])[0]["action"]["token"]
         with patch.object(inbox, "fetch", return_value=iter([i5_with_c])), patch.object(inbox, "api", return_value={"state": "closed"}):

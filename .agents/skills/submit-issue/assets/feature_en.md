@@ -16,7 +16,3 @@
 ### Proposed solution (optional)
 
 {{solution}}
-
-### Are you willing to submit a PR to implement this feature
-
-{{willing_to_pr}}

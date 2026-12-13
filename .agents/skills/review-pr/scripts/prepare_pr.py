@@ -211,6 +211,63 @@ def merge_base_oid(checkout_dir: Path, base_oid: str, head_oid: str) -> str:
     return bases[0]
 
 
+def merge_latest_base(
+    checkout_dir: Path, branch: str, base_oid: str, pr_number: int, pr_url: str, base_upstream: str, *, is_worktree: bool,
+) -> None:
+    if git(checkout_dir, "merge", "--no-edit", base_oid, check=False).returncode != 0:
+        if git(checkout_dir, "diff", "--name-only", "--diff-filter=U", check=False).stdout.strip():
+            print_conflict_help(checkout_dir, branch, pr_number, pr_url, base_upstream, is_worktree)
+            raise PrepareError("Merge stopped with conflicts", exit_code=2)
+        raise PrepareError(f"git merge failed on '{branch}'")
+
+
+def prepare_worktree_checkout(
+    repo_dir: Path,
+    *,
+    pr_number: int,
+    pr_url: str,
+    head_oid: str,
+    base_oid: str,
+    head_remote_ref: str,
+    upstream_ref: str,
+    base_upstream: str,
+    mode: str,
+) -> tuple[Path, str, str]:
+    common_dir = git_out(repo_dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common_dir.endswith("/.git"):
+        raise PrepareError(f"Could not derive main worktree from Git common dir '{common_dir}'.")
+    main_wt = Path(common_dir[:-5])
+    review_branch = branch_policy()["review_name"](pr_number, head_oid, merge_latest=(mode == "merge"))
+    wt_path = main_wt.parent / ".review-pr-worktrees" / main_wt.name / review_branch.split("/", 1)[1]
+    wt_owners = worktree_map(repo_dir)
+    existing_info = branch_info(repo_dir, review_branch)
+    if existing_info is not None:
+        owner_path = wt_owners.get(f"refs/heads/{review_branch}")
+        if not owner_path or Path(owner_path).resolve() != wt_path.resolve():
+            raise PrepareError(f"Review branch '{review_branch}' is not checked out at '{wt_path}'.")
+        if not wt_path.is_dir() or not is_clean(wt_path):
+            raise PrepareError(f"Review worktree '{wt_path}' is missing or dirty.")
+        actual_head = existing_info["oid"]
+        if mode == "prepare":
+            if existing_info["upstream"] != upstream_ref or actual_head != head_oid:
+                raise PrepareError(f"Review worktree '{wt_path}' no longer matches PR head '{head_oid}'.")
+        else:
+            if existing_info["upstream"]:
+                raise PrepareError(f"Merged review branch '{review_branch}' must remain local-only.")
+            if not (is_ancestor(wt_path, head_oid, actual_head) and is_ancestor(wt_path, base_oid, actual_head)):
+                raise PrepareError(f"Review worktree '{wt_path}' is not a valid head/base merge.")
+    else:
+        if wt_path.exists():
+            raise PrepareError(f"Worktree path '{wt_path}' already exists without branch '{review_branch}'.")
+        wt_path.parent.mkdir(parents=True, exist_ok=True)
+        if mode == "prepare":
+            git(repo_dir, "worktree", "add", "--track", "-b", review_branch, str(wt_path), upstream_ref)
+        else:
+            git(repo_dir, "worktree", "add", "--no-track", "-b", review_branch, str(wt_path), head_remote_ref)
+            merge_latest_base(wt_path, review_branch, base_oid, pr_number, pr_url, base_upstream, is_worktree=True)
+    return wt_path, review_branch, "isolated_worktree"
+
+
 def prepare(args: argparse.Namespace) -> dict[str, Any]:
     repo_dir = Path(git_out(Path.cwd(), "rev-parse", "--show-toplevel"))
     repo_hint, view_ref = parse_pr_ref(args.pr_ref)
@@ -279,51 +336,27 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
         f_head.result()
         f_base.result()
 
+    # Validate frozen head, frozen base, and unique merge-base before mutating any checkout.
     fetched_head = git_out(repo_dir, "rev-parse", head_remote_ref)
     if fetched_head != head_oid:
         raise PrepareError(f"PR head moved from '{head_oid}' to '{fetched_head}'. Rerun preparation.")
     base_oid = git_out(repo_dir, "rev-parse", base_remote_ref)
+    if args.expected_base_sha and base_oid != args.expected_base_sha:
+        raise PrepareError(f"PR base moved from '{args.expected_base_sha}' to '{base_oid}'. Recollect snapshot.")
+    frozen_merge_base = merge_base_oid(repo_dir, base_oid, head_oid)
 
     if checkout_mode == "worktree":
-        common_dir = git_out(repo_dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-        if not common_dir.endswith("/.git"):
-            raise PrepareError(f"Could not derive main worktree from Git common dir '{common_dir}'.")
-        main_wt = Path(common_dir[:-5])
-        review_branch = review_name(pr_number, head_oid, merge_latest=(mode == "merge"))
-        wt_path = main_wt.parent / ".review-pr-worktrees" / main_wt.name / review_branch.split("/", 1)[1]
-        wt_owners = worktree_map(repo_dir)
-        existing_info = branch_info(repo_dir, review_branch)
-        if existing_info is not None:
-            owner_path = wt_owners.get(f"refs/heads/{review_branch}")
-            if not owner_path or Path(owner_path).resolve() != wt_path.resolve():
-                raise PrepareError(f"Review branch '{review_branch}' is not checked out at '{wt_path}'.")
-            if not wt_path.is_dir() or not is_clean(wt_path):
-                raise PrepareError(f"Review worktree '{wt_path}' is missing or dirty.")
-            actual_head = existing_info["oid"]
-            if mode == "prepare":
-                if existing_info["upstream"] != upstream_ref or actual_head != head_oid:
-                    raise PrepareError(f"Review worktree '{wt_path}' no longer matches PR head '{head_oid}'.")
-            else:
-                if existing_info["upstream"]:
-                    raise PrepareError(f"Merged review branch '{review_branch}' must remain local-only.")
-                if not (is_ancestor(wt_path, head_oid, actual_head) and is_ancestor(wt_path, base_oid, actual_head)):
-                    raise PrepareError(f"Review worktree '{wt_path}' is not a valid head/base merge.")
-        else:
-            if wt_path.exists():
-                raise PrepareError(f"Worktree path '{wt_path}' already exists without branch '{review_branch}'.")
-            wt_path.parent.mkdir(parents=True, exist_ok=True)
-            if mode == "prepare":
-                git(repo_dir, "worktree", "add", "--track", "-b", review_branch, str(wt_path), upstream_ref)
-            else:
-                git(repo_dir, "worktree", "add", "--no-track", "-b", review_branch, str(wt_path), head_remote_ref)
-                if git(wt_path, "merge", "--no-edit", base_oid, check=False).returncode != 0:
-                    if git(wt_path, "diff", "--name-only", "--diff-filter=U", check=False).stdout.strip():
-                        print_conflict_help(wt_path, review_branch, pr_number, pr_url, base_upstream, True)
-                        raise PrepareError("Merge stopped with conflicts", exit_code=2)
-                    raise PrepareError(f"git merge failed on '{review_branch}'")
-        target_dir = wt_path
-        selected_branch = review_branch
-        selection_reason = "isolated_worktree"
+        target_dir, selected_branch, selection_reason = prepare_worktree_checkout(
+            repo_dir,
+            pr_number=pr_number,
+            pr_url=pr_url,
+            head_oid=head_oid,
+            base_oid=base_oid,
+            head_remote_ref=head_remote_ref,
+            upstream_ref=upstream_ref,
+            base_upstream=base_upstream,
+            mode=mode,
+        )
     else:
         if args.reuse_branch:
             rb = args.reuse_branch
@@ -410,11 +443,7 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
         if mode == "merge":
             if review_mode == "git_objects":
                 raise PrepareError("Cannot run --merge-latest on a PR branch with unpushed local commits.")
-            if git(target_dir, "merge", "--no-edit", base_oid, check=False).returncode != 0:
-                if git(target_dir, "diff", "--name-only", "--diff-filter=U", check=False).stdout.strip():
-                    print_conflict_help(target_dir, selected_branch, pr_number, pr_url, base_upstream, False)
-                    raise PrepareError("Merge stopped with conflicts", exit_code=2)
-                raise PrepareError(f"git merge failed on '{selected_branch}'")
+            merge_latest_base(target_dir, selected_branch, base_oid, pr_number, pr_url, base_upstream, is_worktree=False)
 
     checkout_head = git_out(target_dir, "rev-parse", "HEAD")
     final_info = branch_info(target_dir, selected_branch) or {"upstream": ""}
@@ -430,7 +459,7 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
         "head_sha": head_oid,
         "base_sha": base_oid,
         "base_branch": base_branch,
-        "merge_base_sha": merge_base_oid(target_dir, base_oid, head_oid),
+        "merge_base_sha": frozen_merge_base,
         "checkout": {
             "path": str(target_dir.resolve()),
             "branch": selected_branch,
@@ -452,6 +481,7 @@ def main() -> int:
     parser.add_argument("--worktree", action="store_true", help="Create/reuse isolated review worktree")
     parser.add_argument("--merge-latest", action="store_true", help="Merge latest base into prepared branch")
     parser.add_argument("--expected-head", help="Require PR head SHA to match")
+    parser.add_argument("--expected-base-sha", help="Require fetched PR base SHA to match")
     parser.add_argument("--reuse-branch", help="Require reusing previously selected local branch")
     parser.add_argument("--pr-json", help="Path to saved pr_review_api.py collect JSON")
     parser.add_argument("--json", action="store_true", help="Emit JSON receipt on stdout")
