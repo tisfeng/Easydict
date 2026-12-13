@@ -301,8 +301,7 @@
 		03B0233629231FA6001C7E63 /* MMEventMonitor.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B022D729231FA6001C7E63 /* MMEventMonitor.m */; };
 		03B0233729231FA6001C7E63 /* MMMake.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B022D829231FA6001C7E63 /* MMMake.m */; };
 		03B17E902E0D30050017350E /* VNRecognizedTextObservation+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B17E8F2E0D2FFD0017350E /* VNRecognizedTextObservation+Extension.swift */; };
-		03B3B8B22925D5B200168E8D /* EZPopButtonWindow.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B3B8B12925D5B200168E8D /* EZPopButtonWindow.m */; };
-		03B3B8B52925DD3D00168E8D /* EZPopButtonViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B3B8B42925DD3D00168E8D /* EZPopButtonViewController.m */; };
+		03B3B8B22925D5B200168E8D /* PopButtonWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B3B8B12925D5B200168E8D /* PopButtonWindow.swift */; };
 		03B63ABF2A86967800E155ED /* CoreServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 03B63ABE2A86967800E155ED /* CoreServices.framework */; };
 		03B73F7B2D9C51580051CB74 /* ChineseDetection+Poetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B73F7A2D9C51580051CB74 /* ChineseDetection+Poetry.swift */; };
 		03B73F7D2D9C51700051CB74 /* ChineseDetection+Lyrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B73F7C2D9C51700051CB74 /* ChineseDetection+Lyrics.swift */; };
@@ -1022,10 +1021,7 @@
 		03B022E329231FA6001C7E63 /* PrefixHeader.pch */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PrefixHeader.pch; sourceTree = "<group>"; };
 		03B022E429231FA6001C7E63 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		03B17E8F2E0D2FFD0017350E /* VNRecognizedTextObservation+Extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VNRecognizedTextObservation+Extension.swift"; sourceTree = "<group>"; };
-		03B3B8B02925D5B200168E8D /* EZPopButtonWindow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZPopButtonWindow.h; sourceTree = "<group>"; };
-		03B3B8B12925D5B200168E8D /* EZPopButtonWindow.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZPopButtonWindow.m; sourceTree = "<group>"; };
-		03B3B8B32925DD3D00168E8D /* EZPopButtonViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZPopButtonViewController.h; sourceTree = "<group>"; };
-		03B3B8B42925DD3D00168E8D /* EZPopButtonViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZPopButtonViewController.m; sourceTree = "<group>"; };
+		03B3B8B12925D5B200168E8D /* PopButtonWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopButtonWindow.swift; sourceTree = "<group>"; };
 		03B63ABE2A86967800E155ED /* CoreServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreServices.framework; path = System/Library/Frameworks/CoreServices.framework; sourceTree = SDKROOT; };
 		03B73F7A2D9C51580051CB74 /* ChineseDetection+Poetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChineseDetection+Poetry.swift"; sourceTree = "<group>"; };
 		03B73F7C2D9C51700051CB74 /* ChineseDetection+Lyrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChineseDetection+Lyrics.swift"; sourceTree = "<group>"; };
@@ -2444,7 +2440,6 @@
 				03D0434F2928934300E7559E /* MainQueryWindow */,
 				03D0434B2928857C00E7559E /* FixedQueryWindow */,
 				03D0434A292884B900E7559E /* MiniQueryWindow */,
-				03B3B8AF2925D57400168E8D /* PopButtonWindow */,
 			);
 			path = Window;
 			sourceTree = "<group>";
@@ -2612,17 +2607,6 @@
 				0320411B2E44989D0065A05B /* PoetryStatistics.swift */,
 			);
 			path = Model;
-			sourceTree = "<group>";
-		};
-		03B3B8AF2925D57400168E8D /* PopButtonWindow */ = {
-			isa = PBXGroup;
-			children = (
-				03B3B8B32925DD3D00168E8D /* EZPopButtonViewController.h */,
-				03B3B8B42925DD3D00168E8D /* EZPopButtonViewController.m */,
-				03B3B8B02925D5B200168E8D /* EZPopButtonWindow.h */,
-				03B3B8B12925D5B200168E8D /* EZPopButtonWindow.m */,
-			);
-			path = PopButtonWindow;
 			sourceTree = "<group>";
 		};
 		03BA35C22C51FFBD007BF100 /* QueryService+Extension */ = {
@@ -3279,6 +3263,7 @@
 			isa = PBXGroup;
 			children = (
 				03FEF1622D45D5C2002D5F28 /* HostWindowManager.swift */,
+				03B3B8B12925D5B200168E8D /* PopButtonWindow.swift */,
 				D19B61022026121000000002 /* QueryWindowStreamingGrowth.swift */,
 			);
 			path = Window;
@@ -4596,7 +4581,7 @@
 				DCF176F22B57CED700CA6026 /* Configuration+UserData.swift in Sources */,
 				03BDA7BD2A26DA280079D04F /* XPMArguments_Coalescer_Internal.m in Sources */,
 				03F281572D97A22500AE518C /* String+ClassicalChinese.swift in Sources */,
-				03B3B8B22925D5B200168E8D /* EZPopButtonWindow.m in Sources */,
+				03B3B8B22925D5B200168E8D /* PopButtonWindow.swift in Sources */,
 				C43B56702C693FE000EF26FD /* VolcanoResponse.swift in Sources */,
 				03D486502E3F2021009313B3 /* Regex+List.swift in Sources */,
 				03D9D6FD2D8C0DA6009E0CEC /* Screenshot.swift in Sources */,
@@ -4711,7 +4696,6 @@
 				0396DE552BB5844A009FD2A5 /* BaseOpenAIService.swift in Sources */,
 				A20908010000000000000001 /* OpenAIStreamTransport.swift in Sources */,
 				278322602B0FB0EA0026644C /* CaiyunResponse.swift in Sources */,
-				03B3B8B52925DD3D00168E8D /* EZPopButtonViewController.m in Sources */,
 				03CA1CF12EDE089E001908D0 /* Appearance.swift in Sources */,
 				03CA1CF22EDE089E001908D0 /* DarkModeProtocol.swift in Sources */,
 				03CA1CF32EDE089E001908D0 /* DarkModeManager.swift in Sources */,
