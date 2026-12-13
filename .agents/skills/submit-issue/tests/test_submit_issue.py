@@ -43,7 +43,6 @@ def make_args(**overrides: object) -> argparse.Namespace:
         "solution": "",
         "use_case": "",
         "reference": [],
-        "willing_to_pr": False,
         "has_screenshots": False,
         "screenshot": [],
         "screenshot_note": "",
@@ -69,10 +68,10 @@ def extract_yaml_field_labels(yaml_path: Path) -> list[str]:
 class EasydictSubmitIssueTests(unittest.TestCase):
     def test_templates_match_github_issue_forms_and_placeholders(self) -> None:
         form_map = {
-            ("bug", "zh"): ("cn_bug_report_zh.yml", ("description", "reproducible", "steps", "screenshots", "logs", "expected", "solution", "app_version", "device", "willing_to_pr")),
-            ("bug", "en"): ("en_bug_report.yml", ("description", "reproducible", "steps", "screenshots", "logs", "expected", "solution", "app_version", "device", "willing_to_pr")),
-            ("feature", "zh"): ("cn_feature_request.yml", ("description", "use_case", "solution", "willing_to_pr")),
-            ("feature", "en"): ("en_feature_request.yml", ("description", "use_case", "solution", "willing_to_pr")),
+            ("bug", "zh"): ("cn_bug_report_zh.yml", ("description", "reproducible", "steps", "screenshots", "logs", "expected", "solution", "app_version", "device")),
+            ("bug", "en"): ("en_bug_report.yml", ("description", "reproducible", "steps", "screenshots", "logs", "expected", "solution", "app_version", "device")),
+            ("feature", "zh"): ("cn_feature_request.yml", ("description", "use_case", "solution")),
+            ("feature", "en"): ("en_feature_request.yml", ("description", "use_case", "solution")),
         }
         for (kind, lang), (yaml_name, placeholders) in form_map.items():
             template_text = (submit_issue.ASSETS_DIR / f"{kind}_{lang}.md").read_text(encoding="utf-8")
@@ -88,14 +87,13 @@ class EasydictSubmitIssueTests(unittest.TestCase):
             make_args(
                 reference=["#1231 相关现象"],
                 screenshot_note="无截图：问题表现为无 UI 反馈。",
-                willing_to_pr=True,
             )
         )
         self.assertIn("### 问题描述", zh_bug)
         self.assertIn("### 应用版本\n\n2.28.1", zh_bug)
         self.assertIn("### 运行日志（zip 文件）\n\n_No response_", zh_bug)
         self.assertIn("### 截图\n\n无截图：问题表现为无 UI 反馈。", zh_bug)
-        self.assertIn("- [x] 我愿意提交 PR 来解决该问题", zh_bug)
+        self.assertNotIn(" PR ", zh_bug)
         self.assertIn("### 关联上下文\n\n- #1231 — 相关现象", zh_bug)
 
         en_bug, _ = submit_issue.render_issue_body(
@@ -108,7 +106,7 @@ class EasydictSubmitIssueTests(unittest.TestCase):
         )
         self.assertIn("### Is the issue consistently reproducible?\n\nReproducible", en_bug)
         self.assertIn("### App version\n\n2.28.1-beta.1", en_bug)
-        self.assertIn("- [ ] I'm willing to submit a PR to fix this issue", en_bug)
+        self.assertNotIn(" PR ", en_bug)
         self.assertNotIn("### References", en_bug)
 
         zh_feat, _ = submit_issue.render_issue_body(
@@ -127,7 +125,7 @@ class EasydictSubmitIssueTests(unittest.TestCase):
         )
         self.assertIn("### 功能描述", zh_feat)
         self.assertIn("### 使用场景", zh_feat)
-        self.assertIn("- [ ] 我愿意提交 PR 实现该功能", zh_feat)
+        self.assertNotIn(" PR ", zh_feat)
         self.assertNotIn("### 截图", zh_feat)
 
         en_feat, _ = submit_issue.render_issue_body(
@@ -137,7 +135,6 @@ class EasydictSubmitIssueTests(unittest.TestCase):
                 title="🚀 Feature Request: Toggle query history",
                 description="Allow disabling history persistence.",
                 use_case="Keep disk usage small.",
-                willing_to_pr=True,
                 screenshot=[("Settings mockup", "https://example.com/settings.png")],
                 reproducible="",
                 steps="",
@@ -147,7 +144,7 @@ class EasydictSubmitIssueTests(unittest.TestCase):
             )
         )
         self.assertIn("### Screenshot\n\n![Settings mockup](<https://example.com/settings.png>)", en_feat)
-        self.assertIn("- [x] I'm willing to submit a PR to implement this feature", en_feat)
+        self.assertNotIn(" PR ", en_feat)
 
     def test_app_version_validation_and_cross_kind_rejection(self) -> None:
         for bad_version in ("", "latest", "最新", "最新版本", "unknown", "no version here", "2.28.1\n2.28.2"):
