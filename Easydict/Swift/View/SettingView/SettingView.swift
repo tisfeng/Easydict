@@ -6,6 +6,7 @@
 //  Copyright © 2023 izual. All rights reserved.
 //
 
+import SFSafeSymbols
 import SwiftUI
 
 // MARK: - SettingTab
@@ -29,35 +30,35 @@ struct SettingView: View {
     var body: some View {
         TabView(selection: $selection) {
             GeneralTab()
-                .tabItem { Label("setting_general", systemImage: "gear") }
+                .tabItem { Label("setting_general", systemSymbol: .gear) }
                 .tag(SettingTab.general)
 
             ServiceTab()
-                .tabItem { Label("service", systemImage: "briefcase") }
+                .tabItem { Label("service", systemSymbol: .briefcase) }
                 .tag(SettingTab.service)
 
             FavoritesTab()
-                .tabItem { Label("favorites.tab", systemImage: "star") }
+                .tabItem { Label("favorites.tab", systemSymbol: .star) }
                 .tag(SettingTab.favorites)
 
             DisabledAppTab()
-                .tabItem { Label("disabled_app_list", systemImage: "nosign") }
+                .tabItem { Label("disabled_app_list", systemSymbol: .nosign) }
                 .tag(SettingTab.disabled)
 
             ShortcutTab()
-                .tabItem { Label("shortcut", systemImage: "command.square") }
+                .tabItem { Label("shortcut", systemSymbol: .commandSquare) }
                 .tag(SettingTab.shortcut)
 
             AdvancedTab()
-                .tabItem { Label("advanced", systemImage: "gearshape.2") }
+                .tabItem { Label("advanced", systemSymbol: .gearshape2) }
                 .tag(SettingTab.advanced)
 
             PrivacyTab()
-                .tabItem { Label("privacy", systemImage: "hand.raised.square") }
+                .tabItem { Label("privacy", systemSymbol: .handRaisedSquare) }
                 .tag(SettingTab.privacy)
 
             AboutTab()
-                .tabItem { Label("setting.about", systemImage: "info.bubble") }
+                .tabItem { Label("setting.about", systemSymbol: .infoBubble) }
                 .tag(SettingTab.about)
         }
         .background(
@@ -78,7 +79,6 @@ struct SettingView: View {
         window.standardWindowButton(.zoomButton)?.isEnabled = false
 
         // Keep the settings page Windows all the same width to avoid strange animations.
-        let maxWidth: Double = 900
         let height: Double = switch selection {
         case .disabled:
             500
@@ -89,10 +89,10 @@ struct SettingView: View {
         case .favorites:
             640
         default:
-            maxWidth * 0.8
+            defaultSettingsWindowHeight
         }
 
-        let newSize = CGSize(width: maxWidth, height: height)
+        let newSize = CGSize(width: settingsWindowWidth, height: height)
 
         let originalFrame = window.frame
         let newY = originalFrame.origin.y + originalFrame.size.height - newSize.height
@@ -113,6 +113,9 @@ struct SettingView: View {
 
     @State private var selection = SettingTab.general
     @State private var window: NSWindow?
+
+    private let settingsWindowWidth: Double = 960
+    private let defaultSettingsWindowHeight: Double = 720
 }
 
 #Preview {

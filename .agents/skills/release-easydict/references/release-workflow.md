@@ -1,130 +1,68 @@
-# Release 生命周期
+# Release 生命周期契约
 
-执行 `draft`、`publish`、`release` 或 Release `resume` 时读取本文档。以下命令均从仓库
-根目录执行；将 `<version>` 替换为目标版本。
+主入口 `.agents/skills/release-easydict/scripts/release-easydict.sh` 统一封装本地鉴权初始化、进程内工作流调度（`.tmp/release/<version>/state.json`）、Xcode 归档/导出、双公证（App 与 DMG）以及并发 ZIP/Appcast 校验。
 
-## Git 与状态边界
+## 凭据与运行前检查
 
-- `draft` 只推送 `release/sync-<version>` 和版本 Tag；不得把 Draft 提交直接推送到
-  `origin/dev` 或 `origin/main`。
-- `publish` 在 GitHub Release 公开前完成 merge 预检；安装 appcast 后安全更新本地
-  `dev`，再原子更新远程 `dev`、`main` 和临时发布分支。
-- 远程验证通过后删除临时发布分支。版本 Tag 停留在版本元数据提交，`main` 停留在
-  appcast 提交，`dev` 停留在包含最新开发提交和 appcast 提交的集成结果。
-- Publish 失败时使用 asc run ID 恢复，不手工 rebase 或强推这些引用。
+运行前确认 [维护指南](../../../../docs/releases/easydict.md#凭据与环境初始化) 中的凭据（`gh auth status`、`ASC_CONFIG_PATH`/`EASYDICT_RELEASE_ASC_CONFIG` 与 `SPARKLE_PRIVATE_KEY_FILE`）可用，且 `release-auth.sh` 兼容 macOS 原生 Bash 3.2+ `source`。
 
-Release 内容状态保存在 `.tmp/release/<version>/state/`：
+## 渠道与版本规则
 
-- `release-notes.json`：冻结版本、Markdown SHA-256、渲染器标识和 HTML SHA-256。
-
-Issue 状态只使用 `.tmp/release/<version>/state/issue-followup/` 的 schema v2。直接存放在
-`state/` 下的 schema-v1 文件保留为审计数据，不自动复用、迁移或删除。
-
-## 工作流
-
-1. 验证请求版本、channel、当前 GitHub Release、`.tmp/release/<version>/` 状态和相关
-   asc run ID。
-2. 创建新 Draft 前，根据上一个版本以来的已合并 PR 创建或更新
-   `changelog/<version>.md`。正文使用简洁英文，保留 PR 作者、链接、New Contributors
-   和 Full Changelog 范围；将文件提交到本地 `dev`，然后运行“验证 changelog”。
-3. 运行“创建 Draft”。如果 Draft 已存在，验证并复用；只有用户明确要求替换时才运行
-   “替换 Draft”。现有 Release 必须是 GitHub 最新条目、保持同一 channel 的 Draft、
-   匹配本地和远程 Tag identity 以及本地发布状态，并且不在公开 appcast 中。
-4. Draft 直接使用冻结的 changelog，并在创建后重新获取正文做一致性验证。根据真实 PR
-   选择重点并生成英文标题，先预览标题更新，再用 `--execute` 执行；helper 不编辑正文。
-5. `draft` 报告经过验证的 Draft、changelog 路径和正文哈希后停止。
-6. `publish` 或 `release` 运行“发布 Draft”。仓库脚本会在公开 Release 前对最新本地
-   `dev`、`origin/dev` 和版本提交做 merge 预检，安装并提交 appcast，安全更新本地
-   `dev`，再使用 lease 原子更新远程引用。发布、appcast 安装和远程验证全部成功前
-   不继续。
-7. 读取 [Issue 跟进](issue-followup.md) 和
-   [Issue 决策策略](issue-followup-policy.md)，执行 `issue-followup apply <version>`。
-   它在修改前创建新计划，不依赖此前独立运行的 `plan`。
-8. 报告 Release URL、标题、channel、notes 路径、固定三类 Issue 摘要、底层 run ID
-   和可恢复状态路径。
+- 支持 `--channel beta|stable`（默认 `beta`）。
+- 仅在用户明确要求正式版/稳定版时传 `--channel stable`；版本号 `x.y.z` 必须严格高于远端已发布的最新同渠道或全量版本。
+- `--build-number N` 仅允许在 `prepare`、`draft`、`release` 中覆盖正整数 Build 号；`draft` 若不带 `--replace-draft` 会只读校验并复用有效同名 Draft。
+- 修改已存在但未发布的同名 Draft 时，先确认无 `publish-global` 并发锁、说明原因后再加 `--replace-draft`（不可与 `--build-number` 同用）。
 
 ## 内容决策
 
-- changelog 只翻译每个变更条目中由人编写的 PR 标题部分，并保持英文标题简洁；作者、
-  PR 链接、贡献者和比较范围保持不变。
-- 按以下顺序选择重点：安全、数据丢失或崩溃修复；重要用户可见功能；重要用户可见修复；
-  较小产品改进。只有不存在产品变更时才选择维护项。
-- 标题使用 `<version> <emoji> <type>: <concise English summary>`，通常采用 `✨ feat`、
-  `🐞 fix`、`🔒 security`、`🚀 perf` 或 `🔧 chore`。
-- 存在用户可见功能或修复时，不选择文档、生成资源、依赖升级或内部重构作为重点。
+1. 查看 `origin/main..origin/dev` 范围内的已合并 PR（排除自动化机器人如 `dependabot[bot]`、`github-actions[bot]`）及直接进 `dev` 的功能提交，逐一核对标题、Issue 关联、影响面与提交证据。
+2. `changelog/<version>.md` 使用单文件中英文双语分区（`<!-- release-notes:en:start/end -->` 先英文、后 `---`、`<!-- release-notes:zh:start/end -->` 中文，可选末尾 `<!-- release-notes:shared:start/end -->` 共用截图），两侧保留对应 PR/commit 链接（`* Title by @author in [#123](https://github.com/tisfeng/Easydict/pull/123)`），结尾可选附 `**Full Changelog**: ...`。
+3. 按[标题格式](#标题格式)选择一项核心变化，核对中英文首标题。GitHub Release 名称只用版本号。
+4. 严禁虚构、省略重要 PR、臆造贡献者、混用或手动编写不规范链接；`publish` / `draft` 预检强制双语结构完整性与 `changelog/<version>.md` SHA-256 锁定校验，并为 Sparkle appcast 生成 `en`、`zh-Hans`、`zh-Hant` 三个 `<description xml:lang="...">` 节点。
 
-## Helper 命令
+## 标题格式
 
-### 验证 changelog
+优先采用用户指定的重点，否则选对用户影响最大的一项变化。中英文标题须概括同一件事，其余变化留在正文。只有能明确说明对用户影响的安全修复才作为标题候选。
 
-```bash
-python3 scripts/release/release_notes.py validate \
-  --file changelog/<version>.md --version <version>
-```
+按[双语模板](../../../../changelog/README.md#文件约定)编写。英文和中文区块的首个非空行各写唯一的一级标题，使用下表同一行的前缀和简短摘要。英文冒号后留一个空格，中文全角冒号后直接写摘要。共享区块不写一级标题。
 
-### 创建或替换 Draft
+| 英文 | 中文 |
+| --- | --- |
+| `# ✨ feat: add Antigravity CLI translation` | `# ✨ 新功能：新增 Antigravity CLI 翻译` |
+| `# 🐞 fix: <summary>` | `# 🐞 修复：<摘要>` |
+| `# 🔒 security: <summary>` | `# 🔒 安全：<摘要>` |
+| `# 🚀 perf: <summary>` | `# 🚀 性能：<摘要>` |
+| `# 🔧 chore: <summary>` | `# 🔧 维护：<摘要>` |
 
-```bash
-./scripts/release/release-easydict.sh draft <version> [--channel <channel>]
-```
+提交前在仓库根目录运行 `python3 .agents/skills/release-easydict/scripts/release_notes.py validate --file changelog/<version>.md --version <version> --require-bilingual`。预检校验格式，编写者核对选题和语义。
 
-只有用户明确要求废弃并重建当前最新 Draft 时，才使用：
+## 发布截图
 
-```bash
-./scripts/release/release-easydict.sh draft <version> \
-  --replace-draft [--channel <channel>]
-```
+- 根据标题和用户实际操作判断。主功能涉及界面、查询、翻译、OCR 或其他可见结果时，必须展示真实使用效果。新增翻译服务应同时看见服务名、原文和译文，不能只展示设置页。可见修复优先展示恢复后的结果。纯后台、性能、崩溃等没有可展示界面时说明原因即可。
+- 通常一张，确需对照时两张。先核对关联 PR 的实测图、最终界面和隐私信息，不适用时按[界面验证与截图](../../../../docs/agents/build-and-test.md#界面验证与截图)重新实测。应配图却缺图时，暂停发布并说明原因，只有用户明确同意才省略。
+- 仅在双语日志末尾的 shared 区写一次 HTML `<img>`，使用公开 HTTPS 地址、描述性 alt、适当宽度和 `max-width: 100%; height: auto;`，附双语图注，断图时正文仍能独立阅读。参照 [2.28.1](../../../../changelog/2.28.1.md)。不要使用 Markdown 图片语法。
+- 创建草稿、发布或同步前，匿名 GET 检查最终返回 200、图片类型及可解码内容。人工核对截图与标题对应，报告数量和来源或免图依据。预览并回读 GitHub 正文及 Sparkle 三种语言，每张图在正文和各语言各出现一次，窄窗口不溢出。
 
-`--replace-draft` 自动递增并冻结构建号，绝不与 `--build-number` 同时使用。失败后不要
-开始新的替换，应使用结果中的运行 ID：
+公开附件检查须区分 GitHub API 元数据和重定向后的 HTTP 响应。仅 SHA256SUMS.txt 下载允许纯文本或 application/octet-stream，仍核对 200、长度与本地产物逐字节一致。API 类型、安装包 Range 与 appcast 类型检查保持严格。
 
-```bash
-./scripts/release/release-easydict.sh resume <run-id>
-```
+## 生命周期命令
 
-旧内容和 Issue 文件只作为回滚数据。仓库工作流临时移走完整旧状态，选择
-`max(old Draft build, current project build, public appcast build) + 1`，再从已同步并提交的
-本地 `dev` 重建。新 Draft 从该提交中的 changelog 创建，不复制旧 Draft 正文或 Issue
-状态。
+- **本地预检与构件验证**：`release-easydict.sh prepare <version> [--channel beta|stable] [--build-number N] [--force-clean] [--dry-run]`
+  完成环境预检、worktree 准备、版本更新、Archive/Export、App 公证与装订、并发打包 Sparkle ZIP + DMG 制作/公证/装订、生成候选 `appcast.xml`，并对 `.app` / `.dmg` / `.zip` / `SHA256SUMS.txt` / `appcast.xml` 执行 5 路并发本地校验。
+- **创建或复用 Draft**：`release-easydict.sh draft <version> [--channel beta|stable] [--build-number N] [--replace-draft] [--force-clean] [--dry-run]`
+  在 `prepare` 基础上把候选 `appcast.xml` 安装进发布分支 `release/sync-<version>` 并创建/复用 GitHub Draft Release（`--verify-tag` 指向已冻结的 version commit/tag 引用）。
+- **正式发布与收尾**：`release-easydict.sh publish <version> [--channel beta|stable] [--dry-run]`
+  检查 `origin/dev`、`origin/main` 与 `origin/release/sync-<ver>` 基线未漂移、同步更新 `dev` 与 `main` 集成提交、公开 GitHub Release 并并发校验资产直链 `206`/完整性、推送引用与远端 `appcast.xml` 收敛（发布 `beta` 时若存在已公开的上一版 beta 则同步去掉其 prerelease 标记），随后自动执行 `issue-followup` 与隔离 worktree/分支清理。
+- **全流程发布**：`release-easydict.sh release <version> ...` 按 `draft` → `publish` → `issue-followup` → `cleanup` 顺序一次完成。
+- **断点恢复**：`release-easydict.sh resume <run-id> [--dry-run]` 依据 `.tmp/release/runs/<run-id>.json` 与 `.tmp/release/<version>/state.json` 核对运行 ID、仓库、分支和启动参数，只恢复同版本当前任务。旧记录缺少运行身份时保留现场，不能借用新任务的进度。
 
-### 更新 Draft 标题
+## 已发布日志的独立同步
 
-先预览：
+已发布版本只需修订 `changelog/<version>.md` 文案时：先保证工作树干净并推送相关改动到 `origin/dev` 与 `origin/main`（或通过 `--notes-file PATH` 指定文件），运行 `sync-notes <version>` 预览将变更的 GitHub Release 正文、远端 `appcast.xml` `<description>` 与本地分支提交，确认无误后运行 `sync-notes <version> --execute`。同步前后核对发布 ID、渠道、正文与两个分支，未完成的发布会阻止同步。中断后用相同输入重试。若检测到并发修改，先对照共享锁目录的 `sync-notes-<version>.json`、远端正文和分支，确认保留哪些编辑后再归档记录并重新预览。
 
-```bash
-python3 .agents/skills/release-easydict/scripts/release_content.py apply \
-  --repo tisfeng/Easydict \
-  --version <version> \
-  --notes changelog/<version>.md \
-  --title '<version> <emoji> <type>: <concise English summary>'
-```
+## Git 与状态边界
 
-检查 JSON 计划后，在相同命令末尾追加 `--execute`。只有目标 Release 仍为相同 Draft 且
-正文与 changelog 一致时才允许写入。
-
-### 发布 Draft
-
-```bash
-./scripts/release/release-easydict.sh publish <version> [--channel <channel>]
-```
-
-## 失败与恢复
-
-- changelog 缺失、未提交、哈希漂移、渲染器版本不匹配或远端正文不一致时停止；已经
-  创建的 GitHub Release 保持 Draft 状态。
-- `--replace-draft` 构建或公证失败时，不修改旧的远程 Draft 和 Tag。后续切换失败时保留
-  本地回滚数据；验证成功后删除该临时备份。未完成的替换只使用 asc run ID 恢复。
-- 发布失败时不执行 Issue 动作，并使用 asc run ID 恢复。
-- Draft 成功只表示临时发布分支、Tag 和 GitHub Draft 已就绪，不代表 `dev` 或 `main`
-  已更新。
-- Publish merge 冲突、本地 `dev` checkout 不干净或 lease 竞态失败时，保留集成 worktree
-  和 `state/publish-git.env`；解决根因后使用 asc run ID 恢复。
-- Issue 跟进失败时不回滚已经发布的 Release、评论或 Issue 关闭操作。报告“发布成功，
-  但 issue 后续处理未完成”，并使用：
-
-  ```text
-  $release-easydict issue-followup resume <version>
-  ```
-
-评论幂等性、只关闭当前开放 Issue、固定报告格式和 Issue 决策验证由 Issue 跟进 reference
-定义，并由 `.agents/skills/release-easydict/scripts/release_issues.py` 强制执行。
+- `state.json`、工作流运行记录 `.tmp/release/runs/<run-id>.json`、`completion/<run-id>.json`、隔离 worktree（`worktree`、`dev-sync`、`publish-integration`、`publish-main-integration`）以及共享增量构建缓存 `.tmp/release/cache` 均位于 `.gitignore` 忽略目录 `.tmp/release/` 下。
+- 对外发布阻塞失败一律 fail-closed（存在脏工作树、远端 ref 漂移、Draft 校验不一致、公证或直链校验失败时立即中止，保留状态供排障或 `resume`）。
+- 发布前、推送前和最终验证时核对草稿 Tag 对象与指向提交。发布时只推送主分支和开发分支，临时发布分支漂移时停止，禁止回退。
+- 仅当运行记录、版本状态与完成凭据匹配时才能清理指定版本：`release-easydict.sh cleanup <version> [--execute]`（有脏 worktree 或活动锁时拒绝清理；缓存 `.tmp/release/cache` 保留）。

@@ -1,6 +1,15 @@
-## 变更说明 / Summary
+> [!IMPORTANT]
+> 我们欢迎高质量的 PR。如果你还不熟悉项目或代码、缺少相关开发经验，或者还在摸索怎么用 AI Agent 辅助开发，提个详细的 Issue 就好。维护者会和自动化 Agent 一起跟进，修复已确认的问题，实现符合项目方向的需求。请先阅读[贡献指南](https://github.com/tisfeng/Easydict/blob/dev/CONTRIBUTING.md)，确保你理解并验证了所有改动。
+>
+> We welcome high-quality pull requests. If you’re new to the project or its codebase, have little experience with this kind of development, or are still learning to use AI coding agents, a detailed issue is enough. Maintainers will work with automated agents to fix confirmed bugs and implement requests that fit the project’s goals. Please review the contribution guide and test all changes.
 
-<!-- 请简要说明本次修改及原因。 / Briefly describe the change and its purpose. -->
+## 背景 / Context
+
+<!-- 请说明为什么需要本次修改及其目标。 / Explain why this change is needed and its goal. -->
+
+## 变更内容 / Changes
+
+<!-- 请概述实际改动及其影响。 / Summarize the actual changes and their impact. -->
 
 ## 关联 Issue / Linked Issues
 

@@ -1,126 +1,50 @@
-# PR 证据收集与刷新
+# PR 证据收集、问题核查与刷新
 
-执行 GitHub PR 审查时读取。该协议建立可复核的远程身份、需求、CI、线程和代码范围；
-不授权 Git 或 GitHub mutation。
+## PR 身份与初始快照
 
-## PR 身份与前置
-
-接受：
-
-- `https://github.com/<base-owner>/<base-repo>/pull/<number>`
-- `<base-owner>/<base-repo>#<number>`
-- 仅 PR 编号，但当前 checkout 必须属于目标仓库
-
-引用缺失或有歧义时，在改变 Git 状态前请用户明确。运行 helper 前确认 Git、
-已认证 `gh` 和兼容 Python 可用。
-
-## 初始快照
-
-优先运行：
+1. 接受 `https://github.com/<owner>/<repo>/pull/<number>`、`<owner>/<repo>#<number>` 或当前仓库 checkout 内的编号；缺参或歧义时先澄清，并确认 Git、已认证 `gh` 与兼容 Python 可用。
+2. 运行单次收集（推荐加 `--out <task-temp>/snapshot.json` 供 `prepare_pr.py --pr-json` 与 `refresh --snapshot` 复用）：
 
 ```bash
-python3 "<review-pr-skill-dir>/scripts/review_snapshot.py" collect \
-  --repo <base-owner>/<base-repo> --pr <number>
+python3 "<review-pr-skill-dir>/scripts/pr_review_api.py" collect \
+  --repo <base-owner>/<base-repo> --pr <number> \
+  --out <task-temp>/snapshot.json
 ```
 
-接受 `schema_version: 1`、`mode: collect` 且身份校验完整的成功回执。helper 并发收集 PR、
-直接问题正文、全部 threads/replies 和 checks，然后单独复验 PR 编号、URL、head、base
-名称与 SHA。缺字段、读取失败或漂移时，本轮混合证据无效。checks 必须绑定冻结 head；
-空 checks 集合不是绿色 CI 证据。
+3. 核对 `mode: collect` 与 PR 身份一致；checks 必须绑定冻结 `headRefOid`（空 checks 集合不视为绿色 CI）；检查 `summary.context.coverage` 与 `summary.truncated`（远程 `files`/`commits` 被截断时优先以本地 Git 为准，只读模式下明示未完整覆盖且禁止据此给出完整通过结论）。
+4. **手动回退**：仅在 `pr_review_api.py` 不可用时使用——`gh pr view` 冻结 `number`/`url`/`headRefOid`/`baseRefName`/`baseRefOid` → GraphQL 全分页读取 `reviewThreads` 及回复与 `gh pr checks --json bucket,link,name,state,workflow` → 结束时再次 `gh pr view` 核对上述 5 个身份字段未漂移。
 
-`context` 只保存需求来源，不表示已理解或已验证功能。按
-[问题背景与功能核对](problem-review.md) 提炼原问题、触发场景、期望结果、关键验收条件、
-承诺范围和未确定边界。`summary.context.coverage` 中的缺口必须保留；需要问题讨论或另一
-明确 issue 时，使用该 reference 定义的 `--issue` / `--issue-comments`。
+## 问题背景、主张核查与价值判断
 
-大 PR、工具输出会截断或需要复用完整快照时，按
-[快照传输协议](snapshot-protocol.md) 使用 `--snapshot-out` 和分页。
+- 阅读 PR 标题与完整描述，取得所有实际 closing issue 及用户指定问题的正文，提炼触发场景、期望结果、关键验收条件与非目标并附来源；部分修复按明确范围评价并检查是否过度关闭 issue；引用标签或作者自称不自动代表已完成，无 issue 时可基于 PR 描述与项目契约建立目标（不足标为推断，不反向从 diff 编造需求）。
+- `pr_review_api.py` 默认采集 closing issue 与标题/正文直接引用（`mentioned`，代码块内引用需人工补齐）。缺来源或讨论可能影响复现、范围或验收时，在 `collect` 追加可重复参数（短编号 `#N` 按 PR base 仓库解析）：
+  - `--issue OWNER/REPO#NUMBER`
+  - `--issue-comments OWNER/REPO#NUMBER`（未读取时保留 `not_requested`，不得声称已读讨论）
+- `bodies_collected` 仅代表文本已采集，保留 `partial`、`permission_denied`、`unavailable`、`not_issue` 等覆盖缺口。
+- 审查代码前核查 PR/Issue 关键主张（根因、触发条件、受影响路径、是否在冻结 `base` 已修；复杂 PR 可用短表，**主张核查不重复计入代码问题数**），并给出价值判断：**值得解决** / **仅部分值得解决**（说明应收敛范围）/ **不值得解决／建议关闭** / **待维护者决定**。即使价值偏低，明确请求的完整 PR 审查仍须按[完成与停止条件](../SKILL.md#完成与停止条件)走完全流程。
 
-## 手动快照回退
+## 代码范围、验证与 CI 归因
 
-仅当 snapshot helper 不可用时使用。helper 已检测到身份或 head/base 漂移时，不用手动路径
-绕过它；重新收集一次，再次漂移时报告快照限制。
-
-1. 将引用规范化为 `<number> --repo <base-owner>/<base-repo>`，读取完整元数据：
-
-   ```bash
-   gh pr view <number> --repo <base-owner>/<base-repo> \
-     --json number,title,url,body,baseRefName,baseRefOid,headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository,isDraft,state,mergeable,mergeStateStatus,updatedAt,files,commits,closingIssuesReferences,comments,reviews
-   ```
-
-   冻结 `number`、`url`、`headRefOid`、`baseRefName` 和 `baseRefOid`，验证编号与仓库身份。
-   按问题背景协议收集直接目标 issue 及已采用讨论的完整内容与身份。
-2. 收集完整分页 threads/replies 和 checks：
-
-   ```bash
-   python3 "<review-pr-skill-dir>/scripts/review_threads.py" collect \
-     --repo <base-owner>/<base-repo> --pr <number>
-   gh pr checks <number> --repo <base-owner>/<base-repo> \
-     --json bucket,link,name,state,workflow
-   ```
-
-   thread helper 不可用时使用 GraphQL `reviewThreads`，对 thread 和 comments 分别翻页到
-   `pageInfo.hasNextPage == false`。保留 thread id、`isResolved`、`isOutdated`、path、line，
-   以及所有回复的 id、URL、body、author、timestamp 和 commit OID。`gh pr checks` 的
-   失败/pending 状态码在它仍返回有效 checks JSON 时是审查事实，不是读取失败。
-3. 所有采集结束后再读取身份：
-
-   ```bash
-   gh pr view <number> --repo <base-owner>/<base-repo> \
-     --json number,url,headRefOid,baseRefName,baseRefOid
-   ```
-
-   五个字段必须与步骤 1 完全一致，threads 的编号、URL 和 head 也必须匹配。然后才将
-   checks 与该 head 绑定并接受本轮证据。
-
-手动回退得到的是多次 GitHub 读取的一致观测，不是原子快照。失败或缺字段时不复用当前
-checks，不伪造 helper fingerprint。
-
-## 代码范围与语义审查
-
-本地准备 helper 已冻结 base remote、base SHA、remote head 和 merge-base。使用配套 `review`：
-
-```bash
-python3 "<review-skill-dir>/scripts/collect_review_snapshot.py" \
-  --repo <prepared-checkout> --range '<frozen-base-sha>...<remote-head-sha>'
-```
-
-核对返回 merge-base 与准备回执一致，完整读取 raw patch。review helper 不可用时，用相同冻结端点的
-`git diff --name-status` 和完整 `git diff` 收集。不用本地 latest-base merge HEAD 替代 remote head；
-集成结果另行取证并标明归属。
-
-根据仓库规则、变更风险和用户授权执行针对性验证。准确同一 `headRefOid` 的已完成且
-全部通过 checks 可作为证据，不默认重跑同范围的本地全量 CI；真实 finding、用户要求、
-仓库强制检查或远程未覆盖的变更仍需验证。checks 失败或 pending 是审查状态；除非
-用户要求，不 `--watch`。空白错误使用
-`git diff --check <frozen-merge-base> <remote-head-sha>` 检查历史 patch。
-
-对每个开放 thread 结合当前 head、diff、调用链和周边代码，判断为成立、部分成立、不成立、
-已过时/不适用，或需要产品决策。成立和部分成立项给出风险、具体修复和验证；否定项给出取代
-该担忧的当前证据；产品决策项给出推荐与取舍。
+- 本地准备冻结 base/merge-base/remote head 后，在 `<prepared-checkout>` 内按配套 `review` 的[commit/range 协议](../../review/references/commit-range-snapshot.md)对 `<frozen-merge-base> <remote-head-sha>` 读取完整文件清单、raw diff 与空白检查（不用本地 latest-base merge HEAD 替代 remote head）。
+- **`git_objects` 模式**：本地分支领先远程 head 时，源码、测试与调用链须通过 `git show <review-head-sha>:<path>` 与 `git ls-tree -r --name-only <review-head-sha>` 读取，报告链接使用准确远程 SHA，不得把当前工作区状态或本地领先测试结论归属给远程 PR；收尾复验本地 `HEAD` 未漂移。
+- **验证与修前/修后对照**：绑定同一 `headRefOid` 且全通过的 checks 可作证据，仍须按仓库规则、高风险发现或未覆盖路径补充针对性验证（默认不 `--watch`）。PR 引入归因对比 `frozen-merge-base` 与远程 head；集成结果对比 `frozen-base` 与集成候选（叠加 follow-up 时分别记录原候选与最终候选 SHA 及结果）。运行时对照仅在干净隔离环境执行；受限于 `git_objects`/只读或环境无法复现时标为验证限制。
+- **红 CI 归因**（必须按证据四选一）：
+  - `已确认由 PR 引入`：同条件 `merge-base` 通过且证据指向 PR 改动（可附注 `base` 是否同挂）。
+  - `基线既有失败（非本 PR 引入）`：准确 `merge-base` 或无分叉 `base` 同根因失败。
+  - `目标 base 也存在同类失败（PR 是否引入未确认）`
+  - `归因未确认`
+- 开放线程按[线程检查、回复与关闭](thread-resolution.md)统一判定表评估。
 
 ## 最终刷新
 
-结论前立即运行：
+所有完整 PR 审查在输出最终结论前必须运行（存在本地准备、验证、冲突处理、本地提交或线程操作时，在这些操作完成后立即运行）：
 
 ```bash
-python3 "<review-pr-skill-dir>/scripts/review_snapshot.py" refresh \
-  --repo <base-owner>/<base-repo> --pr <number> \
-  --expected-head <head-sha> \
-  --expected-base-name <base-branch> --expected-base-sha <frozen-base-sha> \
-  --expected-pr-fingerprint <sha256> \
-  --expected-context-fingerprint <sha256> \
-  --expected-threads-fingerprint <sha256> \
-  --expected-checks-fingerprint <sha256>
+python3 "<review-pr-skill-dir>/scripts/pr_review_api.py" refresh \
+  --snapshot <task-temp>/snapshot.json
 ```
 
-`unchanged: true` 表示本轮重新查询后可复用冻结证据。大快照按传输协议使用 previous
-snapshot 和 delta；`context_delta` 或 `threads_delta` 中的变化来源需要重新读取和判断。
-
-- head 变化：更新准备 checkout，使用真实 base 重新审查 diff，复核旧 finding 与新变更。
-- base 名称或 SHA 变化：重新冻结 base 和 merge-base；范围变化时检查增量并复核结论。
-- 标题、描述、issue 关联或已采用讨论变化：重新核对受影响的目标和验收判断。
-- 新的 review、thread、reply、resolve/reopen/outdated 变化：阅读准确内容，更新对应评论条目。
-
-处理刷新中的新活动后再刷新一次。当最新取得的完整快照没有未检查项时交付，注明时间和 head。
-状态持续变化或读取失败时，报告已审查 SHA 和未覆盖活动，不声称已检查所有当前线程。
+- `--snapshot` 自动复用冻结的 repo/PR/head/base/四项指纹与本轮 `--issue`/`--issue-comments` 范围；手工传参时必须同时提供 `--expected-head`、`--expected-base-sha` 与全部四项 `--expected-*-fp`（漏传字段时 `full_check: false` 且不会返回 `unchanged: true`）。
+- `unchanged: true` 时可复用冻结证据。
+- 发现变化时按变更项局部更新：head 变化需重新准备并重审 diff/finding/对照；base 变化重冻范围并复核红 CI 归因；PR/context 变化重核目标、主张与方案；threads 变化更新评论条目；checks 变化更新 CI 状态。
+- 处理完新活动后须再刷新一次直至无未检查项（将本轮已处理的最新刷新结果存为新 `--out <task-temp>/refresh-next.json` 并推进 `--snapshot` 基线，同时保留初始快照作归因）；持续漂移或读取失败时停止并如实报告已审查 SHA 与未覆盖范围。

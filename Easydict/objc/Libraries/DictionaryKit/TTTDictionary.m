@@ -189,13 +189,13 @@ extern CFArrayRef DCSCopyRecordsForSearchString(DCSDictionaryRef, CFStringRef, u
 
 /// CFBundleIdentifier
 @property (readwrite, nonatomic, copy, nullable) NSString *identifier;
-@property (readwrite, nonatomic, strong) NSURL *dictionaryURL;
+@property (readwrite, nonatomic, strong, nullable) NSURL *dictionaryURL;
 
 @end
 
 @implementation TTTDictionary
 
-+ (instancetype)dictionaryNamed:(NSString *)name {
++ (nullable instancetype)dictionaryNamed:(NSString *)name {
     static NSDictionary *_availableDictionariesKeyedByName = nil;
     
     static dispatch_once_t onceToken;
@@ -218,7 +218,10 @@ extern CFArrayRef DCSCopyRecordsForSearchString(DCSDictionaryRef, CFStringRef, u
     dispatch_once(&onceToken, ^{
         NSMutableSet *mutableDictionaries = [NSMutableSet set];
         for (id dictionary in (__bridge_transfer NSArray *)DCSCopyAvailableDictionaries()) {
-            [mutableDictionaries addObject:[[TTTDictionary alloc] initWithDictionaryRef:(__bridge DCSDictionaryRef)dictionary]];
+            TTTDictionary *availableDictionary = [[TTTDictionary alloc] initWithDictionaryRef:(__bridge DCSDictionaryRef)dictionary];
+            if (availableDictionary) {
+                [mutableDictionaries addObject:availableDictionary];
+            }
         }
         _availableDictionaries = [NSSet setWithSet:mutableDictionaries];
     });
@@ -227,16 +230,39 @@ extern CFArrayRef DCSCopyRecordsForSearchString(DCSDictionaryRef, CFStringRef, u
 
 /// Active dictionaries are dictionaries that are currently enabled in Dictionary.app
 + (NSArray<TTTDictionary *> *)activeDictionaries {
-    // !!!: DCSGetActiveDictionaries() can only invoke once, otherwise it will crash. So we must use static variable to cache the result.
-    
     static NSArray *_activeDictionaries = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         NSMutableArray *mutableActiveDictionaries = [NSMutableArray array];
-        NSArray *activeDictionaries = (__bridge_transfer NSArray *)DCSGetActiveDictionaries();
+        // DCSGetActiveDictionaries follows the Core Foundation Get rule (DictionaryServices retains ownership),
+        // so bridge without taking ownership to avoid over-releasing the array.
+        NSArray *activeDictionaries = (__bridge NSArray *)DCSGetActiveDictionaries();
         for (id dictionary in activeDictionaries) {
-            [mutableActiveDictionaries addObject:[[TTTDictionary alloc] initWithDictionaryRef:(__bridge DCSDictionaryRef)dictionary]];
+            TTTDictionary *activeDictionary = [[TTTDictionary alloc] initWithDictionaryRef:(__bridge DCSDictionaryRef)dictionary];
+            if (activeDictionary) {
+                [mutableActiveDictionaries addObject:activeDictionary];
+            }
         }
+
+        MMLogInfo(@"Active Apple dictionaries count: %lu", (unsigned long)mutableActiveDictionaries.count);
+        [mutableActiveDictionaries enumerateObjectsUsingBlock:^(TTTDictionary *dictionary, NSUInteger index, BOOL *stop) {
+            NSString *dictionaryFile = dictionary.dictionaryURL.lastPathComponent ?: @"<missing>";
+            MMLogInfo(
+                @"Active Apple dictionary [%lu]: name=%@, shortName=%@, identifier=%@, file=%@",
+                (unsigned long)index,
+                dictionary.name ?: @"<missing>",
+                dictionary.shortName ?: @"<missing>",
+                dictionary.identifier ?: @"<missing>",
+                dictionaryFile
+            );
+            if (!dictionary.dictionaryURL) {
+                MMLogWarn(
+                    @"Active Apple dictionary has no URL: name=%@, identifier=%@",
+                    dictionary.name ?: @"<missing>",
+                    dictionary.identifier ?: @"<missing>"
+                );
+            }
+        }];
         _activeDictionaries = [NSArray arrayWithArray:mutableActiveDictionaries];
     });
     
@@ -320,11 +346,12 @@ extern CFArrayRef DCSCopyRecordsForSearchString(DCSDictionaryRef, CFStringRef, u
     }
     
     self.dictionary = dictionary;
-    self.name = (__bridge_transfer NSString *)DCSDictionaryGetName(self.dictionary);
-    self.shortName = (__bridge_transfer NSString *)DCSDictionaryGetShortName(self.dictionary);
-    
-    self.identifier = (__bridge_transfer NSString *)(DCSDictionaryGetIdentifier(dictionary));
-    self.dictionaryURL = (__bridge_transfer NSURL *)DCSDictionaryGetURL(dictionary);
+    // The Get functions return values the dictionary owns; the properties copy or retain them.
+    self.name = (__bridge NSString *)DCSDictionaryGetName(self.dictionary);
+    self.shortName = (__bridge NSString *)DCSDictionaryGetShortName(self.dictionary);
+
+    self.identifier = (__bridge NSString *)(DCSDictionaryGetIdentifier(dictionary));
+    self.dictionaryURL = (__bridge NSURL *)DCSDictionaryGetURL(dictionary);
     
     return self;
 }

@@ -11,7 +11,6 @@ import SettingsAccess
 import SFSafeSymbols
 import Sparkle
 import SwiftUI
-import ZipArchive
 
 // MARK: - MenuItemView
 
@@ -28,15 +27,16 @@ struct MenuItemView: View {
             Divider()
 
             inputItem.keyboardShortcut(.inputTranslate)
-            screenshotItem.keyboardShortcut(.snipTranslate)
             selectWordItem.keyboardShortcut(.selectTranslate)
             pasteboardTranslateItem.keyboardShortcut(.pasteboardTranslate)
-            polishAndReplaceItem.keyboardShortcut(.polishAndReplace)
-            translateAndReplaceItem.keyboardShortcut(.translateAndReplace)
-            miniWindowItem.keyboardShortcut(.showMiniWindow)
+
+            if mouseSelectTranslateWindowType != shortcutSelectTranslateWindowType {
+                miniWindowItem.keyboardShortcut(.showMiniWindow)
+            }
 
             Divider()
 
+            screenshotItem.keyboardShortcut(.snipTranslate)
             silentScreenshotOCRItem.keyboardShortcut(.silentScreenshotOCR)
 
             if showOCRMenuItems {
@@ -44,6 +44,11 @@ struct MenuItemView: View {
                 pasteboardOCRItem
                 showOCRWindowItem
             }
+
+            Divider()
+
+            translateAndReplaceItem.keyboardShortcut(.translateAndReplace)
+            polishAndReplaceItem.keyboardShortcut(.polishAndReplace)
 
             Divider()
 
@@ -55,8 +60,8 @@ struct MenuItemView: View {
 
             quitItem.keyboardShortcut(.init("q"))
         }
-        .task {
-            latestVersion = await fetchRepoLatestVersion(EZGithubRepoEasydict)
+        .task(id: includeBetaUpdates) {
+            latestVersion = await GitHubReleaseFetcher.latestVersion(includePrerelease: includeBetaUpdates)
         }
     }
 
@@ -78,11 +83,13 @@ struct MenuItemView: View {
     @Environment(\.openURL) private var openURL
 
     @Default(.showOCRMenuItems) private var showOCRMenuItems
+    @Default(.mouseSelectTranslateWindowType) private var mouseSelectTranslateWindowType
+    @Default(.shortcutSelectTranslateWindowType) private var shortcutSelectTranslateWindowType
+    @Default(.includeBetaUpdates) private var includeBetaUpdates
 
     private var versionString: String {
         let defaultLabel = "Easydict  \(currentVersion)"
-        if let latestVersion,
-           currentVersion.compare(latestVersion, options: .numeric) == .orderedAscending {
+        if let latestVersion, GitHubReleaseFetcher.isNewer(latestVersion, than: currentVersion) {
             return defaultLabel + "  (✨\(latestVersion) )"
         } else {
             return defaultLabel
@@ -134,10 +141,7 @@ struct MenuItemView: View {
     /// Version item
     @ViewBuilder private var versionItem: some View {
         Button(versionString) {
-            guard let versionURL = URL(string: "\(EZGithubRepoEasydictURL)/releases") else {
-                return
-            }
-            openURL(versionURL)
+            openURL(AppConstants.releasesURL)
         }
     }
 
@@ -189,43 +193,54 @@ struct MenuItemView: View {
         Menu("Help") {
             Button("Feedback") {
                 logInfo("Open Feedback")
-                guard let versionURL = URL(string: "\(EZGithubRepoEasydictURL)/issues") else {
-                    return
-                }
-                openURL(versionURL)
+                openURL(AppConstants.issuesURL)
             }
             Button("Export Log") {
                 exportLogAction()
             }
             Button("Log Directory") {
                 logInfo("Open Log Directory")
-                let logPath = MMManagerForLog.rootLogDirectory() ?? ""
-                let directoryURL = URL(fileURLWithPath: logPath)
-                NSWorkspace.shared.open(directoryURL)
+                openLogDirectoryAction()
+            }
+        }
+    }
+
+    private func openLogDirectoryAction() {
+        let directoryURL = AppPathManager.current.appLogDirectory
+        Task.detached(priority: .userInitiated) {
+            CrashReportArchiver.shared.archiveSystemCrashReports()
+            try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+            await MainActor.run {
+                _ = NSWorkspace.shared.open(directoryURL)
             }
         }
     }
 
     private func exportLogAction() {
         logInfo("Export Log")
-        let logPath = MMManagerForLog.rootLogDirectory() ?? ""
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd HH-mm-ss-SSS"
-        let dataString = dateFormatter.string(from: Date())
-        let downloadDirectory = FileManager.default.urls(
-            for: .downloadsDirectory, in: .userDomainMask
-        )[0]
-        let zipPath = downloadDirectory.appendingPathComponent("Easydict log \(dataString).zip")
-            .path(percentEncoded: false)
-        let success = SSZipArchive.createZipFile(
-            atPath: zipPath,
-            withContentsOfDirectory: logPath,
-            keepParentDirectory: false
-        )
-        if success {
-            NSWorkspace.shared.selectFile(zipPath, inFileViewerRootedAtPath: "")
-        } else {
-            logError("Export log failed")
+        let directoryURL = AppPathManager.current.logsDirectory
+        Task.detached(priority: .userInitiated) {
+            CrashReportArchiver.shared.archiveSystemCrashReports()
+            try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+            let downloadDirectory = FileManager.default.urls(
+                for: .downloadsDirectory, in: .userDomainMask
+            )[0]
+            let exporter = LogArchiveExporter()
+            let exportedURL = exporter.exportDirectory(
+                directoryURL,
+                to: downloadDirectory,
+                appName: "Easydict"
+            )
+            await MainActor.run {
+                if let exportedURL {
+                    NSWorkspace.shared.selectFile(
+                        exportedURL.path(percentEncoded: false),
+                        inFileViewerRootedAtPath: ""
+                    )
+                } else {
+                    logError("Export log failed")
+                }
+            }
         }
     }
 }

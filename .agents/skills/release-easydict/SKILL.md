@@ -1,64 +1,33 @@
 ---
 name: release-easydict
-description: 编排 Easydict macOS 的 draft、publish、release 和 resume，整理英文 GitHub Release 内容，并处理发布后的 Issue 跟进。不用于一般的发布流程设计讨论。
+description: "编排 Easydict macOS 的 draft、publish、release 和 resume，整理中英文双语 GitHub Release 与 Sparkle 更新日志，并处理发布后的 Issue 跟进及本地清理。不用于一般的发布流程设计讨论。"
 ---
 
-# 发布 Easydict
+# Release Easydict
 
-使用仓库脚本发布 Easydict，并整理英文 GitHub Release 内容、跟进关联 Issue。
+使用仓库脚本执行 Easydict macOS 发布；不直接手改版本号、Tag、`appcast.xml` 或 GitHub Release。
 
-## 动作路由
+```text
+.agents/skills/release-easydict/scripts/release-easydict.sh <command>
+```
 
-Release 生命周期：
+## 何时使用与参考路由
 
-- `draft <version>`：创建或恢复经过验证的 Draft，整理英文正文和重点标题，然后停止。
-- `draft <version> --replace-draft`：从已同步并提交的本地 `dev` 安全重建最新且匹配的
-  未发布 Draft。
-- `publish <version>`：整理已有且经过验证的 Draft，发布并验证，然后运行内部 Issue
-  跟进的 `apply` 行为。
-- `release <version>`：依次执行本 skill 的 `draft` 和 `publish` 行为。
-- `resume <version-or-run-id>`：使用现有 skill 和 asc 状态，只继续未完成的 Release
-  生命周期阶段。
-
-执行这些动作时读取 `scripts/release/README.md` 和
-[Release 生命周期](references/release-workflow.md)。`release` 始终表示由本 Skill 编排
-`draft` 和 `publish`，不直接调用仓库脚本的一次性 `release` 动作。
-
-发布后的 Issue 跟进：
-
-- `issue-followup plan <version>`
-- `issue-followup apply <version>`
-- `issue-followup resume <version>`
-
-执行这些动作时阅读 [references/issue-followup.md](references/issue-followup.md)
-和 [references/issue-followup-policy.md](references/issue-followup-policy.md)。
-`issue-followup resume` 恢复 Issue 跟进；`resume` 恢复 Release 生命周期。
+- 编写或审阅 `changelog/<version>.md` 之前，按[内容决策](references/release-workflow.md#内容决策)筛选 PR 和提交，并按[标题格式](references/release-workflow.md#标题格式)核对双语首标题。按[发布截图](references/release-workflow.md#发布截图)检查主功能实测图，草稿、发布与同步时均报告截图来源或豁免原因。
+- 执行 `prepare`、`draft`、`publish`、`release`、`resume`、`sync-notes` 或 `cleanup` 时，阅读 [Release 生命周期](references/release-workflow.md)。
+- 执行 `issue-followup plan|apply|resume <version>` 或处理发布的收尾阶段时，阅读 [references/issue-followup.md](references/issue-followup.md) 与 [references/issue-followup-policy.md](references/issue-followup-policy.md)。
+- 已发布版本仅修订展示文案时，按[已发布日志的独立同步](references/release-workflow.md#已发布日志的独立同步)走 `sync-notes`，不重跑构建或归档。
+- 运维排障、凭证初始化与本地状态目录详情见[发布架构与维护指南](../../../docs/releases/easydict.md)。
 
 ## 授权边界
 
-- 普通规划、解释、检查或“先给方案”请求保持只读，不因文中提到命令就运行它。
-- 用户明确要求运行具体版本的 `issue-followup plan` 时，该命令会查询 GitHub 并写入
-  `.tmp/release/<version>/state/issue-followup/` 下被忽略的本地状态，不评论或关闭 Issue。
-  这属于获准的本地准备动作，不等于无副作用的 planning。用户禁止写文件时仅查询和
-  分析，不运行该命令；必要时说明缺少可持久化的计划状态。
-- 只有当用户针对具体版本或运行明确请求 `draft`、`publish`、`release`、Release
-  `resume`、`issue-followup apply` 或 `issue-followup resume` 时，才执行远程修改。
-- 用户明确请求 `publish` 或 `release` 后，同一版本通过远程发布验证时，也同时授权其
-  内部 `issue-followup apply` 阶段。翻译、重点内容、评论或关闭已解决 Issue 不再另行
-  请求确认。
-- Draft 通过隔离 worktree 发布已提交的本地 `dev`，只推送临时
-  `release/sync-<version>` 和版本 Tag，不修改本地或远程 `dev`、`main`。
-- Publish 使用隔离 worktree 先完成 merge 预检。当前 checkout 位于其他分支时保持
-  不变；当前 checkout 就是干净的 `dev` 时，发布提交验证后允许 fast-forward 更新。
-  不覆盖未提交修改，也不 rebase 已发布提交。
+- **本地预检与只读规划**：`prepare`、`--dry-run` 预览以及显式请求的 `issue-followup plan <version>` 只在本地 `.tmp/release/` 写入或查询只读远端信息，不修改远端或发布分支。
+- **需要明确发布授权**：`draft`、`publish`、`release`、`resume`、`sync-notes <version> --execute`、`issue-followup apply|resume` 会推送 Git 引用或修改 GitHub Release / Issue / PR；一旦用户明确授权发布，后续 `issue-followup apply`（含重点内容整理、通知与关闭已解决 Issue）一并执行，不二次停下确认。
+- **显式清理授权**：`cleanup <version> --execute` 仅在用户明确要求清理或作为 `publish` / `release` 成功收尾的一部分执行。
 
-## 默认值与完成条件
+## 核心不变量
 
-- 除非用户明确要求 `stable`，默认使用 `beta` channel，所有底层命令沿用同一 channel。
-- `draft` 只有在 Draft、Tag、临时发布分支、changelog 和正文哈希全部验证后才完成；随后
-  停止，不发布也不处理 Issue。
-- `publish` 和 `release` 只有在 Release、appcast、Git 引用和 Issue 跟进都得到最终核验后
-  才完成；Issue 阶段失败时不回滚已经发布的 Release 或已完成动作，而是报告可恢复状态。
-- `resume` 只恢复现有运行的未完成阶段，不启动新的替换或发布。
-- 最终报告 Release URL、标题、channel、notes 路径、Issue 摘要、底层 run ID 和可恢复
-  状态路径；失败时说明准确阶段和已经发生的外部变更。
+- `release` 等价于先执行 `draft` 检查/创建后继续 `publish` 并自动完成 `issue-followup` 与清理。
+- 严格遵守 [Git 与状态边界](references/release-workflow.md#git-与状态边界)与[发布架构与 Git 模型](../../../docs/releases/easydict.md#发布架构与-git-模型)：所有构建、公证、Appcast 与发布集成提交均在 `.tmp/release/<version>/` 隔离 worktree 完成，绝不直接重写用户工作树 `dev` 或 `main`。
+- 禁止用 `--admin`、force-push 或手动 `gh release edit` 绕过保护规则或覆盖规范日志。
+- `publish` 与 `release` 只有在完成[发布收尾](references/issue-followup.md#发布收尾)并输出四节中文汇总后才算完成。

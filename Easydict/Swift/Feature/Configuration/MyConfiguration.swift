@@ -38,6 +38,7 @@ class MyConfiguration: NSObject {
 
     override private init() {
         super.init()
+        migrateAutoShowQueryIconExcludedLanguage()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             observeKeys()
@@ -55,7 +56,7 @@ class MyConfiguration: NSObject {
     @DefaultsWrapper(.languageDetectOptimize) var languageDetectOptimize: LanguageDetectOptimize
 
     @DefaultsWrapper(.autoShowQueryIcon) var autoSelectText: Bool
-    @DefaultsWrapper(.autoShowQueryIconExcludedLanguage) var autoShowQueryIconExcludedLanguage: Language
+    @DefaultsWrapper(.autoShowQueryIconExcludedLanguages) var autoShowQueryIconExcludedLanguages: Set<Language>
     @DefaultsWrapper(.autoShowQueryIconMinTextLength) var autoShowQueryIconMinTextLength: Int
     @DefaultsWrapper(.enableForceGetSelectedText) var enableForceGetSelectedText: Bool
     @DefaultsWrapper(.clickQuery) var clickQuery: Bool
@@ -78,6 +79,7 @@ class MyConfiguration: NSObject {
     @DefaultsWrapper(.replaceNewlineWithSpace) var replaceNewlineWithSpace: Bool
     @DefaultsWrapper(.enableRemoveBooksExcerptInfo) var enableRemoveBooksExcerptInfo: Bool
 
+    @DefaultsWrapper(.localAutoSave) var localAutoSave: Bool
     @DefaultsWrapper(.autoQueryOCRText) var autoQueryOCRText: Bool
     @DefaultsWrapper(.autoQuerySelectedText) var autoQuerySelectedText: Bool
     @DefaultsWrapper(.autoQueryPastedText) var autoQueryPastedText: Bool
@@ -101,7 +103,6 @@ class MyConfiguration: NSObject {
     @DefaultsWrapper(.enableMarkdownRendering) var enableMarkdownRendering: Bool
 
     // Advanced Tab
-    @DefaultsWrapper(.disableTipsView) var disableTipsView: Bool
     @DefaultsWrapper(.enableBetaFeature) private(set) var beta: Bool
     @DefaultsWrapper(.enableYoudaoOCR) var enableYoudaoOCR: Bool
     @DefaultsWrapper(.enableCompatibilityReplace) var enableCompatibilityReplace: Bool
@@ -113,6 +114,7 @@ class MyConfiguration: NSObject {
     @DefaultsWrapper(.isScreenshotTipLayerHidden) var isScreenshotTipLayerHidden: Bool
     @DefaultsWrapper(.formerFixedScreenVisibleFrame) var formerFixedScreenVisibleFrame: CGRect
     @DefaultsWrapper(.formerMiniScreenVisibleFrame) var formerMiniScreenVisibleFrame: CGRect
+    @DefaultsWrapper(.enableAnkiConnect) var enableAnkiConnect: Bool
 
     @DefaultsWrapper(.preferAppleScriptAPI) var preferAppleScriptAPI: Bool
 
@@ -172,6 +174,7 @@ class MyConfiguration: NSObject {
     private func observeKeys() {
         Defaults.publisher(.firstLanguage, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetFirstLanguage()
             }
@@ -179,6 +182,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.secondLanguage, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetSecondLanguage()
             }
@@ -186,20 +190,23 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.autoShowQueryIcon, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAutoSelectText()
             }
             .store(in: &cancellables)
 
-        Defaults.publisher(.autoShowQueryIconExcludedLanguage, options: [])
+        Defaults.publisher(.autoShowQueryIconExcludedLanguages, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.didSetAutoShowQueryIconExcludedLanguage()
+                self?.didSetAutoShowQueryIconExcludedLanguages()
             }
             .store(in: &cancellables)
 
         Defaults.publisher(.autoShowQueryIconMinTextLength, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAutoShowQueryIconMinTextLength()
             }
@@ -207,6 +214,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.enableForceGetSelectedText, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetForceAutoGetSelectedText()
             }
@@ -214,6 +222,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.clickQuery, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetClickQuery()
             }
@@ -221,6 +230,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.hideMainWindow, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetHideMainWindow()
             }
@@ -228,6 +238,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.autoQueryOCRText, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAutoQueryOCRText()
             }
@@ -235,6 +246,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.autoQuerySelectedText, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAutoQuerySelectedText()
             }
@@ -242,6 +254,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.autoQueryPastedText, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAutoQueryPastedText()
             }
@@ -249,6 +262,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.autoPlayAudio, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAutoPlayAudio()
             }
@@ -256,6 +270,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.pronunciation, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetPronunciation()
             }
@@ -263,6 +278,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.autoCopySelectedText, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAutoCopySelectedText()
             }
@@ -270,6 +286,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.autoCopyOCRText, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAutoCopyOCRText()
             }
@@ -277,6 +294,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.autoCopyFirstTranslatedText, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAutoCopyFirstTranslatedText()
             }
@@ -284,6 +302,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.languageDetectOptimize, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetLanguageDetectOptimize()
             }
@@ -291,6 +310,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.defaultTTSServiceType, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetDefaultTTSServiceType()
             }
@@ -298,6 +318,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.showGoogleQuickLink, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetShowGoogleQuickLink()
             }
@@ -305,6 +326,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.showEudicQuickLink, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetShowEudicQuickLink()
             }
@@ -312,6 +334,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.showAppleDictionaryQuickLink, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetShowAppleDictionaryQuickLink()
             }
@@ -319,6 +342,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.showQuickActionButton, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetShowSettingQuickLink()
             }
@@ -326,6 +350,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.hideMenuBarIcon, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetHideMenuBarIcon()
             }
@@ -333,6 +358,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.fixedWindowPosition, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetFixedWindowPosition()
             }
@@ -340,6 +366,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.mouseSelectTranslateWindowType, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetMouseSelectTranslateWindowType()
             }
@@ -347,6 +374,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.shortcutSelectTranslateWindowType, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetShortcutSelectTranslateWindowType()
             }
@@ -354,6 +382,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.allowCrashLog, options: [.initial])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAllowCrashLog()
             }
@@ -361,6 +390,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.allowAnalytics, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetAllowAnalytics()
             }
@@ -368,6 +398,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.clearQueryWhenInputTranslate, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetClearInput()
             }
@@ -375,6 +406,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.fontSizeOptionIndex, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetFontSizeIndex()
             }
@@ -382,6 +414,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.appearanceType, options: [])
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] change in
                 let newValue = change.newValue
                 self?.didSetAppearance(newValue)
@@ -398,6 +431,7 @@ class MyConfiguration: NSObject {
             options: []
         )
         .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
+        .receive(on: DispatchQueue.main)
         .sink { _ in
             EZWindowManager.shared().updateWindowsTitlebarButtonsToolTip()
         }
@@ -405,6 +439,7 @@ class MyConfiguration: NSObject {
 
         Defaults.publisher(.enableHTTPServer)
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { change in
                 let isOn = change.newValue
                 Task {
@@ -431,8 +466,21 @@ extension MyConfiguration {
         logSettings(["auto_select_sext": autoSelectText])
     }
 
-    fileprivate func didSetAutoShowQueryIconExcludedLanguage() {
-        logSettings(["auto_show_query_icon_excluded_language": autoShowQueryIconExcludedLanguage])
+    fileprivate func didSetAutoShowQueryIconExcludedLanguages() {
+        let languages = autoShowQueryIconExcludedLanguages.sorted { $0.rawValue < $1.rawValue }
+        logSettings(["auto_show_query_icon_excluded_languages": languages.formattedDescription])
+    }
+
+    /// Only migrate an explicit selection. The old registered default was the first language.
+    private func migrateAutoShowQueryIconExcludedLanguage() {
+        let legacyKey = Defaults.Key<Language?>("EZConfiguration_kAutoShowQueryIconExcludedLanguageKey")
+        guard let language = Defaults[legacyKey],
+              let bundleID = Bundle.main.bundleIdentifier,
+              let saved = UserDefaults.standard.persistentDomain(forName: bundleID),
+              saved[Defaults.Keys.autoShowQueryIconExcludedLanguages.name] == nil,
+              Language.allAvailableOptions.contains(language) else { return }
+
+        autoShowQueryIconExcludedLanguages = [language]
     }
 
     fileprivate func didSetAutoShowQueryIconMinTextLength() {

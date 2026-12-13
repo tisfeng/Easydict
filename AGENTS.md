@@ -1,28 +1,41 @@
 # AGENTS.md
 
-Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、划词翻译和 OCR 截图翻译。
+Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、划词翻译和 OCR 截图翻译。`AGENTS.md` 是 Agent 的唯一任务入口；专题规则只在对应文档维护。
 
-`AGENTS.md` 是 Agent 的唯一任务入口；详细规则只在对应专题文档维护。
+## 外部贡献
+
+协助外部贡献者前先阅读[贡献指南](CONTRIBUTING.md)。如果你不熟悉项目代码、缺少相关开发经验，或使用 AI Agent 时还不能独立审查和验证其改动，建议只提交详细的 Issue。只有理解并验证全部改动后才考虑提交 PR。
 
 ## 任务模式
 
-- 用户要求方案、分析、解释或评估时，只读取和检查现状，不修改文件、Git 或外部服务。
-- 用户要求修改、修复、更新、实现或执行时，完成范围内的修改和必要验证；验证通过后自动创建
-  本地提交，用户明确要求不提交或没有差异时除外。
-- 用户的禁止、范围和顺序要求优先；无法确定是否允许修改时保持只读。push、创建 Pull Request、
-  发布及其他外部写入仅在用户明确要求时执行。
-- 回复使用用户当前请求的语言；已有文档保持原语言，公共文档遵循 `en/zh` 目录。代码标识、
-  API 名称、命令、路径、品牌名称和固定输出契约保留原文。
+### 计划模式
+
+- 用户要求方案、分析、解释或评估时，只读取和检查现状并给出答复，不修改文件、Git 或外部服务。
+
+### 执行模式
+
+用户要求修改、修复、更新、实现或执行时，按以下顺序完成任务：
+
+1. **执行前**：读取任务路由要求的专题规则；涉及重大架构/工程决策、复杂排障根因、跨模块大改动，或用户明确要求记录 history 时，读取 [`docs/histories/README.md`](docs/histories/README.md) 并按其规则执行。
+2. **实现与验证**：完成范围内修改并按[构建与测试](docs/agents/build-and-test.md#测试与验证原则)验证；涉及用户可见界面或交互时，按[界面验证与截图](docs/agents/build-and-test.md#界面验证与截图)实测并截图。
+3. **Review**：生产代码、复杂逻辑、跨模块或高风险变更验证通过后使用 [`review`](.agents/skills/review/SKILL.md) 审查（纯文档及简单低风险变更除外）；修复有效 finding 后重新验证和审查。
+4. **交付**：满足记录条件时更新 history；必要验证和 Review 通过后创建本地提交（用户明确要求不提交或无差异时除外）。
+
+### 通用规则
+
+- 发现用户指令有明显错误或决策冲突时明确指出原因；无法确认修改授权时保持只读。
+- 用户的禁止、范围和顺序要求优先；`push`、创建 Pull Request、发布及其他外部写入仅在用户明确要求时执行。
+- 回复使用用户当前请求的语言；已有文档保持原语言；代码标识、API 名称、命令、路径、品牌名称和固定输出契约保留原文。
+- 文档使用相对仓库路径，不提交机器本地绝对路径。
+- 历史记录与设计文档仅在被当前任务明确采用时构成约束。
 
 ## 任务路由
 
-- 只读取当前任务需要的专题规则。
-- 构建、测试、工程文件与资源、Xcode 验证：`docs/agents/build-and-test.md`。
-- 跨语言代码质量、Swift、Objective-C、SwiftUI、API 和本地化：`docs/agents/coding-guidelines.md`。
-- 文档分层、计划、history、参考资料、外部 Skills 和同步边界：`docs/agents/README.md`。
-- 产品代码、跨功能行为或模块边界：`docs/design-docs/application-architecture.md`。
-- 公共使用或贡献者文档：`docs/user-docs/en/` 或 `docs/user-docs/zh/`。
-
-## 项目默认值
-
-- GitHub Pull Request 默认合入 `dev`。
+- 构建、测试、工程文件与界面验证：[`build-and-test.md`](docs/agents/build-and-test.md)
+- 代码质量、Swift/Objective-C、API 与本地化：[`coding-guidelines.md`](docs/agents/coding-guidelines.md)
+- 重要任务 history 记录：[`histories/README.md`](docs/histories/README.md)
+- 外部 Skills 与同步边界：[`skills.md`](docs/agents/skills.md)
+- 产品与技术设计：[`design-docs/README.md`](docs/design-docs/README.md)
+- 批量维护 GitHub Issue/PR：[`maintainer-inbox`](.agents/skills/maintainer-inbox/SKILL.md)
+- 提交 GitHub Issue：[`submit-issue`](.agents/skills/submit-issue/SKILL.md)
+- Git 分支命名：[`branch-naming.md`](.agents/skills/git-commit/references/branch-naming.md)

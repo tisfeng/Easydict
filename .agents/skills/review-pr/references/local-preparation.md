@@ -1,101 +1,35 @@
 # PR 本地准备与 latest-base
 
-仅在用户允许 Git 准备的 PR 审查中读取。用户要求只读、不改变 Git 状态或不切分支时，
-不使用本协议绕过限制。
+允许 Git 准备时读取。
 
-## 分支与 remote 安全
+## 分支与 remote 安全规则
 
-- contributor remote 名称必须与 PR head repository owner login 完全一致。
-  同名 remote 已指向其他位置时停止并请用户决定。
-- 默认本地模式优先使用 PR head 分支名。只有该名称不可安全使用时，创建
-  `review/pr-<number>-<head-short-sha>`；不改变冲突分支。
-- 同名分支只能 fast-forward 到准确 `headRefOid`，不得包含额外本地提交或与远程分叉。
-  领先、分叉、upstream 不匹配或被其他 worktree 占用时，可回退到上述 review 分支。
-- 既有 review 分支只在它干净、位于准确 head 且 tracking `<owner>/<head-branch>` 时复用；
-  否则停止。不 detached checkout remote-tracking ref 或直接审查 fetch ref。
-- 除非用户明确要求隔离 worktree 或 latest-base，不创建其他命名的分支。
+- **contributor remote**：remote 名须与 PR head repository owner login 一致（同名 remote 指向他处时停止）。
+- **默认本地模式（优先复用同名分支）**：
+  - 按 actual upstream 仓库 URL 与分支核对关联（不凭分支名、PR 作者或 remote 别名替代）。
+  - upstream 一致且分支干净：一致直接使用；落后远程仅 fast-forward；领先远程时保留本地提交，改以 `git_objects` 模式审查冻结远程 SHA。
+  - 已关联同名分支分叉时停止；PR 源分支与 base 同名或为受保护分支名时，不复用同名分支，自动回退到隔离的 `review/pr-...` 审查分支。
+  - 若该同名分支已在其他干净 worktree 打开，直接复用其 `checkout.path` 作后续 cwd；目标 worktree 脏或不可用时停止。
+- **未关联同名分支**：
+  - 本人 PR 且无 upstream 时可补设准确 upstream；upstream 不匹配时停止。
+  - 其他作者 PR 或冲突被占时，按[统一分支命名](../../git-commit/references/branch-naming.md)生成审查分支（既有 review 分支仅在干净、位于准确 head 且 tracking 匹配时复用）。
+- **多阶段与 worktree**：
+  - 默认本地模式后续运行须传首次回执 `checkout.branch` 给 `--reuse-branch`，并在回执 `checkout.path` 继续（`--merge-latest` 下仍要求原分支准确位于远程 head，领先即停止）。
+  - 显式 `--worktree` 路径位于 `../.review-pr-worktrees/<repo>/pr-<number>[-merge]-<head-short-sha>`；多阶段复用直接传相同 `--worktree`（及按需 `--merge-latest`）参数即可，不可与 `--reuse-branch` 同用；审查后保留分支和 worktree 供调试。
 
-显式 worktree 模式使用：
-
-- 普通审查分支：`review/pr-<number>-<head-short-sha>`。
-- latest-base 分支：`review/pr-<number>-merge-<head-short-sha>`。
-- 路径：`../.review-pr-worktrees/<repo>/pr-<number>[-merge]-<head-short-sha>`。
-
-审查后保留分支或 worktree 供调试，不自动删除。
-
-## 准备 helper
-
-使用初始证据快照的 `headRefOid` 作为 `--expected-head`。普通本地审查：
+## 准备脚本
 
 ```bash
-bash "<review-pr-skill-dir>/scripts/prepare-pr-branch.sh" \
-  --expected-head <head-sha> --json <pr-ref>
+python3 "<review-pr-skill-dir>/scripts/prepare_pr.py" --expected-head <head-sha> --expected-base-sha <frozen-base-sha> --json <pr-ref>
+python3 "<review-pr-skill-dir>/scripts/prepare_pr.py" --worktree --expected-head <head-sha> --expected-base-sha <frozen-base-sha> --json <pr-ref>
 ```
 
-显式隔离 worktree：
+- 仅在明确授权更新最新 base、解冲突或审查集成时追加 `--merge-latest`；已有 `collect --out` JSON 时可传 `--pr-json <file>` 省去重复 `gh pr view`。
+- 核对回执 `status: prepared`，确认 repo/number/head/base/merge-base/checkout/upstream 与快照一致；区分远程 `review.head_sha` 与 `checkout.head_sha`（`review.mode` 为 `checkout`、`git_objects` 或 `integration`）。`failed` 回执保留现场，不自动清理。
 
-```bash
-bash "<review-pr-skill-dir>/scripts/prepare-pr-branch.sh" \
-  --worktree --expected-head <head-sha> --json <pr-ref>
-```
+## latest-base 与冲突处理
 
-只在用户明确授权 latest-base 时，为对应命令增加 `--merge-latest`。仅有
-`schema_version: 1`、`status: prepared`，且 repo/number、head、base、merge-base、
-checkout/upstream、collision 和 integration 模式均符合初始证据时才接受回执。
-`failed` 回执保留停止阶段，不自动清理或重启写入。
-
-大 PR 中已使用快照文件时，可按
-[快照传输协议](snapshot-protocol.md#复用准备元数据) 传入已校验文件，减少重复元数据查询。
-这不取消 helper 的实际 fetch、head/base 检查和本地状态验证。
-
-## 普通审查与 latest-base
-
-没有 latest-base 授权时，即使 GitHub 报告冲突或 base 领先，仍将 PR head checkout 到安全
-分支，按其提交时状态审查。准备回执已冻结最新 base；使用：
-
-```bash
-git merge-base --is-ancestor <frozen-base-sha> <remote-head-sha>
-```
-
-检查失败表示 PR 落后，不自动合并。需要只读冲突信号时可使用：
-
-```bash
-git merge-tree <frozen-merge-base> <frozen-base-sha> <remote-head-sha>
-```
-
-只有明确要求更新最新 base、解决冲突或审查集成结果时，才使用 `--merge-latest`。
-本地模式在已选的 head 同名或 collision fallback 分支上运行 `git merge --no-edit`，
-保留分支名。只有显式 `--worktree --merge-latest` 使用 `review/pr-<number>-merge-...` 命名。
-执行前说明可能创建本地 merge commit；未获 latest-base 授权时在创建该集成分支前停止。
-
-## 冲突恢复
-
-merge helper 因冲突停止时，在实际准备 checkout 中检查：
-
-```bash
-git status --short
-git diff --name-only --diff-filter=U
-git diff --cc
-```
-
-阅读冲突代码和周边上下文，按语义解决，不机械选择 ours/theirs。只暂存已解决文件，
-然后运行 `git commit --no-edit`。worktree 模式下的所有冲突命令都在回执的 worktree 路径执行。
-冲突需要产品决策或无法安全解决时保留现场并停止，不以部分 merge tree 交付审查。
-
-## Checkout 验证
-
-结构化准备回执已校验状态；之后漂移或旧 helper 才补充等价检查：
-
-```bash
-git branch --show-current
-git rev-parse HEAD
-git status --short
-git for-each-ref --format='%(upstream:short)' refs/heads/<selected-branch>
-```
-
-普通本地准备要求分支干净，分支名为 head 分支或 collision fallback，upstream 为
-`<owner>/<head-branch>`，且 HEAD 等于 `headRefOid`。latest-base 后改为要求 remote head 和
-frozen base 都是 HEAD 的 ancestor；如产生 merge commit，两个 parent 必须分别为该 head/base。
-
-worktree 模式要求回执路径干净并位于对应 SHA；普通分支 tracking contributor，latest-base
-分支保持 local-only。确认原 checkout 的分支、HEAD 和文件状态未变，后续命令以回执路径为 cwd。
+- 无 `--merge-latest` 授权时，即使 GitHub 报冲突或 base 领先仍按冻结远程 head 审查（可用只读 `git merge-tree <frozen-merge-base> <frozen-base-sha> <remote-head-sha>` 辅助预判冲突）。
+- 授权 `--merge-latest` 前说明可能产生本地 merge commit（本地模式沿用所选分支 `git merge --no-edit`；`--worktree --merge-latest` 使用隔离 merge 分支）。
+- 合并遇冲突停下时，在实际准备 checkout 中检查 `git status --short`、`git diff --name-only --diff-filter=U` 与 `git diff --cc`；按语义解决并仅暂存已解决文件后执行 `git commit --no-edit`；需产品决策或无法安全解决时保留现场并停止。
+- 若怀疑准备后状态漂移，复验当前分支、HEAD、干净状态、upstream，以及 `git_objects` 祖先或集成 merge 的双 parent 身份。

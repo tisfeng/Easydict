@@ -1,52 +1,39 @@
 ---
 name: submit-pr
-description: 创建或复用当前 checkout 已提交变更的 GitHub PR，必要时推送任务分支。PR 审查使用 review-pr；仅本地提交使用 git-commit。
+description: 创建、复用或无损更新当前 checkout 已提交变更的 GitHub PR，必要时推送任务分支。PR 审查使用 review-pr；仅本地提交使用 git-commit。
 ---
 
 # 提交 GitHub PR
 
-根据当前 Git checkout 的已提交变更，规划、创建或复用 GitHub Pull Request。
-`<submit-pr-skill-dir>` 指实际加载的本 Skill 目录。
+基于当前 Git checkout 的已提交变更规划、创建、幂等复用或无损更新 GitHub Pull Request。`<submit-pr-skill-dir>` 指实际加载的本 Skill 目录。
+
+PR 正文只使用自带[固定模板](assets/pull_request_template.md)，禁止读取或合并目标仓库模板（更新已有非模板 PR 时除外，须先读取远程原文）。分支命名与按需提交依赖同级安装的 `git-commit`（[统一分支命名](../git-commit/references/branch-naming.md)）；缺失时停止于任何 Git 写入前并报告缺口。
 
 ## 模式与授权
 
-- `plan`：只读发现仓库拓扑，预览提交范围、标题、正文、base、head 和 push remote；
-  不 fetch、创建分支、写仓库文件、push 或创建 PR。
-- 默认：在明确的 PR 交付授权下，fetch 精确 base、推送任务分支、创建或复用正式 PR，
-  并验证最终远程状态。
-- `draft`：与默认模式相同，但创建 Draft PR。
+- **`plan`**：只读预览范围、标题、正文、diff、base、head 与 push remote，不 fetch、建分支、push 或修改 PR。
+- **默认**：fetch 精确 base、推送任务分支、创建或幂等复用 PR（分支已关联开放 PR 时按 `update` 流程检查漂移并按需无损更新）并核验远程状态。
+- **`draft`**：同默认模式，创建 Draft PR。
+- **`update`**：在已有开放 PR 的分支上检查描述漂移、保护维护者手工编辑与媒体、按需无损更新正文并快进推送新提交。
 
-用户未指定时使用默认模式。用户的只读、确认、暂缓和范围限制持续有效。
-
-只有需要把既有 staged 内容创建为提交时才依赖 `git-commit`。从当前 Skill 清单定位实际入口，
-未提供位置时才检查 [同级安装位置](../git-commit/SKILL.md)。干净的已有提交和纯 plan 不要求
-该依赖；需要提交但依赖缺失时，可继续只读检查，但在提交、fetch 或 push 前停止。
+用户未指定时使用默认模式；只读、确认、暂缓与范围限制优先。
 
 ## 主流程
 
-1. 读取 [工作流契约](references/workflow.md)，确定用户语言、正文、Issue 策略、repository 拓扑、
-   base/head 分支与恢复规则。
-2. 记录 HEAD 和 staged、unstaged、untracked 边界。
-3. `plan` 模式只使用现有提交和缓存的远程事实，运行 helper `plan` 并展示完整 PR 预览。
-   缺少提交或 cached base 时报告预览缺口，不为使 plan 成功而写入。
-4. 默认或 `draft` 模式要求工作树可安全交付：
-   - 存在 unstaged 或 untracked 内容时停止，不运行 `git add`。
-   - 仅 staged 非空时，按宿主交付规则使用 `git-commit`；工作树干净时复用已有提交。
-   - 精确 fetch base ref，检查完整 `<base-remote>/<base>..HEAD` 提交与文件范围。
-     范围为空、来源不明或 HEAD 未包含 base 时停止，不自动修正历史。
-5. 根据真实范围起草内容，运行 helper `plan` 并展示语言来源和完整预览。
-   默认模式继续；用户要求确认或暂缓时先停止。
-6. 使用相同内容运行 helper `apply`；`draft` 追加 `--draft`。helper 重新发现并校验本地/远程状态，
-   精确 push，创建或复用 PR，然后读回验证身份、head SHA、title、body 和 Draft 状态。
-7. 报告 PR URL、base/head repository 与 branch、head SHA、Draft、分支/push/PR 动作和截图提醒。
-   本轮创建提交时同时保留 `git-commit` 的完整回执。
+1. 读取[工作流契约](references/workflow.md)，确定英文标题、正文语言、关联证据、Issue 策略、拓扑与附件规则。
+2. 记录 `HEAD`、分支与工作树状态；若为 detached checkout，按统一分支命名确定字面名并在后续 `inspect`/`plan`/`apply` 传入 `--head-branch`（或 `--pr` 锁定已有 PR，不在脚本外手动切分支）。
+3. 若存在待提交 staged 内容、需在提交前确认分支安全，先运行 `preflight`；工作树已干净时可直接跳过。**当前分支与 base/default 同名，或 `--head-branch` 与保护分支同名时一律停止**（前者须先切新建任务分支后重跑，保留已有提交）。
+4. 工作树安全检查：
+   - `plan` 模式跳过干净检查，直接进入只读检查与预览（缺少提交或 cached base 时只报告缺口）。
+   - 默认/`draft`/`update` 模式若有 unstaged 或 untracked 内容时停止（不运行 `git add`）；仅 staged 非空时按宿主规则先用 `git-commit` 提交；工作树干净时直接继续。
+5. 运行只读 `inspect`（通过 `gh pr view` 读取远程当前 `title`、`body`、`updatedAt`、`commits` 与 `files`）确认分支是否已关联开放 PR：
+   - **无开放 PR（新建流程）**：`update` 显式模式在此停止；否则核查关联 Issue/PR，按[验证附件交付](references/workflow.md#验证附件交付)准备脱敏媒体材料，运行 `plan` 展示语言来源与完整预览（用户要求确认或暂缓时停止），再以相同参数及 `--expected-head-sha` 运行 `apply`（`draft` 加 `--draft`）。
+   - **已有开放 PR（`update` 流程）**：按[已有 PR 更新与漂移检查](references/workflow.md#已有-pr-更新与漂移检查)执行推送前描述漂移检查与远程媒体保护；有正文改动时基于 `inspect` 远程原文做最小编辑并通过 `--body-file <path|->` 传入，运行 `plan --update-existing` 预览 `body_diff`（无实质漂移时仅推代码；用户要求确认或暂缓时停止），再带并发锁参数运行 `apply --update-existing` 并复核写后远程状态。
+6. 若有建后补传媒体，按[验证附件交付](references/workflow.md#验证附件交付)在网页上传并更新正文。报告 PR URL、base/head 仓库与分支、head SHA、Draft、分支/push/PR 动作、漂移检查与更新摘要、附件结果及本轮新建提交的 `git-commit` 回执。
 
-## 安全、完成与停止
+## 安全红线
 
-- 只支持 GitHub remote；拓扑有歧义时要求显式参数，不创建 fork。
-- 不 force push，不 rebase、merge、reset、stash、删除 remote/分支，不切换 checkout 或推送保护分支。
-- 不自动添加 reviewer、label、milestone 或 project，不 merge PR、评论或关闭 Issue。
-- 只有 helper `apply` 返回成功且 `pr_verification.status == "passed"` 时才声称 PR 交付完成。
-  默认不等待 CI；仅在用户或宿主规则要求时查询或等待 checks。
-- 远程实体或已有 PR 与冻结计划不匹配、范围/身份漂移、授权被拒或写后验证失败时，
-  保留已完成动作并停止；不覆盖维护者编辑、创建第二个 PR 或重复已成功的远程写入。
+- 仅支持 `github.com` remote；拓扑歧义时停止并要求显式参数，不创建 fork。
+- 不 force push，不 rebase、merge、reset、stash、删 remote/分支、不切换 checkout 或推送保护分支。
+- 不自动添加 reviewer、label、milestone 或 project，不 merge PR、评论或关闭 Issue；默认不等待 CI。
+- 仅在 `apply` 成功且 `pr_verification.status == "passed"` 后可报告 PR 已验证；漂移、并发指纹冲突或校验失败时停止，不覆盖维护者编辑或重复建 PR。

@@ -1,77 +1,65 @@
 # 提交信息契约
 
-起草或创建提交时读取。先根据真实 staged diff 审核内容，再生成信息；校验器只验证结构，
-不替代语义检查。
+起草或创建提交前核对真实 staged diff；[`validate-commit-message.py`](../scripts/validate-commit-message.py) 强制校验格式、区块、分隔线、`References:` 与 `Co-authored-by:` 语法。
 
 ## 语言与结构
 
-按顺序使用第一个可用的用户首选语言：
+- **语言优先级**：1) 用户明确指定；2) 当前对话主要自然语言；3) 英语。
+- **模式**：英语使用 `english`（仅英文区块）；非英语使用 `bilingual`（本地语言区块 + 空行 + 70 个 `-` + 空行 + 英文区块，不加 `Chinese:`/`English:` 标签）。
+- **正文标签**：中文用 `背景：`、`变更：`、`影响：`（紧接正文）；英文及其他语言用 `context: `、`change: `、`impact: `，每段通常 1–3 句。
+- **标题**：`type(scope): subject`（`<= 80` 字符，无句末标点），英文 subject 用祈使式小写；双语区块的 `type`、`scope`、`!`、`BREAKING CHANGE:` 及 `References:` URL 列表与顺序须一致。仅不兼容变更使用 `!` 或区块末尾 `BREAKING CHANGE:` footer。
 
-1. 当前请求或对话中明确的语言偏好。
-2. 可读取的 locale，例如 macOS `AppleLanguages`、POSIX `LC_ALL`、`LC_MESSAGES`、
-   `LANG`、`locale` 或 Windows PowerShell culture。
-3. 当前对话已使用的语言。
+## 外部引用与共同作者
 
-英语使用 `english` 模式，只有一个英文区块。非英语使用 `bilingual` 模式，依次为本地
-语言区块、空行、严格 70 个字符的分隔线、空行和英文区块：
+- **外部引用（`References:`）**：
+  - 仅当请求、已采纳调查或 staged 内容包含直接影响本次动机、诊断、设计或验证的外部 PR、Issue、thread、文档或网页时，在每个语言区块末尾添加 `References:`（双语两区块各 1 份相同 URL）。
+  - 优先按首个语言区块正文的首次出现顺序去重排列；正文未提及时按已采纳证据的首次出现顺序排列。
+  - 使用精确 canonical URL（不用仓库首页、搜索页或裸编号；目标无法唯一确认时不猜测，先报告缺失信息），不使用 `Closes:`/`Fixes:`/`Resolves:`；正文须说明引用关系及证据边界。
+- **共同作者（`Co-authored-by:`）**：采纳他人定位/原型另行实现或共同完成同一提交时，可在整条消息最末尾附加全局 `Co-authored-by: <Name> <<email>>`（双语只放英文区块之后，不跨区块重复）。优先使用原 PR 公开 `Author` 与邮箱（含 `users.noreply.github.com`），不得猜测或暴露私人邮箱。
+
+完整双语示例（单语仅保留英文区块及可选末尾全局 trailer）：
 
 ```text
+fix(files): 原子写入后同步失效缓存哈希
+
+背景：连续写入文件时仅更新内容而未刷新版本号与缓存哈希，导致后续读取命中旧快照。
+
+变更：在原子写入提交前同步更新版本与内容哈希，并保留既有并发锁边界。
+
+影响：连续写读不再命中过期内容；沿用原 PR 作者定位的复现路径并保留其共同作者署名。
+
+References:
+- 原 PR 复现分析: https://github.com/example/project/pull/123
+
 ----------------------------------------------------------------------
+
+fix(files): invalidate cached hash after atomic write
+
+context: Rapid consecutive writes updated file contents without refreshing the version or cached hash, causing subsequent reads to hit stale snapshots.
+
+change: Update the version and content hash before committing the atomic write while preserving existing concurrency locking.
+
+impact: Consecutive write-read sequences no longer hit stale content; retain co-author attribution for the original PR author's reproduction analysis.
+
+References:
+- Original PR reproduction analysis: https://github.com/example/project/pull/123
+
+Co-authored-by: Alice <12345678+alice@users.noreply.github.com>
 ```
-
-不添加 `Chinese:` 或 `English:` 等标签。每个语言区块使用：
-
-```text
-type(scope): subject
-
-First body paragraph explaining the current context or motivation.
-
-Second body paragraph explaining the main change.
-
-Third body paragraph explaining the result or impact.
-
-Optional BREAKING CHANGE: footer when applicable.
-```
-
-- 使用范围最窄且准确的 Angular `type(scope): subject`，标题不超过 80 个字符。
-- 英文 subject 使用祈使式小写摘要，结尾无句号；非英文 subject 简洁且无句末标点。
-- 每个语言区块恰好三个自然正文段，依次说明上下文、主要变更和结果，通常每段 1–3 句。
-- 不使用 `Problem:`、`Change:` 或 `Summary:` 等标签；非英文与英文区块的含义、段落数和顺序一致。
-- 仅在不兼容变更时使用 `!` 或最终 `BREAKING CHANGE:` footer；footer 不能替代三个正文段。
 
 ## Type 指南
 
-- `feat`：新的用户行为或能力。
-- `fix`：缺陷、回归或损坏行为的修复。
-- `docs`：仅文档。
-- `style`：不改变功能的格式或代码风格。
-- `refactor`：不改变行为的内部结构改进。
-- `perf`：性能或资源改进。
-- `test`：仅测试。
-- `build`：依赖、打包或构建配置。
-- `ci`：CI 工作流。
-- `chore`：不属于其他类型的维护。
-- `revert`：回滚变更。
+- `feat`：新能力或行为；`fix`：缺陷/回归修复；`docs`：仅文档；`style`：仅格式；`refactor`：保行为重构；`perf`：性能优化；`test`：仅测试；`build`：构建/依赖/打包；`ci`：CI 工作流；`chore`：其他维护；`revert`：回滚。
+- `scope` 优先具体模块名（如 `parser`、`api`、`settings`），避免 `app`、`misc` 等宽泛词。
 
-scope 优先使用 `parser`、`api` 或 `settings` 等具体模块，避免 `app` 或 `misc` 等宽泛名称。
+## 提交前校验
 
-## 提交前后校验
-
-将与可见预览完全一致的内容写入任务专用消息文件后运行：
+通过 stdin 校验与预览完全一致的提交消息：
 
 ```bash
-python3 "<git-commit-skill-dir>/scripts/validate-commit-message.py" \
-  --file <message-file> --mode <english|bilingual>
+python3 "<git-commit-skill-dir>/scripts/validate-commit-message.py" --file - --mode <english|bilingual> <<'EOF'
+<commit message>
+EOF
 ```
 
-校验失败时可修正本次生成的信息并重新校验，不因格式修正重新要求提交授权。
-但候选内容或用户已要求确认的消息变化时，必须重新展示，并在需要时重新确认。
-
-`git commit` 后、删除消息文件前，使用刚创建的完整 hash 运行：
-
-```bash
-python3 "<git-commit-skill-dir>/scripts/validate-commit-message.py" \
-  --commit <full-commit-hash> --expected-file <message-file> --mode <english|bilingual>
-```
-
-提交后校验失败时保留消息文件，报告 commit hash 和具体错误；不自动 amend。
+纯格式错误可直接修正重跑；若候选内容或已确认消息发生实质变化，须重新展示并在确认模式重新批准。提交后通过 `git show -s --format=%B HEAD` 核对真实消息未漂移。

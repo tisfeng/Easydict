@@ -6,9 +6,9 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
-import Testing
-
 @testable import Easydict
+import Foundation
+import Testing
 
 // MARK: - ServiceTests
 
@@ -17,63 +17,66 @@ import Testing
 struct ServiceTests {
     // MARK: Internal
 
-    /// Validates that every registered service returns a successful translation result.
-    @Test("Validate All Services Translation", .tags(.integration))
-    func testAllServicesValidateTranslation() async throws {
+    @Test("Validate translation services without local setup")
+    func testServicesWithoutLocalSetup() async throws {
+        try await validateServices(requiringLocalEnvironment: false)
+    }
+
+    @Test("Validate translation services that require local setup", .tags(.requiresLocalEnvironment))
+    func testServicesRequiringLocalEnvironment() async throws {
+        try await validateServices(requiringLocalEnvironment: true)
+    }
+
+    // MARK: Private
+
+    private func validateServices(requiringLocalEnvironment: Bool) async throws {
         let factory = QueryServiceFactory.shared
-        let serviceTypes = factory.allServiceTypes
-
-        #expect(!serviceTypes.isEmpty, "QueryServiceFactory returned no registered services.")
-
+        let serviceTypes = factory.allServiceTypes.filter { serviceType in
+            switch serviceType {
+            case .apple, .appleDictionary, .mDict, .ollama:
+                return requiringLocalEnvironment
+            default:
+                let apiKeyRequirement = factory.metadata(withTypeId: serviceType.rawValue)?.apiKeyRequirement
+                return (apiKeyRequirement != ServiceAPIKeyRequirement.none) == requiringLocalEnvironment
+            }
+        }
+        #expect(!serviceTypes.isEmpty, "QueryServiceFactory returned no matching services.")
         for serviceType in serviceTypes {
             try await validate(serviceType: serviceType, factory: factory)
         }
     }
 
-    // MARK: Private
-
-    /// Validates a single service type and records a failure if translation fails.
     private func validate(serviceType: ServiceType, factory: QueryServiceFactory) async throws {
         let service = try #require(factory.service(withTypeId: serviceType.rawValue))
-
         let result = await validationResult(for: service)
-        #expect(
-            result.error == nil,
-            "Service [\(serviceType.rawValue)] failed validation: \(result.error?.localizedDescription ?? "unknown error")"
-        )
-    }
-
-    /// Returns the validation result for a service, using dictionary-friendly input when needed.
-    private func validationResult(for service: QueryService) async -> QueryResult {
-        if service is AppleDictionary {
-            return await validateTranslation(
-                service,
-                text: "good",
-                from: .english,
-                to: .english
-            )
+        if let error = result.error {
+            Issue.record("Service [\(serviceType.rawValue)] failed validation: \(error.localizedDescription)")
+            return
         }
+        func hasText(_ text: String?) -> Bool { text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
 
-        return await service.validate()
+        switch serviceType {
+        case .appleDictionary, .mDict:
+            #expect(hasText(result.htmlString), "Dictionary [\(serviceType.rawValue)] returned no entry")
+        case .youdao:
+            let meanings = result.wordResult?.parts?.flatMap(\.means) ?? []
+            #expect(
+                hasText(result.translatedText) || meanings.contains { hasText($0) },
+                "Service [\(serviceType.rawValue)] returned no output"
+            )
+        default:
+            #expect(hasText(result.translatedText), "Service [\(serviceType.rawValue)] returned no translation")
+        }
     }
 
-    /// Runs a translation request and returns the final query result.
-    private func validateTranslation(
-        _ service: QueryService,
-        text: String,
-        from: Language,
-        to: Language
-    ) async
-        -> QueryResult {
+    private func validationResult(for service: QueryService) async -> QueryResult {
+        guard service is AppleDictionary else { return await service.validate() }
         let currentResult = service.resetServiceResult()
-
         do {
-            return try await service.translate(text, from: from, to: to)
+            return try await service.translate("good", from: .english, to: .english)
         } catch {
             let result = service.result ?? currentResult
-            if result.error == nil {
-                result.error = QueryError.queryError(from: error)
-            }
+            if result.error == nil { result.error = QueryError.queryError(from: error) }
             return result
         }
     }

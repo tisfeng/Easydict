@@ -5,76 +5,51 @@
 //  Created by tisfeng on 2026/8/15.
 //
 
+@testable import Easydict
 import Foundation
 import Testing
 
-@testable import Easydict
-
 // MARK: - DeepLServiceTests
 
-/// Verifies the request and response contracts used by DeepL's oneshot endpoint without network access.
-@Suite("DeepL Protocol", .tags(.unit))
+/// Verifies the DeepL service behavior and response contracts.
+@Suite("DeepL Service")
 struct DeepLServiceTests {
-    // MARK: Internal
-
-    /// Ensures automatic source detection omits the unsupported `source_lang: auto` field.
-    @Test("Encodes oneshot request with automatic source detection")
-    func encodesOneshotRequestWithAutomaticSourceDetection() throws {
-        let request = makeRequest(sourceLang: nil)
-        let object = try #require(try JSONSerialization
-            .jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
-
-        #expect(object["text"] as? [String] == ["test"])
-        #expect(object["target_lang"] as? String == "zh-Hans")
-        #expect(object["source_lang"] == nil)
-        #expect(object["usage_type"] as? String == "translate")
-
-        let appInformation = try #require(object["app_information"] as? [String: Any])
-        #expect(appInformation["os"] as? String == "iOS")
-        #expect(appInformation["os_version"] as? String == "26.0")
-        #expect(appInformation["app_version"] as? String == "26.42")
-        #expect(appInformation["app_build"] as? String == "5443737")
-        #expect(appInformation["instance_id"] as? String == "test-instance")
+    @Test("Validates DeepL service through a real translation", .tags(.integration))
+    func validatesDeepLService() async {
+        let result = await DeepLService().validate()
+        #expect(
+            result.error == nil,
+            "DeepL service validation failed: \(result.error?.localizedDescription ?? "unknown error")"
+        )
+        #expect(result.translatedText?.isEmpty == false)
     }
 
-    /// Ensures the oneshot response remains compatible with the official API response shape.
-    @Test("Decodes oneshot translation response")
-    func decodesOneshotTranslationResponse() throws {
+    @Test("Parses App Store lookup version and rejects unrelated or malformed versions", .tags(.unit))
+    func appStoreVersionParsing() {
+        let validData = Data("""
+        {"resultCount":1,"results":[{"trackId":1552407475,
+        "bundleId":"com.linguee.DeepLMobileTranslator","artistName":"DeepL SE","version":"26.52"}]}
+        """.utf8)
+        let otherAppData = Data("""
+        {"resultCount":1,"results":[{"trackId":1,"bundleId":"com.example.other","artistName":"Other","version":"26.52"}]}
+        """.utf8)
+        #expect(DeepLAppStoreVersionParser.version(from: validData) == "26.52")
+        #expect(DeepLAppStoreVersionParser.version(from: otherAppData) == nil)
+        #expect(DeepLAppStoreVersionParser.isValidVersion("26.52"))
+        #expect(DeepLAppStoreVersionParser.isValidVersion("26.52.1"))
+        #expect(!DeepLAppStoreVersionParser.isValidVersion("26/52"))
+        #expect(!DeepLAppStoreVersionParser.isValidVersion("26.52\r\nInjected: true"))
+    }
+
+    @Test("Decodes oneshot response and preserves official response whitespace", .tags(.unit))
+    func officialResponseParsing() throws {
         let data = Data(#"{"translations":[{"detected_source_language":"EN","text":"你好"}]}"#.utf8)
         let response = try JSONDecoder().decode(DeepLOfficialResponse.self, from: data)
-
         #expect(response.translations?.first?.detectedSourceLanguage == "EN")
         #expect(response.translations?.first?.text == "你好")
-    }
 
-    /// Ensures official API response formatting is preserved after parsing.
-    @Test("Preserves official response whitespace")
-    func preservesOfficialResponseWhitespace() throws {
-        let response: [String: Any] = [
-            "translations": [["text": "\n  Hello\n"]],
-        ]
-
-        let translatedResults = try #require(DeepLService().parseOfficialResponse(response))
-
+        let translatedResults = try #require(DeepLService()
+            .parseOfficialResponse(["translations": [["text": "\n  Hello\n"]]]))
         #expect(translatedResults == ["", "  Hello", ""])
-    }
-
-    // MARK: Private
-
-    /// Builds a deterministic request fixture matching the new DeepL protocol.
-    private func makeRequest(sourceLang: String?) -> DeepLWebTranslateRequest {
-        DeepLWebTranslateRequest(
-            text: ["test"],
-            targetLang: "zh-Hans",
-            sourceLang: sourceLang,
-            usageType: "translate",
-            appInformation: DeepLAppInformation(
-                os: "iOS",
-                osVersion: "26.0",
-                appVersion: "26.42",
-                appBuild: "5443737",
-                instanceID: "test-instance"
-            )
-        )
     }
 }

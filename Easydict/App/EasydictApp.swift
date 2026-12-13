@@ -6,6 +6,8 @@
 //  Copyright © 2023 izual. All rights reserved.
 //
 
+import Combine
+import Darwin
 import Defaults
 import SettingsAccess
 import Sparkle
@@ -16,10 +18,12 @@ import SwiftUI
 @main
 enum EasydictCmpatibilityEntry {
     static func main() {
+        AppPathMigration.prepareForLaunch()
         parseArmguments()
 
-        // Capturing crash logs must be placed first.
-        MMCrash.registerHandler()
+        // Ignore SIGPIPE before starting crash services so broken pipes/sockets return EPIPE
+        // instead of terminating the process, and Sentry preserves SIG_IGN.
+        signal(SIGPIPE, SIG_IGN)
         AnalyticsService.setupCrashService()
         AnalyticsService.logAppInfo()
 
@@ -49,6 +53,12 @@ enum EasydictCmpatibilityEntry {
 // MARK: - EasydictApp
 
 struct EasydictApp: App {
+    // MARK: Lifecycle
+
+    init() {
+        _ = Self.applicationLifecycleSubscriptions
+    }
+
     // MARK: Internal
 
     var body: some Scene {
@@ -74,11 +84,7 @@ struct EasydictApp: App {
             } icon: {
                 Image(menuBarIcon.rawValue)
                     .resizable()
-                #if DEBUG
-                    .renderingMode(.original)
-                #else
-                    .renderingMode(.template)
-                #endif
+                    .renderingMode(BuildConfig.isDebug ? .original : .template)
                     .scaledToFit()
             }
             .help("Easydict 🍃")
@@ -97,6 +103,25 @@ struct EasydictApp: App {
 
     // MARK: Private
 
+    /// Register once per process, independently of view visibility or App reconstruction.
+    /// AppKit posts these notifications on the main thread; keep termination delivery synchronous.
+    private static let applicationLifecycleSubscriptions: [AnyCancellable] = [
+        NotificationCenter.default.publisher(for: NSApplication.didFinishLaunchingNotification)
+            .first()
+            .sink { _ in
+                MainActor.assumeIsolated {
+                    performPostLaunchTasks()
+                }
+            },
+        NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+            .first()
+            .sink { _ in
+                MainActor.assumeIsolated {
+                    performTerminationTasks()
+                }
+            },
+    ]
+
     @Environment(\.openSettingsLegacy) private var openSettingsLegacy
     @Environment(\.openWindow) private var openWindow
 
@@ -110,6 +135,32 @@ struct EasydictApp: App {
     @StateObject private var languageState = LanguageState()
 
     @Default(.selectedMenuBarIcon) private var menuBarIcon
+
+    @MainActor
+    private static func performPostLaunchTasks() {
+        ClaudeCodeService.catalogStore.startAutomaticRefresh()
+        GitHubCopilotService.catalogStore.startAutomaticRefresh()
+        CodexService.catalogStore.startAutomaticRefresh()
+        AntigravityCLIService.catalogStore.startAutomaticRefresh()
+        Task.detached(priority: .utility) {
+            CrashReportArchiver.shared.archiveSystemCrashReports()
+            try? await Task.sleep(for: .seconds(20))
+            CrashReportArchiver.shared.archiveSystemCrashReports()
+        }
+    }
+
+    /// Persist queued writes synchronously; an asynchronous task may not run before exit.
+    @MainActor
+    private static func performTerminationTasks() {
+        ClaudeCodeService.catalogStore.stopAutomaticRefresh()
+        GitHubCopilotService.catalogStore.stopAutomaticRefresh()
+        CodexService.catalogStore.stopAutomaticRefresh()
+        AntigravityCLIService.catalogStore.stopAutomaticRefresh()
+        CodexAppServer.shared.shutdownSync()
+        GitHubCopilotACPClient.shared.shutdownSync()
+        AntigravityCLI.shutdownSync()
+        VocabularyNotebookService.shared.flush()
+    }
 }
 
 extension Bool {

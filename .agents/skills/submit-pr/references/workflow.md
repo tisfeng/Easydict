@@ -1,199 +1,52 @@
 # submit-pr 工作流契约
 
-本文件说明 `submit_pr.py` 与调用 Agent 的职责，以及各阶段的检查和执行规则。执行
-`plan`、默认或 `draft` 模式时都要完整阅读。
+执行前阅读；[`submit_pr.py`](../scripts/submit_pr.py) 需 Python 3.10+ 解释器（全部子命令与参数见 `--help`）。
 
-首次运行 helper 前选择一个可用的 Python 3.10+ 解释器；同一任务的 `plan` 和 `apply`
-使用同一解释器。这是 helper 的运行时要求，不是产品依赖；不要为此修改项目的 Python 配置。
-找不到兼容解释器时报告缺口，不声称 helper 已运行。
+## 拓扑与分支规则
 
-## Repository 拓扑发现
+- **拓扑解析**：只接受指向 `github.com` 的 SSH/HTTPS remote（不支持多 push URL）。未指定时按 fork 网络与 push/upstream 配置解析；存在歧义时停止并要求显式 `--repo`、`--base-remote`、`--base` 或 `--head-remote`。
+- **保护分支**：base branch、GitHub default branch 与 `--protected-branch` 均为保护分支。
+  - 当前分支与 base 或 default 同名时一律拒绝（即使传了不同 `--head-branch` 也须先切任务分支）；显式 `--head-branch` 也不得与保护分支同名。
+  - 当前分支已是默认 Conventional 非保护分支或与显式非保护 `--head-branch` 同名时直接复用；处于其他保护分支、非 Conventional 分支或 detached HEAD 时须传 `--head-branch`（detached 下 `apply` 直接创建/更新分支 ref 而不切换 checkout；`inspect`/`--update-existing` 也可传 `--pr <number>` 直接锁定 PR 的真实 head 分支，不产生 `-2` 后缀分支）。
+- **范围校验**：`apply` 要求工作树完全干净，fetch 精确 base 后校验 `<base-remote>/<base>` 为 `HEAD` 祖先且范围非空；调用方须自行确认语义范围正确。
 
-helper 只接受指向 `github.com` 的 SSH 或 HTTPS remote，并按以下顺序解析：
+## 标题、正文与关联证据
 
-1. base repository：显式 `--repo`、`GH_REPO`、所有 GitHub remote 所属 fork 网络的
-   唯一根仓库；多个根仓库时停止。
-2. base remote：显式 `--base-remote`，否则唯一指向 base repository 的 remote；不能
-   仅因名称是 `origin` 就信任它。
-3. base branch：显式 `--base`、当前分支的 `branch.<name>.gh-merge-base`、GitHub
-   repository 的 default branch。
-4. head remote：显式 `--head-remote`、`branch.<name>.pushRemote`、
-   `remote.pushDefault`、唯一 fork remote、当前 upstream、base remote。任一步产生多个
-   有效候选时停止。
-5. head repository 必须与 base repository 位于同一 fork 网络；跨 fork PR 使用
-   `<owner>:<branch>` 作为 `gh` 的 head 参数。
+- **标题与模板**：英文 Angular `type(scope): subject`；新建 PR 正文严格使用[固定模板](../assets/pull_request_template.md)五段结构（若仓库规则冲突则停止）：
+  1. `背景 / Context`：动机、目标与约束。
+  2. `变更内容 / Changes`：实际实现变化（不重复验证结果）。
+  3. `关联 Issue / Linked Issues`：有证据的关联 Issue/PR 及其关系。
+  4. `验证 / Verification`：实际检查与结果（未执行说明原因）。
+  5. `验证附件 / Verification Media`（旧纯截图参数沿用 `截图 / Screenshots`）：录屏、截图或补传提示，非 UI 修改无附件且无缺口时为 `N/A`。
+- **语言**：1) 当前请求明确偏好；2) 当前对话主要语言；3) 英语（与仓库硬约束冲突时停止询问）。模板标题、PR 标题、命令、路径、SHA 与检查名保留原文，预览时标明语言及来源。
+- **关联证据与 `--issue-policy`**：
+  - 预览前用 `git log` 与只读 `gh` 查询关联 Issue/PR 并剔除误匹配，以 `--issue 'REF 关系说明'` 与 `--related-pr URL '关系说明'` 传入（无证据留空）。
+  - `--issue-policy` 默认 `neutral`（不主动写 `Fixes`/`Closes`/`Resolves`）；`allow` 显式允许；`forbid` 同时扫描正文、标题与 `base..HEAD` 提交信息并要求最终 `closingIssuesReferences == []`。
 
-显式参数只解决歧义，不能绕过 remote URL、fork 网络和 GitHub 返回身份的校验。
-同次拓扑发现中，显式 repository 与已查询的 remote repository 相同时复用元数据；每次
-`plan` 或 `apply` 调用重新发现，不跨调用缓存，也不省略写入前后的状态校验。
-同一 `apply` 调用内已经验证的 repository 元数据、remote push URL 和冻结 SHA 可以复用，避免
-为相同事实重复启动本地进程；复用范围不得跨越新的 helper 调用。
+## 验证附件交付
 
-## 分支决策
+- **媒体选择**：静态界面/主题/终态用截图；动画、流式输出、手势或多步交互优先短录屏。优先复用本次验证已脱敏的截图/视频/链接。
+- **CLI 参数**：新建 PR 时 UI 改动传 `--ui-change`；已有 HTTPS URL 传 `--screenshot '描述' URL` / `--video '描述' URL`（GitHub 视频 URL 独占段落以触发内嵌播放器）；本地文件传 `--screenshot-file '描述' PATH` / `--video-file '描述' PATH`（同类描述互异，非空且对 base 仓库有写权限；无写权限时先在网页上传再传 URL）；缺口传 `--media-incomplete`（兼容 `--screenshots-incomplete`）。
+- **建后补传与部分失败恢复**：
+  - 禁止直接运行 `gh pr edit --attach`（会写回旧正文）；须先 `gh pr view` 确认无人并发修改，在 GitHub 网页上传附件取得 URL 后，使用 `gh pr edit <number> --repo <repo> --body-file <file>` 更新正文，并核实渲染页图片/视频可正常加载播放。
+  - 若 `apply` 部分上传失败并返回已创建 PR URL 与 `attachment_warning`，禁止重复新建 PR，先读回同一 PR 再补传缺失项。
 
-任务分支默认使用 Conventional 格式 `<type>/<kebab-case-summary>`。显式 `--head-branch`
-支持用户或项目既有的其他 Git 合法字面名称，例如 `codex/fix-login`、`feature/login`；不接受
-`@{-1}` 等会被 Git 展开为其他引用的表达式。
+## 已有 PR 更新与漂移检查
 
-base branch、GitHub default branch 和重复传入的 `--protected-branch` 都属于保护分支。
+- **快照采集（`inspect`）**：只读定位唯一开放 PR（支持 `--pr <number>`，仍校拓扑与 `OPEN`；未显式传 `--base` 且未配置 `gh-merge-base` 时自动发现 head 关联的开放 PR 并采用其 `baseRefName`，存在多条不同 base 开放 PR 时报歧义停止）。调用 `gh pr view` 读取远程当前 `title`、`body`、`updatedAt`、`baseRefOid`、`headRefOid`、`isDraft`、`commits` 与 `files`，输出原始正文指纹 `body_sha256`、分节摘要、媒体摘要与机械漂移信号 `drift_signals`（`commits`/`files` 最多返回 100 项，仅作辅助信号，完整范围以冻结本地 Git 为准）。
+- **推送前/后描述漂移检查（Description Drift Check）**：
+  - **推送前**：对照最新 `base..HEAD` diff（含 `旧远程 head..HEAD` 增量）与当前验证结果，结合 `drift_signals` 逐项核对 `变更内容 / Changes`（及 `title`/`Context`）是否已过时或残留已删类名/文件/废弃方案、`验证 / Verification` 是否仍匹配当前 `HEAD` 实测结果、`关联 Issue / Linked Issues` 是否准确且符合 `--issue-policy`。若正文仍残留被删路径（含 `Linked Issues` 或无反引号路径）或已在 diff 中删除且不存在于 `HEAD` 的符号引用，`apply --update-existing` 默认拒绝推送，须先更新描述（若确需在描述中说明已移除对象，确认后显式传 `--allow-stale-references`）。
+  - **推送后**：`apply --update-existing` 写后通过 `gh pr view` 复验 `OPEN`、目标 `headRefOid` 与 `baseRefOid`、最终 `title`/`body` 与 `forbid` 策略；即使本轮无实质漂移仅推代码，也须确认远程描述与最终 `base..HEAD` 一致。
+- **保护维护者手工编辑与无损更新**：
+  - 更新模式的正文修改统一使用单一入口 `--body-file <path|->`（支持 `-` 从 stdin 读入，保留原文换行；省略 `--body-file` 表示仅推代码或仅改标题，不动正文；禁用新建模式的分节/媒体拼装参数）。调用方应基于 `inspect` 读出的远程 `body` 做最小局部编辑，完整保留未改动节区与维护者备注。
+  - 默认严格保护远程媒体：逐字节保留远程 `截图 / Screenshots` 或 `验证附件 / Verification Media`（含标题、已有链接、手工备注及已删空状态，不得回填维护者手动删掉的图/视频或占位提示），并校验全正文图片/视频/GitHub 附件链接未被增删或隐藏。仅在用户明确要求或 UI 实际变动需补图/换图时，先在网页上传取得 HTTPS URL，再编辑正文并显式传 `--allow-media-change` 经 `body_diff` 预览确认。
+  - 仅当 `title` 或规范化后的 `body`（忽略 CRLF 与末尾单个换行）存在实质漂移时，`plan --update-existing` 生成 `body_diff` 并在 `apply --update-existing` 中调用 `gh pr edit --repo <repo>`（仅传发生变化的 `--title` / `--body-file`）；无实质漂移时仅快进推送代码，不动正文。
+- **并发防覆盖与已知边界**：
+  - `plan --update-existing` 可传入 `inspect` 得到的 `--expected-pr-updated-at` 与 `--expected-pr-body-sha256` 及早拦截并发编辑；`apply --update-existing` 强制校验 `--expected-head-sha`、`--expected-base-sha`、`--expected-pr-updated-at`、`--expected-pr-body-sha256`（可选传 `--expected-pr-title`，传 `--body-file` 时加 `--expected-new-body-sha256`），推送前同时校验同分支无其他未漂移检查的兄弟 PR 或同 base 重复 PR。
+  - 推送前先校验 `updatedAt`、原始 `body_sha256`、`baseRefOid` 与原 `title`；由于 `git push` 会刷新 GitHub 的 `updatedAt`，发生分支推送后、调用 `gh pr edit` 前再次 `gh pr view` 确认 `headRefOid` 已推进至目标 SHA 且 `baseRefOid`、原始 `body_sha256`、标题与草稿未变（未推代码时同时要求 `updatedAt` 仍严格未变）。
+  - `gh pr edit --body-file` 不提供服务端条件原子写，最后一次读取与写入之间仍有极短竞态窗口；若分支推送成功后编辑前校验或 `gh pr edit` 失败，脚本会明确报告代码已推送而正文未更新，须重新执行 `inspect` → `plan --update-existing` → `apply --update-existing` 恢复。
 
-- 当前分支是保护分支或不符合 Conventional 格式：必须提供
-  `--head-branch <task-branch>`。helper 从冻结 HEAD 创建或复用该本地
-  ref，但不切换 checkout、不移动当前分支。
-- 显式名称等于当前非保护分支时直接复用，不因其格式与默认值不同而另建分支。
-- 当前已经是默认 Conventional 非保护任务分支：直接使用；如果同时提供 `--head-branch`，名称必须相同。
-- 显式名称不得是保护分支；名称冲突时尝试的后缀候选同样跳过保护分支。
-- Detached HEAD：停止。
+## 远程写入与验证
 
-apply 先 fetch 精确 base ref，再要求 `<base-remote>/<base>` 是 HEAD 的祖先且范围至少
-包含一个提交。该拓扑检查不替代调用 Agent 对提交范围和任务边界的语义审查。
-
-## 工作树与提交
-
-- `plan` 使用 `GIT_OPTIONAL_LOCKS=0` 执行 Git 读取，可以报告 staged、unstaged 和
-  untracked 状态，但不 fetch、不创建 ref、不写临时文件。
-- `apply` 要求工作树完全干净。
-- helper 不运行 `git add` 或 `git commit`。已有 staged 内容由调用 Agent 根据目标
-  仓库交付规则处理；有 unstaged 或 untracked 内容时停止。
-- 默认/draft 的调用方在最终 plan 前完成允许的 staged 提交和精确 base fetch，解决首次提交或
-  缺少 cached base 的准备问题。纯 plan 不执行这些动作，缺少前提时只报告限制。
-- helper 不修改提交历史，也不把无关提交从范围中自动剔除。
-
-## 模板优先的正文契约
-
-`plan`、默认和 `draft` 均依据用户请求、目标仓库规则、真实提交范围与 diff 起草正文。
-PR 标题使用 Angular-style `type(scope): subject`，说明主要行为。Summary 解释实际改动及原因；
-Verification 只列出实际执行的检查及结果；Issue 仅使用用户提供或有明确证据的引用。
-
-### 用户语言
-
-调用 Agent 在起草前按顺序从第一个可用来源解析 `{USR_PREFERRED_LANGUAGE}`：
-
-1. 当前请求或对话中明确的语言偏好。
-2. 当前对话的主要交流语言。
-3. 可读取的用户系统首选语言，例如 macOS `AppleLanguages`、POSIX `LC_ALL`、
-   `LC_MESSAGES`、`LANG`、`locale` 或 Windows PowerShell culture 输出。
-4. 以上均无法确定时使用英语。
-
-目标仓库明确要求特定 PR 语言时，将其作为独立硬约束并在预览中说明；若它与用户明确偏好冲突，
-停止并请求用户决定。英文模板、提交信息、分支名或单独的英文终端 locale 不能覆盖已经确定的对话
-语言，也不能单独视为仓库语言要求。
-
-PR 默认使用一种首选语言。标题的 subject、Summary、Verification、调用 Agent 自拟的 Issue 或截图
-说明、`--extra-body-file` 中由 Agent 新写的内容，以及用户可见的最终报告都使用该语言；只有用户或
-仓库明确要求时才生成双语内容。Angular `type(scope)`、Issue 关键字、命令、路径、branch、SHA、
-API、产品名和检查名等技术标识保留原文。
-
-模板原有标题、说明、checklist 和顺序继续按下文保留；英文模板不要求插入内容也使用英文。无模板
-时的固定双语标题、`N/A` 和 helper 固定截图提示属于稳定结构，不参与语言推断。调用 Agent 在运行
-helper 前负责检查草稿与首选语言一致，并在 PR 预览中显示语言及来源；helper 只校验和原样渲染
-传入内容，不检测语言或翻译。
-
-目标仓库模板优先保留原有标题、顺序、非占位说明和 checklist。以下语义标题会接收调用方
-提供的内容：
-
-1. Summary、Description 或 Changes
-2. Linked Issues、Related Issues 或 Issues
-3. Verification、Testing 或 Tests
-4. Screenshots 或 Screenshot
-
-模板发现兼容 GitHub 规则：在仓库根目录、`docs/` 或 `.github/` 中查找文件名大小写不
-敏感的 `pull_request_template.md` 或 `pull_request_template.txt`；也在这三个位置中
-查找名称大小写不敏感的 `PULL_REQUEST_TEMPLATE/` 目录，并读取其中的 `.md` 或 `.txt`
-模板。
-
-没有模板时使用内置四段式骨架，不创建模板文件；只有一个模板时自动使用；多个模板时
-必须显式 `--template`。大小写不敏感文件系统上的同一文件按 inode 去重。
-
-映射段落中的非占位提示和 checklist 会保留，其他项目专属二级段落按原顺序附加。模板缺少
-某个语义段落时，helper 才在模板内容之后追加对应的内置默认段落，确保 Summary、
-Verification、Issue 和 Screenshots 内容均可见。`--extra-body-file <path|->` 可补充项目
-专属段落，但不能重复任一语义段落。
-
-- Summary 和 Verification 不能为空。
-- 没有关联 Issue 时保持该区域为空。
-- 非 UI 修改写入 `N/A`。
-- UI 修改写入固定提示，请用户在 GitHub PR 页面补充截图；不因截图缺失停止或自动改为 Draft。
-
-## Issue 策略
-
-`--issue-policy` 决定 GitHub 自动关闭引用的约束：
-
-- `neutral`（默认）：调用 Agent 不主动生成 `Fixes`、`Closes`、`Resolves` 等自动关闭语法；
-  允许目标仓库模板或用户显式附加正文包含该语法。helper 不生成 closing keyword，也不对模板
-  和提交历史施加额外限制。
-- `allow`：显式表明目标工作流允许 closing keyword。
-- `forbid`：扫描正文和 base..HEAD 的完整提交信息，并在创建后要求
-  `closingIssuesReferences == []`。
-
-`--issue` 本身只接受 `#123`、完整 Issue URL 和 `owner/repo#123`，不会自动加
-`Fixes`、`Closes` 或 `Resolves`。
-
-## GitHub 写入
-
-push 始终使用计划冻结的 SHA、唯一验证过的 push URL 和精确 refspec。若 head remote 配置了
-多个 push URL，必须先收敛为一个目标，否则流程在远程写入前停止：
-
-```bash
-git push <validated-push-url> <planned-head-sha>:refs/heads/<head-branch>
-```
-
-同仓库 PR 使用 `--head <head-branch>`；fork PR 使用 `--head <owner>:<head-branch>`：
-
-```bash
-gh pr create \
-  --repo <base-owner/base-repo> \
-  --base <base-branch> \
-  --head <head-query> \
-  --title <title> \
-  --body-file <system-temporary-file>
-```
-
-`draft` 追加 `--draft`。正文临时文件不写入目标仓库，并在命令返回后清理。禁止依赖
-`gh` 隐式推断 fork、push、title 或 body。
-
-## 幂等验证
-
-创建前按 base repository、base branch 和 head query 查询开放 PR：
-
-- 没有 PR：push 并创建。
-- 恰好一个且仓库、base/head 分支、title、body 和 Draft 等不可变计划字段相同：允许复用。
-  远程 head 与计划 SHA 相同则不推送；远程 head 是计划 SHA 的祖先则普通快进推送。推送后
-  再验证 head SHA 和完整 PR 状态。
-- 多个 PR，或任一字段不同：停止。
-
-创建或复用后验证：
-
-- `state == OPEN`
-- base branch、head branch 和 head SHA 与计划一致
-- base/head repository 身份及 `isCrossRepository` 与计划一致
-- title、body、`isDraft` 与计划一致
-- `forbid` 策略下 `closingIssuesReferences` 为空
-
-验证失败后不创建第二个 PR，也不自动覆盖现有 PR。push 成功但创建失败时保留远程分支；创建
-成功但最终验证中断时保留已有 PR。使用相同内容重试原 apply 命令，重新发现并核验已完成动作。
-远程分支与计划 SHA 相同则复用，是其祖先则普通快进推送，领先或分叉时停止。
-目标仓库要求特定 Issue 策略时显式传入 `--issue-policy`；未指定时使用 `neutral`。
-
-最终 PR 验证完成即满足本 Skill 的远程交付终点。默认不等待 CI，也不要求 checks 成功；仅当用户
-或目标仓库规则明确要求时，调用 Agent 才在 helper 返回后单独查询或等待 checks。CI 查询结果不能
-替代上述 PR 状态、身份、正文和 head SHA 验证。
-
-## 输出
-
-helper 向 stdout 输出 JSON。apply 结果包含：
-
-- PR URL 和编号
-- base repository、remote 和 branch
-- head repository、remote、branch 和冻结 SHA
-- `is_cross_repository`、`draft`、`issue_policy`
-- `branch_action`：`created`、`updated`、`reused` 或 `current`
-- `push_action`：`created`、`updated` 或 `reused`
-- `pr_action`：`created` 或 `reused`
-- `pr_verification`：最终验证状态、PR state/title、正文 SHA-256 和远程 head SHA
-- `timings_ms`：apply 的 worktree、认证、拓扑、fetch、计划复验、PR 查询、push、创建和最终验证
-  等阶段耗时；用于诊断而不是固定性能承诺
-- `needs_screenshots`：UI 修改时为 `true`
-
-调用 Agent 应直接使用成功 JSON 生成最终回执，不再为相同字段读取完整 PR 正文。只有 helper 返回
-成功并且 `pr_verification.status == "passed"` 时才可声称 PR 最终验证通过。
+- 非更新模式下，`apply` 始终用冻结 SHA 与唯一验证 push URL 执行 `--no-follow-tags` 推送（不 force push），显式参数创建 PR，或对同 `headRefOid` 且字段一致的开放 PR 做幂等复用（多 PR、字段不匹配、或存在旧 head / 未指定 `--base` 时发现其他 base 的开放 PR 且需推新提交时停止，转入 `inspect` → `--update-existing`）。
+- 创建、复用或更新后脚本均复验 `OPEN`、base/head 分支与 head SHA（更新模式同时复验 `baseRefOid`）、仓库身份与 `isCrossRepository`、title/body/`isDraft` 及 `forbid` 下 `closingIssuesReferences == []`；仅 `pr_verification.status == "passed"` 时可报告已验证。

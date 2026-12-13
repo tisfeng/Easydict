@@ -55,7 +55,7 @@ struct FavoritesTab: View {
                         }
                         .disabled(history.isEmpty)
                     } label: {
-                        Label("common.export", systemImage: "square.and.arrow.up")
+                        Label("common.export", systemSymbol: .squareAndArrowUp)
                             .labelStyle(.iconOnly)
                     }
                     .frame(maxWidth: 60)
@@ -66,12 +66,12 @@ struct FavoritesTab: View {
             if currentRecords.isEmpty {
                 // Empty state
                 VStack(spacing: 12) {
-                    Image(systemName: emptyStateImageName)
+                    Image(systemSymbol: emptyStateSymbol)
                         .font(.system(size: 48))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                     Text(emptyStateTitleKey)
                         .font(.headline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -85,7 +85,7 @@ struct FavoritesTab: View {
                             Button(role: .destructive) {
                                 removeRecord(record)
                             } label: {
-                                Label("common.delete", systemImage: "trash")
+                                Label("common.delete", systemSymbol: .trash)
                             }
                         }
                     }
@@ -94,10 +94,16 @@ struct FavoritesTab: View {
         }
         .borderedCard()
         .padding(20)
-        .onReceive(Defaults.publisher(.favorites)) { change in
+        .onReceive(
+            Defaults.publisher(.favorites)
+                .receive(on: DispatchQueue.main)
+        ) { change in
             favorites = change.newValue
         }
-        .onReceive(Defaults.publisher(.queryHistory)) { change in
+        .onReceive(
+            Defaults.publisher(.queryHistory)
+                .receive(on: DispatchQueue.main)
+        ) { change in
             history = change.newValue
         }
         .onAppear {
@@ -137,8 +143,8 @@ struct FavoritesTab: View {
         selectedSection == .favorites ? "favorites.empty" : "history.empty"
     }
 
-    private var emptyStateImageName: String {
-        selectedSection == .favorites ? "star.slash" : "clock.badge.xmark"
+    private var emptyStateSymbol: SFSymbol {
+        selectedSection == .favorites ? .starSlash : .clockBadgeXmark
     }
 
     /// Removes a record from the currently selected section.
@@ -276,21 +282,21 @@ struct QueryRecordRow: View {
                 }
                 Text(Self.timestampFormatter.string(from: record.timestamp))
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
             }
             Spacer()
             HStack(spacing: 12) {
                 Button {
                     performQuery()
                 } label: {
-                    Label("common.query", systemImage: "magnifyingglass")
+                    Label("common.query", systemSymbol: .magnifyingglass)
                         .labelStyle(.titleAndIcon)
                 }
 
                 Button(role: .destructive) {
                     onDelete()
                 } label: {
-                    Label("common.delete", systemImage: "trash")
+                    Label("common.delete", systemSymbol: .trash)
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)
@@ -317,9 +323,4 @@ struct QueryRecordRow: View {
         let windowManager = EZWindowManager.shared()
         windowManager.showFloating(windowType, queryText: record.queryText, autoQuery: true, actionType: .inputQuery)
     }
-}
-
-#Preview {
-    FavoritesTab()
-        .frame(width: 900, height: 640)
 }

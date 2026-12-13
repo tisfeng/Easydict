@@ -26,7 +26,7 @@ struct ServiceTab: View {
                     List(
                         selection: Binding(
                             get: { viewModel.selectedItems },
-                            set: { viewModel.selectItems($0) }
+                            set: { viewModel.scheduleSelectionUpdate($0) }
                         )
                     ) {
                         WindowConfigurationItem()
@@ -64,6 +64,7 @@ struct ServiceTab: View {
 
     private let serviceHasUpdatedNotification = NotificationCenter.default
         .publisher(for: .serviceHasUpdated)
+        .receive(on: DispatchQueue.main)
 }
 
 // MARK: - ServiceTabSelection
@@ -124,27 +125,33 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     func moveServices(fromOffsets: IndexSet, toOffset: Int) {
+        let previousEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
         var serviceItems = serviceItems
         serviceItems.move(fromOffsets: fromOffsets, toOffset: toOffset)
 
         let serviceTypes = serviceItems.map(\.id)
         LocalStorage.shared().setAllServiceTypes(serviceTypes, windowType: windowType)
 
-        postUpdateServiceNotification()
+        postServiceUpdateNotificationIfEnabledServicesChanged(
+            from: previousEnabledTypeIds,
+            windowType: windowType
+        )
         updateServices()
     }
 
-    func addServices(_ items: [ServiceListItem]) {
+    func addServices(_ items: [ServiceListItem]) async {
+        let targetWindow = windowType
         var addedTypeIds: [String] = []
         var addedItems: [ServiceListItem] = []
 
         for item in items {
+            guard !Task.isCancelled else { break }
             let serviceTypeId = item.createsNewInstance
                 ? "\(item.type.rawValue)#\(UUID().uuidString)"
                 : item.id
-            guard LocalStorage.shared().addServiceType(
+            guard await LocalStorage.shared().addServiceType(
                 serviceTypeId,
-                windowType: windowType
+                windowType: targetWindow
             ) else {
                 continue
             }
@@ -153,8 +160,13 @@ class ServiceTabViewModel: ObservableObject {
         }
 
         guard let selectedTypeId = addedTypeIds.last else { return }
-        setSelection([.service(selectedTypeId)])
-        postUpdateServiceNotification()
+        if windowType == targetWindow {
+            setSelection([.service(selectedTypeId)])
+        }
+        let enabledTypeIds = Set(LocalStorage.shared().enabledServiceTypeIDs(targetWindow))
+        if addedTypeIds.contains(where: { enabledTypeIds.contains($0) }) {
+            NotificationCenter.default.postServiceUpdateNotification(windowType: targetWindow)
+        }
         reloadLLMSubscribersIfNeeded(for: addedItems)
         updateServices()
     }
@@ -163,6 +175,7 @@ class ServiceTabViewModel: ObservableObject {
         let selectedItems = selectedServiceItems
         guard !selectedItems.isEmpty, selectedItems.count < serviceItems.count else { return }
 
+        let previousEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
         let selectedTypeIds = Set(selectedItems.map(\.id))
         let remainingTypeIds = serviceItems
             .map(\.id)
@@ -173,7 +186,10 @@ class ServiceTabViewModel: ObservableObject {
         )
 
         setSelection([.windowConfiguration])
-        postUpdateServiceNotification()
+        postServiceUpdateNotificationIfEnabledServicesChanged(
+            from: previousEnabledTypeIds,
+            windowType: windowType
+        )
         reloadLLMSubscribersIfNeeded(for: selectedItems)
         updateServices()
     }
@@ -193,7 +209,18 @@ class ServiceTabViewModel: ObservableObject {
         setSelection(selection, preferred: preferredItem)
     }
 
+    /// Defers selection changes until the current SwiftUI update has completed.
+    func scheduleSelectionUpdate(_ items: Set<ServiceTabSelection>) {
+        selectionUpdateGeneration += 1
+        let generation = selectionUpdateGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, selectionUpdateGeneration == generation else { return }
+            selectItems(items)
+        }
+    }
+
     func setServiceEnabled(_ enabled: Bool, for item: ServiceListItem) {
+        let previousEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
         if selectedService?.serviceTypeWithUniqueIdentifier() == item.id {
             selectedService?.enabled = enabled
             if let selectedService {
@@ -207,18 +234,18 @@ class ServiceTabViewModel: ObservableObject {
             )
         }
 
-        postUpdateServiceNotification()
+        postServiceUpdateNotificationIfEnabledServicesChanged(
+            from: previousEnabledTypeIds,
+            windowType: windowType
+        )
         reloadLLMSubscribersIfNeeded(for: [item])
         updateServices()
-    }
-
-    func postUpdateServiceNotification() {
-        NotificationCenter.default.postServiceUpdateNotification(windowType: windowType)
     }
 
     // MARK: Private
 
     private var selectedItem: ServiceTabSelection? = .windowConfiguration
+    private var selectionUpdateGeneration = 0
 
     private var selectedServiceItems: [ServiceListItem] {
         serviceItems.filter {
@@ -298,6 +325,7 @@ class ServiceTabViewModel: ObservableObject {
         _ selection: Set<ServiceTabSelection>,
         preferred: ServiceTabSelection? = nil
     ) {
+        selectionUpdateGeneration += 1
         let selection = selection.isEmpty
             ? Set([ServiceTabSelection.windowConfiguration])
             : selection
@@ -306,6 +334,15 @@ class ServiceTabViewModel: ObservableObject {
             selection.contains($0) ? $0 : nil
         } ?? orderedSelection(in: selection)
         updateSelectedService()
+    }
+
+    private func postServiceUpdateNotificationIfEnabledServicesChanged(
+        from previousEnabledTypeIds: [String],
+        windowType: EZWindowType
+    ) {
+        let currentEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
+        guard currentEnabledTypeIds != previousEnabledTypeIds else { return }
+        NotificationCenter.default.postServiceUpdateNotification(windowType: windowType)
     }
 
     private func reloadLLMSubscribersIfNeeded(for items: [ServiceListItem]) {
@@ -355,6 +392,7 @@ private struct ServiceDetailView: View {
                         AnyView(view)
                     }
                     .formStyle(.grouped)
+                    .id(service.serviceTypeWithUniqueIdentifier())
                 } else {
                     VStack {
                         Spacer()
