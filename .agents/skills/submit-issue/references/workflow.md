@@ -23,7 +23,7 @@
 
 ## 语言、标题与脱敏
 
-- **语言**：1) 用户明确偏好；2) 当前对话主要语言（默认 `zh`）。仓库已启用 [issue-translator.yml](../../../../.github/workflows/issue-translator.yml) 自动互译，使用单语模板即可。
+- **语言**：1) 用户明确偏好；2) 当前对话主要语言（默认 `zh`）。仓库已启用 [translate.yml](../../../../.github/workflows/translate.yml) 自动互译，使用单语模板即可。
 - **标题规范**：非空单行（`<= 256` 字符），与正文自然语言一致；推荐前缀：
   - `bug`：`🐞 反馈问题：<标题>`（`zh`） / `🐞 Bug Report: <title>`（`en`）
   - `feature`：`🚀 功能建议：<标题>`（`zh`） / `🚀 Feature Request: <title>`（`en`）

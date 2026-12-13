@@ -7,7 +7,7 @@ from test_inbox import inbox, make_item
 import workflow as flow
 
 
-class Hourly(unittest.TestCase):
+class MaintenanceWorkflow(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
@@ -47,7 +47,7 @@ class Hourly(unittest.TestCase):
         inbox.record(self.db, "decide", [dict(number=1, version=self.version, state="done", reason="checked")])
         self.assertFalse(inbox._list_rows(self.db, args))
 
-    def test_hourly(self):
+    def test_heavy_task_binding_and_start_interval(self):
         self.invoke("reserve")
         self.invoke("bind", thread="abc")
         self.assertEqual(inbox.summary(self.db, 1)["chat"], "abc")
