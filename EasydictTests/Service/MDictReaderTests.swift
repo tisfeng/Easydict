@@ -365,6 +365,33 @@ extension MDictReaderTests {
         }
     }
 
+    @Test("Resource grants follow the volume’s case sensitivity for files and directories")
+    func resourceCaseSensitivity() throws {
+        let html = #"<link rel="stylesheet" href="theme.css"><img src="assets/logo.png">"#
+        let files = ["Theme.css": ".selected{}", "Assets/logo.png": "logo"]
+        try Self.withDictionary([("word", html)], files: files) { mdx, _ in
+            let root = mdx.deletingLastPathComponent()
+            let selection = ["Theme.css", "Assets"].map { root.appendingPathComponent($0) }
+            let access = try #require(MDictResourceAccess(mdxURL: mdx, selection: selection))
+            let css = root.appendingPathComponent("theme.css")
+            let sensitive = !FileManager.default.fileExists(atPath: css.path)
+            if sensitive {
+                try Data(".other{}".utf8).write(to: css)
+                let assets = root.appendingPathComponent("assets")
+                try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+                try Data("other".utf8).write(to: assets.appendingPathComponent("logo.png"))
+            }
+            let dictionary = try MDictDictionary(mdxURL: mdx, resourceAccess: access)
+            let result = try #require(try dictionary.lookup("word"))
+            if sensitive {
+                #expect(result == html)
+            } else {
+                #expect(result.contains("<style>.selected{}</style>"))
+                #expect(result.contains("data:image/png;base64,bG9nbw=="))
+            }
+        }
+    }
+
     @Test("Existing records default to no additional access and persist only the user's selection")
     func resourceSelection() throws {
         let legacy = #"{"mdxPath":"Fixture.mdx","mddPaths":[],"enabled":true,"title":"Fixture"}"#

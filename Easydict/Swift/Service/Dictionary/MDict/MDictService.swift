@@ -81,7 +81,8 @@ class MDictService: QueryService, @unchecked Sendable {
 
         // A dictionary may have been removed or its file access revoked during lookup.
         let current = await MDictManager.shared.enabledDictionaries
-        guard dicts.elementsEqual(current, by: { $0 === $1 }) else { throw CancellationError() }
+        try Task.checkCancellation()
+        guard dicts.elementsEqual(current, by: { $0 === $1 }) else { throw QueryError(type: .noResult) }
         result?.htmlString = htmlString
         return result ?? QueryResult()
     }

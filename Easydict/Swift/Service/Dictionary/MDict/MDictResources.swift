@@ -47,6 +47,11 @@ struct MDictResourceAccess: Codable, Hashable, Sendable {
         files.contains(path) || directories.contains { path.hasPrefix($0 + "/") }
     }
 
+    fileprivate func matchesIgnoringCase(_ path: String) -> Bool {
+        files.contains { path.caseInsensitiveCompare($0) == .orderedSame }
+            || directories.contains { path.range(of: $0 + "/", options: [.anchored, .caseInsensitive]) != nil }
+    }
+
     // MARK: Private
 
     private var files = Set<String>()
@@ -313,11 +318,18 @@ final class MDictResources {
     private func readFile(_ relativePath: String) -> Data? {
         guard let root else { return nil }
         let path = root + "/" + relativePath
-        guard relativePath == baseCSS || access?.allows(path) == true else { return nil }
+        let needsVerification = relativePath != baseCSS && access?.allows(path) != true
+        if needsVerification, access?.matchesIgnoringCase(path) != true { return nil }
         // Validate and read the same descriptor. Reject symlinks in every path component.
         let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW_ANY)
         guard descriptor >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        // A case variant may name a different file on a case-sensitive volume.
+        if needsVerification {
+            var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            guard fcntl(descriptor, F_GETPATH, &buffer) == 0,
+                  access?.allows(String(cString: buffer)) == true else { return nil }
+        }
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
               info.st_size > 0, info.st_size <= 8 * 1024 * 1024
