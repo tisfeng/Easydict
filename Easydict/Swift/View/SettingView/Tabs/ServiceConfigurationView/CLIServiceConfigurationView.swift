@@ -156,13 +156,13 @@ private struct CLIModelConfigurationRows: View {
             }
         }
 
-        if catalogStore.model(for: activeModelID)?.supportsFastMode == true {
+        if let model = catalogStore.model(for: activeModelID), model.supportsFastMode == true {
             Picker("service.cli.speed.title", selection: $speed) {
                 Text("service.cli.speed.default").tag(CLIResponseSpeed.automatic)
                 Text("service.cli.speed.standard").tag(CLIResponseSpeed.standard)
                 Text("service.cli.speed.fast").tag(CLIResponseSpeed.fast)
             }
-            Text("service.cli.speed.hint")
+            fastModeDetails(for: model)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -209,5 +209,55 @@ private struct CLIModelConfigurationRows: View {
             },
             set: { effort = $0 }
         )
+    }
+
+    private func fastModeDetails(for model: CLIModel) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch service.serviceType() {
+            case .codexCLI:
+                codexFastModeDetails(for: model.id)
+                if let url =
+                    URL(string: "https://learn.chatgpt.com/docs/pricing?codex-pricing-speed=fast#speed-multipliers") {
+                    Link("service.cli.speed.pricing", destination: url)
+                }
+            case .claudeCode:
+                let supported = ["claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-mythos-5-2"]
+                if supported.contains(model.id) || model.aliases.contains(where: supported.contains) {
+                    Text("service.cli.speed.claude")
+                }
+                if let url = URL(string: "https://code.claude.com/docs/en/fast-mode#understand-the-cost-tradeoff") {
+                    Link("service.cli.speed.pricing", destination: url)
+                }
+            default:
+                EmptyView()
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // Codex model/list describes generation speed. The pricing table separately lists usage multipliers.
+    @ViewBuilder
+    private func codexFastModeDetails(for id: String) -> some View {
+        switch id {
+        case "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra":
+            codexRates(speed: "2×", usage: "2×")
+        case "gpt-6-astra", "gpt-6.1-sol":
+            codexRates(speed: "2×", usage: "2.5×")
+        case "gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra":
+            codexRates(speed: "1.5×", usage: "2.5×")
+        case "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra":
+            Text("service.cli.speed.legacy")
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func codexRates(speed: String, usage: String) -> some View {
+        Text(String(format: String(localized: "service.cli.speed.codex %@ %@"), speed, usage))
+        // ChatGPT Business promotion through December 31, 2026.
+        if Date.now < Date(timeIntervalSince1970: 1_798_761_600) {
+            Text("service.cli.speed.business")
+        }
     }
 }
