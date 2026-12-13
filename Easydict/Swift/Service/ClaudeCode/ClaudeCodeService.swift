@@ -88,10 +88,10 @@ final class ClaudeCodeService: CLIService {
             run: { [weak self] yield in
                 await self?.cliCatalogStore.ensureCacheLoaded()
                 let initialEnv = ClaudeCodeRunner.resolveExecutionEnvironment()
-                let effectiveModelForEffort = selectedModel.isEmpty
+                let effectiveModel = selectedModel.isEmpty
                     ? (initialEnv.defaultModel ?? "")
                     : selectedModel
-                let selectedEffort = self?.resolvedCLIReasoningEffort(for: effectiveModelForEffort)
+                let selectedEffort = self?.resolvedCLIReasoningEffort(for: effectiveModel)
 
                 var executionEnv = initialEnv
                 if let selectedEffort, !selectedEffort.isEmpty {
@@ -106,7 +106,7 @@ final class ClaudeCodeService: CLIService {
                 return try await ClaudeCodeRunner.run(
                     prompt: formatted,
                     model: selectedModel,
-                    effort: selectedEffort,
+                    speed: self?.resolvedCLIResponseSpeed(for: effectiveModel) ?? .automatic,
                     execution: executionEnv,
                     onDelta: yield
                 )

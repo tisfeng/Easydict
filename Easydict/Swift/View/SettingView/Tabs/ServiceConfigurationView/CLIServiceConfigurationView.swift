@@ -105,6 +105,7 @@ private struct CLIModelConfigurationRows: View {
         self.service = service
         self.catalogStore = catalogStore
         self._model = .init(service.modelKey)
+        self._speed = .init(service.cliSpeedDefaultsKey)
         self._effort = .init(service.cliEffortDefaultsKey)
     }
 
@@ -154,6 +155,17 @@ private struct CLIModelConfigurationRows: View {
                 }
             }
         }
+
+        if catalogStore.model(for: activeModelID)?.supportsFastMode == true {
+            Picker("service.cli.speed.title", selection: $speed) {
+                Text("service.cli.speed.default").tag(CLIResponseSpeed.automatic)
+                Text("service.cli.speed.standard").tag(CLIResponseSpeed.standard)
+                Text("service.cli.speed.fast").tag(CLIResponseSpeed.fast)
+            }
+            Text("service.cli.speed.hint")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     // MARK: Private
@@ -163,6 +175,7 @@ private struct CLIModelConfigurationRows: View {
     private let service: CLIService
     @Default private var model: String
     @Default private var effort: String
+    @Default private var speed: CLIResponseSpeed
 
     private var activeModelID: String {
         model.trimmingCharacters(in: .whitespacesAndNewlines)
