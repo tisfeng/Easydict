@@ -142,7 +142,7 @@ struct GeneralTab: View {
                         Text("check_for_updates")
                         Text("lastest_version \(displayedLatestVersion)")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button("check_now") {
@@ -159,7 +159,7 @@ struct GeneralTab: View {
                         Text("setting.general.startup_and_update.include_beta")
                         Text("setting.general.startup_and_update.include_beta.description")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Toggle(

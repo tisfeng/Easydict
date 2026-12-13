@@ -24,7 +24,7 @@ body:
     id: description
     attributes:
       label: Problem description
-      description: ｜
+      description: |
         If the context information is insufficient, the developer will not be able to locate the problem, and the problem will be downgraded or ignored.
         Describe only one problem per issue. If you have multiple problems, please submit them separately.
       placeholder: Problem description
@@ -90,6 +90,15 @@ body:
       placeholder: Your proposed solution
 
   - type: input
+    id: app_version
+    attributes:
+      label: App version
+      description: Please provide your current Easydict version (shown at the top of the menu bar dropdown or in Settings -> About, e.g., `2.28.1`).
+      placeholder: "2.28.1"
+    validations:
+      required: true
+
+  - type: input
     id: device
     attributes:
       label: Device type and OS version
@@ -97,11 +106,3 @@ body:
       placeholder: Apple M1 Pro, macOS 14.0
     validations:
       required: true
-
-  - type: checkboxes
-    id: PR
-    attributes:
-      label: Are you willing to submit a PR to fix this issue?
-      description: We welcome you to submit a PR to fix this issue. When the developer is short of manpower, submitting a PR is the fastest way to solve the problem. If you are not familiar with objc or Swift you can try ChatGPT, maybe it can help you.
-      options:
-        - label: I'm willing to submit a PR to fix this issue

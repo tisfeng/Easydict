@@ -11,8 +11,8 @@ import Foundation
 
 extension StreamService {
     func setupSubscribers() {
-        if let codex = self as? CodexService {
-            codex.setupCodexSubscribers()
+        if let cli = self as? CLIService {
+            cli.setupCLISubscribers()
             return
         }
         logInfo("setup subscribers: \(self), windowType: \(windowType.rawValue)")

@@ -1,6 +1,6 @@
 ## 2026-11-29 | 任务：优化多工作树 Xcode CAS 编译缓存与冷构建
 
-**Links:** [执行计划](../../exec-plans/completed/2026-11/2026-11-27-worktree-cas-build-cache.md), [多工作树 Xcode CAS 编译缓存经验分享](https://x.com/waylybaye/status/2125881503905460570)
+**Links:** [多工作树 Xcode CAS 编译缓存经验分享](https://x.com/waylybaye/status/2125881503905460570)
 
 ### 执行上下文
 

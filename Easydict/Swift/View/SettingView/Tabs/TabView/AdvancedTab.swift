@@ -130,7 +130,7 @@ struct AdvancedTab: View {
 
                     Text("setting.advance.auto_show_query_icon.condition.desc")
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.leading, 28)
                 .disabled(!autoShowQueryIcon)
@@ -236,7 +236,7 @@ struct AdvancedTab: View {
                 HStack {
                     Text("setting.advance.footer.query_text_processing_desc")
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                         .padding(.leading, 10)
 
                     Spacer()

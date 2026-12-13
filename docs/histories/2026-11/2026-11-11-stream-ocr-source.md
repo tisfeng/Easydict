@@ -1,6 +1,6 @@
 ## 2026-11-11 | 任务：流式排版截图原文与译文
 
-**Links:** https://github.com/tisfeng/Easydict/pull/1391；[执行计划](../../exec-plans/completed/2026-11/2026-11-11-stream-ocr-source.md)
+**Links:** https://github.com/tisfeng/Easydict/pull/1391
 
 ### 执行上下文
 

@@ -1,6 +1,6 @@
 ## 2026-12-03 | 任务：使用原生 .ips 归档与 Sentry 替换 MMCrash
 
-**Links:** [调查背景 #1194](https://github.com/tisfeng/Easydict/issues/1194) · [执行计划](../../exec-plans/completed/2026-12/2026-12-03-replace-mmcrash-with-ips-archiver.md)
+**Links:** [调查背景 #1194](https://github.com/tisfeng/Easydict/issues/1194)
 
 ### 执行上下文
 

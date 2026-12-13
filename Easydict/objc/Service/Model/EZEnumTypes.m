@@ -43,6 +43,7 @@ NSString *const EZServiceTypeClaude = @"Claude";
 NSString *const EZServiceTypeCodexCLI = @"CodexCLI";
 NSString *const EZServiceTypeMDict = @"MDict";
 NSString *const EZServiceTypeGitHubCopilot = @"GitHubCopilot";
+NSString *const EZServiceTypeAntigravityCLI = @"AntigravityCLI";
 
 NSString *const EZQueryTextTypeKey = @"QueryTextType";
 NSString *const EZIntelligentQueryTextTypeKey = @"IntelligentQueryTextType";

@@ -2,7 +2,7 @@
 
 <!-- 文件名：YYYY-MM-DD-<slug>.md；命名规则见 docs/histories/README.md 的“命名与 slug”。 -->
 
-**Links:** [PR #1336](https://github.com/tisfeng/Easydict/pull/1336)；[DLX issue #236](https://github.com/OwO-Network/DLX/issues/236)；[执行计划](../../exec-plans/completed/2026-09/2026-09-29-deepl-app-version-lookup.md)
+**Links:** [PR #1336](https://github.com/tisfeng/Easydict/pull/1336)；[DLX issue #236](https://github.com/OwO-Network/DLX/issues/236)
 
 ### 执行上下文
 

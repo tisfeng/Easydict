@@ -21,6 +21,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check Debug signing configuration
+        run: python3 .agents/scripts/agent-preflight.py --only debug_signing
+
       - name: Show build environment
         run: |
           xcodebuild -version
@@ -38,3 +41,9 @@ jobs:
             ARCHS=arm64 \
             EASYDICT_RELEASE_PACKAGING=YES \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Run SwiftLint
+        run: |
+          SWIFTLINT_CMD="$RUNNER_TEMP/EasydictBuild/SourcePackages/artifacts/swiftlintplugins/SwiftLintBinary/SwiftLintBinary.artifactbundle/macos/swiftlint"
+          test -x "$SWIFTLINT_CMD"
+          "$SWIFTLINT_CMD" lint --strict

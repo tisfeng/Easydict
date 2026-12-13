@@ -1,6 +1,6 @@
 ## 2026-10-11 | 任务：修复词典网页点击被表格手势拦截
 
-**Links:** [PR #1351](https://github.com/tisfeng/Easydict/pull/1351)、[计划](../../exec-plans/completed/2026-10/2026-10-11-dictionary-click-gestures.md)、[Apple TN3212](https://developer.apple.com/documentation/technotes/tn3212-adopting-gesture-recognizers-for-sidecar-touch-support)
+**Links:** [PR #1351](https://github.com/tisfeng/Easydict/pull/1351)、[Apple TN3212](https://developer.apple.com/documentation/technotes/tn3212-adopting-gesture-recognizers-for-sidecar-touch-support)
 
 ### 执行上下文
 

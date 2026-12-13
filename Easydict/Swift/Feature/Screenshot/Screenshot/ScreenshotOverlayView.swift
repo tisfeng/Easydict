@@ -177,7 +177,7 @@ struct ScreenshotOverlayView: View {
         // Check if selection meets minimum size requirements
         if selectedRect.width > 10, selectedRect.height > 10 {
             // Call the centralized screenshot method
-            Screenshot.shared.performScreenshot(screen: state.screen, rect: selectedRect)
+            Screenshot.shared.performScreenshot(screen: state.screen, rect: selectedRect, dragEnd: value?.location)
         } else {
             NSLog("Screenshot cancelled - Selection too small (minimum: 10x10)")
             // Cancel the screenshot process directly
