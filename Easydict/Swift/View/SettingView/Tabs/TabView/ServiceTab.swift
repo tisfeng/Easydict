@@ -125,13 +125,17 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     func moveServices(fromOffsets: IndexSet, toOffset: Int) {
+        let previousEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
         var serviceItems = serviceItems
         serviceItems.move(fromOffsets: fromOffsets, toOffset: toOffset)
 
         let serviceTypes = serviceItems.map(\.id)
         LocalStorage.shared().setAllServiceTypes(serviceTypes, windowType: windowType)
 
-        postUpdateServiceNotification()
+        postServiceUpdateNotificationIfEnabledServicesChanged(
+            from: previousEnabledTypeIds,
+            windowType: windowType
+        )
         updateServices()
     }
 
@@ -159,7 +163,10 @@ class ServiceTabViewModel: ObservableObject {
         if windowType == targetWindow {
             setSelection([.service(selectedTypeId)])
         }
-        NotificationCenter.default.postServiceUpdateNotification(windowType: targetWindow)
+        let enabledTypeIds = Set(LocalStorage.shared().enabledServiceTypeIDs(targetWindow))
+        if addedTypeIds.contains(where: { enabledTypeIds.contains($0) }) {
+            NotificationCenter.default.postServiceUpdateNotification(windowType: targetWindow)
+        }
         reloadLLMSubscribersIfNeeded(for: addedItems)
         updateServices()
     }
@@ -168,6 +175,7 @@ class ServiceTabViewModel: ObservableObject {
         let selectedItems = selectedServiceItems
         guard !selectedItems.isEmpty, selectedItems.count < serviceItems.count else { return }
 
+        let previousEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
         let selectedTypeIds = Set(selectedItems.map(\.id))
         let remainingTypeIds = serviceItems
             .map(\.id)
@@ -178,7 +186,10 @@ class ServiceTabViewModel: ObservableObject {
         )
 
         setSelection([.windowConfiguration])
-        postUpdateServiceNotification()
+        postServiceUpdateNotificationIfEnabledServicesChanged(
+            from: previousEnabledTypeIds,
+            windowType: windowType
+        )
         reloadLLMSubscribersIfNeeded(for: selectedItems)
         updateServices()
     }
@@ -209,6 +220,7 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     func setServiceEnabled(_ enabled: Bool, for item: ServiceListItem) {
+        let previousEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
         if selectedService?.serviceTypeWithUniqueIdentifier() == item.id {
             selectedService?.enabled = enabled
             if let selectedService {
@@ -222,13 +234,12 @@ class ServiceTabViewModel: ObservableObject {
             )
         }
 
-        postUpdateServiceNotification()
+        postServiceUpdateNotificationIfEnabledServicesChanged(
+            from: previousEnabledTypeIds,
+            windowType: windowType
+        )
         reloadLLMSubscribersIfNeeded(for: [item])
         updateServices()
-    }
-
-    func postUpdateServiceNotification() {
-        NotificationCenter.default.postServiceUpdateNotification(windowType: windowType)
     }
 
     // MARK: Private
@@ -325,6 +336,15 @@ class ServiceTabViewModel: ObservableObject {
         updateSelectedService()
     }
 
+    private func postServiceUpdateNotificationIfEnabledServicesChanged(
+        from previousEnabledTypeIds: [String],
+        windowType: EZWindowType
+    ) {
+        let currentEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
+        guard currentEnabledTypeIds != previousEnabledTypeIds else { return }
+        NotificationCenter.default.postServiceUpdateNotification(windowType: windowType)
+    }
+
     private func reloadLLMSubscribersIfNeeded(for items: [ServiceListItem]) {
         // Stream configuration observers cover all window memberships, so any
         // window can add or remove a service that changes the observed union.
@@ -372,6 +392,7 @@ private struct ServiceDetailView: View {
                         AnyView(view)
                     }
                     .formStyle(.grouped)
+                    .id(service.serviceTypeWithUniqueIdentifier())
                 } else {
                     VStack {
                         Spacer()

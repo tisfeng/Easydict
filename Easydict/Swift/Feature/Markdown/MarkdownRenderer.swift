@@ -26,7 +26,7 @@ struct MarkdownRenderer {
         // Every block owns its final paragraph separator. Retain separators inside tables.
         if output.string.hasSuffix("\n"), output.length > 0,
            (output.attribute(.paragraphStyle, at: output.length - 1, effectiveRange: nil) as? NSParagraphStyle)?
-           .textBlocks.isEmpty != false {
+               .textBlocks.isEmpty != false {
             output.deleteCharacters(in: NSRange(location: output.length - 1, length: 1))
         }
         return output

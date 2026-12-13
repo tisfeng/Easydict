@@ -198,11 +198,11 @@ private func makeJSONErrorMessage(_ error: Error, fallbackModel: String) -> Stri
     let errorMessage = queryError?.localizedDescription ?? error.localizedDescription
 
     guard let chatStreamResult = try? ChatStreamResult.create(
-        content: errorMessage,
-        model: fallbackModel
-    ),
-        let chunkData = chatStreamResult.jsonData,
-        var errorDict = try? JSONSerialization.jsonObject(with: chunkData) as? [String: Any]
+              content: errorMessage,
+              model: fallbackModel
+          ),
+          let chunkData = chatStreamResult.jsonData,
+          var errorDict = try? JSONSerialization.jsonObject(with: chunkData) as? [String: Any]
     else {
         return nil
     }

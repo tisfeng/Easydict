@@ -34,7 +34,13 @@ public final class DetectManager: NSObject {
         self.allowsDetachedDetection = true
     }
 
-    deinit { ocrTask?.cancel() }
+    deinit {
+        if let ocrConfigObserver {
+            NotificationCenter.default.removeObserver(ocrConfigObserver)
+        }
+        ocrTask?.cancel()
+        combinedOCRRequest?.cancel()
+    }
 
     // MARK: Public
 
@@ -50,6 +56,13 @@ public final class DetectManager: NSObject {
         return AppleService.shared
     }
 
+    // MARK: - Public Methods
+
+    @MainActor
+    public var isAwaitingCombinedOCRSource: Bool {
+        combinedOCRRequest?.sourceDelivered == false
+    }
+
     // MARK: - Static Factory
 
     /// Creates a new detect manager with the specified query model.
@@ -61,12 +74,56 @@ public final class DetectManager: NSObject {
     }
 
     public func cancelOCR() {
+        if let ocrConfigObserver {
+            NotificationCenter.default.removeObserver(ocrConfigObserver)
+            self.ocrConfigObserver = nil
+        }
+        combinedOCRRequest?.cancel()
+        combinedOCRRequest = nil
         latestOCRRequestID = nil
         ocrTask?.cancel()
         ocrTask = nil
     }
 
-    // MARK: - Public Methods
+    /// Returns an enabled translator backed by the same configured image service.
+    @MainActor
+    @objc(combinedOCRServiceIn:)
+    public func combinedOCRService(in services: [QueryService]) -> StreamService? {
+        guard let selected = ocrService as? StreamService else { return nil }
+        return services.compactMap { $0 as? StreamService }.first {
+            $0.enabled && $0.enabledQuery && $0.serviceUsageStatus() != .alwaysOff
+                && !$0.supportedQueryType().isEmpty && selected.canCombineOCR(with: $0)
+        }
+    }
+
+    @MainActor
+    @objc(ocrAndTranslateWithService:progress:ocrCompletion:stateUpdate:translation:)
+    public func ocrAndTranslate(
+        using service: StreamService, progress: @escaping (String) -> (),
+        ocrCompletion: @escaping (QueryModel, Error?) -> (),
+        stateUpdate: @escaping (QueryResult) -> () = { _ in },
+        translation: @escaping (QueryResult, Error?) -> ()
+    ) {
+        cancelOCR()
+        let model = queryModel
+        service.queryModel = model
+        let identifier = UUID()
+        let request = OCRTranslationRequest(
+            identifier: identifier, model: model, service: service,
+            isCurrent: { [weak self, weak model] in
+                self?.queryModel === model && self?.combinedOCRRequest?.identifier == identifier
+            }, sourceProgress: progress, sourceCompletion: ocrCompletion, translation: translation,
+            stateUpdate: stateUpdate,
+            finished: { [weak self] in
+                // A replacement can install a new request before the cancelled task unwinds.
+                if self?.combinedOCRRequest?.identifier == identifier {
+                    self?.combinedOCRRequest = nil
+                }
+            }
+        )
+        combinedOCRRequest = request
+        request.start()
+    }
 
     /// Performs OCR on the query model's image and then detects the language of the OCR result.
     /// - Parameter completion: Callback with the updated query model and optional error.
@@ -178,6 +235,8 @@ public final class DetectManager: NSObject {
         configuredServiceIDs.filter { makeOCRService($0) != nil }.sorted()
     }
 
+    @nonobjc var combinedOCRRequest: OCRTranslationRequest?
+
     @nonobjc
     func ocrAndDetectText(
         using service: QueryService, progress: @escaping (String) -> (),
@@ -191,10 +250,12 @@ public final class DetectManager: NSObject {
         var streamedText = ""
         var lastProgressTime = Date.distantPast
         let requestLanguage = requestModel.queryFromLanguage
+        let requestConfig = (service as? StreamService)?.ocrTranslationConfiguration
         let requestID = UUID()
         latestOCRRequestID = requestID
         ocrTask = performOCR(using: service, onDelta: { [weak self] delta in
             guard let self, latestOCRRequestID == requestID,
+                  (service as? StreamService)?.ocrTranslationConfiguration == requestConfig,
                   queryModel === requestModel, requestModel.ocrImage === requestImage,
                   requestModel.actionType == requestAction,
                   requestModel.inputText == requestInput,
@@ -212,6 +273,10 @@ public final class DetectManager: NSObject {
             }
 
             guard latestOCRRequestID == requestID else { return }
+            if let ocrConfigObserver {
+                NotificationCenter.default.removeObserver(ocrConfigObserver)
+                self.ocrConfigObserver = nil
+            }
             ocrTask = nil
             latestOCRRequestID = nil
 
@@ -220,8 +285,10 @@ public final class DetectManager: NSObject {
                   requestModel.ocrImage === requestImage, requestModel.actionType == requestAction,
                   requestModel.inputText == requestInput else { return }
 
-            // Another window can change the shared language without starting a new request here.
-            guard requestModel.queryFromLanguage == requestLanguage else {
+            // Another window or settings edit can change language or model without starting a new request here.
+            guard requestModel.queryFromLanguage == requestLanguage,
+                  (service as? StreamService)?.ocrTranslationConfiguration == requestConfig
+            else {
                 completion(requestModel, CocoaError(.userCancelled))
                 return
             }
@@ -247,6 +314,21 @@ public final class DetectManager: NSObject {
 
             completion(queryModel, error)
         }
+        if ocrTask != nil, let streamService = service as? StreamService {
+            ocrConfigObserver = NotificationCenter.default.addObserver(
+                forName: .serviceHasUpdated,
+                object: nil,
+                queue: .main
+            ) { [weak self, weak streamService] _ in
+                guard let self,
+                      let streamService,
+                      latestOCRRequestID == requestID,
+                      streamService.ocrTranslationConfiguration != requestConfig
+                else { return }
+                cancelOCR()
+                completion(requestModel, CocoaError(.userCancelled))
+            }
+        }
     }
 
     // MARK: Private
@@ -260,6 +342,7 @@ public final class DetectManager: NSObject {
 
     private var latestOCRRequestID: UUID?
     private var ocrTask: Task<(), Never>?
+    private var ocrConfigObserver: NSObjectProtocol?
 
     private var allowsDetachedDetection = false
 
