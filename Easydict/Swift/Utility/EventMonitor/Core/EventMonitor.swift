@@ -637,11 +637,13 @@ extension EventMonitor {
             return false
         }
 
-        let excludedLanguage = config.autoShowQueryIconExcludedLanguage
+        let excludedLanguages = config.autoShowQueryIconExcludedLanguages
+        guard !excludedLanguages.isEmpty else { return true }
+
         let detectedLanguage = languageDetector.detectLanguage(text: text)
-        let shouldShowAutoQueryIcon = detectedLanguage != excludedLanguage
+        let shouldShowAutoQueryIcon = !excludedLanguages.contains(detectedLanguage)
         logInfo(
-            "detected language: \(detectedLanguage), excluded language: \(excludedLanguage), shouldShowAutoQueryIcon: \(shouldShowAutoQueryIcon)"
+            "detected language: \(detectedLanguage), shouldShowAutoQueryIcon: \(shouldShowAutoQueryIcon)"
         )
 
         return shouldShowAutoQueryIcon
