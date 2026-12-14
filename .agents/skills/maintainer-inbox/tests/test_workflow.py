@@ -1,3 +1,4 @@
+import io
 import json
 import sqlite3
 import unittest
@@ -64,6 +65,15 @@ class MaintenanceWorkflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.invoke("reserve")
         self.assertEqual(self.invoke("status")["tasks"]["1"]["thread"], "abc")
+
+    def test_heartbeat_tracks_active_and_followups(self):
+        self.assertEqual(self.invoke("status")["requiredHeartbeat"], "PAUSED")
+        self.assertEqual(self.invoke("reserve")["requiredHeartbeat"], "ACTIVE")
+        self.assertEqual(self.invoke("bind", thread="dev")["requiredHeartbeat"], "ACTIVE")
+        flow.follow(self.db, 2, "ci")
+        self.assertEqual(self.invoke("finish", result="done")["requiredHeartbeat"], "ACTIVE")
+        flow.follow(self.db, 2, "manual")
+        self.assertEqual(self.invoke("status")["requiredHeartbeat"], "PAUSED")
 
     def test_unstarted_reservation_recovery(self):
         self.invoke("reserve")
@@ -135,6 +145,19 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(self.invoke("status")["mail"]["processed"][1], ["x"])
         self.invoke("mail", ids=["x"], status="read")
         self.assertEqual(self.invoke("status")["mail"], {"new": {1:["y"]}})
+
+    def test_empty_window_recovers_old_deliveries(self):
+        rows = [dict(id=k, from_="github-actions[bot] <notifications@github.com>",
+                     subject="[tisfeng/Easydict] test (Issue #1)") for k in "abcd"]
+        inbox.mail_events(self.db, rows)
+        self.invoke("mail", ids=["a", "b"], status="processed", reason="verified")
+        self.invoke("mail", ids=["a"], status="read")
+        self.invoke("mail", ids=["c"], status="manual", reason="decision")
+        args = inbox.argparse.Namespace(command="mail-sync", through=1)
+        with patch("sys.stdin", io.StringIO("[]")):
+            result = inbox.run(self.db, args)
+        self.assertEqual(result["outstanding"], {"new": {1: ["d"]}, "processed": {1: ["b"]}})
+        self.assertEqual(self.invoke("status")["mail"]["manual"], {1: ["c"]})
 
     def test_transition_and_cutoff(self):
         self.item["labels"] = [{"name": k} for k in ("bug","need more info","P1","custom")]
