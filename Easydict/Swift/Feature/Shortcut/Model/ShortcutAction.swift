@@ -152,7 +152,7 @@ extension ShortcutAction {
                             : "shortcut_auto_select_text.off",
                         comment: ""
                     )
-                    Toast.show(message, kind: .info)
+                    AppToast.banner(message, kind: .info)
                 }
             ),
             .silentScreenshotOCR: .init(

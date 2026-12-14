@@ -11,11 +11,11 @@ import MacToast
 import SFSafeSymbols
 import SwiftUI
 
-// MARK: - ToastKind
+// MARK: - EZToastKind
 
-/// Semantic style for transient toast banners.
-@objc(EZToastKind)
-public enum ToastKind: Int {
+/// Objective-C toast style bridged via `Easydict-Swift.h`.
+@objc
+public enum EZToastKind: Int {
     case info
     case success
     case warning
@@ -23,7 +23,7 @@ public enum ToastKind: Int {
 
     // MARK: Internal
 
-    var packageKind: MacToast.ToastKind {
+    var packageKind: ToastKind {
         switch self {
         case .info:
             .info
@@ -35,133 +35,71 @@ public enum ToastKind: Int {
             .error
         }
     }
-
-    var defaultDuration: Duration {
-        switch self {
-        case .info, .success:
-            .seconds(2)
-        case .error, .warning:
-            .seconds(4)
-        }
-    }
 }
 
-// MARK: - ToastPlacement
+// MARK: - AppToast
 
-/// Target placement strategy for a toast presentation.
-enum ToastPlacement {
-    case top(screen: NSScreen? = nil)
-    case near(point: NSPoint)
-
-    // MARK: Internal
-
-    var packagePlacement: MacToast.ToastPlacement {
-        switch self {
-        case let .top(screen):
-            .top(screen: screen)
-        case let .near(point):
-            .near(point: point)
-        }
-    }
-}
-
-// MARK: - Toast
-
-/// App-level toast adapter forwarding presentation requests to `MacToast`.
-enum Toast {
-    // MARK: Internal
-
-    /// Shows a transient toast banner with optional kind, placement, and duration.
-    static func show(
+/// Thin app-specific toast helpers layered over `MacToast`.
+@MainActor
+enum AppToast {
+    /// Shows a top-of-screen banner that coalesces rapid identical messages.
+    static func banner(
         _ message: String,
         kind: ToastKind = .info,
-        placement: ToastPlacement = .top(),
-        duration: TimeInterval? = nil
+        on screen: NSScreen? = nil
     ) {
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        let resolvedDuration = resolveDuration(duration) ?? kind.defaultDuration
-        let coalesceKey: String? = if case .top = placement {
-            "banner:\(kind.rawValue):\(trimmed)"
-        } else {
-            nil
-        }
-
-        Task { @MainActor in
-            let options = ToastOptions(
-                placement: placement.packagePlacement,
-                duration: resolvedDuration,
-                coalesceKey: coalesceKey
-            )
-            MacToast.Toast.show(trimmed, kind: kind.packageKind, options: options)
-        }
+        let options = ToastOptions(
+            placement: .top(screen: screen),
+            coalesceKey: "banner:\(kind):\(message.trim())"
+        )
+        Toast.show(message, kind: kind, options: options)
     }
 
-    /// Shows a compact checkmark HUD near `point` (or the current cursor) for silent copy feedback.
+    /// Shows a compact checkmark HUD near `point` (or the current cursor) for copy feedback.
     static func showCopied(
         near point: NSPoint? = nil,
-        on screen: NSScreen? = nil,
-        duration: TimeInterval = 1.0
+        on screen: NSScreen? = nil
     ) {
-        let resolvedDuration = resolveDuration(duration) ?? .seconds(1)
-
-        Task { @MainActor in
-            let placement: MacToast.ToastPlacement = if let point {
-                .near(point: point, screen: screen)
-            } else {
-                .cursor(screen: screen)
-            }
-            let options = ToastOptions(
-                placement: placement,
-                duration: resolvedDuration,
-                coalesceKey: "copied_hud"
+        let placement: ToastPlacement = if let point {
+            .near(point: point, screen: screen)
+        } else {
+            .cursor(screen: screen)
+        }
+        let options = ToastOptions(
+            placement: placement,
+            duration: .seconds(1),
+            coalesceKey: "copied_hud"
+        )
+        Toast.show(options: options) {
+            ToastIconHUDView(
+                systemImage: SFSymbol.checkmark.rawValue,
+                tint: .green
             )
-            MacToast.Toast.show(options: options) {
-                ToastIconHUDView(
-                    systemImage: SFSymbol.checkmark.rawValue,
-                    tint: .green
-                )
-                .accessibilityLabel(Text("toast.copied_to_clipboard"))
-            }
+            .accessibilityLabel(Text("toast.copied_to_clipboard"))
         }
-    }
-
-    /// Immediately dismisses any visible toast.
-    static func hide() {
-        Task { @MainActor in
-            MacToast.Toast.dismissAll()
-        }
-    }
-
-    // MARK: Private
-
-    private static func resolveDuration(_ duration: TimeInterval?) -> Duration? {
-        guard let duration else { return nil }
-        guard duration.isFinite else { return .seconds(4) }
-        return .seconds(min(max(duration, 0.5), 30.0))
     }
 }
 
 // MARK: - EZToastBridge
 
-/// Objective-C bridge exposing the Swift toast subsystem via `Easydict-Swift.h`.
+/// Objective-C bridge exposing the Swift toast helpers via `Easydict-Swift.h`.
 @objc(EZToastBridge)
 @objcMembers
 public final class EZToastBridge: NSObject {
-    /// Shows a banner toast at the top of the active screen.
-    public static func showMessage(_ message: String, kind: ToastKind) {
-        Toast.show(message, kind: kind)
-    }
+    // MARK: Public
 
     /// Shows a banner toast at the top of the specified screen.
-    public static func showMessage(_ message: String, kind: ToastKind, screen: NSScreen?) {
-        Toast.show(message, kind: kind, placement: .top(screen: screen))
+    public static func showMessage(_ message: String, kind: EZToastKind, screen: NSScreen?) {
+        runOnMain {
+            AppToast.banner(message, kind: kind.packageKind, on: screen)
+        }
     }
 
     /// Shows a banner toast anchored near a global AppKit point.
-    public static func showMessage(_ message: String, kind: ToastKind, near point: NSPoint) {
-        Toast.show(message, kind: kind, placement: .near(point: point))
+    public static func showMessage(_ message: String, kind: EZToastKind, near point: NSPoint) {
+        runOnMain {
+            Toast.show(message, kind: kind.packageKind, at: .near(point: point))
+        }
     }
 
     /// Shows an OCR error toast, distinguishing empty-OCR warnings from general errors.
@@ -181,12 +119,28 @@ public final class EZToastBridge: NSObject {
         }
 
         let kind: ToastKind = isEmptyResult ? .warning : .error
-        Toast.show(message, kind: kind, placement: .top(screen: screen))
+        runOnMain {
+            AppToast.banner(message, kind: kind, on: screen)
+        }
     }
 
     /// Shows the compact copied HUD near `point` when `hasPoint` is true, or near the cursor otherwise.
     @objc(showCopiedNear:hasPoint:screen:)
     public static func showCopied(near point: NSPoint, hasPoint: Bool, screen: NSScreen?) {
-        Toast.showCopied(near: hasPoint ? point : nil, on: screen)
+        runOnMain {
+            AppToast.showCopied(near: hasPoint ? point : nil, on: screen)
+        }
+    }
+
+    // MARK: Private
+
+    private static func runOnMain(_ action: @escaping @MainActor () -> ()) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(action)
+        } else {
+            Task { @MainActor in
+                action()
+            }
+        }
     }
 }

@@ -414,15 +414,15 @@ extension AnkiConnectSettingsView {
             guard requestedModel == cleanField(ankiConnectModel) else { return }
 
             guard success else {
-                Toast.show(message, kind: .error, placement: .top(screen: targetScreen))
+                AppToast.banner(message, kind: .error, on: targetScreen)
                 return
             }
 
             guard !fields.isEmpty else {
-                Toast.show(
+                AppToast.banner(
                     NSLocalizedString("anki.connect.insufficient_fields", comment: ""),
                     kind: .warning,
-                    placement: .top(screen: targetScreen)
+                    on: targetScreen
                 )
                 return
             }
@@ -436,7 +436,7 @@ extension AnkiConnectSettingsView {
                     backFallback: ankiConnectBackField
                 )
             }
-            Toast.show(message, kind: .success, placement: .top(screen: targetScreen))
+            AppToast.banner(message, kind: .success, on: targetScreen)
         }
     }
 
