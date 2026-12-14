@@ -39,6 +39,18 @@ struct CLIServiceConfigurationView: View {
                 catalogStore: service.cliCatalogStore
             )
             .id(serviceID)
+            if service is CodexService {
+                Picker("service.codex_cli.idle.title", selection: $lifetime) {
+                    Text("service.codex_cli.idle.hour").tag(CodexIdleLifetime.oneHour)
+                    Text("service.codex_cli.idle.six_hours").tag(CodexIdleLifetime.sixHours)
+                    Text("service.codex_cli.idle.forever").tag(CodexIdleLifetime.forever)
+                }
+                .onChange(of: lifetime) { _ in CodexService.updateRuntime() }
+
+                Text("service.codex_cli.idle.help")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
 
         StreamConfigurationView(
@@ -53,6 +65,7 @@ struct CLIServiceConfigurationView: View {
 
     // MARK: Private
 
+    @Default(.codexIdleLifetime) private var lifetime
     private let service: CLIService
 }
 

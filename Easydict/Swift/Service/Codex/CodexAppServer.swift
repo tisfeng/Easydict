@@ -132,17 +132,14 @@ actor CodexAppServer {
         try Task.checkCancellation()
 
         let model = translation.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        idleTask?.cancel()
-        idleTask = nil
-
-        let session: SessionState
-        do {
-            session = try await ensureSession()
-            try Task.checkCancellation()
-        } catch {
+        activeRequests += 1
+        defer {
+            activeRequests -= 1
+            lastActivity = .now
             scheduleIdleShutdown()
-            throw error
         }
+        let session = try await ensureSession()
+        try Task.checkCancellation()
 
         let state = TranslationState(
             identifier: translation.identifier,
@@ -157,37 +154,24 @@ actor CodexAppServer {
         }
 
         do {
-            if session.needsIsolationRecheck {
-                let configuration = try await sendMappedRequest(
-                    sessionID: session.id,
-                    method: "config/read",
-                    params: ["cwd": FileManager.default.temporaryDirectory.path],
-                    translationID: translation.identifier
-                )
-                guard let enabledServers = CodexMCPIsolation().enabledServers(in: configuration),
-                      enabledServers.isEmpty else { throw CodexError.isolationFailed }
-            } else {
-                session.needsIsolationRecheck = true
-            }
-
+            try await checkIsolation(session, requestID: translation.identifier)
             try Task.checkCancellation()
-            guard translations[translation.identifier] === state else { throw CancellationError() }
+            if let failure = state.failure { throw failure }
 
-            let response = try await sendMappedRequest(
-                sessionID: session.id,
-                method: "thread/start",
-                params: threadParameters(model: model, isOCR: translation.imageURL != nil),
-                translationID: translation.identifier
-            )
-            guard translations[translation.identifier] === state,
-                  let thread = response["thread"] as? [String: Any],
-                  let threadID = thread["id"] as? String, !threadID.isEmpty
-            else { throw state.failure ?? CodexError.invalidResponse }
+            let threadID: String
+            if translation.imageURL == nil, let ready = session.spare, ready.model == model {
+                session.spare = nil
+                threadID = ready.id
+            } else {
+                threadID = try await startThread(session, model: model, isOCR: translation.imageURL != nil)
+            }
+            guard translations[translation.identifier] === state else {
+                unsubscribe(threadID, from: session)
+                throw state.failure ?? CancellationError()
+            }
             state.threadID = threadID
             requestByThread[threadID] = translation.identifier
             if let failure = state.failure { throw failure }
-            guard CodexMCPIsolation().acceptsThread(response) else { throw CodexError.isolationFailed }
-
             try Task.checkCancellation()
 
             var input: [[String: Any]] = [["type": "text", "text": translation.prompt]]
@@ -220,7 +204,9 @@ actor CodexAppServer {
                 interrupt(state, session: session)
                 throw failure
             }
-            return try await result(for: state)
+            let response = try await result(for: state)
+            if translation.imageURL == nil { prepareSpare() }
+            return response
         } catch {
             if translations[translation.identifier] === state {
                 discard(state, releaseThread: true)
@@ -245,9 +231,11 @@ actor CodexAppServer {
 
     /// Queries the live model catalog from `codex app-server` `model/list`.
     func fetchModelCatalog() async throws -> CLIModelCatalogSnapshot {
-        idleTask?.cancel()
-        idleTask = nil
-        defer { scheduleIdleShutdown() }
+        activeRequests += 1
+        defer {
+            activeRequests -= 1
+            scheduleIdleShutdown()
+        }
 
         let session = try await ensureSession()
         defer { session.needsIsolationRecheck = true }
@@ -292,7 +280,9 @@ actor CodexAppServer {
         let id: UUID
         var initialized = false
         var needsIsolationRecheck = false
+        var retireWhenIdle = false
         var configuredModel: String?
+        var spare: (model: String, id: String)?
     }
 
     private final class TranslationState {
@@ -325,7 +315,6 @@ actor CodexAppServer {
 
     private static let translationTimeout: TimeInterval = 120
     private static let requestTimeout: TimeInterval = 30
-    private static let idleTimeout: TimeInterval = 1800
     private static let allowedItemTypes = ["userMessage", "reasoning", "agentMessage"]
 
     private let connection = CLIJSONRPCConnection(
@@ -336,6 +325,11 @@ actor CodexAppServer {
     private var startupTask: (id: UUID, task: Task<SessionState, Error>)?
     private var translations: [UUID: TranslationState] = [:]
     private var requestByThread: [String: UUID] = [:]
+    private var preferredModel: String?
+    private var lifetime = CodexIdleLifetime.oneHour
+    private var lastActivity = ContinuousClock.now
+    private var activeRequests = 0
+    private var warming: Task<(), Never>?
     private var idleTask: Task<(), Never>?
 }
 
@@ -376,6 +370,10 @@ extension CodexAppServer {
             },
             onTerminated: { [weak self] sessionID, _ in await self?.handleProcessTermination(sessionID: sessionID) }
         )
+        guard !Task.isCancelled else {
+            await connection.close(sessionID: sessionID, error: CancellationError(), terminate: true)
+            throw CancellationError()
+        }
         let current = SessionState(id: sessionID)
         session = current
 
@@ -417,7 +415,8 @@ extension CodexAppServer {
         sessionID: UUID,
         method: String,
         params: [String: Any],
-        translationID: UUID? = nil
+        translationID: UUID? = nil,
+        closeOnTimeout: Bool = true
     ) async throws
         -> [String: Any] {
         do {
@@ -426,7 +425,8 @@ extension CodexAppServer {
                 method: method,
                 params: params,
                 tag: translationID,
-                timeout: Self.requestTimeout
+                timeout: Self.requestTimeout,
+                closeOnTimeout: closeOnTimeout
             )
         } catch let CLIJSONRPCError.remoteError(_, message) {
             throw Self.translationError(message)
@@ -448,6 +448,11 @@ extension CodexAppServer {
     }
 
     private func receiveNotification(method: String, params: [String: Any], session: SessionState) {
+        if method == "thread/closed", let identifier = params["threadId"] as? String,
+           session.spare?.id == identifier {
+            session.spare = nil
+            return
+        }
         guard let threadID = params["threadId"] as? String,
               let requestID = requestByThread[threadID],
               let state = translations[requestID],
@@ -553,6 +558,9 @@ extension CodexAppServer {
             "ephemeral": true,
             "serviceName": "easydict",
         ]
+        if !isOCR {
+            parameters["baseInstructions"] = "Follow Easydict's language instructions. Never use tools."
+        }
         if !model.isEmpty { parameters["model"] = model }
         return parameters
     }
@@ -625,6 +633,10 @@ extension CodexAppServer {
               let threadID = state.threadID
         else { return }
         state.threadReleased = true
+        unsubscribe(threadID, from: session)
+    }
+
+    private func unsubscribe(_ threadID: String, from session: SessionState) {
         Task { [connection] in
             try? await connection.sendUnawaitedRequest(
                 sessionID: session.id,
@@ -637,10 +649,11 @@ extension CodexAppServer {
     private func remove(_ state: TranslationState) {
         if let threadID = state.threadID { requestByThread.removeValue(forKey: threadID) }
         translations.removeValue(forKey: state.identifier)
-        scheduleIdleShutdown()
     }
 
     private func stopSession(error: Error) {
+        warming?.cancel()
+        warming = nil
         startupTask?.task.cancel()
         startupTask = nil
         guard let session else { return }
@@ -665,22 +678,133 @@ extension CodexAppServer {
         failSession(session, error: CodexError.invalidResponse, terminate: false)
     }
 
+    private func elapsedMilliseconds(_ state: TranslationState) -> Int {
+        Int((ProcessInfo.processInfo.systemUptime - state.started) * 1000)
+    }
+}
+
+// MARK: - Single-use prewarming and process lifetime
+
+extension CodexAppServer {
+    /// A nil model disables background work. An empty model follows the CLI configuration.
+    func configure(model: String?, lifetime: CodexIdleLifetime) {
+        let changed = preferredModel != model
+        preferredModel = model
+        self.lifetime = lifetime
+        if changed {
+            lastActivity = .now
+            if let session, let spare = session.spare {
+                session.spare = nil
+                unsubscribe(spare.id, from: session)
+            }
+            prepareSpare()
+        }
+        scheduleIdleShutdown()
+    }
+
+    /// Only a fully checked blank thread is eligible. Never delay a query for speculative work.
+    private func prepareSpare() {
+        guard let model = preferredModel, warming == nil, session?.spare == nil,
+              session?.retireWhenIdle != true else { return }
+        warming = Task(priority: .utility) {
+            defer {
+                if !Task.isCancelled {
+                    warming = nil
+                    if model != preferredModel { prepareSpare() }
+                    scheduleIdleShutdown()
+                }
+            }
+            do {
+                try Task.checkCancellation()
+                let current = try await ensureSession()
+                try await checkIsolation(current)
+                guard model == preferredModel else { return }
+                let defaultModel = current.configuredModel
+                let identifier = try await startThread(current, model: model, isOCR: false, speculative: true)
+                guard !Task.isCancelled, session === current, model == preferredModel,
+                      !model.isEmpty || current.configuredModel == defaultModel else {
+                    unsubscribe(identifier, from: current)
+                    return
+                }
+                current.spare = (model, identifier)
+            } catch {
+                // A foreground request can still start its own thread and report an actionable error.
+            }
+        }
+    }
+
+    private func checkIsolation(_ current: SessionState, requestID: UUID? = nil) async throws {
+        guard current.needsIsolationRecheck else {
+            current.needsIsolationRecheck = true
+            return
+        }
+        let response = try await sendMappedRequest(
+            sessionID: current.id,
+            method: "config/read",
+            params: ["cwd": FileManager.default.temporaryDirectory.path],
+            translationID: requestID,
+            closeOnTimeout: requestID != nil
+        )
+        guard session === current,
+              CodexMCPIsolation().enabledServers(in: response)?.isEmpty == true else {
+            throw CodexError.isolationFailed
+        }
+        let configured = (response["config"] as? [String: Any])?["model"] as? String
+        if configured != current.configuredModel {
+            current.configuredModel = configured
+            if let spare = current.spare, spare.model.isEmpty {
+                current.spare = nil
+                unsubscribe(spare.id, from: current)
+            }
+        }
+    }
+
+    private func startThread(
+        _ current: SessionState, model: String, isOCR: Bool, speculative: Bool = false
+    ) async throws
+        -> String {
+        let response: [String: Any]
+        do {
+            response = try await sendMappedRequest(
+                sessionID: current.id,
+                method: "thread/start",
+                params: threadParameters(model: model, isOCR: isOCR),
+                closeOnTimeout: !speculative
+            )
+        } catch CodexError.timeout {
+            // A late reply may leave an unclaimed thread. Let foreground work finish before recycling.
+            current.retireWhenIdle = true
+            throw CodexError.timeout
+        }
+        guard let thread = response["thread"] as? [String: Any],
+              let identifier = thread["id"] as? String, !identifier.isEmpty else {
+            throw CodexError.invalidResponse
+        }
+        guard CodexMCPIsolation().acceptsThread(response) else {
+            unsubscribe(identifier, from: current)
+            throw CodexError.isolationFailed
+        }
+        return identifier
+    }
+
     private func scheduleIdleShutdown() {
-        guard translations.isEmpty, session != nil else { return }
         idleTask?.cancel()
+        idleTask = nil
+        guard activeRequests == 0, session != nil || warming != nil else { return }
+        guard preferredModel != nil, session?.retireWhenIdle != true else {
+            stopSession(error: CancellationError())
+            return
+        }
+        guard lifetime != .forever else { return }
+        let deadline = lastActivity.advanced(by: .seconds(lifetime.rawValue))
         idleTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.idleTimeout))
-            guard !Task.isCancelled else { return }
+            try? await Task.sleep(until: deadline, clock: .continuous)
             await self?.stopIfIdle()
         }
     }
 
     private func stopIfIdle() {
-        guard translations.isEmpty else { return }
+        guard !Task.isCancelled, activeRequests == 0 else { return }
         stopSession(error: CancellationError())
-    }
-
-    private func elapsedMilliseconds(_ state: TranslationState) -> Int {
-        Int((ProcessInfo.processInfo.systemUptime - state.started) * 1000)
     }
 }

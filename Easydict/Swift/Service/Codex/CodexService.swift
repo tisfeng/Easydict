@@ -55,6 +55,18 @@ enum CodexError: Error, LocalizedError, Equatable {
     }
 }
 
+// MARK: - CodexIdleLifetime
+
+enum CodexIdleLifetime: Int, Defaults.Serializable {
+    case oneHour = 3600
+    case sixHours = 21600
+    case forever = 0
+}
+
+extension Defaults.Keys {
+    static let codexIdleLifetime = Key<CodexIdleLifetime>("codexIdleLifetime", default: .oneHour)
+}
+
 // MARK: - CodexService
 
 /// Translation and OCR service backed by the local `codex app-server` CLI.
@@ -146,12 +158,20 @@ final class CodexService: CLIService {
         fetcher: {
             try await CodexAppServer.shared.fetchModelCatalog()
         },
-        isEnabled: {
-            [EZWindowType.main, .mini, .fixed].contains {
-                LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.codexCLI.rawValue)
+        isEnabled: { isEnabledInAnyWindow }
+    )
+
+    /// The process is shared across all windows and service identifiers.
+    static var isEnabledInAnyWindow: Bool {
+        [EZWindowType.fixed, .mini, .main].contains { window in
+            LocalStorage.shared().enabledServiceTypeIDs(window).contains {
+                ServiceIdentifier($0).serviceType == .codexCLI
             }
         }
-    )
+    }
+
+    // Fast responses can finish within one 300 ms refresh after a display formula closes.
+    override var streamUpdateInterval: TimeInterval { 0.08 }
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
@@ -191,6 +211,13 @@ final class CodexService: CLIService {
             "additionalProperties": false,
         ]
         return try await recognizeImage(imageURL, prompt: prompt, outputSchema: schema, onDelta: onDelta)
+    }
+
+    @MainActor
+    static func updateRuntime() {
+        let model = isEnabledInAnyWindow ? CodexService().model : nil
+        let lifetime = Defaults[.codexIdleLifetime]
+        Task { await CodexAppServer.shared.configure(model: model, lifetime: lifetime) }
     }
 
     // MARK: Private

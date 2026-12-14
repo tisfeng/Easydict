@@ -44,10 +44,16 @@ struct CodexFormulaImageTests {
     @MainActor
     func testStreamsTranslationAndRendersClosedFormula() async throws {
         let selected = try await configuredLocalModel()
+        // Leave enough prose after the formula to observe a nonterminal update on fast models.
         let source = "The normalized signal is calculated by the following equation.\n\n"
             + #"\[R_8 = \frac{x_j^2+1}{\sqrt{n+3}}\]"# + "\n\n"
             + "Here j is the sample index and n is the number of frames. Preserve the sample index "
-            + "and retain the equation number when describing the procedure."
+            + "and retain the equation number when describing the procedure.\n\n"
+            + "Each recording is divided into overlapping frames. The first and last frames are discarded "
+            + "because the sensor may still be settling at the beginning of a recording or moving at the end. "
+            + "The remaining frames are aligned by their timestamps before comparison. "
+            + "When a timestamp is missing, the gap is reported separately so that the reader can distinguish "
+            + "an interrupted recording from a period in which the measured signal stayed constant."
         let label = TranslationResultLabel(frame: NSRect(x: 0, y: 0, width: 600, height: 200))
         var updates = 0
         var renderedBeforeCompletion = false
@@ -70,7 +76,9 @@ struct CodexFormulaImageTests {
             }
         }
 
-        #expect(updates > 1 && renderedBeforeCompletion && finalText.contains("frac") && finalText.contains("x_j"))
+        #expect(updates > 1)
+        #expect(renderedBeforeCompletion)
+        #expect(finalText.contains("frac") && finalText.contains("x_j"))
     }
 
     // MARK: Private

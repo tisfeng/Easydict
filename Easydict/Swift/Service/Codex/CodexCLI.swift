@@ -97,6 +97,7 @@ enum CodexCLIInstallation {
             "\(NSHomeDirectory())/.codex/bin/codex",
             "/usr/local/bin/codex",
             "/opt/homebrew/bin/codex",
+            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
         ]
     )
 }
