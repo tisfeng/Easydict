@@ -19,6 +19,7 @@ struct CodexServiceTests {
                         "model": "gpt-6.2-sol",
                         "displayName": "GPT-6.2-Sol",
                         "isDefault": true,
+                        "serviceTiers": [["id": "priority"]],
                         "inputModalities": ["text", "image"],
                         "supportedReasoningEfforts": [
                             ["reasoningEffort": "minimal"],
@@ -45,6 +46,8 @@ struct CodexServiceTests {
         #expect(models.count == 2)
         #expect(models[0].id == "gpt-6.2-sol")
         #expect(models[0].isDefault)
+        #expect(models[0].supportsFastMode == true)
+        #expect(models[1].supportsFastMode == false)
         #expect(models[0].supportsImages)
         #expect(models[0].supportedReasoningEfforts == ["low", "high"])
         #expect(models[1].id == "text-only-codex")
