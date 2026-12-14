@@ -6,6 +6,7 @@
 //
 
 import Alamofire
+import Defaults
 import Foundation
 import OpenAI
 
@@ -61,6 +62,10 @@ class QwenMTService: StreamService {
 
     override var defaultEndpoint: String {
         "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+    }
+
+    override var observeKeys: [Defaults.Key<String>] {
+        [apiKeyKey, supportedModelsKey]
     }
 
     override var usesStreamingTransport: Bool {
