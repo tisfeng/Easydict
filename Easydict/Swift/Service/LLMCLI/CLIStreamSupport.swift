@@ -211,6 +211,14 @@ enum CLIStreamPrompt {
     }
 }
 
+// MARK: - CLIResponseSpeed
+
+enum CLIResponseSpeed: String, Defaults.Serializable {
+    case automatic
+    case standard
+    case fast
+}
+
 // MARK: - CLIService
 
 /// Shared base class for all local LLM CLI translation services.
@@ -246,6 +254,7 @@ class CLIService: StreamService {
             uuid,
             model,
             Defaults[cliEffortDefaultsKey],
+            Defaults[cliSpeedDefaultsKey].rawValue,
             String(enableCustomPrompt),
             String(enableStreaming),
         ]
@@ -272,6 +281,10 @@ class CLIService: StreamService {
 
     var cliNotInstalledKey: String { fatalError(mustOverride) }
 
+    var cliSpeedDefaultsKey: Defaults.Key<CLIResponseSpeed> {
+        serviceDefaultsKey(.responseSpeed, defaultValue: .automatic)
+    }
+
     @MainActor
     override func modelSelectionTitle(for identifier: String) -> String {
         let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -293,6 +306,11 @@ class CLIService: StreamService {
         }
     }
 
+    func resolvedCLIResponseSpeed(for modelID: String) -> CLIResponseSpeed {
+        guard cliCatalogStore.model(for: modelID)?.supportsFastMode == true else { return .automatic }
+        return Defaults[cliSpeedDefaultsKey]
+    }
+
     func resolvedCLIReasoningEffort(for modelID: String) -> String? {
         let supported = cliCatalogStore.model(for: modelID)?.supportedReasoningEfforts ?? []
         return CLIReasoningEffort.resolvedEffort(saved: Defaults[cliEffortDefaultsKey], supported: supported)
@@ -309,9 +327,10 @@ class CLIService: StreamService {
             }
             .store(in: &cancellables)
 
-        Publishers.Merge(
-            Defaults.publisher(modelKey, options: []).removeDuplicates(),
-            Defaults.publisher(cliEffortDefaultsKey, options: []).removeDuplicates()
+        Publishers.Merge3(
+            Defaults.publisher(modelKey, options: []).removeDuplicates().map { _ in () },
+            Defaults.publisher(cliEffortDefaultsKey, options: []).removeDuplicates().map { _ in () },
+            Defaults.publisher(cliSpeedDefaultsKey, options: []).removeDuplicates().map { _ in () }
         )
         .throttle(for: 0.1, scheduler: DispatchQueue.main, latest: true)
         .sink { [weak self] _ in

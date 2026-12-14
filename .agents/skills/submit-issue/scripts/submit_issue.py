@@ -7,6 +7,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -15,8 +16,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from typing import Any, Sequence
+from typing import Any, BinaryIO, Sequence
 from urllib.parse import urlsplit
+from urllib.request import urlopen
+from zipfile import BadZipFile, ZipFile
 
 
 ASSETS_DIR = Path(__file__).resolve().parents[1] / "assets"
@@ -25,8 +28,8 @@ NO_RESPONSE = "_No response_"
 KIND_SPECS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     "bug": (
         "bug",
-        ("description", "reproducible", "steps", "expected", "app_version", "device"),
-        ("logs", "solution"),
+        ("description", "reproducible", "steps", "expected", "app_version", "device", "logs"),
+        ("solution",),
     ),
     "feature": (
         "enhancement",
@@ -273,6 +276,42 @@ def resolve_labels(cwd: Path, target: RepoMetadata, kind: str, requested_labels:
     return (), False
 
 
+LOG_URL = re.compile(r"https://github\.com/user-attachments/files/[1-9][0-9]*/[\w.%+-]+\.zip", re.I)
+
+
+def validate_log_zip(source: Path | BinaryIO) -> None:
+    try:
+        with ZipFile(source) as archive:
+            if any(
+                entry.file_size > 0
+                and not (entry.flag_bits & 1)  # encrypted
+                and entry.filename.lower().endswith((".log", ".ips", ".crash"))
+                for entry in archive.infolist()
+            ):
+                return
+    except (OSError, BadZipFile, ValueError) as exc:
+        raise SubmitIssueError(f"Cannot verify --logs ZIP: {exc}") from exc
+    raise SubmitIssueError("--logs ZIP must contain a non-empty, unencrypted runtime log or crash report")
+
+
+def verify_uploaded_logs(url: str) -> None:
+    try:
+        with urlopen(url, timeout=30) as response, tempfile.TemporaryFile() as tmp:
+            shutil.copyfileobj(response, tmp)
+            validate_log_zip(tmp)
+    except (OSError, HTTPException) as exc:
+        raise SubmitIssueError(f"Cannot download --logs ZIP: {exc}") from exc
+
+
+def log_attachment(value: str, command: str, lang: str) -> str:
+    if LOG_URL.fullmatch(value):
+        return f"[logs.zip]({value})"
+    if command == "plan" and value.lower().endswith(".zip") and "://" not in value:
+        validate_log_zip(Path(value))
+        return "日志 ZIP（提交前上传）" if lang == "zh" else "Log ZIP (upload before submission)"
+    raise SubmitIssueError("Bug --logs requires a GitHub ZIP attachment URL (plan also accepts a local ZIP)")
+
+
 def render_issue_body(
     args: argparse.Namespace,
     *,
@@ -296,6 +335,8 @@ def render_issue_body(
                 values[field] = normalize_reproducible(val, lang)
             elif field == "app_version":
                 values[field] = validate_app_version(val)
+            elif field == "logs":
+                values[field] = log_attachment(val, args.command, lang)
             elif field == "device":
                 validate_single_line(val, "bug issue --device")
                 values[field] = val
@@ -364,7 +405,7 @@ def attachment_files(args: argparse.Namespace) -> tuple[tuple[str, Path, bool], 
             if suffix in ARCHIVE_LOG_EXTS:
                 raise SubmitIssueError(
                     f"unsupported attachment file type {suffix!r}: {path}. "
-                    "Summarize logs in --logs or upload archives on GitHub web UI."
+                    "Upload the ZIP in the GitHub web editor and pass its attachment URL via --logs."
                 )
             raise SubmitIssueError(f"unsupported attachment file type: {path}")
         files.append((cleaned, path, suffix in VIDEO_EXTS))
@@ -403,7 +444,9 @@ def search_duplicates(cwd: Path, repository: str, title: str, explicit_query: st
     ]
 
 
-def verify_issue(issue: dict[str, Any], title: str, labels: Sequence[str], body: str, *, check_body: bool = True) -> None:
+def verify_issue(
+    issue: dict[str, Any], title: str, labels: Sequence[str], body: str, *, check_body: bool, logs: str, lang: str,
+) -> None:
     mismatches: list[str] = []
     if issue.get("state") != "OPEN":
         mismatches.append(f"state: expected 'OPEN', got {issue.get('state')!r}")
@@ -412,10 +455,16 @@ def verify_issue(issue: dict[str, Any], title: str, labels: Sequence[str], body:
     actual_labels = sorted(l["name"] for l in (issue.get("labels") or []) if isinstance(l, dict) and isinstance(l.get("name"), str))
     if actual_labels != sorted(labels):
         mismatches.append(f"labels: expected {sorted(labels)!r}, got {actual_labels!r}")
+    actual_body = (issue.get("body") or "").replace("\r\n", "\n").rstrip()
     if check_body:
-        actual_body = (issue.get("body") or "").replace("\r\n", "\n").rstrip()
         if actual_body != body.replace("\r\n", "\n").rstrip():
             mismatches.append("body differs from the generated Issue body")
+    elif logs:
+        # gh rewrites media URLs, but the log attachment must remain in its section.
+        header = "### 运行日志（zip 文件）" if lang == "zh" else "### Runtime log(zip file)"
+        section = f"{header}\n\n[logs.zip]({logs})"
+        if section not in actual_body:
+            mismatches.append("missing or changed log attachment")
     if mismatches:
         raise SubmitIssueError("existing or created Issue failed verification:\n- " + "\n- ".join(mismatches))
 
@@ -446,6 +495,8 @@ def plan_command(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
 def apply_command(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
     body, needs_screenshots = render_issue_body(args)
     files = attachment_files(args)
+    if args.kind == "bug":
+        verify_uploaded_logs(args.logs.strip())
     title = args.title.strip()
 
     target = resolve_repository(args, cwd)
@@ -463,7 +514,7 @@ def apply_command(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
     warning = ""
     if open_issues:
         issue = open_issues[0]
-        verify_issue(issue, title, labels, body, check_body=not files)
+        verify_issue(issue, title, labels, body, check_body=not files, logs=args.logs.strip(), lang=args.lang)
         issue_action = "reused"
     else:
         staged_refs = tuple(
@@ -491,7 +542,7 @@ def apply_command(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
         if res.returncode != 0:
             warning = res.stderr.strip()
         issue = run_json(["gh", "issue", "view", url, "--repo", target.name_with_owner, "--json", "number,title,url,body,state,labels"], cwd=cwd)
-        verify_issue(issue, title, labels, body, check_body=not files)
+        verify_issue(issue, title, labels, body, check_body=not files, logs=args.logs.strip(), lang=args.lang)
         issue_action = "created"
 
     result: dict[str, Any] = {
@@ -519,7 +570,8 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--lang", choices=LANGS, default="zh")
         sub.add_argument("--title", required=True)
         for field in ALL_CONTENT_FIELDS:
-            sub.add_argument(f"--{field.replace('_', '-')}", default="")
+            help_text = "Bug: GitHub ZIP attachment URL (plan also accepts a local ZIP)" if field == "logs" else None
+            sub.add_argument(f"--{field.replace('_', '-')}", default="", help=help_text)
         sub.add_argument("--reference", action="append", default=[])
         sub.add_argument("--has-screenshots", action="store_true")
         sub.add_argument("--screenshot", action="append", nargs=2, default=[], metavar=("LABEL", "URL"))
