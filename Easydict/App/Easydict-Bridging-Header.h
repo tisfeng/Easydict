@@ -11,7 +11,6 @@
 #import "EZWindowManager.h"
 #import "NSViewController+EZWindow.h"
 #import "EZLanguageManager.h"
-#import "EZToast.h"
 
 #import "DictionaryKit.h"
 #import "EZAudioPlayer.h"
