@@ -9,6 +9,9 @@ import workflow as flow
 
 class MaintenanceWorkflow(unittest.TestCase):
     def setUp(self):
+        credential = patch.object(inbox.comment_bot, "installation_token", return_value="bot-token")
+        credential.start()
+        self.addCleanup(credential.stop)
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
         self.addCleanup(self.db.close)
@@ -27,9 +30,11 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.seed()
         rec = inbox.preview(self.db, [dict(op="comment", value="一天后关闭", version=self.version, number=1)])[0]
         tok = rec["action"]["token"]
-        with patch.object(inbox, "fetch", return_value=iter([self.item])), patch.object(inbox, "api", return_value={"html_url": "url"}):
+        body = f"一天后关闭\n\n<!-- maintainer-inbox:{tok} -->"
+        response = dict(html_url="url", user=dict(login="easydict-bot[bot]", type="Bot"), body=body)
+        with patch.object(inbox, "fetch", return_value=iter([self.item])), patch.object(inbox, "api", return_value=response):
             inbox.apply_one(self.db, tok)
-        self.item["comments"].append(dict(url="url", author=dict(login="tisfeng"), body=f"一天后关闭\n\n<!-- maintainer-inbox:{tok} -->"))
+        self.item["comments"].append(dict(url="url", author={"login":"easydict-bot","__typename":"Bot"}, body=body))
         self.seed()
         notice = self.invoke("notice", token=tok)
         with self.assertRaises(ValueError):
