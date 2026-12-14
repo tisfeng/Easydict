@@ -17,6 +17,8 @@ description: 本地查询 Easydict Issue 和 PR、按编号刷新或定时执行
 - [邮件同步](references/mail.md) · [状态和优先级](references/labels.md) · [Issue 分诊](references/triage.md)
 - [独立开发](references/development.md) · [PR 分支更新与复查](references/pr-triage.md) · [合并条件](references/auto-merge.md)
 
+开发验证后默认创建正式 PR，按[在途跟进](references/automation.md#在途跟进)持续复审。低风险验收通过后由主会话按授权合并，复杂或高风险项验收后交维护者。
+
 ## 看收件箱
 
 1. **离线查询与同步**：

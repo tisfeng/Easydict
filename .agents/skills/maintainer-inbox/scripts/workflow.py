@@ -105,7 +105,7 @@ def status(db):
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     return dict(mail=mail, notices=notices, branches=branches, active=kv_get(db, "heavy"),
-                tasks=dict(entries(db, "task:")), lastStart=kv_get(db, "lastStart"),
+                followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")), lastStart=kv_get(db, "lastStart"),
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 
 
@@ -131,26 +131,95 @@ def mail_update(db, req):
     return req["ids"]
 
 
+def handoff(db, req, issue):
+    """Transfer a verified delivery to its PR without a gap in the queue."""
+    pr = core._parse_positive_number(req["pr"])
+    dev = kv_get(db, f"task:{issue}", {})
+    review = kv_get(db, f"task:{pr}", {})
+    item = core.get_item(db, pr)
+    if (kv_get(db, "heavy") != issue or not dev.get("thread")
+            or req.get("thread") != dev["thread"] or dev.get("pr", pr) != pr
+            or dev.get("branch") not in (None, "HEAD", req.get("branch"))
+            or review.get("issue", issue) != issue
+            or review.get("thread") == dev["thread"]
+            or not item or item["kind"] != "pullRequest" or item["state"] != "OPEN"
+            or item["baseRefName"] != "dev" or item["headRefOid"] != req.get("head")
+            or item["baseRefOid"] != req.get("base")):
+        raise ValueError("Missing or conflicting delivery")
+    info = core.api(f"repos/{core.REPO}/pulls/{pr}")
+    branch = info["head"]["ref"]
+    if (info["state"] != "open" or info["user"]["login"] != "tisfeng"
+            or info["head"]["repo"]["full_name"] != core.REPO
+            or not branch.startswith("codex/") or branch != req.get("branch")
+            or info["head"]["sha"] != req["head"] or info["base"]["sha"] != req["base"]
+            or info["base"]["ref"] != "dev"):
+        raise ValueError("Unexpected PR origin or revision")
+    dev.update(branch=branch, pr=pr, step="finish", result=item["url"], at=now_iso())
+    review.update(issue=issue, head=req["head"], base=req["base"], step="queued", at=now_iso())
+    kv_put(db, f"task:{issue}", dev)
+    kv_put(db, f"task:{pr}", review)
+    kv_put(db, "heavy", None)
+    return follow(db, pr, "review")
+
+
+def follow(db, pr, stage):
+    if stage not in ("review", "fix", "ci", "merge", "manual", "done"):
+        raise ValueError("Unknown follow-up stage")
+    task_info = kv_get(db, f"task:{pr}", {})
+    if stage == "fix" and not task_info.get("issue"):
+        raise ValueError("No bound development task")
+    record = dict(stage=stage, number=task_info["issue"] if stage == "fix" else pr, at=now_iso())
+    if stage in ("manual", "done"):
+        db.execute("DELETE FROM kv WHERE key=?", (f"follow:{pr}",))
+    else:
+        kv_put(db, f"follow:{pr}", record)
+    return record
+
+
 def task(db, req, number):
     key = f"task:{number}"
     old = kv_get(db, key, {})
     active = kv_get(db, "heavy")
     now = int(time.time())
     if req["op"] == "reserve":
-        if active or now - kv_get(db, "lastStart", 0) < 3600:
+        pr = old.get("pr", number)
+        pending = kv_get(db, f"follow:{pr}", {})
+        continuation = pending.get("number") == number and pending.get("stage") in ("review", "fix")
+        if active or (not continuation and now - kv_get(db, "lastStart", 0) < 3600):
             raise ValueError("Heavy task active or 60-minute minimum start interval not met")
         kv_put(db, "heavy", number)
-        kv_put(db, "lastStart", now)
+        if not continuation:
+            kv_put(db, "lastStart", now)
     elif active != number:
         raise ValueError("Not the active task")
+    elif req["op"] == "cancel-reservation":
+        if old.get("step") != "reserve" or req.get("confirmed_not_started") is not True:
+            raise ValueError("Only a verified unstarted reservation can be released")
+        kv_put(db, "heavy", None)
     elif req["op"] == "finish":
         if not req.get("result"):
             raise ValueError("Missing outcome")
+        if core.get_item(db, number)["kind"] == "pullRequest":
+            if not old.get("thread") or req.get("thread") != old["thread"]:
+                raise ValueError("Review thread mismatch")
+            item = core.get_item(db, number)
+            if (req.get("head"), req.get("base")) != (item["headRefOid"], item["baseRefOid"]):
+                raise ValueError("Review revision changed")
+            if req.get("stage") == "merge" and req["result"] != "pass":
+                raise ValueError("Merge requires review pass")
+            old.update(head=req["head"], base=req["base"])
+            follow(db, number, req.get("stage"))
+        elif old.get("pr"):
+            follow(db, old["pr"], "manual")
         kv_put(db, "heavy", None)
     else:
-        if not req.get("thread") or (old.get("thread") and old["thread"] != req["thread"]):
+        if not isinstance(req.get("thread"), str) or not req["thread"].strip() or (old.get("thread") and old["thread"] != req["thread"]):
             raise ValueError("Missing or conflicting thread")
-        old.update({k: req[k] for k in ("thread", "worktree", "branch", "pr") if k in req})
+        if old.get("issue") and kv_get(db, f"task:{old['issue']}")["thread"] == req["thread"]:
+            raise ValueError("Independent reviewer required")
+        if ("branch" in req and old.get("branch") not in (None, "HEAD", req["branch"])):
+            raise ValueError("Conflicting task branch")
+        old.update({k: req[k] for k in ("thread", "worktree", "branch") if k in req})
     old.update(at=now_iso(), step=req["op"], result=req.get("result"))
     kv_put(db, key, old)
     return old
@@ -169,6 +238,12 @@ def merge_gate(db, item):
             or any(l["name"] in {"needs decision", "needs redesign", "needs author"} for l in item["labels"])
             or not item["files"]):
         raise ValueError("PR requires manual review")
+    review = kv_get(db, f"task:{n}", {})
+    if (review.get("step") != "finish" or review.get("result") != "pass"
+            or review.get("thread") != ev.get("independent_review")
+            or (review.get("head"), review.get("base")) != (item["headRefOid"], item["baseRefOid"])
+            or kv_get(db, f"follow:{n}", {}).get("stage") != "merge"):
+        raise ValueError("Current independent review and merge stage required")
     if (ev.get("head") != item["headRefOid"] or ev.get("base") != item["baseRefOid"]
             or ev.get("version") != fingerprint(item, True) or not isinstance(ev.get("independent_review"), str) or not ev["independent_review"].strip()
             or ev.get("risk") not in ("docs", "localization", "cleanup", "isolated-fix")
@@ -249,7 +324,17 @@ def run(db, req):
     item = core.get_item(db, n)
     if not item:
         raise ValueError("Unknown number")
-    if op in ("reserve", "bind", "finish"):
+    if op == "handoff" and item["kind"] == "issue" and item["state"] == "OPEN":
+        return handoff(db, req, n)
+    if op == "follow" and item["kind"] == "pullRequest":
+        if req.get("version") != fingerprint(item, True) or not kv_get(db, f"task:{n}"):
+            raise ValueError("Stale or unbound follow-up")
+        active = kv_get(db, "heavy")
+        if (req.get("stage") not in ("review", "manual", "done")
+                or active and active in (n, kv_get(db, f"task:{n}").get("issue"))):
+            raise ValueError("Re-review required before merge")
+        return follow(db, n, req["stage"])
+    if op in ("reserve", "bind", "finish", "cancel-reservation"):
         return task(db, req, n)
     key = f"notice:{n}"
     if op == "cancel":
