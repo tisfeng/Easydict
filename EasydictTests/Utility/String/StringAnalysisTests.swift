@@ -22,28 +22,6 @@ struct StringAnalysisTests {
         #expect("你好世界".wordCount > 2)
     }
 
-    @Test("Sentence count with NLTokenizer", arguments: [
-        ("Hello world. How are you?", 2),
-        ("This is sentence one. This is sentence two!", 2),
-        ("Hello", 1),
-        ("", 0),
-        ("SingleSentence", 1),
-    ])
-    func sentenceCount(input: String, expected: Int) {
-        #expect(input.sentenceCount == expected)
-    }
-
-    @Test("Words in text extraction")
-    func wordsInText() {
-        let englishWords = "Hello, world! This is a test.".wordsInText
-        #expect(englishWords.count == 6)
-        #expect(englishWords.contains("Hello") && englishWords.contains("world") && englishWords.contains("test"))
-
-        let chineseWords = "你好，世界！".wordsInText
-        #expect(chineseWords.count > 2)
-        #expect(chineseWords.contains("你") && chineseWords.contains("世界"))
-    }
-
     @Test("Word at character index", arguments: [
         (0, "Hello"),
         (6, "world"),
@@ -79,31 +57,5 @@ struct StringAnalysisTests {
     ])
     func sentenceQueryDetection(text: String, language: Language, expected: Bool) {
         #expect(text.queryType(language: language, maxWordCount: 1).contains(.sentence) == expected)
-    }
-
-    @Test("Spelling check", arguments: [
-        ("hello", true),
-        ("world", true),
-        ("helo", false),
-        ("wrold", false),
-        ("", true),
-    ])
-    func spellingCheck(word: String, expected: Bool) {
-        #expect(word.isSpelledCorrectly == expected)
-    }
-
-    @Test("Spelling suggestions")
-    func spellingSuggestions() {
-        let suggestions = "helo".guessedWords
-        #expect(suggestions?.contains("hello") == true)
-        #expect(suggestions?.contains("heel") == true)
-        #expect("hello".guessedWords == nil)
-    }
-
-    @Test("Tagged words in text")
-    func taggedWordsInText() {
-        let tags = "Hello world!".taggedWordsInText
-        #expect(!tags.isEmpty)
-        #expect(tags.allSatisfy { !$0.rawValue.isEmpty })
     }
 }

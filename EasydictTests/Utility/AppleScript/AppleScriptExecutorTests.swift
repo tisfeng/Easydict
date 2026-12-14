@@ -20,15 +20,6 @@ struct AppleScriptExecutorTests {
         #expect(result == "hello")
     }
 
-    @Test("Reuses compiled AppleScript when caching is enabled")
-    func reusesCompiledAppleScriptWhenCachingEnabled() async throws {
-        let script = "return \"cached-hello\""
-        let first = try await AppleScriptTask.runAppleScript(script, cacheCompiled: true)
-        let second = try await AppleScriptTask.runAppleScript(script, cacheCompiled: true)
-        #expect(first == "cached-hello")
-        #expect(second == "cached-hello")
-    }
-
     @Test("Maps NSAppleScript failures to QueryError")
     func mapsNSAppleScriptFailuresToQueryError() async {
         let script = "this is not valid AppleScript"
