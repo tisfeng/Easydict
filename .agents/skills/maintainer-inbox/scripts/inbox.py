@@ -1030,7 +1030,12 @@ def run(db, args):
         pending = dict(kv_get(db, "mailPending", {}).values())
         return [dict(number=n, kind=pending[n], failure=_get_mail_failure(db, n)) for n in sorted(pending)]
     if cmd == "mail-sync":
-        return sync_mail(db, json.load(sys.stdin), args.through)
+        import workflow
+        result = sync_mail(db, json.load(sys.stdin), args.through)
+        # The search window can move past synced messages before triage finishes.
+        mail = workflow.pending_mail(db)
+        result["outstanding"] = {state: mail[state] for state in ("new", "processed") if state in mail}
+        return result
     if cmd == "sync":
         return sync_numbers(db, args.numbers) if args.numbers else sync(db, force_full=args.full)
     if cmd == "list":
