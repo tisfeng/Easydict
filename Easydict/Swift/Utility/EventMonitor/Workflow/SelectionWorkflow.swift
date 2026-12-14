@@ -21,14 +21,14 @@ final class SelectionWorkflow {
     var isSelectedTextEditable: Bool = false
 
     var onStartMonitoringKeyboard: (@MainActor () -> ())?
-    var onBrowserURLUpdated: ((String?) -> ())?
 
     func getSelectedTextSnapshot(
         onStartMonitoringKeyboard: (@MainActor () -> ())? = nil,
         completion: @escaping (SelectedTextSnapshot?) -> ()
     ) {
-        recordSelectTextInfo()
         let frontmostApp = contextProvider?.frontmostApplication
+        let frontmostBundleID = frontmostApp?.bundleIdentifier ?? ""
+        let urlRequestID = contextProvider?.beginSelectionURLRequest()
         logInfo("getSelectedText in App: \(String(describing: frontmostApp))")
 
         isSelectedTextEditable = false
@@ -47,7 +47,6 @@ final class SelectionWorkflow {
                 let text = try await systemUtility.getSelectedText(strategy: .accessibility)?.trim() ?? ""
                 let editable = systemUtility.isFocusedTextField()
                 isSelectedTextEditable = editable
-                let frontmostBundleID = frontmostApp?.bundleIdentifier ?? ""
                 let isBrowser = AppleScriptTask.isBrowserSupportingAppleScript(frontmostBundleID)
                 let preferAppleScript = MyConfiguration.shared.preferAppleScriptAPI
 
@@ -57,6 +56,9 @@ final class SelectionWorkflow {
                         await startMonitoring?()
                     }
                     if !isBrowser || !preferAppleScript {
+                        if isBrowser {
+                            requestBrowserURL(bundleID: frontmostBundleID, requestID: urlRequestID)
+                        }
                         completion(
                             .init(
                                 text: text,
@@ -81,6 +83,7 @@ final class SelectionWorkflow {
                     await getSelectedTextFromBrowser(
                         bundleID: frontmostBundleID,
                         accessibilityFallback: text,
+                        urlRequestID: urlRequestID,
                         completion: completion
                     )
                     return
@@ -93,6 +96,9 @@ final class SelectionWorkflow {
 
                 completion(.init(text: text, selectTextType: .accessibility, isEditable: editable))
             } catch let error as NSError {
+                if AppleScriptTask.isBrowserSupportingAppleScript(frontmostBundleID) {
+                    requestBrowserURL(bundleID: frontmostBundleID, requestID: urlRequestID)
+                }
                 let axError = AXError(rawValue: Int32(error.code)) ?? .failure
                 handleForceGetSelectedTextOnAXError(axError: axError, completion: completion)
             }
@@ -115,9 +121,16 @@ final class SelectionWorkflow {
 
     // MARK: Private
 
-    private func recordSelectTextInfo() {
-        contextProvider?.recordSelectTextInfo { [weak self] urlString in
-            self?.onBrowserURLUpdated?(urlString)
+    private func requestBrowserURL(bundleID: String, requestID: UInt64?) {
+        guard let contextProvider, let requestID else { return }
+        Task {
+            guard contextProvider.currentSelectionURLRequestID == requestID else { return }
+            do {
+                let url = try await AppleScriptTask.getCurrentTabURLFromBrowser(bundleID)
+                contextProvider.recordSelectionURL(url, requestID: requestID)
+            } catch {
+                logError("Failed to get browser tab url: \(error)")
+            }
         }
     }
 
@@ -128,8 +141,14 @@ final class SelectionWorkflow {
     private func getSelectedTextFromBrowser(
         bundleID: String,
         accessibilityFallback: String,
+        urlRequestID: UInt64?,
         completion: @escaping (SelectedTextSnapshot?) -> ()
     ) async {
+        // Defer browser tab URL analytics until after selection finishes so it cannot block
+        // the 200ms selection script on the shared serial AppleScript queue.
+        defer {
+            requestBrowserURL(bundleID: bundleID, requestID: urlRequestID)
+        }
         do {
             let selectedText = try await AppleScriptTask.getSelectedTextFromBrowser(bundleID)
             let trimmed = selectedText?.trim() ?? ""
