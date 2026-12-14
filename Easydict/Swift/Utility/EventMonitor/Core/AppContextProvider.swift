@@ -8,6 +8,7 @@
 
 import AppKit
 import Foundation
+import os
 
 // MARK: - AppContextProvider
 
@@ -43,14 +44,41 @@ final class AppContextProvider {
         return type
     }
 
-    func recordSelectTextInfo(updateURL: @escaping (String?) -> ()) {
-        let frontmostApp = frontmostApplication
-        let bundleID = frontmostApp?.bundleIdentifier ?? ""
+    /// Starts a new selection URL tracking token so older asynchronous URL lookups cannot
+    /// overwrite a newer selection's browser URL.
+    func beginSelectionURLRequest() -> UInt64 {
+        latestURLRequestID.withLock { state in
+            state &+= 1
+            return state
+        }
+    }
+
+    func recordSelectTextInfo(
+        bundleID: String? = nil,
+        requestID: UInt64? = nil,
+        updateURL: @escaping @MainActor (String?) -> ()
+    ) {
+        let targetBundleID = bundleID ?? frontmostApplication?.bundleIdentifier ?? ""
+        let token = requestID ?? beginSelectionURLRequest()
+        let latestRequestID = latestURLRequestID
+
+        guard latestRequestID.withLock({ $0 == token }) else { return }
+
+        guard AppleScriptTask.isBrowserSupportingAppleScript(targetBundleID) else {
+            Task { @MainActor in
+                guard latestRequestID.withLock({ $0 == token }) else { return }
+                updateURL(nil)
+            }
+            return
+        }
+
         Task {
+            guard latestRequestID.withLock({ $0 == token }) else { return }
             do {
-                let urlString = try await AppleScriptTask.getCurrentTabURLFromBrowser(bundleID)
+                let urlString = try await AppleScriptTask.getCurrentTabURLFromBrowser(targetBundleID)
                 logInfo("Get browser tab url: \(String(describing: urlString))")
                 await MainActor.run {
+                    guard latestRequestID.withLock({ $0 == token }) else { return }
                     updateURL(urlString)
                 }
             } catch {
@@ -87,6 +115,8 @@ final class AppContextProvider {
             "com.electron.lark.helper",
         ]
     }
+
+    private let latestURLRequestID = OSAllocatedUnfairLock(initialState: UInt64(0))
 
     private func appSelectTextActionType(
         appBundleID: String,
