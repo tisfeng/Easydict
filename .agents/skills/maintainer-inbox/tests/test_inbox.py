@@ -33,6 +33,9 @@ def make_item(number, *, state="OPEN", comments=None, kind="issue"):
 
 class InboxCoreInvariantsTest(unittest.TestCase):
     def setUp(self):
+        credential = patch.object(inbox.comment_bot, "installation_token", return_value="bot-token")
+        credential.start()
+        self.addCleanup(credential.stop)
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
@@ -44,6 +47,21 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox._upsert_item(self.db, item, fetched=True)
         inbox.kv_put(self.db, "week", inbox.today()[:4] + inbox.date.fromisoformat(inbox.today()).strftime("%W"))
         self.db.commit()
+    def test_missing_bot_configuration_blocks_close_before_writes(self):
+        item = make_item(88)
+        self.seed(item)
+        spec = dict(number=88, op="close", version=inbox.fingerprint(item, True),
+                    state_reason="completed", comment="已解决。")
+        action = inbox.preview(self.db, [spec])[0]["action"]
+        self.assertEqual(action["sender"], "easydict-bot")
+        with patch.object(inbox, "fetch", return_value=iter([item])), patch.object(inbox, "api") as api:
+            inbox.comment_bot.installation_token.side_effect = FileNotFoundError("missing app id")
+            api.return_value = {"login": "tisfeng"}
+            args = inbox.argparse.Namespace(command="apply", approved=[action["token"]])
+            self.assertEqual(inbox.run(self.db, args)[0]["error"], "missing app id")
+            api.assert_called_once_with("user")
+        self.assertIsNone(self.db.execute("SELECT inflight_token FROM items WHERE number=88").fetchone()[0])
+
     def test_offline_search_cjk_english_and_daily_exclusion(self):
         i1 = make_item(1)
         i1["body"] = "### 请先确认\n- [x] README\n\n### 问题描述\n\nOCR 识别中文乱码"
@@ -147,16 +165,17 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox.preview(self.db, [{"number": 1, "version": ver, "op": "close", "state_reason": "completed"}])
         tok = inbox.preview(self.db, [{"number": 1, "version": ver, "op": "close", "comment": "统一在 #99 跟进。", "state_reason": "duplicate", "duplicate_of": 99}])[0]["action"]["token"]
         calls = []
-        def fake_api(path, payload=None, method=None):
+        def fake_api(path, payload=None, method=None, **kwargs):
             calls.append((method or ("POST" if payload is not None else "GET"), path))
             if path == "repos/tisfeng/Easydict/issues/99":
                 return {"state": "open", "id": 9901}
             if path.endswith("/comments"):
-                return {"html_url": "https://github.com/tisfeng/Easydict/issues/1#issuecomment-1"}
+                self.assertEqual(kwargs, {"bearer": "bot-token"})
+                return {"user": {"login":"easydict-bot[bot]", "type":"Bot"}, "body":payload["body"], "html_url": "https://github.com/tisfeng/Easydict/issues/1#issuecomment-1"}
             if path == "repos/tisfeng/Easydict/issues/1" and len(calls) == 3:
                 raise inbox.ApiError("timeout", status=502)
             return {"state": "closed"}
-        published = dict(item, comments=[dict(url="https://github.com/tisfeng/Easydict/issues/1#issuecomment-1", author=dict(login="tisfeng"),
+        published = dict(item, comments=[dict(url="https://github.com/tisfeng/Easydict/issues/1#issuecomment-1", author={"login":"easydict-bot","__typename":"Bot"},
                                              body=f"统一在 #99 跟进。\n\n<!-- maintainer-inbox:{tok} -->")])
         with patch.object(inbox, "fetch", side_effect=[iter([item]), iter([published]), iter([published]), iter([item])]), patch.object(inbox, "api", side_effect=fake_api):
             with self.assertRaises(inbox.ApiError):
@@ -194,10 +213,10 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.seed(pr)
         close = dict(number=7, version=inbox.fingerprint(pr, True), op="close")
         tok = inbox.preview(self.db, [dict(close, comment="已在 #3 实现。")])[0]["action"]["token"]
-        comment = dict(url="c7", author=dict(login="tisfeng"), body=f"已在 #3 实现。\n\n<!-- maintainer-inbox:{tok} -->")
+        comment = dict(url="c7", author={"login":"easydict-bot","__typename":"Bot"}, body=f"已在 #3 实现。\n\n<!-- maintainer-inbox:{tok} -->")
         posted = dict(pr, comments=[comment])
         with patch.object(inbox, "fetch", side_effect=[iter([pr]), iter([posted])]), patch.object(
-                inbox, "api", side_effect=[{"html_url":"c7"}, inbox.ApiError("unprocessable", status=422)]) as api:
+                inbox, "api", side_effect=[dict(html_url="c7", user=dict(login="easydict-bot[bot]", type="Bot"), body=comment["body"]), inbox.ApiError("unprocessable", status=422)]) as api:
             with self.assertRaises(ValueError):
                 inbox.apply_one(self.db, tok)
             self.assertTrue(api.call_args_list[0].args[0].endswith("/issues/7/comments"))
@@ -220,10 +239,10 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.seed(pr)
         close = dict(number=8, version=inbox.fingerprint(pr, True), op="close", comment="已有实现。")
         tok = inbox.preview(self.db, [close])[0]["action"]["token"]
-        posted = dict(pr, comments=[dict(url="c8", author=dict(login="tisfeng"),
+        posted = dict(pr, comments=[dict(url="c8", author={"login":"easydict-bot","__typename":"Bot"},
                                          body=f"已有实现。\n\n<!-- maintainer-inbox:{tok} -->")])
         with patch.object(inbox, "fetch", side_effect=[iter([pr]), iter([posted]), iter([posted])]), patch.object(
-                inbox, "api", side_effect=[{"html_url":"c8"}, inbox.ApiError("timeout", status=502)]):
+                inbox, "api", side_effect=[dict(html_url="c8", user=dict(login="easydict-bot[bot]", type="Bot"), body=posted["comments"][0]["body"]), inbox.ApiError("timeout", status=502)]):
             with self.assertRaises(inbox.ApiError):
                 inbox.apply_one(self.db, tok)
             result = inbox.run(self.db, inbox.argparse.Namespace(command="reconcile", confirmed_unsent=tok))
@@ -269,8 +288,8 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         i5 = make_item(5)
         self.seed(i5)
         t5 = inbox.preview(self.db, [{"number": 5, "version": inbox.fingerprint(i5, True), "op": "close", "state_reason": "completed", "comment": "Fixed in 2.28.0", "release": "2.28.0"}])[0]["action"]["token"]
-        i5_with_c = make_item(5, comments=[{"author": {"login": "tisfeng"}, "body": f"Fixed in 2.28.0\n\n<!-- maintainer-inbox:{t5} -->", "url": "c5"}])
-        with patch.object(inbox, "fetch", side_effect=[iter([i5]), iter([i5_with_c])]), patch.object(inbox, "api", side_effect=[{"html_url": "c5"}, inbox.ApiError("unprocessable", status=422)]):
+        i5_with_c = make_item(5, comments=[{"author": {"login":"easydict-bot","__typename":"Bot"}, "body": f"Fixed in 2.28.0\n\n<!-- maintainer-inbox:{t5} -->", "url": "c5"}])
+        with patch.object(inbox, "fetch", side_effect=[iter([i5]), iter([i5_with_c])]), patch.object(inbox, "api", side_effect=[dict(html_url="c5", user=dict(login="easydict-bot[bot]", type="Bot"), body=i5_with_c["comments"][0]["body"]), inbox.ApiError("unprocessable", status=422)]):
             with self.assertRaises(ValueError):
                 inbox.apply_one(self.db, t5)
         self.seed(i5_with_c)

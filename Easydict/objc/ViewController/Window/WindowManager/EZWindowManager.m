@@ -39,6 +39,8 @@ static NSTimeInterval const EZFloatingWindowIdleWebViewDiscardDelay = 60.0;
 
 @implementation EZWindowManager
 
+@synthesize popButtonWindow = _popButtonWindow;
+
 static EZWindowManager *_instance;
 
 + (instancetype)shared {
@@ -124,8 +126,6 @@ static EZWindowManager *_instance;
         [self.popButtonWindow orderFrontRegardless];
     }];
 
-    [self updatePopButtonQueryAction];
-
     [self.eventMonitor setLeftMouseDownBlock:^(CGPoint clickPoint) {
         mm_strongify(self);
         self.startPoint = clickPoint;
@@ -158,39 +158,7 @@ static EZWindowManager *_instance;
 }
 
 
-/// Update pop button query action.
-- (void)updatePopButtonQueryAction {
-    mm_weakify(self);
-
-    EZButton *popButton = self.popButtonWindow.popButton;
-    MyConfiguration *config = [MyConfiguration shared];
-
-    if (config.hideMainWindow) {
-        // FIXME: Click pop button will also show preferences window.
-        [popButton setClickBlock:^(EZButton *button) {
-            mm_strongify(self);
-            [self popButtonWindowClicked];
-        }];
-
-        if (config.clickQuery) {
-            popButton.mouseEnterBlock = nil;
-        } else {
-            [popButton setMouseEnterBlock:^(EZButton *button) {
-                mm_strongify(self);
-                [self popButtonWindowClicked];
-            }];
-        }
-    } else {
-        popButton.clickBlock = nil;
-
-        [popButton setMouseEnterBlock:^(EZButton *button) {
-            mm_strongify(self);
-            [self popButtonWindowClicked];
-        }];
-    }
-}
-
-- (void)popButtonWindowClicked {
+- (void)queryFromPopButton {
     // Hide pop button window first, and show floating window.
     [self.eventMonitor consumePopButtonActivation];
     [self.popButtonWindow orderOut:nil];
@@ -226,9 +194,13 @@ static EZWindowManager *_instance;
     return _miniWindow;
 }
 
-- (EZPopButtonWindow *)popButtonWindow {
+- (NSPanel *)popButtonWindow {
     if (!_popButtonWindow) {
-        _popButtonWindow = [EZPopButtonWindow shared];
+        mm_weakify(self);
+        _popButtonWindow = [[PopButtonWindow alloc] initOnQuery:^{
+            mm_strongify(self);
+            [self queryFromPopButton];
+        }];
     }
     return _popButtonWindow;
 }
