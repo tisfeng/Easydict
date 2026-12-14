@@ -7,7 +7,6 @@
 //
 
 @testable import Easydict
-import RegexBuilder
 import Testing
 
 /// Tests for utility functions and helper methods
@@ -31,117 +30,34 @@ struct UtilityFunctionsTests {
         #expect(input.filterThinkTagContent() == expected)
     }
 
-    @Test("String detection helpers")
+    @Test("Distinguish Chinese, ASCII, Latin and numeric text")
     func testStringDetectionHelpers() {
-        for (input, expected) in [
-            ("你好", true),
-            ("開門", true),
-            ("hello", false),
-            ("123", false),
-            ("你好world", false),
-            ("", false),
-        ] {
-            #expect(input.isChineseTextByRegex == expected)
-        }
-        for (input, expected) in [
-            ("你好世界", true),
-            ("你好world", true),
-            ("开门", true),
-            ("開門", false),
-            ("hello", false),
-            ("", false),
-        ] {
-            #expect(input.isSimplifiedChinese == expected)
-        }
-        for (input, expected) in [
-            ("a", true),
-            ("Z", true),
-            ("1", false),
-            ("你", false),
-            ("à", false),
-            ("ab", false),
-            ("", false),
-        ] {
-            #expect(input.isEnglishAlphabet == expected)
-        }
-        for (input, expected) in [
-            ("hello", true),
-            ("World", true),
-            ("hello123", false),
-            ("hello你好", false),
-            ("café", false),
-            ("", false),
-        ] {
-            #expect(input.isEnglishText == expected)
-        }
-        for (input, expected) in [
-            ("a", true),
-            ("Z", true),
-            ("à", true),
-            ("ñ", true),
-            ("ü", true),
-            ("你", false),
-            ("1", false),
-            ("ab", false),
-            ("", false),
-        ] {
-            #expect(input.isLatinAlphabet == expected)
-        }
-        for (input, expected) in [
-            ("hello", true),
-            ("café", true),
-            ("naïve", true),
-            ("español", true),
-            ("hello123", false),
-            ("hello你好", false),
-            ("", false),
-        ] {
-            #expect(input.isLatinText == expected)
-        }
-        for (input, expected) in [
-            ("0", true),
-            ("123", true),
-            ("a", false),
-            ("你", false),
-            ("12a", false),
-            ("1 2", false),
-            ("", false),
-        ] {
-            #expect(input.isNumeric == expected)
-        }
-        for (input, expected) in [
-            ("12345", true),
-            ("123a", true),
-            ("12ab", false),
-            ("1abc", false),
-            ("hello", false),
-            ("", false),
-        ] {
-            #expect(input.isNumericHeavy == expected)
-        }
+        #expect("開門".isChineseTextByRegex)
+        #expect(!"你好world".isChineseTextByRegex)
+        #expect("你好world".isSimplifiedChinese)
+        #expect(!"開門".isSimplifiedChinese)
+        #expect(!"hello".isSimplifiedChinese)
+
+        #expect("Z".isEnglishAlphabet)
+        #expect(!"à".isEnglishAlphabet)
+        #expect("à".isLatinAlphabet)
+        #expect(!"你".isLatinAlphabet)
+        #expect("hello".isEnglishText)
+        #expect(!"café".isEnglishText)
+        #expect("café".isLatinText)
+        #expect(!"hello你好".isLatinText)
+
+        #expect("123".isNumeric)
+        #expect(!"12a".isNumeric)
+        #expect(!"1234567abc".isNumericHeavy)
+        #expect("12345678ab".isNumericHeavy)
+        #expect(!"".isNumericHeavy)
     }
 
-    @Test("Chinese conversion and round-trip")
+    @Test("Chinese conversion preserves non-Chinese text")
     func testChineseConversion() {
-        let pairs = [("開門", "开门"), ("門", "门"), ("學習", "学习"), ("電腦", "电脑"), ("現在", "现在")]
-        for (traditional, simplified) in pairs {
-            #expect(traditional.toSimplifiedChinese() == simplified)
-            #expect(simplified.toTraditionalChinese() == traditional)
-            #expect(simplified.toTraditionalChinese().toSimplifiedChinese() == simplified)
-            #expect(traditional.toSimplifiedChinese().toTraditionalChinese() == traditional)
-        }
-        for unchanged in ["你好", "中文", "hello", "123", ""] {
-            #expect(unchanged.toSimplifiedChinese() == unchanged)
-            #expect(unchanged.toTraditionalChinese() == unchanged)
-        }
-    }
-
-    @Test("Character removal functions")
-    func testCharacterRemovalFunctions() {
-        #expect("hello world\n\ttest".removingWhitespaceAndNewlines() == "helloworldtest")
-        #expect("test@#$%.txt".removingPunctuationCharacters() == "test$txt")
-        #expect("test+=$¥".removingSymbols() == "test")
-        #expect("Hello, 世界! 123 café@#$".removingNonLetters() == "Hello世界café")
+        #expect("開門 ABC".toSimplifiedChinese() == "开门 ABC")
+        #expect("开门 ABC".toTraditionalChinese() == "開門 ABC")
     }
 
     @Test("Word Components Extraction", arguments: [

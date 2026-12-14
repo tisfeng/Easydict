@@ -63,8 +63,6 @@ final class EventMonitor: NSObject {
     var triggerType: EZTriggerType = []
 
     var frontmostApplication: NSRunningApplication?
-    var browserTabURLString: String?
-
     var startPoint: CGPoint = .zero
     var endPoint: CGPoint = .zero
 
@@ -76,6 +74,10 @@ final class EventMonitor: NSObject {
     var doubleCommandBlock: VoidBlock?
     var leftMouseDownBlock: PointBlock?
     var rightMouseDownBlock: PointBlock?
+
+    var browserTabURLString: String? {
+        appContextProvider.browserTabURLString
+    }
 
     // MARK: Public API
 
@@ -254,10 +256,6 @@ extension EventMonitor {
 
         selectionWorkflow.contextProvider = appContextProvider
         selectionWorkflow.systemUtility = systemUtility
-        selectionWorkflow.onBrowserURLUpdated = { [weak self] urlString in
-            self?.browserTabURLString = urlString
-        }
-
         selectionWorkflow.onStartMonitoringKeyboard = { [weak self] in
             guard MyConfiguration.shared.autoSelectText else { return }
             self?.eventTapMonitor.start()

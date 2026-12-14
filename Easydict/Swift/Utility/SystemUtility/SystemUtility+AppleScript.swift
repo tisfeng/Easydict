@@ -6,32 +6,36 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
-import Defaults
+import AppKit
 
-/// Frontmost application bundle identifier
+/// Frontmost application bundle identifier.
 var frontmostAppBundleID: String {
     NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
 }
 
 extension SystemUtility {
-    /// Select all text using AppleScript in browser
+    /// Select all text using AppleScript in browser.
     func selectAllByAppleScript() async throws {
         logInfo("Select all text using AppleScript")
-
-        // Try to select all text
-        let success = try await AppleScriptTask.selectAllInputTextInBrowser(frontmostAppBundleID)
-        if !success {
-            let errorMessage = "Failed to select all text using AppleScript in app: \(frontmostAppBundleID)"
-            logError(errorMessage)
-            throw QueryError(type: .appleScript, message: errorMessage)
+        try await runBrowserAppleScriptAction("select all text") { bundleID in
+            try await AppleScriptTask.selectAllInputTextInBrowser(bundleID)
         }
     }
 
-    /// Insert text using AppleScript in browser
+    /// Insert text using AppleScript in browser.
     func insertTextByAppleScript(_ text: String) async throws {
-        let success = try await AppleScriptTask.insertTextInBrowser(text, bundleID: frontmostAppBundleID)
-        if !success {
-            let errorMessage = "Failed to insert text using AppleScript in app: \(frontmostAppBundleID)"
+        try await runBrowserAppleScriptAction("insert text") { bundleID in
+            try await AppleScriptTask.insertTextInBrowser(text, bundleID: bundleID)
+        }
+    }
+
+    private func runBrowserAppleScriptAction(
+        _ actionName: String,
+        action: (String) async throws -> Bool
+    ) async throws {
+        let bundleID = frontmostAppBundleID
+        guard try await action(bundleID) else {
+            let errorMessage = "Failed to \(actionName) using AppleScript in app: \(bundleID)"
             logError(errorMessage)
             throw QueryError(type: .appleScript, message: errorMessage)
         }
