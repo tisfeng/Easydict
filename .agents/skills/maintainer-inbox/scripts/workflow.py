@@ -329,7 +329,7 @@ def run(db, req):
         kv_put(db, "report", core.today())
         return core.today()
     n = core._parse_positive_number(req["number"])
-    if op in ("update-branch", "check-branch"):
+    if op in ("update-branch", "check-branch", "preview-conflict", "resolve-conflict"):
         return branch_update.run(db, n, req)
     if op == "mail":
         return mail_update(db, req)

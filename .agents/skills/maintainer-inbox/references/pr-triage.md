@@ -4,8 +4,16 @@
 
 1. 仅主维护会话在明确授权下执行。每轮全量巡查检查 `flow` 的 `scan.branches`，覆盖全部开放 PR。先用 `{"op":"check-branch","number":123}` 核对 verify 项。每个候选先 `show` 核对最新讨论和本地决定，排除维护者或作者明确暂缓、正在改写分支等情况。人工审查、PR 风险等级和旧 CI 运行中不单独阻止同步。
 2. 对 eligible 项原样带入扫描结果的 number、head、base、version，传 `{"op":"update-branch","number":123,"head":"…","base":"…","version":"…","approved":true}`。脚本复核 tisfeng 身份、目标 dev、非草稿、无冲突、已落后且有更新权限，外部 fork 还须允许维护者修改。仅用 GitHub Update branch 将 dev 合入来源分支，锁定原 head。不 rebase、不强推、不改代码或绕过保护，禁止据此合并 PR。
-3. 仅 updated 表示已核实新提交的双亲。pending 或结果未知时只用 check-branch 对账，不重发。changed、拒绝或快照漂移时刷新重判。同一 head/base 当天已明确拒绝时不反复提交。单项失败不影响其他 PR。冲突或确认无权限且确需作者同步时，按[标签规则](labels.md)说明一次并标 needs author。排队中、草稿、暂缓及状态未知时跳过，后续复查。
+3. 仅 updated 表示已核实新提交的双亲。pending 或结果未知时只用 check-branch 对账，不重发。changed、拒绝或快照漂移时刷新重判。同一 head/base 当天已明确拒绝时不反复提交。单项失败不影响其他 PR。conflict 项先按下节处理。超出修复范围或确认无权限且确需作者同步时，按[标签规则](labels.md)说明一次并标 needs author。排队中、草稿、暂缓及状态未知时跳过，后续复查。
 4. 更新后核对新 head、当前 dev、CI 和审查线程，旧验收不得用于合并。复用原审查对话，纯同步不计作者修订轮次。正常更新只记录回执并汇入晚报，不催作者、不改已有人工决定。
+
+## 低风险冲突修复
+
+1. 仅限主会话获明确授权的巡查。对 `scan.branches.conflict` 逐项核对最新讨论、授权和暂停条件。允许维护者修改的 fork 也可处理。禁止改默认分支、代改业务逻辑、顺手重构或合入 dev。不要抢占作者或在途任务。已评估的同一 head/base 无新证据不重复派工或催促。
+2. 在独立临时仓库中取远程 PR head 与 dev 实际 tip，核实 SHA，禁用外来 hooks、过滤器和子模块。用隔离工作树从 head 合入 base（`git merge --no-commit --no-ff`）。对照共同祖先、双方 diff、调用者与实现。仅处理可原样保留双方的独立新增声明、导入、文档、注释或本地化条目。额外兼容修改只允许在同一文件照搬 dev 已有的一处单行 API 替换，须核实语义一致。逻辑重叠、工程、依赖、权限、安全或意图不明时停止，按上节交作者，重大取舍交维护者。
+3. 只暂存核实的文件。用 `git write-tree` 冻结候选。在隔离仓库内用可信 dev 的 inbox.py 绝对路径执行 flow。将扫描项的 number、version、head、base 与 tree 传给 `preview-conflict`。核对返回的来源仓库、分支、冲突和兼容修改清单。预览只校验范围，不能替代语义判断。
+4. 检查合并结果相对双亲的完整差异和隐性 API 冲突，运行适用的语法、构建和测试检查。外部分支不得运行其脚本，构建仅限隔离环境。纯声明和有直接依据的一致替换可先用编译器定向检查，推回后核验 CI。验证不足不推送。交独立只读 Agent 复审同一候选树。通过后原样带入预览结果，附 `op: resolve-conflict`、`approved: true` 及非空 riskReason、validation、independentReview，分别记录风险依据、验证结果和独立审查证据。任何漂移都重新评估。
+5. 仅脚本创建双亲合并提交并普通推送至原 PR 分支。按上节用 check-branch 对账，核对提交、双亲、远程 dev、冲突状态与新 CI，作废旧验收。未知结果不重推，失败单独记录。不得绕过限制、强推或重写历史。成功记入晚报，不改变原有合并权限。
 
 ## 复审
 
