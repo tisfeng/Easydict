@@ -7,6 +7,7 @@ import subprocess
 
 import inbox as core
 import branch_update
+import reviewer_invites
 from inbox import kv_get, kv_put, now_iso, fingerprint
 
 PRIORITY = {"P0", "P1", "P2"}
@@ -43,6 +44,7 @@ def scan(db):
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
     result = core.sync_numbers(db, sorted(numbers))
     result["branches"] = branch_update.plan(db, branches)
+    result["reviewReady"] = [n for n in sorted(open_prs) if (pr := core.get_item(db, n)) and reviewer_invites.gate(db, pr)]
     kv_put(db, "gitThrough", end)
     return result
 
@@ -114,7 +116,7 @@ def status(db):
                for n, v in entries(db, "notice:") if v}
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
-    return dict(mail=mail, requiredHeartbeat=heartbeat(db), notices=notices, branches=branches, active=kv_get(db, "heavy"),
+    return dict(mail=mail, invitations=dict(entries(db, "invitation:")), requiredHeartbeat=heartbeat(db), notices=notices, branches=branches, active=kv_get(db, "heavy"),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")), lastStart=kv_get(db, "lastStart"),
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 
@@ -217,7 +219,7 @@ def task(db, req, number):
                 raise ValueError("Review revision changed")
             if req.get("stage") == "merge" and req["result"] != "pass":
                 raise ValueError("Merge requires review pass")
-            old.update(head=req["head"], base=req["base"])
+            old.update(head=req["head"], base=req["base"], stage=req.get("stage"))
             follow(db, number, req.get("stage"))
         elif old.get("pr"):
             follow(db, old["pr"], "manual")
@@ -334,6 +336,8 @@ def run(db, req):
     item = core.get_item(db, n)
     if not item:
         raise ValueError("Unknown number")
+    if op in ("reviewers", "invite"):
+        return reviewer_invites.run(db, req, item)
     if op == "handoff" and item["kind"] == "issue" and item["state"] == "OPEN":
         result = handoff(db, req, n)
         return dict(result, requiredHeartbeat=heartbeat(db))
@@ -344,6 +348,11 @@ def run(db, req):
         if (req.get("stage") not in ("review", "manual", "done")
                 or active and active in (n, kv_get(db, f"task:{n}").get("issue"))):
             raise ValueError("Re-review required before merge")
+        task_info = kv_get(db, f"task:{n}")
+        if (req["stage"] == "manual" and task_info.get("stage") == "ci"
+                and kv_get(db, f"follow:{n}", {}).get("stage") == "ci"):
+            task_info["stage"] = "manual"
+            kv_put(db, f"task:{n}", task_info)
         result = follow(db, n, req["stage"])
         return dict(result, requiredHeartbeat=heartbeat(db))
     if op in ("reserve", "bind", "finish", "cancel-reservation"):
