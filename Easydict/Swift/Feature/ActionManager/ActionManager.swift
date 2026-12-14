@@ -180,14 +180,42 @@ class ActionManager: NSObject {
              So we do not insert empty string.
              */
 
-            var reuslt = ""
-            for try await content in contentStream where !content.isEmpty {
-                //                logInfo("Received streaming content chunk: \(content.prettyJSONString)")
+            var result = ""
+            var pendingText = ""
+            var insertTask: Task<(), Never>?
 
-                reuslt += content
-                await systemUtility.insertText(content, using: textStrategy)
+            func flushPendingIfNeeded() {
+                guard insertTask == nil, !pendingText.isEmpty else { return }
+                let chunk = pendingText
+                pendingText = ""
+                insertTask = Task { @MainActor in
+                    await systemUtility.insertText(chunk, using: textStrategy)
+                    insertTask = nil
+                    flushPendingIfNeeded()
+                }
             }
-            logInfo("Final replacement result: \(reuslt.prettyJSONString)")
+
+            do {
+                for try await content in contentStream where !content.isEmpty {
+                    result += content
+                    pendingText += content
+                    flushPendingIfNeeded()
+                }
+                while let running = insertTask {
+                    await running.value
+                }
+            } catch {
+                if error is CancellationError || Task.isCancelled {
+                    pendingText = ""
+                } else {
+                    flushPendingIfNeeded()
+                }
+                while let running = insertTask {
+                    await running.value
+                }
+                throw error
+            }
+            logInfo("Final replacement result: \(result.prettyJSONString)")
         } catch {
             logError("Streaming replacement failed: \(error)")
         }
