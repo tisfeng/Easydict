@@ -2,6 +2,7 @@
 """Local Easydict maintenance queue. JSON input/output is data, never shell code."""
 from __future__ import annotations
 import argparse
+import comment_bot
 from datetime import date, datetime
 import fcntl
 import gzip
@@ -95,12 +96,12 @@ def _github_token():
     _TOKEN_CACHE = res.stdout.strip()
     return _TOKEN_CACHE
 
-def api(path, payload=None, method=None):
+def api(path, payload=None, method=None, *, bearer=None):
     global _HTTP_CONN
     req_path = "/graphql" if path.lstrip("/") == "graphql" else f"/{path.lstrip('/')}"
     http_method = method or ("POST" if payload is not None else "GET")
     headers = {
-        "Authorization": f"Bearer {_github_token()}", "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {_github_token() if bearer is None else bearer}", "Accept": "application/vnd.github+json",
         "Accept-Encoding": "gzip", "User-Agent": "easydict-maintainer-inbox", "X-GitHub-Api-Version": "2022-11-28",
     }
     body_bytes = None
@@ -424,7 +425,7 @@ def _upsert_item(db, item, fetched=False):
     return changed
 
 # MARK: - Sync & Search
-def _collect_changed_open_numbers(db, kind, force_full):
+def _collect_changed_open_numbers(db, kind, force_full, branch_rows=None):
     if force_full or fetch is not _ORIG_FETCH:
         return None
     cached = {}
@@ -433,9 +434,14 @@ def _collect_changed_open_numbers(db, kind, force_full):
         cached[num] = (upd, len(data.get("comments", [])), data.get("headRefOid"), len(data.get("reviews", [])), len(data.get("reviewThreads", [])), data.get("commits"))
     plural = kind + "s"
     extra = "headRefOid reviews{totalCount} reviewThreads{totalCount} " + CI_SEL if kind == "pullRequest" else ""
+    if branch_rows is not None:
+        import branch_update
+        extra += " " + branch_update.FIELDS
     cursor, open_nums, to_fetch = None, set(), []
     while True:
         page = query(f"{plural}(states:OPEN,first:100,after:{encode(cursor)}){{{PAGE} nodes{{number updatedAt comments{{totalCount}} {extra}}}}}")[plural]
+        if branch_rows is not None:
+            branch_rows.extend(page["nodes"])
         for row in page["nodes"]:
             num = row["number"]
             open_nums.add(num)
@@ -740,22 +746,37 @@ def _validate_close_spec(number, entry):
         spec["release"] = rel
     return spec
 
-def _observed_comment(item, token):
+def _sender(comment):
+    author = comment.get("author") or {}
+    if author.get("__typename") == "Bot":
+        if author.get("login") in (comment_bot.SLUG, comment_bot.SLUG + "[bot]"):
+            return comment_bot.SLUG
+    elif author.get("login") == "tisfeng":
+        return "tisfeng"
+    return None
+
+
+def _observed_comment(item, token, action=None):
     marker = f"<!-- maintainer-inbox:{token} -->"
     for c in item.get("comments", []):
-        if marker in (c.get("body") or "") and (c.get("author") or {}).get("login") == "tisfeng":
+        if action:
+            body = action.get("comment") or action.get("value")
+            if (_sender(c) == action.get("sender", "tisfeng")
+                    and (c.get("body") or "").strip() == f"{body}\n\n{marker}"):
+                return c.get("url")
+        elif _sender(c) and marker in (c.get("body") or ""):
             return c.get("url")
     return None
 
 def observed(item, action):
     op = action["op"]
     if op == "comment":
-        url = _observed_comment(item, action["token"])
+        url = _observed_comment(item, action["token"], action)
         return {"matched": bool(url), "receipt": url, "merged": False}
     if op in ("label", "unlabel"):
         target = action["value"].casefold()
         return {"matched": (op == "label") == any((l.get("name") or "").casefold() == target for l in item.get("labels", [])), "receipt": None, "merged": False}
-    receipt = _observed_comment(item, action["token"]) if action.get("comment") else None
+    receipt = _observed_comment(item, action["token"], action) if action.get("comment") else None
     if item.get("kind") == "issue":
         exp = action.get("state_reason")
         if item.get("state") != "CLOSED" or (exp and (item.get("stateReason") or "").lower() != exp):
@@ -786,7 +807,7 @@ def _check_status_explanation(item, action):
 
 def require_explanation(item, url):
     """Check the receipt here; the maintainer reviews its relevance to this change."""
-    if not url or not any(c.get("url") == url and (c.get("author") or {}).get("login") == "tisfeng"
+    if not url or not any(c.get("url") == url and _sender(c)
                           and re.sub(r"<!--.*?-->", "", c.get("body") or "", flags=re.S).strip()
                           for c in item["comments"]):
         raise ValueError("Status change requires a verified maintainer explanation on this item")
@@ -802,7 +823,7 @@ def _verified_explanation(db, item, token):
     if not confirmed or not body or not rec.get("receipt") or action.get("number") != item["number"]:
         return False
     expected = f"{body}\n\n<!-- maintainer-inbox:{token} -->"
-    return any(c.get("url") == rec["receipt"] and (c.get("author") or {}).get("login") == "tisfeng"
+    return any(c.get("url") == rec["receipt"] and _sender(c) == action.get("sender", "tisfeng")
                and (c.get("body") or "").strip() == expected for c in item["comments"])
 
 
@@ -862,6 +883,8 @@ def preview(db, entries):
                 raise ValueError("Close requires an explanation comment or confirmed comment_token")
         else:
             raise ValueError("Unsupported operation")
+        if op == "comment" or action.get("comment"):
+            action["sender"] = comment_bot.SLUG
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
         existing = json.loads(row[0]) if row else None
@@ -933,27 +956,28 @@ def apply_one(db, token):
                 if primary["state"] != "open" or "pull_request" in primary:
                     raise ValueError("Expected an open primary Issue")
                 close_payload["duplicate_issue_id"] = primary["id"]
+        if op == "comment" or (action.get("comment") and not obs["receipt"] and not rec.get("receipt")):
+            if action.get("sender") != comment_bot.SLUG:
+                raise ValueError("Refresh legacy preview before sending as easydict-bot")
+            credential = comment_bot.installation_token(api, ROOT, kind)
         rec["status"] = "uncertain"
         _save_action(db, rec)
         db.execute("UPDATE items SET inflight_token=? WHERE number=?", (token, num))
         db.commit()
         try:
             if op == "comment":
-                rec["receipt"] = api(path + "/comments", {"body": f"{action['value']}\n\n<!-- maintainer-inbox:{token} -->"})["html_url"]
+                rec["receipt"] = comment_bot.post(api, path, f"{action['value']}\n\n<!-- maintainer-inbox:{token} -->", credential)
             elif op == "unlabel":
                 api(path + "/labels/" + quote(action["value"], safe=""), method="DELETE")
             elif op == "label":
                 api(path + "/labels", {"labels": [action["value"]]})
             else:
                 if action.get("comment") and not obs["receipt"] and not rec.get("receipt"):
-                    rec["receipt"] = api(path + "/comments", {"body": f"{action['comment']}\n\n<!-- maintainer-inbox:{token} -->"})["html_url"]
+                    rec["receipt"] = comment_bot.post(api, path, f"{action['comment']}\n\n<!-- maintainer-inbox:{token} -->", credential)
                     _save_action(db, rec)
                     db.commit()
                     latest = dict(next(fetch(kind, num)))
-                    if _observed_comment(latest, token) != rec["receipt"] or not any(
-                        c.get("url") == rec["receipt"] and c["body"].strip() == f"{action['comment']}\n\n<!-- maintainer-inbox:{token} -->".strip()
-                        for c in latest["comments"]
-                    ):
+                    if _observed_comment(latest, token, action) != rec["receipt"]:
                         raise ValueError("Cannot confirm published explanation")
                     latest["comments"] = [c for c in latest["comments"] if c.get("url") != rec["receipt"]]
                     if fingerprint(latest) != fingerprint(item):
@@ -1048,7 +1072,7 @@ def run(db, args):
         for token in args.approved:
             try:
                 results.append(apply_one(db, token))
-            except (ApiError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
+            except (ApiError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as err:
                 db.rollback()
                 results.append(dict(token=token, error=str(err)))
         return results
