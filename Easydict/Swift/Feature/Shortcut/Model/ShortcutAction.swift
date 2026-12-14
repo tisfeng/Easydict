@@ -153,7 +153,7 @@ extension ShortcutAction {
                             : "shortcut_auto_select_text.off",
                         comment: ""
                     )
-                    EZToast.showText(message)
+                    AppToast.banner(message, kind: .info)
                 }
             ),
             .toggleAppendMode: .init(
@@ -169,7 +169,7 @@ extension ShortcutAction {
                             : "shortcut.append_mode.toast.off",
                         comment: ""
                     )
-                    EZToast.showText(message)
+                    AppToast.banner(message, kind: .info)
                 }
             ),
             .silentScreenshotOCR: .init(

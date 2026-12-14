@@ -17,7 +17,6 @@
 #import "EZTableRowView.h"
 #import "EZQueryTableView.h"
 #import "EZSchemeParser.h"
-#import "EZToast.h"
 #import "DictionaryKit.h"
 #import "EZWebViewManager.h"
 
@@ -579,12 +578,16 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 
     [self.schemeParser openURLScheme:text completion:^(BOOL isSuccess, NSString *_Nullable returnValue, NSString *_Nullable actionKey) {
-        NSString *message = isSuccess ? @"Success" : @"Failed";
+        NSString *message = isSuccess
+            ? NSLocalizedString(@"toast.url_scheme.success", nil)
+            : NSLocalizedString(@"toast.url_scheme.failed", nil);
         if (returnValue.length > 0) {
             message = returnValue;
         }
 
-        [EZToast showToast:message];
+        [EZToastBridge showMessage:message
+                              kind:isSuccess ? EZToastKindSuccess : EZToastKindError
+                            screen:self.view.window.screen];
 
         if (!isSuccess) {
             return;
@@ -605,6 +608,18 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 - (void)startOCRImage:(NSImage *)image
            actionType:(EZActionType)actionType
             autoQuery:(BOOL)autoQuery {
+    [self startOCRImage:image
+             actionType:actionType
+              autoQuery:autoQuery
+          captureScreen:nil
+           capturePoint:CGPointZero];
+}
+
+- (void)startOCRImage:(NSImage *)image
+           actionType:(EZActionType)actionType
+            autoQuery:(BOOL)autoQuery
+        captureScreen:(nullable NSScreen *)captureScreen
+         capturePoint:(CGPoint)capturePoint {
     MMLogInfo(@"start OCR Image: %@, actionType: %@", @(image.size), actionType);
 
     if (image != self.queryModel.ocrImage) {
@@ -707,9 +722,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                 self.inputText = self.ocrPrefixText;
             }
 
-            NSString *errorMsg = [error localizedDescription];
             dispatch_block_on_main_safely(^{
-                [EZToast showToast:errorMsg];
+                [EZToastBridge showOCRError:error screen:captureScreen ?: self.view.window.screen];
             });
             return;
         }
@@ -718,7 +732,9 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             [inputText copyToPasteboard];
 
             dispatch_block_on_main_safely(^{
-                [EZToast showSuccessToast];
+                [EZToastBridge showCopiedNear:capturePoint
+                                     hasPoint:(captureScreen != nil)
+                                       screen:captureScreen];
             });
 
             return;
