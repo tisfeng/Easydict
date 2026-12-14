@@ -5,6 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import hashlib
 import html
+from html.parser import HTMLParser
+from urllib.parse import urlsplit
 import json
 import os
 from pathlib import Path
@@ -15,7 +17,7 @@ import tempfile
 from typing import Any
 from .core import (
     DEFAULT_REPOSITORY, VERSION_RE, ReleaseError,
-    atomic_write_json, file_lock, read_json_object,
+    atomic_write_json, file_lock, read_json_object, require_idle_publication,
     resolve_lock_root, sha256_text, validate_remote_url_matches_repository,
 )
 IGNORED_BOT_LOGINS = {"app/dependabot", "app/github-actions", "dependabot[bot]", "github-actions[bot]"}
@@ -51,7 +53,7 @@ _INLINE_NO_AUTO_RE = re.compile(
 )
 TRAILING_URL_PUNCT = ".,;:!?]}"
 
-class ReleaseNotesError(RuntimeError):
+class ReleaseNotesError(ReleaseError):
     """Raised when canonical release notes validation or verification fails."""
 
 class ReleaseContentError(RuntimeError):
@@ -106,7 +108,7 @@ def notes_sha256(text: str) -> str:
     return sha256_text(normalize_body(text))
 
 def renderer_identity() -> str:
-    return "stdlib-markdown/1"
+    return "stdlib-markdown/2"
 
 def render_markdown(text: str) -> str:
     """Deterministic zero-dependency Markdown to HTML5 renderer for release notes."""
@@ -179,6 +181,63 @@ def read_notes(path: Path, version: str) -> str:
         raise ReleaseNotesError("release notes must not contain YAML front matter")
     return text
 
+HEADING_PREFIXES = {
+    "# ✨ feat: ": "# ✨ 新功能：",
+    "# 🐞 fix: ": "# 🐞 修复：",
+    "# 🔒 security: ": "# 🔒 安全：",
+    "# 🚀 perf: ": "# 🚀 性能：",
+    "# 🔧 chore: ": "# 🔧 维护：",
+}
+
+def _validate_headings(en: str, zh: str, shared: str) -> None:
+    first = en.splitlines()[0]
+    prefix = next((p for p in HEADING_PREFIXES if first.startswith(p)), None)
+    if not prefix:
+        choices = ", ".join(p + "<summary>" for p in HEADING_PREFIXES)
+        raise ReleaseNotesError(f"invalid English heading, expected one of: {choices}")
+    for lang, body, expected in (("en", en, prefix), ("zh", zh, HEADING_PREFIXES[prefix])):
+        title = re.sub(r"\s+#+\s*$", "", body.splitlines()[0])
+        if not re.fullmatch(re.escape(expected) + r"\S.*", title):
+            raise ReleaseNotesError(f"invalid {lang} heading, expected {expected}<summary>")
+        # Count rendered headings so examples in fenced code blocks do not count.
+        if render_markdown(body).count("<h1>") != 1:
+            raise ReleaseNotesError(f"{lang} must have exactly one level-one heading")
+    if "<h1>" in render_markdown(shared):
+        raise ReleaseNotesError("shared section must not contain a level-one heading")
+
+class _ScreenshotParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.sources: set[str] = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "img":
+            return
+        values = dict(attrs)
+        src = (values.get("src") or "").strip()
+        try:
+            url = urlsplit(src)
+            valid = url.scheme == "https" and url.hostname and not url.username and not url.password
+        except ValueError:
+            valid = False
+        if not valid or len(values) != len(attrs) or not (values.get("alt") or "").strip():
+            raise ReleaseNotesError("screenshot requires a public HTTPS src and nonempty alt")
+        if src in self.sources or len(self.sources) >= 2:
+            raise ReleaseNotesError("use at most two distinct screenshots, each once")
+        self.sources.add(src)
+
+def _validate_screenshots(en: str, zh: str, shared: str) -> None:
+    parser = _ScreenshotParser()
+    for locale, section in (("en", en), ("zh", zh), ("shared", shared)):
+        rendered = render_markdown(section)
+        prose = re.sub(r"<code\b[^>]*>.*?</code>", "", rendered, flags=re.S)
+        if re.search(r"!\[|!<a |&lt;img\b", prose, re.I):
+            raise ReleaseNotesError("use shared HTML img for screenshots so Sparkle renders them")
+        parser.feed(rendered)
+        if locale != "shared" and parser.sources:
+            raise ReleaseNotesError("screenshots belong in the shared section")
+    parser.close()
+
 def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[str, Any]:
     """Parse canonical notes into legacy single-section or validated bilingual en/zh sections."""
     norm = normalize_body(text)
@@ -218,18 +277,32 @@ def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[
     zh_body = "\n".join(lines[zh_s + 1 : zh_e]).strip()
     if not en_body or not zh_body:
         raise ReleaseNotesError("bilingual release notes en and zh sections must not be empty")
+    if require_bilingual:
+        _validate_headings(en_body, zh_body, shared_body)
+        _validate_screenshots(en_body, zh_body, shared_body)
     return {"mode": "bilingual", "en": en_body, "zh": zh_body, "shared": shared_body}
 
-def _compose_locale_markdown(section_body: str, shared_body: str) -> str:
-    return f"{section_body}\n\n{shared_body}" if shared_body else section_body
-
-def render_appcast_descriptions(text: str, *, require_bilingual: bool = False) -> list[tuple[str | None, str]]:
+def render_appcast_descriptions(text: str, release_url: str, *, require_bilingual: bool = False) -> list[tuple[str | None, str]]:
     parsed = parse_notes_sections(text, require_bilingual=require_bilingual)
     if parsed["mode"] == "legacy":
         return [(None, render_markdown(parsed["sections"][None]))]
-    shared = parsed["shared"]
-    en_html = render_markdown(_compose_locale_markdown(parsed["en"], shared))
-    zh_html = render_markdown(_compose_locale_markdown(parsed["zh"], shared))
+
+    shared = render_markdown(parsed["shared"])
+    href = f'href="{html.escape(release_url, quote=True)}"'
+
+    def localized_html(lang: str, label: str) -> str:
+        body = render_markdown(parsed[lang])
+        if href not in body and href not in shared:
+            link = f'<a {href}>{label} ↗</a>'
+            footer = body.splitlines()[-1]
+            if footer.startswith(("<p><strong>Full Changelog</strong>:", "<p><strong>完整更新日志</strong>：")):
+                body = body.removesuffix("</p>") + f" · {link}</p>"
+            else:
+                body += f"\n<p>{link}</p>"
+        return f"{body}\n{shared}" if shared else body
+
+    en_html = localized_html("en", "View release on GitHub")
+    zh_html = localized_html("zh", "在 GitHub 查看此版本")
     return [("en", en_html), ("zh-Hans", zh_html), ("zh-Hant", zh_html)]
 
 def descriptions_sha256(descriptions: list[tuple[str | None, str]]) -> str:
@@ -237,9 +310,9 @@ def descriptions_sha256(descriptions: list[tuple[str | None, str]]) -> str:
         return sha256_text(descriptions[0][1])
     return sha256_text(json.dumps([{"lang": l, "html": h} for l, h in descriptions], ensure_ascii=False, separators=(",", ":")))
 
-def notes_metadata(path: Path, version: str, *, require_bilingual: bool = False) -> dict[str, Any]:
+def notes_metadata(path: Path, version: str, *, repo: str = DEFAULT_REPOSITORY, require_bilingual: bool = False) -> dict[str, Any]:
     notes = read_notes(path, version)
-    descs = render_appcast_descriptions(notes, require_bilingual=require_bilingual)
+    descs = render_appcast_descriptions(notes, f"https://github.com/{repo}/releases/tag/{version}", require_bilingual=require_bilingual)
     meta: dict[str, Any] = {
         "schema_version": 1, "version": version, "path": f"changelog/{version}.md",
         "markdown_sha256": notes_sha256(notes), "renderer": renderer_identity(), "html_sha256": descriptions_sha256(descs),
@@ -470,10 +543,15 @@ def _checked_out_worktrees(repo: Path) -> dict[str, Path]:
 
 def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path | None = None, execute: bool = False, source_root: Path | None = None) -> dict[str, Any]:
     from .git_appcast import update_appcast_description_bytes
+    if not VERSION_RE.fullmatch(version):
+        raise NotesSyncError("invalid version")
     root = (source_root or Path.cwd()).resolve()
     nfile = notes_file or (root / f"changelog/{version}.md")
     notes_text = read_notes(nfile, version)
-    descriptions = render_appcast_descriptions(notes_text)
+    sections = parse_notes_sections(notes_text)
+    if sections["mode"] == "bilingual":
+        _validate_screenshots(sections["en"], sections["zh"], sections["shared"])
+    descriptions = render_appcast_descriptions(notes_text, f"https://github.com/{repo}/releases/tag/{version}")
     if execute:
         for label, extra in (("fetch URL", []), ("push URL", ["--push"])):
             for url in _git_out(root, "remote", "get-url", "--all", *extra, "origin").splitlines():
@@ -484,9 +562,13 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
     lock_root = resolve_lock_root(root)
     mgr = file_lock(lock_root, "publish-global", {"version": version, "action": "sync-notes"}) if execute else nullcontext()
     with mgr, (file_lock(lock_root, version, {"version": version, "action": "sync-notes"}) if execute else nullcontext()):
+        if execute:
+            require_idle_publication(lock_root)
         _git_out(root, "fetch", "--no-tags", "--prune", "origin", "+refs/heads/main:refs/remotes/origin/main", "+refs/heads/dev:refs/remotes/origin/dev")
-        rel = _gh_json(["gh", "release", "view", version, "--repo", repo, "--json", "databaseId,tagName,isDraft,body,url"])
-        if rel.get("tagName") != version or rel.get("isDraft") is not False:
+        query = ["gh", "release", "view", version, "--repo", repo, "--json", "databaseId,tagName,isDraft,isPrerelease,body,url"]
+        rel = _gh_json(query)
+        if (rel.get("tagName") != version or rel.get("isDraft") is not False
+                or not rel.get("databaseId") or not isinstance(rel.get("isPrerelease"), bool)):
             raise NotesSyncError(f"GitHub Release {version} must be published (not Draft)")
         branch_plans: dict[str, dict[str, Any]] = {}
         for br in ("main", "dev"):
@@ -513,10 +595,41 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
                 leases.append(f"--force-with-lease=refs/heads/{br}:{info['remote_oid']}")
                 refspecs.append(f"{new_commit}:refs/heads/{br}")
                 new_heads[br] = new_commit
+        expected = {br: new_heads.get(br, info["remote_oid"]) for br, info in branch_plans.items()}
+        before = sha256_text(normalize_body(rel.get("body") or ""))
+        target = sha256_text(normalize_body(notes_text))
+        journal = lock_root / f"sync-notes-{version}.json"
+        def verify_snapshot(expected_heads: dict[str, str], allowed: set[str]) -> str:
+            refs = _git_out(root, "ls-remote", "origin", "refs/heads/main", "refs/heads/dev")
+            heads = {ref.split("/")[-1]: oid for oid, ref in (line.split() for line in refs.splitlines())}
+            if heads != expected_heads:
+                raise NotesSyncError("remote branches changed during notes sync")
+            current = _gh_json(query)
+            digest = sha256_text(normalize_body(current.get("body") or ""))
+            if digest not in allowed or any(current.get(k) != rel[k] for k in ("databaseId", "tagName", "isDraft", "isPrerelease")):
+                raise NotesSyncError("GitHub Release changed during notes sync")
+            return digest
+
+        bases = {br: info["remote_oid"] for br, info in branch_plans.items()}
+        checkpoint = {"repo": repo, "id": rel["databaseId"], "beta": rel["isPrerelease"],
+                      "before": before, "target": target, "heads": expected, "bases": bases}
+        if journal.exists():
+            saved = read_json_object(journal)
+            if (any(saved.get(k) != checkpoint[k] for k in ("repo", "id", "beta", "target"))
+                    or before not in (saved["before"], target) or bases not in (saved["heads"], saved["bases"])):
+                raise NotesSyncError(f"unfinished notes sync has drifted; review {journal}")
+            # An atomic push may already have succeeded before local branches were updated.
+            checkpoint["bases"] = saved["bases"]
+        if refspecs:
+            verify_snapshot(bases, {before, target})
+        atomic_write_json(journal, checkpoint)
         if refspecs:
             _git_out(root, "-c", "push.followTags=false", "push", "--atomic", *leases, "origin", *refspecs)
+        local_updates = {br: oid for br, oid in expected.items()
+                         if oid != checkpoint["bases"][br] and oid != branch_plans[br]["local_oid"]}
+        if local_updates:
             checked_out = _checked_out_worktrees(root)
-            for br, new_oid in new_heads.items():
+            for br, new_oid in local_updates.items():
                 co_wt = checked_out.get(br)
                 loc_oid = branch_plans[br]["local_oid"]
                 if co_wt is not None:
@@ -530,9 +643,11 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
                 elif subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", loc_oid, new_oid], capture_output=True, check=False).returncode == 0:
                     _git_out(root, "update-ref", f"refs/heads/{br}", new_oid, loc_oid)
                     summary["branches"][br]["local_update"] = "update-ref"
-        if release_changed:
+        if verify_snapshot(expected, {before, target}) != target:
             rid = rel["databaseId"]
             subprocess.run(["gh", "api", "--method", "PATCH", f"repos/{repo}/releases/{rid}", "-f", f"body={notes_text}"], check=True, capture_output=True, text=True)
+            verify_snapshot(expected, {target})
+        journal.unlink()
         return summary
 
 # MARK: - CLI Shims
@@ -543,6 +658,8 @@ def notes_cli(argv: list[str] | None = None) -> int:
         sub = sp.add_parser(name)
         sub.add_argument("--file", type=Path, required=True)
         sub.add_argument("--version", required=True)
+        if name in ("render", "validate"):
+            sub.add_argument("--repo", default=os.environ.get("RELEASE_REPOSITORY", DEFAULT_REPOSITORY))
         if name == "validate":
             sub.add_argument("--require-bilingual", action="store_true")
         elif name == "render":
@@ -554,18 +671,13 @@ def notes_cli(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     try:
         if a.command == "validate":
-            print(json.dumps(notes_metadata(a.file, a.version, require_bilingual=a.require_bilingual), sort_keys=True))
+            print(json.dumps(notes_metadata(a.file, a.version, repo=a.repo, require_bilingual=a.require_bilingual), sort_keys=True))
         elif a.command == "render":
             notes_text = read_notes(a.file, a.version)
-            parsed = parse_notes_sections(notes_text)
-            if a.lang is not None:
-                if parsed["mode"] != "bilingual":
-                    raise ReleaseNotesError(f"--lang {a.lang} requires bilingual release notes")
-                out = render_markdown(_compose_locale_markdown(parsed[a.lang], parsed["shared"]))
-            elif parsed["mode"] == "bilingual":
-                out = render_markdown(_compose_locale_markdown(parsed["en"], parsed["shared"]))
-            else:
-                out = render_markdown(notes_text)
+            descriptions = dict(render_appcast_descriptions(notes_text, f"https://github.com/{a.repo}/releases/tag/{a.version}"))
+            if a.lang and None in descriptions:
+                raise ReleaseNotesError(f"--lang {a.lang} requires bilingual release notes")
+            out = descriptions["zh-Hans"] if a.lang == "zh" else next(iter(descriptions.values()))
             if a.output is None:
                 print(out)
             else:
@@ -576,7 +688,7 @@ def notes_cli(argv: list[str] | None = None) -> int:
             payload = read_json_object(a.input_json, error_type=ReleaseNotesError) if a.input_json else _gh_json(["gh", "release", "view", a.version, "--repo", a.repo, "--json", "body,tagName,url"])
             print(json.dumps({"markdown_sha256": verify_release(a.file, a.version, payload), "url": payload.get("url")}))
         return 0
-    except (ReleaseNotesError, ReleaseError, OSError, json.JSONDecodeError, subprocess.SubprocessError) as err:
+    except (ReleaseError, OSError, json.JSONDecodeError, subprocess.SubprocessError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
 
@@ -599,7 +711,7 @@ def content_cli(argv: list[str] | None = None) -> int:
         else:
             print(json.dumps(validate_pr_policy(a.notes, a.version, a.repo, git_dir=a.git_dir, release_ref=a.release_ref)))
         return 0
-    except (ReleaseContentError, ReleaseNotesError, ReleaseError, OSError) as err:
+    except (ReleaseContentError, ReleaseError, OSError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
 
@@ -613,6 +725,6 @@ def sync_notes_cli(argv: list[str] | None = None) -> int:
     try:
         print(json.dumps(sync_notes(a.version, repo=a.repo, notes_file=a.notes_file, execute=a.execute), ensure_ascii=False, indent=2))
         return 0
-    except (NotesSyncError, ReleaseNotesError, ReleaseError, OSError, subprocess.CalledProcessError) as err:
+    except (NotesSyncError, ReleaseError, OSError, subprocess.CalledProcessError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

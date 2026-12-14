@@ -9,8 +9,8 @@
 
 | 类型 (`--kind`) | 模板 | 默认标签 | 必填参数 | 选填参数 |
 | --- | --- | --- | --- | --- |
-| `bug` | [bug_zh.md](../assets/bug_zh.md) / [bug_en.md](../assets/bug_en.md) | `bug` | `--description`、`--reproducible`、`--steps`、`--expected`、`--app-version`、`--device` | `--logs`、`--solution`、`--reference`、`--willing-to-pr`、截图参数 |
-| `feature` | [feature_zh.md](../assets/feature_zh.md) / [feature_en.md](../assets/feature_en.md) | `enhancement` | `--description`、`--use-case` | `--solution`、`--reference`、`--willing-to-pr`、截图参数 |
+| `bug` | [bug_zh.md](../assets/bug_zh.md) / [bug_en.md](../assets/bug_en.md) | `bug` | `--description`、`--reproducible`、`--steps`、`--expected`、`--app-version`、`--device` | `--logs`、`--solution`、`--reference`、截图参数 |
+| `feature` | [feature_zh.md](../assets/feature_zh.md) / [feature_en.md](../assets/feature_en.md) | `enhancement` | `--description`、`--use-case` | `--solution`、`--reference`、截图参数 |
 
 ## 字段校验与规范
 
@@ -18,13 +18,12 @@
 - **`--reproducible`（`bug` 必填）**：规范化为 `可重现` / `不可重现`（`zh`）或 `Reproducible` / `Non-reproducible`（`en`），允许在此前缀后附带括号或冒号说明（如 `可重现（撤销权限后 100% 复现）`）。
 - **`--device`（`bug` 必填）**：设备型号与 macOS 版本（如 `Apple M1 Pro, macOS 14.0`）。
 - **`--logs`（`bug` 选填）**：Easydict 日志位于 `~/Library/Application Support/com.izual.Easydict/logs/app`（菜单栏图标 -> 帮助 -> 导出日志）；写入正文前务必脱敏并只贴关键片段。
-- **`--willing-to-pr`**：默认不勾选（`- [ ]`）；仅在用户明确表示愿意提交 PR 时传 `--willing-to-pr`。
 - **`--reference`**：支持 `#123`、`owner/repo#123`、GitHub Issue/PR URL 或 HTTPS 链接（可附单行说明，可重复）；非空时才在正文末尾附加关联上下文区块。
 - **未填选填项**：统一渲染为 `_No response_`，与 GitHub Issue Form 行为一致。
 
 ## 语言、标题与脱敏
 
-- **语言**：1) 用户明确偏好；2) 当前对话主要语言（默认 `zh`）。仓库已启用 [issue-translator.yml](../../../../.github/workflows/issue-translator.yml) 自动互译，使用单语模板即可。
+- **语言**：1) 用户明确偏好；2) 当前对话主要语言（默认 `zh`）。仓库已启用 [translate.yml](../../../../.github/workflows/translate.yml) 自动互译，使用单语模板即可。
 - **标题规范**：非空单行（`<= 256` 字符），与正文自然语言一致；推荐前缀：
   - `bug`：`🐞 反馈问题：<标题>`（`zh`） / `🐞 Bug Report: <title>`（`en`）
   - `feature`：`🚀 功能建议：<标题>`（`zh`） / `🚀 Feature Request: <title>`（`en`）

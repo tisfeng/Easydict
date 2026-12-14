@@ -8,18 +8,20 @@
 - `.claude/skills` 指向 `.agents/skills`，不是独立副本。
 - 同步或升级后须核对目录 hash、`skills-lock.json`、项目专属 Skill 与符号链接，并运行 `.agents/scripts/agent-preflight.py` 及受影响 Skill 测试。
 
+精简或重构项目专属 Skill 前，逐项核对原有内容选择、输出格式、授权边界、失败恢复和验收规则。保留对应入口与可执行检查，关键行为补回归测试。删除或放宽规则须说明理由和影响。
+
 ## 来源基线：`tisfeng/skills`
 
-- **核对日期**：2026-12-11
-- **版本与引用**：`v0.15.0`（tag `2e42b83a1c50e7ac9b03c0defb366e35821b4843`，peeled commit `5ee7c1c50cef04e673a4df4249faf7b9eb989df9`）
+- **核对日期**：2026-12-13
+- **版本与引用**：`v0.16.0`（tag `994c04525257a709226b2406e2a7bf470b5aa622`，peeled commit `284e8a565fa4b9e67a6e5971c335a9501d1446f2`）
 - **安装命令**（仓库根目录执行；若默认 npm cache 权限异常，传独立 `npm_config_cache`）：
 
 ```bash
 npx -y skills@1.5.25 add \
-  https://github.com/tisfeng/skills/tree/v0.15.0 \
+  https://github.com/tisfeng/skills/tree/v0.16.0 \
   --skill code-maintenance git-commit review review-pr submit-pr worktree-rebase-merge \
   --agent codex --yes --copy --full-depth
 ```
 
 - 统一分支命名规范只在 [branch-naming.md](../../.agents/skills/git-commit/references/branch-naming.md) 维护。
-- `code-maintenance` 包含按技术栈条件生效的规则，完整保留快照并在执行时只采用适用于 Swift/macOS 的部分。
+- `code-maintenance` 默认只读检查近 7 天最多 50 个提交，指定每日巡检时可从上次成功的提交继续。

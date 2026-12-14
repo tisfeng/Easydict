@@ -63,8 +63,6 @@ final class EventMonitor: NSObject {
     var triggerType: EZTriggerType = []
 
     var frontmostApplication: NSRunningApplication?
-    var browserTabURLString: String?
-
     var startPoint: CGPoint = .zero
     var endPoint: CGPoint = .zero
 
@@ -76,6 +74,10 @@ final class EventMonitor: NSObject {
     var doubleCommandBlock: VoidBlock?
     var leftMouseDownBlock: PointBlock?
     var rightMouseDownBlock: PointBlock?
+
+    var browserTabURLString: String? {
+        appContextProvider.browserTabURLString
+    }
 
     // MARK: Public API
 
@@ -254,10 +256,6 @@ extension EventMonitor {
 
         selectionWorkflow.contextProvider = appContextProvider
         selectionWorkflow.systemUtility = systemUtility
-        selectionWorkflow.onBrowserURLUpdated = { [weak self] urlString in
-            self?.browserTabURLString = urlString
-        }
-
         selectionWorkflow.onStartMonitoringKeyboard = { [weak self] in
             guard MyConfiguration.shared.autoSelectText else { return }
             self?.eventTapMonitor.start()
@@ -637,11 +635,13 @@ extension EventMonitor {
             return false
         }
 
-        let excludedLanguage = config.autoShowQueryIconExcludedLanguage
+        let excludedLanguages = config.autoShowQueryIconExcludedLanguages
+        guard !excludedLanguages.isEmpty else { return true }
+
         let detectedLanguage = languageDetector.detectLanguage(text: text)
-        let shouldShowAutoQueryIcon = detectedLanguage != excludedLanguage
+        let shouldShowAutoQueryIcon = !excludedLanguages.contains(detectedLanguage)
         logInfo(
-            "detected language: \(detectedLanguage), excluded language: \(excludedLanguage), shouldShowAutoQueryIcon: \(shouldShowAutoQueryIcon)"
+            "detected language: \(detectedLanguage), shouldShowAutoQueryIcon: \(shouldShowAutoQueryIcon)"
         )
 
         return shouldShowAutoQueryIcon

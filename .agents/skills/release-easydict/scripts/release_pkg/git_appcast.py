@@ -100,7 +100,7 @@ def set_release_notes_link(appcast_path: Path, version: str, build: str, url: st
     if (version, build) not in items:
         raise ReleaseError(f"appcast does not contain {version} ({build})")
     item = items[(version, build)]
-    replace_item_descriptions(item, notes.render_appcast_descriptions(notes.read_notes(notes_file, version)))
+    replace_item_descriptions(item, notes.render_appcast_descriptions(notes.read_notes(notes_file, version), url))
     old_link = item.find(sparkle_tag("releaseNotesLink"))
     if old_link is not None:
         item.remove(old_link)
@@ -221,7 +221,7 @@ def validate_appcast(
         raise ReleaseError("target appcast item has no release notes description")
     if len(actual_descs) > 1 and any(lang is None or not lang.strip() for lang, _ in actual_descs):
         raise ReleaseError("multiple appcast descriptions require explicit xml:lang attributes")
-    _req_eq(actual_descs, notes.render_appcast_descriptions(notes.read_notes(notes_file, version)), "release notes description")
+    _req_eq(actual_descs, notes.render_appcast_descriptions(notes.read_notes(notes_file, version), release_notes_url), "release notes description")
     min_sys, arch_pub = read_app_info_plist_from_zip(archive)
     _req_eq(arch_pub, expected_public_key.strip(), "Sparkle public key")
     _req_eq(_item_val(item, "minimumSystemVersion"), min_sys, "minimum system version")
@@ -375,7 +375,7 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
     notes_rel = f"changelog/{ctx.version}.md"
     if not ctx.notes_file.is_file() or ctx.git("ls-files", "--error-unmatch", "--", notes_rel, repo=wt, check=False).returncode != 0:
         raise ReleaseError(f"release notes must be tracked on {ctx.dev_branch}: {notes_rel}")
-    meta = notes.notes_metadata(ctx.notes_file, ctx.version)
+    meta = notes.notes_metadata(ctx.notes_file, ctx.version, repo=ctx.repository)
     ctx.state.data["notes"] = meta
     ctx.state.save()
     if ctx.dev_sync_worktree.exists() and ctx.worktree_is_registered(ctx.dev_sync_worktree):
@@ -459,11 +459,18 @@ def step_push_draft_refs(ctx: ReleaseContext) -> None:
     ctx.state.save()
     ctx.log(f"pushed isolated Draft branch {ctx.release_branch} and Tag {ctx.version}")
 
+def verify_draft_tag(ctx: ReleaseContext) -> None:
+    draft = ctx.state.section("draft_refs")
+    tag, peeled = ctx.remote_tag_oids()
+    if not tag or tag != draft.get("tag_oid") or (peeled or tag) != draft.get("version_commit"):
+        raise ReleaseError(f"remote tag {ctx.version} no longer matches the verified Draft")
+
 def step_prepare_publish_git(ctx: ReleaseContext) -> None:
     ctx.require_version()
     ctx.require_worktree()
     ctx.validate_remote_urls()
     check_active_publication(ctx.source_root, ctx.version, env_map=ctx.env)
+    verify_draft_tag(ctx)
     rel_meta = ctx.state.section("release")
     draft = ctx.state.section("draft_refs")
     ctx.verify_notes_snapshot()
@@ -522,6 +529,8 @@ def step_push_published_refs(ctx: ReleaseContext) -> None:
     rem_dev = ctx.resolve_local_ref_or_raise(_remote_ref(ctx, ctx.dev_branch))
     rem_main = ctx.resolve_local_ref_or_raise(_remote_ref(ctx, ctx.main_branch))
     rem_rel = ctx.resolve_local_ref_or_raise(_remote_ref(ctx, ctx.release_branch))
+    if rem_rel != pub["remote_release_base"] or rem_rel != appcast_head:
+        raise ReleaseError("remote release branch moved after publish preflight")
     if not ctx.is_ancestor(pub["remote_dev_base"], rem_dev):
         raise ReleaseError(f"remote {ctx.dev_branch} dropped commits from saved base")
     main_head = _reconcile_main_head(ctx, rem_main, appcast_head, pub)
@@ -532,11 +541,11 @@ def step_push_published_refs(ctx: ReleaseContext) -> None:
     for cur_oid, new_oid, refname in (
         (rem_dev, int_head, f"refs/heads/{ctx.dev_branch}"),
         (rem_main, main_head, f"refs/heads/{ctx.main_branch}"),
-        (rem_rel, appcast_head, f"refs/heads/{ctx.release_branch}"),
     ):
         if cur_oid != new_oid:
             leases.append(f"--force-with-lease={refname}:{cur_oid}")
             refspecs.append(f"{new_oid}:{refname}")
+    verify_draft_tag(ctx)
     if refspecs:
         ctx.git("-c", "push.followTags=false", "push", "--atomic", *leases, ctx.remote, *refspecs)
     mode = _guarded_ff_local_dev(ctx, int_head, expected_base=pub["local_dev_base"])
@@ -548,7 +557,9 @@ def cleanup_release_worktrees_and_remote_branch(ctx: ReleaseContext) -> None:
     rel_ref = f"refs/heads/{ctx.release_branch}"
     expected_appcast = ctx.state.section("publish").get("appcast_commit") or ctx.state.section("draft_refs").get("appcast_commit", "")
     rem_rel = ctx.remote_refs(rel_ref).get(rel_ref, "")
-    if rem_rel and expected_appcast and rem_rel == expected_appcast:
+    if rem_rel and rem_rel != expected_appcast:
+        raise ReleaseError("remote release branch changed before cleanup")
+    if rem_rel:
         ctx.git("-c", "push.followTags=false", "push", f"--force-with-lease={rel_ref}:{rem_rel}", ctx.remote, f":{rel_ref}")
     for wt in (ctx.publish_integration_worktree, ctx.publish_main_integration_worktree, ctx.worktree, ctx.dev_sync_worktree):
         if wt.exists() and ctx.worktree_is_registered(wt):

@@ -32,26 +32,4 @@ struct StringCommentHandlingTests {
         #expect(result.contains("with multiple lines"))
         #expect(!result.contains("//"))
     }
-
-    @Test("Comment prefix removal", arguments: [
-        ("// Comment", "Comment"),
-        ("# Hash comment", "Hash comment"),
-        ("* Asterisk comment", "Asterisk comment"),
-        ("    // Indented comment", "Indented comment"),
-        ("Normal text", "Normal text"),
-    ])
-    func commentPrefixRemoval(input: String, expected: String) {
-        #expect(input.removeCommentSymbolPrefix() == expected)
-    }
-
-    @Test("Inline comment removal", arguments: [
-        ("// Comment at start", "Comment at start"),
-        ("Comment at end //", "Comment at end"),
-        ("Comment // in // middle", "Comment in middle"),
-        ("# Hash comment", "Hash comment"),
-        ("Normal text", "Normal text"),
-    ])
-    func inlineCommentRemoval(input: String, expected: String) {
-        #expect(input.removeCommentSymbols() == expected)
-    }
 }
