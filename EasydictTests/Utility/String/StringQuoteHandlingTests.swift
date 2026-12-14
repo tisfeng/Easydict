@@ -12,27 +12,16 @@ import Testing
 /// Tests for String quote handling extensions
 @Suite("String Quote Handling", .tags(.utilities, .unit))
 struct StringQuoteHandlingTests {
-    @Test("Quote pair detection", arguments: [
-        ("'text'", true),
-        ("\"text\"", true),
-        ("\u{201C}text\u{201D}", true),
-        ("text", false),
-        ("'text", false),
-        ("text'", false),
+    @Test("Detect and remove matching quote pairs", arguments: [
+        ("'text'", true, "text"),
+        ("\"text\"", true, "text"),
+        ("\u{201C}text\u{201D}", true, "text"),
+        ("text", false, "text"),
+        ("'text", false, "'text"),
+        ("text'", false, "text'"),
     ])
-    func quotePairDetection(input: String, expected: Bool) {
-        #expect(input.hasQuotesPair == expected)
-    }
-
-    @Test("Quote removal", arguments: [
-        ("'text'", "text"),
-        ("\"text\"", "text"),
-        ("\u{201C}text\u{201D}", "text"),
-        ("text", "text"),
-        ("'text", "'text"),
-        ("text'", "text'"),
-    ])
-    func quoteRemoval(input: String, expected: String) {
+    func quoteHandling(input: String, hasPair: Bool, expected: String) {
+        #expect(input.hasQuotesPair == hasPair)
         #expect(input.tryToRemoveQuotes() == expected)
     }
 }
