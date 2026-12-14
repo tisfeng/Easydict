@@ -407,11 +407,12 @@ static EZWindowManager *_instance;
 
     // Log selected text when querying.
     [self logSelectedTextEvent];
+    NSString *baseText = [queryViewController committedInputText];
     BOOL isSelectedTextAction = (self.actionType == EZActionTypeAutoSelectQuery || self.actionType == EZActionTypeShortcutQuery);
-    BOOL shouldAppendText = MyConfiguration.shared.enableAppendMode && isSelectedTextAction && queryText.length > 0 && queryViewController.inputText.length > 0;
+    BOOL shouldAppendText = MyConfiguration.shared.enableAppendMode && isSelectedTextAction && queryText.length > 0 && baseText.length > 0;
     BOOL shouldSkipReset = window.isPin || (MyConfiguration.shared.enableAppendMode && isSelectedTextAction && queryText.length > 0 && window.isVisible && autoQuery);
     NSString *targetText = shouldAppendText
-        ? [queryViewController combinePreviousText:queryViewController.inputText withNewText:queryText]
+        ? [queryViewController combinePreviousText:baseText withNewText:queryText]
         : queryText;
 
     void (^updateQueryText)(void) = ^{

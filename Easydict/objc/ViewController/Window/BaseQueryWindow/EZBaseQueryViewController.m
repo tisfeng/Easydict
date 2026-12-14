@@ -500,6 +500,13 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 }
 
+- (nullable NSString *)committedInputText {
+    if (self.isOCRStreamingInProgress) {
+        return self.ocrPrefixText;
+    }
+    return self.inputText;
+}
+
 - (NSString *)combinePreviousText:(NSString *)oldText withNewText:(NSString *)newText {
     if (oldText.length == 0) {
         return newText ?: @"";
@@ -602,11 +609,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     MMLogInfo(@"ocr language: %@", self.queryModel.queryFromLanguage);
 
     if (image != self.queryModel.ocrImage) {
-        if (self.isOCRStreamingInProgress) {
-            self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? self.ocrPrefixText : nil;
-        } else {
-            self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? self.inputText : nil;
-        }
+        self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? [self committedInputText] : nil;
     }
 
     [self cancelDelayDetectQueryText];
