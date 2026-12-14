@@ -21,7 +21,6 @@ final class SelectionWorkflow {
     var isSelectedTextEditable: Bool = false
 
     var onStartMonitoringKeyboard: (@MainActor () -> ())?
-    var onBrowserURLUpdated: ((String?) -> ())?
 
     func getSelectedTextSnapshot(
         onStartMonitoringKeyboard: (@MainActor () -> ())? = nil,
@@ -30,9 +29,6 @@ final class SelectionWorkflow {
         let frontmostApp = contextProvider?.frontmostApplication
         let frontmostBundleID = frontmostApp?.bundleIdentifier ?? ""
         let urlRequestID = contextProvider?.beginSelectionURLRequest()
-        if !AppleScriptTask.isBrowserSupportingAppleScript(frontmostBundleID) {
-            recordSelectTextInfo(bundleID: frontmostBundleID, requestID: urlRequestID)
-        }
         logInfo("getSelectedText in App: \(String(describing: frontmostApp))")
 
         isSelectedTextEditable = false
@@ -61,7 +57,7 @@ final class SelectionWorkflow {
                     }
                     if !isBrowser || !preferAppleScript {
                         if isBrowser {
-                            recordSelectTextInfo(bundleID: frontmostBundleID, requestID: urlRequestID)
+                            requestBrowserURL(bundleID: frontmostBundleID, requestID: urlRequestID)
                         }
                         completion(
                             .init(
@@ -101,7 +97,7 @@ final class SelectionWorkflow {
                 completion(.init(text: text, selectTextType: .accessibility, isEditable: editable))
             } catch let error as NSError {
                 if AppleScriptTask.isBrowserSupportingAppleScript(frontmostBundleID) {
-                    recordSelectTextInfo(bundleID: frontmostBundleID, requestID: urlRequestID)
+                    requestBrowserURL(bundleID: frontmostBundleID, requestID: urlRequestID)
                 }
                 let axError = AXError(rawValue: Int32(error.code)) ?? .failure
                 handleForceGetSelectedTextOnAXError(axError: axError, completion: completion)
@@ -125,9 +121,16 @@ final class SelectionWorkflow {
 
     // MARK: Private
 
-    private func recordSelectTextInfo(bundleID: String, requestID: UInt64?) {
-        contextProvider?.recordSelectTextInfo(bundleID: bundleID, requestID: requestID) { [weak self] urlString in
-            self?.onBrowserURLUpdated?(urlString)
+    private func requestBrowserURL(bundleID: String, requestID: UInt64?) {
+        guard let contextProvider, let requestID else { return }
+        Task {
+            guard contextProvider.currentSelectionURLRequestID == requestID else { return }
+            do {
+                let url = try await AppleScriptTask.getCurrentTabURLFromBrowser(bundleID)
+                contextProvider.recordSelectionURL(url, requestID: requestID)
+            } catch {
+                logError("Failed to get browser tab url: \(error)")
+            }
         }
     }
 
@@ -144,7 +147,7 @@ final class SelectionWorkflow {
         // Defer browser tab URL analytics until after selection finishes so it cannot block
         // the 200ms selection script on the shared serial AppleScript queue.
         defer {
-            recordSelectTextInfo(bundleID: bundleID, requestID: urlRequestID)
+            requestBrowserURL(bundleID: bundleID, requestID: urlRequestID)
         }
         do {
             let selectedText = try await AppleScriptTask.getSelectedTextFromBrowser(bundleID)
