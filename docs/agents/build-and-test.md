@@ -36,8 +36,8 @@
 ### 应用实例与调试会话
 
 - 仅运行命令行测试时，使用独立测试宿主进程（但仍共享本机偏好与系统状态，涉及共享状态须隔离并还原），不关闭用户的调试会话。
-- **实例保护与停止授权**：手动任务和自动化任务（含收件箱独立开发、PR 审查及 UI 实测）需要运行应用进行测试或 UI 验收时，统一通过 [`.agents/scripts/agent-debug-app.py`](../../.agents/scripts/agent-debug-app.py) 管理 Debug 实例（仅操作 `com.izual.Easydict-debug`，绝不触碰正式版 `com.izual.Easydict`）。先运行 `status` 核对归属；若确认 Xcode 已有调试会话或冲突 Debug 实例在运行，**默认已授权直接执行 `stop` 停止，无需询问用户确认，也不因已有调试会话而延后验证**。
-- **启动校验与恢复**：运行 `launch` 从本次工作树 DerivedData 启动并校验 PID（多实例仅在用户明确要求时传 `--allow-multiple`）；验证完成后先在界面还原临时设置，再运行 `cleanup` 退出测试实例、核对 Xcode 原调试会话恢复结果并还原持久设置。仅在归属不明或脚本启停/恢复失败时保留现场并如实报告，不回退为 bare `open` 拉起脱离管理的进程。
+- **实例保护与停止授权**：手动任务和自动化任务（含收件箱独立开发、PR 审查及 UI 实测）需要运行应用进行测试或 UI 验收时，统一通过 [`.agents/scripts/agent-debug-app.py`](../../.agents/scripts/agent-debug-app.py) 管理 Debug 实例（仅操作 `com.izual.Easydict-debug`，绝不触碰正式版 `com.izual.Easydict`）。先运行 `status` 核对归属。默认已授权停止已有 Debug 应用，无需另行确认。运行 `launch` 时，脚本先校验新构建，自动停止旧实例并确认全部退出，再启动当前工作树的 Debug 应用。只需关闭时可单独运行 `stop`。
+- **启动校验与恢复**：同一工作区的多个调试实例先通过 Xcode 停止调试，再按 PID 退出残留应用。保留 XCTest 宿主，不终止调试器。默认校验只有一个 Debug 应用，仅在用户明确要求多实例时传 `--allow-multiple`。验证完成后先在界面还原临时设置，再运行 `cleanup` 退出测试实例、核对 Xcode 原调试会话恢复结果并还原持久设置。仅在归属不明或脚本启停/恢复失败时保留现场并如实报告，不回退为 bare `open` 拉起脱离管理的进程。
 
 ### 实测、截图与证据交付
 

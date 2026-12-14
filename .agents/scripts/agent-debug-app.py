@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import argparse, hashlib, json, os, plistlib, re, signal, subprocess, sys, time
+import argparse, fcntl, hashlib, json, os, plistlib, re, signal, subprocess, sys, time
 from pathlib import Path
 
 DEBUG_BUNDLE_ID = "com.izual.Easydict-debug"
@@ -51,6 +51,14 @@ def _has_test_host_ancestor(pid: int, proc_map: dict[int, tuple[int, str]]) -> b
     return False
 
 
+def _is_test_host(pid: int) -> bool:
+    # macOS also launches XCTest hosts via launchd, without test arguments or an xcodebuild ancestor.
+    result = subprocess.run(["ps", "eww", "-p", str(pid), "-o", "command="], capture_output=True)
+    if result.returncode and not wait_for_pid_exit(pid, timeout=0):
+        raise SystemExit(f"Cannot determine whether PID {pid} is an XCTest host.")
+    return bool(re.search(rb"\sXCTest(?:SessionIdentifier|ConfigurationFilePath|BundlePath)=", result.stdout))
+
+
 def find_debug_processes(procs: list[tuple[int, int, str]] | None = None) -> tuple[list[dict], list[dict]]:
     """Return (ui_instances, test_hosts) for running Easydict-debug processes."""
     procs = list_processes() if procs is None else procs
@@ -63,7 +71,7 @@ def find_debug_processes(procs: list[tuple[int, int, str]] | None = None) -> tup
         end_idx = idx + len(DEBUG_EXEC_SUFFIX)
         if (end_idx < len(args) and not args[end_idx].isspace()) or not (exe := args[:end_idx].strip()).startswith("/"):
             continue
-        is_host = ".xctest/" in exe or "PlugIns/" in exe or "XCTest" in args[end_idx:] or _has_test_host_ancestor(pid, proc_map)
+        is_host = ".xctest/" in exe or "PlugIns/" in exe or "XCTest" in args[end_idx:] or _has_test_host_ancestor(pid, proc_map) or _is_test_host(pid)
         p_args = proc_map.get(ppid, (0, ""))[1]
         pid_pat = re.compile(rf"(?:^|[\s=]){pid}(?:\s|$)")
         is_dbg = any(pid_pat.search(d) for d in dbg_args) or any(t in p_args for t in ("debugserver", "lldb", "Xcode"))
@@ -151,18 +159,44 @@ def wait_for_pid_exit(pid: int, timeout: float = 10.0) -> bool:
     return bool(_poll_until(gone, timeout))
 
 
-def terminate_debug_pid(pid: int, *, try_graceful_appleevent: bool = False) -> bool:
-    if try_graceful_appleevent:
-        subprocess.run(["osascript", "-e", f'tell application id "{DEBUG_BUNDLE_ID}" to quit'], capture_output=True)
-        if wait_for_pid_exit(pid, timeout=3.0):
-            return True
+def terminate_debug_app(instance: dict) -> bool:
+    """Quit only the original Debug PID, never another bundle instance or its debugger."""
+    pid = instance["pid"]
+    current = next((app for app in find_debug_instances() if app["pid"] == pid), None)
+    if not current:
+        return wait_for_pid_exit(pid, timeout=1)
+    if current["executable"] != instance["executable"] or not verify_app_bundle(Path(current["app_path"]))[0]:
+        return False
+    script = (
+        'ObjC.import("AppKit");'
+        f'const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid});'
+        f'if (ObjC.unwrap(app.bundleIdentifier) !== "{DEBUG_BUNDLE_ID}") throw Error("Unexpected app");'
+        'app.terminate;'
+    )
+    result = subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True)
+    if result.returncode:
+        return wait_for_pid_exit(pid, timeout=1)
+    if wait_for_pid_exit(pid, timeout=3):
+        return True
+    if not any(i["pid"] == pid and i["executable"] == instance["executable"] for i in find_debug_instances()):
+        return False
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
         return True
     except PermissionError:
         return False
-    return wait_for_pid_exit(pid, timeout=10.0)
+    return wait_for_pid_exit(pid)
+
+
+def debug_workspace(instance: dict) -> Path | None:
+    """Resolve the owning workspace even when Xcode reports no running scheme action."""
+    app = Path(instance["app_path"])
+    try:
+        with (app.parents[3] / "info.plist").open("rb") as handle:
+            return Path(plistlib.load(handle)["WorkspacePath"]).resolve()
+    except (OSError, KeyError, TypeError, plistlib.InvalidFileException):
+        return None
 
 
 def cmd_status(repo_root: Path, as_json: bool) -> int:
@@ -185,37 +219,49 @@ def cmd_status(repo_root: Path, as_json: bool) -> int:
 
 def cmd_stop(repo_root: Path) -> int:
     procs = list_processes()
-    if not (instances := find_debug_instances(procs)):
+    instances, test_hosts = find_debug_processes(procs)
+    if not instances:
         print(f"No running {DEBUG_BUNDLE_ID} instances found.")
         return 0
-    state_path, attached = repo_root / STATE_RELATIVE_PATH, [i for i in instances if i["debugger_attached"]]
+    for instance in instances:
+        ok, detail = verify_app_bundle(Path(instance["app_path"]))
+        if not ok:
+            return _err(detail)
+
+    state_path = repo_root / STATE_RELATIVE_PATH
     state = read_session_state(state_path)
+    attached = [i for i in instances if i["debugger_attached"]]
     if attached:
-        if len(attached) > 1:
-            return _err("Multiple debugger-attached Easydict-debug instances; ownership ambiguous.")
-        xcode_running = _xcode_in_procs(procs)
-        xcode_state, xcode_note = find_easydict_xcode_workspace(require_running=False, xcode_running=xcode_running)
-        if not xcode_state or not xcode_state.get("workspace_path"):
-            return _err(f"Debugger-attached instance found, but {xcode_note or 'Easydict Xcode workspace could not be confirmed.'}")
-        ws_path = xcode_state["workspace_path"]
-        ok, detail = run_xcode_applescript(f'tell application id "{XCODE_BUNDLE_ID}" to stop (first workspace document whose path is {json.dumps(ws_path)})', xcode_running=xcode_running)
+        owners = {debug_workspace(i) for i in attached}
+        if len(owners) != 1 or None in owners:
+            return _err("Cannot identify a single workspace for attached Debug instances.")
+        owner = owners.pop()
+        workspace = next((ws for ws in inspect_xcode_workspaces() if Path(ws["workspace_path"]).resolve() == owner), None)
+        if not workspace or workspace["scheme"] != DEFAULT_SCHEME:
+            return _err(f"Cannot confirm the Easydict scheme for {owner}.")
+        if any(debug_workspace(host) == owner for host in test_hosts):
+            return _err("The same workspace is running tests. Retry when they finish.")
+        ws_path = workspace["workspace_path"]
+        ok, detail = run_xcode_applescript(
+            f'tell application id "{XCODE_BUNDLE_ID}" to stop (first workspace document whose path is {json.dumps(ws_path)})'
+        )
         if not ok:
             return _err(f"Failed to stop Xcode debug session cleanly: {detail}")
-        if not wait_for_pid_exit(attached[0]["pid"], timeout=12.0):
-            return _err(f"Attached PID {attached[0]['pid']} did not exit after Xcode stop.")
-        state.pop("launched_pid", None)
-        state.pop("launched_app_path", None)
-        state["stopped_xcode_workspace"], state["stopped_xcode_scheme"] = ws_path, xcode_state.get("scheme") or DEFAULT_SCHEME
+        state["stopped_xcode_workspace"], state["stopped_xcode_scheme"] = ws_path, DEFAULT_SCHEME
         write_session_state(state_path, state)
-        print(f"Stopped Xcode debug session for {ws_path} (PID {attached[0]['pid']}).")
-    for inst in [i for i in instances if not i["debugger_attached"]]:
-        if not terminate_debug_pid(inst["pid"], try_graceful_appleevent=(len(instances) == 1 and not attached)):
-            return _err(f"Standalone PID {inst['pid']} did not exit cleanly.")
-        if state.get("launched_pid") == inst["pid"]:
+        _poll_until(lambda: not any(i["debugger_attached"] for i in find_debug_instances()), timeout=3)
+
+    # Xcode Stop may leave earlier runs attached. Recheck each original PID before requesting exit.
+    for instance in instances:
+        if not terminate_debug_app(instance):
+            return _err(f"Debug PID {instance['pid']} did not exit. No replacement launched.")
+        if state.get("launched_pid") == instance["pid"]:
             state.pop("launched_pid", None)
             state.pop("launched_app_path", None)
             write_session_state(state_path, state)
-        print(f"Stopped standalone {DEBUG_BUNDLE_ID} instance (PID {inst['pid']}).")
+        print(f"Stopped {DEBUG_BUNDLE_ID} PID={instance['pid']}")
+    if find_debug_instances():
+        return _err("Another Debug instance appeared during shutdown. No replacement launched.")
     return 0
 
 
@@ -224,18 +270,29 @@ def cmd_launch(repo_root: Path, app_path_arg: str | None, allow_multiple: bool) 
     ok, detail = verify_app_bundle(app_path)
     if not ok:
         return _err(detail)
-    existing = find_debug_instances()
-    if existing and not allow_multiple:
-        return _err(f"Refusing to launch: {DEBUG_BUNDLE_ID} already running (PID: {', '.join(str(i['pid']) for i in existing)}). Run stop first or pass --allow-multiple.")
+    expected_exec = str(app_path / "Contents/MacOS/Easydict-debug")
+    if not os.access(expected_exec, os.X_OK):
+        return _err(f"Missing Debug executable: {expected_exec}")
+    if not allow_multiple and cmd_stop(repo_root):
+        return 1
+    existing, test_hosts = find_debug_processes()
     before_pids = {i["pid"] for i in existing}
-    res = subprocess.run(["open", *(["-n"] if allow_multiple else []), str(app_path)], text=True, capture_output=True, check=False)
+    if before_pids and not allow_multiple:
+        return _err("Another Debug instance appeared before launch.")
+    # LaunchServices would otherwise activate the XCTest host instead of launching the UI.
+    res = subprocess.run(["open", *(["-n"] if allow_multiple or test_hosts else []), str(app_path)], text=True, capture_output=True, check=False)
     if res.returncode != 0:
         return _err(f"Failed to launch {app_path}: {(res.stderr or res.stdout).strip()}")
-    expected_exec = str(app_path / "Contents/MacOS/Easydict-debug")
     if not (launched := _poll_until(lambda: next((i for i in find_debug_instances() if i["pid"] not in before_pids and i["executable"] == expected_exec), None), timeout=10.0)):
         return _err(f"Launched {app_path}, but failed to confirm running PID matching {expected_exec}.")
     state_path = repo_root / STATE_RELATIVE_PATH
     state = read_session_state(state_path)
+    running = find_debug_instances()
+    if not any(i["pid"] == launched["pid"] and i["executable"] == expected_exec for i in running):
+        return _err("Debug process exited during launch.")
+    if not allow_multiple and len(running) != 1:
+        terminate_debug_app(launched)
+        return _err("A concurrent Debug launch was detected. Check status before retrying.")
     state["launched_pid"], state["launched_app_path"] = launched["pid"], str(app_path)
     write_session_state(state_path, state)
     print(f"Launched {DEBUG_BUNDLE_ID}: PID={launched['pid']} path={launched['executable']}")
@@ -248,7 +305,7 @@ def cmd_cleanup(repo_root: Path, no_restore: bool, timeout_seconds: float) -> in
     if (launched_pid := state.get("launched_pid")) is not None:
         current = {i["pid"]: i for i in find_debug_instances()}
         if launched_pid in current:
-            if not terminate_debug_pid(int(launched_pid), try_graceful_appleevent=(len(current) == 1)):
+            if current[launched_pid]["app_path"] != state.get("launched_app_path") or not terminate_debug_app(current[launched_pid]):
                 return _err(f"Failed to stop test instance PID {launched_pid}.")
             print(f"Exited test instance PID {launched_pid}.")
         else:
@@ -285,7 +342,17 @@ def main(argv: list[str] | None = None) -> int:
     cp.add_argument("--no-restore", action="store_true")
     cp.add_argument("--timeout", type=float, default=90.0)
     args, repo_root = parser.parse_args(argv), Path(__file__).resolve().parents[2]
-    return {"status": lambda: cmd_status(repo_root, args.json), "stop": lambda: cmd_stop(repo_root), "launch": lambda: cmd_launch(repo_root, args.app_path, args.allow_multiple), "cleanup": lambda: cmd_cleanup(repo_root, args.no_restore, args.timeout)}[args.command]()
+    if args.command == "status":
+        return cmd_status(repo_root, args.json)
+    # Serialize replacements across worktrees.
+    lock = Path.home() / "Library/Caches" / f"{DEBUG_BUNDLE_ID}.lock"
+    with lock.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        if args.command == "stop":
+            return cmd_stop(repo_root)
+        if args.command == "launch":
+            return cmd_launch(repo_root, args.app_path, args.allow_multiple)
+        return cmd_cleanup(repo_root, args.no_restore, args.timeout)
 
 
 if __name__ == "__main__":
