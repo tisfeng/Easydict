@@ -606,11 +606,15 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
            actionType:(EZActionType)actionType
             autoQuery:(BOOL)autoQuery {
     MMLogInfo(@"start OCR Image: %@, actionType: %@", @(image.size), actionType);
-    MMLogInfo(@"ocr language: %@", self.queryModel.queryFromLanguage);
 
     if (image != self.queryModel.ocrImage) {
         self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? [self committedInputText] : nil;
+        if (MyConfiguration.shared.enableAppendMode) {
+            self.queryModel.detectedLanguage = EZLanguageAuto;
+            self.queryModel.needDetectLanguage = YES;
+        }
     }
+    MMLogInfo(@"ocr language: %@", self.queryModel.queryFromLanguage);
 
     [self cancelDelayDetectQueryText];
     [self resetResultGrowth];
@@ -660,7 +664,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             [self.queryView startLoadingAnimation:NO];
             receivedOCRProgress = YES;
             self.inputResultGrowth = combinedService ? combinedGrowth : EZResultGrowthIncremental;
-            self.inputText = text;
+            NSString *previewText = text;
+            if (MyConfiguration.shared.enableAppendMode && self.ocrPrefixText.length > 0) {
+                previewText = [self combinePreviousText:self.ocrPrefixText withNewText:text];
+            }
+            self.inputText = previewText;
             [self.queryView enableStreamingFormulaPreview];
             self.inputResultGrowth = EZResultGrowthNone;
         }

@@ -264,9 +264,9 @@ public final class DetectManager: NSObject {
             guard !streamedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   Date().timeIntervalSince(lastProgressTime) >= 0.08 else { return }
             lastProgressTime = Date()
-            requestInput = streamedText
             requestModel.inputText = streamedText
             progress(streamedText)
+            requestInput = requestModel.inputText
         }) { [weak self] ocrResult, error in
             guard let self else {
                 return
