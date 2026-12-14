@@ -1,5 +1,7 @@
 """Tests for zero-dependency Markdown renderer, notes validation, PR policy, and plumbing sync-notes."""
 from __future__ import annotations
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 import sys
@@ -39,13 +41,24 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaisesRegex(notes.ReleaseNotesError, "heading"):
                 validate(*args)
 
+    def test_appcast_release_link_next_to_compare(self) -> None:
+        url = "https://github.com/example/project/releases/tag/2.29.0"
+        compare = "[changes](https://github.com/example/project/compare/2.28.1...2.29.0)"
+        text = (f"{notes.EN_START_MARKER}\n**Full Changelog**: {compare}\n{notes.EN_END_MARKER}\n"
+                f"{notes.ZH_START_MARKER}\n**完整更新日志**：{compare}\n{notes.ZH_END_MARKER}")
+        for _, body in notes.render_appcast_descriptions(text, url):
+            self.assertIn(f'changes</a> · <a href="{url}">', body)
+        for _, body in notes.render_appcast_descriptions(text.replace(compare, f"[release]({url})"), url):
+            self.assertEqual(body.count(url), 1)
+
     def test_shared_screenshot_contract(self) -> None:
         img = '<img alt="Translation result" src="https://example.com/result.png" />'
         def render(shared, local=""):
             return notes.render_appcast_descriptions(
                 f"{notes.EN_START_MARKER}\n# ✨ feat: translation\n{local}\n{notes.EN_END_MARKER}\n"
                 f"{notes.ZH_START_MARKER}\n# ✨ 新功能：翻译\n{notes.ZH_END_MARKER}\n"
-                f"{notes.SHARED_START_MARKER}\n{shared}\n{notes.SHARED_END_MARKER}", require_bilingual=True)
+                f"{notes.SHARED_START_MARKER}\n{shared}\n{notes.SHARED_END_MARKER}",
+                "https://github.com/tisfeng/Easydict/releases/tag/2.29.0", require_bilingual=True)
         for _, html in render(img):
             self.assertEqual(html.count(img), 1)
         second = img.replace("result.png", "other.png")
@@ -85,7 +98,19 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
                 "<!-- release-notes:shared:start -->\n<img width=\"400\" alt=\"OCR\" src=\"https://github.com/user-attachments/assets/abc\" />\n<!-- release-notes:shared:end -->\n",
                 encoding="utf-8",
             )
-            descs = notes.render_appcast_descriptions(notes.read_notes(pb, "2.28.1"), require_bilingual=True)
+            url = "https://github.com/example/project/releases/tag/2.28.1"
+            descs = notes.render_appcast_descriptions(notes.read_notes(pb, "2.28.1"), url, require_bilingual=True)
+            for lang, body in descs:
+                label = "View release on GitHub" if lang == "en" else "在 GitHub 查看此版本"
+                self.assertIn(f'<p><a href="{url}">{label} ↗</a></p>\n<p><img', body)
+            args = ["--file", str(pb), "--version", "2.28.1"]
+            with patch.dict("os.environ", RELEASE_REPOSITORY="example/project"):
+                with redirect_stdout(StringIO()) as preview:
+                    self.assertEqual(notes.notes_cli(["render", *args, "--lang", "zh"]), 0)
+                with redirect_stdout(StringIO()) as metadata:
+                    self.assertEqual(notes.notes_cli(["validate", *args]), 0)
+            self.assertEqual(preview.getvalue().strip(), descs[1][1])
+            self.assertEqual(json.loads(metadata.getvalue())["html_sha256"], notes.descriptions_sha256(descs))
             self.assertEqual([l for l, _ in descs], ["en", "zh-Hans", "zh-Hant"])
             self.assertEqual(descs[1][1], descs[2][1])
             self.assertIn('<img width="400" alt="OCR" src="https://github.com/user-attachments/assets/abc" />', descs[0][1])
