@@ -6,6 +6,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import AppKit
 import Defaults
 import SFSafeSymbols
 import SwiftUI
@@ -406,18 +407,23 @@ extension AnkiConnectSettingsView {
 
     private func fetchAnkiFields() {
         let requestedModel = cleanField(ankiConnectModel)
+        let targetScreen = NSApp.keyWindow?.screen
         isFetchingFields = true
         AnkiConnectClient.shared.fetchModelFieldNames { success, fields, message in
             isFetchingFields = false
             guard requestedModel == cleanField(ankiConnectModel) else { return }
 
             guard success else {
-                EZToast.showText(message)
+                AppToast.banner(message, kind: .error, on: targetScreen)
                 return
             }
 
             guard !fields.isEmpty else {
-                EZToast.showText(NSLocalizedString("anki.connect.insufficient_fields", comment: ""))
+                AppToast.banner(
+                    NSLocalizedString("anki.connect.insufficient_fields", comment: ""),
+                    kind: .warning,
+                    on: targetScreen
+                )
                 return
             }
 
@@ -430,7 +436,7 @@ extension AnkiConnectSettingsView {
                     backFallback: ankiConnectBackField
                 )
             }
-            EZToast.showText(message)
+            AppToast.banner(message, kind: .success, on: targetScreen)
         }
     }
 
