@@ -108,7 +108,7 @@ def notes_sha256(text: str) -> str:
     return sha256_text(normalize_body(text))
 
 def renderer_identity() -> str:
-    return "stdlib-markdown/1"
+    return "stdlib-markdown/2"
 
 def render_markdown(text: str) -> str:
     """Deterministic zero-dependency Markdown to HTML5 renderer for release notes."""
@@ -282,16 +282,27 @@ def parse_notes_sections(text: str, *, require_bilingual: bool = False) -> dict[
         _validate_screenshots(en_body, zh_body, shared_body)
     return {"mode": "bilingual", "en": en_body, "zh": zh_body, "shared": shared_body}
 
-def _compose_locale_markdown(section_body: str, shared_body: str) -> str:
-    return f"{section_body}\n\n{shared_body}" if shared_body else section_body
-
-def render_appcast_descriptions(text: str, *, require_bilingual: bool = False) -> list[tuple[str | None, str]]:
+def render_appcast_descriptions(text: str, release_url: str, *, require_bilingual: bool = False) -> list[tuple[str | None, str]]:
     parsed = parse_notes_sections(text, require_bilingual=require_bilingual)
     if parsed["mode"] == "legacy":
         return [(None, render_markdown(parsed["sections"][None]))]
-    shared = parsed["shared"]
-    en_html = render_markdown(_compose_locale_markdown(parsed["en"], shared))
-    zh_html = render_markdown(_compose_locale_markdown(parsed["zh"], shared))
+
+    shared = render_markdown(parsed["shared"])
+    href = f'href="{html.escape(release_url, quote=True)}"'
+
+    def localized_html(lang: str, label: str) -> str:
+        body = render_markdown(parsed[lang])
+        if href not in body and href not in shared:
+            link = f'<a {href}>{label} ↗</a>'
+            footer = body.splitlines()[-1]
+            if footer.startswith(("<p><strong>Full Changelog</strong>:", "<p><strong>完整更新日志</strong>：")):
+                body = body.removesuffix("</p>") + f" · {link}</p>"
+            else:
+                body += f"\n<p>{link}</p>"
+        return f"{body}\n{shared}" if shared else body
+
+    en_html = localized_html("en", "View release on GitHub")
+    zh_html = localized_html("zh", "在 GitHub 查看此版本")
     return [("en", en_html), ("zh-Hans", zh_html), ("zh-Hant", zh_html)]
 
 def descriptions_sha256(descriptions: list[tuple[str | None, str]]) -> str:
@@ -299,9 +310,9 @@ def descriptions_sha256(descriptions: list[tuple[str | None, str]]) -> str:
         return sha256_text(descriptions[0][1])
     return sha256_text(json.dumps([{"lang": l, "html": h} for l, h in descriptions], ensure_ascii=False, separators=(",", ":")))
 
-def notes_metadata(path: Path, version: str, *, require_bilingual: bool = False) -> dict[str, Any]:
+def notes_metadata(path: Path, version: str, *, repo: str = DEFAULT_REPOSITORY, require_bilingual: bool = False) -> dict[str, Any]:
     notes = read_notes(path, version)
-    descs = render_appcast_descriptions(notes, require_bilingual=require_bilingual)
+    descs = render_appcast_descriptions(notes, f"https://github.com/{repo}/releases/tag/{version}", require_bilingual=require_bilingual)
     meta: dict[str, Any] = {
         "schema_version": 1, "version": version, "path": f"changelog/{version}.md",
         "markdown_sha256": notes_sha256(notes), "renderer": renderer_identity(), "html_sha256": descriptions_sha256(descs),
@@ -540,7 +551,7 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
     sections = parse_notes_sections(notes_text)
     if sections["mode"] == "bilingual":
         _validate_screenshots(sections["en"], sections["zh"], sections["shared"])
-    descriptions = render_appcast_descriptions(notes_text)
+    descriptions = render_appcast_descriptions(notes_text, f"https://github.com/{repo}/releases/tag/{version}")
     if execute:
         for label, extra in (("fetch URL", []), ("push URL", ["--push"])):
             for url in _git_out(root, "remote", "get-url", "--all", *extra, "origin").splitlines():
@@ -647,6 +658,8 @@ def notes_cli(argv: list[str] | None = None) -> int:
         sub = sp.add_parser(name)
         sub.add_argument("--file", type=Path, required=True)
         sub.add_argument("--version", required=True)
+        if name in ("render", "validate"):
+            sub.add_argument("--repo", default=os.environ.get("RELEASE_REPOSITORY", DEFAULT_REPOSITORY))
         if name == "validate":
             sub.add_argument("--require-bilingual", action="store_true")
         elif name == "render":
@@ -658,18 +671,13 @@ def notes_cli(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     try:
         if a.command == "validate":
-            print(json.dumps(notes_metadata(a.file, a.version, require_bilingual=a.require_bilingual), sort_keys=True))
+            print(json.dumps(notes_metadata(a.file, a.version, repo=a.repo, require_bilingual=a.require_bilingual), sort_keys=True))
         elif a.command == "render":
             notes_text = read_notes(a.file, a.version)
-            parsed = parse_notes_sections(notes_text)
-            if a.lang is not None:
-                if parsed["mode"] != "bilingual":
-                    raise ReleaseNotesError(f"--lang {a.lang} requires bilingual release notes")
-                out = render_markdown(_compose_locale_markdown(parsed[a.lang], parsed["shared"]))
-            elif parsed["mode"] == "bilingual":
-                out = render_markdown(_compose_locale_markdown(parsed["en"], parsed["shared"]))
-            else:
-                out = render_markdown(notes_text)
+            descriptions = dict(render_appcast_descriptions(notes_text, f"https://github.com/{a.repo}/releases/tag/{a.version}"))
+            if a.lang and None in descriptions:
+                raise ReleaseNotesError(f"--lang {a.lang} requires bilingual release notes")
+            out = descriptions["zh-Hans"] if a.lang == "zh" else next(iter(descriptions.values()))
             if a.output is None:
                 print(out)
             else:

@@ -6,279 +6,233 @@
 //  Copyright © 2024 izual. All rights reserved.
 //
 
+import Foundation
+
 extension AppleScriptTask {
     // MARK: Internal
-
-    /// Browser action types for better abstraction
-    enum BrowserAction {
-        case getCurrentTabURL
-        case getSelectedText
-        case getTextFieldText
-        case insertText(String)
-        case selectAllText
-    }
-
-    class func isBrowserSupportingAppleScript(_ bundleID: String) -> Bool {
-        browsersSupportingAppleScript.contains(bundleID)
-    }
-
-    class func isSafari(_ bundleID: String) -> Bool {
-        bundleID == AppBundleIDs.safari
-    }
-
-    class func isChromeKernelBrowser(_ bundleID: String) -> Bool {
-        chromeKernelBrowsers.contains(bundleID)
-    }
-
-    class func getSelectedTextFromBrowser(_ bundleID: String) async throws -> String? {
-        try await executeBrowserAction(.getSelectedText, bundleID: bundleID)
-    }
-
-    class func getCurrentTabURLFromBrowser(_ bundleID: String) async throws -> String? {
-        try await executeBrowserAction(.getCurrentTabURL, bundleID: bundleID)
-    }
-
-    class func insertTextInBrowser(_ text: String, bundleID: String) async throws -> Bool {
-        do {
-            let result = try await executeBrowserAction(.insertText(text), bundleID: bundleID) ?? ""
-            return result.boolValue
-        } catch {
-            logInfo("Failed to insert text in browser: \(error)")
-            return false
-        }
-    }
-
-    class func selectAllInputTextInBrowser(_ bundleID: String) async throws -> Bool {
-        do {
-            let result = try await executeBrowserAction(.selectAllText, bundleID: bundleID) ?? ""
-            return result.boolValue
-        } catch {
-            logInfo("Failed to select all text in browser: \(error)")
-            return false
-        }
-    }
-
-    // MARK: Private
-
-    /// Generic browser action executor that handles Safari and Chrome differences
-    private class func executeBrowserAction(_ action: BrowserAction, bundleID: String) async throws
-        -> String? {
-        guard isBrowserSupportingAppleScript(bundleID) else { return nil }
-
-        let script: String
-        let timeout: TimeInterval?
-        let logMessage: String
-
-        if isSafari(bundleID) {
-            (script, timeout, logMessage) = safariScriptFor(action: action, bundleID: bundleID)
-        } else if isChromeKernelBrowser(bundleID) {
-            (script, timeout, logMessage) = chromeScriptFor(action: action, bundleID: bundleID)
-        } else {
-            return nil
-        }
-
-        let result = try await runAppleScript(script, timeout: timeout ?? 5.0)
-        logInfo("\(logMessage): \(result ?? "")")
-        return result
-    }
-
-    // MARK: - Chrome AppleScript
-
-    /// Generate Chrome-specific AppleScript for different actions
-    private class func chromeScriptFor(action: BrowserAction, bundleID: String) -> (
-        script: String, timeout: TimeInterval?, logMessage: String
-    ) {
-        switch action {
-        case .getCurrentTabURL:
-            let script = """
-            tell application id "\(bundleID)"
-               set theUrl to URL of active tab of front window
-            end tell
-            """
-            return (script, nil, "Chrome current tab URL")
-
-        case .getSelectedText:
-            let script = """
-            tell application id "\(bundleID)"
-               tell active tab of front window
-                   set selection_text to execute javascript "window.getSelection().toString();"
-               end tell
-            end tell
-            """
-            return (script, 0.2, "Chrome Browser selected text")
-
-        case .getTextFieldText:
-            let script = """
-            tell application id "\(bundleID)"
-                tell active tab of front window
-                    set inputText to execute javascript "
-                        \(getTextFieldTextScript())
-                    "
-                end tell
-            end tell
-            """
-            return (script, 0.2, "Chrome Browser text field text")
-
-        case let .insertText(text):
-            let escapedText = escapeJavaScriptString(text)
-            let script = """
-            tell application id "\(bundleID)"
-               tell active tab of front window
-                    execute javascript "document.execCommand('insertText', false, '\(escapedText)')"
-               end tell
-            end tell
-            """
-            return (script, nil, "Chrome insert text result")
-
-        case .selectAllText:
-            let script = """
-            tell application id "\(bundleID)"
-               tell active tab of front window
-                   execute javascript "
-                       \(getSelectAllInputTextScript())
-                   "
-               end tell
-            end tell
-            """
-            return (script, nil, "Chrome select all text result")
-        }
-    }
-
-    // MARK: - Safari AppleScript
-
-    /// Generate Safari-specific AppleScript for different actions
-    private class func safariScriptFor(action: BrowserAction, bundleID: String) -> (
-        script: String, timeout: TimeInterval?, logMessage: String
-    ) {
-        switch action {
-        case .getCurrentTabURL:
-            let script = """
-            tell application id "\(bundleID)"
-               set theUrl to URL of front document
-            end tell
-            """
-            return (script, nil, "Safari current tab URL")
-
-        case .getSelectedText:
-            let script = """
-            tell application id "\(bundleID)"
-                tell front window
-                    set selection_text to do JavaScript "window.getSelection().toString();" in current tab
-                end tell
-            end tell
-            """
-            return (script, 0.2, "Safari selected text")
-
-        case .getTextFieldText:
-            let script = """
-            tell application id "\(bundleID)"
-                do JavaScript "
-                    \(getTextFieldTextScript())
-                " in document 1
-            end tell
-            """
-            return (script, 0.2, "Safari text field text")
-
-        case let .insertText(text):
-            logInfo("Inserting text into Safari: \(text)")
-            let escapedText = escapeJavaScriptString(text)
-            let script = """
-            tell application id "\(bundleID)"
-                do JavaScript "document.execCommand('insertText', false, '\(escapedText)')" in document 1
-            end tell
-            """
-            logInfo("Safari insert text script: \(script)")
-            return (script, nil, "Safari insert text result")
-
-        case .selectAllText:
-            let script = """
-            tell application id "\(bundleID)"
-                do JavaScript "
-                    \(getSelectAllInputTextScript())
-                " in document 1
-            end tell
-            """
-            return (script, nil, "Safari select all text result")
-        }
-    }
-
-    private class func getTextFieldTextScript() -> String {
-        """
-        (function() {
-            var el = document.activeElement;
-            if (!el) return '';
-            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-                return el.value;
-            }
-            if (el.isContentEditable) {
-                return el.innerText || el.textContent || '';
-            }
-            return '';
-        })();
-        """
-    }
-
-    /// Modern implementation for selecting all text in the focused element
-    private class func getSelectAllInputTextScript() -> String {
-        """
-        (function() {
-            const activeElement = document.activeElement;
-
-            if (!activeElement) {
-                console.log('No active element found');
-                return false;
-            }
-
-            // For input and textarea elements
-            if (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA') {
-                activeElement.select();
-                return true;
-            }
-
-            // For contentEditable elements
-            if (activeElement.isContentEditable) {
-                const range = document.createRange();
-                range.selectNodeContents(activeElement);
-
-                const selection = window.getSelection();
-                selection.removeAllRanges();
-                selection.addRange(range);
-
-                return true;
-            }
-
-            console.log('Active element is neither input, textarea, nor contentEditable');
-            return false;
-        })();
-        """
-    }
-
-    /// Escape JavaScript string to prevent injection and handle special characters.
-    /// The JavaScript code is inside AppleScript's double-quoted string, and JS string uses single quotes.
-    /// AppleScript requires backslash to be escaped as \\, and for JS single quote we need \'
-    /// So in AppleScript double-quoted string: \\\' represents a literal \' which JS interprets as escaped quote
-    ///
-    /// - Example:
-    ///   - Original string: `\` This is a special character.\n" test"\n"\\" Hello.
-    ///   - After escaping: `\\\\` This is a special character.\\n\"test\"\\n\"\\\\\\\\\" Hello.
-    private class func escapeJavaScriptString(_ string: String) -> String {
-        string
-            .replacing("\\", with: "\\\\\\\\") // Escape backslash: \
-            .replacing("'", with: "\\\\'") // Escape single quote: '
-            .replacing("\"", with: "\\\"") // Escape double quote: "
-            .replacing("\n", with: "\\\\n") // Escape new line: \n
-    }
-
-    // MARK: - Static Data
-
-    private static let chromeKernelBrowsers = [
-        AppBundleIDs.googleChrome,
-        AppBundleIDs.microsoftEdge,
-    ]
 
     static let browsersSupportingAppleScript = [
         AppBundleIDs.safari,
         AppBundleIDs.googleChrome,
         AppBundleIDs.microsoftEdge,
     ]
+
+    static func isBrowserSupportingAppleScript(_ bundleID: String) -> Bool {
+        browsersSupportingAppleScript.contains(bundleID)
+    }
+
+    static func getSelectedTextFromBrowser(_ bundleID: String) async throws -> String? {
+        try await executeBrowserAction(.getSelectedText, bundleID: bundleID)
+    }
+
+    static func getCurrentTabURLFromBrowser(_ bundleID: String) async throws -> String? {
+        try await executeBrowserAction(.getCurrentTabURL, bundleID: bundleID)
+    }
+
+    static func insertTextInBrowser(_ text: String, bundleID: String) async throws -> Bool {
+        await executeBrowserBooleanAction(
+            .insertText(text),
+            bundleID: bundleID,
+            failureMessage: "Failed to insert text in browser"
+        )
+    }
+
+    static func selectAllInputTextInBrowser(_ bundleID: String) async throws -> Bool {
+        await executeBrowserBooleanAction(
+            .selectAllText,
+            bundleID: bundleID,
+            failureMessage: "Failed to select all text in browser"
+        )
+    }
+
+    // MARK: Private
+
+    private enum BrowserKind {
+        case safari
+        case chromium
+
+        // MARK: Lifecycle
+
+        init?(bundleID: String) {
+            if bundleID == AppBundleIDs.safari {
+                self = .safari
+            } else if bundleID == AppBundleIDs.googleChrome || bundleID == AppBundleIDs.microsoftEdge {
+                self = .chromium
+            } else {
+                return nil
+            }
+        }
+    }
+
+    private enum BrowserAction {
+        case getCurrentTabURL
+        case getSelectedText
+        case insertText(String)
+        case selectAllText
+
+        // MARK: Internal
+
+        var timeout: TimeInterval {
+            switch self {
+            case .getSelectedText:
+                0.2
+            case .getCurrentTabURL:
+                1.0
+            case .insertText, .selectAllText:
+                5.0
+            }
+        }
+
+        var cacheCompiled: Bool {
+            switch self {
+            case .getCurrentTabURL, .getSelectedText, .selectAllText:
+                true
+            case .insertText:
+                false
+            }
+        }
+
+        var logLabel: String {
+            switch self {
+            case .getCurrentTabURL:
+                "current tab URL"
+            case .getSelectedText:
+                "selected text"
+            case .insertText:
+                "insert text result"
+            case .selectAllText:
+                "select all text result"
+            }
+        }
+    }
+
+    private static let selectAllInputTextJS = """
+    (function() {
+        const activeElement = document.activeElement;
+        if (!activeElement) return false;
+        if (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA') {
+            activeElement.select();
+            return true;
+        }
+        if (activeElement.isContentEditable) {
+            const range = document.createRange();
+            range.selectNodeContents(activeElement);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            return true;
+        }
+        return false;
+    })();
+    """
+
+    private static func executeBrowserAction(
+        _ action: BrowserAction,
+        bundleID: String
+    ) async throws
+        -> String? {
+        guard let browser = BrowserKind(bundleID: bundleID) else { return nil }
+
+        let script = buildBrowserScript(action: action, browser: browser, bundleID: bundleID)
+        let result = try await runAppleScript(
+            script,
+            timeout: action.timeout,
+            cacheCompiled: action.cacheCompiled
+        )
+        logInfo("\(browser) \(action.logLabel): \(result ?? "")")
+        return result
+    }
+
+    private static func executeBrowserBooleanAction(
+        _ action: BrowserAction,
+        bundleID: String,
+        failureMessage: String
+    ) async
+        -> Bool {
+        do {
+            let result = try await executeBrowserAction(action, bundleID: bundleID) ?? ""
+            return result.boolValue
+        } catch {
+            logInfo("\(failureMessage): \(error)")
+            return false
+        }
+    }
+
+    /// Builds a `with timeout` AppleScript so hung browsers release `scriptQueue` promptly
+    /// instead of waiting for Apple Event Manager's 120-second default timeout.
+    private static func buildBrowserScript(
+        action: BrowserAction,
+        browser: BrowserKind,
+        bundleID: String
+    )
+        -> String {
+        let appleEventTimeout = max(1, Int(ceil(action.timeout)))
+        let body: String = switch (browser, action) {
+        case (.safari, .getCurrentTabURL):
+            "return URL of front document"
+        case (.chromium, .getCurrentTabURL):
+            "return URL of active tab of front window"
+        case (.safari, .getSelectedText):
+            """
+            tell front window
+                return do JavaScript "window.getSelection().toString();" in current tab
+            end tell
+            """
+        case (.chromium, .getSelectedText):
+            chromiumJSBody("window.getSelection().toString();")
+        case let (.safari, .insertText(text)):
+            "do JavaScript \"document.execCommand('insertText', false, '\(escapeJavaScriptString(text))')\" in document 1"
+        case let (.chromium, .insertText(text)):
+            chromiumJSBody("document.execCommand('insertText', false, '\(escapeJavaScriptString(text))')")
+        case (.safari, .selectAllText):
+            "do JavaScript \"\(selectAllInputTextJS)\" in document 1"
+        case (.chromium, .selectAllText):
+            chromiumJSBody(selectAllInputTextJS)
+        }
+
+        return """
+        with timeout of \(appleEventTimeout) seconds
+            tell application id "\(bundleID)"
+                \(body)
+            end tell
+        end timeout
+        """
+    }
+
+    private static func chromiumJSBody(_ javascript: String) -> String {
+        """
+        tell active tab of front window
+            execute javascript "\(javascript)"
+        end tell
+        """
+    }
+
+    /// Escapes text for a single-quoted JavaScript string embedded inside a double-quoted
+    /// AppleScript string literal. Operates on Unicode scalars so CRLF (`\r\n`) is never skipped
+    /// as a combined grapheme cluster.
+    private static func escapeJavaScriptString(_ string: String) -> String {
+        var escaped = ""
+        escaped.reserveCapacity(string.utf8.count)
+        for scalar in string.unicodeScalars {
+            switch scalar {
+            case "\\":
+                escaped.append("\\\\\\\\")
+            case "'":
+                escaped.append("\\\\'")
+            case "\"":
+                escaped.append("\\\"")
+            case "\n":
+                escaped.append("\\\\n")
+            case "\r":
+                escaped.append("\\\\r")
+            case "\u{2028}":
+                escaped.append("\\\\u2028")
+            case "\u{2029}":
+                escaped.append("\\\\u2029")
+            default:
+                escaped.unicodeScalars.append(scalar)
+            }
+        }
+        return escaped
+    }
 }
