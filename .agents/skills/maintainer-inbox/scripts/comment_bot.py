@@ -26,16 +26,20 @@ def _jwt(directory):
     return app_id, (data + b"." + _encode(signature)).decode("ascii")
 
 
-def installation_token(api, directory):
+COMMENT_PERMISSIONS = {"issue": "issues", "pullRequest": "pull_requests"}
+
+
+def installation_token(api, directory, kind):
+    permission = COMMENT_PERMISSIONS[kind]
     app_id, jwt = _jwt(directory)
     installation = api("repos/tisfeng/Easydict/installation", bearer=jwt)
     if (installation["app_id"] != app_id or installation["app_slug"] != SLUG
             or installation["account"]["login"] != "tisfeng" or installation.get("suspended_at")):
         raise ValueError("Unexpected or suspended Easydict GitHub App installation")
     result = api(f"app/installations/{int(installation['id'])}/access_tokens",
-                 {"repositories": ["Easydict"], "permissions": {"issues": "write"}}, bearer=jwt)
-    if not result.get("token") or result["permissions"].get("issues") != "write":
-        raise ValueError("No Easydict comment credential")
+                 {"repositories": ["Easydict"], "permissions": {permission: "write"}}, bearer=jwt)
+    if not result.get("token") or result["permissions"].get(permission) != "write":
+        raise ValueError(f"Missing Easydict {permission} write credential")
     return result["token"]
 
 

@@ -27,6 +27,6 @@
 
 ## 机器人身份
 
-- 注册私有 GitHub App `easydict-bot`，关闭 Webhook，只安装到 `tisfeng/Easydict`，只申请 Issues 读写和默认 Metadata 只读。将数字 App ID 和 PEM 私钥分别保存在本机收件箱数据目录的 `easydict-bot.id`、`easydict-bot.pem`，私钥权限 600。禁止把密钥写入仓库、聊天或日志。运行 `python3 scripts/check_bot.py` 检查安装和令牌，不发表测试评论。
+- 注册私有 GitHub App `easydict-bot`，关闭 Webhook，只安装到 `tisfeng/Easydict`，申请 Issues 和 Pull requests 读写，保留默认 Metadata 只读。安装方批准后，按帖子类型分别申请仅含对应写权限的短期令牌。将数字 App ID 和 PEM 私钥分别保存在本机收件箱数据目录的 `easydict-bot.id`、`easydict-bot.pem`，私钥权限 600。禁止把密钥写入仓库、聊天或日志。运行 `python3 scripts/check_bot.py` 检查安装和令牌，不发表测试评论。
 - 收件箱的普通评论统一通过 preview / apply 发布。核对新评论的 sender 为 `easydict-bot`，回读核实 Bot 身份、正文和链接。旧的 tisfeng 回执保留用于去重。过滤自身通知时核对回执，不忽略同帖其他回复。机器人不可用时保留未读并记录原因，禁止用个人凭据补发或跳过说明。
-- 已关闭或已合并帖需要补充说明时保留草稿交维护者，禁止绕过开放状态检查。身份切换仅适用于评论。读取、标签、关闭、更新分支和合并仍按维护者原有授权执行。PR 行内回复和正式 Review 需要额外权限，自动任务只在主讨论区汇总反馈并链接原线程，不用个人身份代发或代为批准。
+- 已关闭或已合并帖需要补充说明时保留草稿交维护者，禁止绕过开放状态检查。身份切换仅适用于评论。读取、标签、关闭、更新分支和合并仍按维护者原有授权执行。自动任务只在主讨论区汇总反馈并链接原线程，不发布行内回复或正式 Review，不用个人身份代发或代为批准。

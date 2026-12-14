@@ -959,7 +959,7 @@ def apply_one(db, token):
         if op == "comment" or (action.get("comment") and not obs["receipt"] and not rec.get("receipt")):
             if action.get("sender") != comment_bot.SLUG:
                 raise ValueError("Refresh legacy preview before sending as easydict-bot")
-            credential = comment_bot.installation_token(api, ROOT)
+            credential = comment_bot.installation_token(api, ROOT, kind)
         rec["status"] = "uncertain"
         _save_action(db, rec)
         db.execute("UPDATE items SET inflight_token=? WHERE number=?", (token, num))

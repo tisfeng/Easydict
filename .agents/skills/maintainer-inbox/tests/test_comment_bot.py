@@ -14,18 +14,29 @@ class BotIdentityTests(unittest.TestCase):
         installation = dict(id=123, app_id=42, app_slug="easydict-bot", account=dict(login="tisfeng"))
         api = Mock(side_effect=[installation, dict(token="short", permissions=dict(issues="write"))])
         with patch.object(comment_bot, "_jwt", return_value=(42, "jwt")):
-            self.assertEqual(comment_bot.installation_token(api, None), "short")
+            self.assertEqual(comment_bot.installation_token(api, None, "issue"), "short")
             api.assert_called_with("app/installations/123/access_tokens",
                                    {"repositories": ["Easydict"], "permissions": {"issues": "write"}}, bearer="jwt")
             wrong = Mock(return_value=dict(installation, app_slug="another-bot"))
             with self.assertRaises(ValueError):
-                comment_bot.installation_token(wrong, None)
+                comment_bot.installation_token(wrong, None, "issue")
             wrong.assert_called_once_with("repos/tisfeng/Easydict/installation", bearer="jwt")
+
+    def test_pr_requests_only_pull_requests_and_rejects_issue_token(self):
+        installation = dict(id=123, app_id=42, app_slug="easydict-bot", account=dict(login="tisfeng"))
+        with patch.object(comment_bot, "_jwt", return_value=(42, "jwt")):
+            api = Mock(side_effect=[installation, dict(token="pr", permissions=dict(pull_requests="write"))])
+            self.assertEqual(comment_bot.installation_token(api, None, "pullRequest"), "pr")
+            api.assert_called_with("app/installations/123/access_tokens",
+                                   {"repositories": ["Easydict"], "permissions": {"pull_requests": "write"}}, bearer="jwt")
+            api.side_effect = [installation, dict(token="issue", permissions=dict(issues="write"))]
+            with self.assertRaises(ValueError):
+                comment_bot.installation_token(api, None, "pullRequest")
 
     def test_missing_key_never_posts(self):
         api = Mock()
         with tempfile.TemporaryDirectory() as directory, self.assertRaises(ValueError):
-            comment_bot.installation_token(api, Path(directory))
+            comment_bot.installation_token(api, Path(directory), "issue")
         with self.assertRaises(ValueError):
             comment_bot.post(api, "issues/1", "text", "")
         api.assert_not_called()
