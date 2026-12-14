@@ -9,6 +9,9 @@ import workflow as flow
 
 class MaintenanceWorkflow(unittest.TestCase):
     def setUp(self):
+        credential = patch.object(inbox.comment_bot, "installation_token", return_value="bot-token")
+        credential.start()
+        self.addCleanup(credential.stop)
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
         self.addCleanup(self.db.close)
@@ -27,9 +30,11 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.seed()
         rec = inbox.preview(self.db, [dict(op="comment", value="一天后关闭", version=self.version, number=1)])[0]
         tok = rec["action"]["token"]
-        with patch.object(inbox, "fetch", return_value=iter([self.item])), patch.object(inbox, "api", return_value={"html_url": "url"}):
+        body = f"一天后关闭\n\n<!-- maintainer-inbox:{tok} -->"
+        response = dict(html_url="url", user=dict(login="easydict-bot[bot]", type="Bot"), body=body)
+        with patch.object(inbox, "fetch", return_value=iter([self.item])), patch.object(inbox, "api", return_value=response):
             inbox.apply_one(self.db, tok)
-        self.item["comments"].append(dict(url="url", author=dict(login="tisfeng"), body=f"一天后关闭\n\n<!-- maintainer-inbox:{tok} -->"))
+        self.item["comments"].append(dict(url="url", author={"login":"easydict-bot","__typename":"Bot"}, body=body))
         self.seed()
         notice = self.invoke("notice", token=tok)
         with self.assertRaises(ValueError):
@@ -59,6 +64,65 @@ class MaintenanceWorkflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.invoke("reserve")
         self.assertEqual(self.invoke("status")["tasks"]["1"]["thread"], "abc")
+
+    def test_unstarted_reservation_recovery(self):
+        self.invoke("reserve")
+        with self.assertRaises(ValueError):
+            self.invoke("cancel-reservation")
+        self.invoke("cancel-reservation", confirmed_not_started=True)
+        self.assertIsNone(self.invoke("status")["active"])
+        inbox.kv_put(self.db, "lastStart", 0)
+        self.invoke("reserve")
+        self.invoke("bind", thread="a", branch="codex/one")
+        with self.assertRaises(ValueError):
+            self.invoke("cancel-reservation", confirmed_not_started=True)
+        with self.assertRaises(ValueError):
+            self.invoke("bind", thread="a", branch="codex/two")
+
+    def test_delivery_review_repair_and_recovery(self):
+        pr = make_item(2, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        def review(op, **fields):
+            return flow.run(self.db, dict(op=op, number=2, **fields))
+        self.invoke("reserve")
+        self.invoke("bind", thread="developer", branch="HEAD")
+        delivery = dict(pr=2, thread="developer", head="abc123", base="def456", branch="codex/test")
+        info = dict(state="open", user=dict(login="tisfeng"), base=dict(sha="def456", ref="dev"),
+                    head=dict(repo=dict(full_name="other/fork"), ref="codex/test", sha="abc123"))
+        with patch.object(inbox, "api", return_value=info):
+            with self.assertRaises(ValueError):
+                self.invoke("handoff", **delivery)
+            self.assertEqual(self.invoke("status")["active"], 1)
+            info["head"]["repo"]["full_name"] = inbox.REPO
+            self.invoke("handoff", **delivery)
+            with self.assertRaises(ValueError):
+                self.invoke("handoff", **delivery)
+            self.assertEqual(self.invoke("status")["followups"]["2"]["stage"], "review")
+            review("reserve")
+            with self.assertRaises(ValueError):
+                review("bind", thread="developer")
+            review("bind", thread="reviewer")
+            with self.assertRaises(ValueError):
+                self.invoke("reserve")
+            result = dict(thread="reviewer", head="abc123", base="def456")
+            review("finish", **result, result="changes", stage="fix")
+            self.invoke("reserve")
+            with self.assertRaises(ValueError):
+                self.invoke("handoff", **dict(delivery, branch="codex/wrong"))
+            self.invoke("handoff", **delivery)
+            review("reserve")
+            with self.assertRaises(ValueError):
+                review("finish", **dict(result, base="stale"), result="pass", stage="merge")
+            review("finish", **result, result="pass", stage="ci")
+            version = inbox.fingerprint(pr, True)
+            with self.assertRaises(ValueError):
+                review("follow", stage="merge", version=version)
+            review("follow", stage="review", version=version)
+            review("reserve")
+            review("finish", **result, result="pass", stage="manual")
+            self.assertFalse(self.invoke("status")["followups"])
+            with self.assertRaises(ValueError):
+                self.invoke("reserve")
 
     def test_mail(self):
         rows = [dict(id=k, from_="github-actions[bot] <notifications@github.com>",
@@ -145,6 +209,9 @@ class MaintenanceWorkflow(unittest.TestCase):
             sync.assert_called_once_with(self.db,[1])
         with self.assertRaises(ValueError):
             self.invoke("gate")
+        self.invoke("reserve")
+        self.invoke("bind", thread="review")
+        self.invoke("finish", thread="review", result="pass", stage="merge", head="abc123", base="def456")
         evidence = dict(number=1, version=self.version, head="abc123", base="def456",
                         scenarios=[dict(status="pass", input="docs", expected="ok", actual="ok")],
                         independent_review="review", risk="docs", reason="checked")
@@ -154,6 +221,10 @@ class MaintenanceWorkflow(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "explanation"):
                     self.invoke("gate")
                 api.assert_not_called()
+        inbox.record(self.db, "evidence", [dict(evidence, explanation="reply")])
+        with self.assertRaisesRegex(ValueError, "independent review"):
+            inbox.record(self.db, "evidence", [dict(evidence, explanation="reply", independent_review="other")])
+            self.invoke("gate")
         inbox.record(self.db, "evidence", [dict(evidence, explanation="reply")])
         good = self.db.execute("SELECT evidence_json FROM items WHERE number=1").fetchone()[0]
         incomplete = dict(json.loads(good), scenarios=[dict(status="pass")])

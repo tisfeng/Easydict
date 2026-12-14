@@ -492,8 +492,6 @@ extension MyConfiguration {
     }
 
     fileprivate func didSetClickQuery() {
-        EZWindowManager.shared().updatePopButtonQueryAction()
-
         logSettings(["click_query": clickQuery])
     }
 
@@ -502,10 +500,8 @@ extension MyConfiguration {
     }
 
     fileprivate func didSetHideMainWindow() {
-        let windowManger = EZWindowManager.shared()
-        windowManger.updatePopButtonQueryAction()
         if hideMainWindow {
-            windowManger.destroyMainWindow()
+            EZWindowManager.shared().destroyMainWindow()
         }
 
         logSettings(["hide_main_window": hideMainWindow])
