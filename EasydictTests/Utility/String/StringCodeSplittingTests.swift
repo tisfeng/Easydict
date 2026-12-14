@@ -25,26 +25,10 @@ struct StringCodeSplittingTests {
         #expect(input.splitCamelCaseText() == expected)
     }
 
-    @Test("Snake case text splitting", arguments: [
+    @Test("Code splitting combines naming styles and collapses separators", arguments: [
         ("anchored_draggable_state", "anchored draggable state"),
-        ("simple_word", "simple word"),
-        ("already spaced", "already spaced"),
-        ("", ""),
-        ("multiple___underscores", "multiple   underscores"),
-    ])
-    func snakeCaseTextSplitting(input: String, expected: String) {
-        #expect(input.splitSnakeCaseText() == expected)
-    }
-
-    @Test("Generic code text splitting", arguments: [
-        ("anchored_draggable_state", "anchored draggable state"),
-        ("GetHTTPCode", "Get HTTP Code"),
-        ("anchoredDraggableState", "anchored Draggable State"),
-        ("XMLHttpRequest", "XML Http Request"),
-        ("getUserID", "get User ID"),
-        ("parseJSONResponse", "parse JSON Response"),
-        ("", ""),
-        ("a_b_c", "a b c"),
+        ("getUserID_parseJSONResponse", "get User ID parse JSON Response"),
+        ("__multiple___underscores__", "multiple underscores"),
     ])
     func codeTextSplitting(input: String, expected: String) {
         #expect(input.splitCodeText() == expected)

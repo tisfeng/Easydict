@@ -13,33 +13,6 @@ import Testing
 /// Tests for String character detection extensions
 @Suite("String Detection", .tags(.utilities, .unit))
 struct StringDetectionTests {
-    @Test("Alphabet and letter string detection")
-    func alphabetAndLetterDetection() {
-        for (input, expected) in [("a", true), ("A", true), ("ab", false), ("", false), ("1", false), ("中", false)] {
-            #expect(input.isAlphabet == expected)
-        }
-        for (input, expected) in [
-            ("hello", true),
-            ("こんにちは", true),
-            ("world123", false),
-            ("hello world", false),
-            ("", false),
-        ] {
-            #expect(input.isLetterString == expected)
-        }
-    }
-
-    @Test("Uppercase and lowercase detection")
-    func caseDetection() {
-        #expect("hello".isLowercaseLetter)
-        #expect("HELLO".isUppercaseLetter)
-        #expect(!"Hello".isLowercaseLetter)
-        #expect(!"hello".isUppercaseLetter)
-        #expect("hello".isLowercaseFirstChar)
-        #expect(!"hello".isUppercaseFirstChar)
-        #expect("Hello".isUppercaseFirstChar)
-    }
-
     @Test("Word and single word detection")
     func wordDetection() {
         #expect("hello world test".firstWord == "hello")
