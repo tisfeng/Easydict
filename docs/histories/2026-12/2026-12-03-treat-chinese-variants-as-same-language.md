@@ -17,6 +17,7 @@
 - 新增设置 `treatChineseVariantsAsSameLanguage`（默认关闭），在「通用 → 查询语言」中以开关显示。
 - `EZLanguageManager userTargetLanguageWithSourceLanguage:` 在开关打开、第一语言与源语言都是简体或繁体中文、且第二语言不是简体或繁体中文时，把源语言视同第一语言，目标语言取第二语言。
 - `Localizable.xcstrings` 新增开关文案的全部现有 locale。
+- `StreamService+OCRTranslation.swift` 的 OCR 与翻译合并请求改用同一目标语言规则：提示词在开关生效时把简体和繁体都视为第一语言，结果语言直接取 `userTargetLanguageWithSourceLanguage:`。
 
 ### 设计意图
 
@@ -28,6 +29,7 @@
 - `jq -e . Easydict/App/Localizable.xcstrings`：通过。
 - `git diff --check`：通过。
 - 手动检查：在本机构建版本中打开开关，第一语言简体中文、第二语言英文，分别输入简体、繁体、英文，核对目标语言（结果见 PR 描述）。
+- OCR 合并翻译：用一次性临时测试核对开关开、关及第二语言为繁体等 7 种组合的结果语言和提示词，通过后已删除；未用真实服务发起截图翻译请求。
 
 ### 受影响文件
 
@@ -36,6 +38,7 @@
 - `Easydict/Swift/Feature/Configuration/MyConfiguration.swift`
 - `Easydict/Swift/View/SettingView/Tabs/TabView/GeneralTab.swift`
 - `Easydict/objc/Service/Language/EZLanguageManager.m`
+- `Easydict/Swift/Service/OpenAI/StreamService+OCRTranslation.swift`
 
 ### 后续事项
 

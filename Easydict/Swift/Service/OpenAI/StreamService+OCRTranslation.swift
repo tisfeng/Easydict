@@ -71,8 +71,14 @@ extension StreamService {
         let preferred = EZLanguageManager.shared().userPreferredTwoLanguages
         let first = preferred.first ?? .simplifiedChinese
         let second = preferred.dropFirst().first ?? .english
+        // Follow the same rule as text queries, which may treat both Chinese scripts as the first language.
+        let chineseVariants: [Language] = [.simplifiedChinese, .traditionalChinese]
+        let treatedAsFirst = chineseVariants.contains(first)
+            ? chineseVariants.filter { EZLanguageManager.shared().userTargetLanguage(withSourceLanguage: $0) == second }
+            : [first]
+        let firstNames = treatedAsFirst.map(\.queryLanguageName).joined(separator: " or ")
         let targetHint = to == .auto
-            ? "Translate into \(first.queryLanguageName), unless the image is already in that language; then use \(second.queryLanguageName)."
+            ? "Translate into \(first.queryLanguageName), unless the image is already in \(firstNames); then use \(second.queryLanguageName)."
             : "Translate into \(to.queryLanguageName)."
         let sourceHint = from == .auto ? "Detect the original language." : "The original language is \(from.queryLanguageName)."
         return #"""
@@ -103,18 +109,9 @@ extension StreamService {
         _ final: OCRTranslationResponse, from: Language, to: Language
     )
         -> (EZOCRResult, QueryResult) {
-        let preferred = EZLanguageManager.shared().userPreferredTwoLanguages
-        let first = preferred.first ?? .simplifiedChinese
-        let second = preferred.dropFirst().first ?? .english
         let actualFrom = from == .auto ? AppleLanguageDetector().detectLanguage(text: final.original) : from
-        let actualTo: Language
-        if to != .auto {
-            actualTo = to
-        } else {
-            let preferredTo = actualFrom == first ? second : first
-            actualTo = preferredTo == actualFrom ? (actualFrom == .english ? .simplifiedChinese : .english) :
-                preferredTo
-        }
+        let actualTo = to == .auto
+            ? EZLanguageManager.shared().userTargetLanguage(withSourceLanguage: actualFrom) : to
         let original = EZOCRResult()
         original.mergedText = final.original
         original.from = actualFrom
