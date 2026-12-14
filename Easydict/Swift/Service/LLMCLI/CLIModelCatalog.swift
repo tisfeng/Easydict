@@ -81,12 +81,14 @@ struct CLIModel: Codable, Hashable, Sendable, Identifiable {
         aliases: [String] = [],
         supportedReasoningEfforts: [String] = [],
         isDefault: Bool = false,
+        supportsFastMode: Bool = false,
         supportsImages: Bool = true
     ) {
         self.id = id
         self.aliases = aliases
         self.supportedReasoningEfforts = CLIReasoningEffort.normalizedEfforts(supportedReasoningEfforts)
         self.isDefault = isDefault
+        self.supportsFastMode = supportsFastMode
         self.supportsImages = supportsImages
     }
 
@@ -97,6 +99,7 @@ struct CLIModel: Codable, Hashable, Sendable, Identifiable {
         let rawEfforts = try container.decodeIfPresent([String].self, forKey: .supportedReasoningEfforts) ?? []
         self.supportedReasoningEfforts = CLIReasoningEffort.normalizedEfforts(rawEfforts)
         self.isDefault = try container.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+        self.supportsFastMode = try container.decodeIfPresent(Bool.self, forKey: .supportsFastMode)
         self.supportsImages = try container.decodeIfPresent(Bool.self, forKey: .supportsImages) ?? true
     }
 
@@ -106,6 +109,7 @@ struct CLIModel: Codable, Hashable, Sendable, Identifiable {
     let aliases: [String]
     let supportedReasoningEfforts: [String]
     let isDefault: Bool
+    let supportsFastMode: Bool?
     let supportsImages: Bool
 }
 
@@ -327,7 +331,8 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
     private func publish(_ snapshot: CLIModelCatalogSnapshot) {
         stateLock.withLock { state = IndexedState(snapshot: snapshot) }
         models = snapshot.models
-        lastUpdated = snapshot.fetchedAt
+        // Keep pre-speed catalogs usable while scheduling their normal refresh immediately.
+        lastUpdated = snapshot.models.first?.supportsFastMode == nil ? nil : snapshot.fetchedAt
         lastError = nil
         NotificationCenter.default.post(
             name: .cliModelsDidChange,
