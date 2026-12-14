@@ -42,6 +42,7 @@ open class QueryModel: NSObject, NSCopying {
         model.specifiedTextLanguageDict = specifiedTextLanguageDict.mutableCopy() as? NSMutableDictionary
             ?? NSMutableDictionary()
         model.autoQuery = autoQuery
+        model.isAppendedQuery = isAppendedQuery
         return model
     }
 
@@ -80,6 +81,9 @@ open class QueryModel: NSObject, NSCopying {
     /// Whether to auto query after updating the model.
     var autoQuery: Bool = true
 
+    /// Whether the current query text was formed by appending to existing input.
+    var isAppendedQuery: Bool = false
+
     /// User selected source language.
     var userSourceLanguage: Language = .auto {
         didSet {
@@ -104,6 +108,7 @@ open class QueryModel: NSObject, NSCopying {
             if queryText.isEmpty {
                 detectedLanguageStorage = .auto
                 showAutoLanguage = false
+                isAppendedQuery = false
             }
         }
     }

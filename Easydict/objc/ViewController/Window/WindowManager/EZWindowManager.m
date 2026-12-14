@@ -416,6 +416,7 @@ static EZWindowManager *_instance;
         : queryText;
 
     void (^updateQueryText)(void) = ^{
+        queryViewController.queryModel.isAppendedQuery = shouldAppendText;
         [queryViewController updateQueryTextAndParagraphStyle:targetText actionType:self.actionType];
     };
     void (^startQueryBlock)(BOOL) = ^(BOOL needFocus) {
