@@ -24,7 +24,7 @@
 &lt;li&gt;Explain how language exclusions and minimum text length affect the selection icon by @lysrain21 in &lt;a href="https://github.com/tisfeng/Easydict/pull/1454"&gt;#1454&lt;/a&gt;&lt;/li&gt;
 &lt;li&gt;Recommend Xcode 27 for building from source by @ZainnQureshii in &lt;a href="https://github.com/tisfeng/Easydict/pull/1417"&gt;#1417&lt;/a&gt;&lt;/li&gt;
 &lt;/ul&gt;
-&lt;p&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.1...2.29.0"&gt;2.28.1...2.29.0&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.1...2.29.0"&gt;2.28.1...2.29.0&lt;/a&gt; · &lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.29.0"&gt;View release on GitHub ↗&lt;/a&gt;&lt;/p&gt;
 &lt;p&gt;&lt;img width="400" style="max-width: 100%; height: auto;" alt="Antigravity CLI translation result / Antigravity CLI 翻译结果" src="https://github.com/user-attachments/assets/00713abb-49e5-4d19-a998-34cdd36d78ae" /&gt;&lt;/p&gt;
 &lt;p&gt;&lt;em&gt;Antigravity translates “Good morning, Easydict!” into Chinese. / Antigravity 将「Good morning, Easydict!」译为「早上好，Easydict!」。&lt;/em&gt;&lt;/p&gt;</description>
             <description xml:lang="zh-Hans">&lt;h1&gt;✨ 新功能：新增 Antigravity CLI 翻译&lt;/h1&gt;
@@ -46,7 +46,7 @@
 &lt;li&gt;说明排除语言和最小字符长度如何影响划词图标的显示，由 @lysrain21 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1454"&gt;#1454&lt;/a&gt;&lt;/li&gt;
 &lt;li&gt;更新源码构建指南，推荐使用 Xcode 27，由 @ZainnQureshii 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1417"&gt;#1417&lt;/a&gt;&lt;/li&gt;
 &lt;/ul&gt;
-&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.1...2.29.0"&gt;2.28.1...2.29.0&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.1...2.29.0"&gt;2.28.1...2.29.0&lt;/a&gt; · &lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.29.0"&gt;在 GitHub 查看此版本 ↗&lt;/a&gt;&lt;/p&gt;
 &lt;p&gt;&lt;img width="400" style="max-width: 100%; height: auto;" alt="Antigravity CLI translation result / Antigravity CLI 翻译结果" src="https://github.com/user-attachments/assets/00713abb-49e5-4d19-a998-34cdd36d78ae" /&gt;&lt;/p&gt;
 &lt;p&gt;&lt;em&gt;Antigravity translates “Good morning, Easydict!” into Chinese. / Antigravity 将「Good morning, Easydict!」译为「早上好，Easydict!」。&lt;/em&gt;&lt;/p&gt;</description>
             <description xml:lang="zh-Hant">&lt;h1&gt;✨ 新功能：新增 Antigravity CLI 翻译&lt;/h1&gt;
@@ -68,7 +68,7 @@
 &lt;li&gt;说明排除语言和最小字符长度如何影响划词图标的显示，由 @lysrain21 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1454"&gt;#1454&lt;/a&gt;&lt;/li&gt;
 &lt;li&gt;更新源码构建指南，推荐使用 Xcode 27，由 @ZainnQureshii 贡献于 &lt;a href="https://github.com/tisfeng/Easydict/pull/1417"&gt;#1417&lt;/a&gt;&lt;/li&gt;
 &lt;/ul&gt;
-&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.1...2.29.0"&gt;2.28.1...2.29.0&lt;/a&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;完整更新日志&lt;/strong&gt;：&lt;a href="https://github.com/tisfeng/Easydict/compare/2.28.1...2.29.0"&gt;2.28.1...2.29.0&lt;/a&gt; · &lt;a href="https://github.com/tisfeng/Easydict/releases/tag/2.29.0"&gt;在 GitHub 查看此版本 ↗&lt;/a&gt;&lt;/p&gt;
 &lt;p&gt;&lt;img width="400" style="max-width: 100%; height: auto;" alt="Antigravity CLI translation result / Antigravity CLI 翻译结果" src="https://github.com/user-attachments/assets/00713abb-49e5-4d19-a998-34cdd36d78ae" /&gt;&lt;/p&gt;
 &lt;p&gt;&lt;em&gt;Antigravity translates “Good morning, Easydict!” into Chinese. / Antigravity 将「Good morning, Easydict!」译为「早上好，Easydict!」。&lt;/em&gt;&lt;/p&gt;</description>
             <sparkle:channel>beta</sparkle:channel>
