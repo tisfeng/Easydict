@@ -75,6 +75,13 @@ class GoogleService: QueryService {
 
     // MARK: - Service Type & Configuration
 
+    override func truncatesTranslationInput(_ text: String, from: Language) -> Bool {
+        if EZLanguageManager.shared().isChineseLanguage(from) {
+            return text.count > 1800
+        }
+        return text.trim().count > 5000
+    }
+
     override func serviceType() -> ServiceType {
         .google
     }

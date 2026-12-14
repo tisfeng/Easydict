@@ -47,6 +47,10 @@ class AliService: QueryService {
         return true
     }
 
+    override public func truncatesTranslationInput(_ text: String, from _: Language) -> Bool {
+        text.count > 5000
+    }
+
     /// Translate text using the Aliyun API.
     override public func translate(
         _ text: String,
