@@ -27,6 +27,9 @@ struct ClaudeCodeCLIRunnerTests {
         #expect(arguments.contains("--effort"))
         #expect(arguments.contains("low"))
         #expect(arguments.contains("--system-prompt"))
+        #expect(!arguments.contains("--settings"))
+        let fast = ClaudeCodeRunner.buildArguments(prompt: "Hello", systemPrompt: nil, model: "opus", speed: .fast)
+        #expect(fast.suffix(2) == ["--settings", #"{"fastMode":true}"#])
     }
 
     @Test("ClaudeCodeStreamState accumulates deltas, usage, and classifies errors")
@@ -59,6 +62,7 @@ struct ClaudeCodeCLIRunnerTests {
                     ],
                     [
                         "value": "sonnet",
+                        "supportsFastMode": true,
                         "resolvedModel": "claude-sonnet-5-5",
                         "supportsEffort": true,
                         "supportedEffortLevels": ["low", "medium", "high"],
@@ -78,6 +82,7 @@ struct ClaudeCodeCLIRunnerTests {
         )
         #expect(catalog.defaultModelID == "sonnet")
         #expect(catalog.models.count == 2)
+        #expect(catalog.models.filter { $0.supportsFastMode == true }.map(\.id) == ["sonnet"])
         #expect(catalog.models.first(where: { $0.id == "sonnet" })?.aliases == ["claude-sonnet-5-5"])
         #expect(catalog.models.first(where: { $0.id == "sonnet" })?.supportedReasoningEfforts == [
             "low",
