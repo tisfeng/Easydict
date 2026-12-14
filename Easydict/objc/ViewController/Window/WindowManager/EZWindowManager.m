@@ -281,7 +281,11 @@ static EZWindowManager *_instance;
         } else {
             [self showFloatingWindowType:windowType queryText:nil];
         }
-        [window.queryViewController startOCRImage:image actionType:actionType autoQuery:autoQuery];
+        [window.queryViewController startOCRImage:image
+                                       actionType:actionType
+                                        autoQuery:autoQuery
+                                    captureScreen:captureScreen
+                                     capturePoint:capturePoint];
     }];
 }
 
@@ -897,7 +901,11 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
         self.actionType = EZActionTypeScreenshotOCR;
         EZBaseQueryViewController *viewController = self.backgroundQueryViewController;
         [viewController resetQueryModelForBackgroundOCR];
-        [viewController startOCRImage:image actionType:self.actionType autoQuery:NO];
+        [viewController startOCRImage:image
+                           actionType:self.actionType
+                            autoQuery:NO
+                        captureScreen:screen
+                         capturePoint:point];
     }];
 }
 
