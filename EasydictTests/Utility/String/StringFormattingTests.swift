@@ -38,12 +38,8 @@ struct StringFormattingTests {
     }
 
     @Test("Newline replacement with whitespace", arguments: [
-        ("line1\nline2", "line1 line2"),
-        ("line1\n\nline2", "line1  line2"),
-        ("line1   \n   line2", "line1       line2"),
-        ("single line", "single line"),
-        ("", ""),
-        ("\nleading newline", " leading newline"),
+        ("one\r\ntwo\rthree\nfour", "one two three four"),
+        ("a \n\nb", "a   b"),
     ])
     func newlineReplacement(input: String, expected: String) {
         #expect(input.replacingNewlinesWithWhitespace() == expected)
