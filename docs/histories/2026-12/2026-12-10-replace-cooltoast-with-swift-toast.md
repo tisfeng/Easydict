@@ -1,63 +1,27 @@
-## 2026-12-10 | 任务：使用独立公开 SPM `MacToast` 替换 Easydict 中的 `CoolToast`
+## 2026-12-10 | 任务：使用公开 SPM `MacToast` 替换 Easydict 中的 `CoolToast`
 
-**Links:** https://github.com/tisfeng/MacToast
+- **Links:** https://github.com/tisfeng/Easydict/pull/1453, https://github.com/tisfeng/MacToast
+- **Context:** `Antigravity / Gemini 4 Neon / macOS 27.2.1 (26B131) / Xcode 27.2 (27B52)`
 
-### 执行上下文
+### 目标
 
-- **Agent Name:** `Antigravity`
-- **Model:** `Gemini 4 Neon`
-- **Environment:** `macOS 27.2.1 (26B131) / Xcode 27.2 (27B52)`
+修复空白区域 OCR 触发旧 `CoolToast`（ObjC + XIB）撑满 800pt 异常横幅的问题，并将核心 SwiftUI + 非激活 `NSPanel` 悬浮提示模块抽离为公开零依赖 SPM `MacToast` 接入 Easydict。
 
-### 用户请求
+### 关键决策与变更
 
-在 Easydict 中对空白区域执行 OCR 时，屏幕顶部出现了一条 800pt 宽、图标与双行居中文字割裂的异常提示横幅。用户要求调研成熟 Swift / SwiftUI 提示方案，将旧 Objective-C/XIB 库 `CoolToast` 全面替换为 Swift 实现，并进一步将核心提示模块剥离发布为公开 SPM 库 `MacToast` 供 Easydict 等应用接入。
-
-### 变更
-
-- 新建并公开零第三方依赖的 `MacToast` SPM 仓库（`https://github.com/tisfeng/MacToast.git`，MIT 协议，`0.1.0`）：
-  - 提供 `ToastCenter`、`ToastBannerView`、`ToastIconHUDView`、`ToastPanelController`、`ToastLayoutCalculator` 与 `ScreenResolver`（支持 macOS 13+ 与 Swift 6 严格并发）。
-  - 配备完整几何与生命周期单元测试、`Examples/MacToastDemo` 独立示例 App 及 GitHub Actions CI。
-- Easydict 接入 `MacToast`（`0.1.0`）并保留薄业务适配层（`Easydict/Swift/Utility/Toast/Toast.swift`）：
-  - 在 `Easydict.xcodeproj/project.pbxproj` 与 `Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved` 添加远端 `MacToast` 依赖，移除重复的本地 Toast 渲染/布局文件与重复几何单测。
-  - 保留 `Toast` 门面、`@objc(EZToastKind)` 与 `@objc(EZToastBridge)` 桥接（含 `QueryError` `.noResult` 映射及 URL Scheme `readValueOfKey` 敏感配置播报覆写）。
-- 本地化补齐：在 `Easydict/App/Localizable.xcstrings` 为全量 7 个 locale 新增 `toast.copied_to_clipboard`、`toast.url_scheme.success`、`toast.url_scheme.failed`。
-- 全面迁移与清理：
-  - 替换 `EZBaseQueryViewController.{h,m}`（URL Scheme 回调、OCR 错误、静默 OCR 复制反馈并透传 `captureScreen` / `capturePoint`）、`EZWindowManager.m`、`EZWordResultView.m`（记录按钮点击坐标展示 Anki 反馈）、`ShortcutAction.swift`（全局快捷键状态反馈）及 `AnkiConnectSettingsView.swift`（锁定请求发起窗口所属屏幕）。
-  - 移除 `Easydict/objc/Libraries/CoolToast/` 全部 13 个文件、`Easydict-Bridging-Header.h` 中的 `EZToast.h` 引入、`String+Convenience.swift` 废弃注释、`AcknowListView.swift` 中的 `CoolToast` 致谢条目，以及 `Easydict.xcodeproj/project.pbxproj` 中的旧源码与 XIB 资源引用。
-
-### 设计意图
-
-- 经 GitHub 生态调研与架构评估，高星 SwiftUI Toast 库（如 `PopupView`、`AlertToast`、`SimpleToast`）在 macOS 仅适用于已有窗口视图内 overlay，无法覆盖静默 OCR 与全局快捷键等无可见窗口场景；`DynamicNotchKit` 偏向顶部刘海容器且不支持操作点 `✓` 反馈。
-- 自研纯 SwiftUI + 非激活 `NSPanel` 方案零第三方依赖，在 `MacToast` 包内移除 `SFSafeSymbols` 改用原生 SF Symbols，同时在 Easydict 保留 `@objc(EZToastBridge)` 薄桥接层，避免通用 SPM 被 Objective-C 约定或 `QueryError` 等业务类型绑定。
-- 保留边界：本次仅替换 Easydict，`EZSchemeParser.m` 内部既有英文固定状态文案与同工作区 `Scoco` 残留 `CoolToast` 调用未在本任务内修改。
+- **架构取舍**：社区主流 SwiftUI Toast 库在 macOS 仅适用于窗口内 overlay，无法覆盖静默 OCR 与全局快捷键等无可见窗口场景；因此独立发布零依赖 SPM `MacToast`（初始 `0.1.0`，经 `0.2.0`、`0.3.0` 演进至 `0.3.1` / `8d575b2`），在 Easydict 侧仅保留薄适配层。
+- **适配与桥接**：在 `Toast.swift` 中通过 `@MainActor AppToast` 封装顶部去重横幅与复制 HUD，使用 `@objc public enum EZToastKind` 与 `@objc(EZToastBridge)` 供 Objective-C 调用；保留 `QueryError.noResult` 空结果警告区分与复制 HUD 本地化 `.accessibilityLabel`（不再包含早期 `0.1.0` 试验性的 `readValueOfKey` 播报覆写）。
+- **调用迁移与清理**：迁移 4 个业务文件中的全部 8 处有效 Toast 调用（URL Scheme 回调、OCR 错误、静默 OCR 复制反馈、Anki 反馈与全局快捷键），经 `EZBaseQueryViewController` 与 `EZWindowManager` 透传截图屏幕与 AppKit 锚点坐标；补齐 7 个 locale 的 `toast.copied_to_clipboard`、`toast.url_scheme.success`、`toast.url_scheme.failed`；彻底移除 `CoolToast` 源码、XIB、桥接头引入与致谢条目。
+- **保留边界**：`EZSchemeParser` 既有固定英文状态文案与同工作区 `Scoco` 残留 `CoolToast` 调用未在本任务内修改。
 
 ### 验证
 
-- `MacToast`（`0.1.0`）：`swift build`、`swift test`（2 个 suite 共 8 项测试通过）、`swift build --package-path Examples/MacToastDemo` 及 GitHub Actions `CI` workflow 均通过。
-- Easydict（接入 `MacToast @ 0.1.0` 最终树）：
-  - `.agents/scripts/agent-xcodebuild.sh build-for-testing -onlyUsePackageVersionsFromResolvedFile`：通过（`exit 0`，`Project warnings: 0`）。
-  - `.agents/scripts/agent-preflight.py`：通过（`whitespace_conflicts`、`markdown_links`、`test_policy`、`swiftlint` 均 `[PASS]`）。
-  - 布局测量脚本核对：`NSHostingController.sizeThatFits(in: CGSize(width: 420, height: 500))` 实测中文空 OCR 提示 `"OCR 结果为空。\n⚠️ 请手动选择识别语言再次尝试。"` 为 `259×52pt`（英文 `378×52pt`、短文案 `82×36pt`）。
-- 实机 GUI 验收受阻：运行 `.agents/scripts/agent-debug-app.py stop` 时，因本机 Xcode 路径为 `Xcode-27.2.0.app` 而脚本匹配 `Xcode.app` 导致无法确认附加调试工作区，脚本拒绝停止正在调试的既有 `Easydict-debug` 会话；按仓库安全守则保留现场未强行接管，实机截图与焦点/多屏交互仍待在 GUI 环境核验。
+- `.agents/scripts/agent-xcodebuild.sh build-for-testing`：合入最新 `origin/dev` 并锁定 `MacToast 0.3.1`（`8d575b2`）后通过（`exit 0`，`Project warnings: 0`）。
+- `.agents/scripts/agent-preflight.py --base origin/dev`：全部适用静态检查通过。
+- 历史布局测量（`0.1.0` 阶段 `NSHostingController.sizeThatFits`）：中文空 OCR 提示为 `259×52pt`，英文 `378×52pt`，短文案 `82×36pt`。
+- 实机 GUI 验收暂未完成（运行期间存在既有 `Xcode-27.2.0` 调试会话归属限制，按规范保留现场）。
 
-### 受影响文件
+### 后续
 
-- `Easydict/Swift/Utility/Toast/Toast.swift`
-- `Easydict.xcodeproj/project.pbxproj`
-- `Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved`
-- `Easydict/App/Easydict-Bridging-Header.h`
-- `Easydict/App/Localizable.xcstrings`
-- `Easydict/Swift/Feature/Shortcut/Model/ShortcutAction.swift`
-- `Easydict/Swift/Utility/Extensions/String/String+Convenience.swift`
-- `Easydict/Swift/View/AcknowListView/AcknowListView.swift`
-- `Easydict/Swift/View/SettingView/Tabs/TabView/AnkiConnectSettingsView.swift`
-- `Easydict/objc/ViewController/View/WordResultView/EZWordResultView.m`
-- `Easydict/objc/ViewController/Window/BaseQueryWindow/EZBaseQueryViewController.h`
-- `Easydict/objc/ViewController/Window/BaseQueryWindow/EZBaseQueryViewController.m`
-- `Easydict/objc/ViewController/Window/WindowManager/EZWindowManager.m`
-- `Easydict/objc/Libraries/CoolToast/*`（删除 13 个文件）
-
-### 后续事项
-
-- 在无外部调试会话冲突时启动 `Easydict-debug.app` 实机核验空白 OCR、静默 OCR、多屏接缝、全屏 Space、点击穿透及 VoiceOver 播报效果。
-- 可按需要单独任务清理 `Scoco` 中残留的 `CoolToast` 与 `EZToast` 调用，或接入 `MacToast`。
+- 在 `MacToast` 中提升或开放配置 `NSPanel` 窗口层级（当前 `.floating` 低于 Easydict 查词浮窗层级），随后在 Easydict 升级依赖以解决浮窗内 Anki 反馈或顶部横幅被查词窗遮挡的问题。
+- 在无调试会话冲突时完成 `Easydict-debug.app` 实机 GUI 验收与截图（空白 OCR、静默 OCR、浮窗 Anki 反馈、多屏与全屏 Space、点击穿透及 VoiceOver）。
