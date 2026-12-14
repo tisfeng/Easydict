@@ -28,7 +28,8 @@ enum ClaudeCodeRunner {
         prompt: String,
         systemPrompt: String?,
         model: String = ClaudeCodeRunner.defaultModel,
-        effort: String? = nil
+        effort: String? = nil,
+        speed: CLIResponseSpeed = .automatic
     )
         -> [String] {
         var arguments = [
@@ -41,6 +42,9 @@ enum ClaudeCodeRunner {
         if !trimmedModel.isEmpty { arguments += ["--model", trimmedModel] }
         if let effort = effort?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty {
             arguments += ["--effort", effort]
+        }
+        if speed != .automatic {
+            arguments += ["--settings", #"{"fastMode":\#(speed == .fast)}"#]
         }
         if let systemPrompt, !systemPrompt.isEmpty { arguments += ["--system-prompt", systemPrompt] }
         return arguments
@@ -86,7 +90,7 @@ enum ClaudeCodeRunner {
 
         var seen = Set<String>()
         var defaultResolvedModel: String?
-        var parsedEntries: [(id: String, aliases: [String], efforts: [String])] = []
+        var parsedEntries: [(id: String, aliases: [String], efforts: [String], fast: Bool)] = []
 
         for entry in entries {
             let rawID = (entry["value"] as? String ?? entry["id"] as? String)?
@@ -107,7 +111,7 @@ enum ClaudeCodeRunner {
                 ? (rawEfforts.isEmpty ? CLIReasoningEffort.fallbackEfforts : rawEfforts)
                 : []
             let aliases = (resolvedID != nil && !resolvedID!.isEmpty && resolvedID != rawID) ? [resolvedID!] : []
-            parsedEntries.append((rawID, aliases, efforts))
+            parsedEntries.append((rawID, aliases, efforts, entry["supportsFastMode"] as? Bool == true))
         }
 
         let trimmedConfigured = configuredDefaultModel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -127,6 +131,7 @@ enum ClaudeCodeRunner {
                 aliases: entry.aliases,
                 supportedReasoningEfforts: entry.efforts,
                 isDefault: entry.id == resolvedDefaultID,
+                supportsFastMode: entry.fast,
                 supportsImages: true
             )
         }
@@ -157,7 +162,7 @@ enum ClaudeCodeRunner {
     static func run(
         prompt: (systemPrompt: String?, conversationPrompt: String),
         model: String,
-        effort: String?,
+        speed: CLIResponseSpeed,
         execution: ExecutionEnvironment,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
@@ -182,7 +187,8 @@ enum ClaudeCodeRunner {
             prompt: prompt.conversationPrompt,
             systemPrompt: prompt.systemPrompt,
             model: effectiveModel,
-            effort: effort
+            effort: execution.environment["CLAUDE_CODE_EFFORT_LEVEL"],
+            speed: speed
         )
         let state = LineState()
         let startedAt = ProcessInfo.processInfo.systemUptime

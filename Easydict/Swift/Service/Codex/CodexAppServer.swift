@@ -53,6 +53,7 @@ actor CodexAppServer {
         let prompt: String
         let model: String
         let effort: String?
+        var speed: CLIResponseSpeed = .automatic
         var imageURL: String?
         var outputSchema: [String: Any]?
         let deltaReceived: @Sendable (String) -> ()
@@ -80,11 +81,15 @@ actor CodexAppServer {
                 let options = entry["supportedReasoningEfforts"] as? [[String: Any]] ?? []
                 let efforts = CLIReasoningEffort
                     .normalizedEfforts(options.compactMap { $0["reasoningEffort"] as? String })
+                let tiers = entry["serviceTiers"] as? [[String: Any]]
+                let supportsFast = tiers?.contains { $0["id"] as? String == "priority" }
+                    ?? ((entry["additionalSpeedTiers"] as? [String])?.contains("fast") == true)
                 let modalities = entry["inputModalities"] as? [String] ?? []
                 models.append(CLIModel(
                     id: identifier,
                     supportedReasoningEfforts: efforts,
                     isDefault: entry["isDefault"] as? Bool == true,
+                    supportsFastMode: supportsFast,
                     supportsImages: modalities.contains("image")
                 ))
             }
@@ -190,6 +195,12 @@ actor CodexAppServer {
             var turnParameters: [String: Any] = ["threadId": threadID, "input": input]
             if let effort = translation.effort?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty {
                 turnParameters["effort"] = effort
+            }
+            // Each translation owns an ephemeral thread. Older servers only support the thread-wide override.
+            switch translation.speed {
+            case .automatic: break
+            case .standard: turnParameters["serviceTier"] = "default"
+            case .fast: turnParameters["serviceTier"] = "priority"
             }
             if let schema = translation.outputSchema { turnParameters["outputSchema"] = schema }
 
