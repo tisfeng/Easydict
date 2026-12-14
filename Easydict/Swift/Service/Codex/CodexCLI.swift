@@ -33,8 +33,8 @@ enum CodexCLIInstallation {
     }
 
     static func detectBinaryPath() -> String? {
-        // Check desktop installs before even a cached PATH match.
-        desktopPaths.first { FileManager.default.isExecutableFile(atPath: $0) } ?? locator.detectPath()
+        if FileManager.default.isExecutableFile(atPath: chatGPTCLIPath) { return chatGPTCLIPath }
+        return locator.detectPath()
     }
 
     /// Reads `[mcp_servers.<name>]` section names from `config.toml` so cold starts disable them up front.
@@ -91,10 +91,8 @@ enum CodexCLIInstallation {
         "https_proxy", "http_proxy", "all_proxy", "no_proxy",
     ]
 
-    private static let desktopPaths = [
-        "/Applications/Codex.app/Contents/Resources/codex",
-        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
-    ]
+    private static let chatGPTCLIPath =
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
 
     private static let locator = CLIExecutableLocator(
         binaryName: "codex",
