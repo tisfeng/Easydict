@@ -95,16 +95,26 @@ def schedule(db, item, token):
     return notice
 
 
-def status(db):
+def heartbeat(db):
+    """Desired scheduler state. Only the host can apply and verify it."""
+    return "ACTIVE" if kv_get(db, "heavy") or any(entries(db, "follow:")) else "PAUSED"
+
+
+def pending_mail(db):
     mail = {}
     for mid, rec in entries(db, "gmail:"):
         if rec["status"] != "read":
             mail.setdefault(rec["status"], {}).setdefault(rec["number"], []).append(mid)
+    return mail
+
+
+def status(db):
+    mail = pending_mail(db)
     notices = {n: dict(v, state=notice_status(core.get_item(db, int(n)), v))
                for n, v in entries(db, "notice:") if v}
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
-    return dict(mail=mail, notices=notices, branches=branches, active=kv_get(db, "heavy"),
+    return dict(mail=mail, requiredHeartbeat=heartbeat(db), notices=notices, branches=branches, active=kv_get(db, "heavy"),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")), lastStart=kv_get(db, "lastStart"),
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 
@@ -325,7 +335,8 @@ def run(db, req):
     if not item:
         raise ValueError("Unknown number")
     if op == "handoff" and item["kind"] == "issue" and item["state"] == "OPEN":
-        return handoff(db, req, n)
+        result = handoff(db, req, n)
+        return dict(result, requiredHeartbeat=heartbeat(db))
     if op == "follow" and item["kind"] == "pullRequest":
         if req.get("version") != fingerprint(item, True) or not kv_get(db, f"task:{n}"):
             raise ValueError("Stale or unbound follow-up")
@@ -333,9 +344,11 @@ def run(db, req):
         if (req.get("stage") not in ("review", "manual", "done")
                 or active and active in (n, kv_get(db, f"task:{n}").get("issue"))):
             raise ValueError("Re-review required before merge")
-        return follow(db, n, req["stage"])
+        result = follow(db, n, req["stage"])
+        return dict(result, requiredHeartbeat=heartbeat(db))
     if op in ("reserve", "bind", "finish", "cancel-reservation"):
-        return task(db, req, n)
+        result = task(db, req, n)
+        return dict(result, requiredHeartbeat=heartbeat(db))
     key = f"notice:{n}"
     if op == "cancel":
         kv_put(db, key, None)
