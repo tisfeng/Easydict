@@ -379,6 +379,8 @@
         
         if (wordResultViewHeight) {
             self.result.isLoading = NO;
+            // Dictionaries with prefilled text skip the WebView text extraction callback.
+            [self updateLoadingAnimation];
         }
     }
     
