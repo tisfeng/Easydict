@@ -100,7 +100,7 @@ def set_release_notes_link(appcast_path: Path, version: str, build: str, url: st
     if (version, build) not in items:
         raise ReleaseError(f"appcast does not contain {version} ({build})")
     item = items[(version, build)]
-    replace_item_descriptions(item, notes.render_appcast_descriptions(notes.read_notes(notes_file, version)))
+    replace_item_descriptions(item, notes.render_appcast_descriptions(notes.read_notes(notes_file, version), url))
     old_link = item.find(sparkle_tag("releaseNotesLink"))
     if old_link is not None:
         item.remove(old_link)
@@ -221,7 +221,7 @@ def validate_appcast(
         raise ReleaseError("target appcast item has no release notes description")
     if len(actual_descs) > 1 and any(lang is None or not lang.strip() for lang, _ in actual_descs):
         raise ReleaseError("multiple appcast descriptions require explicit xml:lang attributes")
-    _req_eq(actual_descs, notes.render_appcast_descriptions(notes.read_notes(notes_file, version)), "release notes description")
+    _req_eq(actual_descs, notes.render_appcast_descriptions(notes.read_notes(notes_file, version), release_notes_url), "release notes description")
     min_sys, arch_pub = read_app_info_plist_from_zip(archive)
     _req_eq(arch_pub, expected_public_key.strip(), "Sparkle public key")
     _req_eq(_item_val(item, "minimumSystemVersion"), min_sys, "minimum system version")
@@ -375,7 +375,7 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
     notes_rel = f"changelog/{ctx.version}.md"
     if not ctx.notes_file.is_file() or ctx.git("ls-files", "--error-unmatch", "--", notes_rel, repo=wt, check=False).returncode != 0:
         raise ReleaseError(f"release notes must be tracked on {ctx.dev_branch}: {notes_rel}")
-    meta = notes.notes_metadata(ctx.notes_file, ctx.version)
+    meta = notes.notes_metadata(ctx.notes_file, ctx.version, repo=ctx.repository)
     ctx.state.data["notes"] = meta
     ctx.state.save()
     if ctx.dev_sync_worktree.exists() and ctx.worktree_is_registered(ctx.dev_sync_worktree):
