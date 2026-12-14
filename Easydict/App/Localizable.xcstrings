@@ -7556,43 +7556,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR result is empty.\n⚠️ Please manually select language and try again."
+            "value" : "No text recognized\nCheck the selected area or change the recognition language."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El resultado de OCR está vacío.\n⚠️ Por favor, selecciona manualmente el idioma e inténtalo de nuevo."
+            "value" : "No se reconoció ningún texto\nRevisa el área seleccionada o cambia el idioma de reconocimiento."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR の結果が空です。\n⚠️ 手動で言語を選択して再試行してください。"
+            "value" : "文字を認識できませんでした\n選択範囲を確認するか、認識言語を変更してください。"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Výsledok OCR je prázdny.\n⚠️ Prosím, manuálne vyber jazyk a skús to znova."
+            "value" : "Nerozpoznal sa žiadny text\nSkontroluj vybranú oblasť alebo zmeň jazyk rozpoznávania."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR کا نتیجہ خالی ہے۔\n⚠️ براہِ کرم زبان خود منتخب کر کے دوبارہ کوشش کریں۔"
+            "value" : "کوئی متن شناخت نہیں ہو سکا\nمنتخب حصے کو چیک کریں یا متن کی شناخت کی زبان تبدیل کریں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR 结果为空。\n⚠️ 请手动选择识别语言再次尝试。"
+            "value" : "未识别到文字\n请检查所选区域或切换识别语言。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR 結果為空白。\n⚠️ 請手動選擇語言並再試一次。"
+            "value" : "未辨識到文字\n請檢查所選範圍或切換辨識語言。"
           }
         }
       }
