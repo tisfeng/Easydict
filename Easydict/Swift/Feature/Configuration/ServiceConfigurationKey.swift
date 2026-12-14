@@ -56,6 +56,7 @@ enum ServiceConfigurationKey: String {
     case userPrompt
     case thinkTag
     case enableStreaming
+    case responseSpeed = "ResponseSpeed"
     case reasoningEffort = "ReasoningEffort"
     // Effort level for agent CLI services using raw String storage.
     case cliEffort = "CLIEffort"

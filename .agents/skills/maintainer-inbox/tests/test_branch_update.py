@@ -1,0 +1,99 @@
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+from test_inbox import inbox, make_item
+import branch_update
+import workflow
+
+
+class BranchUpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        inbox.init_db(self.db)
+        self.addCleanup(self.db.close)
+        self.head, self.base, self.new = "1" * 40, "2" * 40, "3" * 40
+        self.pr = dict(make_item(1, kind="pullRequest"), headRefOid=self.head, headRefName="feature",
+                       baseRef=dict(target=dict(oid=self.base)), mergeStateStatus="BEHIND",
+                       mergeable="MERGEABLE", viewerCanUpdateBranch=True, isCrossRepository=False,
+                       maintainerCanModify=False, autoMergeRequest=None, mergeQueueEntry=None,
+                       isDraft=False, commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="PENDING")))]))
+        inbox._upsert_item(self.db, self.pr)
+        self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.fingerprint(self.pr, True), approved=True)
+
+    def test_scan_unchanged_pr_and_new_base(self):
+        row = dict(self.pr, comments=dict(totalCount=0), reviews=dict(totalCount=0),
+                   reviewThreads=dict(totalCount=0))
+        page = dict(pullRequests=dict(nodes=[row], pageInfo=dict(hasNextPage=False)))
+        with patch.object(inbox, "query", return_value=page), patch.object(inbox, "api", return_value=[]):
+            result = workflow.run(self.db, {"op": "scan"})
+        self.assertEqual(result["changed"], [])
+        self.assertEqual(result["branches"], {"eligible": [dict(number=1, head=self.head, base=self.base, version=self.req["version"])]})
+
+    def test_eligibility(self):
+        for change, expected in [
+            (dict(isCrossRepository=True, maintainerCanModify=True, headRefName="dev"), "eligible"),
+            (dict(isCrossRepository=True), "no_permission"), (dict(viewerCanUpdateBranch=False), "no_permission"),
+            (dict(isDraft=True), "draft"), (dict(state="CLOSED"), "out_of_scope"),
+            (dict(baseRefName="main"), "out_of_scope"), (dict(headRefName="dev"), "protected"),
+            (dict(mergeable="CONFLICTING"), "conflict"), (dict(mergeable="UNKNOWN"), "unknown"),
+            (dict(mergeStateStatus="CLEAN"), "not_behind"), (dict(baseRef=None), "unknown"),
+            (dict(autoMergeRequest=dict(enabledAt="now")), "queued"), (dict(mergeQueueEntry=dict(id="1")), "queued"),
+        ]:
+            self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, **change)), expected)
+        self.db.execute("UPDATE items SET decision_state='deferred',decision_until='2099-01-01'")
+        self.assertEqual(branch_update.eligibility(self.db, self.pr), "paused")
+
+    def test_no_write_on_drift_or_missing_authorization(self):
+        with patch.object(inbox, "query", return_value=dict(pullRequest=self.pr)), \
+                patch.object(inbox, "sync_numbers"), patch.object(inbox, "api", return_value=dict(login="tisfeng")) as api:
+            for change in [dict(approved=False), dict(head=self.new), dict(base=self.new)]:
+                with self.assertRaises(ValueError):
+                    workflow.run(self.db, dict(self.req, **change))
+            with self.assertRaisesRegex(ValueError, "activity changed"):
+                workflow.run(self.db, dict(self.req, version="old"))
+            self.pr["isDraft"] = True
+            self.assertEqual(workflow.run(self.db, self.req)["status"], "draft")
+            api.return_value = dict(login="other")
+            with self.assertRaises(ValueError):
+                workflow.run(self.db, self.req)
+            self.assertTrue(all(c.args == ("user",) for c in api.call_args_list))
+
+    def test_accepted_or_interrupted_update_requires_verified_parents(self):
+        for response in [dict(message="Updating"), inbox.ApiError("timeout")]:
+            self.db.execute("DELETE FROM kv WHERE key='branch:1'")
+            inbox._upsert_item(self.db, self.pr)
+            with patch.object(inbox, "query", return_value=dict(pullRequest=self.pr)), \
+                    patch.object(inbox, "sync_numbers"), patch.object(branch_update.time, "sleep"), \
+                    patch.object(inbox, "api", side_effect=[dict(login="tisfeng"), response,
+                                 dict(parents=[dict(sha=self.head), dict(sha=self.base)])]) as api:
+                self.assertEqual(workflow.run(self.db, self.req)["status"], "pending")
+                self.assertEqual(branch_update.plan(self.db, [self.pr]), {"verify": [1]})
+                inbox._upsert_item(self.db, dict(self.pr, headRefOid=self.new))
+                self.assertEqual(workflow.run(self.db, self.req)["status"], "updated")
+                api.assert_any_call("repos/tisfeng/Easydict/pulls/1/update-branch",
+                                    {"expected_head_sha": self.head}, method="PUT")
+                self.assertEqual(api.call_count, 3)
+
+    def test_rejection_is_not_success(self):
+        with patch.object(inbox, "query", return_value=dict(pullRequest=self.pr)), \
+                patch.object(inbox, "sync_numbers"), \
+                patch.object(inbox, "api", side_effect=[dict(login="tisfeng"), inbox.ApiError("stale", 422)]):
+            self.assertEqual(workflow.run(self.db, self.req)["status"], "rejected")
+            self.assertEqual(branch_update.plan(self.db, [self.pr]), {"rejected": [1]})
+            self.assertEqual(workflow.status(self.db)["branches"]["1"]["http"], 422)
+
+    def test_new_fork_commit_temporarily_missing(self):
+        pending = dict(number=1, head=self.head, base=self.base, status="pending")
+        branch_update.save(self.db, pending)
+        inbox._upsert_item(self.db, dict(self.pr, headRefOid=self.new))
+        with patch.object(inbox, "sync_numbers"), patch.object(inbox, "api", side_effect=[
+            inbox.ApiError("Not Found", 404), dict(parents=[dict(sha=self.head), dict(sha=self.base)])
+        ]) as api:
+            first = workflow.run(self.db, self.req)
+            self.assertEqual(first["status"], "pending")
+            self.assertIn("404", first["verificationError"])
+            again = workflow.run(self.db, dict(op="check-branch", number=1))
+            self.assertEqual(again["status"], "updated")
+            self.assertNotIn("verificationError", again)
+            self.assertTrue(all(c.args == (f"repos/tisfeng/Easydict/commits/{self.new}",) for c in api.call_args_list))

@@ -116,6 +116,7 @@ final class CodexService: CLIService {
                         prompt: combinedPrompt,
                         model: selectedModel,
                         effort: selectedEffort,
+                        speed: self?.resolvedCLIResponseSpeed(for: selectedModel) ?? .automatic,
                         deltaReceived: yield
                     )
                 )
@@ -214,6 +215,7 @@ final class CodexService: CLIService {
                     prompt: prompt,
                     model: selectedModel,
                     effort: selectedEffort,
+                    speed: resolvedCLIResponseSpeed(for: selectedModel),
                     imageURL: imageURL,
                     outputSchema: outputSchema,
                     deltaReceived: onDelta
