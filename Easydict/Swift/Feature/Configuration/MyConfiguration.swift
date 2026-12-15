@@ -39,6 +39,7 @@ class MyConfiguration: NSObject {
     override private init() {
         super.init()
         migrateAutoShowQueryIconExcludedLanguage()
+        QueryRecordManager.migrateQueryRecordsPreferenceIfNeeded()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             observeKeys()
@@ -80,7 +81,7 @@ class MyConfiguration: NSObject {
     @DefaultsWrapper(.enableRemoveBooksExcerptInfo) var enableRemoveBooksExcerptInfo: Bool
 
     @DefaultsWrapper(.enableAppendMode) var enableAppendMode: Bool
-    @DefaultsWrapper(.localAutoSave) var localAutoSave: Bool
+    @DefaultsWrapper(.enableQueryRecords) var enableQueryRecords: Bool
     @DefaultsWrapper(.autoQueryOCRText) var autoQueryOCRText: Bool
     @DefaultsWrapper(.autoQuerySelectedText) var autoQuerySelectedText: Bool
     @DefaultsWrapper(.autoQueryPastedText) var autoQueryPastedText: Bool
