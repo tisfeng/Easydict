@@ -67,8 +67,6 @@ struct GeneralTab: View {
                         FavoritesTab()
                     }
                 }
-            } header: {
-                Text("setting.general.query_records")
             }
 
             Section {

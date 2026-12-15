@@ -217,19 +217,19 @@ struct ServiceTabAdditionTests {
         #expect(viewModel.selectedService == nil)
     }
 
-    @Test("SettingView clamps window size to 960x800 and visible screen bounds")
+    @Test("SettingView clamps window size to 960x720 and visible screen bounds")
     func settingsWindowTargetFrameClampsToVisibleScreen() {
         let largeVisible = NSRect(x: 0, y: 25, width: 1920, height: 1055)
         let largeResult = SettingView.targetFrame(
-            from: NSRect(x: 200, y: 100, width: 960, height: 848),
+            from: NSRect(x: 200, y: 100, width: 960, height: 768),
             visibleFrame: largeVisible
         )
-        #expect(largeResult.size == CGSize(width: 960, height: 800))
-        #expect(largeResult.maxY == 948)
+        #expect(largeResult.size == CGSize(width: 960, height: 720))
+        #expect(largeResult.maxY == 868)
 
         let compactVisible = NSRect(x: 0, y: 25, width: 1280, height: 740)
         let compactResult = SettingView.targetFrame(
-            from: NSRect(x: 500, y: 10, width: 960, height: 800),
+            from: NSRect(x: 500, y: 10, width: 960, height: 720),
             visibleFrame: compactVisible
         )
         #expect(compactResult.size == CGSize(width: 960, height: 651))
@@ -240,10 +240,10 @@ struct ServiceTabAdditionTests {
 
         let secondaryDisplay = NSRect(x: -1440, y: 0, width: 1440, height: 875)
         let secondaryResult = SettingView.targetFrame(
-            from: NSRect(x: -1600, y: 900, width: 960, height: 800),
+            from: NSRect(x: -1600, y: 900, width: 960, height: 720),
             visibleFrame: secondaryDisplay
         )
-        #expect(secondaryResult.size == CGSize(width: 960, height: 770))
+        #expect(secondaryResult.size == CGSize(width: 960, height: 720))
         #expect(secondaryResult.minX == -1420)
         #expect(secondaryResult.maxY <= 855)
     }

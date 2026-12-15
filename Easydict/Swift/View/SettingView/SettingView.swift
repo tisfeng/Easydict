@@ -206,7 +206,7 @@ struct SettingView: View {
     // MARK: Private
 
     private static let settingsWindowWidth: CGFloat = 960
-    private static let settingsWindowHeight: CGFloat = 800
+    private static let settingsWindowHeight: CGFloat = 720
     private static let screenEdgeInset: CGFloat = 20
     private static let maxHeightScreenRatio: CGFloat = 0.88
 
