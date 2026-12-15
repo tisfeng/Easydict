@@ -10,6 +10,7 @@
 #import "EZTitlebar.h"
 #import "EZWindowManager.h"
 #import "NSImage+EZResize.h"
+#import <Carbon/Carbon.h>
 
 
 @interface EZBaseQueryWindow () <NSWindowDelegate, NSToolbarDelegate>
@@ -108,6 +109,27 @@
 }
 
 #pragma mark - Rewrite
+
+- (void)sendEvent:(NSEvent *)event {
+    if (event.type == NSEventTypeKeyDown && self.isKeyWindow) {
+        NSEventModifierFlags shortcutModifiers = NSEventModifierFlagControl | NSEventModifierFlagCommand;
+        NSEventModifierFlags modifiers = event.modifierFlags & (shortcutModifiers | NSEventModifierFlagOption | NSEventModifierFlagShift);
+        if (modifiers == shortcutModifiers) {
+            // Handle history before the focused text view interprets the arrow key.
+            switch (event.keyCode) {
+                case kVK_LeftArrow:
+                    [self.queryViewController showPreviousQuery];
+                    return;
+                case kVK_RightArrow:
+                    [self.queryViewController showNextQuery];
+                    return;
+                default:
+                    break;
+            }
+        }
+    }
+    [super sendEvent:event];
+}
 
 - (BOOL)canBecomeKeyWindow {
     return YES;

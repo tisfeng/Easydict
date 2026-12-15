@@ -8,6 +8,7 @@
 
 #import "EZBaseQueryViewController.h"
 #import <Easydict-Swift.h>
+#import "EZBaseQueryWindow.h"
 #import "EZQueryView.h"
 #import "EZResultView.h"
 #import "EZSelectLanguageCell.h"
@@ -27,6 +28,7 @@ static NSString *const EZSelectLanguageCellId = @"EZSelectLanguageCellId";
 static NSString *const EZResultViewId = @"EZResultViewId";
 
 static NSString *const EZColumnId = @"EZColumnId";
+static NSUInteger const EZQueryHistoryLimit = 50;
 static NSTimeInterval const EZWindowHeightCoalescingInterval = 0.08;
 static NSTimeInterval const EZWindowHeightAnimationDuration = 0.18;
 
@@ -70,6 +72,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 @property (nonatomic, strong) NSArray<NSString *> *serviceTypeIds;
 @property (nonatomic, strong) NSArray<EZQueryService *> *services;
 @property (nonatomic, strong, readwrite) EZQueryModel *queryModel;
+@property (nonatomic, strong) NSMutableArray<EZQueryHistoryEntry *> *queryHistory;
+// The index equals queryHistory.count while the window is cleared.
+@property (nonatomic, assign) NSUInteger queryHistoryIndex;
+@property (nonatomic, assign) BOOL showsQueryHistoryEntry;
 
 @property (nonatomic, strong) EZQueryService *firstService;
 
@@ -151,6 +157,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (void)setupData {
     self.queryModel = [[EZQueryModel alloc] init];
+    self.queryHistory = [NSMutableArray array];
     self.config = MyConfiguration.shared;
 
     self.detectManager = [EZDetectManager managerWithModel:self.queryModel];
@@ -204,6 +211,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [defaultCenter addObserver:self
                       selector:@selector(handleServiceUpdate:)
                           name:NSNotification.serviceHasUpdated
+                        object:nil];
+
+    [defaultCenter addObserver:self
+                      selector:@selector(clearQueryHistory:)
+                          name:NSNotification.queryHistoryCleared
                         object:nil];
 
     [defaultCenter addObserver:self
@@ -479,13 +491,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     model.userSourceLanguage = MyConfiguration.shared.fromLanguage;
     model.userTargetLanguage = MyConfiguration.shared.toLanguage;
     model.queryViewHeight = [self miniQueryViewHeight];
-
-    self.queryModel = model;
-    self.detectManager = [EZDetectManager managerWithModel:model];
-
-    for (EZQueryService *service in self.services) {
-        service.queryModel = model;
-    }
+    [self bindQueryModel:model];
 
     if (self.queryView) {
         self.queryView.queryModel = model;
@@ -493,6 +499,14 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     if (self.selectLanguageCell) {
         self.selectLanguageCell.queryModel = model;
+    }
+}
+
+- (void)bindQueryModel:(EZQueryModel *)model {
+    self.queryModel = model;
+    self.detectManager = [EZDetectManager managerWithModel:model];
+    for (EZQueryService *service in self.services) {
+        service.queryModel = model;
     }
 }
 
@@ -532,13 +546,14 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         return;
     }
 
-    // Before starting new query, we should stop the previous query.
-    [self.queryModel stopAllService];
+    [self leaveDisplayedQueryHistoryEntry];
 
+    EZQueryModel *queryModel = self.queryModel;
     // Close all resultView before querying new text.
     [self closeAllResultView:^{
-        self.inputText = text;
-        [self queryCurrentModel];
+        if (self.queryModel == queryModel && [self.inputText isEqualToString:text]) {
+            [self queryCurrentModel];
+        }
     }];
 }
 
@@ -581,6 +596,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     [self cancelDelayDetectQueryText];
     [self resetResultGrowth];
+    [self leaveDisplayedQueryHistoryEntry];
     self.queryModel.actionType = actionType;
     EZStreamService *combinedService = autoQuery && ![actionType isEqualToString:EZActionTypeScreenshotOCR]
         ? [self.detectManager combinedOCRServiceIn:self.services] : nil;
@@ -614,6 +630,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     BOOL saveOCRLocally = MyConfiguration.shared.localAutoSave;
     EZResultGrowth combinedGrowth = combinedService.deliversIncrementalOCRTranslation ? EZResultGrowthIncremental : EZResultGrowthBatch;
     __block BOOL receivedOCRProgress = NO;
+    __block __weak EZQueryHistoryEntry *ocrHistoryEntry = nil;
     mm_weakify(self);
     void (^progress)(NSString *) = ^(NSString *text) {
         mm_strongify(self);
@@ -696,6 +713,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             if (autoQuery) {
                 if (combinedService && [combinedService canReuseOCRTranslationForModel:queryModel]) {
                     [self queryAllSerives:queryModel excludingService:combinedService];
+                    ocrHistoryEntry = [self currentQueryHistoryEntry];
                 } else {
                     [self startQueryText:inputText actionType:actionType continuingOCR:YES];
                 }
@@ -713,7 +731,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                                           translation:^(EZQueryResult *result, NSError *error) {
             mm_strongify(self);
             [self handleQueryResult:result error:error model:self.queryModel service:combinedService
-                          queryText:result.queryText saveLocally:saveOCRLocally growth:combinedGrowth];
+                          queryText:result.queryText saveLocally:saveOCRLocally growth:combinedGrowth
+                       historyEntry:ocrHistoryEntry];
         }];
     } else {
         [self.detectManager ocrAndDetectTextWithProgress:progress completion:ocrCompletion];
@@ -724,6 +743,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     MMLogInfo(@"Retry query with language: %@", language);
 
     [self.audioPlayer stop];
+    [self leaveDisplayedQueryHistoryEntry];
 
     // Reset query view height if we are retrying OCR query
     if (self.queryModel.ocrImage) {
@@ -740,8 +760,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         self.queryModel.needDetectLanguage = NO;
     }
 
+    EZQueryModel *queryModel = self.queryModel;
     [self closeAllResultView:^{
-        [self startQueryWithType:self.queryModel.actionType];
+        if (self.queryModel == queryModel) {
+            [self startQueryWithType:queryModel.actionType];
+        }
     }];
 }
 
@@ -769,6 +792,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     // Clear query text, detect language and clear button right now;
     self.queryModel.ocrImage = nil;
     self.inputText = @"";
+    [self moveQueryHistoryToEnd];
     [self.queryView setAlertTextHidden:YES];
 
     [self.audioPlayer stop];
@@ -777,9 +801,15 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 - (void)clearAll {
     [self clearInput];
 
+    EZQueryModel *queryModel = self.queryModel;
     [self updateQueryCellWithCompletionHandler:^{
+        if (self.queryModel != queryModel) {
+            return;
+        }
         [self closeAllResultView:^{
-            [self resetQueryAndResults];
+            if (self.queryModel == queryModel) {
+                [self resetQueryAndResults];
+            }
         }];
     }];
 
@@ -939,6 +969,115 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 }
 
+#pragma mark - Query History
+
+- (BOOL)canNavigateToPreviousQuery {
+    return self.queryHistoryIndex > 0 || (!self.showsQueryHistoryEntry && self.queryHistory.count > 0);
+}
+
+- (BOOL)canNavigateToNextQuery {
+    return self.queryHistoryIndex + 1 < self.queryHistory.count;
+}
+
+- (BOOL)showPreviousQuery {
+    if (!self.canNavigateToPreviousQuery) {
+        return NO;
+    }
+    NSUInteger index = self.queryHistoryIndex;
+    if (self.showsQueryHistoryEntry || index == self.queryHistory.count) {
+        index--;
+    }
+    [self showQueryHistoryEntryAtIndex:index];
+    return YES;
+}
+
+- (BOOL)showNextQuery {
+    if (!self.canNavigateToNextQuery) {
+        return NO;
+    }
+    [self showQueryHistoryEntryAtIndex:self.queryHistoryIndex + 1];
+    return YES;
+}
+
+- (void)moveQueryHistoryToEnd {
+    self.showsQueryHistoryEntry = NO;
+    self.queryHistoryIndex = self.queryHistory.count;
+    [self.baseQueryWindow.titleBar updateHistoryNavigationButtons];
+}
+
+- (void)clearQueryHistory:(NSNotification *)notification {
+    dispatch_block_on_main_safely(^{
+        [self.queryHistory removeAllObjects];
+        [self moveQueryHistoryToEnd];
+    });
+}
+
+- (void)leaveDisplayedQueryHistoryEntry {
+    if (self.showsQueryHistoryEntry) {
+        // While a replacement is pending, Previous can recall the entry being replaced.
+        self.showsQueryHistoryEntry = NO;
+        [self.baseQueryWindow.titleBar updateHistoryNavigationButtons];
+    }
+}
+
+- (nullable EZQueryHistoryEntry *)currentQueryHistoryEntry {
+    return self.queryHistoryIndex < self.queryHistory.count ? self.queryHistory[self.queryHistoryIndex] : nil;
+}
+
+- (void)recordQueryHistoryForModel:(EZQueryModel *)model {
+    NSUInteger count = self.queryHistory.count;
+    if (self.queryHistoryIndex + 1 < count) {
+        NSUInteger firstForwardIndex = self.queryHistoryIndex + 1;
+        [self.queryHistory removeObjectsInRange:NSMakeRange(firstForwardIndex, count - firstForwardIndex)];
+    }
+    if (![self.queryHistory.lastObject matches:model]) {
+        [self.queryHistory addObject:[[EZQueryHistoryEntry alloc] initWithQueryModel:model]];
+        if (self.queryHistory.count > EZQueryHistoryLimit) {
+            [self.queryHistory removeObjectAtIndex:0];
+        }
+    }
+    self.queryHistoryIndex = self.queryHistory.count - 1;
+    self.showsQueryHistoryEntry = YES;
+    [self.baseQueryWindow.titleBar updateHistoryNavigationButtons];
+}
+
+- (void)showQueryHistoryEntryAtIndex:(NSUInteger)index {
+    [self cancelAutoQuery];
+    [self cancelDelayDetectQueryText];
+    [self.detectManager cancelOCR];
+    [self.queryModel stopAllService];
+    [self.audioPlayer stop];
+    [self.queryView startLoadingAnimation:NO];
+    [self resetResultGrowth];
+
+    EZQueryHistoryEntry *entry = self.queryHistory[index];
+    EZQueryModel *model = [entry makeQueryModel];
+    model.queryViewHeight = self.queryModel.queryViewHeight;
+    self.queryHistoryIndex = index;
+    self.showsQueryHistoryEntry = YES;
+    self.queryView.isTypingChinese = NO;
+    [self resetAllResults];
+    [self bindQueryModel:model];
+
+    NSMutableArray<EZQueryResult *> *results = [NSMutableArray arrayWithCapacity:self.services.count];
+    for (EZQueryService *service in self.services) {
+        EZQueryResult *result = [entry resultForService:service.serviceTypeWithUniqueIdentifier];
+        if (result) {
+            service.result = result;
+        }
+        [results addObject:service.result];
+    }
+    NSString *firstServiceIdentifier = entry.firstServiceIdentifier;
+    self.firstService = firstServiceIdentifier ? [self serviceWithType:firstServiceIdentifier] : nil;
+    self.inputText = model.inputText;
+    [self cancelAutoQuery];
+    [self cancelDelayDetectQueryText];
+    [self updateCellWithResults:results reloadData:YES];
+    [self.scrollView.contentView scrollToPoint:NSZeroPoint];
+    [self.scrollView reflectScrolledClipView:self.scrollView.contentView];
+    [self.baseQueryWindow.titleBar updateHistoryNavigationButtons];
+}
+
 #pragma mark - Query Methods
 
 - (void)startQueryWithType:(EZActionType)actionType {
@@ -961,6 +1100,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 
 
+    [self leaveDisplayedQueryHistoryEntry];
     // !!!: Reset all result before new query.
     [self resetAllResults];
 
@@ -984,6 +1124,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 
     MMLogInfo(@"query: %@ --> %@", queryModel.queryFromLanguage, queryModel.queryTargetLanguage);
+    [self recordQueryHistoryForModel:queryModel];
 
     if (MyConfiguration.shared.localAutoSave && queryModel.queryText.length) {
         [QueryRecordManager.shared addRecordWithQueryText:queryModel.queryText
@@ -1019,6 +1160,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             [self autoCopyTranslatedTextOfService:service];
         }
     }
+    [self currentQueryHistoryEntry].firstServiceIdentifier = self.firstService.serviceTypeWithUniqueIdentifier;
 
     [[EZLocalStorage shared] increaseQueryCount:self.inputText];
 
@@ -1027,14 +1169,39 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 }
 
 - (void)queryWithModel:(EZQueryModel *)queryModel service:(EZQueryService *)service {
+    if (!service.enabledQuery) {
+        MMLogWarn(@"service disabled: %@", service.serviceTypeWithUniqueIdentifier);
+        return;
+    }
+    if (queryModel.queryText.length == 0) {
+        MMLogWarn(@"queryText is empty");
+        return;
+    }
+
+    EZQueryHistoryEntry *entry = [self currentQueryHistoryEntry];
+    if (!self.showsQueryHistoryEntry || ![entry matches:queryModel]) {
+        // A manually opened result card can start a translation without running the full query.
+        [self recordQueryHistoryForModel:queryModel];
+        entry = [self currentQueryHistoryEntry];
+        entry.firstServiceIdentifier = service.serviceTypeWithUniqueIdentifier;
+    }
+
+    EZQueryResult *result = service.result;
+    result.isShowing = YES;
+    result.isLoading = YES;
+    [self updateResultLoadingAnimation:result];
+
     NSString *queryText = [queryModel.queryText copy];
     BOOL saveLocally = MyConfiguration.shared.localAutoSave;
     // Keep terminal callbacks on the same policy as the partial results from this request.
     EZResultGrowth growth = service.deliversIncrementalTextResults ? EZResultGrowthIncremental : EZResultGrowthBatch;
-    [self queryWithModel:queryModel service:service completion:^(EZQueryResult *result, NSError *_Nullable error) {
+    __weak EZQueryHistoryEntry *historyEntry = entry;
+    [service startQueryStream:queryModel completionHandler:^(EZQueryResult *result, NSError *_Nullable error) {
         [self handleQueryResult:result error:error model:queryModel service:service
-                      queryText:queryText saveLocally:saveLocally growth:growth];
+                      queryText:queryText saveLocally:saveLocally growth:growth historyEntry:historyEntry];
     }];
+
+    [EZLocalStorage.shared increaseQueryService:service];
 }
 
 /// Keep history, audio, copy and dictionary handling identical for image and text translations.
@@ -1044,7 +1211,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                   service:(EZQueryService *)service
                 queryText:(NSString *)queryText
               saveLocally:(BOOL)saveLocally
-                   growth:(EZResultGrowth)growth {
+                   growth:(EZResultGrowth)growth
+             historyEntry:(nullable EZQueryHistoryEntry *)historyEntry {
     if (error) {
         MMLogError(@"service: %@, query error code: %ld", service.serviceType, (long)error.code);
     }
@@ -1059,6 +1227,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     BOOL hideResult = !result.manualShow && !result.hasTranslatedResult && result.isWarningErrorType;
     if (hideResult) {
         result.isShowing = NO;
+    }
+
+    if (historyEntry && [self serviceWithType:result.serviceTypeWithUniqueIdentifier] == service) {
+        [historyEntry storeResult:result];
     }
 
     //        MMLogInfo(@"update service: %@, %@", service.serviceType, result);
@@ -1090,34 +1262,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             service.autoCopyTranslatedTextBlock(result, error);
         }
     }
-}
-
-// TODO: service already has the model property.
-- (void)queryWithModel:(EZQueryModel *)queryModel
-               service:(EZQueryService *)service
-            completion:(nonnull void (^)(EZQueryResult *result, NSError *_Nullable error))completion {
-    if (!service.enabledQuery) {
-        MMLogWarn(@"service disabled: %@", service.serviceTypeWithUniqueIdentifier);
-        return;
-    }
-    if (queryModel.queryText.length == 0) {
-        MMLogWarn(@"queryText is empty");
-        return;
-    }
-
-    //    MMLogInfo(@"query service: %@", service.serviceType);
-
-    EZQueryResult *result = service.result;
-
-    // Show result if it has been queried.
-    result.isShowing = YES;
-    result.isLoading = YES;
-
-    [self updateResultLoadingAnimation:result];
-
-    [service startQueryStream:queryModel completionHandler:completion];
-
-    [EZLocalStorage.shared increaseQueryService:service];
 }
 
 - (void)updateResultLoadingAnimation:(EZQueryResult *)result {
@@ -1514,6 +1658,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         self.queryModel.ocrImage = nil;
         self.inputText = @"";
     }
+    [self moveQueryHistoryToEnd];
 }
 
 - (void)resetResultGrowth {
@@ -1578,10 +1723,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self cancelDelayDetectQueryText];
 
     NSString *queryText = self.queryText ?: @"";
+    EZQueryModel *activeModel = self.queryModel;
     [self.detectManager detectText:queryText completion:^(EZQueryModel *queryModel, NSError *error) {
         // Language detection is async, so ignore callbacks for an older query.
         NSString *currentQueryText = self.queryText ?: @"";
-        if (![currentQueryText isEqualToString:queryText]) {
+        if (self.queryModel != activeModel || ![currentQueryText isEqualToString:queryText]) {
             return;
         }
         // `self.queryModel.detectedLanguage` has already been updated inside the method.

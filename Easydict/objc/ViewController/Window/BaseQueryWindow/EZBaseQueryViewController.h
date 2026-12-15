@@ -30,6 +30,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, copy) void (^resizeWindowBlock)(void);
 
+@property (nonatomic, readonly) BOOL canNavigateToPreviousQuery;
+@property (nonatomic, readonly) BOOL canNavigateToNextQuery;
+
 - (instancetype)initWithWindowType:(EZWindowType)type;
 
 - (void)resetTableView:(nullable void (^)(void))completion;
@@ -41,6 +44,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)startOCRImage:(NSImage *)image actionType:(EZActionType)actionType autoQuery:(BOOL)autoQuery;
 
 - (void)retryQueryWithLanguage:(EZLanguage)language;
+
+/// Restore a saved query and its results. Returns whether the history position changed.
+- (BOOL)showPreviousQuery;
+- (BOOL)showNextQuery;
 
 - (void)clearInput;
 - (void)clearAll;

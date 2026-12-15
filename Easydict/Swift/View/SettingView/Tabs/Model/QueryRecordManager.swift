@@ -150,6 +150,9 @@ class QueryRecordManager: NSObject {
     /// Clears all records for the specified category.
     func clearAllRecords(for type: RecordType) {
         saveRecords([], for: type)
+        if type == .history {
+            NotificationCenter.default.post(name: .queryHistoryCleared, object: nil)
+        }
     }
 
     /// Checks whether the given query text exists in the specified category.

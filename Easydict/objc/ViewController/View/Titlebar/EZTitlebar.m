@@ -25,6 +25,9 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
 @interface EZTitlebar ()
 
 @property (nonatomic, strong) NSStackView *stackView;
+@property (nonatomic, strong) NSStackView *historyStackView;
+@property (nonatomic, strong) NSButton *previousQueryButton;
+@property (nonatomic, strong) NSButton *nextQueryButton;
 @property (nonatomic, strong) NSMenu *quickActionMenu;
 
 @property (nonatomic, assign) CGSize buttonSize;
@@ -59,6 +62,20 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
     
     [self addSubview:self.pinButton];
     [self addSubview:self.stackView];
+    self.previousQueryButton = [NSButton buttonWithTitle:@"" target:self action:@selector(showPreviousQuery:)];
+    self.nextQueryButton = [NSButton buttonWithTitle:@"" target:self action:@selector(showNextQuery:)];
+    for (NSButton *button in @[self.previousQueryButton, self.nextQueryButton]) {
+        button.controlSize = NSControlSizeSmall;
+        button.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall]];
+        button.refusesFirstResponder = YES;
+    }
+    self.historyStackView = [NSStackView stackViewWithViews:@[self.previousQueryButton, self.nextQueryButton]];
+    self.historyStackView.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    self.historyStackView.alignment = NSLayoutAttributeCenterY;
+    self.historyStackView.spacing = self.buttonPadding;
+    [self addSubview:self.historyStackView];
+    [self updateHistoryButtonTitles];
+    [self updateHistoryNavigationButtons];
 
     NSNotificationCenter *defaultCenter = [NSNotificationCenter defaultCenter];
     [defaultCenter addObserver:self selector:@selector(updateTitlebar) name:NSNotification.linkButtonUpdated object:nil];
@@ -86,6 +103,7 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
     
     [self addSubview:self.pinButton];
     [self addSubview:self.stackView];
+    [self updateHistoryButtonTitles];
     
     [self setNeedsUpdateConstraints:YES];
 }
@@ -94,7 +112,7 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
     CGFloat margin = EZHorizontalCellSpacing_10;
     CGFloat topOffset = EZTitlebarHeight_28 - self.buttonWidth;
     
-    [self.pinButton mas_makeConstraints:^(MASConstraintMaker *make) {
+    [self.pinButton mas_remakeConstraints:^(MASConstraintMaker *make) {
         make.width.height.mas_equalTo(self.buttonWidth);
         make.left.inset(margin);
         make.top.equalTo(self).offset(topOffset);
@@ -103,6 +121,11 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
     [self.stackView mas_remakeConstraints:^(MASConstraintMaker *make) {
         make.top.equalTo(self).offset(topOffset);
         make.right.equalTo(self).offset(-margin);
+    }];
+
+    [self.historyStackView mas_remakeConstraints:^(MASConstraintMaker *make) {
+        make.centerY.equalTo(self.pinButton);
+        make.right.equalTo(self.stackView.mas_left).offset(-2 * self.buttonPadding);
     }];
     
     if (MyConfiguration.shared.showQuickActionButton) {
@@ -121,6 +144,24 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
 
 #pragma mark - Public Methods
 
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self updateHistoryNavigationButtons];
+}
+
+- (void)updateHistoryNavigationButtons {
+    EZBaseQueryWindow *window = (EZBaseQueryWindow *)self.window;
+    self.previousQueryButton.enabled = window.queryViewController.canNavigateToPreviousQuery;
+    self.nextQueryButton.enabled = window.queryViewController.canNavigateToNextQuery;
+}
+
+- (void)updateHistoryButtonTitles {
+    self.previousQueryButton.title = NSLocalizedString(@"history.previous", nil);
+    self.nextQueryButton.title = NSLocalizedString(@"history.next", nil);
+    self.previousQueryButton.toolTip = [self.previousQueryButton.title stringByAppendingString:@" (⌃⌘←)"];
+    self.nextQueryButton.toolTip = [self.nextQueryButton.title stringByAppendingString:@" (⌃⌘→)"];
+}
+
 - (void)updateShortcutButtonsToolTip {
     for (NSNumber *typeNumber in [self shortcutButtonTypes]) {
         EZTitlebarButtonType buttonType = typeNumber.integerValue;
@@ -131,6 +172,16 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
 
 
 #pragma mark - Actions
+
+- (void)showPreviousQuery:(NSButton *)sender {
+    EZBaseQueryWindow *window = (EZBaseQueryWindow *)self.window;
+    [window.queryViewController showPreviousQuery];
+}
+
+- (void)showNextQuery:(NSButton *)sender {
+    EZBaseQueryWindow *window = (EZBaseQueryWindow *)self.window;
+    [window.queryViewController showNextQuery];
+}
 
 - (void)replaceNewlineWithSpace {
     _menuActionBlock(EZTitlebarQuickActionReplaceNewlineWithSpace);

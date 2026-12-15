@@ -164,13 +164,20 @@ public class QueryResult: NSObject {
 
     /// Creates a new query result with default values.
     override init() {
+        queryModel = QueryModel()
         super.init()
         reset()
     }
 
+    /// The default stored values are sufficient for detached history data.
+    private init(historyModel: QueryModel) {
+        queryModel = historyModel
+        super.init()
+    }
+
     // MARK: Internal
 
-    var queryModel: QueryModel = .init()
+    var queryModel: QueryModel
 
     var serviceTypeWithUniqueIdentifier: String = ServiceType.youdao.rawValue
 
@@ -290,6 +297,33 @@ public class QueryResult: NSObject {
     /// global setting until the result is reset by a new query.
     func toggleMarkdownRendering() {
         markdownRenderingOverride = !isMarkdownRenderingEnabled
+    }
+
+    /// Copies presentation data without retaining the live request model or WebView state.
+    @nonobjc func historyCopy() -> QueryResult {
+        let copy = QueryResult(historyModel: QueryModel(observeDefaults: false))
+        copy.serviceTypeWithUniqueIdentifier = serviceTypeWithUniqueIdentifier
+        copy.queryText = queryText
+        copy.from = from
+        copy.to = to
+        copy.isShowing = isShowing
+        copy.manualShow = manualShow
+        copy.translatedResults = translatedResults
+        copy.wordResult = wordResult
+        copy.error = error
+        copy.validationMessage = validationMessage
+        copy.fromSpeakURL = fromSpeakURL
+        copy.toSpeakURL = toSpeakURL
+        copy.promptTitle = promptTitle
+        copy.promptURL = promptURL
+        copy.showBigWord = showBigWord
+        copy.translateResultsTopInset = translateResultsTopInset
+        copy.htmlString = htmlString
+        copy.htmlStrings = htmlStrings
+        copy.innerTexts = innerTexts
+        copy.copiedText = storedCopiedText
+        copy.markdownRenderingOverride = markdownRenderingOverride
+        return copy
     }
 
     /// Resets the result to its initial state.

@@ -34,6 +34,7 @@ typedef void(^EZTitlebarQuickActionBlock)(EZTitlebarQuickAction);
 @property (nonatomic, copy) EZTitlebarQuickActionBlock menuActionBlock;
 
 - (void)updateShortcutButtonsToolTip;
+- (void)updateHistoryNavigationButtons;
 
 @end
 

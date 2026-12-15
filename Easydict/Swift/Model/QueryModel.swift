@@ -17,9 +17,15 @@ open class QueryModel: NSObject, NSCopying {
     // MARK: Lifecycle
 
     /// Initializes a new query model and starts observing defaults.
-    override init() {
+    override convenience init() {
+        self.init(observeDefaults: true, observeInitialValue: true)
+    }
+
+    init(observeDefaults: Bool, observeInitialValue: Bool = false) {
         super.init()
-        startObservingDefaults()
+        if observeDefaults {
+            startObservingDefaults(includeInitialValue: observeInitialValue)
+        }
     }
 
     // MARK: Public
@@ -42,6 +48,7 @@ open class QueryModel: NSObject, NSCopying {
         model.specifiedTextLanguageDict = specifiedTextLanguageDict.mutableCopy() as? NSMutableDictionary
             ?? NSMutableDictionary()
         model.autoQuery = autoQuery
+        model.historyTargetLanguage = historyTargetLanguage
         return model
     }
 
@@ -54,7 +61,9 @@ open class QueryModel: NSObject, NSCopying {
     var selectTextType: EZSelectTextType = .accessibility
 
     /// User selected target language.
-    var userTargetLanguage: Language = .auto
+    var userTargetLanguage: Language = .auto {
+        didSet { historyTargetLanguage = nil }
+    }
 
     /// OCR confidence for the last OCR result.
     var ocrConfidence: CGFloat = 0
@@ -83,6 +92,7 @@ open class QueryModel: NSObject, NSCopying {
     /// User selected source language.
     var userSourceLanguage: Language = .auto {
         didSet {
+            historyTargetLanguage = nil
             logInfo("User source language changed to: \(userSourceLanguage), self: \(self)")
         }
     }
@@ -95,6 +105,7 @@ open class QueryModel: NSObject, NSCopying {
         set {
             if newValue != inputTextStorage {
                 audioURL = nil
+                historyTargetLanguage = nil
                 needDetectLanguage = true
                 queryText = newValue.handlingInputText()
             }
@@ -125,6 +136,9 @@ open class QueryModel: NSObject, NSCopying {
     var detectedLanguage: Language {
         get { detectedLanguageStorage }
         set {
+            if newValue != detectedLanguageStorage {
+                historyTargetLanguage = nil
+            }
             detectedLanguageStorage = newValue
             applySpecifiedLanguageOverride()
         }
@@ -140,6 +154,9 @@ open class QueryModel: NSObject, NSCopying {
         let fromLanguage = queryFromLanguage
         if hasUserTargetLanguage {
             return userTargetLanguage
+        }
+        if let historyTargetLanguage {
+            return historyTargetLanguage
         }
         return EZLanguageManager.shared().userTargetLanguage(withSourceLanguage: fromLanguage)
     }
@@ -224,6 +241,8 @@ open class QueryModel: NSObject, NSCopying {
 
     // MARK: - Stored Properties
 
+    fileprivate var historyTargetLanguage: Language?
+
     private var inputTextStorage: String = ""
     private var detectedLanguageStorage: Language = .auto
     private var needDetectLanguageStorage: Bool = true
@@ -235,8 +254,8 @@ open class QueryModel: NSObject, NSCopying {
     // MARK: - Defaults Observation
 
     /// Starts observing language defaults for user preferences.
-    private func startObservingDefaults() {
-        Defaults.publisher(.queryFromLanguage, options: [.initial])
+    private func startObservingDefaults(includeInitialValue: Bool) {
+        Defaults.publisher(.queryFromLanguage, options: includeInitialValue ? [.initial] : [])
             .map(\.newValue)
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -245,7 +264,7 @@ open class QueryModel: NSObject, NSCopying {
             }
             .store(in: &cancellables)
 
-        Defaults.publisher(.queryToLanguage, options: [.initial])
+        Defaults.publisher(.queryToLanguage, options: includeInitialValue ? [.initial] : [])
             .map(\.newValue)
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -265,4 +284,68 @@ open class QueryModel: NSObject, NSCopying {
         detectedLanguageStorage = specifiedLanguage
         needDetectLanguageStorage = false
     }
+}
+
+// MARK: - QueryHistoryEntry
+
+/// A window's saved translation context and completed service results.
+@objc(EZQueryHistoryEntry)
+@objcMembers
+final class QueryHistoryEntry: NSObject {
+    // MARK: Lifecycle
+
+    init(queryModel: QueryModel) {
+        inputText = queryModel.inputText
+        queryText = queryModel.queryText
+        userSourceLanguage = queryModel.userSourceLanguage
+        userTargetLanguage = queryModel.userTargetLanguage
+        detectedLanguage = queryModel.detectedLanguage
+        targetLanguage = queryModel.queryTargetLanguage
+        showAutoLanguage = queryModel.showAutoLanguage
+    }
+
+    // MARK: Internal
+
+    var firstServiceIdentifier: String?
+
+    func matches(_ queryModel: QueryModel) -> Bool {
+        queryText == queryModel.queryText && userSourceLanguage == queryModel.userSourceLanguage
+            && userTargetLanguage == queryModel.userTargetLanguage && detectedLanguage == queryModel.detectedLanguage
+            && targetLanguage == queryModel.queryTargetLanguage
+    }
+
+    /// Returns an editable model without reapplying the defaults over the restored language selection.
+    func makeQueryModel() -> QueryModel {
+        let model = QueryModel(observeDefaults: true)
+        model.actionType = .inputQuery
+        model.inputText = inputText
+        model.userSourceLanguage = userSourceLanguage
+        model.userTargetLanguage = userTargetLanguage
+        model.detectedLanguage = detectedLanguage
+        model.needDetectLanguage = false
+        model.showAutoLanguage = showAutoLanguage
+        model.historyTargetLanguage = targetLanguage
+        return model
+    }
+
+    func storeResult(_ result: QueryResult) {
+        guard result.queryText == queryText, result.isStreamFinished, result.hasShowingResult else { return }
+        results[result.serviceTypeWithUniqueIdentifier] = result.historyCopy()
+    }
+
+    @objc(resultForService:)
+    func result(forService identifier: String) -> QueryResult? {
+        results[identifier]?.historyCopy()
+    }
+
+    // MARK: Private
+
+    private let inputText: String
+    private let queryText: String
+    private let userSourceLanguage: Language
+    private let userTargetLanguage: Language
+    private let detectedLanguage: Language
+    private let targetLanguage: Language
+    private let showAutoLanguage: Bool
+    private var results: [String: QueryResult] = [:]
 }
