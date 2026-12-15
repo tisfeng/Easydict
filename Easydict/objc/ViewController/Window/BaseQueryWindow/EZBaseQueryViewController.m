@@ -459,6 +459,12 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self updateQueryViewModelAndDetectedLanguage:self.queryModel];
 }
 
+- (void)updateStreamingOCRPreviewInputText:(NSString *)inputText {
+    _inputText = [inputText copy];
+    [self.queryModel updateStreamingOCRPreviewText:_inputText];
+    [self updateQueryViewModelAndDetectedLanguage:self.queryModel];
+}
+
 - (NSString *)queryText {
     NSString *queryText = self.queryModel.queryText;
     return queryText;
@@ -685,7 +691,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             if (hasAppendPrefix && self.ocrPrefixText.length > 0) {
                 previewText = [self combinePreviousText:self.ocrPrefixText withNewText:text];
             }
-            self.inputText = previewText;
+            [self updateStreamingOCRPreviewInputText:previewText];
             [self.queryView enableStreamingFormulaPreview];
             self.inputResultGrowth = EZResultGrowthNone;
         }

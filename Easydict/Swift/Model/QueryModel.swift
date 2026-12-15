@@ -183,6 +183,24 @@ open class QueryModel: NSObject, NSCopying {
         showAutoLanguage = false
     }
 
+    /// Updates input text during streamed OCR previews without applying cached language overrides.
+    func updateStreamingOCRPreviewText(_ text: String) {
+        if text != inputTextStorage {
+            audioURL = nil
+            queryText = text.handlingInputText()
+            needDetectLanguageStorage = true
+            showAutoLanguage = false
+        }
+
+        inputTextStorage = text
+
+        if queryText.isEmpty {
+            detectedLanguageStorage = .auto
+            showAutoLanguage = false
+            isAppendedQuery = false
+        }
+    }
+
     // MARK: - Stop Block
 
     /// Registers a stop block for a service.
