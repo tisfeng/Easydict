@@ -68,12 +68,14 @@ enum AppToast {
         let options = ToastOptions(
             placement: placement,
             duration: .seconds(1),
-            coalesceKey: "copied_hud"
+            coalesceKey: "copied_hud",
+            hasShadow: false
         )
         Toast.show(options: options) {
             ToastIconHUDView(
                 systemImage: SFSymbol.checkmark.rawValue,
-                tint: .green
+                tint: .green,
+                size: .compact
             )
             .accessibilityLabel(Text("toast.copied_to_clipboard"))
         }
