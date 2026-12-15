@@ -8,7 +8,6 @@
 import AppKit
 import Defaults
 @testable import Easydict
-import ObjectiveC
 import Testing
 
 /// All provider calls use the locally configured service and its actual credentials.
@@ -267,6 +266,7 @@ struct CombinedOCRTranslationTests {
     ) async throws {
         try await requireCodexConfiguration(ocr); try await requireCodexConfiguration(other)
         let config = MyConfiguration.shared, oldOCR = Defaults[.ocrServiceID]
+        let oldAutoQuery = config.autoQueryOCRText
         let oldCopy = config.autoCopyOCRText, oldTranslatedCopy = config.autoCopyFirstTranslatedText,
             oldEnableQueryRecords = config.enableQueryRecords
         Defaults[.ocrServiceID] = ocr.serviceTypeWithUniqueIdentifier()
@@ -277,69 +277,48 @@ struct CombinedOCRTranslationTests {
             Defaults[.ocrServiceID] = oldOCR; config.autoCopyOCRText = oldCopy
             config.autoCopyFirstTranslatedText = oldTranslatedCopy
             config.enableQueryRecords = oldEnableQueryRecords
+            config.autoQueryOCRText = oldAutoQuery
         }
-        let base: AnyClass = try #require(NSClassFromString("EZBaseQueryViewController"))
-        let selector = NSSelectorFromString("queryWithModel:service:")
-        let originalMethod = try #require(class_getInstanceMethod(base, selector))
-        typealias Query = @convention(c) (AnyObject, Selector, AnyObject, AnyObject) -> ()
-        let original = unsafeBitCast(method_getImplementation(originalMethod), to: Query.self)
-        var textCalls: [String] = [], otherStartedBeforeTranslationFinished = false
-        let spy: @convention(block) (NSObject, QueryModel, QueryService) -> () = { controller, model, service in
-            textCalls.append(service.serviceTypeWithUniqueIdentifier())
-            if service === other {
-                otherStartedBeforeTranslationFinished = !ocr.result.isStreamFinished
-                #expect(!model.needDetectLanguage && model.inputText.contains("EDLUNA-4736"))
-            }
-            original(controller, selector, model, service)
-        }
-        let subclass: AnyClass = try #require(objc_allocateClassPair(base, "CombinedOCRWindow_\(UUID().uuidString)", 0))
-        let implementation = imp_implementationWithBlock(spy)
-        try #require(class_addMethod(subclass, selector, implementation, method_getTypeEncoding(originalMethod)))
-        objc_registerClassPair(subclass)
-        let controller = try #require(subclass as? NSViewController.Type).init(nibName: nil, bundle: nil)
-        defer {
-            controller.perform(NSSelectorFromString("cancelAutoQuery"))
-            object_setClass(controller, base); objc_disposeClassPair(subclass); imp_removeBlock(implementation)
-        }
-        let image = try NSImage.loadTestImage(named: "ocr-en-formula.png"), model = await makeModel(image)
+        let services = ocrFirst ? [ocr, other] : [other, ocr]
+        let session = QuerySession(windowType: .fixed, services: services)
+        let model = session.model
+        let manager = session.detector
+        let image = try NSImage.loadTestImage(named: "ocr-en-formula.png")
+        await Task.yield()
+        model.userSourceLanguage = .english
+        model.userTargetLanguage = .simplifiedChinese
         if automaticLanguages { model.userSourceLanguage = .auto; model.userTargetLanguage = .auto }
         model.inputText = "Previous screenshot input"; model.detectedLanguage = preserveCorrection ? .english : .french
-        if preserveCorrection { model.userSourceLanguage = .auto; model.needDetectLanguage = false }
-        let manager = DetectManager(model: model), services = ocrFirst ? [ocr, other] : [other, ocr]
-        services.forEach { $0.queryModel = model; _ = $0.resetServiceResult() }
-        controller.setValue(model, forKey: "queryModel"); controller.setValue(manager, forKey: "detectManager")
-        controller.setValue(config, forKey: "config"); controller.setValue(services, forKey: "services")
-        controller.setValue(services.map { $0.serviceTypeWithUniqueIdentifier() }, forKey: "serviceTypeIds")
-        let view = try #require(controller.perform(NSSelectorFromString("createQueryView"))?
-            .takeUnretainedValue() as? NSView)
-        view.frame = NSRect(x: 0, y: 0, width: 620, height: 300)
-        controller.setValue(view, forKey: "queryView")
         try #require(manager.combinedOCRService(in: services) === ocr, "Add the OCR service in Easydict settings first")
-        let start = NSSelectorFromString("startOCRImage:actionType:autoQuery:")
-        typealias Start = @convention(c) (AnyObject, Selector, NSImage, NSString, Bool) -> ()
-        unsafeBitCast(controller.method(for: start), to: Start.self)(
-            controller,
-            start,
-            image,
-            ActionType.ocrQuery.rawValue as NSString,
-            autoQuery
-        )
-        if preserveCorrection { #expect(model.queryFromLanguage == .english) }
+        if preserveCorrection {
+            // A language correction is an explicit retry, even when automatic screenshot queries are off.
+            config.autoQueryOCRText = false
+            model.userSourceLanguage = .auto
+            model.ocrImage = image
+            model.actionType = .ocrQuery
+            session.retry(language: .english)
+            #expect(model.queryFromLanguage == .english && model.ocrImage === image)
+        } else {
+            session.recognize(image, action: .ocrQuery, autoQuery: autoQuery)
+        }
         defer { manager.cancelOCR(); model.stopAllService() }
         if !autoQuery {
             try await waitUntil { !model.needDetectLanguage && model.inputText.contains("EDLUNA-4736") }
-            #expect(textCalls.isEmpty && ocr.result.translatedText?.isEmpty != false && other.result.translatedText?
-                .isEmpty != false)
+            #expect(session.results.first == nil)
+            #expect(ocr.result.translatedText?.isEmpty != false && other.result.translatedText?.isEmpty != false)
             try assertFormula(model.inputText); return
         }
+        let requestGeneration = ocr.resultGeneration
+        try await waitUntil { !model.isServiceStopped(other.serviceTypeWithUniqueIdentifier()) }
+        #expect(model.inputText.contains("EDLUNA-4736"))
         try await waitUntil {
             manager.combinedOCRRequest == nil && ocr.result.isStreamFinished && other.result.isStreamFinished
                 && (other.result.translatedText?.isEmpty == false || other.result.error != nil)
         }
-        #expect(ocr.result.error == nil && other.result
-            .error == nil && textCalls == [other.serviceTypeWithUniqueIdentifier()])
-        #expect(otherStartedBeforeTranslationFinished && controller
-            .value(forKey: "firstService") as? QueryService === services.first)
+        #expect(ocr.result.error == nil && other.result.error == nil)
+        #expect(session.results.first?.service === services.first)
+        #expect(ocr.resultGeneration == requestGeneration)
+        #expect(!model.needDetectLanguage)
         #expect(other.result.queryText == model.queryText)
         try assertFormula(model.inputText); try assertFormula(ocr.result.translatedText ?? ""); try assertFormula(other
             .result.translatedText ?? "")

@@ -7,12 +7,12 @@
 //
 
 #import "EZWindowManager.h"
-#import "EZBaseQueryViewController.h"
 #import "EZFixedQueryWindow.h"
 
 static NSTimeInterval const EZFloatingWindowIdleWebViewDiscardDelay = 60.0;
 
 @interface EZWindowManager ()
+@property (nonatomic, strong) BackgroundQuery *backgroundQuery;
 
 @property (nonatomic, strong) NSRunningApplication *lastFrontmostApplication;
 
@@ -212,11 +212,9 @@ static EZWindowManager *_instance;
     return [self.floatingWindowTypeArray.firstObject integerValue];
 }
 
-- (EZBaseQueryViewController *)backgroundQueryViewController {
-    if (!_backgroundQueryViewController) {
-        _backgroundQueryViewController = [[EZBaseQueryViewController alloc] init];
-    }
-    return _backgroundQueryViewController;
+- (BackgroundQuery *)backgroundQuery {
+    if (!_backgroundQuery) { _backgroundQuery = [[BackgroundQuery alloc] init]; }
+    return _backgroundQuery;
 }
 
 - (NSScreen *)screen {
@@ -277,8 +275,7 @@ static EZWindowManager *_instance;
         [window.queryViewController startOCRImage:image
                                        actionType:actionType
                                         autoQuery:autoQuery
-                                    captureScreen:captureScreen
-                                     capturePoint:capturePoint];
+                                    captureScreen:captureScreen];
     }];
 }
 
@@ -381,7 +378,7 @@ static EZWindowManager *_instance;
         [queryViewController updateQueryTextAndParagraphStyle:queryText actionType:self.actionType];
     };
     void (^startQueryBlock)(BOOL) = ^(BOOL needFocus) {
-        [queryViewController detectQueryText:nil];
+        if (!autoQuery) { [queryViewController detectQueryText]; }
 
         if (needFocus) {
             // Order front and focus floating window.
@@ -486,9 +483,7 @@ static EZWindowManager *_instance;
 }
 
 - (void)detectQueryText:(NSString *)text completion:(nullable void (^)(NSString *language))completion {
-    EZBaseQueryViewController *viewController = [self backgroundQueryViewController];
-    viewController.inputText = text;
-    [viewController detectQueryText:completion];
+    [self.backgroundQuery detect:text completion:completion];
 }
 
 - (void)showFloatingWindow:(EZBaseQueryWindow *)window
@@ -892,13 +887,7 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
         }
 
         self.actionType = EZActionTypeScreenshotOCR;
-        EZBaseQueryViewController *viewController = self.backgroundQueryViewController;
-        [viewController resetQueryModelForBackgroundOCR];
-        [viewController startOCRImage:image
-                           actionType:self.actionType
-                            autoQuery:NO
-                        captureScreen:screen
-                         capturePoint:point];
+        [self.backgroundQuery recognize:image screen:screen point:point];
     }];
 }
 

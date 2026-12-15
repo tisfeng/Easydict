@@ -10,14 +10,12 @@ import Defaults
 
 /// Window-local state for a service. Table rows may be recycled while a query is still running.
 @MainActor
-@objcMembers
-final class ResultRowState: NSObject {
+final class ResultRowState {
     // MARK: Lifecycle
 
     init(service: QueryService, onlyService: Bool) {
         self.service = service
         self.onlyService = onlyService
-        super.init()
         if service.result == nil { service.resetServiceResult() }
         synchronize()
     }
@@ -30,6 +28,8 @@ final class ResultRowState: NSObject {
     var onReplace: (() -> ())?
     var onRetry: (() -> ())?
     var onToggle: (() -> ())?
+    var isExpanded = false
+    private(set) var wasManuallyExpanded = false
     var height: CGFloat = ResultCardView.headerHeight
     private(set) var document: DictionaryDocument?
     private(set) var showReplacement = false
@@ -46,7 +46,7 @@ final class ResultRowState: NSObject {
     }
 
     var showingDictionary: Bool {
-        usesDictionary && result.isShowing && result.htmlString?.isEmpty == false && !dictionaryFailed
+        usesDictionary && isExpanded && result.htmlString?.isEmpty == false && !dictionaryFailed
     }
 
     var awaitingDictionary: Bool {
@@ -72,6 +72,8 @@ final class ResultRowState: NSObject {
         boundResult = result
         document?.reset()
         stopPlayback()
+        isExpanded = false
+        wasManuallyExpanded = false
         height = ResultCardView.headerHeight
         dictionaryFailed = false
         markdownOverride = nil
@@ -85,9 +87,9 @@ final class ResultRowState: NSObject {
         synchronize()
         guard result.isCombinedOCRInProgress || result.hasShowingResult || !result.queryModel.queryText.isEmpty
         else { return }
-        result.isShowing.toggle()
-        if result.isShowing {
-            result.manualShow = true
+        isExpanded.toggle()
+        if isExpanded {
+            wasManuallyExpanded = true
         } else {
             stopPlayback()
             document?.view.removeFromSuperview()
@@ -159,7 +161,7 @@ final class ResultRowState: NSObject {
         let page = document ?? DictionaryDocument()
         document = page
         page.onHeight = { [weak self, weak page] height in
-            guard let self, let page, accepts(page, html: html), result.isShowing else { return }
+            guard let self, let page, accepts(page, html: html), isExpanded else { return }
             result.isLoading = false
             if height > documentHeight, page.view.frame.height == 0 {
                 page.view.evaluateJavaScript(
@@ -180,7 +182,7 @@ final class ResultRowState: NSObject {
             onChange?()
         }
         page.onLink = { [weak self, weak page] word in
-            guard let self, let page, accepts(page, html: html), result.isShowing else { return }
+            guard let self, let page, accepts(page, html: html), isExpanded else { return }
             onQuery?(word)
         }
         page.onFailure = { [weak self, weak page] in

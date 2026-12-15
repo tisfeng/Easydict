@@ -55,8 +55,6 @@ open class QueryService: NSObject {
     open var queryType: EZQueryTextType = []
     open var windowType: EZWindowType = .main
 
-    open var autoCopyTranslatedTextBlock: ((QueryResult, Error?) -> ())?
-
     open var queryModel: QueryModel {
         didSet {
             result?.queryModel = queryModel
@@ -146,6 +144,9 @@ open class QueryService: NSObject {
         to: Language
     ) async throws
         -> (Bool, QueryResult) {
+        // Standalone service calls supply their own input. A window stream already has a
+        // model and must never replace its original text with a processed query.
+        if queryModel.queryText != text { queryModel.inputText = text }
         let outcome = prehandleQueryTextOutcome(text, from: from, to: to)
         if outcome.handled {
             if let error = outcome.error {
@@ -626,8 +627,6 @@ extension QueryService {
         to: Language
     )
         -> (handled: Bool, result: QueryResult, error: Error?) {
-        queryModel.inputText = text
-
         if result == nil {
             result = QueryResult()
         }

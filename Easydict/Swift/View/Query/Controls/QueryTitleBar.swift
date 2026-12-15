@@ -8,7 +8,19 @@
 import AppKit
 import SFSafeSymbols
 
+// MARK: - TitlebarQuickAction
+
 /// Keeps the query window's shortcuts and quick actions scoped to the owning panel.
+@objc(EZTitlebarQuickAction)
+enum TitlebarQuickAction: Int {
+    case removeCommentBlockSymbols
+    case wordsSegmentation
+    case replaceNewlineWithSpace
+    case addFavorite
+}
+
+// MARK: - QueryTitleBar
+
 @objc(EZTitlebar)
 final class QueryTitleBar: NSView {
     // MARK: Lifecycle
@@ -30,7 +42,7 @@ final class QueryTitleBar: NSView {
     // MARK: Internal
 
     @objc let pinButton = QueryButton(frame: .zero)
-    @objc var menuActionBlock: ((EZTitlebarQuickAction) -> ())?
+    @objc var menuActionBlock: ((TitlebarQuickAction) -> ())?
 
     @objc var pin = false {
         didSet { refreshPin() }
@@ -137,7 +149,7 @@ final class QueryTitleBar: NSView {
 
     private func showQuickActions() {
         let menu = NSMenu()
-        let actions: [(String, EZTitlebarQuickAction)] = [
+        let actions: [(String, TitlebarQuickAction)] = [
             ("add_to_favorites", .addFavorite),
             ("replace_newline_with_space", .replaceNewlineWithSpace),
             ("remove_code_comment_symbols", .removeCommentBlockSymbols),
@@ -164,7 +176,7 @@ final class QueryTitleBar: NSView {
 
     @objc
     private func selectAction(_ sender: NSMenuItem) {
-        if let action = EZTitlebarQuickAction(rawValue: UInt(sender.tag)) { menuActionBlock?(action) }
+        if let action = TitlebarQuickAction(rawValue: sender.tag) { menuActionBlock?(action) }
     }
 
     @objc

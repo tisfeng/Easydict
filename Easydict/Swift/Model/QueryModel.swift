@@ -35,12 +35,10 @@ open class QueryModel: NSObject, NSCopying {
         model.userTargetLanguage = userTargetLanguage
         model.detectedLanguage = detectedLanguage
         model.ocrImage = ocrImage
-        model.queryViewHeight = queryViewHeight
         model.audioURL = audioURL
         model.needDetectLanguage = needDetectLanguage
         model.showAutoLanguage = showAutoLanguage
-        model.specifiedTextLanguageDict = specifiedTextLanguageDict.mutableCopy() as? NSMutableDictionary
-            ?? NSMutableDictionary()
+        model.specifiedTextLanguageDict = specifiedTextLanguageDict
         model.autoQuery = autoQuery
         return model
     }
@@ -66,16 +64,13 @@ open class QueryModel: NSObject, NSCopying {
     var showAutoLanguage: Bool = false
 
     /// Mapping from query text to a specified language.
-    var specifiedTextLanguageDict: NSMutableDictionary = .init()
+    var specifiedTextLanguageDict: [String: Language] = [:]
 
     /// OCR image for the current query.
     var ocrImage: NSImage?
 
     /// Audio URL generated for the current query.
     var audioURL: String?
-
-    /// Cached query view height.
-    var queryViewHeight: CGFloat = 0
 
     /// Whether to auto query after updating the model.
     var autoQuery: Bool = true
@@ -259,7 +254,7 @@ open class QueryModel: NSObject, NSCopying {
 
     /// Applies a user specified language override for the current query text.
     private func applySpecifiedLanguageOverride() {
-        guard let specifiedLanguage = specifiedTextLanguageDict[queryText] as? Language else {
+        guard let specifiedLanguage = specifiedTextLanguageDict[queryText] else {
             return
         }
         detectedLanguageStorage = specifiedLanguage

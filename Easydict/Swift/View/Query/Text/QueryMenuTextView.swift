@@ -50,12 +50,15 @@ class QueryMenuTextView: NSTextView {
         let other = current == config.mouseSelectTranslateWindowType
             ? config.shortcutSelectTranslateWindowType : config.mouseSelectTranslateWindowType
         if current == other {
-            source.queryViewController.startQueryText(text, actionType: .invokeQuery)
+            (source.contentViewController as? QueryViewController)?.startQueryText(text, actionType: .invokeQuery)
         } else {
             source.isPin = true
             if let destination = manager.window(with: other), destination.isPin {
                 manager.orderFrontWindowAndFocusInputTextView(destination)
-                destination.queryViewController.startQueryText(text, actionType: .invokeQuery)
+                (destination.contentViewController as? QueryViewController)?.startQueryText(
+                    text,
+                    actionType: .invokeQuery
+                )
             } else {
                 guard let screen = QueryWindowMetrics.shared.screen else { return }
                 let topLeft = CGPoint(x: screen.visibleFrame.minX, y: screen.visibleFrame.minY + screen.frame.height)

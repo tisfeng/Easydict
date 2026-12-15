@@ -98,7 +98,7 @@ final class ResultHeaderView: NSView {
             .isHidden =
             !(streaming && (result.isCombinedOCRInProgress || result.hasTranslatedResult && !result.isStreamFinished))
         retry.isHidden = !stop.isHidden || (!row.dictionaryFailed && (result.error == nil || result.isWarningErrorType))
-        arrow.toolTip = result.isShowing ? NSLocalizedString("hide", comment: "") : NSLocalizedString(
+        arrow.toolTip = row.isExpanded ? NSLocalizedString("hide", comment: "") : NSLocalizedString(
             "show",
             comment: ""
         )
@@ -119,6 +119,7 @@ final class ResultHeaderView: NSView {
     private let error = NSImageView()
     private let loading = LoadingDotsView(frame: .zero)
     private let arrow = QueryButton(frame: .zero)
+    private var arrowAppearance: (asset: String, dark: Bool)?
     private let stop = QueryButton(frame: .zero)
     private let retry = QueryButton(frame: .zero)
 
@@ -131,10 +132,12 @@ final class ResultHeaderView: NSView {
     }
 
     private func updateArrow() {
-        let asset = row?.result.isShowing == true ? "arrow-down" : "arrow-left"
-        let image = NSImage(named: asset)?.copy() as? NSImage
-        image?.isTemplate = true
-        arrow.image = image
+        let asset = row?.isExpanded == true ? "arrow-down" : "arrow-left"
+        let dark = isDarkMode
+        if let previous = arrowAppearance, previous.asset == asset, previous.dark == dark { return }
+        arrowAppearance = (asset, dark)
+        arrow.image = NSImage(named: asset)?.queryImage(size: NSSize(width: 22, height: 22))
+            .imageWithTintColor(dark ? .ez_imageTintDark() : .ez_imageTintLight())
     }
 
     @objc

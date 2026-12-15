@@ -24,8 +24,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) EZWindowType floatingWindowType;
 @property (nonatomic, strong, nullable) EZBaseQueryWindow *floatingWindow;
 
-@property (nonatomic, strong) EZBaseQueryViewController *backgroundQueryViewController;
-
 /// Right-bottom offset: (15, -12)
 @property (nonatomic, assign) CGPoint offsetPoint;
 

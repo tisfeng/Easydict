@@ -153,11 +153,6 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     }
 
     @objc
-    func scrollToEndOfTextView() {
-        visibleTextView.scrollToEndOfDocument(nil)
-    }
-
-    @objc
     func highlightAllLinks() {
         guard let storage = textView.textStorage else { return }
         let text = storage.string

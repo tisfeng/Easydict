@@ -77,8 +77,6 @@ final class ResultToolbarView: NSView {
         needsLayout = true
     }
 
-    func disableReplacement() { replace.isEnabled = false }
-
     // MARK: Private
 
     private weak var row: ResultRowState?

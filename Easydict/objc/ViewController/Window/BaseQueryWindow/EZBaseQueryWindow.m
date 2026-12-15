@@ -158,9 +158,7 @@
         self.resizeWindowBlock();
     }
     
-    if (self.queryViewController.resizeWindowBlock) {
-        self.queryViewController.resizeWindowBlock();
-    }
+    [self.queryViewController windowDidResize];
 }
 
 - (void)windowDidMove:(NSNotification *)notification {

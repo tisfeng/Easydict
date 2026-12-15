@@ -140,7 +140,8 @@ final class OpenLinkButton: QueryButton {
 
     static func open(_ link: String, in window: EZBaseQueryWindow?) {
         guard let window else { return }
-        let query = window.queryViewController.inputText.trim()
+        guard let controller = window.contentViewController as? QueryViewController else { return }
+        let query = controller.session.model.inputText.trim()
         guard let url = Self.destination(link, query: query), NSWorkspace.shared.open(url) else { return }
         if !window.isPin, window.windowType != .main {
             EZWindowManager.shared().closeFloating(window.windowType)

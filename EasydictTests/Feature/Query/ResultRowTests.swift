@@ -18,20 +18,38 @@ struct ResultRowTests {
         let row = ResultRowState(service: service, onlyService: true)
         let cell = ResultCardView(frame: NSRect(x: 0, y: 0, width: 504, height: 300))
         row.result.translatedResults = ["A long translation.\n译文内容应保持原样。"]
-        row.result.isShowing = true
+        row.isExpanded = true
         cell.display(row)
         let body = try #require(cell.subviews.compactMap { $0 as? ResultContentView }.first)
         let text = try #require(body.subviews.compactMap { $0 as? NSTextView }.first { !$0.isHidden })
         let selection = NSRange(location: 2, length: 4)
         text.setSelectedRange(selection)
         row.toggle()
-        cell.updateExpandedState()
+        cell.display(row)
         row.toggle()
-        cell.updateExpandedState()
+        cell.display(row)
         #expect(text.selectedRange() == selection && text.superview === body)
         row.result.translatedResults = ["Updated output."]
         cell.display(row)
         #expect(text.string == "Updated output.")
+    }
+
+    @Test("Reopening a pending row keeps the same request but cancels a superseded one before the first chunk")
+    func expandWhileLoading() throws {
+        let session = QuerySession(windowType: .fixed, services: [AppleService()])
+        let row = try #require(session.results.rows.first)
+        let model = session.model
+        let identifier = row.service.serviceTypeWithUniqueIdentifier()
+        model.inputText = "Original"
+        row.result.queryText = model.queryText
+        row.result.isLoading = true
+        var stopped = false
+        model.setStop({ stopped = true }, serviceType: identifier)
+        #expect(!session.results.prepareExpansion(row))
+        #expect(!stopped && row.result.isLoading)
+        model.inputText = "Replacement"
+        #expect(session.results.prepareExpansion(row))
+        #expect(stopped && row.isExpanded && !row.result.isLoading)
     }
 
     @Test("Stopping preserves Markdown until a new query resets the result")
@@ -60,7 +78,7 @@ struct ResultRowTests {
         let script = try String(contentsOf: path, encoding: .utf8)
         func render(_ text: String) {
             row.synchronize()
-            row.result.isShowing = true
+            row.isExpanded = true
             row.result.htmlString = "<html><head><script>\(script)</script></head><body>\(text)</body></html>"
             _ = row.dictionaryView(width: 384)
         }

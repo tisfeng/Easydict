@@ -8,7 +8,6 @@
 import AppKit
 
 /// A reusable table cell. Header, content and toolbar have independent lifetimes and layout.
-@objc(EZResultView)
 final class ResultCardView: NSView {
     // MARK: Lifecycle
 
@@ -36,18 +35,17 @@ final class ResultCardView: NSView {
 
     // MARK: Internal
 
-    @objc static let headerHeight: CGFloat = 30
+    static let headerHeight: CGFloat = 30
 
     override var isFlipped: Bool { true }
 
-    @objc private(set) var row: ResultRowState?
+    private(set) var row: ResultRowState?
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateBackground()
     }
 
-    @objc
     func display(_ state: ResultRowState) {
         if state !== row { content.detachPage() }
         row = state
@@ -56,10 +54,15 @@ final class ResultCardView: NSView {
         updateExpandedState()
     }
 
-    @objc
-    func updateExpandedState() {
+    // MARK: Private
+
+    private let header = ResultHeaderView(frame: .zero)
+    private let content = ResultContentView(frame: .zero)
+    private let toolbar = ResultToolbarView(frame: .zero)
+
+    private func updateExpandedState() {
         guard let row else { return }
-        let show = row.result.isShowing && row.result.hasShowingResult
+        let show = row.isExpanded && row.result.hasShowingResult
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.headerHeight)
         header.updateStatus()
         content.isHidden = !show
@@ -78,20 +81,6 @@ final class ResultCardView: NSView {
         toolbar.frame = NSRect(x: 0, y: content.frame.maxY, width: width, height: ResultToolbarView.height)
         row.height = row.awaitingDictionary ? Self.headerHeight : toolbar.frame.maxY
     }
-
-    @objc
-    func updateLoadingAnimation() { header.updateStatus() }
-
-    @objc
-    func disableReplacement() {
-        toolbar.disableReplacement()
-    }
-
-    // MARK: Private
-
-    private let header = ResultHeaderView(frame: .zero)
-    private let content = ResultContentView(frame: .zero)
-    private let toolbar = ResultToolbarView(frame: .zero)
 
     private func updateBackground() {
         layer?.backgroundColor = (isDarkMode ? NSColor.ez_resultViewBgDark() : NSColor.ez_resultViewBgLight()).cgColor

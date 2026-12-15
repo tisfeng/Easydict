@@ -69,7 +69,6 @@ final class OCRTranslationRequest {
 
     func start() {
         activeResult.isCombinedOCRInProgress = true
-        activeResult.isShowing = true
         activeResult.isLoading = true
         activeResult.isStreamFinished = false
         task = Task { [weak self] in

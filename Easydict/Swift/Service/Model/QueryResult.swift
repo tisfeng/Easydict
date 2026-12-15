@@ -176,8 +176,6 @@ public class QueryResult: NSObject {
 
     var serviceTypeWithUniqueIdentifier: String = ServiceType.youdao.rawValue
 
-    var isShowing: Bool = false
-
     var isLoading: Bool = false
     var isStreamFinished: Bool = true
     var isCombinedOCRInProgress: Bool = false
@@ -191,8 +189,6 @@ public class QueryResult: NSObject {
     var wordResult: EZTranslateWordResult?
 
     var error: QueryError?
-
-    var manualShow: Bool = false
 
     var fromSpeakURL: String?
     var toSpeakURL: String?
@@ -278,7 +274,6 @@ public class QueryResult: NSObject {
         error = nil
         validationMessage = nil
         serviceTypeWithUniqueIdentifier = ServiceType.youdao.rawValue
-        isShowing = false
         isLoading = false
         queryText = ""
         from = .auto
@@ -294,7 +289,6 @@ public class QueryResult: NSObject {
         isCombinedOCRInProgress = false
         isCombinedOCRFailure = false
         combinedOCRRetryRequiresImage = false
-        manualShow = false
         htmlString = nil
         htmlStrings = nil
         innerTexts = nil

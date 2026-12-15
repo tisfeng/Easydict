@@ -8,7 +8,6 @@
 import AppKit
 import Defaults
 @testable import Easydict
-import ObjectiveC
 import Testing
 
 // MARK: - OCRStreamingTests
@@ -164,15 +163,14 @@ struct OCRStreamingTests {
         arguments: [false, true]
     )
     func replacementDuringOCR(typing: Bool) async throws {
-        let controller = try await makeController()
-        let view = try #require(controller.perform(NSSelectorFromString("createQueryView"))?
-            .takeUnretainedValue() as? QueryInputView)
-        controller.setValue(view, forKey: "queryView")
-        let model = try #require(controller.value(forKey: "queryModel") as? QueryModel)
-        model.ocrImage = NSImage(size: .init(width: 2, height: 2)); model.actionType = .ocrQuery
-        view.queryModel = model
-        let manager = try #require(controller.value(forKey: "detectManager") as? DetectManager),
-            service = ControlledOCRService()
+        let session = QuerySession(windowType: .fixed, services: [])
+        let controller = QueryViewController(session: session)
+        let view = controller.table.input
+        let model = session.model
+        model.ocrImage = NSImage(size: .init(width: 2, height: 2))
+        model.actionType = .ocrQuery
+        let manager = session.detector
+        let service = ControlledOCRService()
         var completed = false
         manager.ocrAndDetectText(using: service, progress: { _ in }) { _, _ in completed = true }
         try await waitUntil { service.started }
@@ -183,46 +181,12 @@ struct OCRStreamingTests {
         if typing {
             view.textView.insertText(replacement, replacementRange: view.textView.selectedRange())
         } else {
-            controller.perform(
-                NSSelectorFromString("updateQueryTextAndParagraphStyle:actionType:"),
-                with: replacement, with: ActionType.autoSelectQuery.rawValue
-            )
+            controller.updateQueryTextAndParagraphStyle(replacement, actionType: .autoSelectQuery)
         }
         #expect(model.ocrImage == nil && model.inputText == replacement)
         service.emit("stale source"); service.finish("stale final"); await settle()
         #expect(!completed && model.inputText == replacement && view.textView.string == replacement)
-        controller.perform(NSSelectorFromString("cancelAutoQuery"))
-    }
-
-    @Test("Explicit screenshot retries translate even with automatic OCR queries disabled")
-    func explicitRetryOverridesAutoQueryPreference() async throws {
-        let config = MyConfiguration.shared, original = config.autoQueryOCRText
-        config.autoQueryOCRText = false
-        defer { config.autoQueryOCRText = original }
-        let base: AnyClass = try #require(NSClassFromString("EZBaseQueryViewController"))
-        let subclass: AnyClass = try #require(objc_allocateClassPair(
-            base,
-            "OCRRetryProbe_" + UUID().uuidString.replacingOccurrences(of: "-", with: ""),
-            0
-        ))
-        let selector = NSSelectorFromString("startOCRImage:actionType:autoQuery:")
-        let originalMethod = try #require(class_getInstanceMethod(base, selector))
-        var didStart = false, shouldTranslate = false, retriedImage: NSImage?
-        let capture: @convention(block) (NSObject, NSImage, NSString, Bool) -> () = { _, image, _, autoQuery in
-            didStart = true; shouldTranslate = autoQuery; retriedImage = image
-        }
-        let implementation = imp_implementationWithBlock(capture)
-        try #require(class_addMethod(subclass, selector, implementation, method_getTypeEncoding(originalMethod)))
-        objc_registerClassPair(subclass)
-        let controller = try await makeController(type: subclass)
-        defer { object_setClass(controller, base); objc_disposeClassPair(subclass); imp_removeBlock(implementation) }
-
-        let model = try #require(controller.value(forKey: "queryModel") as? QueryModel)
-        let image = NSImage(size: .init(width: 2, height: 2))
-        model.ocrImage = image; model.actionType = .ocrQuery; model.inputText = "Previously recognized source"
-        controller.perform(NSSelectorFromString("retryQueryWithLanguage:"), with: Language.english.rawValue)
-        try await waitUntil { didStart }
-        #expect(shouldTranslate && retriedImage === image && !config.autoQueryOCRText)
+        controller.cancelAutoQuery()
     }
 
     @Test("Screenshot favorites keep the displayed result languages after another window changes selectors")
@@ -274,17 +238,6 @@ struct OCRStreamingTests {
         let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         Attachment.record(try #require(bitmap.representation(using: .png, properties: [:])), named: name)
-    }
-
-    private func makeController(type: AnyClass? = nil) async throws -> NSViewController {
-        let controllerType = try #require((type ?? NSClassFromString("EZBaseQueryViewController")) as? NSViewController
-            .Type)
-        let controller = controllerType.init(nibName: nil, bundle: nil), model = await makeModel()
-        controller.setValue(model, forKey: "queryModel")
-        controller.setValue(DetectManager(model: model), forKey: "detectManager")
-        controller.setValue(MyConfiguration.shared, forKey: "config")
-        controller.setValue([], forKey: "services")
-        return controller
     }
 
     private func makeModel() async -> QueryModel {
