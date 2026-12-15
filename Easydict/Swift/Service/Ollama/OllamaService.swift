@@ -19,14 +19,8 @@ class OllamaService: BaseOpenAIService {
     required init() {
         super.init()
 
-        Task {
-            do {
-                let models = try await localModels()
-                self.ollamaModels = models.models.map(\.name)
-                logInfo("ollama models: \(ollamaModels)")
-            } catch {
-                logError("Fetch Ollama models failed: \(error.localizedDescription)")
-            }
+        self.localModelsTask = Task { [weak self] in
+            await self?.refreshLocalModels()
         }
     }
 
@@ -47,7 +41,22 @@ class OllamaService: BaseOpenAIService {
     }
 
     override var defaultModels: [String] {
-        ollamaModels
+        localModelsState().models
+    }
+
+    override var model: String {
+        get {
+            let savedModel = Defaults[modelKey]
+            let (_, hasLoaded) = localModelsState()
+            let currentValidModels = validModels
+            if !hasLoaded, currentValidModels.allSatisfy(\.isEmpty), !savedModel.isEmpty {
+                return savedModel
+            }
+            return super.model
+        }
+        set {
+            super.model = newValue
+        }
     }
 
     override var observeKeys: [Defaults.Key<String>] {
@@ -70,9 +79,40 @@ class OllamaService: BaseOpenAIService {
         return normalizedRemoteModelIDs(models.models.map(\.name))
     }
 
+    func ensureLocalModelsLoaded() async {
+        await localModelsTask?.value
+    }
+
     // MARK: Private
 
-    private var ollamaModels = [""]
+    private let localModelsLock = NSLock()
+    private var _ollamaModels = [""]
+    private var _hasLoadedLocalModels = false
+    private var localModelsTask: Task<(), Never>?
+
+    private func localModelsState() -> (models: [String], hasLoaded: Bool) {
+        localModelsLock.withLock {
+            (_ollamaModels, _hasLoadedLocalModels)
+        }
+    }
+
+    private func updateLocalModels(_ models: [String]) {
+        localModelsLock.withLock {
+            _ollamaModels = models
+            _hasLoadedLocalModels = true
+        }
+    }
+
+    private func refreshLocalModels() async {
+        do {
+            let models = try await localModels()
+            let modelNames = models.models.map(\.name)
+            updateLocalModels(modelNames)
+            logInfo("ollama models: \(modelNames)")
+        } catch {
+            logError("Fetch Ollama models failed: \(error.localizedDescription)")
+        }
+    }
 
     /// Get Ollama modles https://github.com/ollama/ollama/blob/main/docs/api.md#list-local-models
     private func localModels() async throws -> OllamaModels {

@@ -165,6 +165,10 @@ final class BaiduService: QueryService {
         return orderedDict
     }
 
+    override func truncatesTranslationInput(_ text: String, from _: Language) -> Bool {
+        text.trim().count > 5000
+    }
+
     /// Translate text using the Baidu API.
     override func translate(
         _ text: String,
