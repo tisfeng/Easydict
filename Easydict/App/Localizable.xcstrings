@@ -24189,43 +24189,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An open-source dictionary and translation app for macOS."
+            "value" : "A concise and elegant open-source macOS dictionary & translation app."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una aplicación de diccionario y traducción de código abierto para macOS."
+            "value" : "Una app de diccionario y traducción para macOS, concisa, elegante y de código abierto."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS 向けのオープンソース辞書・翻訳アプリ。"
+            "value" : "シンプルで洗練されたオープンソースの macOS 辞書・翻訳アプリ"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open-source slovníková a prekladová aplikácia pre macOS."
+            "value" : "Stručná a elegantná open-source slovníková a prekladová aplikácia pre macOS."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS کے لیے ایک اوپن سورس لغت اور ترجمہ ایپ۔"
+            "value" : "macOS کے لیے ایک سادہ، نفیس اور اوپن سورس لغت اور ترجمہ ایپ۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一款开源的 macOS 词典与翻译工具"
+            "value" : "一款简洁优雅的开源 macOS 词典翻译 App"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一款開源的 macOS 詞典與翻譯工具"
+            "value" : "一款簡潔優雅的開源 macOS 詞典翻譯 App"
           }
         }
       }
