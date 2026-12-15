@@ -11,8 +11,11 @@ import AppKit
 final class QueryEditor: QueryMenuTextView {
     // MARK: Lifecycle
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
+    override convenience init(frame frameRect: NSRect) {
+        // Overriding draw(_:) for the placeholder can select TextKit 1, which
+        // carries a previous query's fallback font into the next replacement.
+        self.init(usingTextLayoutManager: true)
+        frame = frameRect
     }
 
     override init(frame frameRect: NSRect, textContainer: NSTextContainer?) {
