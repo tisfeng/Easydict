@@ -56,7 +56,7 @@ enum SettingTab: String, CaseIterable, Identifiable {
         case .selection:
             .highlighter
         case .screenshot:
-            .viewfinder
+            .cameraViewfinder
         case .about:
             .infoBubble
         }
@@ -80,17 +80,7 @@ struct SettingView: View {
 
             TranslationTab()
                 .tabItem {
-                    Label {
-                        Text(SettingTab.translation.titleKey)
-                    } icon: {
-                        if #available(macOS 14.4, *) {
-                            Image(systemSymbol: .translate)
-                        } else {
-                            // Keep the Latin glyph regardless of the user's interface locale.
-                            Image(systemSymbol: .characterBubble)
-                                .environment(\.locale, Locale(identifier: "en"))
-                        }
-                    }
+                    Label(SettingTab.translation.titleKey, systemSymbol: SettingTab.translation.icon)
                 }
                 .tag(SettingTab.translation)
 
