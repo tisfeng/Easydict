@@ -174,27 +174,9 @@ open class QueryService: NSObject {
         updateResultLock.lock()
         defer { updateResultLock.unlock() }
         let currentResult = result ?? QueryResult()
-        if Thread.isMainThread {
-            MainActor.assumeIsolated { storedAudioPlayer?.stop() }
-        } else {
-            DispatchQueue.main.async { [weak self] in self?.storedAudioPlayer?.stop() }
-        }
         // Invalidate any in-flight stream before reusing the same result object.
         resultGeneration += 1
         currentResult.reset()
-
-        let enabledReplaceTypes: [ActionType] = [
-            ActionType.autoSelectQuery,
-            ActionType.shortcutQuery,
-            ActionType.invokeQuery,
-        ]
-
-        let actionType = queryModel.actionType
-        if enabledReplaceTypes.contains(actionType) {
-            currentResult.showReplaceButton = EventMonitor.shared.isSelectedTextEditable
-        } else {
-            currentResult.showReplaceButton = false
-        }
 
         result = currentResult
         return currentResult
@@ -531,20 +513,11 @@ open class QueryService: NSObject {
     /// A main-thread completion may synchronously reset the service for another query.
     let updateResultLock = NSRecursiveLock()
 
-    @MainActor var audioPlayer: PronunciationPlayer {
-        if let storedAudioPlayer { return storedAudioPlayer }
-        let player = PronunciationPlayer()
-        storedAudioPlayer = player
-        return player
-    }
-
     // MARK: Private
 
     private var storedEnabledQuery: Bool = true
 
     private var storedEnabledAutoQuery: Bool = true
-
-    @MainActor private var storedAudioPlayer: PronunciationPlayer?
 
     // MARK: - Language caches
 

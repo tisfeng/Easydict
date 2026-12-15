@@ -8,13 +8,10 @@
 
 #import "EZBaseQueryViewController.h"
 #import <Easydict-Swift.h>
-#import "EZResultView.h"
-#import "NSObject+EZWindowType.h"
 #import "EZCoordinateUtils.h"
 #import "EZEnumTypes.h"
 #import "EZTableRowView.h"
 #import "EZQueryTableView.h"
-#import "EZWebViewManager.h"
 
 
 static NSString *const EZQueryViewId = @"EZQueryViewId";
@@ -67,6 +64,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 @property (nonatomic, strong, readwrite) EZQueryModel *queryModel;
 
 @property (nonatomic, strong) EZQueryService *firstService;
+@property (nonatomic, strong) NSDictionary<NSString *, ResultRowState *> *resultRows;
 
 @property (nonatomic, strong) EZQueryService *defaultTTSService;
 @property (nonatomic, strong) EZQueryService *youdaoService;
@@ -840,7 +838,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (void)stopAllResultAudio {
     for (EZQueryService *service in self.services) {
-        [service.audioPlayer stop];
+        [self.resultRows[service.serviceTypeWithUniqueIdentifier] stopPlayback];
     }
 }
 
@@ -1125,7 +1123,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 
     EZResultView *resultCell = [self resultCellAtRow:row];
-    resultCell.associatedWindowType = self.windowType;
 
     return resultCell;
 }
@@ -1147,9 +1144,9 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         EZQueryResult *result = [self serviceAtRow:row].result;
         if (result.isShowing) {
             // A non-zero value must be set, but the initial viewHeight is 0.
-            height = MAX(result.viewHeight, EZResultViewMiniHeight);
+            height = MAX(self.resultRows[result.serviceTypeWithUniqueIdentifier].height, EZResultView.headerHeight);
         } else {
-            height = EZResultViewMiniHeight;
+            height = EZResultView.headerHeight;
         }
     }
     //    MMLogInfo(@"row: %ld, height: %@", row, @(height));
@@ -1242,9 +1239,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     NSMutableIndexSet *rowIndexes = [NSMutableIndexSet indexSet];
     for (EZQueryResult *result in results) {
         // !!!: Render webView html takes a little time(~0.5s), so we stop loading when webView finished loading.
+        [self.resultRows[result.serviceTypeWithUniqueIdentifier] synchronize];
         BOOL isFinished = YES;
         if (result.isShowing && result.htmlString.length) {
-            isFinished = result.webViewManager.wordResultViewHeight > 0;
+            isFinished = !self.resultRows[result.serviceTypeWithUniqueIdentifier].awaitingDictionary;
         }
         if (!result.isCombinedOCRInProgress) {
             result.isLoading = !isFinished;
@@ -1352,7 +1350,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         if (result) {
             EZResultView *resultCell = [[[self.tableView rowViewAtRow:row makeIfNecessary:NO] subviews] firstObject];
             CGFloat cellHeight = resultCell.height;
-            CGFloat resultHeight = result.viewHeight;
+            CGFloat resultHeight = self.resultRows[result.serviceTypeWithUniqueIdentifier].height;
             if (cellHeight != resultHeight) {
                 [self updateResultCellHeight:result];
             }
@@ -1393,7 +1391,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 - (void)resetCellWithService:(EZQueryService *)service autoQuery:(BOOL)autoQuery {
     [self resetService:service];
 
-    EZQueryResult *newResult = [service resetServiceResult];
+    EZQueryResult *newResult = service.result;
 
     [self updateCellWithResult:newResult reloadData:YES completionHandler:^{
         if (autoQuery) {
@@ -1410,6 +1408,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     service.queryModel = self.queryModel;
     [service resetServiceResult];
     service.windowType = self.windowType;
+    ResultRowState *row = self.resultRows[service.serviceTypeWithUniqueIdentifier];
+    if (row.service == service) { [row synchronize]; }
 }
 
 - (void)updateService:(NSString *)serviceTypeWithUniqueIdentifier autoQuery:(BOOL)autoQuery {
@@ -1480,22 +1480,15 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     NSMutableArray *allResults = [NSMutableArray array];
     for (EZQueryService *service in self.services) {
         EZQueryResult *result = [service resetServiceResult];
+        [self.resultRows[service.serviceTypeWithUniqueIdentifier] synchronize];
         [allResults addObject:result];
     }
     return allResults;
 }
 
 - (void)discardDictionaryWebViews {
-    for (EZQueryService *service in self.services) {
-        EZQueryResult *result = service.result;
-        if (!EZResultNeedsDictionaryHTMLHeight(result)) {
-            continue;
-        }
-
-        EZResultView *resultCell = [self resultCellOfResult:result];
-        [resultCell.wordResultView.webView removeFromSuperview];
-        resultCell.wordResultView.webView = nil;
-        [result.webViewManager discardReusableWebView];
+    for (ResultRowState *row in self.resultRows.allValues) {
+        [row discardDocument];
     }
 }
 
@@ -1516,7 +1509,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (void)updateResultCell:(EZQueryResult *)result {
     EZResultView *resultView = [self resultCellOfResult:result];
-    resultView.result = result;
+    ResultRowState *state = self.resultRows[result.serviceTypeWithUniqueIdentifier];
+    if (state) { [resultView display:state]; }
 }
 
 - (void)delayDetectQueryText {
@@ -1588,23 +1582,18 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 }
 
-/// Set all result webViewManager.isLoad to NO
 - (void)setNeedUpdateIframeHeightForAllResults {
-    for (EZQueryService *service in self.services) {
-        EZQueryResult *result = service.result;
-        result.webViewManager.needUpdateIframeHeight = YES;
+    for (ResultRowState *row in self.resultRows.allValues) {
+        [row invalidateDocumentSize];
     }
 }
 
 - (void)disableReplaceTextButton {
-    for (EZQueryService *service in self.services) {
-        service.result.showReplaceButton = NO;
-
-        EZResultView *resultView = [self resultCellOfResult:service.result];
-        resultView.wordResultView.replaceTextButton.enabled = NO;
+    for (ResultRowState *row in self.resultRows.allValues) {
+        [row disableReplacement];
+        [[self resultCellOfResult:row.result] disableReplacement];
     }
 }
-
 
 #pragma mark - Set up cell view
 
@@ -1711,74 +1700,55 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         resultCell.identifier = EZResultViewId;
     }
 
-    EZQueryResult *result = service.result;
-    resultCell.service = service;
-    resultCell.result = result;
-    [self setupResultCell:resultCell];
-
-    WKWebView *webView = nil;
-    if ([service.serviceType isEqualToString:EZServiceTypeAppleDictionary]) {
-        EZWebViewManager *webViewManager = result.webViewManager;
-        BOOL shouldRenderHTML = EZResultShouldRenderDictionaryHTML(result);
-        BOOL htmlChanged = ![webViewManager.loadedHTMLString isEqualToString:result.htmlString];
-        BOOL needLoadHTML = shouldRenderHTML && (!webViewManager.isLoaded || htmlChanged);
-        BOOL needUpdateIframe = shouldRenderHTML && webViewManager.needUpdateIframeHeight && webViewManager.isLoaded;
-        if (needLoadHTML || needUpdateIframe) {
-            webView = webViewManager.webView;
-            resultCell.wordResultView.webView = webView;
-        }
-
-        if (needLoadHTML) {
-            NSUInteger renderGeneration = [webViewManager beginRenderingHTML];
-            webViewManager.isLoaded = YES;
-            webViewManager.loadedHTMLString = result.htmlString;
-            WKNavigation *navigation = [webView loadHTMLString:result.htmlString baseURL:nil];
-            [webViewManager trackRenderingNavigation:navigation renderGeneration:renderGeneration];
-        } else if (needUpdateIframe) {
-            [webViewManager updateAllIframe];
-        }
-    } else if ([service.serviceType isEqualToString:EZServiceTypeMDict]) {
-        EZWebViewManager *webViewManager = result.webViewManager;
-        BOOL shouldRenderHTML = EZResultShouldRenderDictionaryHTML(result);
-        BOOL htmlChanged = ![webViewManager.loadedHTMLString isEqualToString:result.htmlString];
-        BOOL needLoadHTML = shouldRenderHTML && (!webViewManager.isLoaded || htmlChanged);
-        BOOL needUpdateIframe = shouldRenderHTML && webViewManager.needUpdateIframeHeight && webViewManager.isLoaded;
-        if (needLoadHTML || needUpdateIframe) {
-            webView = webViewManager.webView;
-            webView.appearance = nil;
-            resultCell.wordResultView.webView = webView;
-        }
-
-        if (needLoadHTML) {
-            NSUInteger renderGeneration = [webViewManager beginRenderingHTML];
-            webViewManager.isLoaded = YES;
-            webViewManager.loadedHTMLString = result.htmlString;
-            WKNavigation *navigation = [webView loadHTMLString:result.htmlString baseURL:nil];
-            [webViewManager trackRenderingNavigation:navigation renderGeneration:renderGeneration];
-        } else if (needUpdateIframe) {
-            [webViewManager updateAllIframe];
-        }
-    }
-
+    resultCell.frame = [self tableViewContentBounds];
+    [resultCell display:self.resultRows[service.serviceTypeWithUniqueIdentifier]];
     return resultCell;
 }
 
-/// Configure callbacks for a reusable result cell.
-- (void)setupResultCell:(EZResultView *)resultView {
-    EZQueryResult *result = resultView.result;
-    EZQueryService *service = [self serviceWithType:result.serviceTypeWithUniqueIdentifier];
-    if (!service) {
-        return;
+- (void)setServices:(NSArray<EZQueryService *> *)services {
+    _services = services;
+    NSMutableDictionary *rows = [NSMutableDictionary dictionary];
+    for (EZQueryService *service in services) {
+        NSString *key = service.serviceTypeWithUniqueIdentifier;
+        ResultRowState *state = self.resultRows[key];
+        if (state.service != service || (self.resultRows.count == 1) != (services.count == 1)) {
+            state = [[ResultRowState alloc] initWithService:service onlyService:services.count == 1];
+            [self setupResultRow:state];
+        }
+        rows[key] = state;
     }
+    for (NSString *key in self.resultRows) {
+        ResultRowState *old = self.resultRows[key];
+        if (old != rows[key]) {
+            [old stopPlayback];
+            [old discardDocument];
+        }
+    }
+    self.resultRows = rows;
+}
 
+- (void)setupResultRow:(ResultRowState *)row {
+    __weak ResultRowState *weakRow = row;
     mm_weakify(self);
-    [resultView setQueryTextBlock:^(NSString *_Nonnull word) {
+    row.onChange = ^{
+        mm_strongify(self);
+        ResultRowState *state = weakRow;
+        if (!state || state != self.resultRows[state.service.serviceTypeWithUniqueIdentifier]) { return; }
+        [self updateResultCell:state.result];
+        [self updateCellWithResult:state.result reloadData:NO];
+    };
+    row.onReplace = ^{
+        mm_strongify(self);
+        [self disableReplaceTextButton];
+    };
+    row.onQuery = ^(NSString *word) {
         mm_strongify(self);
         [self startQueryText:word];
-    }];
-
-    [resultView setRetryBlock:^(EZQueryResult *result) {
+    };
+    row.onRetry = ^{
         mm_strongify(self);
+        EZQueryResult *result = weakRow.result;
+        EZQueryService *service = weakRow.service;
         if (result.combinedOCRRetryRequiresImage && self.queryModel.ocrImage
             && [result.queryText isEqualToString:self.queryModel.queryText]) {
             service.enabledQuery = YES;
@@ -1786,20 +1756,14 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             return;
         }
         [self resetCellWithService:service autoQuery:YES];
-    }];
-
-    // Do not capture `result`; the block receives the current result instance.
-    [resultView setClickArrowBlock:^(EZQueryResult *newResult) {
+    };
+    row.onToggle = ^{
         mm_strongify(self);
-        BOOL isShowing = newResult.isShowing;
-
-        if (!isShowing) {
-            [service.audioPlayer stop];
-        }
-
+        EZQueryService *service = weakRow.service;
+        BOOL isShowing = service.result.isShowing;
         service.enabledQuery = isShowing;
-        [self handleArrowToggleForResult:newResult service:service isShowing:isShowing];
-    }];
+        [self handleArrowToggleForResult:service.result service:service isShowing:isShowing];
+    };
 }
 
 #pragma mark - Result Arrow Toggle
@@ -1839,7 +1803,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     EZResultView *resultView = [self resultCellOfResult:result];
     // Dictionary HTML still needs its load and measurement lifecycle on expansion.
-    if (resultView.result == result && !EZResultNeedsDictionaryHTMLHeight(result)) {
+    if (resultView.row.result == result && !resultView.row.usesDictionary) {
         [resultView updateExpandedState];
         [self updateCellWithResult:result reloadData:NO];
         // The cell is not reloaded, so sync its loading dots with the updated isLoading state.
@@ -2193,17 +2157,9 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         return;
     }
 
+    __weak ResultRowState *row = self.resultRows[service.serviceTypeWithUniqueIdentifier];
     [service setAutoCopyTranslatedTextBlock:^(EZQueryResult *result, NSError *error) {
-        if (!result.htmlString.length) {
-            [result.copiedText copyToPasteboard];
-            return;
-        }
-
-        mm_weakify(result);
-        [result setDidFinishLoadingHTMLBlock:^{
-            mm_strongify(result);
-            [result.copiedText copyToPasteboard];
-        }];
+        if (row.result == result && !error) { [row copyWhenReady]; }
     }];
 }
 

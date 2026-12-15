@@ -1,0 +1,221 @@
+//
+//  ResultRowState.swift
+//  Easydict
+//
+//  Copyright © 2026 izual. All rights reserved.
+//
+
+import AppKit
+import Defaults
+
+/// Window-local state for a service. Table rows may be recycled while a query is still running.
+@MainActor
+@objcMembers
+final class ResultRowState: NSObject {
+    // MARK: Lifecycle
+
+    init(service: QueryService, onlyService: Bool) {
+        self.service = service
+        self.onlyService = onlyService
+        super.init()
+        if service.result == nil { service.resetServiceResult() }
+        synchronize()
+    }
+
+    // MARK: Internal
+
+    let service: QueryService
+    var onChange: (() -> ())?
+    var onQuery: ((String) -> ())?
+    var onReplace: (() -> ())?
+    var onRetry: (() -> ())?
+    var onToggle: (() -> ())?
+    var height: CGFloat = ResultCardView.headerHeight
+    private(set) var document: DictionaryDocument?
+    private(set) var showReplacement = false
+    private(set) var dictionaryFailed = false
+    private(set) var addedToAnki = false
+    let player = PronunciationPlayer()
+
+    var result: QueryResult { service.result }
+
+    var markdown: Bool { markdownOverride ?? Defaults[.enableMarkdownRendering] }
+    var usesDictionary: Bool {
+        let type = service.serviceType()
+        return type == .appleDictionary || type == .mDict
+    }
+
+    var showingDictionary: Bool {
+        usesDictionary && result.isShowing && result.htmlString?.isEmpty == false && !dictionaryFailed
+    }
+
+    var awaitingDictionary: Bool {
+        showingDictionary && (document?.scrollHeight ?? 0) == 0
+    }
+
+    var documentHeight: CGFloat {
+        guard let document, document.scrollHeight > 0 else { return 0 }
+        let layout = EZLayoutManager.shared()
+        let screen = document.view.window?.screen ?? layout.screen
+        var maximum = screen.visibleFrame.height * 0.55
+        if onlyService {
+            maximum = max(maximum, layout.maximumWindowSize(service.windowType).height - ResultToolbarView.height)
+        }
+        return ceil(min(maximum, document.scrollHeight))
+    }
+
+    /// Services can reset and reuse the same result object even for identical queries.
+    func synchronize() {
+        let current = service.updateResultLock.withLock { result.revision }
+        guard revision != current || boundResult !== result else { return }
+        revision = current
+        boundResult = result
+        document?.reset()
+        stopPlayback()
+        height = ResultCardView.headerHeight
+        dictionaryFailed = false
+        markdownOverride = nil
+        pendingCopy = false
+        addedToAnki = false
+        let actions: [ActionType] = [.autoSelectQuery, .shortcutQuery, .invokeQuery]
+        showReplacement = actions.contains(result.queryModel.actionType) && EventMonitor.shared.isSelectedTextEditable
+    }
+
+    func toggle() {
+        synchronize()
+        guard result.isCombinedOCRInProgress || result.hasShowingResult || !result.queryModel.queryText.isEmpty
+        else { return }
+        result.isShowing.toggle()
+        if result.isShowing {
+            result.manualShow = true
+        } else {
+            stopPlayback()
+            document?.view.removeFromSuperview()
+        }
+        onToggle?()
+    }
+
+    func stop() {
+        result.queryModel.stopServiceRequest(result.serviceTypeWithUniqueIdentifier)
+        result.isStreamFinished = true
+        result.isLoading = false
+        onChange?()
+    }
+
+    func disableReplacement() {
+        showReplacement = false
+    }
+
+    func toggleMarkdown() {
+        markdownOverride = !markdown
+        onChange?()
+    }
+
+    func playTranslation() {
+        guard let text = result.copiedText, !text.isEmpty else { return }
+        let language = service.serviceType() == .openAI ? result.to : AppleService.shared.detectTextSync(text)
+        let config = MyConfiguration.shared
+        let accent = language == .english ? (config.pronunciation == .uk ? "uk" : "us") : nil
+        let tts = QueryServiceFactory.shared.service(withTypeId: config.defaultTTSServiceType.rawValue)
+        player.play(text, language: language, accent: accent, service: tts)
+    }
+
+    func pronounce(_ item: EZWordPhonetic, with player: PronunciationPlayer) {
+        if pronunciation !== player { pronunciation?.stop() }
+        pronunciation = player
+        player.play(item, service: service)
+    }
+
+    func stopPlayback() {
+        player.stop()
+        pronunciation?.stop()
+        pronunciation = nil
+    }
+
+    func addToAnki() {
+        guard !addedToAnki else { return }
+        addedToAnki = true
+        let point = NSEvent.mouseLocation
+        AnkiConnectClient.shared.addNote(with: result) { [weak self, weak result, revision] success, message in
+            if let self, result === self.result, revision == self.revision, isCurrent {
+                addedToAnki = success
+                onChange?()
+            }
+            EZToastBridge.showMessage(message, kind: success ? .success : .error, near: point)
+        }
+    }
+
+    func copyWhenReady() {
+        synchronize()
+        if let text = result.copiedText, !text.isEmpty {
+            text.copyToPasteboard()
+        } else if usesDictionary, result.htmlString?.isEmpty == false {
+            pendingCopy = true
+        }
+    }
+
+    func dictionaryView(width: CGFloat) -> NSView? {
+        guard showingDictionary, let html = result.htmlString else { return nil }
+        let page = document ?? DictionaryDocument()
+        document = page
+        page.onHeight = { [weak self, weak page] height in
+            guard let self, let page, accepts(page, html: html), result.isShowing else { return }
+            result.isLoading = false
+            if height > documentHeight, page.view.frame.height == 0 {
+                page.view.evaluateJavaScript(
+                    "window.scrollTo(0,1); setTimeout(() => window.scrollTo(0,0),0);",
+                    completionHandler: nil
+                )
+            }
+            onChange?()
+        }
+        page.onText = { [weak self, weak page] text in
+            guard let self, let page, accepts(page, html: html) else { return }
+            result.copiedText = text
+            result.translatedResults = [text]
+            if pendingCopy {
+                pendingCopy = false
+                text.copyToPasteboard()
+            }
+            onChange?()
+        }
+        page.onLink = { [weak self, weak page] word in
+            guard let self, let page, accepts(page, html: html), result.isShowing else { return }
+            onQuery?(word)
+        }
+        page.onFailure = { [weak self, weak page] in
+            guard let self, let page, accepts(page, html: html) else { return }
+            dictionaryFailed = true
+            result.isLoading = false
+            onChange?()
+        }
+        page.render(html, width: max(1, width - 4), needsText: result.copiedText?.isEmpty != false)
+        return page.view
+    }
+
+    func invalidateDocumentSize() {
+        document?.invalidateSize()
+    }
+
+    func discardDocument() {
+        document?.discard()
+        document = nil
+    }
+
+    // MARK: Private
+
+    private let onlyService: Bool
+    private var revision: UInt?
+    private weak var boundResult: QueryResult?
+    private var markdownOverride: Bool?
+    private var pendingCopy = false
+    private var pronunciation: PronunciationPlayer?
+
+    private var isCurrent: Bool {
+        boundResult === result && service.updateResultLock.withLock { revision == result.revision }
+    }
+
+    private func accepts(_ page: DictionaryDocument, html: String) -> Bool {
+        document === page && isCurrent && result.htmlString == html
+    }
+}

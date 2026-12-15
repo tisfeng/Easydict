@@ -7,7 +7,6 @@
 //
 
 import CoreGraphics
-import Defaults
 import Foundation
 
 /// Converts a part-of-speech string to its abbreviated form.
@@ -170,12 +169,14 @@ public class QueryResult: NSObject {
 
     // MARK: Internal
 
+    /// Changes only when this object is reused for a new query. Stopping a stream preserves its result.
+    private(set) var revision: UInt = 0
+
     var queryModel: QueryModel = .init()
 
     var serviceTypeWithUniqueIdentifier: String = ServiceType.youdao.rawValue
 
     var isShowing: Bool = false
-    var viewHeight: CGFloat = 0
 
     var isLoading: Bool = false
     var isStreamFinished: Bool = true
@@ -208,20 +209,8 @@ public class QueryResult: NSObject {
     var htmlStrings: [String]?
     var innerTexts: [String]?
 
-    var didFinishLoadingHTMLBlock: (@convention(block) () -> ())?
-
-    var webViewManager: EZWebViewManager = .init()
-
-    var showReplaceButton: Bool = false
-
     /// Optional message set during validation to provide extra context (e.g. streaming auto-disabled).
     var validationMessage: String?
-
-    /// Per-result override for Markdown rendering. `nil` defers to the global
-    /// `Defaults[.enableMarkdownRendering]` value; a non-nil value reflects an
-    /// explicit toggle on the inline button next to this card. Reset on each
-    /// new query so a fresh result tracks the global setting again.
-    var markdownRenderingOverride: Bool?
 
     var translatedResults: [String]? {
         get {
@@ -239,13 +228,6 @@ public class QueryResult: NSObject {
     var translatedText: String? {
         guard let translatedResults else { return nil }
         return translatedResults.joined(separator: "\n")
-    }
-
-    /// Effective Markdown rendering decision for this result. The per-result
-    /// override (set via the inline toggle button) wins; otherwise the global
-    /// `Defaults[.enableMarkdownRendering]` value is used.
-    var isMarkdownRenderingEnabled: Bool {
-        markdownRenderingOverride ?? Defaults[.enableMarkdownRendering]
     }
 
     var hasShowingResult: Bool {
@@ -287,14 +269,9 @@ public class QueryResult: NSObject {
         error?.localizedDescription
     }
 
-    /// Flips the Markdown rendering decision for this result, overriding the
-    /// global setting until the result is reset by a new query.
-    func toggleMarkdownRendering() {
-        markdownRenderingOverride = !isMarkdownRenderingEnabled
-    }
-
     /// Resets the result to its initial state.
     func reset() {
+        revision &+= 1
         queryModel = QueryModel()
         translatedResults = nil
         wordResult = nil
@@ -303,7 +280,6 @@ public class QueryResult: NSObject {
         serviceTypeWithUniqueIdentifier = ServiceType.youdao.rawValue
         isShowing = false
         isLoading = false
-        viewHeight = 0
         queryText = ""
         from = .auto
         to = .auto
@@ -323,10 +299,6 @@ public class QueryResult: NSObject {
         htmlStrings = nil
         innerTexts = nil
         copiedText = nil
-        didFinishLoadingHTMLBlock = nil
-        webViewManager.reset()
-        showReplaceButton = false
-        markdownRenderingOverride = nil
     }
 
     /// Converts translated results to Traditional Chinese.

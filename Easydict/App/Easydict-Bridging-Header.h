@@ -9,6 +9,3 @@
 #import "EZWindowManager.h"
 #import "NSViewController+EZWindow.h"
 #import "EZLanguageModel.h"
-
-
-#import "EZWebViewManager.h"

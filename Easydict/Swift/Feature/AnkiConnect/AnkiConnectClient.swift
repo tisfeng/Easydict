@@ -206,6 +206,14 @@ struct AnkiRenderedFieldPreview: Identifiable {
 enum AnkiTemplateRenderer {
     // MARK: Internal
 
+    static func hasNoteContent(_ result: QueryResult) -> Bool {
+        if result.htmlString?.trimmed.nonEmpty != nil || result.copiedText?.trimmed.nonEmpty != nil {
+            return true
+        }
+        return result.translatedText?.trimmed.nonEmpty != nil || wordResultText(from: result.wordResult) != nil
+            || dictionaryText(from: result) != nil
+    }
+
     static func fieldValues(from result: QueryResult) -> [AnkiEasydictField: String] {
         [
             .word: frontText(from: result),
