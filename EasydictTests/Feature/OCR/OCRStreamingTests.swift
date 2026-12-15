@@ -312,6 +312,42 @@ struct OCRStreamingTests {
         #expect(restored.queryText == "Edited first line Edited second line")
     }
 
+    @Test("History keeps the saved Auto target across service requests")
+    func historyKeepsAutoTargetAcrossServiceRequests() async throws {
+        let originalFirst = Defaults[.firstLanguage], originalSecond = Defaults[.secondLanguage]
+        defer {
+            Defaults[.firstLanguage] = originalFirst
+            Defaults[.secondLanguage] = originalSecond
+        }
+
+        Defaults[.firstLanguage] = .simplifiedChinese
+        Defaults[.secondLanguage] = .traditionalChinese
+        let input = "  开门  "
+        let model = QueryModel(observeDefaults: false)
+        model.inputText = input
+        model.userSourceLanguage = .simplifiedChinese
+        let entry = QueryHistoryEntry(queryModel: model)
+
+        Defaults[.secondLanguage] = .english
+        let restored = entry.makeQueryModel()
+        #expect(restored.userTargetLanguage == .auto)
+        let services: [QueryService] = [AppleService(), DeepLService()]
+        for service in services {
+            // Both services handle this language pair locally in prehandle.
+            try #require(restored.queryTargetLanguage == .traditionalChinese)
+            var results: [QueryResult] = []
+            for try await result in service.startQueryStream(restored) {
+                results.append(result)
+            }
+            let result = try #require(results.first)
+            #expect(result.to == .traditionalChinese && result.translatedText == "開門")
+            #expect(restored.inputText == input)
+        }
+
+        restored.inputText = "编辑"
+        #expect(restored.queryTargetLanguage == .english)
+    }
+
     @Test("Screenshot favorites keep the displayed result languages after another window changes selectors")
     func favoriteKeepsCapturedLanguages() async throws {
         let originalFavorites = Defaults[.favorites], originalFrom = Defaults[.queryFromLanguage],

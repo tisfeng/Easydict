@@ -661,7 +661,10 @@ extension QueryService {
         to: Language
     )
         -> (handled: Bool, result: QueryResult, error: Error?) {
-        queryModel.inputText = text
+        // A request for the current normalized text is not an edit of the model's input.
+        if text != queryModel.queryText {
+            queryModel.inputText = text
+        }
 
         if result == nil {
             result = QueryResult()
