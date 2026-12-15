@@ -11,16 +11,11 @@ import SFSafeSymbols
 
 /// Switches between rendered Markdown and its source.
 @objc(EDMarkdownToggleButton)
-final class MarkdownToggleButton: EZHoverButton {
+final class MarkdownToggleButton: QueryButton {
     // MARK: Lifecycle
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        configure()
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
         configure()
     }
 

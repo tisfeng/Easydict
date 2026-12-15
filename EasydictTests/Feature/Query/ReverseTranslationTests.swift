@@ -7,127 +7,72 @@
 
 import AppKit
 @testable import Easydict
-import ObjectiveC
 import Testing
 
-// MARK: - ReverseTranslationTests
-
-/// Exercises the real controller and language cell without starting a query window
-/// or contacting translation services.
 @MainActor
-@Suite("Reverse Translation", .serialized, .tags(.unit))
+@Suite("Reverse Translation", .tags(.unit))
 struct ReverseTranslationTests {
     // MARK: Internal
 
-    @Test("Auto source reverses to the detected language, not an Auto target")
-    func detectedSource() throws {
-        try withFixture { controller, model, service in
-            model.detectedLanguage = .japanese
-            #expect(model.queryFromLanguage == .japanese && model.queryTargetLanguage == .simplifiedChinese)
-
-            controller.perform(NSSelectorFromString("toggleTranslationLanguages"))
-
-            #expect(model.inputText == "你好" && service.result.translatedText == "你好")
-            #expect(model.userSourceLanguage == .simplifiedChinese && model.userTargetLanguage == .japanese)
-            #expect(model.queryTargetLanguage == .japanese && model.ocrImage == nil && model.actionType == .inputQuery)
-        }
-    }
-
-    @Test("Explicit languages still reverse with completed stream output")
-    func explicitSource() throws {
-        try withFixture { controller, model, service in
-            model.userSourceLanguage = .english
-            service.result.from = .english
-            service.streaming = true
-            service.result.isStreamFinished = true
-
-            controller.perform(NSSelectorFromString("toggleTranslationLanguages"))
-
-            #expect(model.inputText == "你好" && model.userSourceLanguage == .simplifiedChinese && model
-                .userTargetLanguage == .english)
-        }
-    }
-
-    @Test("Unavailable results and invalid languages preserve the original text and language-only swap", arguments: [
-        "empty", "whitespace", "loading", "streaming", "error", "stale", "same", "autoFrom", "autoTo",
+    @Test("The displayed direction survives automatic source detection and changes in other windows", arguments: [
+        (Language.auto, Language.simplifiedChinese), (.english, .french), (.japanese, .auto),
     ])
-    func unavailableOrInvalidResultPreservesInput(state: String) throws {
-        try withFixture { controller, model, service in
-            configureState(state, controller: controller, service: service)
-            controller.perform(NSSelectorFromString("toggleTranslationLanguages"))
-            assertPreservedSwap(model: model, expectedFrom: .simplifiedChinese, expectedTo: .auto)
-        }
+    func completed(source: Language, target: Language) throws {
+        let model = QueryModel()
+        model.inputText = "こんにちは"
+        model.userSourceLanguage = source
+        model.userTargetLanguage = target
+        let result = translation(for: model)
+        result.isStreamFinished = true
+        let reverse = try #require(ReverseTranslation(model: model, result: result, streaming: true))
+        #expect(reverse.source == .simplifiedChinese && reverse.target == .japanese)
+        #expect(reverse.input == "你好" && !reverse.keepsAutomaticSelection)
     }
 
-    @Test("Completed result direction survives language preference propagation")
-    func changedPreferences() async throws {
-        let config = MyConfiguration.shared
-        let savedFrom = config.fromLanguage, savedTo = config.toLanguage
-        defer { config.fromLanguage = savedFrom; config.toLanguage = savedTo }
-
-        var fixture: (NSViewController, QueryModel, ReverseTranslationService)?
-        try withFixture { fixture = ($0, $1, $2) }
-        let (controller, model, service) = try #require(fixture)
-        config.fromLanguage = .english
-        config.toLanguage = .french
-
-        let deadline = ContinuousClock.now.advanced(by: .seconds(1))
-        while model.userSourceLanguage != .english || model.userTargetLanguage != .french,
-              ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(1))
-        }
-        try #require(model.queryFromLanguage == .english && model.queryTargetLanguage == .french)
-        #expect(service.result.queryModel === model && service.result.from == .japanese && service.result
-            .to == .simplifiedChinese)
-
-        controller.perform(NSSelectorFromString("toggleTranslationLanguages"))
-
-        #expect(model.inputText == "你好" && model.ocrImage == nil && model.actionType == .inputQuery)
-        #expect(model.userSourceLanguage == .simplifiedChinese && model.userTargetLanguage == .japanese)
-        #expect(config.fromLanguage == .simplifiedChinese && config.toLanguage == .japanese)
+    @Test("Automatic selectors requery completed output without changing language preferences")
+    func automatic() throws {
+        let model = QueryModel()
+        model.inputText = "こんにちは"
+        let reverse = try #require(ReverseTranslation(model: model, result: translation(for: model), streaming: false))
+        #expect(reverse.keepsAutomaticSelection && reverse.input == "你好")
     }
 
-    @Test("Auto to Auto requeries completed output without changing preferences", arguments: [false, true])
-    func bothAutomatic(streaming: Bool) throws {
-        try withFixture { controller, model, service in
-            MyConfiguration.shared.fromLanguage = .auto
-            MyConfiguration.shared.toLanguage = .auto
-            model.userTargetLanguage = .auto
-            service.streaming = streaming
-            var queryCount = 0
-
-            try withCapturedQuery(controller, capture: { text, action in
-                queryCount += 1
-                #expect(text == "你好" && action == .inputQuery && model.ocrImage == nil)
-                #expect(model.userSourceLanguage == .auto && model.userTargetLanguage == .auto)
-            }) {
-                controller.perform(NSSelectorFromString("toggleTranslationLanguages"))
-            }
-
-            #expect(queryCount == 1 && model.userSourceLanguage == .auto && model.userTargetLanguage == .auto)
-            #expect(MyConfiguration.shared.fromLanguage == .auto && MyConfiguration.shared.toLanguage == .auto)
-        }
-    }
-
-    @Test("Auto to Auto ignores unavailable output without changing input or preferences", arguments: [
+    @Test("Unavailable output only swaps distinct selectors", arguments: [
         "missing", "empty", "whitespace", "loading", "streaming", "error", "stale",
     ])
-    func bothAutomaticUnavailable(state: String) throws {
-        try withFixture { controller, model, service in
-            MyConfiguration.shared.fromLanguage = .auto
-            MyConfiguration.shared.toLanguage = .auto
-            model.userTargetLanguage = .auto
-            configureState(state, controller: controller, service: service)
-            var queryCount = 0
-
-            try withCapturedQuery(controller, capture: { _, _ in queryCount += 1 }) {
-                controller.perform(NSSelectorFromString("toggleTranslationLanguages"))
-            }
-
-            #expect(queryCount == 0)
-            assertPreservedSwap(model: model, expectedFrom: .auto, expectedTo: .auto)
-            #expect(MyConfiguration.shared.fromLanguage == .auto && MyConfiguration.shared.toLanguage == .auto)
+    func unavailable(state: String) throws {
+        let model = QueryModel()
+        model.inputText = "こんにちは"
+        let result = translation(for: model)
+        switch state {
+        case "empty": result.translatedResults = []
+        case "whitespace": result.translatedResults = [" \n\t "]
+        case "loading": result.isLoading = true
+        case "streaming": result.isStreamFinished = false
+        case "error": result.error = QueryError(type: .api)
+        case "stale": result.queryText = "a different query"
+        default: break
         }
+        let current = state == "missing" ? nil : result
+        let streaming = state == "streaming"
+        #expect(ReverseTranslation(model: model, result: current, streaming: streaming) == nil)
+        model.userTargetLanguage = .simplifiedChinese
+        let swap = try #require(ReverseTranslation(model: model, result: current, streaming: streaming))
+        #expect(swap.source == .simplifiedChinese && swap.target == .auto && swap.input == nil)
+    }
+
+    @Test("Invalid translation direction preserves the original input", arguments: [
+        (Language.english, Language.english), (.auto, .english), (.english, .auto),
+    ])
+    func invalidDirection(from: Language, to: Language) throws {
+        let model = QueryModel()
+        model.inputText = "こんにちは"
+        model.userTargetLanguage = .simplifiedChinese
+        let result = translation(for: model)
+        result.from = from
+        result.to = to
+        let swap = try #require(ReverseTranslation(model: model, result: result, streaming: false))
+        #expect(swap.source == .simplifiedChinese && swap.target == .auto && swap.input == nil)
     }
 
     @Test("Expanding an existing result preserves the rendered text views")
@@ -161,94 +106,12 @@ struct ReverseTranslationTests {
 
     // MARK: Private
 
-    private func assertPreservedSwap(model: QueryModel, expectedFrom: Language, expectedTo: Language) {
-        #expect(model.inputText == "こんにちは")
-        #expect(model.userSourceLanguage == expectedFrom && model.userTargetLanguage == expectedTo)
-        #expect(model.ocrImage != nil && model.actionType == .ocrQuery)
+    private func translation(for model: QueryModel) -> QueryResult {
+        let result = QueryResult()
+        result.queryText = model.queryText
+        result.from = .japanese
+        result.to = .simplifiedChinese
+        result.translatedResults = ["你好"]
+        return result
     }
-
-    private func configureState(_ state: String, controller: NSViewController, service: ReverseTranslationService) {
-        switch state {
-        case "missing": controller.setValue(nil, forKey: "firstService")
-        case "empty": service.result.translatedResults = []
-        case "whitespace": service.result.translatedResults = [" \n\t "]
-        case "loading": service.result.isLoading = true
-        case "streaming": service.streaming = true; service.result.isStreamFinished = false
-        case "error": service.result.error = QueryError(type: .api)
-        case "stale": service.result.queryText = "a different query"
-        case "same": service.result.from = service.result.to
-        case "autoFrom": service.result.from = .auto
-        case "autoTo": service.result.to = .auto
-        default: Issue.record("Unknown result state: \(state)")
-        }
-    }
-
-    private func withCapturedQuery(
-        _ controller: NSViewController, capture: @escaping (String?, ActionType) -> (), body: () -> ()
-    ) throws {
-        let originalClass: AnyClass = try #require(object_getClass(controller))
-        let selector = NSSelectorFromString("startQueryText:actionType:")
-        let method = try #require(class_getInstanceMethod(originalClass, selector))
-        let subclass: AnyClass = try #require(objc_allocateClassPair(
-            originalClass,
-            "ReverseTranslationQueryCapture_\(UUID().uuidString)",
-            0
-        ))
-        let block: @convention(block) (NSObject, NSString?, NSString) -> () = { _, text, action in
-            capture(text as String?, ActionType(rawValue: action as String))
-        }
-        let implementation = imp_implementationWithBlock(block)
-        defer {
-            object_setClass(
-                controller,
-                originalClass
-            ); objc_disposeClassPair(subclass); imp_removeBlock(implementation)
-        }
-        try #require(class_addMethod(subclass, selector, implementation, method_getTypeEncoding(method)))
-        objc_registerClassPair(subclass)
-        object_setClass(controller, subclass)
-        body()
-    }
-
-    private func withFixture(_ body: (NSViewController, QueryModel, ReverseTranslationService) throws -> ()) throws {
-        let config = MyConfiguration.shared
-        let savedFrom = config.fromLanguage, savedTo = config.toLanguage
-        defer { config.fromLanguage = savedFrom; config.toLanguage = savedTo }
-
-        let controllerType = try #require(NSClassFromString("EZBaseQueryViewController") as? NSViewController.Type)
-        let cellType = try #require(NSClassFromString("EZSelectLanguageCell") as? NSView.Type)
-        let controller = controllerType.init(nibName: nil, bundle: nil), cell = cellType.init(frame: .zero)
-        let model = QueryModel()
-        model.userSourceLanguage = .auto; model.userTargetLanguage = .simplifiedChinese
-        controller.setValue(model, forKey: "queryModel")
-        controller.setValue("こんにちは", forKey: "inputText")
-        model.detectedLanguage = .japanese; model.actionType = .ocrQuery
-        model.ocrImage = NSImage(size: NSSize(width: 1, height: 1))
-        cell.setValue(model, forKey: "queryModel")
-        let query: @convention(block) (NSString, NSString) -> () = { from, to in
-            model.userSourceLanguage = Language(rawValue: from as String)
-            model.userTargetLanguage = Language(rawValue: to as String)
-        }
-        cell.setValue(query, forKey: "enterActionBlock")
-        controller.setValue(cell, forKey: "selectLanguageCell")
-
-        let service = ReverseTranslationService()
-        service.queryModel = model
-        service.result = QueryResult()
-        service.result.queryText = model.queryText
-        service.result.from = model.queryFromLanguage
-        service.result.to = model.queryTargetLanguage
-        service.result.translatedResults = ["你好"]
-        controller.setValue(service, forKey: "firstService")
-        try body(controller, model, service)
-    }
-}
-
-// MARK: - ReverseTranslationService
-
-private final class ReverseTranslationService: QueryService {
-    var streaming = false
-
-    override func serviceType() -> ServiceType { .apple }
-    override func isStream() -> Bool { streaming }
 }

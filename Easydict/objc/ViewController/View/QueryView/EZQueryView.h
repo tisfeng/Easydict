@@ -7,7 +7,7 @@
 //
 
 #import "EZLoadingAnimationView.h"
-#import "EZAudioButton.h"
+@class EZAudioButton;
 #import "NSObject+EZWindowType.h"
 
 @class EZQueryModel, EZTextView;

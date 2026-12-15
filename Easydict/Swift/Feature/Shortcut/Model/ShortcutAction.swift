@@ -292,8 +292,7 @@ extension ShortcutAction {
                 icon: .magnifyingglass,
                 defaultsKey: .googleShortcut,
                 action: {
-                    let window = windowManager.floatingWindow
-                    window?.titleBar.googleButton.openLink()
+                    OpenLinkButton.open(OpenLinkButton.google, in: windowManager.floatingWindow)
                 }
             ),
             .eudic: .init(
@@ -301,8 +300,7 @@ extension ShortcutAction {
                 icon: .bookClosed,
                 defaultsKey: .eudicShortcut,
                 action: {
-                    let window = windowManager.floatingWindow
-                    window?.titleBar.eudicButton.openLink()
+                    OpenLinkButton.open(OpenLinkButton.eudic, in: windowManager.floatingWindow)
                 }
             ),
             .appleDic: .init(
@@ -310,8 +308,7 @@ extension ShortcutAction {
                 icon: .book,
                 defaultsKey: .appleDictionaryShortcut,
                 action: {
-                    let window = windowManager.floatingWindow
-                    window?.titleBar.appleDictionaryButton.openLink()
+                    OpenLinkButton.open(OpenLinkButton.dictionary, in: windowManager.floatingWindow)
                 }
             ),
         ]

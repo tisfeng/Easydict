@@ -9,20 +9,13 @@
 #import "EZWordResultView.h"
 #import <Easydict-Swift.h>
 #import "NSColor+MyColors.h"
-#import "EZHoverButton.h"
 #import "EZConst.h"
 #import "EZFixedQueryWindow.h"
 #import "EZLayoutManager.h"
 #import "EZWindowManager.h"
-#import "EZOpenLinkButton.h"
 #import "NSImage+EZResize.h"
-#import "EZBlueTextButton.h"
-#import "EZAudioButton.h"
-#import "EZCopyButton.h"
 #import "NSImage+EZSymbolmage.h"
 #import "EZEnumTypes.h"
-#import "EZReplaceTextButton.h"
-#import "EZSymbolImageButton.h"
 #import "EZWrapView.h"
 #import "NSObject+EZDarkMode.h"
 #import "EZWebViewManager.h"
@@ -1024,7 +1017,7 @@ static BOOL EZResultHasAnkiContent(EZQueryResult *result) {
                                 EZResultHasAnkiContent(result) &&
                                 (result.wordResult || EZResultNeedsDictionaryHTMLHeight(result));
     if (shouldShowAnkiButton) {
-        EZSymbolImageButton *ankiButton = [EZSymbolImageButton buttonWithSybolImageName:AnkiConnectClient.addNoteButtonSymbolName];
+        EZButton *ankiButton = [EZButton symbol:AnkiConnectClient.addNoteButtonSymbolName];
         [self addSubview:ankiButton];
         ankiButton.enabled = YES;
         ankiButton.toolTip = NSLocalizedString(@"anki.connect.add_button", nil);

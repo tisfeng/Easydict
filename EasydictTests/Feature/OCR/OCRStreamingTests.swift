@@ -226,46 +226,34 @@ struct OCRStreamingTests {
     }
 
     @Test("Screenshot favorites keep the displayed result languages after another window changes selectors")
-    func favoriteKeepsCapturedLanguages() async throws {
-        let originalFavorites = Defaults[.favorites], originalFrom = Defaults[.queryFromLanguage],
-            originalTo = Defaults[.queryToLanguage]
+    func favoriteKeepsCapturedLanguages() throws {
+        let originalFavorites = Defaults[.favorites]
+        let enabled = Defaults[.enableQueryRecords]
         defer {
-            Defaults[.favorites] = originalFavorites; Defaults[.queryFromLanguage] =
-                originalFrom; Defaults[.queryToLanguage] = originalTo
+            Defaults[.favorites] = originalFavorites
+            Defaults[.enableQueryRecords] = enabled
         }
-        let first = try await makeController(), second = try await makeController()
-        let model = try #require(first.value(forKey: "queryModel") as? QueryModel)
-        let source = #"Favorite regression \(x_j^2\) "# + UUID().uuidString
-        model.inputText = source; model.actionType = .ocrQuery
-        let service = SingleResultOCRService(), result = QueryResult()
-        result.queryText = model.queryText; result.from = .english; result.to = .simplifiedChinese
-        result.translatedResults = [#"收藏回归 \(x_j^2\)"#]; service.result = result
-        first.setValue(service, forKey: "firstService")
+        Defaults[.enableQueryRecords] = true
+        let model = QueryModel()
+        model.inputText = #"Favorite regression \(x_j^2\) "# + UUID().uuidString
+        model.actionType = .ocrQuery
+        let result = QueryResult()
+        result.queryText = model.queryText
+        result.from = .english
+        result.to = .simplifiedChinese
+        result.translatedResults = [#"收藏回归 \(x_j^2\)"#]
 
-        Defaults[.queryFromLanguage] = .french; Defaults[.queryToLanguage] = .german
-        let secondModel = try #require(second.value(forKey: "queryModel") as? QueryModel)
-        try await waitUntil { model.userSourceLanguage == .french && secondModel.userTargetLanguage == .german }
+        model.userSourceLanguage = .french
+        model.userTargetLanguage = .german
+        QueryRecordManager.shared.addFavorite(for: model, result: result)
+        let saved = try #require(Defaults[.favorites].first { $0.queryText == model.queryText })
+        #expect(saved.queryFromLanguage == .english && saved.queryToLanguage == .simplifiedChinese)
+        #expect(saved.translatedResult == result.translatedText)
 
-        let windowType = try #require(NSClassFromString("EZBaseQueryWindow") as? NSWindow.Type)
-        let window = windowType.init(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        window.setValue(first, forKey: "queryViewController")
-        let titleType = try #require(NSClassFromString("EZTitlebar") as? NSView.Type)
-        let titlebar = titleType.init(frame: NSRect(x: 0, y: 0, width: 600, height: 30))
-        window.contentView?.addSubview(titlebar)
-        titlebar.perform(NSSelectorFromString("addFavoriteIfNeeded"))
-
-        let saved = try #require(Defaults[.favorites].first { $0.queryText == source })
-        #expect(saved.queryFromLanguage == .english && saved.queryToLanguage == .simplifiedChinese && saved
-            .translatedResult == result.translatedText)
-        model.inputText = "Unrelated new source"
-        #expect(first.perform(NSSelectorFromString("firstTranslatedResult"))?.takeUnretainedValue() == nil)
+        model.inputText = "Unrelated new source " + UUID().uuidString
+        QueryRecordManager.shared.addFavorite(for: model, result: result)
+        let unrelated = try #require(Defaults[.favorites].first { $0.queryText == model.queryText })
+        #expect(unrelated.translatedResult == nil)
     }
 
     // MARK: Private

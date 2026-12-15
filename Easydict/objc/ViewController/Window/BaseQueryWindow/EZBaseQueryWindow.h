@@ -8,7 +8,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import "EZBaseQueryViewController.h"
-#import "EZTitlebar.h"
+@class EZTitlebar;
 
 NS_ASSUME_NONNULL_BEGIN
 

@@ -8,8 +8,14 @@
 
 #import <Cocoa/Cocoa.h>
 #import "EZLayoutManager.h"
-#import "EZTitlebar.h"
 #import "EZLanguageModel.h"
+
+typedef NS_ENUM(NSUInteger, EZTitlebarQuickAction) {
+    EZTitlebarQuickActionRemoveCommentBlockSymbols,
+    EZTitlebarQuickActionWordsSegmentation,
+    EZTitlebarQuickActionReplaceNewlineWithSpace,
+    EZTitlebarQuickActionAddFavorite,
+};
 
 @class EZQueryModel;
 @class EZQueryResult;

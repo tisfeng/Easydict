@@ -80,6 +80,23 @@ class QueryRecordManager: NSObject {
         userDefaults.set(shouldEnable, forKey: newKey)
     }
 
+    /// Use the displayed translation's language pair even if another window has since changed the selectors.
+    @objc(addFavoriteFor:result:)
+    func addFavorite(for model: QueryModel, result: QueryResult?) {
+        let text = model.queryText
+        guard MyConfiguration.shared.enableQueryRecords, !text.isEmpty else { return }
+        let current = result?.queryText == text ? result : nil
+        let translation = current?.textForQueryAction
+        let displayed = translation?.isEmpty == false ? current : nil
+        addRecord(
+            queryText: text,
+            fromLanguage: displayed?.from ?? model.queryFromLanguage,
+            toLanguage: displayed?.to ?? model.queryTargetLanguage,
+            translatedResult: translation,
+            to: .favorites
+        )
+    }
+
     /// Adds a query record to the specified category.
     @objc
     func addRecord(

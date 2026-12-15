@@ -7,7 +7,6 @@
 //
 
 #import "EZBaseQueryWindow.h"
-#import "EZTitlebar.h"
 #import "EZWindowManager.h"
 #import "NSImage+EZResize.h"
 

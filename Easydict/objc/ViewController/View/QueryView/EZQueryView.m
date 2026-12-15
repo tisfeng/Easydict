@@ -12,9 +12,7 @@
 #import "NSImage+EZResize.h"
 #include <Carbon/Carbon.h>
 #import "NSView+EZAnimatedHidden.h"
-#import "EZDetectLanguageButton.h"
 #import "EZSchemeParser.h"
-#import "EZCopyButton.h"
 #import "NSImage+EZSymbolmage.h"
 
 /// Debounce delay before auto querying while the user keeps typing.
@@ -25,10 +23,10 @@ static const NSTimeInterval EZAutoQueryWhenTextChangedDelay = 0.8;
 
 @interface EZQueryView () <NSTextViewDelegate, NSTextStorageDelegate>
 
-@property (nonatomic, strong) EZHoverButton *textCopyButton;
+@property (nonatomic, strong) EZButton *textCopyButton;
 
 @property (nonatomic, strong) EZDetectLanguageButton *detectButton;
-@property (nonatomic, strong) EZHoverButton *clearButton;
+@property (nonatomic, strong) EZButton *clearButton;
 @property (nonatomic, strong) NSTextField *alertTextField;
 
 @property (nonatomic, assign) CGFloat textViewMinHeight;
@@ -207,7 +205,7 @@ static const NSTimeInterval EZAutoQueryWhenTextChangedDelay = 0.8;
     
     detectButton.mas_key = @"detectButton";
     
-    EZHoverButton *clearButton = [[EZHoverButton alloc] init];
+    EZButton *clearButton = [[EZButton alloc] init];
     [self addSubview:clearButton];
     self.clearButton = clearButton;
     

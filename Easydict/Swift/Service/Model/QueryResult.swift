@@ -261,6 +261,12 @@ public class QueryResult: NSObject {
         return error.type == .unsupportedLanguage || error.type == .noResult
     }
 
+    /// Prefer selectable dictionary text once it is ready, falling back to the translated text.
+    var textForQueryAction: String? {
+        if let copiedText, !copiedText.isEmpty { return copiedText }
+        return translatedText
+    }
+
     var copiedText: String? {
         get {
             guard htmlString?.isEmpty == false else {

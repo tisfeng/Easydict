@@ -7,7 +7,6 @@
 //
 
 #import "EZResultView.h"
-#import "EZHoverButton.h"
 #import "EZLoadingAnimationView.h"
 #import "NSImage+EZSymbolmage.h"
 #import "NSObject+EZDarkMode.h"
@@ -22,9 +21,9 @@
 @property (nonatomic, strong) EZButton *serviceModelButton;
 @property (nonatomic, strong) NSImageView *errorImageView;
 @property (nonatomic, strong) EZLoadingAnimationView *loadingView;
-@property (nonatomic, strong) EZHoverButton *arrowButton;
-@property (nonatomic, strong) EZHoverButton *stopButton;
-@property (nonatomic, strong) EZHoverButton *retryButton;
+@property (nonatomic, strong) EZButton *arrowButton;
+@property (nonatomic, strong) EZButton *stopButton;
+@property (nonatomic, strong) EZButton *retryButton;
 
 @end
 
@@ -95,24 +94,8 @@
     }];
     self.serviceNameLabel.mas_key = @"typeLabel";
     
-    self.serviceModelButton = [[EZButton alloc] init];
+    self.serviceModelButton = [[EZModelButton alloc] initWithFrame:NSZeroRect];
     [self addSubview:self.serviceModelButton];
-    self.serviceModelButton.bordered = NO;
-    self.serviceModelButton.cornerRadius = 3.0;
-    self.serviceModelButton.titleFont = [NSFont systemFontOfSize:10];
-    self.serviceModelButton.lineBreakMode = NSLineBreakByClipping;
-
-    [self.serviceModelButton executeLight:^(EZButton *button) {
-        button.titleColor = [NSColor mm_colorWithHexString:@"#666666"];
-        button.backgroundColor = [NSColor mm_colorWithHexString:@"#E2E2E2"];
-        button.backgroundHoverColor = [NSColor mm_colorWithHexString:@"#D2D2D2"];
-        button.backgroundHighlightColor = [NSColor mm_colorWithHexString:@"#B4B4B4"];
-    } dark:^(EZButton *button) {
-        button.titleColor = [NSColor mm_colorWithHexString:@"#6D6D6D"];
-        button.backgroundColor = [NSColor mm_colorWithHexString:@"#202020"];
-        button.backgroundHoverColor = [NSColor mm_colorWithHexString:@"#3D3D3D"];
-        button.backgroundHighlightColor = [NSColor mm_colorWithHexString:@"#585A5C"];
-    }];
     self.serviceModelButton.mas_key = @"modelButton";
     
     self.errorImageView = [NSImageView mm_make:^(NSImageView *imageView) {
@@ -137,7 +120,7 @@
         [self.loadingView startLoading:NO];
     }];
     
-    EZHoverButton *arrowButton = [[EZHoverButton alloc] init];
+    EZButton *arrowButton = [[EZButton alloc] init];
     self.arrowButton = arrowButton;
     [self addSubview:arrowButton];
     self.arrowButton.mas_key = @"arrowButton";
@@ -150,7 +133,7 @@
     arrowButton.target = self;
     arrowButton.action = @selector(handleTopBarTap:);
     
-    EZHoverButton *stopButton = [[EZHoverButton alloc] init];
+    EZButton *stopButton = [[EZButton alloc] init];
     self.stopButton = stopButton;
     [self addSubview:stopButton];
     NSImage *stopImage = [NSImage ez_imageWithSymbolName:@"stop.circle"];
@@ -167,7 +150,7 @@
         button.hidden = YES;
     }];
     
-    EZHoverButton *retryButton = [[EZHoverButton alloc] init];
+    EZButton *retryButton = [[EZButton alloc] init];
     self.retryButton = retryButton;
     [self addSubview:retryButton];
     retryButton.mas_key = @"retryButton";
@@ -294,8 +277,6 @@
         }];
     } else {
         self.serviceModelButton.title = @"";
-        self.serviceModelButton.hoverTitle = @"";
-        self.serviceModelButton.highlightTitle = @"";
         self.serviceModelButton.toolTip = nil;
         self.serviceModelButton.clickBlock = nil;
     }
@@ -500,8 +481,6 @@
     EZStreamService *service = (EZStreamService *)self.service;
     NSString *title = service.modelDisplayName;
     self.serviceModelButton.title = title;
-    self.serviceModelButton.hoverTitle = title;
-    self.serviceModelButton.highlightTitle = title;
     self.serviceModelButton.toolTip = [service modelSelectionTitleFor:service.model];
     [self setNeedsUpdateConstraints:YES];
 }

@@ -10,7 +10,6 @@
 #import <Easydict-Swift.h>
 #import "EZQueryView.h"
 #import "EZResultView.h"
-#import "EZSelectLanguageCell.h"
 #import "EZCoordinateUtils.h"
 #import "EZEnumTypes.h"
 #import "EZTableRowView.h"
@@ -814,43 +813,31 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (nullable NSString *)firstTranslatedText {
     EZQueryResult *result = [self firstTranslatedResult];
-    return result.copiedText.length > 0 ? result.copiedText : result.translatedText;
+    return result.textForQueryAction;
 }
 
 - (void)toggleTranslationLanguages {
-    BOOL canSwap = [self.selectLanguageCell canToggleTranslationLanguages];
-    BOOL bothAutomatic = [self.queryModel.userSourceLanguage isEqualToString:EZLanguageAuto] &&
-        [self.queryModel.userTargetLanguage isEqualToString:EZLanguageAuto];
-    if (canSwap || bothAutomatic) {
-        BOOL isStreamingInProgress = self.firstService.isStream && !self.firstService.result.isStreamFinished;
-        BOOL isResultReady = !self.firstService.result.isLoading && !isStreamingInProgress && !self.firstService.result.error;
-        NSString *translatedText = isResultReady ? [self firstTranslatedText] : nil;
-        if (bothAutomatic) {
-            // Re-query the translation using Auto without changing language preferences.
-            if ([translatedText ns_trim].length > 0) {
-                self.queryModel.ocrImage = nil;
-                [self startQueryText:translatedText actionType:EZActionTypeInputQuery];
-            }
+    ReverseTranslation *reverse = [[ReverseTranslation alloc] initWithModel:self.queryModel
+                                                                      result:self.firstService.result
+                                                                   streaming:self.firstService.isStream];
+    if (!reverse) {
+        return;
+    }
+    if (reverse.input) {
+        self.queryModel.ocrImage = nil;
+        if (reverse.keepsAutomaticSelection) {
+            [self startQueryText:reverse.input actionType:EZActionTypeInputQuery];
             return;
         }
-
-        // Use the completed result's direction; shared language preferences may have changed.
-        EZLanguage fromLanguage = self.firstService.result.from;
-        EZLanguage toLanguage = self.firstService.result.to;
-        BOOL hasReverseDirection = fromLanguage.length > 0 && toLanguage.length > 0 &&
-            ![fromLanguage isEqualToString:EZLanguageAuto] &&
-            ![toLanguage isEqualToString:EZLanguageAuto] &&
-            ![fromLanguage isEqualToString:toLanguage];
-        if ([translatedText ns_trim].length > 0 && hasReverseDirection) {
-            self.queryModel.userSourceLanguage = fromLanguage;
-            self.queryModel.userTargetLanguage = toLanguage;
-            self.inputText = translatedText;
-            self.queryModel.ocrImage = nil;
-            self.queryModel.actionType = EZActionTypeInputQuery;
-        }
+        self.inputText = reverse.input;
+        self.queryModel.actionType = EZActionTypeInputQuery;
     }
-
-    [self.selectLanguageCell toggleTranslationLanguages];
+    self.queryModel.userSourceLanguage = reverse.source;
+    self.queryModel.userTargetLanguage = reverse.target;
+    MyConfiguration.shared.fromLanguage = reverse.source;
+    MyConfiguration.shared.toLanguage = reverse.target;
+    self.selectLanguageCell.queryModel = self.queryModel;
+    [self retryQueryWithLanguage:EZLanguageAuto];
 }
 
 - (void)stopPlayingQueryText {
@@ -934,6 +921,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (void)receiveTitlebarAction:(EZTitlebarQuickAction)action {
     switch (action) {
+        case EZTitlebarQuickActionAddFavorite: {
+            [QueryRecordManager.shared addFavoriteFor:self.queryModel result:self.firstTranslatedResult];
+            break;
+        }
         case EZTitlebarQuickActionWordsSegmentation: {
             self.inputText = [self.inputText segmentWords];
             break;
