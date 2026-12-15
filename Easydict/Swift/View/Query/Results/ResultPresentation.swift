@@ -21,13 +21,13 @@ struct ResultPresentation {
         self.canPlay = translation?.isEmpty == false
         self.canCopy = canPlay || result.copiedText?.isEmpty == false
         self.hasMarkdownToggle = streaming || (math && canPlay)
-        self.hasAnki = MyConfiguration.shared.enableAnkiConnect && (result.wordResult != nil || row.usesDictionary)
+        self.hasAnki = MyConfiguration.shared.enableAnkiConnect && (result.dictionaryEntry != nil || row.usesDictionary)
             && AnkiTemplateRenderer.hasNoteContent(result)
         if row.showingDictionary {
             self.body = .dictionary
             return
         }
-        let showHeadword = (result.wordResult != nil || result.showBigWord) && !result.queryText.isEmpty
+        let showHeadword = (result.dictionaryEntry != nil || result.isDictionaryDefinition) && !result.queryText.isEmpty
             && result.queryFromLanguage.isShortWord(result.queryText)
         let partial = result.isCombinedOCRFailure && canPlay
         let failure = partial ? nil : error
@@ -42,9 +42,9 @@ struct ResultPresentation {
             warning: partial ? error : nil,
             translation: text,
             markdown: failure == nil && row.markdown && (streaming || math),
-            inset: result.translateResultsTopInset,
+            inset: result.isDictionaryDefinition ? 6 : 0,
             prompt: prompt,
-            entry: result.wordResult.map(WordEntry.init)
+            entry: result.dictionaryEntry.map(WordEntry.init)
         ))
     }
 

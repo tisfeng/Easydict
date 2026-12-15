@@ -55,7 +55,7 @@ final class WordEntryView: NSView {
     let entry: WordEntry
     let scale: CGFloat
     var onSelect: ((String) -> ())?
-    var onPronounce: ((EZWordPhonetic, PronunciationPlayer) -> ())?
+    var onPronounce: ((WordPhonetic, PronunciationPlayer) -> ())?
 
     func arrange(width: CGFloat, afterText: Bool) -> CGFloat {
         guard width > 0 else { return 0 }
@@ -99,7 +99,7 @@ final class WordEntryView: NSView {
         return button
     }
 
-    private func addPronunciation(_ phonetic: EZWordPhonetic, first: Bool) {
+    private func addPronunciation(_ phonetic: WordPhonetic, first: Bool) {
         let title = label(phonetic.name ?? "", caption: true)
         let value = phonetic.value?.trim() ?? ""
         let sound = value.isEmpty ? nil : label("/ \(value) /", padding: 0)

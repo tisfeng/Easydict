@@ -64,7 +64,7 @@ final class VocabularyNotebookService: NSObject {
             targetLanguage: targetLanguage.code,
             translatedText: result.translatedText,
             timestamp: Date(),
-            dictionaryEntry: DictionaryEntry(wordResult: result.wordResult)
+            dictionaryEntry: result.dictionaryEntry
         )
 
         appendQueue.async { [weak self] in

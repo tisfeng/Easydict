@@ -210,7 +210,7 @@ enum AnkiTemplateRenderer {
         if result.htmlString?.trimmed.nonEmpty != nil || result.copiedText?.trimmed.nonEmpty != nil {
             return true
         }
-        return result.translatedText?.trimmed.nonEmpty != nil || wordResultText(from: result.wordResult) != nil
+        return result.translatedText?.trimmed.nonEmpty != nil || wordResultText(from: result.dictionaryEntry) != nil
             || dictionaryText(from: result) != nil
     }
 
@@ -218,14 +218,14 @@ enum AnkiTemplateRenderer {
         [
             .word: frontText(from: result),
             .fullResult: backText(from: result),
-            .phonetic: phoneticText(from: result.wordResult) ?? "",
-            .definition: definitionText(from: result.wordResult) ?? "",
+            .phonetic: phoneticText(from: result.dictionaryEntry) ?? "",
+            .definition: definitionText(from: result.dictionaryEntry) ?? "",
             .translation: result.translatedText?.trimmed ?? "",
             .dictionaryText: dictionaryText(from: result) ?? "",
             .dictionaryHTML: dictionaryHTML(from: result) ?? "",
-            .exchange: exchangeText(from: result.wordResult) ?? "",
-            .related: relatedText(from: result.wordResult) ?? "",
-            .etymology: result.wordResult?.etymology?.trimmed ?? "",
+            .exchange: exchangeText(from: result.dictionaryEntry) ?? "",
+            .related: relatedText(from: result.dictionaryEntry) ?? "",
+            .etymology: result.dictionaryEntry?.etymology?.trimmed ?? "",
         ]
     }
 
@@ -309,7 +309,7 @@ enum AnkiTemplateRenderer {
 
     private static func backText(from result: QueryResult) -> String {
         if prefersRenderedDictionaryHTML(result) {
-            let textContent = wordResultText(from: result.wordResult)
+            let textContent = wordResultText(from: result.dictionaryEntry)
                 .map(escapeHTML)
             return ([textContent, dictionaryHTML(from: result)]
                 .compactMap { $0?.trimmed.nonEmpty })
@@ -317,7 +317,7 @@ enum AnkiTemplateRenderer {
         }
 
         let candidates = [
-            wordResultText(from: result.wordResult),
+            wordResultText(from: result.dictionaryEntry),
             result.translatedText,
             result.copiedText,
             dictionaryContentForBack(from: result),
@@ -365,7 +365,7 @@ enum AnkiTemplateRenderer {
             result.serviceTypeWithUniqueIdentifier == ServiceType.mDict.rawValue
     }
 
-    private static func wordResultText(from wordResult: EZTranslateWordResult?) -> String? {
+    private static func wordResultText(from wordResult: DictionaryEntry?) -> String? {
         guard let wordResult else { return nil }
 
         let candidates = [
@@ -379,7 +379,7 @@ enum AnkiTemplateRenderer {
         return joinedText(candidates)
     }
 
-    private static func phoneticText(from wordResult: EZTranslateWordResult?) -> String? {
+    private static func phoneticText(from wordResult: DictionaryEntry?) -> String? {
         guard let phonetics = wordResult?.phonetics else { return nil }
 
         let values = phonetics.compactMap { phonetic -> String? in
@@ -391,7 +391,7 @@ enum AnkiTemplateRenderer {
         return joinedText(values)
     }
 
-    private static func definitionText(from wordResult: EZTranslateWordResult?) -> String? {
+    private static func definitionText(from wordResult: DictionaryEntry?) -> String? {
         guard let wordResult else { return nil }
 
         var lines = partLines(from: wordResult.parts)
@@ -410,7 +410,7 @@ enum AnkiTemplateRenderer {
         return joinedText(lines)
     }
 
-    private static func exchangeText(from wordResult: EZTranslateWordResult?) -> String? {
+    private static func exchangeText(from wordResult: DictionaryEntry?) -> String? {
         guard let exchanges = wordResult?.exchanges else { return nil }
 
         let lines = exchanges.compactMap { exchange -> String? in
@@ -427,7 +427,7 @@ enum AnkiTemplateRenderer {
         return joinedText(lines)
     }
 
-    private static func relatedText(from wordResult: EZTranslateWordResult?) -> String? {
+    private static func relatedText(from wordResult: DictionaryEntry?) -> String? {
         guard let wordResult else { return nil }
 
         let lines = partLines(from: wordResult.synonyms, title: String(localized: "synonyms"))
@@ -436,7 +436,7 @@ enum AnkiTemplateRenderer {
         return joinedText(lines)
     }
 
-    private static func partLines(from parts: [EZTranslatePart]?, title: String? = nil) -> [String] {
+    private static func partLines(from parts: [WordPart]?, title: String? = nil) -> [String] {
         guard let parts else { return [] }
 
         var lines = parts.flatMap { part in

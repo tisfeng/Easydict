@@ -129,27 +129,11 @@ extension StreamService {
             completionError = QueryError(type: .noResult)
         }
 
-        let updateCompletion = {
-            resultToUpdate.translatedResults = [finalText]
-            completeWithResult(resultToUpdate, error: completionError)
+        if queryType == .dictionary {
+            resultToUpdate.isDictionaryDefinition = error == nil
         }
-
-        switch queryType {
-        case .dictionary:
-            if error != nil {
-                resultToUpdate.showBigWord = false
-                resultToUpdate.translateResultsTopInset = 0
-                updateCompletion()
-                return
-            }
-
-            resultToUpdate.showBigWord = true
-            resultToUpdate.translateResultsTopInset = 6
-            updateCompletion()
-
-        default:
-            updateCompletion()
-        }
+        resultToUpdate.translatedResults = [finalText]
+        completeWithResult(resultToUpdate, error: completionError)
 
         func completeWithResult(_ result: QueryResult, error: Error?) {
             result.error = .queryError(from: error)

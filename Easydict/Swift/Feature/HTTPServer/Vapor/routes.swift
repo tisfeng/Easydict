@@ -48,10 +48,7 @@ func routes(_ app: Application) throws {
             sourceLanguage: result.from.code
         )
 
-        // Decode word result to DictionaryEntry
-        if let entry = DictionaryEntry(wordResult: result.wordResult) {
-            response.dictionaryEntry = entry
-        }
+        response.dictionaryEntry = result.dictionaryEntry
 
         if service is AppleDictionary {
             response.HTMLStrings = result.htmlStrings
@@ -171,7 +168,7 @@ private func recordVocabularyEntry(service: QueryService, result: QueryResult) {
     let text = result.queryText
     let shouldRecord = !service.isStream() || result.isStreamFinished
     let hasContent = !text.isEmpty
-        && (result.wordResult != nil
+        && (result.dictionaryEntry != nil
             || !(result.translatedText ?? "").isEmpty
             || !(result.htmlString ?? "").isEmpty)
     guard shouldRecord, hasContent else {

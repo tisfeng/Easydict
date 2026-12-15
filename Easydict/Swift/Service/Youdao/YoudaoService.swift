@@ -65,7 +65,9 @@ class YoudaoService: QueryService {
      */
     override func wordLink(_ queryModel: QueryModel) -> String? {
         let encodedWord = queryModel.queryText.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        guard let foreignLanguage = youdaoDictForeignLanguage(queryModel) else {
+        guard let foreignLanguage = dictionaryLanguage(
+            from: queryModel.queryFromLanguage, to: queryModel.queryTargetLanguage
+        ) else {
             return link()
         }
         return "\(kYoudaoDictURL)/result?word=\(encodedWord)&lang=\(foreignLanguage)"
@@ -111,7 +113,43 @@ class YoudaoService: QueryService {
             throw QueryError(type: .parameter, message: "Translation text is empty")
         }
 
-        return try await queryYoudaoDictAndTranslation(text: text, from: from, to: to)
+        let generation = QueryService.queryGeneration ?? updateResultLock.withLock { resultGeneration }
+        try Task.checkCancellation()
+
+        // A missing dictionary or an unsupported word pair must not cancel the web translation.
+        // Neither request writes to the shared result until both responses are available.
+        async let web = webTranslate(text: text, from: from, to: to)
+        let dictionary: YoudaoDictResponseV4?
+        let translation: YoudaoTranslateResponse?
+        var failure: Error?
+        do {
+            dictionary = try await queryDictionaryV4(text: text, from: from, to: to)
+        } catch {
+            dictionary = nil
+            failure = error
+        }
+        do {
+            translation = try await web
+        } catch {
+            translation = nil
+            failure = failure ?? error
+        }
+
+        return try updateResultLock.withLock {
+            try Task.checkCancellation()
+            guard generation == resultGeneration else { throw CancellationError() }
+            let output = result ?? QueryResult()
+            output.queryText = text
+            output.from = from
+            output.to = to
+            if let dictionary { output.update(dictV4: dictionary) }
+            if let translation {
+                output.translatedResults = translation.translatedLines
+                output.raw = translation
+            }
+            if let failure, !output.hasTranslatedResult { throw failure }
+            return output
+        }
     }
 
     /// Generate audio URL using Youdao TTS.
@@ -198,31 +236,4 @@ class YoudaoService: QueryService {
         .indonesian: "id",
         .vietnamese: "vi",
     ]
-
-    private func queryYoudaoDictAndTranslation(
-        text: String,
-        from: Language,
-        to: Language
-    ) async throws
-        -> QueryResult {
-        guard !text.isEmpty else {
-            throw QueryError(type: .parameter, message: "Translation text is empty")
-        }
-
-        do {
-            async let dictResult = queryYoudaoDict(text: text, from: from, to: to)
-            async let translateResult = webTranslate(text: text, from: from, to: to)
-
-            _ = try await [dictResult, translateResult]
-        } catch {
-            // If result doesn't have translation or dictionary result, throw error
-            if !result.hasTranslatedResult {
-                throw error
-            } else {
-                logError("Youdao part success, but translation or dictionary failed: \(error)")
-            }
-        }
-
-        return result
-    }
 }

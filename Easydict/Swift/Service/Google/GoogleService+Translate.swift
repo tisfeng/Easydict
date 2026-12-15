@@ -110,7 +110,7 @@ extension GoogleService {
                     sign: signText ?? ""
                 )
 
-                var wordResult: EZTranslateWordResult?
+                var wordResult: DictionaryEntry?
 
                 // 英文查词 中文查词
                 if let phoneticArray = responseArray[0] as? [Any],
@@ -118,9 +118,9 @@ extension GoogleService {
                    let phonetics = phoneticArray[1] as? [Any],
                    phonetics.count > 3,
                    let phoneticText = phonetics[3] as? String {
-                    wordResult = EZTranslateWordResult()
+                    wordResult = DictionaryEntry()
 
-                    let phonetic = EZWordPhonetic()
+                    var phonetic = WordPhonetic(word: text, language: result.queryFromLanguage)
                     if googleFrom == .english {
                         let accent = googleFromAccent ?? englishTTSAccent()
                         phonetic.accent = accent
@@ -134,29 +134,25 @@ extension GoogleService {
 
                     phonetic.value = phoneticText
                     phonetic.speakURL = googleFrom == .english ? nil : result.fromSpeakURL
-                    phonetic.language = result.queryFromLanguage
-                    phonetic.word = text
                     wordResult?.phonetics = [phonetic]
                 }
 
                 if let dictResult = responseArray[1] as? [[Any]] {
                     if wordResult == nil {
-                        wordResult = EZTranslateWordResult()
+                        wordResult = DictionaryEntry()
                     }
 
                     if googleFrom == .english,
                        googleTo == .simplifiedChinese || googleTo == .traditionalChinese {
                         // 英文查词
-                        var parts: [EZTranslatePart] = []
+                        var parts: [WordPart] = []
                         for obj in dictResult {
                             guard obj.count >= 2,
                                   let part = obj[0] as? String,
                                   let meanings = obj[1] as? [Any]
                             else { continue }
 
-                            let partObj = EZTranslatePart()
-                            partObj.part = part
-                            partObj.means = meanings.compactMap { $0 as? String }
+                            let partObj = WordPart(part: part, means: meanings.compactMap { $0 as? String })
                             if !partObj.means.isEmpty {
                                 parts.append(partObj)
                             }
@@ -167,7 +163,7 @@ extension GoogleService {
                     } else if googleFrom == .simplifiedChinese
                         || googleFrom == .traditionalChinese, googleTo == .english {
                         // 中文查词
-                        var simpleWords: [EZTranslateSimpleWord] = []
+                        var simpleWords: [SimpleWordEntry] = []
                         for obj in dictResult {
                             guard obj.count >= 3,
                                   let part = obj[0] as? String,
@@ -180,11 +176,9 @@ extension GoogleService {
                                       let means = wordObj[1] as? [Any]
                                 else { continue }
 
-                                let simpleWord = EZTranslateSimpleWord()
-                                simpleWord.word = wordStr
-                                simpleWord.means = means.compactMap { $0 as? String }
-                                simpleWord.part = part
-                                simpleWords.append(simpleWord)
+                                simpleWords.append(SimpleWordEntry(
+                                    word: wordStr, part: part, means: means.compactMap { $0 as? String }
+                                ))
                             }
                         }
                         if !simpleWords.isEmpty {
@@ -195,12 +189,12 @@ extension GoogleService {
 
                 // Avoid displaying too long phonetic symbols.
                 if wordResult?.parts != nil || wordResult?.simpleWords != nil || text.count <= 4 {
-                    result.wordResult = wordResult
+                    result.dictionaryEntry = wordResult
                 }
 
                 applyTranslation(from: responseArray, to: googleTo, result: result)
 
-                if result.wordResult != nil || result.translatedResults != nil {
+                if result.dictionaryEntry != nil || result.translatedResults != nil {
                     completion(result, nil)
                     return
                 }
@@ -533,7 +527,7 @@ extension GoogleService {
                     )
                 }
 
-                if result.wordResult != nil || result.translatedResults != nil {
+                if result.dictionaryEntry != nil || result.translatedResults != nil {
                     completion(result, nil)
                     return
                 }

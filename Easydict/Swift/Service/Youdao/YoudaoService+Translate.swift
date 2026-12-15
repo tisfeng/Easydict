@@ -46,7 +46,7 @@ extension YoudaoService {
     }
 
     func webTranslate(text: String, from: Language, to: Language) async throws
-        -> QueryResult {
+        -> YoudaoTranslateResponse {
         let key = try await getYoudaoKey()
         let aesKey = key.data.aesKey
         let aesIv = key.data.aesIv
@@ -91,14 +91,15 @@ extension YoudaoService {
 
         do {
             let translateResponse = try parseTranslationResult(data, aesKey: aesKey, aesIv: aesIv)
-            try updateResult(translateResponse: translateResponse)
+            guard translateResponse.code == 0 else {
+                throw QueryError(type: .api, message: "Translation failed with code: \(translateResponse.code)")
+            }
+            return translateResponse
         } catch {
             throw QueryError(
                 type: .api, message: "Failed to parse response: \(error)"
             )
         }
-
-        return result
     }
 
     /// Get secret key from Youdao web
@@ -234,23 +235,11 @@ extension YoudaoService {
             throw QueryError(type: .api, message: "Failed to decode response data")
         }
     }
+}
 
-    private func updateResult(translateResponse: YoudaoTranslateResponse) throws {
-        if translateResponse.code == 0 {
-            // Flatten the nested arrays and join translations
-            let translations = translateResponse.translateResult.map { group in
-                group.map { $0.tgt }.joined(separator: "")
-            }
-            let translatedText = translations.joined(separator: "")
-            result.translatedResults = translatedText.split(
-                separator: "\n", omittingEmptySubsequences: false
-            )
-            .map { String($0) }
-            result.raw = translateResponse
-        } else {
-            throw QueryError(
-                type: .api, message: "Translation failed with code: \(translateResponse.code)"
-            )
-        }
+extension YoudaoTranslateResponse {
+    var translatedLines: [String] {
+        let text = translateResult.flatMap { $0 }.map(\.tgt).joined()
+        return text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     }
 }

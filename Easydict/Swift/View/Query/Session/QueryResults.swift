@@ -146,7 +146,8 @@ final class QueryResults {
         if record, config.enableQueryRecords, let translation = result.translatedText, !translation.isEmpty {
             QueryRecordManager.shared.updateTranslatedResult(translation, forQueryText: text, in: .history)
         }
-        if result.wordResult != nil || result.translatedText?.isEmpty == false || result.htmlString?.isEmpty == false {
+        if result.dictionaryEntry != nil || result.translatedText?.isEmpty == false || result.htmlString?
+            .isEmpty == false {
             VocabularyNotebookService.shared.append(queryModel: model, result: result)
         }
         if config.autoCopyFirstTranslatedText { row.copyWhenReady() }

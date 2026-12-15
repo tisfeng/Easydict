@@ -13,20 +13,12 @@ import Testing
 struct DictionaryEntryTests {
     @Test("HTTP and vocabulary payloads keep language IDs and omit view-only fields")
     func payload() throws {
-        let phonetic = EZWordPhonetic()
-        phonetic.word = "good"
-        phonetic.language = .english
-        phonetic.name = "US"
-        let simpleWord = EZTranslateSimpleWord()
-        simpleWord.word = "good"
-        simpleWord.means = ["好", "善"]
-        simpleWord.showPartMeans = true
-        let word = EZTranslateWordResult()
-        word.phonetics = [phonetic]
-        word.simpleWords = [simpleWord]
-        word.synonyms = []
-
-        let encoded = try JSONEncoder().encode(DictionaryEntry(wordResult: word))
+        let entry = DictionaryEntry(
+            phonetics: [WordPhonetic(word: "good", language: .english, name: "US")],
+            simpleWords: [SimpleWordEntry(word: "good", means: ["好", "善"])],
+            synonyms: []
+        )
+        let encoded = try JSONEncoder().encode(entry)
         let json = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         let phonetics = try #require(json["phonetics"] as? [[String: String]])
         #expect(phonetics == [["word": "good", "language": Language.english.rawValue]])
@@ -35,5 +27,9 @@ struct DictionaryEntryTests {
         #expect(words[0]["means"] as? [String] == ["好", "善"])
         #expect((json["synonyms"] as? [Any])?.isEmpty == true)
         #expect(json["antonyms"] == nil)
+
+        let restored = try JSONDecoder().decode(DictionaryEntry.self, from: encoded)
+        #expect(restored.phonetics?.first?.language == .english)
+        #expect(restored.phonetics?.first?.name == nil)
     }
 }

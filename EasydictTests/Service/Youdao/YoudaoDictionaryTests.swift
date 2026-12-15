@@ -1,0 +1,45 @@
+//
+//  YoudaoDictionaryTests.swift
+//  EasydictTests
+//
+//  Copyright © 2026 izual. All rights reserved.
+//
+
+@testable import Easydict
+import Foundation
+import Testing
+
+@Suite("Youdao dictionary entries", .tags(.unit))
+struct YoudaoDictionaryTests {
+    @Test("Missing phonetics preserve the word in the US speech URL, including form delimiters")
+    func fallbackVoice() throws {
+        let json = #"{"ec":{"word":{"trs":[{"pos":"noun","tran":"语言"}]}}}"#
+        let result = QueryResult()
+        result.queryText = "C++ & x=y"
+        result.update(dictV4: try JSONDecoder().decode(YoudaoDictResponseV4.self, from: Data(json.utf8)))
+
+        let entry = try #require(result.dictionaryEntry)
+        let url = try #require(entry.phonetics?.first?.speakURL)
+        #expect(url == result.fromSpeakURL && url == result.queryModel.audioURL)
+        #expect(url.contains("%2B%2B"))
+        let items = try #require(URLComponents(string: url)?.queryItems)
+        #expect(items.first { $0.name == "audio" }?.value == result.queryText)
+        #expect(items.first { $0.name == "type" }?.value == "2")
+        #expect(entry.parts?.first?.part == "n.")
+    }
+
+    @Test("Chinese entries precede web meanings and keep missing and empty lists distinct")
+    func chineseAndWebEntries() throws {
+        let json = """
+        {
+          "ce":{"word":{"trs":[{"#text":"good","#tran":"好"},{"#text":"fine"},{}]}},
+          "web_trans":{"web-translation":[{"key":"well"}]}
+        }
+        """
+        let result = QueryResult()
+        result.update(dictV4: try JSONDecoder().decode(YoudaoDictResponseV4.self, from: Data(json.utf8)))
+        let phrases = try #require(result.dictionaryEntry?.simpleWords)
+        #expect(phrases.map(\.word) == ["good", "fine", "well"])
+        #expect(phrases.map(\.means) == [["好"], [], nil])
+    }
+}

@@ -46,7 +46,7 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
         }
     }
 
-    func play(_ phonetic: EZWordPhonetic, service: QueryService?) {
+    func play(_ phonetic: WordPhonetic, service: QueryService?) {
         // A phonetic button belongs to a particular dictionary, even when it needs to generate its URL.
         let request = Pronunciation(text: phonetic.word, language: phonetic.language, accent: phonetic.accent)
         start(request, audioURL: phonetic.speakURL, service: service, isPhonetic: true)

@@ -178,23 +178,16 @@ extension BingService {
         if jsonArray.count >= 2,
            let secondDict = jsonArray[safe: 1],
            let inputTransliteration = secondDict["inputTransliteration"] as? String {
-            let phonetic = EZWordPhonetic()
-            let fromLanguage = result.from as Language
-
-            phonetic.name = fromLanguage == .english
-                ? NSLocalizedString("us_phonetic", comment: "")
-                : NSLocalizedString("chinese_phonetic", comment: "")
-
-            // If text is too long, we don't show phonetic.
+            let fromLanguage = result.from
             if fromLanguage.isShortWord(text) {
-                phonetic.value = inputTransliteration
-                phonetic.language = fromLanguage
-                phonetic.word = text
-
-                if result.wordResult == nil {
-                    result.wordResult = EZTranslateWordResult()
+                let phonetic = WordPhonetic(
+                    word: text, language: fromLanguage, value: inputTransliteration,
+                    name: NSLocalizedString(fromLanguage == .english ? "us_phonetic" : "chinese_phonetic", comment: "")
+                )
+                if result.dictionaryEntry == nil {
+                    result.dictionaryEntry = DictionaryEntry()
                 }
-                result.wordResult?.phonetics = [phonetic]
+                result.dictionaryEntry?.phonetics = [phonetic]
             }
         }
 
@@ -221,7 +214,7 @@ extension BingService {
 
         guard let lookupModel = lookupModels.first else { return }
 
-        let wordResult = result.wordResult ?? EZTranslateWordResult()
+        var wordResult = result.dictionaryEntry ?? DictionaryEntry()
 
         // Group by posTag
         var tags: [String: [BingLookupTranslation]] = [:]
@@ -238,26 +231,22 @@ extension BingService {
         let toLang = result.to
         if fromLang == .simplifiedChinese || fromLang == .traditionalChinese,
            toLang == .english {
-            var simpleWords: [EZTranslateSimpleWord] = []
+            var simpleWords: [SimpleWordEntry] = []
             for (key, translations) in tags {
                 for model in translations {
-                    let simpleWord = EZTranslateSimpleWord()
-                    simpleWord.part = key.lowercased()
-                    simpleWord.word = model.displayTarget ?? ""
-                    simpleWord.means = model.backTranslations?.compactMap { $0.displayText }
-                    simpleWords.append(simpleWord)
+                    simpleWords.append(SimpleWordEntry(
+                        word: model.displayTarget ?? "", part: key.lowercased(),
+                        means: model.backTranslations?.compactMap { $0.displayText }
+                    ))
                 }
             }
             if !simpleWords.isEmpty {
                 wordResult.simpleWords = simpleWords
             }
         } else {
-            var parts: [EZTranslatePart] = []
+            var parts: [WordPart] = []
             for (key, translations) in tags {
-                let part = EZTranslatePart()
-                part.part = key.lowercased()
-                part.means = translations.compactMap { $0.displayTarget }
-                parts.append(part)
+                parts.append(WordPart(part: key.lowercased(), means: translations.compactMap { $0.displayTarget }))
             }
             if !parts.isEmpty {
                 wordResult.parts = parts
@@ -265,7 +254,7 @@ extension BingService {
         }
 
         if wordResult.parts?.isEmpty == false || wordResult.simpleWords?.isEmpty == false {
-            result.wordResult = wordResult
+            result.dictionaryEntry = wordResult
         }
     }
 
@@ -298,13 +287,11 @@ extension BingService {
             parseMeaningGroup(meaningGroup, word: word, audioUrl: audioUrl, into: &parsedData)
         }
 
-        let wordResult = EZTranslateWordResult()
-        result.wordResult = wordResult
-        applyParsedData(parsedData, to: wordResult)
+        let wordResult = parsedData.entry
+        result.dictionaryEntry = wordResult
 
-        // API has no field for translated result, get one from parts.
-        if let means = wordResult.parts?.first?.means as? [String],
-           let translateResult = means.first,
+        // Bing does not return a separate translation for dictionary lookups.
+        if let translateResult = wordResult.parts?.first?.means.first,
            !translateResult.isEmpty {
             result.translatedResults = [translateResult]
         }
@@ -344,7 +331,7 @@ extension BingService {
         case "分类词典":
             parseSynonymsAndAntonyms(meanings: meanings, name: name, into: &data)
         case "搭配":
-            data.collocation.append(parseCollocation(name: name, fragments: fragments))
+            data.collocation.append(parsePart(name: name, fragments: fragments))
         default:
             break
         }
@@ -362,41 +349,32 @@ extension BingService {
         fragments: [[String: Any]]?,
         audioUrl: [String: Any]?
     )
-        -> EZWordPhonetic? {
+        -> WordPhonetic? {
         guard name == "US" || name == "UK" else { return nil }
 
         let contentUrl = audioUrl?["contentUrl"] as? String
-        let phonetic = EZWordPhonetic()
-        phonetic.word = word
-        phonetic.language = .english
-        phonetic.name = name == "US"
-            ? NSLocalizedString("us_phonetic", comment: "")
-            : NSLocalizedString("uk_phonetic", comment: "")
-        phonetic.value = fragments?.first?["text"] as? String
-        phonetic.speakURL = name == "US" ? contentUrl : contentUrl?.replacingOccurrences(of: "tom", with: "george")
-        phonetic.accent = name
-        return phonetic
+        return WordPhonetic(
+            word: word, language: .english, value: fragments?.first?["text"] as? String,
+            speakURL: name == "US" ? contentUrl : contentUrl?.replacingOccurrences(of: "tom", with: "george"),
+            accent: name, name: NSLocalizedString(name == "US" ? "us_phonetic" : "uk_phonetic", comment: "")
+        )
     }
 
     // MARK: - Parse Part
 
-    private func parsePart(name: String, fragments: [[String: Any]]?) -> EZTranslatePart {
-        let part = EZTranslatePart()
-        part.part = name
-        part.means = fragments?.compactMap { $0["text"] as? String } ?? []
-        return part
+    private func parsePart(name: String, fragments: [[String: Any]]?) -> WordPart {
+        WordPart(part: name, means: fragments?.compactMap { $0["text"] as? String } ?? [])
     }
 
     // MARK: - Parse Phrases
 
-    private func parsePhrases(richDefinitions: [[String: Any]]?) -> [EZTranslateSimpleWord] {
-        var simpleWords: [EZTranslateSimpleWord] = []
+    private func parsePhrases(richDefinitions: [[String: Any]]?) -> [SimpleWordEntry] {
+        var simpleWords: [SimpleWordEntry] = []
         for richDefinition in richDefinitions ?? [] {
             guard let examples = richDefinition["examples"] as? [String], examples.count == 2 else { continue }
-            let simpleWord = EZTranslateSimpleWord()
-            simpleWord.word = examples.first ?? ""
-            simpleWord.means = examples.last?.components(separatedBy: ";")
-            simpleWords.append(simpleWord)
+            simpleWords.append(SimpleWordEntry(
+                word: examples.first ?? "", means: examples.last?.components(separatedBy: ";")
+            ))
         }
         return simpleWords
     }
@@ -412,69 +390,51 @@ extension BingService {
         let antonymMeans = (meanings.first?["antonyms"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
 
         if let synonymMeans = synonymMeans, !synonymMeans.isEmpty {
-            let part = EZTranslatePart()
-            part.part = name
-            part.means = synonymMeans
-            data.synonyms.append(part)
+            data.synonyms.append(WordPart(part: name, means: synonymMeans))
         }
 
         if let antonymMeans = antonymMeans, !antonymMeans.isEmpty {
-            let part = EZTranslatePart()
-            part.part = name
-            part.means = antonymMeans
-            data.antonyms.append(part)
+            data.antonyms.append(WordPart(part: name, means: antonymMeans))
         }
-    }
-
-    // MARK: - Parse Collocation
-
-    private func parseCollocation(name: String, fragments: [[String: Any]]?) -> EZTranslatePart {
-        let part = EZTranslatePart()
-        part.part = name
-        part.means = fragments?.compactMap { $0["text"] as? String } ?? []
-        return part
     }
 
     // MARK: - Parse Exchanges
 
-    private func parseExchanges(fragments: [[String: Any]]?) -> [EZTranslateExchange] {
-        var exchanges: [EZTranslateExchange] = []
+    private func parseExchanges(fragments: [[String: Any]]?) -> [WordExchange] {
+        var exchanges: [WordExchange] = []
         for fragment in fragments ?? [] {
             guard let text = fragment["text"] as? String else { continue }
             let components = text.components(separatedBy: "：")
             if components.count == 2 {
-                let exchange = EZTranslateExchange()
-                exchange.name = components.first ?? ""
-                exchange.words = [components.last ?? ""]
-                exchanges.append(exchange)
+                exchanges.append(WordExchange(name: components[0], words: [components[1]]))
             }
         }
         return exchanges
-    }
-
-    // MARK: - Apply Parsed Data
-
-    private func applyParsedData(_ data: BingDictParsedData, to wordResult: EZTranslateWordResult) {
-        if !data.phonetics.isEmpty { wordResult.phonetics = data.phonetics }
-        if !data.parts.isEmpty { wordResult.parts = data.parts }
-        if !data.exchanges.isEmpty { wordResult.exchanges = data.exchanges }
-        if !data.simpleWords.isEmpty { wordResult.simpleWords = data.simpleWords }
-        if !data.synonyms.isEmpty { wordResult.synonyms = data.synonyms }
-        if !data.antonyms.isEmpty { wordResult.antonyms = data.antonyms }
-        if !data.collocation.isEmpty { wordResult.collocation = data.collocation }
     }
 }
 
 // MARK: - BingDictParsedData
 
 private struct BingDictParsedData {
-    var parts: [EZTranslatePart] = []
-    var exchanges: [EZTranslateExchange] = []
-    var simpleWords: [EZTranslateSimpleWord] = []
-    var phonetics: [EZWordPhonetic] = []
-    var synonyms: [EZTranslatePart] = []
-    var antonyms: [EZTranslatePart] = []
-    var collocation: [EZTranslatePart] = []
+    var parts: [WordPart] = []
+    var exchanges: [WordExchange] = []
+    var simpleWords: [SimpleWordEntry] = []
+    var phonetics: [WordPhonetic] = []
+    var synonyms: [WordPart] = []
+    var antonyms: [WordPart] = []
+    var collocation: [WordPart] = []
+
+    var entry: DictionaryEntry {
+        DictionaryEntry(
+            phonetics: phonetics.isEmpty ? nil : phonetics,
+            parts: parts.isEmpty ? nil : parts,
+            exchanges: exchanges.isEmpty ? nil : exchanges,
+            simpleWords: simpleWords.isEmpty ? nil : simpleWords,
+            synonyms: synonyms.isEmpty ? nil : synonyms,
+            antonyms: antonyms.isEmpty ? nil : antonyms,
+            collocation: collocation.isEmpty ? nil : collocation
+        )
+    }
 }
 
 // MARK: - Array Safe Subscript

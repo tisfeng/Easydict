@@ -9,145 +9,6 @@
 import CoreGraphics
 import Foundation
 
-/// Converts a part-of-speech string to its abbreviated form.
-private func partAbbreviation(_ part: String) -> String {
-    guard !part.isEmpty else {
-        return ""
-    }
-
-    let partOfSpeechMap: [(String, [String])] = [
-        ("adj.", ["adjective", "形容词"]),
-        ("adv.", ["adverb", "副词"]),
-        ("v.", ["verb", "动词"]),
-        ("linkv.", ["linkv", "linking verb", "系动词"]),
-        ("auxv.", ["auxv", "auxiliary verb", "助动词"]),
-        ("modalv.", ["modalv", "modal verb", "情态动词"]),
-        ("n.", ["noun", "名词"]),
-        ("pron.", ["pronoun", "代词"]),
-        ("prep.", ["preposition", "介词"]),
-        ("conj.", ["conjunction", "连词"]),
-        ("int.", ["int", "感叹词"]),
-        ("interj.", ["interjection", "感叹词"]),
-        ("det.", ["determinative", "限定词"]),
-        ("art.", ["article", "冠词"]),
-        ("abbr.", ["abbreviation", "缩写"]),
-        ("inf.", ["infinitive", "不定词"]),
-        ("part.", ["participle", "分词"]),
-        ("num.", ["numeral", "数词"]),
-        ("Web", ["Web", "网络"]),
-    ]
-
-    for (abbreviation, values) in partOfSpeechMap {
-        if values.contains(part) {
-            return abbreviation
-        }
-
-        if values.contains(where: { $0.hasPrefix(part) }) {
-            return abbreviation
-        }
-    }
-
-    if part.isEnglishWord {
-        return "\(part)."
-    }
-
-    return part
-}
-
-// MARK: - EZWordPhonetic
-
-/// Represents a phonetic item for a dictionary word.
-class EZWordPhonetic: NSObject {
-    var word: String = ""
-    var language: Language = .auto
-    var value: String?
-    var speakURL: String?
-    var name: String?
-    var accent: String?
-}
-
-// MARK: - EZTranslatePart
-
-/// Represents a grouped translation item by part of speech.
-class EZTranslatePart: NSObject {
-    // MARK: Internal
-
-    var means: [String] = []
-
-    var part: String? {
-        get { storedPart }
-        set { storedPart = newValue.map(partAbbreviation) ?? newValue }
-    }
-
-    // MARK: Private
-
-    private var storedPart: String?
-}
-
-// MARK: - EZTranslateExchange
-
-/// Represents a word form exchange entry.
-class EZTranslateExchange: NSObject {
-    var name: String = ""
-    var words: [String] = []
-}
-
-// MARK: - EZTranslateSimpleWord
-
-/// Represents a simple dictionary entry for a word or phrase.
-class EZTranslateSimpleWord: NSObject {
-    // MARK: Internal
-
-    var word: String = ""
-
-    var part: String? {
-        get { storedPart }
-        set { storedPart = newValue.map(partAbbreviation) ?? newValue }
-    }
-
-    var means: [String]? {
-        didSet { cachedMeansText = nil }
-    }
-
-    var meansText: String {
-        if let cachedMeansText {
-            return cachedMeansText
-        }
-
-        let joinedText = means?.joined(separator: "; ") ?? ""
-        cachedMeansText = joinedText
-        return joinedText
-    }
-
-    var showPartMeans: Bool = false {
-        didSet {
-            guard showPartMeans else { return }
-            let pos = part?.isEmpty == false ? "\(part ?? "")  " : ""
-            cachedMeansText = "\(pos)\(meansText)"
-        }
-    }
-
-    // MARK: Private
-
-    private var storedPart: String?
-    private var cachedMeansText: String?
-}
-
-// MARK: - EZTranslateWordResult
-
-/// Contains detailed word translation data returned by dictionary services.
-class EZTranslateWordResult: NSObject {
-    var phonetics: [EZWordPhonetic]?
-    var parts: [EZTranslatePart]?
-    var exchanges: [EZTranslateExchange]?
-    var simpleWords: [EZTranslateSimpleWord]?
-    var tags: [String]?
-    var etymology: String?
-    var synonyms: [EZTranslatePart]?
-    var antonyms: [EZTranslatePart]?
-    var collocation: [EZTranslatePart]?
-}
-
 // MARK: - QueryResult
 
 /// Stores the translation or dictionary results for a query.
@@ -179,7 +40,7 @@ public class QueryResult: NSObject {
     var from: Language = .auto
     var to: Language = .auto
 
-    var wordResult: EZTranslateWordResult?
+    var dictionaryEntry: DictionaryEntry?
 
     var error: QueryError?
 
@@ -191,8 +52,8 @@ public class QueryResult: NSObject {
     var promptTitle: String?
     var promptURL: String?
 
-    var showBigWord: Bool = false
-    var translateResultsTopInset: CGFloat = 0
+    /// A dictionary response from a text-generating service, without structured dictionary data.
+    var isDictionaryDefinition = false
 
     var htmlString: String?
     var htmlStrings: [String]?
@@ -224,7 +85,7 @@ public class QueryResult: NSObject {
     }
 
     var hasTranslatedResult: Bool {
-        wordResult != nil || translatedText != nil || (htmlString?.isEmpty == false)
+        dictionaryEntry != nil || translatedText != nil || (htmlString?.isEmpty == false)
     }
 
     var isWarningErrorType: Bool {
@@ -263,7 +124,7 @@ public class QueryResult: NSObject {
         revision &+= 1
         queryModel = QueryModel()
         translatedResults = nil
-        wordResult = nil
+        dictionaryEntry = nil
         error = nil
         validationMessage = nil
         serviceTypeWithUniqueIdentifier = ServiceType.youdao.rawValue
@@ -276,8 +137,7 @@ public class QueryResult: NSObject {
         raw = nil
         promptTitle = nil
         promptURL = nil
-        showBigWord = false
-        translateResultsTopInset = 0
+        isDictionaryDefinition = false
         isStreamFinished = true
         isCombinedOCRInProgress = false
         isCombinedOCRFailure = false

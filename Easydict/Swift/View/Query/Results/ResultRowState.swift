@@ -122,7 +122,7 @@ final class ResultRowState {
         player.play(text, language: language, accent: accent, service: tts)
     }
 
-    func pronounce(_ item: EZWordPhonetic, with player: PronunciationPlayer) {
+    func pronounce(_ item: WordPhonetic, with player: PronunciationPlayer) {
         if pronunciation !== player { pronunciation?.stop() }
         pronunciation = player
         player.play(item, service: service)

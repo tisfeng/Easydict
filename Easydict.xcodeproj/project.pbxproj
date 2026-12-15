@@ -138,7 +138,6 @@
 		034227F22E36891A00325B47 /* ocr-zh-poetry-10.png in Resources */ = {isa = PBXBuildFile; fileRef = 034227F12E36891A00325B47 /* ocr-zh-poetry-10.png */; };
 		034227F42E37144200325B47 /* ocr-zh-poetry-11.png in Resources */ = {isa = PBXBuildFile; fileRef = 034227F32E37144200325B47 /* ocr-zh-poetry-11.png */; };
 		034227F62E37145200325B47 /* ocr-ru-poetry-11.png in Resources */ = {isa = PBXBuildFile; fileRef = 034227F52E37145200325B47 /* ocr-ru-poetry-11.png */; };
-		0346F3CE2CAD6DAE006A6CDF /* DictionaryEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0346F3CD2CAD6DAE006A6CDF /* DictionaryEntry.swift */; };
 		034E309A2E17809C0079E371 /* OCRTextProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 034E30992E17809C0079E371 /* OCRTextProcessor.swift */; };
 		035166F92E0C0FF9004C65BB /* Int+ToDouble.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035166F82E0C0FF9004C65BB /* Int+ToDouble.swift */; };
 		035179182EF301C20054C985 /* AppTriggerConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035179172EF301C20054C985 /* AppTriggerConfig.swift */; };
@@ -155,7 +154,6 @@
 		035451032E3C60D600BAA8E5 /* OCRConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035451022E3C60D600BAA8E5 /* OCRConstants.swift */; };
 		035451052E3C656A00BAA8E5 /* OCRMergeAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035451042E3C656A00BAA8E5 /* OCRMergeAnalyzer.swift */; };
 		0354E9202D3601500050E5BE /* AsyncAlgorithms in Frameworks */ = {isa = PBXBuildFile; productRef = 0354E91F2D3601500050E5BE /* AsyncAlgorithms */; };
-		035606002D2EB00700FC28B3 /* EZQueryResult+DictV4.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035605FF2D2EB00700FC28B3 /* EZQueryResult+DictV4.swift */; };
 		0356498E2E8F7EDA00398D52 /* ocr-en-number-729.png in Resources */ = {isa = PBXBuildFile; fileRef = 0356498B2E8F7EDA00398D52 /* ocr-en-number-729.png */; };
 		035649902E8FBFB900398D52 /* ocr-en-number-pi.png in Resources */ = {isa = PBXBuildFile; fileRef = 0356498F2E8FBFB900398D52 /* ocr-en-number-pi.png */; };
 		0357B95A2C04387D00A48CB0 /* TextEditorCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0357B9592C04387D00A48CB0 /* TextEditorCell.swift */; };
@@ -533,7 +531,6 @@
 		E4CED5FC71B8F76D9A8C0D24 /* LaunchArguments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 318A23C5D9C5C299EC8256D0 /* LaunchArguments.swift */; };
 		05190A5A8D3C17B91D64A820 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0606A7EF1C2AE9FC815D9882 /* AppDelegate.swift */; };
 		5304083DC0ACF1E057402BDD /* LaunchArgumentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B2485E5F3D2D70442B64036 /* LaunchArgumentsTests.swift */; };
-		0422307F1B20612239E5548D /* DictionaryEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED983B44308772F0A0882469 /* DictionaryEntryTests.swift */; };
 		5A1787ADE35AE823727E6229 /* SystemDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D046A347D67177F884568E05 /* SystemDictionary.swift */; };
 		E99B31BFBDB696450AC2F12B /* OCRResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94BBDF2B0875C54021B5DC7D /* OCRResult.swift */; };
 		19A4FE3B811EB53AE619D9D1 /* LanguagePreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15DFE747208ACF944F036B5 /* LanguagePreferences.swift */; };
@@ -590,6 +587,10 @@
 		3A71F7F9AACF7A413B4CE43F /* QueryWindowType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3332E8F28CD48779025F550A /* QueryWindowType.swift */; };
 		ACF69AE8E860315D5AA912BE /* QueryTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F31053785EA50CB904632F0A /* QueryTypes.swift */; };
 		106E33C5363F0B7F8A9B48E7 /* Language.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81295DBFC18F1EE6DACB89B9 /* Language.swift */; };
+		2EB50E82ED481AD979D9D4A0 /* DictionaryEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B224DEF832F48C2DD45953 /* DictionaryEntryTests.swift */; };
+		E8F52FD6DE5CB8BBFE4BB7AE /* QueryResult+Youdao.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D2225385E0D2BC74EA1F7B3 /* QueryResult+Youdao.swift */; };
+		52F1E0CF72E24AFE800E5BF4 /* DictionaryEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27000E1BD78C539AB7CD72F5 /* DictionaryEntry.swift */; };
+		FDA3E4A66E3F1D523C8C8903 /* YoudaoDictionaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0457DB06A079B82BFE7D345B /* YoudaoDictionaryTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -746,7 +747,6 @@
 		034227F12E36891A00325B47 /* ocr-zh-poetry-10.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-zh-poetry-10.png"; sourceTree = "<group>"; };
 		034227F32E37144200325B47 /* ocr-zh-poetry-11.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-zh-poetry-11.png"; sourceTree = "<group>"; };
 		034227F52E37145200325B47 /* ocr-ru-poetry-11.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-ru-poetry-11.png"; sourceTree = "<group>"; };
-		0346F3CD2CAD6DAE006A6CDF /* DictionaryEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryEntry.swift; sourceTree = "<group>"; };
 		034E30992E17809C0079E371 /* OCRTextProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTextProcessor.swift; sourceTree = "<group>"; };
 		035166F82E0C0FF9004C65BB /* Int+ToDouble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Int+ToDouble.swift"; sourceTree = "<group>"; };
 		035179172EF301C20054C985 /* AppTriggerConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTriggerConfig.swift; sourceTree = "<group>"; };
@@ -762,7 +762,6 @@
 		035450FE2E3C601100BAA8E5 /* OCRMergeContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRMergeContext.swift; sourceTree = "<group>"; };
 		035451022E3C60D600BAA8E5 /* OCRConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRConstants.swift; sourceTree = "<group>"; };
 		035451042E3C656A00BAA8E5 /* OCRMergeAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRMergeAnalyzer.swift; sourceTree = "<group>"; };
-		035605FF2D2EB00700FC28B3 /* EZQueryResult+DictV4.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EZQueryResult+DictV4.swift"; sourceTree = "<group>"; };
 		0356498B2E8F7EDA00398D52 /* ocr-en-number-729.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-en-number-729.png"; sourceTree = "<group>"; };
 		0356498F2E8FBFB900398D52 /* ocr-en-number-pi.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-en-number-pi.png"; sourceTree = "<group>"; };
 		0357B9592C04387D00A48CB0 /* TextEditorCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextEditorCell.swift; sourceTree = "<group>"; };
@@ -1133,7 +1132,6 @@
 		318A23C5D9C5C299EC8256D0 /* LaunchArguments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchArguments.swift; sourceTree = "<group>"; };
 		0606A7EF1C2AE9FC815D9882 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		4B2485E5F3D2D70442B64036 /* LaunchArgumentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchArgumentsTests.swift; sourceTree = "<group>"; };
-		ED983B44308772F0A0882469 /* DictionaryEntryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryEntryTests.swift; sourceTree = "<group>"; };
 		D046A347D67177F884568E05 /* SystemDictionary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemDictionary.swift; sourceTree = "<group>"; };
 		94BBDF2B0875C54021B5DC7D /* OCRResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRResult.swift; sourceTree = "<group>"; };
 		C15DFE747208ACF944F036B5 /* LanguagePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguagePreferences.swift; sourceTree = "<group>"; };
@@ -1190,6 +1188,10 @@
 		3332E8F28CD48779025F550A /* QueryWindowType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWindowType.swift; sourceTree = "<group>"; };
 		F31053785EA50CB904632F0A /* QueryTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryTypes.swift; sourceTree = "<group>"; };
 		81295DBFC18F1EE6DACB89B9 /* Language.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Language.swift; sourceTree = "<group>"; };
+		F1B224DEF832F48C2DD45953 /* DictionaryEntryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryEntryTests.swift; sourceTree = "<group>"; };
+		9D2225385E0D2BC74EA1F7B3 /* QueryResult+Youdao.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QueryResult+Youdao.swift"; sourceTree = "<group>"; };
+		27000E1BD78C539AB7CD72F5 /* DictionaryEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryEntry.swift; sourceTree = "<group>"; };
+		0457DB06A079B82BFE7D345B /* YoudaoDictionaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YoudaoDictionaryTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1369,7 +1371,6 @@
 				032AAA542C456F03007996A1 /* configure.swift */,
 				032AAA572C456F03007996A1 /* routes.swift */,
 				03AE328E2C5D3C460094FA5D /* TranslationRequest.swift */,
-				0346F3CD2CAD6DAE006A6CDF /* DictionaryEntry.swift */,
 			);
 			path = Vapor;
 			sourceTree = "<group>";
@@ -2095,6 +2096,8 @@
 		03C408F72EF5CAFB0025A1F0 /* Service */ = {
 			isa = PBXGroup;
 			children = (
+				5D54AA1538DFD56676C7DB0E /* Youdao */,
+				70FA5F8A1B973B171130683C /* Model */,
 				F2B3C1DAFB754B5693AF5102 /* DeepSeek */,
 				FA76B47A0150434485FCBBAD /* MDictReaderTests.swift */,
 				03C408F82EF5CB830025A1F0 /* ServiceTests.swift */,
@@ -2130,11 +2133,11 @@
 		03CD01582D24E17C0079D0CB /* Youdao */ = {
 			isa = PBXGroup;
 			children = (
+				9D2225385E0D2BC74EA1F7B3 /* QueryResult+Youdao.swift */,
 				03538E002D26D6DA005E56A8 /* Model */,
 				03CD01572D24E17C0079D0CB /* YoudaoService.swift */,
 				03538E012D26D705005E56A8 /* YoudaoService+Dict.swift */,
 				03538E032D26D70E005E56A8 /* YoudaoService+Translate.swift */,
-				035605FF2D2EB00700FC28B3 /* EZQueryResult+DictV4.swift */,
 				03538E092D281920005E56A8 /* YoudaoService+OCR.swift */,
 			);
 			path = Youdao;
@@ -2511,6 +2514,7 @@
 		54A84CEDD3AD444B860067F8 /* Model */ = {
 			isa = PBXGroup;
 			children = (
+				27000E1BD78C539AB7CD72F5 /* DictionaryEntry.swift */,
 				1F3A48CFB09970D3196CA073 /* ServiceType.swift */,
 				0396D612292CBDFD006A11D9 /* Storage */,
 				03D0F0032F00000200ABCDEF /* QueryResult.swift */,
@@ -2754,7 +2758,6 @@
 			isa = PBXGroup;
 			children = (
 				ECE5A56EA1EA54C364DB91D3 /* Configuration */,
-				68EC14AAC837318B8DD78BB8 /* HTTPServer */,
 				A73120261023000000000003 /* Localization */,
 				A12760012026090500000003 /* Query */,
 				02DEDC0420260430000000C1 /* Markdown */,
@@ -3065,14 +3068,6 @@
 			path = App;
 			sourceTree = "<group>";
 		};
-		68EC14AAC837318B8DD78BB8 /* HTTPServer */ = {
-			isa = PBXGroup;
-			children = (
-				ED983B44308772F0A0882469 /* DictionaryEntryTests.swift */,
-			);
-			path = HTTPServer;
-			sourceTree = "<group>";
-		};
 		397B077FD120EBADFA4D0499 /* AudioPlayer */ = {
 			isa = PBXGroup;
 			children = (
@@ -3179,6 +3174,22 @@
 				12FD08DFC06366BD91225D82 /* QuerySession.swift */,
 			);
 			path = Session;
+			sourceTree = "<group>";
+		};
+		70FA5F8A1B973B171130683C /* Model */ = {
+			isa = PBXGroup;
+			children = (
+				F1B224DEF832F48C2DD45953 /* DictionaryEntryTests.swift */,
+			);
+			path = Model;
+			sourceTree = "<group>";
+		};
+		5D54AA1538DFD56676C7DB0E /* Youdao */ = {
+			isa = PBXGroup;
+			children = (
+				0457DB06A079B82BFE7D345B /* YoudaoDictionaryTests.swift */,
+			);
+			path = Youdao;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -3598,11 +3609,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FDA3E4A66E3F1D523C8C8903 /* YoudaoDictionaryTests.swift in Sources */,
+				2EB50E82ED481AD979D9D4A0 /* DictionaryEntryTests.swift in Sources */,
 				0C33896DF18100DB92AA7CB2 /* QueryPlanTests.swift in Sources */,
 				78A2593A1B4FED936157E0DB /* ResultRowTests.swift in Sources */,
 				4CA0B2C49F4DA33093296134 /* QueryCommandTests.swift in Sources */,
 				206FE0AA6C4D252C4766060B /* LanguagePreferencesTests.swift in Sources */,
-				0422307F1B20612239E5548D /* DictionaryEntryTests.swift in Sources */,
 				5304083DC0ACF1E057402BDD /* LaunchArgumentsTests.swift in Sources */,
 				E2026C12000000000000000A /* LLMCLICoreTests.swift in Sources */,
 				1CC83D91B3954BE7894CC2C8 /* MDictReaderTests.swift in Sources */,
@@ -3673,6 +3685,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				52F1E0CF72E24AFE800E5BF4 /* DictionaryEntry.swift in Sources */,
+				E8F52FD6DE5CB8BBFE4BB7AE /* QueryResult+Youdao.swift in Sources */,
 				106E33C5363F0B7F8A9B48E7 /* Language.swift in Sources */,
 				ACF69AE8E860315D5AA912BE /* QueryTypes.swift in Sources */,
 				3A71F7F9AACF7A413B4CE43F /* QueryWindowType.swift in Sources */,
@@ -3932,7 +3946,6 @@
 				0352AF342E0EEE9D00C2D4B1 /* OCRDashHandler.swift in Sources */,
 				0352AF352E0EEE9D00C2D4B1 /* OCRPoetryDetector.swift in Sources */,
 				9643D9402B6FC426000FBEA6 /* MainMenuShortcutCommand.swift in Sources */,
-				035606002D2EB00700FC28B3 /* EZQueryResult+DictV4.swift in Sources */,
 				03538E0C2D281ADA005E56A8 /* YoudaoOCRResponse.swift in Sources */,
 				03CD01592D24E17C0079D0CB /* YoudaoService.swift in Sources */,
 				894B8BB72D5D98A3004B36C1 /* PronunciationExtensions.swift in Sources */,
@@ -3973,7 +3986,6 @@
 				032AAA5B2C456F04007996A1 /* routes.swift in Sources */,
 				0377C08E2F13EAAC00302A2C /* View+DebugOnly.swift in Sources */,
 				0377C08F2F13EAAC00302A2C /* View+BorderedCard.swift in Sources */,
-				0346F3CE2CAD6DAE006A6CDF /* DictionaryEntry.swift in Sources */,
 				A1B2C3D4E5F6000000000002 /* VocabularyEntry.swift in Sources */,
 				A1B2C3D4E5F6000000000004 /* VocabularyNotebookService.swift in Sources */,
 				0340D3962C9184D3004C9910 /* AppleScriptTask+Browser.swift in Sources */,

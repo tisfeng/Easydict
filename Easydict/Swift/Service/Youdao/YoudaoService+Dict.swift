@@ -10,22 +10,12 @@ import Alamofire
 import Foundation
 
 extension YoudaoService {
-    func queryYoudaoDict(text: String, from: Language, to: Language) async throws -> QueryResult {
-        try await queryDictionaryV4(text: text, from: from, to: to)
-    }
-
-    // MARK: - Youdao Web Dictionary API V4 (Updated at 2025/01/03)
-
-    func queryDictionaryV4(text: String, from: Language, to: Language) async throws -> QueryResult {
-        guard !text.isEmpty else {
-            throw QueryError(type: .parameter, message: "Translation text is empty")
-        }
-
+    func queryDictionaryV4(text: String, from: Language, to: Language) async throws -> YoudaoDictResponseV4 {
         guard supportedQueryType().contains(.dictionary) else {
             throw QueryError(type: .unsupportedQueryType)
         }
 
-        guard let foreignLanguage = youdaoDictForeignLanguage(queryModel) else {
+        guard let foreignLanguage = dictionaryLanguage(from: from, to: to) else {
             throw QueryError(type: .unsupportedLanguage)
         }
 
@@ -57,9 +47,7 @@ extension YoudaoService {
             .value
 
             // Decode the data
-            let response = try JSONDecoder().decode(YoudaoDictResponseV4.self, from: responseData)
-            result.update(dictV4: response)
-            return result
+            return try JSONDecoder().decode(YoudaoDictResponseV4.self, from: responseData)
         } catch {
             throw QueryError(
                 type: .api,
@@ -68,21 +56,12 @@ extension YoudaoService {
         }
     }
 
-    func youdaoDictForeignLanguage(_ queryModel: QueryModel) -> String? {
-        let fromLanguage = queryModel.queryFromLanguage
-        let toLanguage = queryModel.queryTargetLanguage
-
-        let supportedLanguages: [Language] = [.english, .japanese, .french, .korean]
-
-        var foreignLanguage: String?
-
-        if fromLanguage.isChinese {
-            foreignLanguage = languageCode(forLanguage: toLanguage)
-        } else if toLanguage.isChinese {
-            foreignLanguage = languageCode(forLanguage: fromLanguage)
-        }
-
-        let supportedCodes = supportedLanguages.map { languageCode(forLanguage: $0) }
-        return supportedCodes.contains(foreignLanguage ?? "") ? foreignLanguage : nil
+    /// Validation and HTTP requests can supply a pair without filling the window's query model.
+    func dictionaryLanguage(from: Language, to: Language) -> String? {
+        let foreign = from.isChinese ? to : from
+        guard from.isChinese || to.isChinese,
+              [Language.english, .japanese, .french, .korean].contains(foreign)
+        else { return nil }
+        return languageCode(forLanguage: foreign)
     }
 }
