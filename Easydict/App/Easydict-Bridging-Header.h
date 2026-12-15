@@ -3,7 +3,7 @@
 //
 
 #import "MMLog.h"
-#import "EZConstKey.h"
+#import "EZEnumTypes.h"
 #import "EZConst.h"
 #import "NSColor+MyColors.h"
 #import "EZWindowManager.h"

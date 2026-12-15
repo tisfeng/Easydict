@@ -7,7 +7,6 @@
 //
 
 #import "EZResultView.h"
-#import "EZLoadingAnimationView.h"
 #import "NSImage+EZSymbolmage.h"
 #import "NSObject+EZDarkMode.h"
 #import "NSObject+EZWindowType.h"

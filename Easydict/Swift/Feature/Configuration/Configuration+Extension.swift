@@ -49,7 +49,7 @@ extension MyConfiguration {
 
 extension MyConfiguration {
     func setIntelligentQueryMode(_ enabled: Bool, windowType: EZWindowType) {
-        let key = EZConstKey.constkey("IntelligentQueryMode", windowType: windowType)
+        let key = "IntelligentQueryMode-window\(windowType.rawValue)"
         let stringValue = "\(enabled)"
         UserDefaults.standard.set(stringValue, forKey: key)
 
@@ -63,7 +63,7 @@ extension MyConfiguration {
     }
 
     func intelligentQueryModeForWindowType(_ windowType: EZWindowType) -> Bool {
-        let key = EZConstKey.constkey("IntelligentQueryMode", windowType: windowType)
+        let key = "IntelligentQueryMode-window\(windowType.rawValue)"
         return UserDefaults.standard.bool(forKey: key)
     }
 }

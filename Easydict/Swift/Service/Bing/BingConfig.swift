@@ -6,6 +6,7 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+import Defaults
 import Foundation
 
 private let kBingConfigKey = "kBingConfigKey"
@@ -44,7 +45,7 @@ class BingConfig: NSObject, Codable {
     var host: String?
 
     var cookie: String {
-        UserDefaults.standard.string(forKey: EZBingCookieKey) ?? ""
+        Defaults[.bingCookieKey]
     }
 
     var translatorURLString: String {

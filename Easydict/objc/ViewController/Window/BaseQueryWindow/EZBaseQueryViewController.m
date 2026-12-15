@@ -8,13 +8,12 @@
 
 #import "EZBaseQueryViewController.h"
 #import <Easydict-Swift.h>
-#import "EZQueryView.h"
 #import "EZResultView.h"
+#import "NSObject+EZWindowType.h"
 #import "EZCoordinateUtils.h"
 #import "EZEnumTypes.h"
 #import "EZTableRowView.h"
 #import "EZQueryTableView.h"
-#import "EZSchemeParser.h"
 #import "EZWebViewManager.h"
 
 
@@ -74,7 +73,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 @property (nonatomic, strong) EZDetectManager *detectManager;
 @property (nonatomic, strong) EZAudioPlayer *audioPlayer;
-@property (nonatomic, strong) EZSchemeParser *schemeParser;
 
 @property (nonatomic, assign) BOOL isUpdatingWindowFrameInternally;
 @property (nonatomic, assign) BOOL windowHeightUpdateScheduled;
@@ -429,13 +427,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     return _tableView;
 }
 
-- (EZSchemeParser *)schemeParser {
-    if (!_schemeParser) {
-        _schemeParser = [[EZSchemeParser alloc] init];
-    }
-    return _schemeParser;
-}
-
 - (EZAudioPlayer *)audioPlayer {
     if (!_audioPlayer) {
         _audioPlayer = [[EZAudioPlayer alloc] init];
@@ -522,9 +513,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
     self.inputText = text;
     self.queryModel.actionType = actionType;
-    self.queryView.isTypingChinese = NO;
 
-    if ([self handleEasydictScheme:text]) {
+    if ([QueryCommandHandler handle:text screen:self.view.window.screen clearInput:^{ [self clearInput]; }]) {
         return;
     }
 
@@ -536,41 +526,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         self.inputText = text;
         [self queryCurrentModel];
     }];
-}
-
-/// Handle Easydict scheme.
-- (BOOL)handleEasydictScheme:(NSString *)text {
-    BOOL isEasydictScheme = [self.schemeParser isEasydictScheme:text];
-    if (!isEasydictScheme) {
-        return NO;
-    }
-
-    [self.schemeParser openURLScheme:text completion:^(BOOL isSuccess, NSString *_Nullable returnValue, NSString *_Nullable actionKey) {
-        NSString *message = isSuccess
-            ? NSLocalizedString(@"toast.url_scheme.success", nil)
-            : NSLocalizedString(@"toast.url_scheme.failed", nil);
-        if (returnValue.length > 0) {
-            message = returnValue;
-        }
-
-        [EZToastBridge showMessage:message
-                              kind:isSuccess ? EZToastKindSuccess : EZToastKindError
-                            screen:self.view.window.screen];
-
-        if (!isSuccess) {
-            return;
-        }
-
-        [self clearInput];
-
-        // If write, need to update.
-        if (actionKey && [self.schemeParser isWriteActionKey:actionKey]) {
-            // Besides current window, other pages need to be notified, such as the settings service page.
-            [NSNotificationCenter.defaultCenter postServiceUpdateNotification];
-        }
-    }];
-
-    return YES;
 }
 
 - (void)startOCRImage:(NSImage *)image
@@ -620,7 +575,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self.queryView resetFormulaPreview];
     self.queryModel.ocrImage = image;
 
-    self.queryView.isTypingChinese = NO;
     [self.queryView startLoadingAnimation:YES];
 
     BOOL recordQueryHistory = MyConfiguration.shared.enableQueryRecords;
@@ -779,7 +733,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     // Clear query text, detect language and clear button right now;
     self.queryModel.ocrImage = nil;
     self.inputText = @"";
-    [self.queryView setAlertTextHidden:YES];
 
     [self.audioPlayer stop];
 }
@@ -1141,8 +1094,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     if ([self isInputFieldCellAtRow:row]) {
         self.queryView = [self createQueryView];
-        self.queryView.associatedWindowType = self.windowType;
-        [self.queryView initializeAimatedButtonAlphaValue:self.queryModel];
+        self.queryView.windowType = self.windowType;
+        self.queryView.clearButtonHidden = self.queryModel.inputText.length == 0;
         self.queryView.queryModel = self.queryModel;
         return self.queryView;
     }
@@ -1568,7 +1521,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (void)delayDetectQueryText {
     [self cancelDelayDetectQueryText];
-    [self performSelector:@selector(detectQueryText:) withObject:nil afterDelay:EZDelayDetectTextLanguageInterval];
+    [self performSelector:@selector(detectQueryText:) withObject:nil afterDelay:1.0];
 }
 
 - (void)cancelDelayDetectQueryText {
@@ -2211,7 +2164,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (CGFloat)miniQueryViewHeight {
     CGFloat miniInputViewHeight = [[EZLayoutManager shared] inputViewMinHeight:self.windowType];
-    CGFloat queryViewHeight = miniInputViewHeight + EZQueryViewExceptInputViewHeight;
+    CGFloat queryViewHeight = miniInputViewHeight + EZQueryView.toolbarHeight;
     return queryViewHeight;
 }
 

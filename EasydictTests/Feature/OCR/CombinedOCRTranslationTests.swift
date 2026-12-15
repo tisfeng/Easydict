@@ -182,8 +182,7 @@ struct CombinedOCRTranslationTests {
         config.enableMarkdownRendering = true
         defer { config.enableMarkdownRendering = markdown }
         let image = try NSImage.loadTestImage(named: "ocr-en-formula.png"), model = await makeModel(image)
-        let viewType = try #require(NSClassFromString("EZQueryView") as? NSView.Type)
-        let sourceView = viewType.init(frame: NSRect(x: 0, y: 330, width: 620, height: 300))
+        let sourceView = QueryInputView(frame: NSRect(x: 0, y: 330, width: 620, height: 300))
         let label = TranslationResultLabel(frame: NSRect(x: 12, y: 12, width: 596, height: 300))
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 640))
         root.addSubview(sourceView); root.addSubview(label)
@@ -196,17 +195,16 @@ struct CombinedOCRTranslationTests {
         var sourceFormulaDuringStream = false, targetFormulaDuringStream = false
         var firstSource: TimeInterval?, firstTarget: TimeInterval?
         var pair: (OCRResult?, QueryResult?) = (nil, nil)
-        sourceView.setValue(model, forKey: "queryModel")
+        sourceView.queryModel = model
         for try await event in service.ocrTranslationStream(image, from: .english, to: .simplifiedChinese) {
             switch event {
             case let .original(text, complete):
                 #expect(!originalClosed && text.range(of: #"\p{Han}"#, options: .regularExpression) == nil)
                 if firstSource == nil, !text.isEmpty { firstSource = Date().timeIntervalSince(started) }
                 sourceUpdates += 1; model.inputText = text
-                sourceView.perform(NSSelectorFromString("updateInputText:"), with: text)
-                sourceView.perform(NSSelectorFromString("enableStreamingFormulaPreview"))
-                if let preview = sourceView.value(forKey: "visibleTextView") as? NSTextView,
-                   mathCount(preview) >= 2 { sourceFormulaDuringStream = true }
+                sourceView.queryModel = model
+                sourceView.enableStreamingFormulaPreview()
+                if mathCount(sourceView.visibleTextView) >= 2 { sourceFormulaDuringStream = true }
                 if complete { originalClosed = true; completions += 1 }
             case let .translation(text):
                 #expect(originalClosed, "Translation must never enter the original channel")
@@ -224,13 +222,13 @@ struct CombinedOCRTranslationTests {
         #expect(completions == 1 && translated.isStreamFinished && !translated.isLoading)
         #expect(original.mergedText.range(of: #"\p{Han}"#, options: .regularExpression) == nil)
         model.inputText = original.mergedText
-        sourceView.setValue(model, forKey: "queryModel")
-        sourceView.perform(NSSelectorFromString("enableStreamingFormulaPreview"))
+        sourceView.queryModel = model
+        sourceView.enableStreamingFormulaPreview()
         label.text = translated.translatedText
         try assertFormula(original.mergedText); try assertFormula(translated.translatedText ?? "")
         #expect((translated.translatedText ?? "").range(of: #"\p{Han}"#, options: .regularExpression) != nil)
         #expect(original.from == .english && translated.from == .english && translated.to == .simplifiedChinese)
-        let preview = try #require(sourceView.value(forKey: "visibleTextView") as? NSTextView)
+        let preview = sourceView.visibleTextView
         #expect(mathCount(preview) >= 2 && mathCount(label) >= 2)
         try attach(root, name: "combined-\(name).png")
     }

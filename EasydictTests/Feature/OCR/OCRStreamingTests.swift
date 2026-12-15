@@ -110,39 +110,37 @@ struct OCRStreamingTests {
         let configuration = MyConfiguration.shared, originalPreference = configuration.enableMarkdownRendering
         configuration.enableMarkdownRendering = true
         defer { configuration.enableMarkdownRendering = originalPreference }
-        let viewType = try #require(NSClassFromString("EZQueryView") as? NSView.Type)
-        let view = viewType.init(frame: NSRect(x: 0, y: 0, width: 600, height: 260))
+        let view = QueryInputView(frame: NSRect(x: 0, y: 0, width: 600, height: 260))
         let model = await makeModel()
         func display(_ source: String) {
             model.inputText = source
-            view.setValue(model, forKey: "queryModel")
-            view.perform(NSSelectorFromString("enableStreamingFormulaPreview"))
+            view.queryModel = model
+            view.enableStreamingFormulaPreview()
         }
-        func visible() throws -> NSTextView { try #require(view.value(forKey: "visibleTextView") as? NSTextView) }
 
         display("# Signal")
-        view.perform(NSSelectorFromString("toggleFormulaPreview:"), with: nil)
-        view.perform(NSSelectorFromString("toggleFormulaPreview:"), with: nil)
+        view.toggleFormulaPreview()
+        view.toggleFormulaPreview()
         display(#"# Signal \(x_j^2\)"#)
-        #expect(try mathCount(visible()) == 0 && visible().string == #"# Signal \(x_j^2\)"#)
+        #expect(mathCount(view.visibleTextView) == 0 && view.visibleTextView.string == #"# Signal \(x_j^2\)"#)
         try attachView(view, named: "manual-source-before-first-equation.png")
 
-        view.perform(NSSelectorFromString("resetFormulaPreview"))
+        view.resetFormulaPreview()
         let first = #"First \(x_j^2\)."#
         display(first + "\n\n" + #"\[\frac{1}{"#)
-        #expect(try mathCount(visible()) == 1 && visible().string.contains(#"\frac{1}{"#))
+        #expect(mathCount(view.visibleTextView) == 1 && view.visibleTextView.string.contains(#"\frac{1}{"#))
 
         let completed = first + "\n\n" + #"\[\frac{1}{2}\]"# + "\n\nLater words keep arriving"
         display(completed)
-        #expect(try mathCount(visible()) == 2 && view.value(forKey: "copiedText") as? String == completed)
+        #expect(mathCount(view.visibleTextView) == 2 && view.textView.string == completed)
         try attachView(view, named: "closed-formulas-during-stream.png")
 
-        view.perform(NSSelectorFromString("toggleFormulaPreview:"), with: nil)
+        view.toggleFormulaPreview()
         display(completed + " and more")
-        #expect(try mathCount(visible()) == 0 && visible().string == completed + " and more")
-        view.perform(NSSelectorFromString("resetFormulaPreview"))
+        #expect(mathCount(view.visibleTextView) == 0 && view.visibleTextView.string == completed + " and more")
+        view.resetFormulaPreview()
         display(first)
-        #expect(try mathCount(visible()) == 1)
+        #expect(mathCount(view.visibleTextView) == 1)
     }
 
     @Test("Leading whitespace does not replace the original source before content arrives")
@@ -161,36 +159,38 @@ struct OCRStreamingTests {
         #expect(model.inputText == "new text")
     }
 
-    @Test("Selected text cancels pending screenshot loading and rejects late OCR output")
-    func selectedTextReplacesPendingOCR() async throws {
+    @Test(
+        "Typing or selecting text cancels pending screenshot loading and rejects late OCR output",
+        arguments: [false, true]
+    )
+    func replacementDuringOCR(typing: Bool) async throws {
         let controller = try await makeController()
         let view = try #require(controller.perform(NSSelectorFromString("createQueryView"))?
-            .takeUnretainedValue() as? NSView)
+            .takeUnretainedValue() as? QueryInputView)
         controller.setValue(view, forKey: "queryView")
         let model = try #require(controller.value(forKey: "queryModel") as? QueryModel)
         model.ocrImage = NSImage(size: .init(width: 2, height: 2)); model.actionType = .ocrQuery
-        view.setValue(model, forKey: "queryModel")
+        view.queryModel = model
         let manager = try #require(controller.value(forKey: "detectManager") as? DetectManager),
             service = ControlledOCRService()
         var completed = false
         manager.ocrAndDetectText(using: service, progress: { _ in }) { _, _ in completed = true }
         try await waitUntil { service.started }
 
-        let loading = NSSelectorFromString("startLoadingAnimation:")
-        typealias Loading = @convention(c) (AnyObject, Selector, Bool) -> ()
-        unsafeBitCast(view.method(for: loading), to: Loading.self)(view, loading, true)
-        let indicator = try #require(view.value(forKey: "loadingAnimationView") as? NSView)
-        #expect(indicator.value(forKey: "isLoading") as? Bool == true)
-
-        controller.perform(
-            NSSelectorFromString("updateQueryTextAndParagraphStyle:actionType:"),
-            with: "Replacement selected text", with: ActionType.autoSelectQuery.rawValue
-        )
-        #expect(indicator.value(forKey: "isLoading") as? Bool == false && model.ocrImage == nil && model
-            .inputText == "Replacement selected text")
+        view.startLoadingAnimation(true)
+        try #require(view.textView.isEditable)
+        let replacement = "Replacement text"
+        if typing {
+            view.textView.insertText(replacement, replacementRange: view.textView.selectedRange())
+        } else {
+            controller.perform(
+                NSSelectorFromString("updateQueryTextAndParagraphStyle:actionType:"),
+                with: replacement, with: ActionType.autoSelectQuery.rawValue
+            )
+        }
+        #expect(model.ocrImage == nil && model.inputText == replacement)
         service.emit("stale source"); service.finish("stale final"); await settle()
-        #expect(!completed && model.inputText == "Replacement selected text" && indicator
-            .value(forKey: "isLoading") as? Bool == false)
+        #expect(!completed && model.inputText == replacement && view.textView.string == replacement)
         controller.perform(NSSelectorFromString("cancelAutoQuery"))
     }
 

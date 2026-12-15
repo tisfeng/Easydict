@@ -250,12 +250,12 @@ extension Defaults.Keys {
 
 extension Defaults.Keys {
     static func intelligentQueryTextType(for serviceType: ServiceType) -> Key<EZQueryTextType> {
-        let key = EZConstKey.constkey("IntelligentQueryTextType", serviceType: serviceType)
+        let key = "\(serviceType.rawValue)-IntelligentQueryTextType"
         return .init(key, default: EZQueryTextType(rawValue: 7))
     }
 
     static func queryTextType(for serviceType: ServiceType) -> Key<EZQueryTextType> {
-        let key = EZConstKey.constkey("QueryTextType", serviceType: serviceType)
+        let key = "\(serviceType.rawValue)-QueryTextType"
         return .init(key, default: EZQueryTextType(rawValue: 1))
     }
 
@@ -362,7 +362,7 @@ private let EZDeepLTranslationAPIKey = "EZDeepLTranslationAPIKey"
 // Service Configuration
 extension Defaults.Keys {
     // DeepL
-    static let deepLAuth = Key<String>(EZDeepLAuthKey, default: "")
+    static let deepLAuth = Key<String>("EZDeepLAuthKey", default: "")
     static let deepLWebAppVersionCache = Key<String>(
         "EZDeepLWebAppVersionCacheKey",
         default: ""
@@ -371,38 +371,38 @@ extension Defaults.Keys {
         EZDeepLTranslationAPIKey,
         default: DeepLAPIUsagePriority.webFirst
     )
-    static let deepLTranslateEndPointKey = Key<String>(EZDeepLTranslateEndPointKey, default: "")
+    static let deepLTranslateEndPointKey = Key<String>("EZDeepLTranslateEndPointKey", default: "")
 
     // Bing
-    static let bingCookieKey = Key<String>(EZBingCookieKey, default: "")
+    static let bingCookieKey = Key<String>("EZBingCookieKey", default: "")
 
     // niu
-    static let niuTransAPIKey = Key<String>(EZNiuTransAPIKey, default: "")
+    static let niuTransAPIKey = Key<String>("EZNiuTransAPIKey", default: "")
 
     // Caiyun
-    static let caiyunToken = Key<String>(EZCaiyunToken, default: "")
+    static let caiyunToken = Key<String>("EZCaiyunToken", default: "")
 
     // Ali
-    static let aliAccessKeyId = Key<String>(EZAliAccessKeyId, default: "")
-    static let aliAccessKeySecret = Key<String>(EZAliAccessKeySecret, default: "")
+    static let aliAccessKeyId = Key<String>("EZAliAccessKeyId", default: "")
+    static let aliAccessKeySecret = Key<String>("EZAliAccessKeySecret", default: "")
     static let aliServiceApiTypeKey = Key<ServiceAPIType>(
-        EZAliServiceApiTypeKey, default: .secretKey
+        "EZAliServiceApiTypeKey", default: .secretKey
     )
 
     // baidu
-    static let baiduAppId = Key<String>(EZBaiduAppId, default: "")
-    static let baiduSecretKey = Key<String>(EZBaiduSecretKey, default: "")
+    static let baiduAppId = Key<String>("EZBaiduAppId", default: "")
+    static let baiduSecretKey = Key<String>("EZBaiduSecretKey", default: "")
     static let baiduServiceApiTypeKey = Key<ServiceAPIType>(
-        EZBaiduServiceApiTypeKey, default: .secretKey
+        "EZBaiduServiceApiTypeKey", default: .secretKey
     )
 
     // Volcano
-    static let volcanoAccessKeyID = Key<String>(EZVolcanoAccessKeyID, default: "")
-    static let volcanoSecretAccessKey = Key<String>(EZVolcanoSecretAccessKey, default: "")
+    static let volcanoAccessKeyID = Key<String>("EZVolcanoAccessKeyID", default: "")
+    static let volcanoSecretAccessKey = Key<String>("EZVolcanoSecretAccessKey", default: "")
 
     // Doubao
-    static let doubaoAPIKey = Key<String>(EZDoubaoAPIKey, default: "")
-    static let doubaoModel = Key<String>(EZDoubaoModelKey, default: DoubaoService.defaultModelIdentifier)
+    static let doubaoAPIKey = Key<String>("EZDoubaoAPIKey", default: "")
+    static let doubaoModel = Key<String>("EZDoubaoModelKey", default: DoubaoService.defaultModelIdentifier)
 }
 
 /// shortcut

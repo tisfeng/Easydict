@@ -58,7 +58,6 @@ class LanguageButton: QueryButton {
 
 // MARK: - DetectedLanguageButton
 
-@objc(EZDetectLanguageButton)
 final class DetectedLanguageButton: LanguageButton {
     // MARK: Lifecycle
 
@@ -70,7 +69,7 @@ final class DetectedLanguageButton: LanguageButton {
         alphaValue = 0
         onSelect = { [weak self] language in
             self?.detectedLanguage = language
-            self?.menuItemSeletedBlock?(language)
+            self?.onLanguageChange?(language)
         }
     }
 
@@ -80,10 +79,10 @@ final class DetectedLanguageButton: LanguageButton {
         NSSize(width: attributedTitle.width + 8, height: 20)
     }
 
-    @objc var menuItemSeletedBlock: ((Language) -> ())?
-    @objc var showAutoLanguage = false
+    var onLanguageChange: ((Language) -> ())?
+    var showAutoLanguage = false
 
-    @objc var detectedLanguage: Language = .auto {
+    var detectedLanguage: Language = .auto {
         didSet {
             selected = detectedLanguage
             setFaded(detectedLanguage == .auto && !showAutoLanguage)

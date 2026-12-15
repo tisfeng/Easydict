@@ -87,9 +87,18 @@ final class QueryEditor: QueryMenuTextView {
         ])
     }
 
+    /// Explicitly clearing or replacing the editor ends any active input method composition.
+    func replaceInput(_ text: String) {
+        if hasMarkedText() {
+            unmarkText()
+            inputContext?.discardMarkedText()
+        }
+        string = text
+    }
+
     @objc
     func updateTextAndParagraphStyle(_ text: String) {
-        string = text
+        replaceInput(text)
         updateParagraphStyle()
         updateTextBlock?(text)
     }
