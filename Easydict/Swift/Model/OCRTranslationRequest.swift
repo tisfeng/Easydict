@@ -31,7 +31,7 @@ final class OCRTranslationRequest {
         self.sourcePreference = model.userSourceLanguage
         self.from = model.queryFromLanguage
         self.to = model.userTargetLanguage
-        self.preferredLanguages = EZLanguageManager.shared().userPreferredTwoLanguages
+        self.preferredLanguages = LanguagePreferences.userPair
         self.configuration = service.ocrTranslationConfiguration
         let prepared = service.updateResultLock.withLock {
             // A replacement needs its own generation before the old cancellation task unwinds.
@@ -149,7 +149,7 @@ final class OCRTranslationRequest {
             && service.ocrTranslationConfiguration == configuration
             && model.ocrImage === image && model.actionType == action && model.inputText == expectedInput
             && model.userSourceLanguage == sourcePreference && model.userTargetLanguage == to
-            && EZLanguageManager.shared().userPreferredTwoLanguages == preferredLanguages
+            && LanguagePreferences.userPair == preferredLanguages
     }
 
     private func finishCancellation() {

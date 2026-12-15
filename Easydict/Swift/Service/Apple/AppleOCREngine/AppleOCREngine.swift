@@ -40,13 +40,13 @@ public class AppleOCREngine: NSObject {
     ///     **⚠️ Important**: When enabled, this may significantly increase processing time as it runs
     ///     multi-language OCR concurrently to select the most accurate result. Only enable when
     ///     high accuracy is required. Defaults to `false`.
-    /// - Returns: An `EZOCRResult` containing the recognized and processed text.
+    /// - Returns: An `OCRResult` containing the recognized and processed text.
     func recognizeText(
         image: NSImage,
         language: Language = .auto,
         requiresAccurateRecognition: Bool = false
     ) async throws
-        -> EZOCRResult {
+        -> OCRResult {
         try await recognizeText(
             image: image,
             language: language,
@@ -86,7 +86,7 @@ public class AppleOCREngine: NSObject {
     func recognizeText(
         image: NSImage,
         language: Language = .auto,
-        completion: @escaping (EZOCRResult?, Error?) -> ()
+        completion: @escaping (OCRResult?, Error?) -> ()
     ) {
         Task {
             do {
@@ -149,7 +149,7 @@ public class AppleOCREngine: NSObject {
         requiresAccurateRecognition: Bool,
         detectsQRCodes: Bool
     ) async throws
-        -> EZOCRResult {
+        -> OCRResult {
         try Task.checkCancellation()
         logInfo("Recognizing text in image with language: \(language), image size: \(image.size)")
 
@@ -188,7 +188,7 @@ public class AppleOCREngine: NSObject {
         logInfo("Recognize observations count: \(observations.count) (\(language))")
         logInfo("Cost time: \(startTime.elapsedTimeString) seconds")
 
-        let ocrResult = EZOCRResult()
+        let ocrResult = OCRResult()
         ocrResult.from = language
 
         let mergedText = observations.simpleMergedText
@@ -370,7 +370,7 @@ public class AppleOCREngine: NSObject {
         from image: NSImage,
         candidates languageProbabilities: [NLLanguage: Double]
     ) async throws
-        -> EZOCRResult {
+        -> OCRResult {
         logInfo("Selecting best OCR from candidates: \(languageProbabilities.prettyPrinted)")
 
         // Run concurrent OCR for all candidates
@@ -384,7 +384,7 @@ public class AppleOCREngine: NSObject {
 
     /// Runs OCR concurrently for all candidate languages
     private func performConcurrentOCR(image: NSImage, candidates: [NLLanguage: Double]) async throws
-        -> [EZOCRResult] {
+        -> [OCRResult] {
         let sortedLanguages = candidates.sorted { $0.value > $1.value }.map { $0.key }
         /**
          We don't nedd ChildTaskResult type annotation anymore with Swift 6.1+
@@ -396,7 +396,7 @@ public class AppleOCREngine: NSObject {
          The same as `Trailing Comma in Function Call Argument Lists` proposal:
          https://github.com/swiftlang/swift-evolution/blob/main/proposals/0439-trailing-comma-lists.md
          */
-        let results = await withTaskGroup(of: EZOCRResult?.self) { group in
+        let results = await withTaskGroup(of: OCRResult?.self) { group in
             for nlLanguage in sortedLanguages {
                 let language = languageMapper.languageEnum(from: nlLanguage)
                 guard language != .auto else { continue }
@@ -411,7 +411,7 @@ public class AppleOCREngine: NSObject {
                 }
             }
 
-            var collected: [EZOCRResult] = []
+            var collected: [OCRResult] = []
             for await result in group {
                 if let result {
                     collected.append(result)
@@ -430,9 +430,9 @@ public class AppleOCREngine: NSObject {
     }
 
     /// Selects the best result using trusted candidate filtering
-    private func selectTrustedResult(from results: [EZOCRResult]) -> EZOCRResult {
+    private func selectTrustedResult(from results: [OCRResult]) -> OCRResult {
         // Build trusted results (language detection matches OCR language)
-        let trusted = results.compactMap { candidate -> EZOCRResult? in
+        let trusted = results.compactMap { candidate -> OCRResult? in
             let detected = languageDetector.detectLanguage(text: candidate.mergedText)
             guard detected == candidate.from else { return nil }
 

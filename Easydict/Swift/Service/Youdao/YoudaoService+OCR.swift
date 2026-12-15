@@ -23,7 +23,7 @@ extension YoudaoService {
         from: Language,
         to: Language
     ) async throws
-        -> EZOCRResult {
+        -> OCRResult {
         let imageData: Data
         if let pngData = image.pngData() {
             imageData = pngData
@@ -46,12 +46,12 @@ extension YoudaoService {
             .serializingDecodable(YoudaoOCRResponse.self)
             .value
 
-            let result = EZOCRResult()
+            let result = OCRResult()
             result.from = languageEnum(fromCode: response.lanFrom)
             result.to = languageEnum(fromCode: response.lanTo)
 
-            let ocrTextArray = response.lines.map { line -> EZOCRText in
-                let text = EZOCRText()
+            let ocrTextArray = response.lines.map { line -> OCRText in
+                let text = OCRText()
                 text.text = line.context
                 text.translatedText = line.tranContent
                 return text
@@ -88,10 +88,10 @@ extension YoudaoService {
         image: NSImage,
         from: Language,
         to: Language,
-        ocrSuccess: @escaping (EZOCRResult, Bool) -> ()
+        ocrSuccess: @escaping (OCRResult, Bool) -> ()
     ) async throws
-        -> (ocrResult: EZOCRResult, queryResult: QueryResult?) {
-        guard let result = result else { return (EZOCRResult(), nil) }
+        -> (ocrResult: OCRResult, queryResult: QueryResult?) {
+        guard let result = result else { return (OCRResult(), nil) }
 
         let ocrResult = try await ocr(image: image, from: from, to: to)
 

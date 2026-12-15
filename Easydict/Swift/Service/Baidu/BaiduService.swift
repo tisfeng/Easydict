@@ -255,7 +255,7 @@ final class BaiduService: QueryService {
         from: Language,
         to: Language
     ) async throws
-        -> EZOCRResult? {
+        -> OCRResult? {
         try await performBaiduOCR(image, from: from, to: to)
     }
 
@@ -263,9 +263,9 @@ final class BaiduService: QueryService {
         _ image: NSImage,
         from: Language,
         to: Language,
-        ocrSuccess: @escaping (EZOCRResult, Bool) -> ()
+        ocrSuccess: @escaping (OCRResult, Bool) -> ()
     ) async throws
-        -> (EZOCRResult?, QueryResult?) {
+        -> (OCRResult?, QueryResult?) {
         guard let ocrResult = try await ocr(image, from: from, to: to) else {
             return (nil, nil)
         }

@@ -161,8 +161,6 @@
 		03538E082D278872005E56A8 /* YoudaoKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03538E072D278872005E56A8 /* YoudaoKey.swift */; };
 		03538E0A2D281920005E56A8 /* YoudaoService+OCR.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03538E092D281920005E56A8 /* YoudaoService+OCR.swift */; };
 		03538E0C2D281ADA005E56A8 /* YoudaoOCRResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03538E0B2D281ADA005E56A8 /* YoudaoOCRResponse.swift */; };
-		03542A342936F70F00C34C33 /* EZLanguageManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 03542A332936F70F00C34C33 /* EZLanguageManager.m */; };
-		03542A402937B3C900C34C33 /* EZOCRResult.m in Sources */ = {isa = PBXBuildFile; fileRef = 03542A3F2937B3C900C34C33 /* EZOCRResult.m */; };
 		03542A5B2938DA2B00C34C33 /* EZDetectLanguageButton.m in Sources */ = {isa = PBXBuildFile; fileRef = 03542A5A2938DA2B00C34C33 /* EZDetectLanguageButton.m */; };
 		03542A5E2938F05B00C34C33 /* EZLanguageModel.m in Sources */ = {isa = PBXBuildFile; fileRef = 03542A5D2938F05B00C34C33 /* EZLanguageModel.m */; };
 		035451012E3C601100BAA8E5 /* OCRMergeContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035450FE2E3C601100BAA8E5 /* OCRMergeContext.swift */; };
@@ -615,6 +613,10 @@
 		5304083DC0ACF1E057402BDD /* LaunchArgumentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B2485E5F3D2D70442B64036 /* LaunchArgumentsTests.swift */; };
 		0422307F1B20612239E5548D /* DictionaryEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED983B44308772F0A0882469 /* DictionaryEntryTests.swift */; };
 		5A1787ADE35AE823727E6229 /* SystemDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D046A347D67177F884568E05 /* SystemDictionary.swift */; };
+		E99B31BFBDB696450AC2F12B /* OCRResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94BBDF2B0875C54021B5DC7D /* OCRResult.swift */; };
+		19A4FE3B811EB53AE619D9D1 /* LanguagePreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15DFE747208ACF944F036B5 /* LanguagePreferences.swift */; };
+		C3CDB513590616D0642FFA72 /* LanguageMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182C92C1747A1B77CBF93076 /* LanguageMetadata.swift */; };
+		206FE0AA6C4D252C4766060B /* LanguagePreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AFFCCA7063E329D2940C6A /* LanguagePreferencesTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -804,10 +806,6 @@
 		03538E072D278872005E56A8 /* YoudaoKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YoudaoKey.swift; sourceTree = "<group>"; };
 		03538E092D281920005E56A8 /* YoudaoService+OCR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YoudaoService+OCR.swift"; sourceTree = "<group>"; };
 		03538E0B2D281ADA005E56A8 /* YoudaoOCRResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YoudaoOCRResponse.swift; sourceTree = "<group>"; };
-		03542A322936F70F00C34C33 /* EZLanguageManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZLanguageManager.h; sourceTree = "<group>"; };
-		03542A332936F70F00C34C33 /* EZLanguageManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZLanguageManager.m; sourceTree = "<group>"; };
-		03542A3E2937B3C900C34C33 /* EZOCRResult.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZOCRResult.h; sourceTree = "<group>"; };
-		03542A3F2937B3C900C34C33 /* EZOCRResult.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZOCRResult.m; sourceTree = "<group>"; };
 		03542A592938DA2B00C34C33 /* EZDetectLanguageButton.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZDetectLanguageButton.h; sourceTree = "<group>"; };
 		03542A5A2938DA2B00C34C33 /* EZDetectLanguageButton.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZDetectLanguageButton.m; sourceTree = "<group>"; };
 		03542A5C2938F05B00C34C33 /* EZLanguageModel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZLanguageModel.h; sourceTree = "<group>"; };
@@ -1300,6 +1298,10 @@
 		4B2485E5F3D2D70442B64036 /* LaunchArgumentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchArgumentsTests.swift; sourceTree = "<group>"; };
 		ED983B44308772F0A0882469 /* DictionaryEntryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryEntryTests.swift; sourceTree = "<group>"; };
 		D046A347D67177F884568E05 /* SystemDictionary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemDictionary.swift; sourceTree = "<group>"; };
+		94BBDF2B0875C54021B5DC7D /* OCRResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRResult.swift; sourceTree = "<group>"; };
+		C15DFE747208ACF944F036B5 /* LanguagePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguagePreferences.swift; sourceTree = "<group>"; };
+		182C92C1747A1B77CBF93076 /* LanguageMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguageMetadata.swift; sourceTree = "<group>"; };
+		F2AFFCCA7063E329D2940C6A /* LanguagePreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguagePreferencesTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1795,8 +1797,6 @@
 		03542A312936F6FE00C34C33 /* Language */ = {
 			isa = PBXGroup;
 			children = (
-				03542A322936F70F00C34C33 /* EZLanguageManager.h */,
-				03542A332936F70F00C34C33 /* EZLanguageManager.m */,
 				03542A5C2938F05B00C34C33 /* EZLanguageModel.h */,
 				03542A5D2938F05B00C34C33 /* EZLanguageModel.m */,
 			);
@@ -1806,8 +1806,6 @@
 		03542A362937AE2100C34C33 /* Model */ = {
 			isa = PBXGroup;
 			children = (
-				03542A3E2937B3C900C34C33 /* EZOCRResult.h */,
-				03542A3F2937B3C900C34C33 /* EZOCRResult.m */,
 				03262C1A29EEE91700EFECA0 /* EZEnumTypes.h */,
 				03262C1B29EEE91700EFECA0 /* EZEnumTypes.m */,
 				03DC7C5C2A3ABE28000BF7C9 /* EZConstKey.h */,
@@ -3421,6 +3419,7 @@
 		B5E4EE326EFC4313B4881243 /* Model */ = {
 			isa = PBXGroup;
 			children = (
+				F2AFFCCA7063E329D2940C6A /* LanguagePreferencesTests.swift */,
 				60ECE5EBBB5940D5A7462B40 /* QueryModelCancellationTests.swift */,
 			);
 			path = Model;
@@ -3639,6 +3638,9 @@
 		EA9943E12B534C2900EE7B97 /* Model */ = {
 			isa = PBXGroup;
 			children = (
+				182C92C1747A1B77CBF93076 /* LanguageMetadata.swift */,
+				C15DFE747208ACF944F036B5 /* LanguagePreferences.swift */,
+				94BBDF2B0875C54021B5DC7D /* OCRResult.swift */,
 				03DB07152F0C2CDD00D2C68C /* DetectManager.swift */,
 				8D6CB84852652FDFD473DA84 /* OCRTranslationRequest.swift */,
 				03B877552EF9A51F00B5ED68 /* QueryModel.swift */,
@@ -4164,6 +4166,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				206FE0AA6C4D252C4766060B /* LanguagePreferencesTests.swift in Sources */,
 				0422307F1B20612239E5548D /* DictionaryEntryTests.swift in Sources */,
 				5304083DC0ACF1E057402BDD /* LaunchArgumentsTests.swift in Sources */,
 				E2026C12000000000000000A /* LLMCLICoreTests.swift in Sources */,
@@ -4235,6 +4238,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C3CDB513590616D0642FFA72 /* LanguageMetadata.swift in Sources */,
+				19A4FE3B811EB53AE619D9D1 /* LanguagePreferences.swift in Sources */,
+				E99B31BFBDB696450AC2F12B /* OCRResult.swift in Sources */,
 				5A1787ADE35AE823727E6229 /* SystemDictionary.swift in Sources */,
 				05190A5A8D3C17B91D64A820 /* AppDelegate.swift in Sources */,
 				E4CED5FC71B8F76D9A8C0D24 /* LaunchArguments.swift in Sources */,
@@ -4457,7 +4463,6 @@
 				036BCD4A2BDE8A96009C893F /* WindowConfigurationKey.swift in Sources */,
 				03E3E7C22ADE318800812C84 /* EZQueryMenuTextView.m in Sources */,
 				033EAA9F2CBBBE2B004DC199 /* ForceGetSelectedTextType.swift in Sources */,
-				03542A342936F70F00C34C33 /* EZLanguageManager.m in Sources */,
 				0364636A2CB62B8900D0D6CC /* AppleService.swift in Sources */,
 				03D9D6FB2D8C0D38009E0CEC /* Screenshot+EventMonitor.swift in Sources */,
 				A6F40A102F00000100000001 /* ScreenshotKeyboardEventTap.swift in Sources */,
@@ -4560,7 +4565,6 @@
 				EA9943F02B5354C400EE7B97 /* ShowWindowPositionExtensions.swift in Sources */,
 				96B2F1C52C07782400AD3126 /* GitHubReleaseFetcher.swift in Sources */,
 				CB8C43002C441B74004EC86F /* BaiduApiResponse.swift in Sources */,
-				03542A402937B3C900C34C33 /* EZOCRResult.m in Sources */,
 				9627F9392B59956800B1E999 /* KeyHolderWrapper.swift in Sources */,
 				035FB78F2ED6023900F3EB27 /* NSButton+Extension.swift in Sources */,
 				03B877562EF9A51F00B5ED68 /* QueryModel.swift in Sources */,

@@ -149,8 +149,8 @@ public final class DoubaoService: StreamService {
     ///   - to: The target language
     /// - Returns: A QueryError with unsupported language message
     private func createUnsupportedLanguageError(from: Language, to: Language) -> QueryError {
-        let showingFrom = EZLanguageManager.shared().showingLanguageName(from)
-        let showingTo = EZLanguageManager.shared().showingLanguageName(to)
+        let showingFrom = from.localizedName
+        let showingTo = to.localizedName
         return QueryError(type: .unsupportedLanguage, message: "\(showingFrom) --> \(showingTo)")
     }
 

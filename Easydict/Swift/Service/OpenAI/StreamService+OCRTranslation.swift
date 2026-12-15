@@ -35,7 +35,7 @@ extension StreamService {
     enum OCRTranslationEvent {
         case original(String, complete: Bool)
         case translation(String)
-        case finished(EZOCRResult, QueryResult)
+        case finished(OCRResult, QueryResult)
     }
 
     func ocrTranslationStream(
@@ -68,7 +68,7 @@ extension StreamService {
     }
 
     func ocrTranslationPrompt(from: Language, to: Language) -> String {
-        let preferred = EZLanguageManager.shared().userPreferredTwoLanguages
+        let preferred = LanguagePreferences.userPair
         let first = preferred.first ?? .simplifiedChinese
         let second = preferred.dropFirst().first ?? .english
         let targetHint = to == .auto
@@ -102,8 +102,8 @@ extension StreamService {
     func ocrTranslationResults(
         _ final: OCRTranslationResponse, from: Language, to: Language
     )
-        -> (EZOCRResult, QueryResult) {
-        let preferred = EZLanguageManager.shared().userPreferredTwoLanguages
+        -> (OCRResult, QueryResult) {
+        let preferred = LanguagePreferences.userPair
         let first = preferred.first ?? .simplifiedChinese
         let second = preferred.dropFirst().first ?? .english
         let actualFrom = from == .auto ? AppleLanguageDetector().detectLanguage(text: final.original) : from
@@ -115,7 +115,7 @@ extension StreamService {
             actualTo = preferredTo == actualFrom ? (actualFrom == .english ? .simplifiedChinese : .english) :
                 preferredTo
         }
-        let original = EZOCRResult()
+        let original = OCRResult()
         original.mergedText = final.original
         original.from = actualFrom
         original.to = actualTo

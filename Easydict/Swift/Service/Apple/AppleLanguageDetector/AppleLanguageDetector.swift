@@ -213,7 +213,7 @@ public class AppleLanguageDetector: NSObject {
     )
         -> [NLLanguage: Double] {
         var adjustedProbabilities = languageProbabilities
-        let preferredLanguages = EZLanguageManager.shared().preferredLanguages
+        let preferredLanguages = LanguagePreferences.preferred
 
         // Apply user preferred language weights
         for (index, preferredLanguage) in preferredLanguages.enumerated() {
@@ -234,7 +234,7 @@ public class AppleLanguageDetector: NSObject {
 
             // Additional boost for English based on user's first language
             if preferredLanguage == .english {
-                let isChineseFirst = EZLanguageManager.shared().isUserChineseFirstLanguage()
+                let isChineseFirst = LanguagePreferences.userPair[0].isChinese
                 weightBoost += isChineseFirst ? 0.1 : 0.2
             }
 
@@ -499,7 +499,7 @@ public class AppleLanguageDetector: NSObject {
 
         // Handle very short text conservatively
         if text.count <= 3 {
-            let preferredLanguages = EZLanguageManager.shared().preferredLanguages
+            let preferredLanguages = LanguagePreferences.preferred
             if preferredLanguages.contains(detectedLanguage), confidence > 0.3 {
                 return detectedLanguage
             }

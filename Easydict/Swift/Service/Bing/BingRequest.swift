@@ -796,7 +796,7 @@ extension BingRequest {
         /// 7000 English characters, is about 2MB, duration 8 minutes
         var trimText = text.trimToMaxLength(7000)
         // Chinese text should be shorter, long TTS will cost much time.
-        if !EZLanguageManager.shared().isLanguageWordsNeedSpace(language) {
+        if !language.requiresWordSpacing {
             trimText = text.trimToMaxLength(2000)
         }
 

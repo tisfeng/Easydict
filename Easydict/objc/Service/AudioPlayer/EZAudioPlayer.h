@@ -7,7 +7,7 @@
 //
 
 #import <Foundation/Foundation.h>
-#import "EZLanguageManager.h"
+#import "EZLanguageModel.h"
 #import "EZEnumTypes.h"
 
 @class EZQueryService;

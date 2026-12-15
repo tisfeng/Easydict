@@ -35,7 +35,6 @@ class OCRLineMeasurer {
     /// - Parameter metrics: OCR metrics containing necessary data for line measurement
     init(metrics: OCRSection) {
         self.metrics = metrics
-        self.languageManager = EZLanguageManager.shared()
     }
 
     // MARK: Internal
@@ -181,7 +180,7 @@ class OCRLineMeasurer {
     /// - Parameter language: The language to determine the threshold for.
     /// - Returns: The font size difference threshold for the given language.
     func fontSizeThreshold(_ language: Language) -> Double {
-        languageManager.isChineseLanguage(language)
+        language.isChinese
             ? OCRConstants.chineseDifferenceFontThreshold
             : OCRConstants.englishDifferenceFontThreshold
     }
@@ -189,7 +188,6 @@ class OCRLineMeasurer {
     // MARK: Private
 
     private let metrics: OCRSection
-    private let languageManager: EZLanguageManager
 
     /// Computes the average character width based on a given text observation.
     private func computeAverageCharWidth(
@@ -267,7 +265,7 @@ class OCRLineMeasurer {
         nextObservation: EZRecognizedTextObservation
     )
         -> Double {
-        let isEnglishTypeLanguage = languageManager.isLanguageWordsNeedSpace(metrics.language)
+        let isEnglishTypeLanguage = metrics.language.requiresWordSpacing
 
         if isEnglishTypeLanguage {
             // For space-separated languages, use next line's first word length if available
@@ -290,7 +288,7 @@ class OCRLineMeasurer {
             var minimumCharacters = 1.6
 
             // Apply language-specific adjustments for Chinese
-            if languageManager.isChineseLanguage(metrics.language) {
+            if metrics.language.isChinese {
                 let text = observation.firstText
                 let hasEndPunctuation = text.hasEndPunctuationSuffix
 

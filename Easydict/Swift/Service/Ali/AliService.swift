@@ -38,7 +38,7 @@ class AliService: QueryService {
 
     public override func autoConvertTraditionalChinese() -> Bool {
         // If translate traditionalChinese <--> simplifiedChinese, use Ali API directly.
-        if EZLanguageManager.shared().onlyContainsChineseLanguages([
+        if Language.onlyChineseVariants([
             queryModel.queryFromLanguage,
             queryModel.queryTargetLanguage,
         ]) {
@@ -59,8 +59,8 @@ class AliService: QueryService {
 
         let transType = AliTranslateType.transType(from: from, to: to)
         guard transType != .unsupported else {
-            let showingFrom = EZLanguageManager.shared().showingLanguageName(from)
-            let showingTo = EZLanguageManager.shared().showingLanguageName(to)
+            let showingFrom = from.localizedName
+            let showingTo = to.localizedName
             throw QueryError(type: .unsupportedLanguage, message: "\(showingFrom) --> \(showingTo)")
         }
 

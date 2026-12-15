@@ -64,7 +64,7 @@ class BingService: QueryService {
         var text = maxText
 
         // If Chinese text too long, web link page will report error.
-        if EZLanguageManager.shared().isChineseLanguage(textLanguage) {
+        if textLanguage.isChinese {
             text = maxText.trimToMaxLength(450)
         }
 

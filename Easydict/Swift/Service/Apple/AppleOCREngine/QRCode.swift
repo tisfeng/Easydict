@@ -46,8 +46,8 @@ final class QRCode {
     }
 
     /// Creates an OCR result when the image contains QR codes but no recognized text.
-    func makeResult(payloads: [String], language: Language) -> EZOCRResult {
-        let result = EZOCRResult()
+    func makeResult(payloads: [String], language: Language) -> OCRResult {
+        let result = OCRResult()
         result.from = language
         result.texts = payloads
         result.mergedText = payloads.joined(separator: OCRConstants.paragraphSeparator)
@@ -56,7 +56,7 @@ final class QRCode {
     }
 
     /// Appends unique QR code payloads after the recognized document text.
-    func append(_ payloads: [String], to result: EZOCRResult) {
+    func append(_ payloads: [String], to result: OCRResult) {
         var existingTexts = Set(result.texts.map(normalize))
         let newPayloads = payloads.filter { payload in
             let normalizedPayload = normalize(payload)

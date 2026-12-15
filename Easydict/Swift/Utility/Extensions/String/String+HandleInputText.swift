@@ -255,9 +255,7 @@ extension NSString {
 
         // Determine if language uses spaces between words
         let detectedLanguage = AppleService.shared.detectTextSync(content)
-        let isEnglishTypeLanguage = EZLanguageManager.shared().isLanguageWordsNeedSpace(
-            detectedLanguage
-        )
+        let isEnglishTypeLanguage = detectedLanguage.requiresWordSpacing
         let alphabetCount: CGFloat = isEnglishTypeLanguage ? 15 : 1.5
 
         var modifiedBlockText = ""

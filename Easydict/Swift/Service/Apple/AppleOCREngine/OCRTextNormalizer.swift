@@ -98,8 +98,6 @@ class OCRTextNormalizer {
 
     // MARK: Private
 
-    private let languageManager = EZLanguageManager.shared()
-
     /// Protect special content that should never be modified during normalization
     ///
     /// This function identifies and temporarily replaces special content with placeholders to prevent
@@ -271,7 +269,7 @@ class OCRTextNormalizer {
         result.replace(Regex.multipleHorizontalWhitespace, with: " ")
 
         // Fix spacing around punctuation for English-type languages
-        if languageManager.isLanguageWordsNeedSpace(metrics.language) {
+        if metrics.language.requiresWordSpacing {
             // Remove spaces before punctuation marks (but not line breaks)
             // Example: "Hello , world ." → "Hello, world."
             result.replace(Regex.whitespaceBeforePunctuation) { match in

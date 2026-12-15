@@ -7,7 +7,7 @@
 //
 
 #import "EZButton.h"
-#import "EZLanguageManager.h"
+#import "EZLanguageModel.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

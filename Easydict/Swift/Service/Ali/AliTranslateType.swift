@@ -88,7 +88,7 @@ struct AliTranslateType: Equatable {
         }
 
         // If translate traditionalChinese <--> simplifiedChinese, use Ali API directly.
-        if EZLanguageManager.shared().onlyContainsChineseLanguages([from, to]) {
+        if Language.onlyChineseVariants([from, to]) {
             let traditionalLanguageCode = "zh-tw"
 
             // Maybe traditionalChinese --> traditionalChinese

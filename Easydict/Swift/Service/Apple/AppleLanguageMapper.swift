@@ -206,7 +206,7 @@ public class AppleLanguageMapper: NSObject {
         ]
 
         // Get user preferred languages and boost their weights
-        let preferredLanguages = EZLanguageManager.shared().preferredLanguages
+        let preferredLanguages = LanguagePreferences.preferred
         let preferredNLLanguages = preferredLanguages.compactMap { language in
             appleLanguagesDictionary[language]
         }
@@ -393,7 +393,7 @@ public class AppleLanguageMapper: NSObject {
     private func sortedOCRRecognitionLanguages(for language: Language, isModernOCR: Bool = false)
         -> [Language] {
         // User preferred languages
-        let perferredLanguages = EZLanguageManager.shared().preferredLanguages
+        let perferredLanguages = LanguagePreferences.preferred
 
         var finalRecognitionLanguages = sortOCRLanguages(
             recognitionLanguages: sortedOCRLanguages(isModernOCR: isModernOCR),

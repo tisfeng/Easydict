@@ -141,7 +141,7 @@ open class QueryModel: NSObject, NSCopying {
         if hasUserTargetLanguage {
             return userTargetLanguage
         }
-        return EZLanguageManager.shared().userTargetLanguage(withSourceLanguage: fromLanguage)
+        return LanguagePreferences.target(for: fromLanguage)
     }
 
     /// Whether the query source language is not auto.

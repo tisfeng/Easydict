@@ -17,7 +17,7 @@ extension BaiduService {
         from: Language,
         to: Language
     ) async throws
-        -> EZOCRResult? {
+        -> OCRResult? {
         guard let data = image.pngData() else {
             throw QueryError.error(type: .parameter, message: "图片为空")
         }
@@ -25,7 +25,7 @@ extension BaiduService {
         let fromLang = from == .auto ? languageCode(forLanguage: .english) : languageCode(forLanguage: from)
         let toLang: String?
         if to == .auto {
-            let target = EZLanguageManager.shared().userTargetLanguage(withSourceLanguage: from)
+            let target = LanguagePreferences.target(for: from)
             toLang = languageCode(forLanguage: target)
         } else {
             toLang = languageCode(forLanguage: to)
@@ -49,7 +49,7 @@ extension BaiduService {
         fromLang: String?,
         toLang: String?
     ) async throws
-        -> EZOCRResult {
+        -> OCRResult {
         let url = "\(kBaiduTranslateURL)/getocr"
 
         do {
@@ -70,7 +70,7 @@ extension BaiduService {
                 throw QueryError.error(type: .api, message: "识别图片文本失败")
             }
 
-            let ocrResult = EZOCRResult()
+            let ocrResult = OCRResult()
             if let from = data.from {
                 ocrResult.from = languageEnum(fromCode: from)
             }
@@ -80,8 +80,8 @@ extension BaiduService {
             if let src = data.src {
                 let filtered = src.filter { !$0.isEmpty }
                 if !filtered.isEmpty {
-                    let ocrTexts = filtered.map { text -> EZOCRText in
-                        let ocrText = EZOCRText()
+                    let ocrTexts = filtered.map { text -> OCRText in
+                        let ocrText = OCRText()
                         ocrText.text = text
                         return ocrText
                     }

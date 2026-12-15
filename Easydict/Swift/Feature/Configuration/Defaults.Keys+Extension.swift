@@ -25,11 +25,11 @@ extension Defaults.Keys {
 
     static let firstLanguage = Key<Language>(
         "EZConfiguration_kFirstLanguageKey",
-        default: EZLanguageManager.shared().systemPreferredTwoLanguages[0]
+        default: LanguagePreferences.systemPair[0]
     )
     static let secondLanguage = Key<Language>(
         "EZConfiguration_kSecondLanguageKey",
-        default: EZLanguageManager.shared().systemPreferredTwoLanguages[1]
+        default: LanguagePreferences.systemPair[1]
     )
 
     static let autoShowQueryIcon = Key<Bool>("EZConfiguration_kAutoSelectTextKey", default: true)

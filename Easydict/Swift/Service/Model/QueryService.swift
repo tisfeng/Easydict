@@ -487,7 +487,7 @@ open class QueryService: NSObject {
         from: Language,
         to: Language
     ) async throws
-        -> EZOCRResult? {
+        -> OCRResult? {
         fatalError("You must override \(#function) in a subclass.")
     }
 
@@ -497,12 +497,12 @@ open class QueryService: NSObject {
         _ image: NSImage, from: Language, to: Language,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
-        -> EZOCRResult? {
+        -> OCRResult? {
         try await ocr(image, from: from, to: to)
     }
 
     /// Perform OCR for the given query model.
-    open func ocr(_ queryModel: QueryModel) async throws -> EZOCRResult? {
+    open func ocr(_ queryModel: QueryModel) async throws -> OCRResult? {
         guard let image = queryModel.ocrImage else {
             throw QueryError.error(type: .parameter, message: "Image is nil")
         }
@@ -518,9 +518,9 @@ open class QueryService: NSObject {
         _ image: NSImage,
         from: Language,
         to: Language,
-        ocrSuccess: @escaping (EZOCRResult, Bool) -> ()
+        ocrSuccess: @escaping (OCRResult, Bool) -> ()
     ) async throws
-        -> (EZOCRResult?, QueryResult?) {
+        -> (OCRResult?, QueryResult?) {
         fatalError("You must override \(#function) in a subclass.")
     }
 
@@ -671,7 +671,7 @@ extension QueryService {
         // Chinese conversion prehandle.
         let languages = [from, to]
         if autoConvertTraditionalChinese(),
-           EZLanguageManager.shared().onlyContainsChineseLanguages(languages) {
+           Language.onlyChineseVariants(languages) {
             var translatedText: String?
             if to == .simplifiedChinese {
                 translatedText = text.toSimplifiedChinese()

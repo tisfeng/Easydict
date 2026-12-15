@@ -45,7 +45,7 @@ class MDictService: QueryService, @unchecked Sendable {
 
     override func supportLanguagesDictionary() -> MMOrderedDictionary {
         let ordered = MMOrderedDictionary()
-        for lang in EZLanguageManager.shared().allLanguages {
+        for lang in Language.allCases {
             ordered.setObject(lang as NSString, forKey: lang as NSString)
         }
         return ordered

@@ -23,7 +23,7 @@ import Vision
 /// 3.  **Metrics Calculation**: Initializes `OCRSectionMetrics` to analyze the document's structure.
 /// 4.  **Text Merging**: Delegates to `OCRTextMerger` to perform intra-section text merging.
 /// 5.  **Section Merging**: Uses `OCRBandMerger` to merge text between sections.
-/// 6.  **Result Finalization**: Populates the `EZOCRResult` with the final text.
+/// 6.  **Result Finalization**: Populates the `OCRResult` with the final text.
 public class OCRTextProcessor {
     // MARK: Internal
 
@@ -34,7 +34,7 @@ public class OCRTextProcessor {
         bands = []
     }
 
-    /// Processes raw OCR observations to produce a structured `EZOCRResult` (Unified API version).
+    /// Processes raw OCR observations to produce a structured `OCRResult` (Unified API version).
     ///
     /// This is the unified entry point for the processor that works with `EZRecognizedTextObservation`.
     /// It provides the same functionality as the legacy version but uses the unified observation format.
@@ -47,7 +47,7 @@ public class OCRTextProcessor {
     ///   - textAnalysis: Optional text analysis data for enhanced processing.
     ///   - legacyObservations: Optional legacy observations for intelligent processing pipeline.
     func setupOCRResult(
-        _ ocrResult: EZOCRResult,
+        _ ocrResult: OCRResult,
         observations: [EZRecognizedTextObservation],
         ocrImage: NSImage,
         smartMerging: Bool,
@@ -77,7 +77,7 @@ public class OCRTextProcessor {
 
     /// Performs the intelligent merging pipeline for enhanced OCR processing.
     private func performIntelligentMerging(
-        _ ocrResult: EZOCRResult,
+        _ ocrResult: OCRResult,
         observations: [EZRecognizedTextObservation],
         ocrImage: NSImage,
         textAnalysis: TextAnalysis?
@@ -114,7 +114,7 @@ public class OCRTextProcessor {
     /// Processes all bands and their sections to create processed OCRBand objects.
     private func processBands(
         _ bands: [OCRBand],
-        ocrResult: EZOCRResult,
+        ocrResult: OCRResult,
         ocrImage: NSImage,
         textAnalysis: TextAnalysis?
     )
@@ -144,7 +144,7 @@ public class OCRTextProcessor {
     private func processSectionsInBand(
         _ band: OCRBand,
         bandIndex: Int,
-        ocrResult: EZOCRResult,
+        ocrResult: OCRResult,
         ocrImage: NSImage,
         textAnalysis: TextAnalysis?
     )
@@ -193,7 +193,7 @@ public class OCRTextProcessor {
     /// Detects the appropriate language for a section.
     private func detectLanguageForSection(
         observations: [EZRecognizedTextObservation],
-        ocrResult: EZOCRResult,
+        ocrResult: OCRResult,
         textAnalysis: TextAnalysis?
     )
         -> Language {
@@ -281,7 +281,7 @@ public class OCRTextProcessor {
 
     /// Updates OCR result with unified observation data and optional confidence.
     private func updateOCRResult(
-        _ ocrResult: EZOCRResult,
+        _ ocrResult: OCRResult,
         observations: [EZRecognizedTextObservation]? = nil,
         mergedText: String? = nil,
         confidence: Double? = nil

@@ -8,12 +8,11 @@
 #import "NSColor+MyColors.h"
 #import "EZWindowManager.h"
 #import "NSViewController+EZWindow.h"
-#import "EZLanguageManager.h"
+#import "EZLanguageModel.h"
 
 #import "EZAudioPlayer.h"
 
 #import "EZWebViewManager.h"
-#import "EZOCRResult.h"
 
 #import "EZLabel.h"
 #import "EZHoverButton.h"

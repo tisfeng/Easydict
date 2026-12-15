@@ -271,7 +271,7 @@ class OCRLineAnalyzer {
     /// Checks if two observations are considered equal Chinese text.
     func isEqualChinesePair(_ pair: OCRObservationPair) -> Bool {
         // Only analyze if the language is Chinese
-        guard languageManager.isChineseLanguage(metrics.language) else {
+        guard metrics.language.isChinese else {
             return false
         }
 
@@ -355,7 +355,6 @@ class OCRLineAnalyzer {
 
     private let metrics: OCRSection
     private let lineMeasurer: OCRLineMeasurer
-    private var languageManager = EZLanguageManager.shared()
 
     /// Determines if `value1` is greater than `value2` by a given `ratio`.
     /// - Parameters:

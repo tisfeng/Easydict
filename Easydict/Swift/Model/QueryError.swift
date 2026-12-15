@@ -147,9 +147,7 @@ public class QueryError: NSError, LocalizedError, AbortError, @unchecked Sendabl
             unsupportLanguage = service.queryModel.queryTargetLanguage
         }
 
-        let showUnsupportLanguage = EZLanguageManager.shared().showingLanguageName(
-            unsupportLanguage
-        )
+        let showUnsupportLanguage = unsupportLanguage.localizedName
 
         return .error(type: .unsupportedLanguage, message: showUnsupportLanguage)
     }

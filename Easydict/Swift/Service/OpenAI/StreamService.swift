@@ -49,10 +49,10 @@ public class StreamService: QueryService {
 
     public override func ocrAndTranslate(
         _ image: NSImage, from: Language, to: Language,
-        ocrSuccess: @escaping (EZOCRResult, Bool) -> ()
+        ocrSuccess: @escaping (OCRResult, Bool) -> ()
     ) async throws
-        -> (EZOCRResult?, QueryResult?) {
-        var pair: (EZOCRResult?, QueryResult?) = (nil, nil)
+        -> (OCRResult?, QueryResult?) {
+        var pair: (OCRResult?, QueryResult?) = (nil, nil)
         var deliveredSource = false
         for try await event in ocrTranslationStream(image, from: from, to: to) {
             switch event {
@@ -69,7 +69,7 @@ public class StreamService: QueryService {
         return pair
     }
 
-    public override func ocr(_ image: NSImage, from: Language, to _: Language) async throws -> EZOCRResult? {
+    public override func ocr(_ image: NSImage, from: Language, to _: Language) async throws -> OCRResult? {
         try await ocr(image, from: from, to: .auto, onDelta: { _ in })
     }
 
@@ -78,7 +78,7 @@ public class StreamService: QueryService {
         _ image: NSImage, from: Language, to _: Language,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
-        -> EZOCRResult? {
+        -> OCRResult? {
         guard supportsOCR() else { throw QueryError(type: .parameter, message: "OCR is not supported") }
         try Task.checkCancellation()
         let languageHint = from == .auto ? "" : " The source language is \(from.queryLanguageName)."
@@ -93,7 +93,7 @@ public class StreamService: QueryService {
         try Task.checkCancellation()
         guard !text.isEmpty else { throw QueryError(type: .noResult) }
 
-        let result = EZOCRResult()
+        let result = OCRResult()
         result.mergedText = text
         result.from = from == .auto ? AppleLanguageDetector().detectLanguage(text: text) : from
         return result
@@ -113,7 +113,7 @@ public class StreamService: QueryService {
     }
 
     public override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        let allLanguages = EZLanguageManager.shared().allLanguages
+        let allLanguages = Language.allCases
         let supportedLanguages = allLanguages.filter { language in
             !unsupportedLanguages.contains(language)
         }

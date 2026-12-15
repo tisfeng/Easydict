@@ -70,8 +70,8 @@ public final class VolcanoService: QueryService {
 
         let transType = VolcanoTranslateType.transType(from: from, to: to)
         guard transType != .unsupported else {
-            let showingFrom = EZLanguageManager.shared().showingLanguageName(from)
-            let showingTo = EZLanguageManager.shared().showingLanguageName(to)
+            let showingFrom = from.localizedName
+            let showingTo = to.localizedName
             throw QueryError(type: .unsupportedLanguage, message: "\(showingFrom) --> \(showingTo)")
         }
 

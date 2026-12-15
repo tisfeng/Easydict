@@ -158,7 +158,7 @@ class YoudaoService: QueryService {
         from: Language,
         to: Language
     ) async throws
-        -> EZOCRResult? {
+        -> OCRResult? {
         try await ocr(image: image, from: from, to: to)
     }
 
@@ -167,9 +167,9 @@ class YoudaoService: QueryService {
         _ image: NSImage,
         from: Language,
         to: Language,
-        ocrSuccess: @escaping (EZOCRResult, Bool) -> ()
+        ocrSuccess: @escaping (OCRResult, Bool) -> ()
     ) async throws
-        -> (EZOCRResult?, QueryResult?) {
+        -> (OCRResult?, QueryResult?) {
         let result = try await ocrAndTranslate(
             image: image,
             from: from,

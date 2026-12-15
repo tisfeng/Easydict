@@ -7,7 +7,7 @@
 //
 
 #import <Cocoa/Cocoa.h>
-#import "EZLanguageManager.h"
+#import "EZLanguageModel.h"
 
 @class EZQueryModel;
 

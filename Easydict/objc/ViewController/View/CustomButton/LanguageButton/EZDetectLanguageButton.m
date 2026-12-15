@@ -7,7 +7,7 @@
 //
 
 #import "EZDetectLanguageButton.h"
-#import "EZLanguageManager.h"
+#import "EZLanguageModel.h"
 #import "NSView+EZAnimatedHidden.h"
 
 

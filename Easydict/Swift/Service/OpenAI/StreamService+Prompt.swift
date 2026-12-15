@@ -178,7 +178,7 @@ extension StreamService {
         var literalTranslation = "Literal Translation"
         var freeTranslation = "Free Translation"
 
-        if EZLanguageManager.shared().isChineseLanguage(answerLanguage) {
+        if answerLanguage.isChinese {
             keyWords = "重点词汇"
             grammarParse = "语法分析"
             literalTranslation = "直译"
@@ -349,7 +349,7 @@ extension StreamService {
             enableSystemPrompt
                 ? [ChatMessage(role: .system, content: StreamService.translationSystemPrompt)] : []
 
-        if EZLanguageManager.shared().isChineseLanguage(answerLanguage) {
+        if answerLanguage.isChinese {
             messages += chineseFewShot
         } else {
             messages += englishFewShot
@@ -384,7 +384,7 @@ extension StreamService {
         let isEnglishPhrase = sourceLanguage == .english && word.isEnglishPhrase
 
         let isChineseWord =
-            EZLanguageManager.shared().isChineseLanguage(sourceLanguage) && word.isChineseWord
+            sourceLanguage.isChinese && word.isChineseWord
 
         let isWord = isEnglishWord || isChineseWord
 
@@ -396,7 +396,7 @@ extension StreamService {
         let queryWordPrompt = "Here is a \(sourceLanguageString) word: \"\"\"\(word)\"\"\", "
         prompt.append(queryWordPrompt)
 
-        if EZLanguageManager.shared().isChineseLanguage(answerLanguage) {
+        if answerLanguage.isChinese {
             pronunciation = "发音"
             tense = "时态"
             translationTitle = "翻译"
@@ -679,7 +679,7 @@ extension StreamService {
                 ? [ChatMessage(role: .system, content: StreamService.dictSystemPrompt)]
                 : []
 
-        if EZLanguageManager.shared().isChineseLanguage(answerLanguage) {
+        if answerLanguage.isChinese {
             messages += chineseFewShot
         } else {
             messages += englishFewShot

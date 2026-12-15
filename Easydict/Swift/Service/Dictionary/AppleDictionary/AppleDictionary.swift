@@ -93,7 +93,7 @@ class AppleDictionary: QueryService, @unchecked Sendable {
 
     override func supportLanguagesDictionary() -> MMOrderedDictionary {
         let orderedDict = MMOrderedDictionary()
-        let allLanguages = EZLanguageManager.shared().allLanguages
+        let allLanguages = Language.allCases
         for language in allLanguages {
             orderedDict.setObject(language as NSString, forKey: language as NSString)
         }
@@ -169,7 +169,7 @@ class AppleDictionary: QueryService, @unchecked Sendable {
         from: Language,
         to: Language
     ) async throws
-        -> EZOCRResult? {
+        -> OCRResult? {
         _ = image
         _ = from
         _ = to
@@ -494,7 +494,7 @@ extension AppleDictionary {
         }
 
         // If text is Chinese
-        if let language, EZLanguageManager.shared().isChineseLanguage(language) {
+        if let language, language.isChinese {
             if word.count == 1 {
                 return true
             }

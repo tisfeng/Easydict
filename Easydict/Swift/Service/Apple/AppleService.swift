@@ -80,7 +80,7 @@ public class AppleService: QueryService {
         from: Language,
         to: Language
     ) async throws
-        -> EZOCRResult? {
+        -> OCRResult? {
         _ = to
         return try await ocrEnginee.recognizeText(image: image, language: from)
     }

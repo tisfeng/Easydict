@@ -35,9 +35,7 @@ extension Language: Codable {
 // MARK: - Language + CaseIterable
 
 extension Language: CaseIterable {
-    public static let allCases: [Language] = EZLanguageModel.allLanguagesDict().sortedKeys().map { rawValue in
-        Language(rawValue: rawValue as! String)
-    }
+    public static let allCases = LanguageMetadata.ordered.map(\.language)
 
     public static let allAvailableOptions: [Language] = allCases.filter { language in
         language != .auto && language != .classicalChinese
@@ -47,7 +45,7 @@ extension Language: CaseIterable {
     /// - Parameter code: BCP-47 code, such as en, zh-Hans, zh-Hant
     /// - Returns: Language
     public static func language(fromCode code: String) -> Language {
-        allCases.first { $0.model.code == code } ?? .auto
+        allCases.first { $0.code == code } ?? .auto
     }
 }
 
@@ -60,8 +58,8 @@ extension Language: CustomStringConvertible {
 }
 
 extension Language {
-    public var model: EZLanguageModel {
-        EZLanguageModel.allLanguagesDict().object(forKey: rawValue as NSString) as! EZLanguageModel
+    private var model: LanguageMetadata {
+        LanguageMetadata.byLanguage[self] ?? LanguageMetadata(self, rawValue, rawValue, "", "und", "")
     }
 
     public var chineseName: String {
@@ -69,7 +67,7 @@ extension Language {
     }
 
     public var englishName: String {
-        model.englishName.rawValue
+        rawValue
     }
 
     public var nativeName: String {
@@ -115,7 +113,24 @@ extension Language {
     }
 
     var requiresWordSpacing: Bool {
-        EZLanguageManager.shared().isLanguageWordsNeedSpace(self)
+        switch self {
+        case .burmese, .classicalChinese, .japanese, .khmer, .korean, .lao, .simplifiedChinese, .thai,
+             .traditionalChinese:
+            false
+        default:
+            true
+        }
+    }
+
+    var nameWithFlag: String { "\(flagEmoji) \(localizedName)" }
+
+    func isShortWord(_ word: String) -> Bool {
+        // Preserve NSString length thresholds, including for composed characters.
+        !word.isEmpty && word.utf16.count <= (requiresWordSpacing ? EZEnglishWordMaxLength : 7)
+    }
+
+    static func onlyChineseVariants(_ languages: [Language]) -> Bool {
+        languages.allSatisfy { $0 == .simplifiedChinese || $0 == .traditionalChinese }
     }
 }
 

@@ -186,7 +186,7 @@ extension BingService {
                 : NSLocalizedString("chinese_phonetic", comment: "")
 
             // If text is too long, we don't show phonetic.
-            if EZLanguageManager.shared().isShortWordLength(text, language: fromLanguage) {
+            if fromLanguage.isShortWord(text) {
                 phonetic.value = inputTransliteration
                 phonetic.language = fromLanguage
                 phonetic.word = text

@@ -160,7 +160,7 @@ public final class DetectManager: NSObject {
                 return
             }
 
-            var preferredLanguages = EZLanguageManager.shared().preferredLanguages
+            var preferredLanguages = LanguagePreferences.preferred
 
             // Add English and Chinese to the preferred language list.
             // System detect for English and Chinese is relatively accurate,
@@ -211,7 +211,7 @@ public final class DetectManager: NSObject {
 
     /// Performs OCR on the query model's image.
     /// - Parameter completion: Callback with the OCR result and optional error.
-    public func ocr(completion: @escaping (EZOCRResult?, Error?) -> ()) {
+    public func ocr(completion: @escaping (OCRResult?, Error?) -> ()) {
         performOCR(using: ocrService, completion: completion)
     }
 
@@ -369,7 +369,7 @@ public final class DetectManager: NSObject {
     @discardableResult
     private func performOCR(
         using service: QueryService, onDelta: @escaping (String) -> () = { _ in },
-        completion: @escaping (EZOCRResult?, Error?) -> ()
+        completion: @escaping (OCRResult?, Error?) -> ()
     )
         -> Task<(), Never>? {
         guard let image = queryModel.ocrImage else {
@@ -420,7 +420,7 @@ public final class DetectManager: NSObject {
     /// if a specific language wasn't already set. This improves accuracy for languages
     /// where auto-detection may be suboptimal.
     /// - Parameter completion: Callback with the OCR result and optional error.
-    private func deepOCR(completion: @escaping (EZOCRResult?, Error?) -> ()) {
+    private func deepOCR(completion: @escaping (OCRResult?, Error?) -> ()) {
         /**
          System OCR result may be inaccurate when using auto-detect language, such as:
 
@@ -520,9 +520,9 @@ public final class DetectManager: NSObject {
     ///   - error: Optional error from the primary OCR service.
     ///   - completion: Callback to invoke with the final OCR result and error.
     private func handleOCRResult(
-        _ ocrResult: EZOCRResult?,
+        _ ocrResult: OCRResult?,
         error: Error?,
-        completion: @escaping (EZOCRResult?, Error?) -> ()
+        completion: @escaping (OCRResult?, Error?) -> ()
     ) {
         guard let error = error else {
             completion(ocrResult, nil)
@@ -655,7 +655,7 @@ extension DetectManager {
     /// Asynchronously performs OCR on the query model's image.
     /// - Returns: The OCR result with recognized text.
     @nonobjc
-    public func ocr() async throws -> EZOCRResult {
+    public func ocr() async throws -> OCRResult {
         try await withCheckedThrowingContinuation { continuation in
             ocr { ocrResult, error in
                 if let error {

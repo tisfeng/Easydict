@@ -329,7 +329,7 @@ private final class ControlledOCRService: QueryService {
         to _: Language,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
-        -> EZOCRResult? {
+        -> OCRResult? {
         try await withCheckedThrowingContinuation { continuation in
             lock.withLock { self.callback = onDelta; self.continuation = continuation }
         }
@@ -337,7 +337,7 @@ private final class ControlledOCRService: QueryService {
 
     func emit(_ delta: String) { lock.withLock { callback }?(delta) }
     func finish(_ text: String) {
-        let result = EZOCRResult(); result.mergedText = text; result.from = .english
+        let result = OCRResult(); result.mergedText = text; result.from = .english
         takeContinuation()?.resume(returning: result)
     }
 
@@ -347,9 +347,9 @@ private final class ControlledOCRService: QueryService {
 
     private let lock = NSLock()
     private var callback: (@Sendable (String) -> ())?
-    private var continuation: CheckedContinuation<EZOCRResult?, Error>?
+    private var continuation: CheckedContinuation<OCRResult?, Error>?
 
-    private func takeContinuation() -> CheckedContinuation<EZOCRResult?, Error>? {
+    private func takeContinuation() -> CheckedContinuation<OCRResult?, Error>? {
         lock.withLock { defer { continuation = nil }; return continuation }
     }
 }
@@ -358,7 +358,7 @@ private final class ControlledOCRService: QueryService {
 
 private final class SingleResultOCRService: QueryService {
     override func serviceType() -> ServiceType { .apple }
-    override func ocr(_: NSImage, from _: Language, to _: Language) async throws -> EZOCRResult? {
-        let result = EZOCRResult(); result.mergedText = "ordinary OCR"; result.from = .english; return result
+    override func ocr(_: NSImage, from _: Language, to _: Language) async throws -> OCRResult? {
+        let result = OCRResult(); result.mergedText = "ordinary OCR"; result.from = .english; return result
     }
 }

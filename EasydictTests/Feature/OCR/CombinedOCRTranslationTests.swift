@@ -195,7 +195,7 @@ struct CombinedOCRTranslationTests {
         var completions = 0, sourceUpdates = 0, targetUpdates = 0, originalClosed = false
         var sourceFormulaDuringStream = false, targetFormulaDuringStream = false
         var firstSource: TimeInterval?, firstTarget: TimeInterval?
-        var pair: (EZOCRResult?, QueryResult?) = (nil, nil)
+        var pair: (OCRResult?, QueryResult?) = (nil, nil)
         sourceView.setValue(model, forKey: "queryModel")
         for try await event in service.ocrTranslationStream(image, from: .english, to: .simplifiedChinese) {
             switch event {
@@ -345,8 +345,7 @@ struct CombinedOCRTranslationTests {
         #expect(other.result.queryText == model.queryText)
         try assertFormula(model.inputText); try assertFormula(ocr.result.translatedText ?? ""); try assertFormula(other
             .result.translatedText ?? "")
-        let target: Language = automaticLanguages ? EZLanguageManager.shared()
-            .userTargetLanguage(withSourceLanguage: .english) : .simplifiedChinese
+        let target: Language = automaticLanguages ? LanguagePreferences.target(for: .english) : .simplifiedChinese
         #expect(ocr.result.from == .english && ocr.result.to == target && other.result.from == .english && other.result
             .to == target)
     }
