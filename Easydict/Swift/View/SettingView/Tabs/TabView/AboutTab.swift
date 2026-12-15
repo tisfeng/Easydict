@@ -59,7 +59,7 @@ struct AboutTab: View {
                     Image(.logo)
                         .resizable()
                         .renderingMode(.original)
-                        .frame(width: 80, height: 80)
+                        .frame(width: 104, height: 104)
                         .shadow(color: .black.opacity(0.15), radius: 2, x: 0, y: 1)
 
                     Text(AboutInfo.appName)
@@ -124,6 +124,8 @@ struct AboutTab: View {
                 ) {
                     HostWindowManager.shared.showAcknowWindow()
                 }
+            } header: {
+                Text("setting.about.community_and_support")
             } footer: {
                 Text(AboutInfo.copyrightInfo)
                     .font(.footnote)
