@@ -32,12 +32,6 @@ struct SelectionTab: View {
             }
 
             Section {
-                ShortcutRows(actions: [.selectTranslate, .toggleAutoSelectText])
-            } header: {
-                Text("shortcut")
-            }
-
-            Section {
                 Picker(
                     "setting.advance.window.mouse_select_translate_window_type",
                     selection: $mouseSelectTranslateWindowType

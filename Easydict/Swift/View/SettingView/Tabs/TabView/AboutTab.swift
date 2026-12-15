@@ -33,12 +33,12 @@ struct AboutTab: View {
 
                     Text("current_version \(version)")
                         .font(.system(size: 13))
-                        .foregroundStyle(.gray)
+                        .foregroundStyle(.secondary)
                         .padding(.bottom, 29)
 
                     Text(copyrightInfo)
                         .font(.system(size: 11))
-                        .foregroundStyle(.gray)
+                        .foregroundStyle(.secondary)
                         .padding(.bottom, 20)
                 }
 

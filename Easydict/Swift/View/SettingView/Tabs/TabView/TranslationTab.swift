@@ -32,7 +32,7 @@ struct TranslationTab: View {
             }
 
             Section {
-                ShortcutRows(actions: [.inputTranslate])
+                ShortcutRows(actions: [.inputTranslate, .selectTranslate, .pasteboardTranslate])
 
                 SheetChevronRow(
                     "setting.shortcuts.all",

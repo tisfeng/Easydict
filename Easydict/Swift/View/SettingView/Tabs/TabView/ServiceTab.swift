@@ -9,6 +9,7 @@
 import Combine
 import Defaults
 import Foundation
+import SFSafeSymbols
 import SwiftUI
 
 // MARK: - ServiceTab
@@ -27,23 +28,33 @@ struct ServiceTab: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    List(
-                        selection: Binding(
-                            get: { viewModel.selectedItems },
-                            set: { viewModel.scheduleSelectionUpdate($0) }
-                        )
-                    ) {
-                        WindowConfigurationItem()
-                            .tag(ServiceTabSelection.windowConfiguration)
+                    VStack(spacing: 0) {
+                        WindowConfigurationRow(
+                            isSelected: viewModel.selectedItems.contains(.windowConfiguration)
+                        ) {
+                            viewModel.selectItems([.windowConfiguration])
+                        }
 
-                        ServiceItems()
+                        Divider()
+
+                        List(
+                            selection: Binding(
+                                get: { serviceSelection },
+                                set: { newSelection in
+                                    guard newSelection != serviceSelection else { return }
+                                    viewModel.scheduleSelectionUpdate(newSelection)
+                                }
+                            )
+                        ) {
+                            ServiceItems()
+                        }
+                        .listStyle(.plain)
+                        .scrollIndicators(.never)
+                        .onReceive(serviceHasUpdatedNotification) { _ in
+                            viewModel.updateServices()
+                        }
                     }
-                    .listStyle(.plain)
-                    .scrollIndicators(.never)
                     .borderedCard()
-                    .onReceive(serviceHasUpdatedNotification) { _ in
-                        viewModel.updateServices()
-                    }
 
                     ServiceListControls()
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,6 +92,13 @@ struct ServiceTab: View {
     private let serviceHasUpdatedNotification = NotificationCenter.default
         .publisher(for: .serviceHasUpdated)
         .receive(on: DispatchQueue.main)
+
+    private var serviceSelection: Set<ServiceTabSelection> {
+        viewModel.selectedItems.filter {
+            if case .service = $0 { return true }
+            return false
+        }
+    }
 
     private var visibleWindowTypes: [EZWindowType] {
         ServiceTabViewModel.visibleWindowTypes(
@@ -417,17 +435,51 @@ struct ServiceListItem: Identifiable {
     let createsNewInstance: Bool
 }
 
-// MARK: - WindowConfigurationItem
+// MARK: - WindowConfigurationRow
 
-private struct WindowConfigurationItem: View {
+private struct WindowConfigurationRow: View {
+    // MARK: Internal
+
+    let isSelected: Bool
+    let action: () -> ()
+
     var body: some View {
-        Text("setting.service.window_configuration")
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 8)
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemSymbol: .macwindow)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    .frame(width: 22, height: 22)
+
+                Text("setting.service.window_configuration")
+                    .lineLimit(1)
+                    .foregroundStyle(.primary)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(backgroundColor)
+            )
             .contentShape(Rectangle())
-            .listRowSeparator(.hidden)
-            .listRowInsets(.init())
+        }
+        .buttonStyle(.plain)
+        .padding(6)
+        .onHover { isHovering = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    // MARK: Private
+
+    @State private var isHovering = false
+
+    private var backgroundColor: Color {
+        if isSelected {
+            return Color.accentColor.opacity(0.14)
+        }
+        return isHovering ? Color.primary.opacity(0.05) : .clear
     }
 }
 

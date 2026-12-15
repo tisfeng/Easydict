@@ -27,10 +27,10 @@ struct TranslationShortcutsSheet: View {
 
     private var additionalGlobalActions: [ShortcutAction] {
         [
+            .toggleAutoSelectText,
             .showMiniWindow,
-            .pasteboardTranslate,
-            .polishAndReplace,
             .translateAndReplace,
+            .polishAndReplace,
         ]
     }
 }

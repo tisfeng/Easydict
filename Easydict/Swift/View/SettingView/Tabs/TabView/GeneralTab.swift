@@ -94,11 +94,11 @@ struct GeneralTab: View {
                 }
 
                 SheetChevronRow(
-                    "setting.general.updates_and_about",
+                    "check_updates",
                     trailingText: "v\(version)",
-                    width: 640
+                    width: 560
                 ) {
-                    UpdatesAndAboutSheet()
+                    UpdatesSheet()
                 }
             } header: {
                 Text("setting.general.other.header")
@@ -320,9 +320,9 @@ private struct IntegrationsSettingsSheet: View {
     }
 }
 
-// MARK: - UpdatesAndAboutSheet
+// MARK: - UpdatesSheet
 
-private struct UpdatesAndAboutSheet: View {
+private struct UpdatesSheet: View {
     // MARK: Internal
 
     var body: some View {
@@ -368,15 +368,6 @@ private struct UpdatesAndAboutSheet: View {
                     }
                     .labelsHidden()
                 }
-            } header: {
-                Text("check_updates")
-            }
-
-            Section {
-                AboutTab()
-                    .padding(.vertical, 8)
-            } header: {
-                Text("setting.about")
             }
         }
         .formStyle(.grouped)

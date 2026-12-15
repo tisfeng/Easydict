@@ -18,6 +18,7 @@ enum SettingTab: String, CaseIterable, Identifiable {
     case translation
     case selection
     case screenshot
+    case about
 
     // MARK: Internal
 
@@ -35,6 +36,8 @@ enum SettingTab: String, CaseIterable, Identifiable {
             "setting.tab.selection"
         case .screenshot:
             "setting.tab.screenshot"
+        case .about:
+            "setting.about"
         }
     }
 
@@ -45,11 +48,17 @@ enum SettingTab: String, CaseIterable, Identifiable {
         case .service:
             .briefcase
         case .translation:
-            .characterBubble
+            if #available(macOS 14.4, *) {
+                .translate
+            } else {
+                .characterBubble
+            }
         case .selection:
             .highlighter
         case .screenshot:
             .viewfinder
+        case .about:
+            .infoBubble
         }
     }
 }
@@ -71,7 +80,17 @@ struct SettingView: View {
 
             TranslationTab()
                 .tabItem {
-                    Label(SettingTab.translation.titleKey, systemSymbol: SettingTab.translation.icon)
+                    Label {
+                        Text(SettingTab.translation.titleKey)
+                    } icon: {
+                        if #available(macOS 14.4, *) {
+                            Image(systemSymbol: .translate)
+                        } else {
+                            // Keep the Latin glyph regardless of the user's interface locale.
+                            Image(systemSymbol: .characterBubble)
+                                .environment(\.locale, Locale(identifier: "en"))
+                        }
+                    }
                 }
                 .tag(SettingTab.translation)
 
@@ -86,6 +105,10 @@ struct SettingView: View {
                     Label(SettingTab.screenshot.titleKey, systemSymbol: SettingTab.screenshot.icon)
                 }
                 .tag(SettingTab.screenshot)
+
+            AboutTab()
+                .tabItem { Label(SettingTab.about.titleKey, systemSymbol: SettingTab.about.icon) }
+                .tag(SettingTab.about)
         }
         .background(
             WindowAccessor(window: $window.didSet(execute: { newWindow in
@@ -183,9 +206,9 @@ struct SettingView: View {
     // MARK: Private
 
     private static let settingsWindowWidth: CGFloat = 960
-    private static let settingsWindowHeight: CGFloat = 700
+    private static let settingsWindowHeight: CGFloat = 800
     private static let screenEdgeInset: CGFloat = 20
-    private static let maxHeightScreenRatio: CGFloat = 0.82
+    private static let maxHeightScreenRatio: CGFloat = 0.88
 
     @State private var selection = SettingTab(rawValue: Defaults[.settingsSelectedTab]) ?? .general
     @State private var window: NSWindow?
