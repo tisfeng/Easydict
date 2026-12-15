@@ -7648,43 +7648,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR result is empty.\n⚠️ Please manually select language and try again."
+            "value" : "No text recognized\nCheck the selected area or change the recognition language."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El resultado de OCR está vacío.\n⚠️ Por favor, selecciona manualmente el idioma e inténtalo de nuevo."
+            "value" : "No se reconoció ningún texto\nRevisa el área seleccionada o cambia el idioma de reconocimiento."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR の結果が空です。\n⚠️ 手動で言語を選択して再試行してください。"
+            "value" : "文字を認識できませんでした\n選択範囲を確認するか、認識言語を変更してください。"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Výsledok OCR je prázdny.\n⚠️ Prosím, manuálne vyber jazyk a skús to znova."
+            "value" : "Nerozpoznal sa žiadny text\nSkontroluj vybranú oblasť alebo zmeň jazyk rozpoznávania."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR کا نتیجہ خالی ہے۔\n⚠️ براہِ کرم زبان خود منتخب کر کے دوبارہ کوشش کریں۔"
+            "value" : "کوئی متن شناخت نہیں ہو سکا\nمنتخب حصے کو چیک کریں یا متن کی شناخت کی زبان تبدیل کریں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR 结果为空。\n⚠️ 请手动选择识别语言再次尝试。"
+            "value" : "未识别到文字\n请检查所选区域或切换识别语言。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR 結果為空白。\n⚠️ 請手動選擇語言並再試一次。"
+            "value" : "未辨識到文字\n請檢查所選範圍或切換辨識語言。"
           }
         }
       }
@@ -10549,6 +10549,420 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模型"
+          }
+        }
+      }
+    },
+    "service.cli.speed.business" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT Business uses standard rates through Dec 31, 2026."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT Business aplica la tarifa estándar hasta el 31 de diciembre de 2026."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT Business は2026年12月31日まで標準料金です。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pre ChatGPT Business platí do 31. 12. 2026 štandardná sadzba."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT Business پر 31 دسمبر 2026 تک معیاری شرح لاگو ہے۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截至 2026 年 12 月 31 日，ChatGPT Business 按标准费率扣点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT Business 至 2026 年 12 月 31 日（含當日）按標準費率計費。"
+          }
+        }
+      }
+    },
+    "service.cli.speed.claude" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fast mode vs. Standard: up to 2.5× output speed and 2× input and output token prices. Subscribers pay with usage credits."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo rápido frente al estándar: hasta 2,5× la velocidad de salida y el doble de precio por token de entrada y salida. Las suscripciones usan créditos de uso."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高速モードでは標準の最大2.5倍の速度で生成し、入出力トークンの単価は2倍です。サブスクリプションでは使用クレジットから差し引かれます。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rýchly režim generuje až 2,5× rýchlejšie. Cena vstupných a výstupných tokenov je dvojnásobná. Predplatiteľom sa účtujú kredity."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تیز موڈ میں متن کی رفتار معیاری رفتار سے 2.5 گنا تک اور ان پٹ اور آؤٹ پٹ ٹوکن کی قیمت دوگنی ہے۔ سبسکرپشن پر استعمال کے کریڈٹ کٹتے ہیں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速模式下，生成速度最高为标准模式的 2.5 倍，输入和输出单价均为 2 倍。订阅用户从额外用量额度中扣费。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速模式下，生成速度最高為標準模式的 2.5 倍，輸入與輸出單價均為 2 倍。訂閱用戶從額外用量額度中扣費。"
+          }
+        }
+      }
+    },
+    "service.cli.speed.codex %@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fast mode generates tokens at %1$@ standard speed. It uses %2$@ the included allowance and 2× the purchased credits or Enterprise PAYG charges."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo rápido frente al estándar: velocidad de generación %1$@, consumo incluido %2$@ y créditos comprados o pago por uso de Enterprise 2×."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高速モードは標準と比べて生成速度が%1$@、プラン内の使用量が%2$@、購入クレジットの消費量とEnterprise の従量課金の料金が2×になります。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rýchly režim oproti štandardnému: rýchlosť generovania %1$@, čerpanie limitu %2$@, zakúpené kredity a platby za používanie v Enterprise 2×."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "معیاری موڈ کے مقابلے میں تیز موڈ کی رفتار %1$@، پلان کے کوٹے کا استعمال %2$@ اور خریدے گئے کریڈٹ یا Enterprise میں استعمال کے مطابق فیس 2× ہے۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速模式下，生成速度为标准模式的 %1$@，套餐内额度消耗为 %2$@。另购点数和企业按量计费均按 2× 计算。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速模式下，生成速度為標準模式的 %1$@，方案內額度消耗為 %2$@。另購點數和企業按量計費均按 2× 計算。"
+          }
+        }
+      }
+    },
+    "service.cli.speed.default" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predeterminada"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デフォルト"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predvolená"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "طے شدہ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預設"
+          }
+        }
+      }
+    },
+    "service.cli.speed.fast" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fast"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rápida"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高速"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rýchla"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تیز"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速"
+          }
+        }
+      }
+    },
+    "service.cli.speed.legacy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fast mode generates tokens at 1.5× standard speed. Enterprise PAYG costs 2× the standard rate."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modo rápido genera tokens a 1,5 veces la velocidad estándar. La tarifa por uso de Enterprise es el doble."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高速モードの生成速度は標準の1.5倍、Enterprise の従量課金は2倍です。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rýchly režim generuje tokeny 1,5× rýchlejšie. Sadzba za používanie v Enterprise je dvojnásobná."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تیز موڈ میں رفتار معیاری رفتار سے 1.5 گنا ہے۔ Enterprise میں استعمال کی شرح دوگنی ہے۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速模式下，生成速度为标准模式的 1.5 倍，企业按量计费单价为 2 倍。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速模式下，生成速度為標準模式的 1.5 倍，企業按量計費單價為 2 倍。"
+          }
+        }
+      }
+    },
+    "service.cli.speed.pricing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fast mode pricing"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Precios del modo rápido"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高速モードの料金"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceny rýchleho režimu"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تیز موڈ کی قیمتیں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看官方定价"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看官方定價"
+          }
+        }
+      }
+    },
+    "service.cli.speed.standard" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estándar"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標準"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Štandardná"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "معیاری"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標準"
+          }
+        }
+      }
+    },
+    "service.cli.speed.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Response Speed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocidad de respuesta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "応答速度"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rýchlosť odpovede"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جواب کی رفتار"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "响应速度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回應速度"
           }
         }
       }
@@ -22232,6 +22646,144 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逾時錯誤"
+          }
+        }
+      }
+    },
+    "toast.copied_to_clipboard" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied to clipboard"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiado al portapapeles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クリップボードにコピーしました"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skopírované do schránky"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کلپ بورڈ پر کاپی ہو گیا"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制到剪贴板"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已複製到剪貼簿"
+          }
+        }
+      }
+    },
+    "toast.url_scheme.failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失敗"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zlyhalo"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ناکام"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失敗"
+          }
+        }
+      }
+    },
+    "toast.url_scheme.success" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Success"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éxito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Úspech"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کامیاب"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功"
           }
         }
       }
