@@ -34,6 +34,20 @@ struct LocalizationTests {
         #expect(urduBundle.path(forResource: "InfoPlist", ofType: "strings") != nil)
     }
 
+    @Test("Turkish is selectable and its catalogs are bundled")
+    func turkishRegistration() throws {
+        let language = LanguageState.LanguageType.turkish
+        #expect(LanguageState.LanguageType.allCases.contains(language))
+        #expect(Locale(identifier: "tr-TR").languageType == language)
+        #expect(language.layoutDirection == .leftToRight)
+
+        let appBundle = Bundle(for: I18nHelper.self)
+        let path = try #require(appBundle.path(forResource: "tr", ofType: "lproj"))
+        let turkishBundle = try #require(Bundle(path: path))
+        #expect(turkishBundle.path(forResource: "Localizable", ofType: "strings") != nil)
+        #expect(turkishBundle.path(forResource: "InfoPlist", ofType: "strings") != nil)
+    }
+
     @Test("Interface layout follows the selected language")
     func interfaceLayoutDirection() {
         for language in LanguageState.LanguageType.allCases {
