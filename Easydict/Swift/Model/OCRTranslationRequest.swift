@@ -6,8 +6,11 @@
 //
 
 import AppKit
+import Defaults
 import Foundation
 import os
+
+// MARK: - OCRTranslationRequest
 
 /// Publishes a single screenshot request through the existing input and service-result callbacks.
 @MainActor
@@ -31,7 +34,7 @@ final class OCRTranslationRequest {
         self.sourcePreference = model.userSourceLanguage
         self.from = model.queryFromLanguage
         self.to = model.userTargetLanguage
-        self.preferredLanguages = EZLanguageManager.shared().userPreferredTwoLanguages
+        self.languagePreferences = .current
         self.configuration = service.ocrTranslationConfiguration
         let prepared = service.updateResultLock.withLock {
             // A replacement needs its own generation before the old cancellation task unwinds.
@@ -124,7 +127,7 @@ final class OCRTranslationRequest {
     private let sourcePreference: Language
     private let from: Language
     private let to: Language
-    private let preferredLanguages: [Language]
+    private let languagePreferences: OCRTranslationLanguagePreferences
     private let configuration: [String]
     private let generation: UInt
     private let activeResult: QueryResult
@@ -149,7 +152,7 @@ final class OCRTranslationRequest {
             && service.ocrTranslationConfiguration == configuration
             && model.ocrImage === image && model.actionType == action && model.inputText == expectedInput
             && model.userSourceLanguage == sourcePreference && model.userTargetLanguage == to
-            && EZLanguageManager.shared().userPreferredTwoLanguages == preferredLanguages
+            && OCRTranslationLanguagePreferences.current == languagePreferences
     }
 
     private func finishCancellation() {
@@ -196,4 +199,19 @@ final class OCRTranslationRequest {
         activeResult.isCombinedOCRInProgress = !finished
         translation(activeResult, nil)
     }
+}
+
+// MARK: - OCRTranslationLanguagePreferences
+
+/// Settings that decide the automatic target language; any change makes a pending image request stale.
+struct OCRTranslationLanguagePreferences: Equatable {
+    static var current: Self {
+        .init(
+            preferredLanguages: EZLanguageManager.shared().userPreferredTwoLanguages,
+            treatsChineseVariantsAsSameLanguage: Defaults[.treatChineseVariantsAsSameLanguage]
+        )
+    }
+
+    let preferredLanguages: [Language]
+    let treatsChineseVariantsAsSameLanguage: Bool
 }

@@ -5,6 +5,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Defaults
 @testable import Easydict
 import Testing
 
@@ -51,5 +52,18 @@ struct OCRTranslationRoutingTests {
         #expect(!first.canCombineOCR(with: CodexService()))
         #expect(!first.canCombineOCR(with: AppleService.shared))
         #expect(!AppleService.shared.supportsOCRAndTranslation())
+    }
+
+    @Test("Toggling Chinese variants as one language invalidates a pending request's preferences")
+    func chineseVariantToggleInvalidates() {
+        let original = Defaults[.treatChineseVariantsAsSameLanguage]
+        defer { Defaults[.treatChineseVariantsAsSameLanguage] = original }
+
+        Defaults[.treatChineseVariantsAsSameLanguage] = false
+        let captured = OCRTranslationLanguagePreferences.current
+        #expect(OCRTranslationLanguagePreferences.current == captured)
+
+        Defaults[.treatChineseVariantsAsSameLanguage] = true
+        #expect(OCRTranslationLanguagePreferences.current != captured)
     }
 }
