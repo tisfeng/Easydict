@@ -92,7 +92,7 @@ final class DetectedLanguageButton: LanguageButton {
             )
             label.append(NSAttributedString(
                 string: detectedLanguage.localizedName,
-                attributes: [.foregroundColor: NSColor.ez_blueTitle(), .font: NSFont.systemFont(ofSize: 10)]
+                attributes: [.foregroundColor: QueryColors.link, .font: NSFont.systemFont(ofSize: 10)]
             ))
             attributedTitle = label
             invalidateIntrinsicContentSize()

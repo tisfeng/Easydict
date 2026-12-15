@@ -6,12 +6,11 @@
 //  Copyright © 2023 izual. All rights reserved.
 //
 
+import AppKit
 import Defaults
-import Foundation
 
 // MARK: - AppearanceType
 
-@objc
 enum AppearanceType: Int, CaseIterable, Defaults.Serializable, CustomStringConvertible {
     case followSystem = 0
     case light
@@ -30,7 +29,7 @@ enum AppearanceType: Int, CaseIterable, Defaults.Serializable, CustomStringConve
         }
     }
 
-    var appearance: NSAppearance? {
+    var appKitAppearance: NSAppearance? {
         switch self {
         case .followSystem:
             nil
@@ -45,25 +44,5 @@ enum AppearanceType: Int, CaseIterable, Defaults.Serializable, CustomStringConve
 
     var description: String {
         title
-    }
-
-    static func titles() -> [String] {
-        let array = AppearanceType.allCases.map(\.title)
-        return array
-    }
-}
-
-// MARK: - AppearanceHelper
-
-@objcMembers
-class AppearanceHelper: NSObject {
-    static let shared = AppearanceHelper()
-
-    func titles() -> [String] {
-        AppearanceType.titles()
-    }
-
-    func updateAppAppearance(_ apperanceType: AppearanceType) {
-        NSApplication.shared.appearance = apperanceType.appearance
     }
 }

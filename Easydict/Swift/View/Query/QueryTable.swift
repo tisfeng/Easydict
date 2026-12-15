@@ -204,7 +204,7 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func updateBackground() {
-        backgroundColor = isDarkMode ? .ez_mainViewBgDark() : .ez_mainViewBgLight()
+        backgroundColor = queryColors.window
         table.backgroundColor = backgroundColor
     }
 }

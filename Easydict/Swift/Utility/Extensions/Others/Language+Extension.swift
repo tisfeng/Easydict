@@ -126,7 +126,7 @@ extension Language {
 
     func isShortWord(_ word: String) -> Bool {
         // Preserve NSString length thresholds, including for composed characters.
-        !word.isEmpty && word.utf16.count <= (requiresWordSpacing ? EZEnglishWordMaxLength : 7)
+        !word.isEmpty && word.utf16.count <= (requiresWordSpacing ? 20 : 7)
     }
 
     static func onlyChineseVariants(_ languages: [Language]) -> Bool {

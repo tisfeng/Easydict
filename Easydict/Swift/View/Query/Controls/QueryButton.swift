@@ -73,7 +73,7 @@ class QueryButton: NSButton {
                     hex = pressed ? "#B4B4B4" : hovered ? "#D2D2D2" : "#E2E2E2"
                 }
             }
-            return .mm_color(withHexString: hex)
+            return .color(withHexString: hex)
         }
     }
 
@@ -127,7 +127,7 @@ class QueryButton: NSButton {
     }
 
     func updateAppearance() {
-        contentTintColor = isDarkMode ? .ez_imageTintDark() : .ez_imageTintLight()
+        contentTintColor = queryColors.tint
         updateBackground()
     }
 
@@ -142,7 +142,7 @@ class QueryButton: NSButton {
     }
 
     private func updateBackground() {
-        layer?.backgroundColor = style.color(dark: isDarkMode, pressed: pressed, hovered: hovered).cgColor
+        layer?.backgroundColor = style.color(dark: queryColors.isDark, pressed: pressed, hovered: hovered).cgColor
     }
 }
 

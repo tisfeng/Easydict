@@ -77,8 +77,8 @@ final class LanguageBarView: NSView {
     private let target = LanguageSelector(frame: .zero)
 
     private func updateColors() {
-        layer?.backgroundColor = (isDarkMode ? NSColor.ez_titleBarBgDark() : NSColor.ez_titleBarBgLight()).cgColor
-        swap.contentTintColor = isDarkMode ? .white : .black
+        layer?.backgroundColor = queryColors.header.cgColor
+        swap.contentTintColor = queryColors.tint
     }
 
     private func update() {
@@ -127,9 +127,9 @@ private final class LanguageSelector: LanguageButton {
 
     override func updateAppearance() {
         super.updateAppearance()
-        name.textColor = isDarkMode ? .ez_resultTextDark() : .ez_resultTextLight()
+        name.textColor = queryColors.text
         arrow.image = NSImage(named: "arrow_down_filling")?
-            .imageWithTintColor(isDarkMode ? .ez_imageTintDark() : .ez_imageTintLight())
+            .imageWithTintColor(queryColors.tint)
     }
 
     func display(_ language: Language, automatic: Language) {

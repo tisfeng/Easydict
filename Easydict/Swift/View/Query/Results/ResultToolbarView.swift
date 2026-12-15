@@ -91,6 +91,6 @@ final class ResultToolbarView: NSView {
 
     private func updateColors() {
         link.image = NSImage.querySymbol(.link)?
-            .imageWithTintColor(isDarkMode ? .ez_imageTintDark() : .ez_imageTintLight())
+            .imageWithTintColor(queryColors.tint)
     }
 }

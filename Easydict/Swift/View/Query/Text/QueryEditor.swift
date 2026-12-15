@@ -106,8 +106,8 @@ final class QueryEditor: QueryMenuTextView {
     // MARK: Private
 
     private func updateColors() {
-        backgroundColor = isDarkMode ? .ez_queryViewBgDark() : .ez_queryViewBgLight()
-        textColor = isDarkMode ? .ez_queryTextDark() : .ez_queryTextLight()
+        backgroundColor = queryColors.input
+        textColor = queryColors.text
     }
 
     private func updateParagraphStyle() {

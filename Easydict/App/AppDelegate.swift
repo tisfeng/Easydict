@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forEventClass: AEEventClass(kInternetEventClass),
             andEventID: AEEventID(kAEGetURL)
         )
-        DarkModeManager.shared.updateDarkMode(MyConfiguration.shared.appearance)
+        NSApp.appearance = MyConfiguration.shared.appearance.appKitAppearance
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(vocabularyNotebookWriteFailed(_:)),

@@ -57,7 +57,7 @@ class ResultTextLabel: QueryMenuTextView {
     }
 
     var resolvedForegroundColor: NSColor {
-        textForegroundColor ?? (isDarkMode ? .ez_resultTextDark() : .ez_resultTextLight())
+        textForegroundColor ?? queryColors.text
     }
 
     override func viewDidChangeEffectiveAppearance() {

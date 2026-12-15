@@ -28,7 +28,7 @@ final class ResultHeaderView: NSView {
         arrow.clickBlock = { [weak self] _ in self?.row?.toggle() }
         stop.clickBlock = { [weak self] _ in self?.row?.stop() }
         retry.clickBlock = { [weak self] _ in self?.row?.onRetry?() }
-        stop.image = NSImage.querySymbol(.stopCircle)?.imageWithTintColor(.mm_color(withHexString: "#707070"))
+        stop.image = NSImage.querySymbol(.stopCircle)?.imageWithTintColor(.color(withHexString: "#707070"))
         stop.toolTip = NSLocalizedString("stop", comment: "")
         retry.toolTip = NSLocalizedString("retry", comment: "")
         NotificationCenter.default.addObserver(
@@ -124,20 +124,20 @@ final class ResultHeaderView: NSView {
     private let retry = QueryButton(frame: .zero)
 
     private func updateColors() {
-        layer?.backgroundColor = (isDarkMode ? NSColor.ez_titleBarBgDark() : NSColor.ez_titleBarBgLight()).cgColor
-        name.textColor = isDarkMode ? .ez_resultTextDark() : .ez_resultTextLight()
+        layer?.backgroundColor = queryColors.header.cgColor
+        name.textColor = queryColors.text
         retry.image = NSImage.querySymbol(.arrowClockwiseCircle)?
-            .imageWithTintColor(isDarkMode ? .ez_imageTintDark() : .ez_imageTintLight())
+            .imageWithTintColor(queryColors.tint)
         updateArrow()
     }
 
     private func updateArrow() {
         let asset = row?.isExpanded == true ? "arrow-down" : "arrow-left"
-        let dark = isDarkMode
+        let dark = queryColors.isDark
         if let previous = arrowAppearance, previous.asset == asset, previous.dark == dark { return }
         arrowAppearance = (asset, dark)
         arrow.image = NSImage(named: asset)?.queryImage(size: NSSize(width: 22, height: 22))
-            .imageWithTintColor(dark ? .ez_imageTintDark() : .ez_imageTintLight())
+            .imageWithTintColor(queryColors.tint)
     }
 
     @objc

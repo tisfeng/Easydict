@@ -83,6 +83,6 @@ final class ResultCardView: NSView {
     }
 
     private func updateBackground() {
-        layer?.backgroundColor = (isDarkMode ? NSColor.ez_resultViewBgDark() : NSColor.ez_resultViewBgLight()).cgColor
+        layer?.backgroundColor = queryColors.result.cgColor
     }
 }

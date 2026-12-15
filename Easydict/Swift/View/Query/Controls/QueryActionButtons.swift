@@ -56,7 +56,7 @@ final class AudioButton: QueryButton {
     private func updatePlayback() {
         let playing = audioPlayer?.isPlaying == true
         let icon = playing ? NSImage.querySymbol(.pauseCircle) : NSImage(named: "audio")
-        image = icon?.imageWithTintColor(isDarkMode ? .ez_imageTintDark() : .ez_imageTintLight())
+        image = icon?.imageWithTintColor(queryColors.tint)
         toolTip = playing ? NSLocalizedString("stop_play_audio", comment: "") : NSLocalizedString(
             "play_audio",
             comment: ""
@@ -81,7 +81,7 @@ final class CopyButton: QueryButton {
     override func updateAppearance() {
         super.updateAppearance()
         let icon = NSImage(named: "copy")?.queryImage(size: NSSize(width: 16, height: 16))
-        image = icon?.imageWithTintColor(isDarkMode ? .ez_imageTintDark() : .ez_imageTintLight())
+        image = icon?.imageWithTintColor(queryColors.tint)
     }
 }
 
@@ -93,7 +93,7 @@ final class WordButton: QueryButton {
         get { attributedTitle.string }
         set {
             attributedTitle = NSAttributedString(string: newValue, attributes: [
-                .font: NSFont.systemFont(ofSize: fontSize), .foregroundColor: NSColor.ez_blueTitle(),
+                .font: NSFont.systemFont(ofSize: fontSize), .foregroundColor: QueryColors.link,
             ])
             sizeToFit()
             setFrameSize(intrinsicContentSize)
@@ -178,7 +178,7 @@ final class ReplaceTextButton: QueryButton {
     override func updateAppearance() {
         super.updateAppearance()
         image = NSImage.querySymbol(.arrowForwardSquare)?
-            .imageWithTintColor(isDarkMode ? .ez_imageTintDark() : .ez_imageTintLight())
+            .imageWithTintColor(queryColors.tint)
     }
 
     @objc
@@ -217,7 +217,7 @@ final class ServiceModelButton: QueryButton {
         set {
             attributedTitle = NSAttributedString(string: newValue, attributes: [
                 .font: NSFont.systemFont(ofSize: 10),
-                .foregroundColor: NSColor.mm_color(withHexString: isDarkMode ? "#6D6D6D" : "#666666"),
+                .foregroundColor: NSColor.color(withHexString: queryColors.isDark ? "#6D6D6D" : "#666666"),
             ])
         }
     }

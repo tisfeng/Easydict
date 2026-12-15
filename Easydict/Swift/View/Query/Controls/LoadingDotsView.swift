@@ -17,7 +17,7 @@ final class LoadingDotsView: NSView {
         wantsLayer = true
         isHidden = true
         for dot in dots {
-            dot.backgroundColor = NSColor.mm_color(withHexString: "#FF8E27").cgColor
+            dot.backgroundColor = NSColor.color(withHexString: "#FF8E27").cgColor
             dot.cornerRadius = 2
             dot.bounds.size = NSSize(width: 4, height: 4)
             dot.opacity = 0

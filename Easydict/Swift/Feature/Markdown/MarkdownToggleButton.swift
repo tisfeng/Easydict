@@ -10,7 +10,6 @@ import AppKit
 import SFSafeSymbols
 
 /// Switches between rendered Markdown and its source.
-@objc(EDMarkdownToggleButton)
 final class MarkdownToggleButton: QueryButton {
     // MARK: Lifecycle
 
@@ -23,15 +22,20 @@ final class MarkdownToggleButton: QueryButton {
 
     /// Callback invoked when the user clicks the button. Set from the host
     /// view to refresh the result with the toggled state.
-    @objc var clickAction: (() -> ())?
+    var clickAction: (() -> ())?
 
     /// Whether Markdown rendering is currently active for the owning result.
     /// Drives the icon color and the accessibility / tooltip strings.
-    @objc var markdownEnabled: Bool = true {
+    var markdownEnabled: Bool = true {
         didSet {
             guard oldValue != markdownEnabled else { return }
             applyVisualState()
         }
+    }
+
+    override func updateAppearance() {
+        super.updateAppearance()
+        applyVisualState()
     }
 
     // MARK: Private
@@ -44,15 +48,11 @@ final class MarkdownToggleButton: QueryButton {
             self?.clickAction?()
         }
 
-        executeOnAppearanceChange { [weak self] _, _ in
-            self?.applyVisualState()
-        }
+        applyVisualState()
     }
 
     private func applyVisualState() {
-        let onColor: NSColor = isDarkMode
-            ? .ez_imageTintDark()
-            : .ez_imageTintLight()
+        let onColor: NSColor = queryColors.tint
         let offColor = onColor.withAlphaComponent(0.35)
 
         contentTintColor = markdownEnabled ? onColor : offColor

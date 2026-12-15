@@ -44,9 +44,9 @@ enum DictionaryHTMLRenderer {
     // MARK: Internal
 
     static func entryStyle(bodyMargin: CGFloat, extraCSS: String = "") -> String {
-        let lightText = NSColor.mm_hexString(from: NSColor.ez_resultTextLight())
-        let lightBG = NSColor.mm_hexString(from: NSColor.ez_resultViewBgLight())
-        let darkBG = NSColor.mm_hexString(from: NSColor.ez_resultViewBgDark())
+        let lightText = QueryColors.light.textHex
+        let lightBG = QueryColors.light.resultHex
+        let darkBG = QueryColors.dark.resultHex
 
         return """
         <style>\

@@ -79,7 +79,7 @@ final class QueryTitleBar: NSView {
     private var pressedPin = false
 
     private var iconTint: NSColor {
-        .mm_color(withHexString: isDarkMode ? "#C0C1C4" : "#797A7F")
+        .color(withHexString: queryColors.isDark ? "#C0C1C4" : "#797A7F")
     }
 
     private func configurePin() {

@@ -54,7 +54,7 @@ final class WordTagStrip: NSScrollView {
     // MARK: Private
 
     private func updateColor(of button: NSButton) {
-        let color = NSColor.mm_color(withHexString: isDarkMode ? "#CCCCC8" : "#7A7A78")
+        let color = NSColor.color(withHexString: queryColors.isDark ? "#CCCCC8" : "#7A7A78")
         button.layer?.borderColor = color.cgColor
         button.attributedTitle = NSAttributedString(string: button.title, attributes: [
             .foregroundColor: color, .font: button.font ?? NSFont.systemFont(ofSize: 12),

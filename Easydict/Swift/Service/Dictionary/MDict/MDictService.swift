@@ -100,10 +100,10 @@ class MDictService: QueryService, @unchecked Sendable {
     }
 
     private static var webViewStyle: String {
-        let lightText = NSColor.mm_hexString(from: NSColor.ez_resultTextLight())
-        let lightBG = NSColor.mm_hexString(from: NSColor.ez_resultViewBgLight())
-        let darkText = NSColor.mm_hexString(from: NSColor.ez_resultTextDark())
-        let darkBG = NSColor.mm_hexString(from: NSColor.ez_resultViewBgDark())
+        let lightText = QueryColors.light.textHex
+        let lightBG = QueryColors.light.resultHex
+        let darkText = QueryColors.dark.textHex
+        let darkBG = QueryColors.dark.resultHex
 
         return """
         <style>

@@ -37,7 +37,7 @@ final class QueryWindow: NSPanel, NSWindowDelegate {
         titleVisibility = .hidden
         delegate = self
         backgroundColor = NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .ez_mainViewBgDark() : .ez_mainViewBgLight()
+            QueryColors.palette(for: appearance).window
         }
         titleBar.pinButton.isHidden = type == .main
         titleBar.menuActionBlock = { [weak controller] action in controller?.receiveTitlebarAction(action) }

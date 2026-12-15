@@ -6,6 +6,7 @@
 //  Copyright © 2024 izual. All rights reserved.
 //
 
+import AppKit
 import Combine
 import Defaults
 import Foundation
@@ -416,9 +417,8 @@ class MyConfiguration: NSObject {
         Defaults.publisher(.appearanceType, options: [])
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] change in
-                let newValue = change.newValue
-                self?.didSetAppearance(newValue)
+            .sink { change in
+                MainActor.assumeIsolated { NSApp.appearance = change.newValue.appKitAppearance }
             }
             .store(in: &cancellables)
 
@@ -601,10 +601,6 @@ extension MyConfiguration {
 
     fileprivate func didSetFontSizeIndex() {
         NotificationCenter.default.post(name: .didChangeFontSize, object: nil)
-    }
-
-    fileprivate func didSetAppearance(_ appearance: AppearanceType) {
-        DarkModeManager.shared.updateDarkMode(appearance)
     }
 }
 

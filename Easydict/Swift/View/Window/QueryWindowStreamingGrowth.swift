@@ -37,7 +37,7 @@ struct QueryWindowStreamingGrowth {
         stage: QueryWindowStreamingStage
     )
         -> QueryWindowStreamingGrowth {
-        let tolerance = EZLayoutGeometryTolerance_0_5
+        let tolerance: CGFloat = 0.5
         guard contentHeight - availableHeight >= tolerance, stage != .second else {
             return QueryWindowStreamingGrowth(viewportHeight: availableHeight, stage: stage)
         }

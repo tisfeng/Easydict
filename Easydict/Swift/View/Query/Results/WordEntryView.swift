@@ -84,7 +84,7 @@ final class WordEntryView: NSView {
         view.markdownEnabled = false
         view.textContainer?.lineFragmentPadding = padding
         view.font = caption ? .systemFont(ofSize: 13 * scale, weight: .medium) : .systemFont(ofSize: 14 * scale)
-        if caption { view.textForegroundColor = .mm_color(withHexString: "#7A7A7A") }
+        if caption { view.textForegroundColor = .color(withHexString: "#7A7A7A") }
         view.text = text
         addSubview(view)
         return view

@@ -246,6 +246,6 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     }
 
     private func updateBackground() {
-        layer?.backgroundColor = (isDarkMode ? NSColor.ez_queryViewBgDark() : NSColor.ez_queryViewBgLight()).cgColor
+        layer?.backgroundColor = queryColors.input.cgColor
     }
 }

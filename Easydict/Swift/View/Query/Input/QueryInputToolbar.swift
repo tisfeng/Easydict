@@ -24,7 +24,7 @@ final class QueryInputToolbar: NSView {
         copyButton.toolTip = NSLocalizedString("copy_text", comment: "") + ", ⌘+⇧+C"
         markdown.isHidden = true
         markdown.markdownEnabled = false
-        clear.image = NSImage.querySymbol(.xmarkCircleFill)?.imageWithTintColor(.mm_color(withHexString: "#868686"))
+        clear.image = NSImage.querySymbol(.xmarkCircleFill)?.imageWithTintColor(.color(withHexString: "#868686"))
         clear.toolTip = NSLocalizedString("clear_all", comment: "") + ", ⌘+⇧+K"
     }
 
