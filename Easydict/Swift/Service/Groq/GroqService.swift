@@ -12,7 +12,6 @@ import SwiftUI
 
 // MARK: - GroqService
 
-@objc(EZGroqService)
 class GroqService: OpenAIService {
     // MARK: Public
 

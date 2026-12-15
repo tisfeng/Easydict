@@ -9,7 +9,6 @@
 import AppKit
 import Foundation
 
-@objc
 extension NSImage {
     /// Convert NSImage to CGImage.
     ///

@@ -15,7 +15,7 @@ final class QueryWindowMetrics {
     private init() {
         guard let screen else { return }
         let config = MyConfiguration.shared
-        for type in [EZWindowType.main, .fixed, .mini] where config.windowFrameWithType(type) == .zero {
+        for type in [QueryWindowType.main, .fixed, .mini] where config.windowFrameWithType(type) == .zero {
             let scale = 1727 / max(1, screen.frame.width)
             let frame = NSRect(
                 x: screen.visibleFrame.width / 2, y: screen.visibleFrame.height / 2,
@@ -43,7 +43,7 @@ final class QueryWindowMetrics {
         return CGSize(width: size.width, height: min(size.height, max(minimum.height, size.height * fraction)))
     }
 
-    func inputViewMinHeight(_ type: EZWindowType) -> CGFloat {
+    func inputViewMinHeight(_ type: QueryWindowType) -> CGFloat {
         guard MyConfiguration.shared.showInputTextField(key: .inputFieldCellVisible, windowType: type) else { return 0 }
         switch type {
         case .main: return 75
@@ -52,13 +52,13 @@ final class QueryWindowMetrics {
         }
     }
 
-    func inputViewMaxHeight(_ type: EZWindowType) -> CGFloat {
+    func inputViewMaxHeight(_ type: QueryWindowType) -> CGFloat {
         guard MyConfiguration.shared.showInputTextField(key: .inputFieldCellVisible, windowType: type) else { return 0 }
         if type == .main || type == .fixed, let main = NSScreen.main { return main.frame.height * 0.3 }
         return 75
     }
 
-    func frame(for type: EZWindowType) -> CGRect {
+    func frame(for type: QueryWindowType) -> CGRect {
         MyConfiguration.shared.windowFrameWithType(type)
     }
 

@@ -220,22 +220,15 @@ extension SystemUtility {
         }
     }
 
-    // MARK: - Objective-C AX Wrappers
+    // MARK: - Selection availability
 
-    @objc
     func hasEnabledCopyMenuItem() -> Bool {
         (try? axManager.findEnabledMenuItem(.copy)) != nil
     }
 
     /// Check if there is a focused text field element
-    @objc
     func isFocusedTextField() -> Bool {
         (try? focusedTextFieldElement()) != nil
-    }
-
-    @objc
-    func getSelectedTextFrame() -> NSRect {
-        (try? axManager.getSelectedTextFrame().rectValue) ?? .zero
     }
 }
 

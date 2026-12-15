@@ -14,7 +14,6 @@ import Foundation
 
 /// Claude translation service using the Anthropic Messages API.
 /// Documentation: https://docs.anthropic.com/en/api/messages
-@objc(EZClaudeService)
 public final class ClaudeService: StreamService {
     // MARK: Public
 

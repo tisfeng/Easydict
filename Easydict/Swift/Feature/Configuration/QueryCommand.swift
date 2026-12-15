@@ -117,7 +117,7 @@ enum QueryCommandHandler {
             ? NSLocalizedString("toast.url_scheme.success", comment: "")
             : NSLocalizedString("toast.url_scheme.failed", comment: "")
         let message = result.message.flatMap { $0.isEmpty ? nil : $0 } ?? fallback
-        EZToastBridge.showMessage(message, kind: result.success ? .success : .error, screen: screen)
+        AppToast.banner(message, kind: result.success ? .success : .error, on: screen)
         if result.success {
             clearInput()
             if command.changesSettings { NotificationCenter.default.postServiceUpdateNotification() }

@@ -16,7 +16,6 @@ import SwiftUI
  API Key Application: https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey
  */
 
-@objc(EZDoubaoService)
 public final class DoubaoService: StreamService {
     // MARK: Public
 
@@ -48,7 +47,7 @@ public final class DoubaoService: StreamService {
     }
 
     /// Note: `doubao-seed-translation-250915` only supports translation tasks.
-    public override func supportedQueryType() -> EZQueryTextType {
+    public override func supportedQueryType() -> QueryTextType {
         .translation
     }
 

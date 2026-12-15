@@ -12,7 +12,6 @@ import AVFoundation
 /// Owns one playback session. A new request or a stop invalidates outstanding work
 /// before a provider can finish downloading audio and start playing an old word.
 @MainActor
-@objc(EZAudioPlayer)
 final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
     // MARK: Lifecycle
 
@@ -39,28 +38,25 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
 
     // MARK: Internal
 
-    @objc var playingBlock: ((Bool) -> ())?
+    var playingBlock: ((Bool) -> ())?
 
-    @objc private(set) var isPlaying = false {
+    private(set) var isPlaying = false {
         didSet {
             if oldValue != isPlaying { playingBlock?(isPlaying) }
         }
     }
 
-    @objc(playWordPhonetic:designatedService:)
     func play(_ phonetic: EZWordPhonetic, service: QueryService?) {
         // A phonetic button belongs to a particular dictionary, even when it needs to generate its URL.
         let request = Pronunciation(text: phonetic.word, language: phonetic.language, accent: phonetic.accent)
         start(request, audioURL: phonetic.speakURL, service: service, isPhonetic: true)
     }
 
-    @objc(playTextAudio:language:accent:audioURL:designatedService:)
     func play(_ text: String, language: Language, accent: String?, audioURL: String? = nil, service: QueryService?) {
         let request = Pronunciation(text: text, language: language, accent: accent)
         start(request, audioURL: audioURL, service: service, isPhonetic: false)
     }
 
-    @objc
     func stop() {
         task?.cancel()
         task = nil

@@ -76,7 +76,8 @@ final class DetectedLanguageButton: LanguageButton {
     // MARK: Internal
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: attributedTitle.width + 8, height: 20)
+        // Preserve the old text container's 5 pt inset and the button's 4 pt margin on each side.
+        NSSize(width: attributedTitle.size().width + 18, height: 20)
     }
 
     var onLanguageChange: ((Language) -> ())?

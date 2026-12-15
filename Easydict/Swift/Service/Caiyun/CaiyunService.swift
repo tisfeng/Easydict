@@ -13,7 +13,6 @@ import SwiftUI
 
 // MARK: - CaiyunService
 
-@objc(EZCaiyunService)
 public final class CaiyunService: QueryService {
     // MARK: Public
 

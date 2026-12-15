@@ -125,7 +125,7 @@ extension String {
         components(separatedBy: .decimalDigits).joined()
     }
 
-    // MARK: - NSString+EZUtils Text Cleaning Methods
+    // MARK: - Text cleaning
 
     /// Remove all non-normal characters (combination of multiple removal methods)
     func removingNonNormalCharacters() -> String {
@@ -197,22 +197,5 @@ extension String {
             let scalars = character.unicodeScalars
             return !scalars.allSatisfy { CharacterSet.alphanumerics.contains($0) }
         }
-    }
-}
-
-// MARK: - NSString Bridges
-
-@objc
-extension NSString {
-    func removeAlphabet() -> NSString {
-        (self as String).removingAlphabet() as NSString
-    }
-
-    func removeNonNormalCharacters() -> NSString {
-        (self as String).removingNonNormalCharacters() as NSString
-    }
-
-    func removingNonLetters() -> NSString {
-        (self as String).removingNonLetters() as NSString
     }
 }

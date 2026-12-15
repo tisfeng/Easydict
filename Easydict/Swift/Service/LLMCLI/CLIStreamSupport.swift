@@ -219,7 +219,6 @@ enum CLIResponseSpeed: String, Defaults.Serializable {
 // MARK: - CLIService
 
 /// Shared base class for all local LLM CLI translation services.
-@objc(EZCLIService)
 class CLIService: StreamService {
     // MARK: Public
 

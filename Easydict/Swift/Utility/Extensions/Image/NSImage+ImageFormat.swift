@@ -28,7 +28,6 @@ public enum ImageFormat {
     }
 }
 
-@objc
 extension NSImage {
     // MARK: - Public APIs
 
@@ -54,7 +53,6 @@ extension NSImage {
     ///   - format: The image format to use (PNG or JPEG).
     ///   - compressionFactor: JPEG compression quality (only used for JPEG format). Default is 0.8.
     /// - Returns: True if successful, false otherwise.
-    @nonobjc
     @discardableResult
     func write(to url: URL, using format: ImageFormat, compressionFactor: CGFloat = 0.8) -> Bool {
         let imageData: Data?
@@ -124,7 +122,6 @@ extension NSImage {
     ///   - format: The image format.
     ///   - compressionFactor: JPEG compression quality (only used for JPEG format).
     /// - Returns: Image data if conversion succeeds, nil otherwise.
-    @nonobjc
     private func data(for format: NSBitmapImageRep.FileType, compressionFactor: CGFloat? = nil) -> Data? {
         guard let tiffData = tiffRepresentation,
               let bitmapImage = NSBitmapImageRep(data: tiffData) else {

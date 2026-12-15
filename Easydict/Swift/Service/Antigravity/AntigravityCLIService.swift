@@ -49,7 +49,6 @@ enum AntigravityCLIError: Error, LocalizedError, Equatable {
 // MARK: - AntigravityCLIService
 
 /// Translation service backed by the locally installed `agy acp --stdio` CLI.
-@objc(EZAntigravityCLIService)
 final class AntigravityCLIService: CLIService {
     // MARK: Lifecycle
 
@@ -143,7 +142,7 @@ final class AntigravityCLIService: CLIService {
             try await AntigravityCLI.fetchModelCatalog()
         },
         isEnabled: {
-            [EZWindowType.main, .mini, .fixed].contains {
+            [QueryWindowType.main, .mini, .fixed].contains {
                 LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.antigravityCLI.rawValue)
             }
         }

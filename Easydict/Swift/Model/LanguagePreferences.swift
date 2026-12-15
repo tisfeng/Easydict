@@ -65,19 +65,3 @@ enum LanguagePreferences {
         source == .english ? .simplifiedChinese : .english
     }
 }
-
-// MARK: - LanguageMenuBridge
-
-// Only the legacy AppKit language menus and word result still require these selectors.
-@objc(EZLanguageManager)
-@objcMembers
-final class LanguageMenuBridge: NSObject {
-    static let shared = LanguageMenuBridge()
-
-    var allLanguages: [Language] { Language.allCases }
-
-    func showingLanguageName(_ language: Language) -> String { language.localizedName }
-    func showingLanguageNameWithFlag(_ language: Language) -> String { language.nameWithFlag }
-    func languageFlagEmoji(_ language: Language?) -> String? { language?.flagEmoji }
-    func isShortWordLength(_ word: String, language: Language) -> Bool { language.isShortWord(word) }
-}

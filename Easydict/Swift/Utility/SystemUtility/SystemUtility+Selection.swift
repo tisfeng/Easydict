@@ -10,7 +10,6 @@ import Foundation
 import SelectedTextKit
 
 extension SystemUtility {
-    @objc
     public func getSelectedText(strategy: TextStrategy) async throws -> String? {
         try await selectedTextManager.getSelectedText(strategy: strategy)
     }

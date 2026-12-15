@@ -8,7 +8,6 @@
 import AppKit
 
 /// Handles native text editing, including input methods and the plain-text paste policy.
-@objc(EZTextView)
 final class QueryEditor: QueryMenuTextView {
     // MARK: Lifecycle
 
@@ -36,14 +35,14 @@ final class QueryEditor: QueryMenuTextView {
 
     // MARK: Internal
 
-    @objc var pasteTextBlock: ((String) -> ())?
-    @objc var updateTextBlock: ((String) -> ())?
+    var pasteTextBlock: ((String) -> ())?
+    var updateTextBlock: ((String) -> ())?
 
-    @objc var placeholder: String = "" {
+    var placeholder: String = "" {
         didSet { needsDisplay = true }
     }
 
-    @objc var customParagraphSpacing: CGFloat = 0 {
+    var customParagraphSpacing: CGFloat = 0 {
         didSet { updateParagraphStyle() }
     }
 
@@ -96,7 +95,6 @@ final class QueryEditor: QueryMenuTextView {
         string = text
     }
 
-    @objc
     func updateTextAndParagraphStyle(_ text: String) {
         replaceInput(text)
         updateParagraphStyle()

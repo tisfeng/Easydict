@@ -16,8 +16,6 @@ import Foundation
 /// Renders a dedicated MDict result page in the WebView. Dictionary entries are
 /// embedded directly in collapsible sections so WebKit can apply appearance,
 /// sizing, and link handling without iframe compensation logic.
-@objc(EZMDictService)
-@objcMembers
 class MDictService: QueryService, @unchecked Sendable {
     // MARK: Internal
 
@@ -35,11 +33,11 @@ class MDictService: QueryService, @unchecked Sendable {
         .none
     }
 
-    override func supportedQueryType() -> EZQueryTextType {
+    override func supportedQueryType() -> QueryTextType {
         [.dictionary, .sentence]
     }
 
-    override func intelligentQueryTextType() -> EZQueryTextType {
+    override func intelligentQueryTextType() -> QueryTextType {
         [.dictionary, .sentence]
     }
 
@@ -49,7 +47,6 @@ class MDictService: QueryService, @unchecked Sendable {
 
     // MARK: - Translation
 
-    @nonobjc
     override func translate(
         _ text: String,
         from: Language,

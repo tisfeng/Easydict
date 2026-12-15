@@ -13,7 +13,6 @@ import SwiftUI
 
 // MARK: - OpenAIService
 
-@objc(EZOpenAIService)
 class OpenAIService: BaseOpenAIService {
     // MARK: Public
 

@@ -10,8 +10,6 @@ import SwiftUI
 
 // MARK: - I18nHelper
 
-@objcMembers
-@objc(EZI18nHelper)
 class I18nHelper: NSObject {
     static let languagePreferenceChangedNotification = "LanguagePreferenceChangedNotification"
     static let shared = I18nHelper()

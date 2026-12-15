@@ -12,12 +12,10 @@ import Foundation
 
 // MARK: - AppleSpeechService
 
-@objc
 public class AppleSpeechService: NSObject {
     // MARK: Public
 
     /// Play text using system speech synthesizer
-    @objc
     public func playAudio(
         text: String,
         language: Language,
@@ -42,7 +40,6 @@ public class AppleSpeechService: NSObject {
     }
 
     /// Get available voices for language
-    @objc
     public func availableVoices(for language: Language) -> [String] {
         let localeIdentifier = localeIdentifier(for: language)
         let availableVoices = NSSpeechSynthesizer.availableVoices

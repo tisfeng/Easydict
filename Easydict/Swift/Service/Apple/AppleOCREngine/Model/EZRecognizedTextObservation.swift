@@ -74,27 +74,6 @@ struct EZRecognizedTextObservation: Codable, Equatable, CustomStringConvertible 
     }
 }
 
-extension EZRecognizedTextObservation {
-    /// Storage key for merge strategy associated object
-    private static var mergeStrategyKey: UInt8 = 0
-
-    /// Merge strategy associated with this observation, e.g. "\n", "\n\n", " ", etc.
-    ///
-    /// This property allows associating a specific merge strategy with the observation,
-    /// which can be used later during the text merging process to determine how this
-    /// observation should be combined with others.
-    ///
-    /// - Note: The first index observation don't have a merge strategy.
-    var mergeStrategy: OCRMergeStrategy? {
-        get { objc_getAssociatedObject(self, &Self.mergeStrategyKey) as? OCRMergeStrategy }
-        set {
-            objc_setAssociatedObject(
-                self, &Self.mergeStrategyKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC
-            )
-        }
-    }
-}
-
 // MARK: - EZRecognizedText
 
 /// EZRecognizedText is a compatible version of RecognizedText and VNRecognizedText

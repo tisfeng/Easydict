@@ -10,7 +10,6 @@ import Alamofire
 import Foundation
 
 /// A utility class for managing HTTP cookies
-@objc(EZCookieManager)
 final class CookieManager: NSObject {
     // MARK: Lifecycle
 
@@ -25,7 +24,7 @@ final class CookieManager: NSObject {
 
     // MARK: Internal
 
-    @objc static let shared = CookieManager()
+    static let shared = CookieManager()
 
     /// Request a specific cookie from a URL
     /// - Parameters:
@@ -33,7 +32,6 @@ final class CookieManager: NSObject {
     ///   - name: The name of the cookie to retrieve
     /// - Returns: The value of the requested cookie, if found
     /// - Throws: Network, validation, or parameter errors
-    @objc
     func requestCookie(ofURL url: String, name: String) async throws -> String? {
         logInfo("Requesting cookie \(name) from \(url)")
 

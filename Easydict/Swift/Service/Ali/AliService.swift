@@ -12,7 +12,6 @@ import Defaults
 import Foundation
 import SwiftUI
 
-@objc(EZAliService)
 class AliService: QueryService {
     // MARK: Public
 

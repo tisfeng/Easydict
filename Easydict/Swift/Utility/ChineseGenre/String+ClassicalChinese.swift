@@ -10,7 +10,6 @@ import Foundation
 
 // MARK: - Classical Chinese Detection
 
-@objc
 extension NSString {
     /// Detect if the text is classical Chinese
     public func isClassicalChinese() -> Bool {

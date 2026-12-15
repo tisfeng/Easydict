@@ -20,7 +20,7 @@ extension GoogleService {
         if fromLanguage.isChinese, text.count > 1800 {
             return String(text.prefix(1800))
         } else {
-            return (text as NSString).trimmingToMaxLength(5000)
+            return text.trimToMaxLength(5000)
         }
     }
 

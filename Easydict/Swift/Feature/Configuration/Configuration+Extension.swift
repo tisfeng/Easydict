@@ -12,11 +12,11 @@ import Foundation
 // MARK: Window Frame
 
 extension MyConfiguration {
-    func windowFrameWithType(_ windowType: EZWindowType) -> CGRect {
+    func windowFrameWithType(_ windowType: QueryWindowType) -> CGRect {
         Defaults[.windowFrame(for: windowType)]
     }
 
-    func setWindowFrame(_ frame: CGRect, windowType: EZWindowType) {
+    func setWindowFrame(_ frame: CGRect, windowType: QueryWindowType) {
         Defaults[.windowFrame(for: windowType)] = frame
     }
 }
@@ -24,11 +24,11 @@ extension MyConfiguration {
 // MARK: Intelligent Query Text Type of Service
 
 extension MyConfiguration {
-    func setIntelligentQueryTextType(_ queryTextType: EZQueryTextType, serviceType: ServiceType) {
+    func setIntelligentQueryTextType(_ queryTextType: QueryTextType, serviceType: ServiceType) {
         Defaults[.intelligentQueryTextType(for: serviceType)] = queryTextType
     }
 
-    func intelligentQueryTextTypeForServiceType(_ serviceType: ServiceType) -> EZQueryTextType {
+    func intelligentQueryTextTypeForServiceType(_ serviceType: ServiceType) -> QueryTextType {
         Defaults[.intelligentQueryTextType(for: serviceType)]
     }
 }
@@ -36,11 +36,11 @@ extension MyConfiguration {
 // MARK: Intelligent Query Text Type of Service
 
 extension MyConfiguration {
-    func setQueryTextType(_ queryTextType: EZQueryTextType, serviceType: ServiceType) {
+    func setQueryTextType(_ queryTextType: QueryTextType, serviceType: ServiceType) {
         Defaults[.queryTextType(for: serviceType)] = queryTextType
     }
 
-    func queryTextTypeForServiceType(_ serviceType: ServiceType) -> EZQueryTextType {
+    func queryTextTypeForServiceType(_ serviceType: ServiceType) -> QueryTextType {
         Defaults[.queryTextType(for: serviceType)]
     }
 }
@@ -48,7 +48,7 @@ extension MyConfiguration {
 // MARK: Intelligent Query Mode
 
 extension MyConfiguration {
-    func setIntelligentQueryMode(_ enabled: Bool, windowType: EZWindowType) {
+    func setIntelligentQueryMode(_ enabled: Bool, windowType: QueryWindowType) {
         let key = "IntelligentQueryMode-window\(windowType.rawValue)"
         let stringValue = "\(enabled)"
         UserDefaults.standard.set(stringValue, forKey: key)
@@ -62,7 +62,7 @@ extension MyConfiguration {
         AnalyticsService.logEvent(withName: "intelligent_query_mode", parameters: parameters)
     }
 
-    func intelligentQueryModeForWindowType(_ windowType: EZWindowType) -> Bool {
+    func intelligentQueryModeForWindowType(_ windowType: QueryWindowType) -> Bool {
         let key = "IntelligentQueryMode-window\(windowType.rawValue)"
         return UserDefaults.standard.bool(forKey: key)
     }
@@ -71,7 +71,7 @@ extension MyConfiguration {
 // MARK: Window Configuration
 
 extension MyConfiguration {
-    func showInputTextField(key: WindowConfigurationKey, windowType: EZWindowType) -> Bool {
+    func showInputTextField(key: WindowConfigurationKey, windowType: QueryWindowType) -> Bool {
         Defaults[windowConfigurationKey(key, windowType: windowType, defaultValue: true)]
     }
 }

@@ -13,13 +13,10 @@ import Foundation
 import Sentry
 
 /// Provides analytics and crash logging utilities.
-@objc(EZAnalyticsService)
-@objcMembers
 final class AnalyticsService: NSObject {
     // MARK: Internal
 
     /// Configures crash logging services in non-debug builds.
-    @objc(setupCrashLogService)
     static func setupCrashService() {
         guard !BuildConfig.isDebug else { return }
         configureFirebaseIfNeeded()
@@ -42,7 +39,6 @@ final class AnalyticsService: NSObject {
     ///
     /// - Note: Event names must contain only letters, numbers, or underscores.
     /// - Parameters should use string keys and values that are compatible with analytics.
-    @objc(logEventWithName:parameters:)
     static func logEvent(withName name: String, parameters: [String: Any]?) {
         guard MyConfiguration.shared.allowAnalytics, !BuildConfig.isDebug else {
             return
@@ -52,15 +48,13 @@ final class AnalyticsService: NSObject {
     }
 
     /// Logs window appearance events.
-    @objc(logWindowAppear:)
-    static func logWindowAppear(_ windowType: EZWindowType) {
-        let windowName = EZEnumTypes.windowName(windowType)
+    static func logWindowAppear(_ windowType: QueryWindowType) {
+        let windowName = windowType.analyticsName
         let name = "show_\(windowName)"
         logEvent(withName: name, parameters: nil)
     }
 
     /// Logs query service usage for analytics.
-    @objc(logQueryService:)
     static func logQueryService(_ service: QueryService) {
         let model = service.queryModel
 

@@ -35,7 +35,7 @@ extension Screenshot {
     }
 
     /// Whether screen capture permission has been requested
-    @objc public var hasRequestedPermission: Bool {
+    public var hasRequestedPermission: Bool {
         get {
             UserDefaults.standard.bool(forKey: hasRequestedPermissionKey)
         }
@@ -45,7 +45,7 @@ extension Screenshot {
     }
 
     /// Last screenshot rectangle, persisted in UserDefaults
-    @objc public var lastScreenshotRect: CGRect {
+    public var lastScreenshotRect: CGRect {
         get {
             let defaults = UserDefaults.standard
             guard let rectString = defaults.string(forKey: lastScreenshotRectKey) else {
@@ -60,7 +60,7 @@ extension Screenshot {
         }
     }
 
-    @objc public var lastScreen: NSScreen? {
+    public var lastScreen: NSScreen? {
         get {
             let defaults = UserDefaults.standard
             guard let screenDescription = defaults.string(forKey: lastScreenKey) else {
@@ -75,7 +75,7 @@ extension Screenshot {
         }
     }
 
-    @objc public var lastScreenFrame: NSRect {
+    public var lastScreenFrame: NSRect {
         get {
             let defaults = UserDefaults.standard
             guard let frameString = defaults.string(forKey: lastScreenFrameKey) else {

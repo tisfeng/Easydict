@@ -8,7 +8,6 @@
 import AppKit
 
 /// Selectable result text. Keep the base font separately from the current selection's rich text.
-@objc(EZLabel)
 class ResultTextLabel: QueryMenuTextView {
     // MARK: Lifecycle
 
@@ -40,19 +39,19 @@ class ResultTextLabel: QueryMenuTextView {
         }
     }
 
-    @objc var text: String? {
+    var text: String? {
         didSet { if oldValue != text { updateDisplayedText() } }
     }
 
-    @objc var textForegroundColor: NSColor? {
+    var textForegroundColor: NSColor? {
         didSet { if oldValue != textForegroundColor { updateDisplayedText() } }
     }
 
-    @objc var lineSpacing: CGFloat = 4 {
+    var lineSpacing: CGFloat = 4 {
         didSet { if oldValue != lineSpacing { updateDisplayedText() } }
     }
 
-    @objc var paragraphSpacing: CGFloat = 0 {
+    var paragraphSpacing: CGFloat = 0 {
         didSet { if oldValue != paragraphSpacing { updateDisplayedText() } }
     }
 
@@ -78,7 +77,6 @@ class ResultTextLabel: QueryMenuTextView {
         textStorage?.setAttributedString(content)
     }
 
-    @objc
     func oneLineSize() -> NSSize {
         measuredSize()
     }

@@ -10,10 +10,9 @@ import Foundation
 
 extension StreamService {
     /// The combined image request uses the image transport's own streaming setting.
-    @objc var deliversIncrementalOCRTranslation: Bool { enableStreaming }
+    var deliversIncrementalOCRTranslation: Bool { enableStreaming }
 
     /// Preserve dictionary, sentence-analysis and intelligent-query behavior after the source is known.
-    @objc(canReuseOCRTranslationForModel:)
     public func canReuseOCRTranslation(for model: QueryModel) -> Bool {
         supportsOCRAndTranslation() && (enabledQuery || result?.isCombinedOCRInProgress == true) && enabledAutoQuery
             && model.queryText == model.inputText
@@ -23,7 +22,6 @@ extension StreamService {
     }
 
     /// Merge only the same configured service, including its actual model and transport settings.
-    @objc(canCombineOCRWithService:)
     public func canCombineOCR(with other: QueryService) -> Bool {
         guard let other = other as? StreamService else { return false }
         return supportsOCRAndTranslation() && other.supportsOCRAndTranslation()

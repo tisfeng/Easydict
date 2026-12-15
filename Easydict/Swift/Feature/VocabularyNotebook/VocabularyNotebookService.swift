@@ -17,8 +17,6 @@ import Foundation
 /// The service is view-free: write failures are surfaced through a
 /// `Notification.Name.vocabularyNotebookWriteFailed` notification instead of an
 /// `NSAlert`, keeping the write logic decoupled from UI.
-@objc(VocabularyNotebookService)
-@objcMembers
 final class VocabularyNotebookService: NSObject {
     // MARK: Lifecycle
 

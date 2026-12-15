@@ -13,7 +13,6 @@ import Foundation
 
 // MARK: - LanguageDetectOptimize
 
-@objc
 enum LanguageDetectOptimize: Int {
     case none = 0
     case baidu = 1
@@ -22,7 +21,6 @@ enum LanguageDetectOptimize: Int {
 
 // MARK: - EnglishPronunciation
 
-@objc
 enum EnglishPronunciation: Int {
     case uk = 1
     case us
@@ -33,7 +31,6 @@ enum EnglishPronunciation: Int {
 /// Singleton class to manage application configuration settings.
 /// This class uses the `Defaults` library to persist settings and provides
 /// reactive updates using Combine.
-@objcMembers
 class MyConfiguration: NSObject {
     // MARK: Lifecycle
 
@@ -64,11 +61,11 @@ class MyConfiguration: NSObject {
     @DefaultsWrapper(.clickQuery) var clickQuery: Bool
 
     @DefaultsWrapper(.mouseSelectTranslateWindowType) var mouseSelectTranslateWindowType:
-        EZWindowType
+        QueryWindowType
     @DefaultsWrapper(.shortcutSelectTranslateWindowType) var shortcutSelectTranslateWindowType:
-        EZWindowType
-    @DefaultsWrapper(.fixedWindowPosition) var fixedWindowPosition: EZShowWindowPosition
-    @DefaultsWrapper(.miniWindowPosition) var miniWindowPosition: EZShowWindowPosition
+        QueryWindowType
+    @DefaultsWrapper(.fixedWindowPosition) var fixedWindowPosition: WindowPosition
+    @DefaultsWrapper(.miniWindowPosition) var miniWindowPosition: WindowPosition
     @DefaultsWrapper(.pinWindowWhenDisplayed) var pinWindowWhenDisplayed
     @DefaultsWrapper(.hideMainWindow) var hideMainWindow: Bool
 
@@ -455,11 +452,11 @@ class MyConfiguration: NSObject {
 
 extension MyConfiguration {
     fileprivate func didSetFirstLanguage() {
-        logSettings(["first_language": firstLanguage])
+        logSettings(["first_language": firstLanguage.rawValue])
     }
 
     fileprivate func didSetSecondLanguage() {
-        logSettings(["second_language": secondLanguage])
+        logSettings(["second_language": secondLanguage.rawValue])
     }
 
     fileprivate func didSetAutoSelectText() {
@@ -525,7 +522,7 @@ extension MyConfiguration {
     }
 
     fileprivate func didSetPronunciation() {
-        logSettings(["english_pronunciation": pronunciation])
+        logSettings(["english_pronunciation": pronunciation.rawValue])
     }
 
     fileprivate func didSetAutoCopySelectedText() {
@@ -541,12 +538,11 @@ extension MyConfiguration {
     }
 
     fileprivate func didSetLanguageDetectOptimize() {
-        logSettings(["detect_optimize": languageDetectOptimize])
+        logSettings(["detect_optimize": languageDetectOptimize.rawValue])
     }
 
     fileprivate func didSetDefaultTTSServiceType() {
-        let value = defaultTTSServiceType
-        logSettings(["tts": value])
+        logSettings(["tts": defaultTTSServiceType.rawValue])
     }
 
     fileprivate func didSetShowGoogleQuickLink() {
@@ -575,15 +571,15 @@ extension MyConfiguration {
     }
 
     fileprivate func didSetFixedWindowPosition() {
-        logSettings(["show_fixed_window_position": fixedWindowPosition])
+        logSettings(["show_fixed_window_position": fixedWindowPosition.rawValue])
     }
 
     fileprivate func didSetMouseSelectTranslateWindowType() {
-        logSettings(["show_mouse_window_type": mouseSelectTranslateWindowType])
+        logSettings(["show_mouse_window_type": mouseSelectTranslateWindowType.rawValue])
     }
 
     fileprivate func didSetShortcutSelectTranslateWindowType() {
-        logSettings(["show_shortcut_window_type": shortcutSelectTranslateWindowType])
+        logSettings(["show_shortcut_window_type": shortcutSelectTranslateWindowType.rawValue])
     }
 
     fileprivate func didSetAllowCrashLog() {

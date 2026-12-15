@@ -11,7 +11,7 @@ import AppKit
 final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate {
     // MARK: Lifecycle
 
-    init(frame: CGRect, windowType: EZWindowType) {
+    init(frame: CGRect, windowType: QueryWindowType) {
         self.windowType = windowType
         let cell = NSRect(x: 0, y: 0, width: frame.width - 20, height: frame.height)
         self.input = QueryInputView(frame: cell)
@@ -169,7 +169,7 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
         case result(ResultRowState)
     }
 
-    private let windowType: EZWindowType
+    private let windowType: QueryWindowType
     private let table = QueryTableView(frame: .zero)
     private var entries: [Entry] = []
     private var cards: [ObjectIdentifier: ResultCardView] = [:]

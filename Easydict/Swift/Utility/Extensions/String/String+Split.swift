@@ -73,20 +73,3 @@ extension String {
         character.unicodeScalars.allSatisfy { CharacterSet.lowercaseLetters.contains($0) }
     }
 }
-
-// MARK: - NSString Splitting Extensions (ObjC Compatibility)
-
-@objc
-extension NSString {
-    /// Split camel case text by adding spaces before uppercase letters
-
-    func splitCamelCaseText() -> NSString {
-        (self as String).splitCamelCaseText() as NSString
-    }
-
-    /// Split snake case text by replacing underscores with spaces
-
-    func splitSnakeCaseText() -> NSString {
-        (self as String).splitSnakeCaseText() as NSString
-    }
-}

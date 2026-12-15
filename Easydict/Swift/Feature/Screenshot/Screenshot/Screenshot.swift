@@ -12,15 +12,13 @@ import SwiftUI
 
 // MARK: - Screenshot
 
-@objc
 class Screenshot: NSObject {
     // MARK: Public
 
-    @objc public static let shared = Screenshot()
+    public static let shared = Screenshot()
 
-    @objc public private(set) var isTakingScreenshot = false
+    public private(set) var isTakingScreenshot = false
 
-    @objc
     public func startCapture(completion: @escaping (NSImage?, NSScreen?, CGPoint) -> ()) {
         if isTakingScreenshot {
             completion(nil, nil, .zero)
@@ -64,7 +62,6 @@ class Screenshot: NSObject {
     /// Work item for the delayed screenshot capture after pressing 'D' for preview.
     var previewScreenshotWorkItem: DispatchWorkItem?
 
-    @objc
     func finishCapture(_ image: NSImage?) {
         finishCapture(image, screen: nil, anchor: .zero)
     }

@@ -38,7 +38,7 @@ enum UserInfoKey {
 extension NotificationCenter {
     func postServiceUpdateNotification(
         serviceType: String = "",
-        windowType: EZWindowType = .none,
+        windowType: QueryWindowType = .none,
         autoQuery: Bool = false
     ) {
         let userInfo: [String: Any] = [

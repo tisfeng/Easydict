@@ -12,7 +12,6 @@ import Translation
 
 // MARK: - AppleTranslation
 
-@objcMembers
 @available(macOS 15.0, *)
 public class AppleTranslation: NSObject {
     // MARK: Lifecycle
@@ -26,14 +25,6 @@ public class AppleTranslation: NSObject {
         self.configuration = configuration
         super.init()
         setupTranslationView()
-    }
-
-    /// Initializer for objc, since objc cannot use Swift TranslationSession.Configuration.
-    ///
-    /// - Note: If attachedWindow is nil, the translation view will be attached to the translationWindow we created.
-    @MainActor
-    public convenience init(attachedWindow: NSWindow? = nil) {
-        self.init(attachedWindow: attachedWindow, configuration: nil)
     }
 
     // MARK: Public

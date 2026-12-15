@@ -26,7 +26,7 @@ struct QueryPlanTests {
 
     @Test("A dictionary opened before the final OCR source runs once without replacing the automatic result")
     func manualExpansion() throws {
-        let key = "IntelligentQueryMode-window\(EZWindowType.none.rawValue)"
+        let key = "IntelligentQueryMode-window\(QueryWindowType.none.rawValue)"
         let defaults = UserDefaults.standard
         let saved = defaults.object(forKey: key)
         defaults.set(true, forKey: key)

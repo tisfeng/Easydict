@@ -11,8 +11,6 @@ import SwiftUI
 
 // MARK: - BingService
 
-@objc(EZBingService)
-@objcMembers
 class BingService: QueryService {
     // MARK: Open
 
@@ -54,7 +52,7 @@ class BingService: QueryService {
 
     // MARK: - Query Text Type
 
-    override func intelligentQueryTextType() -> EZQueryTextType {
+    override func intelligentQueryTextType() -> QueryTextType {
         MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
@@ -186,7 +184,7 @@ class BingService: QueryService {
 
     func isEnglishWordToChinese(_ text: String, from: Language, to: Language) -> Bool {
         if from == .english, to == .simplifiedChinese,
-           (text as NSString).shouldQueryDictionary(withLanguage: from, maxWordCount: 1) {
+           text.shouldQueryDictionary(withLanguage: from, maxWordCount: 1) {
             return true
         }
         return false

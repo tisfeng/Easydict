@@ -13,8 +13,6 @@ import OpenAI
 
 // MARK: - BaseOpenAIService
 
-@objcMembers
-@objc(EZBaseOpenAIService)
 public class BaseOpenAIService: StreamService {
     // MARK: Open
 
@@ -161,7 +159,6 @@ public class BaseOpenAIService: StreamService {
     // MARK: Stream Hooks
 
     /// Validates the current stream configuration and returns the provider endpoint.
-    @nonobjc
     func validateChatStreamRequest() throws -> URL {
         guard let url = URL(string: endpoint), url.isValid else {
             throw QueryError(
@@ -178,13 +175,11 @@ public class BaseOpenAIService: StreamService {
     }
 
     /// Builds the OpenAI-compatible query used by both streaming and fallback transports.
-    @nonobjc
     func makeChatQuery(messages: [OpenAIChatMessage]) -> ChatQuery {
         openAIChatQuery(messages: messages)
     }
 
     /// Sends a streaming query through the configured OpenAI-compatible transport.
-    @nonobjc
     func performChatResultStream(
         query: ChatQuery,
         endpoint: URL,
@@ -199,7 +194,6 @@ public class BaseOpenAIService: StreamService {
     }
 
     /// Lets specialized stream transports retain provider-specific error side effects.
-    @nonobjc
     func handleChatStreamError(_: Error) async {}
 
     func requestChatText(query: ChatQuery, url: URL, apiKey: String) async throws -> String {

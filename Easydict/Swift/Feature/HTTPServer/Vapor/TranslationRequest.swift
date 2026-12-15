@@ -20,7 +20,7 @@ struct TranslationRequest: Content {
         targetLanguage: String,
         serviceType: String,
         appleDictionaryNames: [String]? = nil,
-        queryType: EZQueryTextType = []
+        queryType: QueryTextType = []
     ) {
         self.text = text
         self.sourceLanguage = sourceLanguage
@@ -40,7 +40,7 @@ struct TranslationRequest: Content {
         self.appleDictionaryNames = try container.decodeIfPresent(
             [String].self, forKey: .appleDictionaryNames
         )
-        self.queryType = try container.decodeIfPresent(EZQueryTextType.self, forKey: .queryType) ?? []
+        self.queryType = try container.decodeIfPresent(QueryTextType.self, forKey: .queryType) ?? []
     }
 
     // MARK: Internal
@@ -50,7 +50,7 @@ struct TranslationRequest: Content {
     var targetLanguage: String
     var serviceType: String
     var appleDictionaryNames: [String]?
-    var queryType: EZQueryTextType // [] means auto detect query type.
+    var queryType: QueryTextType // [] means auto detect query type.
 
     // MARK: - Custom encode method to handle optional fields properly
 
@@ -113,9 +113,9 @@ struct GetSelectedTextResponse: Content {
     var selectedText: String?
 }
 
-// MARK: - EZQueryTextType + Codable
+// MARK: - QueryTextType + Codable
 
-extension EZQueryTextType: Codable {
+extension QueryTextType: Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         let rawValue = try container.decode(UInt.self)

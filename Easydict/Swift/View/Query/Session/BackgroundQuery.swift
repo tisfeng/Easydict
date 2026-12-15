@@ -39,10 +39,10 @@ final class BackgroundQuery {
                 "detectedLanguage": current.detectedLanguage.rawValue, "actionType": current.actionType.rawValue,
             ])
             if let error {
-                EZToastBridge.showOCRError(error as NSError, screen: screen)
+                AppToast.showOCRError(error, on: screen)
             } else {
                 current.inputText.copyToPasteboard()
-                EZToastBridge.showCopied(near: point, hasPoint: screen != nil, screen: screen)
+                AppToast.showCopied(near: screen == nil ? nil : point, on: screen)
             }
         }
     }

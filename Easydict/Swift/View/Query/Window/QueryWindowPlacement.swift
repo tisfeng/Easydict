@@ -24,7 +24,7 @@ final class QueryWindowPlacement {
         visibleFrame = display.visibleFrame
     }
 
-    func followsMouse(_ type: EZWindowType) -> Bool {
+    func followsMouse(_ type: QueryWindowType) -> Bool {
         switch type {
         case .fixed: config.fixedWindowPosition == .mouse
         case .mini: config.miniWindowPosition == .mouse

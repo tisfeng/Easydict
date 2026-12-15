@@ -13,6 +13,6 @@ import Foundation
 /// Captures selected text with metadata for downstream handlers.
 struct SelectedTextSnapshot {
     let text: String?
-    let selectTextType: EZSelectTextType
+    let selectTextType: SelectionMethod
     let isEditable: Bool
 }

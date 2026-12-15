@@ -10,10 +10,9 @@ import Foundation
 
 // MARK: - AppConstants
 
-/// App-wide constants shared by Swift and Objective-C.
+/// App-wide constants.
 ///
 /// Keep constants used by a single module inside that module instead.
-@objcMembers
 final class AppConstants: NSObject {
     // MARK: - App
 

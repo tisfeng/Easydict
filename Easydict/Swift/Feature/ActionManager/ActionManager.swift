@@ -14,13 +14,12 @@ import SelectedTextKit
 // MARK: - ActionManager
 
 /// Singleton class responsible for handling various application actions
-@objc(EZActionManager)
 class ActionManager: NSObject {
     // MARK: Internal
 
     // MARK: - Singleton
 
-    @objc static let shared = ActionManager()
+    static let shared = ActionManager()
 
     var translateService = BuiltInAIService()
     var polishService = PolishingService()

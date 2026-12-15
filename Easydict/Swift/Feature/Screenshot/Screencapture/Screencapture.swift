@@ -12,25 +12,22 @@ import Cocoa
 // MARK: - Screencapture
 
 /// A utility class to take screenshots using the system screencapture command.
-@objc
 public class Screencapture: NSObject {
     // MARK: Public
 
     /// Take a screenshot interactively.
-    @objc
     public func takeScreenshot(completion: @escaping (NSImage?) -> ()) {
         startScreenshot(of: nil, completion: completion)
     }
 
     /// Take a screenshot of a specific area, `top-left` coordinate.
-    @objc
     public func takeScreenshot(of area: CGRect, completion: @escaping (NSImage?) -> ()) {
         startScreenshot(of: area, completion: completion)
     }
 
     // MARK: Internal
 
-    @objc static let shared = Screencapture()
+    static let shared = Screencapture()
 
     // MARK: Private
 

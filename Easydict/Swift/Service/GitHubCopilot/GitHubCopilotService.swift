@@ -49,7 +49,6 @@ enum GitHubCopilotError: Error, LocalizedError, Equatable {
 // MARK: - GitHubCopilotService
 
 /// Translation service backed by the locally installed `copilot --acp --stdio` CLI.
-@objc(EZGitHubCopilotService)
 final class GitHubCopilotService: CLIService {
     // MARK: Lifecycle
 
@@ -153,7 +152,7 @@ final class GitHubCopilotService: CLIService {
             try await GitHubCopilotCatalogClient.fetchModelCatalog()
         },
         isEnabled: {
-            [EZWindowType.main, .mini, .fixed].contains {
+            [QueryWindowType.main, .mini, .fixed].contains {
                 LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.gitHubCopilot.rawValue)
             }
         }

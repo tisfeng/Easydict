@@ -8,11 +8,6 @@
 
 import Foundation
 
-// MARK: - QueryTextType
-
-/// Query text type for determining how to handle text input
-typealias QueryTextType = EZQueryTextType
-
 // MARK: - Constants
 
 extension String {
@@ -47,8 +42,3 @@ extension String {
     /// Maximum English word length for dictionary lookup
     static let englishWordMaxLength = 20
 }
-
-// MARK: - EZ Point and Dash Character Lists (Objective-C Compatibility)
-
-/// Point character list for Objective-C compatibility
-let EZPointCharacterList: [String] = String.pointCharacters

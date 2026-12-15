@@ -12,7 +12,6 @@ import Foundation
 // MARK: - QianfanService
 
 /// Uses Baidu Qianfan's OpenAI-compatible Chat V2 API.
-@objc(EZQianfanService)
 class QianfanService: OpenAIService {
     // MARK: Public
 

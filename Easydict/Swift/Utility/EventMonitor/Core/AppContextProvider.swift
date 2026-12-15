@@ -28,14 +28,14 @@ final class AppContextProvider {
         selectionURL.withLock { $0.id }
     }
 
-    func frontmostAppTriggerType(forceGetSelectedTextType: ForceGetSelectedTextType) -> EZTriggerType {
+    func frontmostAppTriggerType(forceGetSelectedTextType: ForceGetSelectedTextType) -> SelectionTrigger {
         let defaultAppModelList = defaultAppTriggerList(forceGetSelectedTextType: forceGetSelectedTextType)
         let userAppModelList = LocalStorage.shared().selectTextTypeAppModelList
 
         let appBundleID = frontmostApplication?.bundleIdentifier ?? ""
         // Cmd+A follows the same default auto-selection policy as mouse and
         // Shift triggers, while per-app configs can still opt out.
-        let defaultType: EZTriggerType = [.doubleClick, .tripleClick, .dragged, .shift, .selectAllShortcut]
+        let defaultType: SelectionTrigger = [.doubleClick, .tripleClick, .dragged, .shift, .selectAllShortcut]
 
         var type = appSelectTextActionType(
             appBundleID: appBundleID,
@@ -102,9 +102,9 @@ final class AppContextProvider {
     private func appSelectTextActionType(
         appBundleID: String,
         appModelList: [AppTriggerConfig],
-        defaultType: EZTriggerType
+        defaultType: SelectionTrigger
     )
-        -> EZTriggerType {
+        -> SelectionTrigger {
         var triggerType = defaultType
         for appModel in appModelList where appModel.appBundleID == appBundleID {
             triggerType = appModel.triggerType

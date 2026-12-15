@@ -10,8 +10,6 @@ import Alamofire
 import Defaults
 import Foundation
 
-@objc(EZBaiduApiTranslate)
-@objcMembers
 class BaiduApiTranslate: NSObject {
     // MARK: Lifecycle
 

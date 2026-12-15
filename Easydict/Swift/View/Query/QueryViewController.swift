@@ -13,7 +13,7 @@ import Combine
 final class QueryViewController: NSViewController {
     // MARK: Lifecycle
 
-    convenience init(windowType: EZWindowType) {
+    convenience init(windowType: QueryWindowType) {
         let services = LocalStorage.shared().enabledServices(windowType)
         self.init(session: QuerySession(windowType: windowType, services: services))
     }
@@ -224,8 +224,8 @@ final class QueryViewController: NSViewController {
             session.results.update(identifier, autoQuery: autoQuery)
             return
         }
-        let type = EZWindowType(rawValue: info?[UserInfoKey.windowType] as? Int ?? EZWindowType.none.rawValue)
-        guard type == session.windowType || type == EZWindowType.none else { return }
+        let type = QueryWindowType(rawValue: info?[UserInfoKey.windowType] as? Int ?? QueryWindowType.none.rawValue)
+        guard type == session.windowType || type == QueryWindowType.none else { return }
         let services = LocalStorage.shared().enabledServices(session.windowType)
         if type == session.windowType, !autoQuery, services.map({ $0.serviceTypeWithUniqueIdentifier() }) ==
             session.results.services.map({ $0.serviceTypeWithUniqueIdentifier() }) { return }

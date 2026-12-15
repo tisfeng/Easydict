@@ -40,47 +40,4 @@ extension TTSServiceType: CustomLocalizedStringResourceConvertible {
 
 // MARK: Defaults.Serializable
 
-extension TTSServiceType: Defaults.Serializable {
-    // while in the future, ServiceType was deleted, then you can safely delete this struct and `bridge`
-    struct TTSServiceTypeBridge: Defaults.Bridge {
-        typealias Value = TTSServiceType
-
-        typealias Serializable = String
-
-        func serialize(_ value: TTSServiceType?) -> String? {
-            guard let value else { return nil }
-            switch value {
-            case .youdao:
-                return ServiceType.youdao.rawValue
-            case .bing:
-                return ServiceType.bing.rawValue
-            case .google:
-                return ServiceType.google.rawValue
-            case .baidu:
-                return ServiceType.baidu.rawValue
-            case .apple:
-                return ServiceType.apple.rawValue
-            }
-        }
-
-        func deserialize(_ object: String?) -> TTSServiceType? {
-            guard let object else { return nil }
-            switch object {
-            case "Youdao":
-                return .youdao
-            case "Bing":
-                return .bing
-            case "Google":
-                return .google
-            case "Baidu":
-                return .baidu
-            case "Apple":
-                return .apple
-            default:
-                return nil
-            }
-        }
-    }
-
-    static let bridge = TTSServiceTypeBridge()
-}
+extension TTSServiceType: Defaults.Serializable {}

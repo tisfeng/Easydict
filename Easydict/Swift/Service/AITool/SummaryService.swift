@@ -10,7 +10,6 @@ import Foundation
 
 // swiftlint:disable line_length
 
-@objc(EZSummaryService)
 class SummaryService: AIToolService {
     // MARK: Public
 

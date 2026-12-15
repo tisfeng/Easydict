@@ -100,7 +100,7 @@ struct ServiceTab: View {
         }
     }
 
-    private var visibleWindowTypes: [EZWindowType] {
+    private var visibleWindowTypes: [QueryWindowType] {
         ServiceTabViewModel.visibleWindowTypes(
             hideMainWindow: hideMainWindow,
             mouseWindowType: mouseSelectTranslateWindowType,
@@ -122,7 +122,7 @@ enum ServiceTabSelection: Hashable {
 class ServiceTabViewModel: ObservableObject {
     // MARK: Lifecycle
 
-    init(windowType: EZWindowType = .fixed) {
+    init(windowType: QueryWindowType = .fixed) {
         self.windowType = windowType
         self.serviceItems = Self.loadServiceItems(windowType)
         self.availableServiceItems = Self.loadAvailableServiceItems(windowType)
@@ -136,7 +136,7 @@ class ServiceTabViewModel: ObservableObject {
 
     @Published private(set) var selectedService: QueryService?
 
-    @Published var windowType: EZWindowType
+    @Published var windowType: QueryWindowType
 
     @Published private(set) var selectedItems: Set<ServiceTabSelection> = [
         .windowConfiguration,
@@ -152,11 +152,11 @@ class ServiceTabViewModel: ObservableObject {
     /// translation; main appears only when the main window is enabled.
     static func visibleWindowTypes(
         hideMainWindow: Bool,
-        mouseWindowType: EZWindowType,
-        shortcutWindowType: EZWindowType
+        mouseWindowType: QueryWindowType,
+        shortcutWindowType: QueryWindowType
     )
-        -> [EZWindowType] {
-        var types: [EZWindowType] = [.fixed]
+        -> [QueryWindowType] {
+        var types: [QueryWindowType] = [.fixed]
         if mouseWindowType == .mini || shortcutWindowType == .mini {
             types.append(.mini)
         }
@@ -167,7 +167,7 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     /// Ensures `windowType` stays within `visibleTypes`, falling back to `.fixed` when hidden.
-    func syncVisibleWindowTypes(_ visibleTypes: [EZWindowType]) {
+    func syncVisibleWindowTypes(_ visibleTypes: [QueryWindowType]) {
         guard !visibleTypes.contains(windowType) else { return }
         let fallback = visibleTypes.first ?? .fixed
         guard windowType != fallback else { return }
@@ -323,11 +323,11 @@ class ServiceTabViewModel: ObservableObject {
         }
     }
 
-    private static func loadServiceItems(_ windowType: EZWindowType) -> [ServiceListItem] {
+    private static func loadServiceItems(_ windowType: QueryWindowType) -> [ServiceListItem] {
         serviceItems(from: LocalStorage.shared().allServiceTypes(windowType), windowType: windowType)
     }
 
-    private static func loadAvailableServiceItems(_ windowType: EZWindowType) -> [ServiceListItem] {
+    private static func loadAvailableServiceItems(_ windowType: QueryWindowType) -> [ServiceListItem] {
         serviceItems(
             from: LocalStorage.shared().availableServiceTypeIDs(windowType: windowType),
             windowType: windowType,
@@ -337,7 +337,7 @@ class ServiceTabViewModel: ObservableObject {
 
     private static func serviceItems(
         from serviceTypeIds: [String],
-        windowType: EZWindowType,
+        windowType: QueryWindowType,
         forAddition: Bool = false
     )
         -> [ServiceListItem] {
@@ -408,7 +408,7 @@ class ServiceTabViewModel: ObservableObject {
 
     private func postServiceUpdateNotificationIfEnabledServicesChanged(
         from previousEnabledTypeIds: [String],
-        windowType: EZWindowType
+        windowType: QueryWindowType
     ) {
         let currentEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
         guard currentEnabledTypeIds != previousEnabledTypeIds else { return }
@@ -521,9 +521,9 @@ private struct ServiceDetailView: View {
 // MARK: - WindowTypePicker
 
 private struct WindowTypePicker: View {
-    @Binding var windowType: EZWindowType
+    @Binding var windowType: QueryWindowType
 
-    let windowTypes: [EZWindowType]
+    let windowTypes: [QueryWindowType]
 
     var body: some View {
         Picker(selection: $windowType) {

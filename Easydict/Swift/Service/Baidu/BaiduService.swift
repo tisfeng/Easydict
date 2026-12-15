@@ -14,8 +14,6 @@ let kBaiduTranslateURL = "https://fanyi.baidu.com"
 
 // MARK: - BaiduService
 
-@objc(EZBaiduTranslate)
-@objcMembers
 final class BaiduService: QueryService {
     // MARK: Public
 
@@ -56,13 +54,13 @@ final class BaiduService: QueryService {
         !appId.isEmpty && !secretKey.isEmpty
     }
 
-    override func supportedQueryType() -> EZQueryTextType {
-        let defaultType: EZQueryTextType = [.dictionary, .sentence, .translation]
+    override func supportedQueryType() -> QueryTextType {
+        let defaultType: QueryTextType = [.dictionary, .sentence, .translation]
         let configured = MyConfiguration.shared.queryTextTypeForServiceType(serviceType())
         return configured.isEmpty ? defaultType : configured
     }
 
-    override func intelligentQueryTextType() -> EZQueryTextType {
+    override func intelligentQueryTextType() -> QueryTextType {
         MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
@@ -97,7 +95,7 @@ final class BaiduService: QueryService {
             throw QueryError.error(type: .parameter, message: "翻译的文本为空")
         }
 
-        let trimmedText = (text as NSString).ns_trimToMaxLength(5000) as String
+        let trimmedText = text.trimToMaxLength(5000)
         apiTranslate.result = result
         let fromCode = languageCode(forLanguage: from).map(Language.init(rawValue:)) ?? from
         let toCode = languageCode(forLanguage: to).map(Language.init(rawValue:)) ?? to
@@ -123,7 +121,6 @@ final class BaiduService: QueryService {
     }
 
     /// Detect language using the Baidu API.
-    @nonobjc
     override func detectText(_ text: String) async throws -> Language {
         guard !text.isEmpty else {
             throw QueryError.error(type: .parameter, message: "识别语言的文本为空")
@@ -196,7 +193,7 @@ final class BaiduService: QueryService {
         return (ocrResult, result)
     }
 
-    /// Detect language for Objective-C callers without creating nested async tasks.
+    /// Detect the language without creating nested async tasks.
     override func detectText(
         _ text: String,
         completionHandler: @escaping (Language, Error?) -> ()
@@ -217,8 +214,8 @@ final class BaiduService: QueryService {
     }
 
     func getAudioURL(with text: String, langCode: String) -> String {
-        let trimmed = (text as NSString).ns_trimToMaxLength(1000) as String
-        let encoded = trimmed.ns_encode() as String
+        let trimmed = text.trimToMaxLength(1000)
+        let encoded = trimmed.encode()
 
         let speed = (langCode == "zh") ? 5 : 3
         return "\(kBaiduTranslateURL)/gettts?text=\(encoded)&lan=\(langCode)&spd=\(speed)&source=web"
@@ -301,7 +298,7 @@ final class BaiduService: QueryService {
 
     /// Requests detected language for the given text.
     private func requestDetectedLanguage(for text: String) async throws -> Language {
-        let queryString = (text as NSString).ns_trimToMaxLength(73) as String
+        let queryString = text.trimToMaxLength(73)
         let url = "\(kBaiduTranslateURL)/langdetect"
 
         do {

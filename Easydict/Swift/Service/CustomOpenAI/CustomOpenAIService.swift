@@ -11,7 +11,6 @@ import Foundation
 
 // MARK: - CustomOpenAIService
 
-@objc(EZCustomOpenAIService)
 class CustomOpenAIService: BaseOpenAIService {
     // MARK: Public
 
@@ -39,7 +38,7 @@ class CustomOpenAIService: BaseOpenAIService {
         true
     }
 
-    override func isDeletable(_ type: EZWindowType) -> Bool {
+    override func isDeletable(_ type: QueryWindowType) -> Bool {
         !uuid.isEmpty
     }
 

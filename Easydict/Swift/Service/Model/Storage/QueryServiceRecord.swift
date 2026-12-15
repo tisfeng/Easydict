@@ -11,10 +11,8 @@ import Foundation
 public class QueryServiceRecord: NSObject {
     // MARK: Lifecycle
 
-    @objc
     public override init() {}
 
-    @objc
     init(serviceType: ServiceType = .apple, queryCount: Int = 0, queryCharacterCount: Int = 0) {
         self.serviceType = serviceType
         self.queryCount = queryCount
@@ -23,7 +21,7 @@ public class QueryServiceRecord: NSObject {
 
     // MARK: Internal
 
-    @objc var serviceType: ServiceType = .apple
-    @objc var queryCount = 0
-    @objc var queryCharacterCount = 0
+    var serviceType: ServiceType = .apple
+    var queryCount = 0
+    var queryCharacterCount = 0
 }

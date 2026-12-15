@@ -11,7 +11,6 @@ import Foundation
 // MARK: - GeminiService
 
 /// Gemini OpenAI compatibility docs: https://ai.google.dev/gemini-api/docs/openai
-@objc(EZGeminiService)
 final class GeminiService: OpenAIService {
     // MARK: Public
 

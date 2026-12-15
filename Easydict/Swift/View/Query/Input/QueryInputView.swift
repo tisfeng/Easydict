@@ -9,7 +9,6 @@ import AppKit
 import Defaults
 
 /// Owns editor interaction. The query session decides when to detect, translate, retry or cancel OCR.
-@objc(EZQueryView)
 final class QueryInputView: NSView, NSTextViewDelegate {
     // MARK: Lifecycle
 
@@ -65,21 +64,21 @@ final class QueryInputView: NSView, NSTextViewDelegate {
 
     // MARK: Internal
 
-    @objc static let toolbarHeight: CGFloat = 32
+    static let toolbarHeight: CGFloat = 32
 
-    @objc var enterActionBlock: ((String) -> ())?
-    @objc var pasteTextBlock: ((String) -> ())?
-    @objc var playAudioBlock: ((String) -> ())?
-    @objc var copyTextBlock: ((String) -> ())?
-    @objc var clearBlock: ((String) -> ())?
-    @objc var selectedLanguageBlock: ((Language) -> ())?
-    @objc var updateInputTextBlock: ((String, CGFloat) -> ())?
+    var enterActionBlock: ((String) -> ())?
+    var pasteTextBlock: ((String) -> ())?
+    var playAudioBlock: ((String) -> ())?
+    var copyTextBlock: ((String) -> ())?
+    var clearBlock: ((String) -> ())?
+    var selectedLanguageBlock: ((Language) -> ())?
+    var updateInputTextBlock: ((String, CGFloat) -> ())?
 
-    @objc var windowType: EZWindowType = .fixed {
+    var windowType: QueryWindowType = .fixed {
         didSet { textView.customParagraphSpacing = windowType == .mini ? CGFloat(Float.leastNormalMagnitude) : 0 }
     }
 
-    @objc var queryModel: QueryModel? {
+    var queryModel: QueryModel? {
         didSet {
             guard let model = queryModel else { return }
             if model !== oldValue || model.inputText.isEmpty { scroll.resetPreview() }
@@ -94,13 +93,13 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         }
     }
 
-    @objc var textView: QueryEditor { scroll.editor }
-    @objc var visibleTextView: NSTextView { scroll.visibleTextView }
-    @objc var audioButton: AudioButton { toolbar.audio }
-    @objc var placeholderText: String = "" { didSet { textView.placeholder = placeholderText } }
-    @objc var clearButtonHidden = true { didSet { toolbar.clear.setFaded(clearButtonHidden) } }
+    var textView: QueryEditor { scroll.editor }
+    var visibleTextView: NSTextView { scroll.visibleTextView }
+    var audioButton: AudioButton { toolbar.audio }
+    var placeholderText: String = "" { didSet { textView.placeholder = placeholderText } }
+    var clearButtonHidden = true { didSet { toolbar.clear.setFaded(clearButtonHidden) } }
 
-    @objc var heightOfQueryView: CGFloat {
+    var heightOfQueryView: CGFloat {
         let layout = QueryWindowMetrics.shared
         let height = visibleTextView.measuredHeight(width: bounds.width)
         return ceil(min(max(height, layout.inputViewMinHeight(windowType)), layout.inputViewMaxHeight(windowType))) +
@@ -120,7 +119,6 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         updateBackground()
     }
 
-    @objc
     func startLoadingAnimation(_ active: Bool) {
         // Typing or pasting while the first OCR segment is pending supersedes the request.
         textView.placeholder = active ? "" : placeholderText
@@ -133,14 +131,12 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         }
     }
 
-    @objc
     func enableStreamingFormulaPreview() {
         let wasPreviewing = scroll.isPreviewing
         scroll.previewFormulaIfNeeded()
         if wasPreviewing != scroll.isPreviewing { inputChanged() }
     }
 
-    @objc
     func resetFormulaPreview() {
         scroll.resetPreview()
         toolbar.markdown.markdownEnabled = false
@@ -152,7 +148,6 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         inputChanged()
     }
 
-    @objc
     func highlightAllLinks() {
         guard let storage = textView.textStorage else { return }
         let text = storage.string
@@ -166,7 +161,6 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         }
     }
 
-    @objc
     func cancelAutoQuery() {
         pendingQuery?.cancel()
         pendingQuery = nil

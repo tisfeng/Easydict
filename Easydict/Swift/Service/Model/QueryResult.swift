@@ -57,7 +57,6 @@ private func partAbbreviation(_ part: String) -> String {
 // MARK: - EZWordPhonetic
 
 /// Represents a phonetic item for a dictionary word.
-@objcMembers
 class EZWordPhonetic: NSObject {
     var word: String = ""
     var language: Language = .auto
@@ -70,7 +69,6 @@ class EZWordPhonetic: NSObject {
 // MARK: - EZTranslatePart
 
 /// Represents a grouped translation item by part of speech.
-@objcMembers
 class EZTranslatePart: NSObject {
     // MARK: Internal
 
@@ -89,7 +87,6 @@ class EZTranslatePart: NSObject {
 // MARK: - EZTranslateExchange
 
 /// Represents a word form exchange entry.
-@objcMembers
 class EZTranslateExchange: NSObject {
     var name: String = ""
     var words: [String] = []
@@ -98,7 +95,6 @@ class EZTranslateExchange: NSObject {
 // MARK: - EZTranslateSimpleWord
 
 /// Represents a simple dictionary entry for a word or phrase.
-@objcMembers
 class EZTranslateSimpleWord: NSObject {
     // MARK: Internal
 
@@ -140,7 +136,6 @@ class EZTranslateSimpleWord: NSObject {
 // MARK: - EZTranslateWordResult
 
 /// Contains detailed word translation data returned by dictionary services.
-@objcMembers
 class EZTranslateWordResult: NSObject {
     var phonetics: [EZWordPhonetic]?
     var parts: [EZTranslatePart]?
@@ -156,8 +151,6 @@ class EZTranslateWordResult: NSObject {
 // MARK: - QueryResult
 
 /// Stores the translation or dictionary results for a query.
-@objcMembers
-@objc(EZQueryResult)
 public class QueryResult: NSObject {
     // MARK: Lifecycle
 
@@ -193,7 +186,7 @@ public class QueryResult: NSObject {
     var fromSpeakURL: String?
     var toSpeakURL: String?
 
-    @nonobjc var raw: Any?
+    var raw: Any?
 
     var promptTitle: String?
     var promptURL: String?

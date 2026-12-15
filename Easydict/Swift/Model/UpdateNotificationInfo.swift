@@ -10,11 +10,10 @@ import Foundation
 
 // MARK: - UpdateNotificationInfo
 
-@objcMembers
 public class UpdateNotificationInfo: NSObject {
     // MARK: Lifecycle
 
-    init(windowType: EZWindowType, serviceType: ServiceType? = nil, autoQuery: Bool? = false) {
+    init(windowType: QueryWindowType, serviceType: ServiceType? = nil, autoQuery: Bool? = false) {
         self.windowType = windowType
         self.serviceType = serviceType
         self.autoQuery = autoQuery
@@ -22,7 +21,7 @@ public class UpdateNotificationInfo: NSObject {
 
     // MARK: Internal
 
-    let windowType: EZWindowType
+    let windowType: QueryWindowType
     let serviceType: ServiceType?
     let autoQuery: Bool?
 }

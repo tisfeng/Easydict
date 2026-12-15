@@ -15,8 +15,6 @@ import SystemConfiguration
 /// Manager for text detection and OCR functionality.
 /// Coordinates multiple detection services (Apple, Google, Baidu, Youdao) to provide
 /// accurate language detection and optical character recognition.
-@objc(EZDetectManager)
-@objcMembers
 public final class DetectManager: NSObject {
     // MARK: Lifecycle
 
@@ -68,7 +66,6 @@ public final class DetectManager: NSObject {
     /// Creates a new detect manager with the specified query model.
     /// - Parameter model: The query model containing text and image data.
     /// - Returns: A new detect manager instance.
-    @objc(managerWithModel:)
     public static func manager(with model: QueryModel) -> DetectManager {
         DetectManager(model: model)
     }
@@ -87,7 +84,6 @@ public final class DetectManager: NSObject {
 
     /// Returns an enabled translator backed by the same configured image service.
     @MainActor
-    @objc(combinedOCRServiceIn:)
     public func combinedOCRService(in services: [QueryService]) -> StreamService? {
         guard let selected = ocrService as? StreamService else { return nil }
         return services.compactMap { $0 as? StreamService }.first {
@@ -97,7 +93,6 @@ public final class DetectManager: NSObject {
     }
 
     @MainActor
-    @objc(ocrAndTranslateWithService:progress:ocrCompletion:stateUpdate:translation:)
     public func ocrAndTranslate(
         using service: StreamService, progress: @escaping (String) -> (),
         ocrCompletion: @escaping (QueryModel, Error?) -> (),
@@ -217,7 +212,6 @@ public final class DetectManager: NSObject {
 
     /// Checks if a system proxy is configured.
     /// - Returns: `true` if an HTTP proxy is enabled, `false` otherwise.
-    @objc(checkIfHasProxy)
     public func checkIfHasProxy() -> Bool {
         guard let proxies = SCDynamicStoreCopyProxies(nil) as? [String: Any] else {
             return false
@@ -231,13 +225,12 @@ public final class DetectManager: NSObject {
 
     // MARK: Internal
 
-    @nonobjc static var ocrServiceIDs: [String] {
+    static var ocrServiceIDs: [String] {
         configuredServiceIDs.filter { makeOCRService($0) != nil }.sorted()
     }
 
-    @nonobjc var combinedOCRRequest: OCRTranslationRequest?
+    var combinedOCRRequest: OCRTranslationRequest?
 
-    @nonobjc
     func ocrAndDetectText(
         using service: QueryService, progress: @escaping (String) -> (),
         completion: @escaping (QueryModel, Error?) -> ()
@@ -335,7 +328,7 @@ public final class DetectManager: NSObject {
 
     private static var configuredServiceIDs: Set<String> {
         let storage = LocalStorage.shared()
-        return Set([EZWindowType.fixed, .main, .mini].flatMap { storage.allServiceTypes($0) })
+        return Set([QueryWindowType.fixed, .main, .mini].flatMap { storage.allServiceTypes($0) })
     }
 
     // MARK: - Private Properties
@@ -639,7 +632,6 @@ extension DetectManager {
     /// Asynchronously detects the language of the given text.
     /// - Parameter text: The text to detect language of.
     /// - Returns: The query model with detected language set.
-    @nonobjc
     public func detectText(_ text: String) async throws -> QueryModel {
         try await withCheckedThrowingContinuation { continuation in
             detectText(text) { queryModel, error in
@@ -654,7 +646,6 @@ extension DetectManager {
 
     /// Asynchronously performs OCR on the query model's image.
     /// - Returns: The OCR result with recognized text.
-    @nonobjc
     public func ocr() async throws -> OCRResult {
         try await withCheckedThrowingContinuation { continuation in
             ocr { ocrResult, error in

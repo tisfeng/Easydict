@@ -28,7 +28,7 @@ extension CaiyunService {
 }
 
 extension NiuTransService {
-    @objc var niutransAPIKey: String {
+    var niutransAPIKey: String {
         APIKey.niutransAPIKey.stringValue
     }
 }
@@ -59,7 +59,6 @@ enum APIKey: String {
 
 // MARK: - SecretKeyManager
 
-@objcMembers
 class SecretKeyManager: NSObject {
     static var keyValues: [String: String] {
         guard let path = Bundle.main.path(forResource: "EncryptedSecretKeys", ofType: "plist") else {

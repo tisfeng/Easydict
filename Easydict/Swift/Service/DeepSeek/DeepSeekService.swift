@@ -17,7 +17,6 @@ import OpenAI
 /// (`thinking.type` and `reasoning_effort`) on top of the OpenAI-compatible
 /// streaming pipeline as a model-agnostic per-service setting, so current
 /// and future DeepSeek models opt in without code changes.
-@objc(EZDeepSeekService)
 class DeepSeekService: OpenAIService {
     // MARK: Public
 
@@ -189,7 +188,6 @@ class DeepSeekService: OpenAIService {
     }
 
     /// Builds image requests with the same credentials and reasoning policy as text translation.
-    @nonobjc
     func imageRecognitionRequest(_ imageURL: String, prompt: String, stream: Bool = false) throws -> URLRequest {
         let endpoint = try validateChatStreamRequest()
         let imageModels = ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]

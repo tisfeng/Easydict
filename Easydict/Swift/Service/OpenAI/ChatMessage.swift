@@ -8,7 +8,7 @@
 
 import Foundation
 
-func systemMessage(queryType: EZQueryTextType) -> ChatMessage {
+func systemMessage(queryType: QueryTextType) -> ChatMessage {
     switch queryType {
     case .dictionary:
         .init(role: .system, content: StreamService.dictSystemPrompt)
@@ -54,10 +54,10 @@ struct ChatQueryParam {
     let text: String
     let sourceLanguage: Language
     let targetLanguage: Language
-    let queryType: EZQueryTextType
+    let queryType: QueryTextType
     let enableSystemPrompt: Bool
 
-    func unpack() -> (String, Language, Language, EZQueryTextType, Bool) {
+    func unpack() -> (String, Language, Language, QueryTextType, Bool) {
         (text, sourceLanguage, targetLanguage, queryType, enableSystemPrompt)
     }
 }

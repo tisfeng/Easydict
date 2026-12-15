@@ -40,7 +40,6 @@ enum ClaudeCodeError: Error, LocalizedError, Equatable {
 // MARK: - ClaudeCodeService
 
 /// Translation service backed by the locally installed `claude` CLI.
-@objc(EZClaudeCodeService)
 final class ClaudeCodeService: CLIService {
     // MARK: Lifecycle
 
@@ -134,7 +133,7 @@ final class ClaudeCodeService: CLIService {
             try await ClaudeCodeRunner.fetchModelCatalog()
         },
         isEnabled: {
-            [EZWindowType.main, .mini, .fixed].contains {
+            [QueryWindowType.main, .mini, .fixed].contains {
                 LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.claudeCode.rawValue)
             }
         }

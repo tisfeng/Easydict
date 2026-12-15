@@ -227,11 +227,7 @@ extension GoogleService {
 
         result.translatedResults = normalResults
 
-        let mergedText =
-            String.combined(
-                components: normalResults,
-                separatedBy: "\n"
-            ) ?? ""
+        let mergedText = normalResults.joined(separator: "\n")
         let sign = signFunction.call(withArguments: [mergedText])?.toString() ?? ""
         result.toSpeakURL = nonEnglishAudioURL(
             withText: mergedText,
@@ -558,7 +554,7 @@ extension GoogleService {
         }
 
         // 截取一部分识别语言就行
-        let queryString = (text as NSString).trimmingToMaxLength(73)
+        let queryString = text.trimToMaxLength(73)
 
         sendGTXTranslate(queryString, from: .auto, to: .auto) { responseObject, _, _, error in
             if let error = error {
@@ -589,7 +585,7 @@ extension GoogleService {
         }
 
         // 截取一部分识别语言就行
-        let queryString = (text as NSString).trimmingToMaxLength(73)
+        let queryString = text.trimToMaxLength(73)
 
         sendWebAppTranslate(queryString, from: .auto, to: .auto) { responseObject, _, _, error in
             if let error = error {

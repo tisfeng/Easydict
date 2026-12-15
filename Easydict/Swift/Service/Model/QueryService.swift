@@ -37,8 +37,6 @@ public enum ServiceAPIKeyRequirement: Equatable {
 
 // MARK: - QueryService
 
-@objc(EZQueryService)
-@objcMembers
 open class QueryService: NSObject {
     // MARK: Lifecycle
 
@@ -52,8 +50,8 @@ open class QueryService: NSObject {
     open var uuid: String = ""
     open var enabled: Bool = true
 
-    open var queryType: EZQueryTextType = []
-    open var windowType: EZWindowType = .main
+    open var queryType: QueryTextType = []
+    open var windowType: QueryWindowType = .main
 
     open var queryModel: QueryModel {
         didSet {
@@ -92,7 +90,7 @@ open class QueryService: NSObject {
 
             if MyConfiguration.shared.intelligentQueryModeForWindowType(windowType) {
                 let queryType = queryModel.queryText.queryType(
-                    withLanguage: queryModel.queryFromLanguage,
+                    language: queryModel.queryFromLanguage,
                     maxWordCount: 1
                 )
 
@@ -118,7 +116,6 @@ open class QueryService: NSObject {
     }
 
     /// Preprocess a query and return the result when handled.
-    @nonobjc
     open func prehandleQueryText(
         _ text: String,
         from: Language,
@@ -289,7 +286,6 @@ open class QueryService: NSObject {
     }
 
     /// Translate text and return the final result.
-    @nonobjc
     open func translate(
         _ text: String,
         from: Language,
@@ -300,7 +296,6 @@ open class QueryService: NSObject {
     }
 
     /// Translate text and return an async stream of results.
-    @nonobjc
     open func translateStream(
         _ text: String,
         from: Language,
@@ -356,15 +351,15 @@ open class QueryService: NSObject {
         false
     }
 
-    open func serviceUsageStatus() -> EZServiceUsageStatus {
+    open func serviceUsageStatus() -> ServiceUsageStatus {
         .default
     }
 
-    open func supportedQueryType() -> EZQueryTextType {
+    open func supportedQueryType() -> QueryTextType {
         [.translation, .sentence]
     }
 
-    open func intelligentQueryTextType() -> EZQueryTextType {
+    open func intelligentQueryTextType() -> QueryTextType {
         [.translation, .sentence]
     }
 
@@ -388,12 +383,11 @@ open class QueryService: NSObject {
         false
     }
 
-    open func isDeletable(_ windowType: EZWindowType) -> Bool {
+    open func isDeletable(_ windowType: QueryWindowType) -> Bool {
         true
     }
 
     /// Detect the language of the given text.
-    @nonobjc
     open func detectText(_ text: String) async throws -> Language {
         fatalError("You must override \(#function) in a subclass.")
     }
@@ -444,7 +438,6 @@ open class QueryService: NSObject {
     }
 
     /// Streams image transcription deltas when supported; ordinary OCR remains a single result.
-    @nonobjc
     open func ocr(
         _ image: NSImage, from: Language, to: Language,
         onDelta: @escaping @Sendable (String) -> ()
@@ -478,7 +471,7 @@ open class QueryService: NSObject {
 
     // MARK: Internal
 
-    @nonobjc @TaskLocal static var queryGeneration: UInt?
+    @TaskLocal static var queryGeneration: UInt?
 
     /// Monotonic token used to drop stale stream chunks after result reset.
     ///
@@ -494,6 +487,27 @@ open class QueryService: NSObject {
     /// Dictionary and free-form text services use Easydict identifiers directly.
     /// Providers with their own wire format supply a typed lookup table.
     var languageCodes: [Language: String] { Self.defaultLanguageCodes }
+
+    /// Keep the validation request short and avoid triggering dictionary mode.
+    func validate() async -> QueryResult {
+        resetServiceResult()
+
+        let text = "曾经沧海难为水"
+        var latestResult = result ?? QueryResult()
+
+        do {
+            for try await result in translateStream(text, from: .simplifiedChinese, to: .english) {
+                latestResult = result
+            }
+        } catch {
+            latestResult = result ?? latestResult
+            if latestResult.error == nil {
+                latestResult.error = QueryError.queryError(from: error)
+            }
+        }
+
+        return latestResult
+    }
 
     // MARK: Private
 

@@ -10,7 +10,6 @@ import Alamofire
 import Defaults
 import Foundation
 
-@objc(EZVolcanoService)
 public final class VolcanoService: QueryService {
     // MARK: Public
 

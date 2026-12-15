@@ -11,7 +11,7 @@ import Foundation
 
 func windowConfigurationKey<T: _DefaultsSerializable>(
     _ key: WindowConfigurationKey,
-    windowType: EZWindowType,
+    windowType: QueryWindowType,
     defaultValue: T
 )
     -> Defaults.Key<T> {
@@ -21,7 +21,6 @@ func windowConfigurationKey<T: _DefaultsSerializable>(
 
 // MARK: - WindowConfigurationKey
 
-@objc
 enum WindowConfigurationKey: Int {
     case inputFieldCellVisible
     case selectLanguageCellVisible

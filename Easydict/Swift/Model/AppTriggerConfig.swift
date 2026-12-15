@@ -11,7 +11,6 @@ import Foundation
 // MARK: - AppTriggerConfig
 
 /// Represents an app entry and its trigger configuration for text selection handling.
-@objcMembers
 final class AppTriggerConfig: NSObject, NSSecureCoding {
     // MARK: Lifecycle
 
@@ -26,7 +25,7 @@ final class AppTriggerConfig: NSObject, NSSecureCoding {
     /// - Parameters:
     ///   - appBundleID: Bundle identifier for the app.
     ///   - triggerType: Configured trigger options.
-    init(appBundleID: String, triggerType: EZTriggerType) {
+    init(appBundleID: String, triggerType: SelectionTrigger) {
         self.appBundleID = appBundleID
         self.triggerType = triggerType
         super.init()
@@ -41,7 +40,7 @@ final class AppTriggerConfig: NSObject, NSSecureCoding {
         }
         let rawValue = coder.decodeObject(of: NSNumber.self, forKey: CodingKeys.triggerType.rawValue)?.uintValue ?? 0
         self.appBundleID = bundleID
-        self.triggerType = EZTriggerType(rawValue: rawValue)
+        self.triggerType = SelectionTrigger(rawValue: rawValue)
         super.init()
     }
 
@@ -59,7 +58,7 @@ final class AppTriggerConfig: NSObject, NSSecureCoding {
     var appBundleID: String
 
     /// Trigger configuration for select-text actions.
-    var triggerType: EZTriggerType
+    var triggerType: SelectionTrigger
 
     /// Compares two app models by bundle identifier.
     /// - Parameter object: The object to compare with.
@@ -83,7 +82,6 @@ extension AppTriggerConfig {
     /// Converts a model to a dictionary for persistence.
     /// - Parameter appModel: The model to convert.
     /// - Returns: Dictionary containing bundle identifier and trigger raw value.
-    @objc(dictionaryFromAppModel:)
     static func dictionary(from appModel: AppTriggerConfig) -> NSDictionary {
         [
             CodingKeys.appBundleID.rawValue: appModel.appBundleID,
@@ -94,19 +92,17 @@ extension AppTriggerConfig {
     /// Creates a model from a persisted dictionary.
     /// - Parameter dictionary: Dictionary containing model fields.
     /// - Returns: Parsed `AppModel` instance when bundle identifier exists.
-    @objc(appModelFromDictionary:)
     static func appModel(from dictionary: NSDictionary) -> AppTriggerConfig? {
         guard let bundleID = dictionary[CodingKeys.appBundleID.rawValue] as? String else {
             return nil
         }
         let rawValue = (dictionary[CodingKeys.triggerType.rawValue] as? NSNumber)?.uintValue ?? 0
-        return AppTriggerConfig(appBundleID: bundleID, triggerType: EZTriggerType(rawValue: rawValue))
+        return AppTriggerConfig(appBundleID: bundleID, triggerType: SelectionTrigger(rawValue: rawValue))
     }
 
     /// Converts an array of models to dictionaries for user defaults storage.
     /// - Parameter appModels: Models to persist.
     /// - Returns: Array of dictionaries ready for storage.
-    @objc(dictionaryArrayFromAppModels:)
     static func dictionaryArray(from appModels: [AppTriggerConfig]) -> [NSDictionary] {
         appModels.map { dictionary(from: $0) }
     }
@@ -114,7 +110,6 @@ extension AppTriggerConfig {
     /// Restores models from persisted dictionaries.
     /// - Parameter dictionaryArray: Dictionaries loaded from storage.
     /// - Returns: Array of parsed models.
-    @objc(appModelsFromDictionaryArray:)
     static func appModels(from dictionaryArray: [NSDictionary]) -> [AppTriggerConfig] {
         dictionaryArray.compactMap { appModel(from: $0) }
     }

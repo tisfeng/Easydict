@@ -8,7 +8,6 @@
 import AppKit
 
 /// Explicit paragraph direction and alignment for results, independent of the interface language.
-@objc(EZTranslationResultLabel)
 final class TranslationResultLabel: MarkdownLabel {
     // MARK: Internal
 

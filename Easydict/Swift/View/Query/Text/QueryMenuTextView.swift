@@ -91,7 +91,6 @@ extension NSTextView {
         }
     }
 
-    @objc(ez_getTextViewHeightDesignatedWidth:)
     func measuredHeight(width: CGFloat) -> CGFloat {
         measuredSize(width: width).height
     }

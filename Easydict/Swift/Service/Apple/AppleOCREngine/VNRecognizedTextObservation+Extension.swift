@@ -63,50 +63,6 @@ extension VNRecognizedTextObservation {
     }
 }
 
-// MARK: - VNRecognizedTextObservation associated merge strategy
-
-extension VNRecognizedTextObservation {
-    /// Storage key for merge strategy associated object
-    private static var mergeStrategyKey: UInt8 = 0
-
-    /// Merge strategy associated with this observation, e.g. "\n", "\n\n", " ", etc.
-    ///
-    /// This property allows associating a specific merge strategy with the observation,
-    /// which can be used later during the text merging process to determine how this
-    /// observation should be combined with others.
-    ///
-    /// - Note: The first index observation don't have a merge strategy.
-    var mergeStrategy: OCRMergeStrategy? {
-        get { objc_getAssociatedObject(self, &Self.mergeStrategyKey) as? OCRMergeStrategy }
-        set {
-            objc_setAssociatedObject(
-                self, &Self.mergeStrategyKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC
-            )
-        }
-    }
-}
-
-// MARK: - [VNRecognizedTextObservation] associated merged text
-
-extension [VNRecognizedTextObservation] {
-    /// Storage key for merged text associated object
-    private static var mergedTextKey: UInt8 = 0
-
-    /// Merged text associated with this array of observations
-    ///
-    /// This property allows associating a single merged text string with the entire
-    /// array of observations, which can be used later to retrieve the combined text
-    /// without needing to reprocess the observations.
-    var mergedText: String? {
-        get { objc_getAssociatedObject(self, &Self.mergedTextKey) as? String }
-        set {
-            objc_setAssociatedObject(
-                self, &Self.mergedTextKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC
-            )
-        }
-    }
-}
-
 // MARK: - Array Extension for Enhanced Debugging
 
 /// Debugging utilities for arrays of VNRecognizedTextObservation

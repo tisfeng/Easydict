@@ -12,7 +12,7 @@ import Foundation
 final class QueryResults {
     // MARK: Lifecycle
 
-    init(model: QueryModel, windowType: EZWindowType) {
+    init(model: QueryModel, windowType: QueryWindowType) {
         self.model = model
         self.windowType = windowType
     }
@@ -159,7 +159,7 @@ final class QueryResults {
     // MARK: Private
 
     private let model: QueryModel
-    private let windowType: EZWindowType
+    private let windowType: QueryWindowType
     private let storage = LocalStorage.shared()
     private let config = MyConfiguration.shared
 

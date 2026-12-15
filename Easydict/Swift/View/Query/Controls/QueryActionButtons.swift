@@ -10,7 +10,6 @@ import SFSafeSymbols
 
 // MARK: - AudioButton
 
-@objc(EZAudioButton)
 final class AudioButton: QueryButton {
     // MARK: Lifecycle
 
@@ -29,9 +28,9 @@ final class AudioButton: QueryButton {
 
     // MARK: Internal
 
-    @objc var playAudioBlock: (() -> ())?
+    var playAudioBlock: (() -> ())?
 
-    @objc var audioPlayer: PronunciationPlayer? {
+    var audioPlayer: PronunciationPlayer? {
         didSet {
             guard oldValue !== audioPlayer else { return }
             audioPlayer?.playingBlock = { [weak self, weak current = audioPlayer] _ in
@@ -42,7 +41,7 @@ final class AudioButton: QueryButton {
         }
     }
 
-    @objc var playStatus: ((Bool, AudioButton) -> ())? {
+    var playStatus: ((Bool, AudioButton) -> ())? {
         didSet { updatePlayback() }
     }
 
@@ -67,7 +66,6 @@ final class AudioButton: QueryButton {
 
 // MARK: - CopyButton
 
-@objc(EZCopyButton)
 final class CopyButton: QueryButton {
     // MARK: Lifecycle
 
@@ -87,7 +85,6 @@ final class CopyButton: QueryButton {
 
 // MARK: - WordButton
 
-@objc(EZBlueTextButton)
 final class WordButton: QueryButton {
     override var title: String {
         get { attributedTitle.string }
@@ -105,10 +102,10 @@ final class WordButton: QueryButton {
         return NSSize(width: size.width + expandValue, height: size.height + expandValue)
     }
 
-    @objc let expandValue: CGFloat = 5
-    @objc var fontSize: CGFloat = 14
+    let expandValue: CGFloat = 5
+    var fontSize: CGFloat = 14
 
-    @objc var openURL: String? {
+    var openURL: String? {
         didSet {
             guard let openURL, openURL.isURL(), let url = URL(string: openURL) else { return }
             clickBlock = { _ in NSWorkspace.shared.open(url) }
@@ -118,7 +115,6 @@ final class WordButton: QueryButton {
 
 // MARK: - OpenLinkButton
 
-@objc(EZOpenLinkButton)
 final class OpenLinkButton: QueryButton {
     // MARK: Lifecycle
 
@@ -134,7 +130,7 @@ final class OpenLinkButton: QueryButton {
     static let eudic = "eudic://dict/%@"
     static let dictionary = "dict://%@"
 
-    @objc var link: String? {
+    var link: String? {
         didSet { isEnabled = link?.isEmpty == false }
     }
 
@@ -155,7 +151,6 @@ final class OpenLinkButton: QueryButton {
         return value.detectLink() ?? URL(string: value)
     }
 
-    @objc
     func openLink() {
         guard let link, !link.isEmpty else { return }
         Self.open(link, in: window as? QueryWindow)
@@ -164,7 +159,6 @@ final class OpenLinkButton: QueryButton {
 
 // MARK: - ReplaceTextButton
 
-@objc(EZReplaceTextButton)
 final class ReplaceTextButton: QueryButton {
     // MARK: Lifecycle
 
@@ -181,7 +175,6 @@ final class ReplaceTextButton: QueryButton {
             .imageWithTintColor(queryColors.tint)
     }
 
-    @objc
     func replaceSelectedText(_ text: String) {
         guard let window = window as? QueryWindow else { return }
         QueryWindowManager.shared.activeLastFrontmostApplication()
@@ -199,7 +192,6 @@ final class ReplaceTextButton: QueryButton {
 
 // MARK: - ServiceModelButton
 
-@objc(EZModelButton)
 final class ServiceModelButton: QueryButton {
     // MARK: Lifecycle
 

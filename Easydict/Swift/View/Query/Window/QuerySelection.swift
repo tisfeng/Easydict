@@ -19,7 +19,7 @@ final class QuerySelection {
 
     // MARK: Internal
 
-    var onQuery: ((EZWindowType, String?, ActionType) -> ())?
+    var onQuery: ((QueryWindowType, String?, ActionType) -> ())?
 
     var iconVisible: Bool { icon.isVisible }
 
@@ -50,7 +50,7 @@ final class QuerySelection {
         let app = monitor.frontmostApplication
         var event: [String: Any] = [
             "actionType": action.rawValue, "selectTextType": monitor.selectTextType.rawValue,
-            "triggerType": EZEnumTypes.stringValue(of: monitor.triggerType),
+            "triggerType": monitor.triggerType.analyticsName,
             "textLength": AnalyticsService.textLengthRange(text),
             "appName": app?.localizedName ?? "", "bundleID": app?.bundleIdentifier ?? "",
         ]

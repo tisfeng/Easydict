@@ -52,7 +52,7 @@ final class QueryWindowManager {
         return nil
     }
 
-    func window(with type: EZWindowType) -> QueryWindow? {
+    func window(with type: QueryWindowType) -> QueryWindow? {
         if let existing = windows[type] { return existing }
         guard type == .fixed || type == .mini else { return nil }
         let window = QueryWindow(type: type)
@@ -95,7 +95,7 @@ final class QueryWindowManager {
     }
 
     func showFloating(
-        _ type: EZWindowType, queryText text: String?, autoQuery: Bool? = nil, actionType action: ActionType,
+        _ type: QueryWindowType, queryText text: String?, autoQuery: Bool? = nil, actionType action: ActionType,
         atTopLeftOf sourceScreen: NSScreen? = nil
     ) {
         guard let window = window(with: type) else { return }
@@ -109,7 +109,7 @@ final class QueryWindowManager {
         let isSelection = action == .autoSelectQuery || action == .shortcutQuery
         var query = text?.removeInvisibleChar().trim()
         if let value = query, !value.isEmpty {
-            query = (value as NSString).removeBooksExcerptInfo() as String
+            query = value.removeBooksExcerptInfo()
         } else if isSelection {
             query = config.keepPrevResultWhenEmpty ? nil : ""
         }
@@ -184,7 +184,7 @@ final class QueryWindowManager {
         }
     }
 
-    func pasteboardTranslate(_ type: EZWindowType) {
+    func pasteboardTranslate(_ type: QueryWindowType) {
         let pasteboard = NSPasteboard.general
         if let image = pasteboard.image {
             showImage(image, action: .pasteboardOCR, screen: nil, point: .zero)
@@ -236,9 +236,9 @@ final class QueryWindowManager {
 
     private let config = MyConfiguration.shared
     private lazy var selection = QuerySelection(placement: placement)
-    private var windows: [EZWindowType: QueryWindow] = [:]
-    private var focusOrder: [EZWindowType] = []
-    private var closing: Set<EZWindowType> = []
+    private var windows: [QueryWindowType: QueryWindow] = [:]
+    private var focusOrder: [QueryWindowType] = []
+    private var closing: Set<QueryWindowType> = []
     private var lastApplication: NSRunningApplication?
     private var activationObserver: NSObjectProtocol?
 
@@ -251,7 +251,7 @@ final class QueryWindowManager {
         if app?.bundleIdentifier != Bundle.main.bundleIdentifier { lastApplication = app }
     }
 
-    private func toggle(_ type: EZWindowType, clear: Bool) {
+    private func toggle(_ type: QueryWindowType, clear: Bool) {
         if let window = floatingWindow, window.windowType == type {
             close(window)
         } else {

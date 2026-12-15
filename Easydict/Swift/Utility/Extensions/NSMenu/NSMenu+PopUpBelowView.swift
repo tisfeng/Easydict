@@ -9,7 +9,6 @@
 import AppKit
 import Foundation
 
-@objc
 extension NSMenu {
     func popUp(belowView view: NSView) {
         let point = CGPoint(x: 0, y: view.frame.height + 8)

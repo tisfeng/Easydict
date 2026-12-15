@@ -11,7 +11,6 @@ import JavaScriptCore
 
 // MARK: - GoogleService
 
-@objc(EZGoogleService)
 class GoogleService: QueryService {
     // MARK: Internal
 
@@ -88,11 +87,11 @@ class GoogleService: QueryService {
         .none
     }
 
-    override func supportedQueryType() -> EZQueryTextType {
+    override func supportedQueryType() -> QueryTextType {
         [.dictionary, .sentence, .translation]
     }
 
-    override func intelligentQueryTextType() -> EZQueryTextType {
+    override func intelligentQueryTextType() -> QueryTextType {
         MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
@@ -124,7 +123,6 @@ class GoogleService: QueryService {
     // MARK: - Language Detection
 
     /// Detect language using Google web detection.
-    @nonobjc
     override func detectText(_ text: String) async throws -> Language {
         try await withCheckedThrowingContinuation { continuation in
             webAppDetect(text) { language, error in
@@ -137,7 +135,7 @@ class GoogleService: QueryService {
         }
     }
 
-    /// Detect language for Objective-C callers without spawning a Task bridge.
+    /// Detect the language without spawning a Task bridge.
     override func detectText(
         _ text: String,
         completionHandler: @escaping (Language, Error?) -> ()
@@ -228,7 +226,7 @@ class GoogleService: QueryService {
     )
         -> String {
         // TODO: text length must <= 200, maybe we can split it.
-        let processedText = (text as NSString).trimmingToMaxLength(200)
+        let processedText = text.trimToMaxLength(200)
         let audioURL =
             "\(defaultTranslateURL)/translate_tts?ie=UTF-8&q=\(processedText.encode())&tl=\(language)&total=1&idx=0&textlen=\(processedText.count)&tk=\(sign)&client=webapp&prev=input"
         return audioURL
@@ -304,7 +302,7 @@ class GoogleService: QueryService {
     private let ttsRPCID = "jQ1olc"
 
     private func englishAudioFilePath(withText text: String, accent: String?) async throws -> String {
-        let processedText = (text as NSString).trimmingToMaxLength(200)
+        let processedText = text.trimToMaxLength(200)
         let selectedAccent = englishTTSAccent(accent)
         let filePath = WordAudioCache.fileURL(
             processedText,

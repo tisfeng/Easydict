@@ -143,7 +143,7 @@ final class ResultRowState {
                 addedToAnki = success
                 onChange?()
             }
-            EZToastBridge.showMessage(message, kind: success ? .success : .error, near: point)
+            AppToast.banner(message, kind: success ? .success : .error, near: point)
         }
     }
 

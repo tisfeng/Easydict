@@ -58,7 +58,6 @@ enum CodexError: Error, LocalizedError, Equatable {
 // MARK: - CodexService
 
 /// Translation and OCR service backed by the local `codex app-server` CLI.
-@objc(EZCodexCLIService)
 final class CodexService: CLIService {
     // MARK: Lifecycle
 
@@ -147,7 +146,7 @@ final class CodexService: CLIService {
             try await CodexAppServer.shared.fetchModelCatalog()
         },
         isEnabled: {
-            [EZWindowType.main, .mini, .fixed].contains {
+            [QueryWindowType.main, .mini, .fixed].contains {
                 LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.codexCLI.rawValue)
             }
         }

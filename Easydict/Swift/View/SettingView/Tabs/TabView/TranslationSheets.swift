@@ -53,7 +53,7 @@ struct WindowDisplaySheet: View {
                     "setting.advance.window.fixed_window_position",
                     selection: $fixedWindowPosition
                 ) {
-                    ForEach(EZShowWindowPosition.allCases, id: \.rawValue) { option in
+                    ForEach(WindowPosition.allCases, id: \.rawValue) { option in
                         Text(option.localizedStringResource)
                             .tag(option)
                     }
@@ -63,7 +63,7 @@ struct WindowDisplaySheet: View {
                     "setting.advance.window.mini_window_position",
                     selection: $miniWindowPosition
                 ) {
-                    ForEach(EZShowWindowPosition.allCases, id: \.rawValue) { option in
+                    ForEach(WindowPosition.allCases, id: \.rawValue) { option in
                         Text(option.localizedStringResource)
                             .tag(option)
                     }

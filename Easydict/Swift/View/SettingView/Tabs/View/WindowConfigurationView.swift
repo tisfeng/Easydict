@@ -14,7 +14,7 @@ import SwiftUI
 struct WindowConfigurationView: View {
     // MARK: Lifecycle
 
-    init(windowType: EZWindowType) {
+    init(windowType: QueryWindowType) {
         self.windowType = windowType
 
         _showInputTextField = .init(
@@ -34,7 +34,7 @@ struct WindowConfigurationView: View {
 
     @Default var showInputTextField: Bool
     @Default var showSelectLanguageTextField: Bool
-    let windowType: EZWindowType
+    let windowType: QueryWindowType
 
     var body: some View {
         Form {
@@ -62,7 +62,7 @@ struct NotifyingToggle: View {
     let title: LocalizedStringKey
     @Binding var isOn: Bool
 
-    let windowType: EZWindowType
+    let windowType: QueryWindowType
 
     var body: some View {
         Toggle(title, isOn: $isOn)

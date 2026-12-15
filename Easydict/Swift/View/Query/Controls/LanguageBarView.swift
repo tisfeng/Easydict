@@ -10,7 +10,6 @@ import AppKit
 // MARK: - LanguageBarView
 
 /// Source, target and swap stay centered as the selected languages and window width change.
-@objc(EZSelectLanguageCell)
 final class LanguageBarView: NSView {
     // MARK: Lifecycle
 
@@ -47,10 +46,10 @@ final class LanguageBarView: NSView {
 
     // MARK: Internal
 
-    @objc var enterActionBlock: ((Language, Language) -> ())?
-    @objc var toggleTranslationLanguagesBlock: (() -> ())?
+    var enterActionBlock: ((Language, Language) -> ())?
+    var toggleTranslationLanguagesBlock: (() -> ())?
 
-    @objc var queryModel: QueryModel? { didSet { update() } }
+    var queryModel: QueryModel? { didSet { update() } }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()

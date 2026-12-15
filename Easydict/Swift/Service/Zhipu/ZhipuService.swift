@@ -12,7 +12,6 @@ import SwiftUI
 
 // MARK: - ZhipuService
 
-@objc(EZZhipuService)
 class ZhipuService: OpenAIService {
     // MARK: Public
 

@@ -8,7 +8,6 @@
 import AppKit
 
 /// Five orange dots with staggered pulses. No timers survive a stopped or recycled row.
-@objc(EZLoadingAnimationView)
 final class LoadingDotsView: NSView {
     // MARK: Lifecycle
 
@@ -42,7 +41,6 @@ final class LoadingDotsView: NSView {
         CATransaction.commit()
     }
 
-    @objc
     func startLoading(_ loading: Bool) {
         guard loading == isHidden else { return }
         isHidden = !loading

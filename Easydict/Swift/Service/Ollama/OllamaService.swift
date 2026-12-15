@@ -12,7 +12,6 @@ import Foundation
 
 // MARK: - OllamaService
 
-@objc(EZOllamaService)
 class OllamaService: BaseOpenAIService {
     // MARK: Lifecycle
 

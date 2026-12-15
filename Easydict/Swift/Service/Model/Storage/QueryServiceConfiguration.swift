@@ -17,7 +17,7 @@ final class QueryServiceConfiguration: NSObject, Codable {
         type: ServiceType,
         enabled: Bool = true,
         enabledQuery: Bool = true,
-        windowType: EZWindowType = .main
+        windowType: QueryWindowType = .main
     ) {
         self.uuid = uuid
         self.type = type
@@ -34,13 +34,14 @@ final class QueryServiceConfiguration: NSObject, Codable {
         let decodedType = try container.decodeIfPresent(String.self, forKey: .type) ?? ServiceType.appleDictionary
             .rawValue
         let decodedUUID = try container.decodeIfPresent(String.self, forKey: .uuid) ?? ""
-        let windowTypeValue = try container.decodeIfPresent(Int.self, forKey: .windowType) ?? EZWindowType.main.rawValue
+        let windowTypeValue = try container.decodeIfPresent(Int.self, forKey: .windowType) ?? QueryWindowType.main
+            .rawValue
 
         self.uuid = decodedUUID
         self.type = ServiceType(rawValue: decodedType)
         self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         self.enabledQuery = try container.decodeIfPresent(Bool.self, forKey: .enabledQuery) ?? true
-        self.windowType = EZWindowType(rawValue: windowTypeValue) ?? .main
+        self.windowType = QueryWindowType(rawValue: windowTypeValue) ?? .main
         super.init()
     }
 
@@ -59,12 +60,11 @@ final class QueryServiceConfiguration: NSObject, Codable {
     var enabledQuery: Bool
 
     /// Target window type for this service instance.
-    var windowType: EZWindowType
+    var windowType: QueryWindowType
 
     /// Builds a service info from a concrete query service.
     /// - Parameter service: Source query service.
     /// - Returns: Populated service info instance.
-    @objc(serviceInfoWithService:)
     static func serviceInfo(with service: QueryService) -> QueryServiceConfiguration {
         QueryServiceConfiguration(
             uuid: service.uuid,

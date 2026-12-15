@@ -11,7 +11,6 @@ import Foundation
 
 // MARK: - MiniMaxService
 
-@objc(EZMiniMaxService)
 class MiniMaxService: OpenAIService {
     // MARK: Public
 

@@ -13,11 +13,10 @@ import Magnet
 // MARK: - ShortcutManager
 
 class ShortcutManager: NSObject {
-    @objc static let shared = ShortcutManager()
+    static let shared = ShortcutManager()
 
     var confictShortcutTitle = ""
 
-    @objc
     func setupShortcut() {
         // Set default shortcuts for first launch
         if Defaults[.firstLaunch] {

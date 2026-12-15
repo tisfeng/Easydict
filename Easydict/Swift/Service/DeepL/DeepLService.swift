@@ -15,8 +15,6 @@ private let kDeepLTranslateURL = "https://www.deepl.com/translator"
 
 // MARK: - DeepLService
 
-@objc(EZDeepLTranslate)
-@objcMembers
 class DeepLService: QueryService {
     // MARK: Open
 

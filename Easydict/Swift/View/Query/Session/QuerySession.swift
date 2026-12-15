@@ -12,7 +12,7 @@ import AppKit
 final class QuerySession {
     // MARK: Lifecycle
 
-    init(windowType: EZWindowType, services: [QueryService]) {
+    init(windowType: QueryWindowType, services: [QueryService]) {
         self.windowType = windowType
         self.detector = DetectManager(model: model)
         self.results = QueryResults(model: model, windowType: windowType)
@@ -28,7 +28,7 @@ final class QuerySession {
 
     // MARK: Internal
 
-    let windowType: EZWindowType
+    let windowType: QueryWindowType
     let model = QueryModel()
     let detector: DetectManager
     let results: QueryResults
@@ -231,7 +231,7 @@ final class QuerySession {
             "detectedLanguage": model.detectedLanguage.rawValue, "actionType": model.actionType.rawValue,
         ])
         if let error {
-            EZToastBridge.showOCRError(error as NSError, screen: screen)
+            AppToast.showOCRError(error, on: screen)
             return
         }
         model.showAutoLanguage = true

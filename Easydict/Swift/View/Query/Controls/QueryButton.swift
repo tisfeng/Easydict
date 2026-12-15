@@ -11,7 +11,6 @@ import SFSafeSymbols
 // MARK: - QueryButton
 
 /// A borderless AppKit button with the query window's hover and press colors.
-@objc(EZButton)
 class QueryButton: NSButton {
     // MARK: Lifecycle
 
@@ -77,12 +76,12 @@ class QueryButton: NSButton {
         }
     }
 
-    @objc var clickBlock: ((QueryButton) -> ())?
+    var clickBlock: ((QueryButton) -> ())?
     var onPress: (() -> ())?
     var onCancelPress: (() -> ())?
 
     var style = Style.standard { didSet { updateAppearance() } }
-    @objc var cornerRadius: CGFloat = 5 { didSet { layer?.cornerRadius = cornerRadius } }
+    var cornerRadius: CGFloat = 5 { didSet { layer?.cornerRadius = cornerRadius } }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -118,7 +117,6 @@ class QueryButton: NSButton {
         _ = sendAction(action, to: target)
     }
 
-    @objc
     static func symbol(_ name: String) -> QueryButton {
         let button = QueryButton(frame: .zero)
         button.image = NSImage.querySymbol(SFSymbol(rawValue: name))

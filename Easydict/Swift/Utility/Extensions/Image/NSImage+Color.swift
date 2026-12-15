@@ -8,7 +8,6 @@
 
 import AppKit
 
-@objc
 extension NSImage {
     /// Reads the pixel color at a specific global point on a given screen.
     ///

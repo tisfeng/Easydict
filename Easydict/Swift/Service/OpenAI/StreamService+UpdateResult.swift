@@ -29,7 +29,7 @@ extension StreamService {
     /// Throttle update result text, avoid update UI too frequently.
     func throttleUpdateResultText(
         _ textStream: AsyncThrowingStream<String, Error>,
-        queryType: EZQueryTextType,
+        queryType: QueryTextType,
         error: Error?,
         targetResult: QueryResult? = nil,
         targetGeneration: UInt? = nil,
@@ -56,7 +56,7 @@ extension StreamService {
     ///   `isStreamFinished` has been set outside the lock.
     func updateResultText(
         _ resultText: String?,
-        queryType: EZQueryTextType,
+        queryType: QueryTextType,
         error: Error?,
         markStreamFinished: Bool = false,
         targetResult: QueryResult? = nil,

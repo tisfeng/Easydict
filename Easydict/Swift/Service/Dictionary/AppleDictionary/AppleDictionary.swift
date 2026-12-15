@@ -74,11 +74,11 @@ class AppleDictionary: QueryService, @unchecked Sendable {
         .none
     }
 
-    override func supportedQueryType() -> EZQueryTextType {
+    override func supportedQueryType() -> QueryTextType {
         [.dictionary, .sentence]
     }
 
-    override func intelligentQueryTextType() -> EZQueryTextType {
+    override func intelligentQueryTextType() -> QueryTextType {
         [.dictionary, .sentence]
     }
 
@@ -92,7 +92,6 @@ class AppleDictionary: QueryService, @unchecked Sendable {
     }
 
     /// Translate text using Apple Dictionary HTML lookup.
-    @nonobjc
     override func translate(
         _ text: String,
         from: Language,
@@ -141,7 +140,6 @@ class AppleDictionary: QueryService, @unchecked Sendable {
         }
     }
 
-    @nonobjc
     override func detectText(_ text: String) async throws -> Language {
         dictionaryLanguage(for: text)
     }
@@ -154,7 +152,6 @@ class AppleDictionary: QueryService, @unchecked Sendable {
     }
 
     /// Apple Dictionary does not support OCR.
-    @nonobjc
     override func ocr(
         _ image: NSImage,
         from: Language,

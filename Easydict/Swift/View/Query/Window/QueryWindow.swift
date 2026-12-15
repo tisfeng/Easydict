@@ -12,7 +12,7 @@ import AppKit
 final class QueryWindow: NSPanel, NSWindowDelegate {
     // MARK: Lifecycle
 
-    init(type: EZWindowType) {
+    init(type: QueryWindowType) {
         self.windowType = type
         let frame = QueryWindowMetrics.shared.frame(for: type)
         self.controller = QueryViewController(windowType: type)
@@ -49,7 +49,7 @@ final class QueryWindow: NSPanel, NSWindowDelegate {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { windowType == .main }
 
-    let windowType: EZWindowType
+    let windowType: QueryWindowType
     let controller: QueryViewController
     let titleBar: QueryTitleBar
     var resultGrowthAnchor: CGPoint?

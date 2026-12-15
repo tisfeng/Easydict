@@ -15,7 +15,7 @@ import Foundation
 final class TriggerEvaluator {
     // MARK: Internal
 
-    var onTrigger: ((EZTriggerType) -> ())?
+    var onTrigger: ((SelectionTrigger) -> ())?
 
     func updateRecordedEvents(_ event: NSEvent) {
         if recordedEvents.count >= Constants.recordEventCount {

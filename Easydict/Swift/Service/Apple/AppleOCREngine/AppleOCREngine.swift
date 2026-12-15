@@ -21,7 +21,6 @@ import NaturalLanguage
 /// the initial image to delegating the final text processing to `OCRTextProcessor`.
 ///
 /// It supports both a traditional callback-based API and a modern async/await interface.
-@objc
 public class AppleOCREngine: NSObject {
     // MARK: Internal
 
@@ -68,7 +67,6 @@ public class AppleOCREngine: NSObject {
         }
     }
 
-    @objc
     func showOCRWindow(image: NSImage, language: Language = .auto) async throws {
         let result = try await recognizeText(image: image, language: language)
         let mergedText = result.mergedText

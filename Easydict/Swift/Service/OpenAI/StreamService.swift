@@ -16,8 +16,6 @@ import SwiftUI
 
 // MARK: - StreamService
 
-@objcMembers
-@objc(EZStreamService)
 public class StreamService: QueryService {
     // MARK: Lifecycle
 
@@ -73,7 +71,6 @@ public class StreamService: QueryService {
         try await ocr(image, from: from, to: .auto, onDelta: { _ in })
     }
 
-    @nonobjc
     public override func ocr(
         _ image: NSImage, from: Language, to _: Language,
         onDelta: @escaping @Sendable (String) -> ()
@@ -108,12 +105,12 @@ public class StreamService: QueryService {
         true
     }
 
-    public override func intelligentQueryTextType() -> EZQueryTextType {
+    public override func intelligentQueryTextType() -> QueryTextType {
         MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
-    public override func supportedQueryType() -> EZQueryTextType {
-        var typeOptions: EZQueryTextType = []
+    public override func supportedQueryType() -> QueryTextType {
+        var typeOptions: QueryTextType = []
 
         let isTranslationEnabled = Defaults[translationKey].boolValue
         let isSentenceEnabled = Defaults[sentenceKey].boolValue
@@ -132,8 +129,8 @@ public class StreamService: QueryService {
         return typeOptions
     }
 
-    public override func serviceUsageStatus() -> EZServiceUsageStatus {
-        Defaults[serviceUsageStatusKey].ezStatus
+    public override func serviceUsageStatus() -> ServiceUsageStatus {
+        Defaults[serviceUsageStatusKey]
     }
 
     public override func configurationListItems() -> Any? {
@@ -141,7 +138,6 @@ public class StreamService: QueryService {
     }
 
     /// Translate text and return the final streaming result.
-    @nonobjc
     public override func translate(
         _ text: String,
         from: Language,
@@ -171,7 +167,6 @@ public class StreamService: QueryService {
     }
 
     /// Translate text and return a throttled stream of results.
-    @nonobjc
     public override func translateStream(
         _ text: String,
         from: Language,
@@ -267,7 +262,6 @@ public class StreamService: QueryService {
     var hideThinkTagContent: Bool = true
 
     /// Compared only in memory; credentials must never be logged or persisted in request records.
-    @nonobjc
     var ocrTranslationConfiguration: [String] {
         [
             String(reflecting: type(of: self)),
@@ -283,7 +277,6 @@ public class StreamService: QueryService {
 
     /// The optional OpenAI-compatible reasoning mode for stream services.
     /// Subclasses can override this when the selected provider supports the parameter.
-    @nonobjc
     var reasoningEffort: ChatQuery.ReasoningEffort? {
         nil
     }
@@ -507,7 +500,6 @@ public class StreamService: QueryService {
     var modelSelectionHint: String? { nil }
 
     /// Providers can constrain the combined response without changing ordinary OCR requests.
-    @nonobjc
     func recognizeJSONImage(
         _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
     ) async throws
@@ -516,13 +508,11 @@ public class StreamService: QueryService {
         return try await recognizeImage(imageURL, prompt: prompt)
     }
 
-    @nonobjc
     func recognizeImage(_ imageURL: String, prompt: String) async throws -> String {
         throw QueryError(type: .parameter, message: "OCR is not supported")
     }
 
     /// The callback contains transcription deltas only, never reasoning content.
-    @nonobjc
     func recognizeImage(
         _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
     ) async throws

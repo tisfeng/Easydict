@@ -36,7 +36,7 @@ struct SelectionTab: View {
                     "setting.advance.window.mouse_select_translate_window_type",
                     selection: $mouseSelectTranslateWindowType
                 ) {
-                    ForEach(EZWindowType.availableOptions, id: \.rawValue) { option in
+                    ForEach(QueryWindowType.availableOptions, id: \.rawValue) { option in
                         Text(option.localizedStringResource)
                             .tag(option)
                     }
@@ -46,7 +46,7 @@ struct SelectionTab: View {
                     "setting.advance.window.shortcut_select_translate_window_type",
                     selection: $shortcutSelectTranslateWindowType
                 ) {
-                    ForEach(EZWindowType.availableOptions, id: \.rawValue) { option in
+                    ForEach(QueryWindowType.availableOptions, id: \.rawValue) { option in
                         Text(option.localizedStringResource)
                             .tag(option)
                     }

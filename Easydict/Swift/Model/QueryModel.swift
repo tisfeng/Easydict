@@ -11,8 +11,6 @@ import Defaults
 import Foundation
 
 /// Model that encapsulates query text, language preferences, and request state.
-@objc(EZQueryModel)
-@objcMembers
 open class QueryModel: NSObject, NSCopying {
     // MARK: Lifecycle
 
@@ -49,7 +47,7 @@ open class QueryModel: NSObject, NSCopying {
     private(set) var queryText: String = ""
 
     /// Selection type for text capture.
-    var selectTextType: EZSelectTextType = .accessibility
+    var selectTextType: SelectionMethod = .accessibility
 
     /// User selected target language.
     var userTargetLanguage: Language = .auto
@@ -172,7 +170,6 @@ open class QueryModel: NSObject, NSCopying {
     /// - Parameters:
     ///   - stopBlock: Block that cancels the service request.
     ///   - serviceType: Service type identifier.
-    @objc(setStopBlock:serviceType:)
     func setStop(_ stopBlock: (() -> ())?, serviceType: String) {
         let previousBlock = stopBlockLock.withLock {
             if let stopBlock {

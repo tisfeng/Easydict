@@ -16,8 +16,6 @@ private let kNiuTransAPIURL = "https://api.niutrans.com/NiuTransServer/translati
 
 // MARK: - NiuTransService
 
-@objc(EZNiuTransTranslate)
-@objcMembers
 class NiuTransService: QueryService {
     // MARK: Open
 

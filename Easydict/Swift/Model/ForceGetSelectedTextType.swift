@@ -11,7 +11,6 @@ import Foundation
 
 // MARK: - ForceGetSelectedTextType
 
-@objc
 enum ForceGetSelectedTextType: Int, CaseIterable, Defaults.Serializable {
     case simulatedShortcutCopy
     case menuBarActionCopy

@@ -73,10 +73,7 @@ private struct ServiceRegistration {
 // MARK: - QueryServiceFactory
 
 /// A registry that maps `ServiceType` identifiers to their corresponding `QueryService` subclasses.
-///
-/// This class mirrors the legacy Objective-C `EZServiceTypes` API and stays accessible from both Objective-C and Swift.
-@objcMembers
-final class QueryServiceFactory: NSObject {
+final class QueryServiceFactory {
     // MARK: Internal
 
     /// Shared singleton instance.

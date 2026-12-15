@@ -20,7 +20,6 @@ let kYoudaoDictURL = "https://dict.youdao.com"
 
 // MARK: - YoudaoService
 
-@objc(EZYoudaoService)
 class YoudaoService: QueryService {
     // MARK: Internal
 
@@ -76,13 +75,13 @@ class YoudaoService: QueryService {
         NSLocalizedString("youdao_dict", comment: "")
     }
 
-    override func intelligentQueryTextType() -> EZQueryTextType {
+    override func intelligentQueryTextType() -> QueryTextType {
         MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
     // TODO: add configuration UI
-    override func supportedQueryType() -> EZQueryTextType {
-        var typeOptions: EZQueryTextType = []
+    override func supportedQueryType() -> QueryTextType {
+        var typeOptions: QueryTextType = []
 
         let isTranslationEnabled = Defaults[translationKey].boolValue
         let isSentenceEnabled = Defaults[sentenceKey].boolValue

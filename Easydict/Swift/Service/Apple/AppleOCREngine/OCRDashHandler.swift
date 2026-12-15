@@ -153,6 +153,6 @@ class OCRDashHandler {
     /// - Parameter word: The word to check.
     /// - Returns: `true` if the word is spelled correctly, `false` otherwise.
     private func isSpelledCorrectly(_ word: String) -> Bool {
-        (word as NSString).isSpelledCorrectly()
+        word.isSpelledCorrectly
     }
 }

@@ -44,13 +44,17 @@ extension String {
     }
 
     func truncated(_ maxLength: Int) -> String {
-        (self as NSString).truncated(maxLength) as String
+        // Provider limits and regex offsets are expressed in UTF-16 code units.
+        let text = self as NSString
+        return text.length > maxLength ? text.substring(to: maxLength) : self
     }
 
     /// Replace all newlines with whitespaces.
     /// For line breaks, currently macOS is `\n`, previously used `\r`, Windows is `\r\n`.
     func replacingNewlinesWithWhitespace() -> String {
-        (self as NSString).replacingNewlinesWithWhitespace() as String
+        replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
     }
 
     /// Remove prefix string
@@ -67,34 +71,5 @@ extension String {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(self, forType: .string)
-    }
-}
-
-// MARK: - NSString Extensions
-
-@objc
-extension NSString {
-    func truncated() -> NSString {
-        truncated(200)
-    }
-
-    func truncated(_ maxLength: Int) -> NSString {
-        if length > maxLength {
-            return substring(to: maxLength) as NSString
-        }
-        return self
-    }
-
-    func copyToPasteboard() {
-        (self as String).copyToPasteboard()
-    }
-
-    func replacingNewlinesWithWhitespace() -> NSString {
-        let newlines = ["\r\n", "\n", "\r"]
-        var newString = self
-        for newline in newlines {
-            newString = newString.replacingOccurrences(of: newline, with: " ") as NSString
-        }
-        return newString
     }
 }

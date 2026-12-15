@@ -9,12 +9,11 @@
 import AppKit
 
 /// Displays Markdown or plain text using the label's font and appearance.
-@objc(EDMarkdownLabel)
 class MarkdownLabel: ResultTextLabel {
     // MARK: Internal
 
     /// Re-renders the current text when Markdown is enabled or disabled.
-    @objc var markdownEnabled: Bool = true {
+    var markdownEnabled: Bool = true {
         didSet {
             guard oldValue != markdownEnabled else { return }
             updateDisplayedText()
@@ -117,12 +116,10 @@ class MarkdownLabel: ResultTextLabel {
         }
     }
 
-    @objc
     static func containsMarkdown(_ source: String) -> Bool {
         MarkdownBlockParser().containsMarkdown(source)
     }
 
-    @objc
     static func containsMath(_ source: String) -> Bool {
         MarkdownBlockParser().containsMath(source)
     }

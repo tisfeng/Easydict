@@ -12,12 +12,10 @@ import Foundation
 // MARK: - QueryRecordManager
 
 /// Manages query record operations for favorites and history.
-@objc
 class QueryRecordManager: NSObject {
     // MARK: Internal
 
     /// Defines the record category stored in defaults.
-    @objc
     enum RecordType: Int {
         case favorites
         case history
@@ -62,7 +60,7 @@ class QueryRecordManager: NSObject {
     }
 
     /// Shared instance used by the app.
-    @objc static let shared = QueryRecordManager()
+    static let shared = QueryRecordManager()
 
     /// Migrates the legacy `EZConfiguration_kLocalAutoSave` preference once into
     /// `EZConfiguration_kEnableQueryRecords` when the new key has not been persisted yet.
@@ -81,7 +79,6 @@ class QueryRecordManager: NSObject {
     }
 
     /// Use the displayed translation's language pair even if another window has since changed the selectors.
-    @objc(addFavoriteFor:result:)
     func addFavorite(for model: QueryModel, result: QueryResult?) {
         let text = model.queryText
         guard MyConfiguration.shared.enableQueryRecords, !text.isEmpty else { return }
@@ -98,7 +95,6 @@ class QueryRecordManager: NSObject {
     }
 
     /// Adds a query record to the specified category.
-    @objc
     func addRecord(
         queryText: String,
         fromLanguage: Language,
@@ -115,7 +111,6 @@ class QueryRecordManager: NSObject {
     }
 
     /// Adds a query record with an optional translated result to the specified category.
-    @objc
     func addRecord(
         queryText: String,
         fromLanguage: Language,
@@ -151,7 +146,6 @@ class QueryRecordManager: NSObject {
     }
 
     /// Updates the translated result of an existing record matched by query text.
-    @objc
     func updateTranslatedResult(
         _ translatedResult: String,
         forQueryText queryText: String,
@@ -186,7 +180,6 @@ class QueryRecordManager: NSObject {
     }
 
     /// Checks whether the given query text exists in the specified category.
-    @objc
     func containsRecord(queryText: String, in type: RecordType) -> Bool {
         loadRecords(for: type).contains { $0.queryText == queryText }
     }

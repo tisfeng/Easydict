@@ -11,7 +11,6 @@ import Foundation
 // MARK: - LocalStorage
 
 /// Local persistence layer for service metadata and usage stats.
-@objc(EZLocalStorage)
 final class LocalStorage: NSObject {
     // MARK: Lifecycle
 
@@ -51,15 +50,14 @@ final class LocalStorage: NSObject {
         set { queryUsageStore.queryCharacterCount = newValue }
     }
 
-    @objc var queryCount: Int {
+    var queryCount: Int {
         get { queryUsageStore.queryCount }
         set { queryUsageStore.queryCount = newValue }
     }
 
     // MARK: Singleton
 
-    /// Shared storage instance matching the Objective-C API.
-    @objc
+    /// Shared storage for the current configuration.
     static func shared() -> LocalStorage {
         if let instance = sharedInstance {
             return instance
@@ -70,7 +68,6 @@ final class LocalStorage: NSObject {
     }
 
     /// Destroys the shared storage instance (used for testing or hard resets).
-    @objc
     static func destroySharedInstance() {
         sharedInstance = nil
     }
@@ -78,7 +75,7 @@ final class LocalStorage: NSObject {
     /// Returns added service type identifiers for the given window.
     /// - Parameter windowType: Window type to query.
     /// - Returns: Ordered service type identifiers.
-    func allServiceTypes(_ windowType: EZWindowType) -> [String] {
+    func allServiceTypes(_ windowType: QueryWindowType) -> [String] {
         let allServiceTypesKey = serviceTypesKey(of: windowType)
 
         guard let storedTypes = userDefaults.array(forKey: allServiceTypesKey) as? [String] else {
@@ -93,14 +90,14 @@ final class LocalStorage: NSObject {
     /// - Parameters:
     ///   - allServiceTypes: Ordered service type identifiers.
     ///   - windowType: Target window type.
-    func setAllServiceTypes(_ allServiceTypes: [String], windowType: EZWindowType) {
+    func setAllServiceTypes(_ allServiceTypes: [String], windowType: QueryWindowType) {
         let allServiceTypesKey = serviceTypesKey(of: windowType)
         userDefaults.set(allServiceTypes, forKey: allServiceTypesKey)
     }
 
-    func availableServiceTypeIDs(windowType: EZWindowType) -> [String] {
+    func availableServiceTypeIDs(windowType: QueryWindowType) -> [String] {
         let addedServiceTypeIds = allServiceTypes(windowType)
-        let savedServiceTypeIds = [EZWindowType.fixed, .main, .mini]
+        let savedServiceTypeIds = [QueryWindowType.fixed, .main, .mini]
             .flatMap { allServiceTypes($0) }
         let allServiceTypeIds = QueryServiceFactory.shared.allServiceTypeIDs + savedServiceTypeIds
         var seenTypeIds = Set<String>()
@@ -125,7 +122,7 @@ final class LocalStorage: NSObject {
 
     @MainActor
     @discardableResult
-    func addServiceType(_ serviceTypeId: String, windowType: EZWindowType) async -> Bool {
+    func addServiceType(_ serviceTypeId: String, windowType: QueryWindowType) async -> Bool {
         guard !Task.isCancelled,
               let metadata = QueryServiceFactory.shared.metadata(withTypeId: serviceTypeId)
         else { return false }
@@ -141,14 +138,14 @@ final class LocalStorage: NSObject {
     }
 
     @discardableResult
-    func removeServiceType(_ serviceTypeId: String, windowType: EZWindowType) -> Bool {
+    func removeServiceType(_ serviceTypeId: String, windowType: QueryWindowType) -> Bool {
         removeServiceType(serviceTypeId, windowType: windowType, allowRemovingLast: false)
     }
 
     @discardableResult
     func removeServiceType(
         _ serviceTypeId: String,
-        windowType: EZWindowType,
+        windowType: QueryWindowType,
         allowRemovingLast: Bool
     )
         -> Bool {
@@ -172,14 +169,13 @@ final class LocalStorage: NSObject {
     /// Returns configured services for the given window with persisted flags applied.
     /// - Parameter windowType: Target window type.
     /// - Returns: Service instances with persisted state applied.
-    func allServices(_ windowType: EZWindowType) -> [QueryService] {
+    func allServices(_ windowType: QueryWindowType) -> [QueryService] {
         let services = QueryServiceFactory.shared.services(fromTypes: allServiceTypes(windowType))
         services.forEach { updateServiceInfo($0, windowType: windowType) }
         return services
     }
 
-    @objc
-    func enabledServices(_ windowType: EZWindowType) -> [QueryService] {
+    func enabledServices(_ windowType: QueryWindowType) -> [QueryService] {
         let typeIds = enabledServiceTypeIDs(windowType)
         var result: [QueryService] = []
 
@@ -193,7 +189,7 @@ final class LocalStorage: NSObject {
         return result
     }
 
-    func enabledServiceTypeIDs(_ windowType: EZWindowType) -> [String] {
+    func enabledServiceTypeIDs(_ windowType: QueryWindowType) -> [String] {
         allServiceTypes(windowType).filter { typeId in
             let identifier = ServiceIdentifier(typeId)
             let info = serviceInfo(
@@ -205,7 +201,7 @@ final class LocalStorage: NSObject {
         }
     }
 
-    func setServiceEnabled(_ enabled: Bool, serviceTypeId: String, windowType: EZWindowType) {
+    func setServiceEnabled(_ enabled: Bool, serviceTypeId: String, windowType: QueryWindowType) {
         let identifier = ServiceIdentifier(serviceTypeId)
         let info = serviceInfo(
             withType: identifier.serviceType,
@@ -228,8 +224,7 @@ final class LocalStorage: NSObject {
     ///   - serviceTypeId: Service type identifier, possibly containing a UUID suffix.
     ///   - windowType: Target window type.
     /// - Returns: Configured service instance, or `nil` for unrecognized types.
-    @objc
-    func service(_ serviceTypeId: String, windowType: EZWindowType) -> QueryService? {
+    func service(_ serviceTypeId: String, windowType: QueryWindowType) -> QueryService? {
         guard let service = QueryServiceFactory.shared.service(withTypeId: serviceTypeId) else {
             assertionFailure("Unsupported service type: \(serviceTypeId)")
             logError("Unsupported service type: \(serviceTypeId)")
@@ -248,7 +243,7 @@ final class LocalStorage: NSObject {
     func serviceInfo(
         withType type: ServiceType,
         serviceId: String,
-        windowType: EZWindowType
+        windowType: QueryWindowType
     )
         -> QueryServiceConfiguration? {
         guard let data = storedServiceInfoData(type: type, serviceId: serviceId, windowType: windowType) else {
@@ -275,7 +270,7 @@ final class LocalStorage: NSObject {
     /// - Parameters:
     ///   - serviceInfo: Service info to persist.
     ///   - windowType: Target window type.
-    func setServiceInfo(_ serviceInfo: QueryServiceConfiguration, windowType: EZWindowType) {
+    func setServiceInfo(_ serviceInfo: QueryServiceConfiguration, windowType: QueryWindowType) {
         let normalizedInfo = normalized(
             serviceInfo,
             fallbackType: serviceInfo.type,
@@ -299,7 +294,7 @@ final class LocalStorage: NSObject {
     /// - Parameters:
     ///   - service: Service whose state should be saved.
     ///   - windowType: Target window type.
-    func setService(_ service: QueryService, windowType: EZWindowType) {
+    func setService(_ service: QueryService, windowType: QueryWindowType) {
         let serviceInfo = QueryServiceConfiguration.serviceInfo(with: service)
         setServiceInfo(serviceInfo, windowType: windowType)
     }
@@ -310,7 +305,12 @@ final class LocalStorage: NSObject {
     ///   - serviceType: Service type identifier.
     ///   - serviceId: Unique service identifier.
     ///   - windowType: Target window type.
-    func setEnabledQuery(_ enabledQuery: Bool, serviceType: ServiceType, serviceId: String, windowType: EZWindowType) {
+    func setEnabledQuery(
+        _ enabledQuery: Bool,
+        serviceType: ServiceType,
+        serviceId: String,
+        windowType: QueryWindowType
+    ) {
         let info = serviceInfo(withType: serviceType, serviceId: serviceId, windowType: windowType) ??
             QueryServiceConfiguration(
                 uuid: serviceId,
@@ -324,12 +324,10 @@ final class LocalStorage: NSObject {
         setServiceInfo(info, windowType: windowType)
     }
 
-    @objc
     func increaseQueryCount(_ queryText: String) {
         queryUsageStore.increaseQueryCount(queryText)
     }
 
-    @objc
     func increaseQueryService(_ service: QueryService) {
         queryUsageStore.increaseQueryService(service)
     }
@@ -359,7 +357,7 @@ final class LocalStorage: NSObject {
 
     /// Ensures all known services have stored defaults for each window type.
     private func setup() {
-        let allWindowTypes: [EZWindowType] = [.mini, .fixed, .main]
+        let allWindowTypes: [QueryWindowType] = [.mini, .fixed, .main]
 
         for windowType in allWindowTypes {
             let serviceTypeIds = allServiceTypes(windowType)
@@ -391,7 +389,7 @@ final class LocalStorage: NSObject {
     /// - Parameters:
     ///   - service: Service to update.
     ///   - windowType: Window the service belongs to.
-    private func updateServiceInfo(_ service: QueryService, windowType: EZWindowType) {
+    private func updateServiceInfo(_ service: QueryService, windowType: QueryWindowType) {
         let info = serviceInfo(withType: service.serviceType(), serviceId: service.uuid, windowType: windowType)
         service.windowType = windowType
         service.uuid = info?.uuid ?? service.uuid
@@ -406,7 +404,12 @@ final class LocalStorage: NSObject {
     ///   - serviceId: Unique service identifier.
     ///   - windowType: Window scope.
     /// - Returns: Namespaced storage key.
-    private func key(forServiceType serviceType: ServiceType, serviceId: String, windowType: EZWindowType) -> String {
+    private func key(
+        forServiceType serviceType: ServiceType,
+        serviceId: String,
+        windowType: QueryWindowType
+    )
+        -> String {
         let baseType = ServiceIdentifier(serviceType.rawValue).serviceType.rawValue
         if serviceId.isEmpty {
             return "\(Constants.serviceInfoStorageKey)-\(baseType)-\(windowType.rawValue)"
@@ -417,7 +420,7 @@ final class LocalStorage: NSObject {
     /// Builds the UserDefaults key for persisted service order.
     /// - Parameter windowType: Window scope.
     /// - Returns: Namespaced storage key.
-    private func serviceTypesKey(of windowType: EZWindowType) -> String {
+    private func serviceTypesKey(of windowType: QueryWindowType) -> String {
         "\(Constants.allServiceTypesKey)-\(windowType.rawValue)"
     }
 
@@ -425,7 +428,7 @@ final class LocalStorage: NSObject {
         metadata.apiKeyRequirement != .agentCLI
     }
 
-    private func ensureServiceInfoForAddition(metadata: QueryServiceMetadata, windowType: EZWindowType) {
+    private func ensureServiceInfoForAddition(metadata: QueryServiceMetadata, windowType: QueryWindowType) {
         let shouldEnableOnAddition = defaultEnabledOnAddition(for: metadata)
         if let existingInfo = serviceInfo(
             withType: metadata.serviceType,
@@ -476,7 +479,7 @@ final class LocalStorage: NSObject {
     ///   - serviceId: Service UUID.
     ///   - windowType: Window scope.
     /// - Returns: Stored data when available.
-    private func storedServiceInfoData(type: ServiceType, serviceId: String, windowType: EZWindowType) -> Data? {
+    private func storedServiceInfoData(type: ServiceType, serviceId: String, windowType: QueryWindowType) -> Data? {
         let baseKey = key(forServiceType: type, serviceId: serviceId, windowType: windowType)
         return userDefaults.data(forKey: baseKey)
     }
@@ -492,7 +495,7 @@ final class LocalStorage: NSObject {
         from data: Data,
         fallbackType: ServiceType,
         serviceId: String,
-        windowType: EZWindowType
+        windowType: QueryWindowType
     )
         -> QueryServiceConfiguration? {
         guard let jsonObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -510,7 +513,7 @@ final class LocalStorage: NSObject {
             type: ServiceType(rawValue: typeRaw),
             enabled: enabled,
             enabledQuery: enabledQuery,
-            windowType: EZWindowType(rawValue: windowValue) ?? windowType
+            windowType: QueryWindowType(rawValue: windowValue) ?? windowType
         )
 
         return normalized(info, fallbackType: fallbackType, serviceId: serviceId, windowType: windowType)
@@ -527,7 +530,7 @@ final class LocalStorage: NSObject {
         _ info: QueryServiceConfiguration,
         fallbackType: ServiceType,
         serviceId: String,
-        windowType: EZWindowType
+        windowType: QueryWindowType
     )
         -> QueryServiceConfiguration {
         let baseType = ServiceIdentifier(info.type.rawValue).serviceType

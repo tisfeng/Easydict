@@ -12,7 +12,6 @@ import Foundation
 
 extension NSPasteboard {
     /// A convenience property to get and set string content on the pasteboard.
-    @objc
     var string: String {
         get { string(forType: .string) ?? "" }
         set {
@@ -37,7 +36,6 @@ extension NSPasteboard {
     /// to reading raw image data directly.
     ///
     /// - Returns: An `NSImage` object if a valid image could be retrieved, otherwise `nil`.
-    @objc
     var image: NSImage? {
         print("=== NSPasteboard.getImage() Debug ===")
 

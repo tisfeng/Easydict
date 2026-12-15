@@ -55,8 +55,8 @@ final class EventMonitor: NSObject {
 
     var selectedText: String = ""
     var actionType: ActionType = .autoSelectQuery
-    var selectTextType: EZSelectTextType = .accessibility
-    var triggerType: EZTriggerType = []
+    var selectTextType: SelectionMethod = .accessibility
+    var triggerType: SelectionTrigger = []
 
     var frontmostApplication: NSRunningApplication?
     var startPoint: CGPoint = .zero

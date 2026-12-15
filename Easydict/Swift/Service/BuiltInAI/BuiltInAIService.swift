@@ -11,7 +11,6 @@ import Foundation
 
 // MARK: - BuiltInAIService
 
-@objc(EZBuiltInAIService)
 class BuiltInAIService: BaseOpenAIService {
     // MARK: Lifecycle
 

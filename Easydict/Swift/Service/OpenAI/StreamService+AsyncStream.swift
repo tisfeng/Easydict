@@ -13,20 +13,20 @@ import OpenAI
 
 extension StreamService {
     /// Resolves the query mode from the requested mode, text, and source language.
-    func queryType(text: String, from: Language, to: Language) -> EZQueryTextType {
+    func queryType(text: String, from: Language, to: Language) -> QueryTextType {
         if !queryType.isEmpty {
             return queryType
         }
 
         let supportedTypes = supportedQueryType()
-        if supportedTypes.contains(.dictionary), (text as NSString).shouldQueryDictionary(
+        if supportedTypes.contains(.dictionary), text.shouldQueryDictionary(
             withLanguage: from,
             maxWordCount: 2
         ) {
             return .dictionary
         }
         if supportedTypes.contains(.sentence), from == .english,
-           (text as NSString).shouldQuerySentence(withLanguage: from) {
+           text.shouldQuerySentence(withLanguage: from) {
             return .sentence
         }
         return .translation

@@ -11,8 +11,6 @@ import Vapor
 
 // MARK: - QueryError
 
-@objc(EZQueryError)
-@objcMembers
 public class QueryError: NSError, LocalizedError, AbortError, @unchecked Sendable {
     // MARK: Lifecycle
 
@@ -40,9 +38,6 @@ public class QueryError: NSError, LocalizedError, AbortError, @unchecked Sendabl
 
     // MARK: Public
 
-    // enum Int for objc
-
-    @objc(EZQueryErrorType)
     public enum ErrorType: Int, LocalizedError {
         case unknown
         case api

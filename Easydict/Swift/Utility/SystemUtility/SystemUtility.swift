@@ -12,11 +12,10 @@ import SelectedTextKit
 
 // MARK: - SystemUtility
 
-@objc(EZSystemUtility)
 class SystemUtility: NSObject {
     // MARK: Internal
 
-    @objc static let shared = SystemUtility()
+    static let shared = SystemUtility()
 
     let axManager = AXManager.shared
     let pasteboardManager = PasteboardManager.shared
@@ -107,7 +106,6 @@ class SystemUtility: NSObject {
     /// - Note: This method determines the best strategy to use based on the current context
     ///         and user preferences. It may use AppleScript, Accessibility APIs, menu actions,
     ///         or keyboard shortcuts as needed.
-    @objc
     func insertText(_ text: String) async {
         let strategies = await textStrategies()
         await insertText(text, using: strategies)

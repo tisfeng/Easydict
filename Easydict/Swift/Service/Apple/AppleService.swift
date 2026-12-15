@@ -16,7 +16,6 @@ import Vision
 
 // MARK: - AppleService
 
-@objc(EZAppleService)
 public class AppleService: QueryService {
     // MARK: Public
 
@@ -43,14 +42,12 @@ public class AppleService: QueryService {
     }
 
     /// Detect language using Apple's language detection.
-    @nonobjc
     public override func detectText(_ text: String) async throws -> Language {
         let language = detectTextSync(text)
         return language
     }
 
-    /// Detect language for Objective-C callers without spinning up a Task.
-    @objc
+    /// Detect the language without spinning up a Task.
     public override func detectText(
         _ text: String,
         completionHandler: @escaping (Language, Error?) -> ()
@@ -114,26 +111,23 @@ public class AppleService: QueryService {
         )
     }
 
-    @objc
     public func detectTextSync(_ text: String) -> Language {
         languageDetector.detectLanguage(text: text)
     }
 
     /// Play text audio using system speech synthesizer
-    @objc
     public func playTextAudio(_ text: String, textLanguage: Language) -> NSSpeechSynthesizer? {
         speechService.playAudio(text: text, language: textLanguage) { _ in }
     }
 
     /// Convert NLLanguage to Language enum
-    @objc
     public func languageEnum(fromAppleLanguage appleLanguage: NLLanguage) -> Language {
         languageMapper.languageEnum(from: appleLanguage)
     }
 
     // MARK: Internal
 
-    @objc static let shared = AppleService()
+    static let shared = AppleService()
 
     /// Supported languages dictionary
     override var languageCodes: [Language: String] { languageMapper.supportedLanguages }
@@ -231,7 +225,7 @@ private struct AppleTranslationConfigurationView: View {
 // Only extend TranslationService when it's available
 @available(macOS 15.0, *)
 extension AppleTranslation {
-    /// Translate text from source language to target language, used for objc.
+    /// Map Easydict languages to the locale identifiers used by Apple Translation.
     public func translate(
         text: String,
         sourceLanguage: Language,

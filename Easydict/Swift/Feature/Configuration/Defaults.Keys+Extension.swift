@@ -93,19 +93,19 @@ extension Defaults.Keys {
     )
     static let hideMenuBarIcon = Key<Bool>("EZConfiguration_kHideMenuBarIconKey", default: false)
     static let includeBetaUpdates = Key<Bool>("EZConfiguration_kIncludeBetaUpdatesKey", default: false)
-    static let fixedWindowPosition = Key<EZShowWindowPosition>(
+    static let fixedWindowPosition = Key<WindowPosition>(
         "EZConfiguration_kShowFixedWindowPositionKey",
         default: .right
     )
-    static let miniWindowPosition = Key<EZShowWindowPosition>(
+    static let miniWindowPosition = Key<WindowPosition>(
         "EZConfiguration_kShowMiniWindowPositionKey",
         default: .mouse
     )
-    static let mouseSelectTranslateWindowType = Key<EZWindowType>(
+    static let mouseSelectTranslateWindowType = Key<QueryWindowType>(
         "EZConfiguration_kMouseSelectTranslateWindowTypeKey",
         default: .fixed
     )
-    static let shortcutSelectTranslateWindowType = Key<EZWindowType>(
+    static let shortcutSelectTranslateWindowType = Key<QueryWindowType>(
         "EZConfiguration_kShortcutSelectTranslateWindowTypeKey",
         default: .fixed
     )
@@ -249,40 +249,41 @@ extension Defaults.Keys {
 }
 
 extension Defaults.Keys {
-    static func intelligentQueryTextType(for serviceType: ServiceType) -> Key<EZQueryTextType> {
+    static func intelligentQueryTextType(for serviceType: ServiceType) -> Key<QueryTextType> {
         let key = "\(serviceType.rawValue)-IntelligentQueryTextType"
-        return .init(key, default: EZQueryTextType(rawValue: 7))
+        return .init(key, default: QueryTextType(rawValue: 7))
     }
 
-    static func queryTextType(for serviceType: ServiceType) -> Key<EZQueryTextType> {
+    static func queryTextType(for serviceType: ServiceType) -> Key<QueryTextType> {
         let key = "\(serviceType.rawValue)-QueryTextType"
-        return .init(key, default: EZQueryTextType(rawValue: 1))
+        return .init(key, default: QueryTextType(rawValue: 1))
     }
 
-    static func windowFrame(for windowType: EZWindowType) -> Key<CGRect> {
-        let key = "EZConfiguration_kWindowFrameKey_\(windowType)"
+    static func windowFrame(for windowType: QueryWindowType) -> Key<CGRect> {
+        // Older builds interpolated the imported enum description into the persisted key.
+        let key = "EZConfiguration_kWindowFrameKey_EZWindowType(rawValue: \(windowType.rawValue))"
         return .init(key, default: .zero)
     }
 }
 
-// MARK: - EZQueryTextType + Defaults.Serializable
+// MARK: - QueryTextType + Defaults.Serializable
 
-extension EZQueryTextType: Defaults.Serializable {
-    public static var bridge: Bridge = .init()
+extension QueryTextType: Defaults.Serializable {
+    public static let bridge = Bridge()
 
     public struct Bridge: Defaults.Bridge {
-        public typealias Value = EZQueryTextType
+        public typealias Value = QueryTextType
 
         public typealias Serializable = String
 
-        public func serialize(_ value: EZQueryTextType?) -> String? {
+        public func serialize(_ value: QueryTextType?) -> String? {
             guard let value else { return "7" }
             return "\(value.rawValue)"
         }
 
-        public func deserialize(_ object: String?) -> EZQueryTextType? {
+        public func deserialize(_ object: String?) -> QueryTextType? {
             guard let object else { return nil }
-            return EZQueryTextType(rawValue: UInt(object) ?? 7)
+            return QueryTextType(rawValue: UInt(object) ?? 7)
         }
     }
 }

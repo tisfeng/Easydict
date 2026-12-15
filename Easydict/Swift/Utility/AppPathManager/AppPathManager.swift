@@ -11,11 +11,9 @@ import Foundation
 ///
 /// Path lookup is side-effect free. Call `ensureDirectoryExists(at:attributes:)`
 /// explicitly before writing to a directory.
-@objcMembers
 final class AppPathManager: NSObject {
     // MARK: Lifecycle
 
-    @nonobjc
     init(
         bundleIdentifier: String,
         applicationSupportBaseURL: URL,
@@ -54,7 +52,6 @@ final class AppPathManager: NSObject {
     }
 
     /// Creates a directory and any missing ancestors.
-    @nonobjc
     func ensureDirectoryExists(
         at directoryURL: URL,
         attributes: [FileAttributeKey: Any]? = nil

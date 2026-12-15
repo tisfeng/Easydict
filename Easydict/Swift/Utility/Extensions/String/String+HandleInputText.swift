@@ -12,8 +12,6 @@ import Foundation
 // MARK: - String Input Text Handling
 
 extension String {
-    // MARK: Public Methods
-
     /// Split code text by snake case and camel case, then filter empty parts
     func splitCodeText() -> String {
         var queryText = splitSnakeCaseText()
@@ -27,40 +25,18 @@ extension String {
         return queryText
     }
 
-    /// Remove comment block symbols (/* */) and join texts intelligently
-    func removingCommentBlockSymbols() -> String {
-        (self as NSString).removeCommentBlockSymbols() as String
-    }
-
-    /// Check if all lines start with comment symbols (#, //, *)
-    func allLineStartsWithCommentSymbol() -> Bool {
-        (self as NSString).allLineStartsWithCommentSymbol()
-    }
-
-    /// Segment English text to words
-    func segmentWords() -> String {
-        (self as NSString).segmentWords() as String
-    }
-
-    /// Handle input text with configuration settings
-    func handlingInputText() -> String {
-        (self as NSString).handleInputText() as String
-    }
-
-    // MARK: - ObjC Method Wrappers
-
-    /// Try to remove quotes from string (wrapper for ObjC method)
+    /// Try to remove quotes from string
     func tryToRemoveQuotes() -> String {
         tryRemovingQuotes
     }
 
-    /// Remove comment symbol prefix (wrapper for ObjC method)
+    /// Remove comment symbol prefix
     func removeCommentSymbolPrefix() -> String {
         let pattern = #"^\s*(//+|#+|\*+)\s*"#
         return replacingOccurrences(of: pattern, with: "", options: .regularExpression)
     }
 
-    /// Remove comment symbols from text (wrapper for ObjC method)
+    /// Remove comment symbols from text
     func removeCommentSymbols() -> String {
         let pattern = "(^|\\s)(\\/\\/|#)(\\s|$)"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
@@ -73,41 +49,33 @@ extension String {
             withTemplate: "$1"
         ).trimmingCharacters(in: .whitespaces)
     }
-}
 
-// MARK: - NSString Input Text Handling (ObjC Compatibility)
-
-@objc
-extension NSString {
     /// Remove comment block symbols (/* */) and join texts intelligently
-
-    func removeCommentBlockSymbols() -> NSString {
+    func removingCommentBlockSymbols() -> String {
         guard allLineStartsWithCommentSymbol() else {
             return removeCommentBlockSymbolsInline()
         }
 
-        return removeCommentSymbolPrefixAndJoinTexts(self as String) as NSString
+        return removeCommentSymbolPrefixAndJoinTexts(self)
     }
 
     /// Check if all lines start with comment symbols (#, //, *)
-
     func allLineStartsWithCommentSymbol() -> Bool {
         let lines = components(separatedBy: .newlines)
         return lines.allSatisfy { startsWithCommentSymbol($0) }
     }
 
     /// Segment English text to words
-
-    func segmentWords() -> NSString {
-        var queryText = self as String
+    func segmentWords() -> String {
+        var queryText = self
 
         // If text is a single English word, don't split it
-        if (self as String).isSingleWord {
+        if isSingleWord {
             let isEnglishWord = AppleDictionary.shared.queryDictionary(
                 forText: queryText, language: .english
             )
             if !isEnglishWord {
-                if (self as String).hasQuotesPair {
+                if hasQuotesPair {
                     queryText = queryText.tryToRemoveQuotes()
                 } else {
                     queryText = queryText.splitCodeText()
@@ -115,11 +83,11 @@ extension NSString {
             }
         }
 
-        return queryText as NSString
+        return queryText
     }
 
     /// Remove the excerpt copyright notice from Books.app selection text.
-    func removeBooksExcerptInfo() -> NSString {
+    func removeBooksExcerptInfo() -> String {
         guard MyConfiguration.shared.enableRemoveBooksExcerptInfo else {
             return self
         }
@@ -129,18 +97,12 @@ extension NSString {
             return self
         }
 
-        if let extracted = extractBooksExcerptContent() {
-            return extracted as NSString
-        }
-
-        return self
+        return extractBooksExcerptContent() ?? self
     }
 
     // MARK: - Books Excerpt Parsing
 
     private func extractBooksExcerptContent() -> String? {
-        let text = self as String
-
         // Books wraps the excerpt in curly quotes and appends a copyright notice.
         // The Chinese notice wording has changed over time, so only the wording
         // shared by both simplified and traditional Chinese is required.
@@ -165,7 +127,7 @@ extension NSString {
         ]
 
         for regex in regexes {
-            if let match = text.firstMatch(of: regex) {
+            if let match = firstMatch(of: regex) {
                 return String(match.output.1).trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
@@ -174,11 +136,10 @@ extension NSString {
     }
 
     /// Handle input text with configuration settings
+    func handlingInputText() -> String {
+        guard !isEmpty else { return self }
 
-    func handleInputText() -> NSString {
-        guard length > 0 else { return self }
-
-        var queryText = self as NSString
+        var queryText = self
 
         // Apply automatic word segmentation
         if MyConfiguration.shared.automaticWordSegmentation {
@@ -187,7 +148,7 @@ extension NSString {
 
         // Remove comment blocks if enabled
         if MyConfiguration.shared.automaticallyRemoveCodeCommentSymbols {
-            queryText = queryText.removeCommentBlockSymbols()
+            queryText = queryText.removingCommentBlockSymbols()
         }
 
         // Replace newlines with whitespace if enabled
@@ -195,16 +156,16 @@ extension NSString {
             queryText = queryText.replacingNewlinesWithWhitespace()
         }
 
-        return queryText.trimmingCharacters(in: .whitespacesAndNewlines) as NSString
+        return queryText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // MARK: Private Methods
+    // MARK: Private
 
     private static let commentSymbolPrefixPattern = #"^\s*(//+|#+|\*+)"#
 
     /// Remove comment block symbols inline (/* ... */)
-    private func removeCommentBlockSymbolsInline() -> NSString {
-        var mutableSelf = self as String
+    private func removeCommentBlockSymbolsInline() -> String {
+        var mutableSelf = self
 
         let pattern = #"/\*+(.*?)\*+/"#
         guard let regex = try? NSRegularExpression(
@@ -233,7 +194,7 @@ extension NSString {
             mutableSelf.replaceSubrange(fullRange, with: modifiedText)
         }
 
-        return mutableSelf as NSString
+        return mutableSelf
     }
 
     /// Remove comment symbols and join texts with intelligent spacing

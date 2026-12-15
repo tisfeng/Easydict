@@ -10,7 +10,6 @@ import Defaults
 import Foundation
 import Sparkle
 
-@objcMembers
 class GlobalContext: NSObject {
     // MARK: Lifecycle
 
@@ -61,7 +60,7 @@ class GlobalContext: NSObject {
             service.cancelSubscribers()
         }
         let storage = LocalStorage.shared()
-        let serviceEntries = [EZWindowType.main, .fixed, .mini]
+        let serviceEntries = [QueryWindowType.main, .fixed, .mini]
             .flatMap { windowType in
                 storage.allServiceTypes(windowType).map {
                     (typeId: $0, windowType: windowType)

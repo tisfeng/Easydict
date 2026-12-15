@@ -11,11 +11,9 @@ import AppKit
 // MARK: - PopButtonWindow
 
 /// Shows the selection icon without activating Easydict before the query starts.
-@objc
 final class PopButtonWindow: NSPanel {
     // MARK: Lifecycle
 
-    @objc
     init(onQuery: @escaping () -> ()) {
         self.onQuery = onQuery
         let frame = NSRect(x: 0, y: 0, width: 23, height: 23)
