@@ -36,14 +36,12 @@ private struct ResourceEmbeddingState {
 
 /// Query service that wraps Apple's built-in dictionaries.
 /// Marked as `@unchecked Sendable` because lookups are dispatched to background queues.
-@objc(EZAppleDictionary)
-@objcMembers
 class AppleDictionary: QueryService, @unchecked Sendable {
     // MARK: Lifecycle
 
     required init() {
         super.init()
-        self.appleDictionaries = TTTDictionary.activeDictionaries()
+        self.appleDictionaries = SystemDictionary.active
     }
 
     init(dictionaryNames names: [String]) {
@@ -62,7 +60,7 @@ class AppleDictionary: QueryService, @unchecked Sendable {
             appleDictionaries.map { $0.name }
         }
         set {
-            appleDictionaries = newValue.compactMap { TTTDictionary(named: $0) }
+            appleDictionaries = newValue.compactMap { SystemDictionary(named: $0) }
         }
     }
 
@@ -110,69 +108,58 @@ class AppleDictionary: QueryService, @unchecked Sendable {
         to: Language
     ) async throws
         -> QueryResult {
-        let noResultError = QueryError(type: .noResult)
+        let generation = QueryService.queryGeneration ?? updateResultLock.withLock { resultGeneration }
+        let dictionaries = appleDictionaries
+        try Task.checkCancellation()
 
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .default).async { [weak self] in
-                guard let self else {
-                    continuation.resume(
-                        throwing: QueryError.error(
-                            type: .unknown,
-                            message: "Service released before completing the request"
+        // A lookup may take over a second. Never write partially built content into
+        // the reusable service result while a new request can take its place.
+        let page = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .default).async {
+                self.removeLegacyHTMLDirectories()
+                let articles = dictionaries.compactMap { dictionary -> Article? in
+                    let entries = self.entries(for: text, in: dictionary, language: from)
+                    guard !entries.isEmpty else { return nil }
+                    if dictionary.url == nil {
+                        logWarn(
+                            "Apple dictionary has no resource URL: \(dictionary.name), \(dictionary.identifier ?? "<missing>")"
                         )
+                    }
+                    return Article(
+                        title: dictionary.shortName,
+                        contentsURL: dictionary.url?.appendingPathComponent("Contents"),
+                        entries: entries
                     )
-                    return
                 }
-
-                // Note: this method may cost long time(>1.0s), if the html is very large.
-                let htmlString = queryAllIframeHTMLResult(
-                    ofWord: text,
-                    fromToLanguages: [from, to],
-                    inDictionaries: appleDictionaries
-                )
-                result?.htmlString = htmlString
-
-                let error: QueryError? = htmlString?.isEmpty != false ? noResultError : nil
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: result ?? QueryResult())
-                }
+                continuation.resume(returning: self.render(word: text, articles: articles))
             }
         }
+
+        return try updateResultLock.withLock {
+            try Task.checkCancellation()
+            guard generation == resultGeneration else { throw CancellationError() }
+            guard let page else { throw QueryError(type: .noResult) }
+            let output = result ?? QueryResult()
+            output.htmlString = page.html
+            output.htmlStrings = page.entries.map(\.html)
+            let texts = page.entries.map(\.text)
+            output.innerTexts = texts
+            output.translatedResults = texts
+            output.copiedText = texts.joined(separator: "\n\n")
+            return output
+        }
     }
 
-    /// Detect language using available Apple dictionaries.
     @nonobjc
     override func detectText(_ text: String) async throws -> Language {
-        let languageDict = TTTDictionary.languageToDictionaryNameMap
-        let supportedLanguages = languageDict.allKeys() as? [Language] ?? []
-
-        if let matchedLanguage = supportedLanguages.first(where: {
-            queryDictionary(forText: text, language: $0)
-        }) {
-            return matchedLanguage
-        }
-
-        return .auto
+        dictionaryLanguage(for: text)
     }
 
-    /// Detect language for Objective-C callers using a direct lookup.
     override func detectText(
         _ text: String,
         completionHandler: @escaping (Language, Error?) -> ()
     ) {
-        let languageDict = TTTDictionary.languageToDictionaryNameMap
-        let supportedLanguages = languageDict.allKeys() as? [Language] ?? []
-
-        if let matchedLanguage = supportedLanguages.first(where: {
-            queryDictionary(forText: text, language: $0)
-        }) {
-            completionHandler(matchedLanguage, nil)
-            return
-        }
-
-        completionHandler(.auto, nil)
+        completionHandler(dictionaryLanguage(for: text), nil)
     }
 
     /// Apple Dictionary does not support OCR.
@@ -192,178 +179,65 @@ class AppleDictionary: QueryService, @unchecked Sendable {
     // MARK: - Public Methods
 
     func queryDictionary(forText text: String, language: Language) -> Bool {
-        let languageDict = TTTDictionary.languageToDictionaryNameMap
-        guard let dictName = languageDict.object(forKey: language as NSString) as? String else {
-            return false
-        }
-
-        let entries = queryEntryHTMLs(
-            ofWord: text,
-            inDictionaryName: dictName,
-            language: language
-        )
-        return !entries.isEmpty
+        guard let name = SystemDictionary.languageNames.first(where: { $0.language == language })?.name,
+              let dictionary = SystemDictionary(named: name) else { return false }
+        return !entries(for: text, in: dictionary, language: language).isEmpty
     }
 
     // MARK: Private
 
-    // MARK: - Private Properties
+    private var appleDictionaries: [SystemDictionary] = []
 
-    private var appleDictionaries: [TTTDictionary] = []
+    private func dictionaryLanguage(for text: String) -> Language {
+        SystemDictionary.languageNames.first { queryDictionary(forText: text, language: $0.language) }?
+            .language ?? .auto
+    }
+
+    private func entries(
+        for word: String,
+        in dictionary: SystemDictionary,
+        language: Language
+    )
+        -> [SystemDictionary.Entry] {
+        dictionary.entries(for: word).filter {
+            !$0.html.isEmpty && isValidHeadword($0.headword, queryWord: word, language: language)
+        }
+    }
 }
 
-// MARK: - HTML Query Methods
+// MARK: - HTML rendering
 
 extension AppleDictionary {
-    // MARK: Internal
-
-    func queryAllIframeHTMLResult(
-        ofWord word: String,
-        fromToLanguages languages: [Language]?,
-        inDictionaryNames dictNames: [String]
-    )
-        -> String? {
-        var dicts: [TTTDictionary] = []
-        for name in dictNames {
-            guard let dict = TTTDictionary(named: name) else {
-                logWarn("Apple dictionary is unavailable: name=\(name)")
-                continue
-            }
-            if !dicts.contains(dict) {
-                dicts.append(dict)
-            }
-        }
-        return queryAllIframeHTMLResult(
-            ofWord: word, fromToLanguages: languages, inDictionaries: dicts
-        )
+    /// Matched entries and their resource root are independent of the system dictionary handle.
+    struct Article {
+        let title: String
+        let contentsURL: URL?
+        let entries: [SystemDictionary.Entry]
     }
 
-    /// Get All iframe HTML of word from dictionaries, cost ~0.2s
-    func queryAllIframeHTMLResult(
-        ofWord word: String,
-        fromToLanguages languages: [Language]?,
-        inDictionaries dictionaries: [TTTDictionary]
-    )
-        -> String? {
-        let startTime = CFAbsoluteTimeGetCurrent()
-        removeLegacyHTMLDirectories()
-
-        let fromLanguage = languages?.first
-
-        let customIframeContainerClass = "custom-iframe-container"
+    func render(word: String, articles: [Article]) -> (html: String, entries: [SystemDictionary.Entry])? {
         let entryStyle = DictionaryHTMLRenderer.entryStyle(
             bodyMargin: 10,
-            extraCSS: ".\(customIframeContainerClass){margin-top:0;margin-bottom:0;width:100%;}"
+            extraCSS: ".custom-iframe-container{margin-top:0;margin-bottom:0;width:100%;}"
         )
-        var sections: [DictionaryHTMLSection] = []
-        var resourceEmbeddingState = ResourceEmbeddingState()
-        var allEntryHTMLs: [String] = []
-        var allInnerTexts: [String] = []
-
-        for dictionary in dictionaries {
-            var wordHtmlString = ""
-
-            // ~/Library/Dictionaries/Apple.dictionary/Contents/
-            let contentsURL = dictionary.dictionaryURL?.appendingPathComponent("Contents")
-            if contentsURL == nil {
-                logWarn(
-                    "Apple dictionary has no resource URL: "
-                        + "name=\(dictionary.name), identifier=\(dictionary.identifier ?? "<missing>")"
-                )
-            }
-
-            let entries = queryEntries(
-                ofWord: word, inDictionary: dictionary, language: fromLanguage
-            )
-            let entryHTMLs = entries.htmls
-            allEntryHTMLs.append(contentsOf: entryHTMLs)
-            allInnerTexts.append(contentsOf: entries.texts)
-
-            for html in entryHTMLs {
-                if let contentsURL {
-                    wordHtmlString += embedDictionaryResources(
-                        ofHTML: html,
-                        in: contentsURL,
-                        state: &resourceEmbeddingState
-                    )
-                } else {
-                    wordHtmlString += html
-                }
-            }
-
-            if !wordHtmlString.isEmpty {
-                let dictHTML = "\(entryStyle)\n\n\(wordHtmlString)"
-                sections.append(DictionaryHTMLSection(title: dictionary.shortName, html: dictHTML))
-            }
+        var state = ResourceEmbeddingState()
+        let sections = articles.map { article in
+            let body = article.entries.map { entry in
+                guard let url = article.contentsURL else { return entry.html }
+                return embedDictionaryResources(ofHTML: entry.html, in: url, state: &state)
+            }.joined()
+            return DictionaryHTMLSection(title: article.title, html: "\(entryStyle)\n\n\(body)")
         }
-
-        let endTime = CFAbsoluteTimeGetCurrent()
-        logInfo("Query all dicts cost: \(String(format: "%.1f", (endTime - startTime) * 1000)) ms")
-
-        guard let renderResult = DictionaryHTMLRenderer.render(word: word, sections: sections) else {
-            return nil
-        }
-
-        result?.htmlStrings = allEntryHTMLs
-        result?.innerTexts = allInnerTexts
-        result?.translatedResults = allInnerTexts
-        result?.copiedText = allInnerTexts.joined(separator: "\n\n")
-        return renderResult.htmlString
-    }
-
-    // MARK: Private
-
-    private func queryEntryHTMLs(
-        ofWord word: String,
-        inDictionaryName name: String,
-        language: Language?
-    )
-        -> [String] {
-        guard let dictionary = TTTDictionary(named: name) else {
-            logWarn("Apple dictionary is unavailable: name=\(name)")
-            return []
-        }
-        return queryEntryHTMLs(ofWord: word, inDictionary: dictionary, language: language)
-    }
-
-    private func queryEntryHTMLs(
-        ofWord word: String,
-        inDictionary dictionary: TTTDictionary,
-        language: Language?
-    )
-        -> [String] {
-        queryEntries(ofWord: word, inDictionary: dictionary, language: language).htmls
-    }
-
-    private func queryEntries(
-        ofWord word: String,
-        inDictionary dictionary: TTTDictionary,
-        language: Language?
-    )
-        -> (htmls: [String], texts: [String]) {
-        var entryHTMLs: [String] = []
-        var texts: [String] = []
-
-        // Cost about ~10ms
-        let entries = dictionary.entries(forSearchTerm: word)
-        for entry in entries {
-            let html = entry.htmlWithAppCSS
-            let headword = entry.headword
-
-            // LOG --> log, 根据 genju--> 根据 gēnjù
-            let isValid = isValidHeadword(headword, queryWord: word, language: language)
-            if !html.isEmpty, isValid {
-                entryHTMLs.append(html)
-                texts.append(entry.text)
-            }
-        }
-
-        return (entryHTMLs, texts)
+        guard let page = DictionaryHTMLRenderer.render(word: word, sections: sections) else { return nil }
+        return (page.htmlString, articles.flatMap(\.entries))
     }
 
     private func removeLegacyHTMLDirectories() {
         let fileManager = FileManager.default
-        let dictionaryURL = TTTDictionary.userDictionaryDirectoryURL()
+        let dictionaryURL = URL(
+            fileURLWithPath: ("~/Library/Dictionaries" as NSString).expandingTildeInPath,
+            isDirectory: true
+        )
         for legacyHTMLDirectory in kLegacyHTMLDirectories {
             let legacyHTMLDirectoryURL = dictionaryURL.appendingPathComponent(
                 legacyHTMLDirectory,

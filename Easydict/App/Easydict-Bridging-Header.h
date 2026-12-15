@@ -10,7 +10,6 @@
 #import "NSViewController+EZWindow.h"
 #import "EZLanguageManager.h"
 
-#import "DictionaryKit.h"
 #import "EZAudioPlayer.h"
 
 #import "EZWebViewManager.h"

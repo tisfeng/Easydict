@@ -17,7 +17,6 @@
 #import "EZTableRowView.h"
 #import "EZQueryTableView.h"
 #import "EZSchemeParser.h"
-#import "DictionaryKit.h"
 #import "EZWebViewManager.h"
 
 
