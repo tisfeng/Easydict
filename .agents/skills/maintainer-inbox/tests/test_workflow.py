@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import workflow as flow
+import reviewer_invites as invites
 
 
 class MaintenanceWorkflow(unittest.TestCase):
@@ -25,6 +26,48 @@ class MaintenanceWorkflow(unittest.TestCase):
 
     def invoke(self, op, **kwargs):
         return flow.run(self.db, dict(op=op, number=1, version=self.version, **kwargs))
+
+    def test_review_handoff_requires_current_pass_and_manual_decision(self):
+        pr = make_item(2, kind="pullRequest")
+        pr.update(isDraft=False, commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})
+        inbox._upsert_item(self.db, pr)
+        flow.run(self.db, dict(op="reserve", number=2))
+        flow.run(self.db, dict(op="bind", number=2, thread="reviewer"))
+        flow.run(self.db, dict(op="finish", number=2, thread="reviewer", head="abc123",
+                               base="def456", result="pass", stage="manual"))
+        self.assertFalse(invites.gate(self.db, pr))
+        inbox.record(self.db, "decide", [dict(number=2, state="shown", pending_manual=True,
+                                              version=inbox.fingerprint(pr, True), reason="technical choice")])
+        self.assertTrue(invites.gate(self.db, pr))
+        version = inbox.fingerprint(pr, True)
+        flow.run(self.db, dict(op="follow", number=2, stage="review", version=version))
+        flow.run(self.db, dict(op="reserve", number=2))
+        flow.run(self.db, dict(op="finish", number=2, thread="reviewer", head="abc123",
+                               base="def456", result="pass", stage="ci"))
+        self.assertFalse(invites.gate(self.db, pr))
+        flow.run(self.db, dict(op="follow", number=2, stage="manual", version=version))
+        self.assertTrue(invites.gate(self.db, pr))
+        for change in (dict(headRefOid="new"), dict(baseRefOid="new"), dict(isDraft=True),
+                       dict(reviewThreads=[dict(isResolved=False)]), dict(commits={"nodes": []}),
+                       dict(reviewDecision="CHANGES_REQUESTED"), dict(labels=[dict(name="needs author")])):
+            self.assertFalse(invites.gate(self.db, dict(pr, **change)))
+
+    def test_invitation_receipt_survives_new_revision(self):
+        pr = make_item(2, kind="pullRequest")
+        pr["headRefOid"] = "new"
+        for status in ("failed", "done"):
+            receipt = dict(status=status, targets=["one", "two"], head="old")
+            inbox.kv_put(self.db, "invitation:2", receipt)
+            self.assertEqual(invites.run(self.db, dict(op="invite"), pr), receipt)
+
+    def test_reviewers_only_fill_open_slots(self):
+        people = [dict(login=name) for name in ("first", "second", "third")]
+        self.assertEqual(invites.selection(people, set(), set(), set())[1], ["first", "second"])
+        self.assertEqual(invites.selection(people, {"first"}, {"first"}, {"second"})[1], ["third"])
+        self.assertFalse(invites.selection(people, {"first"}, {"second"}, set())[1])
+        self.assertEqual(invites.selection(people, {"first"}, set(), {"first"})[1], ["second"])
+        self.assertEqual(invites.selection(people, {"outside"}, set(), set())[1], ["first"])
+        self.assertFalse(invites.selection(people, set(), set(), {"first", "second"})[1])
 
     def test_notice(self):
         self.item["labels"] = [{"name": "pending closure"}]
