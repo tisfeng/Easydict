@@ -10,8 +10,6 @@
 #import <Easydict-Swift.h>
 #import "NSColor+MyColors.h"
 #import "EZHoverButton.h"
-#import "EZLabel.h"
-#import "NSTextView+Height.h"
 #import "EZConst.h"
 #import "EZFixedQueryWindow.h"
 #import "EZLayoutManager.h"

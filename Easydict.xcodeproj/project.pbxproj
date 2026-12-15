@@ -27,7 +27,6 @@
 		030732D42F24862A0001382A /* OCRTextProcessingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 030732CA2F24862A0001382A /* OCRTextProcessingTests.swift */; };
 		030732D52F24862A0001382A /* OCRTestSample+Chinese.swift in Sources */ = {isa = PBXBuildFile; fileRef = 030732C12F24862A0001382A /* OCRTestSample+Chinese.swift */; };
 		030732D72F24862A0001382A /* OCRQRCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 030732D62F24862A0001382A /* OCRQRCodeTests.swift */; };
-		0309E1ED292B439A00AFB76A /* EZTextView.m in Sources */ = {isa = PBXBuildFile; fileRef = 0309E1EC292B439A00AFB76A /* EZTextView.m */; };
 		0309E1F0292B4A5E00AFB76A /* NSView+EZGetViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 0309E1EF292B4A5E00AFB76A /* NSView+EZGetViewController.m */; };
 		030D61252CD9B906000DF298 /* AcknowListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 030D61242CD9B905000DF298 /* AcknowListView.swift */; };
 		030D612C2CD9BB34000DF298 /* Pods-Easydict-acknowledgements.plist in Resources */ = {isa = PBXBuildFile; fileRef = 030D612B2CD9BB34000DF298 /* Pods-Easydict-acknowledgements.plist */; };
@@ -271,9 +270,7 @@
 		03B0230329231FA6001C7E63 /* EZResultView.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B0226229231FA6001C7E63 /* EZResultView.m */; };
 		03B0230429231FA6001C7E63 /* EZHoverButton.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B0226629231FA6001C7E63 /* EZHoverButton.m */; };
 		03B0230529231FA6001C7E63 /* EZButton.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B0226829231FA6001C7E63 /* EZButton.m */; };
-		03B0230629231FA6001C7E63 /* EZLabel.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B0226C29231FA6001C7E63 /* EZLabel.m */; };
 		03B0230729231FA6001C7E63 /* EZCommonView.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B0226E29231FA6001C7E63 /* EZCommonView.m */; };
-		03B0232829231FA6001C7E63 /* NSTextView+Height.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B022BD29231FA6001C7E63 /* NSTextView+Height.m */; };
 		03B0232A29231FA6001C7E63 /* NSColor+MyColors.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B022C129231FA6001C7E63 /* NSColor+MyColors.m */; };
 		03B0233229231FA6001C7E63 /* MMLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B022D229231FA6001C7E63 /* MMLog.swift */; };
 		03B0233329231FA6001C7E63 /* MMLog.m in Sources */ = {isa = PBXBuildFile; fileRef = 03B022D329231FA6001C7E63 /* MMLog.m */; };
@@ -361,7 +358,6 @@
 		03DB07162F0C2CDD00D2C68C /* DetectManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03DB07152F0C2CDD00D2C68C /* DetectManager.swift */; };
 		03DC38C1292CC97900922CB2 /* QueryServiceConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F60B4F2F4C123400123456 /* QueryServiceConfiguration.swift */; };
 		03DC7C5E2A3ABE28000BF7C9 /* EZConstKey.m in Sources */ = {isa = PBXBuildFile; fileRef = 03DC7C5D2A3ABE28000BF7C9 /* EZConstKey.m */; };
-		03E3E7C22ADE318800812C84 /* EZQueryMenuTextView.m in Sources */ = {isa = PBXBuildFile; fileRef = 03E3E7C12ADE318800812C84 /* EZQueryMenuTextView.m */; };
 		03E534BC2CE0D38C00B37264 /* AcknowList in Frameworks */ = {isa = PBXBuildFile; productRef = 03E534BB2CE0D38C00B37264 /* AcknowList */; };
 		03E759F92ED75F4F00E1741E /* NSWindow+ObjCCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E759F72ED75F4F00E1741E /* NSWindow+ObjCCompat.swift */; };
 		03E759FD2ED75F5600E1741E /* NSPasteboard+ObjCCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E759FB2ED75F5600E1741E /* NSPasteboard+ObjCCompat.swift */; };
@@ -618,6 +614,9 @@
 		206FE0AA6C4D252C4766060B /* LanguagePreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AFFCCA7063E329D2940C6A /* LanguagePreferencesTests.swift */; };
 		A7554F63FF3A7454FED48403 /* WordAudioCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36616D79289E2DF29826C710 /* WordAudioCache.swift */; };
 		10BCB967DD706DD33B593892 /* PronunciationPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */; };
+		ED2FEC3EF6596D037DE6DD87 /* ResultTextLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EB5D97E08B32F5D6D076474 /* ResultTextLabel.swift */; };
+		01648B2FFC3E442FDC753108 /* QueryMenuTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7001D8B5DE1F877E6BCE9A78 /* QueryMenuTextView.swift */; };
+		ACC8DB6B6EA36D4D00CC7856 /* QueryEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A1CD3E7614B22175F917AB1 /* QueryEditor.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -666,8 +665,6 @@
 		030732C92F24862A0001382A /* OCRTextProcessingChineseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTextProcessingChineseTests.swift; sourceTree = "<group>"; };
 		030732CA2F24862A0001382A /* OCRTextProcessingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTextProcessingTests.swift; sourceTree = "<group>"; };
 		030732D62F24862A0001382A /* OCRQRCodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRQRCodeTests.swift; sourceTree = "<group>"; };
-		0309E1EB292B439A00AFB76A /* EZTextView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZTextView.h; sourceTree = "<group>"; };
-		0309E1EC292B439A00AFB76A /* EZTextView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZTextView.m; sourceTree = "<group>"; };
 		0309E1EE292B4A5E00AFB76A /* NSView+EZGetViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "NSView+EZGetViewController.h"; sourceTree = "<group>"; };
 		0309E1EF292B4A5E00AFB76A /* NSView+EZGetViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "NSView+EZGetViewController.m"; sourceTree = "<group>"; };
 		030D61242CD9B905000DF298 /* AcknowListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AcknowListView.swift; sourceTree = "<group>"; };
@@ -928,12 +925,8 @@
 		03B0226629231FA6001C7E63 /* EZHoverButton.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = EZHoverButton.m; sourceTree = "<group>"; };
 		03B0226829231FA6001C7E63 /* EZButton.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = EZButton.m; sourceTree = "<group>"; };
 		03B0226929231FA6001C7E63 /* EZButton.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = EZButton.h; sourceTree = "<group>"; };
-		03B0226B29231FA6001C7E63 /* EZLabel.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = EZLabel.h; sourceTree = "<group>"; };
-		03B0226C29231FA6001C7E63 /* EZLabel.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = EZLabel.m; sourceTree = "<group>"; };
 		03B0226E29231FA6001C7E63 /* EZCommonView.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = EZCommonView.m; sourceTree = "<group>"; };
 		03B0226F29231FA6001C7E63 /* EZCommonView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = EZCommonView.h; sourceTree = "<group>"; };
-		03B022BC29231FA6001C7E63 /* NSTextView+Height.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "NSTextView+Height.h"; sourceTree = "<group>"; };
-		03B022BD29231FA6001C7E63 /* NSTextView+Height.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "NSTextView+Height.m"; sourceTree = "<group>"; };
 		03B022C029231FA6001C7E63 /* NSColor+MyColors.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "NSColor+MyColors.h"; sourceTree = "<group>"; };
 		03B022C129231FA6001C7E63 /* NSColor+MyColors.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "NSColor+MyColors.m"; sourceTree = "<group>"; };
 		03B022CF29231FA6001C7E63 /* MMLog.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MMLog.h; sourceTree = "<group>"; };
@@ -1041,8 +1034,6 @@
 		03DB07152F0C2CDD00D2C68C /* DetectManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetectManager.swift; sourceTree = "<group>"; };
 		03DC7C5C2A3ABE28000BF7C9 /* EZConstKey.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZConstKey.h; sourceTree = "<group>"; };
 		03DC7C5D2A3ABE28000BF7C9 /* EZConstKey.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZConstKey.m; sourceTree = "<group>"; };
-		03E3E7C02ADE318800812C84 /* EZQueryMenuTextView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZQueryMenuTextView.h; sourceTree = "<group>"; };
-		03E3E7C12ADE318800812C84 /* EZQueryMenuTextView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZQueryMenuTextView.m; sourceTree = "<group>"; };
 		03E759F72ED75F4F00E1741E /* NSWindow+ObjCCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSWindow+ObjCCompat.swift"; sourceTree = "<group>"; };
 		03E759FA2ED75F5600E1741E /* NSPasteboard+Extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSPasteboard+Extension.swift"; sourceTree = "<group>"; };
 		03E759FB2ED75F5600E1741E /* NSPasteboard+ObjCCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSPasteboard+ObjCCompat.swift"; sourceTree = "<group>"; };
@@ -1303,6 +1294,9 @@
 		F2AFFCCA7063E329D2940C6A /* LanguagePreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguagePreferencesTests.swift; sourceTree = "<group>"; };
 		36616D79289E2DF29826C710 /* WordAudioCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordAudioCache.swift; sourceTree = "<group>"; };
 		FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PronunciationPlayer.swift; sourceTree = "<group>"; };
+		0EB5D97E08B32F5D6D076474 /* ResultTextLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultTextLabel.swift; sourceTree = "<group>"; };
+		7001D8B5DE1F877E6BCE9A78 /* QueryMenuTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryMenuTextView.swift; sourceTree = "<group>"; };
+		8A1CD3E7614B22175F917AB1 /* QueryEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryEditor.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1468,15 +1462,6 @@
 				030732CA2F24862A0001382A /* OCRTextProcessingTests.swift */,
 			);
 			path = OCR;
-			sourceTree = "<group>";
-		};
-		0309E1EA292B437C00AFB76A /* TextView */ = {
-			isa = PBXGroup;
-			children = (
-				0309E1EB292B439A00AFB76A /* EZTextView.h */,
-				0309E1EC292B439A00AFB76A /* EZTextView.m */,
-			);
-			path = TextView;
 			sourceTree = "<group>";
 		};
 		030D61262CD9BA0F000DF298 /* AcknowListView */ = {
@@ -2277,16 +2262,13 @@
 			isa = PBXGroup;
 			children = (
 				62ED299F2B15F1BE00901F51 /* EZWrapView */,
-				03E3E7BF2ADE313400812C84 /* EZQueryMenuTextView */,
 				03247E37296AE8C800AFCD67 /* LoadingAnimationView */,
 				036E7D78293F4F61002675DF /* CustomButton */,
 				039CC911292FB2F80037B91E /* PopUpButton */,
-				0309E1EA292B437C00AFB76A /* TextView */,
 				03991155292927A100E1B06D /* Titlebar */,
 				03B0225B29231FA6001C7E63 /* QueryView */,
 				03B0225E29231FA6001C7E63 /* WordResultView */,
 				03B0226129231FA6001C7E63 /* ResultView */,
-				03B0226A29231FA6001C7E63 /* EZLabel */,
 				03B0226D29231FA6001C7E63 /* CommonView */,
 			);
 			path = View;
@@ -2339,15 +2321,6 @@
 			path = EZButton;
 			sourceTree = "<group>";
 		};
-		03B0226A29231FA6001C7E63 /* EZLabel */ = {
-			isa = PBXGroup;
-			children = (
-				03B0226B29231FA6001C7E63 /* EZLabel.h */,
-				03B0226C29231FA6001C7E63 /* EZLabel.m */,
-			);
-			path = EZLabel;
-			sourceTree = "<group>";
-		};
 		03B0226D29231FA6001C7E63 /* CommonView */ = {
 			isa = PBXGroup;
 			children = (
@@ -2364,15 +2337,6 @@
 				03B022CE29231FA6001C7E63 /* Log */,
 			);
 			path = MMKit;
-			sourceTree = "<group>";
-		};
-		03B022BB29231FA6001C7E63 /* NSTextView+Height */ = {
-			isa = PBXGroup;
-			children = (
-				03B022BC29231FA6001C7E63 /* NSTextView+Height.h */,
-				03B022BD29231FA6001C7E63 /* NSTextView+Height.m */,
-			);
-			path = "NSTextView+Height";
 			sourceTree = "<group>";
 		};
 		03B022BF29231FA6001C7E63 /* NSColor+MyColors */ = {
@@ -2784,7 +2748,6 @@
 				03BB2DE829F57D8F00447EDD /* NSImage */,
 				03008B3C29444A650062B821 /* NSView+AnimatedHidden */,
 				03008B2429408BCB0062B821 /* NSObject+DarkMode */,
-				03B022BB29231FA6001C7E63 /* NSTextView+Height */,
 				03B022BF29231FA6001C7E63 /* NSColor+MyColors */,
 				039CC90B292F664E0037B91E /* NSObject+EZWindowType.h */,
 				039CC90C292F664E0037B91E /* NSObject+EZWindowType.m */,
@@ -2803,15 +2766,6 @@
 				033821302F0EBB7F0087A361 /* EZCoordinateUtils.m */,
 			);
 			path = EZCoordinateUtils;
-			sourceTree = "<group>";
-		};
-		03E3E7BF2ADE313400812C84 /* EZQueryMenuTextView */ = {
-			isa = PBXGroup;
-			children = (
-				03E3E7C02ADE318800812C84 /* EZQueryMenuTextView.h */,
-				03E3E7C12ADE318800812C84 /* EZQueryMenuTextView.m */,
-			);
-			path = EZQueryMenuTextView;
 			sourceTree = "<group>";
 		};
 		03E759F82ED75F4F00E1741E /* NSWindow */ = {
@@ -3106,6 +3060,7 @@
 		27FE98062B3DD525000AD654 /* View */ = {
 			isa = PBXGroup;
 			children = (
+				B9B77521A47040BE44A475E4 /* Query */,
 				03FEF15F2D45D06E002D5F28 /* Window */,
 				030D61262CD9BA0F000DF298 /* AcknowListView */,
 				9643D93E2B6FC405000FBEA6 /* MenuView */,
@@ -3749,6 +3704,24 @@
 			path = AudioPlayer;
 			sourceTree = "<group>";
 		};
+		B9B77521A47040BE44A475E4 /* Query */ = {
+			isa = PBXGroup;
+			children = (
+				B7FAFE91BB467038625E8EC7 /* Text */,
+			);
+			path = Query;
+			sourceTree = "<group>";
+		};
+		B7FAFE91BB467038625E8EC7 /* Text */ = {
+			isa = PBXGroup;
+			children = (
+				8A1CD3E7614B22175F917AB1 /* QueryEditor.swift */,
+				7001D8B5DE1F877E6BCE9A78 /* QueryMenuTextView.swift */,
+				0EB5D97E08B32F5D6D076474 /* ResultTextLabel.swift */,
+			);
+			path = Text;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -4239,6 +4212,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ACC8DB6B6EA36D4D00CC7856 /* QueryEditor.swift in Sources */,
+				01648B2FFC3E442FDC753108 /* QueryMenuTextView.swift in Sources */,
+				ED2FEC3EF6596D037DE6DD87 /* ResultTextLabel.swift in Sources */,
 				10BCB967DD706DD33B593892 /* PronunciationPlayer.swift in Sources */,
 				A7554F63FF3A7454FED48403 /* WordAudioCache.swift in Sources */,
 				C3CDB513590616D0642FFA72 /* LanguageMetadata.swift in Sources */,
@@ -4399,7 +4375,6 @@
 				03D0F0122F00000100ABCDEF /* BaiduService.swift in Sources */,
 				A74B55A1C000000000000001 /* QianfanService.swift in Sources */,
 				03BB2DEB29F57DC000447EDD /* NSImage+EZSymbolmage.m in Sources */,
-				03B0230629231FA6001C7E63 /* EZLabel.m in Sources */,
 				EA1013442B5DBDB1005E43F9 /* KeyCombo+Defaults.Serializable.swift in Sources */,
 				03D90F8F2CCA451200EE4E84 /* WindowConfigurationView.swift in Sources */,
 				03CF88632B137F650030C199 /* Array+Convenience.swift in Sources */,
@@ -4463,7 +4438,6 @@
 				62E2BF4C2B4082BA00E42D38 /* AliTranslateType.swift in Sources */,
 				EA3B81F92B5254AA004C0E8B /* Defaults.Keys+Extension.swift in Sources */,
 				036BCD4A2BDE8A96009C893F /* WindowConfigurationKey.swift in Sources */,
-				03E3E7C22ADE318800812C84 /* EZQueryMenuTextView.m in Sources */,
 				033EAA9F2CBBBE2B004DC199 /* ForceGetSelectedTextType.swift in Sources */,
 				0364636A2CB62B8900D0D6CC /* AppleService.swift in Sources */,
 				03D9D6FB2D8C0D38009E0CEC /* Screenshot+EventMonitor.swift in Sources */,
@@ -4535,7 +4509,6 @@
 				033E8A132E502E2D008A7110 /* OCRMergedTextView.swift in Sources */,
 				033C6DBE2ED9C4F000AC39FC /* GoogleService+Translate.swift in Sources */,
 				033C6DBF2ED9C4F000AC39FC /* GoogleService+Language.swift in Sources */,
-				03B0232829231FA6001C7E63 /* NSTextView+Height.m in Sources */,
 				033C6DCA2ED9E2E500AC39FC /* NiuTransService.swift in Sources */,
 				033C6DCB2ED9E2E500AC39FC /* NiuTransTranslateResponse.swift in Sources */,
 				03D043522928935300E7559E /* EZMainQueryWindow.m in Sources */,
@@ -4642,7 +4615,6 @@
 				0AC8A83F2B689E68006DA5CC /* ServiceSecretConfigreValidatable.swift in Sources */,
 				0333D4C72E5CA38500CD4613 /* ActionConfiguration.swift in Sources */,
 				03825DE22F13B4FB005C1BC6 /* TTSServiceType.swift in Sources */,
-				0309E1ED292B439A00AFB76A /* EZTextView.m in Sources */,
 				03E759F92ED75F4F00E1741E /* NSWindow+ObjCCompat.swift in Sources */,
 				033E8A0F2E4F53B9008A7110 /* OCRSection.swift in Sources */,
 				03538E022D26D705005E56A8 /* YoudaoService+Dict.swift in Sources */,
@@ -4693,7 +4665,6 @@
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_OBJC_BRIDGING_HEADER = Easydict/objc/ViewController/View/TextView/EZTextView.h;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Easydict-debug.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Easydict-debug";
@@ -4725,7 +4696,6 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_OBJC_BRIDGING_HEADER = Easydict/objc/ViewController/View/TextView/EZTextView.h;
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Easydict-debug.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Easydict-debug";
 			};

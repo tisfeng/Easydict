@@ -10,7 +10,7 @@ import AppKit
 
 /// Displays Markdown or plain text using the label's font and appearance.
 @objc(EDMarkdownLabel)
-class MarkdownLabel: EZLabel {
+class MarkdownLabel: ResultTextLabel {
     // MARK: Internal
 
     /// Re-renders the current text when Markdown is enabled or disabled.
@@ -27,7 +27,7 @@ class MarkdownLabel: EZLabel {
             return
         }
 
-        // EZLabel's style setters can call this before text is initialized.
+        // ResultTextLabel's style setters can call this before text is initialized.
         let source = text ?? ""
         guard !source.isEmpty else {
             textStorage?.setAttributedString(NSAttributedString())
@@ -128,11 +128,6 @@ class MarkdownLabel: EZLabel {
     }
 
     // MARK: Private
-
-    private var resolvedForegroundColor: NSColor {
-        if let textForegroundColor { return textForegroundColor }
-        return isDarkMode ? .ez_resultTextDark() : .ez_resultTextLight()
-    }
 
     /// Expands mathematical attachments back to their original TeX for text actions.
     private func sourceText(in range: NSRange) -> String? {

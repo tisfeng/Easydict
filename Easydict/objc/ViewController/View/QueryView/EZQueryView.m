@@ -7,7 +7,6 @@
 //
 
 #import "EZQueryView.h"
-#import "NSTextView+Height.h"
 #import "EZWindowManager.h"
 #import "NSView+EZGetViewController.h"
 #import "NSImage+EZResize.h"
@@ -462,23 +461,8 @@ static const NSTimeInterval EZAutoQueryWhenTextChangedDelay = 0.8;
 }
 
 - (void)setPlaceholderText:(NSString *)placeholderText {
-    _placeholderText = placeholderText;
-    
-    NSDictionary *attributes = @{
-        NSForegroundColorAttributeName: NSColor.placeholderTextColor,
-        NSFontAttributeName: self.textView.font,
-    };
-    
-    // Ref: https://stackoverflow.com/questions/29428594/set-the-placeholder-string-for-nstextview
-    NSAttributedString *attributedString = [[NSAttributedString alloc] initWithString:placeholderText attributes:attributes];
-//    self.textView.placeholderAttributedString = attributedString;
-    
-    @try {
-        [self.textView setValue:attributedString forKey:@"placeholderAttributedString"];
-    }
-    @catch (NSException *exception) {
-        MMLogError(@"setValue:forUndefinedKey: exception: %@", exception);
-    }
+    _placeholderText = [placeholderText copy];
+    self.textView.placeholder = placeholderText ?: @"";
 }
 
 - (void)setAlertText:(NSString *)alertText {

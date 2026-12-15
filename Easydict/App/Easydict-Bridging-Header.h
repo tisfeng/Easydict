@@ -13,5 +13,4 @@
 
 #import "EZWebViewManager.h"
 
-#import "EZLabel.h"
 #import "EZHoverButton.h"

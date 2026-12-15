@@ -6,12 +6,11 @@
 //  Copyright © 2022 izual. All rights reserved.
 //
 
-#import "EZTextView.h"
 #import "EZLoadingAnimationView.h"
 #import "EZAudioButton.h"
 #import "NSObject+EZWindowType.h"
 
-@class EZQueryModel;
+@class EZQueryModel, EZTextView;
 
 NS_ASSUME_NONNULL_BEGIN
 
