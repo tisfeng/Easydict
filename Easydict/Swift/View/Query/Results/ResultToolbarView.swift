@@ -49,7 +49,9 @@ final class ResultToolbarView: NSView {
         super.layout()
         var x: CGFloat = 6
         for button in buttons where !button.isHidden {
-            button.frame = NSRect(x: x, y: 4, width: 24, height: 24)
+            // Match the optical baseline of the document symbol with the other icons.
+            let y: CGFloat = button === markdown ? 4.5 : 4
+            button.frame = NSRect(x: x, y: y, width: 24, height: 24)
             x += 25
         }
     }

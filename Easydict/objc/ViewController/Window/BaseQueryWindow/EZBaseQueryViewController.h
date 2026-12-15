@@ -7,8 +7,10 @@
 //
 
 #import <Cocoa/Cocoa.h>
-#import "EZLayoutManager.h"
 #import "EZLanguageModel.h"
+#import "EZEnumTypes.h"
+
+@class EZBaseQueryWindow;
 
 typedef NS_ENUM(NSUInteger, EZTitlebarQuickAction) {
     EZTitlebarQuickActionRemoveCommentBlockSymbols,

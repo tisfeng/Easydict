@@ -10,7 +10,6 @@
 #import "EZFixedQueryWindow.h"
 #import "EZMainQueryWindow.h"
 #import "EZMiniQueryWindow.h"
-#import "EZLayoutManager.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

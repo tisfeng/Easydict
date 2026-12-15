@@ -8,7 +8,6 @@
 
 #import "EZBaseQueryViewController.h"
 #import <Easydict-Swift.h>
-#import "EZCoordinateUtils.h"
 #import "EZEnumTypes.h"
 #import "EZTableRowView.h"
 #import "EZQueryTableView.h"

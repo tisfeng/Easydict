@@ -50,8 +50,8 @@ final class ResultHeaderView: NSView {
 
     override func layout() {
         super.layout()
-        guard let row else { return }
-        let minimum = EZLayoutManager.shared().minimumWindowSize(row.service.windowType).width
+        guard row != nil else { return }
+        let minimum = QueryWindowMetrics.shared.minimum.width
         let ratio = bounds.width / max(1, minimum - 20)
         icon.frame = NSRect(x: 8, y: 7, width: 16, height: 16)
         let size = name.intrinsicContentSize

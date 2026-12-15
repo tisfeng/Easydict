@@ -101,7 +101,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     @objc var clearButtonHidden = true { didSet { toolbar.clear.setFaded(clearButtonHidden) } }
 
     @objc var heightOfQueryView: CGFloat {
-        let layout = EZLayoutManager.shared()
+        let layout = QueryWindowMetrics.shared
         let height = visibleTextView.measuredHeight(width: bounds.width)
         return ceil(min(max(height, layout.inputViewMinHeight(windowType)), layout.inputViewMaxHeight(windowType))) +
             Self.toolbarHeight

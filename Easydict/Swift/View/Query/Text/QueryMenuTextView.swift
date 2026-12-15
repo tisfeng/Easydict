@@ -57,7 +57,7 @@ class QueryMenuTextView: NSTextView {
                 manager.orderFrontWindowAndFocusInputTextView(destination)
                 destination.queryViewController.startQueryText(text, actionType: .invokeQuery)
             } else {
-                let screen = EZLayoutManager.shared().screen
+                guard let screen = QueryWindowMetrics.shared.screen else { return }
                 let topLeft = CGPoint(x: screen.visibleFrame.minX, y: screen.visibleFrame.minY + screen.frame.height)
                 manager.showFloating(
                     other,

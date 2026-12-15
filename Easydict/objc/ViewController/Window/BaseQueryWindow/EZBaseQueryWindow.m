@@ -8,7 +8,6 @@
 
 #import "EZBaseQueryWindow.h"
 #import "EZWindowManager.h"
-#import "NSImage+EZResize.h"
 
 
 @interface EZBaseQueryWindow () <NSWindowDelegate, NSToolbarDelegate>

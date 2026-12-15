@@ -9,7 +9,6 @@
 #import "EZWindowManager.h"
 #import "EZBaseQueryViewController.h"
 #import "EZFixedQueryWindow.h"
-#import "EZCoordinateUtils.h"
 
 static NSTimeInterval const EZFloatingWindowIdleWebViewDiscardDelay = 60.0;
 
@@ -231,12 +230,6 @@ static EZWindowManager *_instance;
     //    MMLogInfo(@"screen: %@", @(self.screen.frame));
 
     [EZLayoutManager.shared updateScreen:self.screen];
-}
-
-- (void)setScreenVisibleFrame:(CGRect)screenVisibleFrame {
-    _screenVisibleFrame = screenVisibleFrame;
-
-    [EZLayoutManager.shared updateScreenVisibleFrame:screenVisibleFrame];
 }
 
 #pragma mark - Show Floating Window

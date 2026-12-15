@@ -55,11 +55,11 @@ final class ResultRowState: NSObject {
 
     var documentHeight: CGFloat {
         guard let document, document.scrollHeight > 0 else { return 0 }
-        let layout = EZLayoutManager.shared()
-        let screen = document.view.window?.screen ?? layout.screen
+        let layout = QueryWindowMetrics.shared
+        guard let screen = document.view.window?.screen ?? layout.screen else { return 0 }
         var maximum = screen.visibleFrame.height * 0.55
         if onlyService {
-            maximum = max(maximum, layout.maximumWindowSize(service.windowType).height - ResultToolbarView.height)
+            maximum = max(maximum, layout.maximum(on: screen).height - ResultToolbarView.height)
         }
         return ceil(min(maximum, document.scrollHeight))
     }
