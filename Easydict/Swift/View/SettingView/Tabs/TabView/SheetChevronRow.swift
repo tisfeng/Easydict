@@ -48,6 +48,8 @@ struct ModalSheetContainer<Content: View>: View {
     // MARK: Internal
 
     var body: some View {
+        let clampedSize = ModalSheetContainer.clampedSize(width: width, height: height)
+
         VStack(spacing: 0) {
             if let titleKey {
                 Text(titleKey)
@@ -76,11 +78,30 @@ struct ModalSheetContainer<Content: View>: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: width, height: height)
-        .frame(minHeight: height == nil ? 260 : nil, maxHeight: height == nil ? 640 : nil)
+        .frame(width: clampedSize.width, height: clampedSize.height)
+        .frame(
+            minHeight: clampedSize.height == nil ? 260 : nil,
+            maxHeight: clampedSize.height == nil ? clampedSize.maxHeight : nil
+        )
         .onExitCommand {
             dismiss()
         }
+    }
+
+    /// Clamps sheet dimensions to fit comfortably within the current screen's visible frame.
+    static func clampedSize(
+        width: CGFloat?,
+        height: CGFloat?
+    )
+        -> (width: CGFloat?, height: CGFloat?, maxHeight: CGFloat) {
+        let visibleFrame = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame
+        let maxWidth = visibleFrame.map { max(420, $0.width - 80) } ?? 920
+        let maxHeight = visibleFrame.map { max(320, min(600, floor($0.height * 0.72))) } ?? 600
+        return (
+            width: width.map { min($0, maxWidth) },
+            height: height.map { min($0, maxHeight) },
+            maxHeight: maxHeight
+        )
     }
 
     // MARK: Private

@@ -11,7 +11,7 @@ import SwiftUI
 
 // MARK: - TranslationTab
 
-/// Primary settings tab for translation languages, text selection, and quick shortcuts.
+/// Primary settings tab for translation languages, automatic query behavior, and shortcuts.
 struct TranslationTab: View {
     // MARK: Internal
 
@@ -24,14 +24,15 @@ struct TranslationTab: View {
             }
 
             Section {
-                Toggle("setting.advance.auto_show_query_icon", isOn: $autoShowQueryIcon)
-                Toggle("auto_query_selected_text", isOn: $autoQuerySelectedText)
+                Toggle("auto_query_pasted_text", isOn: $autoQueryPastedText)
+                Toggle("auto_query_when_text_changed", isOn: $autoQueryWhenTextChanged)
+                Toggle("auto_copy_first_translated_text", isOn: $autoCopyFirstTranslatedText)
             } header: {
-                Text("setting.advance.mouse_select_query.header")
+                Text("setting.general.auto_query.header")
             }
 
             Section {
-                ShortcutRows(actions: [.inputTranslate, .selectTranslate])
+                ShortcutRows(actions: [.inputTranslate])
 
                 SheetChevronRow(
                     "setting.shortcuts.all",
@@ -45,13 +46,6 @@ struct TranslationTab: View {
             }
 
             Section {
-                SheetChevronRow(
-                    "setting.translation.sheet.selection_and_replacement",
-                    width: 580
-                ) {
-                    SelectionAndReplacementSheet()
-                }
-
                 SheetChevronRow(
                     "setting.translation.sheet.window_and_display",
                     width: 580
@@ -72,14 +66,6 @@ struct TranslationTab: View {
                 ) {
                     TranslationBehaviorSheet()
                 }
-
-                SheetChevronRow(
-                    "disabled_app_list",
-                    width: 540,
-                    height: 460
-                ) {
-                    DisabledAppTab()
-                }
             } header: {
                 Text("advanced")
             }
@@ -89,8 +75,9 @@ struct TranslationTab: View {
 
     // MARK: Private
 
-    @Default(.autoShowQueryIcon) private var autoShowQueryIcon
-    @Default(.autoQuerySelectedText) private var autoQuerySelectedText
+    @Default(.autoQueryPastedText) private var autoQueryPastedText
+    @Default(.autoQueryWhenTextChanged) private var autoQueryWhenTextChanged
+    @Default(.autoCopyFirstTranslatedText) private var autoCopyFirstTranslatedText
 }
 
 // MARK: - FirstAndSecondLanguageSettingView

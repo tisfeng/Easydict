@@ -224,6 +224,7 @@
 		E20261210000000300000001 /* ScreenshotTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20261210000000300000002 /* ScreenshotTab.swift */; };
 		E20261210000000400000001 /* ShortcutListSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20261210000000400000002 /* ShortcutListSection.swift */; };
 		E20261210000000500000001 /* QueryRecordManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20261210000000500000002 /* QueryRecordManagerTests.swift */; };
+		E20261210000000600000001 /* SelectionTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20261210000000600000002 /* SelectionTab.swift */; };
 		038A72402B62C0B9004995E3 /* String+Regex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 038A723F2B62C0B9004995E3 /* String+Regex.swift */; };
 		038A9BC52E599D9100D08B57 /* ocr-zh-poetry-2.png in Resources */ = {isa = PBXBuildFile; fileRef = 038A9BC42E599D9100D08B57 /* ocr-zh-poetry-2.png */; };
 		038A9BC72E59A4E300D08B57 /* ocr-zh-poetry-12.png in Resources */ = {isa = PBXBuildFile; fileRef = 038A9BC62E59A4E300D08B57 /* ocr-zh-poetry-12.png */; };
@@ -898,6 +899,7 @@
 		E20261210000000300000002 /* ScreenshotTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotTab.swift; sourceTree = "<group>"; };
 		E20261210000000400000002 /* ShortcutListSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutListSection.swift; sourceTree = "<group>"; };
 		E20261210000000500000002 /* QueryRecordManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryRecordManagerTests.swift; sourceTree = "<group>"; };
+		E20261210000000600000002 /* SelectionTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionTab.swift; sourceTree = "<group>"; };
 		038A723F2B62C0B9004995E3 /* String+Regex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+Regex.swift"; sourceTree = "<group>"; };
 		038A9BC42E599D9100D08B57 /* ocr-zh-poetry-2.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-zh-poetry-2.png"; sourceTree = "<group>"; };
 		038A9BC62E59A4E300D08B57 /* ocr-zh-poetry-12.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-zh-poetry-12.png"; sourceTree = "<group>"; };
@@ -1505,6 +1507,7 @@
 				0A8685C72B552A590022534F /* DisabledAppTab.swift */,
 				E20261210000000100000002 /* TranslationTab.swift */,
 				E20261210000000200000002 /* TranslationSheets.swift */,
+				E20261210000000600000002 /* SelectionTab.swift */,
 				E20261210000000300000002 /* ScreenshotTab.swift */,
 				0B6CC260EE5345A88A8DB738 /* SheetChevronRow.swift */,
 				71E61BD21DF447CDB6B01D74 /* AnkiConnectSettingsView.swift */,
@@ -4843,6 +4846,7 @@
 				036E7D7B293F4FC8002675DF /* EZOpenLinkButton.m in Sources */,
 				E20261210000000100000001 /* TranslationTab.swift in Sources */,
 				E20261210000000200000001 /* TranslationSheets.swift in Sources */,
+				E20261210000000600000001 /* SelectionTab.swift in Sources */,
 				E20261210000000300000001 /* ScreenshotTab.swift in Sources */,
 				E20261210000000400000001 /* ShortcutListSection.swift in Sources */,
 				CAEB481F1E2B475DBB446F8D /* SheetChevronRow.swift in Sources */,

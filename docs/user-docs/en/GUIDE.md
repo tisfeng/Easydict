@@ -27,9 +27,9 @@ See [Contributing Guide](../../../CONTRIBUTING.md#开始开发) for source build
 | Silent screenshot OCR | `Option + Shift + S` | Recognize text from an area and copy to clipboard |
 | Show mini window | `Option + F` | Open the mini query window |
 
-Customize global shortcuts (including clipboard translation and translate/polish-and-replace) in Settings → Translation → More Shortcuts and Settings → Screenshot & OCR → More Shortcuts.
+Customize global shortcuts (including clipboard translation and translate/polish-and-replace) in Settings → Translation → More Shortcuts, Settings → Selection, and Settings → Screenshot → More Shortcuts.
 
-By default, the lookup icon can appear for any language. To hide it for one or more languages, check them under Settings → Translation → Selection & Text Replacement → **Excluded languages**. Choose **No exclusions** to clear the list. The language and minimum length filters apply only to the icon. The selection shortcut ignores both filters.
+By default, the lookup icon can appear for any language. To hide it for one or more languages, check them under Settings → Selection → Icon Trigger Conditions → **Excluded languages**. Choose **No exclusions** to clear the list. The language and minimum length filters apply only to the icon. The selection shortcut ignores both filters.
 
 ## Permissions
 
@@ -41,7 +41,7 @@ Grant permissions as needed under System Settings → Privacy & Security (rebuil
 
 ## OCR and text to speech
 
-- **OCR**: uses Apple Vision OCR by default (including QR codes). In Settings → Screenshot & OCR, you can enable Youdao fallback or switch to a vision-capable OpenAI / Codex model (math formulas are kept as editable LaTeX).
+- **OCR**: uses Apple Vision OCR by default (including QR codes). In Settings → Screenshot, you can enable Youdao fallback or switch to a vision-capable OpenAI / Codex model (math formulas are kept as editable LaTeX).
 - **TTS**: supports Apple, Baidu, Bing, Google, and Youdao; configure default voice and auto-play in TTS settings.
 
 ## Service settings
@@ -108,7 +108,7 @@ end tell
 
 ## Troubleshooting
 
-- **No icon for English text, but `Option + D` works?** Easydict keeps any language you manually excluded before upgrading. Under Mouse Select Query → **Excluded languages**, uncheck **English** if it's selected. If only short words are affected, lower **Minimum character length**.
+- **No icon for English text, but `Option + D` works?** Easydict keeps any language you manually excluded before upgrading. Under Settings → Selection → Icon Trigger Conditions → **Excluded languages**, uncheck **English** if it's selected. If only short words are affected, lower **Minimum character length**.
 - **Selection or screenshot not working**: check Accessibility / Screen Recording permission and restart Easydict; use screenshot OCR when an app blocks copying.
 - **Single service failing**: check that it is enabled, along with its API key, CLI login, or network.
 - **Unsupported language**: language coverage varies by provider; try another service.

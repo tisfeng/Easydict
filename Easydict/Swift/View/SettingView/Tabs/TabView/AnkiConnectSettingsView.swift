@@ -18,6 +18,40 @@ struct AnkiConnectSettingsView: View {
     // MARK: Internal
 
     var body: some View {
+        let sheetSize = ModalSheetContainer<EmptyView>.clampedSize(width: 860, height: 620)
+        return contentBody
+            .frame(width: sheetSize.width, height: sheetSize.height)
+            .onAppear {
+                ensureAnkiMappings()
+            }
+            .onExitCommand {
+                dismiss()
+            }
+    }
+
+    // MARK: Private
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var isFetchingFields = false
+    @State private var isLoadingPreview = false
+    @State private var previewTextInput = ""
+    @State private var previewServiceID = ServiceType.youdao.rawValue
+    @State private var previewError: String?
+    @State private var previewValues: [AnkiFieldPreviewValue] = []
+    @State private var previewFields: [AnkiRenderedFieldPreview] = []
+    @State private var previewRequestID = UUID()
+
+    @Default(.enableAnkiConnect) private var enableAnkiConnect
+    @Default(.ankiConnectEndpoint) private var ankiConnectEndpoint
+    @Default(.ankiConnectDeck) private var ankiConnectDeck
+    @Default(.ankiConnectModel) private var ankiConnectModel
+    @Default(.ankiConnectFrontField) private var ankiConnectFrontField
+    @Default(.ankiConnectBackField) private var ankiConnectBackField
+    @Default(.ankiConnectModelFields) private var ankiConnectModelFields
+    @Default(.ankiConnectFieldMappings) private var ankiConnectFieldMappings
+
+    private var contentBody: some View {
         VStack(spacing: 0) {
             Text("setting.advance.header.anki_connect")
                 .font(.headline)
@@ -58,36 +92,7 @@ struct AnkiConnectSettingsView: View {
             }
             .padding()
         }
-        .frame(width: 860, height: 620)
-        .onAppear {
-            ensureAnkiMappings()
-        }
-        .onExitCommand {
-            dismiss()
-        }
     }
-
-    // MARK: Private
-
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var isFetchingFields = false
-    @State private var isLoadingPreview = false
-    @State private var previewTextInput = ""
-    @State private var previewServiceID = ServiceType.youdao.rawValue
-    @State private var previewError: String?
-    @State private var previewValues: [AnkiFieldPreviewValue] = []
-    @State private var previewFields: [AnkiRenderedFieldPreview] = []
-    @State private var previewRequestID = UUID()
-
-    @Default(.enableAnkiConnect) private var enableAnkiConnect
-    @Default(.ankiConnectEndpoint) private var ankiConnectEndpoint
-    @Default(.ankiConnectDeck) private var ankiConnectDeck
-    @Default(.ankiConnectModel) private var ankiConnectModel
-    @Default(.ankiConnectFrontField) private var ankiConnectFrontField
-    @Default(.ankiConnectBackField) private var ankiConnectBackField
-    @Default(.ankiConnectModelFields) private var ankiConnectModelFields
-    @Default(.ankiConnectFieldMappings) private var ankiConnectFieldMappings
 }
 
 extension AnkiConnectSettingsView {

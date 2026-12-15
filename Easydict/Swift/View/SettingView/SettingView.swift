@@ -14,9 +14,10 @@ import SwiftUI
 
 enum SettingTab: String, CaseIterable, Identifiable {
     case general
-    case translation
-    case screenshot
     case service
+    case translation
+    case selection
+    case screenshot
 
     // MARK: Internal
 
@@ -26,25 +27,29 @@ enum SettingTab: String, CaseIterable, Identifiable {
         switch self {
         case .general:
             "setting_general"
-        case .translation:
-            "setting.tab.translation"
-        case .screenshot:
-            "setting.tab.screenshot_ocr"
         case .service:
             "service"
+        case .translation:
+            "setting.tab.translation"
+        case .selection:
+            "setting.tab.selection"
+        case .screenshot:
+            "setting.tab.screenshot"
         }
     }
 
     var icon: SFSymbol {
         switch self {
         case .general:
-            .gearshape
+            .gear
+        case .service:
+            .briefcase
         case .translation:
             .characterBubble
+        case .selection:
+            .highlighter
         case .screenshot:
             .viewfinder
-        case .service:
-            .squareStack3dUp
         }
     }
 }
@@ -60,25 +65,34 @@ struct SettingView: View {
                 .tabItem { Label(SettingTab.general.titleKey, systemSymbol: SettingTab.general.icon) }
                 .tag(SettingTab.general)
 
+            ServiceTab()
+                .tabItem { Label(SettingTab.service.titleKey, systemSymbol: SettingTab.service.icon) }
+                .tag(SettingTab.service)
+
             TranslationTab()
                 .tabItem {
                     Label(SettingTab.translation.titleKey, systemSymbol: SettingTab.translation.icon)
                 }
                 .tag(SettingTab.translation)
 
+            SelectionTab()
+                .tabItem {
+                    Label(SettingTab.selection.titleKey, systemSymbol: SettingTab.selection.icon)
+                }
+                .tag(SettingTab.selection)
+
             ScreenshotTab()
                 .tabItem {
                     Label(SettingTab.screenshot.titleKey, systemSymbol: SettingTab.screenshot.icon)
                 }
                 .tag(SettingTab.screenshot)
-
-            ServiceTab()
-                .tabItem { Label(SettingTab.service.titleKey, systemSymbol: SettingTab.service.icon) }
-                .tag(SettingTab.service)
         }
         .background(
-            WindowAccessor(window: $window.didSet(execute: { _ in
-                configureWindowFrame()
+            WindowAccessor(window: $window.didSet(execute: { newWindow in
+                configureWindowFrame(for: newWindow)
+                DispatchQueue.main.async {
+                    configureWindowFrame(for: newWindow)
+                }
             }))
         )
         .onAppear {
@@ -86,54 +100,97 @@ struct SettingView: View {
             if selection != savedTab {
                 selection = savedTab
             }
+            configureWindowFrame()
         }
         .onChange(of: selection) { newValue in
             if settingsSelectedTab != newValue.rawValue {
                 settingsSelectedTab = newValue.rawValue
             }
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)
+        ) { notification in
+            guard let changedWindow = notification.object as? NSWindow, changedWindow === window else {
+                return
+            }
+            configureWindowFrame(for: changedWindow)
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+        ) { _ in
             configureWindowFrame()
         }
     }
 
-    func configureWindowFrame() {
-        guard let window else { return }
-
-        // Disable zoom button, refer: https://stackoverflow.com/a/66039864/8378840
-        window.standardWindowButton(.zoomButton)?.isEnabled = false
-
-        let visibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-        let targetWidth = visibleFrame.map { min(settingsWindowWidth, max(720, $0.width - 40)) }
-            ?? settingsWindowWidth
-        let targetHeight = visibleFrame.map { min(settingsWindowHeight, max(520, $0.height - 40)) }
-            ?? settingsWindowHeight
-        let newSize = CGSize(width: targetWidth, height: targetHeight)
-
-        let originalFrame = window.frame
-        if originalFrame.size != newSize {
-            let newY = originalFrame.origin.y + originalFrame.size.height - newSize.height
-            let newRect = NSRect(origin: CGPoint(x: originalFrame.origin.x, y: newY), size: newSize)
-            window.setFrame(newRect, display: true, animate: false)
+    /// Computes a clamped settings window outer frame anchored to the current top-left corner.
+    static func targetFrame(from currentFrame: NSRect, visibleFrame: NSRect?) -> NSRect {
+        guard let visibleFrame else {
+            let originY = currentFrame.maxY - settingsWindowHeight
+            return NSRect(
+                x: currentFrame.minX,
+                y: originY,
+                width: settingsWindowWidth,
+                height: settingsWindowHeight
+            )
         }
 
-        // macOS 27: keep the sidebar below the title bar by removing the
-        // `.fullSizeContentView` style SwiftUI keeps after resize. Older macOS
-        // versions are unaffected.
-        // Refer: https://github.com/tisfeng/Easydict/pull/1258#issuecomment-5186918247
+        let bounds = visibleFrame.insetBy(dx: screenEdgeInset, dy: screenEdgeInset)
+        let effectiveBounds = (bounds.width > 0 && bounds.height > 0) ? bounds : visibleFrame
+        let targetWidth = min(settingsWindowWidth, effectiveBounds.width)
+        let targetHeight = min(
+            settingsWindowHeight,
+            floor(visibleFrame.height * maxHeightScreenRatio),
+            effectiveBounds.height
+        )
+
+        let maxX = max(effectiveBounds.minX, effectiveBounds.maxX - targetWidth)
+        let maxY = max(effectiveBounds.minY, effectiveBounds.maxY - targetHeight)
+        let targetX = min(max(currentFrame.minX, effectiveBounds.minX), maxX)
+        let targetY = min(max(currentFrame.maxY - targetHeight, effectiveBounds.minY), maxY)
+
+        return NSRect(x: targetX, y: targetY, width: targetWidth, height: targetHeight)
+    }
+
+    func configureWindowFrame(for targetWindow: NSWindow? = nil) {
+        guard let window = targetWindow ?? window else { return }
+
+        // Apply style mask changes before computing/applying the outer frame so removing
+        // `.fullSizeContentView` on macOS 27 does not grow the window height afterwards.
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
         if #available(macOS 27.0, *) {
             window.styleMask.remove(.fullSizeContentView)
         }
         window.styleMask.remove(.resizable)
+
+        let visibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+        let newRect = Self.targetFrame(from: window.frame, visibleFrame: visibleFrame)
+
+        if window.frame != newRect {
+            window.minSize = .zero
+            window.maxSize = NSSize(
+                width: CGFloat.greatestFiniteMagnitude,
+                height: CGFloat.greatestFiniteMagnitude
+            )
+            window.setFrame(newRect, display: true, animate: false)
+        }
+
+        if window.minSize != newRect.size || window.maxSize != newRect.size {
+            window.minSize = newRect.size
+            window.maxSize = newRect.size
+        }
     }
 
     // MARK: Private
+
+    private static let settingsWindowWidth: CGFloat = 960
+    private static let settingsWindowHeight: CGFloat = 700
+    private static let screenEdgeInset: CGFloat = 20
+    private static let maxHeightScreenRatio: CGFloat = 0.82
 
     @State private var selection = SettingTab(rawValue: Defaults[.settingsSelectedTab]) ?? .general
     @State private var window: NSWindow?
 
     @Default(.settingsSelectedTab) private var settingsSelectedTab
-
-    private let settingsWindowWidth: Double = 960
-    private let settingsWindowHeight: Double = 760
 }
 
 #Preview {
