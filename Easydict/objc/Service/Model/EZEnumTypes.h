@@ -8,7 +8,6 @@
 
 #import <Foundation/Foundation.h>
 
-@class MMOrderedDictionary;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -116,10 +115,6 @@ typedef NS_OPTIONS(NSUInteger, EZTriggerType) {
 + (NSString *)stringValueOfTriggerType:(EZTriggerType)triggerType;
 
 + (NSString *)windowName:(EZWindowType)type;
-
-+ (MMOrderedDictionary *)fixedWindowPositionDict;
-
-+ (MMOrderedDictionary *)translateWindowTypeDict;
 
 @end
 

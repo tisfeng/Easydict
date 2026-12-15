@@ -24,6 +24,8 @@ let kYoudaoDictURL = "https://dict.youdao.com"
 class YoudaoService: QueryService {
     // MARK: Internal
 
+    override var languageCodes: [Language: String] { Self.providerCodes }
+
     var headers: HTTPHeaders {
         [
             "User-Agent": AppConstants.userAgent,
@@ -97,11 +99,6 @@ class YoudaoService: QueryService {
         }
 
         return typeOptions
-    }
-
-    // TODO: refactor QueryService, replace supportLanguagesDictionary with languagesDictionary
-    override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        languagesDictionary.toMMOrderedDictionary()
     }
 
     /// Translate text using Youdao API.
@@ -184,26 +181,24 @@ class YoudaoService: QueryService {
 
     /// Follows the Youdao web translation API used by this service.
     /// Do not extend this list from the official text translation API docs.
-    private var languagesDictionary: [Language: String] {
-        [
-            .simplifiedChinese: "zh-CHS",
-            .traditionalChinese: "zh-CHT",
-            .english: "en",
-            .japanese: "ja",
-            .korean: "ko",
-            .french: "fr",
-            .spanish: "es",
-            .portuguese: "pt",
-            .italian: "it",
-            .german: "de",
-            .russian: "ru",
-            .arabic: "ar",
-            .thai: "th",
-            .dutch: "nl",
-            .indonesian: "id",
-            .vietnamese: "vi",
-        ]
-    }
+    private static let providerCodes: [Language: String] = [
+        .simplifiedChinese: "zh-CHS",
+        .traditionalChinese: "zh-CHT",
+        .english: "en",
+        .japanese: "ja",
+        .korean: "ko",
+        .french: "fr",
+        .spanish: "es",
+        .portuguese: "pt",
+        .italian: "it",
+        .german: "de",
+        .russian: "ru",
+        .arabic: "ar",
+        .thai: "th",
+        .dutch: "nl",
+        .indonesian: "id",
+        .vietnamese: "vi",
+    ]
 
     private func queryYoudaoDictAndTranslation(
         text: String,

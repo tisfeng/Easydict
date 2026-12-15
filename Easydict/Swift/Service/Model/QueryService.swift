@@ -107,33 +107,14 @@ open class QueryService: NSObject {
     /// Whether a text query can publish incremental results with the current service configuration.
     open var deliversIncrementalTextResults: Bool { isStream() }
 
-    // MARK: - Public API
-
-    /// Supported languages.
-    open func languages() -> [Language] {
-        buildLanguageCachesIfNeeded()
-        return cachedLanguages ?? []
-    }
-
-    /// Language enum to string code, nil if unsupported.
-    @objc(languageCodeForLanguage:)
     open func languageCode(forLanguage language: Language) -> String? {
-        buildLanguageCachesIfNeeded()
-        return languageDictionary?.object(forKey: language) as? String
+        languageCodes[language]
     }
 
-    /// String code to language enum, returns `.auto` if unsupported.
-    @objc(languageEnumFromCode:)
-    open func languageEnum(fromCode langString: String) -> Language {
-        buildLanguageCachesIfNeeded()
-        return languageFromStringDict?[langString] ?? .auto
-    }
-
-    /// Index of the language in the supported list, returns 0 if missing.
-    @objc(indexForLanguage:)
-    open func index(forLanguage lang: Language) -> Int {
-        buildLanguageCachesIfNeeded()
-        return languageIndexDict?[lang]?.intValue ?? 0
+    open func languageEnum(fromCode code: String) -> Language {
+        // Some providers use "zh" for both scripts. Resolve ties in the app's language order.
+        let codes = languageCodes
+        return Language.allCases.first { codes[$0] == code } ?? .auto
     }
 
     /// Preprocess a query and return the result when handled.
@@ -305,10 +286,6 @@ open class QueryService: NSObject {
     /// Word direct link. If nil, fallback to `link`.
     open func wordLink(_ queryModel: QueryModel) -> String? {
         link()
-    }
-
-    open func supportLanguagesDictionary() -> MMOrderedDictionary {
-        fatalError("You must override \(#function) in a subclass.")
     }
 
     /// Translate text and return the final result.
@@ -514,18 +491,19 @@ open class QueryService: NSObject {
     /// A main-thread completion may synchronously reset the service for another query.
     let updateResultLock = NSRecursiveLock()
 
+    /// Dictionary and free-form text services use Easydict identifiers directly.
+    /// Providers with their own wire format supply a typed lookup table.
+    var languageCodes: [Language: String] { Self.defaultLanguageCodes }
+
     // MARK: Private
+
+    private static let defaultLanguageCodes = Dictionary(
+        uniqueKeysWithValues: Language.allCases.map { ($0, $0.rawValue) }
+    )
 
     private var storedEnabledQuery: Bool = true
 
     private var storedEnabledAutoQuery: Bool = true
-
-    // MARK: - Language caches
-
-    private var languageDictionary: MMOrderedDictionary?
-    private var cachedLanguages: [Language]?
-    private var languageFromStringDict: [String: Language]?
-    private var languageIndexDict: [Language: NSNumber]?
 }
 
 // MARK: - QueryService Private Implementation
@@ -589,34 +567,6 @@ extension QueryService {
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
-    private func buildLanguageCachesIfNeeded() {
-        if languageDictionary == nil {
-            languageDictionary = supportLanguagesDictionary()
-        }
-
-        if cachedLanguages == nil {
-            cachedLanguages = languageDictionary?.allKeys().compactMap { $0 as? Language }
-        }
-
-        if languageFromStringDict == nil, let dict = languageDictionary {
-            var map: [String: Language] = [:]
-            for language in cachedLanguages ?? [] {
-                if let code = dict.object(forKey: language) as? String {
-                    map[code] = language
-                }
-            }
-            languageFromStringDict = map
-        }
-
-        if languageIndexDict == nil, let languages = cachedLanguages {
-            var indexMap: [Language: NSNumber] = [:]
-            for (index, language) in languages.enumerated() {
-                indexMap[language] = NSNumber(value: index)
-            }
-            languageIndexDict = indexMap
         }
     }
 

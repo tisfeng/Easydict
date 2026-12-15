@@ -112,14 +112,6 @@ public class StreamService: QueryService {
         MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
-    public override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        let allLanguages = Language.allCases
-        let supportedLanguages = allLanguages.filter { language in
-            !unsupportedLanguages.contains(language)
-        }
-        return supportedLanguages.toMMOrderedDictionary()
-    }
-
     public override func supportedQueryType() -> EZQueryTextType {
         var typeOptions: EZQueryTextType = []
 
@@ -261,6 +253,12 @@ public class StreamService: QueryService {
     }
 
     // MARK: Internal
+
+    override var languageCodes: [Language: String] {
+        let excluded = unsupportedLanguages
+        guard !excluded.isEmpty else { return super.languageCodes }
+        return super.languageCodes.filter { !excluded.contains($0.key) }
+    }
 
     let mustOverride = "This property or method must be overridden by a subclass"
 

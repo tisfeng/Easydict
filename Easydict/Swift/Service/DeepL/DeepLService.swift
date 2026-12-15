@@ -44,6 +44,11 @@ class DeepLService: QueryService {
 
     // MARK: Internal
 
+    // MARK: - Supported Languages
+
+    /// Supported languages: https://www.deepl.com/zh/docs-api/translate-text/
+    override var languageCodes: [Language: String] { Self.providerCodes }
+
     var activeDataRequest: DataRequest?
     var webTranslationTask: Task<(), Never>?
 
@@ -94,61 +99,6 @@ class DeepLService: QueryService {
         return "\(kDeepLTranslateURL)#\(from)/\(to)/\(encodedText)"
     }
 
-    // MARK: - Supported Languages
-
-    /// Supported languages: https://www.deepl.com/zh/docs-api/translate-text/
-    override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        let languages: [Any] = [
-            Language.auto, "auto",
-            Language.simplifiedChinese, "zh-hans",
-            Language.traditionalChinese, "zh-hant",
-            Language.english, "en",
-            Language.japanese, "ja",
-            Language.korean, "ko",
-            Language.french, "fr",
-            Language.spanish, "es",
-            Language.catalan, "ca",
-            Language.portuguese, "pt-PT",
-            Language.brazilianPortuguese, "pt-BR",
-            Language.italian, "it",
-            Language.german, "de",
-            Language.russian, "ru",
-            Language.swedish, "sv",
-            Language.romanian, "ro",
-            Language.slovak, "sk",
-            Language.dutch, "nl",
-            Language.hungarian, "hu",
-            Language.greek, "el",
-            Language.danish, "da",
-            Language.finnish, "fi",
-            Language.polish, "pl",
-            Language.czech, "cs",
-            Language.turkish, "tr",
-            Language.lithuanian, "lt",
-            Language.latvian, "lv",
-            Language.ukrainian, "uk",
-            Language.bulgarian, "bg",
-            Language.indonesian, "id",
-            Language.slovenian, "sl",
-            Language.estonian, "et",
-            Language.norwegian, "nb",
-            Language.arabic, "ar",
-            Language.vietnamese, "vi",
-            Language.hebrew, "he",
-            Language.thai, "th",
-            NSNull(),
-        ]
-
-        let orderedDict = MMOrderedDictionary()
-        for i in stride(from: 0, to: languages.count - 1, by: 2) {
-            if let key = languages[i] as? NSObject,
-               let value = languages[i + 1] as? NSObject {
-                orderedDict.setObject(value, forKey: key)
-            }
-        }
-        return orderedDict
-    }
-
     // MARK: - Translate
 
     /// Translate text using DeepL API or web fallback.
@@ -188,6 +138,46 @@ class DeepLService: QueryService {
     }
 
     // MARK: Private
+
+    private static let providerCodes: [Language: String] = [
+        .auto: "auto",
+        .simplifiedChinese: "zh-hans",
+        .traditionalChinese: "zh-hant",
+        .english: "en",
+        .japanese: "ja",
+        .korean: "ko",
+        .french: "fr",
+        .spanish: "es",
+        .catalan: "ca",
+        .portuguese: "pt-PT",
+        .brazilianPortuguese: "pt-BR",
+        .italian: "it",
+        .german: "de",
+        .russian: "ru",
+        .swedish: "sv",
+        .romanian: "ro",
+        .slovak: "sk",
+        .dutch: "nl",
+        .hungarian: "hu",
+        .greek: "el",
+        .danish: "da",
+        .finnish: "fi",
+        .polish: "pl",
+        .czech: "cs",
+        .turkish: "tr",
+        .lithuanian: "lt",
+        .latvian: "lv",
+        .ukrainian: "uk",
+        .bulgarian: "bg",
+        .indonesian: "id",
+        .slovenian: "sl",
+        .estonian: "et",
+        .norwegian: "nb",
+        .arabic: "ar",
+        .vietnamese: "vi",
+        .hebrew: "he",
+        .thai: "th",
+    ]
 
     // MARK: - Private Properties
 

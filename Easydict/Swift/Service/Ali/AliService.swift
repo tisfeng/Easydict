@@ -32,10 +32,6 @@ class AliService: QueryService {
         !aliAccessKeyId.isEmpty && !aliAccessKeySecret.isEmpty
     }
 
-    public override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        AliTranslateType.supportLanguagesDictionary.toMMOrderedDictionary()
-    }
-
     public override func autoConvertTraditionalChinese() -> Bool {
         // If translate traditionalChinese <--> simplifiedChinese, use Ali API directly.
         if Language.onlyChineseVariants([
@@ -75,6 +71,8 @@ class AliService: QueryService {
     }
 
     // MARK: Internal
+
+    override var languageCodes: [Language: String] { AliTranslateType.supportLanguagesDictionary }
 
     /// Returns configuration items for the Ali service settings view.
     override func configurationListItems() -> Any? {

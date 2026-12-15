@@ -39,10 +39,6 @@ public final class DoubaoService: StreamService {
         NSLocalizedString("doubao_translate", comment: "The name of Doubao Translate")
     }
 
-    public override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        DoubaoTranslateType.supportLanguagesDictionary.toMMOrderedDictionary()
-    }
-
     public override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
         .userProvided
     }
@@ -74,6 +70,8 @@ public final class DoubaoService: StreamService {
     }
 
     // MARK: Internal
+
+    override var languageCodes: [Language: String] { DoubaoTranslateType.supportLanguagesDictionary }
 
     override var defaultModels: [String] {
         [Self.defaultModelIdentifier]

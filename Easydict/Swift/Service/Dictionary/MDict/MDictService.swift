@@ -43,14 +43,6 @@ class MDictService: QueryService, @unchecked Sendable {
         [.dictionary, .sentence]
     }
 
-    override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        let ordered = MMOrderedDictionary()
-        for lang in Language.allCases {
-            ordered.setObject(lang as NSString, forKey: lang as NSString)
-        }
-        return ordered
-    }
-
     override func configurationListItems() -> Any? {
         MDictConfigurationView()
     }

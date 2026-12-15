@@ -7,6 +7,3 @@
 //
 
 #import "EZEnumTypes.h"
-
-// Keep the generated Swift header after Objective-C bases it references.
-#import "Easydict-Swift.h"

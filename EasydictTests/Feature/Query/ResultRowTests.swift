@@ -69,7 +69,7 @@ struct ResultRowTests {
         #expect(row.result === result && row.markdown == original)
     }
 
-    @Test("An old WebKit navigation cannot deliver dictionary text to a replacement query")
+    @Test("An old WebKit navigation cannot deliver dictionary text to a replacement query", .timeLimit(.minutes(1)))
     func replacingDictionaryEntry() async throws {
         let service = MDictService()
         let row = ResultRowState(service: service, onlyService: true)
@@ -82,12 +82,14 @@ struct ResultRowTests {
             row.result.htmlString = "<html><head><script>\(script)</script></head><body>\(text)</body></html>"
             _ = row.dictionaryView(width: 384)
         }
+        let (changes, updates) = AsyncStream<()>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        row.onChange = { updates.yield(()) }
+        defer { updates.finish() }
         render("Obsolete definition")
         service.resetServiceResult()
         render("Replacement definition")
-        let end = ContinuousClock.now + .seconds(6)
-        while row.result.copiedText == nil, !row.dictionaryFailed, ContinuousClock.now < end {
-            try await Task.sleep(for: .milliseconds(20))
+        for await _ in changes {
+            if row.result.copiedText != nil || row.dictionaryFailed { break }
         }
         #expect(row.result.copiedText?.trim() == "Replacement definition")
         #expect(row.documentHeight > 0 && !row.awaitingDictionary)

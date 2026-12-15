@@ -39,6 +39,8 @@ final class BaiduService: QueryService {
 
     // MARK: Internal
 
+    override var languageCodes: [Language: String] { Self.providerCodes }
+
     // MARK: - Overrides
 
     override func resultDidUpdate(_ result: QueryResult) {
@@ -82,87 +84,6 @@ final class BaiduService: QueryService {
             withAllowedCharacters: .urlQueryAllowed
         ) ?? ""
         return "\(kBaiduTranslateURL)/#\(from)/\(to)/\(encodedText)"
-    }
-
-    override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        let orderedDict = MMOrderedDictionary()
-
-        // Baidu Text Translation API language tiers:
-        // https://fanyi-api.baidu.com/product/113
-        // Common languages are available to all users. Uncommon languages are
-        // part of the full language table, but normal users may receive
-        // Baidu error 58001 when requesting them.
-        let commonLanguageItems: [Any] = [
-            Language.auto, "auto",
-            Language.simplifiedChinese, "zh",
-            Language.classicalChinese, "wyw",
-            Language.traditionalChinese, "cht",
-            Language.english, "en",
-            Language.japanese, "jp",
-            Language.korean, "kor",
-            Language.french, "fra",
-            Language.spanish, "spa",
-            Language.portuguese, "pt",
-            Language.italian, "it",
-            Language.german, "de",
-            Language.russian, "ru",
-            Language.arabic, "ara",
-            Language.swedish, "swe",
-            Language.romanian, "rom",
-            Language.thai, "th",
-            Language.slovak, "slo",
-            Language.dutch, "nl",
-            Language.hungarian, "hu",
-            Language.greek, "el",
-            Language.danish, "dan",
-            Language.finnish, "fin",
-            Language.polish, "pl",
-            Language.czech, "cs",
-            Language.bulgarian, "bul",
-            Language.estonian, "est",
-            Language.vietnamese, "vie",
-        ]
-
-        let uncommonLanguageItems: [Any] = [
-            Language.catalan, "cat", // 非常见语种，普通用户可能返回 58001。
-            Language.brazilianPortuguese, "pot",
-            Language.turkish, "tr",
-            Language.lithuanian, "lit",
-            Language.latvian, "lav",
-            Language.ukrainian, "ukr",
-            Language.indonesian, "id",
-            Language.malay, "msa",
-            Language.slovenian, "slv",
-            Language.persian, "per",
-            Language.hindi, "hin",
-            Language.telugu, "tel",
-            Language.tamil, "tam",
-            Language.urdu, "urd",
-            Language.filipino, "fil",
-            Language.khmer, "khm",
-            Language.lao, "lo",
-            Language.bengali, "ben",
-            Language.burmese, "bur",
-            Language.norwegian, "nor",
-            Language.serbian, "srp",
-            Language.croatian, "hrv",
-            Language.mongolian, "mon",
-            Language.hebrew, "heb",
-            Language.georgian, "geo",
-        ]
-
-        let items = commonLanguageItems + uncommonLanguageItems
-        for index in stride(from: 0, to: items.count, by: 2) {
-            let key = items[index]
-            if index + 1 < items.count {
-                let value = items[index + 1]
-                if let key = key as? NSCopying {
-                    orderedDict.setObject(value, forKey: key)
-                }
-            }
-        }
-
-        return orderedDict
     }
 
     /// Translate text using the Baidu API.
@@ -304,6 +225,65 @@ final class BaiduService: QueryService {
     }
 
     // MARK: Private
+
+    private static let providerCodes: [Language: String] = [
+        // Baidu Text Translation API language tiers:
+        // https://fanyi-api.baidu.com/product/113
+        .auto: "auto",
+        .simplifiedChinese: "zh",
+        .classicalChinese: "wyw",
+        .traditionalChinese: "cht",
+        .english: "en",
+        .japanese: "jp",
+        .korean: "kor",
+        .french: "fra",
+        .spanish: "spa",
+        .portuguese: "pt",
+        .italian: "it",
+        .german: "de",
+        .russian: "ru",
+        .arabic: "ara",
+        .swedish: "swe",
+        .romanian: "rom",
+        .thai: "th",
+        .slovak: "slo",
+        .dutch: "nl",
+        .hungarian: "hu",
+        .greek: "el",
+        .danish: "dan",
+        .finnish: "fin",
+        .polish: "pl",
+        .czech: "cs",
+        .bulgarian: "bul",
+        .estonian: "est",
+        .vietnamese: "vie",
+        // Uncommon languages can return Baidu error 58001 for standard accounts.
+        .catalan: "cat",
+        .brazilianPortuguese: "pot",
+        .turkish: "tr",
+        .lithuanian: "lit",
+        .latvian: "lav",
+        .ukrainian: "ukr",
+        .indonesian: "id",
+        .malay: "msa",
+        .slovenian: "slv",
+        .persian: "per",
+        .hindi: "hin",
+        .telugu: "tel",
+        .tamil: "tam",
+        .urdu: "urd",
+        .filipino: "fil",
+        .khmer: "khm",
+        .lao: "lo",
+        .bengali: "ben",
+        .burmese: "bur",
+        .norwegian: "nor",
+        .serbian: "srp",
+        .croatian: "hrv",
+        .mongolian: "mon",
+        .hebrew: "heb",
+        .georgian: "geo",
+    ]
 
     // MARK: - Private properties
 

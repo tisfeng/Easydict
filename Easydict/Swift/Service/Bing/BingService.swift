@@ -28,6 +28,11 @@ class BingService: QueryService {
 
     // MARK: Internal
 
+    // MARK: - Supported Languages
+
+    /// Azure translate supported languages: https://learn.microsoft.com/zh-cn/azure/ai-services/translator/language-support
+    override var languageCodes: [Language: String] { Self.providerCodes }
+
     // MARK: - Internal Properties (for extension)
 
     lazy var bingRequest = BingRequest()
@@ -75,77 +80,6 @@ class BingService: QueryService {
 
         let encodedText = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text
         return "\(bingRequest.bingConfig.translatorURLString)/?text=\(encodedText)&from=\(from)&to=\(to)"
-    }
-
-    // MARK: - Supported Languages
-
-    /// Azure translate supported languages: https://learn.microsoft.com/zh-cn/azure/ai-services/translator/language-support
-    override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        let languages: [Any] = [
-            Language.auto, "auto-detect",
-            Language.simplifiedChinese, "zh-Hans",
-            Language.traditionalChinese, "zh-Hant",
-            Language.english, "en",
-            Language.japanese, "ja",
-            Language.korean, "ko",
-            Language.french, "fr",
-            Language.spanish, "es",
-            Language.catalan, "ca",
-            Language.portuguese, "pt-PT",
-            Language.brazilianPortuguese, "pt",
-            Language.italian, "it",
-            Language.german, "de",
-            Language.russian, "ru",
-            Language.arabic, "ar",
-            Language.swedish, "sv",
-            Language.romanian, "ro",
-            Language.thai, "th",
-            Language.slovak, "sk",
-            Language.dutch, "nl",
-            Language.hungarian, "hu",
-            Language.greek, "el",
-            Language.danish, "da",
-            Language.finnish, "fi",
-            Language.polish, "pl",
-            Language.czech, "cs",
-            Language.turkish, "tr",
-            Language.lithuanian, "lt",
-            Language.latvian, "lv",
-            Language.ukrainian, "uk",
-            Language.bulgarian, "bg",
-            Language.indonesian, "id",
-            Language.malay, "ms",
-            Language.slovenian, "sl",
-            Language.estonian, "et",
-            Language.vietnamese, "vi",
-            Language.persian, "fa",
-            Language.hindi, "hi",
-            Language.telugu, "te",
-            Language.tamil, "ta",
-            Language.urdu, "ur",
-            Language.filipino, "fil",
-            Language.khmer, "km",
-            Language.lao, "lo",
-            Language.bengali, "bn",
-            Language.burmese, "my",
-            Language.norwegian, "nb",
-            Language.serbian, "sr-Cyrl",
-            Language.croatian, "hr",
-            Language.mongolian, "mn-Mong",
-            Language.hebrew, "he",
-            Language.georgian, "ka",
-            Language.uyghur, "ug",
-            NSNull(),
-        ]
-
-        let orderedDict = MMOrderedDictionary()
-        for i in stride(from: 0, to: languages.count - 1, by: 2) {
-            if let key = languages[i] as? NSObject,
-               let value = languages[i + 1] as? NSObject {
-                orderedDict.setObject(value, forKey: key)
-            }
-        }
-        return orderedDict
     }
 
     // MARK: - Translate
@@ -259,6 +193,62 @@ class BingService: QueryService {
     }
 
     // MARK: Private
+
+    private static let providerCodes: [Language: String] = [
+        .auto: "auto-detect",
+        .simplifiedChinese: "zh-Hans",
+        .traditionalChinese: "zh-Hant",
+        .english: "en",
+        .japanese: "ja",
+        .korean: "ko",
+        .french: "fr",
+        .spanish: "es",
+        .catalan: "ca",
+        .portuguese: "pt-PT",
+        .brazilianPortuguese: "pt",
+        .italian: "it",
+        .german: "de",
+        .russian: "ru",
+        .arabic: "ar",
+        .swedish: "sv",
+        .romanian: "ro",
+        .thai: "th",
+        .slovak: "sk",
+        .dutch: "nl",
+        .hungarian: "hu",
+        .greek: "el",
+        .danish: "da",
+        .finnish: "fi",
+        .polish: "pl",
+        .czech: "cs",
+        .turkish: "tr",
+        .lithuanian: "lt",
+        .latvian: "lv",
+        .ukrainian: "uk",
+        .bulgarian: "bg",
+        .indonesian: "id",
+        .malay: "ms",
+        .slovenian: "sl",
+        .estonian: "et",
+        .vietnamese: "vi",
+        .persian: "fa",
+        .hindi: "hi",
+        .telugu: "te",
+        .tamil: "ta",
+        .urdu: "ur",
+        .filipino: "fil",
+        .khmer: "km",
+        .lao: "lo",
+        .bengali: "bn",
+        .burmese: "my",
+        .norwegian: "nb",
+        .serbian: "sr-Cyrl",
+        .croatian: "hr",
+        .mongolian: "mn-Mong",
+        .hebrew: "he",
+        .georgian: "ka",
+        .uyghur: "ug",
+    ]
 
     // Speech and translation must not cancel each other's in-flight requests.
     private lazy var audioRequest = BingRequest()

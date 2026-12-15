@@ -249,9 +249,13 @@ struct OCRStreamingTests {
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {
-        let limit = Date().addingTimeInterval(3)
-        while !condition(), Date() < limit { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(condition())
+        // Count opportunities to run the main-actor callback. Other suites can hold the
+        // main thread for several seconds while restoring persisted service settings.
+        for _ in 0 ..< 600 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(condition())
     }
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(100)) }

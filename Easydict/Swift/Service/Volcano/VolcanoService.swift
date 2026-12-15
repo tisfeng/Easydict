@@ -40,10 +40,6 @@ public final class VolcanoService: QueryService {
         NSLocalizedString("volcano_translate", comment: "The name of Volcano Translate")
     }
 
-    override public func supportLanguagesDictionary() -> MMOrderedDictionary {
-        VolcanoTranslateType.supportLanguagesDictionary.toMMOrderedDictionary()
-    }
-
     public override func hasPrivateAPIKey() -> Bool {
         !accessKeyID.isEmpty && !secretAccessKey.isEmpty
     }
@@ -176,6 +172,10 @@ public final class VolcanoService: QueryService {
             )
         }
     }
+
+    // MARK: Internal
+
+    override var languageCodes: [Language: String] { VolcanoTranslateType.supportLanguagesDictionary }
 
     // MARK: Private
 

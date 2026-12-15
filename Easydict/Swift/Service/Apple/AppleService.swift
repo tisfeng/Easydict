@@ -42,12 +42,6 @@ public class AppleService: QueryService {
         return nil
     }
 
-    /// Supported languages dictionary
-    @objc
-    public override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        languageMapper.supportedLanguages.toMMOrderedDictionary()
-    }
-
     /// Detect language using Apple's language detection.
     @nonobjc
     public override func detectText(_ text: String) async throws -> Language {
@@ -140,6 +134,9 @@ public class AppleService: QueryService {
     // MARK: Internal
 
     @objc static let shared = AppleService()
+
+    /// Supported languages dictionary
+    override var languageCodes: [Language: String] { languageMapper.supportedLanguages }
 
     var supportedLanguages = [Locale.Language]()
 

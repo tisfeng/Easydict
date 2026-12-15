@@ -91,15 +91,6 @@ class AppleDictionary: QueryService, @unchecked Sendable {
         NSLocalizedString("apple_dictionary", comment: "")
     }
 
-    override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        let orderedDict = MMOrderedDictionary()
-        let allLanguages = Language.allCases
-        for language in allLanguages {
-            orderedDict.setObject(language as NSString, forKey: language as NSString)
-        }
-        return orderedDict
-    }
-
     /// Translate text using Apple Dictionary HTML lookup.
     @nonobjc
     override func translate(

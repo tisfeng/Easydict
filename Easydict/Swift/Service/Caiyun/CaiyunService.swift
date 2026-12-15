@@ -29,10 +29,6 @@ public final class CaiyunService: QueryService {
         NSLocalizedString("caiyun_translate", comment: "The name of Caiyun Translate")
     }
 
-    public override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        CaiyunTranslateType.supportLanguagesDictionary.toMMOrderedDictionary()
-    }
-
     public override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
         .builtIn
     }
@@ -114,6 +110,10 @@ public final class CaiyunService: QueryService {
             throw queryError
         }
     }
+
+    // MARK: Internal
+
+    override var languageCodes: [Language: String] { CaiyunTranslateType.supportLanguagesDictionary }
 
     // MARK: Private
 

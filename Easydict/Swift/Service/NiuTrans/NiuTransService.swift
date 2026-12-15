@@ -33,6 +33,11 @@ class NiuTransService: QueryService {
 
     // MARK: Internal
 
+    // MARK: - Supported Languages
+
+    /// Niutrans translate supported languages: https://niutrans.com/documents/contents/trans_text#languageList
+    override var languageCodes: [Language: String] { Self.providerCodes }
+
     // MARK: - Service Type & Configuration
 
     override func serviceType() -> ServiceType {
@@ -57,76 +62,6 @@ class NiuTransService: QueryService {
         1000 * 10000
     }
 
-    // MARK: - Supported Languages
-
-    /// Niutrans translate supported languages: https://niutrans.com/documents/contents/trans_text#languageList
-    override func supportLanguagesDictionary() -> MMOrderedDictionary {
-        let languages: [Any] = [
-            Language.auto, "auto",
-            Language.simplifiedChinese, "zh",
-            Language.traditionalChinese, "cht",
-            Language.english, "en",
-            Language.japanese, "ja",
-            Language.korean, "ko",
-            Language.french, "fr",
-            Language.spanish, "es",
-            Language.catalan, "ca",
-            Language.portuguese, "pt",
-            Language.brazilianPortuguese, "pt-BR",
-            Language.italian, "it",
-            Language.german, "de",
-            Language.russian, "ru",
-            Language.arabic, "ar",
-            Language.swedish, "sv",
-            Language.romanian, "ro",
-            Language.thai, "th",
-            Language.slovak, "sk",
-            Language.dutch, "nl",
-            Language.hungarian, "hu",
-            Language.greek, "el",
-            Language.danish, "da",
-            Language.finnish, "fi",
-            Language.polish, "pl",
-            Language.czech, "cs",
-            Language.turkish, "tr",
-            Language.lithuanian, "lt",
-            Language.latvian, "lv",
-            Language.ukrainian, "uk",
-            Language.bulgarian, "bg",
-            Language.indonesian, "id",
-            Language.malay, "ms",
-            Language.slovenian, "sl",
-            Language.estonian, "et",
-            Language.vietnamese, "vi",
-            Language.persian, "fa",
-            Language.hindi, "hi",
-            Language.telugu, "te",
-            Language.tamil, "ta",
-            Language.urdu, "ur",
-            Language.filipino, "fil",
-            Language.khmer, "km",
-            Language.lao, "lo",
-            Language.bengali, "bn",
-            Language.burmese, "my",
-            Language.norwegian, "no",
-            Language.serbian, "sr",
-            Language.croatian, "hr",
-            Language.mongolian, "mn",
-            Language.hebrew, "he",
-            Language.georgian, "jy",
-            NSNull(),
-        ]
-
-        let orderedDict = MMOrderedDictionary()
-        for i in stride(from: 0, to: languages.count - 1, by: 2) {
-            if let key = languages[i] as? NSObject,
-               let value = languages[i + 1] as? NSObject {
-                orderedDict.setObject(value, forKey: key)
-            }
-        }
-        return orderedDict
-    }
-
     // MARK: - Translate
 
     /// Translate text using NiuTrans API.
@@ -148,6 +83,61 @@ class NiuTransService: QueryService {
     }
 
     // MARK: Private
+
+    private static let providerCodes: [Language: String] = [
+        .auto: "auto",
+        .simplifiedChinese: "zh",
+        .traditionalChinese: "cht",
+        .english: "en",
+        .japanese: "ja",
+        .korean: "ko",
+        .french: "fr",
+        .spanish: "es",
+        .catalan: "ca",
+        .portuguese: "pt",
+        .brazilianPortuguese: "pt-BR",
+        .italian: "it",
+        .german: "de",
+        .russian: "ru",
+        .arabic: "ar",
+        .swedish: "sv",
+        .romanian: "ro",
+        .thai: "th",
+        .slovak: "sk",
+        .dutch: "nl",
+        .hungarian: "hu",
+        .greek: "el",
+        .danish: "da",
+        .finnish: "fi",
+        .polish: "pl",
+        .czech: "cs",
+        .turkish: "tr",
+        .lithuanian: "lt",
+        .latvian: "lv",
+        .ukrainian: "uk",
+        .bulgarian: "bg",
+        .indonesian: "id",
+        .malay: "ms",
+        .slovenian: "sl",
+        .estonian: "et",
+        .vietnamese: "vi",
+        .persian: "fa",
+        .hindi: "hi",
+        .telugu: "te",
+        .tamil: "ta",
+        .urdu: "ur",
+        .filipino: "fil",
+        .khmer: "km",
+        .lao: "lo",
+        .bengali: "bn",
+        .burmese: "my",
+        .norwegian: "no",
+        .serbian: "sr",
+        .croatian: "hr",
+        .mongolian: "mn",
+        .hebrew: "he",
+        .georgian: "jy",
+    ]
 
     // MARK: - Private Properties
 
