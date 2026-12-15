@@ -224,6 +224,14 @@ struct TranslationBehaviorSheet: View {
     var body: some View {
         Form {
             Section {
+                Toggle("auto_query_pasted_text", isOn: $autoQueryPastedText)
+                Toggle("auto_query_when_text_changed", isOn: $autoQueryWhenTextChanged)
+                Toggle("auto_copy_first_translated_text", isOn: $autoCopyFirstTranslatedText)
+            } header: {
+                Text("setting.general.auto_query.header")
+            }
+
+            Section {
                 Toggle("clear_input_when_translating", isOn: $clearInput)
                 Toggle(
                     "keep_prev_result_when_selected_text_is_empty",
@@ -262,6 +270,10 @@ struct TranslationBehaviorSheet: View {
     }
 
     // MARK: Private
+
+    @Default(.autoQueryPastedText) private var autoQueryPastedText
+    @Default(.autoQueryWhenTextChanged) private var autoQueryWhenTextChanged
+    @Default(.autoCopyFirstTranslatedText) private var autoCopyFirstTranslatedText
 
     @Default(.clearQueryWhenInputTranslate) private var clearInput
     @Default(.keepPrevResultWhenSelectTranslateTextIsEmpty) private var keepPrevResultWhenEmpty

@@ -13,22 +13,12 @@ import SwiftUI
 
 /// Primary settings tab for translation languages, automatic query behavior, and shortcuts.
 struct TranslationTab: View {
-    // MARK: Internal
-
     var body: some View {
         Form {
             Section {
                 FirstAndSecondLanguageSettingView()
             } header: {
                 Text("setting.general.query_language.header")
-            }
-
-            Section {
-                Toggle("auto_query_pasted_text", isOn: $autoQueryPastedText)
-                Toggle("auto_query_when_text_changed", isOn: $autoQueryWhenTextChanged)
-                Toggle("auto_copy_first_translated_text", isOn: $autoCopyFirstTranslatedText)
-            } header: {
-                Text("setting.general.auto_query.header")
             }
 
             Section {
@@ -72,12 +62,6 @@ struct TranslationTab: View {
         }
         .formStyle(.grouped)
     }
-
-    // MARK: Private
-
-    @Default(.autoQueryPastedText) private var autoQueryPastedText
-    @Default(.autoQueryWhenTextChanged) private var autoQueryWhenTextChanged
-    @Default(.autoCopyFirstTranslatedText) private var autoCopyFirstTranslatedText
 }
 
 // MARK: - FirstAndSecondLanguageSettingView

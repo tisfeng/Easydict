@@ -30,7 +30,7 @@ private enum AboutInfo {
     static var copyrightInfo: String {
         Bundle.main.localizedString(
             forKey: "NSHumanReadableCopyright",
-            value: "Copyright © 2023-2025 tisfeng. All rights reserved.",
+            value: "Copyright © 2023-2026 tisfeng. All rights reserved.",
             table: "InfoPlist"
         )
     }
@@ -76,37 +76,23 @@ struct AboutTab: View {
                             Image(systemSymbol: didCopyVersion ? .checkmark : .docOnDoc)
                                 .font(.system(size: 12))
                                 .foregroundStyle(didCopyVersion ? .green : .secondary)
+                                .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(String(localized: "setting.about.copy_version"))
                         .accessibilityLabel(Text("setting.about.copy_version"))
                     }
+                    .frame(minHeight: 20)
 
                     Text("setting.about.summary")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.primary)
                         .multilineTextAlignment(.center)
+                        .padding(.top, 4)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
-            }
-
-            Section {
-                AboutActionRow(
-                    titleKey: "setting.about.release_history",
-                    symbol: .arrowUpRight
-                ) {
-                    NSWorkspace.shared.open(AppConstants.releasesURL)
-                }
-
-                AboutActionRow(
-                    titleKey: "Feedback",
-                    symbol: .arrowUpRight
-                ) {
-                    NSWorkspace.shared.open(AppConstants.issuesURL)
-                }
-            } header: {
-                Text("setting.about.help_and_feedback")
             }
 
             Section {
@@ -116,6 +102,13 @@ struct AboutTab: View {
                     symbol: .arrowUpRight
                 ) {
                     NSWorkspace.shared.open(AppConstants.repoURL)
+                }
+
+                AboutActionRow(
+                    titleKey: "Feedback",
+                    symbol: .arrowUpRight
+                ) {
+                    NSWorkspace.shared.open(AppConstants.issuesURL)
                 }
 
                 AboutActionRow(
@@ -131,8 +124,6 @@ struct AboutTab: View {
                 ) {
                     HostWindowManager.shared.showAcknowWindow()
                 }
-            } header: {
-                Text("setting.about.open_source")
             } footer: {
                 Text(AboutInfo.copyrightInfo)
                     .font(.footnote)
