@@ -176,6 +176,13 @@ open class QueryModel: NSObject, NSCopying {
         }
     }
 
+    /// Resets inferred language state without applying a prior text's manual language override.
+    func resetDetectedLanguage() {
+        detectedLanguageStorage = .auto
+        needDetectLanguageStorage = true
+        showAutoLanguage = false
+    }
+
     // MARK: - Stop Block
 
     /// Registers a stop block for a service.

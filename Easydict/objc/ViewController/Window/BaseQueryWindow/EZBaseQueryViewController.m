@@ -624,8 +624,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     if (image != self.queryModel.ocrImage) {
         self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? [self committedInputText] : nil;
-        self.queryModel.detectedLanguage = EZLanguageAuto;
-        self.queryModel.needDetectLanguage = YES;
+        [self.queryModel resetDetectedLanguage];
     } else if (!MyConfiguration.shared.enableAppendMode) {
         self.ocrPrefixText = nil;
     }
