@@ -217,6 +217,9 @@ public class QueryResult: NSObject {
 
     var didFinishLoadingHTMLBlock: (@convention(block) () -> ())?
 
+    /// Reports an explicit stop once the visible result is finished.
+    var didStopBlock: ((QueryResult) -> ())?
+
     var webViewManager: EZWebViewManager = .init()
 
     var showReplaceButton: Bool = false
@@ -299,6 +302,15 @@ public class QueryResult: NSObject {
         markdownRenderingOverride = !isMarkdownRenderingEnabled
     }
 
+    /// Stops the request and publishes the finished result to its owner.
+    func stopQuery() {
+        queryModel.stopServiceRequest(serviceTypeWithUniqueIdentifier)
+        isStreamFinished = true
+        let callback = didStopBlock
+        didStopBlock = nil
+        callback?(self)
+    }
+
     /// Copies presentation data without retaining the live request model or WebView state.
     @nonobjc func historyCopy() -> QueryResult {
         let copy = QueryResult(historyModel: QueryModel(observeDefaults: false))
@@ -358,6 +370,7 @@ public class QueryResult: NSObject {
         innerTexts = nil
         copiedText = nil
         didFinishLoadingHTMLBlock = nil
+        didStopBlock = nil
         webViewManager.reset()
         showReplaceButton = false
         markdownRenderingOverride = nil

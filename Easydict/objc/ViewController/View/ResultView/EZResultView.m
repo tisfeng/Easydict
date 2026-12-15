@@ -161,8 +161,7 @@
     
     [stopButton setClickBlock:^(EZButton *_Nonnull button) {
         mm_strongify(self);
-        [self.result.queryModel stopServiceRequest:self.result.serviceTypeWithUniqueIdentifier];
-        self.result.isStreamFinished = YES;
+        [self.result stopQuery];
         [self updateLoadingAnimation];
         button.hidden = YES;
     }];

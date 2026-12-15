@@ -251,6 +251,67 @@ struct OCRStreamingTests {
         #expect(!restored.isWarningErrorType)
     }
 
+    @Test("Stopping a stream saves its partial text to the entry that started it")
+    func historyKeepsStoppedTranslation() throws {
+        let model = QueryModel(observeDefaults: false)
+        model.inputText = "Recognized source"
+        model.userSourceLanguage = .english
+        model.userTargetLanguage = .simplifiedChinese
+
+        let entry = QueryHistoryEntry(queryModel: model)
+        let result = QueryResult()
+        let serviceIdentifier = "ocr-translation"
+        result.queryModel = model
+        result.queryText = model.queryText
+        result.serviceTypeWithUniqueIdentifier = serviceIdentifier
+        result.isShowing = true
+        result.isStreamFinished = false
+        result.translatedResults = ["部分译文"]
+        result.didStopBlock = entry.storeResult
+        var stopped = false
+        model.setStop({ stopped = true }, serviceType: serviceIdentifier)
+
+        entry.storeResult(result)
+        #expect(entry.result(forService: serviceIdentifier) == nil)
+
+        model.inputText = "New draft"
+        result.stopQuery()
+
+        let restored = try #require(entry.result(forService: serviceIdentifier))
+        #expect(stopped && restored.isStreamFinished && restored.isShowing)
+        #expect(restored.queryText == "Recognized source" && restored.translatedText == "部分译文")
+    }
+
+    @Test("History keeps the normalized OCR text when the newline preference changes")
+    func historyKeepsNormalizedQueryText() throws {
+        let originalPreference = Defaults[.replaceNewlineWithSpace]
+        defer { Defaults[.replaceNewlineWithSpace] = originalPreference }
+
+        let input = " First line\nSecond line "
+        Defaults[.replaceNewlineWithSpace] = false
+        let model = QueryModel(observeDefaults: false)
+        model.inputText = input
+        #expect(model.queryText == "First line\nSecond line")
+
+        let result = QueryResult()
+        result.queryText = model.queryText
+        result.translatedResults = ["第一行\n第二行"]
+        let entry = QueryHistoryEntry(queryModel: model)
+        entry.storeResult(result)
+
+        Defaults[.replaceNewlineWithSpace] = true
+        let restored = entry.makeQueryModel()
+        #expect(restored.inputText == input)
+        restored.inputText = input
+        let cached = try #require(entry.result(forService: result.serviceTypeWithUniqueIdentifier))
+        #expect(restored.queryText == cached.queryText)
+
+        let copy = try #require(restored.copy(with: nil) as? QueryModel)
+        #expect(copy.queryText == cached.queryText)
+        restored.inputText = "Edited first line\nEdited second line"
+        #expect(restored.queryText == "Edited first line Edited second line")
+    }
+
     @Test("Screenshot favorites keep the displayed result languages after another window changes selectors")
     func favoriteKeepsCapturedLanguages() async throws {
         let originalFavorites = Defaults[.favorites], originalFrom = Defaults[.queryFromLanguage],

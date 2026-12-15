@@ -1246,7 +1246,15 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 
     if (historyEntry && [self serviceWithType:result.serviceTypeWithUniqueIdentifier] == service) {
-        [historyEntry storeResult:result];
+        if (result.isStreamFinished) {
+            [historyEntry storeResult:result];
+        } else if (!result.didStopBlock) {
+            // The card can still be stopped after the user edits or translates different input.
+            __weak EZQueryHistoryEntry *entry = historyEntry;
+            result.didStopBlock = ^(EZQueryResult *stoppedResult) {
+                [entry storeResult:stoppedResult];
+            };
+        }
     }
 
     //        MMLogInfo(@"update service: %@, %@", service.serviceType, result);

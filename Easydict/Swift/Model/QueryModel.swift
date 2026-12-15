@@ -28,15 +28,21 @@ open class QueryModel: NSObject, NSCopying {
         }
     }
 
+    /// Restores an existing input and its normalized query without reprocessing it.
+    fileprivate convenience init(inputText: String, queryText: String, observeInitialValue: Bool = false) {
+        self.init(observeDefaults: true, observeInitialValue: observeInitialValue)
+        inputTextStorage = inputText
+        self.queryText = queryText
+    }
+
     // MARK: Public
 
     // MARK: - NSCopying
 
     /// Creates a copy of the model for request isolation.
     public func copy(with zone: NSZone? = nil) -> Any {
-        let model = QueryModel()
+        let model = QueryModel(inputText: inputText, queryText: queryText, observeInitialValue: true)
         model.actionType = actionType
-        model.inputText = inputText
         model.userSourceLanguage = userSourceLanguage
         model.userTargetLanguage = userTargetLanguage
         model.detectedLanguage = detectedLanguage
@@ -316,9 +322,8 @@ final class QueryHistoryEntry: NSObject {
 
     /// Returns an editable model without reapplying the defaults over the restored language selection.
     func makeQueryModel() -> QueryModel {
-        let model = QueryModel(observeDefaults: true)
+        let model = QueryModel(inputText: inputText, queryText: queryText)
         model.actionType = .inputQuery
-        model.inputText = inputText
         model.userSourceLanguage = userSourceLanguage
         model.userTargetLanguage = userTargetLanguage
         model.detectedLanguage = detectedLanguage
