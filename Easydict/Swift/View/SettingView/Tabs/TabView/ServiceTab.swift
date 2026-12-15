@@ -16,12 +16,14 @@ struct ServiceTab: View {
     // MARK: Internal
 
     var body: some View {
-        HSplitView {
-            VStack(spacing: 16) {
-                WindowTypePicker(windowType: $viewModel.windowType)
-                    .padding(.horizontal, 12)
-                    .padding(.top)
+        VStack(spacing: 0) {
+            WindowTypePicker(windowType: $viewModel.windowType)
+                .fixedSize()
+                .padding(.vertical)
 
+            Divider()
+
+            HSplitView {
                 VStack(alignment: .leading, spacing: 8) {
                     List(
                         selection: Binding(
@@ -44,13 +46,12 @@ struct ServiceTab: View {
                     ServiceListControls()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
-            }
-            .frame(minWidth: 270, maxWidth: 320, maxHeight: .infinity)
+                .padding(12)
+                .frame(minWidth: 270, maxWidth: 320, maxHeight: .infinity)
 
-            ServiceDetailView()
-                .layoutPriority(1)
+                ServiceDetailView()
+                    .layoutPriority(1)
+            }
         }
         .environmentObject(viewModel)
         .onChange(of: viewModel.windowType) { _ in
