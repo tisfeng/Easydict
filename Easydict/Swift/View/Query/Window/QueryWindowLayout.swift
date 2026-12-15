@@ -30,7 +30,7 @@ final class QueryWindowLayout {
 
     // MARK: Internal
 
-    weak var window: EZBaseQueryWindow?
+    weak var window: QueryWindow?
 
     func reset() {
         pendingGrowth = .none
@@ -81,7 +81,7 @@ final class QueryWindowLayout {
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         lastWidth = table.contentSize.width
         if window.resultGrowthAnchor != nil {
-            window.resultGrowthAnchor = NSValue(point: QueryWindowGeometry.topLeft(frame))
+            window.resultGrowthAnchor = QueryWindowGeometry.topLeft(frame)
         }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = animate ? 0.18 : 0
@@ -116,18 +116,18 @@ final class QueryWindowLayout {
     private var pendingGrowth = ResultGrowth.none
     private var stage = QueryWindowStreamingStage.initial
 
-    private func targetFrame(_ window: EZBaseQueryWindow, contentHeight: CGFloat, growth: ResultGrowth) -> CGRect {
+    private func targetFrame(_ window: QueryWindow, contentHeight: CGFloat, growth: ResultGrowth) -> CGRect {
         guard let screen = window.screen ?? QueryWindowGeometry.screen(for: window.frame) else { return window.frame }
         let visible = screen.visibleFrame
         let maximum = metrics.maximum(on: screen).height
         let insets = table.contentInsets
         var height = min(max(contentHeight, metrics.minimum.height) + insets.top + insets.bottom + titleHeight, maximum)
         var top = QueryWindowGeometry.topLeft(window.frame)
-        if let anchor = window.resultGrowthAnchor?.pointValue,
+        if let anchor = window.resultGrowthAnchor,
            abs(top.x - anchor.x) > 0.5 || abs(top.y - anchor.y) > 0.5 {
             window.resultGrowthAnchor = nil
         }
-        let canMove = window.resultGrowthAnchor != nil && !window.isPin
+        let canMove = window.resultGrowthAnchor != nil && !window.isPinned
         var available = top.y - visible.minY
         if canMove, growth == .incremental {
             let next = QueryWindowStreamingGrowth.calculate(

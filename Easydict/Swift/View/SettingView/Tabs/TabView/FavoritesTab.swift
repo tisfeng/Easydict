@@ -320,7 +320,7 @@ struct QueryRecordRow: View {
         let windowType = Defaults[.shortcutSelectTranslateWindowType]
 
         // Trigger a new query with the stored text and languages
-        let windowManager = EZWindowManager.shared()
+        let windowManager = QueryWindowManager.shared
         windowManager.showFloating(windowType, queryText: record.queryText, autoQuery: true, actionType: .inputQuery)
     }
 }

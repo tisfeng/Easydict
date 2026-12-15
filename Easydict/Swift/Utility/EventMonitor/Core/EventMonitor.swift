@@ -26,8 +26,6 @@ extension CGEventFlags {
 // MARK: - EventMonitor
 
 /// Monitors user input events and provides selected text extraction.
-@objc(EZEventMonitor)
-@objcMembers
 final class EventMonitor: NSObject {
     // MARK: Lifecycle
 
@@ -49,13 +47,11 @@ final class EventMonitor: NSObject {
 
     // MARK: Public Types
 
-    typealias SelectedTextBlock = @convention(block) (String) -> ()
-    typealias VoidBlock = @convention(block) () -> ()
-    typealias PointBlock = @convention(block) (CGPoint) -> ()
+    typealias SelectedTextBlock = (String) -> ()
+    typealias VoidBlock = () -> ()
+    typealias PointBlock = (CGPoint) -> ()
 
     static let shared = EventMonitor()
-
-    // MARK: Public Properties (ObjC visible)
 
     var selectedText: String = ""
     var actionType: ActionType = .autoSelectQuery
@@ -66,14 +62,14 @@ final class EventMonitor: NSObject {
     var startPoint: CGPoint = .zero
     var endPoint: CGPoint = .zero
 
-    @objc(isSelectedTextEditable) var isSelectedTextEditable: Bool = false
+    var isSelectedTextEditable: Bool = false
 
     var selectedTextBlock: SelectedTextBlock?
     var dismissPopButtonBlock: VoidBlock?
-    var dismissAllNotPinndFloatingWindowBlock: VoidBlock?
-    var doubleCommandBlock: VoidBlock?
-    var leftMouseDownBlock: PointBlock?
-    var rightMouseDownBlock: PointBlock?
+    var dismissFloatingWindows: VoidBlock?
+    var onPointerLocation: PointBlock?
+    weak var selectionWindow: NSPanel?
+    var currentQueryWindow: (() -> NSWindow?)?
 
     var browserTabURLString: String? {
         appContextProvider.browserTabURLString
@@ -290,7 +286,7 @@ extension EventMonitor {
         switch event.type {
         case .leftMouseUp:
             defer { dragStartWindowOwnerPID = nil }
-            EZWindowManager.shared().lastPoint = mouseLocation
+            onPointerLocation?(mouseLocation)
             endPoint = mouseLocation
             if triggerEvaluator.checkIfLeftMouseDragged() {
                 // System overlays can receive the drag without becoming the AX selection target.
@@ -320,12 +316,12 @@ extension EventMonitor {
         case .rightMouseDown:
             invalidateAutoSelection()
             selectionEventScope = nil
-            rightMouseDownBlock?(mouseLocation)
+            onPointerLocation?(mouseLocation)
         case .keyDown:
 //            log("keyDown, characters: \(event.characters ?? "")")
 //            log("keyCode: \(event.keyCode)")
 
-            EZWindowManager.shared().lastPoint = mouseLocation
+            onPointerLocation?(mouseLocation)
             // Cmd+A only requests a selection change in the frontmost app.
             // Handle it before the generic key-down dismissal path and read
             // the selection later.
@@ -360,7 +356,7 @@ extension EventMonitor {
 //            log("keyCode: \(event.keyCode)")
 
             currentModifierFlags = event.modifierFlags
-            EZWindowManager.shared().lastPoint = mouseLocation
+            onPointerLocation?(mouseLocation)
             if event.keyCode == kVK_Command || event.keyCode == kVK_RightCommand {
                 triggerEvaluator.updateCommandKeyEvents(event)
                 if triggerEvaluator.checkIfDoubleCommandEvents() {
@@ -368,7 +364,6 @@ extension EventMonitor {
                     if popButtonController.isPopButtonVisible {
                         dismissPopButton()
                     }
-                    doubleCommandBlock?()
                 }
             }
         default:
@@ -444,7 +439,7 @@ extension EventMonitor {
 
     private func handleLeftMouseDown(_ event: NSEvent, mouseLocation: CGPoint) {
         startPoint = mouseLocation
-        leftMouseDownBlock?(mouseLocation)
+        onPointerLocation?(mouseLocation)
         dismissWindowsIfMouseLocationOutsideFloatingWindow(mouseLocation)
 
         if popButtonController.isPopButtonVisible, isMouseInPopButtonWindow(mouseLocation) {
@@ -485,8 +480,8 @@ extension EventMonitor {
     }
 
     private func dismissWindowsIfMouseLocationOutsideFloatingWindow(_ mouseLocation: CGPoint) {
-        guard let floatingWindow = EZWindowManager.shared().floatingWindow else {
-            dismissAllNotPinndFloatingWindowBlock?()
+        guard let floatingWindow = currentQueryWindow?() else {
+            dismissFloatingWindows?()
             return
         }
 
@@ -500,12 +495,12 @@ extension EventMonitor {
         let clickedOnFloatingWindow = windowNumberAtPoint == floatingWindow.windowNumber
 
         if !clickedOnFloatingWindow {
-            dismissAllNotPinndFloatingWindowBlock?()
+            dismissFloatingWindows?()
         }
     }
 
     private func isMouseInPopButtonWindow(_ mouseLocation: CGPoint) -> Bool {
-        let popButtonWindow = EZWindowManager.shared().popButtonWindow
+        guard let popButtonWindow = selectionWindow else { return false }
         let windowNumberAtPoint = NSWindow.windowNumber(at: mouseLocation, belowWindowWithWindowNumber: 0)
         return windowNumberAtPoint == popButtonWindow.windowNumber
     }
@@ -739,7 +734,7 @@ extension EventMonitor {
     }
 
     private func isMouseInPopButtonExpandedFrame() -> Bool {
-        let popButtonWindow = EZWindowManager.shared().popButtonWindow
+        guard let popButtonWindow = selectionWindow else { return false }
         let popButtonFrame = popButtonWindow.frame
         let centerPoint = CGPoint(
             x: popButtonFrame.origin.x + popButtonFrame.size.width / 2,

@@ -6,6 +6,5 @@
 #import "EZEnumTypes.h"
 #import "EZConst.h"
 #import "NSColor+MyColors.h"
-#import "EZWindowManager.h"
 #import "NSViewController+EZWindow.h"
 #import "EZLanguageModel.h"

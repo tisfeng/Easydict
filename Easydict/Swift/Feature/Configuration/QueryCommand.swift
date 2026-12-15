@@ -109,8 +109,7 @@ enum QueryCommand: Equatable {
 
 /// Handles a command before any service can receive the text, including malformed actions.
 @MainActor
-final class QueryCommandHandler: NSObject {
-    @objc(handle:screen:clearInput:)
+enum QueryCommandHandler {
     static func handle(_ text: String, screen: NSScreen?, clearInput: () -> ()) -> Bool {
         guard let command = QueryCommand(text) else { return false }
         let result = command.perform()

@@ -9,11 +9,9 @@ import Foundation
 
 /// Resolves a reverse query from a snapshot of the selectors and the first displayed translation.
 /// A completed result carries its own direction even when another window has changed the defaults.
-@objcMembers
-final class ReverseTranslation: NSObject {
+struct ReverseTranslation {
     // MARK: Lifecycle
 
-    @objc(initWithModel:result:streaming:)
     init?(model: QueryModel, result: QueryResult?, streaming: Bool) {
         let selectedFrom = model.userSourceLanguage
         let selectedTo = model.userTargetLanguage

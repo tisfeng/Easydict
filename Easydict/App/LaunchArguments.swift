@@ -52,7 +52,7 @@ struct LaunchArguments: ParsableArguments {
             // Let the application delegate finish setting up windows and shortcuts.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 if let query {
-                    EZWindowManager.shared().showFloating(
+                    QueryWindowManager.shared.showFloating(
                         .fixed,
                         queryText: query.trim(),
                         autoQuery: true,
@@ -60,7 +60,7 @@ struct LaunchArguments: ParsableArguments {
                     )
                 }
                 if let detection {
-                    EZWindowManager.shared().detectQueryText(detection) { language in
+                    QueryWindowManager.shared.background.detect(detection) { language in
                         logInfo(language)
                     }
                 }

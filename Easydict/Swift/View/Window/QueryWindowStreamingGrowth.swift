@@ -12,7 +12,6 @@ import Foundation
 // MARK: - QueryWindowStreamingStage
 
 /// Tracks the two-stage upward viewport growth for streaming query results.
-@objc
 enum QueryWindowStreamingStage: Int {
     case initial
     case first
@@ -22,17 +21,7 @@ enum QueryWindowStreamingStage: Int {
 // MARK: - QueryWindowStreamingGrowth
 
 /// Calculates the usable viewport height below the top edge when streaming results overflow.
-@objcMembers
-final class QueryWindowStreamingGrowth: NSObject {
-    // MARK: Lifecycle
-
-    init(viewportHeight: CGFloat, stage: QueryWindowStreamingStage) {
-        self.viewportHeight = viewportHeight
-        self.stage = stage
-    }
-
-    // MARK: Internal
-
+struct QueryWindowStreamingGrowth {
     /// Resulting height below the window top edge after evaluating streaming overflow.
     let viewportHeight: CGFloat
 

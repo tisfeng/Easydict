@@ -9,12 +9,10 @@ import AppKit
 
 /// Size constraints and persisted frames for the main, fixed, and mini query windows.
 @MainActor
-@objc(EZLayoutManager)
-final class QueryWindowMetrics: NSObject {
+final class QueryWindowMetrics {
     // MARK: Lifecycle
 
-    private override init() {
-        super.init()
+    private init() {
         guard let screen else { return }
         let config = MyConfiguration.shared
         for type in [EZWindowType.main, .fixed, .mini] where config.windowFrameWithType(type) == .zero {
@@ -29,22 +27,13 @@ final class QueryWindowMetrics: NSObject {
 
     // MARK: Internal
 
-    @objc static let shared = QueryWindowMetrics()
+    static let shared = QueryWindowMetrics()
 
     let minimum = CGSize(width: 360, height: 40)
-    @objc private(set) var screen: NSScreen? = NSScreen.main
+    private(set) var screen: NSScreen? = NSScreen.main
 
-    @objc(updateScreen:)
     func updateScreen(_ screen: NSScreen?) {
         self.screen = screen ?? NSScreen.main
-    }
-
-    @objc(minimumWindowSize:)
-    func minimumWindowSize(_ type: EZWindowType) -> CGSize { minimum }
-
-    @objc(maximumWindowSize:)
-    func maximumWindowSize(_ type: EZWindowType) -> CGSize {
-        maximum(on: screen)
     }
 
     func maximum(on display: NSScreen?) -> CGSize {
@@ -54,7 +43,6 @@ final class QueryWindowMetrics: NSObject {
         return CGSize(width: size.width, height: min(size.height, max(minimum.height, size.height * fraction)))
     }
 
-    @objc(inputViewMinHeight:)
     func inputViewMinHeight(_ type: EZWindowType) -> CGFloat {
         guard MyConfiguration.shared.showInputTextField(key: .inputFieldCellVisible, windowType: type) else { return 0 }
         switch type {
@@ -70,20 +58,18 @@ final class QueryWindowMetrics: NSObject {
         return 75
     }
 
-    @objc(windowFrameWithType:)
     func frame(for type: EZWindowType) -> CGRect {
         MyConfiguration.shared.windowFrameWithType(type)
     }
 
-    @objc(updateWindowFrame:)
-    func save(_ window: EZBaseQueryWindow) {
+    func save(_ window: QueryWindow) {
         let config = MyConfiguration.shared
         let type = window.windowType
         let frame = window.frame
         config.setWindowFrame(frame, windowType: type)
         guard (type == .fixed && config.fixedWindowPosition == .former)
             || (type == .mini && config.miniWindowPosition == .former) else { return }
-        EZWindowManager.shared().lastPoint = NSPoint(x: frame.midX, y: frame.midY)
+        QueryWindowManager.shared.placement.lastPoint = NSPoint(x: frame.midX, y: frame.midY)
         guard let visible = screen?.visibleFrame else { return }
         if type == .fixed {
             config.formerFixedScreenVisibleFrame = visible

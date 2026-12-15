@@ -11,7 +11,6 @@ import SFSafeSymbols
 // MARK: - TitlebarQuickAction
 
 /// Keeps the query window's shortcuts and quick actions scoped to the owning panel.
-@objc(EZTitlebarQuickAction)
 enum TitlebarQuickAction: Int {
     case removeCommentBlockSymbols
     case wordsSegmentation
@@ -21,7 +20,6 @@ enum TitlebarQuickAction: Int {
 
 // MARK: - QueryTitleBar
 
-@objc(EZTitlebar)
 final class QueryTitleBar: NSView {
     // MARK: Lifecycle
 
@@ -41,10 +39,10 @@ final class QueryTitleBar: NSView {
 
     // MARK: Internal
 
-    @objc let pinButton = QueryButton(frame: .zero)
-    @objc var menuActionBlock: ((TitlebarQuickAction) -> ())?
+    let pinButton = QueryButton(frame: .zero)
+    var menuActionBlock: ((TitlebarQuickAction) -> ())?
 
-    @objc var pin = false {
+    var pin = false {
         didSet { refreshPin() }
     }
 
@@ -62,7 +60,6 @@ final class QueryTitleBar: NSView {
         refreshIcons()
     }
 
-    @objc
     func updateShortcutButtonsToolTip() {
         let config = MyConfiguration.shared
         google.toolTip = tooltip("open_in_google", shortcut: config.googleShortcutString)
@@ -104,8 +101,8 @@ final class QueryTitleBar: NSView {
     }
 
     private func togglePin() {
-        guard let panel = window as? EZBaseQueryWindow else { return }
-        panel.isPin.toggle()
+        guard let panel = window as? QueryWindow else { return }
+        panel.isPinned.toggle()
     }
 
     private func refreshPin() {

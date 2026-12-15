@@ -434,7 +434,7 @@ class MyConfiguration: NSObject {
         .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
         .receive(on: DispatchQueue.main)
         .sink { _ in
-            EZWindowManager.shared().updateWindowsTitlebarButtonsToolTip()
+            MainActor.assumeIsolated { QueryWindowManager.shared.updateWindowsTitlebarButtonsToolTip() }
         }
         .store(in: &cancellables)
 
@@ -502,7 +502,7 @@ extension MyConfiguration {
 
     fileprivate func didSetHideMainWindow() {
         if hideMainWindow {
-            EZWindowManager.shared().destroyMainWindow()
+            MainActor.assumeIsolated { QueryWindowManager.shared.destroyMainWindow() }
         }
 
         logSettings(["hide_main_window": hideMainWindow])

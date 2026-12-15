@@ -59,7 +59,7 @@ final class ResultContentView: NSView, NSTextViewDelegate {
 
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-        EZWindowManager.shared().closeFloatingWindow()
+        QueryWindowManager.shared.closeFloatingWindow()
         return true
     }
 

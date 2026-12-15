@@ -9,10 +9,9 @@ import AppKit
 
 /// Background language detection and copy-only OCR have no table, controls or window services.
 @MainActor
-final class BackgroundQuery: NSObject {
+final class BackgroundQuery {
     // MARK: Internal
 
-    @objc
     func detect(_ text: String, completion: ((String) -> ())?) {
         let model = languageDetector.queryModel
         model.inputText = text
@@ -23,7 +22,6 @@ final class BackgroundQuery: NSObject {
         }
     }
 
-    @objc
     func recognize(_ image: NSImage, screen: NSScreen?, point: CGPoint) {
         screenshotDetector?.cancelOCR()
         let model = QueryModel()

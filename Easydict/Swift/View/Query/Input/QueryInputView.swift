@@ -192,7 +192,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
             cancelAutoQuery()
             enterActionBlock?(textView.string)
         case #selector(NSResponder.cancelOperation(_:)):
-            EZWindowManager.shared().closeWindowOrExitSreenshot()
+            QueryWindowManager.shared.closeWindowOrExitScreenshot()
         default:
             return false
         }

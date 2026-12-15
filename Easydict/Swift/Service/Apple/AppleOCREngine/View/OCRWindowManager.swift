@@ -68,7 +68,7 @@ class OCRWindowManager {
         let debugView = OCRDebugView(viewModel: viewModel)
         let hostingController = NSHostingController(rootView: debugView)
 
-        let screenVisibleFrame = EZWindowManager.shared().screenVisibleFrame
+        let screenVisibleFrame = QueryWindowManager.shared.placement.visibleFrame
 
         // Create the custom OCR window
         let window = OCRWindow(

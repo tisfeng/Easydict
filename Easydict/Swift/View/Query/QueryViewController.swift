@@ -10,11 +10,9 @@ import Combine
 
 /// Connects AppKit actions to a single window session. Services and row measurements
 /// are owned by QueryResults and QueryTable respectively.
-@objc(EZBaseQueryViewController)
 final class QueryViewController: NSViewController {
     // MARK: Lifecycle
 
-    @objc(initWithWindowType:)
     convenience init(windowType: EZWindowType) {
         let services = LocalStorage.shared().enabledServices(windowType)
         self.init(session: QuerySession(windowType: windowType, services: services))
@@ -40,7 +38,7 @@ final class QueryViewController: NSViewController {
     let session: QuerySession
     let table: QueryTable
 
-    @objc weak var baseQueryWindow: EZBaseQueryWindow? {
+    weak var baseQueryWindow: QueryWindow? {
         didSet {
             layout.window = baseQueryWindow
             session.screen = baseQueryWindow?.screen
@@ -55,57 +53,37 @@ final class QueryViewController: NSViewController {
         AnalyticsService.logWindowAppear(session.windowType)
     }
 
-    @objc
     func windowDidResize() { layout.windowDidResize() }
 
-    @objc
-    func resetTableView(_ completion: (() -> ())?) {
+    func reset() {
         session.clear()
         reload()
         layout.apply(animated: false)
-        completion?()
     }
 
-    @objc
     func startQueryText(_ text: String?, actionType: ActionType) {
         guard let text else { return }
         session.screen = baseQueryWindow?.screen
         session.start(text, action: actionType)
     }
 
-    @objc
     func startOCRImage(_ image: NSImage, actionType: ActionType, autoQuery: Bool, captureScreen: NSScreen?) {
         session.screen = captureScreen ?? baseQueryWindow?.screen
         session.recognize(image, action: actionType, autoQuery: autoQuery)
     }
 
-    @objc
     func clearInput() { session.clearInput() }
-    @objc
     func clearAll() { session.clear() }
-    @objc
     func cancelAutoQuery() { table.input.cancelAutoQuery() }
-    @objc
-    func retryQuery(withLanguage language: Language) { session.retry(language: language) }
-    @objc
-    func detectQueryText() { session.detect() }
-    @objc
-    func updateActionType(_ type: ActionType) { model.actionType = type }
-    @objc
     func togglePlayQueryText() { session.toggleAudio() }
-    @objc
     func toggleTranslationLanguages() { session.reverse() }
-    @objc
     func copyQueryText() { model.inputText.copyAndShowToast(true) }
-    @objc
     func copyFirstTranslatedText() { session.results.first?.result.copiedText?.copyAndShowToast(true) }
 
-    @objc
     func discardDictionaryWebViews() {
         for row in session.results.rows { row.discardDocument() }
     }
 
-    @objc
     func focusInputTextView() {
         guard let window = baseQueryWindow, table.input.window === window else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak window] in
@@ -118,7 +96,6 @@ final class QueryViewController: NSViewController {
         }
     }
 
-    @objc
     func updateQueryTextAndParagraphStyle(_ text: String, actionType: ActionType) {
         if actionType != .ocrQuery, actionType != .pasteboardOCR, actionType != .screenshotOCR {
             session.detector.cancelOCR()
@@ -131,7 +108,6 @@ final class QueryViewController: NSViewController {
         focusInputTextView()
     }
 
-    @objc
     func receiveTitlebarAction(_ action: TitlebarQuickAction) {
         switch action {
         case .addFavorite:

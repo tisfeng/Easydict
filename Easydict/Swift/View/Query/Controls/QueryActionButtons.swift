@@ -138,13 +138,12 @@ final class OpenLinkButton: QueryButton {
         didSet { isEnabled = link?.isEmpty == false }
     }
 
-    static func open(_ link: String, in window: EZBaseQueryWindow?) {
+    static func open(_ link: String, in window: QueryWindow?) {
         guard let window else { return }
-        guard let controller = window.contentViewController as? QueryViewController else { return }
-        let query = controller.session.model.inputText.trim()
+        let query = window.controller.session.model.inputText.trim()
         guard let url = Self.destination(link, query: query), NSWorkspace.shared.open(url) else { return }
-        if !window.isPin, window.windowType != .main {
-            EZWindowManager.shared().closeFloating(window.windowType)
+        if !window.isPinned, window.windowType != .main {
+            QueryWindowManager.shared.close(window)
         }
     }
 
@@ -159,7 +158,7 @@ final class OpenLinkButton: QueryButton {
     @objc
     func openLink() {
         guard let link, !link.isEmpty else { return }
-        Self.open(link, in: window as? EZBaseQueryWindow)
+        Self.open(link, in: window as? QueryWindow)
     }
 }
 
@@ -184,8 +183,8 @@ final class ReplaceTextButton: QueryButton {
 
     @objc
     func replaceSelectedText(_ text: String) {
-        guard let window = window as? EZBaseQueryWindow else { return }
-        EZWindowManager.shared().activeLastFrontmostApplication()
+        guard let window = window as? QueryWindow else { return }
+        QueryWindowManager.shared.activeLastFrontmostApplication()
         let app = NSWorkspace.shared.frontmostApplication
         AnalyticsService.logEvent(withName: "replace_selected_text", parameters: [
             "floating_window_type": window.windowType.rawValue,
