@@ -6,6 +6,7 @@
 //  Copyright © 2024 izual. All rights reserved.
 //
 
+import AppKit
 import OpenAI
 import SelectedTextKit
 import Vapor

@@ -6,6 +6,7 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+import ApplicationServices
 import AXSwift
 import Foundation
 

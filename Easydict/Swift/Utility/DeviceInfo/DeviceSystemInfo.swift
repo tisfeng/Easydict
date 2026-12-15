@@ -11,9 +11,7 @@ import Foundation
 import IOKit
 
 /// Provides device and system information for logging and diagnostics.
-@objc(EZDeviceSystemInfo)
-@objcMembers
-final class DeviceSystemInfo: NSObject {
+enum DeviceSystemInfo {
     // MARK: Internal
 
     /// Returns a dictionary containing app and device system information.

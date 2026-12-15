@@ -7,6 +7,7 @@
 //
 
 import Alamofire
+import AppKit
 import CryptoKit
 import CryptoSwift
 import Defaults

@@ -5,6 +5,7 @@
 //  Created by Sharker on 2024/1/20.
 //  Copyright © 2024 izual. All rights reserved.
 
+import AppKit
 import Defaults
 import Foundation
 import Magnet
