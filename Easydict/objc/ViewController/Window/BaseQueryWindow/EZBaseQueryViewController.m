@@ -554,6 +554,9 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
     self.inputText = text;
     self.queryModel.actionType = actionType;
+    if ([actionType isEqualToString:EZActionTypeInvokeQuery]) {
+        self.queryModel.isAppendedQuery = NO;
+    }
     self.queryView.isTypingChinese = NO;
 
     if ([self handleEasydictScheme:text]) {
