@@ -225,6 +225,32 @@ struct OCRStreamingTests {
         #expect(shouldTranslate && retriedImage === image && !config.autoQueryOCRText)
     }
 
+    @Test("History keeps the partial translation and retry state after a combined OCR failure")
+    func historyKeepsPartialTranslationAfterFailure() throws {
+        let model = QueryModel(observeDefaults: false)
+        model.actionType = .ocrQuery
+        model.inputText = "Recognized source"
+        model.userSourceLanguage = .english
+        model.userTargetLanguage = .simplifiedChinese
+
+        let result = QueryResult()
+        result.queryText = model.queryText
+        result.serviceTypeWithUniqueIdentifier = "ocr-translation"
+        result.isShowing = true
+        result.translatedResults = ["部分译文"]
+        result.error = QueryError(type: .noResult)
+        result.isCombinedOCRFailure = true
+
+        let entry = QueryHistoryEntry(queryModel: model)
+        entry.storeResult(result)
+        let restored = try #require(entry.result(forService: result.serviceTypeWithUniqueIdentifier))
+        #expect(restored.isShowing)
+        #expect(restored.isCombinedOCRFailure)
+        #expect(restored.translatedText == "部分译文")
+        #expect(restored.error?.type == .noResult)
+        #expect(!restored.isWarningErrorType)
+    }
+
     @Test("Screenshot favorites keep the displayed result languages after another window changes selectors")
     func favoriteKeepsCapturedLanguages() async throws {
         let originalFavorites = Defaults[.favorites], originalFrom = Defaults[.queryFromLanguage],

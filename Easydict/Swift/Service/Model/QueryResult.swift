@@ -311,6 +311,7 @@ public class QueryResult: NSObject {
         copy.translatedResults = translatedResults
         copy.wordResult = wordResult
         copy.error = error
+        copy.isCombinedOCRFailure = isCombinedOCRFailure
         copy.validationMessage = validationMessage
         copy.fromSpeakURL = fromSpeakURL
         copy.toSpeakURL = toSpeakURL
