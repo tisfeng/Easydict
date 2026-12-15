@@ -135,35 +135,6 @@ struct SettingView: View {
         }
     }
 
-    /// Computes a clamped settings window outer frame anchored to the current top-left corner.
-    static func targetFrame(from currentFrame: NSRect, visibleFrame: NSRect?) -> NSRect {
-        guard let visibleFrame else {
-            let originY = currentFrame.maxY - settingsWindowHeight
-            return NSRect(
-                x: currentFrame.minX,
-                y: originY,
-                width: settingsWindowWidth,
-                height: settingsWindowHeight
-            )
-        }
-
-        let bounds = visibleFrame.insetBy(dx: screenEdgeInset, dy: screenEdgeInset)
-        let effectiveBounds = (bounds.width > 0 && bounds.height > 0) ? bounds : visibleFrame
-        let targetWidth = min(settingsWindowWidth, effectiveBounds.width)
-        let targetHeight = min(
-            settingsWindowHeight,
-            floor(visibleFrame.height * maxHeightScreenRatio),
-            effectiveBounds.height
-        )
-
-        let maxX = max(effectiveBounds.minX, effectiveBounds.maxX - targetWidth)
-        let maxY = max(effectiveBounds.minY, effectiveBounds.maxY - targetHeight)
-        let targetX = min(max(currentFrame.minX, effectiveBounds.minX), maxX)
-        let targetY = min(max(currentFrame.maxY - targetHeight, effectiveBounds.minY), maxY)
-
-        return NSRect(x: targetX, y: targetY, width: targetWidth, height: targetHeight)
-    }
-
     func configureWindowFrame(for targetWindow: NSWindow? = nil) {
         guard let window = targetWindow ?? window else { return }
 
@@ -204,6 +175,35 @@ struct SettingView: View {
     @State private var window: NSWindow?
 
     @Default(.settingsSelectedTab) private var settingsSelectedTab
+
+    /// Computes a clamped settings window outer frame anchored to the current top-left corner.
+    private static func targetFrame(from currentFrame: NSRect, visibleFrame: NSRect?) -> NSRect {
+        guard let visibleFrame else {
+            let originY = currentFrame.maxY - settingsWindowHeight
+            return NSRect(
+                x: currentFrame.minX,
+                y: originY,
+                width: settingsWindowWidth,
+                height: settingsWindowHeight
+            )
+        }
+
+        let bounds = visibleFrame.insetBy(dx: screenEdgeInset, dy: screenEdgeInset)
+        let effectiveBounds = (bounds.width > 0 && bounds.height > 0) ? bounds : visibleFrame
+        let targetWidth = min(settingsWindowWidth, effectiveBounds.width)
+        let targetHeight = min(
+            settingsWindowHeight,
+            floor(visibleFrame.height * maxHeightScreenRatio),
+            effectiveBounds.height
+        )
+
+        let maxX = max(effectiveBounds.minX, effectiveBounds.maxX - targetWidth)
+        let maxY = max(effectiveBounds.minY, effectiveBounds.maxY - targetHeight)
+        let targetX = min(max(currentFrame.minX, effectiveBounds.minX), maxX)
+        let targetY = min(max(currentFrame.maxY - targetHeight, effectiveBounds.minY), maxY)
+
+        return NSRect(x: targetX, y: targetY, width: targetWidth, height: targetHeight)
+    }
 }
 
 #Preview {

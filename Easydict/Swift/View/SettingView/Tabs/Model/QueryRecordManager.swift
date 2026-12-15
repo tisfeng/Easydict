@@ -66,12 +66,12 @@ class QueryRecordManager: NSObject {
 
     /// Migrates the legacy `EZConfiguration_kLocalAutoSave` preference once into
     /// `EZConfiguration_kEnableQueryRecords` when the new key has not been persisted yet.
-    static func migrateQueryRecordsPreferenceIfNeeded(
-        userDefaults: UserDefaults = .standard,
-        domainName: String? = Bundle.main.bundleIdentifier
-    ) {
+    static func migrateQueryRecordsPreferenceIfNeeded() {
+        let userDefaults = UserDefaults.standard
         let newKey = Defaults.Keys.enableQueryRecords.name
-        let persistedDomain = domainName.flatMap { userDefaults.persistentDomain(forName: $0) }
+        let persistedDomain = Bundle.main.bundleIdentifier.flatMap {
+            userDefaults.persistentDomain(forName: $0)
+        }
         guard persistedDomain?[newKey] == nil else {
             return
         }
