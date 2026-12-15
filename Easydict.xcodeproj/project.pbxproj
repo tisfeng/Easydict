@@ -291,7 +291,6 @@
 		03BB2DEB29F57DC000447EDD /* NSImage+EZSymbolmage.m in Sources */ = {isa = PBXBuildFile; fileRef = 03BB2DEA29F57DC000447EDD /* NSImage+EZSymbolmage.m */; };
 		03BB2DEF29F59C8A00447EDD /* EZSymbolImageButton.m in Sources */ = {isa = PBXBuildFile; fileRef = 03BB2DEE29F59C8A00447EDD /* EZSymbolImageButton.m */; };
 		03BB2DF329F6350200447EDD /* EZCopyButton.m in Sources */ = {isa = PBXBuildFile; fileRef = 03BB2DF229F6350200447EDD /* EZCopyButton.m */; };
-		03BD281E29481C0400F5891A /* EZAudioPlayer.m in Sources */ = {isa = PBXBuildFile; fileRef = 03BD281D29481C0400F5891A /* EZAudioPlayer.m */; };
 		03BD282229486CF200F5891A /* EZBlueTextButton.m in Sources */ = {isa = PBXBuildFile; fileRef = 03BD282129486CF200F5891A /* EZBlueTextButton.m */; };
 		03BFBB652923998300C48725 /* black-white-icon@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 03BFBB632923998300C48725 /* black-white-icon@2x.png */; };
 		03BFBB662923998300C48725 /* black-white-icon@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = 03BFBB642923998300C48725 /* black-white-icon@3x.png */; };
@@ -617,6 +616,8 @@
 		19A4FE3B811EB53AE619D9D1 /* LanguagePreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15DFE747208ACF944F036B5 /* LanguagePreferences.swift */; };
 		C3CDB513590616D0642FFA72 /* LanguageMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182C92C1747A1B77CBF93076 /* LanguageMetadata.swift */; };
 		206FE0AA6C4D252C4766060B /* LanguagePreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AFFCCA7063E329D2940C6A /* LanguagePreferencesTests.swift */; };
+		A7554F63FF3A7454FED48403 /* WordAudioCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36616D79289E2DF29826C710 /* WordAudioCache.swift */; };
+		10BCB967DD706DD33B593892 /* PronunciationPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -963,8 +964,6 @@
 		03BB2DF129F6350200447EDD /* EZCopyButton.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZCopyButton.h; sourceTree = "<group>"; };
 		03BB2DF229F6350200447EDD /* EZCopyButton.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZCopyButton.m; sourceTree = "<group>"; };
 		03BBC8152E62062100CFC582 /* SystemUtility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemUtility.swift; sourceTree = "<group>"; };
-		03BD281C29481C0400F5891A /* EZAudioPlayer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZAudioPlayer.h; sourceTree = "<group>"; };
-		03BD281D29481C0400F5891A /* EZAudioPlayer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZAudioPlayer.m; sourceTree = "<group>"; };
 		03BD282029486CF200F5891A /* EZBlueTextButton.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZBlueTextButton.h; sourceTree = "<group>"; };
 		03BD282129486CF200F5891A /* EZBlueTextButton.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZBlueTextButton.m; sourceTree = "<group>"; };
 		03BFBB632923998300C48725 /* black-white-icon@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "black-white-icon@2x.png"; sourceTree = "<group>"; };
@@ -1302,6 +1301,8 @@
 		C15DFE747208ACF944F036B5 /* LanguagePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguagePreferences.swift; sourceTree = "<group>"; };
 		182C92C1747A1B77CBF93076 /* LanguageMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguageMetadata.swift; sourceTree = "<group>"; };
 		F2AFFCCA7063E329D2940C6A /* LanguagePreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguagePreferencesTests.swift; sourceTree = "<group>"; };
+		36616D79289E2DF29826C710 /* WordAudioCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordAudioCache.swift; sourceTree = "<group>"; };
+		FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PronunciationPlayer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1937,6 +1938,7 @@
 		03779F0A2BB25688008D3C42 /* Service */ = {
 			isa = PBXGroup;
 			children = (
+				397B077FD120EBADFA4D0499 /* AudioPlayer */,
 				E2026C1100000000000000CA /* LLMCLI */,
 				031C66E72EDB00200025D190 /* Dictionary */,
 				54A84CEDD3AD444B860067F8 /* Model */,
@@ -2230,7 +2232,6 @@
 		03B0222B29231FA6001C7E63 /* Service */ = {
 			isa = PBXGroup;
 			children = (
-				03BD281B29481BE100F5891A /* AudioPlayer */,
 				03542A362937AE2100C34C33 /* Model */,
 				03542A312936F6FE00C34C33 /* Language */,
 			);
@@ -2472,15 +2473,6 @@
 				03A91F142E63E1FB00896B17 /* FocusedElementInfo.swift */,
 			);
 			path = SystemUtility;
-			sourceTree = "<group>";
-		};
-		03BD281B29481BE100F5891A /* AudioPlayer */ = {
-			isa = PBXGroup;
-			children = (
-				03BD281C29481C0400F5891A /* EZAudioPlayer.h */,
-				03BD281D29481C0400F5891A /* EZAudioPlayer.m */,
-			);
-			path = AudioPlayer;
 			sourceTree = "<group>";
 		};
 		03BD281F29486CA600F5891A /* BlueTextButton */ = {
@@ -3748,6 +3740,15 @@
 			path = HTTPServer;
 			sourceTree = "<group>";
 		};
+		397B077FD120EBADFA4D0499 /* AudioPlayer */ = {
+			isa = PBXGroup;
+			children = (
+				FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */,
+				36616D79289E2DF29826C710 /* WordAudioCache.swift */,
+			);
+			path = AudioPlayer;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -4238,6 +4239,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				10BCB967DD706DD33B593892 /* PronunciationPlayer.swift in Sources */,
+				A7554F63FF3A7454FED48403 /* WordAudioCache.swift in Sources */,
 				C3CDB513590616D0642FFA72 /* LanguageMetadata.swift in Sources */,
 				19A4FE3B811EB53AE619D9D1 /* LanguagePreferences.swift in Sources */,
 				E99B31BFBDB696450AC2F12B /* OCRResult.swift in Sources */,
@@ -4414,7 +4417,6 @@
 				036D62812BCAB613002C95C7 /* BuiltInAIService.swift in Sources */,
 				033E8A112E4F79E6008A7110 /* OCRBandMerger.swift in Sources */,
 				0380484B2C4975BD006C6210 /* Encodable+JSON.swift in Sources */,
-				03BD281E29481C0400F5891A /* EZAudioPlayer.m in Sources */,
 				035451012E3C601100BAA8E5 /* OCRMergeContext.swift in Sources */,
 				0A8685C82B552A590022534F /* DisabledAppTab.swift in Sources */,
 				03E75A032ED75FB400E1741E /* UserDefaults+ObjCCompat.swift in Sources */,

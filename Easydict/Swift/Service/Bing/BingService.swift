@@ -205,12 +205,12 @@ class BingService: QueryService {
             language = .simplifiedChinese
         }
 
-        let filePath = audioPlayer.getWordAudioFilePath(
+        let filePath = WordAudioCache.fileURL(
             text,
             language: language,
             accent: accent,
             serviceType: serviceType()
-        )
+        ).path
 
         // If file path already exists.
         if FileManager.default.fileExists(atPath: filePath) {

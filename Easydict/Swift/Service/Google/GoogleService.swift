@@ -316,12 +316,12 @@ class GoogleService: QueryService {
     private func englishAudioFilePath(withText text: String, accent: String?) async throws -> String {
         let processedText = (text as NSString).trimmingToMaxLength(200)
         let selectedAccent = englishTTSAccent(accent)
-        let filePath = audioPlayer.getWordAudioFilePath(
+        let filePath = WordAudioCache.fileURL(
             processedText,
             language: .english,
             accent: selectedAccent,
             serviceType: serviceType()
-        )
+        ).path
 
         if FileManager.default.fileExists(atPath: filePath) {
             return filePath

@@ -7,7 +7,7 @@
 //
 
 #import "EZHoverButton.h"
-#import "EZAudioPlayer.h"
+@class EZAudioPlayer;
 
 NS_ASSUME_NONNULL_BEGIN
 

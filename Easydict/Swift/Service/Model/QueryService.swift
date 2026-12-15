@@ -106,18 +106,6 @@ open class QueryService: NSObject {
         set { storedEnabledAutoQuery = newValue }
     }
 
-    open var audioPlayer: EZAudioPlayer! {
-        get {
-            if storedAudioPlayer == nil {
-                let player = EZAudioPlayer()
-                player.service = self
-                storedAudioPlayer = player
-            }
-            return storedAudioPlayer
-        }
-        set { storedAudioPlayer = newValue }
-    }
-
     /// Whether a text query can publish incremental results with the current service configuration.
     open var deliversIncrementalTextResults: Bool { isStream() }
 
@@ -186,7 +174,11 @@ open class QueryService: NSObject {
         updateResultLock.lock()
         defer { updateResultLock.unlock() }
         let currentResult = result ?? QueryResult()
-        storedAudioPlayer?.stop()
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { storedAudioPlayer?.stop() }
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.storedAudioPlayer?.stop() }
+        }
         // Invalidate any in-flight stream before reusing the same result object.
         resultGeneration += 1
         currentResult.reset()
@@ -466,14 +458,14 @@ open class QueryService: NSObject {
         }
     }
 
-    /// Generate audio for the given text with an optional accent.
+    /// Only TTS providers supply an audio source. The player owns fallback and cancellation.
     open func textToAudio(
         _ text: String,
         fromLanguage: Language,
         accent: String? = nil
     ) async throws
         -> String? {
-        try await audioPlayer.defaultTTSService.textToAudio(text, fromLanguage: fromLanguage, accent: accent)
+        nil
     }
 
     open func supportsOCR() -> Bool { false }
@@ -539,13 +531,20 @@ open class QueryService: NSObject {
     /// A main-thread completion may synchronously reset the service for another query.
     let updateResultLock = NSRecursiveLock()
 
+    @MainActor var audioPlayer: PronunciationPlayer {
+        if let storedAudioPlayer { return storedAudioPlayer }
+        let player = PronunciationPlayer()
+        storedAudioPlayer = player
+        return player
+    }
+
     // MARK: Private
 
     private var storedEnabledQuery: Bool = true
 
     private var storedEnabledAutoQuery: Bool = true
 
-    private var storedAudioPlayer: EZAudioPlayer?
+    @MainActor private var storedAudioPlayer: PronunciationPlayer?
 
     // MARK: - Language caches
 

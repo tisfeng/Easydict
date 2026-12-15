@@ -1,0 +1,137 @@
+//
+//  WordAudioCache.swift
+//  Easydict
+//
+//  Created by tisfeng on 2022/12/13.
+//  Copyright © 2022 izual. All rights reserved.
+//
+
+import AVFoundation
+
+// MARK: - Pronunciation
+
+struct Pronunciation {
+    let text: String
+    let language: Language
+    let accent: String?
+}
+
+// MARK: - WordAudioCache
+
+/// Shared by the providers that return local files and the player that downloads remote pronunciations.
+enum WordAudioCache {
+    // MARK: Internal
+
+    static func fileURL(_ text: String, language: Language, accent: String?, serviceType: ServiceType) -> URL {
+        let directory = AppPathManager.current.audioCacheDirectory
+        let fileManager = FileManager.default
+        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let pronunciation = accent ?? (language == .english ? "us" : "")
+        let suffix = pronunciation.isEmpty ? "" : "-\(pronunciation)"
+        let filename = "\(serviceType.rawValue)_\(language.rawValue)\(suffix)_\(text.md5())"
+        let base = directory.appendingPathComponent(filename)
+        let mp3 = base.appendingPathExtension("mp3")
+        if fileManager.fileExists(atPath: mp3.path) { return mp3 }
+
+        // Old downloads can have a corrected extension, including WAV.
+        let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        return files?.first { $0.deletingPathExtension().lastPathComponent == filename } ?? mp3
+    }
+
+    static func asset(
+        source: String,
+        for pronunciation: Pronunciation,
+        serviceType: ServiceType,
+        preferYoudao: Bool
+    ) async throws
+        -> AVURLAsset {
+        let text = pronunciation.text
+        let language = pronunciation.language
+        let accent = pronunciation.accent
+        let isWord = text.isEnglishWord(withLanguage: language)
+        if isWord && preferYoudao {
+            let preferred = fileURL(text, language: language, accent: accent, serviceType: .youdao)
+            if FileManager.default.fileExists(atPath: preferred.path) { return try await localAsset(preferred) }
+        }
+        if source.hasPrefix("/") {
+            return try await localAsset(URL(fileURLWithPath: source))
+        }
+        let cached = fileURL(text, language: language, accent: accent, serviceType: serviceType)
+        if FileManager.default.fileExists(atPath: cached.path) { return try await localAsset(cached) }
+
+        guard let url = URL(string: source) else { throw URLError(.badURL) }
+        if url.isFileURL { return try await localAsset(url) }
+        guard url.scheme != nil, url.host != nil else { throw URLError(.badURL) }
+        if !isWord {
+            let asset = AVURLAsset(url: url)
+            guard try await asset.load(.isPlayable) else { throw URLError(.cannotDecodeContentData) }
+            return asset
+        }
+
+        let request = URLRequest(url: url, timeoutInterval: AppConstants.networkTimeoutInterval)
+        let (temporary, response) = try await URLSession.shared.download(for: request)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try Task.checkCancellation()
+        if let response = response as? HTTPURLResponse, !(200 ..< 300).contains(response.statusCode) {
+            throw URLError(.badServerResponse)
+        }
+        // Another window may already have downloaded the same word.
+        do {
+            try FileManager.default.moveItem(at: temporary, to: cached)
+        } catch CocoaError.fileWriteFileExists {
+            return try await localAsset(cached)
+        }
+        return try await localAsset(cached)
+    }
+
+    // MARK: Private
+
+    private static func localAsset(_ url: URL) async throws -> AVURLAsset {
+        try Task.checkCancellation()
+        guard (try url.resourceValues(forKeys: [.isRegularFileKey])).isRegularFile == true else {
+            throw URLError(.fileDoesNotExist)
+        }
+        if let asset = await validatedAsset(url) { return asset }
+
+        // Never rename or remove a provider's own file outside our cache.
+        try Task.checkCancellation()
+        guard url.deletingLastPathComponent().standardizedFileURL == AppPathManager.current.audioCacheDirectory
+            .standardizedFileURL else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        var candidate = url
+        if let ext = try? audioExtension(url), ext != url.pathExtension {
+            candidate = url.deletingPathExtension().appendingPathExtension(ext)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                guard (try candidate.resourceValues(forKeys: [.isRegularFileKey])).isRegularFile == true else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+                try? FileManager.default.removeItem(at: url)
+            } else {
+                try FileManager.default.moveItem(at: url, to: candidate)
+            }
+            if let asset = await validatedAsset(candidate) { return asset }
+        }
+        try Task.checkCancellation()
+        try? FileManager.default.removeItem(at: candidate)
+        throw URLError(.cannotDecodeContentData)
+    }
+
+    private static func validatedAsset(_ url: URL) async -> AVURLAsset? {
+        let asset = AVURLAsset(url: url)
+        guard let (readable, playable) = try? await asset.load(.isReadable, .isPlayable),
+              readable, playable, let player = try? AVAudioPlayer(contentsOf: url),
+              player.prepareToPlay() else { return nil }
+        return asset
+    }
+
+    private static func audioExtension(_ url: URL) throws -> String? {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let bytes = try file.read(upToCount: 4) ?? Data()
+        if bytes.starts(with: "RIFF".utf8) { return "wav" }
+        if bytes.starts(with: "ID3".utf8) { return "mp3" }
+        return nil
+    }
+}
