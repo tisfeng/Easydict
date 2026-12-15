@@ -624,10 +624,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     if (image != self.queryModel.ocrImage) {
         self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? [self committedInputText] : nil;
-        if (MyConfiguration.shared.enableAppendMode) {
-            self.queryModel.detectedLanguage = EZLanguageAuto;
-            self.queryModel.needDetectLanguage = YES;
-        }
+        self.queryModel.detectedLanguage = EZLanguageAuto;
+        self.queryModel.needDetectLanguage = YES;
+    } else if (!MyConfiguration.shared.enableAppendMode) {
+        self.ocrPrefixText = nil;
     }
     MMLogInfo(@"ocr language: %@", self.queryModel.queryFromLanguage);
 
@@ -680,7 +680,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             receivedOCRProgress = YES;
             self.inputResultGrowth = combinedService ? combinedGrowth : EZResultGrowthIncremental;
             NSString *previewText = text;
-            if (MyConfiguration.shared.enableAppendMode && self.ocrPrefixText.length > 0) {
+            if (hasAppendPrefix && self.ocrPrefixText.length > 0) {
                 previewText = [self combinePreviousText:self.ocrPrefixText withNewText:text];
             }
             self.inputText = previewText;
@@ -696,7 +696,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         self.isOCRStreamingInProgress = NO;
         if ([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError) {
             [self.queryView startLoadingAnimation:NO];
-            if (MyConfiguration.shared.enableAppendMode && self.ocrPrefixText.length > 0
+            if (hasAppendPrefix && self.ocrPrefixText.length > 0
                 && ![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
                 self.inputText = self.ocrPrefixText;
             }
@@ -717,7 +717,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
         if (error) {
             [self.queryView startLoadingAnimation:NO];
-            if (MyConfiguration.shared.enableAppendMode && self.ocrPrefixText.length > 0
+            if (hasAppendPrefix && self.ocrPrefixText.length > 0
                 && ![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
                 self.inputText = self.ocrPrefixText;
             }
@@ -747,7 +747,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             self.inputResultGrowth = combinedService ? combinedGrowth :
                 (receivedOCRProgress ? EZResultGrowthIncremental : EZResultGrowthBatch);
             NSString *finalText = inputText;
-            if (MyConfiguration.shared.enableAppendMode && self.ocrPrefixText.length > 0) {
+            if (hasAppendPrefix && self.ocrPrefixText.length > 0) {
                 finalText = [self combinePreviousText:self.ocrPrefixText withNewText:inputText];
             }
             self.inputText = finalText;
@@ -1005,20 +1005,31 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 }
 
 - (void)receiveTitlebarAction:(EZTitlebarQuickAction)action {
+    NSString *updatedText = nil;
     switch (action) {
         case EZTitlebarQuickActionWordsSegmentation: {
-            self.inputText = [self.inputText segmentWords];
+            updatedText = [self.inputText segmentWords];
             break;
         }
         case EZTitlebarQuickActionRemoveCommentBlockSymbols: {
-            self.inputText = [self.inputText removeCommentBlockSymbols];
+            updatedText = [self.inputText removeCommentBlockSymbols];
             break;
         }
         case EZTitlebarQuickActionReplaceNewlineWithSpace: {
-            self.inputText = [self.inputText replacingNewlinesWithWhitespace];
+            updatedText = [self.inputText replacingNewlinesWithWhitespace];
+            break;
         }
         default:
-            break;
+            return;
+    }
+
+    if (![updatedText isEqualToString:self.inputText]) {
+        self.isOCRStreamingInProgress = NO;
+        [self.detectManager cancelOCR];
+        [self.queryView startLoadingAnimation:NO];
+        self.queryModel.ocrImage = nil;
+        self.queryModel.actionType = EZActionTypeInputQuery;
+        self.inputText = updatedText;
     }
 }
 
@@ -1595,9 +1606,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self.queryView startLoadingAnimation:NO];
     [self resetAllResults];
 
+    BOOL hadOCRImage = (self.queryModel.ocrImage != nil);
     self.queryModel.ocrImage = nil;
     if (!MyConfiguration.shared.enableAppendMode) {
-        if (self.inputText.length) {
+        if (self.inputText.length || hadOCRImage) {
             self.inputText = @"";
             self.ocrPrefixText = nil;
         }
