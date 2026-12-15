@@ -60,7 +60,8 @@ def compute_build_fingerprint(
         raise ReleaseError(f"required build input missing: {pkg_res}")
     digest.update(b"pkg\x00" + pkg_res.read_bytes() + b"\x00")
     pod_lock, man_lock = root / "Podfile.lock", root / "Pods/Manifest.lock"
-    if pod_lock.exists() or (root / "Pods").exists():
+    # Ignored metadata can keep the directory alive after switching to a SwiftPM-only revision.
+    if (root / "Podfile").exists() or pod_lock.exists() or man_lock.exists():
         if not pod_lock.is_file() or not man_lock.is_file() or pod_lock.read_bytes() != man_lock.read_bytes():
             raise ReleaseError("Podfile.lock and Pods/Manifest.lock are missing or out of sync")
         digest.update(b"pods\x00" + pod_lock.read_bytes() + b"\x00")

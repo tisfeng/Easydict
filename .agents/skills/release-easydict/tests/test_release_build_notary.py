@@ -28,6 +28,20 @@ class ReleaseBuildAndNotaryTests(unittest.TestCase):
             fp1 = build.compute_build_fingerprint(**args)
             pbx.write_text("MARKETING_VERSION = 2.28.0;\nCURRENT_PROJECT_VERSION = 65;\n", encoding="utf-8")
             self.assertEqual(fp1, build.compute_build_fingerprint(**args))
+            # The persistent build worktree can keep ignored files across checkouts.
+            pods = root / "Pods"
+            pods.mkdir()
+            (pods / ".DS_Store").touch()
+            self.assertEqual(fp1, build.compute_build_fingerprint(**args))
+            (root / "Podfile").touch()
+            with self.assertRaises(ReleaseError):
+                build.compute_build_fingerprint(**args)
+            (root / "Podfile.lock").write_bytes(b"v1")
+            (pods / "Manifest.lock").write_bytes(b"v2")
+            with self.assertRaises(ReleaseError):
+                build.compute_build_fingerprint(**args)
+            (pods / "Manifest.lock").write_bytes(b"v1")
+            self.assertNotEqual(fp1, build.compute_build_fingerprint(**args))
             with self.assertRaises(ReleaseError):
                 build.compute_build_fingerprint(**{**args, "env": {"TOOLCHAINS": "custom"}})
             dd = root / "dd"
