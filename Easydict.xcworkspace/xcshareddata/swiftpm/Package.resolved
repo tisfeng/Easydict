@@ -1,5 +1,5 @@
 {
-  "originHash" : "f56573ef026d442b241e3e98569d05b12a9e6727b76b0a1e07a5de542e7f58e4",
+  "originHash" : "f80534e9c15ddaf8807baed01de9bf96d7190d45d366abf899262c23514713cf",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -226,15 +226,6 @@
       }
     },
     {
-      "identity" : "mjextension",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/CoderMJLee/MJExtension",
-      "state" : {
-        "revision" : "43dce6be9c91a7034d37ed171b3e60a7bb760857",
-        "version" : "3.4.1"
-      }
-    },
-    {
       "identity" : "multipart-kit",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vapor/multipart-kit.git",
@@ -358,6 +349,15 @@
       "state" : {
         "revision" : "87e50f483c54e6efd60e885f7f5aa946cee68023",
         "version" : "1.2.1"
+      }
+    },
+    {
+      "identity" : "swift-argument-parser",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-argument-parser",
+      "state" : {
+        "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
+        "version" : "1.8.2"
       }
     },
     {

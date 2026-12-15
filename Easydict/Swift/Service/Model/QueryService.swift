@@ -121,13 +121,6 @@ open class QueryService: NSObject {
     /// Whether a text query can publish incremental results with the current service configuration.
     open var deliversIncrementalTextResults: Bool { isStream() }
 
-    // MARK: - MJExtension
-
-    /// Avoid MJExtension retain cycle.
-    open class func mj_ignoredPropertyNames() -> [String] {
-        ["result"]
-    }
-
     // MARK: - Public API
 
     /// Supported languages.

@@ -242,21 +242,6 @@ BOOL EZResultShouldRenderDictionaryHTML(EZQueryResult *result) {
     [self teardownWebView];
 }
 
-#pragma mark - MJExtension
-
-+ (NSArray *)mj_ignoredPropertyNames {
-    return @[
-        @"webView",
-        @"loadedHTMLString",
-        @"isUpdatingIframe",
-        @"forceNextScrollHeightCallback",
-        @"lastScrollHeight",
-        @"renderGeneration",
-        @"renderNavigation",
-        @"renderNavigationGeneration"
-    ];
-}
-
 - (void)teardownWebView {
     WKWebView *webView = _webView;
     if (!webView) {

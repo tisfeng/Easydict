@@ -8,9 +8,15 @@
 
 import Foundation
 
-@objc(EZLocalizedBundle)
-class LocalizedBundle: Bundle, @unchecked Sendable {
+final class LocalizedBundle: Bundle, @unchecked Sendable {
     override func localizedString(forKey key: String, value: String?, table tableName: String?) -> String {
-        I18nHelper.shared.localizedBundle.localizedString(forKey: key, value: value, table: tableName)
+        let bundle = I18nHelper.shared.localizedBundle
+        guard bundle !== self else { return super.localizedString(forKey: key, value: value, table: tableName) }
+        return bundle.localizedString(forKey: key, value: value, table: tableName)
+    }
+
+    /// Install before any localized string is read, including startup diagnostics.
+    static func install() {
+        object_setClass(Bundle.main, LocalizedBundle.self)
     }
 }

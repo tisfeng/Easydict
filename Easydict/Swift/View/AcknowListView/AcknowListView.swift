@@ -41,10 +41,6 @@ struct AcknowListView: View {
                 title: "DictionaryKit",
                 repository: URL(string: "https://github.com/NSHipster/DictionaryKit.git")!
             ),
-            .init(
-                title: "ArgumentParser",
-                repository: URL(string: "https://github.com/mysteriouspants/ArgumentParser")!
-            ),
         ]
 
         acknowList?.acknowledgements += manualAcknowList
