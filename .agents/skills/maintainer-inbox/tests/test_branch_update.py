@@ -97,3 +97,30 @@ class BranchUpdateTests(unittest.TestCase):
             self.assertEqual(again["status"], "updated")
             self.assertNotIn("verificationError", again)
             self.assertTrue(all(c.args == (f"repos/tisfeng/Easydict/commits/{self.new}",) for c in api.call_args_list))
+
+
+class ConflictTests(unittest.TestCase):
+    def test_preserves_independent_insertions_and_surrounding_text(self):
+        from conflict import check_additions
+        merged = b"before\n<<<<<<< pr\na\n||||||| base\n=======\nb\n>>>>>>> dev\nafter\n"
+        for result in (b"a\nb\n", b"b\na\n"):
+            check_additions(merged, b"before\n" + result + b"after\n")
+        for result in (b"before\na\nafter\n", b"before\na\nb\nafter\nextra\n", merged):
+            with self.assertRaises(ValueError):
+                check_additions(merged, result)
+        with self.assertRaises(ValueError):
+            check_additions(merged.replace(b"base\n", b"base\nold\n"), b"before\na\nb\nafter\n")
+
+    def test_conflict_cannot_bypass_holds_or_native_update(self):
+        with sqlite3.connect(":memory:") as db:
+            inbox.init_db(db)
+            pr = dict(make_item(1, kind="pullRequest"), mergeable="CONFLICTING",
+                      mergeStateStatus="DIRTY", isDraft=False, mergeQueueEntry=None,
+                      autoMergeRequest=None, headRefName="feature", baseRef=dict(target=dict(oid="2" * 40)),
+                      isCrossRepository=True, maintainerCanModify=False, viewerCanUpdateBranch=True)
+            inbox._upsert_item(db, pr)
+            self.assertEqual(branch_update.eligibility(db, pr), "no_permission")
+            pr["maintainerCanModify"] = True
+            self.assertEqual(branch_update.plan(db, [pr])["conflict"][0]["base"], "2" * 40)
+            db.execute("UPDATE items SET decision_state='deferred' WHERE number=1")
+            self.assertEqual(branch_update.eligibility(db, pr), "paused")
