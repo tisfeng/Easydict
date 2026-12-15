@@ -99,6 +99,8 @@ struct EasydictApp: App {
                 .environmentObject(languageState)
                 .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
         }
+        .defaultSize(width: 960, height: 720)
+        .windowResizability(.contentMinSize)
     }
 
     // MARK: Private

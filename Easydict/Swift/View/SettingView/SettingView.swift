@@ -61,52 +61,15 @@ struct SettingView: View {
                 .tabItem { Label("setting.about", systemSymbol: .infoBubble) }
                 .tag(SettingTab.about)
         }
+        .frame(minWidth: 640, minHeight: 360)
         .background(
             WindowAccessor(window: $window.didSet(execute: { _ in
-                // reset frame when first launch
-                resizeWindowFrame()
+                updateTitleBar()
             }))
         )
         .onChange(of: selection) { _ in
-            resizeWindowFrame()
+            updateTitleBar()
         }
-    }
-
-    func resizeWindowFrame() {
-        guard let window else { return }
-
-        // Disable zoom button, refer: https://stackoverflow.com/a/66039864/8378840
-        window.standardWindowButton(.zoomButton)?.isEnabled = false
-
-        // Keep the settings page Windows all the same width to avoid strange animations.
-        let height: Double = switch selection {
-        case .disabled:
-            500
-        case .privacy:
-            340
-        case .about:
-            300
-        case .favorites:
-            640
-        default:
-            defaultSettingsWindowHeight
-        }
-
-        let newSize = CGSize(width: settingsWindowWidth, height: height)
-
-        let originalFrame = window.frame
-        let newY = originalFrame.origin.y + originalFrame.size.height - newSize.height
-        let newRect = NSRect(origin: CGPoint(x: originalFrame.origin.x, y: newY), size: newSize)
-
-        window.setFrame(newRect, display: true, animate: false)
-        // macOS 27: keep the sidebar below the title bar by removing the
-        // `.fullSizeContentView` style SwiftUI keeps after resize. Older macOS
-        // versions are unaffected.
-        // Refer: https://github.com/tisfeng/Easydict/pull/1258#issuecomment-5186918247
-        if #available(macOS 27.0, *) {
-            window.styleMask.remove(.fullSizeContentView)
-        }
-        window.styleMask.remove(.resizable)
     }
 
     // MARK: Private
@@ -114,8 +77,14 @@ struct SettingView: View {
     @State private var selection = SettingTab.general
     @State private var window: NSWindow?
 
-    private let settingsWindowWidth: Double = 960
-    private let defaultSettingsWindowHeight: Double = 720
+    private func updateTitleBar() {
+        // macOS 27: keep the sidebar below the title bar by removing the
+        // .fullSizeContentView style SwiftUI applies. Older macOS versions are unaffected.
+        // Refer: https://github.com/tisfeng/Easydict/pull/1258#issuecomment-5186918247
+        if #available(macOS 27.0, *) {
+            window?.styleMask.remove(.fullSizeContentView)
+        }
+    }
 }
 
 #Preview {

@@ -47,7 +47,7 @@ struct ServiceTab: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
             }
-            .frame(minWidth: 270, maxWidth: 320, maxHeight: .infinity)
+            .frame(minWidth: 270, maxWidth: 440, maxHeight: .infinity)
 
             ServiceDetailView()
                 .layoutPriority(1)
@@ -417,18 +417,30 @@ private struct ServiceDetailView: View {
 // MARK: - WindowTypePicker
 
 private struct WindowTypePicker: View {
+    // MARK: Internal
+
     @Binding var windowType: EZWindowType
 
     var body: some View {
-        Picker(selection: $windowType) {
+        ViewThatFits(in: .horizontal) {
+            picker
+                .pickerStyle(.segmented)
+                .fixedSize(horizontal: true, vertical: false)
+            picker
+                .pickerStyle(.menu)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: Private
+
+    private var picker: some View {
+        Picker("setting.service.window_configuration", selection: $windowType) {
             ForEach([EZWindowType]([.fixed, .mini, .main]), id: \.rawValue) { windowType in
                 Text(windowType.localizedStringResource)
                     .tag(windowType)
             }
-        } label: {
-            EmptyView()
         }
         .labelsHidden()
-        .pickerStyle(.segmented)
     }
 }
