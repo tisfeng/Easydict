@@ -60,7 +60,7 @@ struct ServiceTab: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .frame(width: 288)
+            .frame(width: 272)
             .frame(maxHeight: .infinity)
             .padding(.vertical, 20)
 
