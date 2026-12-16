@@ -45,7 +45,6 @@
 - `Easydict/Swift/Service/Model/Storage/LocalStorage.swift`
 - `EasydictTests/Service/Codex/Configuration/CodexConfigMigrationTests.swift`
 - `EasydictTests/Service/Codex/Service/CodexServiceTests.swift`
-- `docs/exec-plans/completed/2026-12/2026-12-06-fix-codex-local-reasoning-effort.md`
 - `docs/histories/2026-12/2026-12-06-fix-codex-local-reasoning-effort.md`
 
 ### 后续事项

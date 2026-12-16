@@ -66,7 +66,6 @@
 - `Easydict/Swift/Service/Apple/AppleOCREngine/AppleOCREngine.swift`
 - `Easydict/Swift/Service/Apple/AppleOCREngine/AppleOCREngine+WarmUp.swift`（删除）
 - `Easydict.xcodeproj/project.pbxproj`
-- `docs/exec-plans/completed/2026-11/2026-11-02-ocr-accurate-retry.md`
 - 本 history。
 
 ### 后续事项
