@@ -273,6 +273,8 @@ public class StreamService: QueryService {
         false
     }
 
+    var streamUpdateInterval: TimeInterval { 0.3 }
+
     /// Compared only in memory; credentials must never be logged or persisted in request records.
     @nonobjc
     var ocrTranslationConfiguration: [String] {
