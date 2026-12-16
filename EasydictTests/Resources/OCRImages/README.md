@@ -19,9 +19,8 @@ Each entry records two outputs from one call to `AppleOCREngine.recognizeText`.
 - `visionLines` contains the first candidate of each original observation in Vision order.
 - `mergedLines` contains the final text split on line feeds, including empty lines between paragraphs.
 
-The Default test plan turns off optional text normalization in the test process. Smart merging remains
-active according to the normal language and text heuristics. The image cases run serially to avoid
-contending for the accurate Vision slot.
+Smart merging uses the same language and layout rules as the app. The image cases run serially
+to avoid contending for the accurate Vision slot.
 
 When refreshing the baseline, use the sample's language and compare repeated runs on the same OS.
 Check the image and any changed raw lines before accepting edits to the merged text. The recorded

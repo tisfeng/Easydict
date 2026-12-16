@@ -11,29 +11,6 @@ import RegexBuilder
 
 /// Regex extensions for matching list markers in text
 extension Regex where Output == Substring {
-    /// Matches list markers with dots at the beginning of lines
-    /// Used to protect list items during OCR text normalization
-    ///
-    /// **Supported formats:**
-    /// - Numbered lists with dots: `1.`, `2.`, `123.`
-    /// - Letter lists with dots: `a.`, `B.`, `c.` (limited to a-g, A-G)
-    /// - Roman numeral lists with dots: `i.`, `IV.`, `v.`
-    ///
-    /// **Examples:**
-    /// - `"1. Item"` ✓, `"a. Item"` ✓, `"i. Item"` ✓
-    /// - `"  2. Indented"` ✓, `"\tB. Tab indented"` ✓
-    /// - `"3.14"` ✗ (decimal number - excluded by negative lookahead)
-    /// - `"2) Item"` ✗ (parentheses - not included, use listMarkerPattern instead)
-    ///
-    /// **Note:** Excludes decimal numbers and parentheses-based lists
-    static var listWithDotPattern: Self {
-        Regex {
-            Anchor.startOfLine
-            ZeroOrMore(CharacterClass.horizontalWhitespace)
-            dotBasedListMarkers
-        }
-    }
-
     /// Comprehensive list marker pattern that matches various list formats
     /// Used by `String.hasListPrefix` to detect list items
     ///
@@ -166,4 +143,8 @@ extension Regex where Output == Substring {
             OneOrMore(CharacterClass.horizontalWhitespace)
         }
     }
+}
+
+extension CharacterClass {
+    fileprivate static let horizontalWhitespace = CharacterClass.anyOf(" \t")
 }

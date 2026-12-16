@@ -36,7 +36,7 @@ class OCRSectionMerger {
     /// This method handles intra-section merging, analyzing spatial relationships and content
     /// patterns between individual text observations to determine optimal joining strategies.
     ///
-    /// - Returns: A single string representing the merged and formatted text for this section.
+    /// - Returns: The merged text for this section.
     func performSmartMerging() -> String {
         let sortedObservations = section.observations
 
@@ -59,7 +59,6 @@ class OCRSectionMerger {
     // MARK: Private
 
     private let section: OCRSection
-    private lazy var textNormalizer = OCRTextNormalizer(metrics: section)
 
     // MARK: - Merge Strategy Analysis
 
@@ -125,7 +124,7 @@ class OCRSectionMerger {
     /// - Parameters:
     ///   - observations: The original sorted observations.
     ///   - strategies: The merge strategies for each adjacent pair.
-    /// - Returns: The final merged and formatted text.
+    /// - Returns: The merged text of the section.
     private func applyMergeStrategies(
         observations: [EZRecognizedTextObservation],
         strategies: [OCRMergeStrategy]
@@ -141,27 +140,9 @@ class OCRSectionMerger {
 
         log("🔧 Applying merge strategies to \(observations.count) observations within section")
 
-        var mergedText = ""
-
-        // Start with the text of the first observation.
-        var currentText = observations[0].firstText
-
-        // Apply each strategy to the subsequent observations.
-        for (index, strategy) in strategies.enumerated() {
-            let nextObservation = observations[index + 1]
-            let nextText = nextObservation.firstText
-
-            // Apply the strategy to combine the current and next text.
-            let combinedText = strategy.apply(firstText: currentText, secondText: nextText)
-            currentText = combinedText
-        }
-
-        mergedText = currentText
-
-        // Apply text normalization if the feature is enabled.
-        if MyConfiguration.shared.enableOCRTextNormalization {
-            log("🔧 Applying text normalization...")
-            mergedText = textNormalizer.normalizeText(mergedText)
+        var mergedText = observations[0].firstText
+        for (strategy, observation) in zip(strategies, observations.dropFirst()) {
+            mergedText = strategy.apply(firstText: mergedText, secondText: observation.firstText)
         }
 
         let finalText = mergedText.trim()

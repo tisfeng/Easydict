@@ -49,6 +49,10 @@ final class QueryViewController: NSViewController {
 
     override func viewWillAppear() {
         super.viewWillAppear()
+        // An idle window may have released its WebViews while keeping the query and HTML.
+        for row in session.results.rows where row.showingDictionary && row.document == nil {
+            table.refresh(row, growth: .none)
+        }
         layout.apply(animated: false)
         AnalyticsService.logWindowAppear(session.windowType)
     }

@@ -16,6 +16,9 @@ final class QuerySession {
         self.windowType = windowType
         self.detector = DetectManager(model: model)
         self.results = QueryResults(model: model, windowType: windowType)
+        // A new window can start OCR before the initial Defaults events reach the main queue.
+        model.userSourceLanguage = config.fromLanguage
+        model.userTargetLanguage = config.toLanguage
         results.configureRow = { [weak self] row in self?.configure(row) }
         results.install(services)
     }

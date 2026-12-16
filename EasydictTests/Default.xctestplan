@@ -6,13 +6,7 @@
       "options": {}
     }
   ],
-  "defaultOptions": {
-    "commandLineArgumentEntries": [
-      {
-        "argument": "-enableOCRTextNormalization NO"
-      }
-    ]
-  },
+  "defaultOptions": {},
   "testTargets": [
     {
       "skippedTags": {

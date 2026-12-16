@@ -161,9 +161,10 @@ final class ResultRowState {
         let page = document ?? DictionaryDocument()
         document = page
         page.onHeight = { [weak self, weak page] height in
-            guard let self, let page, accepts(page, html: html), isExpanded else { return }
+            guard let self, let page, accepts(page, html: html) else { return }
+            // The document reports a given height only once, even if the row is folded.
             result.isLoading = false
-            if height > documentHeight, page.view.frame.height == 0 {
+            if isExpanded, height > documentHeight, page.view.frame.height == 0 {
                 page.view.evaluateJavaScript(
                     "window.scrollTo(0,1); setTimeout(() => window.scrollTo(0,0),0);",
                     completionHandler: nil

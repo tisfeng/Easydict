@@ -87,7 +87,7 @@ private struct OCRShortcutsSheet: View {
 
 // MARK: - OCROptionsSheet
 
-/// Displays advanced OCR fallback, normalization, and screenshot UI options.
+/// Displays OCR fallback and screenshot UI options.
 private struct OCROptionsSheet: View {
     // MARK: Internal
 
@@ -98,13 +98,6 @@ private struct OCROptionsSheet: View {
                     SettingRowLabel(
                         titleKey: "setting.advance.enable_youdao_ocr",
                         subtitleKey: "setting.advance.enable_youdao_ocr_desc"
-                    )
-                }
-
-                Toggle(isOn: $enableOCRTextNormalization) {
-                    SettingRowLabel(
-                        titleKey: "setting.advance.enable_ocr_text_normalization",
-                        subtitleKey: "setting.advance.enable_ocr_text_normalization_desc"
                     )
                 }
 
@@ -129,7 +122,6 @@ private struct OCROptionsSheet: View {
     // MARK: Private
 
     @Default(.enableYoudaoOCR) private var enableYoudaoOCR
-    @Default(.enableOCRTextNormalization) private var enableOCRTextNormalization
     @Default(.showOCRMenuItems) private var showOCRMenuItems
     @Default(.isScreenshotTipLayerHidden) private var isScreenshotTipLayerHidden
 }

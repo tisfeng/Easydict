@@ -178,9 +178,6 @@ extension Defaults.Keys {
     static var enableAppleOfflineTranslation = Key<Bool>(
         "enableAppleOfflineTranslation", default: false
     )
-    static var enableOCRTextNormalization = Key<Bool>(
-        "enableOCRTextNormalization", default: false
-    )
     static var showOCRMenuItems = Key<Bool>(
         "showOCRMenuItems", default: false
     )

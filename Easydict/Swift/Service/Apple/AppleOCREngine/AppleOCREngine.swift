@@ -111,7 +111,7 @@ public class AppleOCREngine: NSObject {
     /// Maximum time for an accurate attempt (including slot waiting) or one fast fallback.
     private let recognitionTimeout: TimeInterval = 5
 
-    /// The text processor responsible for sorting, merging, and normalizing the OCR results.
+    /// Sorts and merges the recognized text observations.
     private let textProcessor = OCRTextProcessor()
 
     /// Handles QR code detection and OCR content integration.

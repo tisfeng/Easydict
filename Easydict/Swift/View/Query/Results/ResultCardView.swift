@@ -79,7 +79,8 @@ final class ResultCardView: NSView {
         toolbar.isHidden = row.awaitingDictionary
         toolbar.display(presentation, for: row)
         toolbar.frame = NSRect(x: 0, y: content.frame.maxY, width: width, height: ResultToolbarView.height)
-        row.height = row.awaitingDictionary ? Self.headerHeight : toolbar.frame.maxY
+        // Keep the previous height while reloading a discarded document.
+        if !row.awaitingDictionary { row.height = toolbar.frame.maxY }
     }
 
     private func updateBackground() {
