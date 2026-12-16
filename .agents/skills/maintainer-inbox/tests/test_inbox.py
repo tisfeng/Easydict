@@ -47,6 +47,30 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox._upsert_item(self.db, item, fetched=True)
         inbox.kv_put(self.db, "week", inbox.today()[:4] + inbox.date.fromisoformat(inbox.today()).strftime("%W"))
         self.db.commit()
+    def test_owner_notice_requires_live_decision_and_survives_version_change(self):
+        item = make_item(42, kind="pullRequest")
+        self.seed(item)
+        question = "这个选项需要默认开启吗？"
+        entry = dict(number=42, version=inbox.fingerprint(item, True), op="comment", value="@tisfeng " + question)
+        decision = dict(number=42, version=entry["version"], state="shown", pending_manual=True, reason="待判断")
+        inbox.record(self.db, "decide", [decision])
+        with self.assertRaisesRegex(ValueError, "public decision"):
+            inbox.preview(self.db, [entry])
+        inbox.record(self.db, "decide", [dict(decision, public_owner_question=question)])
+        rec, = inbox.preview(self.db, [entry])
+        inbox.record(self.db, "decide", [decision])
+        with patch.object(inbox, "fetch", return_value=iter([item])):
+            with self.assertRaisesRegex(ValueError, "public decision"):
+                inbox.apply_one(self.db, rec["action"]["token"])
+        item["headRefOid"] = "new"
+        self.seed(item)
+        entry.update(version=inbox.fingerprint(item, True), value="@tisfeng 需要默认开启吗？")
+        inbox.record(self.db, "decide", [dict(decision, version=entry["version"], public_owner_question="需要默认开启吗？")])
+        for status in ("uncertain", "done"):
+            inbox._save_action(self.db, dict(rec, status=status))
+            with self.assertRaisesRegex(ValueError, "previous owner"):
+                inbox.preview(self.db, [entry])
+
     def test_missing_bot_configuration_blocks_close_before_writes(self):
         item = make_item(88)
         self.seed(item)

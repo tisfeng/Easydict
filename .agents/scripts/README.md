@@ -37,15 +37,21 @@
 
 ```bash
 .agents/scripts/agent-debug-app.py status           # 只读查看运行实例与 Xcode 会话
+.agents/scripts/agent-debug-app.py queue            # 查看持有者和排队顺序
+.agents/scripts/agent-debug-app.py acquire          # 退出码 0 才可开始，75 表示等待
 .agents/scripts/agent-debug-app.py stop             # 停止冲突的 Debug 实例或 Xcode 调试会话
 .agents/scripts/agent-debug-app.py launch           # 校验新包、关闭旧实例，再启动当前工作树的唯一 Debug 应用
 .agents/scripts/agent-debug-app.py cleanup          # 退出测试实例并恢复先前停止的 Xcode 会话
+.agents/scripts/agent-debug-app.py release          # 设置恢复后释放，下一位可重试
+# 取消尚未获得的排队请求用 cancel
 ```
 
 先用 `status` 核对归属。默认 `launch` 先通过 Xcode 停止调试，按 PID 退出残留实例，确认退出后再启动。
 仅在用户明确要求多实例时使用 `--allow-multiple`。同一工作区有多个旧实例时，`cleanup` 只恢复一次调试。
 
-同一仓库的工作树共享命令锁。每个工作树的 `.tmp/agent-debug-session.json` 只记录最近启动的一个实例。
+同一台 Mac 同一用户的工作树共用持久 FIFO。默认身份为工作树和 `CODEX_THREAD_ID`，缺少对话 ID 或同对话多任务时，所有命令在子命令前传相同的 `--session <唯一任务ID>`。等待时释放命令锁，按原身份重试 acquire，只有队首可操作。退出等待前检查队首，已经轮到自己时用 release。不得绕过队列或借用其他任务身份。
+
+中断后 queue 核查对话、进程及原工作树 status。确认原任务已经结束才可在原树按原身份取消等待，或 cleanup、恢复设置后 release。归属不明时不得强夺。每个工作树的 `.tmp/agent-debug-session.json` 只记录最近启动的一个实例。
 `stop` 和默认 `launch` 按 PID 与应用路径核对其他工作树的记录，无法据此保护未记录的实例。
 遇到其他工作树占用时，等原工作树清理后重试，包括推迟恢复的 `cleanup`。
 归属不明或启停、恢复失败时保留现场并报告，不用 `open` 绕过脚本。
