@@ -18,6 +18,7 @@ extension Notification.Name {
     )
     static let linkButtonUpdated = Notification.Name("EZQuickLinkButtonUpdateNotification")
     static let queryHistoryCleared = Notification.Name("queryHistoryCleared")
+    static let queryHistoryPreferenceChanged = Notification.Name("queryHistoryPreferenceChanged")
     static let didChangeFontSize = Notification.Name("didChangeFontSize")
     static let didChangeWindowConfiguration = Notification.Name("didChangeWindowConfiguration")
 
@@ -41,6 +42,7 @@ extension NSNotification {
     static let languagePreferenceChanged = Notification.Name.languagePreferenceChanged
     static let linkButtonUpdated = Notification.Name.linkButtonUpdated
     static let queryHistoryCleared = Notification.Name.queryHistoryCleared
+    static let queryHistoryPreferenceChanged = Notification.Name.queryHistoryPreferenceChanged
     static let didChangeFontSize = Notification.Name.didChangeFontSize
     static let didChangeWindowConfiguration = Notification.Name.didChangeWindowConfiguration
     static let maxWindowHeightSettingsChanged = Notification.Name.maxWindowHeightSettingsChanged

@@ -312,6 +312,70 @@ struct OCRStreamingTests {
         #expect(restored.queryText == "Edited first line Edited second line")
     }
 
+    @Test("Queries made with recording off cannot be recalled after re-enabling it")
+    func historyDisablesNewEntriesWhileRecordingIsOff() async throws {
+        let storage = LocalStorage.shared()
+        let originalServices = storage.allServiceTypes(.fixed)
+        let originalCount = storage.queryCount, originalCharacterCount = storage.queryCharacterCount
+        let originalRecording = Defaults[.enableQueryRecords], originalHistory = Defaults[.queryHistory]
+        let originalDetection = Defaults[.languageDetectOptimize]
+        defer {
+            storage.setAllServiceTypes(originalServices, windowType: .fixed)
+            storage.queryCount = originalCount
+            storage.queryCharacterCount = originalCharacterCount
+            Defaults[.enableQueryRecords] = originalRecording
+            Defaults[.queryHistory] = originalHistory
+            Defaults[.languageDetectOptimize] = originalDetection
+        }
+
+        // Use the normal query path without involving remote translation or detection services.
+        storage.setAllServiceTypes([], windowType: .fixed)
+        Defaults[.languageDetectOptimize] = .none
+        Defaults[.enableQueryRecords] = true
+        let controller = EZBaseQueryViewController(windowType: .fixed)
+        let recordedText = "Record this query \(UUID().uuidString)"
+        controller.startQueryText(recordedText, actionType: .inputQuery)
+        try await waitUntil { storage.queryCount == originalCount + 1 }
+        let recordedHistory = Defaults[.queryHistory]
+        try #require(recordedHistory.contains { $0.queryText == recordedText })
+
+        Defaults[.enableQueryRecords] = false
+        controller.startQueryText("Do not record this query", actionType: .inputQuery)
+        try await waitUntil { storage.queryCount == originalCount + 2 }
+        try #require(storage.queryCount == originalCount + 2)
+        #expect(Defaults[.queryHistory] == recordedHistory)
+        controller.clearInput()
+        #expect(!controller.showPreviousQuery())
+
+        Defaults[.enableQueryRecords] = true
+        try #require(controller.showPreviousQuery())
+        #expect(controller.inputText == recordedText)
+        #expect(!controller.showNextQuery())
+    }
+
+    @Test("Changing the target after history restoration keeps the corrected Auto source")
+    func historyKeepsCorrectedAutoSourceOnRetry() {
+        let model = QueryModel(observeDefaults: false)
+        model.inputText = "  Bonjour  "
+        model.detectedLanguage = .english
+        model.specifiedTextLanguageDict[model.queryText] = Language.french.rawValue
+        model.specifiedTextLanguageDict["Another query"] = Language.german.rawValue
+        model.detectedLanguage = .french
+        let entry = QueryHistoryEntry(queryModel: model)
+
+        model.inputText = "Another query"
+        let restored = entry.makeQueryModel()
+        #expect(restored.userSourceLanguage == .auto && restored.queryFromLanguage == .french)
+        #expect(restored.specifiedTextLanguageDict["Another query"] == nil)
+
+        // Changing the target resets detection before retrying the same query.
+        restored.userTargetLanguage = .japanese
+        restored.detectedLanguage = .auto
+        restored.needDetectLanguage = true
+        #expect(restored.queryFromLanguage == .french && !restored.needDetectLanguage)
+        #expect(restored.queryTargetLanguage == .japanese)
+    }
+
     @Test("History keeps the saved Auto target across service requests")
     func historyKeepsAutoTargetAcrossServiceRequests() async throws {
         let originalFirst = Defaults[.firstLanguage], originalSecond = Defaults[.secondLanguage]

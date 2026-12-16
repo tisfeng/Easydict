@@ -152,6 +152,7 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
 
 - (void)updateHistoryNavigationButtons {
     EZBaseQueryWindow *window = (EZBaseQueryWindow *)self.window;
+    self.historyStackView.hidden = !MyConfiguration.shared.enableQueryRecords;
     self.previousQueryButton.enabled = window.queryViewController.canNavigateToPreviousQuery;
     self.nextQueryButton.enabled = window.queryViewController.canNavigateToNextQuery;
 }

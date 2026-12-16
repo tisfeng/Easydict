@@ -81,6 +81,10 @@ class MyConfiguration: NSObject {
     @DefaultsWrapper(.enableRemoveBooksExcerptInfo) var enableRemoveBooksExcerptInfo: Bool
 
     @DefaultsWrapper(.enableQueryRecords) var enableQueryRecords: Bool
+    var queryHistorySession: NSObject? {
+        enableQueryRecords ? queryHistorySessionIdentifier : nil
+    }
+
     @DefaultsWrapper(.autoQueryOCRText) var autoQueryOCRText: Bool
     @DefaultsWrapper(.autoQuerySelectedText) var autoQuerySelectedText: Bool
     @DefaultsWrapper(.autoQueryPastedText) var autoQueryPastedText: Bool
@@ -171,6 +175,8 @@ class MyConfiguration: NSObject {
 
     // MARK: Private
 
+    private var queryHistorySessionIdentifier = NSObject()
+
     // swiftlint:disable:next function_body_length
     private func observeKeys() {
         Defaults.publisher(.firstLanguage, options: [])
@@ -234,6 +240,20 @@ class MyConfiguration: NSObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetHideMainWindow()
+            }
+            .store(in: &cancellables)
+
+        Defaults.publisher(.enableQueryRecords, options: [])
+            .removeDuplicates()
+            .sink { [weak self] change in
+                let enabled = change.newValue
+                if Thread.isMainThread {
+                    self?.queryHistoryPreferenceDidChange(enabled: enabled)
+                } else {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.queryHistoryPreferenceDidChange(enabled: enabled)
+                    }
+                }
             }
             .store(in: &cancellables)
 
@@ -448,6 +468,14 @@ class MyConfiguration: NSObject {
                 }
             }
             .store(in: &cancellables)
+    }
+
+    private func queryHistoryPreferenceDidChange(enabled: Bool) {
+        if !enabled {
+            // Finishing an earlier request after re-enabling must not backfill its record.
+            queryHistorySessionIdentifier = NSObject()
+        }
+        NotificationCenter.default.post(name: .queryHistoryPreferenceChanged, object: nil)
     }
 }
 

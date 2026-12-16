@@ -114,7 +114,7 @@
     if (event.type == NSEventTypeKeyDown && self.isKeyWindow) {
         NSEventModifierFlags shortcutModifiers = NSEventModifierFlagControl | NSEventModifierFlagCommand;
         NSEventModifierFlags modifiers = event.modifierFlags & (shortcutModifiers | NSEventModifierFlagOption | NSEventModifierFlagShift);
-        if (modifiers == shortcutModifiers) {
+        if (modifiers == shortcutModifiers && MyConfiguration.shared.enableQueryRecords) {
             // Handle history before the focused text view interprets the arrow key.
             switch (event.keyCode) {
                 case kVK_LeftArrow:

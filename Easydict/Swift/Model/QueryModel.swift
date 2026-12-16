@@ -282,12 +282,16 @@ open class QueryModel: NSObject, NSCopying {
 
     // MARK: - Helpers
 
+    fileprivate var specifiedSourceLanguage: Language? {
+        specifiedTextLanguageDict[queryText] as? Language
+    }
+
     /// Applies a user specified language override for the current query text.
     private func applySpecifiedLanguageOverride() {
-        guard let specifiedLanguage = specifiedTextLanguageDict[queryText] as? Language else {
+        guard let specifiedSourceLanguage else {
             return
         }
-        detectedLanguageStorage = specifiedLanguage
+        detectedLanguageStorage = specifiedSourceLanguage
         needDetectLanguageStorage = false
     }
 }
@@ -306,6 +310,7 @@ final class QueryHistoryEntry: NSObject {
         userSourceLanguage = queryModel.userSourceLanguage
         userTargetLanguage = queryModel.userTargetLanguage
         detectedLanguage = queryModel.detectedLanguage
+        specifiedSourceLanguage = queryModel.specifiedSourceLanguage
         targetLanguage = queryModel.queryTargetLanguage
         showAutoLanguage = queryModel.showAutoLanguage
     }
@@ -317,6 +322,7 @@ final class QueryHistoryEntry: NSObject {
     func matches(_ queryModel: QueryModel) -> Bool {
         queryText == queryModel.queryText && userSourceLanguage == queryModel.userSourceLanguage
             && userTargetLanguage == queryModel.userTargetLanguage && detectedLanguage == queryModel.detectedLanguage
+            && specifiedSourceLanguage == queryModel.specifiedSourceLanguage
             && targetLanguage == queryModel.queryTargetLanguage
     }
 
@@ -326,6 +332,9 @@ final class QueryHistoryEntry: NSObject {
         model.actionType = .inputQuery
         model.userSourceLanguage = userSourceLanguage
         model.userTargetLanguage = userTargetLanguage
+        if let specifiedSourceLanguage {
+            model.specifiedTextLanguageDict[queryText] = specifiedSourceLanguage.rawValue
+        }
         model.detectedLanguage = detectedLanguage
         model.needDetectLanguage = false
         model.showAutoLanguage = showAutoLanguage
@@ -350,6 +359,7 @@ final class QueryHistoryEntry: NSObject {
     private let userSourceLanguage: Language
     private let userTargetLanguage: Language
     private let detectedLanguage: Language
+    private let specifiedSourceLanguage: Language?
     private let targetLanguage: Language
     private let showAutoLanguage: Bool
     private var results: [String: QueryResult] = [:]
