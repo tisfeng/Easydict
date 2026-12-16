@@ -13,12 +13,12 @@ struct ClaudeCodeCLIRunnerTests {
     @Test("buildArguments enforces isolation flags and handles model and effort overrides")
     func isolationArgumentsAndEffort() {
         let arguments = ClaudeCodeRunner.buildArguments(
-            prompt: "Translate hello",
             systemPrompt: "Be concise",
             model: "haiku",
             effort: "low"
         )
         #expect(arguments.contains("--no-session-persistence"))
+        #expect(arguments.contains("--input-format"))
         #expect(arguments.contains("--tools"))
         #expect(arguments.contains("--strict-mcp-config"))
         #expect(arguments.contains("--setting-sources"))
@@ -28,7 +28,7 @@ struct ClaudeCodeCLIRunnerTests {
         #expect(arguments.contains("low"))
         #expect(arguments.contains("--system-prompt"))
         #expect(!arguments.contains("--settings"))
-        let fast = ClaudeCodeRunner.buildArguments(prompt: "Hello", systemPrompt: nil, model: "opus", speed: .fast)
+        let fast = ClaudeCodeRunner.buildArguments(systemPrompt: nil, model: "opus", speed: .fast)
         #expect(fast.suffix(2) == ["--settings", #"{"fastMode":true}"#])
     }
 
