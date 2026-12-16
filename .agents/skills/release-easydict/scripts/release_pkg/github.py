@@ -129,8 +129,8 @@ def step_preflight_environment(ctx: ReleaseContext) -> None:
         raise ReleaseError(f"RELEASE_SOURCE_ROOT must be the Git repository root: {ctx.source_root}")
     for req in (ctx.export_options_path, ctx.source_root / "appcast.xml"):
         ctx.require_file(req)
-    for req_dir in (ctx.source_root / "Easydict.xcodeproj", ctx.source_root / "Easydict.xcworkspace"):
-        ctx.require_dir(req_dir)
+    ctx.require_dir(ctx.source_root / "Easydict.xcodeproj")
+    ctx.require_file(ctx.source_root / build.PACKAGE_LOCK)
     with ctx.export_options_path.open("rb") as pf:
         if str(plistlib.load(pf).get("teamID") or "") != ctx.team_id:
             raise ReleaseError("export team ID differs from RELEASE_TEAM_ID")

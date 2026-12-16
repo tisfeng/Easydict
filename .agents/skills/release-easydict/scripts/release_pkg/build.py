@@ -17,6 +17,7 @@ from .core import (
     NONNEG_INT_RE, SPARKLE_NS, ReleaseContext, ReleaseError,
     atomic_write_text, file_lock, file_sha256, now_iso8601, resolve_lock_root,
 )
+PACKAGE_LOCK = "Easydict.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 MARKETING_VER_RE = re.compile(r"(MARKETING_VERSION\s*=\s*)[0-9.]+;")
 PROJECT_VER_RE = re.compile(r"(CURRENT_PROJECT_VERSION\s*=\s*)[0-9]+;")
 DEFAULT_POLL_SCHEDULE = (5.0, 10.0, 15.0, 15.0)
@@ -55,7 +56,7 @@ def compute_build_fingerprint(
     pbx = (root / "Easydict.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
     norm_pbx = PROJECT_VER_RE.sub(r"\1<build>;", MARKETING_VER_RE.sub(r"\1<version>;", pbx)).encode("utf-8")
     digest.update(b"pbxproj\x00" + norm_pbx + b"\x00")
-    pkg_res = root / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+    pkg_res = root / PACKAGE_LOCK
     if not pkg_res.is_file():
         raise ReleaseError(f"required build input missing: {pkg_res}")
     digest.update(b"pkg\x00" + pkg_res.read_bytes() + b"\x00")
@@ -185,7 +186,7 @@ def step_archive_application(ctx: ReleaseContext) -> None:
         os.utime(derived_data, None)
         def prewarm() -> None:
             script = ctx.build_worktree / ".agents/scripts/prewarm-source-packages.py"
-            lockfile = ctx.build_worktree / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+            lockfile = ctx.build_worktree / PACKAGE_LOCK
             agent_root = Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent"
             if script.is_file():
                 with ctx.timed("dependency_seed"):
@@ -195,7 +196,7 @@ def step_archive_application(ctx: ReleaseContext) -> None:
                     ctx.log("warning: dependency prewarm failed; Xcode will resolve dependencies")
         prewarm()
         cmd = [
-            "asc", "xcode", "archive", "--workspace", str(ctx.build_worktree / "Easydict.xcworkspace"),
+            "asc", "xcode", "archive", "--project", str(ctx.build_worktree / "Easydict.xcodeproj"),
             "--scheme", "Easydict", "--configuration", "Release", "--archive-path", str(ctx.archive_path), "--overwrite",
             "--xcodebuild-flag=-onlyUsePackageVersionsFromResolvedFile",
             "--xcodebuild-flag=-destination", "--xcodebuild-flag=generic/platform=macOS",

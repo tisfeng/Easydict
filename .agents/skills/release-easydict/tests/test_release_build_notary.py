@@ -19,7 +19,7 @@ class ReleaseBuildAndNotaryTests(unittest.TestCase):
             (root / "Easydict.xcodeproj").mkdir()
             pbx = root / "Easydict.xcodeproj/project.pbxproj"
             pbx.write_text("MARKETING_VERSION = 2.27.0;\nCURRENT_PROJECT_VERSION = 64;\n", encoding="utf-8")
-            pkg = root / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+            pkg = root / "Easydict.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
             pkg.parent.mkdir(parents=True)
             pkg.write_text("{}\n", encoding="utf-8")
             args = dict(build_worktree=root, xcode_version="27.2", sdk_version="27.2", sdk_build_version="27B52",

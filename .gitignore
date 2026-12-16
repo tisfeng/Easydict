@@ -89,9 +89,6 @@ BuildTools/.swiftpm
 
 .tmp/
 
-# Keep the Swift package lockfile in the workspace.
-*.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-
 # Ignore *.zip, *.app and *.dmg files generated during build or release process
 *.zip
 *.app

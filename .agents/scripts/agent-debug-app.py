@@ -102,7 +102,7 @@ def inspect_xcode_workspaces(xcode_running: bool | None = None) -> list[dict]:
 
 def find_easydict_xcode_workspace(workspaces: list[dict] | None = None, *, xcode_running: bool | None = None) -> tuple[dict | None, str | None]:
     workspaces = inspect_xcode_workspaces(xcode_running=xcode_running) if workspaces is None else workspaces
-    ws_list = [w for w in workspaces if Path(w["workspace_path"]).name in {"Easydict.xcworkspace", "Easydict.xcodeproj"} or w.get("scheme") == DEFAULT_SCHEME]
+    ws_list = [w for w in workspaces if Path(w["workspace_path"]).name == "Easydict.xcodeproj" or w.get("scheme") == DEFAULT_SCHEME]
     if not ws_list:
         return None, None
     running = [w for w in ws_list if w.get("scheme_running")]

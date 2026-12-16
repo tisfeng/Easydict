@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     packages = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(packages)
     agent_root = Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent"
-    lockfile = worktree / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+    lockfile = worktree / "Easydict.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 
     try:
         prune_days = 0.0 if os.environ.get("EASYDICT_AGENT_DISABLE_PRUNE") == "1" else parse_prune_days(os.environ.get("EASYDICT_AGENT_PRUNE_DAYS", "3"))
@@ -110,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for arg in rest:
             if arg in FORBIDDEN_OPTIONS:
-                return _fail(f"This entry point owns the Debug action, workspace, scheme and DerivedData. Unexpected: {arg}")
+                return _fail(f"This entry point owns the Debug action, project, scheme and DerivedData. Unexpected: {arg}")
             if arg.startswith(("COMPILATION_CACHE_CAS_PATH=", "COMPILATION_CACHE_ENABLE_CACHING=")):
                 return _fail("Configure the cache with EASYDICT_AGENT_CAS_PATH or EASYDICT_AGENT_DISABLE_CAS.")
             if arg.startswith("ENABLE_PREVIEWS="):
@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         return _fail(str(error))
 
-    options = ["-workspace", "Easydict.xcworkspace", "-scheme", "Easydict", "-configuration", "Debug", "-derivedDataPath", str(derived_data)]
+    options = ["-project", "Easydict.xcodeproj", "-scheme", "Easydict", "-configuration", "Debug", "-derivedDataPath", str(derived_data)]
     builds_products, cache_summary, started = action != "test-without-building", "reusing test products", time.monotonic()
     derived_data.mkdir(parents=True, exist_ok=True)
     try:
