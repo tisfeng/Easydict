@@ -28,8 +28,6 @@ extension EnglishPronunciation: CustomLocalizedStringResourceConvertible {
             "pronunciation_uk"
         case .us:
             "pronunciation_us"
-        @unknown default:
-            "unknown_option"
         }
     }
 }

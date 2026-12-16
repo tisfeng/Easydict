@@ -30,8 +30,6 @@ extension LanguageDetectOptimize: CustomLocalizedStringResourceConvertible {
             "language_detect_optimize_google"
         case .baidu:
             "language_detect_optimize_baidu"
-        @unknown default:
-            "unknown_option"
         }
     }
 }
