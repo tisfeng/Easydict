@@ -43,48 +43,12 @@ final class CLIJSONLProcess: @unchecked Sendable {
 
     let identifier = UUID()
 
-    var isTerminatedState: Bool {
-        stateLock.withLock { isTerminated }
+    var isRunning: Bool {
+        stateLock.withLock { process?.isRunning == true }
     }
 
-    /// Runs a CLI command and streams complete UTF-8 stdout lines until exit and EOF.
-    static func runStreaming(
-        configure: @escaping @Sendable (Process) throws -> (),
-        onLine: @escaping @Sendable (String) -> ()
-    ) async throws
-        -> CLIStreamingResult {
-        try Task.checkCancellation()
-        let process = CLIJSONLProcess(queueLabel: "com.easydict.cli-stream-io")
-
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let box = StreamingBox(continuation: continuation)
-                do {
-                    try process.start(
-                        useNullStdin: true,
-                        configure: configure,
-                        messageReceived: { data in
-                            if let line = String(data: data, encoding: .utf8), !line.isEmpty {
-                                onLine(line)
-                            }
-                        },
-                        terminated: { [weak process] stderrData, exitCode in
-                            let stderr = String(data: stderrData, encoding: .utf8) ?? ""
-                            box.finish(result: .success(CLIStreamingResult(
-                                exitCode: exitCode,
-                                stderr: stderr,
-                                wasCancelled: process?.isTerminatedState ?? false
-                            )))
-                        }
-                    )
-                } catch {
-                    process.terminate()
-                    box.finish(result: .failure(error))
-                }
-            }
-        } onCancel: {
-            process.terminate()
-        }
+    var isTerminatedState: Bool {
+        stateLock.withLock { isTerminated }
     }
 
     /// Runs a quick command in memory and captures stdout (plus stderr when `combineStderr`) up to `timeout` seconds.
@@ -186,23 +150,23 @@ final class CLIJSONLProcess: @unchecked Sendable {
         return (result.exitCode, String(data: result.data, encoding: .utf8) ?? "")
     }
 
+    /// Finish a one-shot stream only after all queued input has been written.
+    func finishInput() {
+        closeStdin(stateLock.withLock { context })
+    }
+
     /// Starts the subprocess after letting `configure` set its executable, arguments, and environment.
     func start(
-        useNullStdin: Bool = false,
         configure: (Process) throws -> (),
         messageReceived: @escaping @Sendable (Data) -> (),
         terminated: @escaping @Sendable (Data, Int) -> ()
     ) throws {
-        let context = Context(useNullStdin: useNullStdin)
+        let context = Context()
         let process = Process()
         do {
             try configure(process)
-            if let stdinPipe = context.stdinPipe {
-                process.standardInput = stdinPipe
-                _ = fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-            } else {
-                process.standardInput = FileHandle.nullDevice
-            }
+            process.standardInput = context.stdinPipe
+            _ = fcntl(context.stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
             process.standardOutput = context.stdoutPipe
             process.standardError = context.stderrPipe
 
@@ -243,7 +207,7 @@ final class CLIJSONLProcess: @unchecked Sendable {
                 process.terminate()
                 throw CLIJSONLProcessError.notRunning
             }
-            try? context.stdinPipe?.fileHandleForReading.close()
+            try? context.stdinPipe.fileHandleForReading.close()
             try? context.stdoutPipe.fileHandleForWriting.close()
             try? context.stderrPipe.fileHandleForWriting.close()
         } catch {
@@ -256,8 +220,8 @@ final class CLIJSONLProcess: @unchecked Sendable {
             context.stdoutPipe.fileHandleForReading.readabilityHandler = nil
             context.stderrPipe.fileHandleForReading.readabilityHandler = nil
             process.terminationHandler = nil
-            try? context.stdinPipe?.fileHandleForReading.close()
-            try? context.stdinPipe?.fileHandleForWriting.close()
+            try? context.stdinPipe.fileHandleForReading.close()
+            try? context.stdinPipe.fileHandleForWriting.close()
             try? context.stdoutPipe.fileHandleForReading.close()
             try? context.stdoutPipe.fileHandleForWriting.close()
             try? context.stderrPipe.fileHandleForReading.close()
@@ -319,39 +283,8 @@ final class CLIJSONLProcess: @unchecked Sendable {
 
     // MARK: Private
 
-    private final class StreamingBox: @unchecked Sendable {
-        // MARK: Lifecycle
-
-        init(continuation: CheckedContinuation<CLIStreamingResult, Error>) {
-            self.continuation = continuation
-        }
-
-        // MARK: Internal
-
-        func finish(result: Result<CLIStreamingResult, Error>) {
-            let captured = lock.withLock { () -> CheckedContinuation<CLIStreamingResult, Error>? in
-                defer { continuation = nil }
-                return continuation
-            }
-            captured?.resume(with: result)
-        }
-
-        // MARK: Private
-
-        private let lock = NSLock()
-        private var continuation: CheckedContinuation<CLIStreamingResult, Error>?
-    }
-
     private final class Context: @unchecked Sendable {
-        // MARK: Lifecycle
-
-        init(useNullStdin: Bool) {
-            self.stdinPipe = useNullStdin ? nil : Pipe()
-        }
-
-        // MARK: Internal
-
-        let stdinPipe: Pipe?
+        let stdinPipe = Pipe()
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
         var stdoutBuffer = Data()
@@ -464,11 +397,7 @@ final class CLIJSONLProcess: @unchecked Sendable {
             .readRemainingBytes(from: context.stderrPipe.fileHandleForReading)
         try? context.stdoutPipe.fileHandleForReading.close()
         try? context.stderrPipe.fileHandleForReading.close()
-        if let stdinPipe = context.stdinPipe {
-            writeQueue.async {
-                try? stdinPipe.fileHandleForWriting.close()
-            }
-        }
+        closeStdin(context)
         let exitCode = Int(terminatedProcess.terminationStatus)
         ioQueue.async { [weak self] in
             guard let self else { return }

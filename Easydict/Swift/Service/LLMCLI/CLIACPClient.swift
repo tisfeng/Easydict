@@ -148,7 +148,6 @@ actor CLIACPClient {
     struct Policy: Sendable {
         let queueLabel: String
         let serviceName: String
-        let idleTimeout: TimeInterval
         let requireMessageID: Bool
         let strictProtocolVersion1: Bool
         let respondToServerRequest: @Sendable (String, [String: Any]) -> ServerRequestReply
@@ -294,7 +293,14 @@ actor CLIACPClient {
         activeDaemon = daemon
         try Task.checkCancellation()
 
-        let (sessionID, configOptions) = try await createSession(on: daemon, meta: launch.sessionNewMeta())
+        let session: (sessionID: String, configOptions: Any?)
+        if let prepared = daemon.prepared {
+            daemon.prepared = nil
+            session = prepared
+        } else {
+            session = try await createSession(on: daemon, meta: launch.sessionNewMeta())
+        }
+        let (sessionID, configOptions) = session
         createdSessionID = sessionID
 
         let state = ActiveSession(onDelta: onDelta)
@@ -343,6 +349,7 @@ actor CLIACPClient {
             )
         }
         #endif
+        prepareNextSession(on: daemon, meta: launch.sessionNewMeta())
         return usage
     }
 
@@ -401,6 +408,8 @@ actor CLIACPClient {
         var initialized = false
         var supportsSessionClose = true
         var retired = false
+        var preparing = false
+        var prepared: (sessionID: String, configOptions: Any?)?
         var inFlightReservations = 0
         var activeSessions: [String: ActiveSession] = [:]
     }
@@ -412,6 +421,9 @@ actor CLIACPClient {
     private let connection: CLIJSONRPCConnection
     private var daemon: DaemonState?
     private var startupTask: (id: UUID, fingerprint: LaunchFingerprint, task: Task<DaemonState, Error>)?
+    private var idleTimeout = TimeInterval(CLIIdleLifetime.defaultLifetime.rawValue)
+    private var enabled = true
+    private var runtimeRevision = 0
     private var idleTask: Task<(), Never>?
     private var closeWaiters: [UUID: [UUID: CheckedContinuation<(), Error>]] = [:]
     private var pendingDaemonCloseTasks: [UUID: Task<(), Never>] = [:]
@@ -786,10 +798,47 @@ extension CLIACPClient {
         continuation.resume(throwing: CancellationError())
     }
 
+    /// Warm on first activation, never on unrelated settings changes after idle expiry.
+    func configure(enabled: Bool, timeout: TimeInterval, revision: Int) -> Bool {
+        guard revision > runtimeRevision else { return false }
+        let initial = runtimeRevision == 0
+        runtimeRevision = revision
+        guard initial || self.enabled != enabled || idleTimeout != timeout else { return false }
+        let activate = enabled && (initial || !self.enabled)
+        self.enabled = enabled
+        idleTimeout = timeout
+        scheduleIdleShutdown()
+        return activate
+    }
+
+    func warm(_ launch: LaunchConfig) async {
+        guard enabled, daemon == nil, startupTask == nil,
+              let target = try? await ensureDaemon(launch: launch) else { return }
+        prepareNextSession(on: target, meta: launch.sessionNewMeta())
+        finishSessionUse(daemon: target, sessionID: nil)
+    }
+
+    /// Only an untouched session belongs in the slot. A foreground request never waits for it.
+    private func prepareNextSession(on target: DaemonState, meta: [String: Any]?) {
+        guard enabled, daemon === target, target.supportsSessionClose,
+              !target.preparing, target.prepared == nil else { return }
+        target.preparing = true
+        Task {
+            defer { target.preparing = false }
+            guard daemon === target, enabled else { return }
+            target.prepared = try? await createSession(on: target, meta: meta)
+        }
+    }
+
     private func scheduleIdleShutdown() {
         guard let daemon, daemon.activeSessions.isEmpty, daemon.inFlightReservations == 0 else { return }
         idleTask?.cancel()
-        let timeout = policy.idleTimeout
+        guard enabled else {
+            closeDaemon(daemon, error: CancellationError())
+            return
+        }
+        let timeout = idleTimeout
+        guard timeout > 0 else { return }
         idleTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(timeout))
             guard !Task.isCancelled else { return }
@@ -798,6 +847,7 @@ extension CLIACPClient {
     }
 
     private func stopIfIdle() {
+        guard !Task.isCancelled else { return }
         guard let daemon, daemon.activeSessions.isEmpty, daemon.inFlightReservations == 0 else { return }
         closeDaemon(daemon, error: CancellationError())
     }

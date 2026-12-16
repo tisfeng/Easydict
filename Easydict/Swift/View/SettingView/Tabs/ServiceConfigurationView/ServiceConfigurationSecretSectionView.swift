@@ -37,7 +37,11 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
 
     var header: some View {
         HStack(alignment: .lastTextBaseline) {
-            Text(service.name())
+            if service is CLIService {
+                Text("service.cli.translation_settings")
+            } else {
+                Text(service.name())
+            }
             Spacer()
         }
     }
@@ -69,7 +73,7 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
         } header: {
             header
         } footer: {
-            footer
+            if !(service is CLIService) { footer }
         }
         .alert(viewModel.alertTitle, isPresented: $viewModel.isAlertPresented) {
             Button("ok") {
