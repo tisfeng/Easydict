@@ -177,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {w}", file=sys.stderr)
                 if other_warnings:
                     print(f"Other warnings (toolchain/third-party): {len(other_warnings)}", file=sys.stderr)
-            print(f"DerivedData: {derived_data}\nCAS: {cache_summary}\nxcodebuild {action}: {elapsed}s (total {elapsed}s), exit {status}", file=sys.stderr)
+            print(f"DerivedData: {derived_data}\nCAS: {cache_summary}\nxcodebuild {action}: {elapsed}s, exit {status}", file=sys.stderr)
             if builds_products and status == 0 and project_warnings:
                 print(f"Failing build due to {len(project_warnings)} project warning(s).", file=sys.stderr)
                 return 1

@@ -44,7 +44,6 @@
 - `Easydict/Swift/Service/CodexCLI/CodexCLIService.swift`
 - `Easydict/Swift/Service/CodexCLI/CodexManagedAccount.swift`
 - `Easydict.xcodeproj/project.pbxproj`
-- `docs/exec-plans/completed/2026-09/2026-09-14-codex-app-server-reuse.md`
 
 ### 后续事项
 

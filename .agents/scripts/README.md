@@ -42,10 +42,13 @@
 .agents/scripts/agent-debug-app.py cleanup          # 退出测试实例并恢复先前停止的 Xcode 会话
 ```
 
-`launch` 默认自动执行停止和退出检查，同一 Xcode 工作区有多个旧实例时，`cleanup` 仅恢复一次调试。保留 XCTest 宿主。仅操作 `com.izual.Easydict-debug`，绝不触碰正式版 `com.izual.Easydict`；状态保存在被忽略的 `.tmp/agent-debug-session.json`。
+先用 `status` 核对归属。默认 `launch` 先通过 Xcode 停止调试，按 PID 退出残留实例，确认退出后再启动。
+仅在用户明确要求多实例时使用 `--allow-multiple`。同一工作区有多个旧实例时，`cleanup` 只恢复一次调试。
 
-同一仓库的工作树共享命令锁。`stop` 和默认 `launch` 按 PID 与应用路径核对其他工作树的记录，保留其正在验证的实例。
-如果 `cleanup` 因其他工作树占用而推迟恢复，请在对方清理后重试。
+同一仓库的工作树共享命令锁。每个工作树的 `.tmp/agent-debug-session.json` 只记录最近启动的一个实例。
+`stop` 和默认 `launch` 按 PID 与应用路径核对其他工作树的记录，无法据此保护未记录的实例。
+遇到其他工作树占用时，等原工作树清理后重试，包括推迟恢复的 `cleanup`。
+归属不明或启停、恢复失败时保留现场并报告，不用 `open` 绕过脚本。
 
 ## 环境变量与缓存
 
@@ -53,7 +56,7 @@
 | --- | --- | --- |
 | `EASYDICT_AGENT_DERIVED_DATA_PATH` | `~/Library/Developer/Xcode/DerivedData/Easydict-Agent/<checkout-id>` | 同一工作树并发构建时分别指定绝对路径 |
 | `EASYDICT_AGENT_CAS_PATH` | `~/Library/Caches/Easydict/CompilationCache.noindex` | 需要隔离编译缓存时指定绝对路径 |
-| `EASYDICT_AGENT_CAS_LIMIT_SIZE` | `16G`（优先级高于 `COMPILATION_CACHE_LIMIT_PERCENT`） | 设为 `0`（不限）、字节整数或 `K`/`M`/`G`/`T` 后缀 |
+| `EASYDICT_AGENT_CAS_LIMIT_SIZE` | `16G`（命令行指定 `COMPILATION_CACHE_LIMIT_SIZE` 或 `COMPILATION_CACHE_LIMIT_PERCENT` 时忽略此环境变量） | 设为 `0`（不限）、字节整数或 `K`/`M`/`G`/`T` 后缀 |
 | `EASYDICT_AGENT_DISABLE_CAS` | 启用共享 CAS、Swift/Clang 前缀映射并关闭 CLI 索引 | 设为 `1` 以用真实源码路径调试或绕过沙盒 CAS 限制 |
 | `EASYDICT_AGENT_PRUNE_DAYS` | `3`（默认 DerivedData 路径下清理孤儿或过期目录，构建时按 1 小时间隔节流；`prune` 子命令立即执行） | 调整保留天数，设为 `0` 关闭 |
 | `EASYDICT_AGENT_DISABLE_PRUNE` | 自动清理开启（尽量保留一份 `SourcePackages` 种子） | 设为 `1` 跳过清理 |
