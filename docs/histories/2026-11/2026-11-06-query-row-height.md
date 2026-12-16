@@ -36,7 +36,6 @@
 ### 受影响文件
 
 - `Easydict/objc/ViewController/Window/BaseQueryWindow/EZBaseQueryViewController.m`
-- `docs/exec-plans/completed/2026-11/2026-11-06-query-row-height.md`
 - `docs/histories/2026-11/2026-11-06-query-row-height.md`
 
 ### 后续事项

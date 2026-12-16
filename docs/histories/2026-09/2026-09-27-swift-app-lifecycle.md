@@ -43,7 +43,6 @@ Objective-C 暴露薄包装。AppKit 主线程通知通过 MainActor.assumeIsola
 - `Easydict/App/AppDelegate.m`
 - `Easydict/Swift/Service/GitHubCopilot/GitHubCopilotService.swift`
 - `Easydict/Swift/Feature/VocabularyNotebook/VocabularyNotebookService.swift`
-- `docs/exec-plans/completed/2026-09/2026-09-27-swift-app-lifecycle.md`
 - `docs/histories/2026-09/2026-09-27-swift-app-lifecycle.md`
 
 ### 后续事项
