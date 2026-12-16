@@ -1916,11 +1916,16 @@ static BOOL EZCanRecordQueryHistory(NSObject *session) {
         }
 
         // Reduce the update frequency, update only when the queryText or height changes.
-        if ([self.inputText isEqualToString:text] && self.queryModel.queryViewHeight == queryViewHeight) {
+        NSString *oldInputText = self.inputText;
+        BOOL inputChanged = ![oldInputText isEqualToString:text];
+        if (!inputChanged && self.queryModel.queryViewHeight == queryViewHeight) {
             return;
         }
 
-        NSString *oldInputText = self.inputText;
+        // History restoration updates inputText before the view sends this callback.
+        if (inputChanged) {
+            [self leaveDisplayedQueryHistoryEntry];
+        }
         self.inputText = text;
 
         // Only detect when query text is changed.

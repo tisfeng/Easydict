@@ -544,9 +544,53 @@ struct OCRStreamingTests {
     private func settle() async { try? await Task.sleep(for: .milliseconds(100)) }
 }
 
-// MARK: - History record deletion
+// MARK: - History navigation
 
 extension OCRStreamingTests {
+    @Test("Previous restores the latest query after the input becomes an unsubmitted draft")
+    func historyRecallsLastQueryAfterUnsubmittedDraft() async throws {
+        let inputVisible = windowConfigurationKey(.inputFieldCellVisible, windowType: .fixed, defaultValue: true)
+        let originalVisibility = Defaults[inputVisible]
+        let originalAutoQuery = Defaults[.autoQueryWhenTextChanged]
+        defer {
+            Defaults[inputVisible] = originalVisibility
+            Defaults[.autoQueryWhenTextChanged] = originalAutoQuery
+        }
+        Defaults[inputVisible] = true
+        Defaults[.autoQueryWhenTextChanged] = false
+
+        try await withHistoryController { controller, storage in
+            let originalCount = storage.queryCount
+            let recordedText = "Last submitted query \(UUID().uuidString)"
+            controller.startQueryText(recordedText, actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 1 }
+            let recordedHistory = Defaults[.queryHistory]
+            try #require(recordedHistory.contains { $0.queryText == recordedText })
+            #expect(!controller.showPreviousQuery())
+
+            let scrollView = try #require(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+            let table = try #require(scrollView.documentView as? NSTableView)
+            let inputCell = try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: true))
+            let editor = try #require(inputCell.subviews.compactMap {
+                ($0 as? NSScrollView)?.documentView as? NSTextView
+            }.first)
+            try #require(editor.string == recordedText)
+            let textStorage = try #require(editor.textStorage)
+            let draft = "Unsubmitted replacement"
+            let range = NSRange(location: 0, length: textStorage.length)
+            try #require(editor.shouldChangeText(in: range, replacementString: draft))
+            textStorage.replaceCharacters(in: range, with: draft)
+            editor.didChangeText()
+            try #require(controller.inputText == draft)
+
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == recordedText)
+            #expect(!controller.showPreviousQuery() && !controller.showNextQuery())
+            #expect(storage.queryCount == originalCount + 1)
+            #expect(Defaults[.queryHistory] == recordedHistory)
+        }
+    }
+
     @Test("Deleting one history record removes it from both navigation directions")
     func historySkipsIndividuallyDeletedRecord() async throws {
         try await withHistoryController { controller, storage in
