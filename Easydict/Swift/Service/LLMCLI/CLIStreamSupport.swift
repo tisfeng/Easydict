@@ -340,7 +340,7 @@ class CLIService: StreamService {
     @MainActor
     static func updateRuntimes() {
         CodexService.updateRuntime()
-        let enabled = Set([EZWindowType.fixed, .mini, .main].flatMap { window in
+        let enabled = Set([QueryWindowType.fixed, .mini, .main].flatMap { window in
             LocalStorage.shared().enabledServiceTypeIDs(window).map { ServiceIdentifier($0).serviceType }
         })
         ClaudeCodeRunner.configure(enabled: enabled.contains(.claudeCode))
