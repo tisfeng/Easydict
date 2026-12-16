@@ -338,7 +338,7 @@ enum ClaudeCodeRunner {
 
         private let lock = NSLock()
         private var enabled = true
-        private var lifetime = CLIIdleLifetime.oneHour
+        private var lifetime = CLIIdleLifetime.defaultLifetime
         private var spare: Worker?
         private var expiry: Task<(), Never>?
         private var generation = 0

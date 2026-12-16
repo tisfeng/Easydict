@@ -326,7 +326,7 @@ actor CodexAppServer {
     private var translations: [UUID: TranslationState] = [:]
     private var requestByThread: [String: UUID] = [:]
     private var preferredModel: String?
-    private var lifetime = CLIIdleLifetime.oneHour
+    private var lifetime = CLIIdleLifetime.defaultLifetime
     private var lastActivity = ContinuousClock.now
     private var activeRequests = 0
     private var warming: Task<(), Never>?

@@ -9983,48 +9983,48 @@
         }
       }
     },
-    "service.cli.idle.help %@ %lld" : {
+    "service.cli.idle.help %@ %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keeping %1$@ running speeds up the next query and uses about %2$lld MB of extra memory."
+            "value" : "Keeping %1$@ running speeds up the next query and uses about %2$@ MB of extra memory."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mantener %1$@ en segundo plano acelera la próxima consulta y consume unos %2$lld MB adicionales de memoria."
+            "value" : "Mantener %1$@ en segundo plano acelera la próxima consulta y consume unos %2$@ MB adicionales de memoria."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ をバックグラウンドで実行すると次の応答が速くなりますが、メモリを約 %2$lld MB 追加で使用します。"
+            "value" : "%1$@ をバックグラウンドで実行すると次の応答が速くなりますが、メモリを約 %2$@ MB 追加で使用します。"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ak necháte %1$@ bežať na pozadí, ďalší dotaz bude rýchlejší, no využije sa približne %2$lld MB pamäte navyše."
+            "value" : "Ak necháte %1$@ bežať na pozadí, ďalší dotaz bude rýchlejší, no využije sa približne %2$@ MB pamäte navyše."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ کو پس منظر میں چلانے سے اگلا جواب تیز ہوتا ہے اور تقریباً %2$lld MB اضافی میموری استعمال ہوتی ہے۔"
+            "value" : "%1$@ کو پس منظر میں چلانے سے اگلا جواب تیز ہوتا ہے اور تقریباً %2$@ MB اضافی میموری استعمال ہوتی ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保持 %1$@ 在后台运行可加快下次响应，预计额外占用约 %2$lld MB 内存。"
+            "value" : "保持 %1$@ 在后台运行可加快下次响应，占用约 %2$@ MB 内存。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "讓 %1$@ 在背景執行可加快下次回應，預計額外使用約 %2$lld MB 記憶體。"
+            "value" : "讓 %1$@ 在背景執行可加快下次回應，使用約 %2$@ MB 記憶體。"
           }
         }
       }
@@ -10172,43 +10172,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Run in Background"
+            "value" : "Keep Running After Each Query"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ejecución en segundo plano"
+            "value" : "Seguir en ejecución tras cada consulta"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "バックグラウンド実行時間"
+            "value" : "検索後も実行を続ける"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Čas behu na pozadí"
+            "value" : "Ponechať spustené po vyhľadaní"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "پس منظر میں چلنے کا وقت"
+            "value" : "ہر تلاش کے بعد چلتا رکھیں"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "后台运行时间"
+            "value" : "查询后保持运行"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "背景執行時間"
+            "value" : "查詢後保持執行"
           }
         }
       }
@@ -10404,43 +10404,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI default: %@"
+            "value" : "Default (%@)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Predeterminado del CLI: %@"
+            "value" : "Predeterminado (%@)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI のデフォルト：%@"
+            "value" : "デフォルト（%@）"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Predvolené z CLI: %@"
+            "value" : "Predvolené (%@)"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI کی طے شدہ قدر: %@"
+            "value" : "طے شدہ (%@)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI 默认：%@"
+            "value" : "默认（%@）"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "CLI 預設：%@"
+            "value" : "預設（%@）"
           }
         }
       }

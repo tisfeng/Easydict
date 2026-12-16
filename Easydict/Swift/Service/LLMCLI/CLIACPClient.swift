@@ -421,7 +421,7 @@ actor CLIACPClient {
     private let connection: CLIJSONRPCConnection
     private var daemon: DaemonState?
     private var startupTask: (id: UUID, fingerprint: LaunchFingerprint, task: Task<DaemonState, Error>)?
-    private var idleTimeout: TimeInterval = 3600
+    private var idleTimeout = TimeInterval(CLIIdleLifetime.defaultLifetime.rawValue)
     private var enabled = true
     private var runtimeRevision = 0
     private var idleTask: Task<(), Never>?

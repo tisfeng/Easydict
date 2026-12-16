@@ -223,13 +223,17 @@ enum CLIIdleLifetime: Int, Defaults.Serializable {
     case oneHour = 3600
     case sixHours = 21600
     case forever = 0
+
+    // MARK: Internal
+
+    static let defaultLifetime = Self.sixHours
 }
 
 extension Defaults.Keys {
-    static let copilotIdleLifetime = Key<CLIIdleLifetime>("copilotIdleLifetime", default: .oneHour)
-    static let agyIdleLifetime = Key<CLIIdleLifetime>("agyIdleLifetime", default: .oneHour)
-    static let claudeIdleLifetime = Key<CLIIdleLifetime>("claudeIdleLifetime", default: .oneHour)
-    static let codexIdleLifetime = Key<CLIIdleLifetime>("codexIdleLifetime", default: .oneHour)
+    static let copilotIdleLifetime = Key<CLIIdleLifetime>("copilotIdleLifetime", default: .defaultLifetime)
+    static let agyIdleLifetime = Key<CLIIdleLifetime>("agyIdleLifetime", default: .defaultLifetime)
+    static let claudeIdleLifetime = Key<CLIIdleLifetime>("claudeIdleLifetime", default: .defaultLifetime)
+    static let codexIdleLifetime = Key<CLIIdleLifetime>("codexIdleLifetime", default: .defaultLifetime)
 }
 
 // MARK: - CLIService
@@ -276,11 +280,11 @@ class CLIService: StreamService {
     }
 
     @MainActor override var modelDisplayName: String {
-        guard model.isEmpty else { return model }
+        guard model.isEmpty else { return cliCatalogStore.displayName(for: model) }
         guard cliCatalogStore.lastUpdated != nil, let identifier = cliCatalogStore.resolvedDefaultModelID else {
             return String(localized: "service.cli.model.default")
         }
-        return identifier == "auto" ? "Auto" : identifier
+        return cliCatalogStore.displayName(for: identifier)
     }
 
     @MainActor override var selectableModels: [String] {
@@ -316,7 +320,7 @@ class CLIService: StreamService {
     @MainActor
     override func modelSelectionTitle(for identifier: String) -> String {
         let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? cliCatalogStore.defaultModelTitle : trimmed
+        return trimmed.isEmpty ? cliCatalogStore.defaultModelTitle : cliCatalogStore.displayName(for: trimmed)
     }
 
     @MainActor

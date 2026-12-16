@@ -74,6 +74,7 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
         }
 
         let id: String
+        let name: String?
         let capabilities: Capabilities?
         let policy: Policy?
         let supportedReasoningEfforts: [String]?
@@ -111,6 +112,7 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
                 : []
             return CLIModel(
                 id: raw.id,
+                name: raw.name,
                 supportedReasoningEfforts: efforts,
                 isDefault: trimmedDefault != nil && raw.id == trimmedDefault,
                 supportsImages: raw.capabilities?.supports?.vision ?? false

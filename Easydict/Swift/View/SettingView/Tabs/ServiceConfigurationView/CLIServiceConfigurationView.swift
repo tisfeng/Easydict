@@ -61,12 +61,12 @@ struct CLIServiceConfigurationView: View {
     private let service: CLIService
 
     /// Rounded physical footprints of idle CLI subprocesses, in MB.
-    private var memoryEstimate: Int {
+    private var memoryEstimate: String {
         switch service {
-        case is AntigravityCLIService: 170
-        case is GitHubCopilotService: 60
-        case is ClaudeCodeService: 40
-        default: 50
+        case is AntigravityCLIService: "120–170"
+        case is GitHubCopilotService: "60"
+        case is ClaudeCodeService: "40"
+        default: "50"
         }
     }
 }
@@ -91,13 +91,7 @@ private struct CLIInstallationStatusRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text(verbatim: service.name())
-                    if let path {
-                        Text(LocalizedStringKey(path.isEmpty ? "service.cli.missing" : "service.cli.installed"))
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                Text(verbatim: service.name())
                 if let path, !path.isEmpty {
                     Text(verbatim: path)
                         .font(.caption)
@@ -112,6 +106,20 @@ private struct CLIInstallationStatusRow: View {
                 }
             }
             Spacer()
+            if let path {
+                HStack(spacing: 4) {
+                    if !path.isEmpty {
+                        Image(systemSymbol: .checkmarkCircleFill)
+                            .foregroundStyle(.green)
+                            .accessibilityHidden(true)
+                    }
+                    Text(LocalizedStringKey(path.isEmpty ? "service.cli.missing" : "service.cli.installed"))
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+                .fixedSize()
+                .padding(.trailing, 4)
+            }
             if path == nil || validating {
                 ProgressView().controlSize(.small)
             } else if path == "" {
@@ -232,7 +240,7 @@ private struct CLIModelConfigurationRows: View {
                 Picker("service.cli.model.title", selection: modelSelection) {
                     Text(verbatim: catalogStore.defaultModelTitle).tag("")
                     ForEach(displayedModels) { item in
-                        Text(verbatim: item.id).tag(item.id)
+                        Text(verbatim: catalogStore.displayName(for: item.id)).tag(item.id)
                     }
                 }
                 .labelsHidden()
