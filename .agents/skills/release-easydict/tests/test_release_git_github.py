@@ -40,6 +40,30 @@ class ReleaseGitAndGitHubTests(unittest.TestCase):
                 with self.assertRaisesRegex(ReleaseError, "content-type"):
                     verify("text/plain", name=name, status=206, length=1)
 
+    def test_draft_isolates_equivalent_appcast_history_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td, patch.object(ReleaseContext, "validate_remote_urls"):
+            repo, remote, _ = create_template_repo(Path(td))
+            ctx = ReleaseContext(source_root=repo, version="7.8.9", channel="beta")
+            local = ctx.resolve_local_ref_or_raise("dev")
+            xml = {"appcast.xml": "<rss/>"}
+            main = commit_remote_branch(remote, "main", xml, "sync notes")
+            dev = commit_remote_branch(remote, "dev", {**xml, "feature.txt": "keep"}, "dev with synced notes")
+            git_appcast.step_sync_local_dev(ctx)
+            source = ctx.state.section("source")["commit"]
+            self.assertTrue(ctx.is_ancestor(main, source))
+            self.assertTrue(ctx.is_ancestor(dev, source))
+            self.assertEqual(ctx.git("diff", "--no-ext-diff", dev, source).stdout, "")
+            self.assertEqual(ctx.resolve_local_ref_or_raise("dev"), local)
+            self.assertEqual(ctx.remote_refs("refs/heads/dev", "refs/heads/main"),
+                             {"refs/heads/dev": dev, "refs/heads/main": main})
+
+            commit_remote_branch(remote, "main", {"appcast.xml": "<rss>new</rss>"}, "different notes")
+            with self.assertRaisesRegex(ReleaseError, "does not contain"):
+                git_appcast.step_sync_local_dev(ctx)
+            commit_remote_branch(remote, "main", {**xml, "other.txt": "unreleased"}, "unrelated changes")
+            with self.assertRaisesRegex(ReleaseError, "does not contain"):
+                git_appcast.step_sync_local_dev(ctx)
+
     def test_sync_local_dev_fast_path_and_publish_unpushed_dev_guard(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo, remote, _ = create_template_repo(Path(td))
@@ -109,6 +133,39 @@ class ReleaseGitAndGitHubTests(unittest.TestCase):
                     run_cmd(["git", "--git-dir", str(remote), "cat-file", "-p", "refs/heads/main:changelog/7.8.8.md"]).stdout,
                     "ok\n",
                 )
+    def test_preview_recovery_pins_identity_and_only_uploads_missing_assets(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ctx = ReleaseContext(root, version="7.8.9", channel="beta")
+            ctx.ensure_layout()
+            ctx.state.data.update(preview_id=17, run={"run_id": "draft-1", "workflow": "draft"},
+                                  completed_steps=["preview_draft"])
+            ctx.state.save()
+            with self.assertRaisesRegex(ReleaseError, "resume draft-1"):
+                github.run_workflow(ctx, "publish")
+            self.assertEqual(ctx.state.data["run"]["run_id"], "draft-1")
+            ctx.worktree.mkdir()
+            run_cmd(["git", "init", "-q"], cwd=ctx.worktree)
+            ctx.notes_file.parent.mkdir()
+            body = ("<!-- release-notes:en:start -->\n# 🐞 fix: results\n<!-- release-notes:en:end -->\n"
+                    "<!-- release-notes:zh:start -->\n# 🐞 修复：查询结果\n<!-- release-notes:zh:end -->\n")
+            ctx.notes_file.write_text(body, encoding="utf-8")
+            run_cmd(["git", "add", "."], cwd=ctx.worktree)
+            run_cmd(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                     "commit", "-m", "notes"], cwd=ctx.worktree)
+            for path in (ctx.zip_path, ctx.dmg_path, ctx.checksum_path):
+                path.write_bytes(path.name.encode())
+            assets = build_assets_payload(ctx.artifact_dir)
+            draft = dict(databaseId=17, tagName=ctx.version, name=ctx.version, isDraft=True,
+                         isPrerelease=True, body=body, assets=assets[:1], url="https://example.org/draft")
+            with self.assertRaises(ReleaseError):
+                github._validate_snapshot_and_notes(ctx, draft, expected_draft=True)
+            with self.assertRaisesRegex(ReleaseError, "ID changed"):
+                github._validate_metadata(ctx, dict(draft, databaseId=18), expected_draft=True)
+            with self.assertRaisesRegex(ReleaseError, "digest mismatch"):
+                github._missing_assets(dict(draft, assets=[dict(assets[0], digest="stale")]), ctx.artifact_dir)
+            self.assertEqual(github._missing_assets(draft, ctx.artifact_dir), [ctx.dmg_path.name, ctx.checksum_path.name])
+
     def test_http_headers_assets_dry_run_and_cleanup_safety(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
