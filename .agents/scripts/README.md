@@ -38,11 +38,14 @@
 ```bash
 .agents/scripts/agent-debug-app.py status           # 只读查看运行实例与 Xcode 会话
 .agents/scripts/agent-debug-app.py stop             # 停止冲突的 Debug 实例或 Xcode 调试会话
-.agents/scripts/agent-debug-app.py launch           # 启动当前 worktree 构建的 Debug 包并校验 PID
+.agents/scripts/agent-debug-app.py launch           # 校验新包、关闭旧实例，再启动当前工作树的唯一 Debug 应用
 .agents/scripts/agent-debug-app.py cleanup          # 退出测试实例并恢复先前停止的 Xcode 会话
 ```
 
-仅操作 `com.izual.Easydict-debug`，绝不触碰正式版 `com.izual.Easydict`；状态保存在被忽略的 `.tmp/agent-debug-session.json`。
+`launch` 默认自动执行停止和退出检查，同一 Xcode 工作区有多个旧实例时，`cleanup` 仅恢复一次调试。保留 XCTest 宿主。仅操作 `com.izual.Easydict-debug`，绝不触碰正式版 `com.izual.Easydict`；状态保存在被忽略的 `.tmp/agent-debug-session.json`。
+
+同一仓库的工作树共享命令锁。`stop` 和默认 `launch` 按 PID 与应用路径核对其他工作树的记录，保留其正在验证的实例。
+如果 `cleanup` 因其他工作树占用而推迟恢复，请在对方清理后重试。
 
 ## 环境变量与缓存
 
