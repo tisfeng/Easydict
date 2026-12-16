@@ -178,7 +178,7 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
     }
 
     var defaultModelTitle: String {
-        guard let identifier = resolvedDefaultModelID, !identifier.isEmpty else {
+        guard lastUpdated != nil, let identifier = resolvedDefaultModelID, !identifier.isEmpty else {
             return String(localized: "service.cli.model.default")
         }
         return String(format: String(localized: "service.cli.model.default_value %@"), identifier)
@@ -325,6 +325,10 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
     private func applyCachedSnapshot(_ cached: CLIModelCatalogSnapshot) {
         guard lastUpdated == nil else { return }
         publish(cached)
+        // Older Copilot catalogs only included explicit model preferences.
+        if providerID == ServiceType.gitHubCopilot.rawValue, resolvedDefaultModelID == nil {
+            lastUpdated = nil
+        }
     }
 
     @MainActor

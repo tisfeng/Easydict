@@ -5,6 +5,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Defaults
 import Foundation
 
 // MARK: - ClaudeCodeRunner
@@ -25,7 +26,6 @@ enum ClaudeCodeRunner {
     }
 
     static func buildArguments(
-        prompt: String,
         systemPrompt: String?,
         model: String = ClaudeCodeRunner.defaultModel,
         effort: String? = nil,
@@ -33,7 +33,7 @@ enum ClaudeCodeRunner {
     )
         -> [String] {
         var arguments = [
-            "-p", prompt, "--print", "--verbose",
+            "--print", "--verbose", "--input-format", "stream-json",
             "--output-format", "stream-json", "--include-partial-messages",
             "--no-session-persistence", "--tools", "",
             "--strict-mcp-config", "--setting-sources", "",
@@ -184,28 +184,37 @@ enum ClaudeCodeRunner {
         }
 
         let arguments = buildArguments(
-            prompt: prompt.conversationPrompt,
             systemPrompt: prompt.systemPrompt,
             model: effectiveModel,
             effort: execution.environment["CLAUDE_CODE_EFFORT_LEVEL"],
             speed: speed
         )
-        let state = LineState()
+        var state = ClaudeCodeStreamState()
+        let decoder = JSONDecoder()
         let startedAt = ProcessInfo.processInfo.systemUptime
 
-        let result = try await CLIJSONLProcess.runStreaming(
-            configure: { child in
-                child.executableURL = URL(fileURLWithPath: binaryPath)
-                child.arguments = arguments
-                child.environment = execution.environment
-                child.currentDirectoryURL = FileManager.default.temporaryDirectory
-            },
-            onLine: { line in
-                if let delta = state.consume(line) { onDelta(delta) }
+        let launch = Launch(binary: binaryPath, arguments: arguments, environment: execution.environment)
+        let worker = try pool.take(launch)
+        defer { worker.process.terminate() }
+        try Task.checkCancellation()
+        try worker.process.send([
+            "type": "user",
+            "message": ["role": "user", "content": prompt.conversationPrompt],
+        ])
+        worker.process.finishInput()
+        var completion: CLIStreamingResult?
+        for await event in worker.events {
+            switch event {
+            case let .line(line):
+                if let delta = state.consume(line: line, decoder: decoder) { onDelta(delta) }
+            case let .exit(result):
+                completion = result
             }
-        )
+        }
+        try Task.checkCancellation()
+        guard let result = completion else { throw ClaudeCodeError.cliError(message: "Missing CLI result") }
 
-        let usage = state.usage()
+        let usage = state.usage
         #if AGENT_CLI_DEBUG
         let usageLine = usage.map {
             "in \($0.inputTokens) · cache-write \($0.cacheCreationInputTokens) · "
@@ -213,7 +222,7 @@ enum ClaudeCodeRunner {
         } ?? ""
         CLIDebugFileLogger(
             logDirectory: { AppPathManager.current.claudeCodeLogDirectory },
-            command: "\(binaryPath) -p <prompt>",
+            command: "\(binaryPath) --print --input-format stream-json",
             prompt: prompt.conversationPrompt
         ).writeCompletion(
             stderr: result.stderr,
@@ -225,37 +234,133 @@ enum ClaudeCodeRunner {
 
         if result.wasCancelled { throw CancellationError() }
         if result.exitCode != 0 { throw state.resolveError(stderr: result.stderr) }
+        pool.prepare(launch)
         return usage
     }
 
+    static func configure(enabled: Bool) {
+        pool.configure(enabled: enabled, lifetime: Defaults[.claudeIdleLifetime])
+    }
+
     // MARK: Private
+
+    private struct Launch: Equatable, Sendable {
+        let binary: String
+        let arguments: [String]
+        let environment: [String: String]
+    }
+
+    /// Each worker accepts exactly one translation. Keeping a conversation open leaks previous input.
+    private final class Worker: Sendable {
+        // MARK: Lifecycle
+
+        init(_ launch: Launch) throws {
+            self.launch = launch
+            let (stream, sink) = AsyncStream<Event>.makeStream()
+            self.events = stream
+            try process.start(
+                configure: { child in
+                    child.executableURL = URL(fileURLWithPath: launch.binary)
+                    child.arguments = launch.arguments
+                    child.environment = launch.environment
+                    child.currentDirectoryURL = FileManager.default.temporaryDirectory
+                },
+                messageReceived: { data in
+                    if let line = String(data: data, encoding: .utf8) { sink.yield(.line(line)) }
+                },
+                terminated: { [weak process] data, code in
+                    sink.yield(.exit(CLIStreamingResult(
+                        exitCode: code,
+                        stderr: String(data: data, encoding: .utf8) ?? "",
+                        wasCancelled: process?.isTerminatedState ?? false
+                    )))
+                    sink.finish()
+                }
+            )
+            try process.send([
+                "type": "control_request", "request_id": "init", "request": ["subtype": "initialize"],
+            ])
+        }
+
+        // MARK: Internal
+
+        enum Event: Sendable {
+            case line(String)
+            case exit(CLIStreamingResult)
+        }
+
+        let process = CLIJSONLProcess()
+        let events: AsyncStream<Event>
+        let launch: Launch
+    }
+
+    /// The lock protects the single idle slot. Never spawn a process while holding it.
+    private final class WorkerPool: @unchecked Sendable {
+        // MARK: Internal
+
+        func configure(enabled: Bool, lifetime: CLIIdleLifetime) {
+            lock.withLock {
+                guard self.enabled != enabled || self.lifetime != lifetime else { return }
+                self.enabled = enabled
+                self.lifetime = lifetime
+                generation += 1
+                expiry?.cancel()
+                if !enabled { spare = nil }
+                if let spare { scheduleExpiry(spare) }
+            }
+        }
+
+        func take(_ launch: Launch) throws -> Worker {
+            let worker = lock.withLock {
+                generation += 1
+                expiry?.cancel()
+                defer { spare = nil }
+                return spare
+            }
+            if let worker, worker.launch == launch, worker.process.isRunning { return worker }
+            return try Worker(launch)
+        }
+
+        func prepare(_ launch: Launch) {
+            let ticket = lock.withLock { enabled && spare == nil ? generation : nil }
+            guard let ticket else { return }
+            Task.detached(priority: .utility) { [self] in
+                guard let worker = try? Worker(launch) else { return }
+                lock.withLock {
+                    guard generation == ticket, spare == nil, enabled else { return }
+                    spare = worker
+                    scheduleExpiry(worker)
+                }
+            }
+        }
+
+        // MARK: Private
+
+        private let lock = NSLock()
+        private var enabled = true
+        private var lifetime = CLIIdleLifetime.oneHour
+        private var spare: Worker?
+        private var expiry: Task<(), Never>?
+        private var generation = 0
+
+        private func scheduleExpiry(_ worker: Worker) {
+            guard lifetime != .forever else { return }
+            let seconds = lifetime.rawValue
+            expiry = Task { [weak self, weak worker] in
+                try? await Task.sleep(for: .seconds(seconds))
+                self?.lock.withLock {
+                    if !Task.isCancelled, self?.spare === worker { self?.spare = nil }
+                }
+            }
+        }
+    }
 
     private struct ClaudeUserSettings: Decodable {
         let env: [String: String]?
         let model: String?
     }
 
-    private final class LineState: @unchecked Sendable {
-        // MARK: Internal
-
-        func consume(_ line: String) -> String? {
-            lock.withLock { stream.consume(line: line, decoder: decoder) }
-        }
-
-        func usage() -> CLITokenUsage? {
-            lock.withLock { stream.usage }
-        }
-
-        func resolveError(stderr: String) -> ClaudeCodeError {
-            lock.withLock { stream.resolveError(stderr: stderr) }
-        }
-
-        // MARK: Private
-
-        private let lock = NSLock()
-        private let decoder = JSONDecoder()
-        private var stream = ClaudeCodeStreamState()
-    }
+    private static let pool = WorkerPool()
 
     private static let locator = CLIExecutableLocator(
         binaryName: "claude",

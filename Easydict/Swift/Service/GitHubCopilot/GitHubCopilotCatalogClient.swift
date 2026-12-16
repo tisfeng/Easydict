@@ -26,7 +26,15 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
             try Task.checkCancellation()
             try GitHubCopilotACPClient.prepareAuthentication(in: sandbox.homeDirectory, environment: environment)
 
-            let configuredDefault = GitHubCopilotACPClient.configuredDefaultModel(environment: environment)
+            var configuredDefault = GitHubCopilotACPClient.configuredDefaultModel(environment: environment)
+            if configuredDefault == nil, capabilities.supportsACP {
+                configuredDefault = try? await GitHubCopilotACPClient.shared.sessionDefault(
+                    binaryPath: binary,
+                    environment: environment,
+                    isolationArguments: capabilities.isolationArguments
+                )
+                try Task.checkCancellation()
+            }
             var processEnv = environment
             processEnv["COPILOT_HOME"] = sandbox.homeDirectory.path
             let arguments = ["--server", "--stdio", "--log-dir", sandbox.logDirectory.path] + capabilities

@@ -216,6 +216,22 @@ enum CLIResponseSpeed: String, Defaults.Serializable {
     case fast
 }
 
+// MARK: - CLIIdleLifetime
+
+enum CLIIdleLifetime: Int, Defaults.Serializable {
+    case tenMinutes = 600
+    case oneHour = 3600
+    case sixHours = 21600
+    case forever = 0
+}
+
+extension Defaults.Keys {
+    static let copilotIdleLifetime = Key<CLIIdleLifetime>("copilotIdleLifetime", default: .oneHour)
+    static let agyIdleLifetime = Key<CLIIdleLifetime>("agyIdleLifetime", default: .oneHour)
+    static let claudeIdleLifetime = Key<CLIIdleLifetime>("claudeIdleLifetime", default: .oneHour)
+    static let codexIdleLifetime = Key<CLIIdleLifetime>("codexIdleLifetime", default: .oneHour)
+}
+
 // MARK: - CLIService
 
 /// Shared base class for all local LLM CLI translation services.
@@ -234,6 +250,8 @@ class CLIService: StreamService {
     }
 
     // MARK: Internal
+
+    override var streamUpdateInterval: TimeInterval { 0.08 }
 
     override var defaultModels: [String] { [""] }
 
@@ -258,7 +276,11 @@ class CLIService: StreamService {
     }
 
     @MainActor override var modelDisplayName: String {
-        model.isEmpty ? String(localized: "service.cli.model.default") : model
+        guard model.isEmpty else { return model }
+        guard cliCatalogStore.lastUpdated != nil, let identifier = cliCatalogStore.resolvedDefaultModelID else {
+            return String(localized: "service.cli.model.default")
+        }
+        return identifier == "auto" ? "Auto" : identifier
     }
 
     @MainActor override var selectableModels: [String] {
@@ -268,6 +290,15 @@ class CLIService: StreamService {
             ids.append(current)
         }
         return ids
+    }
+
+    var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> {
+        switch self {
+        case is GitHubCopilotService: .copilotIdleLifetime
+        case is AntigravityCLIService: .agyIdleLifetime
+        case is ClaudeCodeService: .claudeIdleLifetime
+        default: .codexIdleLifetime
+        }
     }
 
     var cliCatalogStore: CLIModelCatalogStore { fatalError(mustOverride) }
@@ -303,6 +334,23 @@ class CLIService: StreamService {
         }
     }
 
+    @MainActor
+    static func updateRuntimes() {
+        CodexService.updateRuntime()
+        let enabled = Set([EZWindowType.fixed, .mini, .main].flatMap { window in
+            LocalStorage.shared().enabledServiceTypeIDs(window).map { ServiceIdentifier($0).serviceType }
+        })
+        ClaudeCodeRunner.configure(enabled: enabled.contains(.claudeCode))
+        runtimeRevision += 1
+        let revision = runtimeRevision
+        Task {
+            await GitHubCopilotACPClient.shared.configure(enabled: enabled.contains(.gitHubCopilot), revision: revision)
+        }
+        Task {
+            await AntigravityCLI.configure(enabled: enabled.contains(.antigravityCLI), revision: revision)
+        }
+    }
+
     func resolvedCLIResponseSpeed(for modelID: String) -> CLIResponseSpeed {
         guard cliCatalogStore.model(for: modelID)?.supportsFastMode == true else { return .automatic }
         return Defaults[cliSpeedDefaultsKey]
@@ -335,4 +383,9 @@ class CLIService: StreamService {
         }
         .store(in: &cancellables)
     }
+
+    // MARK: Private
+
+    // Actor messages from successive settings changes can arrive out of order.
+    @MainActor private static var runtimeRevision = 0
 }

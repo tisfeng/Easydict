@@ -326,7 +326,7 @@ actor CodexAppServer {
     private var translations: [UUID: TranslationState] = [:]
     private var requestByThread: [String: UUID] = [:]
     private var preferredModel: String?
-    private var lifetime = CodexIdleLifetime.oneHour
+    private var lifetime = CLIIdleLifetime.oneHour
     private var lastActivity = ContinuousClock.now
     private var activeRequests = 0
     private var warming: Task<(), Never>?
@@ -687,7 +687,7 @@ extension CodexAppServer {
 
 extension CodexAppServer {
     /// A nil model disables background work. An empty model follows the CLI configuration.
-    func configure(model: String?, lifetime: CodexIdleLifetime) {
+    func configure(model: String?, lifetime: CLIIdleLifetime) {
         let changed = preferredModel != model
         preferredModel = model
         self.lifetime = lifetime
