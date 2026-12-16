@@ -55,18 +55,6 @@ enum CodexError: Error, LocalizedError, Equatable {
     }
 }
 
-// MARK: - CodexIdleLifetime
-
-enum CodexIdleLifetime: Int, Defaults.Serializable {
-    case oneHour = 3600
-    case sixHours = 21600
-    case forever = 0
-}
-
-extension Defaults.Keys {
-    static let codexIdleLifetime = Key<CodexIdleLifetime>("codexIdleLifetime", default: .oneHour)
-}
-
 // MARK: - CodexService
 
 /// Translation and OCR service backed by the local `codex app-server` CLI.
@@ -168,9 +156,6 @@ final class CodexService: CLIService {
             }
         }
     }
-
-    // Fast responses can finish within one 300 ms refresh after a display formula closes.
-    override var streamUpdateInterval: TimeInterval { 0.08 }
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 

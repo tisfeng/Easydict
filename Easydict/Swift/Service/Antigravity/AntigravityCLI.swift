@@ -5,6 +5,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Defaults
 import Foundation
 
 // MARK: - AntigravityACPParser
@@ -259,6 +260,15 @@ enum AntigravityCLI {
         )
     }
 
+    static func configure(enabled: Bool, revision: Int) async {
+        let timeout = TimeInterval(Defaults[.agyIdleLifetime].rawValue)
+        guard await client.configure(enabled: enabled, timeout: timeout, revision: revision) else { return }
+        guard let binary = detectBinaryPath() else { return }
+        let environment = resolveEnvironment()
+        guard (try? supportsACP(binary: binary, environment: environment)) == true else { return }
+        await client.warm(makeLaunchConfig(binaryPath: binary, environment: environment))
+    }
+
     static func shutdown() async {
         await client.shutdown()
     }
@@ -329,7 +339,6 @@ enum AntigravityCLI {
     private static let client = CLIACPClient(policy: .init(
         queueLabel: "com.easydict.antigravity-acp-io",
         serviceName: "Antigravity",
-        idleTimeout: 120,
         requireMessageID: false,
         strictProtocolVersion1: true,
         respondToServerRequest: { method, params in
