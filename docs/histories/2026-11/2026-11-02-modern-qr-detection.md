@@ -66,7 +66,6 @@
 ### 受影响文件
 
 - `Easydict/Swift/Service/Apple/AppleOCREngine/AppleOCREngine.swift`
-- `docs/exec-plans/completed/2026-11/2026-11-02-modern-qr-detection.md`
 - 本 history。
 
 ### 后续事项

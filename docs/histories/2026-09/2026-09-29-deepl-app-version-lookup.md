@@ -41,7 +41,6 @@ Apple Lookup 可按固定 track ID 查询商店当前营销版本，不依赖解
 - `Easydict/Swift/Feature/Configuration/Defaults.Keys+Extension.swift`
 - `EasydictTests/Service/DeepLServiceTests.swift`
 - `Easydict.xcodeproj/project.pbxproj`
-- `docs/exec-plans/completed/2026-09/2026-09-29-deepl-app-version-lookup.md`
 
 ### 后续事项
 

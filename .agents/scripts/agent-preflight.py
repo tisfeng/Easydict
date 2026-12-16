@@ -86,10 +86,6 @@ def _collect_git_state(repo_root: Path, base_ref: str | None) -> tuple[list[Path
     return sorted(p for p in changed if (repo_root / p).is_file()), sorted(p for p in added if (repo_root / p).is_file()), touched, untracked, has_working, has_staged
 
 
-def collect_paths(repo_root: Path, base_ref: str | None) -> tuple[list[Path], list[Path], set[Path]]:
-    return _collect_git_state(repo_root, base_ref)[:3]
-
-
 def check_whitespace_and_conflicts(
     repo_root: Path, base_ref: str | None, *, untracked: list[Path] | None = None, has_working: bool = True, has_staged: bool = True,
 ) -> tuple[str, list[str]]:
@@ -220,7 +216,11 @@ def check_markdown_links(repo_root: Path, paths: list[Path]) -> tuple[str, list[
                 if path_part and not dest.exists():
                     errors.append(f"{rel}:{lineno}: broken relative link: {target}")
                     continue
-                if fragment and dest.is_file() and dest.suffix.lower() == ".md" and unquote(fragment).lower() not in anchor_cache.setdefault(dest, {a.lower() for a in extract_markdown_anchors(dest)}):
+                if not fragment or not dest.is_file() or dest.suffix.lower() != ".md":
+                    continue
+                if dest not in anchor_cache:
+                    anchor_cache[dest] = {a.lower() for a in extract_markdown_anchors(dest)}
+                if unquote(fragment).lower() not in anchor_cache[dest]:
                     errors.append(f"{rel}:{lineno}: missing anchor #{fragment} in {dest.relative_to(resolved_root)}")
     return ("FAIL" if errors else "PASS"), errors
 
@@ -295,8 +295,6 @@ def _collect_added_lines(
     if has_staged:
         if base_ref:
             extend_from_diff(("diff", "--cached", "--no-color", "--no-ext-diff", "-U0", base_ref))
-        elif has_head:
-            extend_from_diff(("diff", "--cached", "--no-color", "--no-ext-diff", "-U0"))
         else:
             extend_from_diff(("diff", "--cached", "--no-color", "--no-ext-diff", "-U0"))
 
