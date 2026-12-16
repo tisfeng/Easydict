@@ -1,7 +1,6 @@
 ## 2026-09-27 | 任务：修复 Copilot 流式输出收尾竞态
 
-**Links:** [PR 评论](https://github.com/tisfeng/Easydict/pull/1332#discussion_r4114397251)、
-[执行计划](../../exec-plans/completed/2026-09/2026-09-27-fix-copilot-output-finalization.md)
+**Links:** [PR 评论](https://github.com/tisfeng/Easydict/pull/1332#discussion_r4114397251)
 
 ### 执行上下文
 

@@ -7,6 +7,7 @@
 //
 
 #import "EZWordResultView.h"
+#import <Easydict-Swift.h>
 #import "NSColor+MyColors.h"
 #import "EZHoverButton.h"
 #import "EZLabel.h"
@@ -26,7 +27,6 @@
 #import "EZEnumTypes.h"
 #import "EZReplaceTextButton.h"
 #import "EZSymbolImageButton.h"
-#import "EZToast.h"
 #import "EZWrapView.h"
 #import "NSObject+EZDarkMode.h"
 #import "EZWebViewManager.h"
@@ -263,6 +263,20 @@ static BOOL EZResultHasAnkiContent(EZQueryResult *result) {
             }
 
             NSString *text = nil;
+            if (errorMessage.length && result.isCombinedOCRFailure && result.translatedText.length) {
+                NSTextField *failureLabel = [NSTextField wrappingLabelWithString:errorMessage];
+                [self addSubview:failureLabel];
+                failureLabel.font = textFont;
+                failureLabel.textColor = NSColor.secondaryLabelColor;
+                [failureLabel mas_makeConstraints:^(MASConstraintMaker *make) {
+                    make.left.right.inset(kHorizontalMargin_8);
+                    make.top.equalTo(lastView ? lastView.mas_bottom : self.mas_top).offset(8);
+                }];
+                CGFloat width = MAX(1, NSWidth(self.bounds) - 2 * kHorizontalMargin_8);
+                height += 8 + [failureLabel.cell cellSizeForBounds:NSMakeRect(0, 0, width, CGFLOAT_MAX)].height;
+                lastView = failureLabel;
+                errorMessage = nil;
+            }
             if (errorMessage.length) {
                 text = errorMessage;
             } else if (result.translatedText) {
@@ -1041,6 +1055,7 @@ static BOOL EZResultHasAnkiContent(EZQueryResult *result) {
         mm_weakify(ankiButton);
         [ankiButton setClickBlock:^(EZButton *_Nonnull button) {
             button.enabled = NO;
+            NSPoint clickPoint = NSEvent.mouseLocation;
             MMLogInfo(@"AnkiConnect add button clicked: %@", result.queryText);
             [AnkiConnectClient.shared addNoteWith:result completion:^(BOOL success, NSString *_Nonnull message) {
                 mm_strongify(ankiButton);
@@ -1050,7 +1065,9 @@ static BOOL EZResultHasAnkiContent(EZQueryResult *result) {
                 } else {
                     MMLogError(@"AnkiConnect add note failed: %@", message);
                 }
-                [EZToast showText:message toastPostion:CTPositionMouse];
+                [EZToastBridge showMessage:message
+                                      kind:success ? EZToastKindSuccess : EZToastKindError
+                                      near:clickPoint];
             }];
         }];
 

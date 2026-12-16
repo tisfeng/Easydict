@@ -158,11 +158,11 @@ class AliService: QueryService {
         var paramsEncodeErrorString = ""
         let canonicalizedQueryString = sortParams.map { key in
             guard let keyEncode = key.addingPercentEncoding(
-                withAllowedCharacters: allowedCharacterSet
-            ),
-                let valueEncode = param[key]?.addingPercentEncoding(
-                    withAllowedCharacters: allowedCharacterSet
-                )
+                      withAllowedCharacters: allowedCharacterSet
+                  ),
+                  let valueEncode = param[key]?.addingPercentEncoding(
+                      withAllowedCharacters: allowedCharacterSet
+                  )
             else {
                 paramsEncodeErrorString = paramsEncodeErrorString + "\(key) param encoding error \n"
                 return ""

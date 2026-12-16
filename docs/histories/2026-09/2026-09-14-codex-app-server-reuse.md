@@ -1,7 +1,6 @@
 ## 2026-09-14 | 任务：复用 Codex App Server 翻译进程
 
-**Links:** [问题评论](https://github.com/tisfeng/Easydict/pull/1303#issuecomment-5654806361)、
-[执行计划](../../exec-plans/completed/2026-09/2026-09-14-codex-app-server-reuse.md)
+**Links:** [问题评论](https://github.com/tisfeng/Easydict/pull/1303#issuecomment-5654806361)
 
 ### 用户请求
 

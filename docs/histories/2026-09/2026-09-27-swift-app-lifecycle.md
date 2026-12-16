@@ -1,6 +1,6 @@
 ## 2026-09-27 | 任务：集中 Swift 应用生命周期工作
 
-**Links:** [执行计划](../../exec-plans/completed/2026-09/2026-09-27-swift-app-lifecycle.md)
+**Links:** None
 
 ### 执行上下文
 

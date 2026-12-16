@@ -12,61 +12,53 @@ import sys
 TASK_TYPES = (
     "feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert",
 )
-TASK_PATTERN = re.compile(
-    rf"(?:{'|'.join(TASK_TYPES)})/[a-z0-9]+(?:-[a-z0-9]+)*"
-)
+TASK_PATTERN = re.compile(rf"(?:{'|'.join(TASK_TYPES)})/[a-z0-9]+(?:-[a-z0-9]+)*")
+SIMPLE_REF_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+REVIEW_SHA_RE = re.compile(r"(?:[a-fA-F0-9]{10}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64})")
+RELEASE_VER_RE = re.compile(r"v?[0-9]+(?:\.[0-9]+)+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?")
 
 
 def validate_literal(name: str) -> str:
     """Validate an exact user-supplied ref, excluding Git checkout shorthand."""
-
-    if not name or name.startswith("-") or "@{" in name:
+    if not name or name == "@" or name.startswith(("-", "/")) or name.endswith("/") or "@{" in name or ".." in name or "//" in name:
         raise ValueError(f"Invalid literal branch name: {name!r}")
-    result = subprocess.run(
-        ["git", "check-ref-format", "--branch", name],
-        capture_output=True, text=True, check=False,
-    )
+    if any(ord(c) < 32 or ord(c) == 127 or c in " ~^:?*[\\" for c in name):
+        raise ValueError(f"Invalid literal branch name: {name!r}")
+    if any(part == "" or part.startswith(".") or part.endswith((".", ".lock")) for part in name.split("/")):
+        raise ValueError(f"Invalid literal branch name: {name!r}")
+    if SIMPLE_REF_RE.fullmatch(name):
+        return name
+    result = subprocess.run(["git", "check-ref-format", "--branch", name], capture_output=True, text=True, check=False)
     if result.returncode:
         raise ValueError(f"Invalid literal branch name: {name!r}")
     return name
 
 
 def is_task_name(name: str) -> bool:
-    """Classify a name using the shared default task convention."""
-
     return TASK_PATTERN.fullmatch(name) is not None
 
 
 def task_name(task_type: str, summary: str) -> str:
-    """Build a task name from an explicit type and English kebab-case summary."""
-
     name = f"{task_type}/{summary}"
     if not is_task_name(name):
         raise ValueError("Use a supported task type and a lowercase English kebab-case summary")
-    return validate_literal(name)
+    return name
 
 
 def review_name(pr_number: int, sha: str, *, merge_latest: bool = False) -> str:
-    """Build the ordinary or latest-base review name from its frozen identity."""
-
-    if pr_number < 1 or re.fullmatch(r"(?:[a-fA-F0-9]{10}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64})", sha) is None:
+    if pr_number < 1 or REVIEW_SHA_RE.fullmatch(sha) is None:
         raise ValueError("Review naming requires a positive PR number and a Git object ID (or its 10-digit prefix)")
     operation = "-merge" if merge_latest else ""
-    return validate_literal(f"review/pr-{pr_number}{operation}-{sha[:10].lower()}")
+    return f"review/pr-{pr_number}{operation}-{sha[:10].lower()}"
 
 
 def release_name(version: str) -> str:
-    """Build a release synchronization name from a version token."""
-
-    if re.fullmatch(r"v?[0-9]+(?:\.[0-9]+)+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?", version) is None:
+    if RELEASE_VER_RE.fullmatch(version) is None:
         raise ValueError("Release naming requires a numeric dotted version with an optional lowercase prerelease")
     return validate_literal(f"release/sync-{version}")
 
 
 def candidate_name(name: str, number: int = 1) -> str:
-    """Return one collision candidate; callers decide whether a ref is occupied."""
-
-    validate_literal(name)
     if number < 1:
         raise ValueError("Candidate number must be positive")
     return validate_literal(name if number == 1 else f"{name}-{number}")

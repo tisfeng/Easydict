@@ -5,26 +5,26 @@
 //  Created by tisfeng on 2026/4/12.
 //
 
+@testable import Easydict
 import Foundation
 import Testing
-
-@testable import Easydict
 
 // MARK: - TaskTimeoutTests
 
 @Suite("Task Timeout", .tags(.utilities, .unit))
 struct TaskTimeoutTests {
-    @Test("Returns operation result before timeout", .tags(.utilities, .unit))
+    // MARK: Internal
+
+    @Test("Returns operation result before timeout")
     func returnsOperationResultBeforeTimeout() async throws {
         let result = try await Task.withTimeout(seconds: 1) {
             try await Task.sleepThrowing(seconds: 0.01)
             return "done"
         }
-
         #expect(result == "done")
     }
 
-    @Test("Throws timeout error when timeout elapses first", .tags(.utilities, .unit))
+    @Test("Throws timeout error when timeout elapses first")
     func throwsTimeoutErrorWhenTimeoutElapsesFirst() async {
         await #expect(throws: TaskTimeoutError.self) {
             try await Task.withTimeout(seconds: 0.01) {
@@ -34,7 +34,7 @@ struct TaskTimeoutTests {
         }
     }
 
-    @Test("Propagates operation error without wrapping", .tags(.utilities, .unit))
+    @Test("Propagates operation error without wrapping")
     func propagatesOperationErrorWithoutWrapping() async {
         await #expect(throws: SampleError.self) {
             try await Task.withTimeout(seconds: 1) {
@@ -43,40 +43,27 @@ struct TaskTimeoutTests {
         }
     }
 
-    @Test("Returns after timeout without waiting for blocking work", .tags(.utilities, .unit))
+    @Test("Returns after timeout without waiting for blocking work")
     func returnsAfterTimeoutWithoutWaitingForBlockingWork() async {
         let clock = ContinuousClock()
         let start = clock.now
-
         await #expect(throws: TaskTimeoutError.self) {
             try await Task.withTimeout(seconds: 0.01) {
                 usleep(300_000)
                 return "late"
             }
         }
-
-        let elapsed = start.duration(to: clock.now)
-        #expect(elapsed < .milliseconds(200))
+        #expect(start.duration(to: clock.now) < .milliseconds(200))
     }
 
-    @Test("Throws timeout immediately when duration is zero or negative", .tags(.utilities, .unit))
-    func throwsTimeoutImmediatelyWhenDurationIsZeroOrNegative() async {
+    @Test("Throws timeout immediately when duration is non-positive", arguments: [0.0, -1.0])
+    func throwsTimeoutImmediatelyWhenDurationIsNonPositive(seconds: TimeInterval) async {
         await #expect(throws: TaskTimeoutError.self) {
-            try await Task.withTimeout(seconds: 0) {
-                "done"
-            }
-        }
-
-        await #expect(throws: TaskTimeoutError.self) {
-            try await Task.withTimeout(seconds: -1) {
-                "done"
-            }
+            try await Task.withTimeout(seconds: seconds) { "done" }
         }
     }
-}
 
-// MARK: - SampleError
+    // MARK: Private
 
-private enum SampleError: Error {
-    case failed
+    private enum SampleError: Error { case failed }
 }

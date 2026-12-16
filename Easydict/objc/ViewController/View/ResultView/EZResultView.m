@@ -40,8 +40,8 @@
 
 - (void)setup {
     [NSNotificationCenter.defaultCenter addObserver:self
-                                          selector:@selector(copilotModelsDidChange:)
-                                              name:NSNotification.githubCopilotModelsDidChange
+                                          selector:@selector(cliModelsDidChange:)
+                                              name:NSNotification.cliModelsDidChange
                                             object:nil];
     self.wantsLayer = YES;
     self.layer.cornerRadius = EZCornerRadius_8;
@@ -246,7 +246,7 @@
 
 - (void)handleTopBarTap:(NSClickGestureRecognizer *)gestureRecognizer {
 
-    if (!self.result.hasShowingResult && self.result.queryModel.queryText.length == 0) {
+    if (!self.result.isCombinedOCRInProgress && !self.result.hasShowingResult && self.result.queryModel.queryText.length == 0) {
         MMLogWarn(@"query text is empty");
         return;
     }
@@ -379,6 +379,8 @@
         
         if (wordResultViewHeight) {
             self.result.isLoading = NO;
+            // Dictionaries with prefilled text skip the WebView text extraction callback.
+            [self updateLoadingAnimation];
         }
     }
     
@@ -415,7 +417,7 @@
         (type == EZQueryErrorTypeNoResult && !self.service.isStream)
     );
 
-    BOOL showWarningImage = !self.result.hasTranslatedResult && warningType;
+    BOOL showWarningImage = !self.result.isCombinedOCRFailure && !self.result.hasTranslatedResult && warningType;
     self.errorImageView.hidden = !showWarningImage;
     
     NSString *errorImageName = @"disabled";
@@ -437,7 +439,7 @@
     BOOL showStopButton = NO;
     
     if (self.service.isStream) {
-        showStopButton = self.result.hasTranslatedResult && !self.result.isStreamFinished;
+        showStopButton = self.result.isCombinedOCRInProgress || (self.result.hasTranslatedResult && !self.result.isStreamFinished);
     }
     
     self.stopButton.hidden = !showStopButton;
@@ -504,10 +506,15 @@
     [self setNeedsUpdateConstraints:YES];
 }
 
-- (void)copilotModelsDidChange:(NSNotification *)notification {
-    if ([self.service isKindOfClass:EZGitHubCopilotService.class]) {
-        [self updateServiceModelButton];
+- (void)cliModelsDidChange:(NSNotification *)notification {
+    if (![self.service isKindOfClass:EZCLIService.class]) {
+        return;
     }
+    NSString *providerID = notification.userInfo[UserInfoKey.serviceType];
+    if ([providerID isKindOfClass:NSString.class] && ![providerID isEqualToString:self.service.serviceType]) {
+        return;
+    }
+    [self updateServiceModelButton];
 }
 
 #pragma mark - Animation

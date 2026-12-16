@@ -52,7 +52,7 @@ public class AppleSpeechService: NSObject {
             let attributes = NSSpeechSynthesizer.attributes(forVoice: voice)
             if let voiceLocale = attributes[NSSpeechSynthesizer.VoiceAttributeKey.localeIdentifier]
                 as? String,
-                voiceLocale == localeIdentifier {
+               voiceLocale == localeIdentifier {
                 if let voiceId = attributes[NSSpeechSynthesizer.VoiceAttributeKey.identifier]
                     as? String {
                     matchingVoices.append(voiceId)
@@ -108,8 +108,8 @@ public class AppleSpeechService: NSObject {
             let attributes = NSSpeechSynthesizer.attributes(forVoice: voice)
             if let voiceLocale = attributes[NSSpeechSynthesizer.VoiceAttributeKey.localeIdentifier]
                 as? String,
-                voiceLocale == localeIdentifier,
-                let voiceId = attributes[NSSpeechSynthesizer.VoiceAttributeKey.identifier] as? String {
+               voiceLocale == localeIdentifier,
+               let voiceId = attributes[NSSpeechSynthesizer.VoiceAttributeKey.identifier] as? String {
                 matchingVoices.append(voiceId)
             }
         }

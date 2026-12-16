@@ -1,6 +1,6 @@
 ## 2026-11-20 | 任务：统一 Codex MCP 隔离与发送前复核
 
-**Links:** [执行计划](../../exec-plans/completed/2026-11/2026-11-20-codex-mcp-isolation.md)
+**Links:** None
 
 ### 执行上下文
 
