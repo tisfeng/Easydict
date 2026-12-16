@@ -64,6 +64,22 @@ class QueryRecordManager: NSObject {
     /// Shared instance used by the app.
     @objc static let shared = QueryRecordManager()
 
+    /// Migrates the legacy `EZConfiguration_kLocalAutoSave` preference once into
+    /// `EZConfiguration_kEnableQueryRecords` when the new key has not been persisted yet.
+    static func migrateQueryRecordsPreferenceIfNeeded() {
+        let userDefaults = UserDefaults.standard
+        let newKey = Defaults.Keys.enableQueryRecords.name
+        let persistedDomain = Bundle.main.bundleIdentifier.flatMap {
+            userDefaults.persistentDomain(forName: $0)
+        }
+        guard persistedDomain?[newKey] == nil else {
+            return
+        }
+        let legacyKey = "EZConfiguration_kLocalAutoSave"
+        let shouldEnable = userDefaults.bool(forKey: legacyKey)
+        userDefaults.set(shouldEnable, forKey: newKey)
+    }
+
     /// Adds a query record to the specified category.
     @objc
     func addRecord(
