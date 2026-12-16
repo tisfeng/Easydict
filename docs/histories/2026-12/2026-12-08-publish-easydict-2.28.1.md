@@ -1,6 +1,6 @@
 ## 2026-12-08 | 任务：发布 Easydict 2.28.1 稳定版
 
-**Links:** [2.28.1 发布页](https://github.com/tisfeng/Easydict/releases/tag/2.28.1) · [执行计划](../../exec-plans/completed/2026-12/2026-12-08-publish-easydict-2.28.1.md)
+**Links:** [2.28.1 发布页](https://github.com/tisfeng/Easydict/releases/tag/2.28.1)
 
 ### 执行上下文
 
@@ -34,7 +34,6 @@
 
 - `appcast.xml`
 - `changelog/2.28.1.md`
-- `docs/exec-plans/completed/2026-12/2026-12-08-publish-easydict-2.28.1.md`
 - `docs/histories/2026-12/2026-12-08-publish-easydict-2.28.1.md`
 
 ### 后续事项

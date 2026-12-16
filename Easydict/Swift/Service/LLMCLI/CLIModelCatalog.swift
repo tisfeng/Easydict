@@ -78,6 +78,7 @@ struct CLIModel: Codable, Hashable, Sendable, Identifiable {
 
     init(
         id: String,
+        name: String? = nil,
         aliases: [String] = [],
         supportedReasoningEfforts: [String] = [],
         isDefault: Bool = false,
@@ -85,6 +86,7 @@ struct CLIModel: Codable, Hashable, Sendable, Identifiable {
         supportsImages: Bool = true
     ) {
         self.id = id
+        self.name = name
         self.aliases = aliases
         self.supportedReasoningEfforts = CLIReasoningEffort.normalizedEfforts(supportedReasoningEfforts)
         self.isDefault = isDefault
@@ -95,6 +97,7 @@ struct CLIModel: Codable, Hashable, Sendable, Identifiable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(String.self, forKey: .id)
+        self.name = try container.decodeIfPresent(String.self, forKey: .name)
         self.aliases = try container.decodeIfPresent([String].self, forKey: .aliases) ?? []
         let rawEfforts = try container.decodeIfPresent([String].self, forKey: .supportedReasoningEfforts) ?? []
         self.supportedReasoningEfforts = CLIReasoningEffort.normalizedEfforts(rawEfforts)
@@ -106,6 +109,7 @@ struct CLIModel: Codable, Hashable, Sendable, Identifiable {
     // MARK: Internal
 
     let id: String
+    let name: String?
     let aliases: [String]
     let supportedReasoningEfforts: [String]
     let isDefault: Bool
@@ -178,10 +182,19 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
     }
 
     var defaultModelTitle: String {
-        guard let identifier = resolvedDefaultModelID, !identifier.isEmpty else {
+        guard lastUpdated != nil, let identifier = resolvedDefaultModelID, !identifier.isEmpty else {
             return String(localized: "service.cli.model.default")
         }
-        return String(format: String(localized: "service.cli.model.default_value %@"), identifier)
+        return String(format: String(localized: "service.cli.model.default_value %@"), displayName(for: identifier))
+    }
+
+    func displayName(for identifier: String) -> String {
+        guard providerID == ServiceType.gitHubCopilot.rawValue else { return identifier }
+        // Copilot stores Fusion as "auto" and still reports its name as "Auto" over RPC.
+        if identifier == "auto" || identifier == "fusion" { return "Copilot Fusion" }
+        guard let name = model(for: identifier)?.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return identifier }
+        return name
     }
 
     func ensureCacheLoaded() async {
@@ -214,7 +227,9 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
     @MainActor
     func refreshIfStale(maxAge: TimeInterval = CLIModelCatalogStore.staleAge) async {
         let isStale = lastUpdated.map { Date().timeIntervalSince($0) >= maxAge } ?? true
-        guard isStale else { return }
+        // Older Copilot caches still have usable IDs if refreshing names fails.
+        let needsNames = providerID == ServiceType.gitHubCopilot.rawValue && models.allSatisfy { $0.name == nil }
+        guard isStale || needsNames else { return }
         await refresh()
     }
 
@@ -325,6 +340,10 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
     private func applyCachedSnapshot(_ cached: CLIModelCatalogSnapshot) {
         guard lastUpdated == nil else { return }
         publish(cached)
+        // Older Copilot catalogs only included explicit model preferences.
+        if providerID == ServiceType.gitHubCopilot.rawValue, resolvedDefaultModelID == nil {
+            lastUpdated = nil
+        }
     }
 
     @MainActor

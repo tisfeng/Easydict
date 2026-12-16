@@ -5,6 +5,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Defaults
 import Foundation
 
 // MARK: - GitHubCopilotUsage
@@ -185,41 +186,27 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
         return .cliError(message: trimmed)
     }
 
+    func sessionDefault(binaryPath: String, environment: [String: String], isolationArguments: [String]) async throws
+        -> String? {
+        let launch = makeLaunchConfig(
+            binaryPath: binaryPath,
+            environment: environment,
+            isolationArguments: isolationArguments
+        )
+        return try await client.withSession(launch: launch) { context in
+            Self.optionValues(from: context.initialConfigOptions)["model"]
+        }
+    }
+
     func translate(
         _ request: TranslationRequest,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> GitHubCopilotUsage {
-        let authData = try? Self.encodedAuthenticationData(environment: request.environment)
-        let fingerprint = CLIACPClient.LaunchFingerprint.make(
+        let launch = makeLaunchConfig(
             binaryPath: request.binaryPath,
             environment: request.environment,
-            allowedKeys: Self.shellKeys,
-            extraKey: request.isolationArguments,
-            authData: authData
-        )
-        let launch = CLIACPClient.LaunchConfig(
-            fingerprint: fingerprint,
-            makeSandbox: { try CLIACPSandbox.make(prefix: "easydict-copilot", subdirectories: ["home", "logs"]) },
-            prepareSandbox: { sandbox in
-                guard let authData, let home = sandbox.directories["home"] else { return }
-                let destination = home.appendingPathComponent("config.json")
-                try authData.write(to: destination, options: .atomic)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
-            },
-            configureProcess: { child, sandbox in
-                var processEnv = request.environment
-                processEnv["COPILOT_HOME"] = (sandbox.directories["home"] ?? sandbox.root).path
-                let logDir = (sandbox.directories["logs"] ?? sandbox.root).path
-                child.executableURL = URL(fileURLWithPath: fingerprint.binaryPath)
-                child.arguments = [
-                    "--acp", "--stdio", "--no-ask-user", "--log-dir", logDir,
-                ] + fingerprint.extraKey + [
-                    "--available-tools", Self.disabledToolsSentinel,
-                ]
-                child.environment = processEnv
-                child.currentDirectoryURL = sandbox.workingDirectory
-            }
+            isolationArguments: request.isolationArguments
         )
 
         let usage = try await client.translate(
@@ -229,12 +216,12 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
             debugLogDirectory: { AppPathManager.current.githubCopilotLogDirectory },
             configureSession: { context in
                 var options = context.initialConfigOptions.map { Self.optionValues(from: $0) }
-                func applyOption(configID: String, value: String) async throws {
+                func applyOption(configID: String, value: String, force: Bool = false) async throws {
                     if let options {
                         guard let current = options[configID] else {
                             throw GitHubCopilotError.cliError(message: "ACP session does not advertise \(configID)")
                         }
-                        if current == value { return }
+                        if current == value, !force { return }
                     }
                     let response = try await context.sendRequest(
                         "session/set_config_option",
@@ -244,7 +231,13 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
                         options = Self.optionValues(from: updated)
                     }
                 }
-                if !request.model.isEmpty { try await applyOption(configID: "model", value: request.model) }
+                // Copilot 1.0.126 advertises effort before its default model is bound.
+                // Reassert the live session model before changing effort, without saving a preference.
+                let model = request.model.isEmpty ? (options?["model"] ?? "") : request.model
+                let changingEffort = request.effort.map { !$0.isEmpty && $0 != options?["reasoning_effort"] } ?? false
+                if !model.isEmpty, !request.model.isEmpty || changingEffort {
+                    try await applyOption(configID: "model", value: model, force: changingEffort)
+                }
                 if let effort = request.effort, !effort.isEmpty {
                     try await applyOption(configID: "reasoning_effort", value: effort)
                 }
@@ -256,6 +249,20 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
             inputTokens: usage.inputTokens,
             outputTokens: usage.outputTokens
         )
+    }
+
+    func configure(enabled: Bool, revision: Int) async {
+        let timeout = TimeInterval(Defaults[.copilotIdleLifetime].rawValue)
+        guard await client.configure(enabled: enabled, timeout: timeout, revision: revision) else { return }
+        guard let binary = Self.detectBinaryPath() else { return }
+        let environment = Self.resolveEnvironment()
+        guard let options = try? Self.capabilities(binary: binary, environment: environment),
+              options.supportsACP else { return }
+        await client.warm(makeLaunchConfig(
+            binaryPath: binary,
+            environment: environment,
+            isolationArguments: options.isolationArguments
+        ))
     }
 
     func shutdown() async {
@@ -308,7 +315,6 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
     private let client = CLIACPClient(policy: .init(
         queueLabel: "com.easydict.copilot-acp-io",
         serviceName: "GitHub Copilot",
-        idleTimeout: 1800,
         requireMessageID: true,
         strictProtocolVersion1: false,
         respondToServerRequest: { _, _ in .error(code: -32601, message: "Tool permissions are disabled") },
@@ -358,5 +364,44 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
             }
         }
         return values
+    }
+
+    private func makeLaunchConfig(
+        binaryPath: String,
+        environment: [String: String],
+        isolationArguments: [String]
+    )
+        -> CLIACPClient.LaunchConfig {
+        let authData = try? Self.encodedAuthenticationData(environment: environment)
+        let fingerprint = CLIACPClient.LaunchFingerprint.make(
+            binaryPath: binaryPath,
+            environment: environment,
+            allowedKeys: Self.shellKeys,
+            extraKey: isolationArguments,
+            authData: authData
+        )
+        return CLIACPClient.LaunchConfig(
+            fingerprint: fingerprint,
+            makeSandbox: { try CLIACPSandbox.make(prefix: "easydict-copilot", subdirectories: ["home", "logs"]) },
+            prepareSandbox: { sandbox in
+                guard let authData, let home = sandbox.directories["home"] else { return }
+                let destination = home.appendingPathComponent("config.json")
+                try authData.write(to: destination, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+            },
+            configureProcess: { child, sandbox in
+                var processEnv = environment
+                processEnv["COPILOT_HOME"] = (sandbox.directories["home"] ?? sandbox.root).path
+                let logDir = (sandbox.directories["logs"] ?? sandbox.root).path
+                child.executableURL = URL(fileURLWithPath: fingerprint.binaryPath)
+                child.arguments = [
+                    "--acp", "--stdio", "--no-ask-user", "--log-dir", logDir,
+                ] + fingerprint.extraKey + [
+                    "--available-tools", Self.disabledToolsSentinel,
+                ]
+                child.environment = processEnv
+                child.currentDirectoryURL = sandbox.workingDirectory
+            }
+        )
     }
 }
