@@ -340,43 +340,27 @@ struct OCRStreamingTests {
 
     @Test("Queries made with recording off cannot be recalled after re-enabling it")
     func historyDisablesNewEntriesWhileRecordingIsOff() async throws {
-        let storage = LocalStorage.shared()
-        let originalServices = storage.allServiceTypes(.fixed)
-        let originalCount = storage.queryCount, originalCharacterCount = storage.queryCharacterCount
-        let originalRecording = Defaults[.enableQueryRecords], originalHistory = Defaults[.queryHistory]
-        let originalDetection = Defaults[.languageDetectOptimize]
-        defer {
-            storage.setAllServiceTypes(originalServices, windowType: .fixed)
-            storage.queryCount = originalCount
-            storage.queryCharacterCount = originalCharacterCount
-            Defaults[.enableQueryRecords] = originalRecording
-            Defaults[.queryHistory] = originalHistory
-            Defaults[.languageDetectOptimize] = originalDetection
+        try await withHistoryController { controller, storage in
+            let originalCount = storage.queryCount
+            let recordedText = "Record this query \(UUID().uuidString)"
+            controller.startQueryText(recordedText, actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 1 }
+            let recordedHistory = Defaults[.queryHistory]
+            try #require(recordedHistory.contains { $0.queryText == recordedText })
+
+            Defaults[.enableQueryRecords] = false
+            controller.startQueryText("Do not record this query", actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 2 }
+            try #require(storage.queryCount == originalCount + 2)
+            #expect(Defaults[.queryHistory] == recordedHistory)
+            controller.clearInput()
+            #expect(!controller.showPreviousQuery())
+
+            Defaults[.enableQueryRecords] = true
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == recordedText)
+            #expect(!controller.showNextQuery())
         }
-
-        // Use the normal query path without involving remote translation or detection services.
-        storage.setAllServiceTypes([], windowType: .fixed)
-        Defaults[.languageDetectOptimize] = .none
-        Defaults[.enableQueryRecords] = true
-        let controller = EZBaseQueryViewController(windowType: .fixed)
-        let recordedText = "Record this query \(UUID().uuidString)"
-        controller.startQueryText(recordedText, actionType: .inputQuery)
-        try await waitUntil { storage.queryCount == originalCount + 1 }
-        let recordedHistory = Defaults[.queryHistory]
-        try #require(recordedHistory.contains { $0.queryText == recordedText })
-
-        Defaults[.enableQueryRecords] = false
-        controller.startQueryText("Do not record this query", actionType: .inputQuery)
-        try await waitUntil { storage.queryCount == originalCount + 2 }
-        try #require(storage.queryCount == originalCount + 2)
-        #expect(Defaults[.queryHistory] == recordedHistory)
-        controller.clearInput()
-        #expect(!controller.showPreviousQuery())
-
-        Defaults[.enableQueryRecords] = true
-        try #require(controller.showPreviousQuery())
-        #expect(controller.inputText == recordedText)
-        #expect(!controller.showNextQuery())
     }
 
     @Test("Changing the target after history restoration keeps the corrected Auto source")
@@ -527,13 +511,121 @@ struct OCRStreamingTests {
         return model
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        let limit = Date().addingTimeInterval(3)
+    private func withHistoryController(
+        _ run: (EZBaseQueryViewController, LocalStorage) async throws -> ()
+    ) async rethrows {
+        let storage = LocalStorage.shared()
+        let originalServices = storage.allServiceTypes(.fixed)
+        let originalCount = storage.queryCount, originalCharacterCount = storage.queryCharacterCount
+        let originalRecording = Defaults[.enableQueryRecords], originalHistory = Defaults[.queryHistory]
+        let originalDetection = Defaults[.languageDetectOptimize]
+        defer {
+            storage.setAllServiceTypes(originalServices, windowType: .fixed)
+            storage.queryCount = originalCount
+            storage.queryCharacterCount = originalCharacterCount
+            Defaults[.enableQueryRecords] = originalRecording
+            Defaults[.queryHistory] = originalHistory
+            Defaults[.languageDetectOptimize] = originalDetection
+        }
+
+        // Use the normal query path without remote translation or detection services.
+        storage.setAllServiceTypes([], windowType: .fixed)
+        Defaults[.languageDetectOptimize] = .none
+        Defaults[.enableQueryRecords] = true
+        try await run(EZBaseQueryViewController(windowType: .fixed), storage)
+    }
+
+    private func waitUntil(timeout: TimeInterval = 3, _ condition: () -> Bool) async throws {
+        let limit = Date().addingTimeInterval(timeout)
         while !condition(), Date() < limit { try await Task.sleep(for: .milliseconds(5)) }
         #expect(condition())
     }
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(100)) }
+}
+
+// MARK: - History record deletion
+
+extension OCRStreamingTests {
+    @Test("Deleting one history record removes it from both navigation directions")
+    func historySkipsIndividuallyDeletedRecord() async throws {
+        try await withHistoryController { controller, storage in
+            let originalCount = storage.queryCount
+            let identifier = UUID().uuidString
+            let first = "First query \(identifier)"
+            let removed = "Deleted café query \(identifier)"
+            let equivalent = "Deleted cafe\u{0301} query \(identifier)"
+            let last = "Last query \(identifier)"
+            // Separate the equivalent spellings so both can be present in window history.
+            for (index, text) in [removed, first, equivalent, last].enumerated() {
+                controller.startQueryText(text, actionType: .inputQuery)
+                try await waitUntil { storage.queryCount == originalCount + index + 1 }
+            }
+
+            let matchingRecords = Defaults[.queryHistory].filter { $0.queryText == removed }
+            #expect(matchingRecords.count == 1)
+            let record = try #require(matchingRecords.first)
+            #expect(record.queryText.utf16.elementsEqual(equivalent.utf16))
+            QueryRecordManager.shared.removeRecord(id: record.id, from: .history)
+            #expect(!Defaults[.queryHistory].contains { $0.queryText == removed })
+            #expect(Defaults[.queryHistory].contains { $0.queryText == first })
+            #expect(Defaults[.queryHistory].contains { $0.queryText == last })
+
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == first)
+            #expect(!controller.showPreviousQuery())
+            try #require(controller.showNextQuery())
+            #expect(controller.inputText == last)
+            #expect(!controller.showNextQuery())
+        }
+    }
+
+    @Test("Clearing history during OCR prevents late writes while leaving the query usable")
+    func historyClearRejectsPendingOCR() async throws {
+        let originalService = Defaults[.ocrServiceID], originalSource = Defaults[.queryFromLanguage]
+        let originalCopy = Defaults[.autoCopyOCRText], originalFallback = Defaults[.enableYoudaoOCR]
+        defer {
+            Defaults[.ocrServiceID] = originalService
+            Defaults[.queryFromLanguage] = originalSource
+            Defaults[.autoCopyOCRText] = originalCopy
+            Defaults[.enableYoudaoOCR] = originalFallback
+        }
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        Defaults[.queryFromLanguage] = .english
+        Defaults[.autoCopyOCRText] = false
+        Defaults[.enableYoudaoOCR] = false
+
+        try await withHistoryController { controller, storage in
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+            let originalCount = storage.queryCount
+            let earlierText = "Query before clearing \(UUID().uuidString)"
+            controller.startQueryText(earlierText, actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 1 }
+            try #require(Defaults[.queryHistory].contains { $0.queryText == earlierText })
+
+            let image = try NSImage.loadTestImage(named: "ocr-en-formula.png")
+            controller.startOCRImage(image, actionType: .ocrQuery, autoQuery: true)
+            try #require(storage.queryCount == originalCount + 1)
+            QueryRecordManager.shared.clearAllRecords(for: .history)
+
+            try await waitUntil(timeout: 15) { storage.queryCount == originalCount + 2 }
+            try #require(storage.queryCount == originalCount + 2)
+            #expect(controller.inputText.contains("EDLUNA-4736"))
+            #expect(Defaults[.queryHistory].isEmpty)
+            controller.clearInput()
+            #expect(!controller.showPreviousQuery())
+
+            let laterText = "Query after clearing \(UUID().uuidString)"
+            controller.startQueryText(laterText, actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 3 }
+            #expect(Defaults[.queryHistory].map(\.queryText) == [laterText])
+            controller.clearInput()
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == laterText)
+        }
+    }
 }
 
 // MARK: - ControlledOCRService

@@ -220,6 +220,10 @@ static BOOL EZCanRecordQueryHistory(NSObject *session) {
                       selector:@selector(clearQueryHistory:)
                           name:NSNotification.queryHistoryCleared
                         object:nil];
+    [defaultCenter addObserver:self
+                      selector:@selector(removeQueryHistoryRecord:)
+                          name:NSNotification.queryHistoryRecordRemoved
+                        object:nil];
 
     [defaultCenter addObserver:self
                       selector:@selector(queryHistoryPreferenceChanged:)
@@ -1054,6 +1058,28 @@ static BOOL EZCanRecordQueryHistory(NSObject *session) {
 
 - (void)queryHistoryPreferenceChanged:(NSNotification *)notification {
     [self moveQueryHistoryToEnd];
+}
+
+- (void)removeQueryHistoryRecord:(NSNotification *)notification {
+    NSString *queryText = notification.userInfo[UserInfoKey.queryText];
+    dispatch_block_on_main_safely(^{
+        // The saved history deduplicates by normalized text, even when the window has multiple language pairs.
+        NSIndexSet *removed = [self.queryHistory indexesOfObjectsPassingTest:^BOOL(EZQueryHistoryEntry *entry, NSUInteger index, BOOL *stop) {
+            return [entry matchesQueryText:queryText];
+        }];
+        if (removed.count == 0) {
+            return;
+        }
+
+        NSUInteger index = self.queryHistoryIndex;
+        [self.queryHistory removeObjectsAtIndexes:removed];
+        if ([removed containsIndex:index]) {
+            [self moveQueryHistoryToEnd];
+        } else {
+            self.queryHistoryIndex -= [removed countOfIndexesInRange:NSMakeRange(0, index)];
+            [self.baseQueryWindow.titleBar updateHistoryNavigationButtons];
+        }
+    });
 }
 
 - (void)leaveDisplayedQueryHistoryEntry {

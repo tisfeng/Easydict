@@ -324,8 +324,13 @@ final class QueryHistoryEntry: NSObject {
 
     var firstServiceIdentifier: String?
 
+    @objc(matchesQueryText:)
+    func matchesQueryText(_ text: String?) -> Bool {
+        queryText == text
+    }
+
     func matches(_ queryModel: QueryModel) -> Bool {
-        queryText == queryModel.queryText && userSourceLanguage == queryModel.userSourceLanguage
+        matchesQueryText(queryModel.queryText) && userSourceLanguage == queryModel.userSourceLanguage
             && userTargetLanguage == queryModel.userTargetLanguage && detectedLanguage == queryModel.detectedLanguage
             && specifiedSourceLanguage == queryModel.specifiedSourceLanguage
             && targetLanguage == queryModel.queryTargetLanguage

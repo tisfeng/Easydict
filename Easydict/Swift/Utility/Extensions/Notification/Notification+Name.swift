@@ -18,6 +18,7 @@ extension Notification.Name {
     )
     static let linkButtonUpdated = Notification.Name("EZQuickLinkButtonUpdateNotification")
     static let queryHistoryCleared = Notification.Name("queryHistoryCleared")
+    static let queryHistoryRecordRemoved = Notification.Name("queryHistoryRecordRemoved")
     static let queryHistoryPreferenceChanged = Notification.Name("queryHistoryPreferenceChanged")
     static let didChangeFontSize = Notification.Name("didChangeFontSize")
     static let didChangeWindowConfiguration = Notification.Name("didChangeWindowConfiguration")
@@ -42,6 +43,7 @@ extension NSNotification {
     static let languagePreferenceChanged = Notification.Name.languagePreferenceChanged
     static let linkButtonUpdated = Notification.Name.linkButtonUpdated
     static let queryHistoryCleared = Notification.Name.queryHistoryCleared
+    static let queryHistoryRecordRemoved = Notification.Name.queryHistoryRecordRemoved
     static let queryHistoryPreferenceChanged = Notification.Name.queryHistoryPreferenceChanged
     static let didChangeFontSize = Notification.Name.didChangeFontSize
     static let didChangeWindowConfiguration = Notification.Name.didChangeWindowConfiguration
@@ -60,6 +62,7 @@ class UserInfoKey: NSObject {
     static let windowType = "windowType"
     static let serviceType = "serviceType"
     static let autoQuery = "autoQuery"
+    static let queryText = "queryText"
 
     static let vocabularyNotebookDirectory = "vocabularyNotebookDirectory"
 }

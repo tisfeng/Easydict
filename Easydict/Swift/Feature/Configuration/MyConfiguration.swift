@@ -169,6 +169,11 @@ class MyConfiguration: NSObject {
         shared = MyConfiguration()
     }
 
+    /// Prevents in-flight queries from writing history after it was cleared or disabled.
+    func invalidateQueryHistorySession() {
+        queryHistorySessionIdentifier = NSObject()
+    }
+
     func enableBetaFeaturesIfNeeded() {
         guard beta else { return }
     }
@@ -472,8 +477,7 @@ class MyConfiguration: NSObject {
 
     private func queryHistoryPreferenceDidChange(enabled: Bool) {
         if !enabled {
-            // Finishing an earlier request after re-enabling must not backfill its record.
-            queryHistorySessionIdentifier = NSObject()
+            invalidateQueryHistorySession()
         }
         NotificationCenter.default.post(name: .queryHistoryPreferenceChanged, object: nil)
     }
