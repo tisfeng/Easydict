@@ -44,7 +44,7 @@ class ReleaseBuildAndNotaryTests(unittest.TestCase):
             ctx = ReleaseContext(source_root=root, version="7.8.9", env={"NO_PROXY": "*", "EASYDICT_NOTARY_POLL_INTERVAL": "0"})
             ctx.ensure_layout()
             ctx.state.section("release")["version_commit"] = "a" * 40
-            self.assertEqual(build.build_notary_env("s3.example.com", None, {"NO_PROXY": "*"})["NO_PROXY"], "*")
+            self.assertEqual(build.upload_env({"NO_PROXY": "*"}, "NOTARY", "s3.example.com")["NO_PROXY"], "*")
             calls: list[list[str]] = []
             def fake_submit_timeout(cmd: list[str]) -> tuple[int, str, str]:
                 calls.append(cmd)

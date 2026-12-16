@@ -54,7 +54,7 @@
 - **本地预检与构件验证**：`release-easydict.sh prepare <version> [--channel beta|stable] [--build-number N] [--force-clean] [--dry-run]`
   完成环境预检、worktree 准备、版本更新、Archive/Export、App 公证与装订、并发打包 Sparkle ZIP + DMG 制作/公证/装订、生成候选 `appcast.xml`，并对 `.app` / `.dmg` / `.zip` / `SHA256SUMS.txt` / `appcast.xml` 执行 5 路并发本地校验。
 - **创建或复用 Draft**：`release-easydict.sh draft <version> [--channel beta|stable] [--build-number N] [--replace-draft] [--force-clean] [--dry-run]`
-  在 `prepare` 基础上把候选 `appcast.xml` 安装进发布分支 `release/sync-<version>` 并创建/复用 GitHub Draft Release（`--verify-tag` 指向已冻结的 version commit/tag 引用）。
+  普通流程在版本提交后、归档前创建无附件的 GitHub Draft，记录并回读 Draft ID，立即交付审阅链接。先完成本地构件校验，再复核草稿、安装候选更新源、原子推送发布分支和 Tag，复核 Tag 后补传缺少的附件。已存在的附件须逐个核对类型、大小和 SHA-256，身份或正文变化、冲突附件均停止。用原运行 ID 续跑，不能把预览当成已完成草稿。替换旧稿时仍在新构件通过校验后使用 `--verify-tag` 创建替代稿。
 - **正式发布与收尾**：`release-easydict.sh publish <version> [--channel beta|stable] [--dry-run]`
   检查 `origin/dev`、`origin/main` 与 `origin/release/sync-<ver>` 基线未漂移、同步更新 `dev` 与 `main` 集成提交、公开 GitHub Release 并并发校验资产直链 `206`/完整性、推送引用与远端 `appcast.xml` 收敛（发布 `beta` 时若存在已公开的上一版 beta 则同步去掉其 prerelease 标记），随后自动执行 `issue-followup` 与隔离 worktree/分支清理。
 - **全流程发布**：`release-easydict.sh release <version> ...` 按 `draft` → `publish` → `issue-followup` → `cleanup` 顺序一次完成。
