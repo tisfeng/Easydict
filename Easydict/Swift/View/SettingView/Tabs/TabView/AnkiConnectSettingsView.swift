@@ -18,6 +18,40 @@ struct AnkiConnectSettingsView: View {
     // MARK: Internal
 
     var body: some View {
+        let sheetSize = ModalSheetContainer<EmptyView>.clampedSize(width: 860, height: 620)
+        return contentBody
+            .frame(width: sheetSize.width, height: sheetSize.height)
+            .onAppear {
+                ensureAnkiMappings()
+            }
+            .onExitCommand {
+                dismiss()
+            }
+    }
+
+    // MARK: Private
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var isFetchingFields = false
+    @State private var isLoadingPreview = false
+    @State private var previewTextInput = ""
+    @State private var previewServiceID = ServiceType.youdao.rawValue
+    @State private var previewError: String?
+    @State private var previewValues: [AnkiFieldPreviewValue] = []
+    @State private var previewFields: [AnkiRenderedFieldPreview] = []
+    @State private var previewRequestID = UUID()
+
+    @Default(.enableAnkiConnect) private var enableAnkiConnect
+    @Default(.ankiConnectEndpoint) private var ankiConnectEndpoint
+    @Default(.ankiConnectDeck) private var ankiConnectDeck
+    @Default(.ankiConnectModel) private var ankiConnectModel
+    @Default(.ankiConnectFrontField) private var ankiConnectFrontField
+    @Default(.ankiConnectBackField) private var ankiConnectBackField
+    @Default(.ankiConnectModelFields) private var ankiConnectModelFields
+    @Default(.ankiConnectFieldMappings) private var ankiConnectFieldMappings
+
+    private var contentBody: some View {
         VStack(spacing: 0) {
             Text("setting.advance.header.anki_connect")
                 .font(.headline)
@@ -26,11 +60,7 @@ struct AnkiConnectSettingsView: View {
             Form {
                 Section {
                     Toggle(isOn: $enableAnkiConnect) {
-                        AdvancedTabItemView(
-                            color: ankiIconColor,
-                            icon: .externaldriveConnectedToLineBelow,
-                            labelText: "setting.advance.enable_anki_connect"
-                        )
+                        SettingRowLabel(titleKey: "setting.advance.enable_anki_connect")
                     }
                     endpointRow
                 } header: {
@@ -62,43 +92,10 @@ struct AnkiConnectSettingsView: View {
             }
             .padding()
         }
-        .frame(width: 860, height: 620)
-        .onAppear {
-            ensureAnkiMappings()
-        }
-        .onExitCommand {
-            dismiss()
-        }
     }
-
-    // MARK: Private
-
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var isFetchingFields = false
-    @State private var isLoadingPreview = false
-    @State private var previewTextInput = ""
-    @State private var previewServiceID = ServiceType.youdao.rawValue
-    @State private var previewError: String?
-    @State private var previewValues: [AnkiFieldPreviewValue] = []
-    @State private var previewFields: [AnkiRenderedFieldPreview] = []
-    @State private var previewRequestID = UUID()
-
-    @Default(.enableAnkiConnect) private var enableAnkiConnect
-    @Default(.ankiConnectEndpoint) private var ankiConnectEndpoint
-    @Default(.ankiConnectDeck) private var ankiConnectDeck
-    @Default(.ankiConnectModel) private var ankiConnectModel
-    @Default(.ankiConnectFrontField) private var ankiConnectFrontField
-    @Default(.ankiConnectBackField) private var ankiConnectBackField
-    @Default(.ankiConnectModelFields) private var ankiConnectModelFields
-    @Default(.ankiConnectFieldMappings) private var ankiConnectFieldMappings
 }
 
 extension AnkiConnectSettingsView {
-    private var ankiIconColor: Color {
-        enableAnkiConnect ? .green : .red
-    }
-
     private var previewServiceTypes: [ServiceType] {
         if Defaults[.mdictDictionaries].contains(where: \.enabled) {
             return [.youdao, .appleDictionary, .mDict, .google]
@@ -115,11 +112,9 @@ extension AnkiConnectSettingsView {
             .frame(width: 260)
             .fixedSize(horizontal: true, vertical: false)
         } label: {
-            AdvancedTabItemView(
-                color: ankiIconColor,
-                icon: .network,
-                labelText: "setting.advance.anki_endpoint",
-                subtitleText: "setting.advance.anki_endpoint_desc"
+            SettingRowLabel(
+                titleKey: "setting.advance.anki_endpoint",
+                subtitleKey: "setting.advance.anki_endpoint_desc"
             )
         }
     }
@@ -132,11 +127,7 @@ extension AnkiConnectSettingsView {
             .frame(width: 180)
             .fixedSize(horizontal: true, vertical: false)
         } label: {
-            AdvancedTabItemView(
-                color: ankiIconColor,
-                icon: .book,
-                labelText: "setting.advance.anki_deck"
-            )
+            SettingRowLabel(titleKey: "setting.advance.anki_deck")
         }
     }
 
@@ -148,11 +139,7 @@ extension AnkiConnectSettingsView {
             .frame(width: 180)
             .fixedSize(horizontal: true, vertical: false)
         } label: {
-            AdvancedTabItemView(
-                color: ankiIconColor,
-                icon: .ellipsisBubbleFill,
-                labelText: "setting.advance.anki_model"
-            )
+            SettingRowLabel(titleKey: "setting.advance.anki_model")
         }
     }
 
@@ -186,11 +173,9 @@ extension AnkiConnectSettingsView {
                 }
             }
         } label: {
-            AdvancedTabItemView(
-                color: ankiIconColor,
-                icon: .textformat,
-                labelText: "setting.advance.anki_field_mapping",
-                subtitleText: "setting.advance.anki_field_mapping_desc"
+            SettingRowLabel(
+                titleKey: "setting.advance.anki_field_mapping",
+                subtitleKey: "setting.advance.anki_field_mapping_desc"
             )
         }
     }
@@ -243,11 +228,9 @@ extension AnkiConnectSettingsView {
                 previewContent
             }
         } label: {
-            AdvancedTabItemView(
-                color: ankiIconColor,
-                icon: .magnifyingglass,
-                labelText: "setting.advance.anki_preview",
-                subtitleText: "setting.advance.anki_preview_desc"
+            SettingRowLabel(
+                titleKey: "setting.advance.anki_preview",
+                subtitleKey: "setting.advance.anki_preview_desc"
             )
         }
         .onChange(of: previewTextInput) { _ in
