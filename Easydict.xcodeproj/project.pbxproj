@@ -3163,7 +3163,6 @@
 				C99EEB152385796700FEE666 /* Frameworks */,
 				C99EEB162385796700FEE666 /* Resources */,
 				C98CAE74239F45DA005F7DCA /* CopyFiles */,
-				0A10B7439899441180660AF2 /* Upload Debug Symbols to Sentry */,
 			);
 			buildRules = (
 			);
@@ -3414,24 +3413,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "#!/bin/sh\n# Easydict SwiftFormat Script\n\nset -e\n\nif [ \"${EASYDICT_RELEASE_PACKAGING}\" = \"YES\" ]; then\n  echo \"SwiftFormat skipped for Easydict release packaging.\"\n  exit 0\nfi\n\nif [ \"${ENABLE_PREVIEWS}\" = \"YES\" ]; then\n  echo \"SwiftFormat skipped for Xcode Previews.\"\n  exit 0\nfi\n\nCACHE_KEY=\"$(\n  {\n    printf 'v2-locked\\n'\n    cat \"$SRCROOT/BuildTools/Package.swift\" \"$SRCROOT/BuildTools/Package.resolved\"\n    uname -m\n  } | shasum -a 256 | awk '{print $1}'\n)\"\nCACHE_ROOT=\"${HOME}/Library/Caches/Easydict/BuildTools\"\nCACHED_BIN=\"$CACHE_ROOT/$CACHE_KEY/swiftformat\"\n\nif [ -x \"$CACHED_BIN\" ]; then\n  \"$CACHED_BIN\" \"$SRCROOT\"\n  exit 0\nfi\n\ncd \"$SRCROOT/BuildTools\"\nSDKROOT=\"$(xcrun --sdk macosx --show-sdk-path)\"\nexport SDKROOT\n\nswift build -c release --only-use-versions-from-resolved-file --product swiftformat\nBIN_DIR=\"$(swift build -c release --only-use-versions-from-resolved-file --show-bin-path 2>/dev/null || true)\"\nBUILT_BIN=\"$BIN_DIR/swiftformat\"\nif [ ! -x \"$BUILT_BIN\" ]; then\n  BUILT_BIN=\"$SRCROOT/BuildTools/.build/release/swiftformat\"\nfi\n\nif mkdir -p \"$CACHE_ROOT/$CACHE_KEY\" 2>/dev/null; then\n  TMP_BIN=\"$CACHED_BIN.tmp.$$\"\n  if cp \"$BUILT_BIN\" \"$TMP_BIN\" 2>/dev/null && chmod +x \"$TMP_BIN\" 2>/dev/null; then\n    mv -f \"$TMP_BIN\" \"$CACHED_BIN\" 2>/dev/null || rm -f \"$TMP_BIN\"\n  else\n    rm -f \"$TMP_BIN\"\n  fi\nfi\n\n\"$BUILT_BIN\" \"$SRCROOT\"\n";
-		};
-		0A10B7439899441180660AF2 /* Upload Debug Symbols to Sentry */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${TARGET_NAME}",
-			);
-			name = "Upload Debug Symbols to Sentry";
-			outputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/sentry-upload-debug-symbols.log",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "# This script uploads debug symbols and source context to Sentry.\n\nLOG_FILE=\"${SCRIPT_OUTPUT_FILE_0:-$BUILT_PRODUCTS_DIR/sentry-upload-debug-symbols.log}\"\n: > \"$LOG_FILE\"\n\nlog_message() {\n    printf '%s\\n' \"$1\"\n    printf '%s\\n' \"$1\" >> \"$LOG_FILE\"\n}\n\nappend_log() {\n    printf '%s\\n' \"$1\" >> \"$LOG_FILE\"\n}\n\nmerge_no_proxy() {\n    existing=\"$1\"\n    direct=\"$2\"\n    if [ \"$existing\" = \"*\" ]; then\n        printf '%s' \"*\"\n    elif [ -n \"$existing\" ]; then\n        printf '%s,%s' \"$existing\" \"$direct\"\n    else\n        printf '%s' \"$direct\"\n    fi\n}\n\nif [ \"$(uname -m)\" = \"arm64\" ]; then\n    PATH=\"/opt/homebrew/bin:$PATH\"\n    export PATH\nfi\n\n# Only run this script in Release configuration.\nif [ \"$CONFIGURATION\" != \"Release\" ]; then\n    log_message \"Skipping Sentry debug symbol upload for $CONFIGURATION configuration.\"\n    exit 0\nfi\n\nif [ \"${EASYDICT_SKIP_SENTRY_UPLOAD:-}\" = \"YES\" ]; then\n    log_message \"Skipping Sentry debug symbol upload (EASYDICT_SKIP_SENTRY_UPLOAD=YES).\"\n    exit 0\nfi\n\nif ! command -v sentry-cli >/dev/null 2>&1; then\n    log_message \"warning: sentry-cli not found. Skipping Sentry debug symbol upload.\"\n    exit 0\nfi\n\nexport SENTRY_ORG=izual\nexport SENTRY_PROJECT=easydict\n\nif [ -z \"${SENTRY_AUTH_TOKEN:-}\" ] && [ ! -f \"$PROJECT_DIR/.sentryclirc\" ] && [ ! -f \"$HOME/.sentryclirc\" ] && [ -z \"${SENTRY_PROPERTIES:-}\" ] && [ ! -f \"$PROJECT_DIR/sentry.properties\" ]; then\n    log_message \"Skipping Sentry debug symbol upload: no Sentry credentials configured.\"\n    exit 0\nfi\n\nAPP_DSYM_PATH=\"$DWARF_DSYM_FOLDER_PATH/$DWARF_DSYM_FILE_NAME\"\nif [ ! -d \"$APP_DSYM_PATH\" ]; then\n    log_message \"warning: App dSYM not found at $APP_DSYM_PATH. Skipping Sentry debug symbol upload.\"\n    exit 0\nfi\nif command -v dwarfdump >/dev/null 2>&1 && [ -z \"$(dwarfdump --uuid \"$APP_DSYM_PATH\" 2>/dev/null)\" ]; then\n    log_message \"warning: App dSYM at $APP_DSYM_PATH contains no readable UUIDs. Skipping Sentry debug symbol upload.\"\n    exit 0\nfi\n\nDIRECT_HOSTS=\"${EASYDICT_SENTRY_DIRECT_HOSTS-sentry.io,.sentry.io}\"\nif [ -n \"$DIRECT_HOSTS\" ]; then\n    if [ \"${NO_PROXY+set}\" != \"set\" ] && [ \"${no_proxy+set}\" != \"set\" ]; then\n        NO_PROXY=\"$DIRECT_HOSTS\"\n        no_proxy=\"$DIRECT_HOSTS\"\n        export NO_PROXY no_proxy\n    else\n        if [ \"${NO_PROXY+set}\" = \"set\" ]; then\n            NO_PROXY=\"$(merge_no_proxy \"$NO_PROXY\" \"$DIRECT_HOSTS\")\"\n            export NO_PROXY\n        fi\n        if [ \"${no_proxy+set}\" = \"set\" ]; then\n            no_proxy=\"$(merge_no_proxy \"$no_proxy\" \"$DIRECT_HOSTS\")\"\n            export no_proxy\n        fi\n    fi\nfi\n\nattempt=1\nmax_attempts=3\nUPLOAD_STATUS=1\nwhile [ $attempt -le $max_attempts ]; do\n    append_log \"sentry-cli upload attempt $attempt/$max_attempts for $APP_DSYM_PATH\"\n    UPLOAD_OUTPUT=$(cd \"$PROJECT_DIR\" && sentry-cli debug-files upload --include-sources \"$APP_DSYM_PATH\" 2>&1)\n    UPLOAD_STATUS=$?\n    if [ -n \"$UPLOAD_OUTPUT\" ]; then\n        append_log \"$UPLOAD_OUTPUT\"\n    fi\n    if [ $UPLOAD_STATUS -eq 0 ]; then\n        break\n    fi\n    attempt=$((attempt + 1))\n    if [ $attempt -le $max_attempts ]; then\n        sleep 2\n    fi\ndone\n\nif [ $UPLOAD_STATUS -ne 0 ]; then\n    log_message \"warning: Sentry debug symbol upload failed after $max_attempts attempts. See $LOG_FILE for details.\"\n    exit 0\nfi\n\nlog_message \"Uploaded debug symbols to Sentry from $APP_DSYM_PATH.\"\n";
 		};
 		EAA54DF92B8C74F6001C2CC6 /* Lint */ = {
 			isa = PBXShellScriptBuildPhase;

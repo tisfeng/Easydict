@@ -66,9 +66,10 @@
 
 ## 耗时与网络
 
-每次运行的耗时记录保留在 `.tmp/release/completion/timings/<run-id>.jsonl`。每行包含版本、阶段名、开始时间、耗时秒数和成功状态。恢复时追加记录，清理版本目录不会删除它。对照时先看 `draft` 总墙钟时间和 `preview_draft` 的完成时刻。子阶段包含在父阶段内，Sentry 与导出、公证可能重叠，不能直接累加。
+每次运行的耗时记录保留在 `.tmp/release/completion/timings/<run-id>.jsonl`。每行包含版本、阶段名、开始时间、耗时秒数和成功状态。恢复时追加记录，清理版本目录不会删除它。对照时先看 `draft` 总墙钟时间和 `preview_draft` 的完成时刻。子阶段包含在父阶段内，不能直接累加。
 
 - `dependency_seed` 记录依赖缓存准备。优先使用完整匹配的缓存。仅在持有发布构建锁时尝试部分复用，来源须匹配，先检查种子的实际检出版本，再由 Xcode 按 `Package.resolved` 解析剩余依赖。无合适种子时正常解析。
-- `sentry_upload` 使用本次归档的 dSYM，在构建缓存锁保护下并发导出和上传，保留源码上下文及三次重试。失败时查看警告以及 `.tmp/release/sentry-retry/`。普通 Xcode 构建不受影响。
+- 只有 `publish` 和 `release` 在公开附件、Git 引用、Tag 与远端 appcast 验证通过后才执行 `sentry_upload`，包括 Beta 和稳定版。Xcode 构建和归档、CI、`prepare`、`draft` 与预演不会上传。发布时设置 `EASYDICT_SKIP_SENTRY_UPLOAD=YES` 可跳过。
+- 归档时记录 dSYM 内 DWARF 文件的 SHA-256。上传前核对摘要和版本提交，持构建缓存锁检出对应源码并确认干净，再上传调试符号和源码上下文。旧草稿缺少摘要或材料不匹配时跳过。普通失败最多尝试三次，超时或中断后结果不明时不自动重发。失败材料保留在 `.tmp/release/sentry-retry/<版本>/<提交>/`，先在 Sentry 核对符号是否已收到，再决定是否补传。
 - `app_submit` 和 `dmg_submit` 包含提交及上传请求。`*_apple_wait` 包含客户端轮询与等待，不等于服务端纯处理时间。`*_staple` 记录公证票据装订。`github_upload` 记录补传附件的时间。
 - `EASYDICT_NOTARY_DIRECT_HOST`、`EASYDICT_GITHUB_DIRECT_HOSTS` 和 `EASYDICT_SENTRY_DIRECT_HOSTS` 仅对相应上传进程追加免代理域名。Apple 与 GitHub 默认沿用环境，Sentry 默认追加 `sentry.io,.sentry.io`。显式传空字符串可停止追加，已有的 `NO_PROXY` 和 `no_proxy` 仍生效。切换前先分服务实测，不能由一次连接延迟推断大文件吞吐。

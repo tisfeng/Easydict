@@ -1,7 +1,6 @@
 """Preflight, GitHub Draft/Publish/Verify, in-process workflow runner with resume, and safe cleanup."""
 from __future__ import annotations
 import argparse
-from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
@@ -631,6 +630,7 @@ _PUBLISH_STEPS: list[tuple[str, Callable[[ReleaseContext], None]]] = [
     ("publish_github_release", step_publish_github_release),
     ("push_published_refs", git_appcast.step_push_published_refs),
     ("verify_remote_release", step_verify_remote_release),
+    ("sentry_upload", build.step_upload_symbols),
 ]
 WORKFLOW_STEPS = {
     "prepare": _PREPARE_STEPS,
@@ -713,18 +713,11 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
                     ctx.state.data.pop("publish", None)
                 ctx.state.data["completed_steps"] = []
                 ctx.state.save()
-            with ctx.timed(action), ExitStack() as background:
-                symbols = None
+            with ctx.timed(action):
                 for name, fn in steps:
                     if ctx.run_mode == "resume" and name in completed and name != "preflight_environment":
                         continue
                     ctx.step = name
-                    if name in ("export_application", "notarize_application", "package_and_appcast") and symbols is None:
-                        if ctx.state.section("build").get("symbols_pending"):
-                            background.enter_context(file_lock(lock_root, "build-cache", {"version": ctx.version, "action": "symbols"}))
-                            pool = background.enter_context(ThreadPoolExecutor(max_workers=1))
-                            symbols = pool.submit(build.upload_symbols, ctx)
-                            background.callback(build.finish_symbols, ctx, symbols)
                     if name == "push_draft_refs" and ctx.state.data.get("preview_id"):
                         preview = fetch_release_snapshot(ctx)
                         _validate_metadata(ctx, preview, expected_draft=True)
@@ -732,9 +725,6 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
                             raise ReleaseError("unexpected assets on preview before ref push")
                     with ctx.timed(name):
                         fn(ctx)
-                    if symbols and (symbols.done() or name == "notarize_application"):
-                        background.close()
-                        symbols = None
                     if name not in completed:
                         completed.append(name)
                         ctx.state.data["completed_steps"] = completed
