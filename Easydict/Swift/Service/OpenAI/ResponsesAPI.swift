@@ -77,7 +77,7 @@ extension ResponsesResponse {
 
 // MARK: - ResponsesAPITransport
 
-/// Sends one Responses API request through Alamofire.
+/// Sends Responses requests using Alamofire for JSON and URLSession for SSE.
 struct ResponsesAPITransport {
     // MARK: Internal
 
@@ -122,44 +122,43 @@ struct ResponsesAPITransport {
         return try decoded.requireOutputText()
     }
 
-    /// Streams Responses SSE events, yielding each new piece of output text once.
-    ///
-    /// Data lines of one SSE event are joined at the blank-line boundary before JSON decoding.
-    /// Deltas are forwarded as they arrive. `response.output_text.done` is forwarded only for
-    /// parts that were not already streamed, so several terminal-only parts are preserved and a
-    /// repeated full-text done does not duplicate deltas. `response.completed` is used only when
-    /// the stream has not already produced text.
+    /// Validates the HTTP response before forwarding any SSE output.
     func stream(
         _ request: URLRequest,
-        onText: @escaping @Sendable (String) -> ()
+        onText: @Sendable (String) -> ()
     ) async throws {
-        let streamRequest = AF.streamRequest(request)
-        let dataStream = streamRequest.streamTask().streamingData(automaticallyCancelling: true)
-        var decoder = ResponsesSSEDecoder()
-        var errorBody = Data()
-        var reducer = ResponsesStreamTextReducer()
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        defer { bytes.task.cancel() }
 
-        // `streamingData` uses `Never` as its stream failure type. HTTP and cancellation
-        // errors arrive on the completion event, not as a stream failure.
-        for await element in dataStream {
-            if let data = element.value {
-                appendErrorBody(data, to: &errorBody)
-                for classification in decoder.consume(data) {
-                    try consumeStreamPayload(classification, reducer: &reducer, onText: onText)
-                }
+        if let httpResponse = response as? HTTPURLResponse,
+           !(200 ... 299).contains(httpResponse.statusCode) {
+            var errorBody = Data()
+            for try await byte in bytes.prefix(64 * 1024) {
+                try Task.checkCancellation()
+                errorBody.append(byte)
             }
-            if let completion = element.completion {
-                try throwIfHTTPError(data: errorBody, statusCode: completion.response?.statusCode)
-                if let error = completion.error {
-                    throw cancellationOrRequestError(error)
-                }
-                if let response = completion.response {
-                    try validateStreamContentType(response)
-                }
-            }
+            try throwIfHTTPError(data: errorBody, statusCode: httpResponse.statusCode)
         }
-        for classification in decoder.finish() {
-            try consumeStreamPayload(classification, reducer: &reducer, onText: onText)
+        try OpenAIStreamTransport().validate(response: response)
+        try await consumeStream(bytes, onText: onText)
+    }
+
+    /// A terminal event ends consumption even when the gateway keeps the connection open.
+    func consumeStream<Bytes: AsyncSequence>(
+        _ bytes: Bytes,
+        onText: (String) -> ()
+    ) async throws where Bytes.Element == UInt8 {
+        var decoder = ResponsesSSEDecoder()
+        var reducer = ResponsesStreamTextReducer()
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard let event = decoder.consume(byte) else { continue }
+            try consumeStreamPayload(event, reducer: &reducer, onText: onText)
+            if case .completed = event { return }
+        }
+        try Task.checkCancellation()
+        if let event = decoder.finish() {
+            try consumeStreamPayload(event, reducer: &reducer, onText: onText)
         }
     }
 
@@ -168,14 +167,6 @@ struct ResponsesAPITransport {
     /// Official Responses storage keeps request text for 30 days unless `store` is false.
     private func disablesStorage(for url: URL) -> Bool {
         url.host?.lowercased() == "api.openai.com"
-    }
-
-    private func appendErrorBody(_ data: Data, to body: inout Data) {
-        let maximumErrorBodySize = 64 * 1024
-        guard body.count < maximumErrorBodySize else {
-            return
-        }
-        body.append(data.prefix(maximumErrorBodySize - body.count))
     }
 
     private func throwIfHTTPError(data: Data, statusCode: Int?) throws {
@@ -195,24 +186,10 @@ struct ResponsesAPITransport {
         )
     }
 
-    /// Reuses the Chat Completions content-type error so validation can fall back to non-streaming.
-    private func validateStreamContentType(_ response: HTTPURLResponse) throws {
-        guard (200 ... 299).contains(response.statusCode) else {
-            return
-        }
-        let mimeType = response.mimeType?.lowercased() ?? "unknown"
-        guard mimeType == "text/event-stream" else {
-            throw OpenAIStreamTransportError.incorrectContentType(
-                mimeType,
-                url: response.url?.absoluteString
-            )
-        }
-    }
-
     private func consumeStreamPayload(
         _ classification: ResponsesStreamClassification,
         reducer: inout ResponsesStreamTextReducer,
-        onText: @Sendable (String) -> ()
+        onText: (String) -> ()
     ) throws {
         if case let .failure(reason, details) = classification {
             throw QueryError(type: .api, message: streamFailureMessage(reason), errorDataMessage: details)

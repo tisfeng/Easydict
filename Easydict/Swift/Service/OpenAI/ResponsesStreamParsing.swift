@@ -128,7 +128,7 @@ struct ResponsesOutputPartKey: Hashable, Equatable, Sendable {
 enum ResponsesStreamClassification: Equatable {
     case delta(String, part: ResponsesOutputPartKey)
     case terminalPart(String, part: ResponsesOutputPartKey)
-    case completedText(String)
+    case completed(String?)
     case failure(reason: FailureReason, details: String)
     case ignored
 
@@ -153,7 +153,10 @@ struct ResponsesStreamClassifier {
 
     func classify(eventName: String, payload: String) -> ResponsesStreamClassification {
         let trimmedPayload = payload.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedPayload.isEmpty, trimmedPayload != "[DONE]" else {
+        if trimmedPayload == "[DONE]" {
+            return .completed(nil)
+        }
+        guard !trimmedPayload.isEmpty else {
             return .ignored
         }
 
@@ -170,8 +173,8 @@ struct ResponsesStreamClassifier {
         if type == "response.output_text.done", let text = decoded.text, !text.isEmpty {
             return .terminalPart(text, part: decoded.partKey)
         }
-        if type == "response.completed", let text = decoded.response?.aggregatedOutputText {
-            return .completedText(text)
+        if type == "response.completed" {
+            return .completed(decoded.response?.aggregatedOutputText)
         }
         if isFailure(type) {
             return .failure(
@@ -262,8 +265,8 @@ struct ResponsesStreamTextReducer {
                 return []
             }
             return [text]
-        case let .completedText(text):
-            guard !emittedText else {
+        case let .completed(text):
+            guard !emittedText, let text else {
                 return []
             }
             emittedText = true
@@ -342,27 +345,18 @@ struct ResponsesStreamTextReducer {
 struct ResponsesSSEBuffer {
     // MARK: Internal
 
-    /// Appends one chunk and returns each complete line without its terminator.
-    mutating func append(_ data: Data) -> [String] {
-        pending.append(data)
-        var lines: [String] = []
-        while !pending.isEmpty {
-            // A CR already ended the line. Consume its optional LF even in the next chunk.
-            if skipLineFeed {
-                skipLineFeed = false
-                if pending.first == 0x0A {
-                    pending.removeFirst()
-                }
-            }
-            guard let newlineIndex = pending.firstIndex(where: { $0 == 0x0A || $0 == 0x0D }) else {
-                break
-            }
-            let lineData = pending[..<newlineIndex]
-            skipLineFeed = pending[newlineIndex] == 0x0D
-            pending.removeSubrange(...newlineIndex)
-            lines.append(decodeLine(lineData))
+    /// A CR ends the line immediately, even if an optional LF arrives later.
+    mutating func append(_ byte: UInt8) -> String? {
+        if skipLineFeed {
+            skipLineFeed = false
+            if byte == 0x0A { return nil }
         }
-        return lines
+        guard byte == 0x0A || byte == 0x0D else {
+            pending.append(byte)
+            return nil
+        }
+        skipLineFeed = byte == 0x0D
+        return takeLine()
     }
 
     /// Returns bytes that never received a newline, so the final event can still be decoded.
@@ -370,8 +364,7 @@ struct ResponsesSSEBuffer {
         guard !pending.isEmpty else {
             return nil
         }
-        let line = decodeLine(pending)
-        pending.removeAll(keepingCapacity: true)
+        let line = takeLine()
         return line.isEmpty ? nil : line
     }
 
@@ -381,15 +374,17 @@ struct ResponsesSSEBuffer {
     private var skipLineFeed = false
     private var isFirstLine = true
 
-    private mutating func decodeLine(_ data: Data) -> String {
-        let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
+    private mutating func takeLine() -> String {
+        defer { pending.removeAll(keepingCapacity: true) }
         if isFirstLine {
             isFirstLine = false
-            if data.starts(with: bom) {
-                return String(decoding: data.dropFirst(bom.count), as: UTF8.self)
+            if pending.starts(with: [0xEF, 0xBB, 0xBF]) {
+                pending.removeFirst(3)
             }
         }
-        return String(decoding: data, as: UTF8.self)
+        // SSE replaces malformed UTF-8 with U+FFFD. Dropping a line could change event boundaries.
+        // swiftlint:disable:next optional_data_string_conversion
+        return String(decoding: pending, as: UTF8.self)
     }
 }
 
@@ -465,22 +460,20 @@ struct ResponsesSSEEventAssembler {
 struct ResponsesSSEDecoder {
     // MARK: Internal
 
-    /// Classifies every event whose blank-line boundary arrived in this chunk.
-    mutating func consume(_ data: Data) -> [ResponsesStreamClassification] {
-        classifications(from: buffer.append(data))
+    /// Classifies an event as soon as its blank-line boundary arrives.
+    mutating func consume(_ byte: UInt8) -> ResponsesStreamClassification? {
+        guard let line = buffer.append(byte), let event = assembler.consume(line: line) else {
+            return nil
+        }
+        return classify(event)
     }
 
     /// Classifies a trailing event that the stream ended without a blank line.
-    mutating func finish() -> [ResponsesStreamClassification] {
-        var lines: [String] = []
+    mutating func finish() -> ResponsesStreamClassification? {
         if let remainder = buffer.takeRemainder() {
-            lines.append(remainder)
+            _ = assembler.consume(line: remainder)
         }
-        var results = classifications(from: lines)
-        if let event = assembler.finish() {
-            results.append(classify(event))
-        }
-        return results
+        return assembler.finish().map(classify)
     }
 
     // MARK: Private
@@ -488,17 +481,6 @@ struct ResponsesSSEDecoder {
     private var buffer = ResponsesSSEBuffer()
     private var assembler = ResponsesSSEEventAssembler()
     private let classifier = ResponsesStreamClassifier()
-
-    private mutating func classifications(from lines: [String]) -> [ResponsesStreamClassification] {
-        var results: [ResponsesStreamClassification] = []
-        for line in lines {
-            guard let event = assembler.consume(line: line) else {
-                continue
-            }
-            results.append(classify(event))
-        }
-        return results
-    }
 
     private func classify(_ event: ResponsesSSEEvent) -> ResponsesStreamClassification {
         classifier.classify(eventName: event.eventName, payload: event.data)

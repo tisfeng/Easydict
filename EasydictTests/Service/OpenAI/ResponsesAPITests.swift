@@ -11,11 +11,11 @@ import Defaults
 import Foundation
 import Testing
 
+// MARK: - ResponsesAPITests
+
 /// Pure tests for the Responses API mapping, endpoint rewrite, and SSE classification.
 @Suite("OpenAI Responses API", .tags(.unit))
 struct ResponsesAPITests {
-    // MARK: Internal
-
     @Test("Chat Completions leaves an existing chat endpoint unchanged")
     func chatEndpointStaysUnchanged() throws {
         let endpoint = try url("https://api.openai.com/v1/chat/completions")
@@ -137,7 +137,8 @@ struct ResponsesAPITests {
         #expect(gatewayBody.input == [ResponsesInputItem(role: "user", content: "Hello")])
         #expect(gateway.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
         #expect(gateway.value(forHTTPHeaderField: "api-key") == "test-key")
-        #expect(!String(decoding: gateway.httpBody ?? Data(), as: UTF8.self).contains("\"messages\""))
+        let json = try #require(String(data: gateway.httpBody ?? Data(), encoding: .utf8))
+        #expect(!json.contains("\"messages\""))
 
         let official = try transport.makeRequest(
             messages: messages,
@@ -201,7 +202,11 @@ struct ResponsesAPITests {
             Issue.record("Unexpected error: \(error)")
         }
     }
+}
 
+// MARK: - Streaming
+
+extension ResponsesAPITests {
     @Test("Data-only SSE deltas are classified by the payload type")
     func classifiesDataOnlyDelta() {
         let event = ResponsesStreamClassifier().classify(
@@ -223,7 +228,7 @@ struct ResponsesAPITests {
             """
         )
 
-        #expect(event == .completedText("Done"))
+        #expect(event == .completed("Done"))
     }
 
     @Test("output_text.done keeps the output and content index of that part")
@@ -246,7 +251,7 @@ struct ResponsesAPITests {
         let texts = reducedTexts([
             donePart("First", output: 0, content: 0),
             donePart(" second", output: 1, content: 0),
-            completed("First second"),
+            .completed("First second"),
         ])
 
         #expect(texts == ["First", " second"])
@@ -259,7 +264,7 @@ struct ResponsesAPITests {
             .delta("Hel", part: part),
             .delta("lo", part: part),
             .terminalPart("Hello", part: part),
-            .completedText("Hello"),
+            .completed("Hello"),
         ])
 
         #expect(texts == ["Hel", "lo"])
@@ -267,7 +272,7 @@ struct ResponsesAPITests {
 
     @Test("A completed payload is still used when the stream never sent deltas or done parts")
     func usesCompletedTextWhenNothingElseArrived() {
-        let texts = reducedTexts([.completedText("Done")])
+        let texts = reducedTexts([.completed("Done")])
 
         #expect(texts == ["Done"])
     }
@@ -280,7 +285,7 @@ struct ResponsesAPITests {
             .delta("Hello", part: streamed),
             .terminalPart("Hello", part: streamed),
             .terminalPart(" world", part: terminalOnly),
-            .completedText("Hello world"),
+            .completed("Hello world"),
         ])
 
         #expect(texts == ["Hello", " world"])
@@ -292,7 +297,7 @@ struct ResponsesAPITests {
         let terminalOnly = reducedTexts([
             .terminalPart("First", part: anonymous),
             .terminalPart(" second", part: anonymous),
-            .completedText("First second"),
+            .completed("First second"),
         ])
         let streamed = reducedTexts([
             .delta("Hel", part: anonymous),
@@ -413,7 +418,45 @@ struct ResponsesAPITests {
                 details: #"{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}"#
             )
         )
-        #expect(classifier.classify(eventName: "", payload: "[DONE]") == .ignored)
+    }
+
+    @Test("Terminal events finish an open byte stream without waiting for EOF", arguments: [
+        [#"{"type":"response.completed","response":{"output_text":"Hi"}}"#],
+        [#"{"type":"response.output_text.delta","delta":"Hi"}"#, #"{"type":"response.completed"}"#],
+        [#"{"type":"response.output_text.delta","delta":"Hi"}"#, "[DONE]"],
+    ])
+    func finishesOnTerminalEventWithoutEOF(_ payloads: [String]) async throws {
+        let (bytes, connection) = AsyncStream<UInt8>.makeStream()
+        defer { connection.finish() }
+        for payload in payloads {
+            for byte in "data: \(payload)\n\n".utf8 {
+                connection.yield(byte)
+            }
+        }
+
+        let texts = try await Task.withTimeout(seconds: 1) {
+            var output: [String] = []
+            try await ResponsesAPITransport().consumeStream(bytes) { output.append($0) }
+            return output
+        }
+        #expect(texts == ["Hi"])
+    }
+
+    @Test("Cancelling an open stream after a delta stops consumption")
+    func cancelsOpenStreamAfterDelta() async {
+        let (bytes, connection) = AsyncStream<UInt8>.makeStream()
+        defer { connection.finish() }
+        for byte in "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}\n\n".utf8 {
+            connection.yield(byte)
+        }
+
+        await #expect(throws: CancellationError.self) {
+            try await Task.withTimeout(seconds: 1) {
+                try await ResponsesAPITransport().consumeStream(bytes) { _ in
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            }
+        }
     }
 
     @Test("SSE buffering waits for a newline split inside a multibyte character")
@@ -421,10 +464,10 @@ struct ResponsesAPITests {
         var buffer = ResponsesSSEBuffer()
         let encoded = Data("你\n".utf8)
 
-        let first = buffer.append(Data([encoded[0]]))
-        let second = buffer.append(encoded.dropFirst())
+        let first = buffer.append(encoded[0])
+        let second = encoded.dropFirst().compactMap { buffer.append($0) }
 
-        #expect(first.isEmpty)
+        #expect(first == nil)
         #expect(second == ["你"])
     }
 
@@ -491,7 +534,7 @@ struct ResponsesAPITests {
         let chunk = Data("data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}\n".utf8)
 
         #expect(decoder.consume(chunk).isEmpty)
-        #expect(decoder.finish() == [.delta("Hi", part: ResponsesOutputPartKey())])
+        #expect(decoder.finish() == .delta("Hi", part: ResponsesOutputPartKey()))
     }
 
     @Test("Data lines split across chunks stay one event until the blank line")
@@ -534,7 +577,7 @@ struct ResponsesAPITests {
         #expect(events == [
             .delta("First", part: ResponsesOutputPartKey()),
             .failure(reason: .undecodableEvent, details: payload),
-            completed("First second"),
+            .completed("First second"),
         ])
     }
 
@@ -573,7 +616,7 @@ struct ResponsesAPITests {
         #expect(decoder.consume(Data()).isEmpty)
         #expect(decoder.consume(second) == [.delta("Hi", part: ResponsesOutputPartKey())])
         #expect(decoder.consume(Data("\n".utf8)).isEmpty)
-        #expect(decoder.finish().isEmpty)
+        #expect(decoder.finish() == nil)
     }
 
     @Test("Mixed SSE line endings preserve the trailing unterminated field")
@@ -585,7 +628,7 @@ struct ResponsesAPITests {
         """
 
         #expect(decoder.consume(Data(stream.utf8)) == [.delta("First", part: ResponsesOutputPartKey())])
-        #expect(decoder.finish() == [.delta(" second", part: ResponsesOutputPartKey())])
+        #expect(decoder.finish() == .delta(" second", part: ResponsesOutputPartKey()))
     }
 
     @Test("A leading UTF-8 BOM preserves the first delta even across chunks", arguments: [0, 1, 2])
@@ -601,7 +644,7 @@ struct ResponsesAPITests {
         ])).utf8)
 
         #expect(decoder.consume(stream.prefix(splitAt)).isEmpty)
-        let events = decoder.consume(stream.dropFirst(splitAt)) + decoder.finish()
+        let events = decoder.consume(stream.dropFirst(splitAt)) + [decoder.finish()].compactMap { $0 }
 
         #expect(reducedTexts(events) == ["First", " second"])
     }
@@ -609,7 +652,7 @@ struct ResponsesAPITests {
     @Test("Only one UTF-8 BOM at the start of the stream is stripped")
     func keepsAdditionalBOMs() {
         var buffer = ResponsesSSEBuffer()
-        let lines = buffer.append(Data("\u{FEFF}\u{FEFF}data: First\r\u{FEFF}data: second\n".utf8))
+        let lines = "\u{FEFF}\u{FEFF}data: First\r\u{FEFF}data: second\n".utf8.compactMap { buffer.append($0) }
 
         #expect(lines == ["\u{FEFF}data: First", "\u{FEFF}data: second"])
     }
@@ -639,10 +682,6 @@ struct ResponsesAPITests {
         .terminalPart(text, part: ResponsesOutputPartKey(outputIndex: output, contentIndex: content))
     }
 
-    private func completed(_ text: String) -> ResponsesStreamClassification {
-        .completedText(text)
-    }
-
     private func reducedTexts(_ classifications: [ResponsesStreamClassification]) -> [String] {
         var reducer = ResponsesStreamTextReducer()
         return classifications.flatMap { reducer.texts(from: $0) }
@@ -656,11 +695,17 @@ struct ResponsesAPITests {
     private func classifications(_ lines: [String], separator: String = "\n") -> [ResponsesStreamClassification] {
         var decoder = ResponsesSSEDecoder()
         let data = Data(sseLines(lines, separator: separator).utf8)
-        return decoder.consume(data) + decoder.finish()
+        return decoder.consume(data) + [decoder.finish()].compactMap { $0 }
     }
 
     private func streamTexts(_ lines: [String], separator: String = "\n") -> [String] {
         var reducer = ResponsesStreamTextReducer()
         return classifications(lines, separator: separator).flatMap { reducer.texts(from: $0) }
+    }
+}
+
+extension ResponsesSSEDecoder {
+    fileprivate mutating func consume(_ chunk: Data) -> [ResponsesStreamClassification] {
+        chunk.compactMap { consume($0) }
     }
 }
