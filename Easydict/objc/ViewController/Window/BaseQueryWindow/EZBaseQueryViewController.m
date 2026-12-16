@@ -1691,10 +1691,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self cancelDelayDetectQueryText];
 
     NSString *queryText = self.queryText ?: @"";
+    NSInteger ocrToken = self.ocrRequestToken;
     [self.detectManager detectText:queryText completion:^(EZQueryModel *queryModel, NSError *error) {
         // Language detection is async, so ignore callbacks for an older query.
         NSString *currentQueryText = self.queryText ?: @"";
-        if (![currentQueryText isEqualToString:queryText]) {
+        if (ocrToken != self.ocrRequestToken || ![currentQueryText isEqualToString:queryText]) {
             return;
         }
         // `self.queryModel.detectedLanguage` has already been updated inside the method.
