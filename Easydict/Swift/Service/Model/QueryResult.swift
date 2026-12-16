@@ -181,6 +181,9 @@ public class QueryResult: NSObject {
 
     var serviceTypeWithUniqueIdentifier: String = ServiceType.youdao.rawValue
 
+    /// The stream service's selected model when its request began. An empty ID denotes the CLI default.
+    var requestedModelIdentifier: String?
+
     var isShowing: Bool = false
     var viewHeight: CGFloat = 0
 
@@ -311,10 +314,17 @@ public class QueryResult: NSObject {
         callback?(self)
     }
 
+    @objc(canRestoreForService:)
+    func canRestore(for service: QueryService) -> Bool {
+        guard let streamService = service as? StreamService, hasTranslatedResult else { return true }
+        return requestedModelIdentifier == streamService.model
+    }
+
     /// Copies presentation data without retaining the live request model or WebView state.
     @nonobjc func historyCopy() -> QueryResult {
         let copy = QueryResult(historyModel: QueryModel(observeDefaults: false))
         copy.serviceTypeWithUniqueIdentifier = serviceTypeWithUniqueIdentifier
+        copy.requestedModelIdentifier = requestedModelIdentifier
         copy.queryText = queryText
         copy.from = from
         copy.to = to
@@ -347,6 +357,7 @@ public class QueryResult: NSObject {
         error = nil
         validationMessage = nil
         serviceTypeWithUniqueIdentifier = ServiceType.youdao.rawValue
+        requestedModelIdentifier = nil
         isShowing = false
         isLoading = false
         viewHeight = 0

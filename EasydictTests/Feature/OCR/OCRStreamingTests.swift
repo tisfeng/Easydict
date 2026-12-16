@@ -283,6 +283,31 @@ struct OCRStreamingTests {
         #expect(restored.queryText == "Recognized source" && restored.translatedText == "部分译文")
     }
 
+    @Test("Changing a stream model makes its saved translation incompatible")
+    func historyRejectsResultsForDifferentModel() throws {
+        let service = CodexService()
+        service.uuid = UUID().uuidString
+        defer { Defaults.reset(service.modelKey) }
+        service.model = ""
+
+        let model = QueryModel(observeDefaults: false)
+        model.inputText = "Recognized source"
+        let entry = QueryHistoryEntry(queryModel: model)
+        let result = QueryResult()
+        result.serviceTypeWithUniqueIdentifier = service.serviceTypeWithUniqueIdentifier()
+        result.queryText = model.queryText
+        result.translatedResults = ["译文"]
+        result.requestedModelIdentifier = service.model
+        entry.storeResult(result)
+
+        let restored = try #require(entry.result(forService: result.serviceTypeWithUniqueIdentifier))
+        #expect(restored.canRestore(for: service))
+        service.model = "gpt-5.4"
+        #expect(!restored.canRestore(for: service))
+        service.model = ""
+        #expect(restored.canRestore(for: service))
+    }
+
     @Test("History keeps the normalized OCR text when the newline preference changes")
     func historyKeepsNormalizedQueryText() throws {
         let originalPreference = Defaults[.replaceNewlineWithSpace]

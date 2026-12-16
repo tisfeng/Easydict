@@ -1107,7 +1107,7 @@ static BOOL EZCanRecordQueryHistory(NSObject *session) {
     NSMutableArray<EZQueryResult *> *results = [NSMutableArray arrayWithCapacity:self.services.count];
     for (EZQueryService *service in self.services) {
         EZQueryResult *result = [entry resultForService:service.serviceTypeWithUniqueIdentifier];
-        if (result) {
+        if (result && [result canRestoreForService:service]) {
             service.result = result;
         }
         [results addObject:service.result];
