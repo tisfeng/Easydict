@@ -30,7 +30,6 @@
 - `Easydict/Swift/Service/DeepL/DeepLTranslateResponse.swift`
 - `EasydictTests/Service/DeepLServiceTests.swift`
 - `Easydict.xcodeproj/project.pbxproj`
-- `docs/exec-plans/completed/2026-08/2026-08-15-deepl-oneshot-migration.md`
 
 ### 后续事项
 
