@@ -18,7 +18,7 @@ struct ServiceItems: View {
 
     var body: some View {
         ForEach(viewModel.serviceItems) { item in
-            ServiceItemView(item: item)
+            ServiceItemView(item: item, isSelected: viewModel.selectedItems.contains(.service(item.id)))
                 .tag(ServiceTabSelection.service(item.id))
         }
         .onMove { source, destination in
@@ -37,6 +37,7 @@ private struct ServiceItemView: View {
     // MARK: Internal
 
     let item: ServiceListItem
+    let isSelected: Bool
 
     var body: some View {
         HStack(spacing: 4) {
@@ -50,7 +51,7 @@ private struct ServiceItemView: View {
 
             Spacer(minLength: 4)
 
-            ServiceRequirementBadge(requirement: item.requirement)
+            ServiceRequirementBadge(requirement: item.requirement, isSelected: isSelected)
 
             // Magnet can trigger a SwiftUI List(selection:) edge case where the
             // first click on an unselected row selects the row before Toggle sees it.
@@ -403,6 +404,7 @@ private struct ServiceRequirementBadge: View {
     // MARK: Internal
 
     let requirement: ServiceAPIKeyRequirement
+    let isSelected: Bool
 
     var body: some View {
         Text(verbatim: Self.title(for: requirement))
@@ -413,11 +415,11 @@ private struct ServiceRequirementBadge: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background {
-                Capsule()
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(backgroundColor)
             }
             .overlay {
-                Capsule()
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .stroke(borderColor, lineWidth: 0.5)
             }
     }
@@ -438,7 +440,8 @@ private struct ServiceRequirementBadge: View {
     // MARK: Private
 
     private var foregroundColor: Color {
-        switch requirement {
+        if isSelected { return .white }
+        return switch requirement {
         case .none:
             .secondary
         case .builtIn:
