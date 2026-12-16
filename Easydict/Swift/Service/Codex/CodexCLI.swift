@@ -28,12 +28,13 @@ enum CodexCLIInstallation {
     }
 
     static func detectCodexBinary() throws -> String {
-        guard let path = locator.detectPath() else { throw CodexError.notInstalled }
+        guard let path = detectBinaryPath() else { throw CodexError.notInstalled }
         return path
     }
 
     static func detectBinaryPath() -> String? {
-        locator.detectPath()
+        if FileManager.default.isExecutableFile(atPath: chatGPTCLIPath) { return chatGPTCLIPath }
+        return locator.detectPath()
     }
 
     /// Reads `[mcp_servers.<name>]` section names from `config.toml` so cold starts disable them up front.
@@ -89,6 +90,9 @@ enum CodexCLIInstallation {
         "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY",
         "https_proxy", "http_proxy", "all_proxy", "no_proxy",
     ]
+
+    private static let chatGPTCLIPath =
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
 
     private static let locator = CLIExecutableLocator(
         binaryName: "codex",
