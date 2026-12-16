@@ -59,6 +59,8 @@ def plan(db, rows):
 
 def save(db, record):
     core.kv_put(db, "branch:" + str(record["number"]), record)
+    if record["status"] == "updated":
+        core.kv_put(db, f"verifiedBranch:{record['number']}:{record['newHead']}", record)
     db.commit()  # Persist the attempt before the PUT, including across interruption.
     return record
 
