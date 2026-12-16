@@ -107,12 +107,26 @@ def patrol(db, req):
         interval = core._parse_positive_number(req["fullAfter"])
         full = req.get("full") is True or time.time() - kv_get(db, "lastFullStart", 0) >= interval
         current = dict(id=uuid4().hex, at=now_iso(), started=int(time.time()), full=full)
+        event = kv_get(db, "webhook")
+        if "wake" in req:
+            if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
+                raise ValueError("Unknown or stale webhook wake")
+            current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or event["scan"])
         kv_put(db, "patrol", current)
         return current
     if not current or current["id"] != req.get("id"):
         raise ValueError("Patrol ownership changed")
     if current.get("scanned") and req.get("completed") is True:
         kv_put(db, "lastFullStart", current["started"])
+    if current.get("deliveries"):
+        event = kv_get(db, "webhook")
+        if event and current["deliveries"] == event["ids"]:
+            if (req.get("completed") is True and req.get("handled") == event["numbers"]
+                    and (not current["full"] or current.get("scanned"))):
+                kv_put(db, "webhook", dict(event, completed=True))
+            else:
+                kv_put(db, "webhook", dict(event, after=time.time() + 600))
+    kv_put(db, "wakeAfter", time.time() + 600)
     kv_put(db, "patrol", None)
     return dict(ended=current["id"])
 
@@ -142,7 +156,7 @@ def status(db):
                for n, v in entries(db, "notice:") if v}
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
-    return dict(mail=mail, invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
+    return dict(webhookVerified=kv_get(db, "webhookVerified"), mail=mail, invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 

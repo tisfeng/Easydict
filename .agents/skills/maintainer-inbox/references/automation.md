@@ -6,7 +6,7 @@
 
 从项目根运行 `python3 .agents/skills/maintainer-inbox/scripts/inbox.py`。下文命令省略此前缀。用 JSON 对象通过 stdin 传给 `flow`，用 JSON 数组传给 `preview`、`decide` 和 `evidence`。不要将第三方内容拼接进 shell。每一步单独检查退出码和结果。
 
-1. 启动时传 `{"op":"begin","fullAfter":秒数}`，完整核查间隔由调度方传入正整数，手动完整核查另传 `"full":true`。返回 busy 时合并到已有轮次，不重复执行。中断后先从绑定对话确认原轮次已结束，按原 id 以 completed=false 解除占用，不凭超时抢占。取得 id 后读 `flow status`，逐项恢复 active、followups 和未结回执。首次建库先 sync。按[邮件](mail.md)分页，失败不推进对应游标，另一来源继续。
+1. 启动时传 `{"op":"begin","fullAfter":秒数}`，完整核查间隔由调度方传入正整数，手动完整核查另传 `"full":true`。返回 busy 时合并到已有轮次，不重复执行。中断后先从绑定对话确认原轮次已结束，按原 id 以 completed=false 解除占用，不凭超时抢占。仅[事件唤醒](webhook.md)消息附带 wake 时原样传给 begin，逐项处理 numbers，end 另传 handled。取得 id 后读 `flow status`，逐项恢复 active、followups 和未结回执。首次建库先 sync。按[邮件](mail.md)分页，失败不推进对应游标，另一来源继续。
    - 轻量轮只查新邮件、失败重试、到期事项、在途交回、待核验分支及邀审和可推进的本地队列。按需同步对应编号。没有变化时静默结束，不加载全量历史。
    - 返回 full=true 时另传 `{"op":"scan","id":"本轮 id"}`，核对全部状态、已关闭帖、普通及行内评论、所有开放 PR、发布和关联 Issue。先处理完分支、邀审和发布跟进，再按 daily.md 刷新完整台账。
 2. 完整轮即使没有新邮件，先按 [PR 分支更新](pr-triage.md#更新分支)处理 `scan.branches`，独立核对每个编号。合并更新后的编号、scan.changed、邮件对应编号、`list --queue`、到期 notices 和需要续查的任务。完成下述邀审与退出核对后，无新增、实质变化或可执行事项，且无需人工介入时才结束。已评估且无变化的历史项不重复分析。按候选编号 `show`，对比最近决定、评论 ID 和编辑内容，过滤自身回执、纯翻译和无实质变化。历史库存先逐项分类入账，不集中评论、关闭、合并或批量标读。已关闭帖有新证据也要复核，不能仅依赖开放列表。
