@@ -420,6 +420,47 @@ extension ResponsesAPITests {
         )
     }
 
+    @Test("An error message without a payload type or event line is a failure")
+    func classifiesUntypedError() {
+        let payload = #"{"error":{"message":"boom"}}"#
+        let events = classifications(["data: \(payload)", ""])
+
+        #expect(events == [.failure(reason: .providerMessage("boom"), details: payload)])
+    }
+
+    @Test("EOF after a delta without a terminal event fails the stream", arguments: ["\n\n", ""])
+    func failsOnTruncatedStream(_ ending: String) async {
+        let (bytes, connection) = AsyncStream<UInt8>.makeStream()
+        for byte in "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}\(ending)".utf8 {
+            connection.yield(byte)
+        }
+        connection.finish()
+
+        var output: [String] = []
+        do {
+            try await ResponsesAPITransport().consumeStream(bytes) { output.append($0) }
+            Issue.record("Truncated Responses stream was treated as success")
+        } catch let error as QueryError {
+            #expect(error.type == .api)
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+        #expect(output == ["Hi"])
+    }
+
+    @Test("A terminal event without a final newline completes the stream", arguments: [
+        #"{"type":"response.completed"}"#, "[DONE]",
+    ])
+    func finishesOnTrailingTerminalEvent(_ payload: String) async throws {
+        let (bytes, connection) = AsyncStream<UInt8>.makeStream()
+        for byte in "data: \(payload)".utf8 {
+            connection.yield(byte)
+        }
+        connection.finish()
+
+        try await ResponsesAPITransport().consumeStream(bytes) { _ in }
+    }
+
     @Test("Terminal events finish an open byte stream without waiting for EOF", arguments: [
         [#"{"type":"response.completed","response":{"output_text":"Hi"}}"#],
         [#"{"type":"response.output_text.delta","delta":"Hi"}"#, #"{"type":"response.completed"}"#],

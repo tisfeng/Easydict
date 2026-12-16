@@ -159,7 +159,13 @@ struct ResponsesAPITransport {
         try Task.checkCancellation()
         if let event = decoder.finish() {
             try consumeStreamPayload(event, reducer: &reducer, onText: onText)
+            if case .completed = event { return }
+            try Task.checkCancellation()
         }
+        throw QueryError(
+            type: .api,
+            message: NSLocalizedString("service.openai.responses.error.truncated_stream", comment: "")
+        )
     }
 
     // MARK: Private

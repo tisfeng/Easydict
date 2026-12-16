@@ -20436,6 +20436,52 @@
         }
       }
     },
+    "service.openai.responses.error.truncated_stream" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Responses stream ended before the response was complete."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La transmisión de Responses terminó antes de que se completara la respuesta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "応答が完了する前に Responses のストリームが終了しました。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stream Responses sa skončil pred dokončením odpovede."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جواب مکمل ہونے سے پہلے ہی Responses کا اسٹریم ختم ہو گیا۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "响应尚未完成，Responses 流就已结束。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回應尚未完成，Responses 串流就已結束。"
+          }
+        }
+      }
+    },
     "service.openai.responses.error.undecodable_event" : {
       "localizations" : {
         "en" : {

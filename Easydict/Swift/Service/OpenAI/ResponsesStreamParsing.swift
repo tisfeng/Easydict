@@ -167,6 +167,9 @@ struct ResponsesStreamClassifier {
         }
 
         let type = decoded.type ?? eventName
+        if type.isEmpty, let message = decoded.error?.message, !message.isEmpty {
+            return .failure(reason: .providerMessage(message), details: trimmedPayload)
+        }
         if type == "response.output_text.delta", let delta = decoded.delta, !delta.isEmpty {
             return .delta(delta, part: decoded.partKey)
         }
@@ -214,6 +217,7 @@ private struct ResponsesStreamPayload: Decodable {
         case delta
         case text
         case message
+        case error
         case outputIndex = "output_index"
         case contentIndex = "content_index"
         case itemID = "item_id"
@@ -224,6 +228,7 @@ private struct ResponsesStreamPayload: Decodable {
     let delta: String?
     let text: String?
     let message: String?
+    let error: ResponsesAPIErrorBody?
     let outputIndex: Int?
     let contentIndex: Int?
     let itemID: String?
