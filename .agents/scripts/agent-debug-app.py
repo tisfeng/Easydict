@@ -217,12 +217,42 @@ def cmd_status(repo_root: Path, as_json: bool) -> int:
     return 0
 
 
+def other_debug_owner(repo_root: Path, instances: list[dict]) -> Path | None:
+    """Check existing per-worktree records under the shared command lock."""
+    if not instances:
+        return None
+    records = subprocess.check_output(
+        ["git", "-C", str(repo_root), "worktree", "list", "--porcelain", "-z"]
+    )
+    for field in records.split(b"\0"):
+        if not field.startswith(b"worktree "):
+            continue
+        root = Path(os.fsdecode(field.removeprefix(b"worktree "))).resolve()
+        if root == repo_root:
+            continue
+        path = root / STATE_RELATIVE_PATH
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"Cannot verify Debug ownership in {path}: {exc}") from exc
+        if not isinstance(state, dict):
+            raise SystemExit(f"Invalid Debug session in {path}")
+        if any(i["pid"] == state.get("launched_pid") and i["app_path"] == state.get("launched_app_path")
+               for i in instances):
+            return root
+    return None
+
+
 def cmd_stop(repo_root: Path) -> int:
     procs = list_processes()
     instances, test_hosts = find_debug_processes(procs)
     if not instances:
         print(f"No running {DEBUG_BUNDLE_ID} instances found.")
         return 0
+    if owner := other_debug_owner(repo_root, instances):
+        return _err(f"Debug is managed by {owner}. Wait for cleanup in that worktree.")
     for instance in instances:
         ok, detail = verify_app_bundle(Path(instance["app_path"]))
         if not ok:
@@ -314,7 +344,10 @@ def cmd_cleanup(repo_root: Path, no_restore: bool, timeout_seconds: float) -> in
         target_ws = next((w for w in inspect_xcode_workspaces() if Path(w["workspace_path"]).resolve() == Path(ws_path).resolve()), None)
         if not target_ws:
             return _err(f"Xcode restore status: not_started (Xcode or workspace unavailable for {ws_path})")
-        if target_ws.get("scheme_running") or find_debug_instances():
+        running = find_debug_instances()
+        if owner := other_debug_owner(repo_root, running):
+            return _err(f"Debug is managed by {owner}. Restore pending. Retry cleanup after it exits.")
+        if target_ws.get("scheme_running") or running:
             print("Xcode restore status: not_started (user already started an active run/instance)")
             state_path.unlink(missing_ok=True)
             return 0

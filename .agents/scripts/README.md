@@ -44,6 +44,9 @@
 
 `launch` 默认自动执行停止和退出检查，同一 Xcode 工作区有多个旧实例时，`cleanup` 仅恢复一次调试。保留 XCTest 宿主。仅操作 `com.izual.Easydict-debug`，绝不触碰正式版 `com.izual.Easydict`；状态保存在被忽略的 `.tmp/agent-debug-session.json`。
 
+同一仓库的工作树共享命令锁。`stop` 和默认 `launch` 按 PID 与应用路径核对其他工作树的记录，保留其正在验证的实例。
+如果 `cleanup` 因其他工作树占用而推迟恢复，请在对方清理后重试。
+
 ## 环境变量与缓存
 
 | 环境变量 | 默认行为 | 何时设置 |
