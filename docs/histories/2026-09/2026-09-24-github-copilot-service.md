@@ -90,7 +90,6 @@
 - `Easydict/App/Localizable.xcstrings`
 - `Easydict.xcodeproj/project.pbxproj`
 - `docs/user-docs/en/GUIDE.md`、`docs/user-docs/zh/GUIDE.md`
-- `docs/exec-plans/active/2026-09-24-github-copilot-service.md`
 
 ### 后续事项
 

@@ -261,6 +261,8 @@ public class StreamService: QueryService {
 
     var hideThinkTagContent: Bool = true
 
+    var streamUpdateInterval: TimeInterval { 0.3 }
+
     /// Compared only in memory; credentials must never be logged or persisted in request records.
     var ocrTranslationConfiguration: [String] {
         [

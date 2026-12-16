@@ -34,7 +34,6 @@
 - `Easydict/Swift/Service/Codex/AppServer/CodexAppServer.swift`
 - `Easydict/Swift/Service/Codex/AppServer/CodexMCPIsolation.swift`
 - `Easydict/Swift/Service/Codex/LocalCLI/CodexCLIInstallation.swift`
-- `docs/exec-plans/completed/2026-12/2026-12-02-optimize-codex-ocr-latency.md`
 - `docs/histories/2026-12/2026-12-02-optimize-codex-ocr-latency.md`
 
 ### 后续事项

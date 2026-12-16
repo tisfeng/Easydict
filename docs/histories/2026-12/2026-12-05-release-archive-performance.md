@@ -37,7 +37,6 @@
 - `.agents/skills/release-easydict/`
 - `Easydict.xcodeproj/project.pbxproj`
 - `docs/releases/easydict.md`
-- `docs/exec-plans/completed/2026-12/2026-12-05-release-archive-performance.md`
 
 ### 后续事项
 
