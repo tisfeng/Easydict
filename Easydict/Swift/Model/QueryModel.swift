@@ -83,6 +83,11 @@ open class QueryModel: NSObject, NSCopying {
     /// Mapping from query text to a specified language.
     var specifiedTextLanguageDict: NSMutableDictionary = .init()
 
+    func storeSourceLanguageCorrection(_ language: Language) {
+        guard !queryText.isEmpty, ocrImage == nil else { return }
+        specifiedTextLanguageDict[queryText] = language.rawValue
+    }
+
     /// OCR image for the current query.
     var ocrImage: NSImage?
 

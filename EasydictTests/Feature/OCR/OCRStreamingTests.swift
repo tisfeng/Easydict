@@ -355,10 +355,14 @@ struct OCRStreamingTests {
 
     @Test("Changing the target after history restoration keeps the corrected Auto source")
     func historyKeepsCorrectedAutoSourceOnRetry() {
+        let originalNewlinePreference = Defaults[.replaceNewlineWithSpace]
+        defer { Defaults[.replaceNewlineWithSpace] = originalNewlinePreference }
+        Defaults[.replaceNewlineWithSpace] = true
         let model = QueryModel(observeDefaults: false)
-        model.inputText = "  Bonjour  "
+        model.inputText = "  Bonjour\nle monde  "
+        #expect(model.queryText == "Bonjour le monde")
         model.detectedLanguage = .english
-        model.specifiedTextLanguageDict[model.queryText] = Language.french.rawValue
+        model.storeSourceLanguageCorrection(.french)
         model.specifiedTextLanguageDict["Another query"] = Language.german.rawValue
         model.detectedLanguage = .french
         let entry = QueryHistoryEntry(queryModel: model)
