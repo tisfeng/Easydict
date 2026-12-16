@@ -85,6 +85,7 @@ final class EventMonitor: NSObject {
     /// - Important: Completion is not guaranteed to be called on main thread.
     func getSelectedTextWithCompletion(_ completion: @escaping (String?) -> ()) {
         invalidateAutoSelection()
+        selectionSourcePID = appContextProvider.frontmostApplication?.processIdentifier
         selectionWorkflow.getSelectedTextSnapshot { [weak self] snapshot in
             guard let self else {
                 completion(snapshot?.text)
@@ -98,6 +99,36 @@ final class EventMonitor: NSObject {
                 isSelectedTextEditable = selectionWorkflow.isSelectedTextEditable
             }
             completion(snapshot?.text)
+        }
+    }
+
+    /// Some apps omit paragraph breaks in AXSelectedText (#1450). Only check Copy
+    /// when opening a query, never while deciding whether to show the pop button.
+    @MainActor
+    @objc(resolveQuerySelection:completion:)
+    func resolveQuerySelection(_ text: String, completion: @escaping (String) -> ()) {
+        let config = MyConfiguration.shared
+        guard selectTextType == .accessibility,
+              config.enableForceGetSelectedText, !config.replaceNewlineWithSpace,
+              let app = appContextProvider.frontmostApplication,
+              app.processIdentifier == selectionSourcePID,
+              let bundleID = app.bundleIdentifier,
+              [AppBundleIDs.braveBrowser, AppBundleIDs.zenBrowser, AppBundleIDs.ghostty].contains(bundleID),
+              !text.contains("\n\n")
+        else {
+            completion(text)
+            return
+        }
+
+        let generation = autoSelectionGeneration
+        Task { @MainActor in
+            guard generation == autoSelectionGeneration,
+                  appContextProvider.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
+            // Use the enabled Copy menu item only. Never send a shortcut to a terminal.
+            let copied = try? await systemUtility.getSelectedText(strategy: .menuAction)
+            guard generation == autoSelectionGeneration,
+                  appContextProvider.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
+            completion(text.restoringSelectionLineBreaks(from: copied))
         }
     }
 
@@ -232,6 +263,7 @@ final class EventMonitor: NSObject {
     private var escapeKeyMonitor: Any?
     private var isAutoSelectTextMonitoringEnabled = false
     private var autoSelectionGeneration: UInt = 0
+    private var selectionSourcePID: pid_t?
     private var selectionEventScope: EventScope?
     private var dragStartWindowOwnerPID: pid_t?
     private var applicationActivationObserver: NSObjectProtocol?
@@ -548,6 +580,7 @@ extension EventMonitor {
         actionType = .autoSelectQuery
         autoSelectionGeneration &+= 1
         let selectionGeneration = autoSelectionGeneration
+        selectionSourcePID = appContextProvider.frontmostApplication?.processIdentifier
 
         selectionWorkflow.getSelectedTextSnapshot(onStartMonitoringKeyboard: { [weak self] in
             guard let self,
