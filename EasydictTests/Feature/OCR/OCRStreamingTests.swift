@@ -350,13 +350,16 @@ struct OCRStreamingTests {
 
     @Test("Screenshot favorites keep the displayed result languages after another window changes selectors")
     func favoriteKeepsCapturedLanguages() async throws {
+        let first = try await makeController(), second = try await makeController()
         let originalFavorites = Defaults[.favorites], originalFrom = Defaults[.queryFromLanguage],
             originalTo = Defaults[.queryToLanguage]
+        let originalEnableQueryRecords = Defaults[.enableQueryRecords]
         defer {
             Defaults[.favorites] = originalFavorites; Defaults[.queryFromLanguage] =
                 originalFrom; Defaults[.queryToLanguage] = originalTo
+            Defaults[.enableQueryRecords] = originalEnableQueryRecords
         }
-        let first = try await makeController(), second = try await makeController()
+        Defaults[.enableQueryRecords] = true
         let model = try #require(first.value(forKey: "queryModel") as? QueryModel)
         let source = #"Favorite regression \(x_j^2\) "# + UUID().uuidString
         model.inputText = source; model.actionType = .ocrQuery

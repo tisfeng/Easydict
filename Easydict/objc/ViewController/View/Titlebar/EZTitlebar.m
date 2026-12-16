@@ -29,6 +29,7 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
 @property (nonatomic, strong) NSButton *previousQueryButton;
 @property (nonatomic, strong) NSButton *nextQueryButton;
 @property (nonatomic, strong) NSMenu *quickActionMenu;
+@property (nonatomic, strong) NSMenuItem *addToFavoritesMenuItem;
 
 @property (nonatomic, assign) CGSize buttonSize;
 @property (nonatomic, assign) CGFloat buttonWidth;
@@ -285,6 +286,9 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
                 SEL action = NSSelectorFromString(itemDict[@"action"]);
                 NSMenuItem *menuItem = [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:@""];
                 menuItem.target = self;
+                if (action == @selector(addFavoriteIfNeeded)) {
+                    self.addToFavoritesMenuItem = menuItem;
+                }
                 [menu addItem:menuItem];
             }
             // Add separatorItem
@@ -308,7 +312,9 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
         mm_weakify(self);
         [quickActionButton setClickBlock:^(EZButton *_Nonnull button) {
             mm_strongify(self);
-            [self.quickActionMenu popUpBelowView:self.quickActionButton];
+            NSMenu *menu = self.quickActionMenu;
+            self.addToFavoritesMenuItem.hidden = !MyConfiguration.shared.enableQueryRecords;
+            [menu popUpBelowView:self.quickActionButton];
         }];
         
         NSColor *lightTintColor = [NSColor mm_colorWithHexString:@"#797A7F"];
@@ -479,6 +485,10 @@ typedef NS_ENUM(NSInteger, EZTitlebarButtonType) {
 }
 
 - (void)addFavoriteIfNeeded {
+    if (!MyConfiguration.shared.enableQueryRecords) {
+        return;
+    }
+
     EZBaseQueryWindow *window = (EZBaseQueryWindow *)self.window;
     EZBaseQueryViewController *viewController = window.queryViewController;
     EZQueryModel *queryModel = viewController.queryModel;
