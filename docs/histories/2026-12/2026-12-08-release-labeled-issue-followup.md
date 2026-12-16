@@ -1,6 +1,6 @@
 ## 2026-12-08 | 任务：修复待发布 Issue 遗漏
 
-**Links:** [执行计划](../../exec-plans/completed/2026-12/2026-12-08-release-labeled-issue-followup.md)、[Issue #1438 发布通知](https://github.com/tisfeng/Easydict/issues/1438#issuecomment-7503989314)、[Issue #1440 的相关讨论](https://github.com/tisfeng/Easydict/issues/1440#issuecomment-7480751833)
+**Links:** [Issue #1438 发布通知](https://github.com/tisfeng/Easydict/issues/1438#issuecomment-7503989314)、[Issue #1440 的相关讨论](https://github.com/tisfeng/Easydict/issues/1440#issuecomment-7480751833)
 
 ### 执行上下文
 

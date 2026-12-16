@@ -43,7 +43,6 @@
 ### 受影响文件
 
 - `Easydict/Swift/Service/Apple/AppleOCREngine/AppleOCREngine.swift`
-- `docs/exec-plans/completed/2026-09/2026-09-29-port-qr-detection-completion.md`
 - `docs/histories/2026-09/2026-09-29-port-qr-detection-completion.md`
 
 ### 后续事项
