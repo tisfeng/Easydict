@@ -55,7 +55,6 @@
 - `Easydict/Swift/Service/Youdao/Model/YoudaoDictResponse.swift`（删除）
 - `Easydict/Swift/Service/Youdao/Model/DictJSONExample/v2/{good,美,人的一生,look up}.json`（删除）
 - `Easydict.xcodeproj/project.pbxproj`
-- `docs/exec-plans/completed/2026-09/2026-09-22-remove-deprecated-youdao-v2.md`
 - `docs/histories/2026-09/2026-09-22-remove-deprecated-youdao-v2.md`
 
 ### 后续事项

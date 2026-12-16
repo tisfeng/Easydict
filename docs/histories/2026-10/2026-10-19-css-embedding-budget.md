@@ -35,7 +35,6 @@
 ### 受影响文件
 
 - `Easydict/Swift/Service/Dictionary/AppleDictionary/AppleDictionary.swift`
-- `docs/exec-plans/completed/2026-10/2026-10-19-css-embedding-budget.md`
 - `docs/histories/2026-10/2026-10-19-css-embedding-budget.md`
 
 ### 后续事项
