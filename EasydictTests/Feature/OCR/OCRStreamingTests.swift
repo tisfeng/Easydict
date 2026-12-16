@@ -205,10 +205,11 @@ struct OCRStreamingTests {
             "OCRRetryProbe_" + UUID().uuidString.replacingOccurrences(of: "-", with: ""),
             0
         ))
-        let selector = NSSelectorFromString("startOCRImage:actionType:autoQuery:")
+        let selector = NSSelectorFromString("startOCRImage:actionType:autoQuery:captureScreen:capturePoint:historySession:")
         let originalMethod = try #require(class_getInstanceMethod(base, selector))
         var didStart = false, shouldTranslate = false, retriedImage: NSImage?
-        let capture: @convention(block) (NSObject, NSImage, NSString, Bool) -> () = { _, image, _, autoQuery in
+        typealias RetryCapture = @convention(block) (NSObject, NSImage, NSString, Bool, NSScreen?, CGPoint, NSObject?) -> ()
+        let capture: RetryCapture = { _, image, _, autoQuery, _, _, _ in
             didStart = true; shouldTranslate = autoQuery; retriedImage = image
         }
         let implementation = imp_implementationWithBlock(capture)
