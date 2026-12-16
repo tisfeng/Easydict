@@ -4,11 +4,12 @@ import json
 import re
 import time
 import subprocess
+from uuid import uuid4
 
 import inbox as core
 import branch_update
 import reviewer_invites
-from inbox import kv_get, kv_put, now_iso, fingerprint
+from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
 
 PRIORITY = {"P0", "P1", "P2"}
 
@@ -97,9 +98,34 @@ def schedule(db, item, token):
     return notice
 
 
-def heartbeat(db):
-    """Desired scheduler state. Only the host can apply and verify it."""
-    return "ACTIVE" if kv_get(db, "heavy") or any(entries(db, "follow:")) else "PAUSED"
+def patrol(db, req):
+    """Serialize whole patrols across CLI calls, never steal an unfinished run."""
+    current = kv_get(db, "patrol")
+    if req["op"] == "begin":
+        if current:
+            return dict(busy=current)
+        interval = core._parse_positive_number(req["fullAfter"])
+        full = req.get("full") is True or time.time() - kv_get(db, "lastFullStart", 0) >= interval
+        current = dict(id=uuid4().hex, at=now_iso(), started=int(time.time()), full=full)
+        kv_put(db, "patrol", current)
+        return current
+    if not current or current["id"] != req.get("id"):
+        raise ValueError("Patrol ownership changed")
+    if current.get("scanned") and req.get("completed") is True:
+        kv_put(db, "lastFullStart", current["started"])
+    kv_put(db, "patrol", None)
+    return dict(ended=current["id"])
+
+
+def digest(db):
+    day = core.today()
+    actions = [json.loads(row[0]) for row in db.execute(
+        "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
+    return dict(date=day, reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
+                recovered=[r for r in actions if r.get("resolution") != "executed"],
+                branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
+                read=sum(v["status"] == "read" and v["at"][:10] == day for _, v in entries(db, "gmail:")),
+                tasks=[v for _, v in entries(db, "delivery:") if v["at"][:10] == day])
 
 
 def pending_mail(db):
@@ -116,8 +142,8 @@ def status(db):
                for n, v in entries(db, "notice:") if v}
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
-    return dict(mail=mail, invitations=dict(entries(db, "invitation:")), requiredHeartbeat=heartbeat(db), notices=notices, branches=branches, active=kv_get(db, "heavy"),
-                followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")), lastStart=kv_get(db, "lastStart"),
+    return dict(mail=mail, invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
+                followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 
 
@@ -149,7 +175,7 @@ def handoff(db, req, issue):
     dev = kv_get(db, f"task:{issue}", {})
     review = kv_get(db, f"task:{pr}", {})
     item = core.get_item(db, pr)
-    if (kv_get(db, "heavy") != issue or not dev.get("thread")
+    if (issue not in active_tasks(db) or pr in active_tasks(db) or not dev.get("thread")
             or req.get("thread") != dev["thread"] or dev.get("pr", pr) != pr
             or dev.get("branch") not in (None, "HEAD", req.get("branch"))
             or review.get("issue", issue) != issue
@@ -170,7 +196,7 @@ def handoff(db, req, issue):
     review.update(issue=issue, head=req["head"], base=req["base"], step="queued", at=now_iso())
     kv_put(db, f"task:{issue}", dev)
     kv_put(db, f"task:{pr}", review)
-    kv_put(db, "heavy", None)
+    release(db, issue, dev)
     return follow(db, pr, "review")
 
 
@@ -188,26 +214,41 @@ def follow(db, pr, stage):
     return record
 
 
+def release(db, number, record):
+    kv_put(db, "heavy", [n for n in active_tasks(db) if n != number])
+    if record["step"] == "finish":
+        kv_put(db, f"delivery:{number}:{uuid4().hex}",
+               dict(record, number=number))
+
+
+def check_binding(db, active, number, candidate):
+    for other in active:
+        if number == other:
+            continue
+        bound = kv_get(db, f"task:{other}", {})
+        if any(candidate.get(k) and candidate[k] == bound.get(k) for k in ("thread", "worktree")):
+            raise ValueError("Task already bound to another active item")
+
+
 def task(db, req, number):
     key = f"task:{number}"
     old = kv_get(db, key, {})
-    active = kv_get(db, "heavy")
-    now = int(time.time())
+    active = active_tasks(db)
     if req["op"] == "reserve":
-        pr = old.get("pr", number)
-        pending = kv_get(db, f"follow:{pr}", {})
-        continuation = pending.get("number") == number and pending.get("stage") in ("review", "fix")
-        if active or (not continuation and now - kv_get(db, "lastStart", 0) < 3600):
-            raise ValueError("Heavy task active or 60-minute minimum start interval not met")
-        kv_put(db, "heavy", number)
-        if not continuation:
-            kv_put(db, "lastStart", now)
-    elif active != number:
+        if old.get("pr") and kv_get(db, f"follow:{old['pr']}", {}).get("stage") != "fix":
+            raise ValueError("No repair requested for delivered issue")
+        related = {number, old.get("issue"), old.get("pr")}
+        if old.get("issue") and kv_get(db, f"follow:{number}", {}).get("stage") == "fix":
+            raise ValueError("Awaiting repair by the development task")
+        if len(active) >= 3 or related.intersection(active):
+            raise ValueError("Task already active or capacity reached")
+        check_binding(db, active, number, old)
+        kv_put(db, "heavy", active + [number])
+    elif number not in active:
         raise ValueError("Not the active task")
     elif req["op"] == "cancel-reservation":
         if old.get("step") != "reserve" or req.get("confirmed_not_started") is not True:
             raise ValueError("Only a verified unstarted reservation can be released")
-        kv_put(db, "heavy", None)
     elif req["op"] == "finish":
         if not req.get("result"):
             raise ValueError("Missing outcome")
@@ -223,7 +264,6 @@ def task(db, req, number):
             follow(db, number, req.get("stage"))
         elif old.get("pr"):
             follow(db, old["pr"], "manual")
-        kv_put(db, "heavy", None)
     else:
         if not isinstance(req.get("thread"), str) or not req["thread"].strip() or (old.get("thread") and old["thread"] != req["thread"]):
             raise ValueError("Missing or conflicting thread")
@@ -232,7 +272,10 @@ def task(db, req, number):
         if ("branch" in req and old.get("branch") not in (None, "HEAD", req["branch"])):
             raise ValueError("Conflicting task branch")
         old.update({k: req[k] for k in ("thread", "worktree", "branch") if k in req})
+        check_binding(db, active, number, old)
     old.update(at=now_iso(), step=req["op"], result=req.get("result"))
+    if req["op"] in ("finish", "cancel-reservation"):
+        release(db, number, old)
     kv_put(db, key, old)
     return old
 
@@ -321,8 +364,18 @@ def safe_files(item, evidence):
 
 def run(db, req):
     op = req["op"]
+    if op in ("begin", "end"):
+        return patrol(db, req)
+    if op == "digest":
+        return digest(db)
     if op == "scan":
-        return scan(db)
+        current = kv_get(db, "patrol")
+        if current and (current["id"] != req.get("id") or not current["full"]):
+            raise ValueError("Not the active full patrol")
+        result = scan(db)
+        if current:
+            kv_put(db, "patrol", dict(current, scanned=True))
+        return result
     if op == "status":
         return status(db)
     if op == "reported":
@@ -340,13 +393,13 @@ def run(db, req):
         return reviewer_invites.run(db, req, item)
     if op == "handoff" and item["kind"] == "issue" and item["state"] == "OPEN":
         result = handoff(db, req, n)
-        return dict(result, requiredHeartbeat=heartbeat(db))
+        return result
     if op == "follow" and item["kind"] == "pullRequest":
         if req.get("version") != fingerprint(item, True) or not kv_get(db, f"task:{n}"):
             raise ValueError("Stale or unbound follow-up")
-        active = kv_get(db, "heavy")
+        active = active_tasks(db)
         if (req.get("stage") not in ("review", "manual", "done")
-                or active and active in (n, kv_get(db, f"task:{n}").get("issue"))):
+                or {n, kv_get(db, f"task:{n}").get("issue")}.intersection(active)):
             raise ValueError("Re-review required before merge")
         task_info = kv_get(db, f"task:{n}")
         if (req["stage"] == "manual" and task_info.get("stage") == "ci"
@@ -354,10 +407,10 @@ def run(db, req):
             task_info["stage"] = "manual"
             kv_put(db, f"task:{n}", task_info)
         result = follow(db, n, req["stage"])
-        return dict(result, requiredHeartbeat=heartbeat(db))
+        return result
     if op in ("reserve", "bind", "finish", "cancel-reservation"):
         result = task(db, req, n)
-        return dict(result, requiredHeartbeat=heartbeat(db))
+        return result
     key = f"notice:{n}"
     if op == "cancel":
         kv_put(db, key, None)
