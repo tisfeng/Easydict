@@ -363,11 +363,51 @@ def cmd_cleanup(repo_root: Path, no_restore: bool, timeout_seconds: float) -> in
     return 0
 
 
+def ui_queue(path: Path, root: Path, session: str, command: str) -> int:
+    """Called under the shared command lock. A ticket survives individual CLI calls."""
+    tickets = json.loads(path.read_text()) if path.exists() else []
+    if command == "queue":
+        print(json.dumps(tickets))
+        return 0
+    if not session or not session.strip():
+        return _err("Supply a unique --session for this validation.")
+    owner = (str(root), session)
+    index = next((i for i, t in enumerate(tickets) if (t["root"], t["session"]) == owner), None)
+    if command == "acquire":
+        if index is None:
+            index = len(tickets)
+            tickets.append(dict(root=str(root), session=session, since=int(time.time())))
+        else:
+            print(json.dumps(dict(acquired=index == 0, ahead=index)))
+            return 75 if index else 0
+    elif command == "cancel":
+        if not index:
+            return _err("Only a waiting ticket can be cancelled.")
+        tickets.pop(index)
+    elif index != 0:
+        return _err("Acquire the UI session first. Inspect queue for ownership.")
+    elif command == "release":
+        if (root / STATE_RELATIVE_PATH).exists():
+            return _err("Debug state remains. Complete cleanup before release.")
+        tickets.pop(0)
+    else:
+        return 0
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(tickets))
+    temp.replace(path)
+    if command == "acquire":
+        print(json.dumps(dict(acquired=index == 0, ahead=index)))
+        return 75 if index else 0
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manage Easydict-debug app instances and Xcode sessions.")
+    parser.add_argument("--session", default=os.getenv("CODEX_THREAD_ID"))
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status").add_argument("--json", action="store_true")
-    sub.add_parser("stop")
+    for name in ("queue", "acquire", "cancel", "release", "stop"):
+        sub.add_parser(name)
     lp = sub.add_parser("launch")
     lp.add_argument("--app-path")
     lp.add_argument("--allow-multiple", action="store_true")
@@ -377,10 +417,16 @@ def main(argv: list[str] | None = None) -> int:
     args, repo_root = parser.parse_args(argv), Path(__file__).resolve().parents[2]
     if args.command == "status":
         return cmd_status(repo_root, args.json)
-    # Serialize replacements across worktrees.
+    queue = Path.home() / "Library/Application Support/Easydict-Maintainer/debug-queue.json"
+    queue.parent.mkdir(parents=True, exist_ok=True)
+    # Keep the existing process lock short; the ticket covers the entire UI session.
     lock = Path.home() / "Library/Caches" / f"{DEBUG_BUNDLE_ID}.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
+        result = ui_queue(queue, repo_root, args.session, args.command)
+        if result or args.command in ("queue", "acquire", "cancel", "release"):
+            return result
         if args.command == "stop":
             return cmd_stop(repo_root)
         if args.command == "launch":
