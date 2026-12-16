@@ -114,6 +114,11 @@ struct EasydictApp: App {
                     performPostLaunchTasks()
                 }
             },
+        NotificationCenter.default.publisher(for: .serviceHasUpdated)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in
+                MainActor.assumeIsolated { CodexService.updateRuntime() }
+            },
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .first()
             .sink { _ in
@@ -142,6 +147,7 @@ struct EasydictApp: App {
         ClaudeCodeService.catalogStore.startAutomaticRefresh()
         GitHubCopilotService.catalogStore.startAutomaticRefresh()
         CodexService.catalogStore.startAutomaticRefresh()
+        CodexService.updateRuntime()
         AntigravityCLIService.catalogStore.startAutomaticRefresh()
         Task.detached(priority: .utility) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
