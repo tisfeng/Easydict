@@ -22,7 +22,7 @@ enum OpenAIAPIType: String, CaseIterable, Defaults.Serializable {
     case responses
 }
 
-// MARK: - EnumLocalizedStringConvertible
+// MARK: EnumLocalizedStringConvertible
 
 extension OpenAIAPIType: EnumLocalizedStringConvertible {
     var title: LocalizedStringKey {

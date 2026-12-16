@@ -13,7 +13,7 @@ import Foundation
 private let kDeepLAppStoreLookupURL = URL(
     string: "https://itunes.apple.com/lookup?id=1552407475&country=us"
 )!
-private let kDeepLWebAppVersionFallback = "26.52"
+private let kDeepLWebAppVersionFallback = "26.60"
 private let kDeepLWebAppVersionCacheLifetime: TimeInterval = 24 * 60 * 60
 private let kDeepLWebAppVersionRetryDelay: TimeInterval = 15 * 60
 private let kDeepLWebAppVersionLookupTimeout: TimeInterval = 3

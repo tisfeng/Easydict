@@ -14,6 +14,6 @@
 
 {{verification}}
 
-## 截图 / Screenshots
+## {{media_heading}}
 
-{{screenshots}}
+{{media}}

@@ -37,14 +37,6 @@ struct ResponsesOutputItem: Decodable, Equatable, Sendable {
 // MARK: - ResponsesResponse
 
 struct ResponsesResponse: Decodable, Equatable, Sendable {
-    // MARK: Internal
-
-    let status: String?
-    let output: [ResponsesOutputItem]?
-    let error: ResponsesAPIErrorBody?
-    let incompleteDetails: ResponsesIncompleteDetails?
-    let outputTextField: String?
-
     enum CodingKeys: String, CodingKey {
         case status
         case output
@@ -52,6 +44,12 @@ struct ResponsesResponse: Decodable, Equatable, Sendable {
         case incompleteDetails = "incomplete_details"
         case outputTextField = "output_text"
     }
+
+    let status: String?
+    let output: [ResponsesOutputItem]?
+    let error: ResponsesAPIErrorBody?
+    let incompleteDetails: ResponsesIncompleteDetails?
+    let outputTextField: String?
 
     /// Text from completed message items, or the top-level `output_text` when a gateway only sends that field.
     var aggregatedOutputText: String? {
@@ -78,6 +76,13 @@ struct ResponsesResponse: Decodable, Equatable, Sendable {
 
 /// Identifies one Responses output content part inside a streamed response.
 struct ResponsesOutputPartKey: Hashable, Equatable, Sendable {
+    enum Identity: Hashable, Equatable, Sendable {
+        case indexed(outputIndex: Int?, contentIndex: Int?)
+        case item(String)
+        case itemPart(String, contentIndex: Int)
+        case anonymous
+    }
+
     var outputIndex: Int?
     var contentIndex: Int?
     var itemID: String?
@@ -116,13 +121,6 @@ struct ResponsesOutputPartKey: Hashable, Equatable, Sendable {
         }
         return itemID
     }
-
-    enum Identity: Hashable, Equatable, Sendable {
-        case indexed(outputIndex: Int?, contentIndex: Int?)
-        case item(String)
-        case itemPart(String, contentIndex: Int)
-        case anonymous
-    }
 }
 
 // MARK: - ResponsesStreamClassification
@@ -133,6 +131,8 @@ enum ResponsesStreamClassification: Equatable {
     case completedText(String)
     case failure(reason: FailureReason, details: String)
     case ignored
+
+    // MARK: Internal
 
     enum FailureReason: Equatable {
         case providerMessage(String)
@@ -188,7 +188,8 @@ struct ResponsesStreamClassifier {
         type == "response.failed" || type == "response.incomplete" || type == "error" || type == "response.error"
     }
 
-    private func failureReason(type: String, payload: ResponsesStreamPayload) -> ResponsesStreamClassification.FailureReason {
+    private func failureReason(type: String, payload: ResponsesStreamPayload) -> ResponsesStreamClassification
+        .FailureReason {
         if let message = payload.message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .providerMessage(message)
         }
@@ -205,17 +206,6 @@ struct ResponsesStreamClassifier {
 // MARK: - ResponsesStreamPayload
 
 private struct ResponsesStreamPayload: Decodable {
-    // MARK: Internal
-
-    let type: String?
-    let delta: String?
-    let text: String?
-    let message: String?
-    let outputIndex: Int?
-    let contentIndex: Int?
-    let itemID: String?
-    let response: ResponsesResponse?
-
     enum CodingKeys: String, CodingKey {
         case type
         case delta
@@ -226,6 +216,15 @@ private struct ResponsesStreamPayload: Decodable {
         case itemID = "item_id"
         case response
     }
+
+    let type: String?
+    let delta: String?
+    let text: String?
+    let message: String?
+    let outputIndex: Int?
+    let contentIndex: Int?
+    let itemID: String?
+    let response: ResponsesResponse?
 
     var partKey: ResponsesOutputPartKey {
         ResponsesOutputPartKey(

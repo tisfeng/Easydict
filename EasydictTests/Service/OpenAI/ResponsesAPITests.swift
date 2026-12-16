@@ -7,10 +7,9 @@
 //
 
 import Defaults
+@testable import Easydict
 import Foundation
 import Testing
-
-@testable import Easydict
 
 /// Pure tests for the Responses API mapping, endpoint rewrite, and SSE classification.
 @Suite("OpenAI Responses API", .tags(.unit))
@@ -404,7 +403,10 @@ struct ResponsesAPITests {
             payload: #"{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}"#
         )
 
-        #expect(failed == .failure(reason: .providerMessage("boom"), details: #"{"type":"response.failed","response":{"error":{"message":"boom"}}}"#))
+        #expect(failed == .failure(
+            reason: .providerMessage("boom"),
+            details: #"{"type":"response.failed","response":{"error":{"message":"boom"}}}"#
+        ))
         #expect(
             incomplete == .failure(
                 reason: .incomplete("max_output_tokens"),

@@ -18,12 +18,13 @@ extension AppPathManager {
         logsDirectory.appendingPathComponent("app", isDirectory: true)
     }
 
-    var ocrImageDirectory: URL {
-        appLogDirectory.appendingPathComponent("Image", isDirectory: true)
+    /// The directory for archived app crash and diagnostic reports.
+    var crashLogDirectory: URL {
+        appLogDirectory.appendingPathComponent("Crash", isDirectory: true)
     }
 
-    var snipImageFileURL: URL {
-        ocrImageDirectory.appendingPathComponent("snip_image.png", isDirectory: false)
+    var ocrImageDirectory: URL {
+        appLogDirectory.appendingPathComponent("Image", isDirectory: true)
     }
 
     var ocrCroppedImageFileURL: URL {
@@ -40,6 +41,10 @@ extension AppPathManager {
 
     var githubCopilotLogDirectory: URL {
         logsDirectory.appendingPathComponent("github-copilot", isDirectory: true)
+    }
+
+    var antigravityCLILogDirectory: URL {
+        logsDirectory.appendingPathComponent("antigravity-cli", isDirectory: true)
     }
 
     /// The previous CocoaLumberjack-compatible log root.

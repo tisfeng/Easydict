@@ -100,12 +100,6 @@ extension String {
 
     func copyAndShowToast(_ showToast: Bool) {
         copyToPasteboard()
-        guard !isEmpty, showToast else {
-            return
-        }
-        DispatchQueue.main.async {
-            //            EZToast.showText("Copy Success")
-        }
     }
 
     /// Delay copy to avoid clipboard contention with other apps.
@@ -169,6 +163,17 @@ extension String {
             return self
         }
         return percentEncoded(excluding: characters)
+    }
+}
+
+// MARK: - File Timestamps
+
+extension String {
+    static func fileTimestampFormatter(includingMilliseconds: Bool = false) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH.mm.ss" + (includingMilliseconds ? ".SSS" : "")
+        return formatter
     }
 }
 

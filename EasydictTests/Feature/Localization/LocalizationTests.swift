@@ -6,10 +6,9 @@
 //
 
 import AppKit
+@testable import Easydict
 import SwiftUI
 import Testing
-
-@testable import Easydict
 
 @Suite("Interface Localization", .tags(.unit))
 struct LocalizationTests {

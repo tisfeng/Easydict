@@ -7,6 +7,7 @@
 //
 
 import Combine
+import SFSafeSymbols
 import SwiftUI
 
 // MARK: - DisabledAppViewModel
@@ -123,19 +124,20 @@ struct DisabledAppTab: View {
             listToolbar
         }
         .borderedCard()
-        .padding(.horizontal, 25)
-        .padding(.bottom, 25)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
         .onTapGesture {
             disabledAppViewModel.selectedAppModels = []
         }
     }
 
     var body: some View {
-        VStack {
+        VStack(alignment: .leading, spacing: 10) {
             Text("disabled_title")
-                .padding(.horizontal)
-                .padding(.top, 18)
-                .padding(.bottom, 8)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
 
             appListViewWithToolbar
         }
@@ -156,13 +158,13 @@ private struct ListToolbar: View {
         VStack(spacing: 0) {
             Divider()
             HStack(spacing: 0) {
-                ListButton(systemName: "plus") {
+                ListButton(symbol: .plus) {
                     disabledAppViewModel.isImporting.toggle()
                 }
                 .disabled(false)
                 Divider()
                     .padding(.vertical, 1)
-                ListButton(systemName: "minus") {
+                ListButton(symbol: .minus) {
                     disabledAppViewModel.removeDisabledApp()
                 }
                 .disabled(disabledAppViewModel.selectedAppModels.isEmpty)
@@ -184,14 +186,14 @@ private struct ListToolbar: View {
 private struct ListButton: View {
     // MARK: Internal
 
-    var systemName: String
+    var symbol: SFSymbol
     var action: () -> ()
 
     var body: some View {
         Button(action: {
             action()
         }) {
-            Image(systemName: systemName)
+            Image(systemSymbol: symbol)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 10, height: 10)

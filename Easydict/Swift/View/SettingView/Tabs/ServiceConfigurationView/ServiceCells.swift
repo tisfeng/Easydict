@@ -205,7 +205,7 @@ struct ToggleCell: View {
             if let footnote {
                 Text(footnote)
                     .font(.footnote)
-                    .foregroundColor(.gray)
+                    .foregroundStyle(.gray)
             }
         }
     }

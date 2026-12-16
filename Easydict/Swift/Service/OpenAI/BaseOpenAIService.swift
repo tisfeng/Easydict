@@ -23,6 +23,50 @@ public class BaseOpenAIService: StreamService {
     /// Only services with a visible toggle should persist streaming auto-disable after fallback validation.
     open var supportsStreamingToggle: Bool { false }
 
+    open override func cancelStream() {
+        streamTaskControl.cancel()
+        responsesNonStreamingControl.cancel()
+        nonStreamingTask?.cancel()
+        nonStreamingTask = nil
+    }
+
+    // MARK: Public
+
+    public override var deliversIncrementalTextResults: Bool { usesStreamingTransport }
+
+    // MARK: Internal
+
+    typealias OpenAIChatMessage = ChatQuery.ChatCompletionMessageParam
+
+    override var ocrTranslationConfiguration: [String] {
+        var configuration = super.ocrTranslationConfiguration
+        if supportsAPITypePicker {
+            configuration.append(apiType.rawValue)
+        }
+        return configuration
+    }
+
+    /// Whether the current request should use streaming transport.
+    ///
+    /// Validation may temporarily override the persisted toggle so transport choice must read
+    /// from the effective runtime state instead of the stored configuration alone.
+    override var usesStreamingTransport: Bool {
+        streamingOverride ?? enableStreaming
+    }
+
+    override var canFetchRemoteModels: Bool {
+        true
+    }
+
+    /// Reference to the in-flight non-streaming Chat Completions task so `cancelStream()` can cancel it.
+    @nonobjc var nonStreamingTask: Task<(), Never>?
+
+    @nonobjc let streamTaskControl = OpenAIStreamTaskControl()
+
+    /// Identifier-aware slot for a non-streaming Responses request.
+    /// A replacement query cancels the previous task, and a stale finish cannot clear the newer one.
+    @nonobjc let responsesNonStreamingControl = OpenAIStreamTaskControl()
+
     /// Custom OpenAI exposes the Chat Completions / Responses picker.
     /// Built-in OpenAI-compatible services stay on Chat Completions.
     @nonobjc var supportsAPITypePicker: Bool { false }
@@ -38,37 +82,6 @@ public class BaseOpenAIService: StreamService {
 
     @nonobjc var usesResponsesAPI: Bool {
         supportsAPITypePicker && apiType == .responses
-    }
-
-    open override func cancelStream() {
-        streamTaskControl.cancel()
-        responsesNonStreamingControl.cancel()
-        nonStreamingTask?.cancel()
-        nonStreamingTask = nil
-    }
-
-    override var ocrTranslationConfiguration: [String] {
-        var configuration = super.ocrTranslationConfiguration
-        if supportsAPITypePicker {
-            configuration.append(apiType.rawValue)
-        }
-        return configuration
-    }
-
-    // MARK: Internal
-
-    typealias OpenAIChatMessage = ChatQuery.ChatCompletionMessageParam
-
-    /// Whether the current request should use streaming transport.
-    ///
-    /// Validation may temporarily override the persisted toggle so transport choice must read
-    /// from the effective runtime state instead of the stored configuration alone.
-    override var usesStreamingTransport: Bool {
-        streamingOverride ?? enableStreaming
-    }
-
-    override var canFetchRemoteModels: Bool {
-        true
     }
 
     override func contentStreamTranslate(
@@ -250,6 +263,23 @@ public class BaseOpenAIService: StreamService {
         return content
     }
 
+    /// Chat Completions keeps an unrecognized endpoint unchanged.
+    /// A stored `/responses` URL is swapped back when the custom service is set to Chat Completions.
+    @nonobjc
+    func resolvedRequestURL(from url: URL) -> URL {
+        guard supportsAPITypePicker else {
+            return url
+        }
+        return OpenAIEndpointAdapter().requestURL(endpoint: url, apiType: apiType)
+    }
+
+    @nonobjc
+    func failedContentStream(error: Error) -> AsyncThrowingStream<String, any Error> {
+        AsyncThrowingStream { continuation in
+            continuation.finish(throwing: error)
+        }
+    }
+
     // MARK: Private
 
     /// Snapshot of first-pass validation context to avoid in-place mutation from `resetServiceResult()`.
@@ -281,24 +311,6 @@ public class BaseOpenAIService: StreamService {
     /// Temporary override for streaming during validate retry. `nil` means use the persisted value.
     private var streamingOverride: Bool?
 
-    /// Reference to the in-flight non-streaming Chat Completions task so `cancelStream()` can cancel it.
-    @nonobjc var nonStreamingTask: Task<(), Never>?
-
-    @nonobjc let streamTaskControl = OpenAIStreamTaskControl()
-
-    /// Identifier-aware slot for a non-streaming Responses request.
-    /// A replacement query cancels the previous task, and a stale finish cannot clear the newer one.
-    @nonobjc let responsesNonStreamingControl = OpenAIStreamTaskControl()
-
-    /// Chat Completions keeps an unrecognized endpoint unchanged.
-    /// A stored `/responses` URL is swapped back when the custom service is set to Chat Completions.
-    @nonobjc func resolvedRequestURL(from url: URL) -> URL {
-        guard supportsAPITypePicker else {
-            return url
-        }
-        return OpenAIEndpointAdapter().requestURL(endpoint: url, apiType: apiType)
-    }
-
     private func contentStream(
         messages: [OpenAIChatMessage]
     )
@@ -315,12 +327,6 @@ public class BaseOpenAIService: StreamService {
             return nonStreamingTranslate(query: query, url: requestURL)
         } catch {
             return failedContentStream(error: error)
-        }
-    }
-
-    @nonobjc func failedContentStream(error: Error) -> AsyncThrowingStream<String, any Error> {
-        AsyncThrowingStream { continuation in
-            continuation.finish(throwing: error)
         }
     }
 

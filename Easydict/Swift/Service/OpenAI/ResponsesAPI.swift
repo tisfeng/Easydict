@@ -21,8 +21,6 @@ struct ResponsesInputItem: Codable, Equatable, Sendable {
 
 /// Maps Easydict chat messages onto Responses API input items.
 struct ResponsesInputMapper {
-    // MARK: Internal
-
     /// Converts chat messages to Responses input.
     ///
     /// `tool` has no equivalent input role in this translation flow, so those messages are omitted.

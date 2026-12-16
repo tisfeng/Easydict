@@ -5,10 +5,9 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+@testable import Easydict
 import Foundation
 import Testing
-
-@testable import Easydict
 
 @Suite("Complete image OCR and translation response", .tags(.unit))
 struct OCRTranslationResponseTests {

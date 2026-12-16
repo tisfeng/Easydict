@@ -39,6 +39,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)startQueryText:(nullable NSString *)text actionType:(EZActionType)actionType;
 - (void)startOCRImage:(NSImage *)image actionType:(EZActionType)actionType autoQuery:(BOOL)autoQuery;
+- (void)startOCRImage:(NSImage *)image
+           actionType:(EZActionType)actionType
+            autoQuery:(BOOL)autoQuery
+        captureScreen:(nullable NSScreen *)captureScreen
+         capturePoint:(CGPoint)capturePoint;
 
 - (void)retryQueryWithLanguage:(EZLanguage)language;
 
