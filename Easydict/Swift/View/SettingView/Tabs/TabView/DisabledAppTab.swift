@@ -124,19 +124,20 @@ struct DisabledAppTab: View {
             listToolbar
         }
         .borderedCard()
-        .padding(.horizontal, 25)
-        .padding(.bottom, 25)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
         .onTapGesture {
             disabledAppViewModel.selectedAppModels = []
         }
     }
 
     var body: some View {
-        VStack {
+        VStack(alignment: .leading, spacing: 10) {
             Text("disabled_title")
-                .padding(.horizontal)
-                .padding(.top, 18)
-                .padding(.bottom, 8)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
 
             appListViewWithToolbar
         }
