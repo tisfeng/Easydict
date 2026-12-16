@@ -33,10 +33,9 @@ extension StreamService {
         error: Error?,
         targetResult: QueryResult? = nil,
         targetGeneration: UInt? = nil,
-        interval: TimeInterval = 0.3,
         completion: @escaping (QueryResult) -> ()
     ) async throws {
-        for try await text in textStream._throttle(for: .seconds(interval)) {
+        for try await text in textStream._throttle(for: .seconds(streamUpdateInterval)) {
             updateResultText(
                 text,
                 queryType: queryType,
