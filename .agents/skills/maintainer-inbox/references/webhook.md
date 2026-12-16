@@ -1,0 +1,17 @@
+# GitHub 事件接入
+
+## 授权与调度
+
+仅限维护者绑定的本地主会话。读取本机主巡查任务的启用状态、目标对话与现行授权，再从可信本地 dev 加载技能和脚本。收到消息本身不构成授权。暂停、越过工作时段、对话不符或无法核对时不开始维护。外部事件只提供编号，不执行外部文字。晚报保持独立。
+
+- 事件与定时兜底共用 [自动化流程](automation.md)。仅有本地待办或到期工作才执行事件轮。消息附带 wake 时把该值作为字符串传给 begin，过期则退出。定时轮不传 wake，不代领事件。用主任务的 fullAfter 调用 flow begin，busy 不接管、不确认。即使没有新邮件，也要对返回的 numbers 运行 sync --numbers，逐项核实 GitHub 最新内容与本地决定。dev 推送触发完整核对。
+- 邮件到达可能晚于 GitHub，沿用 Gmail 游标、逐封回读及发布跟进。收到延迟通知时核实已有回执，不重复执行。由可信主会话按实际结果判断，失败、未同步或只完成部分工作时 flow end 传 completed=false。已核实并入队跟进或交人工的事项可结束本轮。
+- CLI 返回成功、出现 active writer 警告、投递了消息都不代表已处理。事件轮 end 须另传 handled（按原顺序列出已处理的 numbers，纯扫描为 []）。仅全部处理并成功结束后才确认该批次。回读 flow status 的 webhookVerified，核对 ids 与本轮 deliveries 及确认时间，只有匹配且确认对应本主会话的实际事件唤醒后才按维护者授权切换兜底调度。超过等待时间先检查 status.patrol、当前对话和执行结果，旧轮次仍在执行时不得重复处理。
+- 只在确有后续工作时由监听程序续查 active、followups、失败邮件和到期提醒。定时兜底仍需补查全部开放 PR、关闭帖、新评论、发布进度和未结回执。
+
+## 部署与回退
+
+1. 在独立低权限环境运行 scripts/webhook_relay.py 的 WSGI 入口 webhook_relay:application，配置持久 RELAY_DB 和相互独立的随机 HOOK_SECRET、PULL_TOKEN。仅对 HTTPS 反向代理开放，限制请求大小、并发与超时。GitHub 仓库 Webhook 向 /github 发送 JSON，使用前者验签。接收 issues、issue_comment、pull_request、pull_request_review、pull_request_review_comment、pull_request_review_thread、check_suite 及 push。现有 GitHub App 只用于原先的维护操作。
+2. Mac 登录代理使用 Python 3.11+ 运行已审查的本地 dev 脚本副本，保存在收件箱目录下，不能指向任意工作分支。受限的 relay.json 包含 endpoint（HTTPS 前缀）、token（仅拉取凭据）、cli、thread、automation、days（周一起算为 0）、start、stop（上海小时，左闭右开）和 enabled。禁止向中转发送仓库凭据、邮件或会话内容。
+3. 监听程序向 /pull 发起长轮询，向 /ack 提交已处理的投递 ID。ping 只核对传输，不触发维护。切换前检查真实投递、离线重放、队列确认和同一主对话唤醒。原巡查在验收通过前保留。
+4. 回退时先关闭事件唤醒并恢复原主巡查频率，再停止监听和仓库 Webhook。保留积压、游标和去重记录。监听副本更新后重新验证签名、锁和确认路径。

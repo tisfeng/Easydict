@@ -125,6 +125,7 @@ def _clone_and_publish(seed: Path, derived_data: Path, destination: Path, pins: 
 def prewarm(derived_data: Path, agent_root: Path, lockfile: Path, locked_peer_root: Path | None = None) -> None:
     destination = derived_data.resolve() / "SourcePackages"
     if os.path.lexists(destination):
+        print("Reusing existing SourcePackages", flush=True)
         return
     try:
         pins = resolved_pins(lockfile)
@@ -135,19 +136,38 @@ def prewarm(derived_data: Path, agent_root: Path, lockfile: Path, locked_peer_ro
     peers = [p / "SourcePackages" for p in sorted(agent_root.iterdir()) if p != derived_data and not p.name.startswith(".") and p.name != "CompilationCache.noindex"] if agent_root.is_dir() else []
     release = sorted(p / "SourcePackages" for p in locked_peer_root.iterdir() if p.is_dir() and not p.name.startswith(".")) if locked_peer_root and locked_peer_root.is_dir() else []
     fallbacks = [s for s in release + sorted(agent_root.parent.glob("Easydict-*/SourcePackages")) if s.parent != agent_root]
+    partial = []
     for seed, lock_peer in [*((s, True) for s in peers), *((s, False) for s in fallbacks)]:
         if not seed.is_dir():
             continue
         try:
             with (checkout_lock(seed.parent, seed=True) if lock_peer else contextlib.nullcontext()):
-                if (lock_peer or seed.resolve() != destination) and _clone_and_publish(seed, derived_data.resolve(), destination, pins, libc):
+                if seed.resolve() == destination:
+                    continue
+                if _clone_and_publish(seed, derived_data.resolve(), destination, pins, libc):
                     return
+                # Only the release caller holds the shared build-cache lock. Preserve
+                # SwiftPM's actual checkout state; Xcode enforces the new lockfile.
+                if seed in release:
+                    deps = json.loads((seed / "workspace-state.json").read_bytes())["object"]["dependencies"]
+                    subset = {d["packageRef"]["identity"]: (d["packageRef"]["location"], d["state"]["checkoutState"]) for d in deps}
+                    if subset != pins and all(k in pins and pins[k][0] == item[0] for k, item in subset.items()):
+                        count = sum(pins[k] == item for k, item in subset.items())
+                        if count:
+                            partial.append((count, seed, subset))
         except (FileNotFoundError, BlockingIOError, OSError):
             continue
         except (ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
             if os.path.lexists(destination):
                 return
             print(f"Skipping package seed {seed}: {error}", file=sys.stderr)
+    for count, seed, subset in sorted(partial, reverse=True):
+        try:
+            if _clone_and_publish(seed, derived_data.resolve(), destination, subset, libc):
+                print(f"Partial release cache: {count}/{len(pins)} locked packages; SwiftPM will resolve remaining pins.", flush=True)
+                return
+        except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+            print(f"Skipping partial release seed {seed}: {error}", file=sys.stderr)
     print("No matching package seed. Xcode will resolve dependencies.", flush=True)
 
 
