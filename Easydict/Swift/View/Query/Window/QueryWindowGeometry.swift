@@ -15,8 +15,12 @@ enum QueryWindowGeometry {
     static func fitting(_ frame: CGRect, in visible: CGRect) -> CGRect {
         var result = frame
         result.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
-        result.origin.y = min(frame.minY, visible.maxY)
-        if frame.height <= visible.height { result.origin.y = max(result.minY, visible.minY) }
+        let maxY = visible.maxY - frame.height
+        if frame.height <= visible.height {
+            result.origin.y = min(max(frame.minY, visible.minY), maxY)
+        } else {
+            result.origin.y = maxY
+        }
         return result
     }
 

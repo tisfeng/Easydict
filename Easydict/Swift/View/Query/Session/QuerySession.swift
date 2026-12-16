@@ -75,7 +75,7 @@ final class QuerySession {
     }
 
     func start(_ text: String, action: ActionType, continuingOCR: Bool = false) {
-        guard !text.trim().isEmpty else { return }
+        guard !text.trim().isEmpty, !QueryURL.isLegacyConfigurationURL(text) else { return }
         cancelDetection()
         detector.cancelOCR()
         onLoading?(false)
@@ -84,7 +84,6 @@ final class QuerySession {
         model.actionType = action
         if action != .ocrQuery, action != .pasteboardOCR { model.ocrImage = nil }
         onInput?(.none)
-        if QueryCommandHandler.handle(text, screen: screen, clearInput: clearInput) { return }
         results.reset()
         afterDetection { [weak self] in self?.run() }
     }

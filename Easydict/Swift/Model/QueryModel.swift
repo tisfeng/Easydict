@@ -88,8 +88,8 @@ open class QueryModel: NSObject, NSCopying {
         set {
             if newValue != inputTextStorage {
                 audioURL = nil
-                needDetectLanguage = true
                 queryText = newValue.handlingInputText()
+                needDetectLanguage = true
             }
 
             inputTextStorage = newValue

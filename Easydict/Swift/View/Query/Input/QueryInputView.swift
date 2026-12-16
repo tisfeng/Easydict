@@ -155,7 +155,6 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         storage.beginEditing()
         defer { storage.endEditing() }
         storage.removeAttribute(.link, range: range)
-        guard QueryCommand(text) == nil else { return }
         for match in Self.links?.matches(in: text, range: range) ?? [] {
             if let url = match.url { storage.addAttribute(.link, value: url, range: match.range) }
         }

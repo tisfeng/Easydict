@@ -50,4 +50,27 @@ struct QueryPlanTests {
         manual.toggle()
         #expect(QueryPlan(rows: rows, reusing: combined.service).requests.isEmpty)
     }
+
+    @Test("Changing inputText does not carry over a previous word's manual language override")
+    func manualLanguageOverrideDoesNotLeakToNextQuery() {
+        let model = QueryModel()
+        model.inputText = "bonjour"
+        model.specifiedTextLanguageDict["bonjour"] = .french
+        model.detectedLanguage = .french
+        #expect(!model.needDetectLanguage)
+
+        model.inputText = "你好"
+        #expect(model.queryText == "你好")
+        #expect(model.needDetectLanguage)
+    }
+
+    @Test("Window fitting keeps the title bar within the visible display bounds")
+    func windowGeometryClampsTopEdge() {
+        let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let aboveTop = CGRect(x: 100, y: 850, width: 400, height: 300)
+        let fitted = QueryWindowGeometry.fitting(aboveTop, in: visible)
+        #expect(fitted.maxY <= visible.maxY)
+        #expect(fitted.origin.y == 600)
+        #expect(fitted.minY >= visible.minY)
+    }
 }

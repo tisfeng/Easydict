@@ -180,17 +180,14 @@ class DeepLService: QueryService {
     // MARK: - Private Properties
 
     private var authKey: String {
-        // easydict://writeKeyValue?EZDeepLAuthKey=xxx
         Defaults[.deepLAuth]
     }
 
     private var apiType: DeepLAPIUsagePriority {
-        // easydict://writeKeyValue?EZDeepLTranslationAPIKey=xxx
         Defaults[.deepLTranslation]
     }
 
     private var deepLTranslateEndPoint: String {
-        // easydict://writeKeyValue?EZDeepLTranslateEndPointKey=xxx
         Defaults[.deepLTranslateEndPointKey]
     }
 }

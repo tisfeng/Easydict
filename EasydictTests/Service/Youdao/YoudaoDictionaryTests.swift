@@ -42,4 +42,19 @@ struct YoudaoDictionaryTests {
         #expect(phrases.map(\.word) == ["good", "fine", "well"])
         #expect(phrases.map(\.means) == [["好"], [], nil])
     }
+
+    @Test(
+        "Empty or whitespace-only Chinese dictionary entries do not create a synthetic dictionary result",
+        arguments: [
+            ##"{"ce":{"word":{"trs":[{}]}}}"##,
+            ##"{"ce":{"word":{"trs":[{"#tran":""}]}}}"##,
+            ##"{"ce":{"word":{"trs":[{"#text":"  ","#tran":" "}]}}}"##,
+        ]
+    )
+    func emptyChineseEntriesDoNotCreateResult(_ json: String) throws {
+        let result = QueryResult()
+        result.update(dictV4: try JSONDecoder().decode(YoudaoDictResponseV4.self, from: Data(json.utf8)))
+        #expect(result.dictionaryEntry == nil)
+        #expect(!result.hasTranslatedResult)
+    }
 }

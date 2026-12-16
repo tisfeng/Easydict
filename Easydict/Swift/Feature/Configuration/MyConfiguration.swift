@@ -158,14 +158,6 @@ class MyConfiguration: NSObject {
         }
     }
 
-    static func destroySharedInstance() {
-        shared = MyConfiguration()
-    }
-
-    func enableBetaFeaturesIfNeeded() {
-        guard beta else { return }
-    }
-
     // MARK: Private
 
     // swiftlint:disable:next function_body_length

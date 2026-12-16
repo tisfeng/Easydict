@@ -178,12 +178,10 @@ public final class VolcanoService: QueryService {
 
     // MARK: Private
 
-    // easydict://writeKeyValue?EZVolcanoAccessKeyID=xxx
     private var accessKeyID: String {
         Defaults[.volcanoAccessKeyID]
     }
 
-    // easydict://writeKeyValue?EZVolcanoSecretAccessKey=xxx
     private var secretAccessKey: String {
         Defaults[.volcanoSecretAccessKey]
     }

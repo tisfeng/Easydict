@@ -38,12 +38,14 @@ extension QueryResult {
                     ),
                 ]
             }
-            entry.simpleWords = (word.trs ?? []).compactMap {
-                let text = $0.text ?? ""
-                let meanings = $0.tran.map { [$0] } ?? []
+            let simpleWords: [SimpleWordEntry] = (word.trs ?? []).compactMap {
+                let text = ($0.text ?? "").trim()
+                let trimmedMeaning = $0.tran?.trim() ?? ""
+                let meanings = trimmedMeaning.isEmpty ? [] : [trimmedMeaning]
                 guard !text.isEmpty || !meanings.isEmpty else { return nil }
                 return SimpleWordEntry(word: text, means: meanings)
             }
+            if !simpleWords.isEmpty { entry.simpleWords = simpleWords }
         }
 
         let webEntries = (model.webTrans?.webTranslation ?? []).compactMap { item -> SimpleWordEntry? in
@@ -56,7 +58,7 @@ extension QueryResult {
         if let translation = model.fanyi?.tran {
             translatedResults = [translation]
         }
-        if entry.parts != nil || entry.simpleWords != nil {
+        if entry.parts?.isEmpty == false || entry.simpleWords?.isEmpty == false {
             dictionaryEntry = entry
         }
     }

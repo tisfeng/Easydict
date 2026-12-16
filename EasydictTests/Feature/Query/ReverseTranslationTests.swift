@@ -10,7 +10,7 @@ import AppKit
 import Testing
 
 @MainActor
-@Suite("Reverse Translation", .tags(.unit))
+@Suite("Reverse Translation", .serialized, .tags(.unit))
 struct ReverseTranslationTests {
     // MARK: Internal
 
@@ -75,7 +75,82 @@ struct ReverseTranslationTests {
         #expect(swap.source == .simplifiedChinese && swap.target == .auto && swap.input == nil)
     }
 
+    @Test("QuerySession.reverse updates model input, clears OCR image, and swaps preferences")
+    func sessionReverseClearsOCRState() {
+        let config = MyConfiguration.shared
+        let savedFrom = config.fromLanguage
+        let savedTo = config.toLanguage
+        let savedRecords = config.enableQueryRecords
+        config.enableQueryRecords = false
+        defer {
+            config.fromLanguage = savedFrom
+            config.toLanguage = savedTo
+            config.enableQueryRecords = savedRecords
+        }
+
+        let service = StubReverseService()
+        let session = QuerySession(windowType: .none, services: [service])
+        let model = session.model
+        model.inputText = "こんにちは"
+        model.actionType = .ocrQuery
+        model.ocrImage = NSImage(size: NSSize(width: 10, height: 10))
+        model.userSourceLanguage = .japanese
+        model.userTargetLanguage = .simplifiedChinese
+        session.results.run()
+        session.model.stopAllService()
+        let row = session.results.rows[0]
+        row.result.error = nil
+        row.result.queryText = model.queryText
+        row.result.from = .japanese
+        row.result.to = .simplifiedChinese
+        row.result.translatedResults = ["你好"]
+        row.result.isLoading = false
+
+        session.reverse()
+
+        #expect(model.inputText == "你好")
+        #expect(model.actionType == .inputQuery)
+        #expect(model.ocrImage == nil)
+        #expect(model.userSourceLanguage == .simplifiedChinese)
+        #expect(model.userTargetLanguage == .japanese)
+        #expect(config.fromLanguage == .simplifiedChinese)
+        #expect(config.toLanguage == .japanese)
+    }
+
     // MARK: Private
+
+    private final class StubReverseService: QueryService {
+        override var enabled: Bool {
+            get { true }
+            set {}
+        }
+
+        override var enabledQuery: Bool {
+            get { true }
+            set {}
+        }
+
+        override var enabledAutoQuery: Bool {
+            get { true }
+            set {}
+        }
+
+        override var languageCodes: [Language: String] {
+            [.japanese: "ja", .simplifiedChinese: "zh"]
+        }
+
+        override func supportedQueryType() -> QueryTextType { .translation }
+        override func serviceType() -> ServiceType { .apple }
+        override func name() -> String { "Stub" }
+        override func translate(_ text: String, from: Language, to: Language) async throws -> QueryResult {
+            let result = QueryResult()
+            result.queryText = text
+            result.from = from
+            result.to = to
+            result.translatedResults = [text]
+            return result
+        }
+    }
 
     private func translation(for model: QueryModel) -> QueryResult {
         let result = QueryResult()

@@ -58,11 +58,22 @@ final class QueryWindowPlacement {
                 y: visibleFrame.midY + window.frame.height / 2
             )
         case .former:
+            let savedFrame = QueryWindowMetrics.shared.frame(for: type)
             let saved = type == .fixed ? config.formerFixedScreenVisibleFrame : config.formerMiniScreenVisibleFrame
-            if !saved.isEmpty, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(saved) }) {
-                visibleFrame = saved
+            let center = CGPoint(x: savedFrame.midX, y: savedFrame.midY)
+            if let display = NSScreen.screens.first(where: { $0.visibleFrame.contains(center) }) {
+                visibleFrame = display.visibleFrame
+            } else if !saved.isEmpty,
+                      let display = NSScreen.screens
+                          .filter({ $0.visibleFrame.intersects(saved) })
+                          .max(by: { lhs, rhs in
+                              let lhsArea = lhs.visibleFrame.intersection(saved)
+                              let rhsArea = rhs.visibleFrame.intersection(saved)
+                              return lhsArea.width * lhsArea.height < rhsArea.width * rhsArea.height
+                          }) {
+                visibleFrame = display.visibleFrame
             }
-            return QueryWindowGeometry.topLeft(QueryWindowMetrics.shared.frame(for: type))
+            return QueryWindowGeometry.topLeft(savedFrame)
         default:
             let mouse = NSEvent.mouseLocation
             guard avoidingSelectionIcon, mouse != .zero else { return mouse }

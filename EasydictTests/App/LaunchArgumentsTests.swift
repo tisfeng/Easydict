@@ -33,10 +33,22 @@ struct LaunchArgumentsTests {
         ("easydict://query?text=hello+world%2B", "hello world+"),
         ("easydict://good%2Fgirl", "good/girl"),
         ("easydict://release.1/foo#bar", "release.1/foo#bar"),
-        ("easydict://resetUserDefaultsData", "resetUserDefaultsData"),
     ])
     func externalQuery(_ rawURL: String, _ expected: String) {
         #expect(QueryURL.text(from: rawURL) == expected)
+    }
+
+    @Test("Legacy configuration routes are rejected so credentials cannot be queried", arguments: [
+        "easydict://writeKeyValue?EZCaiyunToken=secret",
+        "easydict://%77riteKeyValue?EZCaiyunToken=secret",
+        "easydict://writeKeyValue:123?EZCaiyunToken=secret",
+        "easydictd://readValueOfKey?EZDeepLAuthKey",
+        "easydict://saveUserDefaultsDataToDownloadFolder",
+        "easydict://resetUserDefaultsData",
+    ])
+    func legacyConfigurationRoutesRejected(_ rawURL: String) {
+        #expect(QueryURL.isLegacyConfigurationURL(rawURL))
+        #expect(QueryURL.text(from: rawURL) == nil)
     }
 
     @Test("An incomplete option does not drop a valid query or consume a system flag")

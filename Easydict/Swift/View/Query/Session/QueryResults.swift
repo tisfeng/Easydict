@@ -107,7 +107,9 @@ final class QueryResults {
 
     func start(_ row: ResultRowState) {
         let service = row.service
-        guard service.enabledQuery, !model.queryText.isEmpty, contains(row) else { return }
+        let active = row.result.isLoading || (service.isStream() && !row.result.isStreamFinished)
+        guard service.enabledQuery, !model.queryText.isEmpty, contains(row),
+              !(active && row.result.queryText == model.queryText) else { return }
         let query = model.queryText
         let growth: ResultGrowth = service.deliversIncrementalTextResults ? .incremental : .batch
         let record = config.enableQueryRecords

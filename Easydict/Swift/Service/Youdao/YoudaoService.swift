@@ -118,21 +118,28 @@ class YoudaoService: QueryService {
 
         // A missing dictionary or an unsupported word pair must not cancel the web translation.
         // Neither request writes to the shared result until both responses are available.
+        let shouldQueryDictionary = supportedQueryType().contains(.dictionary)
+            && dictionaryLanguage(from: from, to: to) != nil
         async let web = webTranslate(text: text, from: from, to: to)
         let dictionary: YoudaoDictResponseV4?
         let translation: YoudaoTranslateResponse?
-        var failure: Error?
-        do {
-            dictionary = try await queryDictionaryV4(text: text, from: from, to: to)
-        } catch {
+        var dictionaryError: Error?
+        var translationError: Error?
+        if shouldQueryDictionary {
+            do {
+                dictionary = try await queryDictionaryV4(text: text, from: from, to: to)
+            } catch {
+                dictionary = nil
+                dictionaryError = error
+            }
+        } else {
             dictionary = nil
-            failure = error
         }
         do {
             translation = try await web
         } catch {
             translation = nil
-            failure = failure ?? error
+            translationError = error
         }
 
         return try updateResultLock.withLock {
@@ -144,10 +151,15 @@ class YoudaoService: QueryService {
             output.to = to
             if let dictionary { output.update(dictV4: dictionary) }
             if let translation {
-                output.translatedResults = translation.translatedLines
+                let lines = translation.translatedLines
+                if lines.contains(where: { !$0.trim().isEmpty }) {
+                    output.translatedResults = lines
+                }
                 output.raw = translation
             }
-            if let failure, !output.hasTranslatedResult { throw failure }
+            if !output.hasTranslatedResult, let failure = translationError ?? dictionaryError {
+                throw failure
+            }
             return output
         }
     }
