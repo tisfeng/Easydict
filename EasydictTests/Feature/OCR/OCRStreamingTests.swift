@@ -560,6 +560,7 @@ extension OCRStreamingTests {
         Defaults[.autoQueryWhenTextChanged] = false
 
         try await withHistoryController { controller, storage in
+            controller.view.layoutSubtreeIfNeeded()
             let originalCount = storage.queryCount
             let recordedText = "Last submitted query \(UUID().uuidString)"
             controller.startQueryText(recordedText, actionType: .inputQuery)
@@ -568,18 +569,18 @@ extension OCRStreamingTests {
             try #require(recordedHistory.contains { $0.queryText == recordedText })
             #expect(!controller.showPreviousQuery())
 
-            let scrollView = try #require(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+            let scrollViews = controller.view.subviews.compactMap { $0 as? NSScrollView }
+            let scrollView = try #require(scrollViews.first)
             let table = try #require(scrollView.documentView as? NSTableView)
             let inputCell = try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: true))
-            let editor = try #require(inputCell.subviews.compactMap {
+            let editors = inputCell.subviews.compactMap {
                 ($0 as? NSScrollView)?.documentView as? NSTextView
-            }.first)
+            }
+            let editor = try #require(editors.first)
             try #require(editor.string == recordedText)
-            let textStorage = try #require(editor.textStorage)
             let draft = "Unsubmitted replacement"
-            let range = NSRange(location: 0, length: textStorage.length)
-            try #require(editor.shouldChangeText(in: range, replacementString: draft))
-            textStorage.replaceCharacters(in: range, with: draft)
+            // The text view's replace-selection paste updates the string before this edit notification.
+            editor.string = draft
             editor.didChangeText()
             try #require(controller.inputText == draft)
 
