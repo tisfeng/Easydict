@@ -27,7 +27,7 @@ def _err(msg: str) -> int:
     return 1
 
 
-def default_app_path(repo_root: Path, _script_dir: Path | None = None) -> Path:
+def default_app_path(repo_root: Path) -> Path:
     if override := os.environ.get("EASYDICT_AGENT_DERIVED_DATA_PATH"):
         return Path(override) / "Build/Products/Debug/Easydict-debug.app"
     resolved = str(repo_root.resolve())
@@ -100,7 +100,7 @@ def inspect_xcode_workspaces(xcode_running: bool | None = None) -> list[dict]:
     return [{"workspace_path": p[0], "scheme": p[1], "scheme_running": p[2].lower() == "true"} for l in output.splitlines() if ok and output and len(p := l.split("\t")) >= 3 and p[0]]
 
 
-def find_easydict_xcode_workspace(workspaces: list[dict] | None = None, *, require_running: bool = False, xcode_running: bool | None = None) -> tuple[dict | None, str | None]:
+def find_easydict_xcode_workspace(workspaces: list[dict] | None = None, *, xcode_running: bool | None = None) -> tuple[dict | None, str | None]:
     workspaces = inspect_xcode_workspaces(xcode_running=xcode_running) if workspaces is None else workspaces
     ws_list = [w for w in workspaces if Path(w["workspace_path"]).name in {"Easydict.xcworkspace", "Easydict.xcodeproj"} or w.get("scheme") == DEFAULT_SCHEME]
     if not ws_list:
@@ -108,8 +108,8 @@ def find_easydict_xcode_workspace(workspaces: list[dict] | None = None, *, requi
     running = [w for w in ws_list if w.get("scheme_running")]
     if len(running) == 1:
         return running[0], None
-    if len(running) > 1 or require_running:
-        return None, ("Multiple running Easydict Xcode workspace sessions; ownership ambiguous." if len(running) > 1 else "No running Easydict Xcode workspace session; ownership ambiguous.")
+    if len(running) > 1:
+        return None, "Multiple running Easydict Xcode workspace sessions; ownership ambiguous."
     return (ws_list[0], None) if len(ws_list) == 1 else (None, "Multiple open Easydict Xcode workspaces; ownership ambiguous.")
 
 
