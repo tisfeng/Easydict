@@ -54,7 +54,6 @@ WebView 的本地文件访问权限；字体类型限制只应用于新字体路
 ### 受影响文件
 
 - `Easydict/Swift/Service/Dictionary/AppleDictionary/AppleDictionary.swift`
-- `docs/exec-plans/completed/2026-10/2026-10-11-apple-dictionary-font-resources.md`
 - `docs/histories/2026-10/2026-10-11-apple-dictionary-font-resources.md`
 - `EasydictTests/Service/AppleDictionaryTests.swift`
 
