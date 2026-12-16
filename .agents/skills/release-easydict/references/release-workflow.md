@@ -66,6 +66,8 @@
 
 ## Git 与状态边界
 
+- 若 `sync-notes` 在不同父提交上写入相同更新源，允许仅在隔离发布源中合入 `origin/main`。两分支须有共同祖先，`main` 独有历史须为线性且只改动 `appcast.xml`，两端该文件须为内容相同的普通文件（模式 `100644`）。其他分叉仍停止。此路径不快进本地 `dev`，创建 Draft 不推送 `dev` 或 `main`。正式发布仍须检查分支规则和冻结引用。
+
 - `state.json`、工作流运行记录 `.tmp/release/runs/<run-id>.json`、`completion/<run-id>.json`、隔离 worktree（`worktree`、`dev-sync`、`publish-integration`、`publish-main-integration`）以及共享增量构建缓存 `.tmp/release/cache` 均位于 `.gitignore` 忽略目录 `.tmp/release/` 下。
 - 对外发布阻塞失败一律 fail-closed（存在脏工作树、远端 ref 漂移、Draft 校验不一致、公证或直链校验失败时立即中止，保留状态供排障或 `resume`）。
 - 发布前、推送前和最终验证时核对草稿 Tag 对象与指向提交。发布时只推送主分支和开发分支，临时发布分支漂移时停止，禁止回退。

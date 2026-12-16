@@ -40,6 +40,30 @@ class ReleaseGitAndGitHubTests(unittest.TestCase):
                 with self.assertRaisesRegex(ReleaseError, "content-type"):
                     verify("text/plain", name=name, status=206, length=1)
 
+    def test_draft_isolates_equivalent_appcast_history_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td, patch.object(ReleaseContext, "validate_remote_urls"):
+            repo, remote, _ = create_template_repo(Path(td))
+            ctx = ReleaseContext(source_root=repo, version="7.8.9", channel="beta")
+            local = ctx.resolve_local_ref_or_raise("dev")
+            xml = {"appcast.xml": "<rss/>"}
+            main = commit_remote_branch(remote, "main", xml, "sync notes")
+            dev = commit_remote_branch(remote, "dev", {**xml, "feature.txt": "keep"}, "dev with synced notes")
+            git_appcast.step_sync_local_dev(ctx)
+            source = ctx.state.section("source")["commit"]
+            self.assertTrue(ctx.is_ancestor(main, source))
+            self.assertTrue(ctx.is_ancestor(dev, source))
+            self.assertEqual(ctx.git("diff", "--no-ext-diff", dev, source).stdout, "")
+            self.assertEqual(ctx.resolve_local_ref_or_raise("dev"), local)
+            self.assertEqual(ctx.remote_refs("refs/heads/dev", "refs/heads/main"),
+                             {"refs/heads/dev": dev, "refs/heads/main": main})
+
+            commit_remote_branch(remote, "main", {"appcast.xml": "<rss>new</rss>"}, "different notes")
+            with self.assertRaisesRegex(ReleaseError, "does not contain"):
+                git_appcast.step_sync_local_dev(ctx)
+            commit_remote_branch(remote, "main", {**xml, "other.txt": "unreleased"}, "unrelated changes")
+            with self.assertRaisesRegex(ReleaseError, "does not contain"):
+                git_appcast.step_sync_local_dev(ctx)
+
     def test_sync_local_dev_fast_path_and_publish_unpushed_dev_guard(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo, remote, _ = create_template_repo(Path(td))
