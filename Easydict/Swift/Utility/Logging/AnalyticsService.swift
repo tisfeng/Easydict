@@ -125,6 +125,9 @@ final class AnalyticsService: NSObject {
                 options.debug = true
                 options.sampleRate = NSNumber(value: 1.0)
                 options.tracesSampleRate = NSNumber(value: 0.1)
+                // Do not inject `sentry-trace` / `baggage` headers into third-party API requests
+                // (e.g. DeepL's oneshot endpoint rejects requests with `sentry-trace` as HTTP 429).
+                options.tracePropagationTargets = []
                 options.enableCaptureFailedRequests = false
                 options.appHangTimeoutInterval = 5.0
                 options.swiftAsyncStacktraces = true
