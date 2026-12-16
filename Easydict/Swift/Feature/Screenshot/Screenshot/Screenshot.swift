@@ -7,7 +7,6 @@
 //
 
 import AppKit
-import Defaults
 import Foundation
 import SwiftUI
 
@@ -107,6 +106,12 @@ class Screenshot: NSObject {
 
     // MARK: Private
 
+    /// Serial queue for off-main diagnostic PNG encoding, disk writes, and pruning.
+    private static let diagnosticSaveQueue = DispatchQueue(
+        label: "com.izual.Easydict.diagnostic-screenshot-save",
+        qos: .utility
+    )
+
     /// The completion handler passed from startCapture.
     private var captureCompletionHandler: ((NSImage?, NSScreen?, CGPoint) -> ())?
 
@@ -126,12 +131,16 @@ class Screenshot: NSObject {
         removeEventMonitor()
         overlayViewStates.removeAll()
 
-        if Defaults[.localAutoSave], let image {
-            Self.saveDiagnosticScreenshot(image, in: AppPathManager.current.ocrImageDirectory)
-        }
-
         // Result windows may activate the app; no old capture cleanup runs after them.
         completion?(image, screen, anchor)
+
+        if let cgImage = image?.toCGImage(), let imageSize = image?.size {
+            let directory = AppPathManager.current.ocrImageDirectory
+            Self.diagnosticSaveQueue.async {
+                let copy = NSImage(cgImage: cgImage, size: imageSize)
+                Self.saveDiagnosticScreenshot(copy, in: directory)
+            }
+        }
     }
 
     /// Applies the crosshair cursor immediately.

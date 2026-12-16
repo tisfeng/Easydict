@@ -270,12 +270,15 @@ struct CombinedOCRTranslationTests {
         try await requireCodexConfiguration(ocr); try await requireCodexConfiguration(other)
         let config = MyConfiguration.shared, oldOCR = Defaults[.ocrServiceID]
         let oldCopy = config.autoCopyOCRText, oldTranslatedCopy = config.autoCopyFirstTranslatedText,
-            oldSave = config.localAutoSave
+            oldEnableQueryRecords = config.enableQueryRecords
         Defaults[.ocrServiceID] = ocr.serviceTypeWithUniqueIdentifier()
-        config.autoCopyOCRText = false; config.autoCopyFirstTranslatedText = false; config.localAutoSave = false
+        config.autoCopyOCRText = false
+        config.autoCopyFirstTranslatedText = false
+        config.enableQueryRecords = false
         defer {
             Defaults[.ocrServiceID] = oldOCR; config.autoCopyOCRText = oldCopy
-            config.autoCopyFirstTranslatedText = oldTranslatedCopy; config.localAutoSave = oldSave
+            config.autoCopyFirstTranslatedText = oldTranslatedCopy
+            config.enableQueryRecords = oldEnableQueryRecords
         }
         let base: AnyClass = try #require(NSClassFromString("EZBaseQueryViewController"))
         let selector = NSSelectorFromString("queryWithModel:service:")
