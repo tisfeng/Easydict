@@ -53,7 +53,6 @@
 - `changelog/2.28.0.md`
 - `changelog/README.md`
 - `docs/releases/easydict.md`
-- `docs/exec-plans/completed/2026-12/2026-12-07-bilingual-release-notes.md`
 - `docs/histories/2026-12/2026-12-07-bilingual-release-notes.md`
 
 ### 后续事项

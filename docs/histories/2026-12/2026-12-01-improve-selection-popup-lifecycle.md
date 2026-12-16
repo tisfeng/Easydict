@@ -35,7 +35,6 @@
 - `Easydict/objc/ViewController/Window/PopButtonWindow/EZPopButtonWindow.m`
 - `Easydict/objc/ViewController/Window/WindowManager/EZWindowManager.m`
 - `Easydict/Swift/Utility/EventMonitor/Core/EventMonitor.swift`
-- `docs/exec-plans/completed/2026-12/2026-12-01-improve-selection-popup-lifecycle.md`
 - `docs/histories/2026-12/2026-12-01-improve-selection-popup-lifecycle.md`
 
 ### 后续事项
