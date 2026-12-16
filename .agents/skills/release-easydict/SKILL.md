@@ -25,6 +25,12 @@ description: "编排 Easydict macOS 的 draft、publish、release 和 resume，�
 - **需要明确发布授权**：`draft`、`publish`、`release`、`resume`、`sync-notes <version> --execute`、`issue-followup apply|resume` 会推送 Git 引用或修改 GitHub Release / Issue / PR；一旦用户明确授权发布，后续 `issue-followup apply`（含重点内容整理、通知与关闭已解决 Issue）一并执行，不二次停下确认。
 - **显式清理授权**：`cleanup <version> --execute` 仅在用户明确要求清理或作为 `publish` / `release` 成功收尾的一部分执行。
 
+## 草稿交付和计时
+
+- 普通 `draft` / `release` 输出 `GitHub Draft (artifacts pending)` 后立即把 GitHub 链接发给用户审阅，注明附件未齐，继续监控同一进程。草稿阶段不得用本地日志路径代替链接。用户只授权 Draft 时，在附件校验完成后停下。
+- 未完成的草稿按原运行 ID 执行 `resume`，不得另建同名草稿。仅在身份、正文、渠道、Tag 及全部附件通过最终校验后报告完成。替换流程仍先验证新产物再替换旧稿。
+- 交付时区分预览链接可用时间与附件就绪时间。详见[耗时与网络](../../../docs/releases/easydict.md#耗时与网络)。
+
 ## 核心不变量
 
 - `release` 等价于先执行 `draft` 检查/创建后继续 `publish` 并自动完成 `issue-followup` 与清理。

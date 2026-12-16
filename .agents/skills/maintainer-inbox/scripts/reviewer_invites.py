@@ -94,7 +94,7 @@ def gate(db, item):
             and review.get("step") == "finish" and review.get("result") == "pass"
             and bool(review.get("thread")) and review.get("stage") == "manual"
             and (review.get("head"), review.get("base")) == (item["headRefOid"], item["baseRefOid"])
-            and not core.kv_get(db, f"follow:{n}") and core.kv_get(db, "heavy") != n
+            and not core.kv_get(db, f"follow:{n}") and n not in core.active_tasks(db)
             and bool(commits) and (commits[-1]["commit"].get("statusCheckRollup") or {}).get("state") == "SUCCESS")
 
 

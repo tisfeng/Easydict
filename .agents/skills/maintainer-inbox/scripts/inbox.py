@@ -384,6 +384,12 @@ def kv_get(db, key, default=None):
 def kv_put(db, key, value):
     db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (str(key), encode(value)))
 
+def active_tasks(db):
+    # Older databases stored one number or null.
+    active = kv_get(db, "heavy")
+    return [active] if isinstance(active, int) else (active or [])
+
+
 def get_item(db, number):
     row = db.execute("SELECT item_json FROM items WHERE number=?", (int(number),)).fetchone()
     return json.loads(row[0]) if row else None
@@ -555,9 +561,10 @@ def _get_mail_failure(db, number):
     row = db.execute("SELECT mail_failure_json FROM items WHERE number=?", (number,)).fetchone()
     return json.loads(row[0]) if row and row[0] else kv_get(db, f"mailFailure{number}")
 
-def mail_window(db):
+def mail_window(db, full=False):
     now = int(time.time())
-    return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{kv_get(db, "mailThrough", now - 7 * 86400) - 86400}')
+    overlap = 86400 if full else 300
+    return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{kv_get(db, "mailThrough", now - 7 * 86400) - overlap}')
 
 def mail_events(db, messages):
     """Keep only the item and an opaque delivery key, never email content."""
@@ -790,6 +797,8 @@ def observed(item, action):
     return {"matched": False, "receipt": None, "merged": True} if state == "MERGED" else {"matched": state == "CLOSED", "receipt": receipt, "merged": False}
 
 def _save_action(db, rec):
+    if rec["status"] == "done":
+        rec.setdefault("verifiedAt", now_iso())
     t = rec["action"]["token"]
     db.execute("INSERT OR REPLACE INTO actions(token,number,status,record_json) VALUES (?,?,?,?)", (t, rec["action"]["number"], rec["status"], encode(rec)))
 
@@ -1023,7 +1032,7 @@ def run(db, args):
     if cmd == "search":
         return search(db, args.term)
     if cmd == "mail-window":
-        return mail_window(db)
+        return mail_window(db, args.full)
     if cmd == "mail-drain":
         return drain_mail(db)
     if cmd == "mail-status":
@@ -1098,7 +1107,7 @@ def main():
     cmds = parser.add_subparsers(dest="command", required=True)
     cmds.add_parser("flow", help="Maintenance workflow operation (JSON object on stdin)")
     cmds.add_parser("search", help="Search local snapshots").add_argument("term", nargs="?", default="")
-    cmds.add_parser("mail-window", help="Get the Gmail search and checkpoint")
+    cmds.add_parser("mail-window", help="Get the Gmail search and checkpoint").add_argument("--full", action="store_true")
     cmds.add_parser("mail-drain", help="Refresh queued numbers and acknowledge deliveries")
     cmds.add_parser("mail-status", help="Inspect pending deliveries and last errors offline")
     cmds.add_parser("mail-sync", help="Import a complete manual Gmail search").add_argument("--through", type=int, required=True)
