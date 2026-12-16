@@ -1,6 +1,7 @@
 """Preflight, GitHub Draft/Publish/Verify, in-process workflow runner with resume, and safe cleanup."""
 from __future__ import annotations
 import argparse
+from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
@@ -56,16 +57,23 @@ def validate_http_headers(
         if headers.get("content-range", "") != exp_range:
             raise ReleaseError(f"Range Content-Range mismatch: expected={exp_range}, actual={headers.get('content-range', '')}")
 
-def validate_release_assets(payload: dict[str, Any], artifact_dir: Path) -> None:
+def _missing_assets(payload: dict[str, Any], artifact_dir: Path) -> list[str]:
     assets = payload.get("assets")
     if not isinstance(assets, list):
         raise ReleaseError("GitHub release response has no assets array")
     by_name: dict[str, list[dict[str, Any]]] = {}
     for a in assets:
-        if isinstance(a, dict) and isinstance(a.get("name"), str):
-            by_name.setdefault(a["name"], []).append(a)
+        if not isinstance(a, dict) or not isinstance(a.get("name"), str):
+            raise ReleaseError("malformed GitHub release asset")
+        by_name.setdefault(a["name"], []).append(a)
+    if set(by_name) - {name for name, _ in EXPECTED_ASSETS}:
+        raise ReleaseError("unexpected GitHub release asset")
+    missing = []
     for name, ctype in EXPECTED_ASSETS:
         matches = by_name.get(name, [])
+        if not matches:
+            missing.append(name)
+            continue
         if len(matches) != 1:
             raise ReleaseError(f"GitHub release must contain exactly one asset: {name}")
         asset = matches[0]
@@ -75,6 +83,12 @@ def validate_release_assets(payload: dict[str, Any], artifact_dir: Path) -> None
         exp_dig = f"sha256:{file_sha256(lp)}"
         if asset.get("digest", "") != exp_dig:
             raise ReleaseError(f"GitHub asset digest mismatch for {name}: expected={exp_dig}, actual={asset.get('digest', '')}")
+    return missing
+
+def validate_release_assets(payload: dict[str, Any], artifact_dir: Path) -> None:
+    missing = _missing_assets(payload, artifact_dir)
+    if missing:
+        raise ReleaseError(f"missing GitHub release assets: {missing}")
 
 def fetch_release_snapshot(ctx: ReleaseContext, version: str | None = None, *, optional: bool = False) -> dict[str, Any] | None:
     target = version or ctx.version
@@ -89,7 +103,7 @@ def fetch_release_snapshot(ctx: ReleaseContext, version: str | None = None, *, o
         raise ReleaseError("GitHub release snapshot is not a JSON object")
     return payload
 
-def _validate_snapshot_and_notes(ctx: ReleaseContext, payload: dict[str, Any], *, expected_draft: bool) -> int:
+def _validate_metadata(ctx: ReleaseContext, payload: dict[str, Any], *, expected_draft: bool) -> int:
     db_id = payload.get("databaseId")
     if not isinstance(db_id, int) or db_id <= 0 or payload.get("tagName") != ctx.version or payload.get("name") != ctx.version:
         raise ReleaseError(f"GitHub release identity/title mismatch for {ctx.version}")
@@ -97,6 +111,12 @@ def _validate_snapshot_and_notes(ctx: ReleaseContext, payload: dict[str, Any], *
         raise ReleaseError("GitHub release draft or prerelease state does not match channel")
     ctx.verify_notes_snapshot()
     notes.verify_release(ctx.notes_file, ctx.version, payload)
+    if ctx.state.data.get("preview_id", db_id) != db_id:
+        raise ReleaseError("GitHub Draft ID changed since preview")
+    return db_id
+
+def _validate_snapshot_and_notes(ctx: ReleaseContext, payload: dict[str, Any], *, expected_draft: bool) -> int:
+    db_id = _validate_metadata(ctx, payload, expected_draft=expected_draft)
     validate_release_assets(payload, ctx.artifact_dir)
     return db_id
 
@@ -263,11 +283,66 @@ def step_verify_local_release(ctx: ReleaseContext) -> None:
     ctx.log("local release artifacts verified")
 
 # MARK: - GitHub Draft, Publish & Remote Verification
+def step_preview_draft(ctx: ReleaseContext) -> None:
+    """Create only an unpublished release. The verified atomic ref push still happens later."""
+    if ctx.is_replacement or ctx.state.section("draft_refs").get("appcast_commit"):
+        return
+    ctx.verify_notes_snapshot()
+    # The run ID is persisted before the POST. Only this unique temporary title
+    # permits recovery if GitHub accepted the request but the response was lost.
+    ctx.state.data["preview_started"] = True
+    ctx.state.save()
+    temporary = f"{ctx.version} ({ctx.state.data['run']['run_id']})"
+    snap = fetch_release_snapshot(ctx, optional=True)
+    if not ctx.state.data.get("preview_id"):
+        if snap is None:
+            payload = json.dumps({"tag_name": ctx.version, "name": temporary, "draft": True,
+                                  "prerelease": ctx.channel == "beta", "body": ctx.notes_file.read_text(encoding="utf-8"),
+                                  "target_commitish": ctx.state.section("source")["remote_dev"]})
+            created = json.loads(ctx.run(["gh", "api", "--method", "POST", f"repos/{ctx.repository}/releases",
+                                          "--input", "-"], input_text=payload).stdout)
+            if created.get("draft") is not True or not created.get("id"):
+                raise ReleaseError("unexpected response creating Draft")
+            ctx.state.data["preview_id"] = created["id"]
+            ctx.state.save()
+            snap = fetch_release_snapshot(ctx)
+        elif snap.get("name") != temporary or ctx.run_mode != "resume":
+            raise ReleaseError("unexpected existing draft; verify ownership before resuming")
+    if snap is None or snap.get("assets"):
+        raise ReleaseError("preview missing or already has assets")
+    if snap.get("name") == temporary:
+        did = _validate_metadata(ctx, dict(snap, name=ctx.version), expected_draft=True)
+        ctx.state.data["preview_id"] = did
+        ctx.state.save()
+        # Without an existing Git tag, omitting tag_name here can reset it to untagged-…
+        ctx.run(["gh", "api", "--method", "PATCH", f"repos/{ctx.repository}/releases/{did}",
+                 "-f", f"name={ctx.version}", "-f", f"tag_name={ctx.version}", "-F", "draft=true",
+                 "-F", f"prerelease={str(ctx.channel == 'beta').lower()}"])
+        snap = fetch_release_snapshot(ctx)
+    _validate_metadata(ctx, snap, expected_draft=True)
+    ctx.log(f"GitHub Draft (artifacts pending): {snap['url']}")
+
+def _upload_missing_assets(ctx: ReleaseContext) -> None:
+    snap = fetch_release_snapshot(ctx)
+    _validate_metadata(ctx, snap, expected_draft=True)
+    missing = _missing_assets(snap, ctx.artifact_dir)
+    if missing:
+        with ctx.timed("github_upload"):
+            ctx.run(["gh", "release", "upload", ctx.version, "--repo", ctx.repository,
+                     *(str(ctx.artifact_dir / name) for name in missing)], env=build.upload_env(ctx.env, "GITHUB"))
+        snap = fetch_release_snapshot(ctx)
+    _validate_snapshot_and_notes(ctx, snap, expected_draft=True)
+    ctx.log(f"GitHub Draft verified: {snap['url']}")
+
 def step_create_github_draft(ctx: ReleaseContext) -> None:
     ctx.require_version()
     ctx.verify_notes_snapshot()
     for p in (ctx.zip_path, ctx.dmg_path, ctx.checksum_path):
         ctx.require_file(p)
+    if ctx.state.data.get("preview_id"):
+        git_appcast.verify_draft_tag(ctx)
+        _upload_missing_assets(ctx)
+        return
     if ctx.is_replacement:
         rep = ctx.state.section("replacement")
         did = int(rep["draft_id"])
@@ -525,21 +600,26 @@ def cleanup(version: str, *, execute: bool = False, source_root: Path | None = N
                 rf.unlink(missing_ok=True)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0
-_PREPARE_STEPS: list[tuple[str, Callable[[ReleaseContext], None]]] = [
+_SOURCE_STEPS: list[tuple[str, Callable[[ReleaseContext], None]]] = [
     ("preflight_environment", step_preflight_environment),
     ("snapshot_draft_replacement", step_snapshot_draft_replacement),
     ("sync_local_dev", git_appcast.step_sync_local_dev),
     ("prepare_release_worktree", git_appcast.step_prepare_release_worktree),
     ("preflight_release", step_preflight_release),
     ("update_version", build.step_update_version),
+]
+_BUILD_STEPS = [
     ("archive_application", build.step_archive_application),
     ("export_application", build.step_export_application),
     ("notarize_application", build.step_notarize_application),
     ("package_and_appcast", build.step_package_and_appcast),
     ("verify_local_release", step_verify_local_release),
 ]
-_DRAFT_STEPS: list[tuple[str, Callable[[ReleaseContext], None]]] = [
-    *_PREPARE_STEPS,
+_PREPARE_STEPS = _SOURCE_STEPS + _BUILD_STEPS
+_DRAFT_STEPS = [
+    *_SOURCE_STEPS,
+    ("preview_draft", step_preview_draft),
+    *_BUILD_STEPS,
     ("install_appcast", git_appcast.step_install_appcast),
     ("push_draft_refs", git_appcast.step_push_draft_refs),
     ("create_github_draft", step_create_github_draft),
@@ -560,10 +640,15 @@ WORKFLOW_STEPS = {
 }
 
 def _try_reuse_existing_draft(ctx: ReleaseContext) -> bool:
-    if not ctx.state_path.is_file() or not ctx.state.section("draft_refs").get("appcast_commit"):
+    if not ctx.state_path.is_file():
         return False
     lock_root = resolve_lock_root(ctx.source_root, ctx.env)
     with file_lock(lock_root, ctx.version, {"version": ctx.version, "action": "draft-reuse"}):
+        ctx._state = None
+        if ctx.state.data.get("preview_id") and "create_github_draft" not in ctx.state.data["completed_steps"]:
+            raise ReleaseError(f"Draft artifacts pending; resume {ctx.state.data['run']['run_id']}")
+        if not ctx.state.section("draft_refs").get("appcast_commit"):
+            return False
         snap = fetch_release_snapshot(ctx, optional=True)
         if snap is None:
             return False
@@ -596,6 +681,7 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
     }
     lock_root = resolve_lock_root(ctx.source_root, ctx.env)
     is_pub = action in ("publish", "release")
+    ctx.log(f"run_id={rid}")
     with file_lock(lock_root, ctx.version, {"version": ctx.version, "action": action, "run_id": rid}):
         with (file_lock(lock_root, "publish-global", {"version": ctx.version, "action": action, "run_id": rid}) if is_pub else _nullctx()):
             # A previous draft lookup can predate lock acquisition.
@@ -608,6 +694,9 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
                 previous = ctx.state.data.get("run") or {}
                 if "publish_github_release" in ctx.state.data.get("completed_steps", []):
                     raise ReleaseError(f"publication awaiting completion; resume {previous.get('run_id', 'original run')}")
+                if (previous.get("workflow") in ("draft", "release") and (ctx.state.data.get("preview_started") or ctx.state.data.get("preview_id"))
+                        and "create_github_draft" not in ctx.state.data.get("completed_steps", [])):
+                    raise ReleaseError(f"Draft artifacts pending; resume {previous['run_id']}")
                 if previous.get("workflow") in ("publish", "release"):
                     require_idle_publication(lock_root)
                 ctx.ensure_layout()
@@ -616,7 +705,7 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
                 completed = []
                 if action in ("prepare", "draft", "release"):
                     prev_build = str(ctx.state.section("release").get("build_number") or "0")
-                    for sec in ("notes", "release", "build", "notarization", "channel_transition", "draft_refs", "publish", "replacement"):
+                    for sec in ("preview_started", "preview_id", "notes", "release", "build", "notarization", "channel_transition", "draft_refs", "publish", "replacement"):
                         ctx.state.data.pop(sec, None)
                     if ctx.is_replacement and prev_build != "0":
                         ctx.state.section("release")["build_number"] = prev_build
@@ -624,18 +713,36 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
                     ctx.state.data.pop("publish", None)
                 ctx.state.data["completed_steps"] = []
                 ctx.state.save()
-            for name, fn in steps:
-                if ctx.run_mode == "resume" and name in completed and name != "preflight_environment":
-                    continue
-                ctx.step = name
-                fn(ctx)
-                if name not in completed:
-                    completed.append(name)
-                    ctx.state.data["completed_steps"] = completed
-                    ctx.state.save()
-            if is_pub:
-                ctx.step = "issue_followup"
-                finish_followup_and_cleanup(ctx, rid)
+            with ctx.timed(action), ExitStack() as background:
+                symbols = None
+                for name, fn in steps:
+                    if ctx.run_mode == "resume" and name in completed and name != "preflight_environment":
+                        continue
+                    ctx.step = name
+                    if name in ("export_application", "notarize_application", "package_and_appcast") and symbols is None:
+                        if ctx.state.section("build").get("symbols_pending"):
+                            background.enter_context(file_lock(lock_root, "build-cache", {"version": ctx.version, "action": "symbols"}))
+                            pool = background.enter_context(ThreadPoolExecutor(max_workers=1))
+                            symbols = pool.submit(build.upload_symbols, ctx)
+                            background.callback(build.finish_symbols, ctx, symbols)
+                    if name == "push_draft_refs" and ctx.state.data.get("preview_id"):
+                        preview = fetch_release_snapshot(ctx)
+                        _validate_metadata(ctx, preview, expected_draft=True)
+                        if preview.get("assets") and not ctx.state.section("draft_refs").get("appcast_commit"):
+                            raise ReleaseError("unexpected assets on preview before ref push")
+                    with ctx.timed(name):
+                        fn(ctx)
+                    if symbols and (symbols.done() or name == "notarize_application"):
+                        background.close()
+                        symbols = None
+                    if name not in completed:
+                        completed.append(name)
+                        ctx.state.data["completed_steps"] = completed
+                        ctx.state.save()
+                if is_pub:
+                    ctx.step = "issue_followup"
+                    with ctx.timed(ctx.step):
+                        finish_followup_and_cleanup(ctx, rid)
     ctx.log(f"workflow {action} completed (run_id={rid})")
     return rid
 from contextlib import nullcontext as _nullctx
