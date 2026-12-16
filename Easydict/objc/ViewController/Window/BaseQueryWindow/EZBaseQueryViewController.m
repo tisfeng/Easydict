@@ -749,6 +749,12 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         if (![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
             [self.queryView startLoadingAnimation:NO];
 
+            BOOL hasOCRText = [inputText ns_trim].length > 0;
+            if (hasAppendPrefix && self.ocrPrefixText.length > 0 && !hasOCRText) {
+                self.inputText = self.ocrPrefixText;
+                return;
+            }
+
             self.inputResultGrowth = combinedService ? combinedGrowth :
                 (receivedOCRProgress ? EZResultGrowthIncremental : EZResultGrowthBatch);
             NSString *finalText = inputText;
