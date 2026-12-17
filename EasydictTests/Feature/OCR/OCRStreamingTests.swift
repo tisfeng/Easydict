@@ -586,22 +586,25 @@ extension OCRStreamingTests {
         #expect(previousResult.queryText.utf16.elementsEqual(previousQuery.utf16))
     }
 
-    @Test("Previous restores the latest query after the input becomes an unsubmitted draft")
-    func historyRecallsLastQueryAfterUnsubmittedDraft() async throws {
+    @Test("Previous restores the latest query after unsubmitted input and titlebar edits")
+    func historyRecallsLastQueryAfterUnsubmittedTextEdits() async throws {
         let inputVisible = windowConfigurationKey(.inputFieldCellVisible, windowType: .fixed, defaultValue: true)
         let originalVisibility = Defaults[inputVisible]
-        let originalAutoQuery = Defaults[.autoQueryWhenTextChanged]
+        let originalAutoQuery = Defaults[.autoQueryWhenTextChanged], originalNewline = Defaults[.replaceNewlineWithSpace]
         defer {
             Defaults[inputVisible] = originalVisibility
             Defaults[.autoQueryWhenTextChanged] = originalAutoQuery
+            Defaults[.replaceNewlineWithSpace] = originalNewline
         }
         Defaults[inputVisible] = true
         Defaults[.autoQueryWhenTextChanged] = false
+        Defaults[.replaceNewlineWithSpace] = false
 
         try await withHistoryController { controller, storage in
             controller.view.layoutSubtreeIfNeeded()
             let originalCount = storage.queryCount
-            let recordedText = "Last submitted query \(UUID().uuidString)"
+            let identifier = UUID().uuidString
+            let recordedText = "Last submitted query\n\(identifier)"
             controller.startQueryText(recordedText, actionType: .inputQuery)
             try await waitUntil { storage.queryCount == originalCount + 1 }
             let recordedHistory = Defaults[.queryHistory]
@@ -623,6 +626,12 @@ extension OCRStreamingTests {
             editor.didChangeText()
             try #require(controller.inputText == draft)
 
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == recordedText)
+            controller.receiveTitlebarAction(.removeCommentBlockSymbols)
+            #expect(controller.inputText == recordedText && !controller.showPreviousQuery())
+            controller.receiveTitlebarAction(.replaceNewlineWithSpace)
+            try #require(controller.inputText == "Last submitted query \(identifier)")
             try #require(controller.showPreviousQuery())
             #expect(controller.inputText == recordedText)
             #expect(!controller.showPreviousQuery() && !controller.showNextQuery())

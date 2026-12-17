@@ -1011,21 +1011,27 @@ static BOOL EZCanRecordQueryHistory(NSObject *session) {
 }
 
 - (void)receiveTitlebarAction:(EZTitlebarQuickAction)action {
+    NSString *inputText = self.inputText;
+    NSString *transformedText;
     switch (action) {
-        case EZTitlebarQuickActionWordsSegmentation: {
-            self.inputText = [self.inputText segmentWords];
+        case EZTitlebarQuickActionWordsSegmentation:
+            transformedText = [inputText segmentWords];
             break;
-        }
-        case EZTitlebarQuickActionRemoveCommentBlockSymbols: {
-            self.inputText = [self.inputText removeCommentBlockSymbols];
+        case EZTitlebarQuickActionRemoveCommentBlockSymbols:
+            transformedText = [inputText removeCommentBlockSymbols];
             break;
-        }
-        case EZTitlebarQuickActionReplaceNewlineWithSpace: {
-            self.inputText = [self.inputText replacingNewlinesWithWhitespace];
-        }
+        case EZTitlebarQuickActionReplaceNewlineWithSpace:
+            transformedText = [inputText replacingNewlinesWithWhitespace];
+            break;
         default:
-            break;
+            return;
     }
+
+    // The setter updates the model before the text view can report the edit.
+    if (![inputText isEqualToString:transformedText]) {
+        [self leaveDisplayedQueryHistoryEntry];
+    }
+    self.inputText = transformedText;
 }
 
 #pragma mark - Query History
