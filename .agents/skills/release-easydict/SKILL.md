@@ -1,6 +1,6 @@
 ---
 name: release-easydict
-description: "编排 Easydict macOS 的 draft、publish、release 和 resume，整理中英文双语 GitHub Release 与 Sparkle 更新日志，并处理发布后的 Issue 跟进及本地清理。不用于一般的发布流程设计讨论。"
+description: "编排 Easydict macOS 的 draft、publish、release、promote 和 resume，整理中英文双语 GitHub Release 与 Sparkle 更新日志，并处理发布后的 Issue 跟进及本地清理。不用于一般的发布流程设计讨论。"
 ---
 
 # Release Easydict
@@ -24,6 +24,12 @@ description: "编排 Easydict macOS 的 draft、publish、release 和 resume，�
 - **本地预检与只读规划**：`prepare`、`--dry-run` 预览以及显式请求的 `issue-followup plan <version>` 只在本地 `.tmp/release/` 写入或查询只读远端信息，不修改远端或发布分支。
 - **需要明确发布授权**：`draft`、`publish`、`release`、`resume`、`sync-notes <version> --execute`、`issue-followup apply|resume` 会推送 Git 引用或修改 GitHub Release / Issue / PR；一旦用户明确授权发布，后续 `issue-followup apply`（含重点内容整理、通知与关闭已解决 Issue）一并执行，不二次停下确认。
 - **显式清理授权**：`cleanup <version> --execute` 仅在用户明确要求清理或作为 `publish` / `release` 成功收尾的一部分执行。
+
+## Beta 转正式版
+
+- 用户要求将已公开的 Beta 转正时，使用 `promote <version>`，不要重新打包或新建 Release。先阅读[转正规则](references/release-workflow.md#同版本转正)与[发布跟进](references/issue-followup.md)。常规转正授权包括双方渠道验证和正式版通知，按[决策策略](references/issue-followup-policy.md)核实关联。
+- 用户要求先看清单时仅运行 `promote <version> --dry-run`。根据提示完成本地决策并重跑预览，按帖给出链接、通知正文、跳过原因和拟关闭项，等待授权。禁止发送评论、改变状态或推送。
+- 发布新 Beta 时如自动转正上一版，同样单独完成上一版正式版跟进。按版本分别汇报实际耗时、构件复用、GitHub Latest、公开更新源、跟进结果和未完成项。
 
 ## 草稿交付和计时
 
