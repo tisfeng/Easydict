@@ -66,7 +66,18 @@ def batch(rows):
                 raise ValueError("Invalid event number")
             if row["event"] != "ping":
                 numbers.add(n)
-    return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers)
+    pushes = [key for key, row in zip(ids, rows) if row["event"] == "push" and 0 in row["numbers"]]
+    return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers, pushes=pushes)
+
+
+def coalesce(event, pending, now):
+    # Only a new dev delivery extends the quiet period. Bound continuous pushes.
+    started = (pending or {}).get("started", now)
+    previous = set((pending or {}).get("pushes", []))
+    if set(event["pushes"]) - previous and now < started + 600:
+        return dict(event, started=started, after=min(now + 120, started + 600), batched=False)
+    return dict(event, started=started, after=pending["after"] if pending else now + 45,
+                batched=bool(pending))
 
 
 def allowed(config, now):
@@ -148,7 +159,7 @@ def tick(config):
             acknowledge(config, event["ids"])
             print("ping acknowledged", flush=True)
             return
-        event.update(after=pending["after"] if pending else time.time() + 45, batched=bool(pending))
+        event = coalesce(event, pending, time.time())
         with locked() as db:
             if enabled(config) and not kv_get(db, "patrol") and kv_get(db, "webhook") == pending:
                 kv_put(db, "webhook", event)
