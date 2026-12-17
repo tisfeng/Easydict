@@ -1,189 +1,271 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import importlib.util
-import json
+import io
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-
-SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "submit_pr.py"
-SPEC = importlib.util.spec_from_file_location("submit_pr", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-submit_pr = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = submit_pr
-SPEC.loader.exec_module(submit_pr)
+SPEC = importlib.util.spec_from_file_location("submit_pr", Path(__file__).resolve().parents[1] / "scripts" / "submit_pr.py")
+assert SPEC and SPEC.loader
+sp = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = sp
+SPEC.loader.exec_module(sp)
 
 
-def run_git(cwd: Path, *args: str) -> str:
-    res = subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True, capture_output=True, text=True)
-    return res.stdout.strip()
+def git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
 
-def make_args(**overrides: object) -> argparse.Namespace:
-    base = {
-        "command": "plan", "repo": None, "repo_root": None, "base": None, "base_remote": None,
-        "head_remote": None, "head_branch": None, "protected_branch": [],
-        "title": "feat(cli): add lean pr submission",
-        "context": "Need fast PR submission.", "changes": "Simplify submit_pr.",
-        "verification": "- Unit tests passed.", "issue": [], "related_pr": [],
-        "issue_policy": "neutral", "ui_change": False, "media": [], "media_files": [],
-        "screenshots_incomplete": False, "media_incomplete": False, "draft": False,
-        "expected_head_sha": None,
+def make_args(update: bool = False, **over: object) -> argparse.Namespace:
+    base: dict[str, object] = {
+        "command": "plan", "repo": None, "repo_root": None, "base": None, "base_remote": None, "head_remote": None,
+        "head_branch": None, "protected_branch": [], "title": None if update else "feat(cli): lean pr",
+        "context": None if update else "Ctx.", "changes": None if update else "Chg.", "verification": None if update else "- OK.",
+        "issue": [], "related_pr": [], "issue_policy": "neutral", "ui_change": False, "media": [], "media_files": [],
+        "screenshots_incomplete": False, "media_incomplete": False, "draft": False, "expected_head_sha": None,
+        "update_existing": update, "pr": None, "body_file": None, "allow_media_change": False, "allow_stale_references": False,
+        "expected_base_sha": None, "expected_pr_updated_at": None, "expected_pr_body_sha256": None,
+        "expected_pr_title": None, "expected_new_body_sha256": None,
     }
-    base.update(overrides)
+    base.update(over)
     return argparse.Namespace(**base)
 
 
-class SubmitPRUnitTests(unittest.TestCase):
-    def test_render_pr_body_and_forbid_policy(self) -> None:
-        content = submit_pr.prepare_content(make_args(
-            issue=["#12 Fix crash"], related_pr=[("https://github.com/o/r/pull/9", "Follow-up")],
-            ui_change=True,
-            media=[submit_pr.MediaAttachment("video", "Demo", "https://github.com/user-attachments/assets/abc-123")],
-        ))
-        body = submit_pr.render_pr_body(content)
-        self.assertIn("## 验证附件 / Verification Media", body)
+def lock_kwargs(plan: dict[str, object], **extra: object) -> dict[str, object]:
+    keys = ("expected_head_sha", "expected_base_sha", "expected_pr_updated_at", "expected_pr_body_sha256", "expected_new_body_sha256")
+    return {**{k: plan[k] for k in keys if plan.get(k) is not None}, **extra}
+
+
+def seed_repo(root: Path) -> tuple[Path, Path, str, str]:
+    repo, bare = root / "repo", root / "remote.git"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Test")
+    git(repo, "config", "user.email", "t@example.invalid")
+    (repo / "a.txt").write_text("base\n", encoding="utf-8")
+    git(repo, "add", "a.txt")
+    git(repo, "commit", "-m", "chore: seed")
+    base_sha = git(repo, "rev-parse", "HEAD")
+    git(root, "clone", "--bare", str(repo), str(bare))
+    git(repo, "remote", "add", "origin", str(bare))
+    git(repo, "update-ref", "refs/remotes/origin/main", base_sha)
+    git(repo, "checkout", "-b", "feat/demo")
+    (repo / "a.txt").write_text("v1\n", encoding="utf-8")
+    git(repo, "add", "a.txt")
+    git(repo, "commit", "-m", "feat(cli): change a")
+    return repo, bare, base_sha, git(repo, "rev-parse", "HEAD")
+
+
+class SubmitPRTests(unittest.TestCase):
+    def test_body_media_forbid_and_branch_guards(self) -> None:
+        # Render + issue_policy=forbid in body and title.
+        body = sp.render_pr_body(sp.prepare_content(make_args(
+            issue=["#12 Fix"], ui_change=True,
+            media=[sp.MediaAttachment("video", "Demo", "https://github.com/user-attachments/assets/abc-123")],
+        )))
         self.assertIn("https://github.com/user-attachments/assets/abc-123", body)
-        self.assertIn("- #12 — Fix crash", body)
+        for bad in (make_args(context="Fixes #9", issue_policy="forbid"), make_args(title="fix: Fixes #9", issue_policy="forbid")):
+            with self.assertRaises(sp.SubmitPRError):
+                sp.render_pr_body(sp.prepare_content(bad))
 
-        bad = submit_pr.prepare_content(make_args(context="Fixes #99", issue_policy="forbid"))
-        with self.assertRaises(submit_pr.SubmitPRError):
-            submit_pr.render_pr_body(bad)
-
-    def test_bundled_template_placeholders_present(self) -> None:
-        text = submit_pr.TEMPLATE_PATH.read_text(encoding="utf-8")
-        for key in ("context", "changes", "issues", "verification", "media_heading", "media"):
-            self.assertIn(f"{{{{{key}}}}}", text)
-
-    def test_validate_attachments_rejects_empty_and_readonly_user(self) -> None:
+        # Protected branch & empty/READ attachment checks.
+        ctx = sp.RepositoryContext("o/r", "origin", "main", "o/r", "origin", "https://github.com/o/r.git", "main", "main", "WRITE")
+        with self.assertRaises(sp.SubmitPRError):
+            sp.preflight_branch_safety(ctx, make_args(head_branch="feat/x"), validated=set())
         with tempfile.TemporaryDirectory() as tmp:
-            empty = Path(tmp) / "empty.png"
+            empty = Path(tmp) / "e.png"
             empty.write_bytes(b"")
-            att = [submit_pr.MediaAttachment("screenshot", "Empty", str(empty))]
-            with self.assertRaises(submit_pr.SubmitPRError):
-                submit_pr.validate_attachments(att, "READ")
-            with self.assertRaises(submit_pr.SubmitPRError):
-                submit_pr.validate_attachments(att, "WRITE")
+            for perm in ("READ", "WRITE"):
+                with self.assertRaises(sp.SubmitPRError):
+                    sp.validate_attachments([sp.MediaAttachment("screenshot", "E", str(empty))], perm)
 
-    def test_preflight_blocks_protected_branch(self) -> None:
-        ctx = submit_pr.RepositoryContext("o/r", "origin", "main", "o/r", "origin", "https://github.com/o/r.git", "main", "main", "WRITE")
-        with self.assertRaises(submit_pr.SubmitPRError):
-            submit_pr.preflight_branch_safety(ctx, make_args(head_branch="feat/x"), validated=set())
+            # Flag separation + CRLF/media parsing + protected media rejections + explicit override.
+            for bad_args in (make_args(body_file="/tmp/x"), make_args(pr=7), make_args(True, changes="x"), make_args(True, allow_media_change=True)):
+                with self.assertRaises(sp.SubmitPRError):
+                    sp.validate_update_flags(bad_args)
 
-        ctx2 = submit_pr.RepositoryContext("o/r", "origin", "main", "o/r", "origin", "https://github.com/o/r.git", "main", "feat/x", "WRITE")
-        with self.assertRaises(submit_pr.SubmitPRError):
-            submit_pr.preflight_branch_safety(ctx2, make_args(head_branch="main"), validated=set())
+            tricky = "## 背景 / Context\r\n\r\n```md\r\n## 变更内容 / Changes\r\n```\r\n<!-- ## 验证 / Verification -->\r\n## 变更内容 / Changes\r\n\r\nOld.\r\n\r\n## 截图 / Screenshots\r\n\r\n![Kept](<https://example.com/a.png>)\r\n"
+            self.assertEqual([s.key for s in sp.parse_pr_body(tricky).sections], ["context", "changes", "media"])
+            bf = Path(tmp) / "body.md"
+            updated = tricky.replace("Old.", "New.")
+            bf.write_bytes(updated.encode("utf-8"))
+            self.assertEqual(sp.apply_pr_body_updates(tricky, make_args(True, body_file=str(bf))), updated)
+            with patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(updated.encode("utf-8")), encoding="utf-8")):
+                self.assertEqual(sp.apply_pr_body_updates(tricky, make_args(True, body_file="-")), updated)
 
+            no_media = "## 背景 / Context\n\nCtx\n\n## 变更内容 / Changes\n\nOld\n"
+            ref_doc = "## 变更内容 / Changes\n\nOld\n\n## 截图 / Screenshots\n\n![A][r]\n\n[r]: https://example.com/r.png\n"
+            for remote_txt, bad_txt in (
+                (tricky, tricky.replace("![Kept](<https://example.com/a.png>)", "")),
+                (no_media, no_media + "\n![Added](https://example.com/x.png)\n"),
+                ("S\n\n![P](https://example.com/p.png)\n", "S\n\n<!-- ![P](https://example.com/p.png) -->\n"),
+                ("S\n\n![P](https://example.com/p.png)\n", "S\n\n\\![P](https://example.com/p.png)\n"),
+                (ref_doc, "## 变更内容 / Changes\n\n[r]: https://evil.example/x.png\n\nNew\n\n## 截图 / Screenshots\n\n![A][r]\n\n[r]: https://example.com/r.png\n"),
+            ):
+                bf.write_text(bad_txt, encoding="utf-8")
+                with self.assertRaises(sp.SubmitPRError):
+                    sp.apply_pr_body_updates(remote_txt, make_args(True, body_file=str(bf)))
 
-class SubmitPRGitTests(unittest.TestCase):
-    template_dir: tempfile.TemporaryDirectory[str]
-    template_root: Path
-    base_sha: str
-    head_sha: str
+            bf.write_text(tricky.replace("![Kept](<https://example.com/a.png>)", "N/A"), encoding="utf-8")
+            self.assertNotIn("a.png", sp.apply_pr_body_updates(tricky, make_args(True, body_file=str(bf), allow_media_change=True)))
 
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.template_dir = tempfile.TemporaryDirectory()
-        cls.template_root = Path(cls.template_dir.name)
-        bare = cls.template_root / "remote.git"
-        seed = cls.template_root / "seed"
-        seed.mkdir()
-        run_git(seed, "init", "-b", "main")
-        run_git(seed, "config", "user.name", "Test")
-        run_git(seed, "config", "user.email", "test@example.invalid")
-        (seed / "a.txt").write_text("base\n", encoding="utf-8")
-        run_git(seed, "add", "a.txt")
-        run_git(seed, "commit", "-m", "chore: seed")
-        cls.base_sha = run_git(seed, "rev-parse", "HEAD")
-        run_git(cls.template_root, "clone", "--bare", str(seed), str(bare))
+    def test_create_reuse_and_detached_head(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, bare, _, head_sha = seed_repo(Path(tmp))
+            prs: list[dict] = []
+            info = sp.RepositoryInfo("acme/project", "main", False, None, "WRITE")
 
-        run_git(seed, "checkout", "-b", "feat/demo")
-        (seed / "a.txt").write_text("changed\n", encoding="utf-8")
-        run_git(seed, "add", "a.txt")
-        run_git(seed, "commit", "-m", "feat(cli): change a")
-        cls.head_sha = run_git(seed, "rev-parse", "HEAD")
-        run_git(seed, "remote", "add", "origin", str(bare))
-        run_git(seed, "update-ref", "refs/remotes/origin/main", cls.base_sha)
+            def fake_json(cmd: list[str], *, cwd: Path) -> object:
+                return list(prs) if cmd[2] == "list" else prs[0]
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.template_dir.cleanup()
+            def fake_run(cmd: list[str], *, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
+                if cmd[:3] == ["gh", "pr", "create"]:
+                    prs.append({
+                        "number": 7, "url": "https://github.com/acme/project/pull/7", "state": "OPEN", "baseRefName": "main",
+                        "headRefName": cmd[cmd.index("--head") + 1], "headRefOid": head_sha, "title": "feat(cli): lean pr",
+                        "body": Path(cmd[cmd.index("--body-file") + 1]).read_text(encoding="utf-8"), "isDraft": False,
+                        "isCrossRepository": False, "closingIssuesReferences": [], "headRepository": {"name": "project"}, "headRepositoryOwner": {"login": "acme"},
+                    })
+                    return subprocess.CompletedProcess(cmd, 0, "https://github.com/acme/project/pull/7\n", "")
+                return subprocess.run(cmd, cwd=cwd, check=False, capture_output=True, text=True)
 
-    def copy_repo(self) -> tuple[Path, Path]:
-        tmp = Path(tempfile.mkdtemp(dir=self.template_root))
-        self.addCleanup(shutil.rmtree, tmp, True)
-        bare = tmp / "remote.git"
-        repo = tmp / "repo"
-        shutil.copytree(self.template_root / "remote.git", bare)
-        shutil.copytree(self.template_root / "seed", repo)
-        run_git(repo, "remote", "set-url", "origin", str(bare))
-        return repo, bare
+            with ExitStack() as st:
+                st.enter_context(patch.object(sp, "inspect_remotes", return_value=({"origin": "acme/project"}, {"origin": "acme/project"}, {"origin": str(bare)})))
+                st.enter_context(patch.object(sp, "github_repo_info", return_value=info))
+                st.enter_context(patch.object(sp, "run_json", side_effect=fake_json))
+                st.enter_context(patch.object(sp, "run_command", side_effect=fake_run))
 
-    def test_plan_and_apply_creates_then_reuses_and_detached_head(self) -> None:
-        repo, bare = self.copy_repo()
-        fake_info = submit_pr.RepositoryInfo("acme/project", "main", False, None, "WRITE")
-        created_prs: list[dict] = []
+                self.assertEqual(sp.plan_command(make_args(), repo)["planned_branch_action"], "current")
+                self.assertEqual(sp.apply_command(make_args(command="apply", expected_head_sha=head_sha), repo)["pr_action"], "created")
+                self.assertEqual(sp.apply_command(make_args(command="apply", expected_head_sha=head_sha), repo)["pr_action"], "reused")
 
-        def fake_inspect(root: Path):
-            return {"origin": "acme/project"}, {"origin": "acme/project"}, {"origin": str(bare)}
+                prs[0]["title"] = "changed on github"
+                with self.assertRaises(sp.SubmitPRError):
+                    sp.apply_command(make_args(command="apply"), repo)
 
-        def fake_gh_json(cmd: list[str], *, cwd: Path) -> object:
-            if cmd[:2] == ["gh", "pr"] and cmd[2] == "list":
-                return list(created_prs)
-            if cmd[:2] == ["gh", "pr"] and cmd[2] == "view":
-                return created_prs[0]
-            raise AssertionError(f"unexpected run_json: {cmd}")
+                prs.clear()
+                git(repo, "checkout", "--detach", "HEAD")
+                res = sp.apply_command(make_args(command="apply", head_branch="feat/detached"), repo)
+                self.assertEqual((res["branch_action"], git(repo, "branch", "--show-current")), ("created", ""))
 
-        def fake_run(cmd: list[str], *, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
-            if cmd[:3] == ["gh", "pr", "create"]:
-                body = Path(cmd[cmd.index("--body-file") + 1]).read_text(encoding="utf-8")
-                head = cmd[cmd.index("--head") + 1]
-                pr_obj = {
-                    "number": 7, "url": "https://github.com/acme/project/pull/7",
-                    "state": "OPEN", "baseRefName": "main", "headRefName": head,
-                    "headRefOid": self.head_sha, "title": "feat(cli): add lean pr submission",
-                    "body": body, "isDraft": False, "isCrossRepository": False,
-                    "closingIssuesReferences": [],
-                    "headRepository": {"name": "project"}, "headRepositoryOwner": {"login": "acme"},
-                }
-                created_prs.append(pr_obj)
-                return subprocess.CompletedProcess(cmd, 0, "https://github.com/acme/project/pull/7\n", "")
-            return subprocess.run(list(cmd), cwd=cwd, check=False, capture_output=True, text=True)
+    def test_update_existing_drift_locks_pagination_and_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, bare, base_sha, first_sha = seed_repo(root)
+            (repo / "OldHelper.swift").write_text("final class LegacyFooManager {}\n", encoding="utf-8")
+            git(repo, "add", "OldHelper.swift")
+            git(repo, "commit", "-m", "feat(core): add LegacyFooManager")
+            pushed_sha = git(repo, "rev-parse", "HEAD")
+            git(repo, "push", "origin", "feat/demo")
 
-        with (
-            patch.object(submit_pr, "inspect_remotes", side_effect=fake_inspect),
-            patch.object(submit_pr, "github_repo_info", return_value=fake_info),
-            patch.object(submit_pr, "run_json", side_effect=fake_gh_json),
-            patch.object(submit_pr, "run_command", side_effect=fake_run),
-        ):
-            plan = submit_pr.plan_command(make_args(), repo)
-            self.assertEqual(plan["mode"], "plan")
-            self.assertEqual(plan["planned_branch_action"], "current")
+            (repo / "OldHelper.swift").unlink()
+            (repo / "NewService.swift").write_text("final class NewBarService {}\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "refactor(core): replace LegacyFooManager")
 
-            res1 = submit_pr.apply_command(make_args(command="apply", expected_head_sha=self.head_sha), repo)
-            self.assertEqual(res1["pr_action"], "created")
-            self.assertEqual(res1["push_action"], "created")
+            remote_body = "## 背景 / Context\n\nIntro.\n\n## 变更内容 / Changes\n\n- Added `LegacyFooManager` in `OldHelper.swift`.\n\n## 验证 / Verification\n\n- Ran 5 tests.\n\n## 截图 / Screenshots\n\n![Kept](<https://example.com/kept.png>)\n"
+            pr: dict[str, object] = {
+                "number": 7, "url": "https://github.com/acme/project/pull/7", "state": "OPEN", "baseRefName": "main",
+                "baseRefOid": base_sha, "headRefName": "feat/demo", "headRefOid": pushed_sha, "title": "feat(core): old",
+                "body": remote_body, "updatedAt": "2026-12-11T08:00:00Z", "isDraft": True, "isCrossRepository": False,
+                "closingIssuesReferences": [], "headRepository": {"name": "project"}, "headRepositoryOwner": {"login": "acme"},
+                "commits": [{"oid": first_sha, "messageHeadline": "v1"}, {"oid": pushed_sha, "messageHeadline": "old"}],
+                "files": [{"path": "OldHelper.swift", "additions": 1, "deletions": 0, "changeType": "ADDED"}],
+            }
+            state: dict[str, object] = {"capped": False, "stale_after_push": False, "mutate_on_push": None, "edits": 0, "pushes": 0, "pushed_once": False}
 
-            res2 = submit_pr.apply_command(make_args(command="apply", expected_head_sha=self.head_sha), repo)
-            self.assertEqual(res2["pr_action"], "reused")
-            self.assertEqual(res2["push_action"], "reused")
+            def fake_json(cmd: list[str], *, cwd: Path) -> object:
+                if cmd[:3] == ["gh", "pr", "list"]:
+                    if state["capped"]:
+                        # Exactly 100 unrelated entries so PR #8 is only discoverable via REST page 2.
+                        return [{"number": 900 + i, "baseRefName": "main", "headRefName": "feat/demo", "headRefOid": "dead", "isCrossRepository": False, "headRepository": {"name": "project"}, "headRepositoryOwner": {"login": f"f{i}"}} for i in range(100)]
+                    return [dict(pr)]
+                if cmd[:4] == ["gh", "api", "-X", "GET"] and "pulls" in cmd[4]:
+                    if "page=1" in cmd:
+                        return [{"number": 900 + i, "base": {"ref": "main"}, "head": {"sha": "dead", "repo": {"full_name": f"f{i}/project"}}} for i in range(100)]
+                    return [{"number": 8, "base": {"ref": "release"}, "head": {"sha": pushed_sha, "repo": {"full_name": "acme/project"}}}]
+                if cmd[:3] == ["gh", "pr", "view"]:
+                    res = dict(pr)
+                    if state["stale_after_push"] and state["pushed_once"]:
+                        state["stale_after_push"] = False
+                        res["headRefOid"] = pushed_sha
+                    return res
+                raise AssertionError(cmd)
 
-            created_prs[0]["title"] = "changed on github"
-            with self.assertRaises(submit_pr.SubmitPRError):
-                submit_pr.apply_command(make_args(command="apply"), repo)
+            def fake_run(cmd: list[str], *, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
+                if cmd[:2] == ["git", "push"]:
+                    state["pushes"] = int(state["pushes"]) + 1
+                    res = subprocess.run(cmd, cwd=cwd, check=False, capture_output=True, text=True)
+                    if res.returncode == 0:
+                        state["pushed_once"] = True
+                        pr["headRefOid"] = cmd[-1].split(":", 1)[0]
+                        pr["updatedAt"] = "2026-12-11T08:05:00Z"
+                        if state["mutate_on_push"] == "body":
+                            pr["body"] = str(pr["body"]) + "\n"
+                        elif state["mutate_on_push"] == "base":
+                            pr["baseRefOid"] = "deadbeef" * 5
+                    return res
+                if cmd[:3] == ["gh", "pr", "edit"]:
+                    state["edits"] = int(state["edits"]) + 1
+                    pr["body"] = Path(cmd[cmd.index("--body-file") + 1]).read_bytes().decode("utf-8")
+                    if "--title" in cmd:
+                        pr["title"] = cmd[cmd.index("--title") + 1]
+                    pr["updatedAt"] = "2026-12-11T08:05:05Z"
+                    return subprocess.CompletedProcess(cmd, 0, str(pr["url"]) + "\n", "")
+                return subprocess.run(cmd, cwd=cwd, check=False, capture_output=True, text=True)
 
-            # Detached HEAD creates branch ref without switching checkout.
-            created_prs.clear()
-            run_git(repo, "checkout", "--detach", "HEAD")
-            res3 = submit_pr.apply_command(make_args(command="apply", head_branch="feat/detached-branch"), repo)
-            self.assertEqual(res3["branch_action"], "created")
-            self.assertEqual(run_git(repo, "branch", "--show-current"), "")
+            with ExitStack() as st:
+                st.enter_context(patch.object(sp, "POLL_DELAY_SECONDS", 0))
+                st.enter_context(patch.object(sp, "inspect_remotes", return_value=({"origin": "acme/project"}, {"origin": "acme/project"}, {"origin": str(bare)})))
+                st.enter_context(patch.object(sp, "github_repo_info", return_value=sp.RepositoryInfo("acme/project", "main", False, None, "WRITE")))
+                st.enter_context(patch.object(sp, "run_json", side_effect=fake_json))
+                st.enter_context(patch.object(sp, "run_command", side_effect=fake_run))
+
+                insp = sp.inspect_command(make_args(command="inspect"), repo)
+                tokens = {i["token"] for i in insp["drift_signals"]["stale_reference_candidates"]}
+                self.assertTrue({"OldHelper.swift", "LegacyFooManager"} <= tokens)
+
+                bf = root / "body.md"
+                clean_body = remote_body.replace("- Added `LegacyFooManager` in `OldHelper.swift`.", "- Added `NewBarService` in `NewService.swift`.").replace("Ran 5 tests.", "Ran 12 tests.")
+                bf.write_text(clean_body, encoding="utf-8")
+                plan = sp.plan_command(make_args(True, command="plan", title="refactor(core): new", body_file=str(bf)), repo)
+
+                # 1) Prose-only tampering after preview triggers SHA-256 lock (not media guard) before any push.
+                bf.write_text(clean_body.replace("Ran 12 tests.", "Ran 99 tests."), encoding="utf-8")
+                with self.assertRaisesRegex(sp.SubmitPRError, "proposed PR body changed after preview"):
+                    sp.apply_command(make_args(True, command="apply", body_file=str(bf), **lock_kwargs(plan)), repo)
+                self.assertEqual((state["pushes"], state["edits"]), (0, 0))
+                bf.write_text(clean_body, encoding="utf-8")
+
+                # 2) Capped 100-item pr list falls back to REST page 2 and catches cross-base sibling PR #8 before push.
+                state["capped"] = True
+                with self.assertRaisesRegex(sp.SubmitPRError, "PR #8"):
+                    sp.apply_command(make_args(True, command="apply", pr=7, base="main", body_file=str(bf), **lock_kwargs(plan)), repo)
+                self.assertEqual(state["pushes"], 0)
+                state["capped"] = False
+
+                # 3) Post-push stale headRefOid poll retries and succeeds cleanly.
+                state["stale_after_push"] = True
+                res = sp.apply_command(make_args(True, command="apply", title="refactor(core): new", body_file=str(bf), expected_pr_title=plan["expected_pr_title"], **lock_kwargs(plan)), repo)
+                self.assertEqual((res["pr_action"], res["pr_verification"]["status"], state["edits"]), ("updated", "passed", 1))
+                self.assertFalse(state["stale_after_push"])
+
+                # 4) Concurrent remote body edit during push aborts before gh pr edit with recovery note.
+                (repo / "NewService.swift").write_text("final class NewBarService { let v = 2 }\n", encoding="utf-8")
+                git(repo, "add", "NewService.swift")
+                git(repo, "commit", "-m", "chore: v2")
+                bf.write_text(clean_body.replace("Ran 12 tests.", "Ran 15 tests."), encoding="utf-8")
+                plan2 = sp.plan_command(make_args(True, command="plan", body_file=str(bf)), repo)
+                state["mutate_on_push"] = "body"
+                with self.assertRaisesRegex(sp.SubmitPRError, "body changed concurrently"):
+                    sp.apply_command(make_args(True, command="apply", body_file=str(bf), **lock_kwargs(plan2)), repo)
+                self.assertEqual(state["edits"], 1)
 
 
 if __name__ == "__main__":

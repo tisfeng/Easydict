@@ -2,8 +2,10 @@
 """Local Easydict maintenance queue. JSON input/output is data, never shell code."""
 from __future__ import annotations
 import argparse
+import comment_bot
 from datetime import date, datetime
 import fcntl
+import gzip
 import hashlib
 import http.client
 import json
@@ -30,7 +32,11 @@ FIELDS = {
 }
 COMMON = "number title body url state author{login} createdAt updatedAt"
 ISSUE_SEL = "stateReason"
-PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} commits(last:1){nodes{commit{statusCheckRollup{state}}}}"
+CI_SEL = "commits(last:1){nodes{commit{statusCheckRollup{state}}}}"
+PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
+STATES = {"needs decision", "in progress"}
+ISSUE = STATES | {"need more info", "pending closure", "ready", "fixed in next release"}
+PR = STATES | {"needs author", "needs review", "needs redesign"}
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
 FILTER_STATES = ("active", "inflight", "unassigned") + DECISION_STATES
@@ -90,13 +96,13 @@ def _github_token():
     _TOKEN_CACHE = res.stdout.strip()
     return _TOKEN_CACHE
 
-def api(path, payload=None, method=None):
+def api(path, payload=None, method=None, *, bearer=None):
     global _HTTP_CONN
     req_path = "/graphql" if path.lstrip("/") == "graphql" else f"/{path.lstrip('/')}"
     http_method = method or ("POST" if payload is not None else "GET")
     headers = {
-        "Authorization": f"Bearer {_github_token()}", "Accept": "application/vnd.github+json",
-        "User-Agent": "easydict-maintainer-inbox", "X-GitHub-Api-Version": "2022-11-28",
+        "Authorization": f"Bearer {_github_token() if bearer is None else bearer}", "Accept": "application/vnd.github+json",
+        "Accept-Encoding": "gzip", "User-Agent": "easydict-maintainer-inbox", "X-GitHub-Api-Version": "2022-11-28",
     }
     body_bytes = None
     if payload is not None:
@@ -111,9 +117,12 @@ def api(path, payload=None, method=None):
         try:
             _HTTP_CONN.request(http_method, req_path, body=body_bytes, headers=headers)
             resp = _HTTP_CONN.getresponse()
-            resp_status, raw_body = resp.status, resp.read().decode("utf-8", errors="replace")
+            resp_status, data = resp.status, resp.read()
+            if getattr(resp, "headers", {}).get("Content-Encoding") == "gzip":
+                data = gzip.decompress(data)
+            raw_body = data.decode("utf-8", errors="replace")
             break
-        except (http.client.HTTPException, OSError) as exc:
+        except (http.client.HTTPException, OSError, EOFError) as exc:
             try:
                 _HTTP_CONN.close()
             except OSError:
@@ -201,7 +210,7 @@ def fetch(kind, number=None):
             nodes = [node]
         else:
             plural = kind + "s"
-            page = query(f"{plural}(states:OPEN,first:25,after:{encode(cursor)}){{{PAGE} nodes{{{sel}}}}}")[plural]
+            page = query(f"{plural}(states:OPEN,first:8,after:{encode(cursor)}){{{PAGE} nodes{{{sel}}}}}")[plural]
             nodes = page["nodes"]
         for item in nodes:
             yield _hydrate_item(item, kind)
@@ -235,8 +244,8 @@ def fetch_many(numbers, kinds=None):
     issue_sel = COMMON + " " + ISSUE_SEL + " " + " ".join(map(connection, ["labels", "comments"]))
     pr_sel = COMMON + " " + PR_SEL + " " + " ".join(map(connection, list(FIELDS)))
     found, not_found = {}, set()
-    for start in range(0, len(ordered), 20):
-        chunk = ordered[start : start + 20]
+    for start in range(0, len(ordered), 8):
+        chunk = ordered[start : start + 8]
         sel = " ".join(f"n{i}: issueOrPullRequest(number:{n}){{__typename ... on Issue{{{issue_sel}}} ... on PullRequest{{{pr_sel}}}}}" for i, n in enumerate(chunk))
         try:
             repo_data, errors = query(sel), []
@@ -375,6 +384,12 @@ def kv_get(db, key, default=None):
 def kv_put(db, key, value):
     db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (str(key), encode(value)))
 
+def active_tasks(db):
+    # Older databases stored one number or null.
+    active = kv_get(db, "heavy")
+    return [active] if isinstance(active, int) else (active or [])
+
+
 def get_item(db, number):
     row = db.execute("SELECT item_json FROM items WHERE number=?", (int(number),)).fetchone()
     return json.loads(row[0]) if row else None
@@ -416,24 +431,29 @@ def _upsert_item(db, item, fetched=False):
     return changed
 
 # MARK: - Sync & Search
-def _collect_changed_open_numbers(db, kind, force_full):
+def _collect_changed_open_numbers(db, kind, force_full, branch_rows=None):
     if force_full or fetch is not _ORIG_FETCH:
         return None
     cached = {}
     for num, upd, raw in db.execute("SELECT number, updated_at, item_json FROM items WHERE state='OPEN' AND kind=?", (kind,)):
         data = json.loads(raw)
-        cached[num] = (upd, len(data.get("comments", [])), data.get("headRefOid"), len(data.get("reviews", [])), len(data.get("reviewThreads", [])))
+        cached[num] = (upd, len(data.get("comments", [])), data.get("headRefOid"), len(data.get("reviews", [])), len(data.get("reviewThreads", [])), data.get("commits"))
     plural = kind + "s"
-    extra = "headRefOid reviews{totalCount} reviewThreads{totalCount}" if kind == "pullRequest" else ""
+    extra = "headRefOid reviews{totalCount} reviewThreads{totalCount} " + CI_SEL if kind == "pullRequest" else ""
+    if branch_rows is not None:
+        import branch_update
+        extra += " " + branch_update.FIELDS
     cursor, open_nums, to_fetch = None, set(), []
     while True:
         page = query(f"{plural}(states:OPEN,first:100,after:{encode(cursor)}){{{PAGE} nodes{{number updatedAt comments{{totalCount}} {extra}}}}}")[plural]
+        if branch_rows is not None:
+            branch_rows.extend(page["nodes"])
         for row in page["nodes"]:
             num = row["number"]
             open_nums.add(num)
             old = cached.get(num)
             if old and old[0] == row["updatedAt"] and old[1] == row["comments"]["totalCount"] and (
-                kind != "pullRequest" or (old[2] == row.get("headRefOid") and old[3] == row["reviews"]["totalCount"] and old[4] == row["reviewThreads"]["totalCount"])
+                kind != "pullRequest" or (old[2] == row.get("headRefOid") and old[3] == row["reviews"]["totalCount"] and old[4] == row["reviewThreads"]["totalCount"] and old[5] == row.get("commits"))
             ):
                 continue
             to_fetch.append(num)
@@ -460,6 +480,29 @@ def sync_numbers(db, numbers, kinds=None):
     _apply_fetch_results(db, unique, found, not_found, changed, gone)
     return {"open": db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0], "changed": sorted(changed), "gone": sorted(gone)}
 
+def evidence_members(evidence):
+    members = evidence.get("members", {}) if isinstance(evidence, dict) else None
+    if not isinstance(members, dict):
+        return None
+    try:
+        return {_parse_positive_number(key): version for key, version in members.items()}
+    except ValueError:
+        return None
+
+def members_current(db, evidence, *, live=False):
+    members = evidence_members(evidence)
+    if not members:
+        return members is not None
+    if live:
+        found, _ = fetch_many(members)
+        return all(n in found and fingerprint(found[n], True) == version for n, version in members.items())
+    stale = kv_get(db, "staleEvidenceMembers", [])
+    for n, version in members.items():
+        row = db.execute("SELECT version,state FROM items WHERE number=?", (n,)).fetchone()
+        if n in stale or not row or row[1] == "GONE" or row[0] != version:
+            return False
+    return True
+
 def sync(db, force_full=False):
     week = today()[:4] + date.fromisoformat(today()).strftime("%W")
     full = force_full or (kv_get(db, "week") != week)
@@ -475,15 +518,27 @@ def sync(db, force_full=False):
         else:
             open_nums, to_fetch = res
             live_open |= open_nums
-            found, _ = fetch_many(to_fetch, kinds={n: kind for n in to_fetch})
-            for num, item in found.items():
-                if _upsert_item(db, item, fetched=True):
-                    changed.append(num)
+            found, not_found = fetch_many(to_fetch, kinds={n: kind for n in to_fetch})
+            _apply_fetch_results(db, to_fetch, found, not_found, changed, gone, require_existing=True)
     if full:
         kv_put(db, "week", week)
     if missing := sorted(set(previous_open) - live_open):
         found, not_found = fetch_many(missing, kinds=previous_open)
         _apply_fetch_results(db, missing, found, not_found, changed, gone, require_existing=True)
+    # Closed evidence members are absent from the open-item scan.
+    members = set()
+    for (raw,) in db.execute("SELECT evidence_json FROM items WHERE state='OPEN' AND evidence_json IS NOT NULL"):
+        members.update(evidence_members(json.loads(raw)) or {})
+    refresh = sorted(members - live_open - previous_open.keys())
+    stale = []
+    if refresh:
+        try:
+            found, not_found = fetch_many(refresh)
+        except ApiError:
+            stale = refresh
+        else:
+            _apply_fetch_results(db, refresh, found, not_found, changed, gone)
+    kv_put(db, "staleEvidenceMembers", stale)
     return {"open": db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0], "changed": sorted(changed), "gone": sorted(gone)}
 
 def search(db, term):
@@ -506,16 +561,17 @@ def _get_mail_failure(db, number):
     row = db.execute("SELECT mail_failure_json FROM items WHERE number=?", (number,)).fetchone()
     return json.loads(row[0]) if row and row[0] else kv_get(db, f"mailFailure{number}")
 
-def mail_window(db):
+def mail_window(db, full=False):
     now = int(time.time())
-    return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{kv_get(db, "mailThrough", now - 7 * 86400) - 86400}')
+    overlap = 86400 if full else 300
+    return dict(through=now, query=f'from:notifications@github.com subject:"{REPO}" after:{kv_get(db, "mailThrough", now - 7 * 86400) - overlap}')
 
 def mail_events(db, messages):
     """Keep only the item and an opaque delivery key, never email content."""
     pending = kv_get(db, "mailPending", {})
     for msg in messages:
         sender = msg["from_"].strip()
-        if not re.search(r"(?:^|[\s<])notifications@github\.com>?$", sender, re.I) or re.search(r"\b(?:github-actions|issues-translate-bot)(?:\[bot\])?(?=[\s\"<])", sender, re.I):
+        if not re.search(r"(?:^|[\s<])notifications@github\.com>?$", sender, re.I):
             continue
         match = re.fullmatch(rf"(Re:\s*)?\[{re.escape(REPO)}\] .+ \((Issue|PR) #([1-9][0-9]*)\)", msg["subject"].strip(), re.I | re.S)
         if not match:
@@ -523,6 +579,11 @@ def mail_events(db, messages):
         num, mid = int(match[3]), msg.get("id")
         if mid:
             key = "mailSeen" + digest(mid)
+            if not kv_get(db, key) and not kv_get(db, "gmail:" + mid):
+                kv_put(db, "gmail:" + mid, dict(number=num, status="new", received=now_iso()))
+            if re.search(r"\b(?:github-actions|issues-translate-bot)\[bot\]", sender, re.I):
+                kv_put(db, key, True)
+                continue
         elif match[1]:
             continue
         else:
@@ -566,6 +627,8 @@ def drain_mail(db):
 def sync_mail(db, messages, through):
     if not isinstance(messages, list) or not 0 < through <= int(time.time()):
         raise ValueError("Expected a message array and a valid mail-window timestamp")
+    if any(not isinstance(m, dict) or not isinstance(m.get("id"), str) or not m["id"].strip() for m in messages):
+        raise ValueError("Missing Gmail message ID")
     mail_events(db, messages)
     kv_put(db, "mailThrough", max(through, kv_get(db, "mailThrough", 0)))
     return dict(drain_mail(db), through=kv_get(db, "mailThrough"))
@@ -577,7 +640,7 @@ _SUMMARY_COLS = (
     "decision_state, decision_until, pending_manual, wake, inflight_token, delta_json, evidence_json, item_json"
 )
 
-def _row_to_summary(row, today_str):
+def _row_to_summary(db, row, today_str):
     (num, kind, state, title, desc, _url, created_at, version, synced_at, labels_j, body_j, cmt_j,
      grp_n, grp_r, dec_s, dec_u, pending_m, wake, inflight, delta_j, ev_j, item_j) = row
     labels = json.loads(labels_j)
@@ -587,9 +650,11 @@ def _row_to_summary(row, today_str):
     if ev_j:
         ev = json.loads(ev_j)
         head = (json.loads(item_j) or {}).get("headRefOid") if kind == "pullRequest" else None
-        ev_current = bool(isinstance(ev, dict) and ev.get("version") == version and (not head or ev.get("head") == head))
+        ev_current = bool(isinstance(ev, dict) and ev.get("version") == version and (not head or ev.get("head") == head)
+                          and members_current(db, ev))
     return dict(
         number=num, title=title, description=desc, kind=kind, state=state, created=created_at, labels=labels,
+        require_app_version=kind == "issue" and "bug" in labels and created_at >= "2026-12-08T10:08:02Z",
         version=version, references=json.loads(body_j), comment_references=json.loads(cmt_j), chat=None,
         group={"name": grp_n, "reason": grp_r} if grp_n else None, decision=dec_s, awaiting_release=awaiting,
         pending_manual=bool(pending_m), active=active, inflight=inflight, synced_at=synced_at,
@@ -600,12 +665,18 @@ def summary(db, number):
     row = db.execute(f"SELECT {_SUMMARY_COLS} FROM items WHERE number=?", (_parse_positive_number(number),)).fetchone()
     if not row:
         raise ValueError(f"Unknown item {number}")
-    return _row_to_summary(row, today())
+    info = _row_to_summary(db, row, today())
+    info["chat"] = kv_get(db, f"task:{number}", {}).get("thread")
+    return info
 
 def _list_rows(db, args):
     today_str = today()
-    rows = db.execute(f"SELECT {_SUMMARY_COLS} FROM items WHERE state='OPEN' OR inflight_token IS NOT NULL OR decision_state='shown' OR pending_manual=1 ORDER BY number").fetchall()
-    items = [_row_to_summary(r, today_str) for r in rows]
+    extra = " OR wake=1" if getattr(args, "queue", False) else ""
+    rows = db.execute(f"SELECT {_SUMMARY_COLS} FROM items WHERE state='OPEN' OR inflight_token IS NOT NULL OR decision_state='shown' OR pending_manual=1{extra} ORDER BY number").fetchall()
+    items = [_row_to_summary(db, r, today_str) for r in rows]
+    tasks = {k: json.loads(v).get("thread") for k, v in db.execute("SELECT key,value FROM kv WHERE key GLOB 'task:*'")}
+    for item in items:
+        item["chat"] = tasks.get("task:" + str(item["number"]))
     if getattr(args, "daily", False):
         return [r for r in items if r["state"] == "OPEN" and not r["awaiting_release"] and (r["active"] or r["decision"] == "shown")]
     if getattr(args, "states", None):
@@ -682,23 +753,38 @@ def _validate_close_spec(number, entry):
         spec["release"] = rel
     return spec
 
-def _observed_comment(item, token):
+def _sender(comment):
+    author = comment.get("author") or {}
+    if author.get("__typename") == "Bot":
+        if author.get("login") in (comment_bot.SLUG, comment_bot.SLUG + "[bot]"):
+            return comment_bot.SLUG
+    elif author.get("login") == "tisfeng":
+        return "tisfeng"
+    return None
+
+
+def _observed_comment(item, token, action=None):
     marker = f"<!-- maintainer-inbox:{token} -->"
     for c in item.get("comments", []):
-        if marker in (c.get("body") or "") and (c.get("author") or {}).get("login") == "tisfeng":
+        if action:
+            body = action.get("comment") or action.get("value")
+            if (_sender(c) == action.get("sender", "tisfeng")
+                    and (c.get("body") or "").strip() == f"{body}\n\n{marker}"):
+                return c.get("url")
+        elif _sender(c) and marker in (c.get("body") or ""):
             return c.get("url")
     return None
 
 def observed(item, action):
     op = action["op"]
     if op == "comment":
-        url = _observed_comment(item, action["token"])
+        url = _observed_comment(item, action["token"], action)
         return {"matched": bool(url), "receipt": url, "merged": False}
-    if op == "label":
+    if op in ("label", "unlabel"):
         target = action["value"].casefold()
-        return {"matched": any((l.get("name") or "").casefold() == target for l in item.get("labels", [])), "receipt": None, "merged": False}
+        return {"matched": (op == "label") == any((l.get("name") or "").casefold() == target for l in item.get("labels", [])), "receipt": None, "merged": False}
+    receipt = _observed_comment(item, action["token"], action) if action.get("comment") else None
     if item.get("kind") == "issue":
-        receipt = _observed_comment(item, action["token"]) if action.get("comment") else None
         exp = action.get("state_reason")
         if item.get("state") != "CLOSED" or (exp and (item.get("stateReason") or "").lower() != exp):
             return {"matched": False, "receipt": receipt, "merged": False}
@@ -708,11 +794,88 @@ def observed(item, action):
                 raise ValueError("GitHub duplicate target differs from approved Issue")
         return {"matched": True, "receipt": receipt, "merged": False}
     state = item.get("state")
-    return {"matched": False, "receipt": None, "merged": True} if state == "MERGED" else {"matched": state == "CLOSED", "receipt": None, "merged": False}
+    return {"matched": False, "receipt": None, "merged": True} if state == "MERGED" else {"matched": state == "CLOSED", "receipt": receipt, "merged": False}
 
 def _save_action(db, rec):
+    if rec["status"] == "done":
+        rec.setdefault("verifiedAt", now_iso())
     t = rec["action"]["token"]
     db.execute("INSERT OR REPLACE INTO actions(token,number,status,record_json) VALUES (?,?,?,?)", (t, rec["action"]["number"], rec["status"], encode(rec)))
+
+def _check_status_explanation(item, action):
+    label = action["value"].casefold()
+    # Pending closure has its own notice and 24-hour receipt check.
+    if label not in ISSUE | PR or (label == "pending closure" and action["op"] == "label"):
+        return
+    if action["op"] == "unlabel" and any(
+        l["name"] in (ISSUE | PR) - {label} for l in item["labels"]
+    ):
+        return  # Cleanup after adding the new status.
+    require_explanation(item, action.get("explanation"))
+
+
+def require_explanation(item, url):
+    """Check the receipt here; the maintainer reviews its relevance to this change."""
+    if not url or not any(c.get("url") == url and _sender(c)
+                          and re.sub(r"<!--.*?-->", "", c.get("body") or "", flags=re.S).strip()
+                          for c in item["comments"]):
+        raise ValueError("Status change requires a verified maintainer explanation on this item")
+
+
+def _verified_explanation(db, item, token):
+    row = db.execute("SELECT record_json FROM actions WHERE token=?", (token,)).fetchone()
+    rec = json.loads(row[0]) if row else {}
+    action = rec.get("action", {})
+    body = action.get("comment") or action.get("value")
+    confirmed = rec.get("status") in ("done", "already_satisfied") or (
+        rec.get("status") == "failed" and action.get("op") == "close")
+    if not confirmed or not body or not rec.get("receipt") or action.get("number") != item["number"]:
+        return False
+    expected = f"{body}\n\n<!-- maintainer-inbox:{token} -->"
+    return any(c.get("url") == rec["receipt"] and _sender(c) == action.get("sender", "tisfeng")
+               and (c.get("body") or "").strip() == expected for c in item["comments"])
+
+
+def _prior_close_comment(db, action):
+    # Posting a comment changes the snapshot and therefore the next preview token.
+    rows = db.execute("SELECT token,record_json FROM actions WHERE number=? AND status='failed' ORDER BY rowid DESC",
+                      (action["number"],))
+    for token, data in rows:
+        rec = json.loads(data)
+        if rec.get("receipt") and all(rec["action"].get(k) == action.get(k)
+                                     for k in ("op", "comment", "state_reason", "release", "duplicate_of")):
+            return token
+    return None
+
+
+OWNER_MENTION = re.compile(r"@tisfeng(?![a-z0-9-])", re.I)
+
+
+def _check_owner_notice(db, item, action):
+    text = action.get("comment") or action.get("value") or ""
+    if not OWNER_MENTION.search(text):
+        return
+    number = item["number"]
+    row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1",
+                     (number,)).fetchone()
+    decision = json.loads(row[0]) if row else {}
+    question = decision.get("public_owner_question")
+    if (action["op"] != "comment" or decision.get("state") != "shown"
+            or decision.get("pending_manual") is not True or decision.get("version") != fingerprint(item, True)
+            or not isinstance(question, str) or not question.strip() or len(question) > 200
+            or "@" in question or "\n" in question or text != "@tisfeng " + question):
+        raise ValueError("Owner mention requires a current public decision question")
+    # Ignore edits, new commits and lost receipts. Never use a contributor's mention as our own.
+    for comment in item.get("comments", []):
+        if _sender(comment) == comment_bot.SLUG and OWNER_MENTION.search(comment.get("body") or ""):
+            raise ValueError("Owner already notified: " + str(comment.get("url")))
+    for (raw,) in db.execute("SELECT record_json FROM actions WHERE number=? AND "
+                             "status IN ('done','already_satisfied','uncertain')", (number,)):
+        prior = json.loads(raw)
+        previous = prior["action"]
+        if OWNER_MENTION.search(previous.get("comment") or previous.get("value") or ""):
+            raise ValueError("Check previous owner notification: " + (prior.get("receipt") or previous["token"]))
+
 
 def preview(db, entries):
     _validate_entries(entries)
@@ -726,48 +889,49 @@ def preview(db, entries):
             raise ValueError("Closed item or stale preview")
         op = entry.get("op")
         action = dict(number=num, version=entry["version"], op=op, url=item["url"])
-        if op in ("comment", "label"):
+        if op in ("comment", "label", "unlabel"):
             raw = entry.get("value")
             if not isinstance(raw, str) or not raw.strip():
                 raise ValueError("Empty action")
-            action["value"] = _resolve_label_name(raw.strip()) if op == "label" else raw.strip()
+            action["value"] = _resolve_label_name(raw.strip()) if op != "comment" else raw.strip()
+            if op != "comment":
+                if entry.get("explanation"):
+                    action["explanation"] = entry["explanation"]
+                _check_status_explanation(item, action)
         elif op == "close":
             if item["kind"] == "issue":
                 action.update(_validate_close_spec(num, entry))
-                c_raw, c_tok = entry.get("comment") or entry.get("value"), entry.get("comment_token")
-                if isinstance(c_raw, str) and c_raw.strip():
-                    c_text = c_raw.strip()
-                    if action.get("state_reason") == "duplicate" and action["duplicate_of"] not in _extract_refs(c_text):
-                        raise ValueError("Duplicate close comment must reference duplicate_of Issue number")
-                    if action.get("release") and action["release"].lstrip("v") not in c_text:
-                        raise ValueError("Release close comment must mention release version")
-                    action["comment"] = c_text
-                elif c_tok:
-                    row = db.execute("SELECT record_json FROM actions WHERE token=?", (c_tok,)).fetchone()
-                    rep = json.loads(row[0]) if row else None
-                    ok_tok = bool(rep and rep.get("receipt") and (rep.get("status") in ("done", "already_satisfied") or (rep.get("status") == "failed" and rep.get("action", {}).get("op") == "close")))
-                    if not ok_tok:
-                        raise ValueError("Confirmed explanation comment_token is required before closing")
-                    if rep["action"]["number"] != num or not _observed_comment(item, c_tok):
-                        raise ValueError("Explanation missing or belongs to another Issue")
-                    action["comment_token"] = c_tok
-                else:
-                    raise ValueError("Issue close requires an explanation comment or confirmed comment_token")
             elif entry.get("state_reason") is not None:
                 raise ValueError("state_reason is only supported for issues")
+            c_raw, c_tok = entry.get("comment") or entry.get("value"), entry.get("comment_token")
+            if isinstance(c_raw, str) and c_raw.strip():
+                c_text = c_raw.strip()
+                if action.get("state_reason") == "duplicate" and action["duplicate_of"] not in _extract_refs(c_text):
+                    raise ValueError("Duplicate close comment must reference duplicate_of Issue number")
+                if action.get("release") and action["release"].lstrip("v") not in c_text:
+                    raise ValueError("Release close comment must mention release version")
+                action["comment"] = c_text
+                c_tok = _prior_close_comment(db, action)
+            if c_tok:
+                if not _verified_explanation(db, item, c_tok):
+                    raise ValueError("Confirmed explanation comment_token is required before closing")
+                action.pop("comment", None)
+                action["comment_token"] = c_tok
+            elif "comment" not in action:
+                raise ValueError("Close requires an explanation comment or confirmed comment_token")
         else:
             raise ValueError("Unsupported operation")
+        if op == "comment" or action.get("comment"):
+            _check_owner_notice(db, item, action)
+            action["sender"] = comment_bot.SLUG
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
         existing = json.loads(row[0]) if row else None
         if existing and existing.get("status") not in ("failed", "invalidated"):
             out.append(existing)
             continue
-        if existing and existing.get("status") == "failed" and existing.get("receipt") and op == "close" and item["kind"] == "issue":
-            action.pop("comment", None)
-            action["comment_token"] = base_token
         action["token"] = digest(dict(action, nonce=now_iso() + str(time.monotonic_ns()))) if existing else base_token
-        rec = dict(action=action, status="pending")
+        rec = dict(action=action, status="pending", before=fingerprint(item))
         _save_action(db, rec)
         out.append(rec)
     return out
@@ -808,13 +972,22 @@ def apply_one(db, token):
     else:
         if rec["status"] not in ("pending", "uncertain"):
             raise ValueError("Unknown outcome. Check GitHub manually before retrying.")
-        if rec["status"] == "pending" and fingerprint(item, True) != action["version"]:
+        if rec["status"] == "uncertain":
+            raise ValueError("No confirmed result. Reconcile before retrying.")
+        if fingerprint(item, True) != action["version"]:
             raise ValueError(f"Item #{num} changed. Run `sync --numbers {num}` and request fresh approval.")
         if (cur := db.execute("SELECT inflight_token FROM items WHERE number=?", (num,)).fetchone()[0]) and cur != token:
             raise ValueError("Reconcile outstanding action " + cur)
+        if item["state"] != "OPEN":
+            raise ValueError("Item no longer open")
+        if action.get("comment_token") and not _verified_explanation(db, item, action["comment_token"]):
+            raise ValueError("Missing explanation")
         path, op, close_payload = f"repos/{REPO}/issues/{num}", action["op"], None
-        if op == "label":
+        if op in ("label", "unlabel"):
+            _check_status_explanation(item, action)
             _resolve_label_name(action["value"])
+        if op == "close" and not (action.get("comment") or action.get("comment_token")):
+            raise ValueError("Missing close explanation")
         if op == "close" and kind == "issue":
             close_payload = {"state": "closed", "state_reason": action["state_reason"]}
             if action["state_reason"] == "duplicate":
@@ -822,23 +995,37 @@ def apply_one(db, token):
                 if primary["state"] != "open" or "pull_request" in primary:
                     raise ValueError("Expected an open primary Issue")
                 close_payload["duplicate_issue_id"] = primary["id"]
+        if op == "comment" or (action.get("comment") and not obs["receipt"] and not rec.get("receipt")):
+            if action.get("sender") != comment_bot.SLUG:
+                raise ValueError("Refresh legacy preview before sending as easydict-bot")
+            _check_owner_notice(db, item, action)
+            credential = comment_bot.installation_token(api, ROOT, kind)
         rec["status"] = "uncertain"
         _save_action(db, rec)
         db.execute("UPDATE items SET inflight_token=? WHERE number=?", (token, num))
         db.commit()
         try:
             if op == "comment":
-                rec["receipt"] = api(path + "/comments", {"body": f"{action['value']}\n\n<!-- maintainer-inbox:{token} -->"})["html_url"]
+                rec["receipt"] = comment_bot.post(api, path, f"{action['value']}\n\n<!-- maintainer-inbox:{token} -->", credential)
+            elif op == "unlabel":
+                api(path + "/labels/" + quote(action["value"], safe=""), method="DELETE")
             elif op == "label":
                 api(path + "/labels", {"labels": [action["value"]]})
-            elif kind == "issue":
+            else:
                 if action.get("comment") and not obs["receipt"] and not rec.get("receipt"):
-                    rec["receipt"] = api(path + "/comments", {"body": f"{action['comment']}\n\n<!-- maintainer-inbox:{token} -->"})["html_url"]
+                    rec["receipt"] = comment_bot.post(api, path, f"{action['comment']}\n\n<!-- maintainer-inbox:{token} -->", credential)
                     _save_action(db, rec)
                     db.commit()
-                api(path, close_payload, "PATCH")
-            else:
-                api(f"repos/{REPO}/pulls/{num}", {"state": "closed"}, "PATCH")
+                    latest = dict(next(fetch(kind, num)))
+                    if _observed_comment(latest, token, action) != rec["receipt"]:
+                        raise ValueError("Cannot confirm published explanation")
+                    latest["comments"] = [c for c in latest["comments"] if c.get("url") != rec["receipt"]]
+                    if fingerprint(latest) != fingerprint(item):
+                        raise ValueError("New activity after explanation. Reassess before closing.")
+                if kind == "issue":
+                    api(path, close_payload, "PATCH")
+                else:
+                    api(f"repos/{REPO}/pulls/{num}", {"state": "closed"}, "PATCH")
         except ApiError as err:
             if _is_definite_rejection(err):
                 rec.update(status="failed", http_status=err.status, error=str(err))
@@ -870,21 +1057,25 @@ def _show_item(db, number):
 
 def run(db, args):
     cmd = args.command
+    if cmd == "flow":
+        import workflow
+        return workflow.run(db, json.load(sys.stdin))
     if cmd == "search":
         return search(db, args.term)
     if cmd == "mail-window":
-        return mail_window(db)
-    if cmd == "mail-event":
-        if not args.message_id.strip():
-            raise ValueError("Missing Mail message ID")
-        return mail_events(db, [dict(id=args.message_id, from_=args.sender, subject=args.subject)])
+        return mail_window(db, args.full)
     if cmd == "mail-drain":
         return drain_mail(db)
     if cmd == "mail-status":
         pending = dict(kv_get(db, "mailPending", {}).values())
         return [dict(number=n, kind=pending[n], failure=_get_mail_failure(db, n)) for n in sorted(pending)]
     if cmd == "mail-sync":
-        return sync_mail(db, json.load(sys.stdin), args.through)
+        import workflow
+        result = sync_mail(db, json.load(sys.stdin), args.through)
+        # The search window can move past synced messages before triage finishes.
+        mail = workflow.pending_mail(db)
+        result["outstanding"] = {state: mail[state] for state in ("new", "processed") if state in mail}
+        return result
     if cmd == "sync":
         return sync_numbers(db, args.numbers) if args.numbers else sync(db, force_full=args.full)
     if cmd == "list":
@@ -911,6 +1102,9 @@ def run(db, args):
             rec["status"], rec["resolution"] = "done", "recovered"
             if obs["receipt"] and not rec.get("receipt"):
                 rec["receipt"] = obs["receipt"]
+        elif rec["action"]["op"] == "close" and (obs["receipt"] or rec.get("receipt")):
+            rec["status"], rec["resolution"] = "failed", "comment_only"
+            rec["receipt"] = rec.get("receipt") or obs["receipt"]
         else:
             rec["status"] = "pending"
         _save_action(db, rec)
@@ -923,7 +1117,7 @@ def run(db, args):
         for token in args.approved:
             try:
                 results.append(apply_one(db, token))
-            except (ApiError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
+            except (ApiError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as err:
                 db.rollback()
                 results.append(dict(token=token, error=str(err)))
         return results
@@ -942,11 +1136,9 @@ def _needs_init(db_path: Path) -> bool:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     cmds = parser.add_subparsers(dest="command", required=True)
+    cmds.add_parser("flow", help="Maintenance workflow operation (JSON object on stdin)")
     cmds.add_parser("search", help="Search local snapshots").add_argument("term", nargs="?", default="")
-    cmds.add_parser("mail-window", help="Get the Gmail search and checkpoint")
-    ev = cmds.add_parser("mail-event", help="Queue a single Mail notification")
-    for f in ("message_id", "sender", "subject"):
-        ev.add_argument(f)
+    cmds.add_parser("mail-window", help="Get the Gmail search and checkpoint").add_argument("--full", action="store_true")
     cmds.add_parser("mail-drain", help="Refresh queued numbers and acknowledge deliveries")
     cmds.add_parser("mail-status", help="Inspect pending deliveries and last errors offline")
     cmds.add_parser("mail-sync", help="Import a complete manual Gmail search").add_argument("--through", type=int, required=True)
@@ -983,4 +1175,5 @@ def main():
     if args.command == "apply" and any("error" in row for row in result):
         sys.exit(1)
 if __name__ == "__main__":
+    sys.modules["inbox"] = sys.modules[__name__]
     main()

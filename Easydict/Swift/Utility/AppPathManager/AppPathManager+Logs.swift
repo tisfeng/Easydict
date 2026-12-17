@@ -27,10 +27,6 @@ extension AppPathManager {
         appLogDirectory.appendingPathComponent("Image", isDirectory: true)
     }
 
-    var snipImageFileURL: URL {
-        ocrImageDirectory.appendingPathComponent("snip_image.png", isDirectory: false)
-    }
-
     var ocrCroppedImageFileURL: URL {
         ocrImageDirectory.appendingPathComponent("ocr_cropped_image.png", isDirectory: false)
     }
@@ -45,6 +41,10 @@ extension AppPathManager {
 
     var githubCopilotLogDirectory: URL {
         logsDirectory.appendingPathComponent("github-copilot", isDirectory: true)
+    }
+
+    var antigravityCLILogDirectory: URL {
+        logsDirectory.appendingPathComponent("antigravity-cli", isDirectory: true)
     }
 
     /// The previous CocoaLumberjack-compatible log root.

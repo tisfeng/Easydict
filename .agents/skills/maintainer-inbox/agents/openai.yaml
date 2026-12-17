@@ -1,4 +1,4 @@
 interface:
   display_name: "Easydict 维护收件箱"
-  short_description: "整理 GitHub Issue 和 PR，推荐下一步并跟踪独立验收"
+  short_description: "定时处理 Gmail 和 GitHub，跟进 Issue、开发任务和 PR 审查"
   default_prompt: "用 $maintainer-inbox 处理今天的 GitHub 收件箱。"

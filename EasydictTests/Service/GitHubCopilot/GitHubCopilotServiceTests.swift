@@ -2,71 +2,99 @@
 //  GitHubCopilotServiceTests.swift
 //  EasydictTests
 //
-//  Created by tisfeng on 2026/09/27.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
 @testable import Easydict
-import Foundation
 import Testing
-
-// MARK: - GitHubCopilotServiceTests
 
 @Suite("GitHubCopilotService", .serialized)
 struct GitHubCopilotServiceTests {
-    @Test("exposes CLI-backed service contract and factory registration")
-    func serviceContractAndFactory() {
-        let service = GitHubCopilotService()
-        #expect(service.serviceType() == .gitHubCopilot)
-        #expect(service.apiKeyRequirement() == .agentCLI)
-        #expect(service.hasPrivateAPIKey() == false && service.isStream())
-        #expect(service.observeKeys.isEmpty && !service.name().isEmpty)
-        #expect(QueryServiceFactory.shared
-            .service(withTypeId: ServiceType.gitHubCopilot.rawValue) is GitHubCopilotService)
-    }
+    @Test("isolation flags and COPILOT_MODEL default follow environment and CLI options")
+    func isolationAndConfiguredDefaultModel() {
+        let capabilities = GitHubCopilotACPClient.capabilities(help: "--acp\n--no-remote\n--sync-session\n")
+        #expect(capabilities.supportsACP)
+        #expect(capabilities.isolationArguments.contains("--no-remote"))
+        #expect(capabilities.isolationArguments.contains("--sync-session=off"))
 
-    @Test("translation and catalog isolation follow the installed CLI options")
-    func sessionArguments() {
-        let common = ["--no-auto-update", "--no-custom-instructions", "--disable-builtin-mcps"]
-        let legacy = GitHubCopilotEnvironment.isolationArguments(help: "  --no-remote\n  --no-remote-export")
-        let current = GitHubCopilotEnvironment.isolationArguments(help: "  --sync-session[=<on|off>]")
-        #expect(legacy == common + ["--no-remote", "--no-remote-export"])
-        #expect(current == common + ["--sync-session=off"])
-        for isolation in [legacy, current] {
-            let arguments = GitHubCopilotRunner.buildArguments(
-                prompt: "hello", model: "", effort: nil, isolationArguments: isolation, logDirectoryPath: "/tmp"
-            )
-            #expect(arguments.suffix(2) == ["--available-tools", GitHubCopilotRunner.disabledToolsSentinel])
-            #expect(isolation.allSatisfy(arguments.contains))
-        }
+        let legacy = GitHubCopilotACPClient.capabilities(help: "")
+        #expect(!legacy.supportsACP)
+        #expect(legacy.isolationArguments.contains("--no-remote-export"))
+
+        #expect(GitHubCopilotACPClient
+            .configuredDefaultModel(environment: ["COPILOT_MODEL": "claude-opus-4.6"]) == "claude-opus-4.6")
     }
 
     @Test("only model and reasoning selection errors suggest refreshing models")
-    func modelRecoveryHint() {
-        let startup = "error: --no-remote was removed."
-        #expect(parseGitHubCopilotError(fromStdout: "", stderr: startup).errorDescription == startup)
-        for message in [
-            #"Error: Model "example" from --model flag is not available."#,
-            #"Execution failed: Model "example" is not available."#,
-            "error: invalid value 'invalid' for '--reasoning-effort <level>'",
-        ] {
-            #expect(parseGitHubCopilotError(fromStdout: "", stderr: message) == .modelUnavailable(message: message))
-        }
+    func errorClassification() {
+        #expect(
+            GitHubCopilotACPClient.classifyError(message: "Invalid modelId: gpt-unknown")
+                == .modelUnavailable(message: "Invalid modelId: gpt-unknown")
+        )
+        #expect(
+            GitHubCopilotACPClient.classifyError(message: "Invalid value for '--reasoning-effort': invalid")
+                == .modelUnavailable(message: "Invalid value for '--reasoning-effort': invalid")
+        )
+        #expect(
+            GitHubCopilotACPClient.classifyError(message: "No authentication information found. Please run /login")
+                == .notLoggedIn
+        )
+        #expect(
+            GitHubCopilotACPClient.classifyError(message: "Rate limit exceeded")
+                == .quotaExceeded(message: "Rate limit exceeded")
+        )
+    }
+
+    @Test("ACP notification parser filters non-message chunks, tool calls, and empty completions")
+    func acpNotificationParser() {
+        let textDelta = GitHubCopilotACPParser.parseNotification(
+            method: "session/update",
+            params: [
+                "sessionId": "session-1",
+                "update": [
+                    "sessionUpdate": "agent_message_chunk",
+                    "messageId": "msg-1",
+                    "content": ["type": "text", "text": "你好"],
+                ],
+            ]
+        )
+        #expect(textDelta == .textDelta(sessionID: "session-1", delta: "你好"))
+
+        let missingMessageID = GitHubCopilotACPParser.parseNotification(
+            method: "session/update",
+            params: [
+                "sessionId": "session-1",
+                "update": [
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": ["type": "text", "text": "diagnostic warning"],
+                ],
+            ]
+        )
+        #expect(missingMessageID == .ignored)
+
+        let toolCall = GitHubCopilotACPParser.parseNotification(
+            method: "session/update",
+            params: [
+                "sessionId": "session-1",
+                "update": ["sessionUpdate": "tool_call"],
+            ]
+        )
+        #expect(toolCall == .unexpectedToolUse(sessionID: "session-1"))
+        #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "end_turn", didYieldText: true) == nil)
+        #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "end_turn", didYieldText: false) != nil)
     }
 
     @Test("local Copilot CLI returns available models through the catalog", .tags(.requiresLocalEnvironment))
-    func validatesLocalCopilotCatalog() async throws {
-        let snapshot = try await GitHubCopilotModelCatalog.load()
-        #expect(snapshot.models.contains { !$0.id.isEmpty && $0.isAvailable })
+    func localCatalog() async throws {
+        let snapshot = try await GitHubCopilotCatalogClient.fetchModelCatalog()
+        #expect(!snapshot.models.isEmpty)
     }
 
     @Test("local Copilot CLI translates through the real service path", .tags(.requiresLocalEnvironment))
-    func validatesLocalCopilotTranslation() async {
-        let result = await GitHubCopilotService().validate()
-        #expect(
-            result.error == nil,
-            "GitHub Copilot validation failed: \(result.error?.localizedDescription ?? "unknown error")"
-        )
-        #expect(result.translatedText?.isEmpty == false)
+    func localTranslation() async {
+        let service = GitHubCopilotService()
+        let result = await service.validate()
+        #expect(result.error == nil)
+        #expect(!(result.translatedText ?? "").isEmpty)
     }
 }

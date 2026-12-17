@@ -9,70 +9,144 @@ import Foundation
 
 // MARK: - AppleScriptTask
 
-/// Provides the app-facing AppleScript facade used by browser automation, system integrations,
-/// and Apple Translation fallback. Business code depends on this type instead of selecting an
-/// execution backend directly, so the preferred `NSAppleScript` path stays centralized while still
-/// avoiding UI-thread blocking. The same facade is also bridged into Objective-C through Swift async
-/// completion-handler generation.
-@objcMembers
-class AppleScriptTask: NSObject {
-    /// Runs the Apple Translation shortcut through the unified `NSAppleScript` backend.
-    ///
-    /// The script template targets `Shortcuts Events`, but execution still goes through the
-    /// shared business runner so Objective-C and Swift callers observe the same timeout and
-    /// error behavior.
-    ///
-    /// - Parameter parameters: Shortcut input parameters encoded as key-value pairs.
-    /// - Returns: The translated text returned by the shortcut, if any.
-    /// - Throws: `QueryError` when script execution fails.
+/// Centralizes AppleScript execution on a shared serial background queue with timeout control,
+/// compiled-script caching, and unified `QueryError` mapping.
+enum AppleScriptTask {
+    // MARK: Internal
+
+    /// Runs the Apple Translation shortcut with query-string encoded parameters.
     static func runTranslateShortcut(parameters: [String: String]) async throws -> String? {
-        let appleScript = appleScript(
-            of: AppConstants.translateShortcutName, parameters: parameters
-        )
-        return try await runAppleScript(appleScript)
+        let escapedInput = escapeAppleScriptString((parameters as [String: Any]).queryString)
+        let script = """
+        with timeout of 10 seconds
+            tell application "Shortcuts Events"
+                run the shortcut named "\(AppConstants.translateShortcutName)" with input "\(escapedInput)"
+            end tell
+        end timeout
+        """
+        return try await runAppleScript(script)
     }
 
-    /// Run AppleScript with timeout control
+    /// Runs an AppleScript string on the shared serial background queue with timeout control.
+    ///
     /// - Parameters:
-    ///   - appleScript: The AppleScript to execute
-    ///   - timeout: Maximum execution time in seconds, defaults to 10
-    /// - Returns: Optional string result from the AppleScript execution
-    /// - Throws: QueryError if execution fails or times out
-    /// - Note: Execution is dispatched to a background queue so AppleScript work does not occupy the
-    ///   UI thread. Timeout is best-effort only and cannot forcibly interrupt a running script.
+    ///   - appleScript: The AppleScript source string to execute.
+    ///   - timeout: Maximum execution time in seconds, including queue wait time. Defaults to 10.
+    ///   - cacheCompiled: Whether to reuse a precompiled `NSAppleScript` instance for this source.
+    ///     Enable only for static, repeatedly invoked scripts so dynamic inputs do not churn the cache.
+    /// - Returns: The script's optional string result.
+    /// - Throws: `QueryError` when script creation, compilation, execution, or timeout fails.
     @discardableResult
-    static func runAppleScript(_ appleScript: String, timeout: TimeInterval = 10) async throws
+    static func runAppleScript(
+        _ appleScript: String,
+        timeout: TimeInterval = 10,
+        cacheCompiled: Bool = false
+    ) async throws
         -> String? {
-        try await AppleScriptExecutor().run(appleScript, timeout: timeout)
+        let deadline = DispatchTime.now() + timeout
+        do {
+            return try await Task.withTimeout(seconds: timeout) {
+                try await executeOnScriptQueue(
+                    appleScript,
+                    deadline: deadline,
+                    cacheCompiled: cacheCompiled
+                )
+            }
+        } catch is TaskTimeoutError {
+            throw makeError(
+                "AppleScript execution timed out after \(timeout) seconds",
+                appleScript: appleScript
+            )
+        }
     }
-}
 
-/// Builds the `Shortcuts Events` AppleScript used to run a shortcut with plain-text input.
-///
-/// - Parameters:
-///   - shortcutName: The shortcut name exposed by the Shortcuts app.
-///   - inputText: The raw text passed into the shortcut.
-/// - Returns: A complete AppleScript source string for `Shortcuts Events`.
-func appleScript(of shortcutName: String, inputText: String) -> String {
-    // inputText may contain ", we need to escape it
-    let escapedInputText = inputText.replacingOccurrences(of: "\"", with: "\\\"")
+    // MARK: Private
 
-    let appleScript = """
-    tell application "Shortcuts Events"
-        run the shortcut named "\(shortcutName)" with input "\(escapedInputText)"
-    end tell
-    """
+    /// Serial queue that guards both `NSAppleScript` execution and `compiledScripts`.
+    private static let scriptQueue = DispatchQueue(
+        label: "com.izual.Easydict.apple-script",
+        qos: .userInitiated
+    )
 
-    return appleScript
-}
+    /// Bounded cache of compiled `NSAppleScript` instances, accessed exclusively on `scriptQueue`.
+    private nonisolated(unsafe) static var compiledScripts: [String: NSAppleScript] = [:]
+    private static let maxCachedScripts = 16
 
-/// Builds the `Shortcuts Events` AppleScript used to run a shortcut from query parameters.
-///
-/// - Parameters:
-///   - shortcutName: The shortcut name exposed by the Shortcuts app.
-///   - parameters: Shortcut input values that will be encoded into the query string format.
-/// - Returns: A complete AppleScript source string for `Shortcuts Events`.
-func appleScript(of shortcutName: String, parameters: [String: Any]) -> String {
-    let queryString = parameters.queryString
-    return appleScript(of: shortcutName, inputText: queryString)
+    private static func executeOnScriptQueue(
+        _ appleScript: String,
+        deadline: DispatchTime,
+        cacheCompiled: Bool
+    ) async throws
+        -> String? {
+        try await withCheckedThrowingContinuation { continuation in
+            scriptQueue.async {
+                guard DispatchTime.now() < deadline else {
+                    continuation.resume(throwing: TaskTimeoutError())
+                    return
+                }
+
+                do {
+                    let script = try resolveScript(appleScript, cacheCompiled: cacheCompiled)
+                    var errorInfo: NSDictionary?
+                    let output = script.executeAndReturnError(&errorInfo)
+
+                    if let errorInfo {
+                        if cacheCompiled {
+                            // Evict on failure so dictionary or app updates self-heal on next call.
+                            compiledScripts.removeValue(forKey: appleScript)
+                        }
+                        let message =
+                            errorInfo[NSAppleScript.errorMessage] as? String
+                                ?? "Run AppleScript error"
+                        throw makeError(message, appleScript: appleScript)
+                    }
+
+                    continuation.resume(returning: output.stringValue)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// Resolves a script instance on `scriptQueue`, compiling and caching it when requested.
+    private static func resolveScript(
+        _ appleScript: String,
+        cacheCompiled: Bool
+    ) throws
+        -> NSAppleScript {
+        if cacheCompiled, let cached = compiledScripts[appleScript] {
+            return cached
+        }
+
+        guard let script = NSAppleScript(source: appleScript) else {
+            throw makeError("Failed to create AppleScript instance", appleScript: appleScript)
+        }
+
+        if cacheCompiled {
+            var errorInfo: NSDictionary?
+            guard script.compileAndReturnError(&errorInfo) else {
+                let message =
+                    errorInfo?[NSAppleScript.errorMessage] as? String
+                        ?? "Run AppleScript error"
+                throw makeError(message, appleScript: appleScript)
+            }
+            if compiledScripts.count >= maxCachedScripts {
+                compiledScripts.removeAll(keepingCapacity: true)
+            }
+            compiledScripts[appleScript] = script
+        }
+
+        return script
+    }
+
+    private static func escapeAppleScriptString(_ string: String) -> String {
+        string
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    private static func makeError(_ message: String, appleScript: String) -> QueryError {
+        .init(type: .appleScript, message: message, errorDataMessage: appleScript)
+    }
 }

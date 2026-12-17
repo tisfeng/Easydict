@@ -10,6 +10,9 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
+
+LOG_URL = "https://github.com/user-attachments/files/123/Easydict.log.2026.zip"
 
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "submit_issue.py"
@@ -21,6 +24,14 @@ assert SPEC is not None and SPEC.loader is not None
 submit_issue = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = submit_issue
 SPEC.loader.exec_module(submit_issue)
+
+
+def log_zip(name="app/runtime.log", data=b"example") -> io.BytesIO:
+    stream = io.BytesIO()
+    with ZipFile(stream, "w") as archive:
+        archive.writestr(name, data)
+    stream.seek(0)
+    return stream
 
 
 def make_args(**overrides: object) -> argparse.Namespace:
@@ -39,11 +50,10 @@ def make_args(**overrides: object) -> argparse.Namespace:
         "expected": "应提示无有效文本而不崩溃。",
         "app_version": "2.28.1",
         "device": "Apple M1 Pro, macOS 15.2",
-        "logs": "",
+        "logs": "" if overrides.get("kind") == "feature" else LOG_URL,
         "solution": "",
         "use_case": "",
         "reference": [],
-        "willing_to_pr": False,
         "has_screenshots": False,
         "screenshot": [],
         "screenshot_note": "",
@@ -69,10 +79,10 @@ def extract_yaml_field_labels(yaml_path: Path) -> list[str]:
 class EasydictSubmitIssueTests(unittest.TestCase):
     def test_templates_match_github_issue_forms_and_placeholders(self) -> None:
         form_map = {
-            ("bug", "zh"): ("cn_bug_report_zh.yml", ("description", "reproducible", "steps", "screenshots", "logs", "expected", "solution", "app_version", "device", "willing_to_pr")),
-            ("bug", "en"): ("en_bug_report.yml", ("description", "reproducible", "steps", "screenshots", "logs", "expected", "solution", "app_version", "device", "willing_to_pr")),
-            ("feature", "zh"): ("cn_feature_request.yml", ("description", "use_case", "solution", "willing_to_pr")),
-            ("feature", "en"): ("en_feature_request.yml", ("description", "use_case", "solution", "willing_to_pr")),
+            ("bug", "zh"): ("cn_bug_report_zh.yml", ("description", "reproducible", "steps", "screenshots", "logs", "expected", "solution", "app_version", "device")),
+            ("bug", "en"): ("en_bug_report.yml", ("description", "reproducible", "steps", "screenshots", "logs", "expected", "solution", "app_version", "device")),
+            ("feature", "zh"): ("cn_feature_request.yml", ("description", "use_case", "solution")),
+            ("feature", "en"): ("en_feature_request.yml", ("description", "use_case", "solution")),
         }
         for (kind, lang), (yaml_name, placeholders) in form_map.items():
             template_text = (submit_issue.ASSETS_DIR / f"{kind}_{lang}.md").read_text(encoding="utf-8")
@@ -88,14 +98,13 @@ class EasydictSubmitIssueTests(unittest.TestCase):
             make_args(
                 reference=["#1231 相关现象"],
                 screenshot_note="无截图：问题表现为无 UI 反馈。",
-                willing_to_pr=True,
             )
         )
         self.assertIn("### 问题描述", zh_bug)
         self.assertIn("### 应用版本\n\n2.28.1", zh_bug)
-        self.assertIn("### 运行日志（zip 文件）\n\n_No response_", zh_bug)
+        self.assertIn(f"### 运行日志（zip 文件）\n\n[logs.zip]({LOG_URL})", zh_bug)
         self.assertIn("### 截图\n\n无截图：问题表现为无 UI 反馈。", zh_bug)
-        self.assertIn("- [x] 我愿意提交 PR 来解决该问题", zh_bug)
+        self.assertNotIn(" PR ", zh_bug)
         self.assertIn("### 关联上下文\n\n- #1231 — 相关现象", zh_bug)
 
         en_bug, _ = submit_issue.render_issue_body(
@@ -108,7 +117,8 @@ class EasydictSubmitIssueTests(unittest.TestCase):
         )
         self.assertIn("### Is the issue consistently reproducible?\n\nReproducible", en_bug)
         self.assertIn("### App version\n\n2.28.1-beta.1", en_bug)
-        self.assertIn("- [ ] I'm willing to submit a PR to fix this issue", en_bug)
+        self.assertIn(f"### Runtime log(zip file)\n\n[logs.zip]({LOG_URL})", en_bug)
+        self.assertNotIn(" PR ", en_bug)
         self.assertNotIn("### References", en_bug)
 
         zh_feat, _ = submit_issue.render_issue_body(
@@ -127,7 +137,7 @@ class EasydictSubmitIssueTests(unittest.TestCase):
         )
         self.assertIn("### 功能描述", zh_feat)
         self.assertIn("### 使用场景", zh_feat)
-        self.assertIn("- [ ] 我愿意提交 PR 实现该功能", zh_feat)
+        self.assertNotIn(" PR ", zh_feat)
         self.assertNotIn("### 截图", zh_feat)
 
         en_feat, _ = submit_issue.render_issue_body(
@@ -137,7 +147,6 @@ class EasydictSubmitIssueTests(unittest.TestCase):
                 title="🚀 Feature Request: Toggle query history",
                 description="Allow disabling history persistence.",
                 use_case="Keep disk usage small.",
-                willing_to_pr=True,
                 screenshot=[("Settings mockup", "https://example.com/settings.png")],
                 reproducible="",
                 steps="",
@@ -147,7 +156,7 @@ class EasydictSubmitIssueTests(unittest.TestCase):
             )
         )
         self.assertIn("### Screenshot\n\n![Settings mockup](<https://example.com/settings.png>)", en_feat)
-        self.assertIn("- [x] I'm willing to submit a PR to implement this feature", en_feat)
+        self.assertNotIn(" PR ", en_feat)
 
     def test_app_version_validation_and_cross_kind_rejection(self) -> None:
         for bad_version in ("", "latest", "最新", "最新版本", "unknown", "no version here", "2.28.1\n2.28.2"):
@@ -192,6 +201,40 @@ class EasydictSubmitIssueTests(unittest.TestCase):
             with self.assertRaises(submit_issue.SubmitIssueError):
                 submit_issue.normalize_reproducible(bad, "zh")
 
+    def test_bug_requires_zip_before_submission(self) -> None:
+        for lang in ("zh", "en"):
+            for value in ("", " ", "N/A", "_No response_", "稍后补传", "error", "https://example.org/a.zip",
+                          LOG_URL + ".txt", LOG_URL + "?a.zip", "missing.zip"):
+                for command in ("plan", "apply"):
+                    with self.subTest(lang=lang, value=value, command=command), self.assertRaisesRegex(
+                        submit_issue.SubmitIssueError, "--logs"
+                    ):
+                        submit_issue.render_issue_body(make_args(lang=lang, command=command, logs=value))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "logs.zip"
+            path.write_bytes(log_zip().getvalue())
+            body, _ = submit_issue.render_issue_body(make_args(logs=str(path)))
+            self.assertNotIn(tmp, body)
+            with self.assertRaisesRegex(submit_issue.SubmitIssueError, "--logs"):
+                submit_issue.apply_command(make_args(command="apply", logs=str(path)), Path.cwd())
+
+    def test_invalid_upload_stops_before_github_write(self) -> None:
+        encrypted = bytearray(log_zip().getvalue())
+        encrypted[encrypted.index(b"PK\x01\x02") + 8] |= 1  # central directory encryption flag
+        for response in (io.BytesIO(b"html"), log_zip("image.png"), log_zip(data=b""), io.BytesIO(encrypted)):
+            with (
+                patch.object(submit_issue, "urlopen", return_value=response),
+                patch.object(submit_issue, "resolve_repository") as resolve,
+                self.assertRaisesRegex(submit_issue.SubmitIssueError, "--logs"),
+            ):
+                submit_issue.apply_command(make_args(command="apply"), Path.cwd())
+            resolve.assert_not_called()
+
+    def test_media_cannot_bypass_log_readback(self) -> None:
+        issue = {"title": "Bug", "state": "OPEN", "labels": [], "body": "Screenshot only"}
+        with self.assertRaisesRegex(submit_issue.SubmitIssueError, "log attachment"):
+            submit_issue.verify_issue(issue, "Bug", [], "", check_body=False, logs=LOG_URL, lang="en")
+
     def test_attachment_validation_and_inplace_upload_rendering(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             empty = Path(tmp) / "a.png"
@@ -203,7 +246,7 @@ class EasydictSubmitIssueTests(unittest.TestCase):
             archive.write_bytes(b"PK")
             with self.assertRaises(submit_issue.SubmitIssueError) as ctx:
                 submit_issue.attachment_files(make_args(screenshot_file=[("logs", str(archive))]))
-            self.assertIn("summarize logs in --logs", str(ctx.exception).lower())
+            self.assertIn("attachment url via --logs", str(ctx.exception).lower())
 
             shot = Path(tmp) / "shot.png"
             shot.write_bytes(b"png-bytes")
@@ -231,7 +274,7 @@ class EasydictSubmitIssueTests(unittest.TestCase):
                         "number": 1500,
                         "url": "https://github.com/tisfeng/Easydict/issues/1500",
                         "title": "🐞 反馈问题：剪贴板翻译在空白时崩溃",
-                        "body": "rendered with uploaded image url",
+                        "body": captured_upload_body[0].replace("./attachments/attachment-1.png", "https://example.com/image.png"),
                         "state": "OPEN",
                         "labels": [{"name": "bug"}],
                     }
@@ -247,6 +290,7 @@ class EasydictSubmitIssueTests(unittest.TestCase):
             with (
                 patch.object(submit_issue, "run_json", side_effect=fake_run_json),
                 patch.object(submit_issue, "run_command", side_effect=fake_run_cmd),
+                patch.object(submit_issue, "urlopen", side_effect=lambda *a, **kw: log_zip()),
             ):
                 res = submit_issue.apply_command(
                     make_args(command="apply", has_screenshots=True, screenshot_file=[("Crash dialog", str(shot))]),
@@ -338,6 +382,7 @@ class EasydictSubmitIssueTests(unittest.TestCase):
         with (
             patch.object(submit_issue, "run_json", side_effect=fake_run_json),
             patch.object(submit_issue, "run_command", side_effect=fake_run_cmd),
+            patch.object(submit_issue, "urlopen", side_effect=lambda *a, **kw: log_zip()),
         ):
             plan = submit_issue.plan_command(make_args(), Path.cwd())
             self.assertEqual(plan["mode"], "plan")

@@ -35,7 +35,8 @@ extension NSImage {
     /// Save the image to the Downloads directory as PNG.
     @discardableResult
     func saveToDownloads(fileName: String? = nil) -> Bool {
-        let name = fileName ?? timestampFileName() + ".png"
+        let name = fileName
+            ?? "Airy_Screenshot_\(String.fileTimestampFormatter(includingMilliseconds: true).string(from: .now)).png"
         let imageURL = URL.downloadsDirectory.appending(path: name)
         let scuccess = write(to: imageURL, using: .png)
         if scuccess {
@@ -44,17 +45,6 @@ extension NSImage {
             print("⚠️ Failed to save result: \(name)")
         }
         return scuccess
-    }
-
-    /// Generate image filename with timestamp.
-    ///
-    /// - Returns: Filename `Airy_Screenshot_2025-10-27_15.19.39.022`
-    func timestampFileName() -> String {
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd_HH.mm.ss.SSS"
-        let timestamp = dateFormatter.string(from: Date())
-        let filename = "Airy_Screenshot_\(timestamp)"
-        return filename
     }
 
     /// Write the image to a file using the specified format.

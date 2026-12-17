@@ -56,12 +56,8 @@ enum ServiceConfigurationKey: String {
     case userPrompt
     case thinkTag
     case enableStreaming
+    case responseSpeed = "ResponseSpeed"
     case reasoningEffort = "ReasoningEffort"
-    // Effort level for agent CLI services (e.g. claude --effort). Distinct from
-    // `reasoningEffort`, whose storage slot the StreamService base class already
-    // claims with the incompatible `ReasoningEffort` enum.
+    // Effort level for agent CLI services using raw String storage.
     case cliEffort = "CLIEffort"
-    case codexAccessMode
-    case codexManagedModel
-    case codexManagedReasoningEffort
 }

@@ -8,6 +8,7 @@
 
 import AppKit
 import Foundation
+import os
 
 // MARK: - AppContextProvider
 
@@ -17,6 +18,14 @@ final class AppContextProvider {
 
     var frontmostApplication: NSRunningApplication? {
         NSWorkspace.shared.frontmostApplication ?? NSRunningApplication.current
+    }
+
+    var browserTabURLString: String? {
+        selectionURL.withLock { $0.url }
+    }
+
+    var currentSelectionURLRequestID: UInt64 {
+        selectionURL.withLock { $0.id }
     }
 
     func frontmostAppTriggerType(forceGetSelectedTextType: ForceGetSelectedTextType) -> EZTriggerType {
@@ -43,19 +52,19 @@ final class AppContextProvider {
         return type
     }
 
-    func recordSelectTextInfo(updateURL: @escaping (String?) -> ()) {
-        let frontmostApp = frontmostApplication
-        let bundleID = frontmostApp?.bundleIdentifier ?? ""
-        Task {
-            do {
-                let urlString = try await AppleScriptTask.getCurrentTabURLFromBrowser(bundleID)
-                logInfo("Get browser tab url: \(String(describing: urlString))")
-                await MainActor.run {
-                    updateURL(urlString)
-                }
-            } catch {
-                logError("Failed to get browser tab url: \(error)")
-            }
+    /// Invalidate the previous URL before selection completion can trigger analytics.
+    func beginSelectionURLRequest() -> UInt64 {
+        selectionURL.withLock { state in
+            state.id &+= 1
+            state.url = nil
+            return state.id
+        }
+    }
+
+    func recordSelectionURL(_ url: String?, requestID: UInt64) {
+        selectionURL.withLock { state in
+            guard state.id == requestID else { return }
+            state.url = url
         }
     }
 
@@ -87,6 +96,8 @@ final class AppContextProvider {
             "com.electron.lark.helper",
         ]
     }
+
+    private let selectionURL = OSAllocatedUnfairLock(initialState: (id: UInt64(0), url: String?.none))
 
     private func appSelectTextActionType(
         appBundleID: String,

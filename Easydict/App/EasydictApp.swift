@@ -56,6 +56,7 @@ struct EasydictApp: App {
     // MARK: Lifecycle
 
     init() {
+        QueryRecordManager.migrateQueryRecordsPreferenceIfNeeded()
         _ = Self.applicationLifecycleSubscriptions
     }
 
@@ -113,6 +114,11 @@ struct EasydictApp: App {
                     performPostLaunchTasks()
                 }
             },
+        NotificationCenter.default.publisher(for: .serviceHasUpdated)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in
+                MainActor.assumeIsolated { CLIService.updateRuntimes() }
+            },
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .first()
             .sink { _ in
@@ -138,7 +144,11 @@ struct EasydictApp: App {
 
     @MainActor
     private static func performPostLaunchTasks() {
-        GitHubCopilotModelStore.shared.startAutomaticRefresh()
+        ClaudeCodeService.catalogStore.startAutomaticRefresh()
+        GitHubCopilotService.catalogStore.startAutomaticRefresh()
+        CodexService.catalogStore.startAutomaticRefresh()
+        CLIService.updateRuntimes()
+        AntigravityCLIService.catalogStore.startAutomaticRefresh()
         Task.detached(priority: .utility) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
             try? await Task.sleep(for: .seconds(20))
@@ -149,7 +159,14 @@ struct EasydictApp: App {
     /// Persist queued writes synchronously; an asynchronous task may not run before exit.
     @MainActor
     private static func performTerminationTasks() {
-        GitHubCopilotModelStore.shared.stopAutomaticRefresh()
+        ClaudeCodeService.catalogStore.stopAutomaticRefresh()
+        GitHubCopilotService.catalogStore.stopAutomaticRefresh()
+        CodexService.catalogStore.stopAutomaticRefresh()
+        AntigravityCLIService.catalogStore.stopAutomaticRefresh()
+        ClaudeCodeRunner.configure(enabled: false)
+        CodexAppServer.shared.shutdownSync()
+        GitHubCopilotACPClient.shared.shutdownSync()
+        AntigravityCLI.shutdownSync()
         VocabularyNotebookService.shared.flush()
     }
 }

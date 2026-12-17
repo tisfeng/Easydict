@@ -1,6 +1,7 @@
 """Preflight, GitHub Draft/Publish/Verify, in-process workflow runner with resume, and safe cleanup."""
 from __future__ import annotations
 import argparse
+from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
@@ -21,12 +22,13 @@ from .core import (
     atomic_write_json, check_active_publication, clear_active_publication,
     configure_release_auth_env, configure_sparkle_signing_env, file_sha256,
     file_lock, is_lock_busy, now_iso8601, optional_json_object, read_json_object,
-    resolve_lock_root, resolve_openssl_bin, set_active_publication, version_is_greater,
+    require_idle_publication, resolve_lock_root, resolve_openssl_bin, set_active_publication, version_is_greater,
 )
 RELEASE_SNAPSHOT_FIELDS = "databaseId,tagName,name,isDraft,isPrerelease,body,assets,url"
 EXPECTED_ASSETS = (("Easydict.zip", "application/zip"), ("Easydict.dmg", "application/x-apple-diskimage"), ("SHA256SUMS.txt", "text/plain; charset=utf-8"))
 USAGE = """Usage:
   release-easydict.sh <prepare|draft|publish|release> <version> [--channel beta|stable] [--build-number N] [--replace-draft] [--force-clean] [--dry-run]
+  release-easydict.sh promote <version> [--dry-run]
   release-easydict.sh resume <run-id> [--dry-run]
   release-easydict.sh issue-followup <plan|apply|resume> <version> [--input-json PATH] [--decisions-json PATH] [--dry-run]
   release-easydict.sh sync-notes <version> [--repo OWNER/REPO] [--notes-file PATH] [--execute]
@@ -42,29 +44,37 @@ def parse_http_headers(content: str, label: str = "HTTP response") -> tuple[str,
     return (lines[0] if lines else ""), {k.strip().lower(): v.strip() for ln in lines[1:] if ":" in ln for k, v in [ln.split(":", 1)]}
 
 def validate_http_headers(
-    content: str, *, status_code: str = "200", length: str, content_type: str, label: str = "public response", range_total: str | None = None
+    content: str, *, status_code: str = "200", length: str, content_type: str | tuple[str, ...], label: str = "public response", range_total: str | None = None
 ) -> None:
     status, headers = parse_http_headers(content, label)
     if not re.search(rf"\s{re.escape(status_code)}(?:\s|$)", status):
         raise ReleaseError(f"expected HTTP {status_code}, got {status or 'empty status'}")
     for hdr, expected in (("content-length", length), ("content-type", content_type)):
-        if headers.get(hdr, "") != expected:
+        allowed = (expected,) if isinstance(expected, str) else expected
+        if headers.get(hdr, "") not in allowed:
             raise ReleaseError(f"{label} {hdr} mismatch: expected={expected}, actual={headers.get(hdr, '')}")
     if range_total is not None:
         exp_range = f"bytes 0-0/{range_total}"
         if headers.get("content-range", "") != exp_range:
             raise ReleaseError(f"Range Content-Range mismatch: expected={exp_range}, actual={headers.get('content-range', '')}")
 
-def validate_release_assets(payload: dict[str, Any], artifact_dir: Path) -> None:
+def _missing_assets(payload: dict[str, Any], artifact_dir: Path) -> list[str]:
     assets = payload.get("assets")
     if not isinstance(assets, list):
         raise ReleaseError("GitHub release response has no assets array")
     by_name: dict[str, list[dict[str, Any]]] = {}
     for a in assets:
-        if isinstance(a, dict) and isinstance(a.get("name"), str):
-            by_name.setdefault(a["name"], []).append(a)
+        if not isinstance(a, dict) or not isinstance(a.get("name"), str):
+            raise ReleaseError("malformed GitHub release asset")
+        by_name.setdefault(a["name"], []).append(a)
+    if set(by_name) - {name for name, _ in EXPECTED_ASSETS}:
+        raise ReleaseError("unexpected GitHub release asset")
+    missing = []
     for name, ctype in EXPECTED_ASSETS:
         matches = by_name.get(name, [])
+        if not matches:
+            missing.append(name)
+            continue
         if len(matches) != 1:
             raise ReleaseError(f"GitHub release must contain exactly one asset: {name}")
         asset = matches[0]
@@ -74,6 +84,12 @@ def validate_release_assets(payload: dict[str, Any], artifact_dir: Path) -> None
         exp_dig = f"sha256:{file_sha256(lp)}"
         if asset.get("digest", "") != exp_dig:
             raise ReleaseError(f"GitHub asset digest mismatch for {name}: expected={exp_dig}, actual={asset.get('digest', '')}")
+    return missing
+
+def validate_release_assets(payload: dict[str, Any], artifact_dir: Path) -> None:
+    missing = _missing_assets(payload, artifact_dir)
+    if missing:
+        raise ReleaseError(f"missing GitHub release assets: {missing}")
 
 def fetch_release_snapshot(ctx: ReleaseContext, version: str | None = None, *, optional: bool = False) -> dict[str, Any] | None:
     target = version or ctx.version
@@ -88,7 +104,7 @@ def fetch_release_snapshot(ctx: ReleaseContext, version: str | None = None, *, o
         raise ReleaseError("GitHub release snapshot is not a JSON object")
     return payload
 
-def _validate_snapshot_and_notes(ctx: ReleaseContext, payload: dict[str, Any], *, expected_draft: bool) -> int:
+def _validate_metadata(ctx: ReleaseContext, payload: dict[str, Any], *, expected_draft: bool) -> int:
     db_id = payload.get("databaseId")
     if not isinstance(db_id, int) or db_id <= 0 or payload.get("tagName") != ctx.version or payload.get("name") != ctx.version:
         raise ReleaseError(f"GitHub release identity/title mismatch for {ctx.version}")
@@ -96,6 +112,12 @@ def _validate_snapshot_and_notes(ctx: ReleaseContext, payload: dict[str, Any], *
         raise ReleaseError("GitHub release draft or prerelease state does not match channel")
     ctx.verify_notes_snapshot()
     notes.verify_release(ctx.notes_file, ctx.version, payload)
+    if ctx.state.data.get("preview_id", db_id) != db_id:
+        raise ReleaseError("GitHub Draft ID changed since preview")
+    return db_id
+
+def _validate_snapshot_and_notes(ctx: ReleaseContext, payload: dict[str, Any], *, expected_draft: bool) -> int:
+    db_id = _validate_metadata(ctx, payload, expected_draft=expected_draft)
     validate_release_assets(payload, ctx.artifact_dir)
     return db_id
 
@@ -262,11 +284,66 @@ def step_verify_local_release(ctx: ReleaseContext) -> None:
     ctx.log("local release artifacts verified")
 
 # MARK: - GitHub Draft, Publish & Remote Verification
+def step_preview_draft(ctx: ReleaseContext) -> None:
+    """Create only an unpublished release. The verified atomic ref push still happens later."""
+    if ctx.is_replacement or ctx.state.section("draft_refs").get("appcast_commit"):
+        return
+    ctx.verify_notes_snapshot()
+    # The run ID is persisted before the POST. Only this unique temporary title
+    # permits recovery if GitHub accepted the request but the response was lost.
+    ctx.state.data["preview_started"] = True
+    ctx.state.save()
+    temporary = f"{ctx.version} ({ctx.state.data['run']['run_id']})"
+    snap = fetch_release_snapshot(ctx, optional=True)
+    if not ctx.state.data.get("preview_id"):
+        if snap is None:
+            payload = json.dumps({"tag_name": ctx.version, "name": temporary, "draft": True,
+                                  "prerelease": ctx.channel == "beta", "body": ctx.notes_file.read_text(encoding="utf-8"),
+                                  "target_commitish": ctx.state.section("source")["remote_dev"]})
+            created = json.loads(ctx.run(["gh", "api", "--method", "POST", f"repos/{ctx.repository}/releases",
+                                          "--input", "-"], input_text=payload).stdout)
+            if created.get("draft") is not True or not created.get("id"):
+                raise ReleaseError("unexpected response creating Draft")
+            ctx.state.data["preview_id"] = created["id"]
+            ctx.state.save()
+            snap = fetch_release_snapshot(ctx)
+        elif snap.get("name") != temporary or ctx.run_mode != "resume":
+            raise ReleaseError("unexpected existing draft; verify ownership before resuming")
+    if snap is None or snap.get("assets"):
+        raise ReleaseError("preview missing or already has assets")
+    if snap.get("name") == temporary:
+        did = _validate_metadata(ctx, dict(snap, name=ctx.version), expected_draft=True)
+        ctx.state.data["preview_id"] = did
+        ctx.state.save()
+        # Without an existing Git tag, omitting tag_name here can reset it to untagged-…
+        ctx.run(["gh", "api", "--method", "PATCH", f"repos/{ctx.repository}/releases/{did}",
+                 "-f", f"name={ctx.version}", "-f", f"tag_name={ctx.version}", "-F", "draft=true",
+                 "-F", f"prerelease={str(ctx.channel == 'beta').lower()}"])
+        snap = fetch_release_snapshot(ctx)
+    _validate_metadata(ctx, snap, expected_draft=True)
+    ctx.log(f"GitHub Draft (artifacts pending): {snap['url']}")
+
+def _upload_missing_assets(ctx: ReleaseContext) -> None:
+    snap = fetch_release_snapshot(ctx)
+    _validate_metadata(ctx, snap, expected_draft=True)
+    missing = _missing_assets(snap, ctx.artifact_dir)
+    if missing:
+        with ctx.timed("github_upload"):
+            ctx.run(["gh", "release", "upload", ctx.version, "--repo", ctx.repository,
+                     *(str(ctx.artifact_dir / name) for name in missing)], env=build.upload_env(ctx.env, "GITHUB"))
+        snap = fetch_release_snapshot(ctx)
+    _validate_snapshot_and_notes(ctx, snap, expected_draft=True)
+    ctx.log(f"GitHub Draft verified: {snap['url']}")
+
 def step_create_github_draft(ctx: ReleaseContext) -> None:
     ctx.require_version()
     ctx.verify_notes_snapshot()
     for p in (ctx.zip_path, ctx.dmg_path, ctx.checksum_path):
         ctx.require_file(p)
+    if ctx.state.data.get("preview_id"):
+        git_appcast.verify_draft_tag(ctx)
+        _upload_missing_assets(ctx)
+        return
     if ctx.is_replacement:
         rep = ctx.state.section("replacement")
         did = int(rep["draft_id"])
@@ -336,31 +413,32 @@ def _verify_public_asset_url(ctx: ReleaseContext, asset_name: str, expected_size
     ctx.verify_dir.mkdir(parents=True, exist_ok=True)
     hdr_p, body_p = ctx.verify_dir / f"public-{asset_name}.hdr", ctx.verify_dir / f"public-{asset_name}"
     is_bin = asset_name in ("Easydict.zip", "Easydict.dmg")
+    cmd = ["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", str(ctx.public_verify_timeout)]
+    if is_bin:
+        cmd.extend(["-H", "Range: bytes=0-0"])
+    cmd.extend(["-D", str(hdr_p), "-o", "/dev/null" if is_bin else str(body_p), url])
+    reason = "no attempts"
     for attempt in range(1, ctx.public_verify_attempts + 1):
-        ok = False
-        if is_bin:
-            res = ctx.run(["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", str(ctx.public_verify_timeout),
-                           "-H", "Range: bytes=0-0", "-D", str(hdr_p), "-o", "/dev/null", url], check=False)
-            if res.returncode == 0:
-                try:
-                    validate_http_headers(hdr_p.read_text(encoding="utf-8"), status_code="206", length="1", content_type="application/octet-stream", range_total=str(expected_size), label=f"public {asset_name}")
-                    ok = True
-                except ReleaseError:
-                    ok = False
-        else:
-            res = ctx.run(["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", str(ctx.public_verify_timeout),
-                           "-D", str(hdr_p), "-o", str(body_p), url], check=False)
-            if res.returncode == 0:
-                try:
-                    validate_http_headers(hdr_p.read_text(encoding="utf-8"), length=str(expected_size), content_type="text/plain; charset=utf-8", label=f"public {asset_name}")
-                    ok = body_p.read_bytes() == ctx.checksum_path.read_bytes()
-                except ReleaseError:
-                    ok = False
-        if ok:
+        res = ctx.run(cmd, check=False)
+        try:
+            if res.returncode:
+                raise ReleaseError(f"curl exit {res.returncode}")
+            headers = hdr_p.read_text(encoding="utf-8")
+            if is_bin:
+                validate_http_headers(headers, status_code="206", length="1", content_type="application/octet-stream",
+                                      range_total=str(expected_size), label=f"public {asset_name}")
+            else:
+                # GitHub can serve the text attachment as binary after redirect.
+                validate_http_headers(headers, length=str(expected_size), label=f"public {asset_name}",
+                                      content_type=("text/plain; charset=utf-8", "text/plain", "application/octet-stream"))
+                if body_p.read_bytes() != ctx.checksum_path.read_bytes():
+                    raise ReleaseError("checksum file bytes differ from local artifact")
             return
+        except ReleaseError as exc:
+            reason = str(exc)
         if attempt < ctx.public_verify_attempts and ctx.public_verify_interval > 0:
             time.sleep(ctx.public_verify_interval)
-    raise ReleaseError(f"public asset verification failed: {url}")
+    raise ReleaseError(f"public asset verification failed: {url} ({reason})")
 
 def step_publish_github_release(ctx: ReleaseContext) -> None:
     ctx.require_version()
@@ -368,6 +446,7 @@ def step_publish_github_release(ctx: ReleaseContext) -> None:
     assert snap is not None
     db_id = _validate_snapshot_and_notes(ctx, snap, expected_draft=bool(snap.get("isDraft")))
     check_active_publication(ctx.source_root, ctx.version, release_id=db_id, env_map=ctx.env)
+    git_appcast.verify_draft_tag(ctx)
     if snap.get("isDraft") is True:
         pub = ctx.state.section("publish")
         r_map = ctx.remote_refs(f"refs/heads/{ctx.dev_branch}", f"refs/heads/{ctx.main_branch}", f"refs/heads/{ctx.release_branch}")
@@ -388,23 +467,15 @@ def step_publish_github_release(ctx: ReleaseContext) -> None:
 
 def step_verify_remote_release(ctx: ReleaseContext) -> None:
     ctx.require_version()
+    git_appcast.verify_draft_tag(ctx)
     prev_beta = ctx.state.section("channel_transition").get("previous_beta_version", "")
-    if prev_beta:
-        is_draft, is_pre = _fetch_prev_flags(ctx, prev_beta)
-        if is_draft:
-            raise ReleaseError("previous beta release is still a draft")
-        if is_pre:
-            ctx.log(f"promoting GitHub release {prev_beta} to stable")
-            ctx.run(["gh", "release", "edit", prev_beta, "--repo", ctx.repository, "--prerelease=false"])
-            _, post_pre = _fetch_prev_flags(ctx, prev_beta)
-            if post_pre:
-                raise ReleaseError("previous beta release remained prerelease")
     rel_meta = ctx.state.section("release")
     expected_appcast = ctx.published_appcast_path if ctx.published_appcast_path.is_file() else ctx.appcast_path
     exp_size = str(expected_appcast.stat().st_size)
     remote_xml = ctx.verify_dir / "remote-appcast.xml"
     url = f"{ctx.appcast_url}?release={ctx.version}"
-    for attempt in range(1, ctx.public_verify_attempts + 1):
+    attempts = max(ctx.public_verify_attempts, 1 + 330 // max(1, ctx.public_verify_interval)) if prev_beta else ctx.public_verify_attempts
+    for attempt in range(1, attempts + 1):
         res_g = ctx.run(["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", str(ctx.public_verify_timeout),
                          "-D", str(ctx.verify_dir / "appcast.hdr"), "-o", str(remote_xml), f"{url}&attempt={attempt}"], check=False)
         if res_g.returncode == 0:
@@ -414,21 +485,23 @@ def step_verify_remote_release(ctx: ReleaseContext) -> None:
                 break
             except ReleaseError:
                 pass
-        if attempt == ctx.public_verify_attempts:
+        if attempt == attempts:
             raise ReleaseError("published appcast did not converge")
         if ctx.public_verify_interval > 0:
             time.sleep(ctx.public_verify_interval)
+    git_appcast.verify_draft_tag(ctx)
     git_appcast.cleanup_release_worktrees_and_remote_branch(ctx)
     clear_active_publication(ctx.source_root, ctx.version, env_map=ctx.env)
     ctx.log("published release, refs, assets, and remote appcast verified")
 
 # MARK: - In-Process Follow-Up, Cleanup & Workflow Runner
-def _collect_followup_candidates(ctx: ReleaseContext, cands_p: Path, content_p: Path, input_json: Path | None = None) -> dict[str, Any]:
+def _collect_followup_candidates(ctx: ReleaseContext, cands_p: Path, content_p: Path, input_json: Path | None = None, *, promotion_ref: str = "") -> dict[str, Any]:
     if not cands_p.exists() or input_json is not None:
         rel_snap = issues.read_json(input_json) if input_json is not None else fetch_release_snapshot(ctx)
         assert rel_snap is not None
-        vc = ctx.state.section("release").get("version_commit")
-        content_obj = notes.capture_payload(ctx.repository, ctx.version, rel_snap, version_commit=vc, git_dir=ctx.source_root, release_ref=f"refs/tags/{ctx.version}")
+        vc = promotion_ref or ctx.state.section("release").get("version_commit")
+        content_obj = notes.capture_payload(ctx.repository, ctx.version, rel_snap, version_commit=vc, git_dir=ctx.source_root, release_ref=promotion_ref or f"refs/tags/{ctx.version}")
+        provenance = issues.candidate_provenance(content_obj, ctx.repository, ctx.version)
         atomic_write_json(content_p, content_obj)
         pr_nums = [e["pr_number"] for e in content_obj["entries"]]
         if pr_nums:
@@ -436,37 +509,63 @@ def _collect_followup_candidates(ctx: ReleaseContext, cands_p: Path, content_p: 
                 prs = list(pool.map(lambda n: issues.fetch_pr(ctx.repository, n), pr_nums))
         else:
             prs = []
-        labeled = issues.fetch_open_labeled_issue_numbers(ctx.repository) if input_json is None else ()
-        cands_obj = issues.build_candidates(ctx.repository, ctx.version, prs, git_dir=ctx.source_root, release_ref=f"refs/tags/{ctx.version}", labeled_issue_numbers=labeled)
+        labeled = issues.fetch_open_labeled_issue_numbers(ctx.repository) if input_json is None and not promotion_ref else ()
+        historical = issues.beta_issues(ctx.repository, ctx.version) if promotion_ref else ()
+        cands_obj = issues.build_candidates(ctx.repository, ctx.version, prs, provenance=provenance, git_dir=ctx.source_root, release_ref=promotion_ref or f"refs/tags/{ctx.version}", labeled_issue_numbers=labeled, historical_issues=historical)
         atomic_write_json(cands_p, cands_obj)
         return cands_obj
+    if promotion_ref and issues.read_json(content_p).get("version_commit") != promotion_ref:
+        raise ReleaseError("cached promotion refers to another tag commit; review and refresh the snapshot")
     cands = issues.read_json(cands_p)
     if cands.get("source_sha256") != issues.stable_hash(cands):
         raise ReleaseError(f"corrupted or modified candidates snapshot: {cands_p}")
     return cands
 
-def finish_followup_and_cleanup(ctx: ReleaseContext, run_id: str) -> None:
-    state_dir = ctx.state_dir / "issue-followup"
+def _followup(ctx: ReleaseContext, run_id: str, *, promotion_ref: str = "", dry_run: bool = False) -> dict:
+    state_dir = ctx.state_dir / ("stable-followup" if promotion_ref else "issue-followup")
     state_dir.mkdir(parents=True, exist_ok=True)
     content_p, cands_p, decs_p, plan_p, sum_p, act_p = (
         state_dir / "release-content.json", state_dir / "candidates.json", state_dir / "decisions.json",
         state_dir / "plan.json", state_dir / "summary.md", state_dir / "actions.json",
     )
-    cands = _collect_followup_candidates(ctx, cands_p, content_p)
+    cands = _collect_followup_candidates(ctx, cands_p, content_p, promotion_ref=promotion_ref)
     if not decs_p.exists():
         if cands["candidates"]:
-            raise ReleaseError(f"Issue follow-up awaiting decisions; write {decs_p} per issue-followup-policy.md then run: release-easydict.sh resume {run_id}")
+            retry = f"promote {ctx.version} --dry-run" if dry_run else f"resume {run_id}"
+            raise ReleaseError(f"Issue follow-up awaiting decisions; write {decs_p} per issue-followup-policy.md then run: release-easydict.sh {retry}")
         atomic_write_json(decs_p, {"schema_version": issues.SCHEMA_VERSION, "source_sha256": cands["source_sha256"], "decisions": []})
     decs = issues.read_json(decs_p)
     dec_map = issues.validate_decisions(cands, decs)
     rel_info = issues.load_published_release(ctx.repository, ctx.version)
+    issues.validate_source(cands, ctx.repository, ctx.version, rel_info)
+    if promotion_ref and rel_info["channel"] != "stable":
+        if not dry_run:
+            raise ReleaseError("cannot notify before promotion")
+        rel_info["channel"] = "stable"
     plan = issues.build_plan(cands, decs, rel_info, initial_channel=ctx.channel)
+    if dry_run:
+        atomic_write_json(state_dir / "preview.json", plan)
+        print(issues.render_summary(plan))
+        return issues.plan_counts(plan)
     issues.execute_plan(ctx.repository, ctx.version, plan, dec_map, cands, decs, act_p, plan_p, sum_p)
+    print(sum_p.read_text(encoding="utf-8"))
+    return issues.plan_counts(plan)
+
+def finish_followup_and_cleanup(ctx: ReleaseContext, run_id: str) -> None:
+    previous = ctx.state.section("channel_transition").get("previous_beta_version")
+    previous_counts = {}
+    if previous:
+        from .promote import promote_previous
+        expected = ctx.published_appcast_path if ctx.published_appcast_path.is_file() else ctx.appcast_path
+        with file_lock(resolve_lock_root(ctx.source_root, ctx.env), previous):
+            prior = ReleaseContext(source_root=ctx.source_root, version=previous, channel="stable")
+            previous_counts = promote_previous(prior, expected.read_bytes(), run_id)
+    counts = _followup(ctx, run_id)
     comp_dir = ctx.release_root / "completion"
     comp_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_json(comp_dir / f"{run_id}.json", {
         "run_id": run_id, "version": ctx.version, "channel": ctx.channel, "repository": ctx.repository,
-        "completed_at": now_iso8601(), "issue_counts": issues.plan_counts(plan),
+        "run": ctx.state.data["run"], "completed_at": now_iso8601(), "issue_counts": counts, "previous_stable": previous, "previous_counts": previous_counts,
     })
     cleanup(ctx.version, execute=True, source_root=ctx.source_root, lock_held=True)
 
@@ -483,6 +582,17 @@ def cleanup(version: str, *, execute: bool = False, source_root: Path | None = N
         if not vdir.exists():
             print(f"{version}: nothing to clean")
             return 0
+        if vdir.is_symlink() or release_root.is_symlink() or (root / ".tmp").is_symlink():
+            raise ReleaseError("refusing symlinked release directory")
+        if execute:
+            state = optional_json_object(vdir / "state.json") or {}
+            run = state.get("run") or {}
+            rid = run.get("run_id", "")
+            if (not re.fullmatch(r"[A-Za-z0-9_.-]+", rid) or run.get("version") != version
+                    or run.get("workflow") not in ("publish", "release")
+                    or optional_json_object(release_root / "runs" / f"{rid}.json") != run
+                    or (optional_json_object(release_root / "completion" / f"{rid}.json") or {}).get("run") != run):
+                raise ReleaseError("refusing cleanup without a matching completed publication")
         for wt in (vdir / "worktree", vdir / "dev-sync", vdir / "publish-integration", vdir / "publish-main-integration"):
             if wt.exists():
                 res = subprocess.run(["git", "-C", str(wt), "status", "--porcelain", "--untracked-files=all"], capture_output=True, text=True, check=False)
@@ -494,31 +604,39 @@ def cleanup(version: str, *, execute: bool = False, source_root: Path | None = N
             return 0
         for wt in (vdir / "worktree", vdir / "dev-sync", vdir / "publish-integration", vdir / "publish-main-integration"):
             if wt.exists():
-                subprocess.run(["git", "-C", str(root), "worktree", "remove", str(wt)], check=False, capture_output=True)
-        for ref in subprocess.run(["git", "-C", str(root), "for-each-ref", "--format=%(refname)", f"refs/easydict-release/{version}"], capture_output=True, text=True, check=False).stdout.splitlines():
-            if ref.strip():
-                subprocess.run(["git", "-C", str(root), "update-ref", "-d", ref.strip()], check=False, capture_output=True)
+                removed = subprocess.run(["git", "-C", str(root), "worktree", "remove", str(wt)], capture_output=True)
+                if removed.returncode or wt.exists():
+                    raise ReleaseError(f"worktree removal failed; preserved release state: {wt}")
+        refs = subprocess.run(["git", "-C", str(root), "for-each-ref", "--format=%(refname)", f"refs/easydict-release/{version}"],
+                              capture_output=True, text=True, check=True)
+        for ref in refs.stdout.splitlines():
+            subprocess.run(["git", "-C", str(root), "update-ref", "-d", ref], check=True, capture_output=True)
         shutil.rmtree(vdir)
         for rf in (release_root / "runs").glob("*.json") if (release_root / "runs").is_dir() else ():
             if (optional_json_object(rf) or {}).get("version") == version:
                 rf.unlink(missing_ok=True)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0
-_PREPARE_STEPS: list[tuple[str, Callable[[ReleaseContext], None]]] = [
+_SOURCE_STEPS: list[tuple[str, Callable[[ReleaseContext], None]]] = [
     ("preflight_environment", step_preflight_environment),
     ("snapshot_draft_replacement", step_snapshot_draft_replacement),
     ("sync_local_dev", git_appcast.step_sync_local_dev),
     ("prepare_release_worktree", git_appcast.step_prepare_release_worktree),
     ("preflight_release", step_preflight_release),
     ("update_version", build.step_update_version),
+]
+_BUILD_STEPS = [
     ("archive_application", build.step_archive_application),
     ("export_application", build.step_export_application),
     ("notarize_application", build.step_notarize_application),
     ("package_and_appcast", build.step_package_and_appcast),
     ("verify_local_release", step_verify_local_release),
 ]
-_DRAFT_STEPS: list[tuple[str, Callable[[ReleaseContext], None]]] = [
-    *_PREPARE_STEPS,
+_PREPARE_STEPS = _SOURCE_STEPS + _BUILD_STEPS
+_DRAFT_STEPS = [
+    *_SOURCE_STEPS,
+    ("preview_draft", step_preview_draft),
+    *_BUILD_STEPS,
     ("install_appcast", git_appcast.step_install_appcast),
     ("push_draft_refs", git_appcast.step_push_draft_refs),
     ("create_github_draft", step_create_github_draft),
@@ -539,10 +657,15 @@ WORKFLOW_STEPS = {
 }
 
 def _try_reuse_existing_draft(ctx: ReleaseContext) -> bool:
-    if not ctx.state_path.is_file() or not ctx.state.section("draft_refs").get("appcast_commit"):
+    if not ctx.state_path.is_file():
         return False
     lock_root = resolve_lock_root(ctx.source_root, ctx.env)
     with file_lock(lock_root, ctx.version, {"version": ctx.version, "action": "draft-reuse"}):
+        ctx._state = None
+        if ctx.state.data.get("preview_id") and "create_github_draft" not in ctx.state.data["completed_steps"]:
+            raise ReleaseError(f"Draft artifacts pending; resume {ctx.state.data['run']['run_id']}")
+        if not ctx.state.section("draft_refs").get("appcast_commit"):
+            return False
         snap = fetch_release_snapshot(ctx, optional=True)
         if snap is None:
             return False
@@ -551,9 +674,9 @@ def _try_reuse_existing_draft(ctx: ReleaseContext) -> bool:
         if ctx.build_override or ctx.force_clean == "1":
             raise ReleaseError("cannot apply --build-number or --force-clean when reusing Draft; pass --replace-draft")
         drefs = ctx.state.section("draft_refs")
-        r_tag, r_peel = ctx.remote_tag_oids()
+        git_appcast.verify_draft_tag(ctx)
         r_branch = ctx.remote_refs(f"refs/heads/{ctx.release_branch}").get(f"refs/heads/{ctx.release_branch}", "")
-        if r_tag != drefs.get("tag_oid") or (r_peel and r_peel != drefs.get("version_commit")) or r_branch != drefs.get("appcast_commit"):
+        if r_branch != drefs.get("appcast_commit"):
             raise ReleaseError("remote Draft refs differ from local state; pass --replace-draft or resolve manually")
         step_verify_local_release(ctx)
         _validate_snapshot_and_notes(ctx, snap, expected_draft=True)
@@ -567,24 +690,39 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
     if dry_run:
         print(json.dumps({"dry_run": True, "workflow": action, "version": ctx.version, "channel": ctx.channel, "steps": [n for n, _ in steps]}, ensure_ascii=False, indent=2))
         return rid
-    ctx.ensure_layout()
-    runs_dir = ctx.release_root / "runs"
-    runs_dir.mkdir(parents=True, exist_ok=True)
-    atomic_write_json(runs_dir / f"{rid}.json", {
+    run_file = ctx.release_root / "runs" / f"{rid}.json"
+    identity = {
         "run_id": rid, "workflow": action, "version": ctx.version, "channel": ctx.channel,
         "draft_mode": ctx.draft_mode, "build_number": ctx.build_override, "force_clean": ctx.force_clean,
-    })
+        "repository": ctx.repository, "remote": ctx.remote, "main": ctx.main_branch, "dev": ctx.dev_branch,
+    }
     lock_root = resolve_lock_root(ctx.source_root, ctx.env)
     is_pub = action in ("publish", "release")
+    ctx.log(f"run_id={rid}")
     with file_lock(lock_root, ctx.version, {"version": ctx.version, "action": action, "run_id": rid}):
         with (file_lock(lock_root, "publish-global", {"version": ctx.version, "action": action, "run_id": rid}) if is_pub else _nullctx()):
+            # A previous draft lookup can predate lock acquisition.
+            ctx._state = None
             if ctx.run_mode == "resume":
+                if optional_json_object(run_file) != identity or ctx.state.data.get("run") != identity:
+                    raise ReleaseError("resume identity mismatch: stale run or changed release parameters")
                 completed: list[str] = list(ctx.state.data.get("completed_steps") or [])
             else:
+                previous = ctx.state.data.get("run") or {}
+                if "publish_github_release" in ctx.state.data.get("completed_steps", []):
+                    raise ReleaseError(f"publication awaiting completion; resume {previous.get('run_id', 'original run')}")
+                if (previous.get("workflow") in ("draft", "release") and (ctx.state.data.get("preview_started") or ctx.state.data.get("preview_id"))
+                        and "create_github_draft" not in ctx.state.data.get("completed_steps", [])):
+                    raise ReleaseError(f"Draft artifacts pending; resume {previous['run_id']}")
+                if previous.get("workflow") in ("publish", "release"):
+                    require_idle_publication(lock_root)
+                ctx.ensure_layout()
+                atomic_write_json(run_file, identity)
+                ctx.state.data["run"] = identity
                 completed = []
                 if action in ("prepare", "draft", "release"):
                     prev_build = str(ctx.state.section("release").get("build_number") or "0")
-                    for sec in ("notes", "release", "build", "notarization", "channel_transition", "draft_refs", "publish", "replacement"):
+                    for sec in ("preview_started", "preview_id", "notes", "release", "build", "notarization", "channel_transition", "draft_refs", "publish", "replacement"):
                         ctx.state.data.pop(sec, None)
                     if ctx.is_replacement and prev_build != "0":
                         ctx.state.section("release")["build_number"] = prev_build
@@ -592,18 +730,36 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
                     ctx.state.data.pop("publish", None)
                 ctx.state.data["completed_steps"] = []
                 ctx.state.save()
-            for name, fn in steps:
-                if ctx.run_mode == "resume" and name in completed and name != "preflight_environment":
-                    continue
-                ctx.step = name
-                fn(ctx)
-                if name not in completed:
-                    completed.append(name)
-                    ctx.state.data["completed_steps"] = completed
-                    ctx.state.save()
-            if is_pub:
-                ctx.step = "issue_followup"
-                finish_followup_and_cleanup(ctx, rid)
+            with ctx.timed(action), ExitStack() as background:
+                symbols = None
+                for name, fn in steps:
+                    if ctx.run_mode == "resume" and name in completed and name != "preflight_environment":
+                        continue
+                    ctx.step = name
+                    if name in ("export_application", "notarize_application", "package_and_appcast") and symbols is None:
+                        if ctx.state.section("build").get("symbols_pending"):
+                            background.enter_context(file_lock(lock_root, "build-cache", {"version": ctx.version, "action": "symbols"}))
+                            pool = background.enter_context(ThreadPoolExecutor(max_workers=1))
+                            symbols = pool.submit(build.upload_symbols, ctx)
+                            background.callback(build.finish_symbols, ctx, symbols)
+                    if name == "push_draft_refs" and ctx.state.data.get("preview_id"):
+                        preview = fetch_release_snapshot(ctx)
+                        _validate_metadata(ctx, preview, expected_draft=True)
+                        if preview.get("assets") and not ctx.state.section("draft_refs").get("appcast_commit"):
+                            raise ReleaseError("unexpected assets on preview before ref push")
+                    with ctx.timed(name):
+                        fn(ctx)
+                    if symbols and (symbols.done() or name == "notarize_application"):
+                        background.close()
+                        symbols = None
+                    if name not in completed:
+                        completed.append(name)
+                        ctx.state.data["completed_steps"] = completed
+                        ctx.state.save()
+                if is_pub:
+                    ctx.step = "issue_followup"
+                    with ctx.timed(ctx.step):
+                        finish_followup_and_cleanup(ctx, rid)
     ctx.log(f"workflow {action} completed (run_id={rid})")
     return rid
 from contextlib import nullcontext as _nullctx
@@ -617,6 +773,14 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
     prev_cwd = Path.cwd() if Path.cwd().exists() else root
     os.chdir(root)
     try:
+        if action == "promote":
+            from .promote import promote
+            p = argparse.ArgumentParser(prog="release-easydict.sh promote")
+            p.add_argument("version")
+            p.add_argument("--dry-run", action="store_true")
+            a = p.parse_args(rest)
+            promote(ReleaseContext(source_root=root, version=a.version, channel="stable"), dry_run=a.dry_run)
+            return 0
         if action == "sync-notes":
             return notes.sync_notes_cli(rest)
         if action == "cleanup":
@@ -638,6 +802,11 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
                 print(comp_file.read_text(encoding="utf-8"))
                 return 0
             run_rec = read_json_object(run_file)
+            if run_rec["workflow"] == "promote":
+                from .promote import promote
+                promote(ReleaseContext(source_root=root, version=run_rec["version"], channel="stable"),
+                        dry_run=a.dry_run, run_id=a.run_id)
+                return 0
             env = {
                 **os.environ, "RELEASE_SOURCE_ROOT": str(root), "VERSION": run_rec["version"],
                 "CHANNEL": run_rec["channel"], "DRAFT_MODE": run_rec.get("draft_mode", "normal"),
@@ -672,6 +841,7 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
             decs = issues.read_json(dp)
             dec_map = issues.validate_decisions(cands, decs)
             rel_info = issues.load_published_release(ctx.repository, a.version, a.input_json if a.dry_run else None)
+            issues.validate_source(cands, ctx.repository, a.version, rel_info)
             plan = issues.build_plan(cands, decs, rel_info, initial_channel=rel_info["channel"])
             if a.dry_run:
                 print(issues.render_summary(plan))

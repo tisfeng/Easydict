@@ -18,7 +18,7 @@ struct ServiceItems: View {
 
     var body: some View {
         ForEach(viewModel.serviceItems) { item in
-            ServiceItemView(item: item)
+            ServiceItemView(item: item, isSelected: viewModel.selectedItems.contains(.service(item.id)))
                 .tag(ServiceTabSelection.service(item.id))
         }
         .onMove { source, destination in
@@ -37,6 +37,7 @@ private struct ServiceItemView: View {
     // MARK: Internal
 
     let item: ServiceListItem
+    let isSelected: Bool
 
     var body: some View {
         HStack(spacing: 4) {
@@ -50,7 +51,7 @@ private struct ServiceItemView: View {
 
             Spacer(minLength: 4)
 
-            ServiceRequirementBadge(requirement: item.requirement)
+            ServiceRequirementBadge(requirement: item.requirement, isSelected: isSelected)
 
             // Magnet can trigger a SwiftUI List(selection:) edge case where the
             // first click on an unselected row selects the row before Toggle sees it.
@@ -71,78 +72,14 @@ private struct ServiceItemView: View {
         .listRowInsets(.init())
         .padding(.vertical, 8)
         .contentShape(Rectangle())
-        .alert(
-            "service.claude_code.enable_risk_alert.title",
-            isPresented: $showClaudeCodeRiskAlert
-        ) {
-            Button("cancel", role: .cancel) {
-                showClaudeCodeRiskAlert = false
-            }
-            Button("ok") {
-                showClaudeCodeRiskAlert = false
-                viewModel.setServiceEnabled(true, for: item)
-            }
-        } message: {
-            Text("service.claude_code.enable_risk_alert.message")
-        }
-        .alert(
-            "service.codex_cli.enable_risk_alert.title",
-            isPresented: $showCodexCLIRiskAlert
-        ) {
-            Button("cancel", role: .cancel) {
-                showCodexCLIRiskAlert = false
-            }
-            Button("ok") {
-                showCodexCLIRiskAlert = false
-                viewModel.setServiceEnabled(true, for: item)
-            }
-        } message: {
-            Text(codexAccessMode.enableMessage)
-        }
-        .alert(
-            "service.github_copilot.enable_risk_alert.title",
-            isPresented: $showGitHubCopilotRiskAlert
-        ) {
-            Button("cancel", role: .cancel) {
-                showGitHubCopilotRiskAlert = false
-            }
-            Button("ok") {
-                showGitHubCopilotRiskAlert = false
-                viewModel.setServiceEnabled(true, for: item)
-            }
-        } message: {
-            Text("service.github_copilot.enable_risk_alert.message")
-        }
     }
 
     // MARK: Private
 
-    @State private var showClaudeCodeRiskAlert = false
-    @State private var showCodexCLIRiskAlert = false
-    @State private var showGitHubCopilotRiskAlert = false
-    @State private var codexAccessMode: CodexAccessMode = .managed
-
     @EnvironmentObject private var viewModel: ServiceTabViewModel
 
-    /// Toggles the service on or off. Enabling Claude Code, Codex CLI, or GitHub Copilot
-    /// first prompts a risk confirmation; other services enable directly.
     private func toggleEnabled() {
-        guard !item.enabled else {
-            viewModel.setServiceEnabled(false, for: item)
-            return
-        }
-
-        if item.type == .claudeCode {
-            showClaudeCodeRiskAlert = true
-        } else if item.type == .codexCLI {
-            guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: item.id) else { return }
-            codexAccessMode = Defaults[CodexAccessMode.key(uuid: metadata.uuid)]
-            showCodexCLIRiskAlert = true
-        } else if item.type == .gitHubCopilot {
-            showGitHubCopilotRiskAlert = true
-        } else {
-            viewModel.setServiceEnabled(true, for: item)
-        }
+        viewModel.setServiceEnabled(!item.enabled, for: item)
     }
 }
 
@@ -467,6 +404,7 @@ private struct ServiceRequirementBadge: View {
     // MARK: Internal
 
     let requirement: ServiceAPIKeyRequirement
+    let isSelected: Bool
 
     var body: some View {
         Text(verbatim: Self.title(for: requirement))
@@ -477,11 +415,11 @@ private struct ServiceRequirementBadge: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background {
-                Capsule()
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(backgroundColor)
             }
             .overlay {
-                Capsule()
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .stroke(borderColor, lineWidth: 0.5)
             }
     }
@@ -502,7 +440,8 @@ private struct ServiceRequirementBadge: View {
     // MARK: Private
 
     private var foregroundColor: Color {
-        switch requirement {
+        if isSelected { return .white }
+        return switch requirement {
         case .none:
             .secondary
         case .builtIn:

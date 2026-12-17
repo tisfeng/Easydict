@@ -1,16 +1,31 @@
 """Tests for Issue/PR follow-up collection, schema-v3 validation, 4-heading summary, and idempotent apply."""
 from __future__ import annotations
+from copy import deepcopy
 import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_pkg import issues  # noqa: E402
 
 class ReleaseIssuesTests(unittest.TestCase):
-    def test_collection_validation_summary_and_idempotent_execute(self) -> None:
+    def test_channel_deduplication_with_normalized_legacy_comments(self):
+        old = "已随 [2.30.0 Beta](https://github.com/tisfeng/Easydict/releases/tag/2.30.0) 发布。\n<!-- easydict-release-notification:2.30.0:pr:1468 -->"
+        comments = issues._norm_comments([{"user": {"login": "tisfeng"}, "body": old}])
+        def find(channel):
+            return issues.find_marker_comment(comments, "2.30.0", "pr", 1468, {"tisfeng"}, channel)
+        self.assertTrue(find("beta"))
+        self.assertIsNone(find("stable"))
+        comments.append({"author": "github-actions[bot]", "body": issues.marker_for("2.30.0", "pr", 1468, "stable")})
+        self.assertIsNone(find("stable"))
+        comments.append({"author": "tisfeng", "body": old.replace("Beta", "正式版") + "无需开启 Beta 更新。"})
+        self.assertTrue(find("stable"))
+
+    @patch.object(issues, "latest_issue_transition", return_value=10)
+    def test_collection_validation_summary_and_idempotent_execute(self, transition) -> None:
         prs = [
             {"number": 10, "title": "Fix crash", "body": "## 关联 Issue / Linked Issues\n#1", "mergedAt": "2026-12-01T00:00:00Z", "url": "https://github.com/tisfeng/Easydict/pull/10", "author": {"login": "alice", "is_bot": False}, "comments": []},
             {"number": 11, "title": "Bot deps", "body": "#2", "mergedAt": "2026-12-01T00:00:00Z", "url": "https://github.com/tisfeng/Easydict/pull/11", "author": {"login": "dependabot[bot]", "is_bot": True}, "comments": []},
@@ -19,7 +34,8 @@ class ReleaseIssuesTests(unittest.TestCase):
         issue_db = {
             1: {"number": 1, "title": "App crash", "body": "", "state": "open", "state_reason": None, "url": "https://github.com/tisfeng/Easydict/issues/1", "comments": []},
         }
-        cands = issues.build_candidates("tisfeng/Easydict", "2.28.0", prs, issue_loader=lambda _, n: issue_db.get(n))
+        provenance = {"database_id": 99, "body_sha256": "abc"}
+        cands = issues.build_candidates("tisfeng/Easydict", "2.28.0", prs, provenance=provenance, issue_loader=lambda _, n: deepcopy(issue_db.get(n)))
         self.assertEqual([c["issue_number"] for c in cands["candidates"]], [1])
         self.assertEqual([p["number"] for p in cands["ignored_prs"]], [11])
         decs = {
@@ -39,7 +55,7 @@ class ReleaseIssuesTests(unittest.TestCase):
         rel = {"database_id": 99, "tag_name": "2.28.0", "url": "https://github.com/tisfeng/Easydict/releases/tag/2.28.0", "name": "2.28.0", "channel": "beta", "body_sha256": "abc"}
         plan = issues.build_plan(cands, decs, rel, issue_loader=lambda _, n: issue_db.get(n))
         summary_md = issues.render_summary(plan)
-        for h in ("## 关闭 issue 并已通知", "## 仅发通知", "## 未关闭的相关 issue", "## 无关联 issue 的 PR 通知"):
+        for h in ("## 关闭 issue 并已通知", "## 仅发通知", "## 未关闭的相关 issue", "## PR 通知"):
             self.assertIn(h, summary_md)
         with tempfile.TemporaryDirectory() as td:
             tp = Path(td)
@@ -52,15 +68,22 @@ class ReleaseIssuesTests(unittest.TestCase):
                 return {"id": 500 + num, "url": f"https://github.com/tisfeng/Easydict/issues/{num}#issuecomment-1"}
             def fake_close(_repo: str, num: int) -> None:
                 closed.append(num)
-                issue_db[num]["state"] = "closed"
+                issue_db[num].update(state="closed", state_reason="completed")
+            with self.assertRaisesRegex(issues.ReleaseIssueError, "integrity"):
+                issues.validate_decisions(dict(cands, candidates=[]), decs)
+            for repo, version in (("tisfeng/Easydict", "2.28.1"), ("other/repo", "2.28.0")):
+                with self.assertRaisesRegex(issues.ReleaseIssueError, "candidate source"):
+                    issues.execute_plan(repo, version, plan, dec_map, cands, decs, state_p, plan_p, sum_p,
+                                        issue_loader=lambda *_: self.fail("accessed wrong issue"))
+            self.assertFalse(state_p.exists())
             # Spoofed marker comment from untrusted author must be ignored
-            spoof = [{"id": 999, "author": {"login": "stranger"}, "body": issues.marker_for("2.28.0", "pr", 12), "url": "s12"}]
-            self.assertIsNone(issues.find_marker_comment(spoof, "2.28.0", "pr", 12, issues.default_trusted_authors("tisfeng/Easydict")))
+            spoof = [{"id": 999, "author": {"login": "stranger"}, "body": issues.marker_for("2.28.0", "pr", 12, "beta"), "url": "s12"}]
+            self.assertIsNone(issues.find_marker_comment(spoof, "2.28.0", "pr", 12, issues.default_trusted_authors("tisfeng/Easydict"), "beta"))
             issues.execute_plan("tisfeng/Easydict", "2.28.0", plan, dec_map, cands, decs, state_p, plan_p, sum_p,
                                 issue_loader=lambda _, n: issue_db.get(n), comment_poster=fake_post,
-                                comments_loader=lambda _, n: [{"id": 512, "author": {"login": "tisfeng"}, "body": issues.marker_for("2.28.0", "pr", 12), "url": "c12"}] if n == 12 else [],
+                                comments_loader=lambda _, n: [{"id": 512, "author": {"login": "tisfeng"}, "body": issues.marker_for("2.28.0", "pr", 12, "beta"), "url": "c12"}] if n == 12 else [],
                                 issue_closer=fake_close)
-            self.assertEqual(posted, [1])  # PR #12 skipped due to existing marker
+            self.assertEqual(posted, [1, 10])  # PR #12 skipped due to existing marker
             self.assertEqual(closed, [1])
             # Manual reopen after release close must NOT re-close on resume
             issue_db[1]["state"] = "open"
@@ -68,10 +91,26 @@ class ReleaseIssuesTests(unittest.TestCase):
             plan2 = issues.build_plan(cands, decs, rel, issue_loader=lambda _, n: issue_db.get(n))
             issues.execute_plan("tisfeng/Easydict", "2.28.0", plan2, dec_map, cands, decs, state_p, plan_p, sum_p,
                                 issue_loader=lambda _, n: issue_db.get(n), comment_poster=fake_post,
-                                comments_loader=lambda _, n: [{"id": 512, "author": {"login": "tisfeng"}, "body": issues.marker_for("2.28.0", "pr", 12), "url": "c12"}],
+                                comments_loader=lambda _, n: [{"id": 512, "author": {"login": "tisfeng"}, "body": issues.marker_for("2.28.0", "pr", 12, "beta"), "url": "c12"}],
                                 issue_closer=fake_close)
             self.assertEqual(closed, [])
             self.assertIn("发布关闭后曾被人工重开", sum_p.read_text(encoding="utf-8"))
+            # A successful server-side close can time out before local acknowledgement.
+            def timeout_after_close(repo, num):
+                fake_close(repo, num)
+                raise TimeoutError
+            def retry():
+                pending_plan = issues.build_plan(cands, decs, rel, issue_loader=lambda _, n: issue_db[n])
+                issues.execute_plan("tisfeng/Easydict", "2.28.0", pending_plan, dec_map, cands, decs,
+                                    tp / "pending.json", plan_p, sum_p, issue_loader=lambda _, n: issue_db[n],
+                                    comment_poster=fake_post, comments_loader=lambda *_: [], issue_closer=timeout_after_close)
+            with self.assertRaises(TimeoutError):
+                retry()
+            issue_db[1].update(state="open", state_reason="reopened")
+            transition.return_value = 12
+            retry()
+            self.assertEqual(closed, [1])
+            self.assertEqual(issue_db[1]["state"], "open")
             # --release-json refused with apply --execute
             rc = issues.issues_cli([
                 "apply", "--repo", "tisfeng/Easydict", "--version", "2.28.0",
@@ -82,11 +121,11 @@ class ReleaseIssuesTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             # Labeled `fixed in next release` issue without PR requires release_evidence and skips close if label removed before apply
             labeled_db = {20: {"number": 20, "title": "Manual fix", "body": "", "state": "open", "state_reason": None, "url": "https://github.com/tisfeng/Easydict/issues/20", "labels": [issues.FIXED_IN_NEXT_RELEASE], "comments": []}}
-            c2 = issues.build_candidates("tisfeng/Easydict", "2.28.1", [], issue_loader=lambda _, n: labeled_db.get(n), labeled_issue_numbers=[20])
+            c2 = issues.build_candidates("tisfeng/Easydict", "2.28.1", [], provenance=provenance, issue_loader=lambda _, n: deepcopy(labeled_db.get(n)), labeled_issue_numbers=[20])
             self.assertTrue(c2["candidates"][0]["fixed_in_next_release"])
             d2 = {"schema_version": 3, "source_sha256": c2["source_sha256"], "decisions": [{"issue_number": 20, "source_prs": [], "associations": [], "resolution": "resolved", "outcome": "fixed", "language": "zh-Hans", "release_evidence": [{"url": "https://github.com/tisfeng/Easydict/pull/99", "summary": "already shipped"}], "negative_evidence": [], "reason": "labeled release fix"}]}
             dm2 = issues.validate_decisions(c2, d2)
-            p2 = issues.build_plan(c2, d2, rel, issue_loader=lambda _, n: labeled_db.get(n))
+            p2 = issues.build_plan(c2, d2, dict(rel, tag_name="2.28.1"), issue_loader=lambda _, n: labeled_db.get(n))
             labeled_db[20]["labels"] = []  # removed before apply
             issues.execute_plan("tisfeng/Easydict", "2.28.1", p2, dm2, c2, d2, tp / "s2.json", tp / "p2.json", tp / "sum2.md", issue_loader=lambda _, n: labeled_db.get(n), comment_poster=fake_post, issue_closer=fake_close)
             self.assertEqual(p2["items"][0]["result"]["close"], "label_removed")
