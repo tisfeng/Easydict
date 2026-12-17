@@ -27,6 +27,7 @@ RELEASE_SNAPSHOT_FIELDS = "databaseId,tagName,name,isDraft,isPrerelease,body,ass
 EXPECTED_ASSETS = (("Easydict.zip", "application/zip"), ("Easydict.dmg", "application/x-apple-diskimage"), ("SHA256SUMS.txt", "text/plain; charset=utf-8"))
 USAGE = """Usage:
   release-easydict.sh <prepare|draft|publish|release> <version> [--channel beta|stable] [--build-number N] [--replace-draft] [--force-clean] [--dry-run]
+  release-easydict.sh promote <version> [--dry-run]
   release-easydict.sh resume <run-id> [--dry-run]
   release-easydict.sh issue-followup <plan|apply|resume> <version> [--input-json PATH] [--decisions-json PATH] [--dry-run]
   release-easydict.sh sync-notes <version> [--repo OWNER/REPO] [--notes-file PATH] [--execute]
@@ -467,22 +468,13 @@ def step_verify_remote_release(ctx: ReleaseContext) -> None:
     ctx.require_version()
     git_appcast.verify_draft_tag(ctx)
     prev_beta = ctx.state.section("channel_transition").get("previous_beta_version", "")
-    if prev_beta:
-        is_draft, is_pre = _fetch_prev_flags(ctx, prev_beta)
-        if is_draft:
-            raise ReleaseError("previous beta release is still a draft")
-        if is_pre:
-            ctx.log(f"promoting GitHub release {prev_beta} to stable")
-            ctx.run(["gh", "release", "edit", prev_beta, "--repo", ctx.repository, "--prerelease=false"])
-            _, post_pre = _fetch_prev_flags(ctx, prev_beta)
-            if post_pre:
-                raise ReleaseError("previous beta release remained prerelease")
     rel_meta = ctx.state.section("release")
     expected_appcast = ctx.published_appcast_path if ctx.published_appcast_path.is_file() else ctx.appcast_path
     exp_size = str(expected_appcast.stat().st_size)
     remote_xml = ctx.verify_dir / "remote-appcast.xml"
     url = f"{ctx.appcast_url}?release={ctx.version}"
-    for attempt in range(1, ctx.public_verify_attempts + 1):
+    attempts = max(ctx.public_verify_attempts, 1 + 330 // max(1, ctx.public_verify_interval)) if prev_beta else ctx.public_verify_attempts
+    for attempt in range(1, attempts + 1):
         res_g = ctx.run(["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", str(ctx.public_verify_timeout),
                          "-D", str(ctx.verify_dir / "appcast.hdr"), "-o", str(remote_xml), f"{url}&attempt={attempt}"], check=False)
         if res_g.returncode == 0:
@@ -492,7 +484,7 @@ def step_verify_remote_release(ctx: ReleaseContext) -> None:
                 break
             except ReleaseError:
                 pass
-        if attempt == ctx.public_verify_attempts:
+        if attempt == attempts:
             raise ReleaseError("published appcast did not converge")
         if ctx.public_verify_interval > 0:
             time.sleep(ctx.public_verify_interval)
@@ -502,12 +494,12 @@ def step_verify_remote_release(ctx: ReleaseContext) -> None:
     ctx.log("published release, refs, assets, and remote appcast verified")
 
 # MARK: - In-Process Follow-Up, Cleanup & Workflow Runner
-def _collect_followup_candidates(ctx: ReleaseContext, cands_p: Path, content_p: Path, input_json: Path | None = None) -> dict[str, Any]:
+def _collect_followup_candidates(ctx: ReleaseContext, cands_p: Path, content_p: Path, input_json: Path | None = None, *, promotion_ref: str = "") -> dict[str, Any]:
     if not cands_p.exists() or input_json is not None:
         rel_snap = issues.read_json(input_json) if input_json is not None else fetch_release_snapshot(ctx)
         assert rel_snap is not None
-        vc = ctx.state.section("release").get("version_commit")
-        content_obj = notes.capture_payload(ctx.repository, ctx.version, rel_snap, version_commit=vc, git_dir=ctx.source_root, release_ref=f"refs/tags/{ctx.version}")
+        vc = promotion_ref or ctx.state.section("release").get("version_commit")
+        content_obj = notes.capture_payload(ctx.repository, ctx.version, rel_snap, version_commit=vc, git_dir=ctx.source_root, release_ref=promotion_ref or f"refs/tags/{ctx.version}")
         provenance = issues.candidate_provenance(content_obj, ctx.repository, ctx.version)
         atomic_write_json(content_p, content_obj)
         pr_nums = [e["pr_number"] for e in content_obj["entries"]]
@@ -516,38 +508,63 @@ def _collect_followup_candidates(ctx: ReleaseContext, cands_p: Path, content_p: 
                 prs = list(pool.map(lambda n: issues.fetch_pr(ctx.repository, n), pr_nums))
         else:
             prs = []
-        labeled = issues.fetch_open_labeled_issue_numbers(ctx.repository) if input_json is None else ()
-        cands_obj = issues.build_candidates(ctx.repository, ctx.version, prs, provenance=provenance, git_dir=ctx.source_root, release_ref=f"refs/tags/{ctx.version}", labeled_issue_numbers=labeled)
+        labeled = issues.fetch_open_labeled_issue_numbers(ctx.repository) if input_json is None and not promotion_ref else ()
+        historical = issues.beta_issues(ctx.repository, ctx.version) if promotion_ref else ()
+        cands_obj = issues.build_candidates(ctx.repository, ctx.version, prs, provenance=provenance, git_dir=ctx.source_root, release_ref=promotion_ref or f"refs/tags/{ctx.version}", labeled_issue_numbers=labeled, historical_issues=historical)
         atomic_write_json(cands_p, cands_obj)
         return cands_obj
+    if promotion_ref and issues.read_json(content_p).get("version_commit") != promotion_ref:
+        raise ReleaseError("cached promotion refers to another tag commit; review and refresh the snapshot")
     cands = issues.read_json(cands_p)
     if cands.get("source_sha256") != issues.stable_hash(cands):
         raise ReleaseError(f"corrupted or modified candidates snapshot: {cands_p}")
     return cands
 
-def finish_followup_and_cleanup(ctx: ReleaseContext, run_id: str) -> None:
-    state_dir = ctx.state_dir / "issue-followup"
+def _followup(ctx: ReleaseContext, run_id: str, *, promotion_ref: str = "", dry_run: bool = False) -> dict:
+    state_dir = ctx.state_dir / ("stable-followup" if promotion_ref else "issue-followup")
     state_dir.mkdir(parents=True, exist_ok=True)
     content_p, cands_p, decs_p, plan_p, sum_p, act_p = (
         state_dir / "release-content.json", state_dir / "candidates.json", state_dir / "decisions.json",
         state_dir / "plan.json", state_dir / "summary.md", state_dir / "actions.json",
     )
-    cands = _collect_followup_candidates(ctx, cands_p, content_p)
+    cands = _collect_followup_candidates(ctx, cands_p, content_p, promotion_ref=promotion_ref)
     if not decs_p.exists():
         if cands["candidates"]:
-            raise ReleaseError(f"Issue follow-up awaiting decisions; write {decs_p} per issue-followup-policy.md then run: release-easydict.sh resume {run_id}")
+            retry = f"promote {ctx.version} --dry-run" if dry_run else f"resume {run_id}"
+            raise ReleaseError(f"Issue follow-up awaiting decisions; write {decs_p} per issue-followup-policy.md then run: release-easydict.sh {retry}")
         atomic_write_json(decs_p, {"schema_version": issues.SCHEMA_VERSION, "source_sha256": cands["source_sha256"], "decisions": []})
     decs = issues.read_json(decs_p)
     dec_map = issues.validate_decisions(cands, decs)
     rel_info = issues.load_published_release(ctx.repository, ctx.version)
     issues.validate_source(cands, ctx.repository, ctx.version, rel_info)
+    if promotion_ref and rel_info["channel"] != "stable":
+        if not dry_run:
+            raise ReleaseError("cannot notify before promotion")
+        rel_info["channel"] = "stable"
     plan = issues.build_plan(cands, decs, rel_info, initial_channel=ctx.channel)
+    if dry_run:
+        atomic_write_json(state_dir / "preview.json", plan)
+        print(issues.render_summary(plan))
+        return issues.plan_counts(plan)
     issues.execute_plan(ctx.repository, ctx.version, plan, dec_map, cands, decs, act_p, plan_p, sum_p)
+    print(sum_p.read_text(encoding="utf-8"))
+    return issues.plan_counts(plan)
+
+def finish_followup_and_cleanup(ctx: ReleaseContext, run_id: str) -> None:
+    previous = ctx.state.section("channel_transition").get("previous_beta_version")
+    previous_counts = {}
+    if previous:
+        from .promote import promote_previous
+        expected = ctx.published_appcast_path if ctx.published_appcast_path.is_file() else ctx.appcast_path
+        with file_lock(resolve_lock_root(ctx.source_root, ctx.env), previous):
+            prior = ReleaseContext(source_root=ctx.source_root, version=previous, channel="stable")
+            previous_counts = promote_previous(prior, expected.read_bytes(), run_id)
+    counts = _followup(ctx, run_id)
     comp_dir = ctx.release_root / "completion"
     comp_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_json(comp_dir / f"{run_id}.json", {
         "run_id": run_id, "version": ctx.version, "channel": ctx.channel, "repository": ctx.repository,
-        "run": ctx.state.data["run"], "completed_at": now_iso8601(), "issue_counts": issues.plan_counts(plan),
+        "run": ctx.state.data["run"], "completed_at": now_iso8601(), "issue_counts": counts, "previous_stable": previous, "previous_counts": previous_counts,
     })
     cleanup(ctx.version, execute=True, source_root=ctx.source_root, lock_held=True)
 
@@ -746,6 +763,14 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
     prev_cwd = Path.cwd() if Path.cwd().exists() else root
     os.chdir(root)
     try:
+        if action == "promote":
+            from .promote import promote
+            p = argparse.ArgumentParser(prog="release-easydict.sh promote")
+            p.add_argument("version")
+            p.add_argument("--dry-run", action="store_true")
+            a = p.parse_args(rest)
+            promote(ReleaseContext(source_root=root, version=a.version, channel="stable"), dry_run=a.dry_run)
+            return 0
         if action == "sync-notes":
             return notes.sync_notes_cli(rest)
         if action == "cleanup":
@@ -767,6 +792,11 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
                 print(comp_file.read_text(encoding="utf-8"))
                 return 0
             run_rec = read_json_object(run_file)
+            if run_rec["workflow"] == "promote":
+                from .promote import promote
+                promote(ReleaseContext(source_root=root, version=run_rec["version"], channel="stable"),
+                        dry_run=a.dry_run, run_id=a.run_id)
+                return 0
             env = {
                 **os.environ, "RELEASE_SOURCE_ROOT": str(root), "VERSION": run_rec["version"],
                 "CHANNEL": run_rec["channel"], "DRAFT_MODE": run_rec.get("draft_mode", "normal"),

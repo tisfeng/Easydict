@@ -13,6 +13,14 @@
 - `--build-number N` 仅允许在 `prepare`、`draft`、`release` 中覆盖正整数 Build 号；`draft` 若不带 `--replace-draft` 会只读校验并复用有效同名 Draft。
 - 修改已存在但未发布的同名 Draft 时，先确认无 `publish-global` 并发锁、说明原因后再加 `--replace-draft`（不可与 `--build-number` 同用）。
 
+## 同版本转正
+
+- `release-easydict.sh promote <version> [--dry-run]` 只适用于最新公开版本。已转正时执行同样的验证，跳过已经完成的写入。新版本的递增规则不适用于该命令。
+- 仅需 Git、GitHub 访问和验签环境。冻结两个分支、带注释的 Tag 和 Release 身份，下载现有三个附件，核对哈希、构建号、签名、公钥和双语日志。无须 Apple、公证、Sentry 或 Sparkle 私钥。
+- 使用独立临时索引在两个分支各自的远端基线上生成仅去掉 Beta 渠道的提交，核对旧引用后原子快进。保留本地分支和工作树。按 Release ID 更新正式版和 Latest，回读身份、原附件和客户端公开更新源，缓存尚未收敛时禁止通知。报告远端返回的保护规则豁免。
+- 转正进度保存在 `.tmp/release/runs/<run-id>.json`，按 `resume <run-id>` 重新核验并补齐缺项。出现版本、Tag、分支或附件漂移时先调查，不覆盖他人改动。完成后保留回执和逐帖结果。
+- 新 Beta 发布自动转正上一版时沿用新 Beta 构建中已验证的更新源，复用 GitHub 转正和逐帖跟进流程，无需把旧版本作为最新 Beta 再次执行独立转正。
+
 ## 内容决策
 
 1. 查看 `origin/main..origin/dev` 范围内的已合并 PR（排除自动化机器人如 `dependabot[bot]`、`github-actions[bot]`）及直接进 `dev` 的功能提交，逐一核对标题、Issue 关联、影响面与提交证据。
