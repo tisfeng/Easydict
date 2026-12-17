@@ -52,7 +52,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.seed(item)
         question = "这个选项需要默认开启吗？"
         entry = dict(number=42, version=inbox.fingerprint(item, True), op="comment", value="@tisfeng " + question)
-        decision = dict(number=42, version=entry["version"], state="shown", pending_manual=True, reason="待判断")
+        decision = dict(progress="pending", number=42, version=entry["version"], state="shown", pending_manual=True, reason="待判断")
         inbox.record(self.db, "decide", [decision])
         with self.assertRaisesRegex(ValueError, "public decision"):
             inbox.preview(self.db, [entry])
@@ -92,7 +92,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         i2 = dict(make_item(2), labels=[{"name": "fixed in next release"}])
         i3 = make_item(3, state="CLOSED")
         self.seed(i1, i2, i3, make_item(4))
-        inbox.record(self.db, "decide", [{"number": 4, "version": inbox.fingerprint(make_item(4), True), "state": "release", "reason": "fixed"}])
+        inbox.record(self.db, "decide", [{"number": 4, "version": inbox.fingerprint(make_item(4), True), "state": "release", "progress": "unchanged", "reason": "fixed"}])
         with patch.object(inbox, "api", side_effect=AssertionError):
             self.assertEqual(inbox.search(self.db, "ocr")[0]["description"], "OCR 识别中文乱码")
             self.assertEqual(inbox.search(self.db, "乱码")[0]["number"], 1)
