@@ -66,6 +66,9 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 // queryText is self.queryModel.queryText;
 @property (nonatomic, copy, nullable) NSString *ocrPrefixText;
+@property (nonatomic, strong, nullable) NSImage *ocrRestoreImage;
+@property (nonatomic, copy, nullable) NSString *ocrRestorePrefixText;
+@property (nonatomic, copy, nullable) EZLanguage ocrRestoreDetectedLanguage;
 @property (nonatomic, assign) NSInteger ocrRequestToken;
 @property (nonatomic, assign) BOOL isOCRStreamingInProgress;
 @property (nonatomic, copy, readonly) NSString *queryText;
@@ -631,11 +634,17 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
          capturePoint:(CGPoint)capturePoint {
     MMLogInfo(@"start OCR Image: %@, actionType: %@", @(image.size), actionType);
 
-    EZLanguage previousDetectedLanguage = self.queryModel.detectedLanguage;
-    NSImage *previousOCRImage = self.queryModel.ocrImage;
-    NSString *previousOCRPrefixText = self.ocrPrefixText;
+    BOOL isNewOCRImage = (image != self.queryModel.ocrImage);
     BOOL wasOCRInProgress = self.isOCRStreamingInProgress;
-    if (image != self.queryModel.ocrImage) {
+    if (isNewOCRImage && !wasOCRInProgress) {
+        self.ocrRestoreImage = self.queryModel.ocrImage;
+        self.ocrRestorePrefixText = self.ocrPrefixText;
+        self.ocrRestoreDetectedLanguage = self.queryModel.detectedLanguage;
+    }
+    EZLanguage previousDetectedLanguage = isNewOCRImage ? self.ocrRestoreDetectedLanguage : self.queryModel.detectedLanguage;
+    NSImage *previousOCRImage = isNewOCRImage ? self.ocrRestoreImage : self.queryModel.ocrImage;
+    NSString *previousOCRPrefixText = isNewOCRImage ? self.ocrRestorePrefixText : self.ocrPrefixText;
+    if (isNewOCRImage) {
         self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? [self committedInputText] : nil;
         if (wasOCRInProgress && MyConfiguration.shared.enableAppendMode) {
             self.isOCRStreamingInProgress = NO;
@@ -712,6 +721,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             return;
         }
         self.isOCRStreamingInProgress = NO;
+        [self clearOCRRestoreSnapshot];
         void (^restoreAppendPrefix)(void) = ^{
             self.inputText = self.ocrPrefixText;
             self.ocrPrefixText = previousOCRPrefixText;
@@ -877,8 +887,15 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self.queryView cancelAutoQuery];
 }
 
+- (void)clearOCRRestoreSnapshot {
+    self.ocrRestoreImage = nil;
+    self.ocrRestorePrefixText = nil;
+    self.ocrRestoreDetectedLanguage = nil;
+}
+
 - (void)clearInput {
     self.isOCRStreamingInProgress = NO;
+    [self clearOCRRestoreSnapshot];
     [self.detectManager cancelOCR];
     [self.queryView startLoadingAnimation:NO];
     // Clear query text, detect language and clear button right now;
@@ -1635,6 +1652,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 - (void)resetQueryAndResults {
     BOOL wasOCRInProgress = self.isOCRStreamingInProgress;
     self.isOCRStreamingInProgress = NO;
+    [self clearOCRRestoreSnapshot];
     [self resetResultGrowth];
     [self.detectManager cancelOCR];
     [self.queryView startLoadingAnimation:NO];
