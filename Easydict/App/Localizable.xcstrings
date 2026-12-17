@@ -10745,6 +10745,12 @@
             "value" : "Obnoviť modely"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelleri yenile"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10789,6 +10795,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vysoké"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüksek"
           }
         },
         "ur" : {
@@ -10837,6 +10849,12 @@
             "value" : "Nízke"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düşük"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10881,6 +10899,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Maximálne"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Yüksek"
           }
         },
         "ur" : {
@@ -10929,6 +10953,12 @@
             "value" : "Stredné"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orta"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10975,6 +11005,12 @@
             "value" : "Žiadne"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yok"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11016,6 +11052,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ultra"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ultra"
@@ -11067,6 +11109,12 @@
             "value" : "Veľmi vysoké"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çok Yüksek"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11111,6 +11159,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preklad nebol vrátený."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çeviri alınamadı."
           }
         },
         "ur" : {
@@ -11159,6 +11213,12 @@
             "value" : "Overenie zlyhalo"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test başarısız"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11203,6 +11263,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ponechať spustené"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sürekli"
           }
         },
         "ur" : {
@@ -11251,6 +11317,12 @@
             "value" : "Ak necháte %1$@ bežať na pozadí, ďalší dotaz bude rýchlejší, no využije sa približne %2$@ MB pamäte navyše."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ çalışır durumda tutulursa sonraki sorgu daha hızlı yanıtlanır; bu, yaklaşık %2$@ MB ek bellek kullanır."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11295,6 +11367,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 hodina"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 saat"
           }
         },
         "ur" : {
@@ -11343,6 +11421,12 @@
             "value" : "6 hodín"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "6 saat"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11387,6 +11471,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "10 minút"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10 dakika"
           }
         },
         "ur" : {
@@ -11435,6 +11525,12 @@
             "value" : "Ponechať spustené po vyhľadaní"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgudan Sonra Çalışır Durumda Tut"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11479,6 +11575,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Návod na inštaláciu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurulum Kılavuzu"
           }
         },
         "ur" : {
@@ -11528,6 +11630,12 @@
             "value" : "Nainštalované"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüklü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11573,6 +11681,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nenájdené"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bulunamadı"
           }
         },
         "ur" : {
@@ -11621,6 +11735,12 @@
             "value" : "Predvolený model CLI"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI varsayılan modeli"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11667,6 +11787,12 @@
             "value" : "Predvolené (%@)"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI varsayılanı: %@"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11708,6 +11834,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model"
@@ -11759,6 +11891,12 @@
             "value" : "Znova zistiť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden Denetle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11803,6 +11941,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pre ChatGPT Business platí do 31. 12. 2026 štandardná sadzba."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT Business, 31 Aralık 2026’ya kadar standart ücretleri kullanır."
           }
         },
         "ur" : {
@@ -11851,6 +11995,12 @@
             "value" : "Rýchly režim generuje až 2,5× rýchlejšie. Cena vstupných a výstupných tokenov je dvojnásobná. Predplatiteľom sa účtujú kredity."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı mod ile Standart karşılaştırması: 2,5 kata kadar çıkış hızı, 2 kat giriş ve çıkış token fiyatı. Aboneler kullanım kredileriyle öder."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11895,6 +12045,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rýchly režim oproti štandardnému: rýchlosť generovania %1$@, čerpanie limitu %2$@, zakúpené kredity a platby za používanie v Enterprise 2×."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı mod, token’ları standart hızın %1$@ katında üretir. Dahil olan kullanım hakkının %2$@ katını ve satın alınan kredilerin veya Enterprise PAYG ücretlerinin 2 katını kullanır."
           }
         },
         "ur" : {
@@ -11943,6 +12099,12 @@
             "value" : "Predvolená"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varsayılan"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11987,6 +12149,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rýchla"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı"
           }
         },
         "ur" : {
@@ -12035,6 +12203,12 @@
             "value" : "Rýchly režim generuje tokeny 1,5× rýchlejšie. Sadzba za používanie v Enterprise je dvojnásobná."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı mod, token’ları standart hızın 1,5 katında üretir. Enterprise PAYG maliyeti standart ücretin 2 katıdır."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12079,6 +12253,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ceny rýchleho režimu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı mod fiyatlandırması"
           }
         },
         "ur" : {
@@ -12127,6 +12307,12 @@
             "value" : "Štandardná"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standart"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12171,6 +12357,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rýchlosť odpovede"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıt Hızı"
           }
         },
         "ur" : {
@@ -12219,6 +12411,12 @@
             "value" : "Nastavenia prekladu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çeviri Ayarları"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12263,6 +12461,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Overené · Prvý text za %@ s"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğrulandı · İlk metin %@ sn’de"
           }
         },
         "ur" : {
@@ -12311,6 +12515,12 @@
             "value" : "Overiť službu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmeti Test Et"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12355,6 +12565,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preloží krátku vetu. Môže čerpať z limitu."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kısa bir cümleyi çevirir. Kullanım kotanızdan düşebilir."
           }
         },
         "ur" : {
