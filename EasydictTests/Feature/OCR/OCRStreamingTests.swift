@@ -548,6 +548,44 @@ struct OCRStreamingTests {
 // MARK: - History navigation
 
 extension OCRStreamingTests {
+    @Test("History restores cached results with the latest spelling of equivalent query text")
+    func historyMatchesCanonicalQuerySpelling() throws {
+        let model = QueryModel(observeDefaults: false)
+        model.userSourceLanguage = .english
+        model.userTargetLanguage = .simplifiedChinese
+        model.inputText = "Read café today"
+        let previousQuery = model.queryText
+        let entry = QueryHistoryEntry(queryModel: model)
+        let previousResult = QueryResult()
+        previousResult.serviceTypeWithUniqueIdentifier = "previous-service"
+        previousResult.queryText = previousQuery
+        previousResult.translatedResults = ["上一条译文"]
+        entry.storeResult(previousResult)
+
+        let latestInput = " Read cafe\u{0301} today "
+        model.inputText = latestInput
+        let latestQuery = model.queryText
+        try #require(previousQuery == latestQuery)
+        try #require(!previousQuery.utf16.elementsEqual(latestQuery.utf16))
+        try #require(entry.refreshInputIfMatching(model))
+        let latestResult = QueryResult()
+        latestResult.serviceTypeWithUniqueIdentifier = "latest-service"
+        latestResult.queryText = latestQuery
+        latestResult.translatedResults = ["最新译文"]
+        entry.storeResult(latestResult)
+
+        let restored = entry.makeQueryModel()
+        let cachedPrevious = try #require(entry.result(forService: previousResult.serviceTypeWithUniqueIdentifier))
+        let cachedLatest = try #require(entry.result(forService: latestResult.serviceTypeWithUniqueIdentifier))
+        #expect(restored.inputText.utf16.elementsEqual(latestInput.utf16))
+        #expect(restored.queryText.utf16.elementsEqual(latestQuery.utf16))
+        #expect(cachedPrevious.queryText.utf16.elementsEqual(restored.queryText.utf16))
+        #expect(cachedLatest.queryText.utf16.elementsEqual(restored.queryText.utf16))
+        #expect(cachedPrevious.translatedText == "上一条译文")
+        #expect(cachedLatest.translatedText == "最新译文")
+        #expect(previousResult.queryText.utf16.elementsEqual(previousQuery.utf16))
+    }
+
     @Test("Previous restores the latest query after the input becomes an unsubmitted draft")
     func historyRecallsLastQueryAfterUnsubmittedDraft() async throws {
         let inputVisible = windowConfigurationKey(.inputFieldCellVisible, windowType: .fixed, defaultValue: true)

@@ -336,10 +336,11 @@ final class QueryHistoryEntry: NSObject {
             && targetLanguage == queryModel.queryTargetLanguage
     }
 
-    /// Updates the raw input of an equivalent query while retaining its saved results.
+    /// Updates the input and normalized spelling of an equivalent query while retaining its saved results.
     func refreshInputIfMatching(_ queryModel: QueryModel) -> Bool {
         guard matches(queryModel) else { return false }
         inputText = queryModel.inputText
+        queryText = queryModel.queryText
         return true
     }
 
@@ -366,13 +367,16 @@ final class QueryHistoryEntry: NSObject {
 
     @objc(resultForService:)
     func result(forService identifier: String) -> QueryResult? {
-        results[identifier]?.historyCopy()
+        guard let result = results[identifier]?.historyCopy() else { return nil }
+        // Objective-C consumers compare these strings literally, even for equivalent Unicode spellings.
+        result.queryText = queryText
+        return result
     }
 
     // MARK: Private
 
     private var inputText: String
-    private let queryText: String
+    private var queryText: String
     private let userSourceLanguage: Language
     private let userTargetLanguage: Language
     private let detectedLanguage: Language
