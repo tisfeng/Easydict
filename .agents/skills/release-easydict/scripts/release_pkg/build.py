@@ -1,6 +1,6 @@
 """Version bumping, compact DerivedData cache/LRU, Xcode archive/export, unified notarization, parallel packaging."""
 from __future__ import annotations
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timedelta
 import hashlib
 import json
@@ -187,20 +187,24 @@ def step_archive_application(ctx: ReleaseContext) -> None:
             lockfile = ctx.build_worktree / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
             agent_root = Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent"
             if script.is_file():
-                res = ctx.run(["python3", str(script), str(derived_data), str(agent_root), str(lockfile), str(dd_root)], check=False)
+                with ctx.timed("dependency_seed"):
+                    res = ctx.run(["python3", str(script), str(derived_data), str(agent_root), str(lockfile), str(dd_root)], check=False)
+                ctx.log(res.stdout.strip() or "No package seed output")
                 if res.returncode != 0:
                     ctx.log("warning: dependency prewarm failed; Xcode will resolve dependencies")
         prewarm()
         cmd = [
             "asc", "xcode", "archive", "--workspace", str(ctx.build_worktree / "Easydict.xcworkspace"),
             "--scheme", "Easydict", "--configuration", "Release", "--archive-path", str(ctx.archive_path), "--overwrite",
+            "--xcodebuild-flag=-onlyUsePackageVersionsFromResolvedFile",
             "--xcodebuild-flag=-destination", "--xcodebuild-flag=generic/platform=macOS",
             "--xcodebuild-flag=-derivedDataPath", f"--xcodebuild-flag={derived_data}",
             *[f"--xcodebuild-flag={f}" for f in flags],
         ]
         if ctx.enable_cas == "1":
             cmd += [f"--xcodebuild-flag=COMPILATION_CACHE_CAS_PATH={ctx.build_cache_dir / 'CompilationCache.noindex'}", "--xcodebuild-flag=COMPILATION_CACHE_LIMIT_SIZE=16G"]
-        cmd += ["--output", "table"]
+        # Only this release runner uploads symbols after archive. Keep ordinary Xcode builds unchanged.
+        cmd += ["--xcodebuild-flag=EASYDICT_SKIP_SENTRY_UPLOAD=YES", "--output", "table"]
         if ctx.force_clean == "1":
             cmd.append("--clean")
         mode = "forced-clean" if ctx.force_clean == "1" else "incremental"
@@ -219,7 +223,44 @@ def step_archive_application(ctx: ReleaseContext) -> None:
         ctx.require_dir(ctx.archive_path)
         os.utime(derived_data, None)
         prune_derived_data(dd_root, fp, keep_count)
-    ctx.state.section("build").update({"derived_data": str(derived_data), "fingerprint": fp, "version_commit": vc})
+    ctx.state.section("build").update({"derived_data": str(derived_data), "fingerprint": fp, "version_commit": vc, "symbols_pending": True})
+    ctx.state.save()
+
+def upload_symbols(ctx: ReleaseContext) -> None:
+    """Use the archived dSYM and its matching source checkout under the build-cache lock."""
+    if ctx.env.get("EASYDICT_SKIP_SENTRY_UPLOAD") == "YES":
+        ctx.log("Sentry upload explicitly disabled")
+        return
+    dsym = ctx.archive_path / "dSYMs/Easydict.app.dSYM"
+    if not dsym.is_dir() or not shutil.which("sentry-cli", path=ctx.env.get("PATH")):
+        raise ReleaseError("Sentry CLI or archived dSYM unavailable")
+    if ctx.git("rev-parse", "HEAD", repo=ctx.build_worktree).stdout.strip() != ctx.state.section("release")["version_commit"]:
+        raise ReleaseError("Sentry source checkout no longer matches the archive")
+    env = upload_env(ctx.env, "SENTRY", "sentry.io,.sentry.io")
+    env.update(SENTRY_ORG="izual", SENTRY_PROJECT="easydict")
+    with ctx.timed("sentry_upload"):
+        for attempt in range(3):
+            res = ctx.run(["sentry-cli", "debug-files", "upload", "--include-sources", str(dsym)],
+                          cwd=ctx.build_worktree, env=env, check=False, timeout=600)
+            if not res.returncode:
+                return
+            if attempt < 2:
+                time.sleep(2)
+        raise ReleaseError("Sentry upload failed after 3 attempts")
+
+def finish_symbols(ctx: ReleaseContext, symbols: Future[None]) -> None:
+    """Consume the result even when the concurrent export/notarization raised."""
+    try:
+        symbols.result()
+    except (ReleaseError, OSError) as exc:
+        dsym = ctx.archive_path / "dSYMs/Easydict.app.dSYM"
+        ctx.log(f"warning: {exc}")
+        if dsym.is_dir():
+            retry = ctx.release_root / "sentry-retry" / ctx.version / ctx.state.section("release")["version_commit"]
+            retry.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(dsym, retry / dsym.name, dirs_exist_ok=True)
+            ctx.log(f"retry symbols retained at {retry}")
+    ctx.state.section("build").pop("symbols_pending", None)
     ctx.state.save()
 
 def step_export_application(ctx: ReleaseContext) -> None:
@@ -246,17 +287,18 @@ def verify_bundle_signature_with_cdhash(ctx: ReleaseContext, label: str, target_
         raise ReleaseError(f"{target_path} failed signature metadata check (authority={authority!r}, team={team_id!r})")
     return cdhash
 
-def build_notary_env(direct_hosts: str, upload_timeout: str | None, base_env: dict[str, str] | None = None) -> dict[str, str]:
-    env = dict(os.environ if base_env is None else base_env)
-    env["ASC_UPLOAD_TIMEOUT"] = upload_timeout or env.get("ASC_UPLOAD_TIMEOUT", "15m")
-    stripped = direct_hosts.strip()
-    if stripped:
-        if "NO_PROXY" not in env and "no_proxy" not in env:
-            env["NO_PROXY"] = env["no_proxy"] = stripped
-        else:
-            for k in ("NO_PROXY", "no_proxy"):
-                if k in env:
-                    env[k] = "*" if env[k] == "*" else (f"{env[k]},{stripped}" if env[k] else stripped)
+def upload_env(base: dict[str, str], service: str, default_direct: str = "") -> dict[str, str]:
+    """Limit proxy overrides to this service's child process."""
+    key = "EASYDICT_NOTARY_DIRECT_HOST" if service == "NOTARY" else f"EASYDICT_{service}_DIRECT_HOSTS"
+    direct = base.get(key, default_direct).strip()
+    env = base.copy()
+    if direct:
+        for k in ("NO_PROXY", "no_proxy"):
+            if k in base or not ("NO_PROXY" in base or "no_proxy" in base):
+                existing = base.get(k, "")
+                env[k] = "*" if existing == "*" else ",".join(filter(None, (existing, direct)))
+    if service == "NOTARY":
+        env["ASC_UPLOAD_TIMEOUT"] = env.get("ASC_UPLOAD_TIMEOUT") or "15m"
     return env
 
 def _extract_asc_submission(payload: Any, *, expected_id: str | None = None) -> tuple[str, str]:
@@ -311,8 +353,7 @@ def notarize_artifact(
     vc = ctx.state.section("release").get("version_commit", "")
     if rec and (rec.get("version_commit"), rec.get("source_identity")) != (vc, source_identity):
         rec = None
-    direct = ctx.env.get("EASYDICT_NOTARY_DIRECT_HOST", "notary-submissions-prod.s3.us-west-2.amazonaws.com")
-    env = build_notary_env(direct, ctx.env.get("ASC_UPLOAD_TIMEOUT"), base_env=ctx.env)
+    env = upload_env(ctx.env, "NOTARY")
     poll_override = float(ctx.env["EASYDICT_NOTARY_POLL_INTERVAL"]) if ctx.env.get("EASYDICT_NOTARY_POLL_INTERVAL", "").strip() else None
     timeout_s = float(ctx.env.get("EASYDICT_NOTARY_TIMEOUT_SECONDS") or DEFAULT_TIMEOUT_SECONDS)
     req_timeout = float(ctx.env.get("EASYDICT_NOTARY_REQUEST_TIMEOUT_SECONDS") or DEFAULT_REQUEST_TIMEOUT)
@@ -353,7 +394,8 @@ def notarize_artifact(
         notary_map[kind] = rec
         ctx.state.save()
         ctx.log(f"submitting {kind} for notarization: {upload_path.name}")
-        res = ctx.run(["asc", "notarization", "submit", "--file", str(upload_path), "--output", "json"], env=env, check=False)
+        with ctx.timed(f"{kind}_submit"):
+            res = ctx.run(["asc", "notarization", "submit", "--file", str(upload_path), "--output", "json"], env=env, check=False)
         if res.returncode == 0:
             sid, status = _extract_asc_submission(json.loads(res.stdout))
         else:
@@ -365,41 +407,42 @@ def notarize_artifact(
             sid, status = recovered
         rec.update({"submission_id": sid, "status": status})
         ctx.state.save()
-    deadline = time.monotonic() + timeout_s
-    consecutive_errors = 0
-    while True:
-        if status == TERMINAL_ACCEPTED:
-            rec.update({"submission_id": sid, "status": TERMINAL_ACCEPTED})
-            ctx.state.save()
-            return rec
-        if status in TERMINAL_FAILURES:
-            lp = _fetch_failure_log(ctx, sid, kind, env, req_timeout)
-            rec.update({"submission_id": sid, "status": status, "log_path": lp})
-            ctx.state.save()
-            raise NotarizeError(f"notarization {sid} finished with status {status} (log: {lp})")
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            rec["status"] = "timed_out"
-            ctx.state.save()
-            raise NotarizeError(f"notarization {sid} timed out after {timeout_s}s")
-        attempt = int(rec.get("poll_attempts", 0))
-        delay = poll_override if poll_override is not None else DEFAULT_POLL_SCHEDULE[min(attempt, len(DEFAULT_POLL_SCHEDULE) - 1)]
-        if delay > 0:
-            time.sleep(min(delay, remaining))
-        res = ctx.run(["asc", "notarization", "status", "--id", sid, "--output", "json"], env=env, timeout=min(req_timeout, max(1.0, deadline - time.monotonic())), check=False)
-        if res.returncode == 0:
-            consecutive_errors = 0
-            _, status = _extract_asc_submission(json.loads(res.stdout), expected_id=sid)
-            rec.update({"poll_attempts": attempt + 1, "status": status})
-            ctx.state.save()
-            continue
-        detail = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
-        low = detail.lower()
-        if HTTP_PERM_RE.search(low) or "not_found" in low or any(m in low for m in ("unauthorized", "forbidden", "invalid submission")):
-            raise NotarizeError(f"notarization status failed permanently for {sid}: {detail}")
-        consecutive_errors += 1
-        if consecutive_errors >= max_errs:
-            raise NotarizeError(f"notarization status polling failed {consecutive_errors} times: {detail}")
+    with ctx.timed(f"{kind}_apple_wait"):
+        deadline = time.monotonic() + timeout_s
+        consecutive_errors = 0
+        while True:
+            if status == TERMINAL_ACCEPTED:
+                rec.update({"submission_id": sid, "status": TERMINAL_ACCEPTED})
+                ctx.state.save()
+                return rec
+            if status in TERMINAL_FAILURES:
+                lp = _fetch_failure_log(ctx, sid, kind, env, req_timeout)
+                rec.update({"submission_id": sid, "status": status, "log_path": lp})
+                ctx.state.save()
+                raise NotarizeError(f"notarization {sid} finished with status {status} (log: {lp})")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                rec["status"] = "timed_out"
+                ctx.state.save()
+                raise NotarizeError(f"notarization {sid} timed out after {timeout_s}s")
+            attempt = int(rec.get("poll_attempts", 0))
+            delay = poll_override if poll_override is not None else DEFAULT_POLL_SCHEDULE[min(attempt, len(DEFAULT_POLL_SCHEDULE) - 1)]
+            if delay > 0:
+                time.sleep(min(delay, remaining))
+            res = ctx.run(["asc", "notarization", "status", "--id", sid, "--output", "json"], env=env, timeout=min(req_timeout, max(1.0, deadline - time.monotonic())), check=False)
+            if res.returncode == 0:
+                consecutive_errors = 0
+                _, status = _extract_asc_submission(json.loads(res.stdout), expected_id=sid)
+                rec.update({"poll_attempts": attempt + 1, "status": status})
+                ctx.state.save()
+                continue
+            detail = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
+            low = detail.lower()
+            if HTTP_PERM_RE.search(low) or "not_found" in low or any(m in low for m in ("unauthorized", "forbidden", "invalid submission")):
+                raise NotarizeError(f"notarization status failed permanently for {sid}: {detail}")
+            consecutive_errors += 1
+            if consecutive_errors >= max_errs:
+                raise NotarizeError(f"notarization status polling failed {consecutive_errors} times: {detail}")
 
 # MARK: - App Notarization & Parallel ZIP/Appcast + DMG Packaging
 def step_notarize_application(ctx: ReleaseContext) -> None:
@@ -414,7 +457,8 @@ def step_notarize_application(ctx: ReleaseContext) -> None:
         tmp.replace(upload_path)
     rec = notarize_artifact(ctx, "app", "zip", src_id, build_app_zip)
     if not rec.get("stapled"):
-        ctx.capture("staple-app", ["xcrun", "stapler", "staple", str(ctx.app_path)])
+        with ctx.timed("app_staple"):
+            ctx.capture("staple-app", ["xcrun", "stapler", "staple", str(ctx.app_path)])
         rec["stapled"] = True
         ctx.state.save()
     ctx.capture("validate-app-staple", ["xcrun", "stapler", "validate", str(ctx.app_path)])
@@ -486,7 +530,8 @@ def _build_and_notarize_dmg(ctx: ReleaseContext, app_cdhash: str) -> None:
         staging.unlink(missing_ok=True)
         shutil.copy2(up_path, staging)
         try:
-            ctx.capture("staple-dmg", ["xcrun", "stapler", "staple", str(staging)])
+            with ctx.timed("dmg_staple"):
+                ctx.capture("staple-dmg", ["xcrun", "stapler", "staple", str(staging)])
             ctx.capture("validate-dmg-staple", ["xcrun", "stapler", "validate", str(staging)])
             verify_bundle_signature_with_cdhash(ctx, "verify-dmg-signature", staging, deep=False)
             staging.replace(ctx.dmg_path)

@@ -96,7 +96,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         inbox.record(self.db, "decide", [dict(number=1, version=self.version, state="done", reason="checked")])
         self.assertFalse(inbox._list_rows(self.db, args))
 
-    def test_heavy_task_binding_and_start_interval(self):
+    def test_heavy_task_binding_and_capacity(self):
         self.invoke("reserve")
         self.invoke("bind", thread="abc")
         self.assertEqual(inbox.summary(self.db, 1)["chat"], "abc")
@@ -105,26 +105,35 @@ class MaintenanceWorkflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.invoke("reserve")
         self.invoke("finish", result="done")
+        self.invoke("reserve")
+        for n in (2, 3, 4):
+            inbox._upsert_item(self.db, make_item(n))
+        for n in (2, 3):
+            flow.run(self.db, dict(op="reserve", number=n))
+        with self.assertRaises(ValueError):
+            flow.run(self.db, dict(op="reserve", number=4))
+        self.invoke("finish", result="done")
+        self.assertEqual(self.invoke("status")["active"], [2, 3])
+        flow.run(self.db, dict(op="bind", number=2, thread="abc"))
         with self.assertRaises(ValueError):
             self.invoke("reserve")
-        self.assertEqual(self.invoke("status")["tasks"]["1"]["thread"], "abc")
+        flow.run(self.db, dict(op="reserve", number=4))
 
-    def test_heartbeat_tracks_active_and_followups(self):
-        self.assertEqual(self.invoke("status")["requiredHeartbeat"], "PAUSED")
-        self.assertEqual(self.invoke("reserve")["requiredHeartbeat"], "ACTIVE")
-        self.assertEqual(self.invoke("bind", thread="dev")["requiredHeartbeat"], "ACTIVE")
-        flow.follow(self.db, 2, "ci")
-        self.assertEqual(self.invoke("finish", result="done")["requiredHeartbeat"], "ACTIVE")
-        flow.follow(self.db, 2, "manual")
-        self.assertEqual(self.invoke("status")["requiredHeartbeat"], "PAUSED")
+    def test_patrol_overlap_and_incomplete_scan(self):
+        first = self.invoke("begin", fullAfter=100)
+        self.assertTrue(first["full"])
+        self.assertEqual(self.invoke("begin", fullAfter=100)["busy"], first)
+        with self.assertRaises(ValueError):
+            self.invoke("end", id="stale")
+        self.invoke("end", id=first["id"], completed=True)
+        self.assertTrue(self.invoke("begin", fullAfter=100)["full"])
 
     def test_unstarted_reservation_recovery(self):
         self.invoke("reserve")
         with self.assertRaises(ValueError):
             self.invoke("cancel-reservation")
         self.invoke("cancel-reservation", confirmed_not_started=True)
-        self.assertIsNone(self.invoke("status")["active"])
-        inbox.kv_put(self.db, "lastStart", 0)
+        self.assertEqual(self.invoke("status")["active"], [])
         self.invoke("reserve")
         self.invoke("bind", thread="a", branch="codex/one")
         with self.assertRaises(ValueError):
@@ -145,7 +154,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         with patch.object(inbox, "api", return_value=info):
             with self.assertRaises(ValueError):
                 self.invoke("handoff", **delivery)
-            self.assertEqual(self.invoke("status")["active"], 1)
+            self.assertEqual(self.invoke("status")["active"], [1])
             info["head"]["repo"]["full_name"] = inbox.REPO
             self.invoke("handoff", **delivery)
             with self.assertRaises(ValueError):
