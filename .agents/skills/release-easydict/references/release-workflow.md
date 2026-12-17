@@ -4,7 +4,7 @@
 
 ## 凭据与运行前检查
 
-运行前确认 [维护指南](../../../../docs/releases/easydict.md#凭据与环境初始化) 中的凭据（`gh auth status`、`ASC_CONFIG_PATH`/`EASYDICT_RELEASE_ASC_CONFIG` 与 `SPARKLE_PRIVATE_KEY_FILE`）可用，且 `release-auth.sh` 兼容 macOS 原生 Bash 3.2+ `source`。
+运行前确认 [维护指南](release-architecture.md#凭据与环境初始化) 中的凭据（`gh auth status`、`ASC_CONFIG_PATH`/`EASYDICT_RELEASE_ASC_CONFIG` 与 `SPARKLE_PRIVATE_KEY_FILE`）可用，且 `release-auth.sh` 兼容 macOS 原生 Bash 3.2+ `source`。
 
 ## 渠道与版本规则
 
