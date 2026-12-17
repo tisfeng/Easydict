@@ -66,6 +66,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 // queryText is self.queryModel.queryText;
 @property (nonatomic, copy, nullable) NSString *ocrPrefixText;
+@property (nonatomic, assign) BOOL hasOCRRestoreSnapshot;
+@property (nonatomic, copy, nullable) NSString *ocrRestoreInputText;
 @property (nonatomic, strong, nullable) NSImage *ocrRestoreImage;
 @property (nonatomic, copy, nullable) NSString *ocrRestorePrefixText;
 @property (nonatomic, copy, nullable) EZLanguage ocrRestoreDetectedLanguage;
@@ -486,6 +488,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 /// Recreate the query model and rebind dependent managers for background OCR.
 - (void)resetQueryModelForBackgroundOCR {
     self.isOCRStreamingInProgress = NO;
+    [self clearOCRRestoreSnapshot];
     [self.detectManager cancelOCR];
     EZQueryModel *model = [[EZQueryModel alloc] init];
     model.userSourceLanguage = MyConfiguration.shared.fromLanguage;
@@ -510,7 +513,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (nullable NSString *)committedInputText {
     if (self.isOCRStreamingInProgress) {
-        return self.ocrPrefixText;
+        return self.ocrRestoreInputText.length > 0 ? self.ocrRestoreInputText : self.ocrPrefixText;
+    }
+    if (self.inputText.length == 0 && self.ocrRestoreInputText.length > 0) {
+        return self.ocrRestoreInputText;
     }
     return self.inputText;
 }
@@ -550,6 +556,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 
     self.isOCRStreamingInProgress = NO;
+    [self clearOCRRestoreSnapshot];
     if (!continuingOCR) {
         [self resetResultGrowth];
     }
@@ -636,14 +643,18 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     BOOL isNewOCRImage = (image != self.queryModel.ocrImage);
     BOOL wasOCRInProgress = self.isOCRStreamingInProgress;
-    if (isNewOCRImage && !wasOCRInProgress) {
+    if (isNewOCRImage && !wasOCRInProgress && !self.hasOCRRestoreSnapshot) {
+        self.hasOCRRestoreSnapshot = YES;
+        self.ocrRestoreInputText = [self committedInputText];
         self.ocrRestoreImage = self.queryModel.ocrImage;
         self.ocrRestorePrefixText = self.ocrPrefixText;
         self.ocrRestoreDetectedLanguage = self.queryModel.detectedLanguage;
     }
-    EZLanguage previousDetectedLanguage = isNewOCRImage ? self.ocrRestoreDetectedLanguage : self.queryModel.detectedLanguage;
-    NSImage *previousOCRImage = isNewOCRImage ? self.ocrRestoreImage : self.queryModel.ocrImage;
-    NSString *previousOCRPrefixText = isNewOCRImage ? self.ocrRestorePrefixText : self.ocrPrefixText;
+    BOOL useRestoreSnapshot = self.hasOCRRestoreSnapshot;
+    NSString *restoreInputText = useRestoreSnapshot ? self.ocrRestoreInputText : self.ocrPrefixText;
+    EZLanguage previousDetectedLanguage = useRestoreSnapshot ? self.ocrRestoreDetectedLanguage : self.queryModel.detectedLanguage;
+    NSImage *previousOCRImage = useRestoreSnapshot ? self.ocrRestoreImage : self.queryModel.ocrImage;
+    NSString *previousOCRPrefixText = useRestoreSnapshot ? self.ocrRestorePrefixText : self.ocrPrefixText;
     if (isNewOCRImage) {
         self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? [self committedInputText] : nil;
         if (wasOCRInProgress && MyConfiguration.shared.enableAppendMode) {
@@ -723,7 +734,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         self.isOCRStreamingInProgress = NO;
         [self clearOCRRestoreSnapshot];
         void (^restoreAppendPrefix)(void) = ^{
-            self.inputText = self.ocrPrefixText;
+            self.inputText = restoreInputText.length > 0 ? restoreInputText : self.ocrPrefixText;
             self.ocrPrefixText = previousOCRPrefixText;
             self.queryModel.ocrImage = previousOCRImage;
             if ([self.queryModel.detectedLanguage isEqualToString:EZLanguageAuto]
@@ -850,6 +861,13 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     // Reset query view height if we are retrying OCR query
     if (self.queryModel.ocrImage) {
+        if (MyConfiguration.shared.enableAppendMode && !self.isOCRStreamingInProgress && !self.hasOCRRestoreSnapshot) {
+            self.hasOCRRestoreSnapshot = YES;
+            self.ocrRestoreInputText = [self committedInputText];
+            self.ocrRestoreImage = self.queryModel.ocrImage;
+            self.ocrRestorePrefixText = self.ocrPrefixText;
+            self.ocrRestoreDetectedLanguage = self.queryModel.detectedLanguage;
+        }
         self.isOCRStreamingInProgress = NO;
         [self.detectManager cancelOCR];
         self.inputText = @"";
@@ -888,6 +906,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 }
 
 - (void)clearOCRRestoreSnapshot {
+    self.hasOCRRestoreSnapshot = NO;
+    self.ocrRestoreInputText = nil;
     self.ocrRestoreImage = nil;
     self.ocrRestorePrefixText = nil;
     self.ocrRestoreDetectedLanguage = nil;
@@ -1032,6 +1052,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         && ![queryType isEqualToString:EZActionTypePasteboardOCR]
         && ![queryType isEqualToString:EZActionTypeScreenshotOCR]) {
         self.isOCRStreamingInProgress = NO;
+        [self clearOCRRestoreSnapshot];
         [self.detectManager cancelOCR];
         [self.queryView startLoadingAnimation:NO];
         self.queryModel.ocrImage = nil;
@@ -1076,6 +1097,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     if (![updatedText isEqualToString:self.inputText]) {
         self.isOCRStreamingInProgress = NO;
+        [self clearOCRRestoreSnapshot];
         [self.detectManager cancelOCR];
         [self.queryView startLoadingAnimation:NO];
         self.queryModel.ocrImage = nil;
@@ -1835,6 +1857,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
         if ([self.queryModel.actionType isEqualToString:EZActionTypeInputQuery]) {
             self.isOCRStreamingInProgress = NO;
+            [self clearOCRRestoreSnapshot];
             [self.detectManager cancelOCR];
         }
 
