@@ -512,6 +512,7 @@ struct OCRStreamingTests {
     }
 
     private func withHistoryController(
+        serviceTypes: [String] = [],
         _ run: (EZBaseQueryViewController, LocalStorage) async throws -> ()
     ) async rethrows {
         let storage = LocalStorage.shared()
@@ -528,8 +529,8 @@ struct OCRStreamingTests {
             Defaults[.languageDetectOptimize] = originalDetection
         }
 
-        // Use the normal query path without remote translation or detection services.
-        storage.setAllServiceTypes([], windowType: .fixed)
+        // Use the normal query path with only the services selected by the test.
+        storage.setAllServiceTypes(serviceTypes, windowType: .fixed)
         Defaults[.languageDetectOptimize] = .none
         Defaults[.enableQueryRecords] = true
         try await run(EZBaseQueryViewController(windowType: .fixed), storage)
@@ -622,6 +623,116 @@ extension OCRStreamingTests {
             try #require(controller.showNextQuery())
             #expect(controller.inputText == last)
             #expect(!controller.showNextQuery())
+        }
+    }
+
+    @Test("Deleting the displayed history record keeps both neighbors reachable")
+    func historyKeepsDeletedCursorBetweenNeighbors() async throws {
+        for goPrevious in [true, false] {
+            try await withHistoryController { controller, storage in
+                let originalCount = storage.queryCount
+                let identifier = UUID().uuidString
+                let first = "First query \(identifier)"
+                let middle = "Middle query \(identifier)"
+                let last = "Last query \(identifier)"
+                for (index, text) in [first, middle, last].enumerated() {
+                    controller.startQueryText(text, actionType: .inputQuery)
+                    try await waitUntil { storage.queryCount == originalCount + index + 1 }
+                }
+
+                try #require(controller.showPreviousQuery())
+                try #require(controller.inputText == middle)
+                let record = try #require(Defaults[.queryHistory].first { $0.queryText == middle })
+                QueryRecordManager.shared.removeRecord(id: record.id, from: .history)
+
+                #expect(controller.canNavigateToPreviousQuery)
+                #expect(controller.canNavigateToNextQuery)
+                let moved = goPrevious ? controller.showPreviousQuery() : controller.showNextQuery()
+                try #require(moved)
+                #expect(controller.inputText == (goPrevious ? first : last))
+            }
+        }
+    }
+
+    @Test("Consecutive normalized matches restore the most recent original input")
+    func historyDedupKeepsLatestRawInput() async throws {
+        let originalPreference = Defaults[.replaceNewlineWithSpace]
+        defer { Defaults[.replaceNewlineWithSpace] = originalPreference }
+        Defaults[.replaceNewlineWithSpace] = true
+
+        try await withHistoryController { controller, storage in
+            let originalCount = storage.queryCount
+            let spaced = "First sentence second sentence"
+            let multiline = "First sentence\nsecond sentence"
+            for (index, text) in [multiline, spaced, "Another sentence"].enumerated() {
+                controller.startQueryText(text, actionType: .inputQuery)
+                try await waitUntil { storage.queryCount == originalCount + index + 1 }
+            }
+
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == spaced)
+            #expect(!controller.showPreviousQuery())
+            #expect(Defaults[.queryHistory].filter { $0.queryText == spaced }.count == 1)
+        }
+    }
+
+    @Test("A restored expanded service translates again after a target language change")
+    func historyRestoresExpandedServiceForTargetChange() async throws {
+        let defaults = UserDefaults.standard
+        let windowType = EZWindowType.fixed
+        let serviceType = ServiceType.apple
+        let serviceKey = "kServiceInfoStorageKey-\(serviceType.rawValue)-\(windowType.rawValue)"
+        let usageKey = "kQueryServiceRecordKey"
+        let intelligenceKey = EZConstKey.constkey("IntelligentQueryMode", windowType: windowType)
+        let originalService = defaults.object(forKey: serviceKey)
+        let originalUsage = defaults.object(forKey: usageKey)
+        let originalIntelligence = defaults.object(forKey: intelligenceKey)
+        let originalSource = Defaults[.queryFromLanguage], originalTarget = Defaults[.queryToLanguage]
+        let originalCopy = Defaults[.autoCopyFirstTranslatedText]
+        defer {
+            defaults.set(originalService, forKey: serviceKey)
+            defaults.set(originalUsage, forKey: usageKey)
+            defaults.set(originalIntelligence, forKey: intelligenceKey)
+            Defaults[.queryFromLanguage] = originalSource
+            Defaults[.queryToLanguage] = originalTarget
+            Defaults[.autoCopyFirstTranslatedText] = originalCopy
+        }
+        defaults.set(false, forKey: intelligenceKey)
+        Defaults[.queryFromLanguage] = .simplifiedChinese
+        Defaults[.queryToLanguage] = .traditionalChinese
+        Defaults[.autoCopyFirstTranslatedText] = false
+        let config = QueryServiceConfiguration(type: serviceType, windowType: windowType)
+        LocalStorage.shared().setServiceInfo(config, windowType: windowType)
+
+        try await withHistoryController(serviceTypes: [serviceType.rawValue]) { controller, storage in
+            let service = try #require(controller.services.first as? AppleService)
+            let originalCount = storage.queryCount
+            service.queryModel.userSourceLanguage = .simplifiedChinese
+            service.queryModel.userTargetLanguage = .traditionalChinese
+            // AppleService handles this Chinese conversion locally.
+            controller.startQueryText("开门", actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 1 && service.result?.translatedText == "開門" }
+            controller.startQueryText("关门", actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 2 && service.result?.translatedText == "關門" }
+            try #require(service.result.isShowing)
+            // Match the result-arrow callback's expansion and persisted query state.
+            service.result.isShowing = false
+            service.enabledQuery = false
+
+            try #require(controller.showPreviousQuery())
+            try #require(service.result.isShowing && service.result.translatedText == "開門")
+            #expect(service.isQueryEnabled && !service.enabledQuery)
+
+            service.queryModel.userTargetLanguage = .simplifiedChinese
+            controller.startQueryText(controller.inputText, actionType: .inputQuery)
+            try await waitUntil { service.result?.to == .simplifiedChinese && service.result?.translatedText == "开门" }
+            #expect(!service.enabledQuery)
+            let stored = storage.serviceInfo(withType: serviceType, serviceId: service.uuid, windowType: windowType)
+            #expect(stored?.enabledQuery == false)
+
+            controller.startQueryText("换个句子", actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 4 }
+            #expect(!service.isQueryEnabled)
         }
     }
 

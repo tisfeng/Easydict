@@ -336,6 +336,13 @@ final class QueryHistoryEntry: NSObject {
             && targetLanguage == queryModel.queryTargetLanguage
     }
 
+    /// Updates the raw input of an equivalent query while retaining its saved results.
+    func refreshInputIfMatching(_ queryModel: QueryModel) -> Bool {
+        guard matches(queryModel) else { return false }
+        inputText = queryModel.inputText
+        return true
+    }
+
     /// Returns an editable model without reapplying the defaults over the restored language selection.
     func makeQueryModel() -> QueryModel {
         let model = QueryModel(inputText: inputText, queryText: queryText)
@@ -364,7 +371,7 @@ final class QueryHistoryEntry: NSObject {
 
     // MARK: Private
 
-    private let inputText: String
+    private var inputText: String
     private let queryText: String
     private let userSourceLanguage: Language
     private let userTargetLanguage: Language
