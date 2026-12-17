@@ -428,6 +428,22 @@ extension ResponsesAPITests {
         #expect(events == [.failure(reason: .providerMessage("boom"), details: payload)])
     }
 
+    @Test("An untyped error in a message event after a delta fails the stream")
+    func classifiesUntypedMessageErrorAfterDelta() {
+        let payload = #"{"error":{"message":"boom"}}"#
+        let events = classifications([
+            #"data: {"type":"response.output_text.delta","delta":"Hi"}"#, "",
+            "event: message", "data: \(payload)", "",
+            "data: [DONE]", "",
+        ])
+
+        #expect(events == [
+            .delta("Hi", part: ResponsesOutputPartKey()),
+            .failure(reason: .providerMessage("boom"), details: payload),
+            .completed(nil),
+        ])
+    }
+
     @Test("EOF after a delta without a terminal event fails the stream", arguments: ["\n\n", ""])
     func failsOnTruncatedStream(_ ending: String) async {
         let (bytes, connection) = AsyncStream<UInt8>.makeStream()

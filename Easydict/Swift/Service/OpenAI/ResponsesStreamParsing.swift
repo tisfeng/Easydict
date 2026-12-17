@@ -167,7 +167,8 @@ struct ResponsesStreamClassifier {
         }
 
         let type = decoded.type ?? eventName
-        if type.isEmpty, let message = decoded.error?.message, !message.isEmpty {
+        if type.isEmpty || (decoded.type == nil && eventName == "message"),
+           let message = decoded.error?.message, !message.isEmpty {
             return .failure(reason: .providerMessage(message), details: trimmedPayload)
         }
         if type == "response.output_text.delta", let delta = decoded.delta, !delta.isEmpty {
