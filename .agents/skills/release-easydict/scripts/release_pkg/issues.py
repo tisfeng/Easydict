@@ -147,10 +147,19 @@ def pr_references(repository: str, pr: dict[str, Any]) -> list[dict[str, Any]]:
     return deduplicate_references(refs)
 
 # MARK: - Candidate Collection & Decision Validation
+def beta_issues(repo: str, version: str) -> set[int]:
+    # Recover closed, label-only Beta issues even after the release workspace was removed.
+    query = f'repo:{repo} is:issue in:comments commenter:{repo.split("/")[0]} "{version}"'
+    pages = _run_json(["gh", "api", "--paginate", "--slurp", "-X", "GET", "search/issues",
+                       "-f", f"q={query}", "-f", "per_page=100"])
+    if any(page.get("incomplete_results") or page["total_count"] > 1000 for page in pages):
+        raise ReleaseIssueError("incomplete historical notification search")
+    return {item["number"] for page in pages for item in page["items"]}
+
 def build_candidates(
     repository: str, version: str, prs: list[dict[str, Any]], issue_loader: IssueLoader = fetch_issue, *,
     provenance: dict[str, Any] | None = None, git_dir: Path | None = None, release_ref: str | None = None,
-    labeled_issue_numbers: Iterable[int] = (),
+    labeled_issue_numbers: Iterable[int] = (), historical_issues: Iterable[int] = (),
 ) -> dict[str, Any]:
     cands: dict[int, dict[str, Any]] = {}
     norm_prs: list[dict[str, Any]] = []
@@ -181,7 +190,8 @@ def build_candidates(
                 c["source_prs"].append(num)
             c["references"].append({**r, "pr_number": num})
     labeled = set(labeled_issue_numbers)
-    inums = sorted(cands.keys() | labeled)
+    historical = set(historical_issues)
+    inums = sorted(cands.keys() | labeled | historical)
     if inums and issue_loader is fetch_issue:
         with ThreadPoolExecutor(max_workers=min(8, len(inums))) as pool:
             fetched_issues = dict(zip(inums, pool.map(lambda i: issue_loader(repository, i), inums)))
@@ -196,6 +206,9 @@ def build_candidates(
         if inum in labeled and issue.get("state") == "open" and FIXED_IN_NEXT_RELEASE in (issue.get("labels") or []):
             candidate = candidate or {"issue_number": inum, "source_prs": [], "references": []}
             candidate["fixed_in_next_release"] = True
+        if inum in historical and find_marker_comment(issue["comments"], version, "issue", inum, default_trusted_authors(repository), "beta"):
+            candidate = candidate or {"issue_number": inum, "source_prs": [], "references": []}
+            candidate["beta_notified"] = True
         if candidate is not None:
             candidate["references"] = deduplicate_references(candidate["references"])
             candidate["issue"] = issue
@@ -244,6 +257,14 @@ def validate_decisions(candidates: dict[str, Any], decisions: dict[str, Any]) ->
         raise ReleaseIssueError("candidate snapshot integrity check failed")
     if decisions.get("source_sha256") != candidates.get("source_sha256"):
         raise ReleaseIssueError("decisions source_sha256 does not match candidate snapshot")
+    public_notes = decisions.get("public_notes", {})
+    targets = {str(i["issue_number"]) for i in candidates["candidates"]} | {str(p["number"]) for p in candidates["prs"]}
+    if not isinstance(public_notes, dict) or any(
+        n not in targets or not isinstance(text, str) or not 1 <= len(text.strip()) <= 180
+        or any(token in text for token in ("\n", "\r", "<", ">", "@", "://"))
+        for n, text in public_notes.items()
+    ):
+        raise ReleaseIssueError("invalid public notification text or target")
     cand_map = {c.get("issue_number"): c for c in candidates.get("candidates") or [] if isinstance(c, dict)}
     dec_map: dict[int, dict[str, Any]] = {}
     for dec in decisions.get("decisions") or []:
@@ -267,7 +288,7 @@ def validate_decisions(candidates: dict[str, Any], decisions: dict[str, Any]) ->
         res, out, lang = dec.get("resolution"), dec.get("outcome"), dec.get("language")
         if res not in RESOLUTIONS or out not in OUTCOMES or lang not in LANGUAGES:
             raise ReleaseIssueError(f"issue #{inum} has invalid resolution/outcome/language")
-        labeled = cand_map[inum].get("fixed_in_next_release") is True
+        labeled = cand_map[inum].get("fixed_in_next_release") or cand_map[inum].get("beta_notified")
         label_res = labeled and not fixing and res == "resolved"
         rel_ev = _validate_evidence(dec.get("release_evidence"), f"issue #{inum} published fix", required=label_res)
         if rel_ev and not label_res:
@@ -304,42 +325,74 @@ def load_published_release(repository: str, version: str, input_json: Path | Non
     body_sha = sha256_text(normalize_body(body)) if isinstance(body, str) and body.strip() else None
     return {"database_id": rel.get("databaseId"), "tag_name": version, "url": url, "name": rel.get("name"), "channel": "beta" if rel["isPrerelease"] else "stable", "body_sha256": body_sha}
 
-def marker_for(version: str, target: str = "issue", target_number: int | None = None) -> str:
-    return f"<!-- easydict-release-notification:{version}:pr:{target_number} -->" if target == "pr" else f"<!-- easydict-release-notification:{version} -->"
+def marker_for(version: str, target: str, target_number: int, channel: str) -> str:
+    return f"<!-- easydict-release-notification:{version}:{channel}:{target}:{target_number} -->"
 
 def default_trusted_authors(repo: str, extra: Iterable[str] = ()) -> set[str]:
-    owner = repo.split("/", 1)[0].strip().lower()
-    out = {a for a in (owner, "github-actions[bot]") if a}
-    out.update(str(x).strip().lower() for x in extra if str(x).strip())
-    return out
+    return {repo.split("/", 1)[0].lower(), *(x.strip().lower() for x in extra if x.strip())}
 
-def find_marker_comment(comments: list[dict[str, Any]], version: str, target: str, target_number: int, trusted_authors: set[str] | None = None) -> dict[str, Any] | None:
-    markers = [marker_for(version, "pr", target_number), marker_for(version)] if target == "pr" else [marker_for(version)]
-    for marker in markers:
-        for c in comments:
-            if not isinstance(c, dict):
-                continue
-            author = str(((c.get("author") or {}).get("login") if isinstance(c.get("author"), dict) else (c.get("user") or {}).get("login")) or "").strip().lower()
-            if trusted_authors is not None and author not in trusted_authors:
-                continue
-            if any(ln.strip() == marker for ln in str(c.get("body") or "").splitlines()):
+def find_marker_comment(comments: list[dict[str, Any]], version: str, target: str, target_number: int,
+                        trusted_authors: set[str], channel: str) -> dict[str, Any] | None:
+    marker = marker_for(version, target, target_number, channel)
+    legacy = {f"<!-- easydict-release-notification:{version} -->"}
+    if target == "pr":
+        legacy.add(f"<!-- easydict-release-notification:{version}:pr:{target_number} -->")
+    for c in comments:
+        author = c.get("author") or c.get("user") or ""
+        login = author.get("login") if isinstance(author, dict) else author
+        if not login or login.lower() not in trusted_authors or login.lower().endswith("[bot]"):
+            continue
+        body = c.get("body") or ""
+        lines = {line.strip() for line in body.splitlines()}
+        if marker in lines:
+            return c
+        # A previous stable notice can mention Beta settings. Classify the
+        # version label, not arbitrary occurrences of "beta" in the comment.
+        label = re.search(rf"(?<![.0-9]){re.escape(version)}(?![.0-9])\s*(beta|测试版|正式版|stable)\b", body, re.I)
+        if re.search(r"<!-- easydict-release-notification:[^: ]+:(?:beta|stable):", body):
+            continue
+        if legacy & lines or (label and f"/releases/tag/{version}" in body):
+            if not label and not re.search(rf"Easydict {re.escape(version)}(?: 中|[.]|\s)", body):
+                raise ReleaseIssueError(f"ambiguous legacy notice: {c.get('url')}")
+            old_channel = "beta" if label and label[1].lower() in ("beta", "测试版") else "stable"
+            if channel == old_channel:
                 return c
     return None
 
-def release_comment(version: str, channel: str, release_url: str, language: str, outcome: str, *, target: str = "issue", target_number: int | None = None) -> str:
-    marker = marker_for(version, target, target_number)
+def release_comment(version: str, channel: str, release_url: str, language: str, outcome: str, *,
+                    target: str, target_number: int, public_note: str = "", thank_author: bool = False) -> str:
+    marker = marker_for(version, target, target_number, channel)
+    beta = channel == "beta"
     if language == "zh-Hans":
-        opening = f"该变更已在 Easydict {version} 中发布。" if target == "pr" else (f"该问题已在 Easydict {version} 中修复。" if outcome == "fixed" else f"该功能已在 Easydict {version} 中实现。")
-        if channel == "beta":
-            opening = opening.replace(version, f"{version} Beta 版本")
-            instr = "请更新至最新版本。若要接收 Beta 更新，请前往 Easydict 设置 → 通用，开启“包括 Beta 版本”。"
+        link = f"[{version} {'Beta' if beta else '正式版'}]({release_url})"
+        if target == "pr":
+            text = f"这项改动已随 {link} 发布。"
+        elif outcome == "related":
+            text = f"{link} 已包含相关改进，欢迎反馈更新后的使用情况。"
         else:
-            instr = "请更新至最新版本。"
+            text = f"该问题已在 {link} 中修复。" if outcome == "fixed" else f"该功能已在 {link} 中实现。"
+        if public_note:
+            text = f"{link} {public_note.strip()}"
+        if thank_author:
+            text = "感谢贡献！" + text
+        text += "请在设置 → 通用中开启 Beta 更新。" if beta else "可直接检查更新，无需开启 Beta 更新。"
     else:
-        sfx = " beta" if channel == "beta" else ""
-        opening = f"This change has been released in Easydict {version}{sfx}." if target == "pr" else f"This issue has been {'fixed' if outcome == 'fixed' else 'implemented'} in Easydict {version}{sfx}."
-        instr = "Please update to the latest version. To receive beta updates, open Easydict Settings → General and enable “Include Beta versions”." if channel == "beta" else "Please update to the latest version."
-    return f"{opening}\n\n{instr}\n\n{release_url}\n\n{marker}"
+        link = f"[{version} {'Beta' if beta else 'stable'}]({release_url})"
+        if target == "pr":
+            text = f"This change shipped in {link}."
+        elif outcome == "related":
+            text = f"{link} includes related improvements. Please let us know how it works for you."
+        else:
+            text = f"This issue was fixed in {link}." if outcome == "fixed" else f"This feature shipped in {link}."
+        if public_note:
+            text = f"{link} {public_note.strip()}"
+        if thank_author:
+            text = "Thanks for contributing! " + text
+        text += " Enable Beta updates in Settings → General." if beta else " You can now update without enabling Beta updates."
+    return f"{text}\n\n{marker}"
+
+def _reopened(issue: dict[str, Any]) -> bool:
+    return str(issue.get("state_reason")).lower() == "reopened"
 
 def build_plan(
     candidates: dict[str, Any], decisions: dict[str, Any], release: dict[str, Any],
@@ -349,7 +402,7 @@ def build_plan(
     dec_map = validate_decisions(candidates, decisions)
     repo, version = candidates["repository"], candidates["version"]
     t_authors = trusted_authors if trusted_authors is not None else default_trusted_authors(repo)
-    labeled = {c["issue_number"] for c in candidates.get("candidates") or [] if c.get("fixed_in_next_release") is True}
+    labeled = {c["issue_number"] for c in candidates.get("candidates") or [] if c.get("fixed_in_next_release") or c.get("beta_notified")}
     pr_map = {p["number"]: p for p in candidates.get("prs") or [] if isinstance(p, dict) and isinstance(p.get("number"), int)}
     inums = sorted(dec_map)
     if inums and loader is fetch_issue:
@@ -357,6 +410,12 @@ def build_plan(
             issues_by_num = dict(zip(inums, pool.map(lambda i: loader(repo, i), inums)))
     else:
         issues_by_num = {i: loader(repo, i) for i in inums}
+    channel = release["channel"]
+    public_notes = decisions.get("public_notes", {})
+    pr_comments = {n: p.get("comments") or [] for n, p in pr_map.items() if p.get("release_decision") != "ignored"}
+    if pr_comments and loader is fetch_issue:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            pr_comments = dict(zip(pr_comments, pool.map(lambda n: fetch_issue_comments(repo, n), pr_comments)))
     items, audit, effective_prs = [], [], set()
     for inum in inums:
         dec = dec_map[inum]
@@ -377,24 +436,31 @@ def build_plan(
         st = str(issue.get("state") or "").lower()
         if st not in {"open", "closed"}:
             raise ReleaseIssueError(f"issue #{inum} has invalid state")
-        cat = (CLOSE_AND_NOTIFY if st == "open" else NOTIFY_ONLY) if resolved else UNRESOLVED_RELATED
+        close = resolved and st == "open" and not _reopened(issue)
+        cat = (CLOSE_AND_NOTIFY if close else NOTIFY_ONLY) if resolved else UNRESOLVED_RELATED
         prs = [{"number": a["pr_number"], "url": pr_map[a["pr_number"]].get("url"), "title": pr_map[a["pr_number"]].get("title"), "relationship": a["relationship"]} for a in assocs if a["relationship"] != "rejected"]
         items.append({
             "issue_number": inum, "issue_title": issue.get("title"), "issue_url": issue.get("url"), "initial_state": st,
             "category": cat, "resolution": dec["resolution"], "outcome": dec["outcome"], "language": dec["language"], "reason": dec["reason"].strip(), "prs": prs,
-            "comment_needed": resolved and find_marker_comment(issue.get("comments") or [], version, "issue", inum, t_authors) is None,
-            "close_needed": resolved and st == "open",
+            "comment_needed": find_marker_comment(issue.get("comments") or [], version, "issue", inum, t_authors, channel) is None,
+            "close_needed": close,
+            "body": release_comment(version, channel, release["url"], dec["language"], dec["outcome"] if resolved and not _reopened(issue) else "related", target="issue", target_number=inum,
+                                    public_note="" if _reopened(issue) else public_notes.get(str(inum), "")),
         })
-    pr_notes = [
-        {
-            "pr_number": p["number"], "pr_title": p.get("title"), "pr_url": p.get("url"),
-            "language": "zh-Hans" if any("\u4e00" <= ch <= "\u9fff" for ch in str(p.get("title") or "")) else "en",
-            "reason": "已并入当前发布版本且无关联 issue",
-            "comment_needed": find_marker_comment(p.get("comments") or [], version, "pr", p["number"], t_authors) is None,
-        }
-        for p in candidates.get("prs") or []
-        if isinstance(p, dict) and isinstance(p.get("number"), int) and p.get("release_decision") != "ignored" and p["number"] not in effective_prs
-    ]
+    pr_notes = []
+    for n, comments in pr_comments.items():
+        p = pr_map[n]
+        lang = "zh-Hans" if re.search(r"[一-鿿]", p["title"] + (p.get("body") or "")) else "en"
+        author = p.get("author") or ""
+        login = author.get("login") if isinstance(author, dict) else author
+        external = bool(login) and login.casefold() != repo.split("/")[0].casefold()
+        pr_notes.append({
+            "pr_number": n, "pr_title": p["title"], "pr_url": p["url"], "language": lang,
+            "reason": "已并入当前发布版本" if n in effective_prs else "已并入当前发布版本且无关联 issue",
+            "comment_needed": find_marker_comment(comments, version, "pr", n, t_authors, channel) is None,
+            "body": release_comment(version, channel, release["url"], lang, "implemented", target="pr", target_number=n,
+                                    public_note=public_notes.get(str(n), ""), thank_author=external),
+        })
     plan: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION, "repository": repo, "version": version,
         "initial_channel": initial_channel or release["channel"], "channel": release["channel"],
@@ -428,25 +494,39 @@ def render_summary(plan: dict[str, Any]) -> str:
                     act = "已发布版本通知" if executed else f"计划发布 {ver} 版本通知"
             else:
                 act = "未执行关闭"
+            if not it["comment_needed"] and res.get("close") not in ("label_removed", "reopened_after_release_close"):
+                act = "已有版本通知" + ("，已关闭" if executed and res.get("close") == "closed" else "，计划关闭" if it["close_needed"] else "，不重复评论")
+            elif cat == UNRESOLVED_RELATED and res.get("close") != "label_removed":
+                act = ("已通知" if executed else "计划通知") + "，不关闭"
+            if res.get("comment_url"):
+                act += f" [评论]({res['comment_url']})"
             lines.append(f"- [#{it['issue_number']}]({it['issue_url']}){ref}：{act}。{it['reason']}")
         lines.append("")
-    lines.extend(["## 无关联 issue 的 PR 通知", ""])
+    lines.extend(["## PR 通知", ""])
     notes = plan.get("pr_notifications") or []
     if not notes:
         lines.append("- 无")
     for it in notes:
         res = it.get("result") or {}
-        act = "已有版本通知，无需重复评论" if (executed and (res.get("comment") == "already_present" or not it.get("comment_needed"))) else ("已发布版本通知" if executed else f"计划发布 {ver} 版本通知")
+        act = "已有版本通知，无需重复评论" if (res.get("comment") == "already_present" or not it.get("comment_needed")) else ("已发布版本通知" if executed else f"计划发布 {ver} 版本通知")
+        if res.get("comment_url"):
+            act += f" [评论]({res['comment_url']})"
         lines.append(f"- [PR #{it['pr_number']}]({it['pr_url']})：{act}。{it['reason']}")
     return "\n".join(lines).rstrip() + "\n"
 
 def plan_counts(plan: dict[str, Any]) -> dict[str, int]:
     c = {cat: sum(i.get("category") == cat for i in plan.get("items") or []) for cat in VISIBLE_CATEGORIES}
     c["pr_notifications"] = len(plan.get("pr_notifications") or [])
+    targets = plan["items"] + plan["pr_notifications"]
+    c["notify" if not plan["executed"] else "notified"] = sum(bool(it["comment_needed"]) for it in targets)
+    c["skipped"] = len(targets) - sum(bool(it["comment_needed"]) for it in targets)
     return c
 
 def _post_comment(repo: str, number: int, body: str) -> dict[str, Any]:
     res = _run_json(["gh", "api", "--method", "POST", "-H", "Accept: application/vnd.github+json", f"repos/{repo}/issues/{number}/comments", "-f", f"body={body}"])
+    confirmed = _run_json(["gh", "api", f"repos/{repo}/issues/comments/{res['id']}"])
+    if confirmed.get("body") != body or confirmed.get("issue_url", "").split("/")[-1] != str(number):
+        raise ReleaseIssueError(f"comment verification failed for #{number}")
     return {"id": res.get("id"), "url": res.get("html_url"), "author": (res.get("user") or {}).get("login")}
 
 def execute_plan(
@@ -462,6 +542,7 @@ def execute_plan(
             or validate_decisions(cands, decs) != dec_map):
         raise ReleaseIssueError("execution plan does not match candidates and decisions")
     t_authors = trusted_authors if trusted_authors is not None else default_trusted_authors(repo)
+    channel = plan["channel"]
     src_sha, dec_sha = cands["source_sha256"], stable_hash(decs)
     if state_path.exists():
         ast = read_json(state_path)
@@ -474,45 +555,54 @@ def execute_plan(
         ast = {"schema_version": SCHEMA_VERSION, "repository": repo, "version": version, "source_sha256": src_sha, "decision_sha256": dec_sha, "issues": {}, "prs": {}}
     closer = issue_closer or (lambda r, n: subprocess.run(["gh", "issue", "close", str(n), "--repo", r, "--reason", RELEASE_CLOSE_REASON], check=True, capture_output=True, text=True))
     def _process_issue(item: dict[str, Any]) -> None:
-        if item["resolution"] != "resolved":
-            item["result"] = {"comment": "not_applicable", "close": "not_applicable"}
-            return
+        resolved = item["resolution"] == "resolved"
         inum = item["issue_number"]
         st = ast["issues"].setdefault(str(inum), {})
         issue = issue_loader(repo, inum)
         if issue is None or str(issue.get("state") or "").lower() not in {"open", "closed"}:
             raise ReleaseIssueError(f"issue #{inum} invalid or resolved to PR")
         istate = str(issue["state"]).lower()
-        existing = find_marker_comment(issue.get("comments") or [], version, "issue", inum, t_authors)
-        prev_closed = st.get("closed") is True
+        existing = find_marker_comment(issue.get("comments") or [], version, "issue", inum, t_authors, channel)
+        prev_closed = st.get("closed") is True or _reopened(issue)
         transition = None
         if "close_pending" in st:
             transition = latest_issue_transition(repo, inum)
             if istate == "closed" or transition != st["close_pending"]:
                 prev_closed = st["closed"] = True
                 st.pop("close_pending")
-        close_need = (istate == "open") and not prev_closed
-        if close_need and dec_map[inum].get("release_evidence") and FIXED_IN_NEXT_RELEASE not in (issue.get("labels") or []):
+        close_need = resolved and (istate == "open") and not prev_closed
+        historical = any(c.get("beta_notified") and c["issue_number"] == inum for c in cands["candidates"])
+        if (close_need and dec_map[inum].get("release_evidence") and not historical
+                and FIXED_IN_NEXT_RELEASE not in (issue.get("labels") or [])):
             item.update({
                 "category": UNRESOLVED_RELATED, "comment_needed": False, "close_needed": False,
                 "reason": f"执行前已移除 `{FIXED_IN_NEXT_RELEASE}` 标签，已保留开放",
                 "result": {"comment": "not_applicable", "close": "label_removed"},
             })
             return
-        item["category"] = CLOSE_AND_NOTIFY if close_need else NOTIFY_ONLY
+        item["category"] = (CLOSE_AND_NOTIFY if close_need else NOTIFY_ONLY) if resolved else UNRESOLVED_RELATED
         item["comment_needed"], item["close_needed"] = existing is None, close_need
         res: dict[str, Any] = {
             "comment": "created" if existing is None else "already_present",
-            "close": "reopened_after_release_close" if (istate == "open" and prev_closed) else ("closed" if close_need else "already_closed"),
+            "close": "not_applicable" if not resolved else "reopened_after_release_close" if (istate == "open" and prev_closed) else ("closed" if close_need else "already_closed"),
         }
+        if close_need:
+            transition = latest_issue_transition(repo, inum)
+        if istate == "open" and prev_closed:
+            item["body"] = release_comment(version, channel, plan["release"]["url"], item["language"],
+                                            "related", target="issue", target_number=inum)
         if existing is None:
-            posted = comment_poster(repo, inum, release_comment(version, plan["channel"], plan["release"]["url"], dec_map[inum]["language"], dec_map[inum]["outcome"]))
+            posted = comment_poster(repo, inum, item["body"])
             st.update({"commented": True, "comment_id": posted["id"], "comment_url": posted["url"], "commented_at": now_iso8601()})
         else:
             st.update({"commented": True, "comment_already_present": True, "comment_id": existing.get("id"), "comment_url": existing.get("url")})
         res.update({"comment_id": st.get("comment_id"), "comment_url": st.get("comment_url")})
         if close_need:
-            st["close_pending"] = transition if transition is not None else latest_issue_transition(repo, inum)
+            if latest_issue_transition(repo, inum) != transition:
+                st["closed"] = True
+                atomic_write_json(state_path, ast)
+                raise ReleaseIssueError(f"issue #{inum} changed during notification; preserved manual status")
+            st["close_pending"] = transition
             atomic_write_json(state_path, ast)
             closer(repo, inum)
             verified = issue_loader(repo, inum)
@@ -529,23 +619,19 @@ def execute_plan(
     def _process_pr(item: dict[str, Any]) -> None:
         pnum = item["pr_number"]
         pst = ast["prs"].setdefault(str(pnum), {})
-        ex = find_marker_comment(comments_loader(repo, pnum), version, "pr", pnum, t_authors)
+        ex = find_marker_comment(comments_loader(repo, pnum), version, "pr", pnum, t_authors, channel)
         item["comment_needed"] = ex is None
         if ex is None:
-            posted = comment_poster(repo, pnum, release_comment(version, plan["channel"], plan["release"]["url"], item["language"], "implemented", target="pr", target_number=pnum))
+            posted = comment_poster(repo, pnum, item["body"])
             pst.update({"commented": True, "comment_id": posted["id"], "comment_url": posted["url"], "commented_at": now_iso8601()})
             item["result"] = {"comment": "created", "comment_id": posted["id"], "comment_url": posted["url"]}
         else:
             pst.update({"commented": True, "comment_already_present": True, "comment_id": ex.get("id"), "comment_url": ex.get("url")})
             item["result"] = {"comment": "already_present", "comment_id": ex.get("id"), "comment_url": ex.get("url")}
-    resolved_items = [it for it in plan["items"] if it["resolution"] == "resolved"]
     pr_items = list(plan.get("pr_notifications") or [])
-    for it in plan["items"]:
-        if it["resolution"] != "resolved":
-            it["result"] = {"comment": "not_applicable", "close": "not_applicable"}
     try:
         # Serialize close checkpoints. PR notifications do not modify issue state.
-        for it in resolved_items:
+        for it in plan["items"]:
             _process_issue(it)
         if len(pr_items) > 1 and issue_loader is fetch_issue:
             with ThreadPoolExecutor(max_workers=6) as pool:
