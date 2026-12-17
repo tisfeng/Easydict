@@ -382,6 +382,14 @@ def run(db, req):
         return patrol(db, req)
     if op == "digest":
         return digest(db)
+    if op == "branches":
+        if kv_get(db, "patrol"):
+            raise ValueError("Patrol in progress")
+        rows = []
+        _, changed = core._collect_changed_open_numbers(db, "pullRequest", False, rows)
+        result = core.sync_numbers(db, changed)
+        result["branches"] = branch_update.plan(db, rows)
+        return result
     if op == "scan":
         current = kv_get(db, "patrol")
         if current and (current["id"] != req.get("id") or not current["full"]):

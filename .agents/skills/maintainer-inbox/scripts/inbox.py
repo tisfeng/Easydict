@@ -1169,6 +1169,10 @@ def main():
         with (ROOT / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             result = _exec()
+    if args.command == "flow" and isinstance(result, dict) and isinstance(result.get("branches"), dict) and result["branches"].get("unknown"):
+        import branch_update
+        with sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True) as reader:
+            branch_update.retry_unknown(reader, result["branches"])
     print(encode(result))
     if args.command in ("mail-drain", "mail-sync") and result["failed"]:
         sys.exit(1)
