@@ -125,8 +125,9 @@ def find_previous_beta(appcast_path: Path, version: str, build: str, channel: st
     all_items = tree.getroot().findall("./channel/item")
     for item in all_items[all_items.index(cur) + 1 :]:
         v = _item_val(item, "shortVersionString")
-        if v != version and _item_val(item, "channel") == "beta":
-            return v
+        # Never cross a newer stable release to promote a stale Beta.
+        if v != version:
+            return v if _item_val(item, "channel") == "beta" else ""
     return ""
 
 def promote_previous_beta(appcast_path: Path, version: str, build: str, previous_version: str) -> None:
@@ -186,7 +187,6 @@ def validate_appcast(
     release_notes_url: str, notes_file: Path, download_url: str, expected_public_key: str,
     previous_beta_version: str = "", env: dict[str, str] | None = None,
 ) -> None:
-    from . import notes
     orig_items = items_by_key(parse_appcast(original))
     cand_items = items_by_key(parse_appcast(appcast))
     target_key = (version, build)
@@ -211,7 +211,13 @@ def validate_appcast(
             _req_eq(_canonical_item(cand_item), _canonical_item(orig_item), f"unexpected change to old appcast item {key}")
     if previous_beta_version:
         _req_eq(len(promoted_keys), 1, f"promoted appcast item count for {previous_beta_version}")
-    item = cand_items[target_key]
+    validate_item(cand_items[target_key], version=version, channel=channel, archive=archive,
+                  release_notes_url=release_notes_url, notes_file=notes_file, download_url=download_url,
+                  expected_public_key=expected_public_key, env=env)
+
+def validate_item(item: ET.Element, *, version: str, channel: str, archive: Path, release_notes_url: str,
+                  notes_file: Path, download_url: str, expected_public_key: str, env: dict[str, str] | None = None) -> None:
+    from . import notes
     _req_eq(_plain_val(item, "title"), version, "item title")
     if not _plain_val(item, "pubDate"):
         raise ReleaseError("target appcast item has no publication date")
