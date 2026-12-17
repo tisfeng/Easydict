@@ -26,6 +26,9 @@ def eligibility(db, pr):
         return "queued"
     if not pr["headRefName"] or (not pr["isCrossRepository"] and pr["headRefName"] in ("main", "dev", "master")):
         return "protected"
+    default = ((pr.get("headRepository") or {}).get("defaultBranchRef") or {}).get("name")
+    if default and default == pr["headRefName"]:
+        return "protected"
     hold = db.execute("SELECT inflight_token,decision_state,decision_until FROM items WHERE number=?",
                       (pr["number"],)).fetchone()
     if hold and (hold[0] or (hold[1] == "deferred" and (not hold[2] or hold[2] > core.today()))):
@@ -46,15 +49,45 @@ def eligibility(db, pr):
 
 def plan(db, rows):
     # Include unchanged PRs: advancing dev need not touch the PR's updatedAt.
+    tips = {base_tip(pr) for pr in rows if pr["baseRefName"] == "dev" and base_tip(pr)}
+    numbers = [pr["number"] for pr in rows]
+    if len(tips) > 1 or len(set(numbers)) != len(numbers):
+        return {"unknown": sorted(set(numbers))}
     result = {}
     for pr in rows:
         number = pr["number"]
         pending = core.kv_get(db, f"branch:{number}", {})
         state = "verify" if pending.get("status") == "pending" else eligibility(db, pr)
+        if state in ("eligible", "conflict"):
+            item = core.get_item(db, number)
+            if not item or item.get("headRefOid") != pr["headRefOid"]:
+                state = "changed"
         result.setdefault(state, []).append(
             dict(number=number, head=pr["headRefOid"], base=base_tip(pr), version=core.summary(db, number)["version"])
             if state in ("eligible", "conflict") else number)
     return result
+
+
+def retry_unknown(db, groups):
+    """Refresh lightweight metadata as a unit outside the writer lock."""
+    for delay in (30, 120, 300):
+        if not groups.get("unknown"):
+            break
+        time.sleep(delay)
+        rows, cursor = [], None
+        try:
+            while True:
+                page = core.query(f"pullRequests(states:OPEN,first:100,after:{core.encode(cursor)})"
+                                  f"{{{core.PAGE} nodes{{{FIELDS}}}}}")["pullRequests"]
+                rows.extend(page["nodes"])
+                if not page["pageInfo"]["hasNextPage"]:
+                    break
+                cursor = page["pageInfo"]["endCursor"]
+        except core.ApiError:
+            continue
+        fresh = plan(db, rows)
+        groups.clear()
+        groups.update(fresh)
 
 
 def save(db, record):
