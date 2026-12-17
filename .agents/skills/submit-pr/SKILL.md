@@ -12,11 +12,11 @@ PR 正文只使用自带[固定模板](assets/pull_request_template.md)，禁止
 ## 模式与授权
 
 - **`plan`**：只读预览范围、标题、正文、diff、base、head 与 push remote，不 fetch、建分支、push 或修改 PR。
-- **默认**：fetch 精确 base、推送任务分支、创建或幂等复用 PR（分支已关联开放 PR 时按 `update` 流程检查漂移并按需无损更新）并核验远程状态。
-- **`draft`**：同默认模式，创建 Draft PR。
+- **默认**：fetch 精确 base、推送任务分支，新建 Ready for review 的 PR 或幂等复用已有 PR，核验远程状态。
+- **`draft`**：仅在用户明确要求草稿时新建 Draft PR，其余同默认模式。
 - **`update`**：在已有开放 PR 的分支上检查描述漂移、保护维护者手工编辑与媒体、按需无损更新正文并快进推送新提交。
 
-用户未指定时使用默认模式；只读、确认、暂缓与范围限制优先。
+用户未指定时使用默认模式；只读、确认、暂缓与范围限制优先。分支已关联开放 PR 时走 `update` 流程，复用或更新均保留原有 Draft / Ready 状态。
 
 ## 主流程
 
@@ -30,7 +30,9 @@ PR 正文只使用自带[固定模板](assets/pull_request_template.md)，禁止
    - **无开放 PR（新建流程）**：`update` 显式模式在此停止；否则核查关联 Issue/PR，按[验证附件交付](references/workflow.md#验证附件交付)准备脱敏媒体材料，运行 `plan` 展示语言来源与完整预览（用户要求确认或暂缓时停止），再以相同参数及 `--expected-head-sha` 运行 `apply`（`draft` 加 `--draft`）。
    - **已有开放 PR（`update` 流程）**：按[已有 PR 更新与漂移检查](references/workflow.md#已有-pr-更新与漂移检查)执行推送前描述漂移检查与远程媒体保护；有正文改动时基于 `inspect` 远程原文做最小编辑并通过 `--body-file <path|->` 传入，运行 `plan --update-existing` 预览 `body_diff`（无实质漂移时仅推代码；用户要求确认或暂缓时停止），再带并发锁参数运行 `apply --update-existing` 并复核写后远程状态。
 6. 若有建后补传媒体，按[验证附件交付](references/workflow.md#验证附件交付)在网页上传并更新正文。
-7. 按[关联 Issue 跟进](references/workflow.md#关联-issue-跟进)核对正文，按授权回帖并逐项报告结果。报告 PR URL、base/head 仓库与分支、head SHA、Draft、分支/push/PR 动作、漂移检查与更新摘要、附件结果及本轮新建提交的 `git-commit` 回执。
+7. 按[关联 Issue 跟进](references/workflow.md#关联-issue-跟进)核对正文，按授权回帖并逐项报告结果。报告 PR 链接、base/head 仓库与分支、head SHA、Draft、分支/push/PR 动作、漂移检查与更新摘要、附件结果及本轮新建提交的 `git-commit` 回执。
+
+面向用户的回复和报告中，每个 Issue 或 PR 编号都用 Markdown 直链指向对应原帖，跨仓库时在链接文字中标明 `OWNER/REPO#编号`。
 
 ## 安全红线
 
