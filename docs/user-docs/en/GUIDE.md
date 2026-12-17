@@ -35,7 +35,7 @@ By default, the lookup icon can appear for any language. To hide it for one or m
 
 Grant permissions as needed under System Settings → Privacy & Security (rebuilding or re-signing may require re-granting):
 
-- **Accessibility**: read selected text and perform text replacement.
+- **Accessibility**: read selected text and perform text replacement. If access is missing, press the selection shortcut (default `Option + D`) or choose **Select Translate** from the menu bar. Click **Open System Settings** and enable Accessibility for Easydict.
 - **Screen Recording**: screenshot translation and OCR.
 - **Automation**: control browsers or Shortcuts when used.
 
