@@ -33,6 +33,9 @@ def make_item(number, *, state="OPEN", comments=None, kind="issue"):
 
 class InboxCoreInvariantsTest(unittest.TestCase):
     def setUp(self):
+        credential = patch.object(inbox.comment_bot, "installation_token", return_value="bot-token")
+        credential.start()
+        self.addCleanup(credential.stop)
         self.tmpdir = tempfile.TemporaryDirectory()
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
@@ -44,6 +47,45 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox._upsert_item(self.db, item, fetched=True)
         inbox.kv_put(self.db, "week", inbox.today()[:4] + inbox.date.fromisoformat(inbox.today()).strftime("%W"))
         self.db.commit()
+    def test_owner_notice_requires_live_decision_and_survives_version_change(self):
+        item = make_item(42, kind="pullRequest")
+        self.seed(item)
+        question = "这个选项需要默认开启吗？"
+        entry = dict(number=42, version=inbox.fingerprint(item, True), op="comment", value="@tisfeng " + question)
+        decision = dict(number=42, version=entry["version"], state="shown", pending_manual=True, reason="待判断")
+        inbox.record(self.db, "decide", [decision])
+        with self.assertRaisesRegex(ValueError, "public decision"):
+            inbox.preview(self.db, [entry])
+        inbox.record(self.db, "decide", [dict(decision, public_owner_question=question)])
+        rec, = inbox.preview(self.db, [entry])
+        inbox.record(self.db, "decide", [decision])
+        with patch.object(inbox, "fetch", return_value=iter([item])):
+            with self.assertRaisesRegex(ValueError, "public decision"):
+                inbox.apply_one(self.db, rec["action"]["token"])
+        item["headRefOid"] = "new"
+        self.seed(item)
+        entry.update(version=inbox.fingerprint(item, True), value="@tisfeng 需要默认开启吗？")
+        inbox.record(self.db, "decide", [dict(decision, version=entry["version"], public_owner_question="需要默认开启吗？")])
+        for status in ("uncertain", "done"):
+            inbox._save_action(self.db, dict(rec, status=status))
+            with self.assertRaisesRegex(ValueError, "previous owner"):
+                inbox.preview(self.db, [entry])
+
+    def test_missing_bot_configuration_blocks_close_before_writes(self):
+        item = make_item(88)
+        self.seed(item)
+        spec = dict(number=88, op="close", version=inbox.fingerprint(item, True),
+                    state_reason="completed", comment="已解决。")
+        action = inbox.preview(self.db, [spec])[0]["action"]
+        self.assertEqual(action["sender"], "easydict-bot")
+        with patch.object(inbox, "fetch", return_value=iter([item])), patch.object(inbox, "api") as api:
+            inbox.comment_bot.installation_token.side_effect = FileNotFoundError("missing app id")
+            api.return_value = {"login": "tisfeng"}
+            args = inbox.argparse.Namespace(command="apply", approved=[action["token"]])
+            self.assertEqual(inbox.run(self.db, args)[0]["error"], "missing app id")
+            api.assert_called_once_with("user")
+        self.assertIsNone(self.db.execute("SELECT inflight_token FROM items WHERE number=88").fetchone()[0])
+
     def test_offline_search_cjk_english_and_daily_exclusion(self):
         i1 = make_item(1)
         i1["body"] = "### 请先确认\n- [x] README\n\n### 问题描述\n\nOCR 识别中文乱码"
@@ -98,6 +140,27 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             self.assertEqual(res2["refreshed"], [1])
             self.assertEqual(inbox.sync_mail(self.db, [issue, pr, bot], through)["refreshed"], [])
             f.assert_called_once_with("issue", 1)
+    def test_closed_member_refresh_invalidates_unchanged_pr_evidence(self):
+        pr, member = make_item(2, kind="pullRequest"), make_item(1, state="CLOSED")
+        self.seed(pr, member)
+        inbox.record(self.db, "evidence", [dict(number=2, version=inbox.fingerprint(pr, True),
+                     head=pr["headRefOid"], members={"1": inbox.fingerprint(member, True)},
+                     scenarios=[{"status": "pass"}], reason="verified linked issue")])
+        self.assertTrue(inbox.summary(self.db, 2)["evidence_current"])
+        with patch.object(inbox, "fetch", side_effect=lambda kind: iter([pr] if kind == "pullRequest" else [])):
+            with patch.object(inbox, "fetch_many", side_effect=inbox.ApiError("offline")):
+                inbox.sync(self.db)
+            self.assertFalse(inbox.summary(self.db, 2)["evidence_current"])
+            with patch.object(inbox, "fetch_many", return_value=({1: dict(member, body="new steps")}, set())):
+                inbox.sync(self.db)
+            self.assertFalse(inbox.summary(self.db, 2)["evidence_current"])
+            self.assertEqual(inbox.get_item(self.db, 1)["body"], "new steps")
+        # Listed as open, then deleted before the batched detail query.
+        with patch.object(inbox, "_collect_changed_open_numbers", side_effect=[({1}, [1]), ({2}, [])]), \
+             patch.object(inbox, "fetch_many", side_effect=[({}, {1}), ({}, set())]):
+            self.assertEqual(inbox.sync(self.db)["gone"], [1])
+        self.assertEqual(inbox.get_item(self.db, 1)["state"], "GONE")
+
     def test_sync_not_found_gone_and_rollback_on_other_errors(self):
         i100, i101 = make_item(100), make_item(101)
         self.seed(i100, i101)
@@ -126,20 +189,27 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox.preview(self.db, [{"number": 1, "version": ver, "op": "close", "state_reason": "completed"}])
         tok = inbox.preview(self.db, [{"number": 1, "version": ver, "op": "close", "comment": "统一在 #99 跟进。", "state_reason": "duplicate", "duplicate_of": 99}])[0]["action"]["token"]
         calls = []
-        def fake_api(path, payload=None, method=None):
+        def fake_api(path, payload=None, method=None, **kwargs):
             calls.append((method or ("POST" if payload is not None else "GET"), path))
             if path == "repos/tisfeng/Easydict/issues/99":
                 return {"state": "open", "id": 9901}
             if path.endswith("/comments"):
-                return {"html_url": "https://github.com/tisfeng/Easydict/issues/1#issuecomment-1"}
+                self.assertEqual(kwargs, {"bearer": "bot-token"})
+                return {"user": {"login":"easydict-bot[bot]", "type":"Bot"}, "body":payload["body"], "html_url": "https://github.com/tisfeng/Easydict/issues/1#issuecomment-1"}
             if path == "repos/tisfeng/Easydict/issues/1" and len(calls) == 3:
                 raise inbox.ApiError("timeout", status=502)
             return {"state": "closed"}
-        with patch.object(inbox, "fetch", side_effect=lambda *_: iter([item])), patch.object(inbox, "api", side_effect=fake_api):
+        published = dict(item, comments=[dict(url="https://github.com/tisfeng/Easydict/issues/1#issuecomment-1", author={"login":"easydict-bot","__typename":"Bot"},
+                                             body=f"统一在 #99 跟进。\n\n<!-- maintainer-inbox:{tok} -->")])
+        with patch.object(inbox, "fetch", side_effect=[iter([item]), iter([published]), iter([published]), iter([item])]), patch.object(inbox, "api", side_effect=fake_api):
             with self.assertRaises(inbox.ApiError):
                 inbox.apply_one(self.db, tok)
             self.assertEqual(self.db.execute("SELECT inflight_token FROM items WHERE number=1").fetchone()[0], tok)
-            res = inbox.apply_one(self.db, tok)
+            with self.assertRaisesRegex(ValueError, "Reconcile"):
+                inbox.apply_one(self.db, tok)
+            item["state"], item["stateReason"] = "CLOSED", "DUPLICATE"
+            with patch.object(inbox, "query", return_value={"issue":{"duplicateOf":{"url":"https://github.com/tisfeng/Easydict/issues/99"}}}):
+                res = inbox.apply_one(self.db, tok)
             self.assertEqual(res["status"], "done")
             self.assertEqual(res["receipt"], "https://github.com/tisfeng/Easydict/issues/1#issuecomment-1")
             self.assertEqual(sum(1 for _, p in calls if p.endswith("/comments")), 1)
@@ -155,10 +225,59 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertEqual(json.loads(self.db.execute("SELECT record_json FROM actions WHERE token=?", (t3,)).fetchone()[0])["status"], "failed")
         pr_open = make_item(4, kind="pullRequest")
         self.seed(pr_open)
-        tp = inbox.preview(self.db, [{"number": 4, "version": inbox.fingerprint(pr_open, True), "op": "close"}])[0]["action"]["token"]
+        close = dict(number=4, version=inbox.fingerprint(pr_open, True), op="close")
+        with self.assertRaisesRegex(ValueError, "explanation"):
+            inbox.preview(self.db, [close])
+        tp = inbox.preview(self.db, [dict(close, comment="已在 #3 实现，关闭这个 PR。")])[0]["action"]["token"]
         with patch.object(inbox, "fetch", return_value=iter([make_item(4, state="MERGED", kind="pullRequest")])):
             with self.assertRaises(ValueError):
                 inbox.apply_one(self.db, tp)
+    def test_pr_close_reuses_verified_comment(self):
+        pr = make_item(7, kind="pullRequest")
+        self.seed(pr)
+        close = dict(number=7, version=inbox.fingerprint(pr, True), op="close")
+        tok = inbox.preview(self.db, [dict(close, comment="已在 #3 实现。")])[0]["action"]["token"]
+        comment = dict(url="c7", author={"login":"easydict-bot","__typename":"Bot"}, body=f"已在 #3 实现。\n\n<!-- maintainer-inbox:{tok} -->")
+        posted = dict(pr, comments=[comment])
+        with patch.object(inbox, "fetch", side_effect=[iter([pr]), iter([posted])]), patch.object(
+                inbox, "api", side_effect=[dict(html_url="c7", user=dict(login="easydict-bot[bot]", type="Bot"), body=comment["body"]), inbox.ApiError("unprocessable", status=422)]) as api:
+            with self.assertRaises(ValueError):
+                inbox.apply_one(self.db, tok)
+            self.assertTrue(api.call_args_list[0].args[0].endswith("/issues/7/comments"))
+            self.assertTrue(api.call_args_list[1].args[0].endswith("/pulls/7"))
+        for key, value in (("url", "other"), ("body", "edited " + comment["body"])):
+            edited = dict(pr, comments=[dict(comment, **{key: value})])
+            self.seed(edited)
+            with self.assertRaisesRegex(ValueError, "explanation"):
+                inbox.preview(self.db, [dict(close, version=inbox.fingerprint(edited, True), comment_token=tok)])
+        self.seed(posted)
+        retry = inbox.preview(self.db, [dict(close, version=inbox.fingerprint(posted, True), comment_token=tok)])
+        same = inbox.preview(self.db, [dict(close, version=inbox.fingerprint(posted, True), comment="已在 #3 实现。")])
+        self.assertEqual(same, retry)
+        with patch.object(inbox, "fetch", return_value=iter([posted])), patch.object(inbox, "api") as api:
+            inbox.apply_one(self.db, retry[0]["action"]["token"])
+            api.assert_called_once_with("repos/tisfeng/Easydict/pulls/7", {"state":"closed"}, "PATCH")
+
+    def test_reconcile_after_pr_close_timeout(self):
+        pr = make_item(8, kind="pullRequest")
+        self.seed(pr)
+        close = dict(number=8, version=inbox.fingerprint(pr, True), op="close", comment="已有实现。")
+        tok = inbox.preview(self.db, [close])[0]["action"]["token"]
+        posted = dict(pr, comments=[dict(url="c8", author={"login":"easydict-bot","__typename":"Bot"},
+                                         body=f"已有实现。\n\n<!-- maintainer-inbox:{tok} -->")])
+        with patch.object(inbox, "fetch", side_effect=[iter([pr]), iter([posted]), iter([posted])]), patch.object(
+                inbox, "api", side_effect=[dict(html_url="c8", user=dict(login="easydict-bot[bot]", type="Bot"), body=posted["comments"][0]["body"]), inbox.ApiError("timeout", status=502)]):
+            with self.assertRaises(inbox.ApiError):
+                inbox.apply_one(self.db, tok)
+            result = inbox.run(self.db, inbox.argparse.Namespace(command="reconcile", confirmed_unsent=tok))
+            self.assertEqual(result["resolution"], "comment_only")
+        self.seed(posted)
+        retry = inbox.preview(self.db, [dict(close, version=inbox.fingerprint(posted, True))])
+        self.assertEqual(retry[0]["action"]["comment_token"], tok)
+        with patch.object(inbox, "fetch", return_value=iter([posted])), patch.object(inbox, "api") as api:
+            inbox.apply_one(self.db, retry[0]["action"]["token"])
+            api.assert_called_once_with("repos/tisfeng/Easydict/pulls/8", {"state":"closed"}, "PATCH")
+
     def test_api_retry_3xx_reconcile_failed_close_and_atomic_init(self):
         # POST mutation must NOT retry on socket drop; GET may retry; 301 rejected
         class Conn:
@@ -193,10 +312,10 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         i5 = make_item(5)
         self.seed(i5)
         t5 = inbox.preview(self.db, [{"number": 5, "version": inbox.fingerprint(i5, True), "op": "close", "state_reason": "completed", "comment": "Fixed in 2.28.0", "release": "2.28.0"}])[0]["action"]["token"]
-        with patch.object(inbox, "fetch", return_value=iter([i5])), patch.object(inbox, "api", side_effect=[{"html_url": "c5"}, inbox.ApiError("unprocessable", status=422)]):
+        i5_with_c = make_item(5, comments=[{"author": {"login":"easydict-bot","__typename":"Bot"}, "body": f"Fixed in 2.28.0\n\n<!-- maintainer-inbox:{t5} -->", "url": "c5"}])
+        with patch.object(inbox, "fetch", side_effect=[iter([i5]), iter([i5_with_c])]), patch.object(inbox, "api", side_effect=[dict(html_url="c5", user=dict(login="easydict-bot[bot]", type="Bot"), body=i5_with_c["comments"][0]["body"]), inbox.ApiError("unprocessable", status=422)]):
             with self.assertRaises(ValueError):
                 inbox.apply_one(self.db, t5)
-        i5_with_c = make_item(5, comments=[{"author": {"login": "tisfeng"}, "body": f"Fixed in 2.28.0\n\n<!-- maintainer-inbox:{t5} -->", "url": "c5"}])
         self.seed(i5_with_c)
         t5b = inbox.preview(self.db, [{"number": 5, "version": inbox.fingerprint(i5_with_c, True), "op": "close", "state_reason": "completed", "comment_token": t5}])[0]["action"]["token"]
         with patch.object(inbox, "fetch", return_value=iter([i5_with_c])), patch.object(inbox, "api", return_value={"state": "closed"}):

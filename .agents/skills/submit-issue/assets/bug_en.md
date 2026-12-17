@@ -41,7 +41,3 @@
 ### Device type and OS version
 
 {{device}}
-
-### Are you willing to submit a PR to fix this issue?
-
-{{willing_to_pr}}

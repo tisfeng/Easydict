@@ -14,8 +14,8 @@ git rev-parse --verify --end-of-options <ref>^{commit}
 git merge-base --all <A> <B>
 
 # 3. 完整变更文件清单与完整 raw patch（按需加 -- <paths> 限定字面相对路径）
-git diff --name-status --find-renames <base-sha> <target-sha> [-- <paths>]
-git diff --binary --full-index --unified=5 --no-ext-diff --no-textconv <base-sha> <target-sha> [-- <paths>]
+git --literal-pathspecs diff --name-status --find-renames <base-sha> <target-sha> [-- <paths>]
+git --literal-pathspecs diff --binary --full-index --unified=5 --no-ext-diff --no-textconv <base-sha> <target-sha> [-- <paths>]
 
 # 4. 历史提交空白检查（不可用裸 git diff --check）
 git diff --check <base-sha> <target-sha>

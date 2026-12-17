@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import contextlib
 import importlib.util
-import io
 import json
 from pathlib import Path
 import sys
@@ -10,222 +8,144 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-
-SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "pr_review_api.py"
-SPEC = importlib.util.spec_from_file_location("pr_review_api", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
+SPEC = importlib.util.spec_from_file_location("pr_review_api", Path(__file__).resolve().parents[1] / "scripts" / "pr_review_api.py")
+assert SPEC and SPEC.loader
 api = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = api
 SPEC.loader.exec_module(api)
 
+NO_NEXT = {"hasNextPage": False, "endCursor": None}
 
-def make_graphql_pr(
-    *,
-    head: str = "head-1",
-    base_oid: str = "base-1",
-    threads: list[dict] | None = None,
-    has_next_threads: bool = False,
-    closing_nodes: list[dict] | None = None,
-    body: str = "Fixes #10",
-    checks_conclusion: str = "SUCCESS",
-) -> dict:
+
+def make_pr(*, head: str = "head-1", base_oid: str = "base-1", threads: list[dict] | None = None,
+            body: str = "plain", check_conclusion: str = "SUCCESS", checks_next: bool = False,
+            files_next: bool = False, threads_next: bool = False, closing: list[dict] | None = None) -> dict:
+    return {"repository": {"pullRequest": {
+        "id": "PR_1", "number": 42, "url": "https://github.com/o/r/pull/42", "title": "fix: test", "body": body,
+        "state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "updatedAt": "2026-12-07T00:00:00Z",
+        "author": {"login": "alice"}, "baseRefName": "main", "baseRefOid": base_oid, "headRefName": "fix/t", "headRefOid": head,
+        "isCrossRepository": False, "headRepository": {"name": "r", "nameWithOwner": "o/r"}, "headRepositoryOwner": {"login": "o"},
+        "files": {"nodes": [{"path": "a.py", "additions": 1, "deletions": 0, "changeType": "MODIFIED"}], "pageInfo": {"hasNextPage": files_next, "endCursor": "f1" if files_next else None}},
+        "commits": {"nodes": [{"commit": {"oid": head, "messageHeadline": "fix"}}], "pageInfo": NO_NEXT},
+        "closingIssuesReferences": {"nodes": closing or [], "pageInfo": NO_NEXT},
+        "comments": {"nodes": [], "pageInfo": NO_NEXT},
+        "reviews": {"nodes": [], "pageInfo": NO_NEXT},
+        "reviewThreads": {"nodes": threads or [], "pageInfo": {"hasNextPage": threads_next, "endCursor": "t1" if threads_next else None}},
+        "headRollup": {"nodes": [{"commit": {"oid": head, "statusCheckRollup": {"contexts": {
+            "nodes": [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": check_conclusion, "detailsUrl": "https://u/1", "checkSuite": None}],
+            "pageInfo": {"hasNextPage": checks_next, "endCursor": "c1" if checks_next else None},
+        }}}}]},
+    }}}
+
+
+def make_thread(tid: str, *, resolved: bool = False, next_comments: bool = False) -> dict:
     return {
-        "repository": {
-            "pullRequest": {
-                "id": "PR_1",
-                "number": 42,
-                "url": "https://github.com/owner/repo/pull/42",
-                "title": "fix(core): test snapshot",
-                "body": body,
-                "state": "OPEN",
-                "isDraft": False,
-                "mergeable": "MERGEABLE",
-                "mergeStateStatus": "CLEAN",
-                "updatedAt": "2026-12-07T00:00:00Z",
-                "author": {"login": "alice"},
-                "baseRefName": "main",
-                "baseRefOid": base_oid,
-                "headRefName": "fix/test",
-                "headRefOid": head,
-                "isCrossRepository": False,
-                "headRepository": {"name": "repo", "nameWithOwner": "owner/repo"},
-                "headRepositoryOwner": {"login": "owner"},
-                "files": {"nodes": [{"path": "a.py", "additions": 1, "deletions": 0, "changeType": "MODIFIED"}], "pageInfo": {"hasNextPage": False, "endCursor": None}},
-                "commits": {"nodes": [{"commit": {"oid": head, "messageHeadline": "fix: test"}}]},
-                "closingIssuesReferences": {"nodes": closing_nodes or [], "pageInfo": {"hasNextPage": False, "endCursor": None}},
-                "comments": {"nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}},
-                "reviews": {"nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}},
-                "reviewThreads": {
-                    "nodes": threads if threads is not None else [],
-                    "pageInfo": {"hasNextPage": has_next_threads, "endCursor": "c1" if has_next_threads else None},
-                },
-                "headRollup": {
-                    "nodes": [{
-                        "commit": {
-                            "oid": head,
-                            "statusCheckRollup": {
-                                "contexts": {
-                                    "nodes": [{
-                                        "__typename": "CheckRun",
-                                        "name": "ci",
-                                        "status": "COMPLETED",
-                                        "conclusion": checks_conclusion,
-                                        "detailsUrl": "https://github.com/owner/repo/runs/1",
-                                        "checkSuite": {"workflowRun": {"workflow": {"name": "CI"}}},
-                                    }]
-                                }
-                            },
-                        }
-                    }]
-                },
-            }
-        }
-    }
-
-
-def make_thread(tid: str, *, resolved: bool = False, has_next_comments: bool = False) -> dict:
-    return {
-        "id": tid,
-        "isResolved": resolved,
-        "isOutdated": False,
-        "viewerCanResolve": True,
-        "path": "a.py",
-        "line": 10,
-        "originalLine": 10,
+        "id": tid, "isResolved": resolved, "isOutdated": False, "viewerCanResolve": True, "path": "a.py", "line": 10, "originalLine": 10,
         "comments": {
-            "nodes": [{
-                "id": f"C_{tid}", "databaseId": 1, "url": "https://github.com/owner/repo/pull/42#discussion_r1",
-                "body": "Fix bug", "createdAt": "2026-12-07T00:00:00Z", "updatedAt": "2026-12-07T00:00:00Z",
-                "state": "SUBMITTED", "viewerDidAuthor": False, "author": {"login": "bob"}, "commit": {"oid": "head-1"},
-            }],
-            "pageInfo": {"hasNextPage": has_next_comments, "endCursor": "cc1" if has_next_comments else None},
+            "nodes": [{"id": f"C_{tid}", "databaseId": 1, "url": "https://u/c1", "body": "Fix bug", "createdAt": "t", "updatedAt": "t", "state": "SUBMITTED", "viewerDidAuthor": False, "author": {"login": "bob"}, "commit": {"oid": "head-1"}}],
+            "pageInfo": {"hasNextPage": next_comments, "endCursor": "cc1" if next_comments else None},
         },
     }
 
 
 class PRReviewAPITests(unittest.TestCase):
-    def test_collect_reuses_closing_issue_body_and_handles_pagination_and_mentions(self) -> None:
-        closing = [{
-            "id": "I_10", "number": 10, "url": "https://github.com/owner/repo/issues/10",
-            "title": "Bug", "body": "Desc", "state": "OPEN", "updatedAt": "2026-12-07T00:00:00Z",
-            "repository": {"nameWithOwner": "owner/repo"}, "comments": {"totalCount": 0},
-        }]
-        calls: list[dict] = []
+    def test_collect_pagination_truncation_and_null_continuation(self) -> None:
+        closing = [{"id": "I10", "number": 10, "url": "https://github.com/o/r/issues/10", "title": "Bug", "body": "D", "state": "OPEN", "updatedAt": "t", "repository": {"nameWithOwner": "o/r"}, "comments": {"totalCount": 0}}]
 
-        def fake_graphql(query: str, **variables: object) -> dict:
-            calls.append(variables)
-            if "headRollup" in query:
-                return make_graphql_pr(
-                    threads=[make_thread("T1", has_next_comments=True)],
-                    has_next_threads=True,
-                    closing_nodes=closing,
-                    body="Fixes #10 and see #11\n```\n#999\n```",
-                )
-            if "reviewThreads(first:100,after:$cursor)" in query:
-                return {"repository": {"pullRequest": {"headRefOid": "head-1", "reviewThreads": {"nodes": [make_thread("T2", resolved=True)], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}
-            if "PullRequestReviewThread" in query:
-                return {"node": {"comments": {"nodes": [{"id": "C_T1_2", "databaseId": 2, "url": "u", "body": "reply", "createdAt": "t", "updatedAt": "t", "state": "SUBMITTED", "viewerDidAuthor": True, "author": {"login": "alice"}, "commit": {"oid": "head-1"}}], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
-            if "issueOrPullRequest" in query:
-                self.assertEqual(variables["number"], 11)
+        def fake_gql(q: str, **v: object) -> dict:
+            if "closingIssuesReferences" in q:
+                return make_pr(threads=[make_thread("T1", next_comments=True)], threads_next=True, checks_next=True, files_next=True, closing=closing, body="Fixes #10, #11\n```\n#99\n```")
+            if "reviewThreads(first:100,after:$cursor)" in q:
+                return {"repository": {"pullRequest": {"headRefOid": "head-1", "reviewThreads": {"nodes": [make_thread("T2", resolved=True)], "pageInfo": NO_NEXT}}}}
+            if "PullRequestReviewThread" in q:
+                return {"node": {"comments": {"nodes": [{"id": "C2", "databaseId": 2, "url": "u", "body": "r", "createdAt": "t", "updatedAt": "t", "state": "SUBMITTED", "viewerDidAuthor": True, "author": {"login": "a"}, "commit": {"oid": "head-1"}}], "pageInfo": NO_NEXT}}}
+            if "contexts(first:100,after:$cursor)" in q:
+                return {"repository": {"pullRequest": {"headRefOid": "head-1", "headRollup": {"nodes": [{"commit": {"oid": "head-1", "statusCheckRollup": {"contexts": {"nodes": [{"__typename": "CheckRun", "name": "ci-2", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://u/2", "checkSuite": None}], "pageInfo": NO_NEXT}}}}]}}}}
+            if "issueOrPullRequest" in q:
                 return {"repository": {"issueOrPullRequest": None}}
-            raise AssertionError(f"unexpected query: {query}")
+            raise AssertionError(q)
 
-        with patch.object(api, "graphql", side_effect=fake_graphql):
-            snap = api.collect_snapshot("owner/repo", 42, [], [])
-
+        with patch.object(api, "graphql", side_effect=fake_gql):
+            snap = api.collect_snapshot("o/r", 42, [], [])
         self.assertEqual(snap["summary"]["threads"], {"total": 2, "open": 1, "resolved": 1, "outdated": 0})
-        self.assertEqual(snap["summary"]["checks"], {"total": 1, "buckets": {"pass": 1}})
-        # #999 inside code fence is ignored; #10 reused closing body; #11 returned unavailable -> partial coverage.
-        issues = {i["number"]: i for i in snap["context"]["issues"]}
-        self.assertEqual(set(issues), {10, 11})
-        self.assertEqual(issues[10]["read_status"], "read")
-        self.assertEqual(issues[11]["read_status"], "unavailable")
-        self.assertEqual(snap["summary"]["context"]["coverage"], "partial")
+        self.assertEqual(snap["summary"]["checks"], {"total": 2, "buckets": {"fail": 1, "pass": 1}})
+        self.assertEqual(snap["summary"]["truncated"], {"files": True, "commits": False})
+        self.assertEqual({i["number"] for i in snap["context"]["issues"]}, {10, 11})
         self.assertEqual(len(snap["threads"]["threads"][0]["comments"]), 2)
 
-    def test_refresh_reports_unchanged_then_changed_sections(self) -> None:
-        with patch.object(api, "graphql", return_value=make_graphql_pr(threads=[make_thread("T1")])):
-            initial = api.collect_snapshot("owner/repo", 42, [], [])
+        # Null continuation page must fail rather than silently truncate.
+        def null_page(q: str, **v: object) -> dict:
+            return make_pr(checks_next=True) if "closingIssuesReferences" in q else {"repository": {"pullRequest": {"headRefOid": "head-1", "headRollup": {"nodes": [{"commit": {"oid": "head-1", "statusCheckRollup": None}}]}}}}
+        with patch.object(api, "graphql", side_effect=null_page), self.assertRaisesRegex(api.ReviewAPIError, "Incomplete statusCheckRollup"):
+            api.collect_snapshot("o/r", 42, [], [])
 
-        args = api.argparse.Namespace(
-            repo="owner/repo", pr=42, issue=[], issue_comments=[], out=None,
-            expected_head="head-1", expected_base_sha="base-1",
-            expected_pr_fp=initial["fingerprints"]["pr"],
-            expected_context_fp=initial["fingerprints"]["context"],
-            expected_threads_fp=initial["fingerprints"]["threads"],
-            expected_checks_fp=initial["fingerprints"]["checks"],
-        )
-        with patch.object(api, "graphql", return_value=make_graphql_pr(threads=[make_thread("T1")])):
-            same = api.refresh_snapshot(args)
-        self.assertTrue(same["unchanged"])
-        self.assertNotIn("pr", same)
-
-        with patch.object(api, "graphql", return_value=make_graphql_pr(head="head-2", threads=[make_thread("T1")])):
-            moved = api.refresh_snapshot(args)
-        self.assertFalse(moved["unchanged"])
-        self.assertIn("head", moved["changed_fields"])
-        self.assertIn("pr", moved)
-        self.assertIn("threads", moved)
-
-    def test_apply_threads_batches_replies_and_resolves_and_handles_reuse(self) -> None:
-        plan = {
-            "repo": "owner/repo",
-            "number": 42,
-            "headRefOid": "head-1",
-            "decisions": [
-                {"thread_id": "T1", "assessment": "fixed", "evidence_head": "head-1", "evidence": "a.py:10", "permalink": "u1", "reply_body": "Fixed in abc."},
-                {"thread_id": "T2", "assessment": "not_applicable", "evidence_head": "head-1", "evidence": "b.py:2", "permalink": "u2", "reply_body": "Already replied."},
-                {"thread_id": "T3", "assessment": "fixed", "evidence_head": "head-1", "evidence": "c.py:3", "permalink": "u3", "reply_body": "Done"},
-            ],
-        }
-        queries: list[str] = []
-
-        def fake_graphql(query: str, **variables: object) -> dict:
-            queries.append(query)
-            if "nodes(ids:" in query:
-                return {
-                    "repository": {"pullRequest": {"id": "PR_1", "state": "OPEN", "headRefOid": "head-1"}},
-                    "nodes": [
-                        {"id": "T1", "isResolved": False, "viewerCanResolve": True, "pullRequest": {"id": "PR_1"}, "comments": {"nodes": []}},
-                        {"id": "T2", "isResolved": False, "viewerCanResolve": True, "pullRequest": {"id": "PR_1"}, "comments": {"nodes": [{"id": "CR2", "url": "https://u/cr2", "body": "Already replied.", "state": "SUBMITTED", "viewerDidAuthor": True}]}},
-                        {"id": "T3", "isResolved": True, "viewerCanResolve": True, "pullRequest": {"id": "PR_1"}, "comments": {"nodes": []}},
-                    ],
-                }
-            if "addPullRequestReviewThreadReply" in query:
-                # Only T1 should be replied to (T2 reused, T3 already resolved).
-                self.assertEqual(variables, {"t0": "T1", "b0": "Fixed in abc."})
-                return {"r0": {"comment": {"id": "CR1", "url": "https://u/cr1", "body": "Fixed in abc.", "state": "SUBMITTED", "viewerDidAuthor": True}}}
-            if "resolveReviewThread" in query:
-                self.assertEqual(variables, {"s0": "T1", "s1": "T2"})
-                return {"s0": {"thread": {"id": "T1", "isResolved": True}}, "s1": {"thread": {"id": "T2", "isResolved": True}}}
-            raise AssertionError(f"unexpected query: {query}")
-
-        with patch.object(api, "graphql", side_effect=fake_graphql):
-            results = api.apply_threads(plan)
-
-        self.assertEqual(len(queries), 3)
-        self.assertEqual([r["status"] for r in results], ["resolved", "resolved", "already_resolved"])
-        self.assertEqual([r["reply_status"] for r in results], ["posted", "reused", "not_attempted"])
-
-    def test_apply_threads_stops_on_stale_pr(self) -> None:
-        plan = {
-            "repo": "owner/repo", "number": 42, "headRefOid": "head-1",
-            "decisions": [{"thread_id": "T1", "assessment": "fixed", "evidence_head": "head-1", "evidence": "x", "permalink": "u", "reply_body": "ok"}],
-        }
-        with patch.object(api, "graphql", return_value={"repository": {"pullRequest": {"id": "PR_1", "state": "OPEN", "headRefOid": "head-2"}}, "nodes": []}):
-            results = api.apply_threads(plan)
-        self.assertEqual(results[0]["status"], "stale_pr")
-
-    def test_emit_output_writes_out_file(self) -> None:
+    def test_refresh_snapshot_drift_and_partial_args_guard(self) -> None:
+        with patch.object(api, "graphql", return_value=make_pr(threads=[make_thread("T1")])):
+            initial = api.collect_snapshot("o/r", 42, [], [])
         with tempfile.TemporaryDirectory() as tmp:
-            out_path = Path(tmp) / "snap.json"
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                api.emit_output({"schema_version": 2, "mode": "collect", "repo": "o/r", "number": 1, "pr": {"big": 1}}, str(out_path))
-            self.assertTrue(out_path.is_file())
-            compact = json.loads(buf.getvalue())
-            self.assertNotIn("pr", compact)
-            self.assertEqual(compact["out_file"], str(out_path.resolve()))
+            sp = Path(tmp) / "snap.json"
+            sp.write_text(json.dumps(initial), encoding="utf-8")
+            with patch.object(api, "graphql", return_value=make_pr(threads=[make_thread("T1")])):
+                same = api.refresh_snapshot(api.argparse.Namespace(snapshot=str(sp), issue=[], issue_comments=[]))
+            self.assertTrue(same["unchanged"] and same["full_check"])
+            with patch.object(api, "graphql", return_value=make_pr(head="head-2", threads=[make_thread("T1")])):
+                moved = api.refresh_snapshot(api.argparse.Namespace(snapshot=str(sp), issue=[], issue_comments=[]))
+            self.assertFalse(moved["unchanged"])
+            self.assertIn("head", moved["changed_fields"])
+
+        partial_args = api.argparse.Namespace(repo="o/r", pr=42, expected_head="head-1", snapshot=None, issue=[], issue_comments=[])
+        with patch.object(api, "graphql", return_value=make_pr(base_oid="base-2", check_conclusion="FAILURE")):
+            partial = api.refresh_snapshot(partial_args)
+        self.assertFalse(partial["unchanged"] or partial["full_check"])
+        self.assertEqual(partial["unchecked_fields"], ["base", "pr", "context", "threads", "checks"])
+
+    def test_apply_threads_guards_and_partial_resolve_receipts(self) -> None:
+        # Missing/empty expected_thread_fp is rejected before any GraphQL call.
+        bad = {"repo": "o/r", "number": 42, "headRefOid": "head-1", "decisions": [{"thread_id": "T1", "assessment": "fixed", "evidence_head": "head-1", "evidence": "x", "permalink": "u", "reply_body": "ok"}]}
+        with self.assertRaisesRegex(api.ReviewAPIError, "expected_thread_fp"):
+            api.validate_plan(bad)
+
+        c1 = {"id": "C1", "url": "https://u/c1", "body": "Fix", "state": "SUBMITTED", "updatedAt": "t1", "viewerDidAuthor": False}
+        fp1 = api.thread_state_fingerprint([c1], total_count=1)
+        dec = lambda tid, reply: {"thread_id": tid, "assessment": "fixed", "evidence_head": "head-1", "expected_thread_fp": fp1, "evidence": "a:1", "permalink": "u", "reply_body": reply}
+
+        # Stale PR blocks all mutations.
+        with patch.object(api, "graphql", return_value={"repository": {"pullRequest": {"id": "PR_1", "state": "OPEN", "headRefOid": "head-2"}}, "nodes": []}):
+            self.assertEqual(api.apply_threads({"repo": "o/r", "number": 42, "headRefOid": "head-1", "decisions": [dec("T1", "ok")]})[0]["status"], "stale_pr")
+
+        # Mixed batch: wrong_pr, cannot_resolve, already_resolved, stale follow-up, safe retry, fresh post + partial resolve error.
+        plan = {"repo": "o/r", "number": 42, "headRefOid": "head-1", "decisions": [
+            dec("T_WRONG", "r"), dec("T_PERM", "r"), dec("T_DONE", "r"), dec("T_FOLLOW", "Fixed."), dec("T_RETRY", "Retried."), dec("T_POST", "Posted."),
+        ]}
+
+        def fake_gql(q: str, *, allow_partial: bool = False, **v: object) -> dict:
+            if "nodes(ids:" in q:
+                return {"repository": {"pullRequest": {"id": "PR_1", "state": "OPEN", "headRefOid": "head-1"}}, "nodes": [
+                    {"id": "T_WRONG", "isResolved": False, "viewerCanResolve": True, "pullRequest": {"id": "PR_OTHER"}, "comments": {"totalCount": 1, "nodes": [c1]}},
+                    {"id": "T_PERM", "isResolved": False, "viewerCanResolve": False, "pullRequest": {"id": "PR_1"}, "comments": {"totalCount": 1, "nodes": [c1]}},
+                    {"id": "T_DONE", "isResolved": True, "viewerCanResolve": True, "pullRequest": {"id": "PR_1"}, "comments": {"totalCount": 1, "nodes": [c1]}},
+                    {"id": "T_FOLLOW", "isResolved": False, "viewerCanResolve": True, "pullRequest": {"id": "PR_1"}, "comments": {"totalCount": 3, "nodes": [
+                        c1, {"id": "C2", "url": "https://u/c2", "body": "Fixed.", "state": "SUBMITTED", "updatedAt": "t2", "viewerDidAuthor": True},
+                        {"id": "C3", "url": "https://u/c3", "body": "Other path?", "state": "SUBMITTED", "updatedAt": "t3", "viewerDidAuthor": False},
+                    ]}},
+                    {"id": "T_RETRY", "isResolved": False, "viewerCanResolve": True, "pullRequest": {"id": "PR_1"}, "comments": {"totalCount": 2, "nodes": [
+                        c1, {"id": "CR_R", "url": "https://u/retry", "body": "Retried.", "state": "SUBMITTED", "updatedAt": "t2", "viewerDidAuthor": True},
+                    ]}},
+                    {"id": "T_POST", "isResolved": False, "viewerCanResolve": True, "pullRequest": {"id": "PR_1"}, "comments": {"totalCount": 1, "nodes": [c1]}},
+                ]}
+            if "addPullRequestReviewThreadReply" in q:
+                self.assertEqual(v, {"t0": "T_POST", "b0": "Posted."})
+                return {"r0": {"comment": {"id": "CR_P", "url": "https://u/post", "body": "Posted.", "state": "SUBMITTED", "viewerDidAuthor": True}}}
+            if "resolveReviewThread" in q:
+                self.assertTrue(allow_partial)
+                return {"_partial_errors": [{"message": "denied"}], "s0": {"thread": {"id": "T_RETRY", "isResolved": True}}, "s1": None}
+            raise AssertionError(q)
+
+        with patch.object(api, "graphql", side_effect=fake_gql):
+            res = api.apply_threads(plan)
+        self.assertEqual([r["status"] for r in res], ["wrong_pr", "cannot_resolve", "already_resolved", "stale_thread", "resolved", "resolve_failed"])
+        self.assertEqual((res[4]["reply_status"], res[4]["isResolved"]), ("reused", True))
+        self.assertEqual((res[5]["reply_status"], res[5]["reply_url"], res[5]["isResolved"]), ("posted", "https://u/post", None))
 
 
 if __name__ == "__main__":

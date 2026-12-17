@@ -36,7 +36,7 @@ COLLECT_QUERY = f"""query($owner:String!,$name:String!,$number:Int!){{
       headRepository {{ name nameWithOwner }}
       headRepositoryOwner {{ login }}
       files(first:100){{ nodes {{ path additions deletions changeType }} {PAGE_INFO} }}
-      commits(first:100){{ nodes {{ commit {{ oid messageHeadline }} }} }}
+      commits(first:100){{ nodes {{ commit {{ oid messageHeadline }} }} {PAGE_INFO} }}
       closingIssuesReferences(first:50){{
         nodes {{ {ISSUE_FIELDS} repository {{ nameWithOwner }} comments {{ totalCount }} }}
         {PAGE_INFO}
@@ -54,19 +54,26 @@ COLLECT_QUERY = f"""query($owner:String!,$name:String!,$number:Int!){{
             ... on CheckRun {{ name status conclusion detailsUrl checkSuite {{ workflowRun {{ workflow {{ name }} }} }} }}
             ... on StatusContext {{ context state targetUrl }}
           }}
+          {PAGE_INFO}
         }} }} }} }}
       }}
     }}
   }}
 }}"""
 
-THREADS_PAGE_QUERY = f"""query($owner:String!,$name:String!,$number:Int!,$cursor:String){{
+CHECKS_PAGE_QUERY = f"""query($owner:String!,$name:String!,$number:Int!,$cursor:String){{
   repository(owner:$owner,name:$name){{
     pullRequest(number:$number){{
       headRefOid
-      reviewThreads(first:100,after:$cursor){{
-        nodes {{ {THREAD_FIELDS} comments(first:100){{ nodes{{{COMMENT_FIELDS}}} {PAGE_INFO} }} }}
-        {PAGE_INFO}
+      headRollup: commits(last:1){{
+        nodes {{ commit {{ oid statusCheckRollup {{ contexts(first:100,after:$cursor){{
+          nodes {{
+            __typename
+            ... on CheckRun {{ name status conclusion detailsUrl checkSuite {{ workflowRun {{ workflow {{ name }} }} }} }}
+            ... on StatusContext {{ context state targetUrl }}
+          }}
+          {PAGE_INFO}
+        }} }} }} }}
       }}
     }}
   }}
@@ -86,7 +93,22 @@ def sha256_json(value: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def graphql(query: str, **variables: Any) -> dict[str, Any]:
+def thread_state_fingerprint(comments: list[dict[str, Any]], total_count: int | None = None) -> str:
+    """Fingerprint a review thread's total comment count and last 20 comments."""
+    count = len(comments) if total_count is None else total_count
+    tail = [
+        {
+            "id": c.get("id"),
+            "updatedAt": c.get("updatedAt"),
+            "state": c.get("state"),
+            "body": c.get("body"),
+        }
+        for c in comments[-20:]
+    ]
+    return sha256_json({"totalCount": count, "tail": tail})
+
+
+def graphql(query: str, *, allow_partial: bool = False, **variables: Any) -> dict[str, Any]:
     cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         if value is not None:
@@ -101,8 +123,12 @@ def graphql(query: str, **variables: Any) -> dict[str, Any]:
         payload = json.loads(res.stdout)
     except json.JSONDecodeError as error:
         raise ReviewAPIError(f"gh api graphql returned invalid JSON: {error}") from error
-    if payload.get("errors") or not isinstance(payload.get("data"), dict):
+    if not isinstance(payload.get("data"), dict):
         raise ReviewAPIError(f"GraphQL error: {json.dumps(payload.get('errors') or payload, ensure_ascii=False)}")
+    if payload.get("errors"):
+        if allow_partial:
+            return {"_partial_errors": payload["errors"], **payload["data"]}
+        raise ReviewAPIError(f"GraphQL error: {json.dumps(payload['errors'], ensure_ascii=False)}")
     return payload["data"]
 
 
@@ -177,41 +203,88 @@ def fetch_issue(repo: str, number: int, include_comments: bool) -> dict[str, Any
     }
 
 
-def normalize_checks(pr: dict[str, Any]) -> dict[str, Any]:
-    rollup_nodes = (pr.get("headRollup") or {}).get("nodes") or []
+def normalize_check_nodes(contexts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
+    for node in contexts:
+        kind = node.get("__typename")
+        if kind == "CheckRun":
+            conclusion = (node.get("conclusion") or "").upper()
+            status = (node.get("status") or "").upper()
+            if conclusion in {"SUCCESS", "NEUTRAL", "SKIPPED"}:
+                bucket = "pass"
+            elif conclusion in {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}:
+                bucket = "fail"
+            elif conclusion == "CANCELLED":
+                bucket = "cancel"
+            else:
+                bucket = "pending"
+            wf = (((node.get("checkSuite") or {}).get("workflowRun") or {}).get("workflow") or {}).get("name")
+            items.append({
+                "name": node.get("name"), "state": conclusion or status,
+                "bucket": bucket, "link": node.get("detailsUrl"), "workflow": wf,
+            })
+        elif kind == "StatusContext":
+            state = (node.get("state") or "").upper()
+            bucket = "pass" if state == "SUCCESS" else "fail" if state in {"FAILURE", "ERROR"} else "pending"
+            items.append({
+                "name": node.get("context"), "state": state,
+                "bucket": bucket, "link": node.get("targetUrl"), "workflow": None,
+            })
+    return items
+
+
+def normalize_checks(pr: dict[str, Any], owner: str, name: str, number: int) -> dict[str, Any]:
+    head_oid = pr["headRefOid"]
+    rollup_nodes = (pr.get("headRollup") or {}).get("nodes") or []
+    contexts: list[dict[str, Any]] = []
     if rollup_nodes:
         commit_node = (rollup_nodes[0] or {}).get("commit") or {}
-        if commit_node.get("oid") and commit_node["oid"] != pr["headRefOid"]:
+        if commit_node.get("oid") and commit_node["oid"] != head_oid:
             raise ReviewAPIError("statusCheckRollup head OID mismatch; recollect")
-        contexts = ((commit_node.get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes") or []
-        for node in contexts:
-            kind = node.get("__typename")
-            if kind == "CheckRun":
-                conclusion = (node.get("conclusion") or "").upper()
-                status = (node.get("status") or "").upper()
-                if conclusion in {"SUCCESS", "NEUTRAL", "SKIPPED"}:
-                    bucket = "pass"
-                elif conclusion in {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}:
-                    bucket = "fail"
-                elif conclusion == "CANCELLED":
-                    bucket = "cancel"
-                else:
-                    bucket = "pending"
-                wf = (((node.get("checkSuite") or {}).get("workflowRun") or {}).get("workflow") or {}).get("name")
-                items.append({
-                    "name": node.get("name"), "state": conclusion or status,
-                    "bucket": bucket, "link": node.get("detailsUrl"), "workflow": wf,
-                })
-            elif kind == "StatusContext":
-                state = (node.get("state") or "").upper()
-                bucket = "pass" if state == "SUCCESS" else "fail" if state in {"FAILURE", "ERROR"} else "pending"
-                items.append({
-                    "name": node.get("context"), "state": state,
-                    "bucket": bucket, "link": node.get("targetUrl"), "workflow": None,
-                })
+        conn = (commit_node.get("statusCheckRollup") or {}).get("contexts") or {}
+        contexts.extend(conn.get("nodes") or [])
+        seen: set[str] = set()
+        while (cursor := next_cursor(conn, seen)) is not None:
+            page_pr = graphql(CHECKS_PAGE_QUERY, owner=owner, name=name, number=number, cursor=cursor)["repository"]["pullRequest"]
+            if page_pr["headRefOid"] != head_oid:
+                raise ReviewAPIError("PR head changed during checks pagination; collect again")
+            page_rollup = (page_pr.get("headRollup") or {}).get("nodes") or []
+            page_commit = (page_rollup[0] or {}).get("commit") or {} if page_rollup else {}
+            if page_commit.get("oid") and page_commit["oid"] != head_oid:
+                raise ReviewAPIError("statusCheckRollup head OID mismatch; recollect")
+            next_conn = (page_commit.get("statusCheckRollup") or {}).get("contexts")
+            if not isinstance(next_conn, dict) or not isinstance(next_conn.get("pageInfo"), dict):
+                raise ReviewAPIError("Incomplete statusCheckRollup pagination response; collect again")
+            conn = next_conn
+            contexts.extend(conn.get("nodes") or [])
+    items = normalize_check_nodes(contexts)
     buckets = Counter(item["bucket"] for item in items)
-    return {"headRefOid": pr["headRefOid"], "items": items, "summary": {"total": len(items), "buckets": dict(sorted(buckets.items()))}}
+    return {"headRefOid": head_oid, "items": items, "summary": {"total": len(items), "buckets": dict(sorted(buckets.items()))}}
+
+
+def paginate_pr_connection(
+    owner: str, name: str, number: int, head_oid: str,
+    field: str, selection: str, conn: dict[str, Any] | None, page_size: int = 100,
+) -> list[dict[str, Any]]:
+    current = conn or {}
+    nodes = list(current.get("nodes") or [])
+    seen: set[str] = set()
+    while (cursor := next_cursor(current, seen)) is not None:
+        query = (
+            f"query($owner:String!,$name:String!,$number:Int!,$cursor:String){{"
+            f"repository(owner:$owner,name:$name){{pullRequest(number:$number){{"
+            f"headRefOid {field}(first:{page_size},after:$cursor){{nodes{{{selection}}} {PAGE_INFO}}}"
+            f"}}}}}}"
+        )
+        page_pr = graphql(query, owner=owner, name=name, number=number, cursor=cursor)["repository"]["pullRequest"]
+        if page_pr["headRefOid"] != head_oid:
+            raise ReviewAPIError(f"PR head changed during {field} pagination; collect again")
+        next_conn = page_pr.get(field)
+        if not isinstance(next_conn, dict) or not isinstance(next_conn.get("pageInfo"), dict):
+            raise ReviewAPIError(f"Incomplete {field} pagination response; collect again")
+        current = next_conn
+        nodes.extend(current.get("nodes") or [])
+    return nodes
 
 
 def paginate_thread_comments(thread: dict[str, Any]) -> dict[str, Any]:
@@ -231,36 +304,49 @@ def collect_snapshot(repo: str, number: int, issue_refs: list[str], discussion_r
         raise ReviewAPIError(f"Pull request {repo}#{number} not found")
     head_oid = pr["headRefOid"]
 
-    # Paginate reviewThreads only if the PR exceeds 100 threads.
-    threads_conn = pr.pop("reviewThreads")
-    raw_threads = list(threads_conn.get("nodes") or [])
-    seen_pages: set[str] = set()
-    while (cursor := next_cursor(threads_conn, seen_pages)) is not None:
-        page_pr = graphql(THREADS_PAGE_QUERY, owner=owner, name=name, number=number, cursor=cursor)["repository"]["pullRequest"]
-        if page_pr["headRefOid"] != head_oid:
-            raise ReviewAPIError("PR head changed during thread pagination; collect again")
-        threads_conn = page_pr["reviewThreads"]
-        raw_threads.extend(threads_conn.get("nodes") or [])
+    # Paginate reviewThreads and other review-critical connections only when >1 page.
+    raw_threads = paginate_pr_connection(
+        owner, name, number, head_oid, "reviewThreads",
+        f"{THREAD_FIELDS} comments(first:100){{ nodes{{{COMMENT_FIELDS}}} {PAGE_INFO} }}",
+        pr.pop("reviewThreads"),
+    )
+    closing_nodes = paginate_pr_connection(
+        owner, name, number, head_oid, "closingIssuesReferences",
+        f"{ISSUE_FIELDS} repository {{ nameWithOwner }} comments {{ totalCount }}",
+        pr.get("closingIssuesReferences"),
+        page_size=50,
+    )
+    pr_comments = paginate_pr_connection(
+        owner, name, number, head_oid, "comments", ISSUE_COMMENT_FIELDS, pr.get("comments"),
+    )
+    pr_reviews = paginate_pr_connection(
+        owner, name, number, head_oid, "reviews",
+        "id url body state submittedAt author { login }", pr.get("reviews"),
+    )
 
-    # Paginate comments only for threads with >100 replies.
+    # Paginate comments only for threads with >100 replies, and attach per-thread fingerprints.
     threads = []
     for t in raw_threads:
         if ((t.get("comments") or {}).get("pageInfo") or {}).get("hasNextPage"):
-            threads.append(paginate_thread_comments(t))
+            item = paginate_thread_comments(t)
         else:
-            threads.append({**t, "comments": list((t.get("comments") or {}).get("nodes") or [])})
+            item = {**t, "comments": list((t.get("comments") or {}).get("nodes") or [])}
+        item["fingerprint"] = thread_state_fingerprint(item["comments"])
+        threads.append(item)
 
-    checks = normalize_checks(pr)
+    checks = normalize_checks(pr, owner, name, number)
     pr.pop("headRollup", None)
 
+    files_truncated = bool(((pr.get("files") or {}).get("pageInfo") or {}).get("hasNextPage"))
+    commits_truncated = bool(((pr.get("commits") or {}).get("pageInfo") or {}).get("hasNextPage"))
+
     # Flatten PR connections for clean JSON output.
-    closing_nodes = (pr.get("closingIssuesReferences") or {}).get("nodes") or []
     pr_clean = {
         **pr,
         "files": (pr.get("files") or {}).get("nodes") or [],
         "commits": [c["commit"] for c in ((pr.get("commits") or {}).get("nodes") or [])],
-        "comments": (pr.get("comments") or {}).get("nodes") or [],
-        "reviews": (pr.get("reviews") or {}).get("nodes") or [],
+        "comments": pr_comments,
+        "reviews": pr_reviews,
         "closingIssuesReferences": [{"id": n["id"], "number": n["number"], "url": n["url"]} for n in closing_nodes],
     }
 
@@ -328,6 +414,7 @@ def collect_snapshot(repo: str, number: int, issue_refs: list[str], discussion_r
             "outdated": sum(t["isOutdated"] for t in threads),
         },
         "checks": checks["summary"],
+        "truncated": {"files": files_truncated, "commits": commits_truncated},
     }
     return {
         "schema_version": 2,
@@ -340,6 +427,7 @@ def collect_snapshot(repo: str, number: int, issue_refs: list[str], discussion_r
         "updatedAt": pr["updatedAt"],
         "state": pr["state"],
         "mergeStateStatus": pr["mergeStateStatus"],
+        "inputs": {"issue": list(issue_refs), "issue_comments": list(discussion_refs)},
         "fingerprints": fingerprints,
         "summary": summary,
         "pr": pr_clean,
@@ -350,27 +438,66 @@ def collect_snapshot(repo: str, number: int, issue_refs: list[str], discussion_r
 
 
 def refresh_snapshot(args: argparse.Namespace) -> dict[str, Any]:
-    snap = collect_snapshot(args.repo, args.pr, args.issue, args.issue_comments)
+    repo = getattr(args, "repo", None)
+    pr_num = getattr(args, "pr", None)
+    expected_head = getattr(args, "expected_head", None)
+    expected_base_sha = getattr(args, "expected_base_sha", None)
     expected = {
-        "pr": args.expected_pr_fp,
-        "context": args.expected_context_fp,
-        "threads": args.expected_threads_fp,
-        "checks": args.expected_checks_fp,
+        "pr": getattr(args, "expected_pr_fp", None),
+        "context": getattr(args, "expected_context_fp", None),
+        "threads": getattr(args, "expected_threads_fp", None),
+        "checks": getattr(args, "expected_checks_fp", None),
     }
+    issues = list(getattr(args, "issue", None) or [])
+    issue_comments = list(getattr(args, "issue_comments", None) or [])
+
+    snapshot_path = getattr(args, "snapshot", None)
+    if snapshot_path:
+        base_snap = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
+        if not isinstance(base_snap, dict) or not isinstance(base_snap.get("fingerprints"), dict):
+            raise ReviewAPIError(f"Invalid snapshot file: {snapshot_path}")
+        repo = repo or base_snap.get("repo")
+        pr_num = pr_num if pr_num is not None else base_snap.get("number")
+        expected_head = expected_head or base_snap.get("headRefOid")
+        expected_base_sha = expected_base_sha or base_snap.get("baseRefOid")
+        snap_fps = base_snap["fingerprints"]
+        for sec in expected:
+            expected[sec] = expected[sec] or snap_fps.get(sec)
+        snap_inputs = base_snap.get("inputs") or {}
+        issues = list(dict.fromkeys([*(snap_inputs.get("issue") or []), *issues]))
+        issue_comments = list(dict.fromkeys([*(snap_inputs.get("issue_comments") or []), *issue_comments]))
+
+    if not repo or pr_num is None or not expected_head:
+        raise ReviewAPIError("refresh requires --snapshot or --repo, --pr, and --expected-head")
+
+    snap = collect_snapshot(repo, int(pr_num), issues, issue_comments)
     changed: list[str] = []
-    if snap["headRefOid"] != args.expected_head:
+    unchecked: list[str] = []
+    if snap["headRefOid"] != expected_head:
         changed.append("head")
-    if args.expected_base_sha and snap["baseRefOid"] != args.expected_base_sha:
-        changed.append("base")
+    if expected_base_sha:
+        if snap["baseRefOid"] != expected_base_sha:
+            changed.append("base")
+    else:
+        unchecked.append("base")
     for sec, fp in expected.items():
-        if fp and snap["fingerprints"][sec] != fp:
-            changed.append(sec)
+        if fp:
+            if snap["fingerprints"][sec] != fp:
+                changed.append(sec)
+        else:
+            unchecked.append(sec)
 
     out: dict[str, Any] = {
         key: snap[key]
-        for key in ("schema_version", "repo", "number", "headRefOid", "baseRefName", "baseRefOid", "updatedAt", "state", "mergeStateStatus", "fingerprints", "summary")
+        for key in ("schema_version", "repo", "number", "headRefOid", "baseRefName", "baseRefOid", "updatedAt", "state", "mergeStateStatus", "inputs", "fingerprints", "summary")
     }
-    out.update(mode="refresh", unchanged=not changed, changed_fields=changed)
+    out.update(
+        mode="refresh",
+        unchanged=(not changed and not unchecked),
+        full_check=not unchecked,
+        changed_fields=changed,
+        unchecked_fields=unchecked,
+    )
     if "head" in changed:
         for sec in ("pr", "context", "threads", "checks"):
             out[sec] = snap[sec]
@@ -393,7 +520,7 @@ def validate_plan(plan: dict[str, Any]) -> None:
         seen.add(tid)
         if d.get("assessment") not in ("fixed", "not_applicable"):
             raise ReviewAPIError("Only fixed/not_applicable can be resolved")
-        for req in ("evidence", "permalink", "reply_body"):
+        for req in ("evidence", "permalink", "reply_body", "expected_thread_fp"):
             if not isinstance(d.get(req), str) or not d[req].strip():
                 raise ReviewAPIError(f"Missing decision field: {req}")
         if d.get("evidence_head") != plan["headRefOid"]:
@@ -414,7 +541,7 @@ def apply_threads(plan: dict[str, Any]) -> list[dict[str, Any]]:
       nodes(ids:[{id_refs}]){{
         ... on PullRequestReviewThread {{
           id isResolved viewerCanResolve pullRequest {{ id }}
-          comments(last:20){{ nodes {{ id url body state viewerDidAuthor }} }}
+          comments(last:21){{ totalCount nodes {{ id url body state updatedAt viewerDidAuthor }} }}
         }}
       }}
     }}"""
@@ -443,15 +570,30 @@ def apply_threads(plan: dict[str, Any]) -> list[dict[str, Any]]:
         if not thread.get("viewerCanResolve"):
             rec["status"] = "cannot_resolve"
             continue
-        existing = next(
-            (c for c in reversed((thread.get("comments") or {}).get("nodes") or [])
-             if c.get("viewerDidAuthor") and c.get("state") == "SUBMITTED" and c.get("body") == d["reply_body"]),
-            None,
+        comments_conn = thread.get("comments") or {}
+        live_comments = list(comments_conn.get("nodes") or [])
+        live_total = comments_conn.get("totalCount")
+        if live_total is None:
+            live_total = len(live_comments)
+        last_comment = live_comments[-1] if live_comments else None
+        is_latest_same_reply = (
+            last_comment is not None
+            and last_comment.get("viewerDidAuthor")
+            and last_comment.get("state") == "SUBMITTED"
+            and last_comment.get("body") == d["reply_body"]
         )
-        if existing is not None:
-            rec.update(reply_status="reused", reply_id=existing["id"], reply_url=existing["url"])
+        expected_fp = d["expected_thread_fp"]
+        live_fp = thread_state_fingerprint(live_comments, live_total)
+        if live_fp == expected_fp:
+            if is_latest_same_reply:
+                rec.update(reply_status="reused", reply_id=last_comment["id"], reply_url=last_comment["url"])
+            else:
+                to_reply.append((idx, d))
+        elif is_latest_same_reply and live_total > 0 and thread_state_fingerprint(live_comments[:-1], live_total - 1) == expected_fp:
+            # Safe retry when our reply was already posted and no follow-up arrived after it.
+            rec.update(reply_status="reused", reply_id=last_comment["id"], reply_url=last_comment["url"])
         else:
-            to_reply.append((idx, d))
+            rec["status"] = "stale_thread"
 
     # Batch all required replies in one aliased GraphQL mutation.
     if to_reply:
@@ -464,25 +606,45 @@ def apply_threads(plan: dict[str, Any]) -> list[dict[str, Any]]:
             )
             vars_dict[f"t{pos}"] = d["thread_id"]
             vars_dict[f"b{pos}"] = d["reply_body"]
-        reply_data = graphql(f"mutation({','.join(var_decls)}){{{' '.join(fields)}}}", **vars_dict)
-        for pos, (idx, d) in enumerate(to_reply):
-            comment = (reply_data.get(f"r{pos}") or {}).get("comment")
-            if comment and comment.get("viewerDidAuthor") and comment.get("state") == "SUBMITTED" and comment.get("body") == d["reply_body"]:
-                results[idx].update(reply_status="posted", reply_id=comment["id"], reply_url=comment["url"])
-            else:
-                results[idx].update(status="reply_failed", reply_status="unknown")
+        try:
+            reply_data = graphql(f"mutation({','.join(var_decls)}){{{' '.join(fields)}}}", allow_partial=True, **vars_dict)
+        except ReviewAPIError as err:
+            for _, (idx, _) in enumerate(to_reply):
+                results[idx].update(status="reply_failed", reply_status="unknown", error=str(err))
+        else:
+            partial_err = json.dumps(reply_data["_partial_errors"], ensure_ascii=False) if "_partial_errors" in reply_data else None
+            for pos, (idx, d) in enumerate(to_reply):
+                comment = (reply_data.get(f"r{pos}") or {}).get("comment")
+                if comment and comment.get("viewerDidAuthor") and comment.get("state") == "SUBMITTED" and comment.get("body") == d["reply_body"]:
+                    results[idx].update(reply_status="posted", reply_id=comment["id"], reply_url=comment["url"])
+                else:
+                    results[idx].update(status="reply_failed", reply_status="unknown")
+                    if partial_err:
+                        results[idx]["error"] = partial_err
 
-    # Batch all eligible resolves in one aliased GraphQL mutation.
+    # Batch all eligible resolves in one aliased GraphQL mutation, preserving reply receipts on error.
     to_resolve = [(idx, d) for idx, d in enumerate(decisions) if results[idx]["reply_status"] in ("posted", "reused")]
     if to_resolve:
         var_decls = [f"$s{pos}:ID!" for pos in range(len(to_resolve))]
         fields = [f"s{pos}:resolveReviewThread(input:{{threadId:$s{pos}}}){{thread{{id isResolved}}}}" for pos in range(len(to_resolve))]
         vars_dict = {f"s{pos}": d["thread_id"] for pos, (_, d) in enumerate(to_resolve)}
-        resolve_data = graphql(f"mutation({','.join(var_decls)}){{{' '.join(fields)}}}", **vars_dict)
-        for pos, (idx, _) in enumerate(to_resolve):
-            thread_res = (resolve_data.get(f"s{pos}") or {}).get("thread") or {}
-            results[idx]["status"] = "resolved" if thread_res.get("isResolved") else "resolve_failed"
-            results[idx]["isResolved"] = bool(thread_res.get("isResolved"))
+        try:
+            resolve_data = graphql(f"mutation({','.join(var_decls)}){{{' '.join(fields)}}}", allow_partial=True, **vars_dict)
+        except ReviewAPIError as err:
+            for _, (idx, _) in enumerate(to_resolve):
+                results[idx].update(status="resolve_failed", isResolved=None, error=str(err))
+        else:
+            partial_err = json.dumps(resolve_data["_partial_errors"], ensure_ascii=False) if "_partial_errors" in resolve_data else None
+            for pos, (idx, _) in enumerate(to_resolve):
+                thread_res = (resolve_data.get(f"s{pos}") or {}).get("thread")
+                if isinstance(thread_res, dict) and thread_res.get("isResolved") is True:
+                    results[idx]["status"] = "resolved"
+                    results[idx]["isResolved"] = True
+                else:
+                    results[idx]["status"] = "resolve_failed"
+                    results[idx]["isResolved"] = False if isinstance(thread_res, dict) and thread_res.get("isResolved") is False else None
+                    if partial_err:
+                        results[idx]["error"] = partial_err
     return results
 
 
@@ -492,7 +654,7 @@ def emit_output(payload: Any, out_file: str | None) -> None:
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         compact = {
             k: payload[k]
-            for k in ("schema_version", "mode", "repo", "number", "headRefOid", "baseRefName", "baseRefOid", "updatedAt", "state", "fingerprints", "summary", "unchanged", "changed_fields")
+            for k in ("schema_version", "mode", "repo", "number", "headRefOid", "baseRefName", "baseRefOid", "updatedAt", "state", "fingerprints", "summary", "unchanged", "full_check", "changed_fields", "unchecked_fields")
             if k in payload
         }
         compact["out_file"] = str(path.resolve())
@@ -506,13 +668,14 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("collect", "refresh"):
         p = sub.add_parser(name)
-        p.add_argument("--repo", required=True)
-        p.add_argument("--pr", type=int, required=True)
+        p.add_argument("--repo", required=(name == "collect"))
+        p.add_argument("--pr", type=int, required=(name == "collect"))
         p.add_argument("--issue", action="append", default=[])
         p.add_argument("--issue-comments", action="append", default=[])
         p.add_argument("--out")
         if name == "refresh":
-            p.add_argument("--expected-head", required=True)
+            p.add_argument("--snapshot", help="Path to saved collect JSON snapshot")
+            p.add_argument("--expected-head")
             p.add_argument("--expected-base-sha")
             p.add_argument("--expected-pr-fp")
             p.add_argument("--expected-context-fp")

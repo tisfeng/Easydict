@@ -7,7 +7,6 @@
 //
 
 import AppKit
-import Defaults
 import Foundation
 import SwiftUI
 
@@ -107,6 +106,12 @@ class Screenshot: NSObject {
 
     // MARK: Private
 
+    /// Serial queue for off-main diagnostic PNG encoding, disk writes, and pruning.
+    private static let diagnosticSaveQueue = DispatchQueue(
+        label: "com.izual.Easydict.diagnostic-screenshot-save",
+        qos: .utility
+    )
+
     /// The completion handler passed from startCapture.
     private var captureCompletionHandler: ((NSImage?, NSScreen?, CGPoint) -> ())?
 
@@ -126,12 +131,16 @@ class Screenshot: NSObject {
         removeEventMonitor()
         overlayViewStates.removeAll()
 
-        if Defaults[.localAutoSave], let image {
-            image.write(to: AppPathManager.current.snipImageFileURL, using: .png)
-        }
-
         // Result windows may activate the app; no old capture cleanup runs after them.
         completion?(image, screen, anchor)
+
+        if let cgImage = image?.toCGImage(), let imageSize = image?.size {
+            let directory = AppPathManager.current.ocrImageDirectory
+            Self.diagnosticSaveQueue.async {
+                let copy = NSImage(cgImage: cgImage, size: imageSize)
+                Self.saveDiagnosticScreenshot(copy, in: directory)
+            }
+        }
     }
 
     /// Applies the crosshair cursor immediately.
@@ -203,6 +212,46 @@ class Screenshot: NSObject {
             window.orderOut(nil)
         }
         overlayWindows.removeAll()
+    }
+}
+
+extension Screenshot {
+    /// Saves a screenshot before pruning the oldest diagnostic captures.
+    static func saveDiagnosticScreenshot(_ image: NSImage, in directory: URL) {
+        let prefix = "snip_image"
+        let timestamp = String.fileTimestampFormatter(includingMilliseconds: true).string(from: .now)
+        let filename = "\(prefix)_\(timestamp)"
+        let fileManager = FileManager.default
+        var file = directory.appendingPathComponent("\(filename).png")
+        if fileManager.fileExists(atPath: file.path) {
+            file = directory.appendingPathComponent("\(filename)_\(UUID().uuidString).png")
+        }
+        guard image.write(to: file, using: .png) else { return }
+
+        do {
+            let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey]
+            let files = try fileManager.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
+            )
+            let screenshots = try files.compactMap { url -> (url: URL, modifiedAt: Date)? in
+                let name = url.lastPathComponent
+                // Count the single image left by older versions in the same retention limit.
+                guard name == "\(prefix).png" || (name.hasPrefix("\(prefix)_") && url.pathExtension == "png") else {
+                    return nil
+                }
+                let values = try url.resourceValues(forKeys: keys)
+                guard values.isRegularFile == true else { return nil }
+                return (url, values.contentModificationDate ?? .distantPast)
+            }.sorted {
+                ($0.modifiedAt, $0.url.lastPathComponent) > ($1.modifiedAt, $1.url.lastPathComponent)
+            }
+
+            for screenshot in screenshots.dropFirst(10) {
+                try fileManager.removeItem(at: screenshot.url)
+            }
+        } catch {
+            logError("Failed to prune diagnostic screenshots: \(error)")
+        }
     }
 }
 

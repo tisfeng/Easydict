@@ -7,6 +7,7 @@
 //
 
 #import "EZWordResultView.h"
+#import <Easydict-Swift.h>
 #import "NSColor+MyColors.h"
 #import "EZHoverButton.h"
 #import "EZLabel.h"
@@ -26,7 +27,6 @@
 #import "EZEnumTypes.h"
 #import "EZReplaceTextButton.h"
 #import "EZSymbolImageButton.h"
-#import "EZToast.h"
 #import "EZWrapView.h"
 #import "NSObject+EZDarkMode.h"
 #import "EZWebViewManager.h"
@@ -1037,6 +1037,7 @@ static BOOL EZResultHasAnkiContent(EZQueryResult *result) {
         mm_weakify(ankiButton);
         [ankiButton setClickBlock:^(EZButton *_Nonnull button) {
             button.enabled = NO;
+            NSPoint clickPoint = NSEvent.mouseLocation;
             MMLogInfo(@"AnkiConnect add button clicked: %@", result.queryText);
             [AnkiConnectClient.shared addNoteWith:result completion:^(BOOL success, NSString *_Nonnull message) {
                 mm_strongify(ankiButton);
@@ -1046,7 +1047,9 @@ static BOOL EZResultHasAnkiContent(EZQueryResult *result) {
                 } else {
                     MMLogError(@"AnkiConnect add note failed: %@", message);
                 }
-                [EZToast showText:message toastPostion:CTPositionMouse];
+                [EZToastBridge showMessage:message
+                                      kind:success ? EZToastKindSuccess : EZToastKindError
+                                      near:clickPoint];
             }];
         }];
 

@@ -26,16 +26,14 @@ struct StringTextCleaningTests {
 
     @Test("Exact string cleaning conversions")
     func exactStringCleaningConversions() {
-        #expect("  hello \n world \t test  \n\n  ".removingWhitespaceAndNewlineCharacters() == "helloworldtest")
-        #expect("Hello, world! How are you? Good; fine."
-            .removingPunctuationCharacters() == "Hello world How are you Good fine")
-        #expect("你好，世界！你好吗？".removingPunctuationCharacters2() == "你好世界你好吗")
+        #expect("  hello \n world \t test  ".removingWhitespaceAndNewlines() == "helloworldtest")
+        #expect("test@#$%.txt".removingPunctuationCharacters() == "test$txt")
+        #expect("test+=$¥".removingSymbols() == "test")
+        #expect("Hello, 世界! 123 café@#$".removingNonLetters() == "Hello世界café")
         #expect("Hello123world456test789".removingNumbers() == "Helloworldtest")
         #expect("Test٠١٢٣numbers".removingNumbers() == "Testnumbers")
         #expect("Test۱۲۳۴۵۶۷۸۹numbers".removingNumbers() == "Testnumbers")
         #expect("Hello123world456test".removingAlphabet() == "123456")
-        #expect("Hello_world-123.Test".removingAlphabet2() == "123.")
-        #expect("Helloworld123".removingAlphabetAndNumbers().isEmpty)
     }
 
     @Test("Remove symbols and math symbols")

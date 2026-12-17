@@ -1,6 +1,6 @@
 ## 2026-12-08 | 任务：准备 Easydict 2.28.1 稳定版草稿
 
-**Links:** [GitHub Draft](https://github.com/tisfeng/Easydict/releases/tag/untagged-a28984f742d0ddfed083) · [执行计划](../../exec-plans/completed/2026-12/2026-12-08-draft-easydict-2.28.1.md)
+**Links:** [GitHub Draft](https://github.com/tisfeng/Easydict/releases/tag/untagged-a28984f742d0ddfed083)
 
 ### 执行上下文
 
@@ -32,7 +32,6 @@
 ### 受影响文件
 
 - `changelog/2.28.1.md`
-- `docs/exec-plans/completed/2026-12/2026-12-08-draft-easydict-2.28.1.md`
 - `docs/histories/2026-12/2026-12-08-draft-easydict-2.28.1.md`
 
 ### 后续事项

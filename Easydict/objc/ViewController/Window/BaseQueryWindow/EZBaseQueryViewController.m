@@ -17,7 +17,6 @@
 #import "EZTableRowView.h"
 #import "EZQueryTableView.h"
 #import "EZSchemeParser.h"
-#import "EZToast.h"
 #import "DictionaryKit.h"
 #import "EZWebViewManager.h"
 
@@ -87,7 +86,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 @property (nonatomic, assign) CGFloat lastLayoutWidth;
 @property (nonatomic, assign) EZResultGrowth pendingResultGrowth;
 @property (nonatomic, assign) EZResultGrowth inputResultGrowth;
-@property (nonatomic, assign) NSUInteger streamingGrowthStage;
+@property (nonatomic, assign) QueryWindowStreamingStage streamingGrowthStage;
 
 @property (nonatomic, assign) BOOL isInputFieldCellVisible;
 @property (nonatomic, assign) BOOL isSelectLanguageCellVisible;
@@ -550,12 +549,16 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 
     [self.schemeParser openURLScheme:text completion:^(BOOL isSuccess, NSString *_Nullable returnValue, NSString *_Nullable actionKey) {
-        NSString *message = isSuccess ? @"Success" : @"Failed";
+        NSString *message = isSuccess
+            ? NSLocalizedString(@"toast.url_scheme.success", nil)
+            : NSLocalizedString(@"toast.url_scheme.failed", nil);
         if (returnValue.length > 0) {
             message = returnValue;
         }
 
-        [EZToast showToast:message];
+        [EZToastBridge showMessage:message
+                              kind:isSuccess ? EZToastKindSuccess : EZToastKindError
+                            screen:self.view.window.screen];
 
         if (!isSuccess) {
             return;
@@ -576,6 +579,18 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 - (void)startOCRImage:(NSImage *)image
            actionType:(EZActionType)actionType
             autoQuery:(BOOL)autoQuery {
+    [self startOCRImage:image
+             actionType:actionType
+              autoQuery:autoQuery
+          captureScreen:nil
+           capturePoint:CGPointZero];
+}
+
+- (void)startOCRImage:(NSImage *)image
+           actionType:(EZActionType)actionType
+            autoQuery:(BOOL)autoQuery
+        captureScreen:(nullable NSScreen *)captureScreen
+         capturePoint:(CGPoint)capturePoint {
     MMLogInfo(@"start OCR Image: %@, actionType: %@", @(image.size), actionType);
     MMLogInfo(@"ocr language: %@", self.queryModel.queryFromLanguage);
 
@@ -611,7 +626,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     self.queryView.isTypingChinese = NO;
     [self.queryView startLoadingAnimation:YES];
 
-    BOOL saveOCRLocally = MyConfiguration.shared.localAutoSave;
+    BOOL recordQueryHistory = MyConfiguration.shared.enableQueryRecords;
     EZResultGrowth combinedGrowth = combinedService.deliversIncrementalOCRTranslation ? EZResultGrowthIncremental : EZResultGrowthBatch;
     __block BOOL receivedOCRProgress = NO;
     mm_weakify(self);
@@ -635,9 +650,6 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
         // !!!: inputText should be used here, not queryText, queryText may be modified, such as easydict://query?text=xxx
         NSString *inputText = queryModel.inputText;
-        if (saveOCRLocally && MyConfiguration.shared.localAutoSave && inputText.length && !error) {
-            MMLogInfo(@"ocr result: %@", inputText);
-        }
 
         NSDictionary *dict = @{
             @"detectedLanguage" : queryModel.detectedLanguage,
@@ -648,9 +660,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         if (error) {
             [self.queryView startLoadingAnimation:NO];
 
-            NSString *errorMsg = [error localizedDescription];
             dispatch_block_on_main_safely(^{
-                [EZToast showToast:errorMsg];
+                [EZToastBridge showOCRError:error screen:captureScreen ?: self.view.window.screen];
             });
             return;
         }
@@ -659,7 +670,9 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             [inputText copyToPasteboard];
 
             dispatch_block_on_main_safely(^{
-                [EZToast showSuccessToast];
+                [EZToastBridge showCopiedNear:capturePoint
+                                     hasPoint:(captureScreen != nil)
+                                       screen:captureScreen];
             });
 
             return;
@@ -713,7 +726,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                                           translation:^(EZQueryResult *result, NSError *error) {
             mm_strongify(self);
             [self handleQueryResult:result error:error model:self.queryModel service:combinedService
-                          queryText:result.queryText saveLocally:saveOCRLocally growth:combinedGrowth];
+                          queryText:result.queryText recordHistory:recordQueryHistory growth:combinedGrowth];
         }];
     } else {
         [self.detectManager ocrAndDetectTextWithProgress:progress completion:ocrCompletion];
@@ -985,7 +998,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     MMLogInfo(@"query: %@ --> %@", queryModel.queryFromLanguage, queryModel.queryTargetLanguage);
 
-    if (MyConfiguration.shared.localAutoSave && queryModel.queryText.length) {
+    if (MyConfiguration.shared.enableQueryRecords && queryModel.queryText.length) {
         [QueryRecordManager.shared addRecordWithQueryText:queryModel.queryText
                                              fromLanguage:queryModel.queryFromLanguage
                                                toLanguage:queryModel.queryTargetLanguage
@@ -1028,12 +1041,12 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (void)queryWithModel:(EZQueryModel *)queryModel service:(EZQueryService *)service {
     NSString *queryText = [queryModel.queryText copy];
-    BOOL saveLocally = MyConfiguration.shared.localAutoSave;
+    BOOL recordHistory = MyConfiguration.shared.enableQueryRecords;
     // Keep terminal callbacks on the same policy as the partial results from this request.
     EZResultGrowth growth = service.deliversIncrementalTextResults ? EZResultGrowthIncremental : EZResultGrowthBatch;
     [self queryWithModel:queryModel service:service completion:^(EZQueryResult *result, NSError *_Nullable error) {
         [self handleQueryResult:result error:error model:queryModel service:service
-                      queryText:queryText saveLocally:saveLocally growth:growth];
+                      queryText:queryText recordHistory:recordHistory growth:growth];
     }];
 }
 
@@ -1043,7 +1056,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                     model:(EZQueryModel *)queryModel
                   service:(EZQueryService *)service
                 queryText:(NSString *)queryText
-              saveLocally:(BOOL)saveLocally
+            recordHistory:(BOOL)recordHistory
                    growth:(EZResultGrowth)growth {
     if (error) {
         MMLogError(@"service: %@, query error code: %ld", service.serviceType, (long)error.code);
@@ -1066,7 +1079,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     if (service == self.firstService) {
         BOOL shouldRecord = !service.isStream || result.isStreamFinished;
-        if (saveLocally && MyConfiguration.shared.localAutoSave && shouldRecord && result.error == nil
+        if (recordHistory && MyConfiguration.shared.enableQueryRecords && shouldRecord && result.error == nil
             && result.translatedText.length && queryText.length) {
             [QueryRecordManager.shared updateTranslatedResult:result.translatedText
                                                   forQueryText:queryText
@@ -1471,6 +1484,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                 return;
             }
 
+            // Stop any active stream before discarding the old service so stale
+            // updates cannot leak after configuration changes replace the instance.
+            [self.queryModel stopServiceRequest:service.serviceTypeWithUniqueIdentifier];
+
             // For some strange reason, the old service can not be deallocated, this will cause a memory leak, and we also need to cancel old services subscribers.
             if ([service isKindOfClass:EZStreamService.class]) {
                 [((EZStreamService *)service) cancelSubscribers];
@@ -1514,7 +1531,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 - (void)resetResultGrowth {
     self.pendingResultGrowth = EZResultGrowthNone;
-    self.streamingGrowthStage = 0;
+    self.streamingGrowthStage = QueryWindowStreamingStageInitial;
 }
 
 - (NSArray<EZQueryResult *> *)resetAllResults {
@@ -2078,21 +2095,18 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         showingWindowHeight = MIN(showingWindowHeight, visibleHeight);
     }
     if (!canMoveForResults || resultGrowth != EZResultGrowthBatch) {
-        if (canMoveForResults && resultGrowth == EZResultGrowthIncremental && self.streamingGrowthStage < 2 &&
-            showingWindowHeight - heightToScreenBottom >= EZLayoutGeometryTolerance_0_5) {
+        if (canMoveForResults && resultGrowth == EZResultGrowthIncremental) {
             CGFloat maximumHeight = [EZLayoutManager.shared maximumWindowSize:self.windowType].height;
-            CGFloat viewportLimit = MIN(visibleHeight, maximumHeight);
-            CGFloat firstStageHeight = MIN(visibleHeight * 0.4, viewportLimit);
-            // When the existing space already reaches the first target, use the second target.
-            BOOL canUseFirstStage = self.streamingGrowthStage == 0 &&
-                firstStageHeight - heightToScreenBottom >= EZLayoutGeometryTolerance_0_5;
-            NSUInteger nextStage = canUseFirstStage ? 1 : 2;
-            CGFloat targetViewportHeight = canUseFirstStage ? firstStageHeight : MIN(visibleHeight * 0.7, viewportLimit);
-            CGFloat addedHeight = targetViewportHeight - heightToScreenBottom;
-            if (addedHeight >= EZLayoutGeometryTolerance_0_5) {
-                topLeft.y += addedHeight;
-                heightToScreenBottom = targetViewportHeight;
-                self.streamingGrowthStage = nextStage;
+            QueryWindowStreamingGrowth *growth = [QueryWindowStreamingGrowth
+                calculateWithContentHeight:showingWindowHeight
+                           availableHeight:heightToScreenBottom
+                       visibleScreenHeight:visibleHeight
+                       maximumWindowHeight:maximumHeight
+                                     stage:self.streamingGrowthStage];
+            if (growth.stage != self.streamingGrowthStage) {
+                topLeft.y += growth.viewportHeight - heightToScreenBottom;
+                heightToScreenBottom = growth.viewportHeight;
+                self.streamingGrowthStage = growth.stage;
             }
         }
         // Keep the top edge fixed and scroll content beyond the usable space below it.
