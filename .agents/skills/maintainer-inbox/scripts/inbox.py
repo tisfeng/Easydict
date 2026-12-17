@@ -848,6 +848,35 @@ def _prior_close_comment(db, action):
     return None
 
 
+OWNER_MENTION = re.compile(r"@tisfeng(?![a-z0-9-])", re.I)
+
+
+def _check_owner_notice(db, item, action):
+    text = action.get("comment") or action.get("value") or ""
+    if not OWNER_MENTION.search(text):
+        return
+    number = item["number"]
+    row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1",
+                     (number,)).fetchone()
+    decision = json.loads(row[0]) if row else {}
+    question = decision.get("public_owner_question")
+    if (action["op"] != "comment" or decision.get("state") != "shown"
+            or decision.get("pending_manual") is not True or decision.get("version") != fingerprint(item, True)
+            or not isinstance(question, str) or not question.strip() or len(question) > 200
+            or "@" in question or "\n" in question or text != "@tisfeng " + question):
+        raise ValueError("Owner mention requires a current public decision question")
+    # Ignore edits, new commits and lost receipts. Never use a contributor's mention as our own.
+    for comment in item.get("comments", []):
+        if _sender(comment) == comment_bot.SLUG and OWNER_MENTION.search(comment.get("body") or ""):
+            raise ValueError("Owner already notified: " + str(comment.get("url")))
+    for (raw,) in db.execute("SELECT record_json FROM actions WHERE number=? AND "
+                             "status IN ('done','already_satisfied','uncertain')", (number,)):
+        prior = json.loads(raw)
+        previous = prior["action"]
+        if OWNER_MENTION.search(previous.get("comment") or previous.get("value") or ""):
+            raise ValueError("Check previous owner notification: " + (prior.get("receipt") or previous["token"]))
+
+
 def preview(db, entries):
     _validate_entries(entries)
     out = []
@@ -893,6 +922,7 @@ def preview(db, entries):
         else:
             raise ValueError("Unsupported operation")
         if op == "comment" or action.get("comment"):
+            _check_owner_notice(db, item, action)
             action["sender"] = comment_bot.SLUG
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
@@ -968,6 +998,7 @@ def apply_one(db, token):
         if op == "comment" or (action.get("comment") and not obs["receipt"] and not rec.get("receipt")):
             if action.get("sender") != comment_bot.SLUG:
                 raise ValueError("Refresh legacy preview before sending as easydict-bot")
+            _check_owner_notice(db, item, action)
             credential = comment_bot.installation_token(api, ROOT, kind)
         rec["status"] = "uncertain"
         _save_action(db, rec)
