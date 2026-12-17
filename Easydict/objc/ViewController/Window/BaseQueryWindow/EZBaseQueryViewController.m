@@ -631,8 +631,15 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
          capturePoint:(CGPoint)capturePoint {
     MMLogInfo(@"start OCR Image: %@, actionType: %@", @(image.size), actionType);
 
+    EZLanguage previousDetectedLanguage = self.queryModel.detectedLanguage;
+    BOOL wasOCRInProgress = self.isOCRStreamingInProgress;
     if (image != self.queryModel.ocrImage) {
         self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? [self committedInputText] : nil;
+        if (wasOCRInProgress && MyConfiguration.shared.enableAppendMode) {
+            self.isOCRStreamingInProgress = NO;
+            [self.detectManager cancelOCR];
+            self.inputText = self.ocrPrefixText ?: @"";
+        }
         [self.queryModel resetDetectedLanguage];
     } else if (!MyConfiguration.shared.enableAppendMode) {
         self.ocrPrefixText = nil;
@@ -702,11 +709,20 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             return;
         }
         self.isOCRStreamingInProgress = NO;
+        void (^restoreAppendPrefix)(void) = ^{
+            self.inputText = self.ocrPrefixText;
+            if ([self.queryModel.detectedLanguage isEqualToString:EZLanguageAuto]
+                && previousDetectedLanguage.length > 0
+                && ![previousDetectedLanguage isEqualToString:EZLanguageAuto]) {
+                self.queryModel.detectedLanguage = previousDetectedLanguage;
+                [self updateQueryViewModelAndDetectedLanguage:self.queryModel];
+            }
+        };
         if ([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError) {
             [self.queryView startLoadingAnimation:NO];
             if (hasAppendPrefix && self.ocrPrefixText.length > 0
                 && ![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
-                self.inputText = self.ocrPrefixText;
+                restoreAppendPrefix();
             }
             return;
         }
@@ -724,7 +740,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             [self.queryView startLoadingAnimation:NO];
             if (hasAppendPrefix && self.ocrPrefixText.length > 0
                 && ![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
-                self.inputText = self.ocrPrefixText;
+                restoreAppendPrefix();
             }
 
             dispatch_block_on_main_safely(^{
@@ -751,7 +767,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
             BOOL hasOCRText = [inputText ns_trim].length > 0;
             if (hasAppendPrefix && self.ocrPrefixText.length > 0 && !hasOCRText) {
-                self.inputText = self.ocrPrefixText;
+                restoreAppendPrefix();
                 return;
             }
 
@@ -789,6 +805,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                 } else {
                     [self startQueryText:finalText actionType:actionType continuingOCR:YES];
                 }
+            } else if (hasAppendPrefix) {
+                [self closeAllResultView:nil];
             }
         }
     };

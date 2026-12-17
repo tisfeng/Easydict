@@ -264,8 +264,7 @@ static EZWindowManager *_instance;
         self.screenVisibleFrame = targetScreen.visibleFrame;
     }
 
-    // Reset window height first, avoid being affected by previous window height.
-    [window.queryViewController resetTableView:^{
+    void (^showAndStartOCR)(void) = ^{
         self.actionType = actionType;
         self.selectedText = nil;
         if (captureScreen && window.isPin && window.isVisible) {
@@ -286,7 +285,16 @@ static EZWindowManager *_instance;
                                         autoQuery:autoQuery
                                     captureScreen:captureScreen
                                      capturePoint:capturePoint];
-    }];
+    };
+
+    BOOL preserveExistingAppendResults = MyConfiguration.shared.enableAppendMode
+        && window.queryViewController.committedInputText.length > 0;
+    if (preserveExistingAppendResults) {
+        showAndStartOCR();
+    } else {
+        // Reset window height first, avoid being affected by previous window height.
+        [window.queryViewController resetTableView:showAndStartOCR];
+    }
 }
 
 - (BOOL)usesMousePositionForWindowType:(EZWindowType)windowType {
