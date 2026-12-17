@@ -112,6 +112,11 @@ private final class LanguageSelector: LanguageButton {
         NSSize(width: 22 + name.intrinsicContentSize.width, height: 26)
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // Keep clicks on the label and arrow routed to the button inside the table row.
+        super.hitTest(point) == nil ? nil : self
+    }
+
     override func layout() {
         super.layout()
         arrow.frame = NSRect(x: 8, y: 10, width: 8, height: 8)
