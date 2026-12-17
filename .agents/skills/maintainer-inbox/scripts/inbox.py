@@ -275,6 +275,20 @@ def _is_noise_bot_comment(comment):
     login = (author.get("login") or "").lower()
     return login == "issues-translate-bot" or (login == "github-actions" and author.get("__typename", "Bot") == "Bot")
 
+def pr_signal(pr):
+    """Ignore our receipts and translations while retaining human feedback and CI."""
+    def human(c):
+        author = c.get("author") or {}
+        return (author.get("__typename") != "Bot" and not _is_noise_bot_comment(c)
+                and author.get("login") not in ("easydict-bot", "easydict-bot[bot]"))
+
+    threads = [(t.get("id"), t["isResolved"], [c for c in t.get("comments", []) if human(c)])
+               for t in pr["reviewThreads"]]
+    return digest([pr["headRefOid"], pr["baseRefOid"], pr.get("isDraft"), pr["body"],
+                   pr.get("reviewDecision"), pr.get("commits"), threads,
+                   [c for c in pr["comments"] + pr["reviews"] if human(c)]])
+
+
 def fingerprint(item, strict=False):
     data = dict(item)
     if not strict:
@@ -712,8 +726,16 @@ def record(db, command, entries):
             scenarios = entry.get("scenarios")
             if info["kind"] != "pullRequest" or not isinstance(scenarios, list) or not scenarios or any(not isinstance(s, dict) for s in scenarios):
                 raise ValueError("Expected PR scenarios list of objects")
+            entry["signal"] = pr_signal(get_item(db, num))
             db.execute("UPDATE items SET evidence_json=? WHERE number=?", (encode(entry), num))
         else:
+            progress = entry.get("progress")
+            if progress not in ("public", "private", "unchanged", "pending"):
+                raise ValueError("Missing or unknown progress classification")
+            if progress == "public":
+                require_explanation(get_item(db, num), entry.get("explanation"))
+            if entry.get("public_owner_question") and progress != "pending":
+                raise ValueError("Register the owner question as pending before posting")
             state, until = entry.get("state"), entry.get("until")
             if state not in DECISION_STATES:
                 raise ValueError("Unknown state")
@@ -723,9 +745,12 @@ def record(db, command, entries):
                 entry["until"] = date.fromisoformat(until).isoformat()
             if "pending_manual" in entry and not isinstance(entry["pending_manual"], bool):
                 raise ValueError("pending_manual must be boolean")
+            if info["kind"] == "pullRequest":
+                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(get_item(db, num)), at=now_iso(),
+                                                   state=state, reason=reason, progress=progress))
             db.execute("INSERT INTO decisions(number, entry_json) VALUES (?,?)", (num, encode(entry)))
-            db.execute("UPDATE items SET decision_state=?, decision_until=?, pending_manual=?, wake=0 WHERE number=?",
-                       (state, entry.get("until"), 1 if entry.get("pending_manual") else 0, num))
+            db.execute("UPDATE items SET decision_state=?, decision_until=?, pending_manual=?, wake=? WHERE number=?",
+                       (state, entry.get("until"), 1 if entry.get("pending_manual") else 0, int(progress == "pending"), num))
     return len(entries)
 
 # MARK: - Safe Preview & Idempotent Apply
