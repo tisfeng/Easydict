@@ -45,6 +45,7 @@ def scan(db):
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
     result = core.sync_numbers(db, sorted(numbers))
     result["branches"] = branch_update.plan(db, branches)
+    result["progress"] = progress(db, branches)
     result["reviewReady"] = [n for n in sorted(open_prs) if (pr := core.get_item(db, n)) and reviewer_invites.gate(db, pr)]
     kv_put(db, "gitThrough", end)
     return result
@@ -135,7 +136,7 @@ def digest(db):
     day = core.today()
     actions = [json.loads(row[0]) for row in db.execute(
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
-    return dict(date=day, reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
+    return dict(date=day, progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
                 branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
                 read=sum(v["status"] == "read" and v["at"][:10] == day for _, v in entries(db, "gmail:")),
@@ -150,13 +151,98 @@ def pending_mail(db):
     return mail
 
 
+def next_action(db, pr, branch=None):
+    """Route work only. No transition here grants permission to write or merge."""
+    n = pr["number"]
+    state, until, locked, wake = db.execute(
+        "SELECT decision_state,decision_until,inflight_token,wake FROM items WHERE number=?", (n,)).fetchone()
+    task = kv_get(db, f"task:{n}", {})
+    short = kv_get(db, f"follow:{n}", {})
+    wait = kv_get(db, f"waiting:{n}", {})
+    invite = kv_get(db, f"invitation:{n}", {})
+    if locked or wait.get("progress") == "pending" or invite.get("status") in ("pending", "failed"):
+        return "reconcile", "bot"
+    if n in active_tasks(db) or short.get("stage") == "fix":
+        return "inflight", "bot"
+    if pr["baseRefName"] != "dev" or pr.get("isDraft"):
+        return "out_of_scope", "author"
+    if state == "deferred" and (not until or until > core.today()):
+        return "deferred", "maintainer"
+    if branch:
+        if branch.get("autoMergeRequest") or branch.get("mergeQueueEntry"):
+            return "queued", "github"
+        if (branch["headRefOid"] != pr["headRefOid"] or not branch_update.base_tip(branch)
+                or branch.get("mergeable") not in ("MERGEABLE", "CONFLICTING")):
+            return "refresh", "bot"
+        if branch["mergeable"] == "CONFLICTING":
+            return "conflict", "bot"
+        if branch["mergeStateStatus"] == "BEHIND":
+            return "update", "bot"
+        if branch_update.base_tip(branch) != pr["baseRefOid"]:
+            return "refresh", "bot"
+    if wait and wait["signal"] != core.pr_signal(pr):
+        return "recheck", "bot"
+    if not wait and task.get("head") and (task["head"], task.get("base")) != (pr["headRefOid"], pr["baseRefOid"]):
+        return "recheck", "bot"
+    if not wait and wake and state in ("author", "shown", "test"):
+        return "recheck", "bot"
+    if short.get("stage") == "review":
+        return "review", "bot"
+    if state == "author" and not short:
+        return "await_author", "author"
+    if pr.get("reviewDecision") == "CHANGES_REQUESTED" or any(not t["isResolved"] for t in pr["reviewThreads"]):
+        return "verify_threads", "bot"
+    commits = pr.get("commits", {}).get("nodes", [])
+    ci = (commits[-1]["commit"].get("statusCheckRollup") or {}).get("state") if commits else None
+    if ci != "SUCCESS":
+        return ("await_ci", "github") if ci in ("PENDING", "EXPECTED") else ("check_ci", "bot")
+    if short:
+        return ("review" if short["stage"] == "ci" else short["stage"]), "bot"
+    if state == "test" or task.get("result") == "static_pass":
+        return "validate", "bot"
+    if pr.get("reviewDecision") == "APPROVED":
+        return "verify_approval", "bot"
+    if invite.get("status") == "done":
+        if invite.get("purpose", "review") != "review":
+            return "reconcile", "bot"
+        if not reviewer_invites.gate(db, pr):
+            return "recheck", "bot"
+        age = time.time() - invite["at"]
+        backup = kv_get(db, f"backup:{n}")
+        if backup:
+            return ("await_reviewer", "reviewer") if backup["status"] == "done" else ("reconcile", "bot")
+        if "reminder" in invite and not invite["reminder"].get("receipt"):
+            return "reconcile", "bot"
+        if age >= 72 * 3600:
+            return "assess_backup", "bot"
+        if age >= 48 * 3600 and not invite.get("reminder"):
+            return "assess_reminder", "bot"
+        return "await_reviewer", "reviewer"
+    if reviewer_invites.gate(db, pr):
+        return "assess_invite", "bot"
+    if state == "shown":
+        return "check_handoff", "bot"
+    return "review", "bot"
+
+
+def progress(db, branches=None):
+    by_number = {b["number"]: b for b in branches or []}
+    result = {}
+    for n, raw in db.execute("SELECT number,item_json FROM items WHERE kind='pullRequest' AND state='OPEN' ORDER BY number"):
+        if branches is not None and n not in by_number:
+            continue
+        action, owner = next_action(db, json.loads(raw), by_number.get(n))
+        result[n] = dict(action=action, owner=owner)
+    return result
+
+
 def status(db):
     mail = pending_mail(db)
     notices = {n: dict(v, state=notice_status(core.get_item(db, int(n)), v))
                for n, v in entries(db, "notice:") if v}
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
-    return dict(webhookVerified=kv_get(db, "webhookVerified"), mail=mail, invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
+    return dict(progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 
@@ -221,6 +307,12 @@ def follow(db, pr, stage):
     if stage == "fix" and not task_info.get("issue"):
         raise ValueError("No bound development task")
     record = dict(stage=stage, number=task_info["issue"] if stage == "fix" else pr, at=now_iso())
+    if stage == "manual":
+        # Keep event-driven work durable without triggering the listener's short retry loop.
+        item = core.get_item(db, pr)
+        kv_put(db, f"waiting:{pr}", dict(record, signal=core.pr_signal(item)))
+    else:
+        db.execute("DELETE FROM kv WHERE key=?", (f"waiting:{pr}",))
     if stage in ("manual", "done"):
         db.execute("DELETE FROM kv WHERE key=?", (f"follow:{pr}",))
     else:
@@ -382,6 +474,15 @@ def run(db, req):
         return patrol(db, req)
     if op == "digest":
         return digest(db)
+    if op == "branches":
+        if kv_get(db, "patrol"):
+            raise ValueError("Patrol in progress")
+        rows = []
+        _, changed = core._collect_changed_open_numbers(db, "pullRequest", False, rows)
+        result = core.sync_numbers(db, changed)
+        result["branches"] = branch_update.plan(db, rows)
+        result["progress"] = progress(db, rows)
+        return result
     if op == "scan":
         current = kv_get(db, "patrol")
         if current and (current["id"] != req.get("id") or not current["full"]):
@@ -403,7 +504,7 @@ def run(db, req):
     item = core.get_item(db, n)
     if not item:
         raise ValueError("Unknown number")
-    if op in ("reviewers", "invite"):
+    if op in ("reviewers", "invite", "remind", "backup"):
         return reviewer_invites.run(db, req, item)
     if op == "handoff" and item["kind"] == "issue" and item["state"] == "OPEN":
         result = handoff(db, req, n)
