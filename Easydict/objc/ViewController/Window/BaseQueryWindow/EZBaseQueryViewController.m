@@ -632,6 +632,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     MMLogInfo(@"start OCR Image: %@, actionType: %@", @(image.size), actionType);
 
     EZLanguage previousDetectedLanguage = self.queryModel.detectedLanguage;
+    NSImage *previousOCRImage = self.queryModel.ocrImage;
+    NSString *previousOCRPrefixText = self.ocrPrefixText;
     BOOL wasOCRInProgress = self.isOCRStreamingInProgress;
     if (image != self.queryModel.ocrImage) {
         self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? [self committedInputText] : nil;
@@ -647,6 +649,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     MMLogInfo(@"ocr language: %@", self.queryModel.queryFromLanguage);
 
     [self cancelDelayDetectQueryText];
+    [self.queryView cancelAutoQuery];
     [self resetResultGrowth];
     self.queryModel.actionType = actionType;
     BOOL hasAppendPrefix = MyConfiguration.shared.enableAppendMode && self.ocrPrefixText.length > 0;
@@ -711,6 +714,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         self.isOCRStreamingInProgress = NO;
         void (^restoreAppendPrefix)(void) = ^{
             self.inputText = self.ocrPrefixText;
+            self.ocrPrefixText = previousOCRPrefixText;
+            self.queryModel.ocrImage = previousOCRImage;
             if ([self.queryModel.detectedLanguage isEqualToString:EZLanguageAuto]
                 && previousDetectedLanguage.length > 0
                 && ![previousDetectedLanguage isEqualToString:EZLanguageAuto]) {
