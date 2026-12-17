@@ -84,9 +84,9 @@ extension Defaults.Keys {
         default: true
     )
     static let showGoogleQuickLink = Key<Bool>("EZConfiguration_kShowGoogleLinkKey", default: true)
-    static let showEudicQuickLink = Key<Bool>("EZConfiguration_kShowEudicLinkKey", default: true)
+    static let showEudicQuickLink = Key<Bool>("EZConfiguration_kShowEudicLinkKey", default: false)
     static let showAppleDictionaryQuickLink = Key<Bool>(
-        "EZConfiguration_kShowAppleDictionaryLinkKey", default: true
+        "EZConfiguration_kShowAppleDictionaryLinkKey", default: false
     )
     static let showQuickActionButton = Key<Bool>(
         "EZConfiguration_kShowSettingQuickLink", default: true
