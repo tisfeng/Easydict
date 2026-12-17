@@ -32,6 +32,7 @@
 - OCR 合并翻译：用一次性临时测试核对开关开、关及第二语言为繁体等 7 种组合的结果语言和提示词，通过后已删除；未用真实服务发起截图翻译请求。
 - 12-17 同步 dev：设置页改版后，开关随语言选项迁到 `TranslationTab` 的「查询语言」一节（第一、第二语言下方）；`Localizable.xcstrings` 冲突按 dev 版本保留，再补回本功能的一条文案。
 - 12-17 按 Codex 意见（ui-design「动态隐藏无关控件」）：仅当第一语言为简体或繁体中文、第二语言不是中文时显示开关，其余语言对隐藏该行但保留已存的值；`OCRTranslationRoutingTests` 新增 6 种语言对的显隐判断测试。
+- 12-17 按维护者意见：截图请求只在目标语言为自动、且第一/第二语言组合适用时才因切换开关失效；手动指定目标语言（如日文）或组合不适用时保留请求。适用规则统一为 `EZLanguageManager canTreatChineseVariantsAsSameLanguageWithFirstLanguage:secondLanguage:`，目标语言判断、设置页显隐与请求失效共用同一处。
 - 请求过程中切换开关：`OCRTranslationRoutingTests` 新增测试，核对开关变化后捕获的语言偏好不再相等，正在进行的截图请求因此失效。
 
 ### 受影响文件

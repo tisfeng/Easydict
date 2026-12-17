@@ -19,7 +19,11 @@ struct TranslationTab: View {
         Form {
             Section {
                 FirstAndSecondLanguageSettingView()
-                if Self.canTreatChineseVariantsAsSameLanguage(first: firstLanguage, second: secondLanguage) {
+                // Hidden for pairs it cannot affect; the saved value is kept for when the pair applies again.
+                if EZLanguageManager.shared().canTreatChineseVariantsAsSameLanguage(
+                    withFirstLanguage: firstLanguage,
+                    secondLanguage: secondLanguage
+                ) {
                     Toggle(
                         "setting.general.language.treat_chinese_variants_as_same_language",
                         isOn: $treatChineseVariantsAsSameLanguage
@@ -69,13 +73,6 @@ struct TranslationTab: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    /// Matches the routing rule: only a Chinese first language paired with a non-Chinese second language can use it.
-    /// Hiding the row keeps the saved value for when the pair becomes applicable again.
-    static func canTreatChineseVariantsAsSameLanguage(first: Language, second: Language) -> Bool {
-        let chineseVariants: [Language] = [.simplifiedChinese, .traditionalChinese]
-        return chineseVariants.contains(first) && !chineseVariants.contains(second)
     }
 
     // MARK: Private

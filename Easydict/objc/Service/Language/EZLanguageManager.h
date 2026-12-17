@@ -47,6 +47,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)isUserChineseFirstLanguage;
 - (BOOL)isUserEnglishFirstLanguage;
 
+/// Whether the "treat Simplified and Traditional Chinese as the same language" setting can change routing for this
+/// first/second language pair: the first is Simplified or Traditional Chinese and the second is neither.
+- (BOOL)canTreatChineseVariantsAsSameLanguageWithFirstLanguage:(EZLanguage)firstLanguage
+                                                secondLanguage:(EZLanguage)secondLanguage;
+
 /// Is simplified, traditional or classical Chinese.
 - (BOOL)isChineseLanguage:(EZLanguage)language;
 

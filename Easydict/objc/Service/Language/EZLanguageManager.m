@@ -234,7 +234,13 @@ static EZLanguageManager *_instance;
         return NO;
     }
     return [self isSimplifiedOrTraditionalChinese:sourceLanguage] &&
-           [self isSimplifiedOrTraditionalChinese:firstLanguage] &&
+           [self canTreatChineseVariantsAsSameLanguageWithFirstLanguage:firstLanguage
+                                                         secondLanguage:secondLanguage];
+}
+
+- (BOOL)canTreatChineseVariantsAsSameLanguageWithFirstLanguage:(EZLanguage)firstLanguage
+                                                secondLanguage:(EZLanguage)secondLanguage {
+    return [self isSimplifiedOrTraditionalChinese:firstLanguage] &&
            ![self isSimplifiedOrTraditionalChinese:secondLanguage];
 }
 

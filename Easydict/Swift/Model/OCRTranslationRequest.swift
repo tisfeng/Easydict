@@ -34,7 +34,7 @@ final class OCRTranslationRequest {
         self.sourcePreference = model.userSourceLanguage
         self.from = model.queryFromLanguage
         self.to = model.userTargetLanguage
-        self.languagePreferences = .current
+        self.languagePreferences = .current(target: model.userTargetLanguage)
         self.configuration = service.ocrTranslationConfiguration
         let prepared = service.updateResultLock.withLock {
             // A replacement needs its own generation before the old cancellation task unwinds.
@@ -152,7 +152,7 @@ final class OCRTranslationRequest {
             && service.ocrTranslationConfiguration == configuration
             && model.ocrImage === image && model.actionType == action && model.inputText == expectedInput
             && model.userSourceLanguage == sourcePreference && model.userTargetLanguage == to
-            && OCRTranslationLanguagePreferences.current == languagePreferences
+            && OCRTranslationLanguagePreferences.current(target: to) == languagePreferences
     }
 
     private func finishCancellation() {
@@ -205,13 +205,31 @@ final class OCRTranslationRequest {
 
 /// Settings that decide the automatic target language; any change makes a pending image request stale.
 struct OCRTranslationLanguagePreferences: Equatable {
-    static var current: Self {
-        .init(
+    let preferredLanguages: [Language]
+    /// Whether the Chinese-variant setting actually affects this request. It only matters when the target is
+    /// chosen automatically and the first/second pair can use it, so toggling it elsewhere keeps the request.
+    let treatsChineseVariantsAsSameLanguage: Bool
+
+    static func current(target: Language) -> Self {
+        current(
+            target: target,
             preferredLanguages: EZLanguageManager.shared().userPreferredTwoLanguages,
             treatsChineseVariantsAsSameLanguage: Defaults[.treatChineseVariantsAsSameLanguage]
         )
     }
 
-    let preferredLanguages: [Language]
-    let treatsChineseVariantsAsSameLanguage: Bool
+    static func current(
+        target: Language, preferredLanguages: [Language], treatsChineseVariantsAsSameLanguage: Bool
+    )
+        -> Self {
+        let applies = target == .auto && preferredLanguages.count >= 2
+            && EZLanguageManager.shared().canTreatChineseVariantsAsSameLanguage(
+                withFirstLanguage: preferredLanguages[0],
+                secondLanguage: preferredLanguages[1]
+            )
+        return .init(
+            preferredLanguages: preferredLanguages,
+            treatsChineseVariantsAsSameLanguage: applies && treatsChineseVariantsAsSameLanguage
+        )
+    }
 }
