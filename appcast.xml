@@ -65,7 +65,6 @@
 &lt;p&gt;&lt;em&gt;DeepL Web translation example from Easydict 2.28.1. / DeepL 网页翻译示例，截图来自 Easydict 2.28.1。&lt;/em&gt;&lt;/p&gt;
 &lt;p&gt;&lt;img width="760" style="max-width: 100%; height: auto;" alt="General settings with six tabs / 六个标签页与通用设置" src="https://github.com/user-attachments/assets/34aa5c34-f9f1-47fc-9800-040b49776cce" /&gt;&lt;/p&gt;
 &lt;p&gt;&lt;em&gt;General settings in a development build. / 开发版的「通用」设置界面。&lt;/em&gt;&lt;/p&gt;</description>
-            <sparkle:channel>beta</sparkle:channel>
             <sparkle:version>76</sparkle:version>
             <sparkle:shortVersionString>2.30.0</sparkle:shortVersionString>
             <sparkle:fullReleaseNotesLink>https://github.com/tisfeng/Easydict/releases/tag/2.30.0</sparkle:fullReleaseNotesLink>
