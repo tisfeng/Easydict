@@ -15,7 +15,7 @@ import Testing
 /// Exercises the real controller and language cell without starting a query window
 /// or contacting translation services.
 @MainActor
-@Suite("Reverse Translation", .serialized, .tags(.unit))
+@Suite("Reverse Translation", .serialized, QueryStateIsolationTrait(), .tags(.unit))
 struct ReverseTranslationTests {
     // MARK: Internal
 

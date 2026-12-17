@@ -15,7 +15,7 @@ import Testing
 
 /// Exercises incremental OCR through the same request gate used by screenshot windows.
 @MainActor
-@Suite("OCR source streaming", .serialized, .tags(.unit))
+@Suite("OCR source streaming", .serialized, QueryStateIsolationTrait(), .tags(.unit))
 struct OCRStreamingTests {
     // MARK: Internal
 
@@ -711,9 +711,15 @@ extension OCRStreamingTests {
             service.queryModel.userTargetLanguage = .traditionalChinese
             // AppleService handles this Chinese conversion locally.
             controller.startQueryText("开门", actionType: .inputQuery)
-            try await waitUntil { storage.queryCount == originalCount + 1 && service.result?.translatedText == "開門" }
+            try await waitUntil {
+                storage.queryCount == originalCount + 1 && service.result?.translatedText == "開門"
+                    && service.result?.isLoading == false
+            }
             controller.startQueryText("关门", actionType: .inputQuery)
-            try await waitUntil { storage.queryCount == originalCount + 2 && service.result?.translatedText == "關門" }
+            try await waitUntil {
+                storage.queryCount == originalCount + 2 && service.result?.translatedText == "關門"
+                    && service.result?.isLoading == false
+            }
             try #require(service.result.isShowing)
             // Match the result-arrow callback's expansion and persisted query state.
             service.result.isShowing = false
@@ -725,7 +731,10 @@ extension OCRStreamingTests {
 
             service.queryModel.userTargetLanguage = .simplifiedChinese
             controller.startQueryText(controller.inputText, actionType: .inputQuery)
-            try await waitUntil { service.result?.to == .simplifiedChinese && service.result?.translatedText == "开门" }
+            try await waitUntil {
+                service.result?.to == .simplifiedChinese && service.result?.translatedText == "开门"
+                    && service.result?.isLoading == false
+            }
             #expect(!service.enabledQuery)
             let stored = storage.serviceInfo(withType: serviceType, serviceId: service.uuid, windowType: windowType)
             #expect(stored?.enabledQuery == false)
