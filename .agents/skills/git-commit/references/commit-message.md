@@ -1,6 +1,6 @@
 # 提交信息契约
 
-起草或创建提交前核对真实 staged diff；[`validate-commit-message.py`](../scripts/validate-commit-message.py) 强制校验格式、区块、分隔线、`References:` 与 `Co-authored-by:` 语法。
+起草或创建提交前核对真实 diff（创建提交时以对应批次真实 staged diff 为准）；[`validate-commit-message.py`](../scripts/validate-commit-message.py) 强制校验格式、区块、分隔线、`References:` 与 `Co-authored-by:` 语法。
 
 ## 语言与结构
 
