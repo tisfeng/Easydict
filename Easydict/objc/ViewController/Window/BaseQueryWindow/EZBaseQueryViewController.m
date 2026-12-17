@@ -72,6 +72,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 @property (nonatomic, copy, nullable) NSString *ocrRestorePrefixText;
 @property (nonatomic, copy, nullable) EZLanguage ocrRestoreDetectedLanguage;
 @property (nonatomic, copy, nullable) EZActionType ocrRestoreActionType;
+@property (nonatomic, assign) BOOL ocrRestoreIsAppendedQuery;
 @property (nonatomic, assign) NSInteger ocrRequestToken;
 @property (nonatomic, assign) BOOL isOCRStreamingInProgress;
 @property (nonatomic, copy, readonly) NSString *queryText;
@@ -651,11 +652,13 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         self.ocrRestorePrefixText = self.ocrPrefixText;
         self.ocrRestoreDetectedLanguage = self.queryModel.detectedLanguage;
         self.ocrRestoreActionType = self.queryModel.actionType;
+        self.ocrRestoreIsAppendedQuery = self.queryModel.isAppendedQuery;
     }
     BOOL useRestoreSnapshot = self.hasOCRRestoreSnapshot;
     NSString *restoreInputText = useRestoreSnapshot ? self.ocrRestoreInputText : self.ocrPrefixText;
     EZLanguage previousDetectedLanguage = useRestoreSnapshot ? self.ocrRestoreDetectedLanguage : self.queryModel.detectedLanguage;
     EZActionType previousActionType = useRestoreSnapshot ? self.ocrRestoreActionType : self.queryModel.actionType;
+    BOOL previousIsAppendedQuery = useRestoreSnapshot ? self.ocrRestoreIsAppendedQuery : self.queryModel.isAppendedQuery;
     NSImage *previousOCRImage = useRestoreSnapshot ? self.ocrRestoreImage : self.queryModel.ocrImage;
     NSString *previousOCRPrefixText = useRestoreSnapshot ? self.ocrRestorePrefixText : self.ocrPrefixText;
     if (isNewOCRImage) {
@@ -739,10 +742,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         void (^restoreAppendPrefix)(void) = ^{
             self.inputText = restoreInputText.length > 0 ? restoreInputText : self.ocrPrefixText;
             self.ocrPrefixText = previousOCRPrefixText;
-            self.queryModel.ocrImage = previousOCRImage;
             if (previousActionType.length > 0) {
                 self.queryModel.actionType = previousActionType;
             }
+            self.queryModel.ocrImage = previousOCRImage;
+            self.queryModel.isAppendedQuery = previousIsAppendedQuery;
             if ([self.queryModel.detectedLanguage isEqualToString:EZLanguageAuto]
                 && previousDetectedLanguage.length > 0
                 && ![previousDetectedLanguage isEqualToString:EZLanguageAuto]) {
@@ -874,6 +878,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
             self.ocrRestorePrefixText = self.ocrPrefixText;
             self.ocrRestoreDetectedLanguage = self.queryModel.detectedLanguage;
             self.ocrRestoreActionType = self.queryModel.actionType;
+            self.ocrRestoreIsAppendedQuery = self.queryModel.isAppendedQuery;
         }
         self.isOCRStreamingInProgress = NO;
         [self.detectManager cancelOCR];
@@ -919,6 +924,7 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     self.ocrRestorePrefixText = nil;
     self.ocrRestoreDetectedLanguage = nil;
     self.ocrRestoreActionType = nil;
+    self.ocrRestoreIsAppendedQuery = NO;
 }
 
 - (void)clearInput {
