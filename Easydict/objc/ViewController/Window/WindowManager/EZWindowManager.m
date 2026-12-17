@@ -811,6 +811,15 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
 #pragma mark - Menu Actions, Global Shortcut
 
 - (void)selectTextTranslate {
+    [self selectTextTranslateIgnoringEmptyText:NO];
+}
+
+/// Same as selectTextTranslate, but an empty selection does nothing instead of opening an empty window.
+- (void)forceClickTranslate {
+    [self selectTextTranslateIgnoringEmptyText:YES];
+}
+
+- (void)selectTextTranslateIgnoringEmptyText:(BOOL)ignoreEmptyText {
     MMLogInfo(@"selectTextTranslate");
 
     if (![self.eventMonitor isAccessibilityEnabled]) {
@@ -827,6 +836,10 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
     MMLogInfo(@"selectTextTranslate windowType: %@", @(windowType));
     self.eventMonitor.actionType = EZActionTypeShortcutQuery;
     [self.eventMonitor getSelectedTextWithCompletion:^(NSString *_Nullable text) {
+        if (ignoreEmptyText && [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length == 0) {
+            return;
+        }
+
         self.actionType = self.eventMonitor.actionType;
         self.selectedText = text;
 

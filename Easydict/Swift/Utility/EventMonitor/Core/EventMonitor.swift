@@ -35,6 +35,7 @@ final class EventMonitor: NSObject {
         self.eventMonitorEngine = EventMonitorEngine()
         self.highFrequencyEventMonitorEngine = EventMonitorEngine()
         self.eventTapMonitor = EventTapMonitor()
+        self.forceClickMonitor = ForceClickMonitor.shared
         self.selectionWorkflow = SelectionWorkflow()
         self.triggerEvaluator = TriggerEvaluator()
         self.popButtonController = PopButtonVisibilityController()
@@ -180,6 +181,16 @@ final class EventMonitor: NSObject {
             return event
         }
         addBothMonitor(MyConfiguration.shared.autoSelectText)
+        setForceClickTranslateEnabled(MyConfiguration.shared.forceClickTranslate)
+    }
+
+    /// Starts or stops reading trackpad pressure for force-click translate.
+    func setForceClickTranslateEnabled(_ isEnabled: Bool) {
+        if isEnabled {
+            forceClickMonitor.start()
+        } else {
+            forceClickMonitor.stop()
+        }
     }
 
     func isAccessibilityEnabled() -> Bool {
@@ -211,6 +222,8 @@ final class EventMonitor: NSObject {
         static let dismissPopButtonDelay: TimeInterval = 0.1
         static let delayGetSelectedText: TimeInterval = 0.1
         static let expandedRadius: CGFloat = 120
+        /// Distance from the mouse-down point at which a drag counts as a text selection for force click.
+        static let forceClickDragDistance: CGFloat = 8
         static let highFrequencyEventMask: NSEvent.EventTypeMask = [.scrollWheel, .mouseMoved]
         /// Throttle interval for mouse-moved events to reduce CPU usage.
         static let mouseMovedThrottleInterval: TimeInterval = 0.1
@@ -219,6 +232,7 @@ final class EventMonitor: NSObject {
     private let eventMonitorEngine: EventMonitorEngine
     private let highFrequencyEventMonitorEngine: EventMonitorEngine
     private let eventTapMonitor: EventTapMonitor
+    private let forceClickMonitor: ForceClickMonitor
     private let selectionWorkflow: SelectionWorkflow
     private let triggerEvaluator: TriggerEvaluator
     private let popButtonController: PopButtonVisibilityController
@@ -248,6 +262,16 @@ extension EventMonitor {
             queue: .main
         ) { [weak self] _ in
             self?.forceDismissPopButton()
+        }
+
+        forceClickMonitor.onFire = { [weak self] in
+            guard let self else { return }
+            // Dragging files or windows also counts as a drag; only a text selection should translate.
+            guard systemUtility.isFocusedSelectableTextElement() else { return }
+            forceDismissPopButton()
+            // The button is still held, so lastPoint has not been updated by a mouse-up yet.
+            EZWindowManager.shared().lastPoint = NSEvent.mouseLocation
+            EZWindowManager.shared().forceClickTranslate()
         }
 
         eventTapMonitor.keyDownHandler = { [weak self] keyCode, flags in
@@ -292,6 +316,10 @@ extension EventMonitor {
             defer { dragStartWindowOwnerPID = nil }
             EZWindowManager.shared().lastPoint = mouseLocation
             endPoint = mouseLocation
+            // The hard press already opened the translation, so the release must not show the pop button.
+            if scope == .global, forceClickMonitor.endPress() {
+                return
+            }
             if triggerEvaluator.checkIfLeftMouseDragged() {
                 // System overlays can receive the drag without becoming the AX selection target.
                 if let dragStartWindowOwnerPID,
@@ -307,6 +335,9 @@ extension EventMonitor {
                 }
             }
         case .leftMouseDown:
+            if scope == .global {
+                forceClickMonitor.beginPress()
+            }
             invalidateAutoSelection()
             selectionEventScope = scope
             dragStartWindowOwnerPID = scope == .global && isAutoSelectTextMonitoringEnabled
@@ -317,6 +348,10 @@ extension EventMonitor {
         case .leftMouseDragged:
             triggerEvaluator.updateRecordedEvents(event)
             endPoint = mouseLocation
+            let dragDistance = hypot(mouseLocation.x - startPoint.x, mouseLocation.y - startPoint.y)
+            if scope == .global, dragDistance >= Constants.forceClickDragDistance {
+                forceClickMonitor.markSelecting()
+            }
         case .rightMouseDown:
             invalidateAutoSelection()
             selectionEventScope = nil

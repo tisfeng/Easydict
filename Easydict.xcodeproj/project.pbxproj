@@ -422,6 +422,7 @@
 		03F2D0372F0FE6D600A99FC0 /* RectHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2D02A2F0FE6D600A99FC0 /* RectHelper.swift */; };
 		03F2D0382F0FE6D600A99FC0 /* GeometryHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2D0292F0FE6D600A99FC0 /* GeometryHelper.swift */; };
 		03F2D0392F0FE6D600A99FC0 /* EventTapMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2D0232F0FE6D600A99FC0 /* EventTapMonitor.swift */; };
+		03F2D03B2F0FE6D600A99FC0 /* ForceClickMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2D03A2F0FE6D600A99FC0 /* ForceClickMonitor.swift */; };
 		03F2F08D2E4074FF00496F71 /* CharacterSet+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2F08C2E4074FF00496F71 /* CharacterSet+Extension.swift */; };
 		03F2F1A62E54D70500FF71E3 /* OCRWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2F1A52E54D70500FF71E3 /* OCRWindow.swift */; };
 		03F4142E2E6B251000FF1994 /* SystemUtility+MenuAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F4142D2E6B251000FF1994 /* SystemUtility+MenuAction.swift */; };
@@ -1152,6 +1153,7 @@
 		03F2D0202F0FE6D600A99FC0 /* EventMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventMonitor.swift; sourceTree = "<group>"; };
 		03F2D0222F0FE6D600A99FC0 /* EventMonitorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventMonitorEngine.swift; sourceTree = "<group>"; };
 		03F2D0232F0FE6D600A99FC0 /* EventTapMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventTapMonitor.swift; sourceTree = "<group>"; };
+		03F2D03A2F0FE6D600A99FC0 /* ForceClickMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForceClickMonitor.swift; sourceTree = "<group>"; };
 		03F2D0252F0FE6D600A99FC0 /* SelectedTextSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectedTextSnapshot.swift; sourceTree = "<group>"; };
 		03F2D0272F0FE6D600A99FC0 /* PopButtonVisibilityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopButtonVisibilityController.swift; sourceTree = "<group>"; };
 		03F2D0292F0FE6D600A99FC0 /* GeometryHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryHelper.swift; sourceTree = "<group>"; };
@@ -3132,6 +3134,7 @@
 			children = (
 				03F2D0222F0FE6D600A99FC0 /* EventMonitorEngine.swift */,
 				03F2D0232F0FE6D600A99FC0 /* EventTapMonitor.swift */,
+				03F2D03A2F0FE6D600A99FC0 /* ForceClickMonitor.swift */,
 			);
 			path = Engine;
 			sourceTree = "<group>";
@@ -4563,6 +4566,7 @@
 				03F2D0372F0FE6D600A99FC0 /* RectHelper.swift in Sources */,
 				03F2D0382F0FE6D600A99FC0 /* GeometryHelper.swift in Sources */,
 				03F2D0392F0FE6D600A99FC0 /* EventTapMonitor.swift in Sources */,
+				03F2D03B2F0FE6D600A99FC0 /* ForceClickMonitor.swift in Sources */,
 				037A9CCD2E29421D00668C49 /* OCRMergeStrategy.swift in Sources */,
 				03D0F0132F00000200ABCDEF /* QueryResult.swift in Sources */,
 				03BDA7BF2A26DA280079D04F /* NSScanner+EscapedScanning.m in Sources */,
