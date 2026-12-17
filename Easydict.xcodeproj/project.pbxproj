@@ -3195,7 +3195,7 @@
 				860409122DDD5F090095781D /* FirebaseAnalytics */,
 				0322D74B2EDC1C72005E67D8 /* OmenTextField */,
 			);
-			productName = Bob;
+			productName = Easydict;
 			productReference = C99EEB182385796700FEE666 /* Easydict-debug.app */;
 			productType = "com.apple.product-type.application";
 		};
