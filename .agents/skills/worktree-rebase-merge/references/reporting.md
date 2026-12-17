@@ -12,5 +12,5 @@
 
 ## 提交回执
 
-- 单源提交时在集成结果后完整附加 `git-commit` 回执（含 `--shortstat` 变动统计与完整实际信息）；`created-this-run` 写“已创建提交”，`preexisting-source-commit` 写“本次未创建新提交；合并的是源分支已有提交”，提交后校验写“未执行（本次复用已有提交）”。
-- 多源提交时列出每个完整 hash 与 subject，并用合并前冻结目标 OID 与 rebase 后源 OID 运行 `git diff --shortstat <target>...<source>` 生成范围统计，不以单条 message 代表整个范围。`git-commit` 是提交统计与消息格式的唯一来源。
+- 单源提交，或本轮 `git-commit` 拆分新建且未经 rebase 改写 OID 的提交，在集成结果后完整附加 `git-commit` 回执；单源复用已有提交（`preexisting-source-commit`）时动作写“本次未创建新提交；合并的是源分支已有提交”，提交后校验写“未执行（本次复用已有提交）”。
+- 经 rebase 改写多个源提交或复用/混合已有多个源提交时，列出每个最终完整 hash 与 subject，并用合并前冻结目标 OID 与 rebase 后源 OID 运行 `git diff --shortstat <target>...<source>` 生成范围统计（注明属本轮新建后 rebase 或复用已有提交），不以单条 message 代表整个范围。`git-commit` 是提交统计与消息格式的唯一来源。
