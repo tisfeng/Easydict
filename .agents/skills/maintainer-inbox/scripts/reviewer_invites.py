@@ -11,11 +11,13 @@ ROOT = "repos/" + core.REPO
 
 
 def pages(path):
+    # Pull listings include full bodies even when counting reviewer load.
+    size = 10 if path == "pulls" else 100
     page = 1
     while True:
-        rows = core.api(f"{ROOT}/{path}?per_page=100&page={page}")
+        rows = core.api(f"{ROOT}/{path}?per_page={size}&page={page}")
         yield from rows
-        if len(rows) < 100:
+        if len(rows) < size:
             break
         page += 1
 
@@ -81,17 +83,35 @@ def rank(db, item, people, focus):
     return sorted(ranked, key=lambda r: (not r["files"], not r["modules"], -r["score"], r["login"]))
 
 
+def verified(db, item, review):
+    """Require current, independently reviewed acceptance before contacting maintainers."""
+    row = db.execute("SELECT evidence_json FROM items WHERE number=?", (item["number"],)).fetchone()
+    ev = json.loads(row[0] or "{}") if row else {}
+    return (review.get("result") == "pass" and bool(review.get("thread"))
+            and ev.get("independent_review") == review["thread"]
+            and (ev.get("head"), ev.get("base")) == (item["headRefOid"], item["baseRefOid"])
+            and ev.get("signal") == core.pr_signal(item)
+            and all(isinstance(ev.get(k), str) and ev[k].strip()
+                    for k in ("need", "approach", "implementation", "verification"))
+            and bool(ev.get("scenarios"))
+            and all(s.get("status") == "pass" and all(isinstance(s.get(k), str) and s[k].strip()
+                    for k in ("input", "expected", "actual")) for s in ev["scenarios"]))
+
+
 def gate(db, item):
     n = item["number"]
     review = core.kv_get(db, f"task:{n}", {})
     held = db.execute("SELECT pending_manual,inflight_token,decision_state FROM items WHERE number=?", (n,)).fetchone()
     commits = item.get("commits", {}).get("nodes", [])
+    waiting = core.kv_get(db, f"waiting:{n}")
     return (item["state"] == "OPEN" and not item["isDraft"] and item["baseRefName"] == "dev"
             and item.get("reviewDecision") != "CHANGES_REQUESTED"
             and not any(t for t in item["reviewThreads"] if not t["isResolved"])
             and not {"needs author", "needs redesign"}.intersection(l["name"] for l in item["labels"])
             and held[0] and not held[1] and held[2] == "shown"
-            and review.get("step") == "finish" and review.get("result") == "pass"
+            and waiting is not None and waiting.get("progress") in ("public", "unchanged")
+            and waiting["signal"] == core.pr_signal(item)
+            and review.get("step") == "finish" and verified(db, item, review)
             and bool(review.get("thread")) and review.get("stage") == "manual"
             and (review.get("head"), review.get("base")) == (item["headRefOid"], item["baseRefOid"])
             and not core.kv_get(db, f"follow:{n}") and n not in core.active_tasks(db)
@@ -115,28 +135,71 @@ def selection(candidates, requested, reviewed, removed):
     return sorted(involved), targets if len(targets) == missing else []
 
 
+def followup_targets(prior, candidates, requested, reviewed, removed, now, *, purpose="review", responders=()):
+    if (not prior or prior["status"] != "done" or not prior.get("receipt")
+            or ("reminder" in prior and not prior["reminder"].get("receipt"))):
+        return [], []
+    original = set(prior["targets"])
+    if (prior.get("purpose", "review") != purpose or responders or not original <= requested
+            or original & (removed | reviewed)):
+        return [], []
+    elapsed = now - prior["at"]
+    if elapsed >= 72 * 3600:
+        return [], [c["login"] for c in candidates if c["login"] not in requested | removed | reviewed][:1]
+    if elapsed >= 48 * 3600 and not prior.get("reminder"):
+        return sorted(original), []
+    return [], []
+
+
 def run(db, req, item):
     n = item["number"]
     if item["kind"] != "pullRequest" or not (item.get("author") or {}).get("login"):
         raise ValueError("PR with known author required")
     key = f"invitation:{n}"
     prior = core.kv_get(db, key)
-    if req["op"] == "invite" and prior and prior["status"] in ("done", "failed"):
+    op = req["op"]
+    original = prior
+    backup = core.kv_get(db, f"backup:{n}")
+    if op == "backup":
+        key, prior = f"backup:{n}", backup
+    if op in ("invite", "backup") and prior and prior["status"] in ("done", "failed"):
         return prior
+    if not gate(db, item):
+        if op != "reviewers":
+            raise ValueError("Complete independent review and validation before inviting")
+        return dict(number=n, version=core.fingerprint(item, True), sender=core.comment_bot.SLUG,
+                    ready=False, purpose="review", remind=[], backup=backup, extra=[], candidates=[],
+                    involved=[], targets=[], prior=prior)
     people = {u["login"] for u in pages("collaborators") if u["type"] == "User" and u["permissions"]["push"]}
     people -= {"tisfeng", item["author"]["login"]}
     requested, reviewed, removed = participants(n, item, people)
     candidates = rank(db, item, people - removed, req.get("focus"))
     involved, targets = selection(candidates, requested, reviewed, removed)
-    ready = gate(db, item)
+    purpose = "review"
+    responders = {(c.get("author") or {}).get("login")
+                  for c in item["comments"] + item["reviews"] + [c for t in item["reviewThreads"] for c in t["comments"]]
+                  if original and c.get("updatedAt") and datetime.fromisoformat(
+                      c["updatedAt"].replace("Z", "+00:00")).timestamp() >= original["at"]}
+    remind, extra = followup_targets(original, candidates, requested, reviewed, removed, time.time(),
+                                     purpose=purpose, responders=people & responders)
+    if op == "backup":
+        targets = extra
     plan = dict(number=n, version=core.fingerprint(item, True), sender=core.comment_bot.SLUG,
-                ready=ready, candidates=candidates, involved=involved, targets=[] if prior else targets, prior=prior)
+                ready=True, purpose=purpose, remind=remind, backup=backup, extra=[] if backup else extra,
+                candidates=candidates, involved=involved, targets=[] if prior else targets, prior=prior)
     if req["op"] == "reviewers":
         return plan
-    if (not ready or req.get("version") != plan["version"] or req.get("approved") is not True
+    if (req.get("version") != plan["version"] or req.get("approved") is not True
             or core.api("user")["login"] != "tisfeng"):
         raise ValueError("Missing current review, maintainer approval or matching version")
-    if prior:
+    if req.get("purpose") != purpose:
+        raise ValueError("Confirm current invitation purpose")
+    if op == "remind":
+        if not remind or remind != req.get("targets") or backup:
+            raise ValueError("No outstanding reminder")
+    elif prior:
+        if prior.get("purpose", "review") != purpose:
+            raise ValueError("Invitation purpose changed")
         targets = prior["targets"]
     else:
         question = req.get("question", "").strip()
@@ -151,7 +214,7 @@ def run(db, req, item):
             or info["head"]["sha"] != item["headRefOid"] or info["base"]["sha"] != item["baseRefOid"]
             or info.get("auto_merge") or info["draft"] or info["state"] != "open"):
         raise ValueError("PR changed or blocked")
-    if not prior:
+    if not prior or op == "remind":
         # Confirm required checks separately from the aggregate rollup.
         checks = core.api(f"{ROOT}/commits/{item['headRefOid']}/check-runs?per_page=100")
         if (checks["total_count"] > len(checks["check_runs"])
@@ -160,10 +223,23 @@ def run(db, req, item):
             raise ValueError("Missing required check evidence")
         if core.api(f"{ROOT}/branches/dev")["commit"]["sha"] != item["baseRefOid"]:
             raise ValueError("Base advanced. Refresh review")
-        if selection(candidates, *participants(n, live, people)) != (involved, targets):
+        current_people = participants(n, live, people)
+        if current_people != (requested, reviewed, removed):
             raise ValueError("Participants changed. Recheck invitations")
+        if op == "remind":
+            body = " ".join("@" + u for u in remind) + " 有空时麻烦帮忙看一下上面的评审请求，谢谢。"
+            action = core.preview(db, [dict(number=n, op="comment", value=body, version=plan["version"])])[0]["action"]
+            prior["reminder"] = dict(token=action["token"], at=int(time.time()))
+            core.kv_put(db, key, prior)
+            db.commit()
+            sent = core.apply_one(db, action["token"])
+            if not sent.get("receipt"):
+                raise ValueError("Reminder not verified. Reconcile token")
+            prior["reminder"]["receipt"] = sent["receipt"]
+            core.kv_put(db, key, prior)
+            return prior
         token = core.comment_bot.installation_token(core.api, core.ROOT, "pullRequest")
-        prior = dict(targets=targets, question=question, status="pending", at=int(time.time()),
+        prior = dict(targets=targets, purpose=purpose, question=question, status="pending", at=int(time.time()),
                      head=item["headRefOid"], base=item["baseRefOid"])
         core.kv_put(db, key, prior)
         db.commit()
