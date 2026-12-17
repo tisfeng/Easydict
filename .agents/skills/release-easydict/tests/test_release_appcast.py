@@ -8,10 +8,25 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from helpers import appcast_document, appcast_item_xml, build_signed_zip, cached_ed25519_keypair  # noqa: E402
-from release_pkg import git_appcast  # noqa: E402
+from release_pkg import git_appcast, promote  # noqa: E402
 from release_pkg.core import ReleaseError  # noqa: E402
 
 class ReleaseAppcastTests(unittest.TestCase):
+    def test_only_latest_beta_can_be_promoted_and_replay_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as td:
+            feed = Path(td) / "feed.xml"
+            feed.write_text(appcast_document(appcast_item_xml("2.30.0", "76", "beta", "100", "sig"),
+                                             appcast_item_xml("2.29.0", "75", "", "88", "old"),
+                                             appcast_item_xml("2.28.0", "74", "beta", "77", "older")))
+            self.assertEqual(git_appcast.find_previous_beta(feed, "2.30.0", "76", "beta"), "")
+            with self.assertRaises(ReleaseError):
+                promote.stable_feed(feed, "2.29.0")
+            self.assertEqual(promote.stable_feed(feed, "2.30.0"), "76")
+            stable = feed.read_bytes()
+            self.assertEqual(stable.count(b"<sparkle:channel>beta</sparkle:channel>"), 1)
+            promote.stable_feed(feed, "2.30.0")
+            self.assertEqual(feed.read_bytes(), stable)
+
     def test_ed25519_verification_beta_promotion_and_tamper_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
