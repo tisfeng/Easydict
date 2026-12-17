@@ -19,10 +19,12 @@ struct TranslationTab: View {
         Form {
             Section {
                 FirstAndSecondLanguageSettingView()
-                Toggle(
-                    "setting.general.language.treat_chinese_variants_as_same_language",
-                    isOn: $treatChineseVariantsAsSameLanguage
-                )
+                if Self.canTreatChineseVariantsAsSameLanguage(first: firstLanguage, second: secondLanguage) {
+                    Toggle(
+                        "setting.general.language.treat_chinese_variants_as_same_language",
+                        isOn: $treatChineseVariantsAsSameLanguage
+                    )
+                }
             } header: {
                 Text("setting.general.query_language.header")
             }
@@ -69,8 +71,17 @@ struct TranslationTab: View {
         .formStyle(.grouped)
     }
 
+    /// Matches the routing rule: only a Chinese first language paired with a non-Chinese second language can use it.
+    /// Hiding the row keeps the saved value for when the pair becomes applicable again.
+    static func canTreatChineseVariantsAsSameLanguage(first: Language, second: Language) -> Bool {
+        let chineseVariants: [Language] = [.simplifiedChinese, .traditionalChinese]
+        return chineseVariants.contains(first) && !chineseVariants.contains(second)
+    }
+
     // MARK: Private
 
+    @Default(.firstLanguage) private var firstLanguage
+    @Default(.secondLanguage) private var secondLanguage
     @Default(.treatChineseVariantsAsSameLanguage) private var treatChineseVariantsAsSameLanguage
 }
 

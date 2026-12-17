@@ -66,4 +66,20 @@ struct OCRTranslationRoutingTests {
         Defaults[.treatChineseVariantsAsSameLanguage] = true
         #expect(OCRTranslationLanguagePreferences.current != captured)
     }
+
+    @Test("The Chinese-variant toggle is shown only for pairs it can affect")
+    func chineseVariantToggleVisibility() {
+        #expect(TranslationTab.canTreatChineseVariantsAsSameLanguage(first: .simplifiedChinese, second: .english))
+        #expect(TranslationTab.canTreatChineseVariantsAsSameLanguage(first: .traditionalChinese, second: .japanese))
+        #expect(!TranslationTab.canTreatChineseVariantsAsSameLanguage(first: .english, second: .french))
+        #expect(!TranslationTab.canTreatChineseVariantsAsSameLanguage(first: .english, second: .simplifiedChinese))
+        #expect(!TranslationTab.canTreatChineseVariantsAsSameLanguage(
+            first: .simplifiedChinese,
+            second: .traditionalChinese
+        ))
+        #expect(!TranslationTab.canTreatChineseVariantsAsSameLanguage(
+            first: .traditionalChinese,
+            second: .simplifiedChinese
+        ))
+    }
 }
