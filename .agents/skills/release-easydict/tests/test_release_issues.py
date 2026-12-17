@@ -12,6 +12,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_pkg import issues  # noqa: E402
 
 class ReleaseIssuesTests(unittest.TestCase):
+    def test_channel_deduplication_with_normalized_legacy_comments(self):
+        old = "已随 [2.30.0 Beta](https://github.com/tisfeng/Easydict/releases/tag/2.30.0) 发布。\n<!-- easydict-release-notification:2.30.0:pr:1468 -->"
+        comments = issues._norm_comments([{"user": {"login": "tisfeng"}, "body": old}])
+        def find(channel):
+            return issues.find_marker_comment(comments, "2.30.0", "pr", 1468, {"tisfeng"}, channel)
+        self.assertTrue(find("beta"))
+        self.assertIsNone(find("stable"))
+        comments.append({"author": "github-actions[bot]", "body": issues.marker_for("2.30.0", "pr", 1468, "stable")})
+        self.assertIsNone(find("stable"))
+        comments.append({"author": "tisfeng", "body": old.replace("Beta", "正式版") + "无需开启 Beta 更新。"})
+        self.assertTrue(find("stable"))
+
     @patch.object(issues, "latest_issue_transition", return_value=10)
     def test_collection_validation_summary_and_idempotent_execute(self, transition) -> None:
         prs = [
@@ -43,7 +55,7 @@ class ReleaseIssuesTests(unittest.TestCase):
         rel = {"database_id": 99, "tag_name": "2.28.0", "url": "https://github.com/tisfeng/Easydict/releases/tag/2.28.0", "name": "2.28.0", "channel": "beta", "body_sha256": "abc"}
         plan = issues.build_plan(cands, decs, rel, issue_loader=lambda _, n: issue_db.get(n))
         summary_md = issues.render_summary(plan)
-        for h in ("## 关闭 issue 并已通知", "## 仅发通知", "## 未关闭的相关 issue", "## 无关联 issue 的 PR 通知"):
+        for h in ("## 关闭 issue 并已通知", "## 仅发通知", "## 未关闭的相关 issue", "## PR 通知"):
             self.assertIn(h, summary_md)
         with tempfile.TemporaryDirectory() as td:
             tp = Path(td)
@@ -65,13 +77,13 @@ class ReleaseIssuesTests(unittest.TestCase):
                                         issue_loader=lambda *_: self.fail("accessed wrong issue"))
             self.assertFalse(state_p.exists())
             # Spoofed marker comment from untrusted author must be ignored
-            spoof = [{"id": 999, "author": {"login": "stranger"}, "body": issues.marker_for("2.28.0", "pr", 12), "url": "s12"}]
-            self.assertIsNone(issues.find_marker_comment(spoof, "2.28.0", "pr", 12, issues.default_trusted_authors("tisfeng/Easydict")))
+            spoof = [{"id": 999, "author": {"login": "stranger"}, "body": issues.marker_for("2.28.0", "pr", 12, "beta"), "url": "s12"}]
+            self.assertIsNone(issues.find_marker_comment(spoof, "2.28.0", "pr", 12, issues.default_trusted_authors("tisfeng/Easydict"), "beta"))
             issues.execute_plan("tisfeng/Easydict", "2.28.0", plan, dec_map, cands, decs, state_p, plan_p, sum_p,
                                 issue_loader=lambda _, n: issue_db.get(n), comment_poster=fake_post,
-                                comments_loader=lambda _, n: [{"id": 512, "author": {"login": "tisfeng"}, "body": issues.marker_for("2.28.0", "pr", 12), "url": "c12"}] if n == 12 else [],
+                                comments_loader=lambda _, n: [{"id": 512, "author": {"login": "tisfeng"}, "body": issues.marker_for("2.28.0", "pr", 12, "beta"), "url": "c12"}] if n == 12 else [],
                                 issue_closer=fake_close)
-            self.assertEqual(posted, [1])  # PR #12 skipped due to existing marker
+            self.assertEqual(posted, [1, 10])  # PR #12 skipped due to existing marker
             self.assertEqual(closed, [1])
             # Manual reopen after release close must NOT re-close on resume
             issue_db[1]["state"] = "open"
@@ -79,7 +91,7 @@ class ReleaseIssuesTests(unittest.TestCase):
             plan2 = issues.build_plan(cands, decs, rel, issue_loader=lambda _, n: issue_db.get(n))
             issues.execute_plan("tisfeng/Easydict", "2.28.0", plan2, dec_map, cands, decs, state_p, plan_p, sum_p,
                                 issue_loader=lambda _, n: issue_db.get(n), comment_poster=fake_post,
-                                comments_loader=lambda _, n: [{"id": 512, "author": {"login": "tisfeng"}, "body": issues.marker_for("2.28.0", "pr", 12), "url": "c12"}],
+                                comments_loader=lambda _, n: [{"id": 512, "author": {"login": "tisfeng"}, "body": issues.marker_for("2.28.0", "pr", 12, "beta"), "url": "c12"}],
                                 issue_closer=fake_close)
             self.assertEqual(closed, [])
             self.assertIn("发布关闭后曾被人工重开", sum_p.read_text(encoding="utf-8"))

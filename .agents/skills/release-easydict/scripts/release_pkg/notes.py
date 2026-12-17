@@ -21,7 +21,7 @@ from .core import (
     resolve_lock_root, sha256_text, validate_remote_url_matches_repository,
 )
 IGNORED_BOT_LOGINS = {"app/dependabot", "app/github-actions", "dependabot[bot]", "github-actions[bot]"}
-ENTRY_PATTERN = re.compile(r"^(?P<bullet>\s*[*+-]\s+)(?P<title>.+?)\s+by\s+(?P<author>@\S+)\s+in\s+(?P<reference>.+?)\s*$")
+ENTRY_PATTERN = re.compile(r"^(?P<bullet>(?:\s*[*+-]\s+)?)(?P<title>.+?)\s+by\s+(?P<author>@\S+)\s+in\s+(?P<reference>.+?)\s*$")
 MARKDOWN_PR_REF = re.compile(r"^\[#(?P<label_number>\d+)\]\((?P<url>https://github\.com/(?P<repo>[^/\s]+/[^/\s]+)/pull/(?P<url_number>\d+))\)$")
 RAW_PR_REF = re.compile(r"^(?P<url>https://github\.com/(?P<repo>[^/\s]+/[^/\s]+)/pull/(?P<number>\d+))$")
 MARKDOWN_COMMIT_REF = re.compile(r"^\[`?(?P<label>[0-9a-fA-F]{7,40})`?\]\((?P<url>https://github\.com/(?P<repo>[^/\s]+/[^/\s]+)/commit/(?P<sha>[0-9a-fA-F]{7,40}))\)$")
