@@ -54,7 +54,7 @@
 - **本地预检与构件验证**：`release-easydict.sh prepare <version> [--channel beta|stable] [--build-number N] [--force-clean] [--dry-run]`
   完成环境预检、worktree 准备、版本更新、Archive/Export、App 公证与装订、并发打包 Sparkle ZIP + DMG 制作/公证/装订、生成候选 `appcast.xml`，并对 `.app` / `.dmg` / `.zip` / `SHA256SUMS.txt` / `appcast.xml` 执行 5 路并发本地校验。
 - **创建或复用 Draft**：`release-easydict.sh draft <version> [--channel beta|stable] [--build-number N] [--replace-draft] [--force-clean] [--dry-run]`
-  在 `prepare` 基础上把候选 `appcast.xml` 安装进发布分支 `release/sync-<version>` 并创建/复用 GitHub Draft Release（`--verify-tag` 指向已冻结的 version commit/tag 引用）。
+  普通流程在版本提交后、归档前创建无附件的 GitHub Draft，记录并回读 Draft ID，立即交付审阅链接。先完成本地构件校验，再复核草稿、安装候选更新源、原子推送发布分支和 Tag，复核 Tag 后补传缺少的附件。已存在的附件须逐个核对类型、大小和 SHA-256，身份或正文变化、冲突附件均停止。用原运行 ID 续跑，不能把预览当成已完成草稿。替换旧稿时仍在新构件通过校验后使用 `--verify-tag` 创建替代稿。
 - **正式发布与收尾**：`release-easydict.sh publish <version> [--channel beta|stable] [--dry-run]`
   检查 `origin/dev`、`origin/main` 与 `origin/release/sync-<ver>` 基线未漂移、同步更新 `dev` 与 `main` 集成提交、公开 GitHub Release 并并发校验资产直链 `206`/完整性、推送引用与远端 `appcast.xml` 收敛（发布 `beta` 时若存在已公开的上一版 beta 则同步去掉其 prerelease 标记），随后自动执行 `issue-followup` 与隔离 worktree/分支清理。
 - **全流程发布**：`release-easydict.sh release <version> ...` 按 `draft` → `publish` → `issue-followup` → `cleanup` 顺序一次完成。
@@ -65,6 +65,8 @@
 已发布版本只需修订 `changelog/<version>.md` 文案时：先保证工作树干净并推送相关改动到 `origin/dev` 与 `origin/main`（或通过 `--notes-file PATH` 指定文件），运行 `sync-notes <version>` 预览将变更的 GitHub Release 正文、远端 `appcast.xml` `<description>` 与本地分支提交，确认无误后运行 `sync-notes <version> --execute`。同步前后核对发布 ID、渠道、正文与两个分支，未完成的发布会阻止同步。中断后用相同输入重试。若检测到并发修改，先对照共享锁目录的 `sync-notes-<version>.json`、远端正文和分支，确认保留哪些编辑后再归档记录并重新预览。
 
 ## Git 与状态边界
+
+- 若 `sync-notes` 在不同父提交上写入相同更新源，允许仅在隔离发布源中合入 `origin/main`。两分支须有共同祖先，`main` 独有历史须为线性且只改动 `appcast.xml`，两端该文件须为内容相同的普通文件（模式 `100644`）。其他分叉仍停止。此路径不快进本地 `dev`，创建 Draft 不推送 `dev` 或 `main`。正式发布仍须检查分支规则和冻结引用。
 
 - `state.json`、工作流运行记录 `.tmp/release/runs/<run-id>.json`、`completion/<run-id>.json`、隔离 worktree（`worktree`、`dev-sync`、`publish-integration`、`publish-main-integration`）以及共享增量构建缓存 `.tmp/release/cache` 均位于 `.gitignore` 忽略目录 `.tmp/release/` 下。
 - 对外发布阻塞失败一律 fail-closed（存在脏工作树、远端 ref 漂移、Draft 校验不一致、公证或直链校验失败时立即中止，保留状态供排障或 `resume`）。

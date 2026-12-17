@@ -38,7 +38,6 @@ AppKit 的光标更新不是新的选区操作。图标的消失、停止监听�
 ### 受影响文件
 
 - `Easydict/Swift/Utility/EventMonitor/Core/EventMonitor.swift`
-- `docs/exec-plans/completed/2026-10/2026-10-06-selection-cursor-lifecycle.md`
 - 本 history 文件。
 
 ### 后续事项

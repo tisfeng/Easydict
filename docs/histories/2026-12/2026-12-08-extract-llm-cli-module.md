@@ -1,6 +1,6 @@
 ## 2026-12-08 | 任务：提取公共 LLM CLI 模块并清理 CodexCLIRunner
 
-**Links:** [归档计划](../../exec-plans/completed/2026-12/2026-12-08-extract-llm-cli-module.md)
+**Links:** [PR #1449](https://github.com/tisfeng/Easydict/pull/1449)
 
 ### 执行上下文
 
@@ -41,7 +41,7 @@
 - `Easydict/Swift/Service/ClaudeCode/`、`Easydict/Swift/Service/GitHubCopilot/`、`Easydict/Swift/Service/Codex/`
 - `Easydict/Swift/View/SettingView/Tabs/ServiceConfigurationView/`
 - `EasydictTests/Utility/`、`EasydictTests/Service/Codex/LocalCLI/`、`Easydict.xcodeproj/project.pbxproj`
-- `docs/design-docs/app-path-management.md`、`docs/exec-plans/completed/2026-12/2026-12-08-extract-llm-cli-module.md`、`docs/histories/2026-12/2026-12-08-extract-llm-cli-module.md`
+- `docs/design-docs/app-path-management.md`、`docs/histories/2026-12/2026-12-08-extract-llm-cli-module.md`
 
 ### 后续事项
 

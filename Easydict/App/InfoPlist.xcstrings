@@ -152,43 +152,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Copyright © 2023-2025 tisfeng. All rights reserved."
+            "value" : "Copyright © 2023-2026 tisfeng. All rights reserved."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copyright © 2023-2025 tisfeng. All rights reserved."
+            "value" : "Copyright © 2023-2026 tisfeng. All rights reserved."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Autorské práva © 2023-2025 tisfeng. Všetky práva vyhradené."
+            "value" : "Autorské práva © 2023-2026 tisfeng. Všetky práva vyhradené."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copyright © 2023-2025 tisfeng. جملہ حقوق محفوظ ہیں۔"
+            "value" : "Copyright © 2023-2026 tisfeng. جملہ حقوق محفوظ ہیں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copyright © 2023-2025 tisfeng. 保留一切权利。"
+            "value" : "Copyright © 2023-2026 tisfeng. 保留一切权利。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copyright © 2023-2025 tisfeng. 保留一切權利。"
+            "value" : "Copyright © 2023-2026 tisfeng. 保留一切權利。"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copyright © 2023-2025 tisfeng. Todos los derechos reservados."
+            "value" : "Copyright © 2023-2026 tisfeng. Todos los derechos reservados."
           }
         }
       }

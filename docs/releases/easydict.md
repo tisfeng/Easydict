@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 预览发布步骤 | `release-easydict.sh release <ver> --dry-run` | 不写入状态，输出有序步骤 JSON |
 | 本地预检、打包与校验 | `release-easydict.sh prepare <ver> [--channel beta\|stable] [--build-number N] [--force-clean]` | 更新版本、Archive/Export、双公证、生成 ZIP/DMG/appcast 并本地校验 |
-| 创建或复用 Draft | `release-easydict.sh draft <ver> [--replace-draft] ...` | 推送 `release/sync-<ver>` 并创建/复用 GitHub Draft |
+| 创建或复用 Draft | `release-easydict.sh draft <ver> [--replace-draft] ...` | 先提供 GitHub Draft 审阅链接，构件验证通过后推送发布引用并补齐附件 |
 | 公开已验证 Draft | `release-easydict.sh publish <ver>` | 合入并推送 `dev`/`main`/Tag，公开 Release，校验证书与直链后跟进 Issue 与清理 |
 | 全流程发布 | `release-easydict.sh release <ver> [--channel beta\|stable] [--build-number N]` | 依次执行 `draft` → `publish` → `issue-followup` → 清理 |
 | 中断续跑 | `release-easydict.sh resume <run-id> [--dry-run]` | 从 `.tmp/release/runs/<run-id>.json` 与 `state.json` 恢复 |
@@ -62,3 +62,13 @@
 3. `python3 -m unittest discover -s .agents/skills/release-easydict/tests -p 'test_*.py' -v`（零跳过、全部通过）；
 4. `.agents/skills/release-easydict/scripts/release-easydict.sh release 9.9.9 --dry-run`（不创建 `.tmp/release/9.9.9`）；
 5. `git diff --check` 与相对 Markdown 链接/锚点有效性检查。
+
+
+## 耗时与网络
+
+每次运行的耗时记录保留在 `.tmp/release/completion/timings/<run-id>.jsonl`。每行包含版本、阶段名、开始时间、耗时秒数和成功状态。恢复时追加记录，清理版本目录不会删除它。对照时先看 `draft` 总墙钟时间和 `preview_draft` 的完成时刻。子阶段包含在父阶段内，Sentry 与导出、公证可能重叠，不能直接累加。
+
+- `dependency_seed` 记录依赖缓存准备。优先使用完整匹配的缓存。仅在持有发布构建锁时尝试部分复用，来源须匹配，先检查种子的实际检出版本，再由 Xcode 按 `Package.resolved` 解析剩余依赖。无合适种子时正常解析。
+- `sentry_upload` 使用本次归档的 dSYM，在构建缓存锁保护下并发导出和上传，保留源码上下文及三次重试。失败时查看警告以及 `.tmp/release/sentry-retry/`。普通 Xcode 构建不受影响。
+- `app_submit` 和 `dmg_submit` 包含提交及上传请求。`*_apple_wait` 包含客户端轮询与等待，不等于服务端纯处理时间。`*_staple` 记录公证票据装订。`github_upload` 记录补传附件的时间。
+- `EASYDICT_NOTARY_DIRECT_HOST`、`EASYDICT_GITHUB_DIRECT_HOSTS` 和 `EASYDICT_SENTRY_DIRECT_HOSTS` 仅对相应上传进程追加免代理域名。Apple 与 GitHub 默认沿用环境，Sentry 默认追加 `sentry.io,.sentry.io`。显式传空字符串可停止追加，已有的 `NO_PROXY` 和 `no_proxy` 仍生效。切换前先分服务实测，不能由一次连接延迟推断大文件吞吐。

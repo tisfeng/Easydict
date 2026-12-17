@@ -56,6 +56,7 @@ struct EasydictApp: App {
     // MARK: Lifecycle
 
     init() {
+        QueryRecordManager.migrateQueryRecordsPreferenceIfNeeded()
         _ = Self.applicationLifecycleSubscriptions
     }
 
@@ -113,6 +114,11 @@ struct EasydictApp: App {
                     performPostLaunchTasks()
                 }
             },
+        NotificationCenter.default.publisher(for: .serviceHasUpdated)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in
+                MainActor.assumeIsolated { CLIService.updateRuntimes() }
+            },
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
             .first()
             .sink { _ in
@@ -141,6 +147,7 @@ struct EasydictApp: App {
         ClaudeCodeService.catalogStore.startAutomaticRefresh()
         GitHubCopilotService.catalogStore.startAutomaticRefresh()
         CodexService.catalogStore.startAutomaticRefresh()
+        CLIService.updateRuntimes()
         AntigravityCLIService.catalogStore.startAutomaticRefresh()
         Task.detached(priority: .utility) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
@@ -156,6 +163,7 @@ struct EasydictApp: App {
         GitHubCopilotService.catalogStore.stopAutomaticRefresh()
         CodexService.catalogStore.stopAutomaticRefresh()
         AntigravityCLIService.catalogStore.stopAutomaticRefresh()
+        ClaudeCodeRunner.configure(enabled: false)
         CodexAppServer.shared.shutdownSync()
         GitHubCopilotACPClient.shared.shutdownSync()
         AntigravityCLI.shutdownSync()

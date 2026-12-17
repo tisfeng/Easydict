@@ -17,28 +17,32 @@ struct CLIServiceConfigurationView: View {
 
     init(service: CLIService) {
         self.service = service
+        self._lifetime = .init(service.idleLifetimeKey)
     }
 
     // MARK: Internal
 
     var body: some View {
         let serviceID = service.serviceTypeWithUniqueIdentifier()
-
         Section {
-            CLIInstallationStatusRow(
-                title: service.name(),
-                notInstalledKey: LocalizedStringKey(service.cliNotInstalledKey),
-                detectPath: { [service] in service.detectCLIBinaryPath() }
-            )
-            .id(serviceID)
+            CLIInstallationStatusRow(service: service)
+                .id(serviceID)
         }
 
         Section {
-            CLIModelConfigurationRows(
-                service: service,
-                catalogStore: service.cliCatalogStore
-            )
-            .id(serviceID)
+            CLIModelConfigurationRows(service: service, catalogStore: service.cliCatalogStore)
+                .id(serviceID)
+            Picker("service.cli.idle.title", selection: $lifetime) {
+                Text("service.cli.idle.ten_minutes").tag(CLIIdleLifetime.tenMinutes)
+                Text("service.cli.idle.hour").tag(CLIIdleLifetime.oneHour)
+                Text("service.cli.idle.six_hours").tag(CLIIdleLifetime.sixHours)
+                Text("service.cli.idle.forever").tag(CLIIdleLifetime.forever)
+            }
+            .onChange(of: lifetime) { _ in CLIService.updateRuntimes() }
+
+            Text("service.cli.idle.help \(service.name()) \(memoryEstimate)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
 
         StreamConfigurationView(
@@ -53,47 +57,166 @@ struct CLIServiceConfigurationView: View {
 
     // MARK: Private
 
+    @Default private var lifetime: CLIIdleLifetime
     private let service: CLIService
+
+    /// Rounded physical footprints of idle CLI subprocesses, in MB.
+    private var memoryEstimate: String {
+        switch service {
+        case is AntigravityCLIService: "120–170"
+        case is GitHubCopilotService: "60"
+        case is ClaudeCodeService: "40"
+        default: "50"
+        }
+    }
 }
 
 // MARK: - CLIInstallationStatusRow
 
 private struct CLIInstallationStatusRow: View {
-    // MARK: Internal
+    // MARK: Lifecycle
 
-    let title: String
-    let notInstalledKey: LocalizedStringKey
-    let detectPath: @Sendable () -> String?
+    init(service: CLIService) {
+        self.service = service
+        self._model = .init(service.modelKey)
+        self._speed = .init(service.cliSpeedDefaultsKey)
+        self._effort = .init(service.cliEffortDefaultsKey)
+        self._custom = .init(service.enableCustomPromptKey)
+        self._systemPrompt = .init(service.systemPromptKey)
+        self._userPrompt = .init(service.userPromptKey)
+    }
+
+    // MARK: Internal
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
-                    .font(.body)
-                if let path = detectedPath {
+                Text(verbatim: service.name())
+                if let path, !path.isEmpty {
                     Text(verbatim: path)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                         .textSelection(.enabled)
-                } else {
-                    Text(notInstalledKey)
+                        .help(path)
+                } else if path != nil {
+                    Text(LocalizedStringKey(service.cliNotInstalledKey))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
             Spacer()
-            Image(systemSymbol: detectedPath != nil ? .checkmarkCircleFill : .xmarkCircleFill)
-                .foregroundStyle(detectedPath != nil ? .green : .red)
+            if let path {
+                HStack(spacing: 4) {
+                    if !path.isEmpty {
+                        Image(systemSymbol: .checkmarkCircleFill)
+                            .foregroundStyle(.green)
+                            .accessibilityHidden(true)
+                    }
+                    Text(LocalizedStringKey(path.isEmpty ? "service.cli.missing" : "service.cli.installed"))
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+                .fixedSize()
+                .padding(.trailing, 4)
+            }
+            if path == nil || validating {
+                ProgressView().controlSize(.small)
+            } else if path == "" {
+                if let installationURL {
+                    Link("service.cli.install", destination: installationURL)
+                }
+                Button("service.cli.retry") { detectionID = UUID() }
+            } else {
+                Button("service.cli.verify") { validating = true }
+                    .help("service.cli.verify.help")
+            }
         }
-        .task {
-            let detect = detectPath
-            detectedPath = await Task.detached(priority: .utility) { detect() }.value
+        .task(id: detectionID) {
+            path = nil
+            let found = await Task.detached(priority: .utility) { [service] in service.detectCLIBinaryPath() }.value
+            if !Task.isCancelled { path = found ?? "" }
+        }
+        .onChange(of: configuration) { _ in
+            elapsed = nil
+            failure = nil
+            validating = false
+        }
+        .task(id: validating) {
+            if validating { await validate() }
+        }
+
+        if let elapsed {
+            Label("service.cli.verified \(elapsed)", systemSymbol: .checkmarkCircleFill)
+                .font(.caption)
+                .foregroundStyle(.green)
+        } else if let failure {
+            DisclosureGroup("service.cli.failed") {
+                Text(verbatim: failure)
+                    .font(.caption)
+                    .textSelection(.enabled)
+            }
         }
     }
 
     // MARK: Private
 
-    @State private var detectedPath: String?
+    @State private var path: String?
+    @State private var detectionID = UUID()
+    @State private var validating = false
+    @State private var elapsed: String?
+    @State private var failure: String?
+
+    private let service: CLIService
+    @Default private var model: String
+    @Default private var speed: CLIResponseSpeed
+    @Default private var effort: String
+    @Default private var custom: Bool
+    @Default private var systemPrompt: String
+    @Default private var userPrompt: String
+
+    private var installationURL: URL? {
+        switch service {
+        case is AntigravityCLIService: URL(string: "https://antigravity.google/docs/cli/getting-started")
+        case is GitHubCopilotService: URL(string: "https://github.com/github/copilot-cli#installation")
+        case is ClaudeCodeService: URL(string: "https://code.claude.com/docs/en/setup")
+        default: URL(string: "https://github.com/openai/codex#quickstart")
+        }
+    }
+
+    private var configuration: [String] {
+        [model, speed.rawValue, effort]
+            + (custom ? [systemPrompt, userPrompt] : [])
+    }
+
+    @MainActor
+    private func validate() async {
+        elapsed = nil
+        failure = nil
+        let start = ProcessInfo.processInfo.systemUptime
+        var first: TimeInterval?
+        do {
+            let probe = type(of: service).init()
+            probe.uuid = service.uuid
+            for try await result in probe.translateStream("曾经沧海难为水", from: .simplifiedChinese, to: .english) {
+                if let error = result.error { throw error }
+                if first == nil, let text = result.translatedText,
+                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    first = ProcessInfo.processInfo.systemUptime - start
+                }
+            }
+            guard !Task.isCancelled else { return }
+            if let first {
+                elapsed = first.formatted(.number.precision(.fractionLength(2)))
+            } else {
+                failure = String(localized: "service.cli.empty")
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            failure = error.localizedDescription
+        }
+        validating = false
+    }
 }
 
 // MARK: - CLIModelConfigurationRows
@@ -117,7 +240,7 @@ private struct CLIModelConfigurationRows: View {
                 Picker("service.cli.model.title", selection: modelSelection) {
                     Text(verbatim: catalogStore.defaultModelTitle).tag("")
                     ForEach(displayedModels) { item in
-                        Text(verbatim: item.id).tag(item.id)
+                        Text(verbatim: catalogStore.displayName(for: item.id)).tag(item.id)
                     }
                 }
                 .labelsHidden()

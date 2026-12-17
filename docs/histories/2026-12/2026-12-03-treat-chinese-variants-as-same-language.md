@@ -30,6 +30,7 @@
 - `git diff --check`：通过。
 - 手动检查：在本机构建版本中打开开关，第一语言简体中文、第二语言英文，分别输入简体、繁体、英文，核对目标语言（结果见 PR 描述）。
 - OCR 合并翻译：用一次性临时测试核对开关开、关及第二语言为繁体等 7 种组合的结果语言和提示词，通过后已删除；未用真实服务发起截图翻译请求。
+- 12-17 同步 dev：设置页改版后，开关随语言选项迁到 `TranslationTab` 的「查询语言」一节（第一、第二语言下方）；`Localizable.xcstrings` 冲突按 dev 版本保留，再补回本功能的一条文案。
 - 请求过程中切换开关：`OCRTranslationRoutingTests` 新增测试，核对开关变化后捕获的语言偏好不再相等，正在进行的截图请求因此失效。
 
 ### 受影响文件
@@ -37,7 +38,7 @@
 - `Easydict/App/Localizable.xcstrings`
 - `Easydict/Swift/Feature/Configuration/Defaults.Keys+Extension.swift`
 - `Easydict/Swift/Feature/Configuration/MyConfiguration.swift`
-- `Easydict/Swift/View/SettingView/Tabs/TabView/GeneralTab.swift`
+- `Easydict/Swift/View/SettingView/Tabs/TabView/TranslationTab.swift`
 - `Easydict/objc/Service/Language/EZLanguageManager.m`
 - `Easydict/Swift/Service/OpenAI/StreamService+OCRTranslation.swift`
 - `Easydict/Swift/Model/OCRTranslationRequest.swift`

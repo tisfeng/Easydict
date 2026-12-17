@@ -7,7 +7,9 @@
 //
 
 import Combine
+import Defaults
 import Foundation
+import SFSafeSymbols
 import SwiftUI
 
 // MARK: - ServiceTab
@@ -16,43 +18,64 @@ struct ServiceTab: View {
     // MARK: Internal
 
     var body: some View {
-        HSplitView {
-            VStack(spacing: 16) {
-                WindowTypePicker(windowType: $viewModel.windowType)
-                    .padding(.horizontal, 12)
-                    .padding(.top)
+        HStack(alignment: .top, spacing: 16) {
+            VStack(spacing: 12) {
+                if visibleWindowTypes.count > 1 {
+                    WindowTypePicker(
+                        windowType: $viewModel.windowType,
+                        windowTypes: visibleWindowTypes
+                    )
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    List(
-                        selection: Binding(
-                            get: { viewModel.selectedItems },
-                            set: { viewModel.scheduleSelectionUpdate($0) }
-                        )
-                    ) {
-                        WindowConfigurationItem()
-                            .tag(ServiceTabSelection.windowConfiguration)
+                    VStack(spacing: 0) {
+                        WindowConfigurationRow(
+                            isSelected: viewModel.selectedItems.contains(.windowConfiguration)
+                        ) {
+                            viewModel.selectItems([.windowConfiguration])
+                        }
 
-                        ServiceItems()
+                        Divider()
+
+                        List(
+                            selection: Binding(
+                                get: { serviceSelection },
+                                set: { newSelection in
+                                    guard newSelection != serviceSelection else { return }
+                                    viewModel.scheduleSelectionUpdate(newSelection)
+                                }
+                            )
+                        ) {
+                            ServiceItems()
+                        }
+                        .listStyle(.plain)
+                        .scrollIndicators(.never)
+                        .onReceive(serviceHasUpdatedNotification) { _ in
+                            viewModel.updateServices()
+                        }
                     }
-                    .listStyle(.plain)
-                    .scrollIndicators(.never)
                     .borderedCard()
-                    .onReceive(serviceHasUpdatedNotification) { _ in
-                        viewModel.updateServices()
-                    }
 
                     ServiceListControls()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
             }
-            .frame(minWidth: 270, maxWidth: 320, maxHeight: .infinity)
+            .frame(width: 272)
+            .frame(maxHeight: .infinity)
+            .padding(.vertical, 20)
 
             ServiceDetailView()
-                .layoutPriority(1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .padding(.leading, 40)
+        .padding(.trailing, 20)
         .environmentObject(viewModel)
+        .onAppear {
+            viewModel.syncVisibleWindowTypes(visibleWindowTypes)
+        }
+        .onChange(of: visibleWindowTypes) { newValue in
+            viewModel.syncVisibleWindowTypes(newValue)
+        }
         .onChange(of: viewModel.windowType) { _ in
             viewModel.handleWindowTypeChange()
         }
@@ -62,9 +85,28 @@ struct ServiceTab: View {
 
     @StateObject private var viewModel: ServiceTabViewModel = .init()
 
+    @Default(.hideMainWindow) private var hideMainWindow
+    @Default(.mouseSelectTranslateWindowType) private var mouseSelectTranslateWindowType
+    @Default(.shortcutSelectTranslateWindowType) private var shortcutSelectTranslateWindowType
+
     private let serviceHasUpdatedNotification = NotificationCenter.default
         .publisher(for: .serviceHasUpdated)
         .receive(on: DispatchQueue.main)
+
+    private var serviceSelection: Set<ServiceTabSelection> {
+        viewModel.selectedItems.filter {
+            if case .service = $0 { return true }
+            return false
+        }
+    }
+
+    private var visibleWindowTypes: [EZWindowType] {
+        ServiceTabViewModel.visibleWindowTypes(
+            hideMainWindow: hideMainWindow,
+            mouseWindowType: mouseSelectTranslateWindowType,
+            shortcutWindowType: shortcutSelectTranslateWindowType
+        )
+    }
 }
 
 // MARK: - ServiceTabSelection
@@ -103,6 +145,34 @@ class ServiceTabViewModel: ObservableObject {
     var canRemoveSelectedServices: Bool {
         let selectedCount = selectedServiceItems.count
         return selectedCount > 0 && selectedCount < serviceItems.count
+    }
+
+    /// Computes which window types should appear in the service settings sidebar.
+    /// Fixed window is always available; mini appears when selected for mouse or shortcut
+    /// translation; main appears only when the main window is enabled.
+    static func visibleWindowTypes(
+        hideMainWindow: Bool,
+        mouseWindowType: EZWindowType,
+        shortcutWindowType: EZWindowType
+    )
+        -> [EZWindowType] {
+        var types: [EZWindowType] = [.fixed]
+        if mouseWindowType == .mini || shortcutWindowType == .mini {
+            types.append(.mini)
+        }
+        if !hideMainWindow {
+            types.append(.main)
+        }
+        return types
+    }
+
+    /// Ensures `windowType` stays within `visibleTypes`, falling back to `.fixed` when hidden.
+    func syncVisibleWindowTypes(_ visibleTypes: [EZWindowType]) {
+        guard !visibleTypes.contains(windowType) else { return }
+        let fallback = visibleTypes.first ?? .fixed
+        guard windowType != fallback else { return }
+        windowType = fallback
+        handleWindowTypeChange()
     }
 
     /// Refresh services when the window type changes.
@@ -365,17 +435,51 @@ struct ServiceListItem: Identifiable {
     let createsNewInstance: Bool
 }
 
-// MARK: - WindowConfigurationItem
+// MARK: - WindowConfigurationRow
 
-private struct WindowConfigurationItem: View {
+private struct WindowConfigurationRow: View {
+    // MARK: Internal
+
+    let isSelected: Bool
+    let action: () -> ()
+
     var body: some View {
-        Text("setting.service.window_configuration")
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 8)
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemSymbol: .macwindow)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    .frame(width: 22, height: 22)
+
+                Text("setting.service.window_configuration")
+                    .lineLimit(1)
+                    .foregroundStyle(.primary)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(backgroundColor)
+            )
             .contentShape(Rectangle())
-            .listRowSeparator(.hidden)
-            .listRowInsets(.init())
+        }
+        .buttonStyle(.plain)
+        .padding(6)
+        .onHover { isHovering = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    // MARK: Private
+
+    @State private var isHovering = false
+
+    private var backgroundColor: Color {
+        if isSelected {
+            return Color.accentColor.opacity(0.14)
+        }
+        return isHovering ? Color.primary.opacity(0.05) : .clear
     }
 }
 
@@ -419,9 +523,11 @@ private struct ServiceDetailView: View {
 private struct WindowTypePicker: View {
     @Binding var windowType: EZWindowType
 
+    let windowTypes: [EZWindowType]
+
     var body: some View {
         Picker(selection: $windowType) {
-            ForEach([EZWindowType]([.fixed, .mini, .main]), id: \.rawValue) { windowType in
+            ForEach(windowTypes, id: \.rawValue) { windowType in
                 Text(windowType.localizedStringResource)
                     .tag(windowType)
             }
