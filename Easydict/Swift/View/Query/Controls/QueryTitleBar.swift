@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import Combine
 import SFSafeSymbols
 
 // MARK: - TitlebarQuickAction
@@ -29,7 +30,10 @@ final class QueryTitleBar: NSView {
         quickAction.style = .link
         quickAction.clickBlock = { [weak self] _ in self?.showQuickActions() }
         for name in [Notification.Name.linkButtonUpdated, .languagePreferenceChanged] {
-            NotificationCenter.default.addObserver(self, selector: #selector(refreshButtons), name: name, object: nil)
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.refreshButtons() }
+                .store(in: &subscriptions)
         }
         refreshButtons()
     }
@@ -77,6 +81,7 @@ final class QueryTitleBar: NSView {
     private let eudic = OpenLinkButton(frame: .zero)
     private var shortcuts = [QueryButton]()
     private var pressedPin = false
+    private var subscriptions = Set<AnyCancellable>()
 
     private var iconTint: NSColor {
         .color(withHexString: queryColors.isDark ? "#C0C1C4" : "#797A7F")
@@ -112,7 +117,6 @@ final class QueryTitleBar: NSView {
         pinButton.toolTip = tooltip(pin ? "unpin" : "pin", shortcut: MyConfiguration.shared.pinShortcutString)
     }
 
-    @objc
     private func refreshButtons() {
         let config = MyConfiguration.shared
         shortcuts.forEach { $0.removeFromSuperview() }

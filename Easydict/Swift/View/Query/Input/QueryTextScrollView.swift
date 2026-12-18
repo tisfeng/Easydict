@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import Combine
 
 /// Switches between editable source and rendered formulas without losing the original selection.
 final class QueryTextScrollView: NSScrollView {
@@ -23,12 +24,9 @@ final class QueryTextScrollView: NSScrollView {
         editor.frame = contentView.bounds
         documentView = editor
         updateFont()
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(updateFont),
-            name: .didChangeFontSize,
-            object: nil
-        )
+        self.fontSubscription = NotificationCenter.default.publisher(for: .didChangeFontSize)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateFont() }
     }
 
     @available(*, unavailable)
@@ -77,8 +75,8 @@ final class QueryTextScrollView: NSScrollView {
 
     private var preview: MarkdownLabel?
     private var chosePresentation = false
+    private var fontSubscription: AnyCancellable?
 
-    @objc
     private func updateFont() {
         editor.font = .systemFont(ofSize: 14 * MyConfiguration.shared.fontSizeRatio)
         preview?.font = editor.font

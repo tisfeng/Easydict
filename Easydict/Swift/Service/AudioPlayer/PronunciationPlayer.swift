@@ -8,6 +8,7 @@
 
 import AppKit
 import AVFoundation
+import Combine
 
 /// Owns one playback session. A new request or a stop invalidates outstanding work
 /// before a provider can finish downloading audio and start playing an old word.
@@ -23,12 +24,14 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
             AVPlayerItem.playbackStalledNotification,
             AVPlayerItem.newErrorLogEntryNotification,
         ] {
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(itemDidFinish(_:)),
-                name: name,
-                object: nil
-            )
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] notification in
+                    guard let self, let item = notification.object as? AVPlayerItem,
+                          item === player?.currentItem else { return }
+                    self.isPlaying = false
+                }
+                .store(in: &subscriptions)
         }
     }
 
@@ -81,6 +84,7 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
     private var task: Task<(), Never>?
     private var player: AVPlayer?
     private var synthesizer: NSSpeechSynthesizer?
+    private var subscriptions = Set<AnyCancellable>()
 
     private static func resolve(
         _ request: Pronunciation, audioURL: String?,
@@ -143,15 +147,6 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
             }
             guard !Task.isCancelled else { return }
             self?.speak(request.text, language: request.language)
-        }
-    }
-
-    @objc
-    nonisolated private func itemDidFinish(_ notification: Notification) {
-        guard let item = notification.object as? AVPlayerItem else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, item === player?.currentItem else { return }
-            isPlaying = false
         }
     }
 

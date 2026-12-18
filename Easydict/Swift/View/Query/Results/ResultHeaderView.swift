@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import Combine
 import SFSafeSymbols
 
 /// The header stays visible when the body is collapsed or still loading.
@@ -31,9 +32,9 @@ final class ResultHeaderView: NSView {
         stop.image = NSImage.querySymbol(.stopCircle)?.imageWithTintColor(.color(withHexString: "#707070"))
         stop.toolTip = NSLocalizedString("stop", comment: "")
         retry.toolTip = NSLocalizedString("retry", comment: "")
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(modelsChanged), name: .cliModelsDidChange, object: nil
-        )
+        self.modelSubscription = NotificationCenter.default.publisher(for: .cliModelsDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in self?.modelsChanged(notification) }
         updateColors()
     }
 
@@ -122,6 +123,7 @@ final class ResultHeaderView: NSView {
     private var arrowAppearance: (asset: String, dark: Bool)?
     private let stop = QueryButton(frame: .zero)
     private let retry = QueryButton(frame: .zero)
+    private var modelSubscription: AnyCancellable?
 
     private func updateColors() {
         layer?.backgroundColor = queryColors.header.cgColor
@@ -140,7 +142,6 @@ final class ResultHeaderView: NSView {
             .imageWithTintColor(queryColors.tint)
     }
 
-    @objc
     private func modelsChanged(_ notification: Notification) {
         guard let service = row?.service as? CLIService else { return }
         if let type = notification.userInfo?[UserInfoKey.serviceType] as? String,

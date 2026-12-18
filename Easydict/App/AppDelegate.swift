@@ -7,6 +7,7 @@
 //
 
 import AppKit
+import Combine
 
 // MARK: - AppDelegate
 
@@ -25,12 +26,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             andEventID: AEEventID(kAEGetURL)
         )
         NSApp.appearance = MyConfiguration.shared.appearance.appKitAppearance
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(vocabularyNotebookWriteFailed(_:)),
-            name: .vocabularyNotebookWriteFailed,
-            object: nil
-        )
+        NotificationCenter.default.publisher(for: .vocabularyNotebookWriteFailed)
+            .receive(on: DispatchQueue.main)
+            .sink { notification in
+                let directory = notification.userInfo?[UserInfoKey.vocabularyNotebookDirectory] as? String
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = String(localized: "vocabulary_notebook.write_failed_message")
+                alert.informativeText = directory ?? ""
+                alert.addButton(withTitle: String(localized: "ok"))
+                alert.runModal()
+            }
+            .store(in: &subscriptions)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -44,6 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Private
 
+    private var subscriptions = Set<AnyCancellable>()
+
     @objc
     private func handleURL(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
         guard let rawURL = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
@@ -52,19 +61,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MyConfiguration.shared.shortcutSelectTranslateWindowType, queryText: query, autoQuery: true,
             actionType: .invokeQuery
         )
-    }
-
-    @objc
-    nonisolated private func vocabularyNotebookWriteFailed(_ notification: Notification) {
-        let directory = notification.userInfo?[UserInfoKey.vocabularyNotebookDirectory] as? String
-        DispatchQueue.main.async {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = String(localized: "vocabulary_notebook.write_failed_message")
-            alert.informativeText = directory ?? ""
-            alert.addButton(withTitle: String(localized: "ok"))
-            alert.runModal()
-        }
     }
 }
 

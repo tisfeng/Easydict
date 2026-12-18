@@ -26,10 +26,10 @@ extension CGEventFlags {
 // MARK: - EventMonitor
 
 /// Monitors user input events and provides selected text extraction.
-final class EventMonitor: NSObject {
+final class EventMonitor {
     // MARK: Lifecycle
 
-    private override init() {
+    private init() {
         self.eventMonitorEngine = EventMonitorEngine()
         self.highFrequencyEventMonitorEngine = EventMonitorEngine()
         self.eventTapMonitor = EventTapMonitor()
@@ -39,7 +39,6 @@ final class EventMonitor: NSObject {
         self.appContextProvider = AppContextProvider()
         self.systemUtility = SystemUtility.shared
         self.mouseMovedThrottleGate = ThrottleGate(interval: Constants.mouseMovedThrottleInterval)
-        super.init()
         configureDependencies()
     }
 
@@ -231,6 +230,8 @@ final class EventMonitor: NSObject {
     private var selectionEventScope: EventScope?
     private var dragStartWindowOwnerPID: pid_t?
     private var applicationActivationObserver: NSObjectProtocol?
+    private var pendingDismissWorkItem: DispatchWorkItem?
+    private var pendingSelectionWorkItem: DispatchWorkItem?
 }
 
 // MARK: - Private Implementation
@@ -525,10 +526,6 @@ extension EventMonitor {
     }
 
     /// Reads the current selection and updates the auto-query pop button state.
-    ///
-    /// This method stays Objective-C visible because delayed mouse and keyboard
-    /// triggers schedule it with `perform(_:with:afterDelay:)`.
-    @objc
     private func autoGetSelectedText() {
         guard enabledAutoSelectText() else { return }
         guard let scope = selectionEventScope, allowsAutoSelection(from: scope) else { return }
@@ -642,7 +639,6 @@ extension EventMonitor {
         return shouldShowAutoQueryIcon
     }
 
-    @objc
     private func dismissPopButton() {
         guard !popButtonController.shouldIgnoreDismiss() else { return }
         forceDismissPopButton()
@@ -710,27 +706,36 @@ extension EventMonitor {
 
     private func delayDismissPopButton(delay: TimeInterval) {
         cancelDismissPopButton()
-        perform(#selector(dismissPopButton), with: nil, afterDelay: delay)
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.pendingDismissWorkItem = nil
+            self?.dismissPopButton()
+        }
+        pendingDismissWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
 
     private func cancelDismissPopButton() {
-        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(dismissPopButton), object: nil)
+        pendingDismissWorkItem?.cancel()
+        pendingDismissWorkItem = nil
     }
 
     private func delayGetSelectedText() {
-        perform(#selector(autoGetSelectedText), with: nil, afterDelay: Constants.delayGetSelectedText)
+        delayGetSelectedText(Constants.delayGetSelectedText)
     }
 
     private func delayGetSelectedText(_ delay: TimeInterval) {
-        perform(#selector(autoGetSelectedText), with: nil, afterDelay: delay)
+        cancelDelayGetSelectedText()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.pendingSelectionWorkItem = nil
+            self?.autoGetSelectedText()
+        }
+        pendingSelectionWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
 
     private func cancelDelayGetSelectedText() {
-        NSObject.cancelPreviousPerformRequests(
-            withTarget: self,
-            selector: #selector(autoGetSelectedText),
-            object: nil
-        )
+        pendingSelectionWorkItem?.cancel()
+        pendingSelectionWorkItem = nil
     }
 
     private func isMouseInPopButtonExpandedFrame() -> Bool {
