@@ -27,6 +27,7 @@ struct MarkdownInlineRenderer {
         } ?? false
     }
 
+    @MainActor
     func render(_ source: String, attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
         // Choose a prefix absent from the source so literal private-use characters remain literal.
         var prefix = "\u{E000}"
@@ -87,6 +88,7 @@ struct MarkdownInlineRenderer {
         )
     }
 
+    @MainActor
     private func append(
         _ text: String,
         formulas: [Formula],

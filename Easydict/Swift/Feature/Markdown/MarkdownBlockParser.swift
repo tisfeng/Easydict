@@ -39,7 +39,8 @@ struct MarkdownBlockParser {
     }
 
     func containsMath(_ source: String) -> Bool {
-        guard source.contains("$") || source.contains("\\(") || source.contains("\\[") else { return false }
+        guard source.contains("$") || source.contains("\\(") || source.contains("\\[")
+            || source.contains("\\begin{") || source.contains("```") || source.contains("~~~") else { return false }
         let inline = MarkdownInlineRenderer(codeBackground: .clear)
         func containsMath(_ block: Block) -> Bool {
             switch block {
@@ -68,19 +69,26 @@ struct MarkdownBlockParser {
             if trimmed.isEmpty { index += 1; continue }
 
             if let fence = fenceStart(trimmed) {
+                let start = index
+                var closed = false
                 index += 1
-                var content: [String] = []
                 while index < lines.count {
                     let candidate = lines[index].trimmingCharacters(in: .whitespaces)
                     let run = candidate.prefix(while: { $0 == fence.marker })
                     if run.count >= fence.count, candidate.dropFirst(run.count).isEmpty {
-                        index += 1
+                        closed = true
                         break
                     }
-                    content.append(lines[index])
                     index += 1
                 }
-                blocks.append(.code(content.joined(separator: "\n")))
+                let content = lines[(start + 1) ..< index].joined(separator: "\n")
+                if closed { index += 1 }
+                if fence.isMath {
+                    let source = lines[start ..< index].joined(separator: "\n")
+                    blocks.append(.math(closed ? content : "", source: source))
+                } else {
+                    blocks.append(.code(content))
+                }
                 continue
             }
 
@@ -177,7 +185,7 @@ struct MarkdownBlockParser {
 
     private func startsBlock(_ lines: [String], at index: Int, lookAhead: Bool = true) -> Bool {
         let line = lines[index].trimmingCharacters(in: .whitespaces)
-        let startsMath = (line.hasPrefix("$$") || line.hasPrefix("\\["))
+        let startsMath = displayMathDelimiters(in: line) != nil
             && (lookAhead || displayMath(lines, start: index) != nil)
         return line.isEmpty || fenceStart(line) != nil || line.hasPrefix(">") || heading(line) != nil
             || isRule(line) || listItem(lines[index]) != nil || startsMath
@@ -185,12 +193,13 @@ struct MarkdownBlockParser {
                 && (setextLevel(lines[index + 1]) != nil || tableSeparator(lines[index + 1]) != nil))
     }
 
-    private func fenceStart(_ line: String) -> (marker: Character, count: Int)? {
+    private func fenceStart(_ line: String) -> (marker: Character, count: Int, isMath: Bool)? {
         guard let marker = line.first, marker == "`" || marker == "~" else { return nil }
         let count = line.prefix(while: { $0 == marker }).count
         guard count >= 3 else { return nil }
-        if marker == "`", line.dropFirst(count).contains("`") { return nil }
-        return (marker, count)
+        let info = line.dropFirst(count)
+        if marker == "`", info.contains("`") { return nil }
+        return (marker, count, info.trimmingCharacters(in: .whitespaces).lowercased() == "math")
     }
 
     private func heading(_ line: String) -> (level: Int, text: String)? {
@@ -257,27 +266,31 @@ struct MarkdownBlockParser {
         return (marker, content, indent, indent + markerCount + max(1, whitespace.count), ordered)
     }
 
+    private func displayMathDelimiters(in line: String) -> (open: String, close: String, isEnvironment: Bool)? {
+        if line.hasPrefix("$$") { return ("$$", "$$", false) }
+        if line.hasPrefix("\\[") { return ("\\[", "\\]", false) }
+        guard line.hasPrefix("\\begin{"), let end = line.firstIndex(of: "}") else { return nil }
+        let name = line.dropFirst("\\begin{".count).prefix(upTo: end)
+        guard ["equation", "equation*", "align", "align*", "aligned", "gather", "gather*"].contains(name)
+        else { return nil }
+        return ("\\begin{\(name)}", "\\end{\(name)}", true)
+    }
+
     private func displayMath(_ lines: [String], start: Int) -> (latex: String, source: String, end: Int)? {
         let first = lines[start].trimmingCharacters(in: .whitespaces)
-        let open: String
-        let close: String
-        if first.hasPrefix("$$") {
-            open = "$$"
-            close = "$$"
-        } else if first.hasPrefix("\\[") {
-            open = "\\["
-            close = "\\]"
-        } else {
-            return nil
-        }
-        var content = String(first.dropFirst(open.count))
+        guard let delimiters = displayMathDelimiters(in: first) else { return nil }
+        var content = String(first.dropFirst(delimiters.open.count))
         var index = start
         while true {
-            if let range = content.range(of: close) {
-                guard content[range.upperBound...].trimmingCharacters(in: .whitespaces).isEmpty else {
+            if let range = content.range(of: delimiters.close) {
+                let suffix = content[range.upperBound...].trimmingCharacters(in: .whitespaces)
+                // Markdown exporters can add a hard line break after a closing delimiter.
+                guard suffix.isEmpty || suffix == "\\" else {
                     return nil
                 }
-                return (String(content[..<range.lowerBound]), lines[start ... index].joined(separator: "\n"), index + 1)
+                let source = lines[start ... index].joined(separator: "\n")
+                let latex = delimiters.isEnvironment ? source : String(content[..<range.lowerBound])
+                return (latex, source, index + 1)
             }
             index += 1
             guard index < lines.count else {
