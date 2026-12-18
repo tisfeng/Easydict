@@ -89,89 +89,79 @@ struct ServiceListControls: View {
     // MARK: Internal
 
     var body: some View {
-        ServiceListControl(
-            canRemove: viewModel.canRemoveSelectedServices,
-            addAction: {
+        HStack(spacing: 0) {
+            ServiceListControlButton(
+                symbol: .plus,
+                label: "setting.service.add"
+            ) {
                 isShowingAddServiceSheet = true
-            },
-            removeAction: {
+            }
+
+            Divider()
+                .frame(height: 14)
+
+            ServiceListControlButton(
+                symbol: .minus,
+                label: "setting.service.remove"
+            ) {
                 viewModel.removeSelectedServices()
             }
-        )
+            .disabled(!viewModel.canRemoveSelectedServices)
+        }
         .frame(width: 112, height: 24)
+        .background(
+            Color(nsColor: .controlBackgroundColor),
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .sheet(isPresented: $isShowingAddServiceSheet) {
             AddServiceSheet()
                 .environmentObject(viewModel)
+                .environment(\.locale, locale)
         }
     }
 
     // MARK: Private
 
     @State private var isShowingAddServiceSheet = false
-
+    @Environment(\.locale) private var locale
     @EnvironmentObject private var viewModel: ServiceTabViewModel
 }
 
-// MARK: - ServiceListControl
+// MARK: - ServiceListControlButton
 
-private struct ServiceListControl: NSViewRepresentable {
-    final class Coordinator: NSObject {
-        // MARK: Lifecycle
+private struct ServiceListControlButton: View {
+    // MARK: Internal
 
-        init(addAction: @escaping () -> (), removeAction: @escaping () -> ()) {
-            self.addAction = addAction
-            self.removeAction = removeAction
+    let symbol: SFSymbol
+    let label: LocalizedStringKey
+    let action: () -> ()
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemSymbol: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isEnabled ? Color(nsColor: .labelColor) : Color(nsColor: .disabledControlTextColor))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(isHovered && isEnabled ? Color.primary.opacity(0.06) : Color.clear)
+                .contentShape(Rectangle())
         }
-
-        // MARK: Internal
-
-        var addAction: () -> ()
-        var removeAction: () -> ()
-
-        @objc
-        func selectSegment(_ sender: NSSegmentedControl) {
-            switch sender.selectedSegment {
-            case 0:
-                addAction()
-            case 1:
-                removeAction()
-            default:
-                break
-            }
-            sender.selectedSegment = -1
+        .buttonStyle(.plain)
+        .help(Text(label))
+        .accessibilityLabel(Text(label))
+        .onHover { hovering in
+            isHovered = hovering
         }
     }
 
-    let canRemove: Bool
-    let addAction: () -> ()
-    let removeAction: () -> ()
+    // MARK: Private
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(addAction: addAction, removeAction: removeAction)
-    }
-
-    func makeNSView(context: Context) -> NSSegmentedControl {
-        let control = NSSegmentedControl()
-        control.segmentCount = 2
-        control.segmentStyle = .smallSquare
-        control.trackingMode = .momentary
-        control.controlSize = .small
-        control.target = context.coordinator
-        control.action = #selector(Coordinator.selectSegment(_:))
-        control.setImage(NSImage(systemSymbol: .plus), forSegment: 0)
-        control.setImage(NSImage(systemSymbol: .minus), forSegment: 1)
-        control.setWidth(55, forSegment: 0)
-        control.setWidth(55, forSegment: 1)
-        control.setToolTip(String(localized: "setting.service.add"), forSegment: 0)
-        control.setToolTip(String(localized: "setting.service.remove"), forSegment: 1)
-        return control
-    }
-
-    func updateNSView(_ control: NSSegmentedControl, context: Context) {
-        context.coordinator.addAction = addAction
-        context.coordinator.removeAction = removeAction
-        control.setEnabled(canRemove, forSegment: 1)
-    }
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
 }
 
 // MARK: - AddServiceSheet
