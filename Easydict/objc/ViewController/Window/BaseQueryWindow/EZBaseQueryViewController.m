@@ -227,6 +227,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                            }];
 
     [defaultCenter addObserver:self
+                      selector:@selector(youdaoResultSectionsDidChange:)
+                          name:NSNotification.didChangeYoudaoResultSections
+                        object:nil];
+
+    [defaultCenter addObserver:self
                       selector:@selector(modifyAppLanguage:)
                           name:NSNotification.languagePreferenceChanged
                         object:nil];
@@ -260,6 +265,13 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     self.selectLanguageCellIndex = self.isInputFieldCellVisible ? 1 : 0;
 
     [self reloadTableViewData:nil];
+}
+
+/// Re-renders open result cards so the Youdao Collins and example sections follow the settings at once.
+- (void)youdaoResultSectionsDidChange:(NSNotification *)notification {
+    [self reloadTableViewData:^{
+        [self updateTableViewHeight];
+    }];
 }
 
 - (void)modifyAppLanguage:(NSNotification *)notification {

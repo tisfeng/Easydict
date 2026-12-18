@@ -158,6 +158,19 @@ class EZTranslateWordResult: NSObject {
     var collinsSenses: [EZCollinsSense]?
     /// Bilingual example sentences for the queried word.
     var exampleSentences: [EZExampleSentence]?
+
+    /// Collins senses to render now, or `nil` while the Youdao Collins section is turned off.
+    ///
+    /// The parser always keeps `collinsSenses`, so an open card can hide and restore the section
+    /// when the setting changes, without another lookup.
+    var visibleCollinsSenses: [EZCollinsSense]? {
+        Defaults[.youdaoShowCollins] ? collinsSenses : nil
+    }
+
+    /// Example sentences to render now, or `nil` while the Youdao example section is turned off.
+    var visibleExampleSentences: [EZExampleSentence]? {
+        Defaults[.youdaoShowExampleSentences] ? exampleSentences : nil
+    }
 }
 
 // MARK: - EZExampleSentence

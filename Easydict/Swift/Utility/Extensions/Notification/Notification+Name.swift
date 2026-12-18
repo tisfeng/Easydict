@@ -18,6 +18,8 @@ extension Notification.Name {
     )
     static let linkButtonUpdated = Notification.Name("EZQuickLinkButtonUpdateNotification")
     static let didChangeFontSize = Notification.Name("didChangeFontSize")
+    /// Posted when a Youdao word result section, such as Collins or example sentences, is shown or hidden.
+    static let didChangeYoudaoResultSections = Notification.Name("didChangeYoudaoResultSections")
     static let didChangeWindowConfiguration = Notification.Name("didChangeWindowConfiguration")
 
     static let maxWindowHeightSettingsChanged = Notification.Name("maxWindowHeightSettingsChanged")
@@ -40,6 +42,7 @@ extension NSNotification {
     static let languagePreferenceChanged = Notification.Name.languagePreferenceChanged
     static let linkButtonUpdated = Notification.Name.linkButtonUpdated
     static let didChangeFontSize = Notification.Name.didChangeFontSize
+    static let didChangeYoudaoResultSections = Notification.Name.didChangeYoudaoResultSections
     static let didChangeWindowConfiguration = Notification.Name.didChangeWindowConfiguration
     static let maxWindowHeightSettingsChanged = Notification.Name.maxWindowHeightSettingsChanged
     static let vocabularyNotebookWriteFailed = Notification.Name.vocabularyNotebookWriteFailed

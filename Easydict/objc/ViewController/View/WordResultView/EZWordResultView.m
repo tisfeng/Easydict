@@ -886,19 +886,21 @@ static BOOL EZResultHasAnkiContent(EZQueryResult *result) {
             lastView = resultLabel;
         }
 
-        if (wordResult.collinsSenses.count) {
+        NSArray<EZCollinsSense *> *collinsSenses = wordResult.visibleCollinsSenses;
+        if (collinsSenses.count) {
             NSString *title = [EZDictionaryRichText collinsTitleWithStar:wordResult.collinsStar];
             lastView = [self addDictionarySectionTitle:title textColor:typeTextColor font:typeTextFont height:&height lastView:lastView];
-            [wordResult.collinsSenses enumerateObjectsUsingBlock:^(EZCollinsSense *_Nonnull sense, NSUInteger idx, BOOL *_Nonnull stop) {
+            [collinsSenses enumerateObjectsUsingBlock:^(EZCollinsSense *_Nonnull sense, NSUInteger idx, BOOL *_Nonnull stop) {
                 NSAttributedString *text = [EZDictionaryRichText collinsSense:sense number:idx + 1];
                 lastView = [self addDictionaryRichTextLabel:text height:&height lastView:lastView];
             }];
         }
 
-        if (wordResult.exampleSentences.count) {
+        NSArray<EZExampleSentence *> *exampleSentences = wordResult.visibleExampleSentences;
+        if (exampleSentences.count) {
             NSString *title = NSLocalizedString(@"youdao.examples.title", nil);
             lastView = [self addDictionarySectionTitle:title textColor:typeTextColor font:typeTextFont height:&height lastView:lastView];
-            [wordResult.exampleSentences enumerateObjectsUsingBlock:^(EZExampleSentence *_Nonnull example, NSUInteger idx, BOOL *_Nonnull stop) {
+            [exampleSentences enumerateObjectsUsingBlock:^(EZExampleSentence *_Nonnull example, NSUInteger idx, BOOL *_Nonnull stop) {
                 NSAttributedString *text = [EZDictionaryRichText exampleSentence:example number:idx + 1];
                 lastView = [self addDictionaryRichTextLabel:text height:&height lastView:lastView];
             }];

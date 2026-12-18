@@ -6,7 +6,6 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
-import Defaults
 import Foundation
 
 // MARK: - EZQueryResult + DictV4
@@ -234,8 +233,11 @@ extension QueryResult {
     }
 
     /// Fills the Collins senses and bilingual examples that the word detail response already carries.
+    ///
+    /// Both sections are kept whatever the settings say; `EZTranslateWordResult.visibleCollinsSenses`
+    /// and `visibleExampleSentences` apply the toggles when the card is rendered.
     func updateCollinsAndExamples(dictV4 model: YoudaoDictResponseV4, wordResult: EZTranslateWordResult) {
-        if Defaults[.youdaoShowCollins], let entries = model.collins?.collinsEntries {
+        if let entries = model.collins?.collinsEntries {
             var senses: [EZCollinsSense] = []
             collect: for entry in entries {
                 if wordResult.collinsStar == 0, let star = entry.star.flatMap(Int.init) {
@@ -265,7 +267,7 @@ extension QueryResult {
             }
         }
 
-        if Defaults[.youdaoShowExampleSentences], let pairs = model.blngSentsPart?.sentencePair {
+        if let pairs = model.blngSentsPart?.sentencePair {
             let examples = pairs.prefix(Self.maxExampleSentences).compactMap { pair -> EZExampleSentence? in
                 guard let text = pair.sentenceEng ?? pair.sentence, !text.isEmpty else { return nil }
                 return EZExampleSentence(text: text, translation: pair.sentenceTranslation)

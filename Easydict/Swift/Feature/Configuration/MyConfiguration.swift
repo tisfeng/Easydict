@@ -413,6 +413,14 @@ class MyConfiguration: NSObject {
             }
             .store(in: &cancellables)
 
+        // Open Youdao cards re-render their optional sections without another lookup.
+        Defaults.publisher(keys: [.youdaoShowCollins, .youdaoShowExampleSentences], options: [])
+            .receive(on: DispatchQueue.main)
+            .sink { _ in
+                NotificationCenter.default.post(name: .didChangeYoudaoResultSections, object: nil)
+            }
+            .store(in: &cancellables)
+
         Defaults.publisher(.appearanceType, options: [])
             .removeDuplicates()
             .receive(on: DispatchQueue.main)

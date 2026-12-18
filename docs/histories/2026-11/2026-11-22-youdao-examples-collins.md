@@ -21,6 +21,9 @@
 - 新增 `DictionaryRichText.swift`：带加粗、灰字和悬挂缩进的结果标签 `EZDictionaryRichTextLabel`，以及组织两个区块文本的 `EZDictionaryRichText`；`<b>` 标记转为加粗。
 - `EZWordResultView.m` 在词源之后追加“柯林斯 ★★★★”和“双语例句”区块。
 - 有道服务设置新增“显示柯林斯释义”“显示双语例句”两个开关（默认开启），并补齐 7 种语言文案。
+- 评审后（2026-12-18）：解析不再读取开关，始终保留两个区块的数据；渲染时经 `visibleCollinsSenses`、
+  `visibleExampleSentences` 应用开关。`MyConfiguration` 监听两个开关并发出 `didChangeYoudaoResultSections`，
+  查询窗口收到后按字号变更的方式重载结果卡片，已打开的卡片不用重新查词即可隐藏和恢复。
 
 ### 设计意图
 
@@ -37,6 +40,8 @@
   只有柯林斯或例句时也保留结果；实体按固定顺序解码、`&amp;` 最后；文本中的字面 `<` 不再被当作标签删除；
   收满 3 个义项后停止遍历。截取与标签规则用脚本复核。
 - 未验证：设置开关的界面操作；浅色主题下的显示（截图环境为深色主题）。环境无屏幕录制权限，未能截取运行中的窗口。
+- 评审修改轮在无 Xcode 的 Linux 云端环境完成，只做了代码审读与 `agent-preflight.py`；Xcode 构建和
+  “打开卡片后切换开关”的实机验证待在 Mac 上补做。
 
 ### 受影响文件
 
