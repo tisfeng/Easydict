@@ -267,11 +267,23 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self reloadTableViewData:nil];
 }
 
-/// Re-renders open result cards so the Youdao Collins and example sections follow the settings at once.
+/// Re-renders open Youdao result cards so the Collins and example sections follow the settings at once.
+///
+/// Only the Youdao rows are reloaded, the way a finished query updates its card. Reloading the
+/// whole table hands the cards a width that ignores the vertical scroller, which squeezes the
+/// part-of-speech labels out of the definitions.
 - (void)youdaoResultSectionsDidChange:(NSNotification *)notification {
-    [self reloadTableViewData:^{
-        [self updateTableViewHeight];
-    }];
+    NSMutableArray<EZQueryResult *> *results = [NSMutableArray array];
+    for (EZQueryService *service in self.services) {
+        EZQueryResult *result = service.result;
+        if ([service.serviceType isEqualToString:EZServiceTypeYoudao] && result.isShowing) {
+            [results addObject:result];
+        }
+    }
+
+    if (results.count) {
+        [self updateCellWithResults:results reloadData:YES];
+    }
 }
 
 - (void)modifyAppLanguage:(NSNotification *)notification {
