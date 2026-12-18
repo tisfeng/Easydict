@@ -252,12 +252,18 @@ private final class MDictEntryRenderer {
         "(?i)(?<![A-Za-z0-9_-])(?:mdict-sound|sound)://([^\"'\\s)<>]+)"
     )
     private static let scriptBodyRegex = makeRegex(#"(?is)<script\b[^>]*>(.*?)</script\s*>"#)
-    private static let mediaAssignmentRegex = makeRegex(#"(\.\s*(?:src|poster)\s*=\s*["'])([^"']+)(["'])"#)
-    private static let mediaTagRegex = makeRegex(#"(?i)<(?:img|source|audio|video|track|input|embed)\b[^>]*>"#)
-    private static let resourceAttributeRegex = makeRegex("(?i)((?:src|poster)\\s*=\\s*[\"'])([^\"']+)([\"'])")
+    private static let mediaAssignmentRegex =
+        makeRegex(#"((?:\.\s*(?:src|poster)|(?<![\w$])src)\s*=\s*["'])([^"']+)(["'])"#)
+    // Skip comments and raw text, and keep quoted '>' characters inside the opening tag.
+    private static let mediaTagRegex = makeRegex(
+        #"(?is)<!--.*?-->|<(script|style)\b[^>]*>.*?</\1\s*>|<([a-z][\w:-]*)(?:[^>"']++|"[^"]*"|'[^']*')*>"#
+    )
+    private static let attributeRegex = makeRegex(#"(?is)\s+([\w:-]+)\s*=\s*(["'])(.*?)\2"#)
+    private static let mediaElements: Set<String> = ["img", "source", "audio", "video", "track", "input", "embed"]
     private static let sourceSetRegex = makeRegex("(?i)(srcset\\s*=\\s*[\"'])([^\"']+)([\"'])")
     private static let stylesheetLinkRegex = makeRegex(
-        "(?is)<link\\b(?=[^>]*\\brel\\s*=\\s*[\"']?stylesheet[\"']?)[^>]*\\bhref\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>"
+        "(?is)<!--.*?-->|<(?:script|style)\\b[^>]*>.*?</(?:script|style)\\s*>|"
+            + "<link\\b(?=[^>]*\\brel\\s*=\\s*[\"']?stylesheet[\"']?)[^>]*\\bhref\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>"
     )
     private static let scriptLinkRegex = makeRegex(
         "(?is)<script\\b([^>]*?)\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']([^>]*)>\\s*</script>"
@@ -393,13 +399,30 @@ private final class MDictEntryRenderer {
     // A <script src> rejected by the script loader must never be retried as a media reference.
     private func replaceMediaTags(in html: String) -> String {
         replaceMatches(in: html, regex: Self.mediaTagRegex) { match, source in
-            guard let range = Range(match.range, in: source) else { return nil }
-            let tag = String(source[range])
-            let rewritten = replaceSourceSets(in: replaceResourceAttributes(
-                in: tag,
-                regex: Self.resourceAttributeRegex
-            ))
-            return rewritten == tag ? nil : rewritten
+            guard let range = Range(match.range, in: source),
+                  let name = Range(match.range(at: 2), in: source) else { return nil }
+            let media = Self.mediaElements.contains(source[name].lowercased())
+            let openingTag = String(source[range])
+            let rewritten = replaceMatches(in: openingTag, regex: Self.attributeRegex) { attribute, tag in
+                guard let full = Range(attribute.range, in: tag),
+                      let key = Range(attribute.range(at: 1), in: tag),
+                      let value = Range(attribute.range(at: 3), in: tag) else { return nil }
+                let name = tag[key].lowercased()
+                let raw = String(tag[value])
+                let replacement: String
+                if name.hasPrefix("on") {
+                    replacement = replaceResourceAttributes(in: raw, regex: Self.mediaAssignmentRegex)
+                } else if name == "data-srcset" || (media && name == "srcset") {
+                    return replaceSourceSets(in: String(tag[full]))
+                } else {
+                    guard name == "data-src" || name == "data-poster" || (media && ["src", "poster"].contains(name)),
+                          shouldResolveResource(raw), let uri = dataURI(for: raw) else { return nil }
+                    replacement = uri
+                }
+                return String(tag[full.lowerBound ..< value.lowerBound]) + replacement
+                    + String(tag[value.upperBound ..< full.upperBound])
+            }
+            return rewritten == openingTag ? nil : rewritten
         }
     }
 

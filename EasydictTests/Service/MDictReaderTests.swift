@@ -543,6 +543,44 @@ extension MDictReaderTests {
         }
     }
 
+    @Test("Stylesheet-relative keys in later parts beat archive-root fallbacks")
+    func splitArchiveStyles() throws {
+        let link = #"<link rel="stylesheet" href="css/theme.css">"#
+        let archive = [
+            "css/theme.css": "p{background:url(icon.png),url(images/a.png)}",
+            "icon.png": "wrong", "\\images\\a.png": "a",
+        ]
+        try Self.withDictionary([("word", link)], archive: archive) { mdx, mdd in
+            let part = mdx.deletingPathExtension().appendingPathExtension("1.mdd")
+            try Self.dictionaryData([("\\css\\icon.png", "b")], isArchive: true).write(to: part)
+            let dictionary = try MDictDictionary(mdxURL: mdx, mddURLs: mdd + [part])
+            for _ in 0 ..< 2 {
+                let result = try #require(try dictionary.lookup("word"))
+                #expect(result.contains("url(data:image/png;base64,Yg==),url(data:image/png;base64,YQ==)"))
+            }
+        }
+    }
+
+    @Test("Only active links suppress base CSS and media bindings work across markup and scripts")
+    func inlineMediaBindings() throws {
+        let comment = #"<!-- <link rel="stylesheet" href="Fixture.css"> -->"#
+        let html = comment + #"<img alt="a > b" src="icon.png" srcset="icon.png 1x">"#
+            + #"<button data-src="clip.mp3" onclick="document.getElementById('pic').src='icon.png'">Play</button>"#
+            + "<script>var src='icon.png'; image.src=src;</script>"
+        let archive = ["icon.png": "a", "clip.mp3": "b"]
+        try Self.withDictionary([("word", html)], files: ["Fixture.css": ".base{}"], archive: archive) { mdx, mdd in
+            let dictionary = try MDictDictionary(mdxURL: mdx, mddURLs: mdd)
+            for _ in 0 ..< 2 {
+                let result = try #require(try dictionary.lookup("word"))
+                #expect(result.hasPrefix("<style>.base{}</style>" + comment))
+                #expect(result.contains(#"src="data:image/png;base64,YQ==" srcset="data:image/png;base64,YQ== 1x""#))
+                #expect(result.contains(#"data-src="data:audio/mpeg;base64,Yg==""#))
+                #expect(result.contains("getElementById('pic').src='data:image/png;base64,YQ=='"))
+                #expect(result.contains("var src='data:image/png;base64,YQ=='"))
+            }
+        }
+    }
+
     @Test("Srcset preserves data URI commas, mixed candidates and descriptors")
     func sourceSets() throws {
         let html = #"<img srcset="a.png 1x, data:image/png;base64,Yg== 2x, c.png 3x">"#

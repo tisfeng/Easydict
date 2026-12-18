@@ -121,14 +121,15 @@ private struct ResourcePath: Hashable {
         self.exact = qualified
         self.normalized = segments.joined(separator: "/")
         self.isRooted = rooted
-        // Some MDDs flatten a stylesheet's sibling assets into the archive root.
-        self.flatName = base != nil && !decoded.contains("/") && !decoded.contains("\\") ? decoded : nil
+        // Root fallbacks apply only to archives, never to external file access.
+        self.rootKeys = base == nil ? [] : ResourcePath(path)?.archiveKeys ?? []
     }
 
     // MARK: Internal
 
     let normalized: String
     let isRooted: Bool
+    let rootKeys: [String]
 
     var fileExtension: String { (normalized as NSString).pathExtension.lowercased() }
     var directory: String? {
@@ -138,10 +139,7 @@ private struct ResourcePath: Hashable {
 
     var archiveKeys: [String] {
         let windows = normalized.replacingOccurrences(of: "/", with: "\\")
-        var keys = [exact, normalized, windows, "\\" + windows, "/" + normalized]
-        if let flatName {
-            keys += [flatName, "\\" + flatName, "/" + flatName]
-        }
+        let keys = [exact, normalized, windows, "\\" + windows, "/" + normalized]
         var seen = Set<String>()
         return keys.filter { seen.insert($0).inserted }
     }
@@ -149,7 +147,6 @@ private struct ResourcePath: Hashable {
     // MARK: Private
 
     private let exact: String
-    private let flatName: String?
 }
 
 // MARK: - ResourceCache
@@ -295,10 +292,11 @@ final class MDictResources {
     }
 
     private func archiveData(for path: ResourcePath) throws -> Data? {
-        let keys = path.archiveKeys
-        for reader in readers {
-            for key in keys {
-                if let data = try reader.lookupData(for: key), !data.isEmpty { return data }
+        for keys in [path.archiveKeys, path.rootKeys] where !keys.isEmpty {
+            for reader in readers {
+                for key in keys {
+                    if let data = try reader.lookupData(for: key), !data.isEmpty { return data }
+                }
             }
         }
         return nil
