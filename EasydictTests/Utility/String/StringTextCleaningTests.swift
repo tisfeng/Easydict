@@ -24,6 +24,32 @@ struct StringTextCleaningTests {
         }
     }
 
+    @Test("Recover paragraph boundaries lost in AXSelectedText", arguments: [
+        ("First.Second.", "First.\n\nSecond."),
+        ("First. Second.", "First.\n\nSecond."),
+        ("First.\nSecond.", "First.\n\nSecond."),
+        ("段落一段落二 🐈", "段落一\r\n\r\n段落二 🐈"),
+        ("A B C", "A\n \nB\nC"),
+    ])
+    func restoreSelectionLineBreaks(selection: String, copied: String) {
+        #expect(selection.restoringSelectionLineBreaks(from: copied) == copied)
+    }
+
+    @Test("Keep the AX selection when Copy fails, differs, or removes a break", arguments: [
+        ("First.Second.", nil),
+        ("First.Second.", ""),
+        ("First.Second.", "First.\n\nOther."),
+        ("First.Second.", "First.\n\nSecond.\nExtra."),
+        ("First.Second.", "First.\n\nSec"),
+        ("A B C", "AB\n\nC"),
+        ("A\nB C", "A B\n\nC"),
+        ("A\n\nB C", "A\nB\n\nC"),
+        ("A\nB", "A\r\nB"),
+    ])
+    func keepSelectionLineBreaks(selection: String, copied: String?) {
+        #expect(selection.restoringSelectionLineBreaks(from: copied) == selection)
+    }
+
     @Test("Exact string cleaning conversions")
     func exactStringCleaningConversions() {
         #expect("  hello \n world \t test  ".removingWhitespaceAndNewlines() == "helloworldtest")

@@ -13,6 +13,8 @@ import Foundation
 final class AppBundleIDs: NSObject {
     static let weChat = "com.tencent.xinWeChat"
     static let books = "com.apple.iBooksX"
+    static let braveBrowser = "com.brave.Browser"
+    static let ghostty = "com.mitchellh.ghostty"
     static let zenBrowser = "app.zen-browser.zen"
     static let sublimeText = "com.sublimetext.4"
     static let safari = "com.apple.Safari"

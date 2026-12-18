@@ -32,6 +32,32 @@ extension String {
         replacingOccurrences(of: "\u{fffc}", with: "")
     }
 
+    /// Accept extra line breaks only where the copied lines match the selection
+    /// in order. Whitespace inside a line must still match exactly.
+    func restoringSelectionLineBreaks(from copied: String?) -> String {
+        guard let candidate = copied?.removeInvisibleChar().trim(),
+              candidate.contains(where: \.isNewline) else { return self }
+
+        var remaining = removeInvisibleChar().trim()[...]
+        var addedBreaks = false
+        var breaks = 0
+        for line in candidate.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let body = line.trimmingCharacters(in: .whitespaces)
+            if !body.isEmpty {
+                let separator = remaining.prefix(while: \.isWhitespace)
+                let existing = separator.count(where: \.isNewline)
+                guard existing <= breaks else { return self }
+                addedBreaks = addedBreaks || existing < breaks
+                remaining = remaining.dropFirst(separator.count)
+                guard remaining.hasPrefix(body) else { return self }
+                remaining = remaining.dropFirst(body.count)
+                breaks = 0
+            }
+            breaks += 1
+        }
+        return addedBreaks && remaining.isEmpty ? candidate : self
+    }
+
     /// Collapse multiple blank lines (and their trailing spaces) into a single newline.
     func removeExtraLineBreaks() -> String {
         replacingOccurrences(
