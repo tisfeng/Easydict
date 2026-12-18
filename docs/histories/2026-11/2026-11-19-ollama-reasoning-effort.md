@@ -19,6 +19,9 @@
   `off/high/max` 选择器。
 - 覆盖 `reasoningEffort`：`off` 发送 `reasoning_effort: "none"`，`high` 发送 `"high"`，
   `max` 发送 `"max"`。
+- 评审后（2026-12-18）：Ollama 因该字段返回明确的不兼容错误时（`does not support thinking`、
+  `invalid reasoning value`、`think value ... is not supported`），在尚未输出内容的前提下去掉
+  `reasoning_effort` 重试一次，并在本次运行内记住该 endpoint、模型与取值组合，之后直接省略字段。
 
 ### 设计意图
 
@@ -26,6 +29,16 @@
 配置键或本地化文案。关闭时显式发送 `none` 而不是省略字段，因为 Ollama 在字段缺失时会让
 思考模型默认思考；`none` 对不支持思考的模型同样被接受。共享选项默认值为 `off`，因此升级后
 Ollama 默认关闭思考。
+
+### 评审修改的依据与取舍
+
+- 维护者实测：同一服务从 Qwen 切到 Llama 3.2 后 `high`/`max` 返回 HTTP 400；查源码发现 0.20.0 不接受
+  `max`，0.12.0 不接受 `none`。
+- 核对 Ollama 源码：0.12.0 对非 gpt-oss 模型的任何字符串取值返回 `think value "…" is not supported for
+  this model`；0.20.0 的 OpenAI 兼容层对 `max` 返回 `invalid reasoning value`；模型无 thinking 能力时返回
+  `"…" does not support thinking`。重试只匹配这三类错误，其他错误照常抛出。
+- 选择回退而非“未配置时省略字段”：后者会让设置页显示“关闭”但思考模型仍默认思考；回退保留关闭思考的
+  默认效果，旧版和不支持思考的模型只在首次请求多一次失败往返。
 
 ### 验证
 
@@ -53,6 +66,9 @@ Ollama 默认关闭思考。
   model 为所选模型。查词模式（`queryType: 2`）下 off 为 5.3–6.7 秒，high 为 99.7 秒。
 - 直连 Ollama 流式请求 `reasoning_effort: "high"`：HTTP 200，16 秒，先输出思考内容再输出译文。
 - 未执行：设置页界面截图（验证时用户正在使用桌面，未做 UI 自动化）。
+
+- 评审修改轮在无 Xcode 的 Linux 云端环境完成：只做了代码审读；Xcode 构建、切换模型与旧版 Ollama 的
+  应用内验证待补。
 
 ### 受影响文件
 

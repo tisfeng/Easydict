@@ -61,18 +61,31 @@ class OllamaService: BaseOpenAIService {
         true
     }
 
-    /// `off` sends `none`, which disables thinking and is accepted by both
-    /// thinking and non-thinking models. Enabled levels are only valid for
-    /// models with the `thinking` capability; others return an error.
+    /// `off` sends `none`, which disables thinking on current Ollama. Enabled
+    /// levels are only valid for models with the `thinking` capability.
+    ///
+    /// Some combinations are rejected with HTTP 400: an enabled level on a model
+    /// without thinking (Llama 3.2), `max` before Ollama added it (0.20.0), or
+    /// any string level before `none` existed (0.12.0). The first such request
+    /// is retried once without the field, and the combination is then omitted
+    /// for the rest of the session, so earlier setups keep translating.
     @nonobjc
     override var reasoningEffort: ChatQuery.ReasoningEffort? {
-        switch configuredReasoningEffort {
+        let effort = configuredReasoningEffort
+        let key = Self.reasoningEffortFallbackKey(
+            endpoint: endpoint, model: model, value: Self.requestValue(for: effort)
+        )
+        guard !Self.reasoningEffortFallbacks.contains(key) else {
+            return nil
+        }
+
+        switch effort {
         case .off:
-            ChatQuery.ReasoningEffort.none
+            return ChatQuery.ReasoningEffort.none
         case .high:
-            .high
+            return .high
         case .max:
-            .customValue(ReasoningEffort.max.rawValue)
+            return .customValue(ReasoningEffort.max.rawValue)
         }
     }
 
@@ -92,9 +105,136 @@ class OllamaService: BaseOpenAIService {
         return normalizedRemoteModelIDs(models.models.map(\.name))
     }
 
+    @nonobjc
+    override func performChatResultStream(
+        query: ChatQuery,
+        endpoint: URL,
+        onResult: @escaping @Sendable (ChatStreamResult) -> ()
+    ) async throws {
+        let delivery = StreamDeliveryFlag()
+        do {
+            try await super.performChatResultStream(query: query, endpoint: endpoint) { result in
+                delivery.markDelivered()
+                onResult(result)
+            }
+        } catch {
+            // Retry only before any text is shown, so a retried answer is never appended to a partial one.
+            guard !delivery.isDelivered,
+                  let retryQuery = reasoningEffortFallbackQuery(for: query, after: error)
+            else {
+                throw error
+            }
+            try await super.performChatResultStream(query: retryQuery, endpoint: endpoint, onResult: onResult)
+        }
+    }
+
+    override func requestChatText(query: ChatQuery, url: URL, apiKey: String) async throws -> String {
+        do {
+            return try await super.requestChatText(query: query, url: url, apiKey: apiKey)
+        } catch {
+            guard let retryQuery = reasoningEffortFallbackQuery(for: query, after: error) else {
+                throw error
+            }
+            return try await super.requestChatText(query: retryQuery, url: url, apiKey: apiKey)
+        }
+    }
+
     // MARK: Private
 
+    /// Records whether a stream has delivered any result to the caller.
+    private final class StreamDeliveryFlag: @unchecked Sendable {
+        // MARK: Internal
+
+        var isDelivered: Bool {
+            lock.withLock { delivered }
+        }
+
+        func markDelivered() {
+            lock.withLock { delivered = true }
+        }
+
+        // MARK: Private
+
+        private let lock = NSLock()
+        private var delivered = false
+    }
+
+    /// Endpoint, model and value combinations that Ollama rejected in this session.
+    private final class ReasoningEffortFallbacks: @unchecked Sendable {
+        // MARK: Internal
+
+        func contains(_ key: String) -> Bool {
+            lock.withLock { keys.contains(key) }
+        }
+
+        func insert(_ key: String) {
+            lock.withLock { _ = keys.insert(key) }
+        }
+
+        // MARK: Private
+
+        private let lock = NSLock()
+        private var keys: Set<String> = []
+    }
+
+    private static let unsupportedReasoningEffortMarkers = [
+        "does not support thinking",
+        "invalid reasoning value",
+        "think value",
+    ]
+
+    private static let reasoningEffortFallbacks = ReasoningEffortFallbacks()
+
     private var ollamaModels = [""]
+
+    private static func requestValue(for effort: ReasoningEffort) -> String {
+        effort == .off ? "none" : effort.rawValue
+    }
+
+    private static func reasoningEffortFallbackKey(endpoint: String, model: String, value: String) -> String {
+        [endpoint, model, value].joined(separator: "\n")
+    }
+
+    /// Returns `true` when Ollama rejected the request because of its `reasoning_effort` value.
+    ///
+    /// The messages come from Ollama's OpenAI-compatible API, for example
+    /// `"llama3.2" does not support thinking`, `invalid reasoning value: 'max'`
+    /// and `think value "none" is not supported for this model`.
+    private static func isUnsupportedReasoningEffortError(_ error: Error) -> Bool {
+        let message: String
+        if let apiError = error as? APIErrorResponse {
+            message = apiError.error.message
+        } else if let queryError = error as? QueryError {
+            message = [queryError.message, queryError.errorDataMessage].compactMap { $0 }.joined(separator: " ")
+        } else {
+            message = error.localizedDescription
+        }
+
+        let lowercased = message.lowercased()
+        return unsupportedReasoningEffortMarkers.contains { lowercased.contains($0) }
+    }
+
+    /// Builds the same request without `reasoning_effort` when Ollama rejected its value,
+    /// and remembers the combination so later requests omit the field straight away.
+    private func reasoningEffortFallbackQuery(
+        for query: ChatQuery,
+        after error: Error
+    )
+        -> ChatQuery? {
+        guard query.reasoningEffort != nil, Self.isUnsupportedReasoningEffortError(error) else {
+            return nil
+        }
+
+        Self.reasoningEffortFallbacks.insert(
+            Self.reasoningEffortFallbackKey(
+                endpoint: endpoint, model: model, value: Self.requestValue(for: configuredReasoningEffort)
+            )
+        )
+        logInfo("Ollama rejected reasoning_effort for \(query.model), retrying without it: \(error.localizedDescription)")
+
+        // Ollama queries carry only messages, model and reasoning effort (see `openAIChatQuery`).
+        return ChatQuery(messages: query.messages, model: query.model)
+    }
 
     /// Get Ollama modles https://github.com/ollama/ollama/blob/main/docs/api.md#list-local-models
     private func localModels() async throws -> OllamaModels {
