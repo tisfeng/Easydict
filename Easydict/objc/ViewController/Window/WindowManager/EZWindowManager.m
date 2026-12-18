@@ -1004,6 +1004,10 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
     [self.floatingWindow.queryViewController clearAll];
 }
 
+- (void)replaceNewlineWithSpace {
+    [self.floatingWindow.queryViewController receiveTitlebarAction:EZTitlebarQuickActionReplaceNewlineWithSpace];
+}
+
 - (void)copyQueryText {
     [self.floatingWindow.queryViewController copyQueryText];
 }

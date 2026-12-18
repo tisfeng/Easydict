@@ -53,6 +53,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)clearInput;
 - (void)clearAll;
+- (void)replaceNewlineWithSpace;
 - (void)focusInputTextView;
 - (void)copyQueryText;
 - (void)copyFirstTranslatedText;

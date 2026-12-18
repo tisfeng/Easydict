@@ -434,6 +434,7 @@ extension Defaults.Keys {
     // App
     static let clearInputShortcut = Key<KeyCombo?>("EZClearInputShortcutKey_keyHolder")
     static let clearAllShortcut = Key<KeyCombo?>("EZClearAllShortcutKey_keyHolder")
+    static let replaceNewlineWithSpaceShortcut = Key<KeyCombo?>("EZReplaceNewlineWithSpaceShortcutKey_keyHolder")
     static let copyShortcut = Key<KeyCombo?>("EZCopyShortcutKey_keyHolder")
     static let copyFirstResultShortcut = Key<KeyCombo?>("EZCopyFirstResultShortcutKey_keyHolder")
     static let focusShortcut = Key<KeyCombo?>("EZFocusShortcutKey_keyHolder")
