@@ -14,7 +14,7 @@ class BranchNameTests(unittest.TestCase):
     def test_literal_and_generated_names(self) -> None:
         self.assertEqual(policy.validate_literal("feature/Existing_Name"), "feature/Existing_Name")
         self.assertEqual(policy.validate_literal("feat/中文"), "feat/中文")
-        for bad in ("@{-1}", "-bad", "fix/a..b", "fix/a.lock", "bad\nname", "", "@", "a//b"):
+        for bad in ("@{-1}", "-bad", "fix/a..b", "fix/a.lock", "bad\nname", "", "@", "HEAD", "a//b"):
             with self.assertRaises(ValueError, msg=bad):
                 policy.validate_literal(bad)
 
