@@ -162,30 +162,43 @@ def choose_source_branch(repo: Path, requested: str | None, source: dict[str, An
 
 def range_facts(repo: Path, source_head: str, target_head: str) -> dict[str, Any]:
     raw = text(
-        repo, "log", "--reverse", "--format=%x1e%H\t%P%x00", "--name-only", "-z",
+        repo, "log", "--reverse", "--format=%x00%H%x00%P", "--name-only", "-z",
         "--no-renames", "-m", "--no-ext-diff", "--no-textconv", f"{target_head}..{source_head}", "--",
     )
+    if not raw:
+        return {"commits": [], "merge_commits": [], "paths": []}
+    tokens = raw.split("\0")
+    if tokens and tokens[-1] == "":
+        tokens.pop()
     commits: list[str] = []
     merge_commits: list[str] = []
     seen_commits: set[str] = set()
     paths: set[str] = set()
-    for chunk in raw.split("\x1e"):
-        if not chunk:
+    idx = 0
+    first_path_in_record = False
+    while idx < len(tokens):
+        tok = tokens[idx]
+        idx += 1
+        if tok == "":
+            if idx + 1 >= len(tokens):
+                raise InspectionError("git log returned a truncated commit header record")
+            oid = tokens[idx].strip()
+            parents = tokens[idx + 1]
+            idx += 2
+            if not oid:
+                raise InspectionError("git log returned an empty commit OID")
+            if oid not in seen_commits:
+                seen_commits.add(oid)
+                commits.append(oid)
+                if len(parents.split()) > 1:
+                    merge_commits.append(oid)
+            first_path_in_record = True
             continue
-        header, _, rest = chunk.partition("\0")
-        oid, _, parents = header.partition("\t")
-        oid = oid.strip()
-        if not oid:
-            continue
-        if oid not in seen_commits:
-            seen_commits.add(oid)
-            commits.append(oid)
-            if len(parents.split()) > 1:
-                merge_commits.append(oid)
-        for p in rest.split("\0"):
-            p = p.lstrip("\n")
-            if p:
-                paths.add(p)
+        # Git inserts a single '\n' between the NUL-terminated commit header and the first --name-only path.
+        path = tok[1:] if first_path_in_record and tok.startswith("\n") else tok
+        first_path_in_record = False
+        if path:
+            paths.add(path)
     return {"commits": commits, "merge_commits": merge_commits, "paths": sorted(paths)}
 
 
