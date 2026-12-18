@@ -18,8 +18,8 @@ from urllib.parse import urlparse
 
 REPO_RE = r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*"
 ISSUE_REF_RE = re.compile(
-    rf"https://github\.com/{REPO_RE}/issues/[1-9]\d*(?:#issuecomment-\d+)?(?![\w/])"
-    rf"|(?<![\w/.-])(?:{REPO_RE})?#[1-9]\d*(?![\w/-])"
+    rf"https://github\.com/{REPO_RE}/issues/[1-9]\d*/?(?:#issuecomment-\d+)?(?![\w/])"
+    rf"|(?<![a-zA-Z0-9_/.-])(?:{REPO_RE})?#[1-9]\d*(?![a-zA-Z0-9_/-])"
 )
 COMMENT_FIELDS = "id databaseId url body createdAt updatedAt state viewerDidAuthor author { login } commit { oid }"
 THREAD_FIELDS = "id isResolved isOutdated viewerCanResolve path line originalLine"
@@ -160,7 +160,16 @@ def parse_issue_ref(ref: str, default_repo: str) -> tuple[str, int]:
 def find_mentioned_issues(text: str, default_repo: str) -> list[tuple[str, int]]:
     stripped = re.sub(r"(?ms)^\s*(`{3,}|~{3,}).*?^\s*\1\s*$", "", text or "")
     stripped = re.sub(r"`[^`\n]*`", "", stripped)
-    return sorted({parse_issue_ref(m.group(0), default_repo) for m in ISSUE_REF_RE.finditer(stripped)})
+    # Filter only bare numeric colours. Qualified references like owner/color#123 are unambiguous.
+    refs = set()
+    for match in ISSUE_REF_RE.finditer(stripped):
+        ref = match.group()
+        if ref.startswith("#") and len(ref) - 1 in (3, 4, 6, 8):
+            prefix = stripped[max(0, match.start() - 32):match.start()]
+            if re.search(r"(?:颜色|色值|色号|\b(?:color|background|hex))[ \t]*[:：=]?[ \t]*$", prefix, re.I):
+                continue
+        refs.add(parse_issue_ref(ref, default_repo))
+    return sorted(refs)
 
 
 def fetch_issue(repo: str, number: int, include_comments: bool) -> dict[str, Any]:
