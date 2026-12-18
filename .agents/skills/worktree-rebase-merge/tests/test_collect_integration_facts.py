@@ -34,12 +34,13 @@ class CollectIntegrationFactsTests(unittest.TestCase):
             git(main_wt, "remote", "add", "origin", str(remote))
             git(main_wt, "worktree", "add", "-b", "feat/demo", str(feat_wt), "main")
             (feat_wt / "feat.txt").write_text("feat\n", encoding="utf-8")
-            git(feat_wt, "add", "feat.txt")
+            (feat_wt / "\nleadnl.txt").write_text("nl\n", encoding="utf-8")
+            git(feat_wt, "add", "-A")
             git(feat_wt, "commit", "-m", "feat: add")
 
             self.assertEqual(facts.collect(main_wt, "main", None)["mode"], "direct-commit")
             rm = facts.collect(feat_wt, None, None)
-            self.assertEqual((rm["mode"], rm["range"]["paths"]), ("rebase-merge", ["feat.txt"]))
+            self.assertEqual((rm["mode"], rm["range"]["paths"]), ("rebase-merge", ["\nleadnl.txt", "feat.txt"]))
             self.assertEqual(Path(rm["target"]["selected"]).resolve(), main_wt.resolve())
 
             # Dirty target is excluded; detached candidate reuses matching branch.

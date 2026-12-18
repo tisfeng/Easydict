@@ -68,26 +68,22 @@ def plan(db, rows):
     return result
 
 
-def retry_unknown(db, groups):
-    """Refresh lightweight metadata as a unit outside the writer lock."""
-    for delay in (30, 120, 300):
-        if not groups.get("unknown"):
-            break
-        time.sleep(delay)
-        rows, cursor = [], None
-        try:
-            while True:
-                page = core.query(f"pullRequests(states:OPEN,first:100,after:{core.encode(cursor)})"
-                                  f"{{{core.PAGE} nodes{{{FIELDS}}}}}")["pullRequests"]
-                rows.extend(page["nodes"])
-                if not page["pageInfo"]["hasNextPage"]:
-                    break
-                cursor = page["pageInfo"]["endCursor"]
-        except core.ApiError:
-            continue
-        fresh = plan(db, rows)
-        groups.clear()
-        groups.update(fresh)
+def schedule_retry(db, groups):
+    numbers = sorted(groups.get("unknown", []))
+    previous = core.kv_get(db, "branchRetry", {})
+    if not numbers:
+        if previous:
+            core.kv_put(db, "branchRetry", {})
+        return None
+    now = int(time.time())
+    attempt = 0
+    if previous.get("numbers") == numbers:
+        if previous["due"] > now:
+            return previous
+        attempt = min(previous["attempt"] + 1, 2)
+    retry = dict(numbers=numbers, attempt=attempt, due=now + (30, 120, 300)[attempt])
+    core.kv_put(db, "branchRetry", retry)
+    return retry
 
 
 def save(db, record):
@@ -177,7 +173,7 @@ def run(db, n, req):
             return save(db, dict(record, status="rejected", error=str(exc), http=exc.status))
         record = save(db, dict(record, error=str(exc)))
     # HTTP 202 is only an acknowledgement. Never resend an uncertain request.
-    for delay in (0, 2, 4):
+    for delay in (0, 1, 2):
         if delay:
             time.sleep(delay)
         record = verify(db, record)
