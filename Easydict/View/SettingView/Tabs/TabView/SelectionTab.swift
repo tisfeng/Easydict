@@ -68,7 +68,7 @@ struct SelectionTab: View {
                     width: 540,
                     height: 460
                 ) {
-                    DisabledAppTab()
+                    DisabledAppSettingsSheet()
                 }
             } header: {
                 Text("advanced")
