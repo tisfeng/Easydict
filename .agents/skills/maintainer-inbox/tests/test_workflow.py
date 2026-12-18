@@ -238,9 +238,9 @@ class MaintenanceWorkflow(unittest.TestCase):
             return flow.run(self.db, dict(op=op, number=2, **fields))
         self.invoke("reserve")
         self.invoke("bind", thread="developer", branch="HEAD")
-        delivery = dict(pr=2, thread="developer", head="abc123", base="def456", branch="codex/test")
+        delivery = dict(pr=2, thread="developer", head="abc123", base="def456", branch="fix/test")
         info = dict(state="open", user=dict(login="tisfeng"), base=dict(sha="def456", ref="dev"),
-                    head=dict(repo=dict(full_name="other/fork"), ref="codex/test", sha="abc123"))
+                    head=dict(repo=dict(full_name="other/fork"), ref="fix/test", sha="abc123"))
         with patch.object(inbox, "api", return_value=info):
             with self.assertRaises(ValueError):
                 self.invoke("handoff", **delivery)
@@ -401,6 +401,16 @@ class MaintenanceWorkflow(unittest.TestCase):
         info = dict(login="tisfeng", mergeable_state="clean", head=dict(sha="abc123"), base=dict(sha="def456"), commits=1,
                     commit=dict(sha="def456"))
         with patch.object(inbox, "api", return_value=info), patch.object(flow.subprocess, "check_output",return_value=json.dumps(checks)), patch.object(inbox,"fetch",side_effect=lambda *args: iter([self.item])):
+            self.db.execute("UPDATE items SET decision_state='deferred',decision_until='2099-01-01'")
+            with self.assertRaisesRegex(ValueError, "Unresolved"):
+                self.invoke("gate")
+            self.db.execute("UPDATE items SET decision_until='2000-01-01'")
+            for key, value in [("waiting:1", dict(progress="pending")), ("branch:1", dict(status="pending"))]:
+                inbox.kv_put(self.db, key, value)
+                flow.follow(self.db, 1, "merge")
+                with self.assertRaisesRegex(ValueError, "Unresolved"):
+                    self.invoke("gate")
+                inbox.kv_put(self.db, key, {})
             self.assertEqual(self.invoke("gate")["head"], "abc123")
             with patch.object(inbox, "fetch", return_value=iter([dict(self.item, comments=[])])):
                 with self.assertRaisesRegex(ValueError, "activity changed"):
