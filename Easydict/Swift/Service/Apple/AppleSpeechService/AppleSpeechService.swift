@@ -12,7 +12,7 @@ import Foundation
 
 // MARK: - AppleSpeechService
 
-public class AppleSpeechService: NSObject {
+public class AppleSpeechService {
     // MARK: Public
 
     /// Play text using system speech synthesizer

@@ -21,7 +21,7 @@ import NaturalLanguage
 /// the initial image to delegating the final text processing to `OCRTextProcessor`.
 ///
 /// It supports both a traditional callback-based API and a modern async/await interface.
-public class AppleOCREngine: NSObject {
+public class AppleOCREngine {
     // MARK: Internal
 
     /// Performs text recognition on a given image using async/await.

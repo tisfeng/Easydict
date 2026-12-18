@@ -12,7 +12,7 @@ import Cocoa
 // MARK: - Screencapture
 
 /// A utility class to take screenshots using the system screencapture command.
-public class Screencapture: NSObject {
+public class Screencapture {
     // MARK: Public
 
     /// Take a screenshot interactively.

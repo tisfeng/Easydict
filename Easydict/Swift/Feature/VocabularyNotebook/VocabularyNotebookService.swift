@@ -17,12 +17,10 @@ import Foundation
 /// The service is view-free: write failures are surfaced through a
 /// `Notification.Name.vocabularyNotebookWriteFailed` notification instead of an
 /// `NSAlert`, keeping the write logic decoupled from UI.
-final class VocabularyNotebookService: NSObject {
+final class VocabularyNotebookService {
     // MARK: Lifecycle
 
-    override init() {
-        super.init()
-    }
+    init() {}
 
     // MARK: Internal
 

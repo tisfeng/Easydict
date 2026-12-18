@@ -512,10 +512,10 @@ enum AnkiTemplateRenderer {
 /// The client supports one note action with configurable endpoint, deck, model,
 /// and field mappings so users can choose which Easydict data lands in each
 /// Anki note field.
-final class AnkiConnectClient: NSObject {
+final class AnkiConnectClient {
     // MARK: Lifecycle
 
-    private override init() {}
+    private init() {}
 
     // MARK: Internal
 

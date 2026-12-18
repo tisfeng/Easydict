@@ -12,12 +12,11 @@ import Foundation
 // MARK: - QueryResult
 
 /// Stores the translation or dictionary results for a query.
-public class QueryResult: NSObject {
+public class QueryResult {
     // MARK: Lifecycle
 
     /// Creates a new query result with default values.
-    override init() {
-        super.init()
+    init() {
         reset()
     }
 

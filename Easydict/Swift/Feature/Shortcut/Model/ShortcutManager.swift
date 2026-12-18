@@ -12,7 +12,7 @@ import Magnet
 
 // MARK: - ShortcutManager
 
-class ShortcutManager: NSObject {
+class ShortcutManager {
     static let shared = ShortcutManager()
 
     var confictShortcutTitle = ""

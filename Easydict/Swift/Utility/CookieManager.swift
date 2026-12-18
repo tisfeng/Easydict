@@ -10,16 +10,15 @@ import Alamofire
 import Foundation
 
 /// A utility class for managing HTTP cookies
-final class CookieManager: NSObject {
+final class CookieManager {
     // MARK: Lifecycle
 
-    private override init() {
+    private init() {
         let configuration = URLSessionConfiguration.default
         configuration.httpCookieStorage = HTTPCookieStorage.shared
         configuration.httpCookieAcceptPolicy = .always
 
         self.session = Session(configuration: configuration)
-        super.init()
     }
 
     // MARK: Internal

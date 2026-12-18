@@ -11,14 +11,13 @@ import Foundation
 // MARK: - LocalStorage
 
 /// Local persistence layer for service metadata and usage stats.
-final class LocalStorage: NSObject {
+final class LocalStorage {
     // MARK: Lifecycle
 
-    private override init() {
+    private init() {
         let userDefaults = UserDefaults.standard
         self.userDefaults = userDefaults
         self.queryUsageStore = QueryUsageStore(userDefaults: userDefaults)
-        super.init()
         setup()
     }
 

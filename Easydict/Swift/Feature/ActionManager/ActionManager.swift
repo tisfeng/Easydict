@@ -14,7 +14,7 @@ import SelectedTextKit
 // MARK: - ActionManager
 
 /// Singleton class responsible for handling various application actions
-class ActionManager: NSObject {
+class ActionManager {
     // MARK: Internal
 
     // MARK: - Singleton

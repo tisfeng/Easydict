@@ -13,7 +13,7 @@ import Foundation
 /// App-wide constants.
 ///
 /// Keep constants used by a single module inside that module instead.
-final class AppConstants: NSObject {
+enum AppConstants {
     // MARK: - App
 
     static let bundleID = "com.izual.Easydict"

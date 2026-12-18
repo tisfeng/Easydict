@@ -11,7 +11,7 @@ import Foundation
 ///
 /// Path lookup is side-effect free. Call `ensureDirectoryExists(at:attributes:)`
 /// explicitly before writing to a directory.
-final class AppPathManager: NSObject {
+final class AppPathManager {
     // MARK: Lifecycle
 
     init(
@@ -22,7 +22,6 @@ final class AppPathManager: NSObject {
         self.bundleIdentifier = bundleIdentifier
         self.applicationSupportBaseURL = applicationSupportBaseURL
         self.cachesBaseURL = cachesBaseURL
-        super.init()
     }
 
     // MARK: Internal

@@ -13,7 +13,7 @@ import Translation
 // MARK: - AppleTranslation
 
 @available(macOS 15.0, *)
-public class AppleTranslation: NSObject {
+public class AppleTranslation {
     // MARK: Lifecycle
 
     @MainActor
@@ -23,7 +23,6 @@ public class AppleTranslation: NSObject {
     ) {
         self.attachedWindow = attachedWindow
         self.configuration = configuration
-        super.init()
         setupTranslationView()
     }
 

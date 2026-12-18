@@ -15,19 +15,17 @@ import SystemConfiguration
 /// Manager for text detection and OCR functionality.
 /// Coordinates multiple detection services (Apple, Google, Baidu, Youdao) to provide
 /// accurate language detection and optical character recognition.
-public final class DetectManager: NSObject {
+public final class DetectManager {
     // MARK: Lifecycle
 
     /// Initializes a new detect manager with the specified query model.
     /// - Parameter model: The query model containing text and image data.
     public init(model: QueryModel) {
         self.queryModel = model
-
-        super.init()
     }
 
     /// Initializes a new detect manager with an empty query model.
-    public override convenience init() {
+    public convenience init() {
         self.init(model: QueryModel())
         self.allowsDetachedDetection = true
     }

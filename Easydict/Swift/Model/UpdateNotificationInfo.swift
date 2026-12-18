@@ -10,7 +10,7 @@ import Foundation
 
 // MARK: - UpdateNotificationInfo
 
-public class UpdateNotificationInfo: NSObject {
+public class UpdateNotificationInfo {
     // MARK: Lifecycle
 
     init(windowType: QueryWindowType, serviceType: ServiceType? = nil, autoQuery: Bool? = false) {

@@ -37,12 +37,11 @@ public enum ServiceAPIKeyRequirement: Equatable {
 
 // MARK: - QueryService
 
-open class QueryService: NSObject {
+open class QueryService {
     // MARK: Lifecycle
 
-    required public override init() {
+    required public init() {
         self.queryModel = QueryModel()
-        super.init()
     }
 
     // MARK: Open

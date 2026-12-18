@@ -59,7 +59,7 @@ enum APIKey: String {
 
 // MARK: - SecretKeyManager
 
-class SecretKeyManager: NSObject {
+enum SecretKeyManager {
     static var keyValues: [String: String] {
         guard let path = Bundle.main.path(forResource: "EncryptedSecretKeys", ofType: "plist") else {
             return [:]

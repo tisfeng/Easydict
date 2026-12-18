@@ -13,7 +13,7 @@ import Foundation
 import Sentry
 
 /// Provides analytics and crash logging utilities.
-final class AnalyticsService: NSObject {
+enum AnalyticsService {
     // MARK: Internal
 
     /// Configures crash logging services in non-debug builds.

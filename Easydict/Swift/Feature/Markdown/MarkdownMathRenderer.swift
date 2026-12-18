@@ -61,7 +61,7 @@ enum MarkdownMathRenderer {
 
     // MARK: Private
 
-    private final class Formula: NSObject {
+    private final class Formula {
         // MARK: Lifecycle
 
         init(image: NSImage, descent: CGFloat) { self.image = image; self.descent = descent }

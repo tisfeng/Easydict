@@ -44,7 +44,7 @@ import NaturalLanguage
 /// - Simplified post-processing pipeline for better maintainability
 /// - Optimized for both short and long text scenarios
 /// - Optional debug logging with no performance impact when disabled
-public class AppleLanguageDetector: NSObject {
+public class AppleLanguageDetector {
     // MARK: Lifecycle
 
     /// Initialize language detector with optional debug logging and classical Chinese detection
@@ -55,7 +55,6 @@ public class AppleLanguageDetector: NSObject {
     public init(enableDebugLog: Bool = false, enableClassicalChineseDetection: Bool = true) {
         self.isDebugLogEnabled = enableDebugLog
         self.isClassicalChineseDetectionEnabled = enableClassicalChineseDetection
-        super.init()
     }
 
     // MARK: Public

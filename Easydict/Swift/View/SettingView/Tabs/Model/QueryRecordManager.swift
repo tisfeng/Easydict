@@ -12,7 +12,7 @@ import Foundation
 // MARK: - QueryRecordManager
 
 /// Manages query record operations for favorites and history.
-class QueryRecordManager: NSObject {
+class QueryRecordManager {
     // MARK: Internal
 
     /// Defines the record category stored in defaults.

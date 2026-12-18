@@ -13,12 +13,10 @@ private let kBingConfigKey = "kBingConfigKey"
 
 // MARK: - BingConfig
 
-class BingConfig: NSObject, Codable {
+class BingConfig: Codable {
     // MARK: Lifecycle
 
-    override init() {
-        super.init()
-    }
+    init() {}
 
     required init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

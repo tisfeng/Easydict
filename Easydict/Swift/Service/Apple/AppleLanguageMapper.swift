@@ -11,7 +11,7 @@ import NaturalLanguage
 
 // MARK: - AppleLanguageMapper
 
-public class AppleLanguageMapper: NSObject {
+public class AppleLanguageMapper {
     // MARK: Public
 
     /// Returns a dictionary mapping `Language` to `String` for Apple Translation Shortcut.

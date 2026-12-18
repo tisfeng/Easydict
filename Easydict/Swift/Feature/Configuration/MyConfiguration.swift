@@ -31,11 +31,10 @@ enum EnglishPronunciation: Int {
 /// Singleton class to manage application configuration settings.
 /// This class uses the `Defaults` library to persist settings and provides
 /// reactive updates using Combine.
-class MyConfiguration: NSObject {
+class MyConfiguration {
     // MARK: Lifecycle
 
-    override private init() {
-        super.init()
+    private init() {
         migrateAutoShowQueryIconExcludedLanguage()
         QueryRecordManager.migrateQueryRecordsPreferenceIfNeeded()
         DispatchQueue.main.async { [weak self] in

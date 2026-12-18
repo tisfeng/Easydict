@@ -8,7 +8,7 @@
 import Foundation
 
 /// Stores persisted metadata for a query service, such as enablement and target window type.
-final class QueryServiceConfiguration: NSObject, Codable {
+final class QueryServiceConfiguration: Codable {
     // MARK: Lifecycle
 
     /// Creates a new service info instance.
@@ -24,7 +24,6 @@ final class QueryServiceConfiguration: NSObject, Codable {
         self.enabled = enabled
         self.enabledQuery = enabledQuery
         self.windowType = windowType
-        super.init()
     }
 
     /// Decodes a service info instance from persisted data.
@@ -42,7 +41,6 @@ final class QueryServiceConfiguration: NSObject, Codable {
         self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         self.enabledQuery = try container.decodeIfPresent(Bool.self, forKey: .enabledQuery) ?? true
         self.windowType = QueryWindowType(rawValue: windowTypeValue) ?? .main
-        super.init()
     }
 
     // MARK: Internal

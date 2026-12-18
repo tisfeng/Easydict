@@ -10,12 +10,11 @@ import Alamofire
 import Defaults
 import Foundation
 
-class BaiduApiTranslate: NSObject {
+class BaiduApiTranslate {
     // MARK: Lifecycle
 
     required public init(queryModel: QueryModel) {
         self.queryModel = queryModel
-        super.init()
     }
 
     // MARK: Internal

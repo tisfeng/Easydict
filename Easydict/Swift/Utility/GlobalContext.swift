@@ -10,10 +10,10 @@ import Defaults
 import Foundation
 import Sparkle
 
-class GlobalContext: NSObject {
+class GlobalContext {
     // MARK: Lifecycle
 
-    private override init() {
+    private init() {
         self.updaterHelper = SPUUpdaterHelper()
         self.userDriverHelper = SPUUserDriverHelper()
         self.updaterController = SPUStandardUpdaterController(
@@ -21,8 +21,6 @@ class GlobalContext: NSObject {
             updaterDelegate: updaterHelper,
             userDriverDelegate: userDriverHelper
         )
-
-        super.init()
 
         reloadLLMServicesSubscribers()
     }

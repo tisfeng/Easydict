@@ -12,7 +12,7 @@ import SwiftUI
 
 // MARK: - Screenshot
 
-class Screenshot: NSObject {
+class Screenshot {
     // MARK: Public
 
     public static let shared = Screenshot()

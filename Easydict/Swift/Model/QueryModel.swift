@@ -11,34 +11,12 @@ import Defaults
 import Foundation
 
 /// Model that encapsulates query text, language preferences, and request state.
-open class QueryModel: NSObject, NSCopying {
+open class QueryModel {
     // MARK: Lifecycle
 
     /// Initializes a new query model and starts observing defaults.
-    override init() {
-        super.init()
+    init() {
         startObservingDefaults()
-    }
-
-    // MARK: Public
-
-    // MARK: - NSCopying
-
-    /// Creates a copy of the model for request isolation.
-    public func copy(with zone: NSZone? = nil) -> Any {
-        let model = QueryModel()
-        model.actionType = actionType
-        model.inputText = inputText
-        model.userSourceLanguage = userSourceLanguage
-        model.userTargetLanguage = userTargetLanguage
-        model.detectedLanguage = detectedLanguage
-        model.ocrImage = ocrImage
-        model.audioURL = audioURL
-        model.needDetectLanguage = needDetectLanguage
-        model.showAutoLanguage = showAutoLanguage
-        model.specifiedTextLanguageDict = specifiedTextLanguageDict
-        model.autoQuery = autoQuery
-        return model
     }
 
     // MARK: Internal

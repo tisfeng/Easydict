@@ -8,10 +8,10 @@
 
 import Foundation
 
-public class QueryServiceRecord: NSObject {
+public class QueryServiceRecord {
     // MARK: Lifecycle
 
-    public override init() {}
+    public init() {}
 
     init(serviceType: ServiceType = .apple, queryCount: Int = 0, queryCharacterCount: Int = 0) {
         self.serviceType = serviceType

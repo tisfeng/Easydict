@@ -12,7 +12,7 @@ import SelectedTextKit
 
 // MARK: - SystemUtility
 
-class SystemUtility: NSObject {
+class SystemUtility {
     // MARK: Internal
 
     static let shared = SystemUtility()

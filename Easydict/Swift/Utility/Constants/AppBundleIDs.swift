@@ -9,7 +9,7 @@
 import Foundation
 
 /// Centralized bundle identifiers used across the app.
-final class AppBundleIDs: NSObject {
+enum AppBundleIDs {
     static let weChat = "com.tencent.xinWeChat"
     static let books = "com.apple.iBooksX"
     static let zenBrowser = "app.zen-browser.zen"
