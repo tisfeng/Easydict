@@ -93,6 +93,8 @@ enum MarkdownMathRenderer {
                     .replacingOccurrences(of: #"\ "#, with: " ")
                 atom = roman
             } else {
+                // A literal operator atom cannot represent scripts inside its name.
+                guard !content.contains(where: { "_^'".contains($0) }) else { return nil }
                 let name = content.replacingOccurrences(of: #"\,"#, with: "\u{2009}")
                     .replacingOccurrences(of: #"\ "#, with: " ")
                 atom = MTMathAtomFactory.operatorWithName(name, limits: command.hasSuffix("*"))
@@ -200,7 +202,7 @@ enum MarkdownMathRenderer {
         ).replacingOccurrences(
             of: #"(?<!\\)((?:\\\\)*)\\middle\s*\|"#, with: #"$1\\mid "#, options: .regularExpression
         ).replacingOccurrences(
-            of: #"(?<!\\)((?:\\\\)*)\\(?:big|Big)(?:g)?[lrm]?(?=\s*[(\[)\]\\|.])"#,
+            of: #"(?<!\\)((?:\\\\)*)\\(?:big|Big)(?:g)?[lrm]?\s*(?:\.|(?=[(\[)\]\\|]))"#,
             with: "$1",
             options: .regularExpression
         ).replacingOccurrences(

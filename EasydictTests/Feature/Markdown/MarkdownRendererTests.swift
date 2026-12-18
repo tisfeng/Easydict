@@ -184,6 +184,33 @@ struct MarkdownRendererTests {
         #expect(escapedAttachment.bounds.size == normalAttachment.bounds.size)
     }
 
+    @Test("Invisible sized delimiters disappear while evaluation bars remain")
+    func invisibleSizedDelimiters() throws {
+        func bounds(_ source: String) throws -> NSRect {
+            let result = renderer.render(source)
+            let attachment = try #require(result.attribute(
+                .attachment,
+                at: 0,
+                effectiveRange: nil
+            ) as? NSTextAttachment)
+            #expect(result.attribute(.markdownMathSource, at: 0, effectiveRange: nil) as? String == source)
+            return attachment.bounds
+        }
+        let expected = try bounds(#"$$f(x)|_0^1$$"#)
+        let evaluation = try bounds(#"$$\bigl. f(x)\bigr|_0^1$$"#)
+        let spaced = try bounds(#"$$\Biggl . f(x)\Biggr |_0^1$$"#)
+        #expect(evaluation == expected)
+        #expect(spaced == expected)
+    }
+
+    @Test("Scripts inside operator names preserve source instead of becoming literal text")
+    func operatorNameScripts() {
+        for source in [#"$$\operatorname{log_2}x$$"#, #"$$\operatorname*{arg^2}x$$"#] {
+            #expect(renderer.render(source).string == source)
+        }
+        #expect(renderer.render(#"$$\operatorname{log}_2 x$$"#).string == "\u{FFFC}")
+    }
+
     @Test("Display equations retain non-Latin text within LaTeX text groups")
     func nonLatinMathText() throws {
         let result = renderer.render(#"$$\text{内解析，且}$$"#)
