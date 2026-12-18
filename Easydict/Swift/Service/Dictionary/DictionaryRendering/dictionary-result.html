@@ -344,7 +344,7 @@
       var scrollHeight = getScrollHeight();
       if (window.webkit && window.webkit.messageHandlers) {
         // 调用 objc 方法
-        window.webkit.messageHandlers.objcHandler.postMessage({
+        window.webkit.messageHandlers.easydictHandler.postMessage({
           method: "noteToUpdateScrollHeight",
           scrollHeight: scrollHeight,
           renderGeneration: window.__easydictRenderGeneration || 0,
@@ -516,7 +516,7 @@
         window.consoleLogRedefined = true;
         var originalConsoleLog = console.log;
         console.log = function (message) {
-          window.webkit.messageHandlers.objcHandler.postMessage({
+          window.webkit.messageHandlers.easydictHandler.postMessage({
             method: "consoleLog",
             message: message,
           });

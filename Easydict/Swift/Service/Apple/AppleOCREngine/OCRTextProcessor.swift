@@ -14,7 +14,7 @@ import Vision
 
 /// The main coordinator for the OCR text processing pipeline.
 ///
-/// This class orchestrates the process of converting raw `EZRecognizedTextObservation` objects
+/// This class orchestrates the process of converting raw `OCRTextObservation` objects
 /// into a final, intelligently formatted text string. It manages the overall workflow, delegating
 /// specific tasks to other specialized components.
 ///
@@ -37,19 +37,19 @@ public class OCRTextProcessor {
 
     /// Processes raw OCR observations to produce a structured `OCRResult` (Unified API version).
     ///
-    /// This is the unified entry point for the processor that works with `EZRecognizedTextObservation`.
+    /// This is the unified entry point for the processor that works with `OCRTextObservation`.
     /// It provides the same functionality as the legacy version but uses the unified observation format.
     ///
     /// - Parameters:
     ///   - ocrResult: The result object to be populated.
-    ///   - observations: The unified `EZRecognizedTextObservation` array from the unified Vision API.
+    ///   - observations: The unified `OCRTextObservation` array from the unified Vision API.
     ///   - ocrImage: The source image, used for spatial calculations.
     ///   - smartMerging: A flag to enable the advanced text processing pipeline.
     ///   - textAnalysis: Optional text analysis data for enhanced processing.
     ///   - legacyObservations: Optional legacy observations for intelligent processing pipeline.
     func setupOCRResult(
         _ ocrResult: OCRResult,
-        observations: [EZRecognizedTextObservation],
+        observations: [OCRTextObservation],
         ocrImage: NSImage,
         smartMerging: Bool,
         textAnalysis: TextAnalysis?
@@ -79,7 +79,7 @@ public class OCRTextProcessor {
     /// Performs the intelligent merging pipeline for enhanced OCR processing.
     private func performIntelligentMerging(
         _ ocrResult: OCRResult,
-        observations: [EZRecognizedTextObservation],
+        observations: [OCRTextObservation],
         ocrImage: NSImage,
         textAnalysis: TextAnalysis?
     ) {
@@ -193,7 +193,7 @@ public class OCRTextProcessor {
 
     /// Detects the appropriate language for a section.
     private func detectLanguageForSection(
-        observations: [EZRecognizedTextObservation],
+        observations: [OCRTextObservation],
         ocrResult: OCRResult,
         textAnalysis: TextAnalysis?
     )
@@ -215,7 +215,7 @@ public class OCRTextProcessor {
 
     /// Creates and configures an OCRSection instance.
     private func createAndSetupOCRSection(
-        observations: [EZRecognizedTextObservation],
+        observations: [OCRTextObservation],
         language: Language,
         ocrImage: NSImage,
         textAnalysis: TextAnalysis?
@@ -283,7 +283,7 @@ public class OCRTextProcessor {
     /// Updates OCR result with unified observation data and optional confidence.
     private func updateOCRResult(
         _ ocrResult: OCRResult,
-        observations: [EZRecognizedTextObservation]? = nil,
+        observations: [OCRTextObservation]? = nil,
         mergedText: String? = nil,
         confidence: Double? = nil
     ) {
@@ -329,7 +329,7 @@ public class OCRTextProcessor {
     /// - Parameter observations: All text observations.
     /// - Returns: Array of OCRHorizontalBands, each containing bands for that horizontal region.
     private func detectBands(
-        _ observations: [EZRecognizedTextObservation],
+        _ observations: [OCRTextObservation],
         maxColumns: Int = 2
     )
         -> [OCRBand] {
@@ -362,13 +362,13 @@ public class OCRTextProcessor {
     }
 
     /// Groups observations into horizontal bands based on Y-coordinate proximity.
-    private func groupIntoHorizontalBands(_ observations: [EZRecognizedTextObservation])
-        -> [[EZRecognizedTextObservation]] {
+    private func groupIntoHorizontalBands(_ observations: [OCRTextObservation])
+        -> [[OCRTextObservation]] {
         // Sort by Y-coordinate (top to bottom in Vision coordinates - higher Y = higher position)
         let sortedByY = observations.sorted { $0.boundingBox.origin.y > $1.boundingBox.origin.y }
 
-        var bands: [[EZRecognizedTextObservation]] = []
-        var currentBand: [EZRecognizedTextObservation] = []
+        var bands: [[OCRTextObservation]] = []
+        var currentBand: [OCRTextObservation] = []
 
         let averageHeight = observations.averageHeight
 
@@ -398,8 +398,8 @@ public class OCRTextProcessor {
     }
 
     /// Analyzes the column structure within a horizontal band.
-    private func analyzeColumnStructure(in band: [EZRecognizedTextObservation], maxColumns: Int)
-        -> [[EZRecognizedTextObservation]] {
+    private func analyzeColumnStructure(in band: [OCRTextObservation], maxColumns: Int)
+        -> [[OCRTextObservation]] {
         guard !band.isEmpty else { return [] }
 
         for observation in band {
@@ -422,12 +422,12 @@ public class OCRTextProcessor {
     /// - TODO: This method currently uses a simple X-coordinate thresholding approach.
     /// It can be enhanced with more sophisticated clustering algorithms if needed.
     /// Maybe later we can support more than 2 columns.
-    private func detectMultiColumnStructure(in band: [EZRecognizedTextObservation], maxColumns: Int)
-        -> [[EZRecognizedTextObservation]] {
+    private func detectMultiColumnStructure(in band: [OCRTextObservation], maxColumns: Int)
+        -> [[OCRTextObservation]] {
         guard !band.isEmpty else { return [] }
 
         // Initialize columns array
-        var columns: [[EZRecognizedTextObservation]] = Array(repeating: [], count: maxColumns)
+        var columns: [[OCRTextObservation]] = Array(repeating: [], count: maxColumns)
 
         // Group observations into columns based on X-coordinate position
         for observation in band {
@@ -449,10 +449,10 @@ public class OCRTextProcessor {
     /// - Top-to-bottom, left-to-right reading order
     /// - Uses line analysis to determine same-line vs different-line text
     ///
-    /// - Parameter observations: The unsorted array of `EZRecognizedTextObservation` from a single section.
+    /// - Parameter observations: The unsorted array of `OCRTextObservation` from a single section.
     /// - Returns: A sorted array of observations within the section.
-    private func sortTextObservations(_ observations: [EZRecognizedTextObservation])
-        -> [EZRecognizedTextObservation] {
+    private func sortTextObservations(_ observations: [OCRTextObservation])
+        -> [OCRTextObservation] {
         guard !observations.isEmpty else { return observations }
 
         // Sort within section: top-to-bottom, then left-to-right for same line

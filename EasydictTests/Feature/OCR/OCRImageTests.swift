@@ -29,7 +29,7 @@ struct OCRImageTests {
 
         // Finalization replaces result.texts with the merged lines. The original, ordered
         // Vision observations are retained in raw for the very same recognition pass.
-        let observations = try #require(result.raw as? [EZRecognizedTextObservation])
+        let observations = try #require(result.raw as? [OCRTextObservation])
         let visionLines = observations.map(\.firstText)
         #expect(visionLines == expected.visionLines, "Vision output changed for \(sample.imageName)")
         #expect(result.mergedText == expected.mergedText, "Merged text changed for \(sample.imageName)")

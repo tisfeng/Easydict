@@ -16,8 +16,8 @@ struct OCRMergeContext {
 
     init(
         pair: OCRObservationPair,
-        maxXObservation: EZRecognizedTextObservation,
-        paragraphObservations: [EZRecognizedTextObservation],
+        maxXObservation: OCRTextObservation,
+        paragraphObservations: [OCRTextObservation],
         metrics: OCRSection
     ) {
         self.pair = pair
@@ -98,7 +98,7 @@ struct OCRMergeContext {
 
     // MARK: - Text Length Properties
 
-    lazy var comparedObservation: EZRecognizedTextObservation = {
+    lazy var comparedObservation: OCRTextObservation = {
         isFirstHasIndentation ? maxXObservation : metrics.maxXObservation!
     }()
 
@@ -186,11 +186,11 @@ struct OCRMergeContext {
         lineAnalyzer.isNewLine(pair: pair)
     }
 
-    var current: EZRecognizedTextObservation {
+    var current: OCRTextObservation {
         pair.current
     }
 
-    var previous: EZRecognizedTextObservation {
+    var previous: OCRTextObservation {
         pair.previous
     }
 
@@ -202,7 +202,7 @@ struct OCRMergeContext {
         previous.firstText
     }
 
-    var firstObservation: EZRecognizedTextObservation? {
+    var firstObservation: OCRTextObservation? {
         paragraphObservations.first
     }
 
@@ -213,8 +213,8 @@ struct OCRMergeContext {
     // MARK: Private
 
     private let metrics: OCRSection
-    private let maxXObservation: EZRecognizedTextObservation
-    private let paragraphObservations: [EZRecognizedTextObservation]
+    private let maxXObservation: OCRTextObservation
+    private let paragraphObservations: [OCRTextObservation]
 
     private let lineAnalyzer: OCRLineAnalyzer
     private let dashHandler: OCRDashHandler

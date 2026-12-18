@@ -48,9 +48,9 @@ class OCRLineMeasurer {
     ///   - confidence: Detection confidence level affecting threshold strictness (default: `.medium`).
     /// - Returns: `true` if the line is considered "long" (little space remaining), `false` if "short".
     func isLongLine(
-        observation: EZRecognizedTextObservation,
-        nextObservation: EZRecognizedTextObservation,
-        comparedObservation: EZRecognizedTextObservation? = nil,
+        observation: OCRTextObservation,
+        nextObservation: OCRTextObservation,
+        comparedObservation: OCRTextObservation? = nil,
         confidence: ConfidenceLevel = .medium
     )
         -> Bool {
@@ -89,8 +89,8 @@ class OCRLineMeasurer {
     ///
     /// - TODO: If pair observations font is different, we should only use the current observation.
     func computeAverageCharWidth(
-        currentObservation: EZRecognizedTextObservation,
-        anotherObservation: EZRecognizedTextObservation,
+        currentObservation: OCRTextObservation,
+        anotherObservation: OCRTextObservation,
         ocrImage: NSImage? = nil,
         allowDifferentFontSize: Bool = false
     )
@@ -191,7 +191,7 @@ class OCRLineMeasurer {
 
     /// Computes the average character width based on a given text observation.
     private func computeAverageCharWidth(
-        observation: EZRecognizedTextObservation,
+        observation: OCRTextObservation,
         ocrImage: NSImage? = nil
     )
         -> Double {
@@ -225,8 +225,8 @@ class OCRLineMeasurer {
     ///   - comparedObservation: The reference observation to compare against (optional, defaults to `metrics.maxXLineTextObservation`).
     /// - Returns: The number of characters that could still fit on the right side of the line.
     private func charactersRemainingToReferenceLine(
-        observation: EZRecognizedTextObservation,
-        comparedObservation: EZRecognizedTextObservation? = nil
+        observation: OCRTextObservation,
+        comparedObservation: OCRTextObservation? = nil
     )
         -> Double {
         guard let ocrImage = metrics.ocrImage else {
@@ -261,8 +261,8 @@ class OCRLineMeasurer {
     ///   - nextObservation: The next text observation for context-aware analysis.
     /// - Returns: The character count threshold (context-aware calculation based on the next line).
     private func smartMinimumCharactersThreshold(
-        observation: EZRecognizedTextObservation,
-        nextObservation: EZRecognizedTextObservation
+        observation: OCRTextObservation,
+        nextObservation: OCRTextObservation
     )
         -> Double {
         let isEnglishTypeLanguage = metrics.language.requiresWordSpacing
@@ -320,7 +320,7 @@ class OCRLineMeasurer {
     /// Calculates the font size of a given text observation.
     /// - Parameter observation: The text observation.
     /// - Returns: The calculated font size.
-    private func fontSize(_ observation: EZRecognizedTextObservation) -> Double {
+    private func fontSize(_ observation: OCRTextObservation) -> Double {
         guard let ocrImage = metrics.ocrImage else {
             return NSFont.systemFontSize
         }

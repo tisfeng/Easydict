@@ -15,7 +15,7 @@ final class DictionaryDocument: NSObject, WKNavigationDelegate {
     override init() {
         let configuration = WKWebViewConfiguration()
         let messages = HeightMessages()
-        configuration.userContentController.add(messages, name: "objcHandler")
+        configuration.userContentController.add(messages, name: "easydictHandler")
         self.view = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         view.navigationDelegate = self
@@ -66,7 +66,7 @@ final class DictionaryDocument: NSObject, WKNavigationDelegate {
         reset()
         view.removeFromSuperview()
         view.navigationDelegate = nil
-        view.configuration.userContentController.removeScriptMessageHandler(forName: "objcHandler")
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "easydictHandler")
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

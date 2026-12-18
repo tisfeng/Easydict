@@ -32,7 +32,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 ## 任务路由
 
 - 构建、测试、工程文件与界面验证：[`build-and-test.md`](docs/agents/build-and-test.md)
-- 代码质量、Swift/Objective-C、API 与本地化：[`coding-guidelines.md`](docs/agents/coding-guidelines.md)
+- 代码质量、Swift、API 与本地化：[`coding-guidelines.md`](docs/agents/coding-guidelines.md)
 - 重要任务 history 记录：[`histories/README.md`](docs/histories/README.md)
 - 外部 Skills 与同步边界：[`skills.md`](docs/agents/skills.md)
 - 产品与技术设计：[`design-docs/README.md`](docs/design-docs/README.md)

@@ -42,17 +42,17 @@ extension [RecognizedTextObservation] {
     }
 }
 
-// MARK: - Conversion to EZRecognizedTextObservation
+// MARK: - Conversion to OCRTextObservation
 
 @available(macOS 15.0, *)
 extension RecognizedTextObservation {
-    /// Converts this RecognizedTextObservation to unified EZRecognizedTextObservation format.
+    /// Converts this RecognizedTextObservation to unified OCRTextObservation format.
     ///
     /// This method provides a convenient way to convert modern Vision API observations
     /// to the unified format used throughout the application.
     ///
-    /// - Returns: EZRecognizedTextObservation for consistent processing, or nil if no candidates
-    func toEZRecognizedTextObservation() -> EZRecognizedTextObservation? {
+    /// - Returns: OCRTextObservation for consistent processing, or nil if no candidates
+    func toOCRTextObservation() -> OCRTextObservation? {
         guard let topCandidate = topCandidates(1).first else {
             return nil
         }
@@ -67,15 +67,15 @@ extension RecognizedTextObservation {
         let bottomLeft = CGPoint(x: boundingBox.minX, y: boundingBox.minY)
         let bottomRight = CGPoint(x: boundingBox.maxX, y: boundingBox.minY)
 
-        // Create EZRecognizedText candidates
+        // Create OCRRecognizedText candidates
         let ezCandidates = topCandidates(3).map { candidate in
-            EZRecognizedText(
+            OCRRecognizedText(
                 string: candidate.string,
                 confidence: candidate.confidence
             )
         }
 
-        return EZRecognizedTextObservation(
+        return OCRTextObservation(
             topLeft: topLeft,
             topRight: topRight,
             bottomRight: bottomRight,
@@ -89,13 +89,13 @@ extension RecognizedTextObservation {
 
 @available(macOS 15.0, *)
 extension [RecognizedTextObservation] {
-    /// Converts array of RecognizedTextObservation to unified EZRecognizedTextObservation format.
+    /// Converts array of RecognizedTextObservation to unified OCRTextObservation format.
     ///
     /// This method provides a convenient way to convert arrays of modern Vision API observations
     /// to the unified format used throughout the application.
     ///
-    /// - Returns: Array of EZRecognizedTextObservation for consistent processing
-    func toEZRecognizedTextObservations() -> [EZRecognizedTextObservation] {
-        compactMap { $0.toEZRecognizedTextObservation() }
+    /// - Returns: Array of OCRTextObservation for consistent processing
+    func toOCRTextObservations() -> [OCRTextObservation] {
+        compactMap { $0.toOCRTextObservation() }
     }
 }

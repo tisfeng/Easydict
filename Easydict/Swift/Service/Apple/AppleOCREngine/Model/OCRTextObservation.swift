@@ -1,5 +1,5 @@
 //
-//  EZRecognizedTextObservation.swift
+//  OCRTextObservation.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/8/22.
@@ -8,11 +8,11 @@
 
 import Foundation
 
-// MARK: - EZRecognizedTextObservation
+// MARK: - OCRTextObservation
 
-/// EZRecognizedTextObservation is a compatible version of RecognizedTextObservation and VNRecognizedTextObservation
+/// OCRTextObservation is a compatible version of RecognizedTextObservation and VNRecognizedTextObservation
 /// that provides a unified interface for both modern and legacy Vision APIs.
-struct EZRecognizedTextObservation: Codable, Equatable, CustomStringConvertible {
+struct OCRTextObservation: Codable, Equatable, CustomStringConvertible {
     let topLeft: CGPoint
     let topRight: CGPoint
     let bottomRight: CGPoint
@@ -20,7 +20,7 @@ struct EZRecognizedTextObservation: Codable, Equatable, CustomStringConvertible 
 
     let uuid: UUID
     let confidence: Float
-    let topCandidates: [EZRecognizedText]
+    let topCandidates: [OCRRecognizedText]
 
     // MARK: - CustomStringConvertible
 
@@ -69,24 +69,24 @@ struct EZRecognizedTextObservation: Codable, Equatable, CustomStringConvertible 
 
     // MARK: - Equatable
 
-    static func == (lhs: EZRecognizedTextObservation, rhs: EZRecognizedTextObservation) -> Bool {
+    static func == (lhs: OCRTextObservation, rhs: OCRTextObservation) -> Bool {
         lhs.uuid == rhs.uuid
     }
 }
 
-// MARK: - EZRecognizedText
+// MARK: - OCRRecognizedText
 
-/// EZRecognizedText is a compatible version of RecognizedText and VNRecognizedText
+/// OCRRecognizedText is a compatible version of RecognizedText and VNRecognizedText
 /// that provides a unified interface for text candidates.
-struct EZRecognizedText: Codable {
+struct OCRRecognizedText: Codable {
     let string: String
     let confidence: Float
 }
 
 // MARK: - Array Extensions
 
-/// Array extensions for EZRecognizedTextObservation to maintain compatibility with existing code
-extension [EZRecognizedTextObservation] {
+/// Array extensions for OCRTextObservation to maintain compatibility with existing code
+extension [OCRTextObservation] {
     /// Merges all recognized text strings into a single string, simply joining with "\n"
     var simpleMergedText: String {
         recognizedTexts.joined(separator: "\n")

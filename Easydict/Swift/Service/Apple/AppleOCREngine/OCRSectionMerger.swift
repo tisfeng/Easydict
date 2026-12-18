@@ -11,7 +11,7 @@ import Vision
 
 /// An intelligent section merging engine for OCR results.
 ///
-/// This class takes a single OCR section containing multiple `EZRecognizedTextObservation` objects
+/// This class takes a single OCR section containing multiple `OCRTextObservation` objects
 /// and merges them into a single, well-formatted string. It uses a context-aware approach to decide
 /// whether to join observations with a space, a line break, or a new paragraph, and handles
 /// special cases like hyphenated words and lists.
@@ -67,7 +67,7 @@ class OCRSectionMerger {
     /// - Returns: An array of `OCRMergeStrategy` corresponding to each observation pair.
     @discardableResult
     private func analyzeMergeStrategies(
-        observations: [EZRecognizedTextObservation]
+        observations: [OCRTextObservation]
     )
         -> [OCRMergeStrategy] {
         // At least two observations are needed to form a pair.
@@ -76,7 +76,7 @@ class OCRSectionMerger {
         var mergeStrategies: [OCRMergeStrategy] = []
 
         // Dynamic tracking for context-aware decisions.
-        var paragraphObservations: [EZRecognizedTextObservation] = [observations[0]]
+        var paragraphObservations: [OCRTextObservation] = [observations[0]]
 
         // Reference for the observation with the maximum X-coordinate in the current context.
         var maxXLineTextObservation = observations[0]
@@ -126,7 +126,7 @@ class OCRSectionMerger {
     ///   - strategies: The merge strategies for each adjacent pair.
     /// - Returns: The merged text of the section.
     private func applyMergeStrategies(
-        observations: [EZRecognizedTextObservation],
+        observations: [OCRTextObservation],
         strategies: [OCRMergeStrategy]
     )
         -> String {
@@ -167,8 +167,8 @@ class OCRSectionMerger {
     /// - Returns: The most appropriate `OCRMergeStrategy` for the given pair.
     private func determineMergeStrategy(
         pair: OCRObservationPair,
-        maxXObservation: EZRecognizedTextObservation,
-        paragraphObservations: [EZRecognizedTextObservation]
+        maxXObservation: OCRTextObservation,
+        paragraphObservations: [OCRTextObservation]
     )
         -> OCRMergeStrategy {
         // Create context object to reduce code duplication
@@ -197,9 +197,9 @@ class OCRSectionMerger {
     ///   - rightmostObservation: In-out reference to the observation with the rightmost boundary in the current paragraph.
     private func updateParagraphContext(
         appliedStrategy: OCRMergeStrategy,
-        observation: EZRecognizedTextObservation,
-        paragraphObservations: inout [EZRecognizedTextObservation],
-        rightmostObservation: inout EZRecognizedTextObservation
+        observation: OCRTextObservation,
+        paragraphObservations: inout [OCRTextObservation],
+        rightmostObservation: inout OCRTextObservation
     ) {
         switch appliedStrategy {
         case .lineBreak, .newParagraph:

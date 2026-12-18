@@ -166,7 +166,7 @@ public class AppleOCREngine {
         let qrCodePayloads = detectsQRCodes ? try await qrCode.payloads(in: cgImage) : []
 
         // Perform Vision OCR using unified API
-        let observations: [EZRecognizedTextObservation]
+        let observations: [OCRTextObservation]
         do {
             observations = try await performVisionOCR(on: cgImage, language: language)
         } catch is CancellationError {
@@ -494,14 +494,14 @@ public class AppleOCREngine {
     ///
     /// This method automatically chooses between the modern RecognizeTextRequest API (macOS 15.0+)
     /// and the legacy VNRecognizeTextRequest API, then converts the results to a unified
-    /// `EZRecognizedTextObservation` format for consistent processing.
+    /// `OCRTextObservation` format for consistent processing.
     ///
     /// - Parameters:
     ///   - cgImage: The `CGImage` to perform OCR on.
     ///   - language: The preferred `Language` for recognition. Defaults to `.auto`.
-    /// - Returns: Array of `EZRecognizedTextObservation` objects containing unified recognition results.
+    /// - Returns: Array of `OCRTextObservation` objects containing unified recognition results.
     private func performVisionOCR(on cgImage: CGImage, language: Language = .auto) async throws
-        -> [EZRecognizedTextObservation] {
+        -> [OCRTextObservation] {
         // `performModernVisionOCR` is supported on macOS 15.0+, but it seems not working in actual tests.
         // So we only use it on macOS 26.0+ for now.
         // Fix https://github.com/tisfeng/Easydict/pull/950#issuecomment-3222553146
@@ -511,13 +511,13 @@ public class AppleOCREngine {
                 on: cgImage,
                 language: language
             )
-            return modernObservations.toEZRecognizedTextObservations()
+            return modernObservations.toOCRTextObservations()
         } else {
             logInfo("Using legacy VNRecognizeTextRequest API")
             let legacyObservations = try await performLegacyVisionOCR(
                 on: cgImage, language: language
             )
-            return legacyObservations.toEZRecognizedTextObservations()
+            return legacyObservations.toOCRTextObservations()
         }
     }
 

@@ -133,10 +133,10 @@ function notifyContentHeight() {
   );
   if (!window.webkit ||
       !window.webkit.messageHandlers ||
-      !window.webkit.messageHandlers.objcHandler) {
+      !window.webkit.messageHandlers.easydictHandler) {
     return;
   }
-  window.webkit.messageHandlers.objcHandler.postMessage({
+  window.webkit.messageHandlers.easydictHandler.postMessage({
     method: 'noteToUpdateScrollHeight',
     renderGeneration: window.__easydictRenderGeneration,
     scrollHeight: scrollHeight

@@ -38,7 +38,7 @@ private enum AppLog {
 
         let identifier = Bundle.main.bundleIdentifier ?? ""
         DDLogInfo(
-            "\n=========>\n🚀 \(identifier) 启动 MMLog(Default)...\n\(systemInformation)\n日志文件夹:\n\(directory.path)\n<=========\n",
+            "\n=========>\n🚀 \(identifier) 启动 AppLog(Default)...\n\(systemInformation)\n日志文件夹:\n\(directory.path)\n<=========\n",
             level: level, asynchronous: asynchronous, ddlog: logger
         )
         return logger
