@@ -23,6 +23,7 @@ class LanguageState: ObservableObject {
         case japanese = "ja"
         case spanish = "es"
         case urdu = "ur"
+        case turkish = "tr"
 
         // MARK: Internal
 
@@ -42,6 +43,8 @@ class LanguageState: ObservableObject {
                 "Español"
             case .urdu:
                 "اردو"
+            case .turkish:
+                "Türkçe"
             }
         }
 
