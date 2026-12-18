@@ -49,6 +49,10 @@ def make_thread(tid: str, *, resolved: bool = False, next_comments: bool = False
 
 
 class PRReviewAPITests(unittest.TestCase):
+    def test_mentions_adjacent_to_chinese_and_numeric_colours(self) -> None:
+        text = "解决#123问题，颜色 #123456，color: #333; a/color#123; see https://github.com/x/y/issues/42/ and #654321"
+        self.assertEqual(api.find_mentioned_issues(text, "o/r"), [("a/color", 123), ("o/r", 123), ("o/r", 654321), ("x/y", 42)])
+
     def test_collect_pagination_truncation_and_null_continuation(self) -> None:
         closing = [{"id": "I10", "number": 10, "url": "https://github.com/o/r/issues/10", "title": "Bug", "body": "D", "state": "OPEN", "updatedAt": "t", "repository": {"nameWithOwner": "o/r"}, "comments": {"totalCount": 0}}]
 

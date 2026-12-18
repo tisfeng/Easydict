@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from helpers import FakeRunner, appcast_document, appcast_item_xml, build_assets_payload, build_signed_zip, commit_remote_branch, create_template_repo, run_cmd  # noqa: E402
-from release_pkg import build, git_appcast, github  # noqa: E402
+from release_pkg import build, git_appcast, github, promote  # noqa: E402
 from release_pkg.core import ReleaseContext, ReleaseError, file_sha256  # noqa: E402
 
 class ReleaseGitAndGitHubTests(unittest.TestCase):
@@ -48,6 +48,43 @@ class ReleaseGitAndGitHubTests(unittest.TestCase):
             self.assertEqual(len(uploads.calls), 1)
             self.assertEqual(uploads.calls[0][0], "sentry-cli")
             self.assertEqual(uploads.calls[0][-1], str(dwarf))
+
+    def test_completed_draft_preserves_run(self):
+        with tempfile.TemporaryDirectory() as td:
+            ctx = ReleaseContext(Path(td), version="7.8.9")
+            ctx.ensure_layout()
+            ctx.state.data.update(run={"run_id": "first", "workflow": "draft"},
+                                  completed_steps=["create_github_draft"])
+            ctx.state.save()
+            before = ctx.state_path.read_bytes()
+            for action in ("prepare", "release", "draft"):
+                with self.assertRaisesRegex(ReleaseError, "existing Draft"):
+                    github.run_workflow(ctx, action, run_id="next")
+                self.assertEqual(ctx.state_path.read_bytes(), before)
+                self.assertFalse((ctx.release_root / "runs/next.json").exists())
+
+    def test_promote_rechecks_cached_assets_and_identity(self):
+        with tempfile.TemporaryDirectory() as td:
+            def download(cmd):
+                folder = Path(cmd[-1])
+                for name, _ in github.EXPECTED_ASSETS:
+                    (folder / name).write_bytes(b"abc")
+                return 0, "", ""
+            runner = FakeRunner(download)
+            ctx = ReleaseContext(Path(td), version="7.8.9", runner=runner)
+            download([td])
+            assets = [dict(a, id=i) for i, a in enumerate(build_assets_payload(Path(td)), 1)]
+            snap = dict(databaseId=17, tagName=ctx.version, name=ctx.version, body="notes",
+                        url=ctx.notes_url, isDraft=False, isPrerelease=True, assets=assets)
+            for i, count in enumerate((1, 1, 2, 3)):
+                if i == 2:
+                    next(ctx.release_dir.rglob("Easydict.zip")).write_bytes(b"bad")
+                if i == 3:
+                    assets[0]["id"] = 42
+                with tempfile.TemporaryDirectory(dir=td) as folder:
+                    promote._assets(ctx, snap, Path(folder))
+                    self.assertEqual((Path(folder) / "Easydict.zip").read_bytes(), b"abc")
+                self.assertEqual(len(runner.calls), count)
 
     def test_public_attachment_response(self) -> None:
         with tempfile.TemporaryDirectory() as td:
