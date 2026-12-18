@@ -11,5 +11,5 @@
 3. **Bug 日志 ZIP 必填**：
    - 通过菜单栏「帮助 → 导出日志」获取原始 ZIP。用 `plan --logs <本地路径>` 预览和查重。已有 GitHub 附件时可直接使用其 URL。
    - `gh issue create --attach` 仅支持图片和视频。获准提交并上传后，在目标仓库的 GitHub 新建 Issue 编辑器中拖入原始 ZIP，等待上传完成，复制生成的 Markdown 中的附件 URL，不提交网页表单。已有有效链接时复用，避免重复上传。
-   - 用 `apply --logs <附件 URL>` 提交。脚本下载 ZIP，只检查目录中是否有非空且未加密的 `.log`、`.ips` 或 `.crash` 文件，不解压正文、不验证内容 CRC、不更改压缩包。上传或校验失败时停止，不能先建 Issue 再补日志。若写后回读失败，核对原 Issue，禁止重复新建。
-4. **部分失败或建后补传恢复**：若部分附件上传失败（脚本返回 `issue_url` 与 `attachment_warning`）或需建后补图，禁止新建第二个 Issue；先 `gh issue view` 检查正文，在 GitHub 网页上传媒体取得 URL 后，用 `gh issue edit <number> --repo tisfeng/Easydict --body-file <file>` 更新正文并核对页面渲染。
+   - 用 `apply --logs <附件 URL>` 提交。脚本流式下载 ZIP（上限 100 MiB），只检查目录中是否有非空且未加密的 `.log`、`.ips` 或 `.crash` 文件，不解压正文、不验证内容 CRC、不更改压缩包。上传或校验失败时停止，不能先建 Issue 再补日志。若写后回读失败，核对原 Issue，禁止重复新建。
+4. **部分失败或建后补传恢复**：若部分附件上传失败（脚本返回 `issue_url` 与 `attachment_warning`）或需建后补图，复用时本地文件不会上传，需检查 attachment_warning 和 needs_screenshots。禁止新建第二个 Issue；先 `gh issue view` 检查正文，在 GitHub 网页上传媒体取得 URL 后，用 `gh issue edit <number> --repo tisfeng/Easydict --body-file <file>` 更新正文并核对页面渲染。
