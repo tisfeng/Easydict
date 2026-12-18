@@ -40,7 +40,7 @@ class ReleaseIssueError(ReleaseError):
     """Raised when release Issue follow-up inputs or GitHub updates fail."""
 
 def _run_json(cmd: list[str]) -> Any:
-    res = subprocess.run(cmd, check=False, capture_output=True, text=True)
+    res = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=120)
     if res.returncode != 0:
         raise ReleaseIssueError(f"command failed: {' '.join(cmd)}\n{res.stderr.strip() or res.stdout.strip()}")
     return json.loads(res.stdout)
@@ -348,7 +348,7 @@ def find_marker_comment(comments: list[dict[str, Any]], version: str, target: st
             return c
         # A previous stable notice can mention Beta settings. Classify the
         # version label, not arbitrary occurrences of "beta" in the comment.
-        label = re.search(rf"(?<![.0-9]){re.escape(version)}(?![.0-9])\s*(beta|测试版|正式版|stable)\b", body, re.I)
+        label = re.search(rf"(?<![.0-9]){re.escape(version)}(?![.0-9])\s*(beta(?![a-z0-9_])|测试版|正式版|stable(?![a-z0-9_]))", body, re.I)
         if re.search(r"<!-- easydict-release-notification:[^: ]+:(?:beta|stable):", body):
             continue
         if legacy & lines or (label and f"/releases/tag/{version}" in body):
@@ -402,7 +402,6 @@ def build_plan(
     dec_map = validate_decisions(candidates, decisions)
     repo, version = candidates["repository"], candidates["version"]
     t_authors = trusted_authors if trusted_authors is not None else default_trusted_authors(repo)
-    labeled = {c["issue_number"] for c in candidates.get("candidates") or [] if c.get("fixed_in_next_release") or c.get("beta_notified")}
     pr_map = {p["number"]: p for p in candidates.get("prs") or [] if isinstance(p, dict) and isinstance(p.get("number"), int)}
     inums = sorted(dec_map)
     if inums and loader is fetch_issue:
@@ -430,7 +429,7 @@ def build_plan(
             {"issue_number": inum, "issue_url": issue.get("url"), "pr_number": a["pr_number"], "pr_url": pr_map[a["pr_number"]].get("url"), "relationship": "rejected", "evidence": a["evidence"]}
             for a in assocs if a["relationship"] == "rejected"
         )
-        if not fixing and not related and inum not in labeled:
+        if not fixing and not related and dec["resolution"] == "not_applicable":
             continue
         resolved = dec["resolution"] == "resolved"
         st = str(issue.get("state") or "").lower()
@@ -522,17 +521,22 @@ def plan_counts(plan: dict[str, Any]) -> dict[str, int]:
     c["skipped"] = len(targets) - sum(bool(it["comment_needed"]) for it in targets)
     return c
 
-def _post_comment(repo: str, number: int, body: str) -> dict[str, Any]:
+def _post_comment(repo: str, number: int, body: str, trusted: set[str]) -> dict[str, Any]:
+    login = (_run_json(["gh", "api", "user"]).get("login") or "").lower()
+    if not login or login.endswith("[bot]") or login not in trusted:
+        raise ReleaseIssueError("untrusted release notification account")
     res = _run_json(["gh", "api", "--method", "POST", "-H", "Accept: application/vnd.github+json", f"repos/{repo}/issues/{number}/comments", "-f", f"body={body}"])
     confirmed = _run_json(["gh", "api", f"repos/{repo}/issues/comments/{res['id']}"])
+    if ((confirmed.get("user") or {}).get("login") or "").lower() != login or confirmed.get("id") != res["id"]:
+        raise ReleaseIssueError("release notification author or id mismatch")
     if confirmed.get("body") != body or confirmed.get("issue_url", "").split("/")[-1] != str(number):
         raise ReleaseIssueError(f"comment verification failed for #{number}")
-    return {"id": res.get("id"), "url": res.get("html_url"), "author": (res.get("user") or {}).get("login")}
+    return {"id": res.get("id"), "url": res.get("html_url"), "author": login}
 
 def execute_plan(
     repo: str, version: str, plan: dict[str, Any], dec_map: dict[int, dict[str, Any]],
     cands: dict[str, Any], decs: dict[str, Any], state_path: Path, plan_path: Path, summary_path: Path,
-    *, issue_loader: IssueLoader = fetch_issue, comment_poster: Callable[[str, int, str], dict[str, Any]] = _post_comment,
+    *, issue_loader: IssueLoader = fetch_issue, comment_poster: Callable[[str, int, str], dict[str, Any]] | None = None,
     comments_loader: Callable[[str, int], list[dict[str, Any]]] = fetch_issue_comments,
     issue_closer: Callable[[str, int], None] | None = None, trusted_authors: set[str] | None = None,
 ) -> dict[str, Any]:
@@ -542,6 +546,8 @@ def execute_plan(
             or validate_decisions(cands, decs) != dec_map):
         raise ReleaseIssueError("execution plan does not match candidates and decisions")
     t_authors = trusted_authors if trusted_authors is not None else default_trusted_authors(repo)
+    if comment_poster is None:
+        comment_poster = lambda r, n, body: _post_comment(r, n, body, t_authors)
     channel = plan["channel"]
     src_sha, dec_sha = cands["source_sha256"], stable_hash(decs)
     if state_path.exists():
@@ -553,7 +559,7 @@ def execute_plan(
         ast["source_sha256"], ast["decision_sha256"] = src_sha, dec_sha
     else:
         ast = {"schema_version": SCHEMA_VERSION, "repository": repo, "version": version, "source_sha256": src_sha, "decision_sha256": dec_sha, "issues": {}, "prs": {}}
-    closer = issue_closer or (lambda r, n: subprocess.run(["gh", "issue", "close", str(n), "--repo", r, "--reason", RELEASE_CLOSE_REASON], check=True, capture_output=True, text=True))
+    closer = issue_closer or (lambda r, n: subprocess.run(["gh", "issue", "close", str(n), "--repo", r, "--reason", RELEASE_CLOSE_REASON], check=True, capture_output=True, text=True, timeout=120))
     def _process_issue(item: dict[str, Any]) -> None:
         resolved = item["resolution"] == "resolved"
         inum = item["issue_number"]
@@ -688,8 +694,6 @@ def issues_cli(argv: list[str] | None = None) -> int:
             print(json.dumps({"candidates": len(dec_map), "source_sha256": cands["source_sha256"], "decision_sha256": stable_hash(decs)}))
             return 0
         execute = a.command == "apply" and a.execute
-        if a.command == "apply" and not a.execute and a.plan.exists() and read_json(a.plan).get("executed") is True:
-            raise ReleaseIssueError("existing plan is already executed; preview refused")
         if execute and a.release_json is not None:
             raise ReleaseIssueError("--release-json cannot be used with execute")
         t_authors = default_trusted_authors(a.repo, a.trusted_author)
@@ -699,8 +703,11 @@ def issues_cli(argv: list[str] | None = None) -> int:
         dec_map = validate_decisions(cands, decs)
         plan = build_plan(cands, decs, rel, initial_channel=a.channel or rel["channel"], trusted_authors=t_authors)
         if not execute:
-            atomic_write_json(a.plan, plan)
-            atomic_write_text(a.summary, render_summary(plan))
+            with file_lock(resolve_lock_root(), a.version, {"version": a.version, "action": "issue-plan"}):
+                if a.plan.exists() and read_json(a.plan).get("executed") is True:
+                    raise ReleaseIssueError("existing plan is already executed; preview refused")
+                atomic_write_json(a.plan, plan)
+                atomic_write_text(a.summary, render_summary(plan))
             print(json.dumps({"plan": str(a.plan), "summary": str(a.summary), "channel": plan["channel"], "counts": plan_counts(plan)}, ensure_ascii=False, indent=2))
             return 0
         with file_lock(resolve_lock_root(), a.version, {"version": a.version, "action": "issue-apply"}):
