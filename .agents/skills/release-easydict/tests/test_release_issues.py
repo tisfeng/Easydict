@@ -12,11 +12,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_pkg import issues  # noqa: E402
 
 class ReleaseIssuesTests(unittest.TestCase):
+    def test_notification_trust_before_and_after_post(self):
+        with patch.object(issues, "_run_json", return_value={"login": "other"}) as run:
+            with self.assertRaisesRegex(issues.ReleaseIssueError, "untrusted"):
+                issues._post_comment("tisfeng/Easydict", 1, "notice", {"tisfeng"})
+            run.assert_called_once()
+        with patch.object(issues, "_run_json", side_effect=[{"login": "tisfeng"}, {"id": 2},
+                          dict(id=2, user=dict(login="other"), body="notice", issue_url="issues/1")]):
+            with self.assertRaisesRegex(issues.ReleaseIssueError, "author"):
+                issues._post_comment("tisfeng/Easydict", 1, "notice", {"tisfeng"})
+
     def test_channel_deduplication_with_normalized_legacy_comments(self):
         old = "已随 [2.30.0 Beta](https://github.com/tisfeng/Easydict/releases/tag/2.30.0) 发布。\n<!-- easydict-release-notification:2.30.0:pr:1468 -->"
         comments = issues._norm_comments([{"user": {"login": "tisfeng"}, "body": old}])
         def find(channel):
             return issues.find_marker_comment(comments, "2.30.0", "pr", 1468, {"tisfeng"}, channel)
+        self.assertTrue(find("beta"))
+        self.assertIsNone(find("stable"))
+        comments[0]["body"] = old.replace(" Beta", "测试版已发布")
         self.assertTrue(find("beta"))
         self.assertIsNone(find("stable"))
         comments.append({"author": "github-actions[bot]", "body": issues.marker_for("2.30.0", "pr", 1468, "stable")})
@@ -54,6 +67,17 @@ class ReleaseIssuesTests(unittest.TestCase):
             issues.validate_decisions(cands, bad_decs)
         rel = {"database_id": 99, "tag_name": "2.28.0", "url": "https://github.com/tisfeng/Easydict/releases/tag/2.28.0", "name": "2.28.0", "channel": "beta", "body_sha256": "abc"}
         plan = issues.build_plan(cands, decs, rel, issue_loader=lambda _, n: issue_db.get(n))
+        for flag in ("fixed_in_next_release", "beta_notified"):
+            rejected, decisions = deepcopy(cands), deepcopy(decs)
+            rejected["candidates"][0][flag] = True
+            rejected["source_sha256"] = decisions["source_sha256"] = issues.stable_hash(rejected)
+            decision = decisions["decisions"][0]
+            decision.update(resolution="not_applicable", outcome="not_applicable")
+            decision["associations"][0]["relationship"] = "rejected"
+            self.assertEqual(issues.build_plan(rejected, decisions, rel, issue_loader=lambda _, n: issue_db[n])["items"], [])
+            decision["associations"][0]["relationship"] = "related"
+            related = issues.build_plan(rejected, decisions, rel, issue_loader=lambda _, n: issue_db[n])
+            self.assertEqual(related["items"][0]["category"], issues.UNRESOLVED_RELATED)
         summary_md = issues.render_summary(plan)
         for h in ("## 关闭 issue 并已通知", "## 仅发通知", "## 未关闭的相关 issue", "## PR 通知"):
             self.assertIn(h, summary_md)
@@ -124,6 +148,9 @@ class ReleaseIssuesTests(unittest.TestCase):
             c2 = issues.build_candidates("tisfeng/Easydict", "2.28.1", [], provenance=provenance, issue_loader=lambda _, n: deepcopy(labeled_db.get(n)), labeled_issue_numbers=[20])
             self.assertTrue(c2["candidates"][0]["fixed_in_next_release"])
             d2 = {"schema_version": 3, "source_sha256": c2["source_sha256"], "decisions": [{"issue_number": 20, "source_prs": [], "associations": [], "resolution": "resolved", "outcome": "fixed", "language": "zh-Hans", "release_evidence": [{"url": "https://github.com/tisfeng/Easydict/pull/99", "summary": "already shipped"}], "negative_evidence": [], "reason": "labeled release fix"}]}
+            missing = deepcopy(d2)
+            missing["decisions"][0].update(release_evidence=[], resolution="not_applicable", outcome="not_applicable")
+            self.assertEqual(issues.build_plan(c2, missing, rel, issue_loader=lambda _, n: labeled_db[n])["items"], [])
             dm2 = issues.validate_decisions(c2, d2)
             p2 = issues.build_plan(c2, d2, dict(rel, tag_name="2.28.1"), issue_loader=lambda _, n: labeled_db.get(n))
             labeled_db[20]["labels"] = []  # removed before apply
