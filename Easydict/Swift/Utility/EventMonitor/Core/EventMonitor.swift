@@ -182,19 +182,29 @@ final class EventMonitor: NSObject {
         addBothMonitor(MyConfiguration.shared.autoSelectText)
     }
 
-    func isAccessibilityEnabled() -> Bool {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        let isEnabled = AXIsProcessTrustedWithOptions(options)
-        logInfo("accessibilityEnabled: \(isEnabled)")
-        return isEnabled
-    }
+    /// Only explicit selection requests should interrupt the user for permission.
+    @MainActor
+    func ensureSelectionAccessibility() -> Bool {
+        if AXIsProcessTrusted() { return true }
+        guard !isAccessibilityAlertPending else { return false }
 
-    func authorize() {
-        logInfo("AuthorizeButton clicked")
-        let urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        if let url = URL(string: urlString) {
-            NSWorkspace.shared.open(url)
+        isAccessibilityAlertPending = true
+        let alert = NSAlert()
+        alert.messageText = NSLocalizedString("menu_selectWord_Translate", comment: "")
+        alert.informativeText = NSLocalizedString("selection_accessibility_required", comment: "")
+        alert.addButton(withTitle: NSLocalizedString("open_system_settings", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("cancel", comment: ""))
+
+        NSApp.activateApp()
+        if alert.runModal() == .alertFirstButtonReturn {
+            authorize()
         }
+
+        // Hotkeys pressed during runModal can reach the main queue only after dismissal.
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) {
+            self.isAccessibilityAlertPending = false
+        }
+        return false
     }
 
     func updateSelectedTextEditableState() {
@@ -226,6 +236,7 @@ final class EventMonitor: NSObject {
     private let systemUtility: SystemUtility
     private let languageDetector = AppleLanguageDetector()
 
+    @MainActor private var isAccessibilityAlertPending = false
     private var lastEvent: NSEvent?
     private var currentModifierFlags: NSEvent.ModifierFlags = []
     private var mouseMovedThrottleGate: ThrottleGate
@@ -240,6 +251,14 @@ final class EventMonitor: NSObject {
 // MARK: - Private Implementation
 
 extension EventMonitor {
+    private func authorize() {
+        logInfo("AuthorizeButton clicked")
+        let urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        if let url = URL(string: urlString) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     private func configureDependencies() {
         // Space switches can bypass input monitors. Keep the scope for click-to-activate drags.
         applicationActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(

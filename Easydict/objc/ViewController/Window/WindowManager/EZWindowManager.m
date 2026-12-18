@@ -813,7 +813,7 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
 - (void)selectTextTranslate {
     MMLogInfo(@"selectTextTranslate");
 
-    if (![self.eventMonitor isAccessibilityEnabled]) {
+    if (![self.eventMonitor ensureSelectionAccessibility]) {
         MMLogWarn(@"App is not trusted");
         return;
     }
