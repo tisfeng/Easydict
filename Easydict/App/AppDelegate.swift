@@ -70,48 +70,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 // MARK: - QueryURL
 
-/// External Apple events are always text queries. Legacy configuration routes are rejected
-/// so stale bookmarks or scripts cannot leak credentials into translation requests or history.
+/// Only explicit text queries may enter through Apple events.
 enum QueryURL {
     // MARK: Internal
 
-    static func isLegacyConfigurationURL(_ rawURL: String) -> Bool {
-        let trimmed = rawURL.trim()
-        guard let separator = trimmed.range(of: "://"),
-              ["easydict", "easydictd"].contains(trimmed[..<separator.lowerBound].lowercased()) else { return false }
-        let payload = trimmed[separator.upperBound...]
-        let rawHost = payload.prefix { $0 != "?" && $0 != "/" && $0 != "#" }
-        let hostWithoutPort = rawHost.prefix { $0 != ":" }
-        let route = (hostWithoutPort.removingPercentEncoding ?? String(hostWithoutPort)).lowercased()
-        return legacyConfigurationRoutes.contains(route)
+    static func isAppURL(_ text: String) -> Bool {
+        guard let separator = text.range(of: "://") else { return false }
+        return isAppScheme(String(text[..<separator.lowerBound]).removeInvisibleChar().trim())
     }
 
     static func text(from rawURL: String) -> String? {
-        guard let separator = rawURL.range(of: "://"),
-              ["easydict", "easydictd"].contains(rawURL[..<separator.lowerBound].lowercased()) else { return nil }
-        guard !isLegacyConfigurationURL(rawURL) else { return nil }
+        guard let separator = rawURL.range(of: "://query?text="),
+              isAppScheme(String(rawURL[..<separator.lowerBound])) else { return nil }
 
-        // PopClip can supply unescaped ampersands, hashes, slashes and even literal percent signs.
-        // Keep the entire text payload and decode it only once, including in the legacy direct form.
-        let payload = rawURL[separator.upperBound...]
-        let prefix = "query?text="
-        let text = payload.hasPrefix(prefix) ? payload.dropFirst(prefix.count) : payload
-        // The original router treated a literal "+" as a space. Encoded plus signs are data.
-        let encoded = text.replacingOccurrences(of: "+", with: " ")
+        // PopClip can supply unescaped ampersands, hashes, slashes and literal percent signs.
+        // Decode once, keeping encoded plus signs distinct from spaces.
+        let encoded = rawURL[separator.upperBound...].replacingOccurrences(of: "+", with: " ")
         let query = (encoded.removingPercentEncoding ?? encoded).removeInvisibleChar().trim()
-        // Reject nested Easydict URLs so external callers cannot chain scheme payloads.
-        if let scheme = URLComponents(string: query)?.scheme?.lowercased(), ["easydict", "easydictd"].contains(scheme) {
-            return nil
-        }
+        guard !query.isEmpty, !isAppURL(query) else { return nil }
         return query
     }
 
     // MARK: Private
 
-    private static let legacyConfigurationRoutes: Set<String> = [
-        "writekeyvalue",
-        "readvalueofkey",
-        "saveuserdefaultsdatatodownloadfolder",
-        "resetuserdefaultsdata",
-    ]
+    private static func isAppScheme(_ scheme: String) -> Bool {
+        ["easydict", "easydictd"].contains(scheme.lowercased())
+    }
 }

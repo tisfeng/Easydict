@@ -45,11 +45,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         toolbar.markdown.clickAction = { [weak self] in self?.toggleFormulaPreview() }
         toolbar.language.onLanguageChange = { [weak self] language in
             guard let self, let model = queryModel else { return }
-            model.needDetectLanguage = false
-            let text = textView.string.trim()
-            if !text.isEmpty, model.ocrImage == nil {
-                model.specifiedTextLanguageDict[text] = language
-            }
+            model.rememberSourceLanguage(language)
             selectedLanguageBlock?(language)
         }
         self.markdownObserver = Defaults.observe(.enableMarkdownRendering, options: []) { [weak self] _ in

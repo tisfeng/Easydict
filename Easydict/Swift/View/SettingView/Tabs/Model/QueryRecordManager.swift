@@ -94,30 +94,17 @@ class QueryRecordManager: NSObject {
         )
     }
 
-    /// Adds a query record to the specified category.
+    /// Return the identity of the inserted record so late translations cannot update a replacement.
+    @discardableResult
     func addRecord(
         queryText: String,
         fromLanguage: Language,
         toLanguage: Language,
+        translatedResult: String? = nil,
         to type: RecordType
-    ) {
-        addRecord(
-            queryText: queryText,
-            fromLanguage: fromLanguage,
-            toLanguage: toLanguage,
-            translatedResult: nil,
-            to: type
-        )
-    }
-
-    /// Adds a query record with an optional translated result to the specified category.
-    func addRecord(
-        queryText: String,
-        fromLanguage: Language,
-        toLanguage: Language,
-        translatedResult: String?,
-        to type: RecordType
-    ) {
+    )
+        -> UUID? {
+        var insertedID: UUID?
         updateRecords(for: type) { records in
             let record = makeRecord(
                 queryText: queryText,
@@ -136,6 +123,7 @@ class QueryRecordManager: NSObject {
             }
 
             records.insert(record, at: 0)
+            insertedID = record.id
 
             if let maxCount = type.maxCount, records.count > maxCount {
                 records = Array(records.prefix(maxCount))
@@ -143,16 +131,17 @@ class QueryRecordManager: NSObject {
 
             return true
         }
+        return insertedID
     }
 
-    /// Updates the translated result of an existing record matched by query text.
+    /// Ignore completions for a record that has been removed or replaced.
     func updateTranslatedResult(
         _ translatedResult: String,
-        forQueryText queryText: String,
+        for id: UUID,
         in type: RecordType
     ) {
         updateRecords(for: type) { records in
-            guard let index = records.firstIndex(where: { $0.queryText == queryText }) else {
+            guard let index = records.firstIndex(where: { $0.id == id }) else {
                 return false
             }
             records[index].translatedResult = translatedResult

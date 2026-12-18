@@ -27,27 +27,26 @@ struct LaunchArgumentsTests {
         #expect(parsed.help)
     }
 
-    @Test("External query URLs preserve direct text and decode exactly once", arguments: [
+    @Test("External query URLs preserve punctuation and decode exactly once", arguments: [
         ("easydict://query?text=Agent Mode & Auto Context", "Agent Mode & Auto Context"),
         ("easydictd://query?text=你好%20世界%252F", "你好 世界%2F"),
         ("easydict://query?text=hello+world%2B", "hello world+"),
-        ("easydict://good%2Fgirl", "good/girl"),
-        ("easydict://release.1/foo#bar", "release.1/foo#bar"),
+        ("easydict://query?text=Easydict: a dictionary", "Easydict: a dictionary"),
+        ("easydict://query?text=good%2Fgirl", "good/girl"),
+        ("easydict://query?text=release.1/foo#bar", "release.1/foo#bar"),
     ])
     func externalQuery(_ rawURL: String, _ expected: String) {
         #expect(QueryURL.text(from: rawURL) == expected)
     }
 
-    @Test("Legacy configuration routes are rejected so credentials cannot be queried", arguments: [
-        "easydict://writeKeyValue?EZCaiyunToken=secret",
-        "easydict://%77riteKeyValue?EZCaiyunToken=secret",
-        "easydict://writeKeyValue:123?EZCaiyunToken=secret",
-        "easydictd://readValueOfKey?EZDeepLAuthKey",
-        "easydict://saveUserDefaultsDataToDownloadFolder",
-        "easydict://resetUserDefaultsData",
+    @Test("Reject implicit, unknown and nested query routes", arguments: [
+        "easydict://hello",
+        "easydictd://unknown?text=hello",
+        "easydict://query?text=",
+        "easydict://query?text=easy%EF%BF%BCdict%3A%2F%2Fquery%3Ftext=example",
+        "easydict://query?text=easydictd%3A%2F%2Fexample",
     ])
-    func legacyConfigurationRoutesRejected(_ rawURL: String) {
-        #expect(QueryURL.isLegacyConfigurationURL(rawURL))
+    func rejectedURL(_ rawURL: String) {
         #expect(QueryURL.text(from: rawURL) == nil)
     }
 
@@ -56,11 +55,5 @@ struct LaunchArgumentsTests {
         let parsed = try LaunchArguments.parseForLaunch(["-q=one", "-d", "-NSFoo", "YES", "--", "-d", "ignored"])
         #expect(parsed.queryText == ["one"])
         #expect(parsed.detectText.isEmpty)
-    }
-
-    @Test("An external query cannot open a nested configuration command")
-    func nestedURL() {
-        #expect(QueryURL.text(from: "easydict://query?text=easy%EF%BF%BCdict%3A%2F%2FreadValueOfKey%3Fexample") == nil)
-        #expect(QueryURL.text(from: "easydict://query?text=easydictd%3A%2F%2FreadValueOfKey%3Fexample") == nil)
     }
 }

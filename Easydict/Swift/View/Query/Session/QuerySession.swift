@@ -51,6 +51,7 @@ final class QuerySession {
         onInput?(.none)
         if previous != text.trim() {
             cancelDetection()
+            guard model.canQueryText else { return }
             pendingDetection = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 self?.detect()
@@ -75,7 +76,7 @@ final class QuerySession {
     }
 
     func start(_ text: String, action: ActionType, continuingOCR: Bool = false) {
-        guard !text.trim().isEmpty, !QueryURL.isLegacyConfigurationURL(text) else { return }
+        guard !text.trim().isEmpty, !QueryURL.isAppURL(text) else { return }
         cancelDetection()
         detector.cancelOCR()
         onLoading?(false)
@@ -91,6 +92,7 @@ final class QuerySession {
     func detect(_ completion: (() -> ())? = nil) {
         pendingDetection?.cancel()
         pendingDetection = nil
+        guard model.canQueryText else { return }
         let text = model.queryText
         detector.detectText(text) { [weak self, revision] _, _ in
             Task { @MainActor [weak self] in
@@ -196,7 +198,7 @@ final class QuerySession {
         detector.cancelOCR()
         onLoading?(false)
         results.install(services)
-        if autoQuery, !model.queryText.isEmpty {
+        if autoQuery, model.canQueryText {
             onReset?(false)
             afterDetection { [weak self] in self?.run() }
         }
@@ -219,7 +221,7 @@ final class QuerySession {
     }
 
     private func run(reusing combined: QueryService? = nil) {
-        guard !model.queryText.isEmpty else { return }
+        guard model.canQueryText else { return }
         results.run(reusing: combined)
         if config.autoPlayAudio, model.queryText.isEnglishWord(withLanguage: model.queryFromLanguage) {
             playAudio()
@@ -297,6 +299,7 @@ final class QuerySession {
     }
 
     private func playAudio() {
+        guard model.canQueryText else { return }
         let language = model.queryFromLanguage
         let useYoudao = config.preferYoudaoTTSForEnglishWord && model.queryText.isEnglishWord(withLanguage: language)
         let type = useYoudao ? ServiceType.youdao : config.defaultTTSServiceType

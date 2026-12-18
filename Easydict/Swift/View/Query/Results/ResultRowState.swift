@@ -69,6 +69,7 @@ final class ResultRowState {
         let current = service.updateResultLock.withLock { result.revision }
         guard revision != current || boundResult !== result else { return }
         revision = current
+        didProcessCompletion = false
         boundResult = result
         document?.reset()
         stopPlayback()
@@ -81,6 +82,21 @@ final class ResultRowState {
         addedToAnki = false
         let actions: [ActionType] = [.autoSelectQuery, .shortcutQuery, .invokeQuery]
         showReplacement = actions.contains(result.queryModel.actionType) && EventMonitor.shared.isSelectedTextEditable
+    }
+
+    func beginRequest() {
+        didProcessCompletion = false
+        isExpanded = true
+        result.queryText = service.queryModel.queryText
+        result.isLoading = true
+    }
+
+    /// Queued stream callbacks share one mutable result and can all observe its final state.
+    func consumeCompletion() -> Bool {
+        guard !didProcessCompletion, !service.isStream() || result.isStreamFinished,
+              result.error == nil, !result.isCombinedOCRFailure else { return false }
+        didProcessCompletion = true
+        return true
     }
 
     func toggle() {
@@ -208,6 +224,7 @@ final class ResultRowState {
     // MARK: Private
 
     private let onlyService: Bool
+    private var didProcessCompletion = false
     private var revision: UInt?
     private weak var boundResult: QueryResult?
     private var markdownOverride: Bool?

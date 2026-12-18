@@ -61,9 +61,6 @@ open class QueryModel: NSObject, NSCopying {
     /// Whether to show the auto language indicator.
     var showAutoLanguage: Bool = false
 
-    /// Mapping from query text to a specified language.
-    var specifiedTextLanguageDict: [String: Language] = [:]
-
     /// OCR image for the current query.
     var ocrImage: NSImage?
 
@@ -81,6 +78,11 @@ open class QueryModel: NSObject, NSCopying {
     }
 
     // MARK: - Public Properties
+
+    /// Reject app URLs before detection or dispatch, including routes exposed by normalization.
+    var canQueryText: Bool {
+        !queryText.isEmpty && !QueryURL.isAppURL(inputText) && !QueryURL.isAppURL(queryText)
+    }
 
     /// User input text.
     var inputText: String {
@@ -164,6 +166,13 @@ open class QueryModel: NSObject, NSCopying {
         }
     }
 
+    /// Store corrections under the same normalized text used during detection.
+    func rememberSourceLanguage(_ language: Language) {
+        needDetectLanguage = false
+        guard ocrImage == nil, canQueryText else { return }
+        specifiedTextLanguageDict[queryText] = language
+    }
+
     // MARK: - Stop Block
 
     /// Registers a stop block for a service.
@@ -216,6 +225,7 @@ open class QueryModel: NSObject, NSCopying {
 
     // MARK: - Stored Properties
 
+    private var specifiedTextLanguageDict: [String: Language] = [:]
     private var inputTextStorage: String = ""
     private var detectedLanguageStorage: Language = .auto
     private var needDetectLanguageStorage: Bool = true

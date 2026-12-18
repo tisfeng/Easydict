@@ -14,6 +14,24 @@ import Testing
 struct ResultRowTests {
     // MARK: Internal
 
+    @Test("Queued stream callbacks consume completion once per request and reset")
+    func streamCompletion() {
+        let row = ResultRowState(service: OpenAIService(), onlyService: true)
+        row.beginRequest()
+        row.result.isStreamFinished = false
+        #expect(!row.consumeCompletion())
+        row.result.isStreamFinished = true
+        #expect(row.consumeCompletion())
+        #expect(!row.consumeCompletion())
+        row.beginRequest()
+        row.result.isStreamFinished = true
+        #expect(row.consumeCompletion())
+        row.service.resetServiceResult()
+        row.synchronize()
+        row.result.isStreamFinished = true
+        #expect(row.consumeCompletion())
+    }
+
     @Test("Folding the row during an incremental translation preserves selection and the next chunk")
     func collapseDuringTranslation() throws {
         let service = AppleService()
