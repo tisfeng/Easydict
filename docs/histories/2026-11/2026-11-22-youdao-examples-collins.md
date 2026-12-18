@@ -23,7 +23,10 @@
 - 有道服务设置新增“显示柯林斯释义”“显示双语例句”两个开关（默认开启），并补齐 7 种语言文案。
 - 评审后（2026-12-18）：解析不再读取开关，始终保留两个区块的数据；渲染时经 `visibleCollinsSenses`、
   `visibleExampleSentences` 应用开关。`MyConfiguration` 监听两个开关并发出 `didChangeYoudaoResultSections`，
-  查询窗口收到后按字号变更的方式重载结果卡片，已打开的卡片不用重新查词即可隐藏和恢复。
+  查询窗口收到后重载结果卡片，已打开的卡片不用重新查词即可隐藏和恢复。
+- Mac 实测修正（2026-12-19）：整表重载时卡片按不含滚动条的宽度排版，词性标签 `v.`/`n.` 被挤成约 2px；
+  改为只重载有道结果所在的行。折叠的卡片同样重载，因为展开时复用已渲染的视图；重载不经
+  `updateCellWithResults:`，以免结束仍在进行的查询的加载状态。
 
 ### 设计意图
 
@@ -39,9 +42,11 @@
 - 代码审查（high）后修复：柯林斯中文释义只从汉字或括号开始截取（`the number 5. 五` 不再把 `5.` 移入释义）；
   只有柯林斯或例句时也保留结果；实体按固定顺序解码、`&amp;` 最后；文本中的字面 `<` 不再被当作标签删除；
   收满 3 个义项后停止遍历。截取与标签规则用脚本复核。
-- 未验证：设置开关的界面操作；浅色主题下的显示（截图环境为深色主题）。环境无屏幕录制权限，未能截取运行中的窗口。
-- 评审修改轮在无 Xcode 的 Linux 云端环境完成，只做了代码审读与 `agent-preflight.py`；Xcode 构建和
-  “打开卡片后切换开关”的实机验证待在 Mac 上补做。
+- 评审修改轮在无 Xcode 的 Linux 云端环境完成，只做了代码审读与 `agent-preflight.py`。
+- Mac 实测（2026-12-19，Debug 构建，浅色主题）：查 `decline` 后在设置中关闭柯林斯、关闭例句、再全部打开，
+  已打开的卡片即时隐藏和恢复，出现滚动条时词性标签宽度与新查询一致；卡片折叠时切换开关再展开，两个方向
+  均按新设置显示。
+- 未验证：查询进行中切换开关（有道响应过快，无法手动复现），加载状态的保留由代码审读确认。
 
 ### 受影响文件
 
@@ -52,10 +57,12 @@
 - `Easydict/Swift/Service/Youdao/YoudaoService.swift`
 - `Easydict/Swift/Feature/Configuration/Defaults.Keys+Extension.swift`
 - `Easydict/objc/ViewController/View/WordResultView/EZWordResultView.m`
+- `Easydict/objc/ViewController/Window/BaseQueryWindow/EZBaseQueryViewController.m`
 - `Easydict/App/Localizable.xcstrings`
 - `Easydict.xcodeproj/project.pbxproj`
 
 ### 后续事项
 
 - 未加单元测试（新增测试需用户授权）；`splitCollinsTranslation` 与 `taggedText` 适合补单测。
+- 既有问题：调整字号触发的整表重载同样会挤掉词性标签，根因在 `tableViewContentBounds` 未扣除滚动条宽度。
 - 暂不做：例句朗读、牛津高阶、英英释义、同义词辨析；Anki 导出与 HTTP 接口尚未包含柯林斯和例句。

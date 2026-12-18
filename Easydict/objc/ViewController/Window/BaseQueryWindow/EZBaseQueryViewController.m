@@ -267,22 +267,28 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self reloadTableViewData:nil];
 }
 
-/// Re-renders open Youdao result cards so the Collins and example sections follow the settings at once.
+/// Re-renders Youdao result cards so the Collins and example sections follow the settings at once.
 ///
-/// Only the Youdao rows are reloaded, the way a finished query updates its card. Reloading the
-/// whole table hands the cards a width that ignores the vertical scroller, which squeezes the
-/// part-of-speech labels out of the definitions.
+/// Only the Youdao rows are reloaded. Reloading the whole table hands the cards a width that
+/// ignores the vertical scroller, which squeezes the part-of-speech labels out of the definitions.
+/// Collapsed cards are reloaded too, because expanding one reuses its rendered view. The rows are
+/// reloaded without `updateCellWithResults:`, which would end the loading state of a running lookup.
 - (void)youdaoResultSectionsDidChange:(NSNotification *)notification {
-    NSMutableArray<EZQueryResult *> *results = [NSMutableArray array];
+    NSMutableIndexSet *rowIndexes = [NSMutableIndexSet indexSet];
     for (EZQueryService *service in self.services) {
         EZQueryResult *result = service.result;
-        if ([service.serviceType isEqualToString:EZServiceTypeYoudao] && result.isShowing) {
-            [results addObject:result];
+        if (![service.serviceType isEqualToString:EZServiceTypeYoudao] || !result) {
+            continue;
+        }
+
+        NSIndexSet *indexSet = [self indexSetOfResult:result];
+        if (indexSet) {
+            [rowIndexes addIndexes:indexSet];
         }
     }
 
-    if (results.count) {
-        [self updateCellWithResults:results reloadData:YES];
+    if (rowIndexes.count) {
+        [self updateTableViewRowIndexes:rowIndexes reloadData:YES];
     }
 }
 
