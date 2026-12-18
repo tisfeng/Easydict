@@ -71,22 +71,19 @@ class OllamaService: BaseOpenAIService {
     /// for the rest of the session, so earlier setups keep translating.
     @nonobjc
     override var reasoningEffort: ChatQuery.ReasoningEffort? {
-        let effort = configuredReasoningEffort
-        let key = Self.reasoningEffortFallbackKey(
-            endpoint: endpoint, model: model, value: Self.requestValue(for: effort)
-        )
-        guard !Self.reasoningEffortFallbacks.contains(key) else {
-            return nil
+        let requested: ChatQuery.ReasoningEffort = switch configuredReasoningEffort {
+        case .off:
+            .none
+        case .high:
+            .high
+        case .max:
+            .customValue(ReasoningEffort.max.rawValue)
         }
 
-        switch effort {
-        case .off:
-            return ChatQuery.ReasoningEffort.none
-        case .high:
-            return .high
-        case .max:
-            return .customValue(ReasoningEffort.max.rawValue)
-        }
+        // Requests go to `URL(string: endpoint)`, so the key spells the endpoint the same way.
+        let requestEndpoint = URL(string: endpoint)?.absoluteString ?? endpoint
+        let key = Self.reasoningEffortFallbackKey(endpoint: requestEndpoint, model: model, effort: requested)
+        return Self.reasoningEffortFallbacks.contains(key) ? nil : requested
     }
 
     override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
@@ -120,7 +117,7 @@ class OllamaService: BaseOpenAIService {
         } catch {
             // Retry only before any text is shown, so a retried answer is never appended to a partial one.
             guard !delivery.isDelivered,
-                  let retryQuery = reasoningEffortFallbackQuery(for: query, after: error)
+                  let retryQuery = reasoningEffortFallbackQuery(for: query, endpoint: endpoint, after: error)
             else {
                 throw error
             }
@@ -132,7 +129,7 @@ class OllamaService: BaseOpenAIService {
         do {
             return try await super.requestChatText(query: query, url: url, apiKey: apiKey)
         } catch {
-            guard let retryQuery = reasoningEffortFallbackQuery(for: query, after: error) else {
+            guard let retryQuery = reasoningEffortFallbackQuery(for: query, endpoint: url, after: error) else {
                 throw error
             }
             return try await super.requestChatText(query: retryQuery, url: url, apiKey: apiKey)
@@ -187,12 +184,31 @@ class OllamaService: BaseOpenAIService {
 
     private var ollamaModels = [""]
 
-    private static func requestValue(for effort: ReasoningEffort) -> String {
-        effort == .off ? "none" : effort.rawValue
+    /// The `reasoning_effort` string Ollama receives for `effort`.
+    private static func requestValue(for effort: ChatQuery.ReasoningEffort) -> String {
+        switch effort {
+        case .none:
+            "none"
+        case .minimal:
+            "minimal"
+        case .low:
+            "low"
+        case .medium:
+            "medium"
+        case .high:
+            "high"
+        case let .customValue(value):
+            value
+        }
     }
 
-    private static func reasoningEffortFallbackKey(endpoint: String, model: String, value: String) -> String {
-        [endpoint, model, value].joined(separator: "\n")
+    private static func reasoningEffortFallbackKey(
+        endpoint: String,
+        model: String,
+        effort: ChatQuery.ReasoningEffort
+    )
+        -> String {
+        [endpoint, model, requestValue(for: effort)].joined(separator: "\n")
     }
 
     /// Returns `true` when Ollama rejected the request because of its `reasoning_effort` value.
@@ -216,19 +232,21 @@ class OllamaService: BaseOpenAIService {
 
     /// Builds the same request without `reasoning_effort` when Ollama rejected its value,
     /// and remembers the combination so later requests omit the field straight away.
+    ///
+    /// The combination comes from the rejected request, not from the current settings, which
+    /// may have changed while the request was in flight.
     private func reasoningEffortFallbackQuery(
         for query: ChatQuery,
+        endpoint: URL,
         after error: Error
     )
         -> ChatQuery? {
-        guard query.reasoningEffort != nil, Self.isUnsupportedReasoningEffortError(error) else {
+        guard let effort = query.reasoningEffort, Self.isUnsupportedReasoningEffortError(error) else {
             return nil
         }
 
         Self.reasoningEffortFallbacks.insert(
-            Self.reasoningEffortFallbackKey(
-                endpoint: endpoint, model: model, value: Self.requestValue(for: configuredReasoningEffort)
-            )
+            Self.reasoningEffortFallbackKey(endpoint: endpoint.absoluteString, model: query.model, effort: effort)
         )
         logInfo(
             "Ollama rejected reasoning_effort for \(query.model), retrying without it: \(error.localizedDescription)"
