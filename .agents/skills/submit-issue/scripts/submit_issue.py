@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.client import HTTPException
@@ -59,7 +58,8 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
 VIDEO_EXTS = {".mp4", ".mov", ".webm"}
 MEDIA_EXTS = IMAGE_EXTS | VIDEO_EXTS
 ARCHIVE_LOG_EXTS = {".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".log", ".txt"}
-REPO_SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+REPOSITORY = "tisfeng/Easydict"
+MAX_LOG_BYTES = 100 * 1024 * 1024
 TITLE_PREFIX_RE = re.compile(
     r"^(?:🐞\s*(?:反馈问题[：:]|Bug Report[：:])?|🚀\s*(?:功能建议[：:]|Feature Request[：:])?)\s*",
     re.IGNORECASE,
@@ -69,20 +69,10 @@ REFERENCE_RES = (
     re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9]\d*$"),
     re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:issues|pull)/[1-9]\d*/?$"),
 )
-GITHUB_REMOTE_RES = (
-    re.compile(r"^git@github\.com:(?P<repo>.+?)(?:\.git)?$"),
-    re.compile(r"^ssh://git@github\.com/(?P<repo>.+?)(?:\.git)?$"),
-    re.compile(r"^https://github\.com/(?P<repo>.+?)(?:\.git)?/?$"),
-)
-
 REPO_GRAPHQL = """query($owner:String!,$name:String!){
   repository(owner:$owner,name:$name){
-    nameWithOwner isFork isArchived hasIssuesEnabled
+    nameWithOwner isArchived hasIssuesEnabled
     labels(first:100){ nodes { name } pageInfo { hasNextPage } }
-    parent {
-      nameWithOwner isArchived hasIssuesEnabled
-      labels(first:100){ nodes { name } pageInfo { hasNextPage } }
-    }
   }
 }"""
 
@@ -114,7 +104,11 @@ def optional_git_locks():
 
 
 def run_command(cmd: Sequence[str], *, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
-    res = subprocess.run(list(cmd), cwd=cwd, check=False, capture_output=True, text=True)
+    env = dict(os.environ, GH_HOST="github.com", GH_REPO=REPOSITORY)
+    try:
+        res = subprocess.run(list(cmd), cwd=cwd, env=env, timeout=180, check=False, capture_output=True, text=True)
+    except subprocess.TimeoutExpired as exc:
+        raise SubmitIssueError("command timed out; verify remote state before retrying") from exc
     if check and res.returncode != 0:
         detail = res.stderr.strip() or res.stdout.strip()
         raise SubmitIssueError(f"command failed ({res.returncode}): {' '.join(cmd)}\n{detail}")
@@ -172,14 +166,6 @@ def normalize_reproducible(value: str, lang: str) -> str:
     )
 
 
-def normalize_repo(remote_url: str) -> str | None:
-    cleaned = remote_url.strip()
-    for pat in GITHUB_REMOTE_RES:
-        if m := pat.match(cleaned):
-            return m.group("repo").removesuffix(".git").rstrip("/")
-    return None
-
-
 def _parse_repo_node(node: dict[str, Any]) -> RepoMetadata:
     conn = node.get("labels") or {}
     names = [n["name"] for n in (conn.get("nodes") or []) if isinstance(n, dict) and isinstance(n.get("name"), str)]
@@ -192,8 +178,7 @@ def _parse_repo_node(node: dict[str, Any]) -> RepoMetadata:
     )
 
 
-def fetch_repo_and_root(cwd: Path, repository: str) -> tuple[RepoMetadata, RepoMetadata]:
-    """Fetch repo + parent + labels in 1 GraphQL call."""
+def fetch_repository(cwd: Path, repository: str) -> RepoMetadata:
     owner, name = repository.split("/", 1)
     payload = run_json(
         ["gh", "api", "graphql", "-f", f"query={REPO_GRAPHQL}", "-f", f"owner={owner}", "-f", f"name={name}"],
@@ -202,39 +187,15 @@ def fetch_repo_and_root(cwd: Path, repository: str) -> tuple[RepoMetadata, RepoM
     node = ((payload.get("data") or {}) if isinstance(payload, dict) else {}).get("repository")
     if not isinstance(node, dict) or not isinstance(node.get("nameWithOwner"), str):
         raise SubmitIssueError(f"cannot resolve GitHub repository metadata: {repository}")
-    repo_meta = _parse_repo_node(node)
-    parent = node.get("parent")
-    root_meta = _parse_repo_node(parent) if bool(node.get("isFork")) and isinstance(parent, dict) else repo_meta
-    return repo_meta, root_meta
+    return _parse_repo_node(node)
 
 
 def resolve_repository(args: argparse.Namespace, cwd: Path) -> RepoMetadata:
-    requested = args.repo or os.environ.get("GH_REPO")
-    if requested:
-        cleaned = requested.strip()
-        if REPO_SLUG_RE.fullmatch(cleaned) is None:
-            raise SubmitIssueError(f"expected owner/repo repository format, got {requested!r}")
-        repo_meta, _ = fetch_repo_and_root(cwd, cleaned)
-        target = repo_meta
-    else:
-        repos: list[str] = []
-        for line in run_command(["git", "remote", "-v"], cwd=cwd).stdout.splitlines():
-            m = re.match(r"^\S+\t(.+) \(fetch\)$", line)
-            if m and (r := normalize_repo(m.group(1))) and r not in repos:
-                repos.append(r)
-        if not repos:
-            raise SubmitIssueError("no GitHub remote is configured; pass --repo owner/repo")
-        with ThreadPoolExecutor(max_workers=min(4, len(repos))) as pool:
-            fetched = list(pool.map(lambda r: fetch_repo_and_root(cwd, r), repos))
-        roots: dict[str, RepoMetadata] = {}
-        for _, root in fetched:
-            roots.setdefault(root.name_with_owner.casefold(), root)
-        if len(roots) != 1:
-            raise SubmitIssueError(
-                f"cannot determine target repository from remotes; candidates: {', '.join(r.name_with_owner for r in roots.values())}. Pass --repo."
-            )
-        target = next(iter(roots.values()))
-
+    if args.repo and args.repo.strip().casefold() != REPOSITORY.casefold():
+        raise SubmitIssueError(f"only {REPOSITORY} is supported")
+    target = fetch_repository(cwd, REPOSITORY)
+    if target.name_with_owner.casefold() != REPOSITORY.casefold():
+        raise SubmitIssueError("unexpected GitHub repository")
     if target.is_archived:
         raise SubmitIssueError(f"repository {target.name_with_owner} is archived and cannot accept new issues")
     if not target.has_issues_enabled:
@@ -297,7 +258,10 @@ def validate_log_zip(source: Path | BinaryIO) -> None:
 def verify_uploaded_logs(url: str) -> None:
     try:
         with urlopen(url, timeout=30) as response, tempfile.TemporaryFile() as tmp:
-            shutil.copyfileobj(response, tmp)
+            while chunk := response.read(64 * 1024):
+                if tmp.tell() + len(chunk) > MAX_LOG_BYTES:
+                    raise SubmitIssueError("--logs ZIP exceeds download limit")
+                tmp.write(chunk)
             validate_log_zip(tmp)
     except (OSError, HTTPException) as exc:
         raise SubmitIssueError(f"Cannot download --logs ZIP: {exc}") from exc
@@ -444,9 +408,57 @@ def search_duplicates(cwd: Path, repository: str, title: str, explicit_query: st
     ]
 
 
+def exact_matches(cwd: Path, title: str) -> list[dict[str, Any]]:
+    query = """query($endCursor:String) {
+      repository(owner:"tisfeng", name:"Easydict") {
+        issues(first:100, states:OPEN, after:$endCursor) {
+          nodes { number title url } pageInfo { hasNextPage endCursor }
+        }
+      }
+    }"""
+    pages = run_json(["gh", "api", "graphql", "--paginate", "--slurp", "-f", f"query={query}"], cwd=cwd)
+    if not pages:
+        raise SubmitIssueError("missing exact duplicate search results")
+    matches = []
+    for index, page in enumerate(pages):
+        data = page["data"]["repository"]["issues"]
+        if page.get("errors") or data["pageInfo"]["hasNextPage"] != (index + 1 < len(pages)):
+            raise SubmitIssueError("incomplete exact duplicate search")
+        matches.extend(row for row in data["nodes"] if row["title"] == title)
+    return matches
+
+
+def read_issue(cwd: Path, url: str) -> dict[str, Any]:
+    return run_json(["gh", "issue", "view", url, "--repo", REPOSITORY, "--json", "number,title,url,body,state,labels"], cwd=cwd)
+
+
+def verify_media(expected: str, actual: str, refs: Sequence[tuple[str, str, bool]]) -> bool:
+    """Compare all text, allowing gh to rewrite only generated destinations."""
+    pattern = re.escape(expected)
+    videos = 0
+    for label, path, video in refs:
+        if video:
+            videos += 1
+            continue
+        escaped = re.sub(r"([\\\[\]])", r"\\\1", label)
+        prefix = f"![{escaped}]("
+        image = f"{prefix}./{path})"
+        if expected.count(image) != 1:
+            raise SubmitIssueError("ambiguous staged image in Issue body")
+        replacement = re.escape(prefix) + r"(https://[^\s()]+|" + re.escape("./" + path) + r")\)"
+        pattern = pattern.replace(re.escape(image), replacement)
+    pattern += rf"((?:\n+https://github\.com/user-attachments/assets/[\w-]+){{0,{videos}}})"
+    match = re.fullmatch(pattern, actual)
+    if not match:
+        raise SubmitIssueError("body differs outside uploaded media")
+    *images, suffix = match.groups()
+    return all(url.startswith("https://") for url in images) and suffix.count("https://") == videos
+
+
 def verify_issue(
-    issue: dict[str, Any], title: str, labels: Sequence[str], body: str, *, check_body: bool, logs: str, lang: str,
-) -> None:
+    issue: dict[str, Any], title: str, labels: Sequence[str], body: str, *, logs: str, lang: str,
+    refs: Sequence[tuple[str, str, bool]] = (),
+) -> bool:
     mismatches: list[str] = []
     if issue.get("state") != "OPEN":
         mismatches.append(f"state: expected 'OPEN', got {issue.get('state')!r}")
@@ -456,10 +468,10 @@ def verify_issue(
     if actual_labels != sorted(labels):
         mismatches.append(f"labels: expected {sorted(labels)!r}, got {actual_labels!r}")
     actual_body = (issue.get("body") or "").replace("\r\n", "\n").rstrip()
-    if check_body:
-        if actual_body != body.replace("\r\n", "\n").rstrip():
-            mismatches.append("body differs from the generated Issue body")
-    elif logs:
+    expected = body.replace("\r\n", "\n").rstrip()
+    if not refs and actual_body != expected:
+        mismatches.append("body differs from the generated Issue body")
+    if logs:
         # gh rewrites media URLs, but the log attachment must remain in its section.
         header = "### 运行日志（zip 文件）" if lang == "zh" else "### Runtime log(zip file)"
         section = f"{header}\n\n[logs.zip]({logs})"
@@ -467,22 +479,15 @@ def verify_issue(
             mismatches.append("missing or changed log attachment")
     if mismatches:
         raise SubmitIssueError("existing or created Issue failed verification:\n- " + "\n- ".join(mismatches))
+    return not refs or verify_media(expected, actual_body, refs)
 
 
 def plan_command(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
     body, needs_screenshots = render_issue_body(args)
     title = args.title.strip()
-    explicit_repo = args.repo or os.environ.get("GH_REPO")
     with optional_git_locks():
-        if explicit_repo and REPO_SLUG_RE.fullmatch(explicit_repo.strip()):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                f_repo = pool.submit(resolve_repository, args, cwd)
-                f_dups = pool.submit(search_duplicates, cwd, explicit_repo.strip(), title, args.search_query)
-                target = f_repo.result()
-                duplicates = f_dups.result()
-        else:
-            target = resolve_repository(args, cwd)
-            duplicates = search_duplicates(cwd, target.name_with_owner, title, args.search_query)
+        target = resolve_repository(args, cwd)
+        duplicates = search_duplicates(cwd, target.name_with_owner, title, args.search_query)
         labels, default_applied = resolve_labels(cwd, target, args.kind, args.label, no_default=args.no_default_label)
     return {
         "mode": "plan", "repository": target.name_with_owner, "kind": args.kind, "lang": args.lang,
@@ -502,26 +507,22 @@ def apply_command(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
     target = resolve_repository(args, cwd)
     labels, default_applied = resolve_labels(cwd, target, args.kind, args.label, no_default=args.no_default_label)
 
-    cleaned = re.sub(r'["\x00-\x1f\x7f]+', " ", title).strip()
-    search_cmd = ["gh", "issue", "list", "--repo", target.name_with_owner, "--state", "open", "--limit", "100"]
-    if cleaned and re.search(r"[0-9A-Za-z\u4e00-\u9fff]", cleaned):
-        search_cmd.extend(("--search", f'in:title "{cleaned}"'))
-    search_cmd.extend(("--json", "number,title,url,body,state,labels"))
-    open_issues = [i for i in run_json(search_cmd, cwd=cwd) if isinstance(i, dict) and i.get("title") == title]
+    open_issues = exact_matches(cwd, title)
     if len(open_issues) > 1:
         raise SubmitIssueError("multiple open Issues exist with the same exact title")
 
+    staged_refs = tuple(
+        (lbl, f"attachments/attachment-{idx}{path.suffix.lower()}", is_vid)
+        for idx, (lbl, path, is_vid) in enumerate(files, start=1)
+    )
+    upload_body = render_issue_body(args, staged_attachments=staged_refs)[0] if files else body
     warning = ""
     if open_issues:
-        issue = open_issues[0]
-        verify_issue(issue, title, labels, body, check_body=not files, logs=args.logs.strip(), lang=args.lang)
+        issue = read_issue(cwd, open_issues[0]["url"])
+        if files:
+            warning = "Reused Issue; local attachments were not uploaded"
         issue_action = "reused"
     else:
-        staged_refs = tuple(
-            (lbl, f"attachments/attachment-{idx}{path.suffix.lower()}", is_vid)
-            for idx, (lbl, path, is_vid) in enumerate(files, start=1)
-        )
-        upload_body = render_issue_body(args, staged_attachments=staged_refs)[0] if files else body
         with tempfile.TemporaryDirectory(prefix="submit-issue-") as tmpdir:
             body_file = Path(tmpdir) / "body.md"
             body_file.write_text(upload_body, encoding="utf-8")
@@ -540,17 +541,27 @@ def apply_command(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
         if not re.fullmatch(rf"https://github\.com/{re.escape(target.name_with_owner)}/issues/[1-9]\d*", url):
             raise SubmitIssueError(f"gh issue create did not return an Issue URL: {res.stderr.strip()}")
         if res.returncode != 0:
-            warning = res.stderr.strip()
-        issue = run_json(["gh", "issue", "view", url, "--repo", target.name_with_owner, "--json", "number,title,url,body,state,labels"], cwd=cwd)
-        verify_issue(issue, title, labels, body, check_body=not files, logs=args.logs.strip(), lang=args.lang)
+            warning = res.stderr.strip() or "Attachment upload failed"
+        issue = read_issue(cwd, url)
         issue_action = "created"
+
+    actual = (issue.get("body") or "").replace("\r\n", "\n").rstrip()
+    # Reuse or a partial create can leave the original body without media.
+    use_staged = files and actual != body.rstrip()
+    try:
+        complete = verify_issue(issue, title, labels, upload_body if use_staged else body,
+                                logs=args.logs.strip(), lang=args.lang, refs=staged_refs if use_staged else ())
+    except SubmitIssueError as exc:
+        raise SubmitIssueError(f"{issue.get('url')}: {exc}") from exc
+    if files and (not use_staged or not complete):
+        warning = warning or "Attachment upload incomplete; verify the created Issue"
 
     result: dict[str, Any] = {
         "mode": "apply", "repository": target.name_with_owner, "kind": args.kind, "lang": args.lang,
         "labels": list(labels), "default_label_applied": default_applied,
         "issue_action": issue_action, "issue_number": issue.get("number"), "issue_url": issue.get("url"),
         "issue_verification": {"status": "passed", "state": issue.get("state"), "title": issue.get("title"), "labels": list(labels)},
-        "needs_screenshots": args.screenshots_incomplete or (needs_screenshots and not files),
+        "needs_screenshots": bool(warning) or args.screenshots_incomplete or (needs_screenshots and not files),
     }
     if warning:
         result["attachment_warning"] = warning
@@ -562,7 +573,7 @@ def build_parser() -> argparse.ArgumentParser:
     subs = parser.add_subparsers(dest="command", required=True)
     for cmd in ("plan", "apply"):
         sub = subs.add_parser(cmd)
-        sub.add_argument("--repo", help="Target repository in owner/repo format")
+        sub.add_argument("--repo", help="Must match tisfeng/Easydict")
         sub.add_argument("--repo-root", help="Working directory or local git checkout")
         sub.add_argument("--label", action="append", default=[], help="Explicit repository label")
         sub.add_argument("--no-default-label", action="store_true")
@@ -590,11 +601,7 @@ def main() -> int:
         base = Path(args.repo_root).resolve() if args.repo_root else Path.cwd().resolve()
         if not base.is_dir():
             raise SubmitIssueError(f"--repo-root directory does not exist: {base}")
-        if args.repo or os.environ.get("GH_REPO"):
-            cwd = base
-        else:
-            with optional_git_locks():
-                cwd = Path(run_command(["git", "rev-parse", "--show-toplevel"], cwd=base).stdout.strip()).resolve()
+        cwd = base
         res = plan_command(args, cwd) if args.command == "plan" else apply_command(args, cwd)
         print(json.dumps(res, ensure_ascii=False, indent=2, sort_keys=True))
         return 0
