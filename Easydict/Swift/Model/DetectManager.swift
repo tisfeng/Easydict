@@ -8,12 +8,11 @@
 
 import Defaults
 import Foundation
-import SystemConfiguration
 
 // MARK: - DetectManager
 
 /// Manager for text detection and OCR functionality.
-/// Coordinates multiple detection services (Apple, Google, Baidu, Youdao) to provide
+/// Coordinates multiple detection services (Apple, Google, Baidu) to provide
 /// accurate language detection and optical character recognition.
 public final class DetectManager {
     // MARK: Lifecycle
@@ -57,15 +56,6 @@ public final class DetectManager {
     @MainActor
     public var isAwaitingCombinedOCRSource: Bool {
         combinedOCRRequest?.sourceDelivered == false
-    }
-
-    // MARK: - Static Factory
-
-    /// Creates a new detect manager with the specified query model.
-    /// - Parameter model: The query model containing text and image data.
-    /// - Returns: A new detect manager instance.
-    public static func manager(with model: QueryModel) -> DetectManager {
-        DetectManager(model: model)
     }
 
     public func cancelOCR() {
@@ -208,19 +198,6 @@ public final class DetectManager {
         performOCR(using: ocrService, completion: completion)
     }
 
-    /// Checks if a system proxy is configured.
-    /// - Returns: `true` if an HTTP proxy is enabled, `false` otherwise.
-    public func checkIfHasProxy() -> Bool {
-        guard let proxies = SCDynamicStoreCopyProxies(nil) as? [String: Any] else {
-            return false
-        }
-
-        let httpProxy = proxies[kSCPropNetProxiesHTTPEnable as String] as? Bool
-        let httpEnable = proxies[kSCPropNetProxiesHTTPEnable as String] as? Int
-
-        return (httpProxy == true) || (httpEnable == 1)
-    }
-
     // MARK: Internal
 
     static var ocrServiceIDs: [String] {
@@ -343,8 +320,6 @@ public final class DetectManager {
 
     private lazy var baiduService: BaiduService = .init()
 
-    private lazy var youdaoService: YoudaoService = .init()
-
     private static func makeOCRService(_ identifier: String) -> QueryService? {
         guard identifier != ServiceType.apple.rawValue,
               let service = QueryServiceFactory.shared.service(withTypeId: identifier),
@@ -407,80 +382,6 @@ public final class DetectManager {
         QueryError.error(type: .parameter, message: "Stale language detection result")
     }
 
-    /// Performs deep OCR: first OCRs with auto-detect, then re-OCRs with the detected language
-    /// if a specific language wasn't already set. This improves accuracy for languages
-    /// where auto-detection may be suboptimal.
-    /// - Parameter completion: Callback with the OCR result and optional error.
-    private func deepOCR(completion: @escaping (OCRResult?, Error?) -> ()) {
-        /**
-         System OCR result may be inaccurate when using auto-detect language, such as:
-
-         今日は国際ホッキョクグマの日
-
-         But if we use Japanese to OCR again, the result will be more accurate.
-
-         TODO: If OCR text is too long, maybe we could OCR only part of the image.
-         TODO: If OCR large PDF file, we should alert user to select detected language.
-         */
-        ocr { [weak self] ocrResult, ocrError in
-            guard let self else {
-                completion(nil, ocrError)
-                return
-            }
-
-            guard ocrError == nil else {
-                handleOCRResult(ocrResult, error: ocrError, completion: completion)
-                return
-            }
-
-            // If user has specified OCR language, we don't need to detect and OCR again.
-            guard !queryModel.hasQueryFromLanguage else {
-                handleOCRResult(ocrResult, error: ocrError, completion: completion)
-                return
-            }
-
-            /**
-             Even when confidence is high (e.g., 1.0), that just means the OCR result
-             text is accurate. However, the detected language from OCR may not be accurate,
-             such as 'heel' which may be detected as 'Dutch'. So we need to detect
-             the text language again.
-             */
-            let ocrText = ocrResult?.mergedText ?? ""
-            detectText(ocrText) { [weak self] queryModel, detectError in
-                guard let self else {
-                    completion(ocrResult, detectError)
-                    return
-                }
-
-                guard let ocrResult = ocrResult, detectError == nil else {
-                    completion(ocrResult, detectError)
-                    return
-                }
-
-                let isConfidentLanguage = ocrResult.confidence == 1.0
-                    && ocrResult.from == queryModel.detectedLanguage
-
-                if isConfidentLanguage {
-                    completion(ocrResult, nil)
-                    return
-                }
-
-                Task {
-                    do {
-                        let result = try await self.ocrService.ocr(self.queryModel)
-                        await MainActor.run {
-                            self.handleOCRResult(result, error: nil, completion: completion)
-                        }
-                    } catch {
-                        await MainActor.run {
-                            self.handleOCRResult(ocrResult, error: error, completion: completion)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     /// Handles the detected language by updating the query model and calling the completion handler.
     /// - Parameters:
     ///   - language: The detected language.
@@ -502,48 +403,6 @@ public final class DetectManager {
         queryModel.needDetectLanguage = (error != nil)
 
         completion(queryModel, error)
-    }
-
-    /// Handles the OCR result, falling back to Youdao OCR if Apple OCR fails and
-    /// Youdao OCR is enabled in settings.
-    /// - Parameters:
-    ///   - ocrResult: The OCR result from the primary service.
-    ///   - error: Optional error from the primary OCR service.
-    ///   - completion: Callback to invoke with the final OCR result and error.
-    private func handleOCRResult(
-        _ ocrResult: OCRResult?,
-        error: Error?,
-        completion: @escaping (OCRResult?, Error?) -> ()
-    ) {
-        guard let error = error else {
-            completion(ocrResult, nil)
-            return
-        }
-
-        /**
-         Sometimes Apple OCR may fail, such as with Japanese text.
-         If we have set Japanese as the preferred language and OCR again when the
-         OCR result is empty, it seems to work currently, but we don't guarantee
-         it will always work in other languages.
-         */
-
-        guard MyConfiguration.shared.enableYoudaoOCR else {
-            completion(ocrResult, error)
-            return
-        }
-
-        Task {
-            do {
-                let result = try await youdaoService.ocr(queryModel)
-                await MainActor.run {
-                    completion(result, nil)
-                }
-            } catch {
-                await MainActor.run {
-                    completion(ocrResult, error)
-                }
-            }
-        }
     }
 
     /// Detects language using Baidu's service as a fallback.

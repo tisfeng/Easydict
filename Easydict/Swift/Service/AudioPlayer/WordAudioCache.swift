@@ -34,9 +34,11 @@ enum WordAudioCache {
         let mp3 = base.appendingPathExtension("mp3")
         if fileManager.fileExists(atPath: mp3.path) { return mp3 }
 
-        // Old downloads can have a corrected extension, including WAV.
-        let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        return files?.first { $0.deletingPathExtension().lastPathComponent == filename } ?? mp3
+        // Old downloads can have a corrected WAV extension.
+        let wav = base.appendingPathExtension("wav")
+        if fileManager.fileExists(atPath: wav.path) { return wav }
+
+        return mp3
     }
 
     static func asset(

@@ -24,17 +24,8 @@ open class QueryModel {
     /// Normalized query text derived from the input text.
     private(set) var queryText: String = ""
 
-    /// Selection type for text capture.
-    var selectTextType: SelectionMethod = .accessibility
-
     /// User selected target language.
     var userTargetLanguage: Language = .auto
-
-    /// OCR confidence for the last OCR result.
-    var ocrConfidence: CGFloat = 0
-
-    /// Language detection confidence for the last detection result.
-    var detectConfidence: CGFloat = 0
 
     /// Whether to show the auto language indicator.
     var showAutoLanguage: Bool = false
@@ -44,9 +35,6 @@ open class QueryModel {
 
     /// Audio URL generated for the current query.
     var audioURL: String?
-
-    /// Whether to auto query after updating the model.
-    var autoQuery: Bool = true
 
     /// User selected source language.
     var userSourceLanguage: Language = .auto {
