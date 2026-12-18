@@ -258,6 +258,24 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox.apply_one(self.db, retry[0]["action"]["token"])
             api.assert_called_once_with("repos/tisfeng/Easydict/pulls/7", {"state":"closed"}, "PATCH")
 
+    def test_new_activity_releases_only_unsent_close(self):
+        pr = make_item(8, kind="pullRequest")
+        self.seed(pr)
+        close = dict(number=8, version=inbox.fingerprint(pr, True), op="close", comment="已有实现。")
+        tok = inbox.preview(self.db, [close])[0]["action"]["token"]
+        body = f"已有实现。\n\n<!-- maintainer-inbox:{tok} -->"
+        posted = dict(pr, headRefOid="changed", comments=[dict(url="c8", body=body,
+                      author={"login": "easydict-bot", "__typename": "Bot"})])
+        receipt = dict(html_url="c8", user=dict(login="easydict-bot[bot]", type="Bot"), body=body)
+        with patch.object(inbox, "fetch", side_effect=[iter([pr]), iter([posted])]), \
+                patch.object(inbox, "api", return_value=receipt) as api:
+            with self.assertRaisesRegex(ValueError, "New activity"):
+                inbox.apply_one(self.db, tok)
+            api.assert_called_once()
+        self.assertIsNone(inbox.summary(self.db, 8)["inflight"])
+        row = self.db.execute("SELECT record_json FROM actions WHERE token=?", (tok,)).fetchone()
+        self.assertEqual(inbox.json.loads(row[0])["resolution"], "comment_only")
+
     def test_reconcile_after_pr_close_timeout(self):
         pr = make_item(8, kind="pullRequest")
         self.seed(pr)
