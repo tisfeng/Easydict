@@ -86,6 +86,13 @@ class PreparePRTests(unittest.TestCase):
             wt_res = self._run(wt, head_oid, worktree=True, merge_latest=True)
             self.assertEqual(wt_res["review"]["mode"], "integration")
             self.assertEqual((wt / "dirty.txt").read_text(encoding="utf-8"), "keep\n")
+            # Extra local commit on top of the merged review worktree must fail exact-parent verification.
+            review_wt = Path(wt_res["checkout"]["path"])
+            (review_wt / "extra.txt").write_text("local fix\n", encoding="utf-8")
+            git(review_wt, "add", "extra.txt")
+            git(review_wt, "commit", "-m", "chore: extra local commit")
+            with self.assertRaisesRegex(prep.PrepareError, "exact head/base merge"):
+                self._run(wt, head_oid, worktree=True, merge_latest=True)
             (wt / "dirty.txt").unlink()
 
             # Stale --expected-base-sha aborts before mutating branch.

@@ -11,7 +11,7 @@
   - 已关联同名分支分叉时停止；PR 源分支与 base 同名或为受保护分支名时，不复用同名分支，自动回退到隔离的 `review/pr-...` 审查分支。
   - 若该同名分支已在其他干净 worktree 打开，直接复用其 `checkout.path` 作后续 cwd；目标 worktree 脏或不可用时停止。
 - **未关联同名分支**：
-  - 本人 PR 且无 upstream 时可补设准确 upstream；upstream 不匹配时停止。
+  - 本人 PR 且无 upstream 时可补设准确 upstream；upstream 不匹配时保留原分支并回退到隔离的 `review/pr-...` 审查分支。
   - 其他作者 PR 或冲突被占时，按[统一分支命名](../../git-commit/references/branch-naming.md)生成审查分支（既有 review 分支仅在干净、位于准确 head 且 tracking 匹配时复用）。
 - **多阶段与 worktree**：
   - 默认本地模式后续运行须传首次回执 `checkout.branch` 给 `--reuse-branch`，并在回执 `checkout.path` 继续（`--merge-latest` 下仍要求原分支准确位于远程 head，领先即停止）。
