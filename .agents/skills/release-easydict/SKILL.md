@@ -33,7 +33,7 @@ description: "编排 Easydict macOS 的 draft、publish、release、promote 和 
 
 ## 草稿交付和计时
 
-- 普通 `draft` / `release` 输出 `GitHub Draft (artifacts pending)` 后立即把 GitHub 链接发给用户审阅，注明附件未齐，继续监控同一进程。草稿阶段不得用本地日志路径代替链接。用户只授权 Draft 时，在附件校验完成后停下。
+- 已完成 Draft 时使用 publish，原任务中断用 resume，明确替换才用 draft --replace-draft。普通 `draft` / `release` 输出 `GitHub Draft (artifacts pending)` 后立即把 GitHub 链接发给用户审阅，注明附件未齐，继续监控同一进程。草稿阶段不得用本地日志路径代替链接。用户只授权 Draft 时，在附件校验完成后停下。
 - 未完成的草稿按原运行 ID 执行 `resume`，不得另建同名草稿。仅在身份、正文、渠道、Tag 及全部附件通过最终校验后报告完成。替换流程仍先验证新产物再替换旧稿。
 - 交付时区分预览链接可用时间与附件就绪时间。详见[耗时与网络](references/release-architecture.md#耗时与网络)。
 

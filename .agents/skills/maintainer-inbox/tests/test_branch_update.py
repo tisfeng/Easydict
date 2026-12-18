@@ -25,6 +25,17 @@ class BranchUpdateTests(unittest.TestCase):
         other = dict(self.pr, number=2, baseRef=dict(target=dict(oid=self.new)))
         self.assertEqual(branch_update.plan(self.db, [self.pr, other]), {"unknown": [1, 2]})
 
+    def test_unknown_backoff_and_snapshot(self):
+        rows = [dict(self.pr, mergeable="UNKNOWN")]
+        with patch.object(branch_update.time, "time", return_value=100):
+            report = workflow.branch_report(self.db, rows)
+            self.assertEqual(report["branchRetry"]["due"], 130)
+            self.assertEqual(report["progress"][1]["action"], "refresh")
+        with patch.object(branch_update.time, "time", return_value=130):
+            self.assertEqual(workflow.branch_report(self.db, rows)["branchRetry"]["due"], 250)
+        self.assertIsNone(workflow.branch_report(self.db, [self.pr])["branchRetry"])
+        self.assertFalse(inbox.kv_get(self.db, "branchRetry"))
+
     def test_scan_unchanged_pr_and_new_base(self):
         row = dict(self.pr, comments=dict(totalCount=0), reviews=dict(totalCount=0),
                    reviewThreads=dict(totalCount=0))
