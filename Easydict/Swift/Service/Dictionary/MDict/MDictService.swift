@@ -53,7 +53,9 @@ class MDictService: QueryService, @unchecked Sendable {
         to: Language
     ) async throws
         -> QueryResult {
+        let generation = QueryService.queryGeneration ?? updateResultLock.withLock { resultGeneration }
         let dicts = await MDictManager.shared.dictionariesForLookup()
+        try Task.checkCancellation()
         guard !dicts.isEmpty else {
             throw QueryError.error(
                 type: .noResult,
@@ -64,12 +66,15 @@ class MDictService: QueryService, @unchecked Sendable {
             )
         }
 
-        guard let htmlString = await Self.lookupHTML(text, in: dicts) else {
-            throw QueryError(type: .noResult)
+        let html = try await Self.lookupHTML(text, in: dicts)
+        return try updateResultLock.withLock {
+            try Task.checkCancellation()
+            guard generation == resultGeneration else { throw CancellationError() }
+            guard let html else { throw QueryError(type: .noResult) }
+            let output = result ?? QueryResult()
+            output.htmlString = html
+            return output
         }
-
-        result?.htmlString = htmlString
-        return result ?? QueryResult()
     }
 
     // MARK: Private
@@ -239,12 +244,12 @@ class MDictService: QueryService, @unchecked Sendable {
     private static func lookupHTML(
         _ text: String,
         in dictionaries: [MDictDictionary]
-    ) async
+    ) async throws
         -> String? {
         var sections: [DictionaryHTMLSection] = []
 
         for dict in dictionaries {
-            if Task.isCancelled { break }
+            try Task.checkCancellation()
             let definition: String
             do {
                 guard let lookupResult = try dict.lookup(text),
@@ -261,6 +266,7 @@ class MDictService: QueryService, @unchecked Sendable {
             await Task.yield()
         }
 
+        try Task.checkCancellation()
         return renderWebViewHTML(word: text, sections: sections)
     }
 
