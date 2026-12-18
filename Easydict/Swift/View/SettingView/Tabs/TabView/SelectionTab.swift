@@ -21,6 +21,12 @@ struct SelectionTab: View {
                 Toggle("setting.advance.auto_show_query_icon", isOn: $autoShowQueryIcon)
                 Toggle("auto_query_selected_text", isOn: $autoQuerySelectedText)
                 Toggle("setting.advance.click_icon_query_info", isOn: $clickQuery)
+                Toggle(isOn: $forceClickTranslate) {
+                    SettingRowLabel(
+                        titleKey: "setting.advance.force_click_translate",
+                        subtitleKey: "setting.advance.force_click_translate.desc"
+                    )
+                }
 
                 if autoShowQueryIcon {
                     SheetChevronRow("setting.selection.icon_conditions", width: 560) {
@@ -82,6 +88,7 @@ struct SelectionTab: View {
     @Default(.autoShowQueryIcon) private var autoShowQueryIcon
     @Default(.autoQuerySelectedText) private var autoQuerySelectedText
     @Default(.clickQuery) private var clickQuery
+    @Default(.forceClickTranslate) private var forceClickTranslate
     @Default(.mouseSelectTranslateWindowType) private var mouseSelectTranslateWindowType
     @Default(.shortcutSelectTranslateWindowType) private var shortcutSelectTranslateWindowType
 }

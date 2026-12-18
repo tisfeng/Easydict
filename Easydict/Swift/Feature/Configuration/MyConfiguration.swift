@@ -61,6 +61,7 @@ class MyConfiguration: NSObject {
     @DefaultsWrapper(.autoShowQueryIconMinTextLength) var autoShowQueryIconMinTextLength: Int
     @DefaultsWrapper(.enableForceGetSelectedText) var enableForceGetSelectedText: Bool
     @DefaultsWrapper(.clickQuery) var clickQuery: Bool
+    @DefaultsWrapper(.forceClickTranslate) var forceClickTranslate: Bool
 
     @DefaultsWrapper(.mouseSelectTranslateWindowType) var mouseSelectTranslateWindowType:
         EZWindowType
@@ -226,6 +227,14 @@ class MyConfiguration: NSObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.didSetClickQuery()
+            }
+            .store(in: &cancellables)
+
+        Defaults.publisher(.forceClickTranslate, options: [])
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.didSetForceClickTranslate()
             }
             .store(in: &cancellables)
 
@@ -494,6 +503,11 @@ extension MyConfiguration {
 
     fileprivate func didSetClickQuery() {
         logSettings(["click_query": clickQuery])
+    }
+
+    fileprivate func didSetForceClickTranslate() {
+        EventMonitor.shared.setForceClickTranslateEnabled(forceClickTranslate)
+        logSettings(["force_click_translate": forceClickTranslate])
     }
 
     fileprivate func didSetAutomaticallyChecksForUpdates() {
