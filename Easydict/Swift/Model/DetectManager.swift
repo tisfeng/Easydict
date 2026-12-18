@@ -91,7 +91,7 @@ public final class DetectManager: NSObject {
     public func combinedOCRService(in services: [QueryService]) -> StreamService? {
         guard let selected = ocrService as? StreamService else { return nil }
         return services.compactMap { $0 as? StreamService }.first {
-            $0.enabled && $0.enabledQuery && $0.serviceUsageStatus() != .alwaysOff
+            $0.enabled && $0.isQueryEnabled && $0.serviceUsageStatus() != .alwaysOff
                 && !$0.supportedQueryType().isEmpty && selected.canCombineOCR(with: $0)
         }
     }

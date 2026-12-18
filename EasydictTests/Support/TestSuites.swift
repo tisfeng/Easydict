@@ -34,3 +34,41 @@ extension Tag {
     /// Performance tests: execution speed or memory benchmarks.
     @Tag static var performance: Self
 }
+
+// MARK: - QueryStateIsolationTrait
+
+/// Keeps suites that change query preferences or service configuration from overlapping.
+struct QueryStateIsolationTrait: SuiteTrait, TestScoping {
+    func provideScope(for _: Test, testCase _: Test.Case?, performing run: @Sendable () async throws -> Void) async throws {
+        try await QueryStateTestGate.shared.run(run)
+    }
+}
+
+// MARK: - QueryStateTestGate
+
+private actor QueryStateTestGate {
+    // MARK: Internal
+
+    static let shared = QueryStateTestGate()
+
+    func run(_ body: @Sendable () async throws -> Void) async rethrows {
+        if occupied {
+            await withCheckedContinuation { waiters.append($0) }
+        } else {
+            occupied = true
+        }
+        defer {
+            if waiters.isEmpty {
+                occupied = false
+            } else {
+                waiters.removeFirst().resume()
+            }
+        }
+        try await body()
+    }
+
+    // MARK: Private
+
+    private var occupied = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+}

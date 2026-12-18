@@ -88,12 +88,12 @@
         mm_weakify(self);
         [button setSelectedMenuItemBlock:^(EZLanguage selectedLanguage) {
             mm_strongify(self);
-            self.queryModel.userSourceLanguage = selectedLanguage;
-            
-            if (![selectedLanguage isEqualToString:MyConfiguration.shared.fromLanguage]) {
-                MyConfiguration.shared.fromLanguage = selectedLanguage;
-                [self enterAction];
+            if ([selectedLanguage isEqualToString:self.queryModel.userSourceLanguage]) {
+                return;
             }
+            self.queryModel.userSourceLanguage = selectedLanguage;
+            MyConfiguration.shared.fromLanguage = selectedLanguage;
+            [self enterAction];
         }];
     }];
     self.fromLanguageButton.mas_key = @"fromLanguageButton";
@@ -105,12 +105,12 @@
         mm_weakify(self);
         [button setSelectedMenuItemBlock:^(EZLanguage selectedLanguage) {
             mm_strongify(self);
-            self.queryModel.userTargetLanguage = selectedLanguage;
-            
-            if (![selectedLanguage isEqualToString:MyConfiguration.shared.toLanguage]) {
-                MyConfiguration.shared.toLanguage = selectedLanguage;
-                [self enterAction];
+            if ([selectedLanguage isEqualToString:self.queryModel.userTargetLanguage]) {
+                return;
             }
+            self.queryModel.userTargetLanguage = selectedLanguage;
+            MyConfiguration.shared.toLanguage = selectedLanguage;
+            [self enterAction];
         }];
     }];
     self.toLanguageButton.mas_key = @"toLanguageButton";
@@ -180,6 +180,8 @@
     EZLanguage fromLang = self.queryModel.userSourceLanguage;
     EZLanguage toLang = self.queryModel.userTargetLanguage;
 
+    self.queryModel.userSourceLanguage = toLang;
+    self.queryModel.userTargetLanguage = fromLang;
     MyConfiguration.shared.fromLanguage = toLang;
     MyConfiguration.shared.toLanguage = fromLang;
 
@@ -189,14 +191,13 @@
     [self enterAction];
 }
 
-// TODO: need to optimize. This should not use EZConfiguration directly.
 - (void)enterAction {
     MMLogInfo(@"enterAction");
     
     [self setNeedsUpdateConstraints:YES];
     
     if (self.enterActionBlock) {
-        self.enterActionBlock(MyConfiguration.shared.fromLanguage, MyConfiguration.shared.toLanguage);
+        self.enterActionBlock(self.queryModel.userSourceLanguage, self.queryModel.userTargetLanguage);
     }
 }
 

@@ -15,7 +15,7 @@ import Testing
 
 /// Exercises incremental OCR through the same request gate used by screenshot windows.
 @MainActor
-@Suite("OCR source streaming", .serialized, .tags(.unit))
+@Suite("OCR source streaming", .serialized, QueryStateIsolationTrait(), .tags(.unit))
 struct OCRStreamingTests {
     // MARK: Internal
 
@@ -205,10 +205,11 @@ struct OCRStreamingTests {
             "OCRRetryProbe_" + UUID().uuidString.replacingOccurrences(of: "-", with: ""),
             0
         ))
-        let selector = NSSelectorFromString("startOCRImage:actionType:autoQuery:")
+        let selector = NSSelectorFromString("startOCRImage:actionType:autoQuery:captureScreen:capturePoint:historySession:")
         let originalMethod = try #require(class_getInstanceMethod(base, selector))
         var didStart = false, shouldTranslate = false, retriedImage: NSImage?
-        let capture: @convention(block) (NSObject, NSImage, NSString, Bool) -> () = { _, image, _, autoQuery in
+        typealias RetryCapture = @convention(block) (NSObject, NSImage, NSString, Bool, NSScreen?, CGPoint, NSObject?) -> ()
+        let capture: RetryCapture = { _, image, _, autoQuery, _, _, _ in
             didStart = true; shouldTranslate = autoQuery; retriedImage = image
         }
         let implementation = imp_implementationWithBlock(capture)
@@ -225,15 +226,218 @@ struct OCRStreamingTests {
         #expect(shouldTranslate && retriedImage === image && !config.autoQueryOCRText)
     }
 
+    @Test("History keeps the partial translation and retry state after a combined OCR failure")
+    func historyKeepsPartialTranslationAfterFailure() throws {
+        let model = QueryModel(observeDefaults: false)
+        model.actionType = .ocrQuery
+        model.inputText = "Recognized source"
+        model.userSourceLanguage = .english
+        model.userTargetLanguage = .simplifiedChinese
+
+        let result = QueryResult()
+        result.queryText = model.queryText
+        result.serviceTypeWithUniqueIdentifier = "ocr-translation"
+        result.isShowing = true
+        result.translatedResults = ["部分译文"]
+        result.error = QueryError(type: .noResult)
+        result.isCombinedOCRFailure = true
+
+        let entry = QueryHistoryEntry(queryModel: model)
+        entry.storeResult(result)
+        let restored = try #require(entry.result(forService: result.serviceTypeWithUniqueIdentifier))
+        #expect(restored.isShowing)
+        #expect(restored.isCombinedOCRFailure)
+        #expect(restored.translatedText == "部分译文")
+        #expect(restored.error?.type == .noResult)
+        #expect(!restored.isWarningErrorType)
+    }
+
+    @Test("Stopping a stream saves its partial text to the entry that started it")
+    func historyKeepsStoppedTranslation() throws {
+        let model = QueryModel(observeDefaults: false)
+        model.inputText = "Recognized source"
+        model.userSourceLanguage = .english
+        model.userTargetLanguage = .simplifiedChinese
+
+        let entry = QueryHistoryEntry(queryModel: model)
+        let result = QueryResult()
+        let serviceIdentifier = "ocr-translation"
+        result.queryModel = model
+        result.queryText = model.queryText
+        result.serviceTypeWithUniqueIdentifier = serviceIdentifier
+        result.isShowing = true
+        result.isStreamFinished = false
+        result.translatedResults = ["部分译文"]
+        result.didStopBlock = entry.storeResult
+        var stopped = false
+        model.setStop({ stopped = true }, serviceType: serviceIdentifier)
+
+        entry.storeResult(result)
+        #expect(entry.result(forService: serviceIdentifier) == nil)
+
+        model.inputText = "New draft"
+        result.stopQuery()
+
+        let restored = try #require(entry.result(forService: serviceIdentifier))
+        #expect(stopped && restored.isStreamFinished && restored.isShowing)
+        #expect(restored.queryText == "Recognized source" && restored.translatedText == "部分译文")
+    }
+
+    @Test("Changing a stream model makes its saved translation incompatible")
+    func historyRejectsResultsForDifferentModel() throws {
+        let service = CodexService()
+        service.uuid = UUID().uuidString
+        defer { Defaults.reset(service.modelKey) }
+        service.model = ""
+
+        let model = QueryModel(observeDefaults: false)
+        model.inputText = "Recognized source"
+        let entry = QueryHistoryEntry(queryModel: model)
+        let result = QueryResult()
+        result.serviceTypeWithUniqueIdentifier = service.serviceTypeWithUniqueIdentifier()
+        result.queryText = model.queryText
+        result.translatedResults = ["译文"]
+        result.requestedModelIdentifier = service.model
+        entry.storeResult(result)
+
+        let restored = try #require(entry.result(forService: result.serviceTypeWithUniqueIdentifier))
+        #expect(restored.canRestore(for: service))
+        service.model = "gpt-5.4"
+        #expect(!restored.canRestore(for: service))
+        service.model = ""
+        #expect(restored.canRestore(for: service))
+    }
+
+    @Test("History keeps the normalized OCR text when the newline preference changes")
+    func historyKeepsNormalizedQueryText() throws {
+        let originalPreference = Defaults[.replaceNewlineWithSpace]
+        defer { Defaults[.replaceNewlineWithSpace] = originalPreference }
+
+        let input = " First line\nSecond line "
+        Defaults[.replaceNewlineWithSpace] = false
+        let model = QueryModel(observeDefaults: false)
+        model.inputText = input
+        #expect(model.queryText == "First line\nSecond line")
+
+        let result = QueryResult()
+        result.queryText = model.queryText
+        result.translatedResults = ["第一行\n第二行"]
+        let entry = QueryHistoryEntry(queryModel: model)
+        entry.storeResult(result)
+
+        Defaults[.replaceNewlineWithSpace] = true
+        let restored = entry.makeQueryModel()
+        #expect(restored.inputText == input)
+        restored.inputText = input
+        let cached = try #require(entry.result(forService: result.serviceTypeWithUniqueIdentifier))
+        #expect(restored.queryText == cached.queryText)
+
+        let copy = try #require(restored.copy(with: nil) as? QueryModel)
+        #expect(copy.queryText == cached.queryText)
+        restored.inputText = "Edited first line\nEdited second line"
+        #expect(restored.queryText == "Edited first line Edited second line")
+    }
+
+    @Test("Queries made with recording off cannot be recalled after re-enabling it")
+    func historyDisablesNewEntriesWhileRecordingIsOff() async throws {
+        try await withHistoryController { controller, storage in
+            let originalCount = storage.queryCount
+            let recordedText = "Record this query \(UUID().uuidString)"
+            controller.startQueryText(recordedText, actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 1 }
+            let recordedHistory = Defaults[.queryHistory]
+            try #require(recordedHistory.contains { $0.queryText == recordedText })
+
+            Defaults[.enableQueryRecords] = false
+            controller.startQueryText("Do not record this query", actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 2 }
+            try #require(storage.queryCount == originalCount + 2)
+            #expect(Defaults[.queryHistory] == recordedHistory)
+            controller.clearInput()
+            #expect(!controller.showPreviousQuery())
+
+            Defaults[.enableQueryRecords] = true
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == recordedText)
+            #expect(!controller.showNextQuery())
+        }
+    }
+
+    @Test("Changing the target after history restoration keeps the corrected Auto source")
+    func historyKeepsCorrectedAutoSourceOnRetry() {
+        let originalNewlinePreference = Defaults[.replaceNewlineWithSpace]
+        defer { Defaults[.replaceNewlineWithSpace] = originalNewlinePreference }
+        Defaults[.replaceNewlineWithSpace] = true
+        let model = QueryModel(observeDefaults: false)
+        model.inputText = "  Bonjour\nle monde  "
+        #expect(model.queryText == "Bonjour le monde")
+        model.detectedLanguage = .english
+        model.storeSourceLanguageCorrection(.french)
+        model.specifiedTextLanguageDict["Another query"] = Language.german.rawValue
+        model.detectedLanguage = .french
+        let entry = QueryHistoryEntry(queryModel: model)
+
+        model.inputText = "Another query"
+        let restored = entry.makeQueryModel()
+        #expect(restored.userSourceLanguage == .auto && restored.queryFromLanguage == .french)
+        #expect(restored.specifiedTextLanguageDict["Another query"] == nil)
+
+        // Changing the target resets detection before retrying the same query.
+        restored.userTargetLanguage = .japanese
+        restored.detectedLanguage = .auto
+        restored.needDetectLanguage = true
+        #expect(restored.queryFromLanguage == .french && !restored.needDetectLanguage)
+        #expect(restored.queryTargetLanguage == .japanese)
+    }
+
+    @Test("History keeps the saved Auto target across service requests")
+    func historyKeepsAutoTargetAcrossServiceRequests() async throws {
+        let originalFirst = Defaults[.firstLanguage], originalSecond = Defaults[.secondLanguage]
+        defer {
+            Defaults[.firstLanguage] = originalFirst
+            Defaults[.secondLanguage] = originalSecond
+        }
+
+        Defaults[.firstLanguage] = .simplifiedChinese
+        Defaults[.secondLanguage] = .traditionalChinese
+        let input = "  开门  "
+        let model = QueryModel(observeDefaults: false)
+        model.inputText = input
+        model.userSourceLanguage = .simplifiedChinese
+        let entry = QueryHistoryEntry(queryModel: model)
+
+        Defaults[.secondLanguage] = .english
+        let restored = entry.makeQueryModel()
+        #expect(restored.userTargetLanguage == .auto)
+        let services: [QueryService] = [AppleService(), DeepLService()]
+        for service in services {
+            // Both services handle this language pair locally in prehandle.
+            try #require(restored.queryTargetLanguage == .traditionalChinese)
+            var results: [QueryResult] = []
+            for try await result in service.startQueryStream(restored) {
+                results.append(result)
+            }
+            let result = try #require(results.first)
+            #expect(result.to == .traditionalChinese && result.translatedText == "開門")
+            #expect(restored.inputText == input)
+        }
+
+        restored.inputText = "编辑"
+        #expect(restored.queryTargetLanguage == .english)
+    }
+
     @Test("Screenshot favorites keep the displayed result languages after another window changes selectors")
     func favoriteKeepsCapturedLanguages() async throws {
+        let first = try await makeController(), second = try await makeController()
         let originalFavorites = Defaults[.favorites], originalFrom = Defaults[.queryFromLanguage],
             originalTo = Defaults[.queryToLanguage]
+        let originalEnableQueryRecords = Defaults[.enableQueryRecords]
         defer {
             Defaults[.favorites] = originalFavorites; Defaults[.queryFromLanguage] =
                 originalFrom; Defaults[.queryToLanguage] = originalTo
+            Defaults[.enableQueryRecords] = originalEnableQueryRecords
         }
-        let first = try await makeController(), second = try await makeController()
+        Defaults[.enableQueryRecords] = true
         let model = try #require(first.value(forKey: "queryModel") as? QueryModel)
         let source = #"Favorite regression \(x_j^2\) "# + UUID().uuidString
         model.inputText = source; model.actionType = .ocrQuery
@@ -307,13 +511,333 @@ struct OCRStreamingTests {
         return model
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        let limit = Date().addingTimeInterval(3)
+    private func withHistoryController(
+        serviceTypes: [String] = [],
+        _ run: (EZBaseQueryViewController, LocalStorage) async throws -> ()
+    ) async rethrows {
+        let storage = LocalStorage.shared()
+        let originalServices = storage.allServiceTypes(.fixed)
+        let originalCount = storage.queryCount, originalCharacterCount = storage.queryCharacterCount
+        let originalRecording = Defaults[.enableQueryRecords], originalHistory = Defaults[.queryHistory]
+        let originalDetection = Defaults[.languageDetectOptimize]
+        defer {
+            storage.setAllServiceTypes(originalServices, windowType: .fixed)
+            storage.queryCount = originalCount
+            storage.queryCharacterCount = originalCharacterCount
+            Defaults[.enableQueryRecords] = originalRecording
+            Defaults[.queryHistory] = originalHistory
+            Defaults[.languageDetectOptimize] = originalDetection
+        }
+
+        // Use the normal query path with only the services selected by the test.
+        storage.setAllServiceTypes(serviceTypes, windowType: .fixed)
+        Defaults[.languageDetectOptimize] = .none
+        Defaults[.enableQueryRecords] = true
+        try await run(EZBaseQueryViewController(windowType: .fixed), storage)
+    }
+
+    private func waitUntil(timeout: TimeInterval = 3, _ condition: () -> Bool) async throws {
+        let limit = Date().addingTimeInterval(timeout)
         while !condition(), Date() < limit { try await Task.sleep(for: .milliseconds(5)) }
         #expect(condition())
     }
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(100)) }
+}
+
+// MARK: - History navigation
+
+extension OCRStreamingTests {
+    @Test("History restores cached results with the latest spelling of equivalent query text")
+    func historyMatchesCanonicalQuerySpelling() throws {
+        let model = QueryModel(observeDefaults: false)
+        model.userSourceLanguage = .english
+        model.userTargetLanguage = .simplifiedChinese
+        model.inputText = "Read café today"
+        let previousQuery = model.queryText
+        let entry = QueryHistoryEntry(queryModel: model)
+        let previousResult = QueryResult()
+        previousResult.serviceTypeWithUniqueIdentifier = "previous-service"
+        previousResult.queryText = previousQuery
+        previousResult.translatedResults = ["上一条译文"]
+        entry.storeResult(previousResult)
+
+        let latestInput = " Read cafe\u{0301} today "
+        model.inputText = latestInput
+        let latestQuery = model.queryText
+        try #require(previousQuery == latestQuery)
+        try #require(!previousQuery.utf16.elementsEqual(latestQuery.utf16))
+        try #require(entry.refreshInputIfMatching(model))
+        let latestResult = QueryResult()
+        latestResult.serviceTypeWithUniqueIdentifier = "latest-service"
+        latestResult.queryText = latestQuery
+        latestResult.translatedResults = ["最新译文"]
+        entry.storeResult(latestResult)
+
+        let restored = entry.makeQueryModel()
+        let cachedPrevious = try #require(entry.result(forService: previousResult.serviceTypeWithUniqueIdentifier))
+        let cachedLatest = try #require(entry.result(forService: latestResult.serviceTypeWithUniqueIdentifier))
+        #expect(restored.inputText.utf16.elementsEqual(latestInput.utf16))
+        #expect(restored.queryText.utf16.elementsEqual(latestQuery.utf16))
+        #expect(cachedPrevious.queryText.utf16.elementsEqual(restored.queryText.utf16))
+        #expect(cachedLatest.queryText.utf16.elementsEqual(restored.queryText.utf16))
+        #expect(cachedPrevious.translatedText == "上一条译文")
+        #expect(cachedLatest.translatedText == "最新译文")
+        #expect(previousResult.queryText.utf16.elementsEqual(previousQuery.utf16))
+    }
+
+    @Test("Previous restores the latest query after unsubmitted input and titlebar edits")
+    func historyRecallsLastQueryAfterUnsubmittedTextEdits() async throws {
+        let inputVisible = windowConfigurationKey(.inputFieldCellVisible, windowType: .fixed, defaultValue: true)
+        let originalVisibility = Defaults[inputVisible]
+        let originalAutoQuery = Defaults[.autoQueryWhenTextChanged], originalNewline = Defaults[.replaceNewlineWithSpace]
+        defer {
+            Defaults[inputVisible] = originalVisibility
+            Defaults[.autoQueryWhenTextChanged] = originalAutoQuery
+            Defaults[.replaceNewlineWithSpace] = originalNewline
+        }
+        Defaults[inputVisible] = true
+        Defaults[.autoQueryWhenTextChanged] = false
+        Defaults[.replaceNewlineWithSpace] = false
+
+        try await withHistoryController { controller, storage in
+            controller.view.layoutSubtreeIfNeeded()
+            let originalCount = storage.queryCount
+            let identifier = UUID().uuidString
+            let recordedText = "Last submitted query\n\(identifier)"
+            controller.startQueryText(recordedText, actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 1 }
+            let recordedHistory = Defaults[.queryHistory]
+            try #require(recordedHistory.contains { $0.queryText == recordedText })
+            #expect(!controller.showPreviousQuery())
+
+            let scrollViews = controller.view.subviews.compactMap { $0 as? NSScrollView }
+            let scrollView = try #require(scrollViews.first)
+            let table = try #require(scrollView.documentView as? NSTableView)
+            let inputCell = try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: true))
+            let editors = inputCell.subviews.compactMap {
+                ($0 as? NSScrollView)?.documentView as? NSTextView
+            }
+            let editor = try #require(editors.first)
+            try #require(editor.string == recordedText)
+            let draft = "Unsubmitted replacement"
+            // The text view's replace-selection paste updates the string before this edit notification.
+            editor.string = draft
+            editor.didChangeText()
+            try #require(controller.inputText == draft)
+
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == recordedText)
+            controller.receiveTitlebarAction(.removeCommentBlockSymbols)
+            #expect(controller.inputText == recordedText && !controller.showPreviousQuery())
+            controller.receiveTitlebarAction(.replaceNewlineWithSpace)
+            try #require(controller.inputText == "Last submitted query \(identifier)")
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == recordedText)
+            #expect(!controller.showPreviousQuery() && !controller.showNextQuery())
+            #expect(storage.queryCount == originalCount + 1)
+            #expect(Defaults[.queryHistory] == recordedHistory)
+        }
+    }
+
+    @Test("Deleting one history record removes it from both navigation directions")
+    func historySkipsIndividuallyDeletedRecord() async throws {
+        try await withHistoryController { controller, storage in
+            let originalCount = storage.queryCount
+            let identifier = UUID().uuidString
+            let first = "First query \(identifier)"
+            let removed = "Deleted café query \(identifier)"
+            let equivalent = "Deleted cafe\u{0301} query \(identifier)"
+            let last = "Last query \(identifier)"
+            // Separate the equivalent spellings so both can be present in window history.
+            for (index, text) in [removed, first, equivalent, last].enumerated() {
+                controller.startQueryText(text, actionType: .inputQuery)
+                try await waitUntil { storage.queryCount == originalCount + index + 1 }
+            }
+
+            let matchingRecords = Defaults[.queryHistory].filter { $0.queryText == removed }
+            #expect(matchingRecords.count == 1)
+            let record = try #require(matchingRecords.first)
+            #expect(record.queryText.utf16.elementsEqual(equivalent.utf16))
+            QueryRecordManager.shared.removeRecord(id: record.id, from: .history)
+            #expect(!Defaults[.queryHistory].contains { $0.queryText == removed })
+            #expect(Defaults[.queryHistory].contains { $0.queryText == first })
+            #expect(Defaults[.queryHistory].contains { $0.queryText == last })
+
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == first)
+            #expect(!controller.showPreviousQuery())
+            try #require(controller.showNextQuery())
+            #expect(controller.inputText == last)
+            #expect(!controller.showNextQuery())
+        }
+    }
+
+    @Test("Deleting the displayed history record keeps both neighbors reachable")
+    func historyKeepsDeletedCursorBetweenNeighbors() async throws {
+        for goPrevious in [true, false] {
+            try await withHistoryController { controller, storage in
+                let originalCount = storage.queryCount
+                let identifier = UUID().uuidString
+                let first = "First query \(identifier)"
+                let middle = "Middle query \(identifier)"
+                let last = "Last query \(identifier)"
+                for (index, text) in [first, middle, last].enumerated() {
+                    controller.startQueryText(text, actionType: .inputQuery)
+                    try await waitUntil { storage.queryCount == originalCount + index + 1 }
+                }
+
+                try #require(controller.showPreviousQuery())
+                try #require(controller.inputText == middle)
+                let record = try #require(Defaults[.queryHistory].first { $0.queryText == middle })
+                QueryRecordManager.shared.removeRecord(id: record.id, from: .history)
+
+                #expect(controller.canNavigateToPreviousQuery)
+                #expect(controller.canNavigateToNextQuery)
+                let moved = goPrevious ? controller.showPreviousQuery() : controller.showNextQuery()
+                try #require(moved)
+                #expect(controller.inputText == (goPrevious ? first : last))
+            }
+        }
+    }
+
+    @Test("Consecutive normalized matches restore the most recent original input")
+    func historyDedupKeepsLatestRawInput() async throws {
+        let originalPreference = Defaults[.replaceNewlineWithSpace]
+        defer { Defaults[.replaceNewlineWithSpace] = originalPreference }
+        Defaults[.replaceNewlineWithSpace] = true
+
+        try await withHistoryController { controller, storage in
+            let originalCount = storage.queryCount
+            let spaced = "First sentence second sentence"
+            let multiline = "First sentence\nsecond sentence"
+            for (index, text) in [multiline, spaced, "Another sentence"].enumerated() {
+                controller.startQueryText(text, actionType: .inputQuery)
+                try await waitUntil { storage.queryCount == originalCount + index + 1 }
+            }
+
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == spaced)
+            #expect(!controller.showPreviousQuery())
+            #expect(Defaults[.queryHistory].filter { $0.queryText == spaced }.count == 1)
+        }
+    }
+
+    @Test("A restored expanded service translates again after a target language change")
+    func historyRestoresExpandedServiceForTargetChange() async throws {
+        let defaults = UserDefaults.standard
+        let windowType = EZWindowType.fixed
+        let serviceType = ServiceType.apple
+        let serviceKey = "kServiceInfoStorageKey-\(serviceType.rawValue)-\(windowType.rawValue)"
+        let usageKey = "kQueryServiceRecordKey"
+        let intelligenceKey = EZConstKey.constkey("IntelligentQueryMode", windowType: windowType)
+        let originalService = defaults.object(forKey: serviceKey)
+        let originalUsage = defaults.object(forKey: usageKey)
+        let originalIntelligence = defaults.object(forKey: intelligenceKey)
+        let originalSource = Defaults[.queryFromLanguage], originalTarget = Defaults[.queryToLanguage]
+        let originalCopy = Defaults[.autoCopyFirstTranslatedText]
+        defer {
+            defaults.set(originalService, forKey: serviceKey)
+            defaults.set(originalUsage, forKey: usageKey)
+            defaults.set(originalIntelligence, forKey: intelligenceKey)
+            Defaults[.queryFromLanguage] = originalSource
+            Defaults[.queryToLanguage] = originalTarget
+            Defaults[.autoCopyFirstTranslatedText] = originalCopy
+        }
+        defaults.set(false, forKey: intelligenceKey)
+        Defaults[.queryFromLanguage] = .simplifiedChinese
+        Defaults[.queryToLanguage] = .traditionalChinese
+        Defaults[.autoCopyFirstTranslatedText] = false
+        let config = QueryServiceConfiguration(type: serviceType, windowType: windowType)
+        LocalStorage.shared().setServiceInfo(config, windowType: windowType)
+
+        try await withHistoryController(serviceTypes: [serviceType.rawValue]) { controller, storage in
+            let service = try #require(controller.services.first as? AppleService)
+            let originalCount = storage.queryCount
+            service.queryModel.userSourceLanguage = .simplifiedChinese
+            service.queryModel.userTargetLanguage = .traditionalChinese
+            // AppleService handles this Chinese conversion locally.
+            controller.startQueryText("开门", actionType: .inputQuery)
+            try await waitUntil {
+                storage.queryCount == originalCount + 1 && service.result?.translatedText == "開門"
+                    && service.result?.isLoading == false
+            }
+            controller.startQueryText("关门", actionType: .inputQuery)
+            try await waitUntil {
+                storage.queryCount == originalCount + 2 && service.result?.translatedText == "關門"
+                    && service.result?.isLoading == false
+            }
+            try #require(service.result.isShowing)
+            // Match the result-arrow callback's expansion and persisted query state.
+            service.result.isShowing = false
+            service.enabledQuery = false
+
+            try #require(controller.showPreviousQuery())
+            try #require(service.result.isShowing && service.result.translatedText == "開門")
+            #expect(service.isQueryEnabled && !service.enabledQuery)
+
+            service.queryModel.userTargetLanguage = .simplifiedChinese
+            controller.startQueryText(controller.inputText, actionType: .inputQuery)
+            try await waitUntil {
+                service.result?.to == .simplifiedChinese && service.result?.translatedText == "开门"
+                    && service.result?.isLoading == false
+            }
+            #expect(!service.enabledQuery)
+            let stored = storage.serviceInfo(withType: serviceType, serviceId: service.uuid, windowType: windowType)
+            #expect(stored?.enabledQuery == false)
+
+            controller.startQueryText("换个句子", actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 4 }
+            #expect(!service.isQueryEnabled)
+        }
+    }
+
+    @Test("Clearing history during OCR prevents late writes while leaving the query usable")
+    func historyClearRejectsPendingOCR() async throws {
+        let originalService = Defaults[.ocrServiceID], originalSource = Defaults[.queryFromLanguage]
+        let originalCopy = Defaults[.autoCopyOCRText], originalFallback = Defaults[.enableYoudaoOCR]
+        defer {
+            Defaults[.ocrServiceID] = originalService
+            Defaults[.queryFromLanguage] = originalSource
+            Defaults[.autoCopyOCRText] = originalCopy
+            Defaults[.enableYoudaoOCR] = originalFallback
+        }
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        Defaults[.queryFromLanguage] = .english
+        Defaults[.autoCopyOCRText] = false
+        Defaults[.enableYoudaoOCR] = false
+
+        try await withHistoryController { controller, storage in
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+            let originalCount = storage.queryCount
+            let earlierText = "Query before clearing \(UUID().uuidString)"
+            controller.startQueryText(earlierText, actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 1 }
+            try #require(Defaults[.queryHistory].contains { $0.queryText == earlierText })
+
+            let image = try NSImage.loadTestImage(named: "ocr-en-formula.png")
+            controller.startOCRImage(image, actionType: .ocrQuery, autoQuery: true)
+            try #require(storage.queryCount == originalCount + 1)
+            QueryRecordManager.shared.clearAllRecords(for: .history)
+
+            try await waitUntil(timeout: 15) { storage.queryCount == originalCount + 2 }
+            try #require(storage.queryCount == originalCount + 2)
+            #expect(controller.inputText.contains("EDLUNA-4736"))
+            #expect(Defaults[.queryHistory].isEmpty)
+            controller.clearInput()
+            #expect(!controller.showPreviousQuery())
+
+            let laterText = "Query after clearing \(UUID().uuidString)"
+            controller.startQueryText(laterText, actionType: .inputQuery)
+            try await waitUntil { storage.queryCount == originalCount + 3 }
+            #expect(Defaults[.queryHistory].map(\.queryText) == [laterText])
+            controller.clearInput()
+            try #require(controller.showPreviousQuery())
+            #expect(controller.inputText == laterText)
+        }
+    }
 }
 
 // MARK: - ControlledOCRService

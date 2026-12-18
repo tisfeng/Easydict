@@ -76,6 +76,7 @@ open class QueryService: NSObject {
     open var enabledQuery: Bool {
         get { storedEnabledQuery }
         set {
+            historyCardEnablesQuery = false
             storedEnabledQuery = newValue
             LocalStorage.shared().setEnabledQuery(
                 newValue,
@@ -533,6 +534,11 @@ open class QueryService: NSObject {
 
     // MARK: Internal
 
+    /// An expanded history card can query again without saving a change to the window's service settings.
+    var historyCardEnablesQuery = false
+
+    var isQueryEnabled: Bool { enabledQuery || historyCardEnablesQuery }
+
     @nonobjc @TaskLocal static var queryGeneration: UInt?
 
     /// Monotonic token used to drop stale stream chunks after result reset.
@@ -661,7 +667,10 @@ extension QueryService {
         to: Language
     )
         -> (handled: Bool, result: QueryResult, error: Error?) {
-        queryModel.inputText = text
+        // A request for the current normalized text is not an edit of the model's input.
+        if text != queryModel.queryText {
+            queryModel.inputText = text
+        }
 
         if result == nil {
             result = QueryResult()

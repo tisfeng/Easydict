@@ -36,6 +36,7 @@ final class OCRTranslationRequest {
         let prepared = service.updateResultLock.withLock {
             // A replacement needs its own generation before the old cancellation task unwinds.
             let result = service.resetServiceResult()
+            result.requestedModelIdentifier = service.model
             return (result, service.resultGeneration)
         }
         self.activeResult = prepared.0
