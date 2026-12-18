@@ -230,10 +230,34 @@ class EasydictSubmitIssueTests(unittest.TestCase):
                 submit_issue.apply_command(make_args(command="apply"), Path.cwd())
             resolve.assert_not_called()
 
+    def test_pagination_and_zip_limit(self):
+        pages = [dict(data=dict(repository=dict(issues=dict(nodes=[dict(title=title)], pageInfo=dict(hasNextPage=more)))))
+                 for title, more in [("other", True), ("exact", False)]]
+        with patch.object(submit_issue, "run_json", return_value=pages):
+            self.assertEqual(submit_issue.exact_matches(Path.cwd(), "exact"), [dict(title="exact")])
+            pages.pop()
+            with self.assertRaises(submit_issue.SubmitIssueError):
+                submit_issue.exact_matches(Path.cwd(), "exact")
+        with patch.object(submit_issue, "MAX_LOG_BYTES", 10), patch.object(submit_issue, "urlopen", return_value=log_zip()):
+            with self.assertRaisesRegex(submit_issue.SubmitIssueError, "limit"):
+                submit_issue.verify_uploaded_logs(LOG_URL)
+
+    def test_rewrite_only_staged_image_and_count_appended_videos(self):
+        path = "attachments/attachment-1.png"
+        refs = [("shot", path, False), ("clip", "attachments/attachment-2.mov", True)]
+        body = f"Example ./{path}\n\n![shot](./{path})"
+        url = "https://github.com/user-attachments/assets/image"
+        actual = body.replace(f"](./{path})", f"]({url})")
+        self.assertFalse(submit_issue.verify_media(body, actual, refs))
+        actual += "\n\nhttps://github.com/user-attachments/assets/video"
+        self.assertTrue(submit_issue.verify_media(body, actual, refs))
+        with self.assertRaises(submit_issue.SubmitIssueError):
+            submit_issue.verify_media(body, actual.replace("./" + path, url), refs)
+
     def test_media_cannot_bypass_log_readback(self) -> None:
         issue = {"title": "Bug", "state": "OPEN", "labels": [], "body": "Screenshot only"}
         with self.assertRaisesRegex(submit_issue.SubmitIssueError, "log attachment"):
-            submit_issue.verify_issue(issue, "Bug", [], "", check_body=False, logs=LOG_URL, lang="en")
+            submit_issue.verify_issue(issue, "Bug", [], "", logs=LOG_URL, lang="en")
 
     def test_attachment_validation_and_inplace_upload_rendering(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -266,6 +290,8 @@ class EasydictSubmitIssueTests(unittest.TestCase):
 
             def fake_run_json(cmd: list[str], *, cwd: Path) -> object:
                 if cmd[:3] == ["gh", "api", "graphql"]:
+                    if "--paginate" in cmd:
+                        return [dict(data=dict(repository=dict(issues=dict(nodes=[], pageInfo=dict(hasNextPage=False)))))]
                     return repo_graphql
                 if cmd[:3] == ["gh", "issue", "list"]:
                     return []
@@ -296,6 +322,14 @@ class EasydictSubmitIssueTests(unittest.TestCase):
                     make_args(command="apply", has_screenshots=True, screenshot_file=[("Crash dialog", str(shot))]),
                     Path.cwd(),
                 )
+                with patch.object(submit_issue, "exact_matches", return_value=[dict(url=res["issue_url"])]):
+                    args = make_args(command="apply", has_screenshots=True, screenshot_file=[("Crash dialog", str(shot))])
+                    reused = submit_issue.apply_command(args, Path.cwd())
+                    self.assertTrue(reused["needs_screenshots"])
+                    self.assertIn("not uploaded", reused["attachment_warning"])
+                    args.description = "Different problem"
+                    with self.assertRaisesRegex(submit_issue.SubmitIssueError, "body differs"):
+                        submit_issue.apply_command(args, Path.cwd())
             self.assertEqual(res["issue_action"], "created")
             self.assertFalse(res["needs_screenshots"])
             self.assertIn("### 截图\n\n![Crash dialog](./attachments/attachment-1.png)", captured_upload_body[0])
@@ -356,6 +390,8 @@ class EasydictSubmitIssueTests(unittest.TestCase):
 
         def fake_run_json(cmd: list[str], *, cwd: Path) -> object:
             if cmd[:3] == ["gh", "api", "graphql"]:
+                if "--paginate" in cmd:
+                    return [dict(data=dict(repository=dict(issues=dict(nodes=list(created_issues), pageInfo=dict(hasNextPage=False)))))]
                 return repo_graphql_payload
             if cmd[:3] == ["gh", "issue", "list"]:
                 return list(created_issues)

@@ -4,12 +4,16 @@ import json
 import re
 import time
 import subprocess
+import runpy
+from pathlib import Path
 from uuid import uuid4
 
 import inbox as core
 import branch_update
 import reviewer_invites
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
+
+is_task_name = runpy.run_path(str(Path(__file__).resolve().parents[2] / "git-commit/scripts/branch_name.py"))["is_task_name"]
 
 PRIORITY = {"P0", "P1", "P2"}
 
@@ -44,8 +48,7 @@ def scan(db):
                    if {"needs review", "needs author", "in progress"}.intersection(json.loads(raw)) or n not in open_prs)
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
     result = core.sync_numbers(db, sorted(numbers))
-    result["branches"] = branch_update.plan(db, branches)
-    result["progress"] = progress(db, branches)
+    result.update(branch_report(db, branches))
     result["reviewReady"] = [n for n in sorted(open_prs) if (pr := core.get_item(db, n)) and reviewer_invites.gate(db, pr)]
     kv_put(db, "gitThrough", end)
     return result
@@ -113,6 +116,12 @@ def patrol(db, req):
             if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
                 raise ValueError("Unknown or stale webhook wake")
             current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or event["scan"])
+        retry = kv_get(db, "branchRetry", {})
+        if not current["full"] and retry and retry["due"] <= current["started"]:
+            rows = []
+            _, changed = core._collect_changed_open_numbers(db, "pullRequest", False, rows)
+            current.update(core.sync_numbers(db, changed))
+            current.update(branch_report(db, rows))
         kv_put(db, "patrol", current)
         return current
     if not current or current["id"] != req.get("id"):
@@ -160,7 +169,11 @@ def next_action(db, pr, branch=None):
     short = kv_get(db, f"follow:{n}", {})
     wait = kv_get(db, f"waiting:{n}", {})
     invite = kv_get(db, f"invitation:{n}", {})
-    if locked or wait.get("progress") == "pending" or invite.get("status") in ("pending", "failed"):
+    backup = kv_get(db, f"backup:{n}", {})
+    if (locked or wait.get("progress") == "pending"
+            or kv_get(db, f"branch:{n}", {}).get("status") == "pending"
+            or any(v.get("status") in ("pending", "failed") or ("reminder" in v and not v["reminder"].get("receipt"))
+                   for v in (invite, backup))):
         return "reconcile", "bot"
     if n in active_tasks(db) or short.get("stage") == "fix":
         return "inflight", "bot"
@@ -223,6 +236,16 @@ def next_action(db, pr, branch=None):
     if state == "shown":
         return "check_handoff", "bot"
     return "review", "bot"
+
+
+def branch_report(db, rows):
+    groups = branch_update.plan(db, rows)
+    retry = branch_update.schedule_retry(db, groups)
+    actions = progress(db, rows)
+    for n in groups.get("unknown", []):
+        if n in actions and actions[n]["action"] not in ("deferred", "reconcile", "inflight"):
+            actions[n] = dict(action="refresh", owner="bot")
+    return dict(branches=groups, progress=actions, branchRetry=retry)
 
 
 def progress(db, branches=None):
@@ -288,7 +311,8 @@ def handoff(db, req, issue):
     branch = info["head"]["ref"]
     if (info["state"] != "open" or info["user"]["login"] != "tisfeng"
             or info["head"]["repo"]["full_name"] != core.REPO
-            or not branch.startswith("codex/") or branch != req.get("branch")
+            or branch != req.get("branch")
+            or not (is_task_name(branch) or (branch.startswith("codex/") and dev.get("branch") == branch))
             or info["head"]["sha"] != req["head"] or info["base"]["sha"] != req["base"]
             or info["base"]["ref"] != "dev"):
         raise ValueError("Unexpected PR origin or revision")
@@ -307,7 +331,9 @@ def follow(db, pr, stage):
     if stage == "fix" and not task_info.get("issue"):
         raise ValueError("No bound development task")
     record = dict(stage=stage, number=task_info["issue"] if stage == "fix" else pr, at=now_iso())
-    if stage == "manual":
+    if kv_get(db, f"waiting:{pr}", {}).get("progress") == "pending":
+        pass  # Only a new decision can clear an outstanding explanation.
+    elif stage == "manual":
         # Keep event-driven work durable without triggering the listener's short retry loop.
         item = core.get_item(db, pr)
         kv_put(db, f"waiting:{pr}", dict(record, signal=core.pr_signal(item)))
@@ -390,7 +416,7 @@ def merge_gate(db, item):
     """Mechanical checks in addition to the maintainer's semantic review."""
     n = item["number"]
     evidence = db.execute("SELECT evidence_json,pending_manual,inflight_token FROM items WHERE number=?", (n,)).fetchone()
-    if evidence[1] or evidence[2]:
+    if evidence[1] or evidence[2] or next_action(db, item)[0] in ("deferred", "reconcile", "inflight"):
         raise ValueError("Unresolved manual or inflight action")
     ev = json.loads(evidence[0] or "{}")
     if (item["kind"] != "pullRequest" or item["state"] != "OPEN" or item["isDraft"]
@@ -425,7 +451,7 @@ def merge_gate(db, item):
         raise ValueError("Complex, blocked or stale PR")
     checks = json.loads(subprocess.check_output([
         "gh", "pr", "checks", str(n), "-R", core.REPO, "--required", "--json", "name,state"
-    ]))
+    ], timeout=60))
     if (not {"GitGuardian Security Checks", "Build (macOS)"} <= {c["name"] for c in checks}
             or any(c["state"] != "SUCCESS" for c in checks)
             or fingerprint(next(core.fetch("pullRequest", n)), True) != ev["version"]
@@ -480,8 +506,7 @@ def run(db, req):
         rows = []
         _, changed = core._collect_changed_open_numbers(db, "pullRequest", False, rows)
         result = core.sync_numbers(db, changed)
-        result["branches"] = branch_update.plan(db, rows)
-        result["progress"] = progress(db, rows)
+        result.update(branch_report(db, rows))
         return result
     if op == "scan":
         current = kv_get(db, "patrol")

@@ -2,6 +2,9 @@
 
 无论转正、显式运行 `issue-followup plan|apply|resume <version>`，还是 `publish` / `release` 在远程验证成功后自动进入收尾阶段，均通过本契约批量核对、规划并执行已发布版本对关联 Issue 和 PR 的通知与关闭动作。策略细则见 [issue-followup-policy.md](issue-followup-policy.md)。
 
+每个版本和渠道的发布通知及相应关闭由 release-easydict 独占。收件箱负责合并时说明、核查遗漏并交回发布流程，
+不并行补发。按原 run 或对应渠道的跟进入口恢复，核实受信账号与回读作者后才认定通知成功。
+
 ## 执行模式与输入输出
 
 ```text

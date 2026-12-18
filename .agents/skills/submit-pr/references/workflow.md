@@ -8,6 +8,10 @@
 - **保护分支**：base branch、GitHub default branch 与 `--protected-branch` 均为保护分支。
   - 当前分支与 base 或 default 同名时一律拒绝（即使传了不同 `--head-branch` 也须先切任务分支）；显式 `--head-branch` 也不得与保护分支同名。
   - 当前分支已是默认 Conventional 非保护分支或与显式非保护 `--head-branch` 同名时直接复用；处于其他保护分支、非 Conventional 分支或 detached HEAD 时须传 `--head-branch`（detached 下 `apply` 直接创建/更新分支 ref 而不切换 checkout；`inspect`/`--update-existing` 也可传 `--pr <number>` 直接锁定 PR 的真实 head 分支，不产生 `-2` 后缀分支）。
+- **新建预览**：需要选取候选名时，`plan` 通过一次只读 `git ls-remote` 核对字面名和后缀候选，不 fetch。
+  本地缺少判断祖先所需的远端提交时，先报告缺口。新建或幂等复用的 `apply` 必传 `--expected-plan-sha256 <plan_sha256>`，
+  单独传 `--expected-head-sha` 已不足够。指纹锁定两端仓库、remote、分支与提交、标题、正文、草稿状态、Issue 策略及附件类型和描述。
+  本地附件内容另行核实。执行时重新核查，目标变化或改选后缀时停止，重新预览后再执行。
 - **范围校验**：`apply` 要求工作树完全干净，fetch 精确 base 后校验 `<base-remote>/<base>` 为 `HEAD` 祖先且范围非空；调用方须自行确认语义范围正确。
 
 ## 标题、正文与关联证据
@@ -22,7 +26,7 @@
 - **关联证据与 `--issue-policy`**：
   - 预览前从任务上下文、`git log`、历史 PR 及其引用追溯原始 Issue，用 `gh issue list --repo OWNER/REPO --state all --search QUERY` 补查。逐一读原帖与讨论，区分直接相关、仅作背景和误匹配。已关闭的 Issue 也要核查，不能用历史 PR 替代原帖。
   - 新建用 `--issue 'REF 关系说明'` 和 `--related-pr URL '关系说明'` 分别列明，更新按下文的正文漂移流程保留原文并补漏。核对预览与已确认的关联清单，症状相似但根因未明时中性引用并注明待验证项。查无关联可留空，查询失败须报告缺口。
-  - 用户或项目禁止自动关闭 Issue 时，新建和更新均须在 `inspect`、`plan`、`apply` 传入 `--issue-policy forbid`。发现冲突时停止并说明，不擅自改写历史提交。
+  - 用户或项目禁止自动关闭 Issue 时，新建和更新均须在 `inspect`、`plan`、`apply` 传入 `--issue-policy forbid`。`inspect` 也核查远程标题、正文与 `closingIssuesReferences`。发现冲突时停止并说明，不擅自改写历史提交。
   - `--issue-policy` 默认 `neutral`（不主动写 `Fixes`/`Closes`/`Resolves`）；`allow` 显式允许；`forbid` 同时扫描正文、标题与 `base..HEAD` 提交信息并要求最终 `closingIssuesReferences == []`。
 
 ## 关联 Issue 跟进
@@ -37,6 +41,8 @@
 - **媒体选择**：静态界面/主题/终态用截图；动画、流式输出、手势或多步交互优先短录屏。优先复用本次验证已脱敏的截图/视频/链接。
 - **CLI 参数**：新建 PR 时 UI 改动传 `--ui-change`；已有 HTTPS URL 传 `--screenshot '描述' URL` / `--video '描述' URL`（GitHub 视频 URL 独占段落以触发内嵌播放器）；本地文件传 `--screenshot-file '描述' PATH` / `--video-file '描述' PATH`（同类描述互异，非空且对 base 仓库有写权限；无写权限时先在网页上传再传 URL）；缺口传 `--media-incomplete`（兼容 `--screenshots-incomplete`）。
 - **建后补传与部分失败恢复**：
+  - `pr_verification.status` 仅代表 PR 核验。附件部分失败或复用未上传时，`needs_media=true`，
+    `pr_verification.attachments_status` 分别为 `partial_failure` 或 `skipped_reused_pr`。先核对已有附件，再按需补传。
   - 禁止直接运行 `gh pr edit --attach`（会写回旧正文）；须先 `gh pr view` 确认无人并发修改，在 GitHub 网页上传附件取得 URL 后，使用 `gh pr edit <number> --repo <repo> --body-file <file>` 更新正文，并核实渲染页图片/视频可正常加载播放。
   - 若 `apply` 部分上传失败并返回已创建 PR URL 与 `attachment_warning`，禁止重复新建 PR，先读回同一 PR 再补传缺失项。
 
@@ -48,7 +54,7 @@
   - **推送后**：`apply --update-existing` 写后通过 `gh pr view` 复验 `OPEN`、目标 `headRefOid` 与 `baseRefOid`、最终 `title`/`body` 与 `forbid` 策略；即使本轮无实质漂移仅推代码，也须确认远程描述与最终 `base..HEAD` 一致。
 - **保护维护者手工编辑与无损更新**：
   - 更新模式的正文修改统一使用单一入口 `--body-file <path|->`（支持 `-` 从 stdin 读入，保留原文换行；省略 `--body-file` 表示仅推代码或仅改标题，不动正文；禁用新建模式的分节/媒体拼装参数）。调用方应基于 `inspect` 读出的远程 `body` 做最小局部编辑，完整保留未改动节区与维护者备注。
-  - 默认严格保护远程媒体：逐字节保留远程 `截图 / Screenshots` 或 `验证附件 / Verification Media`（含标题、已有链接、手工备注及已删空状态，不得回填维护者手动删掉的图/视频或占位提示），并校验全正文图片/视频/GitHub 附件链接未被增删或隐藏。仅在用户明确要求或 UI 实际变动需补图/换图时，先在网页上传取得 HTTPS URL，再编辑正文并显式传 `--allow-media-change` 经 `body_diff` 预览确认。
+  - 默认严格保护远程媒体（比较时容许 CRLF 和 LF 的差异，写回沿用远端媒体节原始换行）：逐字节保留远程 `截图 / Screenshots` 或 `验证附件 / Verification Media`（含标题、已有链接、手工备注及已删空状态，不得回填维护者手动删掉的图/视频或占位提示），并校验全正文图片/视频/GitHub 附件链接未被增删或隐藏。仅在用户明确要求或 UI 实际变动需补图/换图时，先在网页上传取得 HTTPS URL，再编辑正文并显式传 `--allow-media-change` 经 `body_diff` 预览确认。
   - 仅当 `title` 或规范化后的 `body`（忽略 CRLF 与末尾单个换行）存在实质漂移时，`plan --update-existing` 生成 `body_diff` 并在 `apply --update-existing` 中调用 `gh pr edit --repo <repo>`（仅传发生变化的 `--title` / `--body-file`）；无实质漂移时仅快进推送代码，不动正文。
 - **并发防覆盖与已知边界**：
   - `plan --update-existing` 可传入 `inspect` 得到的 `--expected-pr-updated-at` 与 `--expected-pr-body-sha256` 及早拦截并发编辑；`apply --update-existing` 强制校验 `--expected-head-sha`、`--expected-base-sha`、`--expected-pr-updated-at`、`--expected-pr-body-sha256`（可选传 `--expected-pr-title`，传 `--body-file` 时加 `--expected-new-body-sha256`），推送前同时校验同分支无其他未漂移检查的兄弟 PR 或同 base 重复 PR。
