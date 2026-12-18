@@ -42,6 +42,7 @@ open class QueryModel: NSObject, NSCopying {
         model.specifiedTextLanguageDict = specifiedTextLanguageDict.mutableCopy() as? NSMutableDictionary
             ?? NSMutableDictionary()
         model.autoQuery = autoQuery
+        model.isAppendedQuery = isAppendedQuery
         return model
     }
 
@@ -80,6 +81,9 @@ open class QueryModel: NSObject, NSCopying {
     /// Whether to auto query after updating the model.
     var autoQuery: Bool = true
 
+    /// Whether the current query text was formed by appending to existing input.
+    var isAppendedQuery: Bool = false
+
     /// User selected source language.
     var userSourceLanguage: Language = .auto {
         didSet {
@@ -95,8 +99,8 @@ open class QueryModel: NSObject, NSCopying {
         set {
             if newValue != inputTextStorage {
                 audioURL = nil
-                needDetectLanguage = true
                 queryText = newValue.handlingInputText()
+                needDetectLanguage = true
             }
 
             inputTextStorage = newValue
@@ -104,6 +108,7 @@ open class QueryModel: NSObject, NSCopying {
             if queryText.isEmpty {
                 detectedLanguageStorage = .auto
                 showAutoLanguage = false
+                isAppendedQuery = false
             }
         }
     }
@@ -168,6 +173,31 @@ open class QueryModel: NSObject, NSCopying {
                 showAutoLanguage = false
             }
             detectedLanguage = detectedLanguageStorage
+        }
+    }
+
+    /// Resets inferred language state without applying a prior text's manual language override.
+    func resetDetectedLanguage() {
+        detectedLanguageStorage = .auto
+        needDetectLanguageStorage = true
+        showAutoLanguage = false
+    }
+
+    /// Updates input text during streamed OCR previews without applying cached language overrides.
+    func updateStreamingOCRPreviewText(_ text: String) {
+        if text != inputTextStorage {
+            audioURL = nil
+            queryText = text.handlingInputText()
+            needDetectLanguageStorage = true
+            showAutoLanguage = false
+        }
+
+        inputTextStorage = text
+
+        if queryText.isEmpty {
+            detectedLanguageStorage = .auto
+            showAutoLanguage = false
+            isAppendedQuery = false
         }
     }
 

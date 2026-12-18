@@ -205,7 +205,7 @@ open class QueryService: NSObject {
         ]
 
         let actionType = queryModel.actionType
-        if enabledReplaceTypes.contains(actionType) {
+        if enabledReplaceTypes.contains(actionType), !queryModel.isAppendedQuery {
             currentResult.showReplaceButton = EventMonitor.shared.isSelectedTextEditable
         } else {
             currentResult.showReplaceButton = false

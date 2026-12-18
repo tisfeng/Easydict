@@ -65,6 +65,16 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 @property (nonatomic, strong) EZSelectLanguageCell *selectLanguageCell;
 
 // queryText is self.queryModel.queryText;
+@property (nonatomic, copy, nullable) NSString *ocrPrefixText;
+@property (nonatomic, assign) BOOL hasOCRRestoreSnapshot;
+@property (nonatomic, copy, nullable) NSString *ocrRestoreInputText;
+@property (nonatomic, strong, nullable) NSImage *ocrRestoreImage;
+@property (nonatomic, copy, nullable) NSString *ocrRestorePrefixText;
+@property (nonatomic, copy, nullable) EZLanguage ocrRestoreDetectedLanguage;
+@property (nonatomic, copy, nullable) EZActionType ocrRestoreActionType;
+@property (nonatomic, assign) BOOL ocrRestoreIsAppendedQuery;
+@property (nonatomic, assign) NSInteger ocrRequestToken;
+@property (nonatomic, assign) BOOL isOCRStreamingInProgress;
 @property (nonatomic, copy, readonly) NSString *queryText;
 @property (nonatomic, strong) NSArray<NSString *> *serviceTypeIds;
 @property (nonatomic, strong) NSArray<EZQueryService *> *services;
@@ -456,6 +466,12 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self updateQueryViewModelAndDetectedLanguage:self.queryModel];
 }
 
+- (void)updateStreamingOCRPreviewInputText:(NSString *)inputText {
+    _inputText = [inputText copy];
+    [self.queryModel updateStreamingOCRPreviewText:_inputText];
+    [self updateQueryViewModelAndDetectedLanguage:self.queryModel];
+}
+
 - (NSString *)queryText {
     NSString *queryText = self.queryModel.queryText;
     return queryText;
@@ -473,6 +489,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
 /// Recreate the query model and rebind dependent managers for background OCR.
 - (void)resetQueryModelForBackgroundOCR {
+    self.isOCRStreamingInProgress = NO;
+    [self clearOCRRestoreSnapshot];
     [self.detectManager cancelOCR];
     EZQueryModel *model = [[EZQueryModel alloc] init];
     model.userSourceLanguage = MyConfiguration.shared.fromLanguage;
@@ -495,6 +513,33 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
 }
 
+- (nullable NSString *)committedInputText {
+    if (self.isOCRStreamingInProgress) {
+        return self.ocrRestoreInputText.length > 0 ? self.ocrRestoreInputText : self.ocrPrefixText;
+    }
+    if (self.inputText.length == 0 && self.ocrRestoreInputText.length > 0) {
+        return self.ocrRestoreInputText;
+    }
+    return self.inputText;
+}
+
+- (NSString *)combinePreviousText:(NSString *)oldText withNewText:(NSString *)newText {
+    if (oldText.length == 0) {
+        return newText ?: @"";
+    }
+    if (newText.length == 0) {
+        return oldText ?: @"";
+    }
+
+    NSString *trimmedOld = [oldText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *trimmedNew = [newText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+
+    if (trimmedOld.length == 0) return trimmedNew;
+    if (trimmedNew.length == 0) return trimmedOld;
+
+    return [NSString stringWithFormat:@"%@\n%@", trimmedOld, trimmedNew];
+}
+
 /// Before starting query text, close all result view.
 - (void)startQueryText:(NSString *)text {
     [self startQueryText:text actionType:self.queryModel.actionType];
@@ -512,6 +557,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         return;
     }
 
+    self.isOCRStreamingInProgress = NO;
+    [self clearOCRRestoreSnapshot];
     if (!continuingOCR) {
         [self resetResultGrowth];
     }
@@ -525,6 +572,9 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     }
     self.inputText = text;
     self.queryModel.actionType = actionType;
+    if ([actionType isEqualToString:EZActionTypeInvokeQuery]) {
+        self.queryModel.isAppendedQuery = NO;
+    }
     self.queryView.isTypingChinese = NO;
 
     if ([self handleEasydictScheme:text]) {
@@ -592,12 +642,44 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         captureScreen:(nullable NSScreen *)captureScreen
          capturePoint:(CGPoint)capturePoint {
     MMLogInfo(@"start OCR Image: %@, actionType: %@", @(image.size), actionType);
+
+    BOOL isNewOCRImage = (image != self.queryModel.ocrImage);
+    BOOL wasOCRInProgress = self.isOCRStreamingInProgress;
+    if (isNewOCRImage && !wasOCRInProgress && !self.hasOCRRestoreSnapshot) {
+        self.hasOCRRestoreSnapshot = YES;
+        self.ocrRestoreInputText = [self committedInputText];
+        self.ocrRestoreImage = self.queryModel.ocrImage;
+        self.ocrRestorePrefixText = self.ocrPrefixText;
+        self.ocrRestoreDetectedLanguage = self.queryModel.detectedLanguage;
+        self.ocrRestoreActionType = self.queryModel.actionType;
+        self.ocrRestoreIsAppendedQuery = self.queryModel.isAppendedQuery;
+    }
+    BOOL useRestoreSnapshot = self.hasOCRRestoreSnapshot;
+    NSString *restoreInputText = useRestoreSnapshot ? self.ocrRestoreInputText : self.ocrPrefixText;
+    EZLanguage previousDetectedLanguage = useRestoreSnapshot ? self.ocrRestoreDetectedLanguage : self.queryModel.detectedLanguage;
+    EZActionType previousActionType = useRestoreSnapshot ? self.ocrRestoreActionType : self.queryModel.actionType;
+    BOOL previousIsAppendedQuery = useRestoreSnapshot ? self.ocrRestoreIsAppendedQuery : self.queryModel.isAppendedQuery;
+    NSImage *previousOCRImage = useRestoreSnapshot ? self.ocrRestoreImage : self.queryModel.ocrImage;
+    NSString *previousOCRPrefixText = useRestoreSnapshot ? self.ocrRestorePrefixText : self.ocrPrefixText;
+    if (isNewOCRImage) {
+        self.ocrPrefixText = MyConfiguration.shared.enableAppendMode ? [self committedInputText] : nil;
+        if (wasOCRInProgress && MyConfiguration.shared.enableAppendMode) {
+            self.isOCRStreamingInProgress = NO;
+            [self.detectManager cancelOCR];
+            self.inputText = self.ocrPrefixText ?: @"";
+        }
+        [self.queryModel resetDetectedLanguage];
+    } else if (!MyConfiguration.shared.enableAppendMode) {
+        self.ocrPrefixText = nil;
+    }
     MMLogInfo(@"ocr language: %@", self.queryModel.queryFromLanguage);
 
     [self cancelDelayDetectQueryText];
+    [self.queryView cancelAutoQuery];
     [self resetResultGrowth];
     self.queryModel.actionType = actionType;
-    EZStreamService *combinedService = autoQuery && ![actionType isEqualToString:EZActionTypeScreenshotOCR]
+    BOOL hasAppendPrefix = MyConfiguration.shared.enableAppendMode && self.ocrPrefixText.length > 0;
+    EZStreamService *combinedService = (autoQuery && !hasAppendPrefix && ![actionType isEqualToString:EZActionTypeScreenshotOCR])
         ? [self.detectManager combinedOCRServiceIn:self.services] : nil;
     if (combinedService) {
         EZLanguage sourceLanguage = self.queryModel.queryFromLanguage;
@@ -627,24 +709,57 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self.queryView startLoadingAnimation:YES];
 
     BOOL recordQueryHistory = MyConfiguration.shared.enableQueryRecords;
+    self.isOCRStreamingInProgress = ![actionType isEqualToString:EZActionTypeScreenshotOCR];
+    NSInteger ocrToken = ++self.ocrRequestToken;
     EZResultGrowth combinedGrowth = combinedService.deliversIncrementalOCRTranslation ? EZResultGrowthIncremental : EZResultGrowthBatch;
     __block BOOL receivedOCRProgress = NO;
     mm_weakify(self);
     void (^progress)(NSString *) = ^(NSString *text) {
         mm_strongify(self);
+        if (ocrToken != self.ocrRequestToken) {
+            return;
+        }
         if (![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
             [self.queryView startLoadingAnimation:NO];
             receivedOCRProgress = YES;
             self.inputResultGrowth = combinedService ? combinedGrowth : EZResultGrowthIncremental;
-            self.inputText = text;
+            NSString *previewText = text;
+            if (hasAppendPrefix && self.ocrPrefixText.length > 0) {
+                previewText = [self combinePreviousText:self.ocrPrefixText withNewText:text];
+            }
+            [self updateStreamingOCRPreviewInputText:previewText];
             [self.queryView enableStreamingFormulaPreview];
             self.inputResultGrowth = EZResultGrowthNone;
         }
     };
     void (^ocrCompletion)(EZQueryModel *, NSError *) = ^(EZQueryModel *queryModel, NSError *error) {
         mm_strongify(self);
+        if (ocrToken != self.ocrRequestToken) {
+            return;
+        }
+        self.isOCRStreamingInProgress = NO;
+        [self clearOCRRestoreSnapshot];
+        void (^restoreAppendPrefix)(void) = ^{
+            self.inputText = restoreInputText.length > 0 ? restoreInputText : self.ocrPrefixText;
+            self.ocrPrefixText = previousOCRPrefixText;
+            if (previousActionType.length > 0) {
+                self.queryModel.actionType = previousActionType;
+            }
+            self.queryModel.ocrImage = previousOCRImage;
+            self.queryModel.isAppendedQuery = previousIsAppendedQuery;
+            if ([self.queryModel.detectedLanguage isEqualToString:EZLanguageAuto]
+                && previousDetectedLanguage.length > 0
+                && ![previousDetectedLanguage isEqualToString:EZLanguageAuto]) {
+                self.queryModel.detectedLanguage = previousDetectedLanguage;
+                [self updateQueryViewModelAndDetectedLanguage:self.queryModel];
+            }
+        };
         if ([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError) {
             [self.queryView startLoadingAnimation:NO];
+            if (hasAppendPrefix && self.ocrPrefixText.length > 0
+                && ![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
+                restoreAppendPrefix();
+            }
             return;
         }
 
@@ -659,6 +774,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
         if (error) {
             [self.queryView startLoadingAnimation:NO];
+            if (hasAppendPrefix && self.ocrPrefixText.length > 0
+                && ![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
+                restoreAppendPrefix();
+            }
 
             dispatch_block_on_main_safely(^{
                 [EZToastBridge showOCRError:error screen:captureScreen ?: self.view.window.screen];
@@ -682,14 +801,24 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         if (![actionType isEqualToString:EZActionTypeScreenshotOCR]) {
             [self.queryView startLoadingAnimation:NO];
 
+            BOOL hasOCRText = [inputText ns_trim].length > 0;
+            if (hasAppendPrefix && self.ocrPrefixText.length > 0 && !hasOCRText) {
+                restoreAppendPrefix();
+                return;
+            }
+
             self.inputResultGrowth = combinedService ? combinedGrowth :
                 (receivedOCRProgress ? EZResultGrowthIncremental : EZResultGrowthBatch);
-            self.inputText = inputText;
+            NSString *finalText = inputText;
+            if (hasAppendPrefix && self.ocrPrefixText.length > 0) {
+                finalText = [self combinePreviousText:self.ocrPrefixText withNewText:inputText];
+            }
+            self.inputText = finalText;
 
             // Show detected language, even auto
             self.queryModel.showAutoLanguage = YES;
 
-            [self updateQueryTextAndParagraphStyle:inputText actionType:actionType];
+            [self updateQueryTextAndParagraphStyle:finalText actionType:actionType];
 
             if (self.config.autoCopyOCRText) {
                 [inputText copyToPasteboard];
@@ -710,8 +839,10 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                 if (combinedService && [combinedService canReuseOCRTranslationForModel:queryModel]) {
                     [self queryAllSerives:queryModel excludingService:combinedService];
                 } else {
-                    [self startQueryText:inputText actionType:actionType continuingOCR:YES];
+                    [self startQueryText:finalText actionType:actionType continuingOCR:YES];
                 }
+            } else if (hasAppendPrefix) {
+                [self closeAllResultView:nil];
             }
         }
     };
@@ -740,6 +871,16 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 
     // Reset query view height if we are retrying OCR query
     if (self.queryModel.ocrImage) {
+        if (MyConfiguration.shared.enableAppendMode && !self.isOCRStreamingInProgress && !self.hasOCRRestoreSnapshot) {
+            self.hasOCRRestoreSnapshot = YES;
+            self.ocrRestoreInputText = [self committedInputText];
+            self.ocrRestoreImage = self.queryModel.ocrImage;
+            self.ocrRestorePrefixText = self.ocrPrefixText;
+            self.ocrRestoreDetectedLanguage = self.queryModel.detectedLanguage;
+            self.ocrRestoreActionType = self.queryModel.actionType;
+            self.ocrRestoreIsAppendedQuery = self.queryModel.isAppendedQuery;
+        }
+        self.isOCRStreamingInProgress = NO;
         [self.detectManager cancelOCR];
         self.inputText = @"";
     }
@@ -776,10 +917,23 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self.queryView cancelAutoQuery];
 }
 
+- (void)clearOCRRestoreSnapshot {
+    self.hasOCRRestoreSnapshot = NO;
+    self.ocrRestoreInputText = nil;
+    self.ocrRestoreImage = nil;
+    self.ocrRestorePrefixText = nil;
+    self.ocrRestoreDetectedLanguage = nil;
+    self.ocrRestoreActionType = nil;
+    self.ocrRestoreIsAppendedQuery = NO;
+}
+
 - (void)clearInput {
+    self.isOCRStreamingInProgress = NO;
+    [self clearOCRRestoreSnapshot];
     [self.detectManager cancelOCR];
     [self.queryView startLoadingAnimation:NO];
     // Clear query text, detect language and clear button right now;
+    self.ocrPrefixText = nil;
     self.queryModel.ocrImage = nil;
     self.inputText = @"";
     [self.queryView setAlertTextHidden:YES];
@@ -911,6 +1065,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     if (![queryType isEqualToString:EZActionTypeOCRQuery]
         && ![queryType isEqualToString:EZActionTypePasteboardOCR]
         && ![queryType isEqualToString:EZActionTypeScreenshotOCR]) {
+        self.isOCRStreamingInProgress = NO;
+        [self clearOCRRestoreSnapshot];
         [self.detectManager cancelOCR];
         [self.queryView startLoadingAnimation:NO];
         self.queryModel.ocrImage = nil;
@@ -935,20 +1091,32 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 }
 
 - (void)receiveTitlebarAction:(EZTitlebarQuickAction)action {
+    NSString *updatedText = nil;
     switch (action) {
         case EZTitlebarQuickActionWordsSegmentation: {
-            self.inputText = [self.inputText segmentWords];
+            updatedText = [self.inputText segmentWords];
             break;
         }
         case EZTitlebarQuickActionRemoveCommentBlockSymbols: {
-            self.inputText = [self.inputText removeCommentBlockSymbols];
+            updatedText = [self.inputText removeCommentBlockSymbols];
             break;
         }
         case EZTitlebarQuickActionReplaceNewlineWithSpace: {
-            self.inputText = [self.inputText replacingNewlinesWithWhitespace];
+            updatedText = [self.inputText replacingNewlinesWithWhitespace];
+            break;
         }
         default:
-            break;
+            return;
+    }
+
+    if (![updatedText isEqualToString:self.inputText]) {
+        self.isOCRStreamingInProgress = NO;
+        [self clearOCRRestoreSnapshot];
+        [self.detectManager cancelOCR];
+        [self.queryView startLoadingAnimation:NO];
+        self.queryModel.ocrImage = nil;
+        self.queryModel.actionType = EZActionTypeInputQuery;
+        self.inputText = updatedText;
     }
 }
 
@@ -1518,14 +1686,23 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
 #pragma mark - Update Data.
 
 - (void)resetQueryAndResults {
+    BOOL wasOCRInProgress = self.isOCRStreamingInProgress;
+    self.isOCRStreamingInProgress = NO;
+    [self clearOCRRestoreSnapshot];
     [self resetResultGrowth];
     [self.detectManager cancelOCR];
     [self.queryView startLoadingAnimation:NO];
     [self resetAllResults];
 
-    if (self.inputText.length || self.queryModel.ocrImage) {
-        self.queryModel.ocrImage = nil;
-        self.inputText = @"";
+    BOOL hadOCRImage = (self.queryModel.ocrImage != nil);
+    self.queryModel.ocrImage = nil;
+    if (!MyConfiguration.shared.enableAppendMode) {
+        if (self.inputText.length || hadOCRImage) {
+            self.inputText = @"";
+            self.ocrPrefixText = nil;
+        }
+    } else if (wasOCRInProgress) {
+        self.inputText = self.ocrPrefixText ?: @"";
     }
 }
 
@@ -1591,10 +1768,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     [self cancelDelayDetectQueryText];
 
     NSString *queryText = self.queryText ?: @"";
+    NSInteger ocrToken = self.ocrRequestToken;
     [self.detectManager detectText:queryText completion:^(EZQueryModel *queryModel, NSError *error) {
         // Language detection is async, so ignore callbacks for an older query.
         NSString *currentQueryText = self.queryText ?: @"";
-        if (![currentQueryText isEqualToString:queryText]) {
+        if (ocrToken != self.ocrRequestToken || ![currentQueryText isEqualToString:queryText]) {
             return;
         }
         // `self.queryModel.detectedLanguage` has already been updated inside the method.
@@ -1692,6 +1870,8 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
         // But, since there are cases where the query text is set manually, such as query selected text, where the query text is set first and then the input text is modified, the query cell must be updated for such cases.
 
         if ([self.queryModel.actionType isEqualToString:EZActionTypeInputQuery]) {
+            self.isOCRStreamingInProgress = NO;
+            [self clearOCRRestoreSnapshot];
             [self.detectManager cancelOCR];
         }
 

@@ -44,6 +44,8 @@ NS_ASSUME_NONNULL_BEGIN
             autoQuery:(BOOL)autoQuery
         captureScreen:(nullable NSScreen *)captureScreen
          capturePoint:(CGPoint)capturePoint;
+- (nullable NSString *)committedInputText;
+- (NSString *)combinePreviousText:(NSString *)oldText withNewText:(NSString *)newText;
 
 - (void)retryQueryWithLanguage:(EZLanguage)language;
 

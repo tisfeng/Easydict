@@ -105,6 +105,7 @@ public final class DetectManager: NSObject {
         translation: @escaping (QueryResult, Error?) -> ()
     ) {
         cancelOCR()
+        textDetectionGeneration &+= 1
         let model = queryModel
         service.queryModel = model
         let identifier = UUID()
@@ -150,12 +151,13 @@ public final class DetectManager: NSObject {
             return
         }
 
+        let detectionGeneration = textDetectionGeneration
         appleService.detectText(queryText) { [weak self] appleDetectedLanguage, error in
             guard let self else {
                 completion(QueryModel(), error)
                 return
             }
-            guard canApplyDetectedLanguage(for: queryText) else {
+            guard canApplyDetectedLanguage(for: queryText, generation: detectionGeneration) else {
                 completion(queryModel, staleDetectionError())
                 return
             }
@@ -180,6 +182,7 @@ public final class DetectManager: NSObject {
                 handleDetectedLanguage(
                     appleDetectedLanguage,
                     queryText: queryText,
+                    generation: detectionGeneration,
                     error: error,
                     completion: completion
                 )
@@ -190,6 +193,7 @@ public final class DetectManager: NSObject {
             if languageDetectOptimize == .baidu {
                 baiduDetect(
                     queryText: queryText,
+                    generation: detectionGeneration,
                     fallbackLanguage: appleDetectedLanguage,
                     fallbackError: error,
                     completion: completion
@@ -200,6 +204,7 @@ public final class DetectManager: NSObject {
             if languageDetectOptimize == .google {
                 googleDetect(
                     queryText: queryText,
+                    generation: detectionGeneration,
                     fallbackLanguage: appleDetectedLanguage,
                     fallbackError: error,
                     completion: completion
@@ -243,6 +248,7 @@ public final class DetectManager: NSObject {
         completion: @escaping (QueryModel, Error?) -> ()
     ) {
         cancelOCR()
+        textDetectionGeneration &+= 1
         let requestModel = queryModel
         let requestImage = requestModel.ocrImage
         let requestAction = requestModel.actionType
@@ -264,9 +270,9 @@ public final class DetectManager: NSObject {
             guard !streamedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   Date().timeIntervalSince(lastProgressTime) >= 0.08 else { return }
             lastProgressTime = Date()
-            requestInput = streamedText
-            requestModel.inputText = streamedText
+            requestModel.updateStreamingOCRPreviewText(streamedText)
             progress(streamedText)
+            requestInput = requestModel.inputText
         }) { [weak self] ocrResult, error in
             guard let self else {
                 return
@@ -343,6 +349,7 @@ public final class DetectManager: NSObject {
     private var latestOCRRequestID: UUID?
     private var ocrTask: Task<(), Never>?
     private var ocrConfigObserver: NSObjectProtocol?
+    private var textDetectionGeneration: UInt64 = 0
 
     private var allowsDetachedDetection = false
 
@@ -408,8 +415,8 @@ public final class DetectManager: NSObject {
 
     // MARK: - Private Methods
 
-    private func canApplyDetectedLanguage(for queryText: String) -> Bool {
-        allowsDetachedDetection || queryModel.queryText == queryText
+    private func canApplyDetectedLanguage(for queryText: String, generation: UInt64) -> Bool {
+        allowsDetachedDetection || (generation == textDetectionGeneration && queryModel.queryText == queryText)
     }
 
     private func staleDetectionError() -> QueryError {
@@ -498,10 +505,11 @@ public final class DetectManager: NSObject {
     private func handleDetectedLanguage(
         _ language: Language,
         queryText: String,
+        generation: UInt64,
         error: Error?,
         completion: @escaping (QueryModel, Error?) -> ()
     ) {
-        guard canApplyDetectedLanguage(for: queryText) else {
+        guard canApplyDetectedLanguage(for: queryText, generation: generation) else {
             completion(queryModel, staleDetectionError())
             return
         }
@@ -563,6 +571,7 @@ public final class DetectManager: NSObject {
     ///   - completion: Callback to invoke with the updated query model and error.
     private func baiduDetect(
         queryText: String,
+        generation: UInt64,
         fallbackLanguage: Language,
         fallbackError: Error?,
         completion: @escaping (QueryModel, Error?) -> ()
@@ -584,6 +593,7 @@ public final class DetectManager: NSObject {
             handleDetectedLanguage(
                 detectedLanguage,
                 queryText: queryText,
+                generation: generation,
                 error: error ?? fallbackError,
                 completion: completion
             )
@@ -599,6 +609,7 @@ public final class DetectManager: NSObject {
     ///   - completion: Callback to invoke with the updated query model and error.
     private func googleDetect(
         queryText: String,
+        generation: UInt64,
         fallbackLanguage: Language,
         fallbackError: Error?,
         completion: @escaping (QueryModel, Error?) -> ()
@@ -614,6 +625,7 @@ public final class DetectManager: NSObject {
                 handleDetectedLanguage(
                     language,
                     queryText: queryText,
+                    generation: generation,
                     error: nil,
                     completion: completion
                 )
@@ -622,9 +634,15 @@ public final class DetectManager: NSObject {
 
             logError("Google detect error: \(error?.localizedDescription ?? "unknown")")
 
+            guard canApplyDetectedLanguage(for: queryText, generation: generation) else {
+                completion(queryModel, staleDetectionError())
+                return
+            }
+
             // If Google detection failed, use Baidu detection.
             baiduDetect(
                 queryText: queryText,
+                generation: generation,
                 fallbackLanguage: fallbackLanguage,
                 fallbackError: fallbackError,
                 completion: completion
