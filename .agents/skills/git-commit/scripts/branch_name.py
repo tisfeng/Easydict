@@ -13,22 +13,22 @@ TASK_TYPES = (
     "feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert",
 )
 TASK_PATTERN = re.compile(rf"(?:{'|'.join(TASK_TYPES)})/[a-z0-9]+(?:-[a-z0-9]+)*")
-SIMPLE_REF_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
 REVIEW_SHA_RE = re.compile(r"(?:[a-fA-F0-9]{10}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64})")
 RELEASE_VER_RE = re.compile(r"v?[0-9]+(?:\.[0-9]+)+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?")
 
 
 def validate_literal(name: str) -> str:
     """Validate an exact user-supplied ref, excluding Git checkout shorthand."""
-    if not name or name == "@" or name.startswith(("-", "/")) or name.endswith("/") or "@{" in name or ".." in name or "//" in name:
+    if not name or name in {"@", "HEAD"} or name.startswith(("-", "/")) or name.endswith("/") or "@{" in name or ".." in name or "//" in name:
         raise ValueError(f"Invalid literal branch name: {name!r}")
     if any(ord(c) < 32 or ord(c) == 127 or c in " ~^:?*[\\" for c in name):
         raise ValueError(f"Invalid literal branch name: {name!r}")
     if any(part == "" or part.startswith(".") or part.endswith((".", ".lock")) for part in name.split("/")):
         raise ValueError(f"Invalid literal branch name: {name!r}")
-    if SIMPLE_REF_RE.fullmatch(name):
-        return name
-    result = subprocess.run(["git", "check-ref-format", "--branch", name], capture_output=True, text=True, check=False)
+    try:
+        result = subprocess.run(["git", "check-ref-format", "--branch", name], capture_output=True, text=True, check=False, timeout=10)
+    except subprocess.TimeoutExpired as err:
+        raise ValueError(f"Git timed out validating branch {name!r}") from err
     if result.returncode:
         raise ValueError(f"Invalid literal branch name: {name!r}")
     return name
