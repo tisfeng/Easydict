@@ -230,7 +230,9 @@ class OllamaService: BaseOpenAIService {
                 endpoint: endpoint, model: model, value: Self.requestValue(for: configuredReasoningEffort)
             )
         )
-        logInfo("Ollama rejected reasoning_effort for \(query.model), retrying without it: \(error.localizedDescription)")
+        logInfo(
+            "Ollama rejected reasoning_effort for \(query.model), retrying without it: \(error.localizedDescription)"
+        )
 
         // Ollama queries carry only messages, model and reasoning effort (see `openAIChatQuery`).
         return ChatQuery(messages: query.messages, model: query.model)
