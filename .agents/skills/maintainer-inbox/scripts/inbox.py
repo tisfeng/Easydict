@@ -1046,6 +1046,11 @@ def apply_one(db, token):
                         raise ValueError("Cannot confirm published explanation")
                     latest["comments"] = [c for c in latest["comments"] if c.get("url") != rec["receipt"]]
                     if fingerprint(latest) != fingerprint(item):
+                        # Receipt verified and no close request has been sent.
+                        rec.update(status="failed", resolution="comment_only")
+                        _save_action(db, rec)
+                        db.execute("UPDATE items SET inflight_token=NULL WHERE number=? AND inflight_token=?", (num, token))
+                        db.commit()
                         raise ValueError("New activity after explanation. Reassess before closing.")
                 if kind == "issue":
                     api(path, close_payload, "PATCH")
@@ -1194,10 +1199,6 @@ def main():
         with (ROOT / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             result = _exec()
-    if args.command == "flow" and isinstance(result, dict) and isinstance(result.get("branches"), dict) and result["branches"].get("unknown"):
-        import branch_update
-        with sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True) as reader:
-            branch_update.retry_unknown(reader, result["branches"])
     print(encode(result))
     if args.command in ("mail-drain", "mail-sync") and result["failed"]:
         sys.exit(1)
