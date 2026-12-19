@@ -3,6 +3,10 @@ description: Report an issue
 labels: ["bug"]
 
 body:
+  - type: markdown
+    attributes:
+      value: |
+        A detailed issue is a contribution too. If your report helps us fix a bug or we implement your suggestion, we’ll invite you to be a co-author, even if you didn’t write any code.
   - type: checkboxes
     id: checklist
     attributes:
