@@ -17,7 +17,7 @@ from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
 
 is_task_name = runpy.run_path(str(Path(__file__).resolve().parents[2] / "git-commit/scripts/branch_name.py"))["is_task_name"]
 
-PRIORITY = {"P0", "P1", "P2"}
+PRIORITY = core.PRIORITY
 
 
 
@@ -50,10 +50,11 @@ def scan(db):
     numbers.update(dirty)
     numbers.update(n for n, in db.execute("SELECT number FROM items WHERE kind='issue' AND state='OPEN'") if n not in opened)
     numbers.update(n for n, raw in db.execute("SELECT number,labels_json FROM items WHERE kind='pullRequest' AND state='OPEN'")
-                   if {"needs review", "needs author", "in progress"}.intersection(json.loads(raw)) or n not in open_prs)
+                   if {"needs triage", "needs review", "needs author", "in progress"}.intersection(json.loads(raw)) or n not in open_prs)
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
     result = core.sync_numbers(db, sorted(numbers))
     result["issueProgress"] = issue_progress(db)
+    result["classification"] = core.classification_audit(db)
     result.update(branch_report(db, branches))
     result["reviewReady"] = [n for n in sorted(open_prs) if (pr := core.get_item(db, n)) and reviewer_invites.gate(db, pr)]
     kv_put(db, "gitThrough", end)
@@ -68,7 +69,7 @@ def transition(item, request):
         if key not in request:
             continue
         target = request[key]
-        if (target is None and item["kind"] == "issue") or (target is not None and target not in allowed):
+        if target not in allowed:
             raise ValueError("Invalid workflow label")
         if target and target not in old:
             steps.append(("label", target))
@@ -146,7 +147,8 @@ def patrol(db, req):
                 kv_put(db, "webhook", dict(event, after=time.time() + 600))
     kv_put(db, "wakeAfter", time.time() + 600)
     kv_put(db, "patrol", None)
-    return dict(ended=current["id"])
+    gaps = core.classification_audit(db)
+    return dict(ended=current["id"], classification=gaps, classificationComplete=not any(gaps.values()))
 
 
 def issue_progress(db):
@@ -294,7 +296,13 @@ def branch_report(db, rows):
     for n in groups.get("unknown", []):
         if n in actions and actions[n]["action"] not in ("deferred", "reconcile", "inflight"):
             actions[n] = dict(action="refresh", owner="bot")
-    return dict(branches=groups, progress=actions, branchRetry=retry)
+    changes = {}
+    for row in rows:
+        item = core.get_item(db, row["number"])
+        if item and not core.protected(db, item) and (op := core.conflict_change(item, row)):
+            changes[item["number"]] = dict(op=op, value=core.CONFLICT, number=item["number"],
+                                           version=fingerprint(item, True))
+    return dict(branches=groups, progress=actions, branchRetry=retry, conflictLabelChanges=changes)
 
 
 def progress(db, branches=None):
@@ -357,7 +365,7 @@ def status(db):
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     changes = ui_label_changes(db)
-    return dict(**coordination_status(db), outreachPending=[v for _, v in entries(db, "outreach:")
+    return dict(classification=core.classification_audit(db), **coordination_status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"], uiLabelChanges=changes,
                 uiResults={n: kv_get(db, f"uiResult:{n}") for n in changes if changes[n]["op"] != "label"},
                 manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
@@ -561,7 +569,7 @@ def merge_gate(db, item, message):
     if (item["kind"] != "pullRequest" or item["state"] != "OPEN" or item["isDraft"]
             or item["baseRefName"] != "dev" or item.get("reviewDecision") == "CHANGES_REQUESTED"
             or any(not t["isResolved"] for t in item["reviewThreads"])
-            or any(l["name"] in {"needs decision", "needs redesign", "needs author"} for l in item["labels"])
+            or any(l["name"] in {"needs triage", "needs decision", "needs redesign", "needs author", core.CONFLICT} for l in item["labels"])
             or not item["files"]):
         raise ValueError("PR requires manual review")
     review = kv_get(db, f"task:{n}", {})

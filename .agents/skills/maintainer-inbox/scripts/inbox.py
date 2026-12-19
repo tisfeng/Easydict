@@ -37,7 +37,9 @@ CI_SEL = "commits(last:1){nodes{commit{statusCheckRollup{state}}}}"
 PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
 STATES = {"needs decision", "in progress"}
 ISSUE = STATES | {"need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
-PR = STATES | {"needs author", "needs review", "needs redesign"}
+PRIORITY = {"P0", "P1", "P2"}
+CONFLICT = "has conflicts"
+PR = STATES | {"needs triage", "needs author", "needs review", "needs redesign"}
 UI_LABEL = "awaiting UI verification"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
@@ -537,11 +539,64 @@ def check_release(db, item):
     return True
 
 
-def intake_labels(item, priority):
-    if item["kind"] != "issue" or priority not in ("P0", "P1", "P2"):
-        raise ValueError("Issue intake requires priority")
+def classification(item):
     labels = {label["name"] for label in item["labels"]}
-    return ([] if labels & ISSUE else ["needs triage"]) + ([] if labels & {"P0", "P1", "P2"} else [priority])
+    return labels & (ISSUE if item["kind"] == "issue" else PR), labels & PRIORITY
+
+
+def classification_audit(db):
+    """Report work left after triage, independently of event acknowledgement."""
+    gaps = dict(missingStatus=[], conflictingStatus=[], missingPriority=[], conflictingPriority=[],
+                statusMismatch=[], pendingExplanation=[])
+    latest = {n: json.loads(raw) for n, raw in db.execute(
+        "SELECT number, entry_json FROM decisions WHERE id IN (SELECT MAX(id) FROM decisions GROUP BY number)")}
+    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
+        item = json.loads(raw)
+        if protected(db, item):
+            continue
+        states, priorities = classification(item)
+        for name, values in (("Status", states), ("Priority", priorities)):
+            if len(values) != 1:
+                gaps[("missing" if not values else "conflicting") + name].append(n)
+        decision = latest.get(n, {})
+        if decision.get("progress") == "pending":
+            gaps["pendingExplanation"].append(n)
+        if decision.get("expectedState") and states != {decision["expectedState"]}:
+            gaps["statusMismatch"].append(n)
+    return gaps
+
+
+def intake_labels(item, priority, state=None):
+    states, priorities = classification(item)
+    if priority not in PRIORITY or len(states) > 1 or len(priorities) > 1:
+        raise ValueError("Invalid priority or ambiguous classification")
+    if item["kind"] == "issue":
+        if state not in (None, "needs triage"):
+            raise ValueError("Issue intake only supports needs triage")
+        state = "needs triage"
+    elif item["kind"] != "pullRequest" or state not in PR:
+        raise ValueError("PR intake requires an assessed state")
+    elif (states and state not in states) or (priorities and priority not in priorities):
+        raise ValueError("Intake cannot change existing labels")
+    return ([] if states else [state]) + ([] if priorities else [priority])
+
+
+def conflict_change(item, branch):
+    if (item["kind"] != "pullRequest" or not branch or branch.get("state") != "OPEN"
+            or branch["number"] != item["number"] or branch["headRefOid"] != item["headRefOid"]
+            or branch.get("mergeable") not in ("MERGEABLE", "CONFLICTING")):
+        return None
+    present = any(l["name"] == CONFLICT for l in item["labels"])
+    if present != (branch["mergeable"] == "CONFLICTING"):
+        return "unlabel" if present else "label"
+    return None
+
+
+def verify_conflict(item, op):
+    n = _parse_positive_number(item["number"])
+    branch = query(f"pullRequest(number:{n}){{number state headRefOid mergeable}}")["pullRequest"]
+    if conflict_change(item, branch) != op:
+        raise ValueError("Unconfirmed or changed conflict status")
 
 
 def placeholder(title):
@@ -906,6 +961,8 @@ def record(db, command, entries):
             if info["kind"] == "issue" and (entry.get("state") == "shown" or entry.get("pending_manual")
                                              or entry.get("public_owner_question")) and not assessment_ok(entry):
                 raise ValueError("Issue decision requires assessment")
+            if "expectedState" in entry and entry["expectedState"] not in (ISSUE if info["kind"] == "issue" else PR):
+                raise ValueError("Invalid expected workflow state")
             progress = entry.get("progress")
             if progress not in ("public", "private", "unchanged", "pending"):
                 raise ValueError("Missing or unknown progress classification")
@@ -984,6 +1041,8 @@ def observed(item, action):
     if op in ("title", "intake"):
         matched = (item["title"] == action["value"] if op == "title" else
                    set(action["labels"]).issubset(l["name"] for l in item["labels"]))
+        if op == "intake" and item["kind"] == "pullRequest":
+            matched = matched and classification(item) == ({action["state"]}, {action["priority"]})
         return dict(matched=matched, receipt=item["url"] if matched else None, merged=False)
     if op == "comment":
         url = _observed_comment(item, action["token"], action)
@@ -1012,17 +1071,18 @@ def _save_action(db, rec):
 
 def _check_status_explanation(item, action):
     label = action["value"].casefold()
-    if item["kind"] == "issue" and action["op"] == "unlabel" and label in {"p0", "p1", "p2"}:
+    states = ISSUE if item["kind"] == "issue" else PR
+    if action["op"] == "unlabel" and label in {"p0", "p1", "p2"}:
         if not any(l["name"].casefold() in {"p0", "p1", "p2"} - {label} for l in item["labels"]):
-            raise ValueError("Add replacement Issue priority first")
-    if item["kind"] == "issue" and action["op"] == "unlabel" and label in ISSUE:
-        if not any(l["name"] in ISSUE - {label} for l in item["labels"]):
-            raise ValueError("Add replacement Issue state first")
+            raise ValueError("Add replacement priority first")
+    if action["op"] == "unlabel" and label in states:
+        if not any(l["name"] in states - {label} for l in item["labels"]):
+            raise ValueError("Add replacement state first")
     # Pending closure has its own notice and 24-hour receipt check.
     if label not in ISSUE | PR or (label == "pending closure" and action["op"] == "label"):
         return
     if action["op"] == "unlabel" and any(
-        l["name"] in (ISSUE | PR) - {label} for l in item["labels"]
+        l["name"] in states - {label} for l in item["labels"]
     ):
         return  # Cleanup after adding the new status.
     require_explanation(item, action.get("explanation"))
@@ -1132,8 +1192,16 @@ def preview(db, entries):
         op = entry.get("op")
         action = dict(number=num, version=entry["version"], op=op, url=item["url"])
         if op == "intake":
-            action["labels"] = intake_labels(item, entry["priority"])
-            if not action["labels"]:
+            action["labels"] = intake_labels(item, entry["priority"], entry.get("state"))
+            if item["kind"] == "pullRequest":
+                if not entry.get("reason", "").strip():
+                    raise ValueError("PR intake requires an assessment reason")
+                action.update(state=entry["state"], priority=entry["priority"], reason=entry["reason"])
+                if entry.get("conflict") is True:
+                    guard(db, item, action)
+                    verify_conflict(item, "label")
+                    action["labels"].append(CONFLICT)
+            if not set(action["labels"]) - {CONFLICT}:
                 raise ValueError("Already classified")
         elif op == "title":
             value = entry["value"].strip()
@@ -1152,6 +1220,8 @@ def preview(db, entries):
                 if entry.get("explanation"):
                     action["explanation"] = entry["explanation"]
                 _check_status_explanation(item, action)
+                if action["value"] == CONFLICT:
+                    verify_conflict(item, op)
         elif op == "close":
             if item["kind"] == "issue":
                 action.update(_validate_close_spec(num, entry))
@@ -1244,6 +1314,15 @@ def apply_one(db, token):
         if op in ("label", "unlabel"):
             _check_status_explanation(item, action)
             _resolve_label_name(action["value"])
+            if action["value"] == CONFLICT:
+                verify_conflict(item, op)
+        if op == "intake" and kind == "pullRequest":
+            expected = intake_labels(item, action["priority"], action["state"])
+            if CONFLICT in action["labels"]:
+                verify_conflict(item, "label")
+                expected.append(CONFLICT)
+            if not expected or expected != action["labels"]:
+                raise ValueError("PR intake changed")
         if op == "close" and not (action.get("comment") or action.get("comment_token")):
             raise ValueError("Missing close explanation")
         if op == "close" and kind == "issue":
