@@ -37,6 +37,10 @@ description: "编排 Easydict macOS 的 draft、publish、release、promote 和 
 - 未完成的草稿按原运行 ID 执行 `resume`，不得另建同名草稿。仅在身份、正文、渠道、Tag 及全部附件通过最终校验后报告完成。替换流程仍先验证新产物再替换旧稿。
 - 交付时区分预览链接可用时间与附件就绪时间。详见[耗时与网络](references/release-architecture.md#耗时与网络)。
 
+## 发布沟通
+
+版本、渠道、关联证据和收尾由本技能负责。GitHub 自动评论与已授权的发布关闭委托同一可信版本的 [maintainer-inbox](../maintainer-inbox/references/outreach.md)。禁止个人账号补发。
+
 ## 核心不变量
 
 - `release` 等价于先执行 `draft` 检查/创建后继续 `publish` 并自动完成 `issue-followup` 与清理。
