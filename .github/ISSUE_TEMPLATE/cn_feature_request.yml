@@ -1,9 +1,12 @@
 name: 功能建议
 description: 功能建议
-title: "🚀 功能建议：请填写标题，不要留空"
 labels: ["enhancement"]
 
 body:
+  - type: markdown
+    attributes:
+      value: |
+        详细的 Issue 同样是贡献。即使你没有写代码，只要你的反馈帮助我们修复了问题，或你的建议被采纳并实现，我们也会邀请你成为共同作者。
   - type: checkboxes
     id: checklist
     attributes:

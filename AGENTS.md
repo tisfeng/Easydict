@@ -38,4 +38,5 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 - 产品与技术设计：[`design-docs/README.md`](docs/design-docs/README.md)
 - 通用 UI 设计与交互规范（含设置界面与功能显隐）：[`ui-design.md`](docs/design-docs/ui-design.md)（改动用户界面或用户可见选项时默认采用）
 - GitHub Issue/PR 维护、单项状态变更与已授权的合并：[`maintainer-inbox`](.agents/skills/maintainer-inbox/SKILL.md)
+- 基于社区反馈提交、创建或更新 PR、接手重写及合并时，配合 git-commit 和 submit-pr 执行[贡献署名](.agents/skills/maintainer-inbox/references/credits.md)。
 - Git 分支命名：[`branch-naming.md`](.agents/skills/git-commit/references/branch-naming.md)

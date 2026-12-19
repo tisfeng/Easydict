@@ -39,6 +39,12 @@ PR_JSON_FIELDS = (
 )
 PR_VIEW_FIELDS = f"{PR_JSON_FIELDS},updatedAt,baseRefOid,commits,files"
 SECTION_HEADING_KEYS = {
+    "为什么修改 / why": "context",
+    "主要变更 / key changes": "changes",
+    "agent 验证 / agent verification": "verification",
+    "人工验证 / manual verification": "manual_verification",
+    "效果演示 / demo": "media",
+    "关联 issue 与 pr / related issues & prs": "issues",
     "背景 / context": "context",
     "变更内容 / changes": "changes",
     "关联 issue / linked issues": "issues",
@@ -108,7 +114,8 @@ class PRContent:
     media: tuple[MediaAttachment, ...] = ()
     media_files: tuple[MediaAttachment, ...] = ()
     media_incomplete: bool = False
-    use_media_heading: bool = False
+    manual_verification: str = ""
+    historical_prs: tuple[tuple[str, str], ...] = ()
 
     @property
     def needs_media(self) -> bool:
@@ -278,7 +285,7 @@ def validate_content(content: PRContent) -> None:
     for field in ("context", "changes", "verification"):
         if not getattr(content, field).strip():
             raise SubmitPRError(f"PR {field} must not be empty")
-    validate_issues_and_media(content.issues, content.related_prs, content.media)
+    validate_issues_and_media(content.issues, content.related_prs + content.historical_prs, content.media)
 
 
 def render_issue_links(issues: Sequence[str], related_prs: Sequence[tuple[str, str]]) -> str:
@@ -287,44 +294,57 @@ def render_issue_links(issues: Sequence[str], related_prs: Sequence[tuple[str, s
     return "\n".join(links)
 
 
-def render_media_items(
-    media: Sequence[MediaAttachment],
-    *,
-    include_notice: bool,
-    use_media_heading: bool,
-) -> list[str]:
-    media_items: list[str] = []
-    for item in media:
-        escaped = re.sub(r"([\\\[\]])", r"\\\1", item.label)
-        if item.kind == "screenshot":
-            media_items.append(f"![{escaped}](<{item.source}>)")
+def attachment_path(index: int, item: MediaAttachment) -> str:
+    # gh resolves inline references relative to --body-file before appending unmatched files.
+    return f"attachments/attachment-{index}{Path(item.source).suffix.lower()}"
+
+
+def render_demo(content: PRContent) -> str:
+    items = []
+    for index, item in enumerate((*content.media, *content.media_files), 1):
+        file_index = index - len(content.media)
+        label = re.sub(r"([\\\[\]])", r"\\\1", item.label)
+        if file_index > 0:
+            path = attachment_path(file_index, item)
+            embed = f"![{label}]({path})" if item.kind == "screenshot" else f"![]({path})"
+        elif item.kind == "screenshot":
+            embed = f"![{label}](<{item.source}>)"
         elif re.fullmatch(r"https://github\.com/user-attachments/assets/[A-Za-z0-9-]+", item.source):
-            media_items.append(item.source)
+            embed = item.source
         else:
-            media_items.append(f"[{escaped}](<{item.source}>)")
-    if include_notice:
-        media_items.append(UI_MEDIA_NOTICE if use_media_heading else UI_SCREENSHOT_NOTICE)
-    return media_items
+            items.append(f"[{label}](<{item.source}>)")
+            continue
+        items.append(f"**{label}**\n\n{embed}")
+    if len(items) > 3:
+        extra = "\n\n".join(items[3:])
+        items[3:] = [f"<details><summary>更多演示 / More demos</summary>\n\n{extra}\n\n</details>"]
+    if content.media_incomplete or (content.ui_change and not items):
+        items.append(UI_MEDIA_NOTICE)
+    return "\n\n".join(items)
 
 
-def render_pr_body(content: PRContent, *, attach_on_create: bool = False) -> str:
+def render_pr_body(content: PRContent) -> str:
     validate_content(content)
-    media_items = render_media_items(
-        content.media,
-        include_notice=content.media_incomplete or (content.needs_media and not attach_on_create),
-        use_media_heading=content.use_media_heading,
-    )
-    media_section = "\n\n".join(media_items) or ("" if attach_on_create else "N/A")
+    links = render_issue_links(content.issues, content.related_prs)
+    if content.historical_prs:
+        history = render_issue_links((), content.historical_prs)
+        links += f"\n\n<details><summary>历史参考 / History</summary>\n\n{history}\n\n</details>"
     values = {
         "context": content.context.strip(),
         "changes": content.changes.strip(),
-        "issues": render_issue_links(content.issues, content.related_prs),
         "verification": content.verification.strip(),
-        "media_heading": "验证附件 / Verification Media" if content.use_media_heading else "截图 / Screenshots",
-        "media": media_section,
+        "manual_verification": content.manual_verification.strip(),
+        "media": render_demo(content),
+        "issues": links.strip() or "N/A",
     }
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
-    body = re.sub(r"\{\{([a-z_]+)\}\}", lambda m: values[m.group(1)], template).rstrip() + "\n"
+    sections = []
+    for block in template.strip().split("\n\n## "):
+        heading, placeholder = block.split("\n\n")
+        value = values[placeholder.removeprefix("{{").removesuffix("}}")]
+        if value:
+            sections.append(f"{heading}\n\n{value}")
+    body = "\n\n## ".join(sections) + "\n"
     if content.issue_policy == "forbid" and AUTO_CLOSE_RE.search(body):
         raise SubmitPRError("PR body contains a GitHub auto-closing Issue reference")
     return body
@@ -351,7 +371,8 @@ def prepare_content(args: argparse.Namespace) -> PRContent:
         issue_policy=args.issue_policy, related_prs=tuple((u.strip(), r.strip()) for u, r in args.related_pr),
         media=media, media_files=files,
         media_incomplete=args.screenshots_incomplete or args.media_incomplete,
-        use_media_heading=args.media_incomplete or any(i.kind == "video" for i in (*media, *files)),
+        manual_verification=args.manual_verification or "",
+        historical_prs=tuple((u.strip(), r.strip()) for u, r in args.historical_pr),
     )
 
 
@@ -1073,7 +1094,7 @@ def analyze_pr_drift(
     parsed = parse_pr_body(target_body)
     scan_sections: list[tuple[str, str]] = [("title", target_title)]
     if parsed.is_template:
-        for key in ("context", "changes", "issues", "verification"):
+        for key in ("context", "changes", "issues", "verification", "manual_verification"):
             if sec := parsed.by_key().get(key):
                 scan_sections.append((key, sec.content))
     else:
@@ -1214,6 +1235,8 @@ def validate_update_flags(args: argparse.Namespace) -> None:
         flag for flag, active in (
             ("--context", args.context is not None), ("--changes", args.changes is not None),
             ("--verification", args.verification is not None),
+            ("--manual-verification", args.manual_verification is not None),
+            ("--historical-pr", bool(args.historical_pr)),
             ("--issue", bool(args.issue)), ("--related-pr", bool(args.related_pr)),
             ("--screenshot/--video", bool(args.media)), ("--screenshot-file/--video-file", bool(args.media_files)),
             ("--ui-change", bool(args.ui_change)),
@@ -1676,6 +1699,36 @@ def build_update_plan(
     return plan, pr
 
 
+def quality_warnings(body: str, ui_change: bool) -> list[str]:
+    """Flag visible writing patterns without rewriting prose or deciding coverage."""
+    sections = parse_pr_body(body).by_key()
+    prose = {key: re.sub(r"(?is)<details\b.*?</details>", "", sec.content)
+             for key, sec in sections.items() if key != "media"}
+    warnings = []
+    if len(prose.get("context", "")) > 150:
+        warnings.append("Why: consider shortening the problem, impact and goal.")
+    for key, low, high in (("changes", 1, 6), ("verification", 2, 5), ("manual_verification", 1, 5)):
+        if key not in prose:
+            continue
+        items = re.findall(r"(?m)^ {0,3}(?:[-*+]|\d+[.)])\s+(.+)", prose[key])
+        if not low <= len(items) <= high:
+            warnings.append(f"{key}: aim for {low}–{high} items.")
+        if key == "changes" and any(len(item) > 80 for item in items):
+            warnings.append("changes: shorten long items while retaining compatibility risks.")
+        if key == "verification" and any(not item.startswith(("✅", "❌", "⚠")) for item in items):
+            warnings.append("verification: mark outcomes with ✅, ❌ or ⚠️.")
+        if key == "manual_verification" and any(not re.match(r"\[[ xX]\] .+", item) for item in items):
+            warnings.append("manual_verification: use a checklist with expected results.")
+    if (ui_change or "⚠" in prose.get("verification", "")) and not prose.get("manual_verification", "").strip():
+        warnings.append("manual_verification: check whether uncovered scenarios need manual steps.")
+    text = re.sub(r"https?://\S+", "", "\n".join(prose.values()))
+    if re.search(r"(?:[\w.-]+/){2,}\S+|\b(?:xcodebuild|python3?|swift test|npm test|git log)\b|\x60{3}", text):
+        warnings.append("Use short links and fold necessary reproduction commands.")
+    if len(re.findall(r"(?i)\b[0-9a-f]{7,40}\b|第\d+轮|round \d+|追加验证", text)) >= 2:
+        warnings.append("Summarize the current diff and results instead of listing history.")
+    return warnings
+
+
 def plan_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
     validate_update_flags(args)
     with optional_git_locks():
@@ -1688,6 +1741,7 @@ def plan_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
             plan = build_plan(args, repo_root, context, protected, validated=validated)
     action = plan.pop("branch_action")
     plan["planned_branch_action"] = _planned_branch_action(action)
+    plan["quality_warnings"] = quality_warnings(plan["body"], args.ui_change)
     plan["mode"] = "plan"
     return plan
 
@@ -1931,10 +1985,9 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
             pr = run_json(["gh", "pr", "view", str(pr["number"]), "--repo", plan["repository"], "--json", PR_JSON_FIELDS], cwd=repo_root)
         verify_pr(pr, plan, require_head_sha=True, check_body=True, ignore_media_section=bool(files))
     else:
-        upload_body = render_pr_body(content, attach_on_create=True) if files else plan["body"]
         with tempfile.TemporaryDirectory(prefix="submit-pr-") as tmpdir:
             body_file = Path(tmpdir) / "body.md"
-            body_file.write_text(upload_body, encoding="utf-8")
+            body_file.write_text(plan["body"], encoding="utf-8")
             cmd = [
                 "gh", "pr", "create", "--repo", plan["repository"], "--base", plan["base"],
                 "--head", plan["head_query"], "--title", plan["title"], "--body-file", str(body_file),
@@ -1944,7 +1997,7 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
             if files:
                 attach_dir.mkdir()
             for idx, item in enumerate(files, start=1):
-                staged = attach_dir / f"attachment-{idx}{Path(item.source).suffix.lower()}"
+                staged = Path(tmpdir) / attachment_path(idx, item)
                 shutil.copyfile(item.source, staged)
                 cmd.extend(("--attach", f"{staged}#{item.label}" if item.kind == "screenshot" else str(staged)))
             res = run_command(cmd, cwd=repo_root, check=not files)
@@ -1999,6 +2052,8 @@ def build_parser() -> argparse.ArgumentParser:
             continue
         for flag in ("--title", "--context", "--changes", "--verification"):
             sub.add_argument(flag)
+        sub.add_argument("--manual-verification", help="Markdown checklist of manual steps and expected results")
+        sub.add_argument("--historical-pr", action="append", nargs=2, default=[], metavar=("URL", "RELATION"))
         sub.add_argument("--issue", action="append", default=[])
         sub.add_argument("--related-pr", action="append", nargs=2, default=[])
         sub.add_argument("--issue-policy", choices=("neutral", "allow", "forbid"), default="neutral")
