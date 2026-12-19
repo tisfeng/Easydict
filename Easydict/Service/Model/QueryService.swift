@@ -346,7 +346,7 @@ open class QueryService {
 
     // MARK: - Optional subclass overrides
 
-    open func autoConvertTraditionalChinese() -> Bool {
+    open func autoConvertTraditionalChinese(for result: QueryResult) -> Bool {
         false
     }
 
@@ -604,7 +604,7 @@ extension QueryService {
 
         // Chinese conversion prehandle.
         let languages = [from, to]
-        if autoConvertTraditionalChinese(),
+        if autoConvertTraditionalChinese(for: currentResult),
            Language.onlyChineseVariants(languages) {
             var translatedText: String?
             if to == .simplifiedChinese {

@@ -134,14 +134,18 @@ class QueryRecordManager {
         return insertedID
     }
 
-    /// Ignore completions for a record that has been removed or replaced.
+    /// A retry can use a different language pair even when it still owns the same record.
     func updateTranslatedResult(
-        _ translatedResult: String,
+        _ result: QueryResult,
         for id: UUID,
         in type: RecordType
     ) {
+        guard let translatedResult = result.translatedText, !translatedResult.isEmpty else { return }
         updateRecords(for: type) { records in
-            guard let index = records.firstIndex(where: { $0.id == id }) else {
+            guard let index = records.firstIndex(where: { $0.id == id }),
+                  records[index].queryText == result.queryText,
+                  records[index].queryFromLanguage == result.from,
+                  records[index].queryToLanguage == result.to else {
                 return false
             }
             records[index].translatedResult = translatedResult

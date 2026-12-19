@@ -87,6 +87,20 @@ struct QueryPlanTests {
         #expect(session.model.canQueryText)
     }
 
+    @Test("Conversion follows the requested target when another window changes languages")
+    func conversionTarget() throws {
+        let session = QuerySession(windowType: .none, services: [AppleService()])
+        let row = try #require(session.results.rows.first)
+        for target in [Language.traditionalChinese, .simplifiedChinese] {
+            session.model.userTargetLanguage = target == .traditionalChinese ? .simplifiedChinese : .traditionalChinese
+            row.result.from = .english
+            row.result.to = target
+            row.result.translatedResults = ["电话"]
+            session.results.receive(row, error: nil, text: "phone", record: false, growth: .batch)
+            #expect(row.result.translatedText == (target == .traditionalChinese ? "電話" : "电话"))
+        }
+    }
+
     @Test("An earlier window cannot replace the translation of a newer language pair")
     func historyIdentity() throws {
         let saved = Defaults[.queryHistory]
@@ -98,8 +112,17 @@ struct QueryPlanTests {
         let latest = try #require(manager.addRecord(
             queryText: "Hello", fromLanguage: .english, toLanguage: .japanese, to: .history
         ))
-        manager.updateTranslatedResult("こんにちは", for: latest, in: .history)
-        manager.updateTranslatedResult("你好", for: old, in: .history)
+        let result = QueryResult()
+        result.queryText = "Hello"
+        result.from = .english
+        result.to = .japanese
+        result.translatedResults = ["こんにちは"]
+        manager.updateTranslatedResult(result, for: latest, in: .history)
+        result.translatedResults = ["stale"]
+        manager.updateTranslatedResult(result, for: old, in: .history)
+        result.to = .simplifiedChinese
+        result.translatedResults = ["你好"]
+        manager.updateTranslatedResult(result, for: latest, in: .history)
         let records = Defaults[.queryHistory].filter { $0.queryText == "Hello" }
         #expect(records.count == 1)
         #expect(records.first?.translatedResult == "こんにちは")

@@ -131,7 +131,7 @@ class DeepLService: QueryService {
         }
     }
 
-    override func autoConvertTraditionalChinese() -> Bool {
+    override func autoConvertTraditionalChinese(for result: QueryResult) -> Bool {
         true
     }
 

@@ -76,7 +76,7 @@ public class AppleService: QueryService {
         return try await ocrEnginee.recognizeText(image: image, language: from)
     }
 
-    public override func autoConvertTraditionalChinese() -> Bool {
+    public override func autoConvertTraditionalChinese(for result: QueryResult) -> Bool {
         // Since Apple system translation not support zh-hans <--> zh-hant, so we need to convert it manually.
         true
     }

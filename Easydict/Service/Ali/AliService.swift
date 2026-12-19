@@ -31,15 +31,9 @@ class AliService: QueryService {
         !aliAccessKeyId.isEmpty && !aliAccessKeySecret.isEmpty
     }
 
-    public override func autoConvertTraditionalChinese() -> Bool {
+    public override func autoConvertTraditionalChinese(for result: QueryResult) -> Bool {
         // If translate traditionalChinese <--> simplifiedChinese, use Ali API directly.
-        if Language.onlyChineseVariants([
-            queryModel.queryFromLanguage,
-            queryModel.queryTargetLanguage,
-        ]) {
-            return false
-        }
-        return true
+        !Language.onlyChineseVariants([result.from, result.to])
     }
 
     /// Translate text using the Aliyun API.

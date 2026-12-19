@@ -35,7 +35,7 @@ final class QueryResults {
     func install(_ services: [QueryService]) {
         model.stopAllService()
         first = nil
-        history = nil
+        historyID = nil
         for row in rows { retire(row) }
         let enabled = services.filter(\.enabled)
         rows = enabled.map { makeRow($0, onlyService: enabled.count == 1) }
@@ -64,7 +64,7 @@ final class QueryResults {
     func reset() {
         model.stopAllService()
         first = nil
-        history = nil
+        historyID = nil
         for row in rows {
             row.service.resetServiceResult()
             row.synchronize()
@@ -74,15 +74,10 @@ final class QueryResults {
 
     func run(reusing combined: QueryService? = nil) {
         guard model.canQueryText else { return }
-        history = nil
-        if config.enableQueryRecords,
-           let id = QueryRecordManager.shared.addRecord(
-               queryText: model.queryText, fromLanguage: model.queryFromLanguage,
-               toLanguage: model.queryTargetLanguage,
-               to: .history
-           ) {
-            history = (model.queryText, id)
-        }
+        historyID = config.enableQueryRecords ? QueryRecordManager.shared.addRecord(
+            queryText: model.queryText, fromLanguage: model.queryFromLanguage,
+            toLanguage: model.queryTargetLanguage, to: .history
+        ) : nil
         let plan = QueryPlan(rows: rows, reusing: combined)
         first = plan.first
         if let reused = plan.reused { storage.increaseQueryService(reused.service) }
@@ -137,7 +132,7 @@ final class QueryResults {
         guard contains(row) else { return }
         let result = row.result
         result.error = QueryError.queryError(from: error)
-        if row.service.autoConvertTraditionalChinese(), model.queryTargetLanguage == .traditionalChinese {
+        if result.to == .traditionalChinese, row.service.autoConvertTraditionalChinese(for: result) {
             result.convertToTraditionalChineseResult()
         }
         if !row.wasManuallyExpanded, !result.hasTranslatedResult, result.isWarningErrorType {
@@ -150,9 +145,8 @@ final class QueryResults {
         }
         onRefresh?(row, growth)
         guard row === first, !text.isEmpty, row.consumeCompletion() else { return }
-        if record, config.enableQueryRecords, let history, history.text == text,
-           let translation = result.translatedText, !translation.isEmpty {
-            QueryRecordManager.shared.updateTranslatedResult(translation, for: history.id, in: .history)
+        if record, config.enableQueryRecords, let historyID {
+            QueryRecordManager.shared.updateTranslatedResult(result, for: historyID, in: .history)
         }
         if result.dictionaryEntry != nil || result.translatedText?.isEmpty == false || result.htmlString?
             .isEmpty == false {
@@ -167,7 +161,7 @@ final class QueryResults {
 
     // MARK: Private
 
-    private var history: (text: String, id: UUID)?
+    private var historyID: UUID?
     private let model: QueryModel
     private let windowType: QueryWindowType
     private let storage = LocalStorage.shared()
