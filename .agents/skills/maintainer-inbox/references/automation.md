@@ -45,6 +45,6 @@
 
 ## 全天巡查
 
-北京时间每日 03:00、15:00 完整兜底，Webhook 和在途跟进全天运行。周一至周五 [03:00, 19:00) 普通，其余 quiet。暂停和撤权始终优先。每轮核对 begin.mode、status.mode，派工及每次前台操作前重新核对时间。所有维护进程及专项会话透传 EASYDICT_MAINTENANCE=1，不因取得队列票或跨时段而豁免。
+北京时间每日 03:00、15:00 完整兜底，Webhook 和在途跟进全天运行。周一至周五 [03:00, 19:00)、周六和周日 [03:00, 09:00) 为普通模式，其余 quiet。暂停和撤权始终优先。每轮核对 begin.mode、status.mode，派工及每次前台操作前重新核对时间。所有维护进程及专项会话透传 EASYDICT_MAINTENANCE=1，不因取得队列票或跨时段而豁免。
 
 quiet 允许后台同步、代码分析、轻量无界面检查和原授权内的 GitHub 操作。禁止 Xcode、应用实例、模拟器、Computer Use、前台操作、剪贴板、键鼠、系统设置、通知弹窗及重型构建测试。提前结束前台验证并恢复环境。需实测的用 flow ui-defer 传 number、version、reason 记录具体场景，保留未验证状态。普通时段先读 status.uiPending，复核新版本与保护，按原队列自行验证，实测完成或明确取消时用 ui-done 传最新 number、version、outcome（verified 或 cancelled）和 reason（结果证据或取消原因）。每次变动及每轮开始按[待界面实测](labels.md#待界面实测)处理 status.uiLabelChanges，随候选编号一起恢复。延期不代表已验证，也不触发邀审或催问。

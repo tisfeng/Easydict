@@ -473,9 +473,12 @@ class MaintenancePolicy(unittest.TestCase):
     def test_shanghai_boundaries(self):
         from datetime import datetime
         from maintenance_time import mode
-        for day, hour, expected in ((18, 2, "quiet"), (18, 3, "normal"), (18, 18, "normal"),
-                                    (18, 19, "quiet"), (19, 12, "quiet"), (20, 12, "quiet")):
-            self.assertEqual(mode(datetime(2026, 12, day, hour)), expected)
+        for day, end in ((18, 19), (19, 9), (20, 9)):
+            with self.subTest(day=day):
+                self.assertEqual(mode(datetime(2026, 12, day, 2, 59)), "quiet")
+                self.assertEqual(mode(datetime(2026, 12, day, 3)), "normal")
+                self.assertEqual(mode(datetime(2026, 12, day, end - 1, 59)), "normal")
+                self.assertEqual(mode(datetime(2026, 12, day, end)), "quiet")
 
     def test_old_title_and_ui_queue(self):
         with self.assertRaisesRegex(ValueError, "Unsafe title"):

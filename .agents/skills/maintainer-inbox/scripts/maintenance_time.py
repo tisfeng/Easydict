@@ -5,4 +5,5 @@ from zoneinfo import ZoneInfo
 
 def mode(now=None):
     now = now or datetime.now(ZoneInfo("Asia/Shanghai"))
-    return "normal" if now.weekday() < 5 and 3 <= now.hour < 19 else "quiet"
+    end_hour = 19 if now.weekday() < 5 else 9
+    return "normal" if 3 <= now.hour < end_hour else "quiet"
