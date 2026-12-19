@@ -106,6 +106,21 @@ tell application "Easydict"
 end tell
 ```
 
+## 本地 HTTP 翻译接口
+
+在设置中开启 HTTP 服务器并保持 Easydict 运行。默认端口为 `8080`。其他应用或脚本可向 `POST /translate` 发送 JSON 请求，从响应的 `translatedText` 字段读取译文。
+
+```bash
+curl http://127.0.0.1:8080/translate \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Good morning.","targetLanguage":"zh-Hans","serviceType":"Google","recordVocabulary":false}'
+```
+
+- 必填字段为原文 `text`、目标语言 `targetLanguage` 和翻译服务 `serviceType`。省略 `sourceLanguage` 时自动识别原文语言。
+- 语言代码优先匹配已支持的完整标签，如 `pt-BR`。也可以传入 `en-US`、`zh-TW` 等地区标签，分别解析为 `en`、`zh-Hant`。
+- 可选的 `recordVocabulary: false` 仅跳过本次请求的生词本写入。省略或设为 `true` 时遵循用户设置。
+- 使用流式服务时，向 `POST /streamTranslate` 发送相同字段，按服务器发送事件（SSE）读取结果。使用在线服务时，原文会发送给所选服务。
+
 ## 常见问题
 
 - **选中英文时没有图标，但按 `Option + D` 能查词？** 升级时会保留你在旧版中手动排除的语言。如果在“设置 → 划词 → 图标触发条件 → 排除语言”中勾选了“英语”，请取消勾选。若只有短词不显示图标，可调低“最小字符长度”。

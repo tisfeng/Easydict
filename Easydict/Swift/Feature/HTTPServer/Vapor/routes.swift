@@ -56,7 +56,9 @@ func routes(_ app: Application) throws {
             response.HTMLStrings = result.htmlStrings
         }
 
-        recordVocabularyEntry(service: service, result: result)
+        if request.recordVocabulary {
+            recordVocabularyEntry(service: service, result: result)
+        }
 
         return response
     }
@@ -86,6 +88,7 @@ func routes(_ app: Application) throws {
 
         let chatStream = try await streamService.streamTranslate(request: request)
         let fallbackModel = streamService.model
+        let recordVocabulary = request.recordVocabulary
 
         let asyncBodyStream: @Sendable (AsyncBodyStreamWriter) async throws -> () = { writer in
             var accumulatedText = ""
@@ -110,7 +113,7 @@ func routes(_ app: Application) throws {
             }
 
             // `streamError == nil` after the loop proves normal completion.
-            if streamError == nil, let result = streamService.result {
+            if recordVocabulary, streamError == nil, let result = streamService.result {
                 recordStreamedVocabularyEntry(result: result, accumulatedText: accumulatedText)
             }
 

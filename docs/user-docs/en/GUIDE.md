@@ -106,6 +106,21 @@ tell application "Easydict"
 end tell
 ```
 
+## Local HTTP translation API
+
+Enable the HTTP server in Settings and keep Easydict running. The default port is `8080`. Apps and scripts can send JSON to `POST /translate` and read the translation from the `translatedText` response field.
+
+```bash
+curl http://127.0.0.1:8080/translate \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Good morning.","targetLanguage":"zh-Hans","serviceType":"Google","recordVocabulary":false}'
+```
+
+- Supply the original `text`, `targetLanguage` and `serviceType`. Omit `sourceLanguage` for automatic detection.
+- Easydict prefers an exact match for supported language tags such as `pt-BR`. Regional tags such as `en-US` and `zh-TW` resolve to `en` and `zh-Hant`, respectively.
+- Set `recordVocabulary` to `false` to skip the vocabulary notebook for this request. Omitting it or setting it to `true` respects the user's notebook settings.
+- For streaming services, send the same fields to `POST /streamTranslate` and read server-sent events (SSE). Online providers receive the original text.
+
 ## Troubleshooting
 
 - **No icon for English text, but `Option + D` works?** Easydict keeps any language you manually excluded before upgrading. Under Settings → Selection → Icon Trigger Conditions → **Excluded languages**, uncheck **English** if it's selected. If only short words are affected, lower **Minimum character length**.

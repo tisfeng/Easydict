@@ -43,12 +43,27 @@ extension Language: CaseIterable {
         language != .auto && language != .classicalChinese
     }
 
-    /// // Get language from code.
-    /// - Parameter code: BCP-47 code, such as en, zh-Hans, zh-Hant
-    /// - Returns: Language
+    /// Resolve a BCP-47 tag against supported regional, script and base language codes.
     public static func language(fromCode code: String) -> Language {
-        allCases.first { $0.model.code == code } ?? .auto
+        if let exact = languagesByCode[code] {
+            return exact
+        }
+
+        let tag = Locale.Language(identifier: code)
+        guard let base = tag.languageCode?.identifier else { return .auto }
+
+        // Preserve regional variants such as pt-BR before falling back to pt.
+        if let region = tag.region?.identifier, let language = languagesByCode["\(base)-\(region)"] {
+            return language
+        }
+        // Foundation infers a likely script from the region when the tag omits it.
+        if let script = tag.script?.identifier, let language = languagesByCode["\(base)-\(script)"] {
+            return language
+        }
+        return languagesByCode[base] ?? .auto
     }
+
+    private static let languagesByCode = Dictionary(uniqueKeysWithValues: allCases.map { ($0.code, $0) })
 }
 
 // MARK: - Language + CustomStringConvertible
