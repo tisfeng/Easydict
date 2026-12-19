@@ -28,10 +28,14 @@ SUMMARY_HEADINGS = {
 ISSUE_URL_PATTERN = re.compile(r"https://github\.com/(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<number>\d+)(?:#issuecomment-\d+)?", re.IGNORECASE)
 REPO_REF_PATTERN = re.compile(r"(?<![A-Za-z0-9_.-])(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>\d+)\b")
 LOCAL_REF_PATTERN = re.compile(r"(?<![A-Za-z0-9_./-])#(?P<number>\d+)\b")
+ISSUE_HEADING_LABEL = (
+    r"(?:关联[ \t]*Issues?(?:[ \t]*与[ \t]*PR)?|Linked[ \t]+Issues?|Related[ \t]+Issues[ \t]*&[ \t]*PRs)"
+)
 LINKED_ISSUES_HEADING = re.compile(
-    r"^##(?!#)[ \t]+(?:关联[ \t]*Issues?|Linked[ \t]+Issues?)(?:[ \t]*/[ \t]*(?:关联[ \t]*Issues?|Linked[ \t]+Issues?))?[ \t]*$",
+    rf"^##[ \t]+{ISSUE_HEADING_LABEL}(?:[ \t]*/[ \t]*{ISSUE_HEADING_LABEL})?[ \t]*\r?$",
     re.IGNORECASE | re.MULTILINE,
 )
+DETAILS_PATTERN = re.compile(r"<details\b[^>]*>.*?(?:</details>|\Z)", re.IGNORECASE | re.DOTALL)
 H2_PATTERN = re.compile(r"^##(?!#)[ \t]+.*$", re.MULTILINE)
 NON_DIGEST_FIELDS = {"source_sha256", "decision_sha256", "plan_sha256", "generated_at", "executed", "executed_at"}
 IssueLoader = Callable[[str, int], dict[str, Any] | None]
@@ -61,7 +65,12 @@ def extract_text_references(text: str, repository: str, source: str) -> list[dic
     if source == "pr_body":
         for h in LINKED_ISSUES_HEADING.finditer(text):
             nxt = H2_PATTERN.search(text, h.end())
-            ranges.append((h.end(), nxt.start() if nxt else len(text)))
+            start, end = h.end(), nxt.start() if nxt else len(text)
+            # Keep collapsed history searchable as ordinary references.
+            for details in DETAILS_PATTERN.finditer(text, start, end):
+                ranges.append((start, details.start()))
+                start = details.end()
+            ranges.append((start, end))
     for pat, kind in ((ISSUE_URL_PATTERN, "issue_url"), (REPO_REF_PATTERN, "repository_number"), (LOCAL_REF_PATTERN, "local_number")):
         for m in pat.finditer(text):
             if any(s <= m.start() < e for s, e in occupied):
