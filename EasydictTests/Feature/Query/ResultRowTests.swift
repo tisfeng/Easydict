@@ -32,6 +32,26 @@ struct ResultRowTests {
         #expect(row.consumeCompletion())
     }
 
+    @Test("Expand state waits for visible content and empty stream chunks keep loading")
+    func expandStateAndEmptyStreamLoading() {
+        let session = QuerySession(windowType: .fixed, services: [OpenAIService()])
+        let row = session.results.rows[0]
+        row.beginRequest()
+        row.result.isLoading = true
+        row.result.isStreamFinished = false
+        #expect(row.isExpanded && !row.showsContent)
+
+        session.results.receive(row, error: nil, text: "hello", record: false, growth: .incremental)
+        #expect(row.result.isLoading && !row.showsContent)
+
+        row.result.translatedResults = ["你好"]
+        session.results.receive(row, error: nil, text: "hello", record: false, growth: .incremental)
+        #expect(!row.result.isLoading && row.showsContent)
+
+        row.toggle()
+        #expect(!row.showsContent)
+    }
+
     @Test("Folding the row during an incremental translation preserves selection and the next chunk")
     func collapseDuringTranslation() throws {
         let service = AppleService()

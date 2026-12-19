@@ -143,7 +143,11 @@ final class QueryResults {
         if !row.wasManuallyExpanded, !result.hasTranslatedResult, result.isWarningErrorType {
             row.isExpanded = false
         }
-        if !result.isCombinedOCRInProgress { result.isLoading = row.awaitingDictionary }
+        if !result.isCombinedOCRInProgress {
+            let awaitingStream = row.service.isStream() && !result.isStreamFinished
+                && !result.hasShowingResult && result.error == nil
+            result.isLoading = row.awaitingDictionary || awaitingStream
+        }
         onRefresh?(row, growth)
         guard row === first, !text.isEmpty, row.consumeCompletion() else { return }
         if record, config.enableQueryRecords, let history, history.text == text,

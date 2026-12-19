@@ -62,8 +62,17 @@ final class ResultHeaderView: NSView {
         model.frame = NSRect(x: name.frame.maxX, y: 8, width: width, height: 14)
         error.frame = NSRect(x: model.frame.maxX + 5, y: 7, width: 16, height: 16)
         loading.frame = NSRect(x: model.frame.maxX + 3, y: 0, width: 52, height: bounds.height)
-        arrow.frame = NSRect(x: bounds.width - 27, y: 4, width: 22, height: 22)
-        retry.frame = arrow.frame.offsetBy(dx: -22, dy: 0)
+        let arrowFrame = NSRect(x: bounds.width - 27, y: 4, width: 22, height: 22)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let savedTransform = arrow.layer?.transform ?? CATransform3DIdentity
+        arrow.layer?.transform = CATransform3DIdentity
+        arrow.layer?.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        arrow.frame = arrowFrame
+        arrow.layer?.position = CGPoint(x: arrowFrame.midX, y: arrowFrame.midY)
+        arrow.layer?.transform = savedTransform
+        CATransaction.commit()
+        retry.frame = arrowFrame.offsetBy(dx: -22, dy: 0)
         stop.frame = retry.frame
     }
 
@@ -99,11 +108,12 @@ final class ResultHeaderView: NSView {
             .isHidden =
             !(streaming && (result.isCombinedOCRInProgress || result.hasTranslatedResult && !result.isStreamFinished))
         retry.isHidden = !stop.isHidden || (!row.dictionaryFailed && (result.error == nil || result.isWarningErrorType))
-        arrow.toolTip = row.isExpanded ? NSLocalizedString("hide", comment: "") : NSLocalizedString(
+        let expanded = row.showsContent
+        arrow.toolTip = expanded ? NSLocalizedString("hide", comment: "") : NSLocalizedString(
             "show",
             comment: ""
         )
-        updateArrow()
+        updateArrow(expanded: expanded, rowID: ObjectIdentifier(row))
     }
 
     // MARK: Private
@@ -120,7 +130,8 @@ final class ResultHeaderView: NSView {
     private let error = NSImageView()
     private let loading = LoadingDotsView(frame: .zero)
     private let arrow = QueryButton(frame: .zero)
-    private var arrowAppearance: (asset: String, dark: Bool)?
+    private var arrowDarkMode: Bool?
+    private var arrowState: (rowID: ObjectIdentifier, expanded: Bool)?
     private let stop = QueryButton(frame: .zero)
     private let retry = QueryButton(frame: .zero)
     private var modelSubscription: AnyCancellable?
@@ -130,16 +141,45 @@ final class ResultHeaderView: NSView {
         name.textColor = queryColors.text
         retry.image = NSImage.querySymbol(.arrowClockwiseCircle)?
             .imageWithTintColor(queryColors.tint)
-        updateArrow()
+        updateArrowImage()
     }
 
-    private func updateArrow() {
-        let asset = row?.isExpanded == true ? "arrow-down" : "arrow-left"
+    private func updateArrowImage() {
         let dark = queryColors.isDark
-        if let previous = arrowAppearance, previous.asset == asset, previous.dark == dark { return }
-        arrowAppearance = (asset, dark)
-        arrow.image = NSImage(named: asset)?.queryImage(size: NSSize(width: 22, height: 22))
+        guard arrowDarkMode != dark else { return }
+        arrowDarkMode = dark
+        arrow.image = NSImage(named: "arrow-left")?.queryImage(size: NSSize(width: 22, height: 22))
             .imageWithTintColor(queryColors.tint)
+    }
+
+    private func updateArrow(expanded: Bool, rowID: ObjectIdentifier) {
+        updateArrowImage()
+        let previous = arrowState
+        let shouldAnimate = previous?.rowID == rowID
+            && previous?.expanded != expanded
+            && window != nil
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if previous?.rowID == rowID, previous?.expanded == expanded { return }
+        arrowState = (rowID, expanded)
+
+        let targetAngle: CGFloat = expanded ? .pi / 2 : 0
+        guard let layer = arrow.layer else { return }
+        let currentAngle = (layer.presentation()?.value(forKeyPath: "transform.rotation.z") as? CGFloat)
+            ?? (previous?.expanded == true ? .pi / 2 : 0)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.removeAnimation(forKey: "arrowRotation")
+        layer.transform = CATransform3DMakeRotation(targetAngle, 0, 0, 1)
+        CATransaction.commit()
+
+        guard shouldAnimate else { return }
+        let animation = CABasicAnimation(keyPath: "transform.rotation.z")
+        animation.fromValue = currentAngle
+        animation.toValue = targetAngle
+        animation.duration = 0.2
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(animation, forKey: "arrowRotation")
     }
 
     private func modelsChanged(_ notification: Notification) {

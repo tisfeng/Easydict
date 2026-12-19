@@ -53,6 +53,10 @@ final class ResultRowState {
         showingDictionary && (document?.scrollHeight ?? 0) == 0
     }
 
+    var showsContent: Bool {
+        isExpanded && result.hasShowingResult && !awaitingDictionary
+    }
+
     var documentHeight: CGFloat {
         guard let document, document.scrollHeight > 0 else { return 0 }
         let layout = QueryWindowMetrics.shared

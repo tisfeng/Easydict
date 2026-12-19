@@ -41,13 +41,38 @@ final class LoadingDotsView: NSView {
         CATransaction.commit()
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil, isAnimating, !hasActiveAnimation {
+            restartAnimations()
+        }
+    }
+
     func startLoading(_ loading: Bool) {
-        guard loading == isHidden else { return }
+        isAnimating = loading
         isHidden = !loading
+        guard loading else {
+            for dot in dots { dot.removeAllAnimations() }
+            return
+        }
+        if !hasActiveAnimation {
+            restartAnimations()
+        }
+    }
+
+    // MARK: Private
+
+    private let dots = (0 ..< 5).map { _ in CALayer() }
+    private var isAnimating = false
+
+    private var hasActiveAnimation: Bool {
+        dots.first?.animation(forKey: "pulse") != nil
+    }
+
+    private func restartAnimations() {
         let now = CACurrentMediaTime()
         for (index, dot) in dots.enumerated() {
             dot.removeAllAnimations()
-            guard loading else { continue }
             let scale = CAKeyframeAnimation(keyPath: "transform.scale")
             scale.values = [1, 2, 1]
             scale.duration = 0.5
@@ -63,8 +88,4 @@ final class LoadingDotsView: NSView {
             dot.add(pulse, forKey: "pulse")
         }
     }
-
-    // MARK: Private
-
-    private let dots = (0 ..< 5).map { _ in CALayer() }
 }
