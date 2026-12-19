@@ -334,7 +334,7 @@ def coordination_status(db):
             missing[n] = note["url"]
         direction = core.attention(db, item)
         if direction:
-            decisions[n] = dict(action=direction, signals=coord.signals(item), version=fingerprint(item, True))
+            decisions[n] = dict(action=direction, version=fingerprint(item, True))
         if item["kind"] != "pullRequest":
             continue
         state = core.codex_state(db, item)
@@ -671,6 +671,10 @@ def run(db, req):
     item = core.get_item(db, n)
     if not item:
         raise ValueError("Unknown number")
+    if op == "context":
+        core.guard(db, item, {})
+        return dict(version=fingerprint(item, True), prior=kv_get(db, f"direction:{n}"),
+                    signals=core.human_inputs(db, item), action=core.attention(db, item))
     if op == "check-credits":
         core.guard(db, item, {})
         if not core.members_current(db, req) or not core.members_current(db, req, live=True):
@@ -729,18 +733,33 @@ def run(db, req):
         raise ValueError("Stale or closed item")
     if op == "direction":
         core.guard(db, item, {})
-        notes = coord.signals(item)
+        notes = core.human_inputs(db, item)
         key = f"direction:{n}"
         action = req.get("action")
         if (action not in ("accepted", "human-hold", "paused", "taken-over", "assessed")
                 or not req.get("reason", "").strip() or not req.get("next", "").strip()):
             raise ValueError("Missing direction assessment")
         source = next((v for v in notes if v["url"] == req.get("source")), None)
-        if not source and not (not notes and kv_get(db, key) and action == "assessed"):
+        if not source and not (not notes and action == "assessed" and (kv_get(db, key) or req.get("releaseVersion"))):
             raise ValueError("Unknown decision source")
-        if action == "accepted" and source["kind"] == "human-request":
+        if action == "accepted" and source["kind"] not in ("owner", "maintainer"):
             raise ValueError("Only maintainers can accept a request")
-        record = dict(action=action, source=source, snapshot=core.digest(notes), at=now_iso(),
+        prior = kv_get(db, key, {})
+        if prior.get("action") in ("paused", "taken-over", "human-hold") and action != prior["action"]:
+            if (not source or source["kind"] not in ("owner", "maintainer")
+                    or source in prior.get("inputs", [])
+                    or not source.get("updated") or not prior.get("at")
+                    or datetime.fromisoformat(source["updated"].replace("Z", "+00:00"))
+                    <= datetime.fromisoformat(prior["at"].replace("Z", "+00:00"))
+                    or not req.get("releaseReason", "").strip()):
+                raise ValueError("Keep hold until new maintainer confirmation")
+        intent = req.get("intent", "").strip()
+        responsible = req.get("responsible")
+        if not intent or responsible not in ("bot", "author", "maintainer"):
+            raise ValueError("Record the Agent assessment and next responsible party")
+        record = dict(action=action, intent=intent, responsible=responsible, version=req["version"],
+                      source=source, inputs=notes, releaseReason=req.get("releaseReason"),
+                      releaseVersion=req.get("releaseVersion"), snapshot=core.digest(notes), at=now_iso(),
                       reason=req["reason"], next=req["next"])
         kv_put(db, key, record)
         return record
