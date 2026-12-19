@@ -1,4 +1,4 @@
-"""Release Issue/PR follow-up: batched collection, schema-v3 validation, planning, and concurrent idempotent execution."""
+"""Release Issue/PR follow-up: batched collection, schema-v3 validation, planning, and idempotent inbox delivery."""
 from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -6,11 +6,16 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 from typing import Any, Callable, Iterable
 from .core import ReleaseError, atomic_write_json, atomic_write_text, file_lock, now_iso8601, read_json_object, resolve_lock_root, sha256_text
 from .notes import classify_release_pr, normalize_body, verify_git_ancestry
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "maintainer-inbox/scripts"))
+import outreach
+sys.path.pop(0)
+
 SCHEMA_VERSION = 3
 ASSOCIATIONS = {"fixes", "related", "rejected"}
 RESOLUTIONS = {"resolved", "not_resolved", "not_applicable"}
@@ -101,8 +106,9 @@ def _norm_comments(raw_list: Any) -> list[dict[str, Any]]:
     for c in raw_list:
         if not isinstance(c, dict):
             continue
-        author = (c.get("user") or c.get("author") or {}).get("login")
-        out.append({"id": c.get("id"), "author": author, "body": c.get("body") or "", "created_at": c.get("created_at") or c.get("createdAt"), "url": c.get("html_url") or c.get("url")})
+        actor = c.get("user") or c.get("author") or {}
+        author = actor.get("login")
+        out.append({"id": c.get("id"), "author": author, "author_type": actor.get("type"), "body": c.get("body") or "", "created_at": c.get("created_at") or c.get("createdAt"), "url": c.get("html_url") or c.get("url")})
     return out
 
 def fetch_issue_comments(repository: str, number: int) -> list[dict[str, Any]]:
@@ -158,7 +164,7 @@ def pr_references(repository: str, pr: dict[str, Any]) -> list[dict[str, Any]]:
 # MARK: - Candidate Collection & Decision Validation
 def beta_issues(repo: str, version: str) -> set[int]:
     # Recover closed, label-only Beta issues even after the release workspace was removed.
-    query = f'repo:{repo} is:issue in:comments commenter:{repo.split("/")[0]} "{version}"'
+    query = f'repo:{repo} is:issue in:comments "{version}"'
     pages = _run_json(["gh", "api", "--paginate", "--slurp", "-X", "GET", "search/issues",
                        "-f", f"q={query}", "-f", "per_page=100"])
     if any(page.get("incomplete_results") or page["total_count"] > 1000 for page in pages):
@@ -349,7 +355,11 @@ def find_marker_comment(comments: list[dict[str, Any]], version: str, target: st
     for c in comments:
         author = c.get("author") or c.get("user") or ""
         login = author.get("login") if isinstance(author, dict) else author
-        if not login or login.lower() not in trusted_authors or login.lower().endswith("[bot]"):
+        if login == "easydict-bot[bot]" and c.get("author_type") == "Bot":
+            if (c.get("body") or "").rstrip().endswith(marker):
+                return c
+            continue
+        if not login or login.lower() not in trusted_authors or login.lower().endswith("[bot]") or c.get("author_type") == "Bot":
             continue
         body = c.get("body") or ""
         lines = {line.strip() for line in body.splitlines()}
@@ -481,7 +491,7 @@ def build_plan(
 
 def render_summary(plan: dict[str, Any]) -> str:
     grouped = {c: [i for i in plan.get("items") or [] if i.get("category") == c] for c in VISIBLE_CATEGORIES}
-    lines: list[str] = []
+    lines: list[str] = ["评论身份 · easydict-bot", ""]
     executed, ver = plan.get("executed") is True, plan.get("version")
     for cat in VISIBLE_CATEGORIES:
         lines.extend([f"## {SUMMARY_HEADINGS[cat]}", ""])
@@ -506,6 +516,8 @@ def render_summary(plan: dict[str, Any]) -> str:
                 act = "已有版本通知" + ("，已关闭" if executed and res.get("close") == "closed" else "，计划关闭" if it["close_needed"] else "，不重复评论")
             elif cat == UNRESOLVED_RELATED and res.get("close") != "label_removed":
                 act = ("已通知" if executed else "计划通知") + "，不关闭"
+            if res.get("comment") == "protected":
+                act = "已跳过，保留当前状态"
             if res.get("comment_url"):
                 act += f" [评论]({res['comment_url']})"
             lines.append(f"- [#{it['issue_number']}]({it['issue_url']}){ref}：{act}。{it['reason']}")
@@ -517,6 +529,8 @@ def render_summary(plan: dict[str, Any]) -> str:
     for it in notes:
         res = it.get("result") or {}
         act = "已有版本通知，无需重复评论" if (res.get("comment") == "already_present" or not it.get("comment_needed")) else ("已发布版本通知" if executed else f"计划发布 {ver} 版本通知")
+        if res.get("comment") == "protected":
+            act = "已跳过，保留当前状态"
         if res.get("comment_url"):
             act += f" [评论]({res['comment_url']})"
         lines.append(f"- [PR #{it['pr_number']}]({it['pr_url']})：{act}。{it['reason']}")
@@ -529,18 +543,6 @@ def plan_counts(plan: dict[str, Any]) -> dict[str, int]:
     c["notify" if not plan["executed"] else "notified"] = sum(bool(it["comment_needed"]) for it in targets)
     c["skipped"] = len(targets) - sum(bool(it["comment_needed"]) for it in targets)
     return c
-
-def _post_comment(repo: str, number: int, body: str, trusted: set[str]) -> dict[str, Any]:
-    login = (_run_json(["gh", "api", "user"]).get("login") or "").lower()
-    if not login or login.endswith("[bot]") or login not in trusted:
-        raise ReleaseIssueError("untrusted release notification account")
-    res = _run_json(["gh", "api", "--method", "POST", "-H", "Accept: application/vnd.github+json", f"repos/{repo}/issues/{number}/comments", "-f", f"body={body}"])
-    confirmed = _run_json(["gh", "api", f"repos/{repo}/issues/comments/{res['id']}"])
-    if ((confirmed.get("user") or {}).get("login") or "").lower() != login or confirmed.get("id") != res["id"]:
-        raise ReleaseIssueError("release notification author or id mismatch")
-    if confirmed.get("body") != body or confirmed.get("issue_url", "").split("/")[-1] != str(number):
-        raise ReleaseIssueError(f"comment verification failed for #{number}")
-    return {"id": res.get("id"), "url": res.get("html_url"), "author": login}
 
 def execute_plan(
     repo: str, version: str, plan: dict[str, Any], dec_map: dict[int, dict[str, Any]],
@@ -555,8 +557,17 @@ def execute_plan(
             or validate_decisions(cands, decs) != dec_map):
         raise ReleaseIssueError("execution plan does not match candidates and decisions")
     t_authors = trusted_authors if trusted_authors is not None else default_trusted_authors(repo)
-    if comment_poster is None:
-        comment_poster = lambda r, n, body: _post_comment(r, n, body, t_authors)
+    def deliver(n, body, target):
+        if comment_poster:
+            return comment_poster(repo, n, body)
+        return outreach.release_notice(repo, n, body, marker_for(version, target, n, channel),
+                                       "issue" if target == "issue" else "pullRequest")
+
+    def recover(n, target, comment):
+        if not comment_poster and comment.get("author") == "easydict-bot[bot]":
+            with outreach.locked() as db:
+                outreach.reconcile(db, marker_for(version, target, n, channel), n, comment["url"])
+
     channel = plan["channel"]
     src_sha, dec_sha = cands["source_sha256"], stable_hash(decs)
     if state_path.exists():
@@ -568,7 +579,6 @@ def execute_plan(
         ast["source_sha256"], ast["decision_sha256"] = src_sha, dec_sha
     else:
         ast = {"schema_version": SCHEMA_VERSION, "repository": repo, "version": version, "source_sha256": src_sha, "decision_sha256": dec_sha, "issues": {}, "prs": {}}
-    closer = issue_closer or (lambda r, n: subprocess.run(["gh", "issue", "close", str(n), "--repo", r, "--reason", RELEASE_CLOSE_REASON], check=True, capture_output=True, text=True, timeout=120))
     def _process_issue(item: dict[str, Any]) -> None:
         resolved = item["resolution"] == "resolved"
         inum = item["issue_number"]
@@ -607,9 +617,10 @@ def execute_plan(
             item["body"] = release_comment(version, channel, plan["release"]["url"], item["language"],
                                             "related", target="issue", target_number=inum)
         if existing is None:
-            posted = comment_poster(repo, inum, item["body"])
+            posted = deliver(inum, item["body"], "issue")
             st.update({"commented": True, "comment_id": posted["id"], "comment_url": posted["url"], "commented_at": now_iso8601()})
         else:
+            recover(inum, "issue", existing)
             st.update({"commented": True, "comment_already_present": True, "comment_id": existing.get("id"), "comment_url": existing.get("url")})
         res.update({"comment_id": st.get("comment_id"), "comment_url": st.get("comment_url")})
         if close_need:
@@ -619,7 +630,18 @@ def execute_plan(
                 raise ReleaseIssueError(f"issue #{inum} changed during notification; preserved manual status")
             st["close_pending"] = transition
             atomic_write_json(state_path, ast)
-            closer(repo, inum)
+            if issue_closer:
+                issue_closer(repo, inum)
+            else:
+                def check_transition():
+                    if latest_issue_transition(repo, inum) != transition:
+                        raise ReleaseIssueError("Issue changed before closure")
+                def verify_notice():
+                    notice = find_marker_comment(comments_loader(repo, inum), version, "issue", inum, t_authors, channel)
+                    if not notice or notice["url"] != st["comment_url"]:
+                        raise ReleaseIssueError("Release receipt changed before closure")
+                outreach.close_released(repo, inum, st["comment_url"], check_transition,
+                                        bool(dec_map[inum].get("release_evidence") and not historical), verify_notice)
             verified = issue_loader(repo, inum)
             if not verified or verified.get("state", "").lower() != "closed" or verified.get("state_reason") != RELEASE_CLOSE_REASON:
                 raise ReleaseIssueError(f"issue #{inum} failed post-close verification")
@@ -637,25 +659,30 @@ def execute_plan(
         ex = find_marker_comment(comments_loader(repo, pnum), version, "pr", pnum, t_authors, channel)
         item["comment_needed"] = ex is None
         if ex is None:
-            posted = comment_poster(repo, pnum, item["body"])
+            posted = deliver(pnum, item["body"], "pr")
             pst.update({"commented": True, "comment_id": posted["id"], "comment_url": posted["url"], "commented_at": now_iso8601()})
             item["result"] = {"comment": "created", "comment_id": posted["id"], "comment_url": posted["url"]}
         else:
+            recover(pnum, "pr", ex)
             pst.update({"commented": True, "comment_already_present": True, "comment_id": ex.get("id"), "comment_url": ex.get("url")})
             item["result"] = {"comment": "already_present", "comment_id": ex.get("id"), "comment_url": ex.get("url")}
     pr_items = list(plan.get("pr_notifications") or [])
-    try:
-        # Serialize close checkpoints. PR notifications do not modify issue state.
-        for it in plan["items"]:
-            _process_issue(it)
-        if len(pr_items) > 1 and issue_loader is fetch_issue:
-            with ThreadPoolExecutor(max_workers=6) as pool:
-                list(pool.map(_process_pr, pr_items))
-        else:
-            for it in pr_items:
-                _process_pr(it)
-    finally:
-        atomic_write_json(state_path, ast)
+    failures = []
+    for process, targets in ((_process_issue, plan["items"]), (_process_pr, pr_items)):
+        for item in targets:
+            try:
+                process(item)
+            except outreach.Protected:
+                if "issue_number" in item:
+                    item.update(category=UNRESOLVED_RELATED, close_needed=False)
+                item.update(comment_needed=False, reason="维护者已设置人工保护", result={"comment": "protected"})
+            except (ValueError, RuntimeError, subprocess.SubprocessError, OSError, sqlite3.Error) as error:
+                url = item.get("issue_url") or item.get("pr_url")
+                failures.append(f"{url}: {type(error).__name__} {error}")
+            finally:
+                atomic_write_json(state_path, ast)
+    if failures:
+        raise ReleaseIssueError("Resume pending follow-up: " + "; ".join(failures))
     plan.update({"executed": True, "executed_at": now_iso8601()})
     plan["plan_sha256"] = stable_hash(plan)
     atomic_write_json(plan_path, plan)
