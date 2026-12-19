@@ -37,7 +37,7 @@ PR_JSON_FIELDS = (
     "number,title,url,body,baseRefName,headRefName,headRefOid,"
     "headRepository,headRepositoryOwner,isCrossRepository,isDraft,state,closingIssuesReferences"
 )
-PR_VIEW_FIELDS = f"{PR_JSON_FIELDS},updatedAt,baseRefOid,commits,files"
+PR_VIEW_FIELDS = f"{PR_JSON_FIELDS},updatedAt,baseRefOid,mergeable,commits,files"
 SECTION_HEADING_KEYS = {
     "为什么修改 / why": "context",
     "主要变更 / key changes": "changes",
@@ -776,13 +776,21 @@ def resolve_head_branch(
     raise SubmitPRError("requested head branch diverged locally or remotely" if not allow_suffix else "cannot find an available task branch name")
 
 
-def ensure_commit_range(repo_root: Path, context: RepositoryContext, issue_policy: str) -> tuple[str, str, list[dict[str, str]], list[str]]:
+def ensure_commit_range(
+    repo_root: Path, context: RepositoryContext, issue_policy: str, *, existing_pr: bool = False,
+) -> tuple[str, str, str, list[dict[str, str]], list[str]]:
     base_ref = f"refs/remotes/{context.base_remote}/{context.base_branch}"
     if run_command(["git", "show-ref", "--verify", base_ref], cwd=repo_root, check=False).returncode != 0:
         raise SubmitPRError(f"cached base {context.base_remote}/{context.base_branch} is missing; run apply or fetch it explicitly")
     base_sha = git_out(repo_root, "rev-parse", base_ref)
     head_sha = git_out(repo_root, "rev-parse", "HEAD")
-    if not is_ancestor(repo_root, base_sha, head_sha):
+    merge_base = base_sha
+    if existing_pr:
+        bases = run_command(["git", "merge-base", "--all", base_sha, head_sha], cwd=repo_root, check=False)
+        if bases.returncode or len(bases.stdout.splitlines()) != 1:
+            raise SubmitPRError(f"expected a unique merge-base for {base_sha} and {head_sha}; check history: {bases.stderr.strip()}")
+        merge_base = bases.stdout.strip()
+    elif not is_ancestor(repo_root, base_sha, head_sha):
         raise SubmitPRError(f"HEAD does not contain {context.base_remote}/{context.base_branch}; automatic merge or rebase is disabled")
     raw = run_command(["git", "log", "--reverse", "-z", "--format=%H%x00%s%x00%B", f"{base_sha}..{head_sha}"], cwd=repo_root).stdout
     if not raw:
@@ -794,8 +802,8 @@ def ensure_commit_range(repo_root: Path, context: RepositoryContext, issue_polic
         if issue_policy == "forbid" and AUTO_CLOSE_RE.search(msg):
             raise SubmitPRError(f"commit {chash} contains a GitHub auto-closing Issue reference")
         commits.append({"hash": chash, "subject": subj})
-    files = git_out(repo_root, "diff", "--no-ext-diff", "--name-only", f"{base_sha}...{head_sha}").splitlines()
-    return base_sha, head_sha, commits, [f for f in files if f]
+    files = git_out(repo_root, "diff", "--no-ext-diff", "--name-only", f"{merge_base}..{head_sha}").splitlines()
+    return base_sha, merge_base, head_sha, commits, [f for f in files if f]
 
 
 def parse_status(status_text: str) -> dict[str, list[str]]:
@@ -821,7 +829,7 @@ def build_plan(
     content = content or prepare_content(args)
     body = render_pr_body(content)
     status = parse_status(run_command(["git", "status", "--porcelain=v1", "--untracked-files=all"], cwd=repo_root).stdout.rstrip("\n") if status_text is None else status_text)
-    base_sha, head_sha, commits, files = ensure_commit_range(repo_root, context, content.issue_policy)
+    base_sha, _, head_sha, commits, files = ensure_commit_range(repo_root, context, content.issue_policy)
     head_branch, branch_action = resolve_head_branch(repo_root, context, protected, args.head_branch, head_sha, include_remote=True, validated=validated)
     head_owner = context.head_repository.split("/", 1)[0]
     head_query = f"{head_owner}:{head_branch}" if context.cross_repository else head_branch
@@ -949,7 +957,7 @@ def _non_media_sections(body: str) -> tuple[str, list[tuple[str, str]], tuple[st
 
 def verify_pr(
     pr: dict[str, Any], plan: dict[str, Any],
-    *, require_head_sha: bool = True, require_base_sha: bool = False, check_body: bool = True,
+    *, require_head_sha: bool = True, check_body: bool = True,
     exact_trailing: bool = False, ignore_media_section: bool = False,
 ) -> None:
     expected = {
@@ -958,8 +966,6 @@ def verify_pr(
     }
     if require_head_sha:
         expected["headRefOid"] = plan["head_sha"]
-    if require_base_sha:
-        expected["baseRefOid"] = plan["base_sha"]
     mismatches = [f"{k}: expected {v!r}, got {pr.get(k)!r}" for k, v in expected.items() if pr.get(k) != v]
     num = pr.get("number")
     if type(num) is not int or num < 1 or pr.get("url") != f"https://github.com/{plan['repository']}/pull/{num}":
@@ -1059,10 +1065,9 @@ def _deleted_diff_lines(repo_root: Path, diff_range: str) -> str:
 def analyze_pr_drift(
     repo_root: Path, base_sha: str, remote_pr: dict[str, Any],
     head_sha: str, local_commits: Sequence[dict[str, str]], local_files: Sequence[str],
-    target_body: str, target_title: str,
+    target_body: str, target_title: str, *, merge_base: str, remote_base_sha: str,
 ) -> dict[str, Any]:
     remote_head_oid = remote_pr.get("headRefOid")
-    remote_base_oid = remote_pr.get("baseRefOid")
     remote_commits = remote_pr.get("commits") if isinstance(remote_pr.get("commits"), list) else []
     remote_files = remote_pr.get("files") if isinstance(remote_pr.get("files"), list) else []
     commits_truncated = len(remote_commits) >= 100
@@ -1082,14 +1087,13 @@ def analyze_pr_drift(
     remote_file_set = set(remote_file_paths)
     added_files_vs_remote = [] if files_truncated else [f for f in local_files if f not in remote_file_set]
     removed_files_vs_remote = [] if files_truncated else [f for f in remote_file_paths if f not in local_file_set]
-    deleted_in_diff = _diff_name_status_deleted(repo_root, f"{base_sha}...{head_sha}")
-    can_diff_remote_head = bool(
-        remote_head_oid and remote_head_oid != head_sha
-        and run_command(["git", "cat-file", "-e", f"{remote_head_oid}^{{commit}}"], cwd=repo_root, check=False).returncode == 0
-        and is_ancestor(repo_root, remote_head_oid, head_sha)
-    )
-    if can_diff_remote_head:
-        deleted_in_diff = list(dict.fromkeys([*deleted_in_diff, *_diff_name_status_deleted(repo_root, f"{remote_head_oid}..{head_sha}")]))
+    deleted_in_diff = _diff_name_status_deleted(repo_root, f"{merge_base}..{head_sha}")
+    if not remote_head_oid or not is_ancestor(repo_root, remote_head_oid, head_sha):
+        raise SubmitPRError("remote PR head unavailable or diverged; fetch and verify fast-forward before updating")
+    incremental_range = f"{remote_head_oid}..{head_sha}"
+    incremental_files = git_out(repo_root, "diff", "--no-ext-diff", "--name-only", incremental_range).splitlines()
+    if remote_head_oid != head_sha:
+        deleted_in_diff = list(dict.fromkeys([*deleted_in_diff, *_diff_name_status_deleted(repo_root, incremental_range)]))
 
     parsed = parse_pr_body(target_body)
     scan_sections: list[tuple[str, str]] = [("title", target_title)]
@@ -1133,14 +1137,14 @@ def analyze_pr_drift(
     for _, tok in path_candidates:
         batch_specs.append(f"{head_sha}:{tok}")
         if tok not in deleted_path_set:
-            batch_specs.append(f"{base_sha}:{tok}")
+            batch_specs.append(f"{merge_base}:{tok}")
     for _, tok in mentioned_deleted:
         batch_specs.append(f"{head_sha}:{tok}")
     existing_objs = _existing_git_objects(repo_root, batch_specs)
 
     for sec_name, tok in path_candidates:
         exists_at_head = f"{head_sha}:{tok}" in existing_objs
-        if not exists_at_head and (tok in deleted_path_set or f"{base_sha}:{tok}" in existing_objs):
+        if not exists_at_head and (tok in deleted_path_set or f"{merge_base}:{tok}" in existing_objs):
             seen_stale.add((sec_name, tok))
             stale_candidates.append({"token": tok, "section": sec_name, "reason": "deleted_or_missing_path"})
 
@@ -1166,17 +1170,19 @@ def analyze_pr_drift(
         present_idents.update(overlapping)
         missing_idents = [tok for tok in missing_idents if tok not in present_idents]
         if missing_idents:
-            deleted_blob = _deleted_diff_lines(repo_root, f"{base_sha}...{head_sha}")
-            if can_diff_remote_head:
-                deleted_blob += "\n" + _deleted_diff_lines(repo_root, f"{remote_head_oid}..{head_sha}")
+            deleted_blob = _deleted_diff_lines(repo_root, f"{merge_base}..{head_sha}")
+            if remote_head_oid != head_sha:
+                deleted_blob += "\n" + _deleted_diff_lines(repo_root, incremental_range)
             absent_deleted = {tok for tok in missing_idents if tok in deleted_blob}
             for sec_name, tok in ident_candidates:
                 if tok in absent_deleted:
                     stale_candidates.append({"token": tok, "section": sec_name, "reason": "deleted_in_diff_and_absent_in_head"})
 
     return {
+        "incremental_range": incremental_range,
+        "incremental_files": incremental_files,
         "head_changed": remote_head_oid != head_sha,
-        "base_moved_remotely": bool(remote_base_oid and remote_base_oid != base_sha),
+        "base_moved_remotely": remote_base_sha != base_sha,
         "remote_commits_truncated": commits_truncated,
         "remote_files_truncated": files_truncated,
         "new_local_commits": new_local_commits,
@@ -1519,9 +1525,11 @@ def validate_attachments(files: Sequence[MediaAttachment], viewer_perm: str | No
             raise SubmitPRError(f"{item.kind} file is missing or empty: {item.source}")
 
 
-def push_head_branch(repo_root: Path, context: RepositoryContext, branch: str, head_sha: str) -> str:
+def push_head_branch(repo_root: Path, context: RepositoryContext, branch: str, head_sha: str, *, expected_tip: str | None = None) -> str:
     out = run_command(["git", "ls-remote", "--heads", context.head_push_url, f"refs/heads/{branch}"], cwd=repo_root).stdout.strip()
     remote_sha = out.split()[0] if out else None
+    if expected_tip is not None and remote_sha != expected_tip:
+        raise SubmitPRError("remote branch no longer matches the inspected PR head; re-run inspect/plan")
     if remote_sha == head_sha:
         return "reused"
     if remote_sha is not None:
@@ -1568,6 +1576,22 @@ def _planned_branch_action(action: str) -> str:
     return {"created": "would-create", "updated": "would-update", "reused": "would-reuse", "current": "current"}[action]
 
 
+def remote_base_tip(repo_root: Path, plan: dict[str, Any], *, check: bool, note: str = "") -> str:
+    # PR baseRefOid can stay behind the branch. Match the exact ref, not a suffix match.
+    ref = f"refs/heads/{plan['base']}"
+    remote = plan["base_remote"]
+    try:
+        rows = git_out(repo_root, "ls-remote", "--heads", "--", remote, ref).splitlines()
+    except SubmitPRError as err:
+        raise SubmitPRError(f"{note}cannot read {remote}/{ref}: {err}") from err
+    tips = [row.split("\t", 1)[0] for row in rows if row.endswith(f"\t{ref}")]
+    if len(tips) != 1 or not re.fullmatch(r"[0-9a-f]{40}", tips[0]):
+        raise SubmitPRError(f"{note}missing or invalid base tip for {remote}/{ref}; re-run inspect/plan")
+    if check and tips[0] != plan["base_sha"]:
+        raise SubmitPRError(f"{note}base tip moved: expected {plan['base_sha']}, got {tips[0]}; re-run inspect/plan")
+    return tips[0]
+
+
 def _collect_update_state(
     args: argparse.Namespace, repo_root: Path, context: RepositoryContext, protected: set[str],
     *, include_remote: bool, allow_missing: bool, allow_suffix: bool, status_text: str | None, validated: set[str],
@@ -1581,7 +1605,9 @@ def _collect_update_state(
         repo_root, context, protected, args, head_sha,
         include_remote=include_remote, allow_missing=allow_missing, allow_suffix=allow_suffix, validated=validated,
     )
-    base_sha, head_sha, commits, files = ensure_commit_range(repo_root, context, args.issue_policy)
+    base_sha, merge_base, head_sha, commits, files = ensure_commit_range(
+        repo_root, context, args.issue_policy, existing_pr=pr is not None,
+    )
     head_owner = context.head_repository.split("/", 1)[0]
     head_query = f"{head_owner}:{head_branch}" if context.cross_repository else head_branch
     common: dict[str, Any] = {
@@ -1591,6 +1617,10 @@ def _collect_update_state(
         "current_branch": context.current_branch, "head_sha": head_sha, "branch_action": branch_action,
         "protected_branches": sorted(protected), "working_tree": status,
     }
+    if pr is not None:
+        common["remote_base_sha"] = remote_base_tip(repo_root, common, check=include_remote)
+        common.update(merge_base_sha=merge_base, base_is_ancestor=base_sha == merge_base,
+                      remote_head_sha=pr.get("headRefOid"), mergeable=pr.get("mergeable") or "UNKNOWN")
     return common, pr, commits, files
 
 
@@ -1618,6 +1648,7 @@ def inspect_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]
             out["remote_pr"] = snap
             out["drift_signals"] = analyze_pr_drift(
                 repo_root, common["base_sha"], pr, common["head_sha"], commits, files, snap["body"], snap["title"],
+                merge_base=common["merge_base_sha"], remote_base_sha=common["remote_base_sha"],
             )
     return out
 
@@ -1632,11 +1663,6 @@ def build_update_plan(
     )
     assert pr is not None
     base_sha, head_sha = common["base_sha"], common["head_sha"]
-    if include_remote and pr.get("baseRefOid") != base_sha:
-        raise SubmitPRError(
-            f"remote PR baseRefOid ({pr.get('baseRefOid')!r}) differs from fetched base ({base_sha!r}); re-run inspect/plan"
-        )
-
     snap = _remote_pr_snapshot(pr)
     _verify_pr_concurrency(
         pr,
@@ -1671,6 +1697,7 @@ def build_update_plan(
 
     drift_signals = analyze_pr_drift(
         repo_root, base_sha, pr, head_sha, commits, files, proposed_body, proposed_title,
+        merge_base=common["merge_base_sha"], remote_base_sha=common["remote_base_sha"],
     )
     plan: dict[str, Any] = {
         **common,
@@ -1827,8 +1854,9 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str
         exclude_pr_number=plan["pr_number"],
     )
 
+    remote_base_tip(repo_root, plan, check=True)
     branch_action = ensure_local_branch(repo_root, plan["current_branch"], plan["head_branch"], plan["head_sha"])
-    push_action = push_head_branch(repo_root, context, plan["head_branch"], plan["head_sha"])
+    push_action = push_head_branch(repo_root, context, plan["head_branch"], plan["head_sha"], expected_tip=plan["remote_head_sha"])
 
     pr_number = plan["pr_number"]
     repository = plan["repository"]
@@ -1839,15 +1867,17 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str
 
     if has_title_drift or has_body_drift:
         try:
-            latest = wait_for_pr_head(repo_root, repository, pr_number, plan["head_sha"]) if push_action != "reused" else fetch_pr_view(repo_root, repository, pr_number)
+            if push_action != "reused":
+                wait_for_pr_head(repo_root, repository, pr_number, plan["head_sha"])
+            # Polling can take seconds. Refresh both snapshots immediately before editing.
+            remote_base_tip(repo_root, plan, check=True)
+            latest = fetch_pr_view(repo_root, repository, pr_number)
         except SubmitPRError as err:
             raise SubmitPRError(f"{push_note}: {err}") from err
         if latest.get("state") != "OPEN":
             raise SubmitPRError(f"{push_note}: PR state is {latest.get('state')!r}")
         if latest.get("headRefOid") != plan["head_sha"]:
             raise SubmitPRError(f"{push_note}: remote PR headRefOid is {latest.get('headRefOid')!r}, expected {plan['head_sha']!r}")
-        if latest.get("baseRefOid") != plan["base_sha"]:
-            raise SubmitPRError(f"{push_note}: PR baseRefOid moved or missing ({latest.get('baseRefOid')!r} != {plan['base_sha']!r})")
         if latest.get("baseRefName") != plan["base"] or latest.get("headRefName") != plan["head_branch"] or bool(latest.get("isDraft")) != plan["draft"]:
             raise SubmitPRError(f"{push_note}: PR base/head/draft metadata changed concurrently")
         _verify_pr_concurrency(
@@ -1888,10 +1918,10 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str
             ) from err
         pr_action = "reused"
 
+    remote_base_tip(repo_root, plan, check=True, note=f"PR #{pr_number} final verification: ")
     verify_pr(
         pr, plan,
         require_head_sha=True,
-        require_base_sha=True,
         check_body=True,
         exact_trailing=True,
     )
@@ -1902,6 +1932,10 @@ def apply_update_existing(args: argparse.Namespace, repo_root: Path) -> dict[str
         "base_remote": plan["base_remote"],
         "base": plan["base"],
         "base_sha": plan["base_sha"],
+        "merge_base_sha": plan["merge_base_sha"],
+        "base_is_ancestor": plan["base_is_ancestor"],
+        "previous_remote_head_sha": plan["remote_head_sha"],
+        "mergeable": pr.get("mergeable") or "UNKNOWN",
         "head_repository": plan["head_repository"],
         "head_remote": plan["head_remote"],
         "head": plan["head_branch"],
