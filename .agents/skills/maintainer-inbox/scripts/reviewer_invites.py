@@ -99,7 +99,7 @@ def verified(db, item, review):
 
 
 def gate(db, item):
-    if core.protected(db, item) or core.ui_blocked(db, item):
+    if core.protected(db, item) or core.ui_blocked(db, item) or core.pause_reason(db, item):
         return False
     n = item["number"]
     review = core.kv_get(db, f"task:{n}", {})

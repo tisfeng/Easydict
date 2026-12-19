@@ -3,6 +3,7 @@
 from __future__ import annotations
 import argparse
 import comment_bot
+import coordination as coord
 from datetime import date, datetime
 import fcntl
 import gzip
@@ -27,10 +28,10 @@ FIELDS = {
     "comments": COMMENT_FIELDS,
     "files": "path",
     "closingIssuesReferences": "number url repository{nameWithOwner}",
-    "reviews": "id author{login} body state updatedAt",
+    "reviews": COMMENT_FIELDS + " state",
     "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}",
 }
-COMMON = "number title body url state author{login} createdAt updatedAt"
+COMMON = "number title body url state author{login __typename} createdAt updatedAt"
 ISSUE_SEL = "stateReason"
 CI_SEL = "commits(last:1){nodes{commit{statusCheckRollup{state}}}}"
 PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
@@ -274,7 +275,7 @@ def fetch_many(numbers, kinds=None):
 def _is_noise_bot_comment(comment):
     author = comment.get("author") or {}
     login = (author.get("login") or "").lower()
-    return login == "issues-translate-bot" or (login == "github-actions" and author.get("__typename", "Bot") == "Bot")
+    return login == "issues-translate-bot" or coord.bot(comment, "issues-translate-bot", "github-actions")
 
 def pr_signal(pr):
     """Ignore our receipts and translations while retaining human feedback and CI."""
@@ -285,7 +286,7 @@ def pr_signal(pr):
 
     threads = [(t.get("id"), t["isResolved"], [c for c in t.get("comments", []) if human(c)])
                for t in pr["reviewThreads"]]
-    return digest([pr["headRefOid"], pr["baseRefOid"], pr.get("isDraft"), pr["body"],
+    return digest([coord.codex_summary(pr), pr["headRefOid"], pr["baseRefOid"], pr.get("isDraft"), pr["body"],
                    pr.get("reviewDecision"), pr.get("commits"), threads,
                    [c for c in pr["comments"] + pr["reviews"] if human(c)]])
 
@@ -320,13 +321,13 @@ def description(item):
 
 def _build_search_text(item):
     parts = [item.get("title") or "", item.get("body") or ""]
-    parts.extend(c.get("body") or "" for c in item.get("comments", []) if not _is_noise_bot_comment(c))
-    parts.extend(c.get("body") or "" for t in item.get("reviewThreads", []) for c in t.get("comments", []) if not _is_noise_bot_comment(c))
+    parts.extend((c.get("body") or "").removeprefix(coord.INTRO) for c in item.get("comments", []) if not _is_noise_bot_comment(c))
+    parts.extend((c.get("body") or "").removeprefix(coord.INTRO) for t in item.get("reviewThreads", []) for c in t.get("comments", []) if not _is_noise_bot_comment(c))
     return "\n".join(parts).casefold()
 
 def _item_columns(item):
     body_refs = _extract_refs((item.get("title") or "") + "\n" + (item.get("body") or ""))
-    comment_refs = set().union(*(_extract_refs(c.get("body") or "") for c in item.get("comments", []) if not _is_noise_bot_comment(c))) - body_refs
+    comment_refs = set().union(*(_extract_refs((c.get("body") or "").removeprefix(coord.INTRO)) for c in item.get("comments", []) if not _is_noise_bot_comment(c))) - body_refs
     labels = [v["name"] for v in item.get("labels", []) if isinstance(v, dict) and "name" in v]
     return (
         item["number"], item["kind"], item.get("state") or "OPEN", item["title"], description(item), item["url"],
@@ -420,6 +421,32 @@ def protected(db, item):
             or kv_get(db, f"manualHold:{item['number']}", False))
 
 
+def codex_state(db, item):
+    if item["kind"] != "pullRequest":
+        return None
+    clock = coord.clock_for(item, kv_get(db, f"codex:{item['number']}"), time.time())
+    return coord.review(item, clock)
+
+
+def attention(db, item):
+    notes = coord.signals(item)
+    prior = kv_get(db, f"direction:{item['number']}", {})
+    if (notes or prior) and prior.get("snapshot") != digest(notes):
+        return "owner-review" if any(x["kind"] == "owner" for x in notes) else "human-review"
+    return prior.get("action")
+
+
+def pause_reason(db, item):
+    if kv_get(db, "settling", {}).get(str(item["number"]), 0) > time.time():
+        return "settling"
+    status = attention(db, item)
+    if status in ("owner-review", "human-review", "human-hold", "paused", "taken-over"):
+        return status
+    if codex_state(db, item) == "waiting":
+        return "await-codex"
+    return None
+
+
 def ui_labeled(item):
     return any(label["name"].casefold() == UI_LABEL.casefold() for label in item["labels"])
 
@@ -438,6 +465,17 @@ def guard(db, item, action, *, matched=False):
     if protected(db, item) or (action.get("op") in ("label", "unlabel")
                                and action["value"].strip().casefold() == "no bot"):
         raise ValueError("Manual-only no bot protection")
+    if not matched and action.get("op"):
+        reason = pause_reason(db, item)
+        if reason == "settling":
+            raise ValueError("Waiting for recent activity")
+        auxiliary = (action["op"] in ("label", "unlabel")
+                     and action.get("value", "").strip().casefold() == coord.LABEL.casefold())
+        if reason and not (auxiliary and reason == "await-codex"):
+            raise ValueError("Maintenance paused: " + reason)
+        if auxiliary:
+            if item["kind"] != "pullRequest" or (codex_state(db, item) == "waiting") != (action["op"] == "label"):
+                raise ValueError("Codex review state changed")
     if (not matched and action.get("op") in ("label", "unlabel")
             and action["value"].strip().casefold() == UI_LABEL.casefold()):
         if bool(kv_get(db, f"uiPending:{item['number']}")) != (action["op"] == "label"):
@@ -505,6 +543,14 @@ def _upsert_item(db, item, fetched=False):
         db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{number}",))
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
         kv_put(db, f"manualHold:{number}", "label")
+    if fetched and item["kind"] == "pullRequest":
+        key = f"codex:{number}"
+        clock = coord.clock_for(item, kv_get(db, key), time.time())
+        if clock and not protected(db, item):
+            clock["waiting"] = coord.review(item, clock) == "waiting"
+            kv_put(db, key, clock)
+        else:
+            db.execute("DELETE FROM kv WHERE key=?", (key,))
     changed = not old or fingerprint(old) != fingerprint(item)
     cols, synced_at = _item_columns(item), (now_iso() if fetched else None)
     if old is None:
@@ -683,7 +729,14 @@ def mail_events(db, messages):
         if mid:
             key = "mailSeen" + digest(mid)
             if not kv_get(db, key) and not kv_get(db, "gmail:" + mid):
-                kv_put(db, "gmail:" + mid, dict(number=num, status="new", received=now_iso()))
+                rec = dict(number=num, status="new", received=now_iso())
+                if (re.fullmatch(r'["]?github-actions\[bot\]["]?\s+<?notifications@github\.com>?', sender, re.I)
+                        and (re.match(r"^github-actions\[bot\] (?:left a comment|commented) "
+                                     + re.escape(f"({REPO}#{num})") + r"\s+Bot automatically translated this content\.",
+                                     msg.get("snippet") or "")
+                             or (msg.get("snippet") or "").startswith("@github-actions[bot] commented on this pull request."))):
+                    rec["candidate"] = "translation"
+                kv_put(db, "gmail:" + mid, rec)
             if re.search(r"\b(?:github-actions|issues-translate-bot)\[bot\]", sender, re.I):
                 kv_put(db, key, True)
                 continue
@@ -773,7 +826,8 @@ def summary(db, number):
     return info
 
 def decision_current(db, number):
-    if ui_blocked(db, get_item(db, number)):
+    item = get_item(db, number)
+    if ui_blocked(db, item) or attention(db, item) not in (None, "assessed"):
         return False
     row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (number,)).fetchone()
     entry = json.loads(row[0]) if row else {}
@@ -981,8 +1035,9 @@ def _prior_close_comment(db, action):
                       (action["number"],))
     for token, data in rows:
         rec = json.loads(data)
-        if rec.get("receipt") and all(rec["action"].get(k) == action.get(k)
-                                     for k in ("op", "comment", "state_reason", "release", "duplicate_of")):
+        if (rec.get("receipt") and (rec["action"].get("comment") or "").removeprefix(coord.INTRO) == action.get("comment")
+                and all(rec["action"].get(k) == action.get(k)
+                        for k in ("op", "state_reason", "release", "duplicate_of"))):
             return token
     return None
 
@@ -992,6 +1047,7 @@ OWNER_MENTION = re.compile(r"@tisfeng(?![a-z0-9-])", re.I)
 
 def _check_owner_notice(db, item, action):
     text = action.get("comment") or action.get("value") or ""
+    text = text.removeprefix(coord.INTRO)
     if not OWNER_MENTION.search(text):
         return
     number = item["number"]
@@ -1080,6 +1136,11 @@ def preview(db, entries):
         if op == "comment" or action.get("comment"):
             _check_owner_notice(db, item, action)
             action["sender"] = comment_bot.SLUG
+            field = "comment" if op == "close" else "value"
+            if not any(_sender(c) == comment_bot.SLUG for c in item["comments"]) and not db.execute(
+                    "SELECT 1 FROM actions WHERE number=? AND json_extract(record_json,'$.action.sender')=? "
+                    "AND json_extract(record_json,'$.receipt') IS NOT NULL", (num, comment_bot.SLUG)).fetchone():
+                action[field] = coord.INTRO + action[field].removeprefix(coord.INTRO)
         guard(db, item, action)
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
@@ -1179,7 +1240,7 @@ def apply_one(db, token):
                     _save_action(db, rec)
                     db.commit()
                     latest = dict(next(fetch(kind, num)))
-                    guard(db, latest, action)
+                    guard(db, latest, {})
                     if _observed_comment(latest, token, action) != rec["receipt"]:
                         raise ValueError("Cannot confirm published explanation")
                     latest["comments"] = [c for c in latest["comments"] if c.get("url") != rec["receipt"]]
@@ -1190,6 +1251,7 @@ def apply_one(db, token):
                         db.execute("UPDATE items SET inflight_token=NULL WHERE number=? AND inflight_token=?", (num, token))
                         db.commit()
                         raise ValueError("New activity after explanation. Reassess before closing.")
+                    guard(db, latest, action)
                 if kind == "issue":
                     api(path, close_payload, "PATCH")
                 else:

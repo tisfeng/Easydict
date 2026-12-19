@@ -164,7 +164,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.seed()
         rec = inbox.preview(self.db, [dict(op="comment", value="一天后关闭", version=self.version, number=1)])[0]
         tok = rec["action"]["token"]
-        body = f"一天后关闭\n\n<!-- maintainer-inbox:{tok} -->"
+        body = f"{inbox.coord.INTRO}一天后关闭\n\n<!-- maintainer-inbox:{tok} -->"
         response = dict(html_url="url", user=dict(login="easydict-bot[bot]", type="Bot"), body=body)
         with patch.object(inbox, "fetch", return_value=iter([self.item])), patch.object(inbox, "api", return_value=response):
             inbox.apply_one(self.db, tok)

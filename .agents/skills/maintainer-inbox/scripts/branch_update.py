@@ -42,6 +42,9 @@ def eligibility(db, pr):
     if pr["viewerCanUpdateBranch"] is not True or (
             pr["isCrossRepository"] is not False and pr["maintainerCanModify"] is not True):
         return "no_permission"
+    item = core.get_item(db, pr["number"])
+    if item and core.pause_reason(db, item):
+        return "paused"
     previous = core.kv_get(db, f"branch:{pr['number']}", {})
     if (previous.get("status") == "rejected" and previous["at"][:10] == core.today()
             and (previous["head"], previous["base"]) == (pr["headRefOid"], base_tip(pr))):
