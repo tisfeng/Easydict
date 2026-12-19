@@ -39,7 +39,7 @@ class BranchUpdateTests(unittest.TestCase):
     def test_scan_unchanged_pr_and_new_base(self):
         row = dict(self.pr, comments=dict(totalCount=0), reviews=dict(totalCount=0),
                    reviewThreads=dict(totalCount=0))
-        page = dict(pullRequests=dict(nodes=[row], pageInfo=dict(hasNextPage=False)))
+        page = dict(issues=dict(nodes=[], pageInfo=dict(hasNextPage=False)), pullRequests=dict(nodes=[row], pageInfo=dict(hasNextPage=False)))
         with patch.object(inbox, "query", return_value=page), patch.object(inbox, "api", return_value=[]):
             result = workflow.run(self.db, {"op": "scan"})
         self.assertEqual(result["changed"], [])

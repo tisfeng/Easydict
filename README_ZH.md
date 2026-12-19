@@ -55,7 +55,7 @@ DeepSeek、Ollama、Claude Code、Codex、DeepL、Google、Bing 等 20+ 词典�
 
 请先搜索[已有 Issue](https://github.com/tisfeng/Easydict/issues)，再按模板提供复现步骤、运行日志或具体使用场景。
 
-我们欢迎高质量的 PR。如果你还不熟悉项目或代码、缺少相关开发经验，或者还在摸索怎么用 AI Agent 辅助开发，提个详细的 Issue 就好。维护者会和自动化 Agent 一起跟进，修复已确认的问题，实现符合项目方向的需求。详见[贡献指南](./CONTRIBUTING.md)。
+我们欢迎高质量的 PR。如果你还不熟悉项目或代码、缺少相关开发经验，或者还在摸索怎么用 AI Agent 辅助开发，提个详细的 Issue 就好。详细的 Issue 同样是贡献。即使你没有写代码，只要你的反馈帮助我们修复了问题，或你的建议被采纳并实现，我们也会邀请你成为共同作者。详见[贡献指南](./CONTRIBUTING.md)。
 
 ## 安装
 
