@@ -18,8 +18,10 @@ struct ServiceItems: View {
 
     var body: some View {
         ForEach(viewModel.serviceItems) { item in
-            ServiceItemView(item: item, isSelected: viewModel.selectedItems.contains(.service(item.id)))
-                .tag(ServiceTabSelection.service(item.id))
+            ServiceItemView(item: item, isSelected: viewModel.selectedItems.contains(.service(item.id))) {
+                viewModel.setServiceEnabled(!item.enabled, for: item)
+            }
+            .tag(ServiceTabSelection.service(item.id))
         }
         .onMove { source, destination in
             viewModel.moveServices(fromOffsets: source, toOffset: destination)
@@ -33,19 +35,24 @@ struct ServiceItems: View {
 
 // MARK: - ServiceItemView
 
-private struct ServiceItemView: View {
+struct ServiceItemView: View {
     // MARK: Internal
 
     let item: ServiceListItem
     let isSelected: Bool
+    var isHTTP = false
+    var isToggleDisabled = false
+    let toggleEnabled: () -> ()
 
     var body: some View {
         HStack(spacing: 4) {
             HStack {
                 ServiceIcon(type: item.type, iconSize: 18, containerSize: 22)
-                Text(verbatim: item.name)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if isHTTP, item.type == .customOpenAI {
+                    HTTPInstanceName(id: item.id)
+                } else {
+                    Text(verbatim: item.name).lineLimit(1)
+                }
             }
             .layoutPriority(1)
 
@@ -67,6 +74,10 @@ private struct ServiceItemView: View {
             }
             .buttonStyle(.borderless)
             .frame(width: 40, alignment: .center)
+            .disabled(isToggleDisabled)
+            .help(toggleLabel)
+            .accessibilityLabel(Text(toggleLabel) + Text(verbatim: " " + item.name))
+            .accessibilityValue(Text(item.enabled ? "setting.sheet.enabled" : "setting.sheet.disabled"))
         }
         .listRowSeparator(.hidden)
         .listRowInsets(.init())
@@ -76,11 +87,43 @@ private struct ServiceItemView: View {
 
     // MARK: Private
 
-    @EnvironmentObject private var viewModel: ServiceTabViewModel
-
-    private func toggleEnabled() {
-        viewModel.setServiceEnabled(!item.enabled, for: item)
+    private var toggleLabel: LocalizedStringKey {
+        isHTTP ? "setting.http.allow" : "setting.service.window_only"
     }
+}
+
+// MARK: - HTTPInstanceName
+
+/// Keep names live even for the base instance with no window configuration subscribers.
+struct HTTPInstanceName: View {
+    // MARK: Lifecycle
+
+    init(id: String) {
+        self.id = id
+        self.uuid = ServiceIdentifier(id).uuid
+        self._name = .init(serivceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: ""))
+    }
+
+    // MARK: Internal
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(verbatim: name.isEmpty ? NSLocalizedString("custom_openai", comment: "") : name)
+                .lineLimit(1)
+            if !uuid.isEmpty {
+                Text(verbatim: "#" + uuid.suffix(8))
+                    .font(.caption.monospaced())
+                    .fixedSize()
+            }
+        }
+        .help(id)
+    }
+
+    // MARK: Private
+
+    @Default private var name: String
+    private let id: String
+    private let uuid: String
 }
 
 // MARK: - ServiceListControls

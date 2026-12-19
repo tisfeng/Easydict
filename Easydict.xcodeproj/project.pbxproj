@@ -87,6 +87,7 @@
 		0329CD6F29EE924500963F78 /* EZRightClickDetector.m in Sources */ = {isa = PBXBuildFile; fileRef = 0329CD6E29EE924500963F78 /* EZRightClickDetector.m */; };
 		032AAA592C456F04007996A1 /* configure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032AAA542C456F03007996A1 /* configure.swift */; };
 		032AAA5B2C456F04007996A1 /* routes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032AAA572C456F03007996A1 /* routes.swift */; };
+		E3DAA7BF7E374DEBA92B9238 /* HTTPTranslationAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B89689692E14C3BB07EB318 /* HTTPTranslationAccess.swift */; };
 		032AAA5D2C45744E007996A1 /* VaporServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032AAA5C2C45744E007996A1 /* VaporServer.swift */; };
 		032E7CD12E13CE2100BB8B00 /* OCRLineMeasurer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032E7CD02E13CE2100BB8B00 /* OCRLineMeasurer.swift */; };
 		033363A0293A05D200FED9C8 /* EZSelectLanguageButton.m in Sources */ = {isa = PBXBuildFile; fileRef = 0333639F293A05D200FED9C8 /* EZSelectLanguageButton.m */; };
@@ -440,6 +441,7 @@
 		03FEF1632D45D5C2002D5F28 /* HostWindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03FEF1622D45D5C2002D5F28 /* HostWindowManager.swift */; };
 		03FF0D5F2E1959EC00ABBF17 /* String+Removing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03FF0D5E2E1959EC00ABBF17 /* String+Removing.swift */; };
 		04D7C0A22F00000100D1C7A1 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 04D7C0A12F00000100D1C7A1 /* libz.tbd */; };
+		66B17678203F47FDADECDAC9 /* HTTPServiceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0A7D08E53A84448ACF89FEA /* HTTPServiceSettings.swift */; };
 		0A057D6D2B499A000025C51D /* ServiceTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A057D6C2B499A000025C51D /* ServiceTab.swift */; };
 		0A1189A22F700001005C51D /* ServiceTabListViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1189A12F700001005C51D /* ServiceTabListViews.swift */; };
 		0A2A05A62B59757100EEA142 /* Bundle+AppInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2A05A52B59757100EEA142 /* Bundle+AppInfo.swift */; };
@@ -606,6 +608,7 @@
 		CDA80C120000000000000001 /* DiagnosticScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA80C120000000000000002 /* DiagnosticScreenshotTests.swift */; };
 		CF6AEE1BE2AE4C2C91811949 /* MDictDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30215FF66EE44A0F932E70CF /* MDictDictionary.swift */; };
 		D19B61022026121000000001 /* QueryWindowStreamingGrowth.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19B61022026121000000002 /* QueryWindowStreamingGrowth.swift */; };
+		98F85C81781F49A89CCE492F /* HTTPTranslationAccessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FE10FF3F6A0410EAD005489 /* HTTPTranslationAccessTests.swift */; };
 		D1E2F3A4B5C6000000000001 /* ServiceTabAdditionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E2F3A4B5C6000000000002 /* ServiceTabAdditionTests.swift */; };
 		D6ECFC33FEBD8ACD6832986A /* OCRTranslationResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81E9B3BF330134DA0D74AAA9 /* OCRTranslationResponse.swift */; };
 		D71101351011000000000003 /* EZQueryTableView.m in Sources */ = {isa = PBXBuildFile; fileRef = D71101351011000000000002 /* EZQueryTableView.m */; };
@@ -754,6 +757,7 @@
 		0329CD6E29EE924500963F78 /* EZRightClickDetector.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EZRightClickDetector.m; sourceTree = "<group>"; };
 		032AAA542C456F03007996A1 /* configure.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = configure.swift; sourceTree = "<group>"; };
 		032AAA572C456F03007996A1 /* routes.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = routes.swift; sourceTree = "<group>"; };
+		4B89689692E14C3BB07EB318 /* HTTPTranslationAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTPTranslationAccess.swift; sourceTree = "<group>"; };
 		032AAA5C2C45744E007996A1 /* VaporServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaporServer.swift; sourceTree = "<group>"; };
 		032E7CD02E13CE2100BB8B00 /* OCRLineMeasurer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRLineMeasurer.swift; sourceTree = "<group>"; };
 		0333639E293A05D200FED9C8 /* EZSelectLanguageButton.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZSelectLanguageButton.h; sourceTree = "<group>"; };
@@ -1178,6 +1182,7 @@
 		04D7C0A12F00000100D1C7A1 /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		0652043BE29F4DEC887CAA78 /* AppleServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleServiceTests.swift; sourceTree = "<group>"; };
 		06E15747A7BD34D510ADC6A8 /* Pods-Easydict.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Easydict.debug.xcconfig"; path = "Target Support Files/Pods-Easydict/Pods-Easydict.debug.xcconfig"; sourceTree = "<group>"; };
+		A0A7D08E53A84448ACF89FEA /* HTTPServiceSettings.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HTTPServiceSettings.swift; sourceTree = "<group>"; };
 		0A057D6C2B499A000025C51D /* ServiceTab.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ServiceTab.swift; sourceTree = "<group>"; };
 		0A1189A12F700001005C51D /* ServiceTabListViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceTabListViews.swift; sourceTree = "<group>"; };
 		0A2A05A52B59757100EEA142 /* Bundle+AppInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Bundle+AppInfo.swift"; sourceTree = "<group>"; };
@@ -1351,6 +1356,7 @@
 		CDA80C110000000000000002 /* OCRFormulaImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRFormulaImageTests.swift; sourceTree = "<group>"; };
 		CDA80C120000000000000002 /* DiagnosticScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticScreenshotTests.swift; sourceTree = "<group>"; };
 		D19B61022026121000000002 /* QueryWindowStreamingGrowth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWindowStreamingGrowth.swift; sourceTree = "<group>"; };
+		1FE10FF3F6A0410EAD005489 /* HTTPTranslationAccessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTPTranslationAccessTests.swift; sourceTree = "<group>"; };
 		D1E2F3A4B5C6000000000002 /* ServiceTabAdditionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceTabAdditionTests.swift; sourceTree = "<group>"; };
 		D2BDD519F8FC435085E73F8F /* GitHubCopilotServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotServiceTests.swift; sourceTree = "<group>"; };
 		D71101351011000000000001 /* EZQueryTableView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EZQueryTableView.h; sourceTree = "<group>"; };
@@ -1499,6 +1505,7 @@
 			isa = PBXGroup;
 			children = (
 				278540332B3DE04F004E9488 /* GeneralTab.swift */,
+				A0A7D08E53A84448ACF89FEA /* HTTPServiceSettings.swift */,
 				0A057D6C2B499A000025C51D /* ServiceTab.swift */,
 				0A1189A12F700001005C51D /* ServiceTabListViews.swift */,
 				0377C0F22F13FA4B00302A2C /* FavoritesTab.swift */,
@@ -1584,6 +1591,7 @@
 		0315D3E12C4E64F600AC0442 /* Vapor */ = {
 			isa = PBXGroup;
 			children = (
+				4B89689692E14C3BB07EB318 /* HTTPTranslationAccess.swift */,
 				032AAA5C2C45744E007996A1 /* VaporServer.swift */,
 				032AAA542C456F03007996A1 /* configure.swift */,
 				032AAA572C456F03007996A1 /* routes.swift */,
@@ -2839,6 +2847,7 @@
 				F2B3C1DAFB754B5693AF5102 /* DeepSeek */,
 				FA76B47A0150434485FCBBAD /* MDictReaderTests.swift */,
 				03C408F82EF5CB830025A1F0 /* ServiceTests.swift */,
+				1FE10FF3F6A0410EAD005489 /* HTTPTranslationAccessTests.swift */,
 				D1E2F3A4B5C6000000000002 /* ServiceTabAdditionTests.swift */,
 				A20908020000000000000021 /* OpenAI */,
 				03A884792F14000100D5C0DE /* BingServiceTests.swift */,
@@ -4380,6 +4389,7 @@
 				0305E7432E1D2B3E000A23A0 /* NSImage+Test.swift in Sources */,
 				A1C1A10130ABCDEF00112233 /* ClaudeSSEParserTests.swift in Sources */,
 				03C408F92EF5CB830025A1F0 /* ServiceTests.swift in Sources */,
+				98F85C81781F49A89CCE492F /* HTTPTranslationAccessTests.swift in Sources */,
 				D1E2F3A4B5C6000000000001 /* ServiceTabAdditionTests.swift in Sources */,
 				A20908020000000000000004 /* OpenAIStreamTaskControlTests.swift in Sources */,
 				E4DB533B0AB343F2973A7D63 /* QueryModelCancellationTests.swift in Sources */,
@@ -4584,6 +4594,7 @@
 				A94F9CB9D704426DB91B25D3 /* DeviceSystemInfo.swift in Sources */,
 				C43B566E2C693F8B00EF26FD /* VolcanoTranslateType.swift in Sources */,
 				27FE95272B3DC55F000AD654 /* EasydictApp.swift in Sources */,
+				E3DAA7BF7E374DEBA92B9238 /* HTTPTranslationAccess.swift in Sources */,
 				032AAA5D2C45744E007996A1 /* VaporServer.swift in Sources */,
 				276742082B3DC230002A2C75 /* PrivacyTab.swift in Sources */,
 				035451052E3C656A00BAA8E5 /* OCRMergeAnalyzer.swift in Sources */,
@@ -4636,6 +4647,7 @@
 				036196772A000F5900806370 /* NSData+CommonCrypto.m in Sources */,
 				03916D712E68154F007E50D7 /* Task+Sleep.swift in Sources */,
 				03A8846C2F12000100D5C0DE /* Task+Timeout.swift in Sources */,
+				66B17678203F47FDADECDAC9 /* HTTPServiceSettings.swift in Sources */,
 				0A057D6D2B499A000025C51D /* ServiceTab.swift in Sources */,
 				0A1189A22F700001005C51D /* ServiceTabListViews.swift in Sources */,
 				031760EB2E065EF500CE8FD7 /* AppleOCREngine.swift in Sources */,

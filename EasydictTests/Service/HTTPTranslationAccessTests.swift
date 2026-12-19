@@ -1,0 +1,179 @@
+//
+//  HTTPTranslationAccessTests.swift
+//  EasydictTests
+//
+//  Copyright © 2026 izual. All rights reserved.
+//
+
+@testable import Easydict
+import Foundation
+import Testing
+import Vapor
+
+@Suite("HTTP translation access")
+@MainActor
+struct HTTPTranslationAccessTests {
+    // MARK: Internal
+
+    @Test("Only the persisted switch at upgrade grants existing services", arguments: [nil, false, true] as [Bool?])
+    func migration(enabled: Bool?) throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set(enabled, forKey: "enableHTTPServer")
+        let saved = ["CustomOpenAI#one", "CustomOpenAI#two", "CustomOpenAI#one"]
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: saved)
+        #expect(access.serviceIDs == QueryServiceFactory.shared.allServiceTypeIDs + saved.prefix(2))
+        #expect(access.needsReview == (enabled == true))
+        #expect(access.allowedServiceIDs == (enabled == true ? Set(access.serviceIDs) : []))
+
+        for id in access.allowedServiceIDs { access.setAllowed(false, for: id) }
+        defaults.set(true, forKey: "enableHTTPServer")
+        let restarted = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: saved)
+        #expect(restarted.allowedServiceIDs.isEmpty)
+        #expect(!restarted.needsReview)
+    }
+
+    @Test("Last reference revokes a custom grant and newly added IDs stay disabled")
+    func instances() throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let first = "CustomOpenAI#one"
+        let second = "CustomOpenAI#two"
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [first, first])
+        access.setAllowed(true, for: first)
+        access.refresh(savedIDs: [first, second])
+        #expect(access.allowedServiceIDs == [first])
+        access.setAllowed(true, for: "CustomOpenAI")
+        access.refresh(savedIDs: [second])
+        access.refresh(savedIDs: [second, first])
+        #expect(access.allowedServiceIDs == ["CustomOpenAI"])
+        access.setAllowed(true, for: second)
+        let restarted = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [first])
+        #expect(restarted.allowedServiceIDs == ["CustomOpenAI"])
+        let restored = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [first, second])
+        #expect(restored.allowedServiceIDs == ["CustomOpenAI"])
+    }
+
+    @Test("Invalid and future records fail closed and survive catalog changes", arguments: [
+        "broken", #"{"version":2,"allowedServiceIDs":["CodexCLI"]}"#,
+    ])
+    func invalidRecord(record: String) throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set(true, forKey: "enableHTTPServer")
+        let data = Data(record.utf8)
+        defaults.set(data, forKey: "httpTranslationAccess")
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        access.setAllowed(true, for: "CodexCLI")
+        access.refresh(savedIDs: ["CustomOpenAI#new"])
+        #expect(access.needsReset)
+        #expect(access.allowedServiceIDs.isEmpty)
+        #expect(defaults.data(forKey: "httpTranslationAccess") == data)
+        access.resetInvalidRecord()
+        #expect(!access.needsReset)
+        #expect(access.allowedServiceIDs.isEmpty)
+    }
+
+    @Test("Both endpoints validate full IDs and deny before creating a translation", arguments: [
+        "/translate", "/streamTranslate",
+    ])
+    func authorization(path: String) async throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let invalid = ["Unknown", "CodexCLI#", "CodexCLI#x", "CustomOpenAI#", "CustomOpenAI#a#b"]
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: invalid)
+        let app = try await Application.make(.testing)
+        do {
+            try routes(app, access: access)
+            for id in invalid + ["CustomOpenAI#missing"] {
+                let response = try await post(id, path: path, app: app)
+                #expect(response.status == .badRequest)
+            }
+            for id in ["BuiltInAI", "CodexCLI", "CustomOpenAI"] {
+                let response = try await post(id, path: path, app: app)
+                try checkDenied(response)
+            }
+        } catch {
+            try? await app.asyncShutdown()
+            throw error
+        }
+        try await app.asyncShutdown()
+    }
+
+    @Test("Running server checks each new grant before JSON or SSE", .tags(.requiresLocalEnvironment))
+    func liveRevocation() async throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        let app = try await Application.make(.testing)
+        do {
+            try routes(app, access: access)
+            for path in ["/translate", "/streamTranslate"] {
+                let id = "BuiltInAI"
+                try await checkDenied(post(id, path: path, app: app))
+                access.setAllowed(true, for: id)
+                let response = try await post(id, path: path, app: app)
+                try #require(response.status == .ok)
+                if path == "/translate" {
+                    let result = try response.content.decode(TranslationResponse.self)
+                    #expect(result.translatedText.contains("鼻"))
+                } else {
+                    let bytes = try await response.body.collect(on: app.eventLoopGroup.next()).get()
+                    let buffer = try #require(bytes)
+                    let text = try #require(String(bytes: buffer.readableBytesView, encoding: .utf8))
+                    #expect(text.contains("data: "))
+                    #expect(text.contains("鼻"))
+                }
+                access.setAllowed(false, for: id)
+                try await checkDenied(post(id, path: path, app: app))
+            }
+        } catch {
+            try? await app.asyncShutdown()
+            throw error
+        }
+        try await app.asyncShutdown()
+    }
+
+    @Test("Examples encode public fields and quote service IDs for the shell")
+    func examples() throws {
+        let id = "CustomOpenAI#it's-a-test"
+        let example = HTTPTranslationExample(address: "http://127.0.0.1:18080", serviceID: id, isStream: true)
+        let body = try JSONDecoder().decode(TranslationRequest.self, from: Data(example.json.utf8))
+        #expect(body.serviceType == id)
+        #expect(body.queryType.rawValue == 1)
+        #expect(body.recordVocabulary == false)
+        #expect(body.context == "We are watching elephants.")
+        #expect(example.curl(stream: false).contains("'http://127.0.0.1:18080/translate'"))
+        #expect(example.curl(stream: true).contains("curl -N -sS 'http://127.0.0.1:18080/streamTranslate'"))
+        #expect(example.curl(stream: true).contains("it'\\''s-a-test"))
+    }
+
+    // MARK: Private
+
+    private struct ErrorBody: Decodable {
+        let error: Bool
+        let reason: String
+    }
+
+    private func post(_ id: String, path: String, app: Application) async throws -> Response {
+        let request = Request(application: app, method: .POST, url: URI(string: path), on: app.eventLoopGroup.next())
+        try request.content.encode(TranslationRequest(
+            text: "They have long trunks.", sourceLanguage: "en", targetLanguage: "zh-Hans",
+            serviceType: id, queryType: .translation, recordVocabulary: false, context: "We are watching elephants."
+        ))
+        return try await app.responder.respond(to: request).get()
+    }
+
+    private func checkDenied(_ response: Response) throws {
+        #expect(response.status == .forbidden)
+        #expect(response.headers.contentType?.subType == "json")
+        let body = try response.content.decode(ErrorBody.self)
+        #expect(body.error)
+        #expect(body.reason == "http_service_disabled")
+    }
+}

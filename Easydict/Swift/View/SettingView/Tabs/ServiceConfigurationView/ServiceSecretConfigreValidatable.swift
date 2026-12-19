@@ -48,12 +48,14 @@ extension QueryService: ServiceSecretConfigreValidatable {
 // MARK: - ServiceConfigRemovable
 
 protocol ServiceConfigRemovable {
+    @MainActor
     func remove()
 }
 
 // MARK: - QueryService + ServiceConfigRemovable
 
 extension QueryService: ServiceConfigRemovable {
+    @MainActor
     func remove() {
         for winType in [EZWindowType.fixed, EZWindowType.main, EZWindowType.mini] {
             LocalStorage.shared().removeServiceType(

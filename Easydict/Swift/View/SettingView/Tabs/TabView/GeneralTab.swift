@@ -17,6 +17,8 @@ import SwiftUI
 struct GeneralTab: View {
     // MARK: Internal
 
+    var manageHTTPServices: () -> () = {}
+
     var body: some View {
         Form {
             Section {
@@ -79,7 +81,7 @@ struct GeneralTab: View {
                 }
 
                 SheetChevronRow("setting.general.integrations") {
-                    IntegrationsSettingsSheet()
+                    IntegrationsSettingsSheet(manageHTTPServices: manageHTTPServices)
                 }
 
                 SheetChevronRow {
@@ -222,6 +224,8 @@ private struct MenuBarSettingsSheet: View {
 private struct IntegrationsSettingsSheet: View {
     // MARK: Internal
 
+    let manageHTTPServices: () -> ()
+
     var body: some View {
         Form {
             Section {
@@ -241,6 +245,25 @@ private struct IntegrationsSettingsSheet: View {
                         titleKey: "setting.advance.http_port",
                         subtitleKey: "setting.advance.http_port_desc"
                     )
+                }
+
+                if enableHTTPServer, let listener = server.listener {
+                    LabeledContent("setting.http.listening") {
+                        Text(verbatim: listener.address).textSelection(.enabled)
+                    }
+                    if httpPort != listener.requestedPort {
+                        Text("setting.http.pending")
+                            .foregroundStyle(.secondary)
+                    }
+                    LabeledContent {
+                        Button("setting.http.manage") {
+                            dismiss()
+                            DispatchQueue.main.async { manageHTTPServices() }
+                        }
+                    } label: {
+                        Text("setting.http.allowed \(String(access.allowedServiceIDs.count))")
+                    }
+                    HTTPAccessNotice()
                 }
             } header: {
                 Text("setting.advance.header.http_server")
@@ -277,6 +300,10 @@ private struct IntegrationsSettingsSheet: View {
     }
 
     // MARK: Private
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var server = VaporServer.shared
+    @ObservedObject private var access = HTTPTranslationAccess.shared
 
     @Default(.enableHTTPServer) private var enableHTTPServer
     @Default(.httpPort) private var httpPort

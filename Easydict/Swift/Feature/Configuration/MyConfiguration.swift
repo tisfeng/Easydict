@@ -42,6 +42,7 @@ class MyConfiguration: NSObject {
         QueryRecordManager.migrateQueryRecordsPreferenceIfNeeded()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            _ = HTTPTranslationAccess.shared // Migrate even when the server starts disabled.
             observeKeys()
         }
     }

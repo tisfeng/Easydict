@@ -120,3 +120,38 @@ extension EZQueryTextType: Codable {
         try container.encode(rawValue)
     }
 }
+
+// MARK: - HTTPTranslationExample
+
+/// Build only from the local listener and the public ID. Never serialize service configuration.
+struct HTTPTranslationExample {
+    let address: String
+    let serviceID: String
+    let isStream: Bool
+
+    var url: String { address + "/translate" }
+
+    var json: String {
+        let request = TranslationRequest(
+            text: "They have long trunks.",
+            sourceLanguage: "en",
+            targetLanguage: "zh-Hans",
+            serviceType: serviceID,
+            queryType: .translation,
+            recordVocabulary: false,
+            context: isStream ? "We are watching elephants." : nil
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(request) else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    func curl(stream: Bool) -> String {
+        let endpoint = stream ? address + "/streamTranslate" : url
+        func quote(_ value: String) -> String {
+            "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        return "curl \(stream ? "-N " : "")-sS \(quote(endpoint)) -H 'Content-Type: application/json' --data-raw \(quote(json))"
+    }
+}

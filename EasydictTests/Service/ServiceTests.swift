@@ -32,10 +32,16 @@ struct ServiceTests {
         ("The train leaves Paris and arrives in London.", nil, ["巴黎", "伦敦"]),
         ("They have long trunks.", "We are watching elephants at the Berlin Zoo.", ["鼻"]),
     ])
+    @MainActor
     func builtInAITranslationOverHTTP(text: String, context: String?, expectedTerms: [String]) async throws {
         let app = try await Application.make(.testing)
         do {
-            try routes(app)
+            let domain = UUID().uuidString
+            let defaults = try #require(UserDefaults(suiteName: domain))
+            defer { defaults.removePersistentDomain(forName: domain) }
+            let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+            access.setAllowed(true, for: "BuiltInAI")
+            try routes(app, access: access)
             let request = Request(application: app, method: .POST, url: "/translate", on: app.eventLoopGroup.next())
             try request.content.encode(TranslationRequest(
                 text: text,

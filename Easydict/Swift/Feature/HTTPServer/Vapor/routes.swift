@@ -10,7 +10,7 @@ import OpenAI
 import SelectedTextKit
 import Vapor
 
-func routes(_ app: Application) throws {
+func routes(_ app: Application, access: HTTPTranslationAccess) throws {
     app.get { _ async in
         "Hello, Welcome to Easydict server!"
     }
@@ -20,11 +20,7 @@ func routes(_ app: Application) throws {
         let request = try req.content.decode(TranslationRequest.self)
         let appleDictionaryNames = request.appleDictionaryNames
 
-        guard let service = QueryServiceFactory.shared.service(withTypeId: request.serviceType) else {
-            throw QueryError(
-                type: .unsupportedServiceType, message: "\(request.serviceType)"
-            )
-        }
+        let service = try await translationService(for: request.serviceType, access: access)
 
         if let appleDictionary = service as? AppleDictionary, let appleDictionaryNames {
             appleDictionary.appleDictionaryNames = appleDictionaryNames
@@ -58,16 +54,10 @@ func routes(_ app: Application) throws {
         return response
     }
 
-    // Currently, streamTranslate only supports base OpenAI services.
     app.post("streamTranslate") { req async throws -> Response in
         let request = try req.content.decode(TranslationRequest.self)
 
-        guard let service = QueryServiceFactory.shared.service(withTypeId: request.serviceType)
-        else {
-            throw QueryError(
-                type: .unsupportedServiceType, message: "\(request.serviceType)"
-            )
-        }
+        let service = try await translationService(for: request.serviceType, access: access)
 
         guard let streamService = service as? StreamService else {
             let message =
@@ -156,6 +146,22 @@ func routes(_ app: Application) throws {
         let selectedText = try await SelectedTextManager.shared.getSelectedText(strategy: .auto)
         return GetSelectedTextResponse(selectedText: selectedText)
     }
+}
+
+/// Reject before constructing a service, detecting language or committing SSE headers.
+private func translationService(for id: String, access: HTTPTranslationAccess) async throws -> QueryService {
+    try await MainActor.run {
+        guard access.serviceIDs.contains(id) else {
+            throw QueryError(type: .unsupportedServiceType, message: id)
+        }
+        guard access.allowedServiceIDs.contains(id) else {
+            throw Abort(.forbidden, reason: "http_service_disabled")
+        }
+    }
+    guard let service = QueryServiceFactory.shared.service(withTypeId: id) else {
+        throw QueryError(type: .unsupportedServiceType, message: id)
+    }
+    return service
 }
 
 /// Appends a completed /translate query to the vocabulary notebook when it has

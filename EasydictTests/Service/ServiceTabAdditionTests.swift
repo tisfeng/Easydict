@@ -204,7 +204,8 @@ struct ServiceTabAdditionTests {
         static func captureAndReset() -> StorageSnapshot {
             let defaults = UserDefaults.standard
             let allEntries = defaults.dictionaryRepresentation().filter { key, _ in
-                key.hasPrefix("kAllServiceTypesKey") || key.hasPrefix("kServiceInfoStorageKey")
+                key == "httpTranslationAccess" || key.hasPrefix("kAllServiceTypesKey") || key
+                    .hasPrefix("kServiceInfoStorageKey")
             }
             for key in allEntries.keys {
                 defaults.removeObject(forKey: key)
@@ -216,7 +217,8 @@ struct ServiceTabAdditionTests {
         func restore() {
             let defaults = UserDefaults.standard
             for key in defaults.dictionaryRepresentation().keys
-                where key.hasPrefix("kAllServiceTypesKey") || key.hasPrefix("kServiceInfoStorageKey") {
+                where key == "httpTranslationAccess" || key.hasPrefix("kAllServiceTypesKey") || key
+                .hasPrefix("kServiceInfoStorageKey") {
                 defaults.removeObject(forKey: key)
             }
             for (key, value) in entries {
