@@ -29,7 +29,7 @@ description: 维护单个 Easydict Issue 或 PR 的状态、处理已授权的�
 
 ## 评论身份
 
-收件箱通过 [easydict-bot](references/automation.md#机器人身份) 发送 Issue 和 PR 普通评论，包括关闭前的说明。预览须显示正确的发送者。身份不可用时保留待办，禁止改用个人账号。普通人工回复不受影响。
+收件箱通过 [easydict-bot](references/automation.md#机器人身份) 发送 Issue 和 PR 普通评论，包括关闭前的说明。预览须显示正确的发送者。按[首次回复](references/coordination.md#首次回复)核实并补齐已有主讨论的身份说明。身份不可用时保留待办，禁止改用个人账号。普通人工回复不受影响。
 
 发布通知、手动新建 PR 的关联回复及明确授权的行内回复按[项目自动回复](references/outreach.md)执行。
 授权可覆盖已关闭的 Issue，此流程不得用于补发收件箱受阻的评论。

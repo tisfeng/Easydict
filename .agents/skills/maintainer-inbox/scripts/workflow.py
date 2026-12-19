@@ -324,11 +324,14 @@ def ui_label_changes(db):
 
 
 def coordination_status(db):
-    decisions, reviews, labels = {}, {}, {}
+    decisions, reviews, labels, missing = {}, {}, {}, {}
     for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN'"):
         item = json.loads(raw)
         if core.protected(db, item):
             continue
+        note = core.missing_intro(item)
+        if note and not core.pause_reason(db, item):
+            missing[n] = note["url"]
         direction = core.attention(db, item)
         if direction:
             decisions[n] = dict(action=direction, signals=coord.signals(item), version=fingerprint(item, True))
@@ -343,7 +346,7 @@ def coordination_status(db):
                              version=fingerprint(item, True))
     translations = [mid for mid, v in entries(db, "gmail:")
                     if v.get("candidate") == "translation" and v["status"] == "new"]
-    return dict(directions=decisions, codexReviews=reviews, codexLabelChanges=labels,
+    return dict(missingIntroductions=missing, directions=decisions, codexReviews=reviews, codexLabelChanges=labels,
                 translationCandidates=translations, settling=kv_get(db, "settling", {}))
 
 

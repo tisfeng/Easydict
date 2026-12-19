@@ -80,7 +80,6 @@ def send(db, item, body, marker):
             or result["user"]["type"] != "Bot" or result["user"]["login"] != comment_bot.SLUG + "[bot]"
             or result["body"].strip() != text.strip()):
         raise ValueError("Unverified comment. Reconcile before retrying.")
-    inbox.kv_put(db, f"introduced:{number}", True)
     checkpoint(db, key, number, "verified", url)
     return dict(id=cid, url=url, author=comment_bot.SLUG)
 

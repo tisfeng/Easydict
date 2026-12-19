@@ -953,7 +953,9 @@ def _observed_comment(item, token, action=None):
         if action:
             body = action.get("comment") or action.get("value")
             if (_sender(c) == action.get("sender", "tisfeng")
-                    and (c.get("body") or "").strip() == f"{body}\n\n{marker}"):
+                    and ((c.get("body") or "").strip() == f"{body}\n\n{marker}"
+                         or (action.get("sender") == comment_bot.SLUG and not body.startswith(coord.INTRO)
+                             and c.get("body") == f"{coord.INTRO}{body}\n\n{marker}"))):
                 return c.get("url")
         elif _sender(c) and marker in (c.get("body") or ""):
             return c.get("url")
@@ -1078,15 +1080,25 @@ def _check_owner_notice(db, item, action):
             raise ValueError("Check previous owner notification: " + (prior.get("receipt") or previous["token"]))
 
 
+def missing_intro(item):
+    """GitHub returns discussion comments in creation order. Ignore translation copies."""
+    first = None
+    for note in item.get("comments", []):
+        if _sender(note) != comment_bot.SLUG:
+            continue
+        if (note.get("body") or "").replace("\r\n", "\n").startswith(coord.INTRO.rstrip()):
+            return None
+        if first is None:
+            first = note
+    return first
+
+
 def discussion_body(db, item, body):
-    """Introduce the assistant only on its first top-level reply across workflows."""
-    number = item["number"]
-    introduced = (any(_sender(c) == comment_bot.SLUG for c in item["comments"])
-                  or kv_get(db, f"introduced:{number}")
-                  or db.execute("SELECT 1 FROM actions WHERE number=? AND json_extract(record_json,'$.action.sender')=? "
-                                "AND json_extract(record_json,'$.receipt') IS NOT NULL",
-                                (number, comment_bot.SLUG)).fetchone())
-    return ("" if introduced else coord.INTRO) + body.removeprefix(coord.INTRO)
+    # Existing discussions receive the disclosure on the original comment via introductions.py.
+    if item.get("state") == "OPEN" and missing_intro(item):
+        raise ValueError("Repair the first Bot introduction before replying")
+    seen = any(_sender(c) == comment_bot.SLUG for c in item.get("comments", []))
+    return ("" if seen else coord.INTRO) + body.removeprefix(coord.INTRO)
 
 
 def preview(db, entries):
