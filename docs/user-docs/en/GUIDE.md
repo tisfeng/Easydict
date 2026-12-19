@@ -120,6 +120,8 @@ curl http://127.0.0.1:8080/translate \
 - Easydict prefers an exact match for supported language tags such as `pt-BR`. Regional tags such as `en-US` and `zh-TW` resolve to `en` and `zh-Hant`, respectively.
 - Set `recordVocabulary` to `false` to skip the vocabulary notebook for this request. Omitting it or setting it to `true` respects the user's notebook settings.
 - `POST /translate` waits for the complete translation and returns one JSON response. To use the built-in AI, change `serviceType` to `"BuiltInAI"` in the example and add `"queryType": 1` to translate short phrases instead of looking them up in a dictionary.
+- Both translation endpoints accept an optional `context` string. With the default AI translation prompt, supply a title or surrounding text to clarify ambiguous words. For example, when translating `"They have long trunks."`, add `"context": "We are watching elephants."`. The model is asked to translate only `text`. Online AI providers receive the context for this request. The vocabulary notebook excludes it.
+- Omitting `context` or passing a blank string preserves the original behavior. Custom prompts, dictionary lookups, sentence analysis and services without context support ignore this field.
 - To receive incremental results from a streaming service, send the same fields to `POST /streamTranslate` and read server-sent events (SSE). Online providers receive the original text.
 
 ## Troubleshooting

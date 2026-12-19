@@ -120,6 +120,8 @@ curl http://127.0.0.1:8080/translate \
 - 语言代码优先匹配已支持的完整标签，如 `pt-BR`。也可以传入 `en-US`、`zh-TW` 等地区标签，分别解析为 `en`、`zh-Hant`。
 - 可选的 `recordVocabulary: false` 仅跳过本次请求的生词本写入。省略或设为 `true` 时遵循用户设置。
 - `POST /translate` 会等到翻译完成后一次性返回 JSON。要使用内置 AI，可在上例中将 `serviceType` 改为 `"BuiltInAI"`，并加上 `"queryType": 1`，让短语也按翻译处理。
+- 两个翻译接口都接受可选的 `context` 字符串。使用默认 AI 翻译提示词时，可传入标题或相邻原文帮助消歧。例如，翻译 `"They have long trunks."` 时可传 `"context": "We are watching elephants."`。模型只需翻译 `text`，生词本不保存 `context`。上下文仅用于本次请求，使用在线 AI 时会一并发送给服务商。
+- 省略 `context` 或传入空白字符串可保持原有行为。自定义提示词、查词、句子分析和不支持上下文的服务会忽略此字段。
 - 如果服务支持流式输出，也可以向 `POST /streamTranslate` 发送相同字段，通过服务器发送事件（SSE）逐段读取译文。使用在线服务时，原文会发送给所选服务。
 
 ## 常见问题

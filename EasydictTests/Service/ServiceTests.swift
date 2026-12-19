@@ -28,26 +28,32 @@ struct ServiceTests {
         try await validateServices(requiringLocalEnvironment: true)
     }
 
-    @Test("POST /translate returns a complete built-in AI translation as JSON", .tags(.requiresLocalEnvironment))
-    func builtInAITranslationOverHTTP() async throws {
+    @Test("POST /translate returns only the requested AI translation", .tags(.requiresLocalEnvironment), arguments: [
+        ("The train leaves Paris and arrives in London.", nil, ["巴黎", "伦敦"]),
+        ("They have long trunks.", "We are watching elephants at the Berlin Zoo.", ["鼻"]),
+    ])
+    func builtInAITranslationOverHTTP(text: String, context: String?, expectedTerms: [String]) async throws {
         let app = try await Application.make(.testing)
         do {
             try routes(app)
             let request = Request(application: app, method: .POST, url: "/translate", on: app.eventLoopGroup.next())
             try request.content.encode(TranslationRequest(
-                text: "The train leaves Paris and arrives in London.",
+                text: text,
                 sourceLanguage: "en",
                 targetLanguage: "zh-Hans",
                 serviceType: "BuiltInAI",
                 queryType: .translation,
-                recordVocabulary: false
+                recordVocabulary: false,
+                context: context
             ))
             let response = try await app.responder.respond(to: request).get()
             try #require(response.status == .ok)
             let translation = try response.content.decode(TranslationResponse.self)
             #expect(translation.sourceLanguage == "en")
-            #expect(translation.translatedText.contains("巴黎"))
-            #expect(translation.translatedText.contains("伦敦"))
+            for term in expectedTerms {
+                #expect(translation.translatedText.contains(term))
+            }
+            #expect(!translation.translatedText.contains("柏林"))
         } catch {
             try? await app.asyncShutdown()
             throw error

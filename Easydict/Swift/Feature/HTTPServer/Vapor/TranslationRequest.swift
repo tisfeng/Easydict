@@ -21,7 +21,8 @@ struct TranslationRequest: Content {
         serviceType: String,
         appleDictionaryNames: [String]? = nil,
         queryType: EZQueryTextType = [],
-        recordVocabulary: Bool = true
+        recordVocabulary: Bool = true,
+        context: String? = nil
     ) {
         self.text = text
         self.sourceLanguage = sourceLanguage
@@ -30,6 +31,7 @@ struct TranslationRequest: Content {
         self.appleDictionaryNames = appleDictionaryNames
         self.queryType = queryType
         self.recordVocabulary = recordVocabulary
+        self.context = context
     }
 
     /// Preserve the defaults for clients that omit optional request fields.
@@ -42,7 +44,8 @@ struct TranslationRequest: Content {
             serviceType: container.decode(String.self, forKey: .serviceType),
             appleDictionaryNames: container.decodeIfPresent([String].self, forKey: .appleDictionaryNames),
             queryType: container.decodeIfPresent(EZQueryTextType.self, forKey: .queryType) ?? [],
-            recordVocabulary: container.decodeIfPresent(Bool.self, forKey: .recordVocabulary) ?? true
+            recordVocabulary: container.decodeIfPresent(Bool.self, forKey: .recordVocabulary) ?? true,
+            context: container.decodeIfPresent(String.self, forKey: .context)
         )
     }
 
@@ -57,6 +60,9 @@ struct TranslationRequest: Content {
 
     /// False skips the notebook for this request. True still respects the user's settings.
     var recordVocabulary: Bool
+
+    /// Background for disambiguating the source text in AI translation prompts.
+    var context: String?
 }
 
 // MARK: - TranslationResponse
