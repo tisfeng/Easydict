@@ -3,7 +3,6 @@ import hashlib
 import hmac
 import json
 import os
-import re
 import sqlite3
 import time
 from uuid import UUID
@@ -52,9 +51,6 @@ def delay(event, data):
         return 30
     if note and (note.get("user") or {}).get("login", "").lower() == actor:
         if note.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR"):
-            return 60
-        if re.search(r"@tisfeng\b|(?:请|需要|希望).{0,10}维护者|人工介入|human review",
-                     note.get("body") or "", re.I):
             return 60
     return 180 if data.get("action") == "opened" else 120
 
