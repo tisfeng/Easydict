@@ -20,16 +20,19 @@ struct ServiceTab: View {
     @Binding var showHTTP: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            if visibleWindowTypes.count > 1 || server.listener != nil {
-                ServiceScopePicker(
-                    scope: scope, windowTypes: visibleWindowTypes, hasHTTP: server.listener != nil
-                )
-                .padding(.horizontal, 40)
-                .padding(.top, 16)
-            }
+        // Isolate the scope picker's adaptive sizing from repeated list layout during scrolling.
+        GeometryReader { _ in
+            VStack(spacing: 0) {
+                if visibleWindowTypes.count > 1 || server.listener != nil {
+                    ServiceScopePicker(
+                        scope: scope, windowTypes: visibleWindowTypes, hasHTTP: server.listener != nil
+                    )
+                    .padding(.horizontal, 40)
+                    .padding(.top, 16)
+                }
 
-            serviceColumns
+                serviceColumns
+            }
         }
         .environmentObject(viewModel)
         .onReceive(serviceHasUpdatedNotification) { _ in
