@@ -12,6 +12,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_pkg import issues  # noqa: E402
 
 class ReleaseIssuesTests(unittest.TestCase):
+    def test_pr_linked_issues_exclude_history_and_next_section(self):
+        for heading, summary in (
+            ("关联 Issue / Linked Issues", "<details>\n<summary>历史背景与相关 PR</summary>"),
+            ("关联 Issue 与 PR / Related Issues & PRs", "<details><summary>历史参考 / History</summary>"),
+        ):
+            with self.subTest(heading=heading):
+                body = (
+                    f"## {heading}\n\n- https://github.com/tisfeng/Easydict/issues/1\n\n"
+                    f"{summary}\n\n- https://github.com/tisfeng/Easydict/pull/7 — 参考 #2\n\n"
+                    "</details>\n\n- #3\n\n## Other\n#4"
+                ).replace("\n", "\r\n")
+                refs = issues.extract_text_references(body, "tisfeng/Easydict", "pr_body")
+                self.assertEqual(
+                    [(ref["issue_number"], ref["kind"]) for ref in refs],
+                    [(1, "linked_issue"), (2, "local_number"), (3, "linked_issue"), (4, "local_number")],
+                )
+
     def test_notification_trust_before_and_after_post(self):
         with patch.object(issues, "_run_json", return_value={"login": "other"}) as run:
             with self.assertRaisesRegex(issues.ReleaseIssueError, "untrusted"):
