@@ -20,39 +20,17 @@ struct ServiceTab: View {
     @Binding var showHTTP: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: 12) {
-                if visibleWindowTypes.count > 1 || server.listener != nil {
-                    ServiceScopePicker(
-                        scope: scope, windowTypes: visibleWindowTypes, hasHTTP: server.listener != nil
-                    )
-                }
-
-                if httpAddress != nil {
-                    HTTPServiceList(selection: $httpService)
-                } else {
-                    windowList
-                }
+        VStack(spacing: 0) {
+            if visibleWindowTypes.count > 1 || server.listener != nil {
+                ServiceScopePicker(
+                    scope: scope, windowTypes: visibleWindowTypes, hasHTTP: server.listener != nil
+                )
+                .padding(.horizontal, 40)
+                .padding(.top, 16)
             }
-            .frame(width: 272)
-            .frame(maxHeight: .infinity)
-            .padding(.vertical, 20)
 
-            Group {
-                if let httpAddress {
-                    if let httpService {
-                        ServiceDetailView(service: httpService, httpAddress: httpAddress)
-                    }
-                } else if let service = viewModel.selectedService {
-                    ServiceDetailView(service: service)
-                } else {
-                    WindowConfigurationView(windowType: viewModel.windowType)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            serviceColumns
         }
-        .padding(.leading, 40)
-        .padding(.trailing, 20)
         .environmentObject(viewModel)
         .onReceive(serviceHasUpdatedNotification) { _ in
             viewModel.updateServices()
@@ -110,6 +88,36 @@ struct ServiceTab: View {
             mouseWindowType: mouseSelectTranslateWindowType,
             shortcutWindowType: shortcutSelectTranslateWindowType
         )
+    }
+
+    private var serviceColumns: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(spacing: 12) {
+                if httpAddress != nil {
+                    HTTPServiceList(selection: $httpService)
+                } else {
+                    windowList
+                }
+            }
+            .frame(width: 272)
+            .frame(maxHeight: .infinity)
+            .padding(.vertical, 20)
+
+            Group {
+                if let httpAddress {
+                    if let httpService {
+                        ServiceDetailView(service: httpService, httpAddress: httpAddress)
+                    }
+                } else if let service = viewModel.selectedService {
+                    ServiceDetailView(service: service)
+                } else {
+                    WindowConfigurationView(windowType: viewModel.windowType)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.leading, 40)
+        .padding(.trailing, 20)
     }
 
     private var windowList: some View {
@@ -183,7 +191,7 @@ class ServiceTabViewModel: ObservableObject {
         return selectedCount > 0 && selectedCount < serviceItems.count
     }
 
-    /// Computes which window types should appear in the service settings sidebar.
+    /// Computes which window types should appear in the service scope picker.
     /// Fixed window is always available; mini appears when selected for mouse or shortcut
     /// translation; main appears only when the main window is enabled.
     static func visibleWindowTypes(
