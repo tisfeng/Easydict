@@ -9,6 +9,7 @@
 @testable import Easydict
 import Foundation
 import Testing
+import Vapor
 
 // MARK: - ServiceTests
 
@@ -25,6 +26,33 @@ struct ServiceTests {
     @Test("Validate translation services that require local setup", .tags(.requiresLocalEnvironment))
     func testServicesRequiringLocalEnvironment() async throws {
         try await validateServices(requiringLocalEnvironment: true)
+    }
+
+    @Test("POST /translate returns a complete built-in AI translation as JSON", .tags(.requiresLocalEnvironment))
+    func builtInAITranslationOverHTTP() async throws {
+        let app = try await Application.make(.testing)
+        do {
+            try routes(app)
+            let request = Request(application: app, method: .POST, url: "/translate", on: app.eventLoopGroup.next())
+            try request.content.encode(TranslationRequest(
+                text: "The train leaves Paris and arrives in London.",
+                sourceLanguage: "en",
+                targetLanguage: "zh-Hans",
+                serviceType: "BuiltInAI",
+                queryType: .translation,
+                recordVocabulary: false
+            ))
+            let response = try await app.responder.respond(to: request).get()
+            try #require(response.status == .ok)
+            let translation = try response.content.decode(TranslationResponse.self)
+            #expect(translation.sourceLanguage == "en")
+            #expect(translation.translatedText.contains("巴黎"))
+            #expect(translation.translatedText.contains("伦敦"))
+        } catch {
+            try? await app.asyncShutdown()
+            throw error
+        }
+        try await app.asyncShutdown()
     }
 
     // MARK: Private

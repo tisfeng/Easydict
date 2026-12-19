@@ -30,17 +30,12 @@ func routes(_ app: Application) throws {
             appleDictionary.appleDictionaryNames = appleDictionaryNames
         }
 
-        // Reject `/translate` only when the current transport is actually streaming.
-        // A stream-capable service may still route this request through a non-streaming
-        // transport, so capability and transport must not be conflated here.
-        if let streamService = service as? StreamService,
-           streamService.usesStreamingTransport {
-            let message =
-                "\(request.serviceType) is stream service, which does not support 'translate'. Please use 'streamTranslate instead."
-            throw QueryError(type: .api, message: message)
-        }
-
+        // StreamService.translate waits for the final result, regardless of the upstream transport.
         let result = try await service.translate(request: request)
+        try Task.checkCancellation()
+        if let error = result.error {
+            throw error
+        }
 
         var response = TranslationResponse(
             translatedText: result.translatedText ?? "",
@@ -163,13 +158,10 @@ func routes(_ app: Application) throws {
     }
 }
 
-/// Appends a completed non-streaming query to the vocabulary notebook when it has
+/// Appends a completed /translate query to the vocabulary notebook when it has
 /// content. HTML-only dictionary results (Apple Dictionary, MDict) carry neither a word
 /// result nor translated text, so a non-empty `htmlString` counts as content too.
 private func recordVocabularyEntry(service: QueryService, result: QueryResult) {
-    guard result.error == nil else {
-        return
-    }
     let text = result.queryText
     let shouldRecord = !service.isStream() || result.isStreamFinished
     let hasContent = !text.isEmpty

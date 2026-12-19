@@ -119,7 +119,8 @@ curl http://127.0.0.1:8080/translate \
 - 必填字段为原文 `text`、目标语言 `targetLanguage` 和翻译服务 `serviceType`。省略 `sourceLanguage` 时自动识别原文语言。
 - 语言代码优先匹配已支持的完整标签，如 `pt-BR`。也可以传入 `en-US`、`zh-TW` 等地区标签，分别解析为 `en`、`zh-Hant`。
 - 可选的 `recordVocabulary: false` 仅跳过本次请求的生词本写入。省略或设为 `true` 时遵循用户设置。
-- 使用流式服务时，向 `POST /streamTranslate` 发送相同字段，按服务器发送事件（SSE）读取结果。使用在线服务时，原文会发送给所选服务。
+- `POST /translate` 会等到翻译完成后一次性返回 JSON。要使用内置 AI，可在上例中将 `serviceType` 改为 `"BuiltInAI"`，并加上 `"queryType": 1`，让短语也按翻译处理。
+- 如果服务支持流式输出，也可以向 `POST /streamTranslate` 发送相同字段，通过服务器发送事件（SSE）逐段读取译文。使用在线服务时，原文会发送给所选服务。
 
 ## 常见问题
 

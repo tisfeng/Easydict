@@ -119,7 +119,8 @@ curl http://127.0.0.1:8080/translate \
 - Supply the original `text`, `targetLanguage` and `serviceType`. Omit `sourceLanguage` for automatic detection.
 - Easydict prefers an exact match for supported language tags such as `pt-BR`. Regional tags such as `en-US` and `zh-TW` resolve to `en` and `zh-Hant`, respectively.
 - Set `recordVocabulary` to `false` to skip the vocabulary notebook for this request. Omitting it or setting it to `true` respects the user's notebook settings.
-- For streaming services, send the same fields to `POST /streamTranslate` and read server-sent events (SSE). Online providers receive the original text.
+- `POST /translate` waits for the complete translation and returns one JSON response. To use the built-in AI, change `serviceType` to `"BuiltInAI"` in the example and add `"queryType": 1` to translate short phrases instead of looking them up in a dictionary.
+- To receive incremental results from a streaming service, send the same fields to `POST /streamTranslate` and read server-sent events (SSE). Online providers receive the original text.
 
 ## Troubleshooting
 
