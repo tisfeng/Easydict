@@ -1,9 +1,12 @@
 name: Feature request
 description: Request a new feature
-title: "🚀 Feature Request: Please fill in the title, don't leave it blank"
 labels: ["enhancement"]
 
 body:
+  - type: markdown
+    attributes:
+      value: |
+        A detailed issue is a contribution too. If your report helps us fix a bug or we implement your suggestion, we’ll invite you to be a co-author, even if you didn’t write any code.
   - type: checkboxes
     id: checklist
     attributes:

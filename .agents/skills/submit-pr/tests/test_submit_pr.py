@@ -27,7 +27,7 @@ def make_args(update: bool = False, **over: object) -> argparse.Namespace:
         "command": "plan", "repo": None, "repo_root": None, "base": None, "base_remote": None, "head_remote": None,
         "head_branch": None, "protected_branch": [], "title": None if update else "feat(cli): lean pr",
         "context": None if update else "Ctx.", "changes": None if update else "Chg.", "verification": None if update else "- OK.",
-        "issue": [], "related_pr": [], "issue_policy": "neutral", "ui_change": False, "media": [], "media_files": [],
+        "manual_verification": None, "historical_pr": [], "issue": [], "related_pr": [], "issue_policy": "neutral", "ui_change": False, "media": [], "media_files": [],
         "screenshots_incomplete": False, "media_incomplete": False, "draft": False, "expected_head_sha": None, "expected_plan_sha256": None,
         "update_existing": update, "pr": None, "body_file": None, "allow_media_change": False, "allow_stale_references": False,
         "expected_base_sha": None, "expected_pr_updated_at": None, "expected_pr_body_sha256": None,
@@ -63,6 +63,31 @@ def seed_repo(root: Path) -> tuple[Path, Path, str, str]:
 
 
 class SubmitPRTests(unittest.TestCase):
+    def test_demo_between_manual_steps_and_links(self) -> None:
+        args = sp.build_parser().parse_args([
+            "plan", "--title", "fix: preserve exports", "--context", "Data loss",
+            "--changes", "- **Confirm** before replacing", "--verification", "- ⚠️ Offline",
+            "--manual-verification", "- [ ] Cancel and check original",
+            "--screenshot-file", "Before", "original.gif", "--video-file", "Cancel", "cancel.mp4",
+            "--issue", "#12 Original report", "--historical-pr", "https://github.com/a/b/pull/2", "Earlier UI",
+        ])
+        content = sp.prepare_content(args)
+        upload = sp.render_pr_body(content)
+        sections = sp.parse_pr_body(upload).by_key()
+        self.assertEqual(list(sections), ["context", "changes", "verification", "manual_verification", "media", "issues"])
+        self.assertIn("attachments/attachment-1.gif", sections["media"].content)
+        self.assertIn("attachments/attachment-2.mp4", sections["media"].content)
+        self.assertIn("Earlier UI", sections["issues"].content)
+        remote = upload.replace("[ ]", "[x]").replace("![](attachments/attachment-2.mp4)", "Maintainer note")
+        with self.assertRaisesRegex(sp.SubmitPRError, "media section"):
+            sp._preserve_media(remote, remote.replace("Maintainer note", ""))
+        self.assertEqual(sp._preserve_media(remote, remote.replace("Earlier UI", "Prior UI")),
+                         remote.replace("Earlier UI", "Prior UI"))
+        args.issue_policy = "forbid"
+        args.manual_verification = "- [ ] Fixes #12"
+        with self.assertRaisesRegex(sp.SubmitPRError, "auto-closing"):
+            sp.render_pr_body(sp.prepare_content(args))
+
     def test_body_media_forbid_and_branch_guards(self) -> None:
         # Render + issue_policy=forbid in body and title.
         body = sp.render_pr_body(sp.prepare_content(make_args(
@@ -86,7 +111,7 @@ class SubmitPRTests(unittest.TestCase):
                     sp.validate_attachments([sp.MediaAttachment("screenshot", "E", str(empty))], perm)
 
             # Flag separation + CRLF/media parsing + protected media rejections + explicit override.
-            for bad_args in (make_args(body_file="/tmp/x"), make_args(pr=7), make_args(True, changes="x"), make_args(True, allow_media_change=True)):
+            for bad_args in (make_args(body_file="/tmp/x"), make_args(pr=7), make_args(True, manual_verification="x"), make_args(True, changes="x"), make_args(True, allow_media_change=True)):
                 with self.assertRaises(sp.SubmitPRError):
                     sp.validate_update_flags(bad_args)
 
@@ -146,6 +171,8 @@ class SubmitPRTests(unittest.TestCase):
                 st.enter_context(patch.object(sp, "run_command", side_effect=fake_run))
 
                 plan = sp.plan_command(make_args(), repo)
+                self.assertTrue(plan["quality_warnings"])
+                self.assertNotIn("media", sp.parse_pr_body(plan["body"]).by_key())
                 self.assertEqual(plan["planned_branch_action"], "current")
                 with self.assertRaisesRegex(sp.SubmitPRError, "expected-plan-sha256"):
                     sp.apply_command(make_args(command="apply"), repo)
@@ -176,6 +203,12 @@ class SubmitPRTests(unittest.TestCase):
                 refreshed = sp.plan_command(args, repo)
                 self.assertEqual(refreshed["head_branch"], "feat/detached-2")
                 args.expected_plan_sha256 = refreshed["plan_sha256"]
+                args.media_incomplete = True
+                with self.assertRaisesRegex(sp.SubmitPRError, "changed after preview"):
+                    sp.apply_command(args, repo)
+                self.assertFalse(prs)
+                self.assertEqual(git(bare, "branch", "--list", "feat/detached-2"), "")
+                args.media_incomplete = False
                 res = sp.apply_command(args, repo)
                 self.assertTrue(res["needs_media"])
                 self.assertEqual(res["pr_verification"]["attachments_status"], "partial_failure")
