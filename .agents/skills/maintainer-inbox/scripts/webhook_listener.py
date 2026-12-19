@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from inbox import ROOT, active_tasks, init_db, kv_get, kv_put
 from webhook_relay import EVENTS
+from maintenance_time import mode
 
 MESSAGE = ("Easydict 本地事件待处理。先确认原维护主任务仍启用、当前为绑定会话且在授权时段内。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/automation.md 与 webhook.md，"
@@ -70,29 +71,22 @@ def batch(rows):
     return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers, pushes=pushes)
 
 
-def coalesce(event, pending, now):
-    # Only a new dev delivery extends the quiet period. Bound continuous pushes.
-    started = (pending or {}).get("started", now)
-    previous = set((pending or {}).get("pushes", []))
-    if set(event["pushes"]) - previous and now < started + 600:
-        return dict(event, started=started, after=min(now + 120, started + 600), batched=False)
-    return dict(event, started=started, after=pending["after"] if pending else now + 45,
-                batched=bool(pending))
-
-
 def allowed(config, now):
     return now.weekday() in config["days"] and config["start"] <= now.hour < config["stop"]
 
 
 def due(db, now):
+    if mode() == "normal" and db.execute("SELECT 1 FROM kv WHERE key GLOB 'uiPending:*' LIMIT 1").fetchone():
+        return True
     if active_tasks(db) or kv_get(db, "mailPending"):
         return True
     return bool(db.execute("""
         SELECT 1 FROM kv WHERE key GLOB 'follow:*'
+        OR (key GLOB 'codex:*' AND json_extract(value,'$.waiting')=1 AND json_extract(value,'$.deadline') <= ?)
         OR (key GLOB 'notice:*' AND json_extract(value,'$.deadline') <= ?)
         OR (key GLOB 'branch:*' AND json_extract(value,'$.status')='pending')
         OR (key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed'))
-        LIMIT 1""", (now,)).fetchone())
+        LIMIT 1""", (now, now)).fetchone())
 
 
 def enabled(config):
@@ -109,7 +103,7 @@ def dispatch(config):
         thread = str(UUID(config["thread"]))
         if rule["status"] != "ACTIVE" or rule["target_thread_id"] != thread:
             return
-        message = MESSAGE
+        message = MESSAGE + " 当前模式=" + mode() + "。执行前复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
         now = time.time()
         if kv_get(db, "patrol"):
             return
@@ -149,21 +143,35 @@ def tick(config):
                 kv_put(db, "webhook", None)
         print("ack", len(pending["ids"]), flush=True)
         return
-    if not pending or (time.time() >= pending["after"] and not pending.get("batched")):
-        rows = request(config, "pull")
-        if not rows:
-            return
-        event = batch(rows)
-        print("received", len(rows), event["numbers"], flush=True)
-        if not event["numbers"] and not event["scan"]:
-            acknowledge(config, event["ids"])
-            print("ping acknowledged", flush=True)
-            return
-        event = coalesce(event, pending, time.time())
+    response = request(config, "pull", {"schedule": 1})
+    if isinstance(response, dict):
+        rows = response["ready"]
+        waiting = response["waiting"]
+        if not isinstance(waiting, dict) or not all(k.isdecimal() and type(v) is int
+                                                   for k, v in waiting.items()):
+            raise ValueError("Invalid schedule")
         with locked() as db:
-            if enabled(config) and not kv_get(db, "patrol") and kv_get(db, "webhook") == pending:
-                kv_put(db, "webhook", event)
-    time.sleep(10)
+            if enabled(config) and kv_get(db, "settling", {}) != waiting:
+                kv_put(db, "settling", waiting)
+        if not pending and not rows and waiting:
+            time.sleep(5)
+    else:
+        rows = response  # older relay during rollback
+    if pending and (pending.get("batched") or time.time() < pending["after"]):
+        time.sleep(5)
+        return
+    if not rows:
+        return
+    event = batch(rows)
+    print("received", len(rows), event["numbers"], flush=True)
+    if not event["numbers"] and not event["scan"]:
+        acknowledge(config, event["ids"])
+        print("ping acknowledged", flush=True)
+        return
+    event.update(batched=True, after=time.time() if isinstance(response, dict) else time.time() + 120)
+    with locked() as db:
+        if enabled(config) and not kv_get(db, "patrol") and kv_get(db, "webhook") == pending:
+            kv_put(db, "webhook", event)
 
 
 def main():
