@@ -7,8 +7,11 @@ from datetime import datetime
 
 CODEX = "chatgpt-codex-connector"
 LABEL = "awaiting Codex review"
-INTRO = ("> [!NOTE]\n> 🤖 你好，我是 Easydict 的 [AI 维护助手](https://github.com/tisfeng/Easydict/issues/1470)，"
-         "会和维护者一起跟进这个问题。如果我理解错了，欢迎直接指出，也可以随时 @ 维护者。\n\n")
+_GREETING = "> [!NOTE]\n> 🤖 你好，我是 Easydict 的 [AI 维护助手](https://github.com/tisfeng/Easydict/issues/1470)，"
+INTRO = (_GREETING + "会协助维护者跟进这个问题。  \n"
+         "> 我的判断可能有误，请自行斟酌。如有疑问，欢迎直接指出，必要时可 @ 维护者介入。\n\n")
+LEGACY_INTRO = _GREETING + "会和维护者一起跟进这个问题。如果我理解错了，欢迎直接指出，也可以随时 @ 维护者。\n\n"
+INTRODUCTIONS = (INTRO, LEGACY_INTRO)
 REQUEST = re.compile(r"@tisfeng\b|(?:请|需要|希望|麻烦).{0,12}维护者|人工介入|human (?:review|maintainer)", re.I)
 
 
@@ -16,6 +19,17 @@ def bot(comment, *names):
     author = comment.get("author") or {}
     return (author.get("__typename") == "Bot"
             and (author.get("login") or "").lower().removesuffix("[bot]") in names)
+
+
+def owner_receipt(note, item):
+    body = (note.get("body") or "").strip()
+    if "<!-- maintainer-inbox:" in body:
+        return True
+    # Older release automation used the owner's account. Do not suppress quoted markers.
+    target = "issue" if item["kind"] == "issue" else "pr"
+    match = re.search(r"(?:^|\n)<!-- easydict-release-notification:([0-9]+(?:\.[0-9]+)+)"
+                      rf"(?::(?:beta:|stable:)?{target}:{item['number']})? -->$", body)
+    return bool(match and f"](https://github.com/tisfeng/Easydict/releases/tag/{match[1]})" in body)
 
 
 def signals(item):
@@ -33,7 +47,7 @@ def signals(item):
         if (actor.get("__typename") != "User" or not note.get("url")
                 or actor.get("login", "").lower() == "issues-translate-bot"):
             continue
-        if actor["login"].lower() == "tisfeng" and "<!-- maintainer-inbox:" in (note.get("body") or ""):
+        if actor["login"].lower() == "tisfeng" and owner_receipt(note, item):
             continue
         if actor["login"].lower() == "tisfeng":
             kind = "owner"
@@ -89,3 +103,10 @@ def review(pr, clock):
     if state in ("missing", "waiting"):
         return "waiting" if time.time() < clock["deadline"] else "timeout"
     return state
+
+
+def without_intro(text):
+    for prefix in INTRODUCTIONS:
+        if text.startswith(prefix):
+            return text[len(prefix):]
+    return text
