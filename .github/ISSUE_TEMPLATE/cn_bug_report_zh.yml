@@ -1,9 +1,12 @@
 name: 反馈问题
 description: 反馈问题
-title: "🐞 反馈问题：请填写标题，不要留空"
 labels: ["bug"]
 
 body:
+  - type: markdown
+    attributes:
+      value: |
+        详细的 Issue 同样是贡献。即使你没有写代码，只要你的反馈帮助我们修复了问题，或你的建议被采纳并实现，我们也会邀请你成为共同作者。
   - type: checkboxes
     id: checklist
     attributes:

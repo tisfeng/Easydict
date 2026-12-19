@@ -3,6 +3,10 @@
 >
 > We welcome high-quality pull requests. If you’re new to the project or its codebase, have little experience with this kind of development, or are still learning to use AI coding agents, a detailed issue is enough. Maintainers will work with automated agents to fix confirmed bugs and implement requests that fit the project’s goals. Please review the contribution guide and test all changes.
 
+> 即使 PR 最终由我们重新实现，只要采用了你的实质贡献，我们也会邀请你成为共同作者。
+>
+> If we use your approach in a rewrite, we’ll still invite you to be a co-author.
+
 ## 背景 / Context
 
 <!-- 请说明为什么需要本次修改及其目标。 / Explain why this change is needed and its goal. -->

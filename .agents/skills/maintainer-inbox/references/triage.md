@@ -23,10 +23,17 @@
 
 先查重、既有修复、原始设计和实际使用场景。按中英文模板核对硬性检查项，允许正文、附件和后续回复提供等价信息。Bug 查具体环境、频率、步骤、实际与预期、截图或录屏及日志。按 createdAt 判断，2026-12-08T10:08:02Z 起新 Bug 必须有具体版本号（如 2.28.1，不接受“最新”），此前不强求。功能建议只查清晰需求、场景和预期，涉及产品取舍先完成可独立判断的分析，最后仅将剩余决策交本人。不可重现且证据不足保留等待。普通缺信息不自动超时关闭。
 
-按真实缺项一次简短补问并标 need more info。例：“请补充一下 Easydict 的具体版本号，以及问题发生后的运行日志。可以通过菜单栏 Easydict 图标 → 帮助 → 导出日志获取。” 不要求用户手工删改日志。信息齐全且可推进时标 ready 和优先级，简复“信息已收到，后续会安排验证和处理。” 新补充到达后重新分诊。
+按真实缺项一次简短补问并标 need more info。例：“请补充一下 Easydict 的具体版本号，以及问题发生后的运行日志。可以通过菜单栏 Easydict 图标 → 帮助 → 导出日志获取。” 不要求用户手工删改日志。信息齐全后先进入 investigating，确认值得做且方案明确才标 awaiting implementation。 新补充到达后重新分诊。
 
 明确重复、垃圾广告、作者确认已解决或核实稳定版已修复可说明后直接关闭。用户误解、设置错误、已有功能、预期行为或疑似项目外原因按以下规则，优先于上面的直接关闭建议。
 
 1. 先切换 pending closure，再发独立 comment，说明具体原因、如何验证并告知一天后无补充将关闭。刷新后传 `{"op":"notice","number":123,"version":"…","token":"说明评论的 token"}` 给 flow。核对原始回执成功后才计时。
 2. 每轮检查 status.notices。waiting 等待，reassess 或用户有补充、维护者撤标时传 `{"op":"cancel","number":123}`，移除待关闭状态并重新评估。不可因翻译机器人重发或重置计时。手动重开、疑似回归、安全或存在争议的报告转人工。
 3. due 满 24 小时后重新同步，复核正文、标签、时间线及新回复。仅无新证据时用 `{"op":"expire","number":123,"version":"…"}` 取得复用原说明的关闭预览，apply 后回读并 cancel。遇到任何漂移停止关闭。作者提前确认解决可按 completed 处理。
+
+## 持续分诊
+
+1. 完整扫描核对全部开放 Issue，增量事件刷新对应编号。按 flow issue-progress 的 classify、reassess、defer-ui 和 verify 分批处理，先高风险、再新反馈和积压。查重并读全正文、人工评论及 authorAssociation、关联提交、日志和当前 dev。分清协作者提问与明确决定，分别判断同帖多项诉求。依次说明价值、方案、实现、验证及下一步。新证据到达立即复核，历史分析不能直接沿用。
+2. 历史库存首次登记可用 preview op=intake，带 number、version、priority，仅补缺失的 needs triage 和优先级，核实回读，不批量留言。该状态仍须后续调查。已有结论走 labels.md，实质变化必须有逐帖说明。纯缺项登记不计解决。
+3. 空白、默认、过泛或误导的 Issue 标题，读正文后按主诉概括，保留语言和有用前缀，禁止猜测根因、泄露隐私、改 PR 或覆盖人工修订。证据不足先补问。preview op=title 带 number、version、old、value 和 reason，再 apply、回读。单纯改题不留言。
+4. 仅剩本人必须裁决的产品、风险或规则取舍时，decide 的 assessment 须包含 decision（product、risk 或 policy）、scenario、maintainer、value、approach、implementation、verification、evidence、recommendation、question。写明依据及证据链接、已验证和未验证部分、具体选项及建议。调查不足、静默期延验或等待回复不算人工决定。核验同帖回执后再更新决定。
