@@ -19,7 +19,7 @@
 定时维护发现合并时立即跟进，完整巡查复核遗漏。以下公开操作仅在维护者授权内执行。
 
 - 核对已合并 PR、实际进入 dev 的提交、关联 Issue 及最新稳定版。区分已提交、已合并和已发布，部分解决时说明剩余问题。仅完整实现且稳定版尚未包含时，按[状态变更说明](labels.md)先在原帖说清完成的内容、关联 PR 和下版发布计划，再标 `fixed in next release`，记为 `release`（记录 PR、commit、时间和评论 URL）。例如“已在 [#1451](https://github.com/tisfeng/Easydict/pull/1451) 中支持 Antigravity CLI 本地翻译，下个版本就可以用了。”已有标签但遗漏回复时仅补说明，已有等价说明不重复。局部修复、仅关联或尚未合并不得承诺发布。
-- 发布后的版本通知与相应关闭统一由 [release-easydict](../../release-easydict/references/issue-followup.md) 执行。
+- 发布后的版本通知与相应关闭由 [release-easydict](../../release-easydict/references/issue-followup.md) 判定并调用[维护收件箱](outreach.md)执行。晚报按 digest.outreach 核对回执与待办，按原帖去重。
   收件箱核对标签、实际发布范围、渠道标记、作者和关闭回执。遗漏或中断时记录证据并交回原发布流程补漏，
   不代发或并行关闭。复发、重开或证据冲突时保留开放并交维护者。
 

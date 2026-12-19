@@ -29,15 +29,16 @@ class ReleaseIssuesTests(unittest.TestCase):
                     [(1, "linked_issue"), (2, "local_number"), (3, "linked_issue"), (4, "local_number")],
                 )
 
-    def test_notification_trust_before_and_after_post(self):
-        with patch.object(issues, "_run_json", return_value={"login": "other"}) as run:
-            with self.assertRaisesRegex(issues.ReleaseIssueError, "untrusted"):
-                issues._post_comment("tisfeng/Easydict", 1, "notice", {"tisfeng"})
-            run.assert_called_once()
-        with patch.object(issues, "_run_json", side_effect=[{"login": "tisfeng"}, {"id": 2},
-                          dict(id=2, user=dict(login="other"), body="notice", issue_url="issues/1")]):
-            with self.assertRaisesRegex(issues.ReleaseIssueError, "author"):
-                issues._post_comment("tisfeng/Easydict", 1, "notice", {"tisfeng"})
+    def test_release_receipts_only_accept_verified_bot_and_channel(self):
+        marker = issues.marker_for("2.30.0", "issue", 3, "beta")
+        def confirmed(login, kind, channel="beta"):
+            notes = issues._norm_comments([dict(user=dict(login=login, type=kind), body="notice\n" + marker)])
+            return issues.find_marker_comment(notes, "2.30.0", "issue", 3, {"tisfeng"}, channel)
+        self.assertTrue(confirmed("easydict-bot[bot]", "Bot"))
+        self.assertFalse(confirmed("easydict-bot[bot]", "User"))
+        self.assertFalse(confirmed("github-actions[bot]", "Bot"))
+        self.assertFalse(confirmed("easydict-bot[bot]", "Bot", "stable"))
+        self.assertTrue(confirmed("tisfeng", "User"))
 
     def test_channel_deduplication_with_normalized_legacy_comments(self):
         old = "已随 [2.30.0 Beta](https://github.com/tisfeng/Easydict/releases/tag/2.30.0) 发布。\n<!-- easydict-release-notification:2.30.0:pr:1468 -->"
@@ -145,7 +146,7 @@ class ReleaseIssuesTests(unittest.TestCase):
                 issues.execute_plan("tisfeng/Easydict", "2.28.0", pending_plan, dec_map, cands, decs,
                                     tp / "pending.json", plan_p, sum_p, issue_loader=lambda _, n: issue_db[n],
                                     comment_poster=fake_post, comments_loader=lambda *_: [], issue_closer=timeout_after_close)
-            with self.assertRaises(TimeoutError):
+            with self.assertRaisesRegex(issues.ReleaseIssueError, "TimeoutError"):
                 retry()
             issue_db[1].update(state="open", state_reason="reopened")
             transition.return_value = 12
