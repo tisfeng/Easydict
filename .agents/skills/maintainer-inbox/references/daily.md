@@ -22,3 +22,5 @@
 - 发布后的版本通知与相应关闭统一由 [release-easydict](../../release-easydict/references/issue-followup.md) 执行。
   收件箱核对标签、实际发布范围、渠道标记、作者和关闭回执。遗漏或中断时记录证据并交回原发布流程补漏，
   不代发或并行关闭。复发、重开或证据冲突时保留开放并交维护者。
+
+晚报只从 digest.issueProgress 中 action 为 decision 的 Issue 选取人工项，再核实证据与取舍。历史 shown、纯登记、静默延验、保护项不作为本人待办。
