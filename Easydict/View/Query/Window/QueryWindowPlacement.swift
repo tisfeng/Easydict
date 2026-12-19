@@ -84,7 +84,8 @@ final class QueryWindowPlacement {
     func place(_ window: QueryWindow, at top: CGPoint, allowingGrowth: Bool) {
         let frame = window.frame
         let bottom = CGPoint(x: top.x, y: top.y - frame.height)
-        window.setFrameOrigin(QueryWindowGeometry.origin(of: frame, at: bottom, in: visibleFrame))
+        let proposed = CGRect(origin: bottom, size: frame.size)
+        window.setFrame(QueryWindowGeometry.fitting(proposed, in: visibleFrame), display: true)
         window.resultGrowthAnchor = allowingGrowth && !window.isPinned ? QueryWindowGeometry.topLeft(window.frame) : nil
     }
 
