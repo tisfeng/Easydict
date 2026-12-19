@@ -12,7 +12,6 @@ INTRO = (_GREETING + "会协助维护者跟进这个问题。  \n"
          "> 我的判断可能有误，请自行斟酌。如有疑问，欢迎直接指出，必要时可 @ 维护者介入。\n\n")
 LEGACY_INTRO = _GREETING + "会和维护者一起跟进这个问题。如果我理解错了，欢迎直接指出，也可以随时 @ 维护者。\n\n"
 INTRODUCTIONS = (INTRO, LEGACY_INTRO)
-REQUEST = re.compile(r"@tisfeng\b|(?:请|需要|希望|麻烦).{0,12}维护者|人工介入|human (?:review|maintainer)", re.I)
 
 
 def bot(comment, *names):
@@ -21,44 +20,27 @@ def bot(comment, *names):
             and (author.get("login") or "").lower().removesuffix("[bot]") in names)
 
 
-def owner_receipt(note, item):
-    body = (note.get("body") or "").strip()
-    if "<!-- maintainer-inbox:" in body:
-        return True
-    # Older release automation used the owner's account. Do not suppress quoted markers.
-    target = "issue" if item["kind"] == "issue" else "pr"
-    match = re.search(r"(?:^|\n)<!-- easydict-release-notification:([0-9]+(?:\.[0-9]+)+)"
-                      rf"(?::(?:beta:|stable:)?{target}:{item['number']})? -->$", body)
-    return bool(match and f"](https://github.com/tisfeng/Easydict/releases/tag/{match[1]})" in body)
-
-
 def signals(item):
-    """Only verified identities. Keep references, not a duplicate of the discussion."""
+    """Version human input, not intent. A quoted or edited receipt is still human input."""
     result = []
-    author = item.get("author") or {}
-    body = item.get("body") or ""
-    if author.get("__typename") == "User" and REQUEST.search(body):
-        result.append(dict(kind="human-request", url=item["url"], updated=item.get("createdAt"),
-                           login=author["login"], bodyHash=hashlib.sha256(body.encode()).hexdigest()))
-    notes = item["comments"] + item.get("reviews", []) + [
+    notes = [item] + item["comments"] + item.get("reviews", []) + [
         c for thread in item.get("reviewThreads", []) for c in thread.get("comments", [])]
     for note in notes:
         actor = note.get("author") or {}
-        if (actor.get("__typename") != "User" or not note.get("url")
-                or actor.get("login", "").lower() == "issues-translate-bot"):
+        if actor.get("__typename") != "User" or not note.get("url"):
             continue
-        if actor["login"].lower() == "tisfeng" and owner_receipt(note, item):
-            continue
-        if actor["login"].lower() == "tisfeng":
+        login = actor["login"]
+        kind = "participant"
+        if login.casefold() == "tisfeng":
             kind = "owner"
         elif note.get("authorAssociation") in ("COLLABORATOR", "MEMBER", "OWNER"):
             kind = "maintainer"
-        elif REQUEST.search(note.get("body") or ""):
-            kind = "human-request"
-        else:
-            continue
-        result.append(dict(kind=kind, url=note["url"], updated=note.get("updatedAt"), login=actor["login"]))
-    return sorted(result, key=lambda v: v["updated"] or "")
+        # The issue updatedAt also changes on unrelated labels and Bot replies.
+        content = [note.get("body"), note.get("title") if note is item else note.get("state")]
+        result.append(dict(kind=kind, url=note["url"], login=login,
+                           updated=note.get("createdAt" if note is item else "updatedAt"),
+                           bodyHash=hashlib.sha256(json.dumps(content).encode()).hexdigest()))
+    return sorted(result, key=lambda v: (v["updated"] or "", v["url"]))
 
 
 def codex_summary(pr):

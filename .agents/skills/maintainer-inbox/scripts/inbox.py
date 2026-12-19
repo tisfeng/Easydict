@@ -31,7 +31,7 @@ FIELDS = {
     "reviews": COMMENT_FIELDS + " state",
     "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}",
 }
-COMMON = "number title body url state author{login __typename} createdAt updatedAt"
+COMMON = "number title body url state author{login __typename} authorAssociation createdAt updatedAt"
 ISSUE_SEL = "stateReason"
 CI_SEL = "commits(last:1){nodes{commit{statusCheckRollup{state}}}}"
 PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
@@ -429,11 +429,29 @@ def codex_state(db, item):
     return coord.review(item, clock)
 
 
-def attention(db, item):
+def human_inputs(db, item):
     notes = coord.signals(item)
+    # Exclude legacy personal replies only on exact local proof of the original text and URL.
+    if not any(n["kind"] == "owner" for n in notes):
+        return notes
+    original = {}
+    for token, raw in db.execute("SELECT token,record_json FROM actions WHERE number=? "
+                                 "AND status IN ('done','already_satisfied')", (item["number"],)):
+        rec = json.loads(raw)
+        action = rec["action"]
+        text = action.get("comment") or (action.get("value") if action.get("op") == "comment" else None)
+        if text and rec.get("receipt") and action.get("sender", "tisfeng") == "tisfeng":
+            original[rec["receipt"]] = f"{text}\n\n<!-- maintainer-inbox:{token} -->"
+    verified = {c["url"] for c in item["comments"] if _sender(c) == "tisfeng" and c.get("url") in original
+                and c.get("body") == original[c["url"]]}
+    return [n for n in notes if n["url"] not in verified]
+
+
+def attention(db, item):
+    notes = human_inputs(db, item)
     prior = kv_get(db, f"direction:{item['number']}", {})
     if (notes or prior) and prior.get("snapshot") != digest(notes):
-        return "owner-review" if any(x["kind"] == "owner" for x in notes) else "human-review"
+        return "owner-review" if any(x["kind"] == "owner" and x not in prior.get("inputs", []) for x in notes) else "human-review"
     return prior.get("action")
 
 
