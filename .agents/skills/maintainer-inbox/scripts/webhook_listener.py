@@ -172,6 +172,9 @@ def tick(config):
     with locked() as db:
         if enabled(config) and not kv_get(db, "patrol") and kv_get(db, "webhook") == pending:
             kv_put(db, "webhook", event)
+            return
+    # Ready rows are returned immediately until acknowledged. Do not spin during a patrol.
+    time.sleep(5)
 
 
 def main():
