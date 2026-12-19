@@ -7,8 +7,11 @@ from datetime import datetime
 
 CODEX = "chatgpt-codex-connector"
 LABEL = "awaiting Codex review"
-INTRO = ("> [!NOTE]\n> 🤖 你好，我是 Easydict 的 [AI 维护助手](https://github.com/tisfeng/Easydict/issues/1470)，"
-         "会和维护者一起跟进这个问题。如果我理解错了，欢迎直接指出，也可以随时 @ 维护者。\n\n")
+_GREETING = "> [!NOTE]\n> 🤖 你好，我是 Easydict 的 [AI 维护助手](https://github.com/tisfeng/Easydict/issues/1470)，"
+INTRO = (_GREETING + "会协助维护者跟进这个问题。  \n"
+         "> 我的判断可能有误，请自行斟酌。如有疑问，欢迎直接指出，必要时可 @ 维护者介入。\n\n")
+LEGACY_INTRO = _GREETING + "会和维护者一起跟进这个问题。如果我理解错了，欢迎直接指出，也可以随时 @ 维护者。\n\n"
+INTRODUCTIONS = (INTRO, LEGACY_INTRO)
 REQUEST = re.compile(r"@tisfeng\b|(?:请|需要|希望|麻烦).{0,12}维护者|人工介入|human (?:review|maintainer)", re.I)
 
 
@@ -100,3 +103,10 @@ def review(pr, clock):
     if state in ("missing", "waiting"):
         return "waiting" if time.time() < clock["deadline"] else "timeout"
     return state
+
+
+def without_intro(text):
+    for prefix in INTRODUCTIONS:
+        if text.startswith(prefix):
+            return text[len(prefix):]
+    return text

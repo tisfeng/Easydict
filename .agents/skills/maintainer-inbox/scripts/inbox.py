@@ -322,13 +322,13 @@ def description(item):
 
 def _build_search_text(item):
     parts = [item.get("title") or "", item.get("body") or ""]
-    parts.extend((c.get("body") or "").removeprefix(coord.INTRO) for c in item.get("comments", []) if not _is_noise_bot_comment(c))
-    parts.extend((c.get("body") or "").removeprefix(coord.INTRO) for t in item.get("reviewThreads", []) for c in t.get("comments", []) if not _is_noise_bot_comment(c))
+    parts.extend(coord.without_intro(c.get("body") or "") for c in item.get("comments", []) if not _is_noise_bot_comment(c))
+    parts.extend(coord.without_intro(c.get("body") or "") for t in item.get("reviewThreads", []) for c in t.get("comments", []) if not _is_noise_bot_comment(c))
     return "\n".join(parts).casefold()
 
 def _item_columns(item):
     body_refs = _extract_refs((item.get("title") or "") + "\n" + (item.get("body") or ""))
-    comment_refs = set().union(*(_extract_refs((c.get("body") or "").removeprefix(coord.INTRO)) for c in item.get("comments", []) if not _is_noise_bot_comment(c))) - body_refs
+    comment_refs = set().union(*(_extract_refs(coord.without_intro(c.get("body") or "")) for c in item.get("comments", []) if not _is_noise_bot_comment(c))) - body_refs
     labels = [v["name"] for v in item.get("labels", []) if isinstance(v, dict) and "name" in v]
     return (
         item["number"], item["kind"], item.get("state") or "OPEN", item["title"], description(item), item["url"],
@@ -954,8 +954,8 @@ def _observed_comment(item, token, action=None):
             body = action.get("comment") or action.get("value")
             if (_sender(c) == action.get("sender", "tisfeng")
                     and ((c.get("body") or "").strip() == f"{body}\n\n{marker}"
-                         or (action.get("sender") == comment_bot.SLUG and not body.startswith(coord.INTRO)
-                             and c.get("body") == f"{coord.INTRO}{body}\n\n{marker}"))):
+                         or (action.get("sender") == comment_bot.SLUG and not body.startswith(coord.INTRODUCTIONS)
+                             and coord.without_intro(c.get("body") or "") == f"{body}\n\n{marker}"))):
                 return c.get("url")
         elif _sender(c) and marker in (c.get("body") or ""):
             return c.get("url")
@@ -1038,7 +1038,7 @@ def _prior_close_comment(db, action):
                       (action["number"],))
     for token, data in rows:
         rec = json.loads(data)
-        if (rec.get("receipt") and (rec["action"].get("comment") or "").removeprefix(coord.INTRO) == action.get("comment")
+        if (rec.get("receipt") and coord.without_intro(rec["action"].get("comment") or "") == action.get("comment")
                 and all(rec["action"].get(k) == action.get(k)
                         for k in ("op", "state_reason", "release", "duplicate_of"))):
             return token
@@ -1050,7 +1050,7 @@ OWNER_MENTION = re.compile(r"@tisfeng(?![a-z0-9-])", re.I)
 
 def _check_owner_notice(db, item, action):
     text = action.get("comment") or action.get("value") or ""
-    text = text.removeprefix(coord.INTRO)
+    text = coord.without_intro(text)
     if not OWNER_MENTION.search(text):
         return
     number = item["number"]
@@ -1086,7 +1086,7 @@ def missing_intro(item):
     for note in item.get("comments", []):
         if _sender(note) != comment_bot.SLUG:
             continue
-        if (note.get("body") or "").replace("\r\n", "\n").startswith(coord.INTRO.rstrip()):
+        if (note.get("body") or "").replace("\r\n", "\n").startswith(tuple(p.rstrip() for p in coord.INTRODUCTIONS)):
             return None
         if first is None:
             first = note
@@ -1098,7 +1098,7 @@ def discussion_body(db, item, body):
     if item.get("state") == "OPEN" and missing_intro(item):
         raise ValueError("Repair the first Bot introduction before replying")
     seen = any(_sender(c) == comment_bot.SLUG for c in item.get("comments", []))
-    return ("" if seen else coord.INTRO) + body.removeprefix(coord.INTRO)
+    return ("" if seen else coord.INTRO) + coord.without_intro(body)
 
 
 def preview(db, entries):
