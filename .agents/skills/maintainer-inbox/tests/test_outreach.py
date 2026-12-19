@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import unittest
 
@@ -15,9 +16,17 @@ class OutreachTests(unittest.TestCase):
                   "<!-- easydict-release-notification:2.1:stable:issue:42 -->"
         note = dict(author={"login": "tisfeng", "__typename": "User"}, body=receipt, url="first")
         item["comments"] = [note, dict(note, body="请继续处理", url="next")]
-        self.assertEqual([n["url"] for n in coordination.signals(item)], ["next"])
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        self.assertEqual(len(inbox.human_inputs(db, item)), 2)
+        record = dict(action=dict(op="comment", value="已回复"), receipt="first")
+        db.execute("INSERT INTO actions VALUES ('token',42,'done',?)", (json.dumps(record),))
+        note["body"] = "已回复\n\n<!-- maintainer-inbox:token -->"
+        item["comments"][1]["body"] = note["body"]
+        self.assertEqual([n["url"] for n in inbox.human_inputs(db, item)], ["next"])
         note["body"] += "\n还有回归"
-        self.assertEqual(len(coordination.signals(item)), 2)
+        self.assertEqual(len(inbox.human_inputs(db, item)), 2)
 
     def test_uncertain_receipt_requires_real_bot_on_same_thread(self):
         db = sqlite3.connect(":memory:")
