@@ -187,7 +187,8 @@ def digest(db):
     day = core.today()
     actions = [json.loads(row[0]) for row in db.execute(
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
-    return dict(date=day, codexReviews=coordination_status(db)["codexReviews"], mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
+    return dict(date=day, outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+                codexReviews=coordination_status(db)["codexReviews"], mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
                 branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
                 read=sum(v["status"] == "read" and v["at"][:10] == day for _, v in entries(db, "gmail:")),
@@ -353,7 +354,8 @@ def status(db):
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     changes = ui_label_changes(db)
-    return dict(**coordination_status(db), uiLabelChanges=changes,
+    return dict(**coordination_status(db), outreachPending=[v for _, v in entries(db, "outreach:")
+                                                           if v["status"] == "pending"], uiLabelChanges=changes,
                 uiResults={n: kv_get(db, f"uiResult:{n}") for n in changes if changes[n]["op"] != "label"},
                 manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
@@ -720,9 +722,10 @@ def run(db, req):
     if op == "cancel":
         kv_put(db, key, None)
         return n
-    if item["state"] != "OPEN" or req.get("version") != fingerprint(item, True):
+    if req.get("version") != fingerprint(item, True) or (item["state"] != "OPEN" and op != "direction"):
         raise ValueError("Stale or closed item")
     if op == "direction":
+        core.guard(db, item, {})
         notes = coord.signals(item)
         key = f"direction:{n}"
         action = req.get("action")

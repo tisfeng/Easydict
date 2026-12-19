@@ -18,6 +18,17 @@ def bot(comment, *names):
             and (author.get("login") or "").lower().removesuffix("[bot]") in names)
 
 
+def owner_receipt(note, item):
+    body = (note.get("body") or "").strip()
+    if "<!-- maintainer-inbox:" in body:
+        return True
+    # Older release automation used the owner's account. Do not suppress quoted markers.
+    target = "issue" if item["kind"] == "issue" else "pr"
+    match = re.search(r"(?:^|\n)<!-- easydict-release-notification:([0-9]+(?:\.[0-9]+)+)"
+                      rf"(?::(?:beta:|stable:)?{target}:{item['number']})? -->$", body)
+    return bool(match and f"](https://github.com/tisfeng/Easydict/releases/tag/{match[1]})" in body)
+
+
 def signals(item):
     """Only verified identities. Keep references, not a duplicate of the discussion."""
     result = []
@@ -33,7 +44,7 @@ def signals(item):
         if (actor.get("__typename") != "User" or not note.get("url")
                 or actor.get("login", "").lower() == "issues-translate-bot"):
             continue
-        if actor["login"].lower() == "tisfeng" and "<!-- maintainer-inbox:" in (note.get("body") or ""):
+        if actor["login"].lower() == "tisfeng" and owner_receipt(note, item):
             continue
         if actor["login"].lower() == "tisfeng":
             kind = "owner"

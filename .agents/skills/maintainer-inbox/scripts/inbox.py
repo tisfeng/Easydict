@@ -111,7 +111,8 @@ def api(path, payload=None, method=None, *, bearer=None):
         headers["Content-Type"] = "application/json"
         body_bytes = encode(payload).encode("utf-8")
     resp_status, raw_body = None, ""
-    is_idempotent = http_method == "GET" or req_path == "/graphql"
+    is_idempotent = http_method == "GET" or (
+        req_path == "/graphql" and (payload or {}).get("query", "").lstrip().startswith(("query", "{")))
     attempts = 2 if is_idempotent else 1
     for attempt in range(attempts):
         if _HTTP_CONN is None:
@@ -1077,6 +1078,17 @@ def _check_owner_notice(db, item, action):
             raise ValueError("Check previous owner notification: " + (prior.get("receipt") or previous["token"]))
 
 
+def discussion_body(db, item, body):
+    """Introduce the assistant only on its first top-level reply across workflows."""
+    number = item["number"]
+    introduced = (any(_sender(c) == comment_bot.SLUG for c in item["comments"])
+                  or kv_get(db, f"introduced:{number}")
+                  or db.execute("SELECT 1 FROM actions WHERE number=? AND json_extract(record_json,'$.action.sender')=? "
+                                "AND json_extract(record_json,'$.receipt') IS NOT NULL",
+                                (number, comment_bot.SLUG)).fetchone())
+    return ("" if introduced else coord.INTRO) + body.removeprefix(coord.INTRO)
+
+
 def preview(db, entries):
     _validate_entries(entries)
     out = []
@@ -1137,10 +1149,7 @@ def preview(db, entries):
             _check_owner_notice(db, item, action)
             action["sender"] = comment_bot.SLUG
             field = "comment" if op == "close" else "value"
-            if not any(_sender(c) == comment_bot.SLUG for c in item["comments"]) and not db.execute(
-                    "SELECT 1 FROM actions WHERE number=? AND json_extract(record_json,'$.action.sender')=? "
-                    "AND json_extract(record_json,'$.receipt') IS NOT NULL", (num, comment_bot.SLUG)).fetchone():
-                action[field] = coord.INTRO + action[field].removeprefix(coord.INTRO)
+            action[field] = discussion_body(db, item, action[field])
         guard(db, item, action)
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
