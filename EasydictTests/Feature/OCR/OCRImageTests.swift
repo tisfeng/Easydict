@@ -6,123 +6,36 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+import AppKit
 @testable import Easydict
 import Foundation
 import Testing
 
 // MARK: - OCRImageTests
 
-/// Tests for AppleOCREngine using real test images
-///
-/// - NOTE: These tests samples are tested sucessfully on macOS 15.0+, may not work on earlier versions.
-///
-/// These tests validate the OCR functionality against a comprehensive collection of
-/// test images covering different languages, text types, and document formats.
-/// The test images are located in the ocr-images directory and include:
-/// - English text samples (papers, letters, lists)
-/// - Chinese text samples (traditional and simplified)
-/// - Japanese text samples
-/// - Various document formats and layouts
-@Suite("Apple OCR Engine Image Tests", .tags(.ocr, .integration))
+/// Accurate Vision requests share a single slot. Running the image cases together can
+/// exhaust the timeout while waiting and inadvertently record fast recognition results.
+@Suite("Apple OCR Engine Image Tests", .tags(.ocr, .integration), .serialized)
 struct OCRImageTests {
     // MARK: Internal
 
-    /// OCR engine instance for testing
     let ocrEngine = AppleOCREngine()
 
-    // MARK: - All OCR Tests
+    @Test("Vision lines and smart merging", arguments: OCRTestSample.allCases)
+    func recognize(_ sample: OCRTestSample) async throws {
+        let expected = try sample.snapshot()
+        let image = try NSImage.loadTestImage(named: sample.imageName)
+        let result = try await ocrEngine.recognizeText(image: image, language: sample.language)
 
-    @Test(
-        "All OCR Tests",
-        .tags(.ocr),
-        .disabled("This test runs all OCR images, which can take a long time to complete. ")
-    )
-    func testAllOCRImages() async throws {
-        for sample in OCRTestSample.allCases {
-            try await testOCR(sample: sample)
-        }
-    }
-
-    // MARK: - Just one test
-
-    @Test("One Test", .tags(.ocr))
-    func test() async throws {
-        try await testOCR(sample: .zhTextBitcoin, language: .auto)
-    }
-
-    // MARK: - Test auto language OCR
-
-    @Test("Auto Language OCR Test", .tags(.ocr))
-    func testAutoLanguageOCR() async throws {
-        let samples: [OCRTestSample] = [
-            .jaText3,
-            .jaText4,
-        ]
-        for sample in samples {
-            try await testOCR(sample: sample, language: .auto)
-        }
-    }
-
-    // MARK: - English Text Tests
-
-    @Test("English OCR Test", .tags(.ocr))
-    func testEnglishOCR() async throws {
-        for sample in OCRTestSample.englishCases {
-            try await testOCR(sample: sample, language: .english)
-        }
-    }
-
-    // MARK: - Chinese Text Tests
-
-    @Test("Chinese OCR Test", .tags(.ocr))
-    func testChineseOCR() async throws {
-        for sample in OCRTestSample.chineseCases {
-            // Note: We should use .auto for most cases, especially for mixed language text.
-            // OCR image may contain many sections with different languages,
-            // use .auto to let OCR engine detect each section's language automatically.
-            // .zhTextBitcoin is a mixed language text, so we use .auto here.
-            try await testOCR(sample: sample, language: .auto)
-        }
-    }
-
-    // MARK: - Classical Chinese Text Tests
-
-    @Test("Classical Chinese OCR Test", .tags(.ocr))
-    func testClassicalChineseOCR() async throws {
-        for sample in OCRTestSample.classicalChineseCases {
-            try await testOCR(sample: sample, language: .classicalChinese)
-        }
-    }
-
-    // MARK: - Japanese Text Tests
-
-    @Test("Japanese OCR Test", .tags(.ocr))
-    func testJapaneseOCR() async throws {
-        for sample in OCRTestSample.japaneseCases {
-            try await testOCR(sample: sample, language: .auto)
-        }
-    }
-
-    // MARK: - Other Language Tests
-
-    @Test("Other Language OCR Test", .tags(.ocr))
-    func testOtherLanguageOCR() async throws {
-        for sample in OCRTestSample.otherLanguageCases {
-            try await testOCR(sample: sample, language: .auto)
-        }
+        // Finalization replaces result.texts with the merged lines. The original, ordered
+        // Vision observations are retained in raw for the very same recognition pass.
+        let observations = try #require(result.raw as? [OCRTextObservation])
+        let visionLines = observations.map(\.firstText)
+        #expect(visionLines == expected.visionLines, "Vision output changed for \(sample.imageName)")
+        #expect(result.mergedText == expected.mergedText, "Merged text changed for \(sample.imageName)")
     }
 
     // MARK: - Performance Tests
-
-    // Test one ocr performance test
-    @Test("OCR Performance Test One", .tags(.ocr, .performance))
-    func testOCRPerformanceOne() async throws {
-        // One time cost 2.17s but 3.26s in whole test suite
-        //        try await measureOCRPerformance(sample: .enPaper1, language: .auto, expectedCost: 3.5)
-
-        // One time cost 1.30s but 2.89s in whole test suite
-        //        try await measureOCRPerformance(sample: .zhClassicalPoetry1, language: .auto, expectedCost: 3.0)
-    }
 
     @Test(
         "OCR Performance Test",
@@ -206,32 +119,5 @@ struct OCRImageTests {
 
         log("📝 Result Preview: \(results.first?.prefix(100) ?? "No result")...")
         log("─────────────────────────────────\n")
-    }
-
-    /// Helper function to run OCR on a given image and compare with expected result.
-    ///
-    /// - Parameter named: The name of the image file in the test bundle.
-    private func testOCR(sample: OCRTestSample, language: Language = .auto) async throws {
-        let imageName = sample.imageName
-        // Load test image
-        let image = try NSImage.loadTestImage(named: imageName)
-
-        do {
-            // Perform OCR
-            let result = try await ocrEngine.recognizeText(image: image, language: language)
-            log("Testing OCR for image: \(imageName)")
-            log("Merged text: \(result.mergedText)")
-
-            let ocrText = result.mergedText
-            let expectedText = sample.expectedText
-            #expect(
-                ocrText == expectedText,
-                "Does not match expected image: \(imageName)"
-            )
-        } catch {
-            Issue.record(
-                "OCR recognition failed for \(sample.imageName): \(error.localizedDescription)"
-            )
-        }
     }
 }
