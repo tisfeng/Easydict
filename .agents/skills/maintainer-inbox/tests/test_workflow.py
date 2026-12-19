@@ -308,7 +308,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.item["createdAt"] = "2026-12-08T10:08:02Z"
         self.seed()
         self.assertTrue(inbox.summary(self.db, 1)["require_app_version"])
-        self.assertEqual(flow.transition(self.item, dict(state="ready")), [("label","ready"),("unlabel","need more info")])
+        self.assertEqual(flow.transition(self.item, dict(state="awaiting implementation")), [("label","awaiting implementation"),("unlabel","need more info")])
         with self.assertRaises(ValueError):
             self.invoke("labels", state="needs review")
 
@@ -328,11 +328,11 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.item["labels"] = [dict(name=status)]
         self.seed()
         self.assertEqual(self.invoke("labels", state=status), [])
-        with self.assertRaisesRegex(ValueError, "explanation"):
+        with self.assertRaisesRegex(ValueError, "Invalid workflow label"):
             self.invoke("labels", state=None)
         self.item["labels"] = [dict(name="pending closure")]
         self.seed()
-        with self.assertRaisesRegex(ValueError, "explanation"):
+        with self.assertRaisesRegex(ValueError, "Invalid workflow label"):
             self.invoke("labels", state=None)
 
     def test_guidance_scope(self):
@@ -423,3 +423,65 @@ class MaintenanceWorkflow(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.invoke("gate")
         self.assertFalse(flow.safe_path(".github/workflows/ci.yml"))
+
+
+class MaintenancePolicy(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        inbox.init_db(self.db)
+        self.item = make_item(99)
+        inbox._upsert_item(self.db, self.item)
+        self.entry = dict(number=99, version=inbox.fingerprint(self.item, True))
+
+    def test_manual_hold_and_label_block_writes(self):
+        for op in ("label", "unlabel"):
+            with self.assertRaisesRegex(ValueError, "Manual-only"):
+                inbox.preview(self.db, [dict(self.entry, op=op, value="No Bot")])
+        for labels, held in (([], True), ([dict(name="no bot")], False)):
+            inbox.kv_put(self.db, "manualHold:99", held)
+            item = dict(self.item, labels=labels)
+            inbox._upsert_item(self.db, item)
+            self.assertNotIn(99, flow.issue_progress(self.db))
+            with self.assertRaisesRegex(ValueError, "Manual-only"):
+                inbox.preview(self.db, [dict(self.entry, version=inbox.fingerprint(item, True), op="comment", value="test")])
+
+    def test_inventory_preserves_status_and_requires_assessment(self):
+        item = dict(self.item, labels=[dict(name="needs decision")])
+        self.assertEqual(inbox.intake_labels(item, "P1"), ["P1"])
+        with self.assertRaisesRegex(ValueError, "assessment"):
+            inbox.record(self.db, "decide", [dict(self.entry, state="shown", progress="pending", reason="manual")])
+        self.assertFalse(inbox.decision_current(self.db, 99))
+
+    def test_shanghai_boundaries(self):
+        from datetime import datetime
+        from maintenance_time import mode
+        for day, hour, expected in ((18, 2, "quiet"), (18, 3, "normal"), (18, 18, "normal"),
+                                    (18, 19, "quiet"), (19, 12, "quiet"), (20, 12, "quiet")):
+            self.assertEqual(mode(datetime(2026, 12, day, hour)), expected)
+
+    def test_old_title_and_ui_queue(self):
+        with self.assertRaisesRegex(ValueError, "Unsafe title"):
+            inbox.preview(self.db, [dict(self.entry, op="title", old="old", value="New title", reason="template")])
+        flow.run(self.db, dict(self.entry, op="ui-defer", reason="check menu"))
+        self.assertTrue(inbox.kv_get(self.db, "uiPending:99"))
+        inbox._upsert_item(self.db, dict(self.item, state="CLOSED"), fetched=True)
+        self.assertFalse(inbox.kv_get(self.db, "uiPending:99"))
+
+    def test_pending_ui_blocks_review_and_merge(self):
+        pr = make_item(100, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        flow.run(self.db, dict(op="ui-defer", number=100, version=inbox.fingerprint(pr, True), reason="menu"))
+        self.assertFalse(invites.gate(self.db, pr))
+        with self.assertRaisesRegex(ValueError, "Pending UI"):
+            flow.merge_gate(self.db, pr)
+
+    def test_removed_label_requires_verified_release(self):
+        inbox._upsert_item(self.db, dict(self.item, labels=[dict(name="no bot")]), fetched=True)
+        inbox._upsert_item(self.db, self.item, fetched=True)
+        self.assertTrue(inbox.protected(self.db, self.item))
+        self.assertNotIn(99, flow.issue_progress(self.db))
+
+    def test_last_priority_cannot_be_removed(self):
+        with self.assertRaisesRegex(ValueError, "priority"):
+            inbox._check_status_explanation(dict(self.item, labels=[dict(name="P2")]), dict(op="unlabel", value="P2"))

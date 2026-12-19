@@ -1,6 +1,5 @@
 name: 反馈问题
 description: 反馈问题
-title: "🐞 反馈问题：请填写标题，不要留空"
 labels: ["bug"]
 
 body:

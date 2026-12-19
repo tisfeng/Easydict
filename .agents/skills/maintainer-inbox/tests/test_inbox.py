@@ -99,7 +99,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             self.assertEqual(inbox.search(self.db, "#3")[0]["state"], "CLOSED")
             self.assertEqual(inbox.search(self.db, "99999999999999999999"), [])
             daily = inbox._list_rows(self.db, inbox.argparse.Namespace(daily=True))
-            self.assertEqual([r["number"] for r in daily], [1])
+            self.assertEqual([r["number"] for r in daily], [])
     def test_legacy_records_migration_preserves_state(self):
         legacy_db = sqlite3.connect(":memory:")
         legacy_db.execute("CREATE TABLE records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")

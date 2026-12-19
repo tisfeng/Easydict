@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import inbox as core
+from maintenance_time import mode
 import branch_update
 import reviewer_invites
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
@@ -44,10 +45,14 @@ def scan(db):
     branches = []
     open_prs, changed = core._collect_changed_open_numbers(db, "pullRequest", False, branches)
     numbers.update(changed)
+    opened, dirty = core._collect_changed_open_numbers(db, "issue", False)
+    numbers.update(dirty)
+    numbers.update(n for n, in db.execute("SELECT number FROM items WHERE kind='issue' AND state='OPEN'") if n not in opened)
     numbers.update(n for n, raw in db.execute("SELECT number,labels_json FROM items WHERE kind='pullRequest' AND state='OPEN'")
                    if {"needs review", "needs author", "in progress"}.intersection(json.loads(raw)) or n not in open_prs)
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
     result = core.sync_numbers(db, sorted(numbers))
+    result["issueProgress"] = issue_progress(db)
     result.update(branch_report(db, branches))
     result["reviewReady"] = [n for n in sorted(open_prs) if (pr := core.get_item(db, n)) and reviewer_invites.gate(db, pr)]
     kv_put(db, "gitThrough", end)
@@ -62,7 +67,7 @@ def transition(item, request):
         if key not in request:
             continue
         target = request[key]
-        if target is not None and target not in allowed:
+        if (target is None and item["kind"] == "issue") or (target is not None and target not in allowed):
             raise ValueError("Invalid workflow label")
         if target and target not in old:
             steps.append(("label", target))
@@ -110,7 +115,7 @@ def patrol(db, req):
             return dict(busy=current)
         interval = core._parse_positive_number(req["fullAfter"])
         full = req.get("full") is True or time.time() - kv_get(db, "lastFullStart", 0) >= interval
-        current = dict(id=uuid4().hex, at=now_iso(), started=int(time.time()), full=full)
+        current = dict(mode=mode(), id=uuid4().hex, at=now_iso(), started=int(time.time()), full=full)
         event = kv_get(db, "webhook")
         if "wake" in req:
             if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
@@ -141,11 +146,39 @@ def patrol(db, req):
     return dict(ended=current["id"])
 
 
+def issue_progress(db):
+    result = {}
+    for n, raw, wake, manual, inflight in db.execute(
+            "SELECT number,item_json,wake,pending_manual,inflight_token FROM items WHERE kind='issue' AND state='OPEN'"):
+        item = json.loads(raw)
+        if core.protected(db, item):
+            continue
+        labels = {label["name"] for label in item["labels"]}
+        states = sorted(labels & core.ISSUE)
+        priority = sorted(labels & PRIORITY)
+        decision = bool(manual and states == ["needs decision"] and core.decision_current(db, n))
+        pending = kv_get(db, f"uiPending:{n}")
+        if inflight:
+            action = "reconcile"
+        elif len(states) != 1 or len(priority) != 1 or core.placeholder(item["title"]):
+            action = "classify"
+        elif pending:
+            action = "verify" if mode() == "normal" else "defer-ui"
+        elif decision:
+            action = "decision"
+        elif wake or manual or states[0] in ("needs decision", "needs triage"):
+            action = "reassess"
+        else:
+            action = states[0]
+        result[n] = dict(action=action, states=states, priority=priority)
+    return result
+
+
 def digest(db):
     day = core.today()
     actions = [json.loads(row[0]) for row in db.execute(
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
-    return dict(date=day, progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
+    return dict(date=day, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
                 branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
                 read=sum(v["status"] == "read" and v["at"][:10] == day for _, v in entries(db, "gmail:")),
@@ -175,6 +208,8 @@ def next_action(db, pr, branch=None):
             or any(v.get("status") in ("pending", "failed") or ("reminder" in v and not v["reminder"].get("receipt"))
                    for v in (invite, backup))):
         return "reconcile", "bot"
+    if kv_get(db, f"uiPending:{n}"):
+        return ("verify" if mode() == "normal" else "defer-ui"), "bot"
     if n in active_tasks(db) or short.get("stage") == "fix":
         return "inflight", "bot"
     if pr["baseRefName"] != "dev" or pr.get("isDraft"):
@@ -254,6 +289,8 @@ def progress(db, branches=None):
     for n, raw in db.execute("SELECT number,item_json FROM items WHERE kind='pullRequest' AND state='OPEN' ORDER BY number"):
         if branches is not None and n not in by_number:
             continue
+        if core.protected(db, json.loads(raw)):
+            continue
         action, owner = next_action(db, json.loads(raw), by_number.get(n))
         result[n] = dict(action=action, owner=owner)
     return result
@@ -265,7 +302,7 @@ def status(db):
                for n, v in entries(db, "notice:") if v}
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
-    return dict(progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
+    return dict(manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 
@@ -307,6 +344,7 @@ def handoff(db, req, issue):
             or item["baseRefName"] != "dev" or item["headRefOid"] != req.get("head")
             or item["baseRefOid"] != req.get("base")):
         raise ValueError("Missing or conflicting delivery")
+    core.guard(db, item, {})
     info = core.api(f"repos/{core.REPO}/pulls/{pr}")
     branch = info["head"]["ref"]
     if (info["state"] != "open" or info["user"]["login"] != "tisfeng"
@@ -413,6 +451,9 @@ def task(db, req, number):
 
 
 def merge_gate(db, item):
+    if kv_get(db, f"uiPending:{item['number']}"):
+        raise ValueError("Pending UI verification")
+    core.guard(db, item, {})
     """Mechanical checks in addition to the maintainer's semantic review."""
     n = item["number"]
     evidence = db.execute("SELECT evidence_json,pending_manual,inflight_token FROM items WHERE number=?", (n,)).fetchone()
@@ -498,6 +539,8 @@ def run(db, req):
     op = req["op"]
     if op in ("begin", "end"):
         return patrol(db, req)
+    if op == "issue-progress":
+        return issue_progress(db)
     if op == "digest":
         return digest(db)
     if op == "branches":
@@ -529,6 +572,20 @@ def run(db, req):
     item = core.get_item(db, n)
     if not item:
         raise ValueError("Unknown number")
+    if op == "check-release":
+        return core.check_release(db, item)
+    if op not in ("finish", "cancel-reservation", "cancel", "ui-done"):
+        core.guard(db, item, {})
+    if op in ("ui-defer", "ui-done"):
+        if req.get("version") != fingerprint(item, True):
+            raise ValueError("Stale verification")
+        if op == "ui-defer":
+            if not req.get("reason", "").strip() or item["state"] != "OPEN":
+                raise ValueError("Missing UI verification scenario")
+            kv_put(db, f"uiPending:{n}", dict(reason=req["reason"], version=req["version"]))
+        else:
+            db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{n}",))
+        return n
     if op in ("reviewers", "invite", "remind", "backup"):
         return reviewer_invites.run(db, req, item)
     if op == "handoff" and item["kind"] == "issue" and item["state"] == "OPEN":

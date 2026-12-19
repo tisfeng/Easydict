@@ -42,3 +42,9 @@
 - 注册私有 GitHub App `easydict-bot`，关闭 Webhook，只安装到 `tisfeng/Easydict`，申请 Issues 和 Pull requests 读写，保留默认 Metadata 只读。安装方批准后，按帖子类型分别申请仅含对应写权限的短期令牌。将数字 App ID 和 PEM 私钥分别保存在本机收件箱数据目录的 `easydict-bot.id`、`easydict-bot.pem`，私钥权限 600。禁止把密钥写入仓库、聊天或日志。运行 `python3 scripts/check_bot.py` 检查安装和令牌，不发表测试评论。
 - 收件箱的普通评论统一通过 preview / apply 发布。核对新评论的 sender 为 `easydict-bot`，回读核实 Bot 身份、正文和链接。旧的 tisfeng 回执保留用于去重。过滤自身通知时核对回执，不忽略同帖其他回复。机器人不可用时保留未读并记录原因，禁止用个人凭据补发或跳过说明。
 - 已关闭或已合并帖需要补充说明时保留草稿交维护者，禁止绕过开放状态检查。正式请求审查也仅使用 easydict-bot 的 Pull requests 写令牌。读取、标签、关闭、更新分支和合并仍按维护者原有授权执行。自动任务只在主讨论区汇总反馈并链接原线程，不发布行内回复或正式 Review，不用个人身份代发或代为批准。
+
+## 全天巡查
+
+北京时间每日 03:00、15:00 完整兜底，Webhook 和在途跟进全天运行。周一至周五 [03:00, 19:00) 普通，其余 quiet。暂停和撤权始终优先。每轮核对 begin.mode、status.mode，派工及每次前台操作前重新核对时间。所有维护进程及专项会话透传 EASYDICT_MAINTENANCE=1，不因取得队列票或跨时段而豁免。
+
+quiet 允许后台同步、代码分析、轻量无界面检查和原授权内的 GitHub 操作。禁止 Xcode、应用实例、模拟器、Computer Use、前台操作、剪贴板、键鼠、系统设置、通知弹窗及重型构建测试。提前结束前台验证并恢复环境。需实测的用 flow ui-defer 传 number、version、reason 记录具体场景，保留未验证状态。普通时段先读 status.uiPending，复核新版本与保护，按原队列自行验证，完成或取消时用 ui-done 传最新 number、version。延期不代表已验证，也不触发邀审或催问。

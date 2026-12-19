@@ -1,6 +1,5 @@
 name: Bug report
 description: Report an issue
-title: "🐞 Bug Report: Please fill in the title, don't leave it blank"
 labels: ["bug"]
 
 body:

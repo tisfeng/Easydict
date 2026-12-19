@@ -99,6 +99,8 @@ def verified(db, item, review):
 
 
 def gate(db, item):
+    if core.protected(db, item) or core.kv_get(db, f"uiPending:{item['number']}"):
+        return False
     n = item["number"]
     review = core.kv_get(db, f"task:{n}", {})
     held = db.execute("SELECT pending_manual,inflight_token,decision_state FROM items WHERE number=?", (n,)).fetchone()
@@ -208,6 +210,7 @@ def run(db, req, item):
         if not question or len(question) > 200 or "@" in question or "\n" in question:
             raise ValueError("Provide one public technical question without mentions")
     live = next(core.fetch("pullRequest", n))
+    core.guard(db, live, {})
     info = core.api(f"{ROOT}/pulls/{n}")
     if (core.fingerprint(live, True) != plan["version"] or info["mergeable"] is not True
             or info["mergeable_state"] not in ("clean", "blocked")
