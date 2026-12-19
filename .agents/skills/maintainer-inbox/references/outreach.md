@@ -11,9 +11,11 @@
 
 按 [发布跟进契约](../../release-easydict/references/issue-followup.md) 在发布确认后立即调用，无需等巡查。仅允许按原计划通知关联 Issue（含已关闭）和已合并 PR，PR 只致谢，不改状态。仅完成态 Issue 可在回读通知、复核标签、活动与关闭事件后按原权限关闭。已重开保持开放。发布中断从原版本和渠道恢复，巡查不可另发。
 
+发布关单前按当前反馈核实修复包含在目标版本中，在 direction 中记录 releaseVersion（与发布版本完全一致）。新反馈使旧判断失效，先复核再恢复。仍有问题时改判 not_resolved 并重新规划，禁止沿用旧计划关闭。已通知后出现人工保护时保留评论回执，不再关闭。
+
 ## 手动新建 PR 后的关联通知
 
-先完成 [submit-pr 关联核对](../../submit-pr/references/workflow.md#关联-issue-跟进)，逐条核实新建 PR、最新 head、同仓直接关联和授权。可包含已关闭 Issue。排除历史背景、更新、复用和跨仓，已有维护者或本项目 Bot 的等价说明就复用。仅有翻译或引用事件不能代替说明。
+先完成 [submit-pr 关联核对](../../submit-pr/references/workflow.md#关联-issue-跟进)，逐条核实新建 PR、最新 head、同仓直接关联和授权。可包含已关闭 Issue。脚本只认可 PR 正文关联 Issue 二级标题下的同仓直接引用，历史折叠区、注释和代码示例不作直接依据。排除历史背景、更新、复用和跨仓，已有维护者或本项目 Bot 的等价说明就复用。仅有翻译或引用事件不能代替说明。
 
 从本技能目录将下列 JSON 通过 stdin 交给 `python3 scripts/outreach.py linked`。正文包含完整 PR 链接、验证结果、当前状态和下一步。核对预览后原请求增加 `approved` 字段，值为预览 token，再用同一命令执行。逐帖回读，不改状态。
 

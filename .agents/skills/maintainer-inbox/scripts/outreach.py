@@ -10,6 +10,7 @@ import sys
 
 import comment_bot
 import inbox
+from issue_refs import extract_text_references
 
 
 @contextmanager
@@ -100,18 +101,21 @@ def release_notice(repo, number, body, marker, kind):
         return send(db, item, body, marker)
 
 
-def close_released(repo, number, receipt, transition, require_label, verify):
+def close_released(repo, number, receipt, transition, require_label, verify, version):
     """Only the release executor calls this after verifying the release decision."""
     if repo != inbox.REPO or not receipt:
         raise ValueError("Invalid release closure")
     with locked() as db:
+        verify()
+        transition()
         item = checked(db, "issue", number)
+        decision = inbox.kv_get(db, f"direction:{number}", {})
+        if decision.get("releaseVersion") != version:
+            raise ValueError("Assess current feedback for this release before closing")
         if (item["state"] != "OPEN" or item.get("stateReason") == "REOPENED"
                 or require_label and not any(l["name"] == "fixed in next release" for l in item["labels"])
                 or not any(c["url"] == receipt and inbox._sender(c) for c in item["comments"])):
             raise ValueError("Release state or notification changed")
-        verify()
-        transition()
         inbox.api(f"repos/{repo}/issues/{number}", {"state": "closed", "state_reason": "completed"}, "PATCH")
 
 
@@ -121,8 +125,9 @@ def linked(db, req):
     if inbox.attention(db, pr) not in (None, "accepted", "assessed"):
         raise ValueError("Review human feedback on the source PR first")
     if (pr["state"] != "OPEN" or inbox.protected(db, pr) or pr["headRefOid"] != req["head"]
-            or not re.search(re.escape(pr["url"]) + r"(?![\w/])", req["body"]) or not re.search(
-                rf"(?<![\w/])#{issue['number']}\b|{re.escape(issue['url'])}\b", pr["body"])):
+            or not re.search(re.escape(pr["url"]) + r"(?![\w/])", req["body"])
+            or not any(ref["kind"] == "linked_issue" and ref["issue_number"] == issue["number"]
+                       for ref in extract_text_references(pr["body"], inbox.REPO, "pr_body"))):
         raise ValueError("Verify new PR, direct link and current head")
     marker = f"<!-- easydict-linked-pr:{pr['number']}:issue:{issue['number']} -->"
     for note in issue["comments"]:
