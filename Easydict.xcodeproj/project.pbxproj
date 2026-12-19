@@ -742,7 +742,7 @@
 		0356498B2E8F7EDA00398D52 /* ocr-en-number-729.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-en-number-729.png"; sourceTree = "<group>"; };
 		0356498F2E8FBFB900398D52 /* ocr-en-number-pi.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-en-number-pi.png"; sourceTree = "<group>"; };
 		0357B9592C04387D00A48CB0 /* TextEditorCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextEditorCell.swift; sourceTree = "<group>"; };
-		035F9CCE2C529A04005D1C9A /* ServiceAPIType.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = ServiceAPIType.swift; path = Easydict/Swift/View/SettingView/Tabs/ServiceConfigurationView/ServiceAPIType.swift; sourceTree = SOURCE_ROOT; };
+		035F9CCE2C529A04005D1C9A /* ServiceAPIType.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ServiceAPIType.swift; sourceTree = "<group>"; };
 		035FB7892ED4E06700F3EB27 /* Color+Hex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Hex.swift"; sourceTree = "<group>"; };
 		035FB78B2ED4E08500F3EB27 /* String+Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+Layout.swift"; sourceTree = "<group>"; };
 		036463692CB62B8900D0D6CC /* AppleService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleService.swift; sourceTree = "<group>"; };
@@ -1623,8 +1623,6 @@
 			isa = PBXGroup;
 			children = (
 				0606A7EF1C2AE9FC815D9882 /* AppDelegate.swift */,
-				318A23C5D9C5C299EC8256D0 /* LaunchArguments.swift */,
-				5C74F56BE2B29632FB0C3EF8 /* WindowServerPatch.swift */,
 				27FE95262B3DC55F000AD654 /* EasydictApp.swift */,
 				031DBD782AE01E130071CF85 /* easydict */,
 				03D1C8772952B1CD00F2C7BD /* GoogleService-Info.plist */,
@@ -1727,6 +1725,7 @@
 			isa = PBXGroup;
 			children = (
 				0377C0902F13EAFE00302A2C /* BuildConfig.swift */,
+				318A23C5D9C5C299EC8256D0 /* LaunchArguments.swift */,
 			);
 			path = Environment;
 			sourceTree = "<group>";
@@ -1857,8 +1856,12 @@
 		03B0221829231FA6001C7E63 /* Easydict */ = {
 			isa = PBXGroup;
 			children = (
-				27FE98032B3DCA9F000AD654 /* Swift */,
 				0376AB59294F5EEC00E2E2A4 /* App */,
+				967712EB2B5B93E200105E0F /* Feature */,
+				EA9943E12B534C2900EE7B97 /* Model */,
+				03779F0A2BB25688008D3C42 /* Service */,
+				EA9943DD2B534BAE00EE7B97 /* Utility */,
+				27FE98062B3DD525000AD654 /* View */,
 			);
 			path = Easydict;
 			sourceTree = "<group>";
@@ -1897,6 +1900,7 @@
 				0337D3CD2E66AC3F00B08437 /* SystemUtility+AppleScript.swift */,
 				03A9BE942E70631B0013E645 /* SystemUtility+Selection.swift */,
 				03A91F142E63E1FB00896B17 /* FocusedElementInfo.swift */,
+				5C74F56BE2B29632FB0C3EF8 /* WindowServerPatch.swift */,
 			);
 			path = SystemUtility;
 			sourceTree = "<group>";
@@ -2287,6 +2291,7 @@
 			children = (
 				03FEF1622D45D5C2002D5F28 /* HostWindowManager.swift */,
 				03B3B8B12925D5B200168E8D /* PopButtonWindow.swift */,
+				0AC11B212B4D16A500F07198 /* WindowAccessor.swift */,
 			);
 			path = Window;
 			sourceTree = "<group>";
@@ -2376,18 +2381,6 @@
 			path = Caiyun;
 			sourceTree = "<group>";
 		};
-		27FE98032B3DCA9F000AD654 /* Swift */ = {
-			isa = PBXGroup;
-			children = (
-				03779F0A2BB25688008D3C42 /* Service */,
-				967712EB2B5B93E200105E0F /* Feature */,
-				EA9943E12B534C2900EE7B97 /* Model */,
-				EA9943DD2B534BAE00EE7B97 /* Utility */,
-				27FE98062B3DD525000AD654 /* View */,
-			);
-			path = Swift;
-			sourceTree = "<group>";
-		};
 		27FE98062B3DD525000AD654 /* View */ = {
 			isa = PBXGroup;
 			children = (
@@ -2395,8 +2388,6 @@
 				03FEF15F2D45D06E002D5F28 /* Window */,
 				030D61262CD9BA0F000DF298 /* AcknowListView */,
 				9643D93E2B6FC405000FBEA6 /* MenuView */,
-				27FE980A2B3DD5D1000AD654 /* MenuItemView.swift */,
-				0AC11B212B4D16A500F07198 /* WindowAccessor.swift */,
 				27FE98072B3DD52B000AD654 /* SettingView */,
 			);
 			path = View;
@@ -2626,6 +2617,7 @@
 				9643D93C2B6F829C000FBEA6 /* MainMenuCommand.swift */,
 				9643D93F2B6FC426000FBEA6 /* MainMenuShortcutCommand.swift */,
 				9643D94B2B71F74D000FBEA6 /* MainMenuShortcutCommandItem.swift */,
+				27FE980A2B3DD5D1000AD654 /* MenuItemView.swift */,
 			);
 			path = MenuView;
 			sourceTree = "<group>";
@@ -3203,9 +3195,8 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				CLASSPREFIX = EZ;
 				LastSwiftUpdateCheck = 1510;
-				LastUpgradeCheck = 2720;
+				LastUpgradeCheck = 2730;
 				ORGANIZATIONNAME = izual;
 				TargetAttributes = {
 					03022F2D2B370B7100B63209 = {
@@ -4057,7 +4048,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = 45Z6V4YD5U;
+				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
