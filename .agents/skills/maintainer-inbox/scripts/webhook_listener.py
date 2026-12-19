@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from inbox import ROOT, active_tasks, init_db, kv_get, kv_put
 from webhook_relay import EVENTS
+from maintenance_time import mode
 
 MESSAGE = ("Easydict 本地事件待处理。先确认原维护主任务仍启用、当前为绑定会话且在授权时段内。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/automation.md 与 webhook.md，"
@@ -85,6 +86,8 @@ def allowed(config, now):
 
 
 def due(db, now):
+    if mode() == "normal" and db.execute("SELECT 1 FROM kv WHERE key GLOB 'uiPending:*' LIMIT 1").fetchone():
+        return True
     if active_tasks(db) or kv_get(db, "mailPending"):
         return True
     return bool(db.execute("""
@@ -109,7 +112,7 @@ def dispatch(config):
         thread = str(UUID(config["thread"]))
         if rule["status"] != "ACTIVE" or rule["target_thread_id"] != thread:
             return
-        message = MESSAGE
+        message = MESSAGE + " 当前模式=" + mode() + "。执行前复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
         now = time.time()
         if kv_get(db, "patrol"):
             return
