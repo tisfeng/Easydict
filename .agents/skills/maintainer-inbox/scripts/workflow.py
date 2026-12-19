@@ -164,6 +164,8 @@ def issue_progress(db):
             action = "classify"
         elif pending:
             action = "verify" if mode() == "normal" else "defer-ui"
+        elif core.ui_labeled(item):
+            action = "reconcile"
         elif decision:
             action = "decision"
         elif wake or manual or states[0] in ("needs decision", "needs triage"):
@@ -210,6 +212,8 @@ def next_action(db, pr, branch=None):
         return "reconcile", "bot"
     if kv_get(db, f"uiPending:{n}"):
         return ("verify" if mode() == "normal" else "defer-ui"), "bot"
+    if core.ui_labeled(pr):
+        return "reconcile", "bot"
     if n in active_tasks(db) or short.get("stage") == "fix":
         return "inflight", "bot"
     if pr["baseRefName"] != "dev" or pr.get("isDraft"):
@@ -296,13 +300,29 @@ def progress(db, branches=None):
     return result
 
 
+def ui_label_changes(db):
+    """Surface drift even after a restart between queue and GitHub writes."""
+    changes = {}
+    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN'"):
+        item = json.loads(raw)
+        queued = bool(kv_get(db, f"uiPending:{n}"))
+        if queued != core.ui_labeled(item) and not core.protected(db, item):
+            op = "label" if queued else "unlabel" if core.ui_result_current(db, item) else "reconcile"
+            changes[n] = dict(op=op, value=core.UI_LABEL,
+                              number=n, version=fingerprint(item, True))
+    return changes
+
+
 def status(db):
     mail = pending_mail(db)
     notices = {n: dict(v, state=notice_status(core.get_item(db, int(n)), v))
                for n, v in entries(db, "notice:") if v}
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
-    return dict(manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
+    changes = ui_label_changes(db)
+    return dict(uiLabelChanges=changes,
+                uiResults={n: kv_get(db, f"uiResult:{n}") for n in changes if changes[n]["op"] != "label"},
+                manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 
@@ -450,8 +470,42 @@ def task(db, req, number):
     return old
 
 
-def merge_gate(db, item):
-    if kv_get(db, f"uiPending:{item['number']}"):
+def check_credits(db, evidence, message):
+    """The maintainer verifies consent and adoption. Check sources and actual Git trailers."""
+    credits = evidence.get("credits")
+    if not isinstance(credits, list):
+        raise ValueError("Review contribution sources before merging")
+    if not credits:
+        return
+    members = core.evidence_members(evidence)
+    trailers = subprocess.run(["git", "interpret-trailers", "--parse"], input=message or "",
+                              text=True, capture_output=True, check=True, timeout=10).stdout.splitlines()
+    authors = [line.partition(":")[2].strip() for line in trailers
+               if line.partition(":")[0].casefold() == "co-authored-by"]
+    seen = set()
+    for credit in credits:
+        n = core._parse_positive_number(credit["source"])
+        source = core.get_item(db, n)
+        if (not source or not members or members.get(n) != fingerprint(source, True)
+                or core.protected(db, source) or not credit.get("reason", "").strip()):
+            raise ValueError("Missing or stale contribution source")
+        login = (source.get("author") or {}).get("login")
+        if (not login or login.casefold() in seen or not credit.get("consent")
+                or not any(c["url"] == credit["consent"] and (c.get("author") or {}).get("login") == login
+                           and (c.get("author") or {}).get("__typename") == "User" and c["body"].strip()
+                           for c in source["comments"])):
+            raise ValueError("Check contributor identity and consent")
+        seen.add(login.casefold())
+        author = credit["author"]
+        match = re.fullmatch(r"[^<>\r\n]+ <((?:[0-9]+\+)?" + re.escape(login)
+                             + r"@users\.noreply\.github\.com)>", author, re.I)
+        if (not match or author not in authors
+                or sum(a.casefold().endswith("<" + match[1].casefold() + ">") for a in authors) != 1):
+            raise ValueError("Missing, duplicate or invalid contributor trailer")
+
+
+def merge_gate(db, item, message):
+    if core.ui_blocked(db, item):
         raise ValueError("Pending UI verification")
     core.guard(db, item, {})
     """Mechanical checks in addition to the maintainer's semantic review."""
@@ -482,6 +536,7 @@ def merge_gate(db, item):
     if not core.members_current(db, ev, live=True):
         raise ValueError("Associated evidence changed or is unavailable")
     core.require_explanation(item, ev.get("explanation"))
+    check_credits(db, ev, message)
     if core.api("user")["login"] != "tisfeng":
         raise ValueError("Unexpected maintainer account")
     if not safe_files(item, ev):
@@ -572,9 +627,15 @@ def run(db, req):
     item = core.get_item(db, n)
     if not item:
         raise ValueError("Unknown number")
+    if op == "check-credits":
+        core.guard(db, item, {})
+        if not core.members_current(db, req) or not core.members_current(db, req, live=True):
+            raise ValueError("Contribution source changed, refresh before verifying")
+        check_credits(db, req, req.get("message"))
+        return dict(number=n, checked=len(req["credits"]))
     if op == "check-release":
         return core.check_release(db, item)
-    if op not in ("finish", "cancel-reservation", "cancel", "ui-done"):
+    if op not in ("finish", "cancel-reservation", "cancel"):
         core.guard(db, item, {})
     if op in ("ui-defer", "ui-done"):
         if req.get("version") != fingerprint(item, True):
@@ -584,6 +645,14 @@ def run(db, req):
                 raise ValueError("Missing UI verification scenario")
             kv_put(db, f"uiPending:{n}", dict(reason=req["reason"], version=req["version"]))
         else:
+            if req.get("outcome") not in ("verified", "cancelled") or not req.get("reason", "").strip():
+                raise ValueError("Record verification result or cancellation reason")
+            if req["outcome"] == "verified" and mode() != "normal":
+                raise ValueError("No UI verification in quiet mode")
+            if not kv_get(db, f"uiPending:{n}"):
+                raise ValueError("No pending UI verification")
+            kv_put(db, f"uiResult:{n}", dict(outcome=req["outcome"], reason=req["reason"],
+                                             version=req["version"], at=now_iso()))
             db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{n}",))
         return n
     if op in ("reviewers", "invite", "remind", "backup"):
@@ -630,5 +699,5 @@ def run(db, req):
         return core.preview(db, [dict(number=n, version=req["version"], op="close",
                                      state_reason="not_planned", comment_token=notice["token"])])
     if op == "gate":
-        return merge_gate(db, item)
+        return merge_gate(db, item, req.get("message"))
     raise ValueError("Unknown workflow operation")

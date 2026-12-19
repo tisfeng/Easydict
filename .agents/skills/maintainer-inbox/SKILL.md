@@ -23,6 +23,8 @@ description: 维护单个 Easydict Issue 或 PR 的状态、处理已授权的�
 
 每次有实质进展，按[状态变更说明](references/labels.md#状态变更说明)同步原帖。最后仍需维护者评审或决定时才邀人。安全风险、权限不足或需要本人授权时先停止受限动作，按[人工介入](references/automation.md#人工介入)私下报告。
 
+采纳 Issue 或 PR 贡献时按[贡献署名](references/credits.md)记录来源、确认意愿并检查最终提交。
+
 ## 评论身份
 
 收件箱通过 [easydict-bot](references/automation.md#机器人身份) 发送 Issue 和 PR 普通评论，包括关闭前的说明。预览须显示正确的发送者。身份不可用时保留待办，禁止改用个人账号。普通人工回复不受影响。

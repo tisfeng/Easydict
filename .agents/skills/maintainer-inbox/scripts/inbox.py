@@ -37,6 +37,7 @@ PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt merg
 STATES = {"needs decision", "in progress"}
 ISSUE = STATES | {"need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
 PR = STATES | {"needs author", "needs review", "needs redesign"}
+UI_LABEL = "awaiting UI verification"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
 FILTER_STATES = ("active", "inflight", "unassigned") + DECISION_STATES
@@ -419,10 +420,31 @@ def protected(db, item):
             or kv_get(db, f"manualHold:{item['number']}", False))
 
 
-def guard(db, item, action):
+def ui_labeled(item):
+    return any(label["name"].casefold() == UI_LABEL.casefold() for label in item["labels"])
+
+
+def ui_blocked(db, item):
+    return ui_labeled(item) or bool(kv_get(db, f"uiPending:{item['number']}"))
+
+
+def ui_result_current(db, item):
+    result = kv_get(db, f"uiResult:{item['number']}", {})
+    return (result.get("outcome") in ("verified", "cancelled")
+            and result.get("version") == fingerprint(item, True))
+
+
+def guard(db, item, action, *, matched=False):
     if protected(db, item) or (action.get("op") in ("label", "unlabel")
                                and action["value"].strip().casefold() == "no bot"):
         raise ValueError("Manual-only no bot protection")
+    if (not matched and action.get("op") in ("label", "unlabel")
+            and action["value"].strip().casefold() == UI_LABEL.casefold()):
+        if bool(kv_get(db, f"uiPending:{item['number']}")) != (action["op"] == "label"):
+            raise ValueError("UI queue changed")
+        if action["op"] == "unlabel" and not ui_result_current(db, item):
+            raise ValueError("Missing current UI result")
+        require_explanation(item, action.get("explanation"))
 
 
 def check_release(db, item):
@@ -751,7 +773,7 @@ def summary(db, number):
     return info
 
 def decision_current(db, number):
-    if kv_get(db, f"uiPending:{number}"):
+    if ui_blocked(db, get_item(db, number)):
         return False
     row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (number,)).fetchone()
     entry = json.loads(row[0]) if row else {}
@@ -973,7 +995,7 @@ def _check_owner_notice(db, item, action):
     if not OWNER_MENTION.search(text):
         return
     number = item["number"]
-    if kv_get(db, f"uiPending:{number}"):
+    if ui_blocked(db, get_item(db, number)):
         raise ValueError("Pending UI verification")
     row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1",
                      (number,)).fetchone()
@@ -1091,8 +1113,8 @@ def apply_one(db, token):
         if _is_not_found(err, ["repository", kind]):
             raise ValueError(f"Item #{num} not found on GitHub") from err
         raise
-    guard(db, item, action)
     obs = observed(item, action)
+    guard(db, item, action, matched=obs["matched"])
     if obs["merged"]:
         if rec["status"] != "pending":
             raise ValueError(f"PR #{num} is MERGED, but prior close attempt {token} had status {rec['status']}.")
