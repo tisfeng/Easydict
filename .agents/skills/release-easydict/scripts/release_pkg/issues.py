@@ -14,6 +14,7 @@ from .core import ReleaseError, atomic_write_json, atomic_write_text, file_lock,
 from .notes import classify_release_pr, normalize_body, verify_git_ancestry
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "maintainer-inbox/scripts"))
 import outreach
+from issue_refs import extract_text_references
 sys.path.pop(0)
 
 SCHEMA_VERSION = 3
@@ -30,18 +31,6 @@ SUMMARY_HEADINGS = {
     NOTIFY_ONLY: "仅发通知",
     UNRESOLVED_RELATED: "未关闭的相关 issue",
 }
-ISSUE_URL_PATTERN = re.compile(r"https://github\.com/(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/(?P<number>\d+)(?:#issuecomment-\d+)?", re.IGNORECASE)
-REPO_REF_PATTERN = re.compile(r"(?<![A-Za-z0-9_.-])(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<number>\d+)\b")
-LOCAL_REF_PATTERN = re.compile(r"(?<![A-Za-z0-9_./-])#(?P<number>\d+)\b")
-ISSUE_HEADING_LABEL = (
-    r"(?:关联[ \t]*Issues?(?:[ \t]*与[ \t]*PR)?|Linked[ \t]+Issues?|Related[ \t]+Issues[ \t]*&[ \t]*PRs)"
-)
-LINKED_ISSUES_HEADING = re.compile(
-    rf"^##[ \t]+{ISSUE_HEADING_LABEL}(?:[ \t]*/[ \t]*{ISSUE_HEADING_LABEL})?[ \t]*\r?$",
-    re.IGNORECASE | re.MULTILINE,
-)
-DETAILS_PATTERN = re.compile(r"<details\b[^>]*>.*?(?:</details>|\Z)", re.IGNORECASE | re.DOTALL)
-H2_PATTERN = re.compile(r"^##(?!#)[ \t]+.*$", re.MULTILINE)
 NON_DIGEST_FIELDS = {"source_sha256", "decision_sha256", "plan_sha256", "generated_at", "executed", "executed_at"}
 IssueLoader = Callable[[str, int], dict[str, Any] | None]
 
@@ -60,34 +49,6 @@ def read_json(path: Path) -> dict[str, Any]:
 def stable_hash(payload: dict[str, Any]) -> str:
     clean = {k: v for k, v in payload.items() if k not in NON_DIGEST_FIELDS}
     return hashlib.sha256(json.dumps(clean, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-
-def extract_text_references(text: str, repository: str, source: str) -> list[dict[str, Any]]:
-    if not text:
-        return []
-    occupied: list[tuple[int, int]] = []
-    refs: list[dict[str, Any]] = []
-    ranges: list[tuple[int, int]] = []
-    if source == "pr_body":
-        for h in LINKED_ISSUES_HEADING.finditer(text):
-            nxt = H2_PATTERN.search(text, h.end())
-            start, end = h.end(), nxt.start() if nxt else len(text)
-            # Keep collapsed history searchable as ordinary references.
-            for details in DETAILS_PATTERN.finditer(text, start, end):
-                ranges.append((start, details.start()))
-                start = details.end()
-            ranges.append((start, end))
-    for pat, kind in ((ISSUE_URL_PATTERN, "issue_url"), (REPO_REF_PATTERN, "repository_number"), (LOCAL_REF_PATTERN, "local_number")):
-        for m in pat.finditer(text):
-            if any(s <= m.start() < e for s, e in occupied):
-                continue
-            occupied.append(m.span())
-            repo = m.groupdict().get("repo") or repository
-            if repo.casefold() != repository.casefold():
-                continue
-            k = "linked_issue" if any(s <= m.start() < e for s, e in ranges) else kind
-            line = text[text.rfind("\n", 0, m.start()) + 1 : text.find("\n", m.start()) if text.find("\n", m.start()) != -1 else len(text)].strip()
-            refs.append({"issue_number": int(m.group("number")), "source": source, "kind": k, "reference": m.group(0), "context": line})
-    return refs
 
 def deduplicate_references(refs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     out, seen = [], set()
@@ -516,6 +477,8 @@ def render_summary(plan: dict[str, Any]) -> str:
                 act = "已有版本通知" + ("，已关闭" if executed and res.get("close") == "closed" else "，计划关闭" if it["close_needed"] else "，不重复评论")
             elif cat == UNRESOLVED_RELATED and res.get("close") != "label_removed":
                 act = ("已通知" if executed else "计划通知") + "，不关闭"
+            if res.get("close") == "protected":
+                act = ("已有版本通知" if res.get("comment") == "already_present" else "已发布版本通知") + "，未执行关闭"
             if res.get("comment") == "protected":
                 act = "已跳过，保留当前状态"
             if res.get("comment_url"):
@@ -630,18 +593,25 @@ def execute_plan(
                 raise ReleaseIssueError(f"issue #{inum} changed during notification; preserved manual status")
             st["close_pending"] = transition
             atomic_write_json(state_path, ast)
-            if issue_closer:
-                issue_closer(repo, inum)
-            else:
-                def check_transition():
-                    if latest_issue_transition(repo, inum) != transition:
-                        raise ReleaseIssueError("Issue changed before closure")
-                def verify_notice():
-                    notice = find_marker_comment(comments_loader(repo, inum), version, "issue", inum, t_authors, channel)
-                    if not notice or notice["url"] != st["comment_url"]:
-                        raise ReleaseIssueError("Release receipt changed before closure")
-                outreach.close_released(repo, inum, st["comment_url"], check_transition,
-                                        bool(dec_map[inum].get("release_evidence") and not historical), verify_notice)
+            try:
+                if issue_closer:
+                    issue_closer(repo, inum)
+                else:
+                    def check_transition():
+                        if latest_issue_transition(repo, inum) != transition:
+                            raise ReleaseIssueError("Issue changed before closure")
+                    def verify_notice():
+                        notice = find_marker_comment(comments_loader(repo, inum), version, "issue", inum, t_authors, channel)
+                        if not notice or notice["url"] != st["comment_url"]:
+                            raise ReleaseIssueError("Release receipt changed before closure")
+                    outreach.close_released(repo, inum, st["comment_url"], check_transition,
+                                            bool(dec_map[inum].get("release_evidence") and not historical), verify_notice, version)
+            except outreach.Protected:
+                st.pop("close_pending", None)
+                res.update(close="protected")
+                item.update(category=UNRESOLVED_RELATED, close_needed=False, result=res,
+                            reason="关单前检测到人工保护，保留当前状态")
+                return
             verified = issue_loader(repo, inum)
             if not verified or verified.get("state", "").lower() != "closed" or verified.get("state_reason") != RELEASE_CLOSE_REASON:
                 raise ReleaseIssueError(f"issue #{inum} failed post-close verification")
