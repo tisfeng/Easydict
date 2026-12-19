@@ -91,30 +91,27 @@ struct ServiceTab: View {
     }
 
     private var serviceColumns: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: 12) {
-                if httpAddress != nil {
-                    HTTPServiceList(selection: $httpService)
-                } else {
-                    windowList
-                }
-            }
-            .frame(width: 272)
-            .frame(maxHeight: .infinity)
-            .padding(.vertical, 20)
-
-            Group {
-                if let httpAddress {
-                    if let httpService {
-                        ServiceDetailView(service: httpService, httpAddress: httpAddress)
-                    }
-                } else if let service = viewModel.selectedService {
+        // Keep both lists and forms mounted so switching scopes doesn't rebuild every row.
+        ZStack {
+            servicePane(isActive: httpAddress == nil) {
+                windowList
+            } detail: {
+                if let service = viewModel.selectedService {
                     ServiceDetailView(service: service)
                 } else {
                     WindowConfigurationView(windowType: viewModel.windowType)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if let listener = server.listener {
+                servicePane(isActive: showHTTP) {
+                    HTTPServiceList(selection: $httpService)
+                } detail: {
+                    if let httpService {
+                        ServiceDetailView(service: httpService, httpAddress: listener.address)
+                    }
+                }
+            }
         }
         .padding(.leading, 40)
         .padding(.trailing, 20)
@@ -150,6 +147,27 @@ struct ServiceTab: View {
             ServiceListControls()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func servicePane(
+        isActive: Bool,
+        @ViewBuilder sidebar: () -> some View,
+        @ViewBuilder detail: () -> some View
+    )
+        -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(spacing: 12, content: sidebar)
+                .frame(width: 272)
+                .frame(maxHeight: .infinity)
+                .padding(.vertical, 20)
+
+            detail()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .opacity(isActive ? 1 : 0)
+        .disabled(!isActive)
+        .allowsHitTesting(isActive)
+        .accessibilityHidden(!isActive)
     }
 }
 

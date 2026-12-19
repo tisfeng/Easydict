@@ -82,7 +82,11 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
         } message: {
             Text(viewModel.errorMessage.prefix(1000))
         }
+        .onChange(of: isEnabled) { enabled in
+            if !enabled { cancelValidation() }
+        }
         .onDisappear {
+            cancelValidation()
             viewModel.invalidate()
         }
     }
@@ -91,14 +95,13 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
         guard !viewModel.isValidating else { return }
         viewModel.isValidating = true
 
-        Task {
+        validationTask = Task {
             do {
                 let result = await service.validate()
+                guard !Task.isCancelled else { return }
                 if let error = result.error {
                     throw error
                 }
-
-                guard viewModel.isValidating else { return }
 
                 viewModel.alertTitle = "service.configuration.validation_success"
                 viewModel.errorMessage = result.validationMessage ?? result.errorMessage ?? ""
@@ -118,7 +121,14 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
 
     // MARK: Private
 
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var validationTask: Task<(), Never>?
     @ObservedObject private var viewModel: ServiceValidationViewModel
+
+    private func cancelValidation() {
+        validationTask?.cancel()
+        viewModel.reset()
+    }
 }
 
 extension LocalizedStringKey {

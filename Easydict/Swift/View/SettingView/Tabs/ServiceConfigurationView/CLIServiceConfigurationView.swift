@@ -142,6 +142,9 @@ private struct CLIInstallationStatusRow: View {
             failure = nil
             validating = false
         }
+        .onChange(of: isEnabled) { enabled in
+            if !enabled { validating = false }
+        }
         .task(id: validating) {
             if validating { await validate() }
         }
@@ -161,6 +164,7 @@ private struct CLIInstallationStatusRow: View {
 
     // MARK: Private
 
+    @Environment(\.isEnabled) private var isEnabled
     @State private var path: String?
     @State private var detectionID = UUID()
     @State private var validating = false
