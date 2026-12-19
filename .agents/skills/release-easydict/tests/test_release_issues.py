@@ -12,6 +12,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_pkg import issues  # noqa: E402
 
 class ReleaseIssuesTests(unittest.TestCase):
+    def test_only_visible_same_repo_links_count(self):
+        body = ("<details>\n## Linked Issues\n#1\n</details>\n#2\n"
+                "## Linked Issues\n~~~md\n#3\n~~~\n<!-- #4 -->\n"
+                "- other/repo#5\n- tisfeng/Easydict#6\n> #7\n"
+                "- [#8](https://github.com/other/repo/issues/8)\n"
+                "- [#9](https://github.com/tisfeng/Easydict/issues/10)\n")
+        refs = issues.extract_text_references(body, "tisfeng/Easydict", "pr_body")
+        self.assertEqual([v["issue_number"] for v in refs if v["kind"] == "linked_issue"], [10, 6])
+
     def test_pr_linked_issues_exclude_history_and_next_section(self):
         for heading, summary in (
             ("关联 Issue / Linked Issues", "<details>\n<summary>历史背景与相关 PR</summary>"),
@@ -118,6 +127,18 @@ class ReleaseIssuesTests(unittest.TestCase):
                     issues.execute_plan(repo, version, plan, dec_map, cands, decs, state_p, plan_p, sum_p,
                                         issue_loader=lambda *_: self.fail("accessed wrong issue"))
             self.assertFalse(state_p.exists())
+            def protect_before_close(repo, num):
+                raise issues.outreach.Protected("Manual-only thread")
+
+            import copy
+            protected_plan = copy.deepcopy(plan)
+            issues.execute_plan("tisfeng/Easydict", "2.28.0", protected_plan, dec_map, cands, decs,
+                                tp / "protected.json", tp / "protected-plan.json", tp / "protected.md",
+                                issue_loader=lambda _, n: issue_db.get(n),
+                                comment_poster=lambda *args: {"id": 42, "url": "receipt-link"},
+                                comments_loader=lambda *_: [], issue_closer=protect_before_close)
+            summary = (tp / "protected.md").read_text()
+            self.assertIn("已发布版本通知，未执行关闭 [评论](receipt-link)", summary)
             # Spoofed marker comment from untrusted author must be ignored
             spoof = [{"id": 999, "author": {"login": "stranger"}, "body": issues.marker_for("2.28.0", "pr", 12, "beta"), "url": "s12"}]
             self.assertIsNone(issues.find_marker_comment(spoof, "2.28.0", "pr", 12, issues.default_trusted_authors("tisfeng/Easydict"), "beta"))
