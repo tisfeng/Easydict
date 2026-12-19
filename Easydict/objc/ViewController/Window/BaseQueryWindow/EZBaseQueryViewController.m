@@ -227,6 +227,11 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
                            }];
 
     [defaultCenter addObserver:self
+                      selector:@selector(youdaoResultSectionsDidChange:)
+                          name:NSNotification.didChangeYoudaoResultSections
+                        object:nil];
+
+    [defaultCenter addObserver:self
                       selector:@selector(modifyAppLanguage:)
                           name:NSNotification.languagePreferenceChanged
                         object:nil];
@@ -260,6 +265,31 @@ static BOOL ez_frame_equal_with_tolerance(CGRect lhs, CGRect rhs, CGFloat tolera
     self.selectLanguageCellIndex = self.isInputFieldCellVisible ? 1 : 0;
 
     [self reloadTableViewData:nil];
+}
+
+/// Re-renders Youdao result cards so the Collins and example sections follow the settings at once.
+///
+/// Only the Youdao rows are reloaded. Reloading the whole table hands the cards a width that
+/// ignores the vertical scroller, which squeezes the part-of-speech labels out of the definitions.
+/// Collapsed cards are reloaded too, because expanding one reuses its rendered view. The rows are
+/// reloaded without `updateCellWithResults:`, which would end the loading state of a running lookup.
+- (void)youdaoResultSectionsDidChange:(NSNotification *)notification {
+    NSMutableIndexSet *rowIndexes = [NSMutableIndexSet indexSet];
+    for (EZQueryService *service in self.services) {
+        EZQueryResult *result = service.result;
+        if (![service.serviceType isEqualToString:EZServiceTypeYoudao] || !result) {
+            continue;
+        }
+
+        NSIndexSet *indexSet = [self indexSetOfResult:result];
+        if (indexSet) {
+            [rowIndexes addIndexes:indexSet];
+        }
+    }
+
+    if (rowIndexes.count) {
+        [self updateTableViewRowIndexes:rowIndexes reloadData:YES];
+    }
 }
 
 - (void)modifyAppLanguage:(NSNotification *)notification {
