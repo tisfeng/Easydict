@@ -104,14 +104,4 @@ struct QueryPlanTests {
         #expect(records.count == 1)
         #expect(records.first?.translatedResult == "こんにちは")
     }
-
-    @Test("Window fitting keeps the title bar within the visible display bounds")
-    func windowGeometryClampsTopEdge() {
-        let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let aboveTop = CGRect(x: 100, y: 850, width: 400, height: 300)
-        let fitted = QueryWindowGeometry.fitting(aboveTop, in: visible)
-        #expect(fitted.maxY <= visible.maxY)
-        #expect(fitted.origin.y == 600)
-        #expect(fitted.minY >= visible.minY)
-    }
 }

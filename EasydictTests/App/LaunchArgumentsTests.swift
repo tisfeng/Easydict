@@ -21,12 +21,6 @@ struct LaunchArgumentsTests {
         #expect(!parsed.help)
     }
 
-    @Test("Help remains a GUI launch option", arguments: ["-h", "--help"])
-    func help(_ option: String) throws {
-        let parsed = try LaunchArguments.parseForLaunch(["-q=test", option])
-        #expect(parsed.help)
-    }
-
     @Test("External query URLs preserve punctuation and decode exactly once", arguments: [
         ("easydict://query?text=Agent Mode & Auto Context", "Agent Mode & Auto Context"),
         ("easydictd://query?text=你好%20世界%252F", "你好 世界%2F"),

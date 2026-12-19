@@ -2797,7 +2797,6 @@
 		BE5912DE778CDCD8495CA4E5 /* Feature */ = {
 			isa = PBXGroup;
 			children = (
-				ECE5A56EA1EA54C364DB91D3 /* Configuration */,
 				A73120261023000000000003 /* Localization */,
 				A12760012026090500000003 /* Query */,
 				02DEDC0420260430000000C1 /* Markdown */,
@@ -3057,13 +3056,6 @@
 				035F9CCE2C529A04005D1C9A /* ServiceAPIType.swift */,
 			);
 			path = ServiceConfigurationView;
-			sourceTree = "<group>";
-		};
-		ECE5A56EA1EA54C364DB91D3 /* Configuration */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Configuration;
 			sourceTree = "<group>";
 		};
 		ED3EC55898A147C8B7CAFBD5 /* ClaudeCode */ = {

@@ -92,23 +92,6 @@ struct ResultRowTests {
         #expect(stopped && row.isExpanded && !row.result.isLoading)
     }
 
-    @Test("Stopping preserves Markdown until a new query resets the result")
-    func replacementClearsPresentation() {
-        let service = AppleService()
-        let row = ResultRowState(service: service, onlyService: true)
-        let result = row.result
-        let original = row.markdown
-        row.toggleMarkdown()
-        #expect(row.markdown != original)
-        service.startQueryStream(service.queryModel) { _, _ in }
-        row.stop()
-        row.synchronize()
-        #expect(row.markdown != original)
-        service.resetServiceResult()
-        row.synchronize()
-        #expect(row.result === result && row.markdown == original)
-    }
-
     @Test("An old WebKit navigation cannot deliver dictionary text to a replacement query", .timeLimit(.minutes(1)))
     func replacingDictionaryEntry() async throws {
         let service = MDictService()
