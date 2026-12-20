@@ -1,0 +1,502 @@
+openapi: 3.0.3
+info:
+  title: Easydict local HTTP API
+  version: '1.0.0'
+  description: |
+    Enable the HTTP server in Settings → General → App Integrations and keep Easydict running.
+    Use the displayed listening port. No client token is required. Any app with access to
+    the port can read the current selection and use services enabled for HTTP.
+    Add and enable each translation service in Settings → Services → HTTP.
+    Accounts and models come from Easydict. Online requests can consume account quota.
+    The document version does not add a version prefix to the routes.
+servers:
+  - url: http://127.0.0.1:{port}
+    variables:
+      port:
+        default: '8080'
+        description: Actual listening port shown by Easydict.
+security: []
+paths:
+  /:
+    get:
+      operationId: checkServer
+      summary: Check that the local server is running
+      responses:
+        '200':
+          description: The server is reachable. Translation access is checked separately.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: Hello, Welcome to Easydict server!
+  /translate:
+    post:
+      operationId: translate
+      summary: Translate text or look up a word
+      description: Waits for the complete result, including for streaming services.
+      requestBody:
+        required: true
+        description: Keep the entire JSON body below 16 KiB.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranslationRequest'
+            examples:
+              translation:
+                value:
+                  text: Good morning.
+                  targetLanguage: zh-Hans
+                  serviceType: Google
+                  recordVocabulary: false
+              dictionary:
+                value:
+                  text: apple
+                  sourceLanguage: en
+                  targetLanguage: zh-Hans
+                  serviceType: AppleDictionary
+                  queryType: 2
+                  recordVocabulary: false
+      responses:
+        '200':
+          description: Complete result. Dictionary data depends on the service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranslationResponse'
+              examples:
+                translation:
+                  value:
+                    translatedText: 早上好。
+                    sourceLanguage: en
+                dictionary:
+                  value:
+                    translatedText: ''
+                    sourceLanguage: en
+                    HTMLStrings: ['<p>apple</p>']
+                structuredEntry:
+                  value:
+                    translatedText: ''
+                    sourceLanguage: en
+                    dictionaryEntry:
+                      parts:
+                        - part: n.
+                          means: [苹果]
+                      exchanges:
+                        - name: 复数
+                          words: [apples]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/ServiceDisabled'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /streamTranslate:
+    post:
+      operationId: streamTranslate
+      summary: Receive a translation as server-sent events
+      description: |
+        Requires an authorized streaming service. An authorized non-streaming service
+        returns 400. Errors before streaming use ordinary HTTP status codes and JSON.
+      requestBody:
+        required: true
+        description: Keep the entire JSON body below 16 KiB.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranslationRequest'
+            example:
+              text: They have long trunks.
+              sourceLanguage: en
+              targetLanguage: zh-Hans
+              serviceType: CodexCLI
+              queryType: 1
+              recordVocabulary: false
+              context: We are watching elephants.
+      responses:
+        '200':
+          description: |
+            Each event is one data line containing a JSON StreamChunk followed by a blank line.
+            Check the top-level error string before appending choices[0].delta.content.
+            Skip chunks without text. Read until the response body ends. No [DONE] marker.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: UTF-8 SSE wire format. StreamChunk describes each decoded data payload.
+              x-sse-data-schema:
+                $ref: '#/components/schemas/StreamChunk'
+              examples:
+                translation:
+                  value: |+
+                    data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1700000000,"model":"example","choices":[{"index":0,"delta":{"content":"它们"}}]}
+
+                    data: {"id":"chatcmpl-2","object":"chat.completion.chunk","created":1700000001,"model":"example","choices":[{"index":0,"delta":{"content":"有长长的鼻子。"}}]}
+
+                errorDuringStream:
+                  value: |+
+                    data: {"id":"chatcmpl-3","object":"chat.completion.chunk","created":1700000002,"model":"example","choices":[{"index":0,"delta":{"content":"Translation failed"}}],"error":"Translation failed"}
+
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/ServiceDisabled'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /detect:
+    post:
+      operationId: detectLanguage
+      summary: Identify the language of a string
+      requestBody:
+        required: true
+        description: Keep the entire JSON body below 16 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+            example:
+              text: Good morning.
+      responses:
+        '200':
+          description: Detected source language
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sourceLanguage]
+                properties:
+                  sourceLanguage:
+                    $ref: '#/components/schemas/LanguageCode'
+              example:
+                sourceLanguage: en
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /ocr:
+    post:
+      operationId: recognizeText
+      summary: Extract text from an image
+      requestBody:
+        required: true
+        description: Keep the entire JSON body including Base64 data below 10 MiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [imageData]
+              properties:
+                imageData:
+                  type: string
+                  format: byte
+                  description: Base64-encoded image file bytes without a data URL prefix.
+                sourceLanguage:
+                  $ref: '#/components/schemas/OptionalSourceLanguage'
+            example:
+              sourceLanguage: en
+              imageData: iVBORw0KGgoAAAANSUhEUgAAAOYAAABUAQAAAAC+E3ZoAAABLElEQVR4nO2VMW7DMAxFv2QP2eKxo46QI+hS3QpUQw/QI7k9QY7gbhkdoIMDWFYhWo6piu1QoGhQ+A8moWeRNEXBKuBref0NBP4lfQK8if7Fvt5OVbdMz81slUif38lcYBmtF8fN5oSjsNcn3mEQ6Ai00bbRK/Puu44STJNAh8NdH22lHgXaW6ov1FnNGvBK1YDTVM4OxpV73+Y2TEAjVZXE2Uo18JDctqRpaYyZM1qFsHbAZJGXPnuF6j4jPLKs36cVL/zHkQdb0uXMaQQKaumWr0NYRHbx0aMXaIhjwd7KqXGUWQ9Z5mvkdqSjG/Ei0OZ4ikb54AS6OxsaGqd5Bxa/Tgdvs49ic2Wpus+TQ1JOUcIGB96OkNTtyUzXhRDCqLa/BtNGuTbK9Vf0A3M2YL1DBF1aAAAAAElFTkSuQmCC
+      responses:
+        '200':
+          description: Merged text and source language
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ocrText, sourceLanguage]
+                properties:
+                  ocrText:
+                    type: string
+                  sourceLanguage:
+                    $ref: '#/components/schemas/LanguageCode'
+              example:
+                ocrText: Hello
+                sourceLanguage: en
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /selectedText:
+    get:
+      operationId: getSelectedText
+      summary: Read the current selection in the frontmost app
+      description: Results depend on the app and macOS Accessibility permissions.
+      responses:
+        '200':
+          description: The field can be absent when no selection is available.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  selectedText:
+                    type: string
+              examples:
+                selection:
+                  value:
+                    selectedText: Hello
+                noSelection:
+                  value: {}
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  schemas:
+    LanguageCode:
+      type: string
+      description: BCP 47 code. Easydict preserves supported regional codes such as pt-BR.
+      example: en
+    OptionalSourceLanguage:
+      type: string
+      nullable: true
+      description: Omit for detection. Codes like en-US and zh-TW resolve to en and zh-Hant.
+      example: en
+    TranslationRequest:
+      type: object
+      required: [text, targetLanguage, serviceType]
+      description: Optional fields accept null with the same effect as omission.
+      properties:
+        text:
+          type: string
+          description: One input string, which may contain line breaks.
+        sourceLanguage:
+          $ref: '#/components/schemas/OptionalSourceLanguage'
+        targetLanguage:
+          $ref: '#/components/schemas/LanguageCode'
+        serviceType:
+          type: string
+          description: |
+            Exact ID copied from the HTTP settings, such as Google, BuiltInAI or CodexCLI.
+            CustomOpenAI and each CustomOpenAI#instanceID require separate grants.
+          example: Google
+        queryType:
+          type: integer
+          minimum: 0
+          nullable: true
+          default: 0
+          description: Choose 0 for automatic mode, 1 for translation, 2 for lookup or 4 for sentence analysis. Support varies by service.
+        recordVocabulary:
+          type: boolean
+          nullable: true
+          default: true
+          description: Follow notebook settings for completed results. False skips recording for this request.
+        context:
+          type: string
+          nullable: true
+          description: |
+            Background for word choice in the default AI translation prompt, scoped to this request.
+            Blank strings, custom prompts, lookups, and sentence analysis do not use this hint.
+            Online services may receive it. It is omitted from the notebook.
+        appleDictionaryNames:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: Only for AppleDictionary on /translate. Omit to use active system dictionaries.
+    TranslationResponse:
+      type: object
+      required: [translatedText, sourceLanguage]
+      properties:
+        translatedText:
+          type: string
+          description: Complete translation. May be empty for dictionary results.
+        sourceLanguage:
+          $ref: '#/components/schemas/LanguageCode'
+        HTMLStrings:
+          type: array
+          description: HTML entries from Apple Dictionary.
+          items:
+            type: string
+        dictionaryEntry:
+          $ref: '#/components/schemas/DictionaryEntry'
+    DictionaryEntry:
+      type: object
+      properties:
+        phonetics:
+          type: array
+          items:
+            type: object
+            required: [word, language]
+            properties:
+              word:
+                type: string
+              language:
+                type: string
+              value:
+                type: string
+              speakURL:
+                type: string
+              accent:
+                type: string
+        parts:
+          $ref: '#/components/schemas/WordParts'
+        exchanges:
+          type: array
+          items:
+            type: object
+            required: [name, words]
+            properties:
+              name:
+                type: string
+              words:
+                type: array
+                items:
+                  type: string
+        simpleWords:
+          type: array
+          items:
+            type: object
+            required: [word]
+            properties:
+              word:
+                type: string
+              part:
+                type: string
+              means:
+                type: array
+                items:
+                  type: string
+        tags:
+          type: array
+          items:
+            type: string
+        etymology:
+          type: string
+        synonyms:
+          $ref: '#/components/schemas/WordParts'
+        antonyms:
+          $ref: '#/components/schemas/WordParts'
+        collocation:
+          $ref: '#/components/schemas/WordParts'
+    WordParts:
+      type: array
+      items:
+        type: object
+        required: [means]
+        properties:
+          part:
+            type: string
+          means:
+            type: array
+            items:
+              type: string
+    StreamChunk:
+      type: object
+      description: One decoded SSE data payload. Additional provider metadata may be present.
+      required: [id, object, created, model, choices]
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+        created:
+          type: number
+          description: Unix timestamp in seconds.
+        model:
+          type: string
+        choices:
+          type: array
+          items:
+            type: object
+            required: [index, delta]
+            properties:
+              index:
+                type: integer
+              delta:
+                type: object
+                properties:
+                  content:
+                    type: string
+                    description: Incremental text. Ignore when the event contains an error.
+        error:
+          type: string
+          description: Failure after streaming began. The HTTP status remains 200.
+    HTTPError:
+      type: object
+      required: [error, reason]
+      properties:
+        error:
+          type: boolean
+          enum: [true]
+        reason:
+          type: string
+          description: Human-readable text may vary by service and locale.
+    DisabledServiceError:
+      type: object
+      required: [error, reason, serviceType, message]
+      properties:
+        error:
+          type: boolean
+          enum: [true]
+        reason:
+          type: string
+          enum: [http_service_disabled]
+        serviceType:
+          type: string
+        message:
+          type: string
+  responses:
+    BadRequest:
+      description: Invalid request, unknown service ID, unsupported streaming mode, or query failure.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPError'
+          example:
+            error: true
+            reason: "No such key 'text' at path ''. No value associated with key CodingKeys(stringValue: \"text\", intValue: nil) (\"text\")."
+    ServiceDisabled:
+      description: Known service without HTTP access. No stream has started.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DisabledServiceError'
+          example:
+            error: true
+            reason: http_service_disabled
+            serviceType: Google
+            message: HTTP access is disabled for Google. Enable it in Settings > Services > HTTP.
+    TooLarge:
+      description: The request body is too large.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPError'
+          example:
+            error: true
+            reason: Payload Too Large
+    UnsupportedMediaType:
+      description: Missing or unsupported Content-Type. Send application/json.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPError'
+          example:
+            error: true
+            reason: Can't decode data without a content type
+    InternalError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPError'
+          example:
+            error: true
+            reason: Something went wrong.

@@ -108,6 +108,8 @@ end tell
 
 ## Local HTTP translation API
 
+To build a client, see the [HTTP API reference](./HTTP_API.md) or import the [OpenAPI specification](../openapi.yaml). The reference covers request fields, streaming responses, error handling, and runnable examples.
+
 1. Open Settings → General → App Integrations, enable the HTTP server and keep Easydict running. The default port is `8080`. After editing it, turn the server off and back on. Use the displayed listening address.
 2. Click Manage HTTP translation services or open Settings → Services → HTTP. Click + to add a service, such as Google for the example below, then turn on its switch. Any app that can reach the port can use allowed services. Online calls may consume account quota.
 3. Select a service to check its model and credentials. Copy the URL and JSON body or run the copied cURL command in Terminal. Copying sends no request. Read the translation from `translatedText` in the `POST /translate` response.
