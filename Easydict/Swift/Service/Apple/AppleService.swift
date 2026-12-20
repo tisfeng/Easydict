@@ -156,6 +156,15 @@ public class AppleService: QueryService {
         }
     }
 
+    /// Detaches and releases any active macOS 15+ `AppleTranslation` host owned by this instance.
+    @MainActor
+    func teardownTranslationService() {
+        if #available(macOS 15.0, *), let service = translationService as? AppleTranslation {
+            service.teardown()
+        }
+        translationService = nil
+    }
+
     // MARK: Private
 
     private let ocrEnginee = AppleOCREngine()

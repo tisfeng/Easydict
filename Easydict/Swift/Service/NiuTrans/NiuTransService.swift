@@ -129,6 +129,10 @@ class NiuTransService: QueryService {
 
     // MARK: - Translate
 
+    override func truncatesTranslationInput(_ text: String, from _: Language) -> Bool {
+        (text as NSString).length > 5000
+    }
+
     /// Translate text using NiuTrans API.
     override func translate(
         _ text: String,

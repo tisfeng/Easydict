@@ -222,6 +222,28 @@ private struct SelectionAndReplacementSheet: View {
                     )
                 }
 
+                Picker(
+                    "setting.advance.translate_and_replace.service",
+                    selection: $translateAndReplaceServiceID
+                ) {
+                    ForEach(translateAndReplaceServiceIDs, id: \.self) { identifier in
+                        if let metadata = QueryServiceFactory.shared.metadata(withTypeId: identifier) {
+                            Text(metadata.title).tag(identifier)
+                        }
+                    }
+                    if !translateAndReplaceServiceIDs.contains(translateAndReplaceServiceID) {
+                        Text("setting.advance.translate_and_replace.service_unavailable")
+                            .tag(translateAndReplaceServiceID)
+                    }
+                }
+                Text("setting.advance.translate_and_replace.description")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .onAppear(perform: reloadTranslationReplacementServices)
+                    .onReceive(NotificationCenter.default.publisher(for: .serviceHasUpdated)) { _ in
+                        reloadTranslationReplacementServices()
+                    }
+
                 Toggle(isOn: $autoSelectAllTextFieldText) {
                     SettingRowLabel(
                         titleKey: "setting.advance.auto_select_all_text_field_text",
@@ -244,13 +266,20 @@ private struct SelectionAndReplacementSheet: View {
 
     // MARK: Private
 
+    @State private var translateAndReplaceServiceIDs: [String] = []
+
     @Default(.enableForceGetSelectedText) private var enableForceGetSelectedText
     @Default(.forceGetSelectedTextType) private var forceGetSelectedTextType
     @Default(.preferAppleScriptAPI) private var preferAppleScriptAPI
     @Default(.enableCompatibilityReplace) private var enableCompatibilityReplace
+    @Default(.translateAndReplaceServiceID) private var translateAndReplaceServiceID
     @Default(.autoSelectAllTextFieldText) private var autoSelectAllTextFieldText
     @Default(.autoCopySelectedText) private var autoCopySelectedText
     @Default(.enableRemoveBooksExcerptInfo) private var enableRemoveBooksExcerptInfo
+
+    private func reloadTranslationReplacementServices() {
+        translateAndReplaceServiceIDs = ActionManager.shared.translateAndReplaceServiceIDs
+    }
 }
 
 #Preview {

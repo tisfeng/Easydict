@@ -407,6 +407,12 @@ open class QueryService: NSObject {
 
     // MARK: - Optional subclass overrides
 
+    /// Returns whether this service truncates `text` before sending a translation request.
+    @nonobjc
+    open func truncatesTranslationInput(_ text: String, from: Language) -> Bool {
+        false
+    }
+
     open func autoConvertTraditionalChinese() -> Bool {
         false
     }
