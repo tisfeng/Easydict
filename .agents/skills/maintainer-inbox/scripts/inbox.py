@@ -3,6 +3,7 @@
 from __future__ import annotations
 import argparse
 import comment_bot
+import issue_quality as quality
 import coordination as coord
 from datetime import date, datetime
 import fcntl
@@ -25,19 +26,21 @@ PAGE = "pageInfo{hasNextPage endCursor}"
 COMMENT_FIELDS = "id url author{login __typename} authorAssociation body updatedAt"
 FIELDS = {
     "labels": "name",
-    "comments": COMMENT_FIELDS,
+    "comments": COMMENT_FIELDS + " createdAt",
     "files": "path",
     "closingIssuesReferences": "number url repository{nameWithOwner}",
     "reviews": COMMENT_FIELDS + " state",
     "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}",
 }
 COMMON = "number title body url state author{login __typename} authorAssociation createdAt updatedAt"
-ISSUE_SEL = "stateReason"
+ISSUE_SEL = "stateReason closedAt"
 CI_SEL = "commits(last:1){nodes{commit{statusCheckRollup{state}}}}"
 PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
 STATES = {"needs decision", "in progress"}
 ISSUE = STATES | {"need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
-PR = STATES | {"needs author", "needs review", "needs redesign"}
+PRIORITY = {"P0", "P1", "P2"}
+CONFLICT = "has conflicts"
+PR = STATES | {"needs triage", "needs author", "needs review", "needs redesign"}
 UI_LABEL = "awaiting UI verification"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
@@ -294,6 +297,9 @@ def pr_signal(pr):
 
 def fingerprint(item, strict=False):
     data = dict(item)
+    # The immutable comment timestamp is for reminder deadlines, not a change to old snapshots.
+    if "comments" in data:
+        data["comments"] = [{k: v for k, v in c.items() if k != "createdAt"} for c in data["comments"]]
     if not strict:
         data.pop("updatedAt", None)
         data.pop("baseRefOid", None)
@@ -480,14 +486,35 @@ def ui_result_current(db, item):
             and result.get("version") == fingerprint(item, True))
 
 
+def needs_quality_check(db, item):
+    if not quality.new_report(item, kv_get(db, "qualitySince")):
+        return False
+    passed = kv_get(db, f"qualityPass:{item['number']}", {})
+    return not passed or (quality.evidence(item)["bug"] and not passed.get("logsVerified"))
+
+
 def guard(db, item, action, *, matched=False):
+    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == quality.LABEL:
+        raise ValueError("Use the verified quality workflow")
     if protected(db, item) or (action.get("op") in ("label", "unlabel")
                                and action["value"].strip().casefold() == "no bot"):
         raise ValueError("Manual-only no bot protection")
     if not matched and action.get("op"):
+        if action.get("quality"):
+            require_quality_deadline(db, item, action.get("warningToken"))
+        elif (action["op"] == "close" and action.get("state_reason") == "not_planned"
+              and kv_get(db, f"qualityWarning:{item['number']}")):
+            raise ValueError("Use quality-close for a pending quality warning")
+        elif action.get("warning") and (not needs_quality_check(db, item)
+                                        or kv_get(db, f"qualityWarning:{item['number']}")):
+            raise ValueError("Quality warning already handled")
         reason = pause_reason(db, item)
         if reason == "settling":
             raise ValueError("Waiting for recent activity")
+        if (action["op"] in ("handoff", "ui-defer", "reserve")
+                or (action["op"] == "label" and action["value"].strip().casefold() in ("investigating", "in progress", "awaiting implementation"))):
+            if needs_quality_check(db, item):
+                raise ValueError("Review report quality and verify Bug logs first")
         auxiliary = (action["op"] in ("label", "unlabel")
                      and action.get("value", "").strip().casefold() == coord.LABEL.casefold())
         if reason and not (auxiliary and reason == "await-codex"):
@@ -537,11 +564,64 @@ def check_release(db, item):
     return True
 
 
-def intake_labels(item, priority):
-    if item["kind"] != "issue" or priority not in ("P0", "P1", "P2"):
-        raise ValueError("Issue intake requires priority")
+def classification(item):
     labels = {label["name"] for label in item["labels"]}
-    return ([] if labels & ISSUE else ["needs triage"]) + ([] if labels & {"P0", "P1", "P2"} else [priority])
+    return labels & (ISSUE if item["kind"] == "issue" else PR), labels & PRIORITY
+
+
+def classification_audit(db):
+    """Report work left after triage, independently of event acknowledgement."""
+    gaps = dict(missingStatus=[], conflictingStatus=[], missingPriority=[], conflictingPriority=[],
+                statusMismatch=[], pendingExplanation=[])
+    latest = {n: json.loads(raw) for n, raw in db.execute(
+        "SELECT number, entry_json FROM decisions WHERE id IN (SELECT MAX(id) FROM decisions GROUP BY number)")}
+    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
+        item = json.loads(raw)
+        if protected(db, item):
+            continue
+        states, priorities = classification(item)
+        for name, values in (("Status", states), ("Priority", priorities)):
+            if len(values) != 1:
+                gaps[("missing" if not values else "conflicting") + name].append(n)
+        decision = latest.get(n, {})
+        if decision.get("progress") == "pending":
+            gaps["pendingExplanation"].append(n)
+        if decision.get("expectedState") and states != {decision["expectedState"]}:
+            gaps["statusMismatch"].append(n)
+    return gaps
+
+
+def intake_labels(item, priority, state=None):
+    states, priorities = classification(item)
+    if priority not in PRIORITY or len(states) > 1 or len(priorities) > 1:
+        raise ValueError("Invalid priority or ambiguous classification")
+    if item["kind"] == "issue":
+        if state not in (None, "needs triage"):
+            raise ValueError("Issue intake only supports needs triage")
+        state = "needs triage"
+    elif item["kind"] != "pullRequest" or state not in PR:
+        raise ValueError("PR intake requires an assessed state")
+    elif (states and state not in states) or (priorities and priority not in priorities):
+        raise ValueError("Intake cannot change existing labels")
+    return ([] if states else [state]) + ([] if priorities else [priority])
+
+
+def conflict_change(item, branch):
+    if (item["kind"] != "pullRequest" or not branch or branch.get("state") != "OPEN"
+            or branch["number"] != item["number"] or branch["headRefOid"] != item["headRefOid"]
+            or branch.get("mergeable") not in ("MERGEABLE", "CONFLICTING")):
+        return None
+    present = any(l["name"] == CONFLICT for l in item["labels"])
+    if present != (branch["mergeable"] == "CONFLICTING"):
+        return "unlabel" if present else "label"
+    return None
+
+
+def verify_conflict(item, op):
+    n = _parse_positive_number(item["number"])
+    branch = query(f"pullRequest(number:{n}){{number state headRefOid mergeable}}")["pullRequest"]
+    if conflict_change(item, branch) != op:
+        raise ValueError("Unconfirmed or changed conflict status")
 
 
 def placeholder(title):
@@ -906,6 +986,8 @@ def record(db, command, entries):
             if info["kind"] == "issue" and (entry.get("state") == "shown" or entry.get("pending_manual")
                                              or entry.get("public_owner_question")) and not assessment_ok(entry):
                 raise ValueError("Issue decision requires assessment")
+            if "expectedState" in entry and entry["expectedState"] not in (ISSUE if info["kind"] == "issue" else PR):
+                raise ValueError("Invalid expected workflow state")
             progress = entry.get("progress")
             if progress not in ("public", "private", "unchanged", "pending"):
                 raise ValueError("Missing or unknown progress classification")
@@ -981,9 +1063,14 @@ def _observed_comment(item, token, action=None):
 
 def observed(item, action):
     op = action["op"]
+    if op == "quality-reopen":
+        matched = item["state"] == "OPEN" and all(l["name"].lower() != quality.LABEL for l in item["labels"])
+        return dict(matched=matched, receipt=item["url"] if matched else None, merged=False)
     if op in ("title", "intake"):
         matched = (item["title"] == action["value"] if op == "title" else
                    set(action["labels"]).issubset(l["name"] for l in item["labels"]))
+        if op == "intake" and item["kind"] == "pullRequest":
+            matched = matched and classification(item) == ({action["state"]}, {action["priority"]})
         return dict(matched=matched, receipt=item["url"] if matched else None, merged=False)
     if op == "comment":
         url = _observed_comment(item, action["token"], action)
@@ -991,11 +1078,14 @@ def observed(item, action):
     if op in ("label", "unlabel"):
         target = action["value"].casefold()
         return {"matched": (op == "label") == any((l.get("name") or "").casefold() == target for l in item.get("labels", [])), "receipt": None, "merged": False}
-    receipt = _observed_comment(item, action["token"], action) if action.get("comment") else None
+    receipt = _observed_comment(item, action.get("comment_token") or action["token"], action) if action.get("comment") else None
     if item.get("kind") == "issue":
         exp = action.get("state_reason")
         if item.get("state") != "CLOSED" or (exp and (item.get("stateReason") or "").lower() != exp):
             return {"matched": False, "receipt": receipt, "merged": False}
+        if action.get("quality") and (not receipt or not quality.active(item) or any(
+                l["name"].casefold() == quality.WAITING for l in item["labels"])):
+            return dict(matched=False, receipt=receipt, merged=False)
         if exp == "duplicate":
             target = query(f"issue(number:{item['number']}){{duplicateOf{{url}}}}")["issue"]["duplicateOf"]
             if not target or target["url"] != f"https://github.com/{REPO}/issues/{action['duplicate_of']}":
@@ -1012,17 +1102,18 @@ def _save_action(db, rec):
 
 def _check_status_explanation(item, action):
     label = action["value"].casefold()
-    if item["kind"] == "issue" and action["op"] == "unlabel" and label in {"p0", "p1", "p2"}:
+    states = ISSUE if item["kind"] == "issue" else PR
+    if action["op"] == "unlabel" and label in {"p0", "p1", "p2"}:
         if not any(l["name"].casefold() in {"p0", "p1", "p2"} - {label} for l in item["labels"]):
-            raise ValueError("Add replacement Issue priority first")
-    if item["kind"] == "issue" and action["op"] == "unlabel" and label in ISSUE:
-        if not any(l["name"] in ISSUE - {label} for l in item["labels"]):
-            raise ValueError("Add replacement Issue state first")
+            raise ValueError("Add replacement priority first")
+    if action["op"] == "unlabel" and label in states:
+        if not any(l["name"] in states - {label} for l in item["labels"]):
+            raise ValueError("Add replacement state first")
     # Pending closure has its own notice and 24-hour receipt check.
     if label not in ISSUE | PR or (label == "pending closure" and action["op"] == "label"):
         return
     if action["op"] == "unlabel" and any(
-        l["name"] in (ISSUE | PR) - {label} for l in item["labels"]
+        l["name"] in states - {label} for l in item["labels"]
     ):
         return  # Cleanup after adding the new status.
     require_explanation(item, action.get("explanation"))
@@ -1059,7 +1150,7 @@ def _prior_close_comment(db, action):
         if (rec.get("receipt") and coord.without_intro(rec["action"].get("comment") or "") == action.get("comment")
                 and all(rec["action"].get(k) == action.get(k)
                         for k in ("op", "state_reason", "release", "duplicate_of"))):
-            return token
+            return rec["action"].get("comment_token") or token
     return None
 
 
@@ -1119,6 +1210,59 @@ def discussion_body(db, item, body):
     return ("" if seen else coord.INTRO) + coord.without_intro(body)
 
 
+def require_quality_deadline(db, item, token):
+    notice = kv_get(db, f"qualityWarning:{item['number']}")
+    if (not notice or notice["token"] != token or not needs_quality_check(db, item)
+            or quality.warning_state(db, item, notice) != "due"):
+        raise ValueError("Expected a verified 24-hour warning and reviewed current submission")
+
+
+def quality_action(db, item, entry):
+    n = item["number"]
+    key = f"quality:{n}"
+    guard(db, item, entry)
+    if item["kind"] != "issue" or ui_blocked(db, item):
+        raise ValueError("Expected an Issue outside the UI queue")
+    record = kv_get(db, key)
+    if entry["op"] == "quality-reopen":
+        if (not record or not quality.active(item) or entry.get("complete") is not True
+                or not (entry.get("evidence") or "").strip()
+                or digest(quality.submitted(item)) == record["submission"]
+                or ((record["bug"] or quality.evidence(item)["bug"]) and entry.get("logsVerified") is not True)):
+            raise ValueError("Reopening requires verified new evidence for this quality closure")
+        check_quality_closure(item, record)
+        return dict(evidence=entry["evidence"], closure=record, logsVerified=entry.get("logsVerified") is True)
+    if (not needs_quality_check(db, item) or record
+            or entry.get("reviewed") is not True or entry.get("problem") not in ("logs", "missing", "description")):
+        raise ValueError("Review the new report and its attachments before closing")
+    reason = entry.get("reason", "")
+    bug = quality.evidence(item)["bug"] or entry["problem"] == "logs"
+    warning = entry["op"] == "quality-warn"
+    comment = quality.explanation(item, reason, entry["problem"] == "logs", warning)
+    notice = kv_get(db, f"qualityWarning:{n}")
+    if warning:
+        if notice:
+            raise ValueError("Already warned; reassess without resetting the deadline")
+        return dict(op="comment", value=comment, warning=dict(reason=reason, bug=bug,
+                    submission=digest(quality.submitted(item))))
+    token = notice and notice["token"]
+    require_quality_deadline(db, item, token)
+    bug = bug or notice["bug"]
+    remote = api(f"repos/{REPO}/issues/{n}")
+    if remote["user"]["login"] != item["author"]["login"] or remote["state"] != "open":
+        raise ValueError("Issue author or state changed")
+    return dict(op="close", state_reason="not_planned", comment=comment, warningToken=token,
+                quality=dict(userId=remote["user"]["id"], reason=reason, submission=digest(quality.submitted(item)),
+                             bug=bug))
+
+
+def check_quality_closure(item, record):
+    remote = api(f"repos/{REPO}/issues/{item['number']}")
+    if (remote["user"]["id"] != record["userId"] or not remote.get("closed_at")
+            or remote["closed_at"] != record["closedAt"] or remote["state_reason"] != "not_planned"):
+        raise ValueError("Closure changed; review manually")
+
+
 def preview(db, entries):
     _validate_entries(entries)
     out = []
@@ -1127,13 +1271,28 @@ def preview(db, entries):
         item = get_item(db, num)
         if not item:
             raise ValueError(f"Unknown item {num}")
-        if item.get("state") != "OPEN" or entry.get("version") != fingerprint(item, True):
+        if item.get("state") != ("CLOSED" if entry.get("op") == "quality-reopen" else "OPEN") or entry.get("version") != fingerprint(item, True):
             raise ValueError("Closed item or stale preview")
         op = entry.get("op")
         action = dict(number=num, version=entry["version"], op=op, url=item["url"])
-        if op == "intake":
-            action["labels"] = intake_labels(item, entry["priority"])
-            if not action["labels"]:
+        if op in ("quality-warn", "quality-close", "quality-reopen"):
+            action.update(quality_action(db, item, entry))
+            if action.get("quality") and (prior := _prior_close_comment(db, action)):
+                if not _verified_explanation(db, item, prior):
+                    raise ValueError("Previously sent explanation changed; review manually")
+                action["comment_token"] = prior
+            op = action["op"]
+        elif op == "intake":
+            action["labels"] = intake_labels(item, entry["priority"], entry.get("state"))
+            if item["kind"] == "pullRequest":
+                if not entry.get("reason", "").strip():
+                    raise ValueError("PR intake requires an assessment reason")
+                action.update(state=entry["state"], priority=entry["priority"], reason=entry["reason"])
+                if entry.get("conflict") is True:
+                    guard(db, item, action)
+                    verify_conflict(item, "label")
+                    action["labels"].append(CONFLICT)
+            if not set(action["labels"]) - {CONFLICT}:
                 raise ValueError("Already classified")
         elif op == "title":
             value = entry["value"].strip()
@@ -1152,6 +1311,8 @@ def preview(db, entries):
                 if entry.get("explanation"):
                     action["explanation"] = entry["explanation"]
                 _check_status_explanation(item, action)
+                if action["value"] == CONFLICT:
+                    verify_conflict(item, op)
         elif op == "close":
             if item["kind"] == "issue":
                 action.update(_validate_close_spec(num, entry))
@@ -1179,7 +1340,8 @@ def preview(db, entries):
             _check_owner_notice(db, item, action)
             action["sender"] = comment_bot.SLUG
             field = "comment" if op == "close" else "value"
-            action[field] = discussion_body(db, item, action[field])
+            if not action.get("comment_token"):
+                action[field] = discussion_body(db, item, action[field])
         guard(db, item, action)
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
@@ -1236,7 +1398,11 @@ def apply_one(db, token):
             raise ValueError(f"Item #{num} changed. Run `sync --numbers {num}` and request fresh approval.")
         if (cur := db.execute("SELECT inflight_token FROM items WHERE number=?", (num,)).fetchone()[0]) and cur != token:
             raise ValueError("Reconcile outstanding action " + cur)
-        if item["state"] != "OPEN":
+        if action["op"] == "quality-reopen":
+            if kv_get(db, f"quality:{num}") != action["closure"] or not quality.active(item):
+                raise ValueError("Quality closure changed")
+            check_quality_closure(item, action["closure"])
+        elif item["state"] != "OPEN":
             raise ValueError("Item no longer open")
         if action.get("comment_token") and not _verified_explanation(db, item, action["comment_token"]):
             raise ValueError("Missing explanation")
@@ -1244,10 +1410,21 @@ def apply_one(db, token):
         if op in ("label", "unlabel"):
             _check_status_explanation(item, action)
             _resolve_label_name(action["value"])
+            if action["value"] == CONFLICT:
+                verify_conflict(item, op)
+        if op == "intake" and kind == "pullRequest":
+            expected = intake_labels(item, action["priority"], action["state"])
+            if CONFLICT in action["labels"]:
+                verify_conflict(item, "label")
+                expected.append(CONFLICT)
+            if not expected or expected != action["labels"]:
+                raise ValueError("PR intake changed")
         if op == "close" and not (action.get("comment") or action.get("comment_token")):
             raise ValueError("Missing close explanation")
         if op == "close" and kind == "issue":
             close_payload = {"state": "closed", "state_reason": action["state_reason"]}
+            if action.get("quality"):
+                close_payload["labels"] = [l["name"] for l in item["labels"] if l["name"].lower() not in (quality.LABEL, quality.WAITING)] + [quality.LABEL]
             if action["state_reason"] == "duplicate":
                 primary = api(f"repos/{REPO}/issues/{action['duplicate_of']}")
                 if primary["state"] != "open" or "pull_request" in primary:
@@ -1263,8 +1440,18 @@ def apply_one(db, token):
         db.execute("UPDATE items SET inflight_token=? WHERE number=?", (token, num))
         db.commit()
         try:
+            if action.get("quality"):
+                try:
+                    _resolve_label_name(quality.LABEL)
+                except ApiError as err:
+                    if err.status != 404:
+                        raise
+                    api(f"repos/{REPO}/labels", {"name": quality.LABEL, "color": "e4e669"})
             if op == "comment":
                 rec["receipt"] = comment_bot.post(api, path, f"{action['value']}\n\n<!-- maintainer-inbox:{token} -->", credential)
+            elif op == "quality-reopen":
+                labels = [l["name"] for l in item["labels"] if l["name"].lower() != quality.LABEL]
+                api(path, {"state": "open", "state_reason": "reopened", "labels": labels}, "PATCH")
             elif op == "title":
                 api(path, {"title": action["value"]}, "PATCH", bearer=comment_bot.installation_token(api, ROOT, kind))
             elif op == "intake":
@@ -1292,7 +1479,11 @@ def apply_one(db, token):
                         raise ValueError("New activity after explanation. Reassess before closing.")
                     guard(db, latest, action)
                 if kind == "issue":
-                    api(path, close_payload, "PATCH")
+                    result = api(path, close_payload, "PATCH")
+                    if action.get("quality"):
+                        rec["closedAt"] = result["closed_at"]
+                        _save_action(db, rec)
+                        db.commit()
                 else:
                     api(f"repos/{REPO}/pulls/{num}", {"state": "closed"}, "PATCH")
         except ApiError as err:
@@ -1313,10 +1504,37 @@ def apply_one(db, token):
         if obs["receipt"] and not rec.get("receipt"):
             rec["receipt"] = obs["receipt"]
         rec["status"], rec["resolution"] = "done", "executed"
+    if action.get("warning") or action.get("quality") or action["op"] == "quality-reopen":
+        _record_quality_transition(db, rec, next(fetch(kind, num)))
     db.execute("UPDATE items SET inflight_token=NULL WHERE number=? AND inflight_token=?", (num, token))
     _save_action(db, rec)
     db.commit()
     return rec
+
+def _record_quality_transition(db, rec, live):
+    action = rec["action"]
+    num = action["number"]
+    if action.get("warning"):
+        receipt = _observed_comment(live, action["token"], action)
+        if not receipt or (rec.get("receipt") and rec["receipt"] != receipt):
+            raise ValueError("Unconfirmed quality warning")
+        comment = next(c for c in live["comments"] if c["url"] == receipt)
+        sent = datetime.fromisoformat(comment["createdAt"].replace("Z", "+00:00")).timestamp()
+        kv_put(db, f"qualityWarning:{num}", dict(action["warning"], token=action["token"],
+                                               receipt=receipt, deadline=sent + 86400))
+        _upsert_item(db, live, fetched=True)
+    elif action.get("quality") or action["op"] == "quality-reopen":
+        if not observed(live, action)["matched"]:
+            raise ValueError("Unconfirmed quality transition")
+        if action.get("quality"):
+            if not rec.get("closedAt") or live.get("closedAt") != rec["closedAt"]:
+                raise ValueError("Missing quality closure receipt; reconcile manually")
+            db.execute("DELETE FROM kv WHERE key=?", (f"qualityWarning:{num}",))
+            kv_put(db, f"quality:{num}", dict(action["quality"], closedAt=rec["closedAt"]))
+        else:
+            kv_put(db, f"qualityPass:{num}", dict(logsVerified=action["logsVerified"], evidence=action["evidence"]))
+            db.execute("DELETE FROM kv WHERE key=?", (f"quality:{num}",))
+        _upsert_item(db, live, fetched=True)
 
 def _show_item(db, number):
     num = _parse_positive_number(number)
@@ -1371,10 +1589,12 @@ def run(db, args):
         cached = get_item(db, num)
         if not cached:
             raise ValueError(f"Unknown item {num}")
-        obs = observed(next(fetch(cached["kind"], num)), rec["action"])
+        live = next(fetch(cached["kind"], num))
+        obs = observed(live, rec["action"])
         if obs["merged"]:
             rec["status"], rec["resolution"] = "invalidated", "already_merged"
         elif obs["matched"]:
+            _record_quality_transition(db, rec, live)
             rec["status"], rec["resolution"] = "done", "recovered"
             if obs["receipt"] and not rec.get("receipt"):
                 rec["receipt"] = obs["receipt"]

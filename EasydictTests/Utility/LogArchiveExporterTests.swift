@@ -36,11 +36,14 @@ struct LogArchiveExporterTests {
         )
     }
 
-    @Test("Wraps single child directory under matching root folder", .tags(.utilities, .unit))
+    @MainActor
+    @Test("Exports organized logs and all shortcut bindings without raw credentials", .tags(.utilities, .unit))
     func testWrapsSingleChildDirectoryUnderMatchingRootFolder() throws {
         let sandbox = try makeSandbox()
         defer { cleanupSandbox(sandbox) }
 
+        let settings = DiagnosticSettings()
+        try writeFile(sandbox.source.appendingPathComponent("settings.json"), contents: Data("stale".utf8))
         let defaultLog = sandbox.source.appendingPathComponent("app/Default/com.izual.Easydict.log", isDirectory: false)
         let crashLog = sandbox.source.appendingPathComponent("app/Crash/Crash.log", isDirectory: false)
         let imageFile = sandbox.source.appendingPathComponent("app/Image/snip_image.png", isDirectory: false)
@@ -58,7 +61,8 @@ struct LogArchiveExporterTests {
                 to: sandbox.destination,
                 appName: "Easydict",
                 date: date,
-                timeZone: utc
+                timeZone: utc,
+                settings: settings
             )
         )
         let expectedBaseName = "Easydict.log.2026-11-23.10-36-27-839"
@@ -66,10 +70,26 @@ struct LogArchiveExporterTests {
 
         let entries = try listZipEntries(at: zipURL)
         #expect(!entries.isEmpty)
-        #expect(entries.allSatisfy { $0.hasPrefix("\(expectedBaseName)/app/") })
+        let settingsPath = "\(expectedBaseName)/settings.json"
+        #expect(entries.filter { $0 == settingsPath }.count == 1)
+        #expect(entries.allSatisfy { $0 == settingsPath || $0.hasPrefix("\(expectedBaseName)/app/") })
         #expect(!entries.contains { $0.hasPrefix("app/") })
 
         try unzip(zipURL, to: sandbox.extracted)
+        let data = try Data(contentsOf: sandbox.extracted.appendingPathComponent(settingsPath))
+        let snapshot = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let shortcuts = try #require(snapshot["shortcuts"] as? [String: [String: Any]])
+        let global = try #require(shortcuts["global"])
+        let application = try #require(shortcuts["application"])
+        #expect(Set(global.keys) == Set(ShortcutAction.globalActions.map(\.rawValue)))
+        #expect(Set(application.keys) == Set(ShortcutAction.appActions.map(\.rawValue)))
+        #expect((Array(global.values) + application.values).allSatisfy { $0 is String || $0 is NSNull })
+
+        let providers = try #require(snapshot["providers"] as? [String: Any])
+        #expect(providers["credentialsConfigured"] is [String: Bool])
+        #expect(providers["deepLAuth"] == nil)
+        #expect(snapshot["environment"] is [String: Any])
+        #expect(snapshot["services"] is [String: Any])
         let topLevelItems = try FileManager.default.contentsOfDirectory(atPath: sandbox.extracted.path)
         #expect(topLevelItems == [expectedBaseName])
 
