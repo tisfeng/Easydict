@@ -218,6 +218,7 @@ struct MenuItemView: View {
 
     private func exportLogAction() {
         logInfo("Export Log")
+        let settings = DiagnosticSettings()
         let directoryURL = AppPathManager.current.logsDirectory
         Task.detached(priority: .userInitiated) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
@@ -229,7 +230,8 @@ struct MenuItemView: View {
             let exportedURL = exporter.exportDirectory(
                 directoryURL,
                 to: downloadDirectory,
-                appName: "Easydict"
+                appName: "Easydict",
+                settings: settings
             )
             await MainActor.run {
                 if let exportedURL {

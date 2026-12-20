@@ -41,10 +41,8 @@ enum DeviceSystemInfo {
         return "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
     }
 
-    // MARK: Private
-
     /// Returns the device model identifier, for example "MacBookPro18,1".
-    private static func deviceModel() -> String {
+    static func deviceModel() -> String {
         var size: size_t = 0
         sysctlbyname("hw.model", nil, &size, nil, 0)
         guard size > 0 else {
@@ -64,6 +62,19 @@ enum DeviceSystemInfo {
 
         return String(cString: model)
     }
+
+    /// Returns the machine identifier, for example "arm64".
+    static func machineIdentifier() -> String {
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        return withUnsafePointer(to: &systemInfo.machine) { pointer in
+            pointer.withMemoryRebound(to: CChar.self, capacity: 1) {
+                String(cString: $0)
+            }
+        }
+    }
+
+    // MARK: Private
 
     /// Returns the IOPlatform UUID for the current device.
     private static func deviceUUID() -> String {
@@ -89,16 +100,5 @@ enum DeviceSystemInfo {
 
         let uuidValue = uuid.takeRetainedValue()
         return uuidValue as? String ?? ""
-    }
-
-    /// Returns the machine identifier, for example "arm64".
-    private static func machineIdentifier() -> String {
-        var systemInfo = utsname()
-        uname(&systemInfo)
-        return withUnsafePointer(to: &systemInfo.machine) { pointer in
-            pointer.withMemoryRebound(to: CChar.self, capacity: 1) {
-                String(cString: $0)
-            }
-        }
     }
 }
