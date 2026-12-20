@@ -128,7 +128,8 @@ curl http://127.0.0.1:8080/translate \
 
 ### Access and troubleshooting
 
-- If either endpoint returns HTTP 403 with `http_service_disabled`, make sure the service is added and enabled in the Easydict instance listening on the port. For HTTP 400, check the exact ID and request fields. Codex uses `CodexCLI` and requires CLI sign-in. Streaming requires a service that supports SSE.
+- HTTP 403 with `reason: "http_service_disabled"` means the server is running but the requested translation service lacks HTTP access. Both endpoints return JSON, and `/streamTranslate` does not start an SSE stream. Check the full service ID in `serviceType` and follow the instructions in `message` to add and enable that service under Settings → Services → HTTP.
+- For HTTP 400, check the exact ID and request fields. Codex uses `CodexCLI` and requires CLI sign-in. Streaming requires a service that supports SSE.
 - New installations and upgrades from the old permissions list start with an empty HTTP list. Add and enable the services you need, even if the server was already on. Services you added manually keep their switch settings. If the record cannot be read, translation is blocked until you reset permissions and select services again.
 - Revoking access blocks new translations. It cannot recall content already sent. Restarting the server preserves your choices. Only the server switch controls `/ocr`, `/detect` and `/selectedText`. See [service access and shared settings](./SERVICES.md#http-translation-access).
 

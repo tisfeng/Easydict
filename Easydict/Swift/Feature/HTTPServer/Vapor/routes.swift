@@ -16,11 +16,13 @@ func routes(_ app: Application, access: HTTPTranslationAccess) throws {
     }
 
     /// Translate text
-    app.post("translate") { req async throws -> TranslationResponse in
+    app.post("translate") { req async throws -> Response in
         let request = try req.content.decode(TranslationRequest.self)
         let appleDictionaryNames = request.appleDictionaryNames
 
-        let service = try await translationService(for: request.serviceType, access: access)
+        guard let service = try await translationService(for: request.serviceType, access: access) else {
+            return try disabledServiceResponse(for: request.serviceType)
+        }
 
         if let appleDictionary = service as? AppleDictionary, let appleDictionaryNames {
             appleDictionary.appleDictionaryNames = appleDictionaryNames
@@ -51,13 +53,15 @@ func routes(_ app: Application, access: HTTPTranslationAccess) throws {
             recordVocabularyEntry(service: service, result: result)
         }
 
-        return response
+        return try await response.encodeResponse(for: req)
     }
 
     app.post("streamTranslate") { req async throws -> Response in
         let request = try req.content.decode(TranslationRequest.self)
 
-        let service = try await translationService(for: request.serviceType, access: access)
+        guard let service = try await translationService(for: request.serviceType, access: access) else {
+            return try disabledServiceResponse(for: request.serviceType)
+        }
 
         guard let streamService = service as? StreamService else {
             let message =
@@ -148,20 +152,36 @@ func routes(_ app: Application, access: HTTPTranslationAccess) throws {
     }
 }
 
-/// Reject before constructing a service, detecting language or committing SSE headers.
-private func translationService(for id: String, access: HTTPTranslationAccess) async throws -> QueryService {
-    try await MainActor.run {
+/// Only known but unauthorized IDs return nil, before service creation or SSE headers.
+private func translationService(for id: String, access: HTTPTranslationAccess) async throws -> QueryService? {
+    let allowed = try await MainActor.run {
         guard access.serviceIDs.contains(id) else {
             throw QueryError(type: .unsupportedServiceType, message: id)
         }
-        guard access.allowedServiceIDs.contains(id) else {
-            throw Abort(.forbidden, reason: "http_service_disabled")
-        }
+        return access.allowedServiceIDs.contains(id)
     }
+    guard allowed else { return nil }
     guard let service = QueryServiceFactory.shared.service(withTypeId: id) else {
         throw QueryError(type: .unsupportedServiceType, message: id)
     }
     return service
+}
+
+private func disabledServiceResponse(for id: String) throws -> Response {
+    struct Body: Encodable {
+        let error = true
+        let reason = "http_service_disabled"
+        let serviceType: String
+        let message: String
+    }
+
+    let response = Response(status: .forbidden)
+    let body = Body(
+        serviceType: id,
+        message: "HTTP access is disabled for \(id). Enable it in Settings > Services > HTTP."
+    )
+    try response.content.encode(body, as: .json)
+    return response
 }
 
 /// Appends a completed /translate query to the vocabulary notebook when it has

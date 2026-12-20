@@ -128,7 +128,8 @@ curl http://127.0.0.1:8080/translate \
 
 ### 授权与排错
 
-- 两个翻译接口都返回 HTTP 403 和 `http_service_disabled` 时，在监听该端口的 Easydict 实例中确认已添加并开启对应服务。HTTP 400 时检查完整标识和请求字段。Codex 使用 `CodexCLI`，需先登录 CLI。流式请求还需选择支持 SSE 的服务。
+- HTTP 403 和 `reason: "http_service_disabled"` 表示服务器正在响应，但指定的翻译服务未获 HTTP 授权。两个接口都会返回 JSON，`/streamTranslate` 此时不会开启 SSE。用 `serviceType` 确认完整服务标识，按 `message` 提示在「设置 → 服务 → HTTP」中添加并开启该服务。
+- HTTP 400 时检查完整标识和请求字段。Codex 使用 `CodexCLI`，需先登录 CLI。流式请求还需选择支持 SSE 的服务。
 - 新安装和从旧版授权列表升级时，HTTP 服务列表默认为空。即使之前已开启服务器，也需要手动添加并启用服务。已手动添加的服务及开关状态会保留。授权记录无法读取时会拒绝翻译，请在 HTTP 列表重置并重新选择。
 - 关闭单项会阻止新的翻译请求，已发送的内容无法撤回。重启服务器保留选择。`/ocr`、`/detect` 和 `/selectedText` 只受总开关控制。详见[服务授权与共享设置](./SERVICES.md#http-翻译授权)。
 

@@ -161,7 +161,9 @@ struct HTTPTranslationAccessTests {
         defer { defaults.removePersistentDomain(forName: domain) }
         defaults.set(true, forKey: "enableHTTPServer")
         let invalid = ["Unknown", "CodexCLI#", "CodexCLI#x", "CustomOpenAI#", "CustomOpenAI#a#b"]
-        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: invalid)
+        let instance = "CustomOpenAI#one"
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: invalid + [instance])
+        access.addServices(["CodexCLI"])
         let app = try await Application.make(.testing)
         do {
             try routes(app, access: access)
@@ -169,9 +171,9 @@ struct HTTPTranslationAccessTests {
                 let response = try await post(id, path: path, app: app)
                 #expect(response.status == .badRequest)
             }
-            for id in ["BuiltInAI", "CodexCLI", "CustomOpenAI"] {
+            for id in ["BuiltInAI", "CodexCLI", "CustomOpenAI", instance] {
                 let response = try await post(id, path: path, app: app)
-                try checkDenied(response)
+                try checkDenied(response, serviceType: id)
             }
         } catch {
             try? await app.asyncShutdown()
@@ -191,9 +193,9 @@ struct HTTPTranslationAccessTests {
             try routes(app, access: access)
             for path in ["/translate", "/streamTranslate"] {
                 let id = "BuiltInAI"
-                try await checkDenied(post(id, path: path, app: app))
+                try await checkDenied(post(id, path: path, app: app), serviceType: id)
                 access.addServices([id])
-                try await checkDenied(post(id, path: path, app: app))
+                try await checkDenied(post(id, path: path, app: app), serviceType: id)
                 access.setAllowed(true, for: id)
                 let response = try await post(id, path: path, app: app)
                 try #require(response.status == .ok)
@@ -208,10 +210,10 @@ struct HTTPTranslationAccessTests {
                     #expect(text.contains("鼻"))
                 }
                 access.setAllowed(false, for: id)
-                try await checkDenied(post(id, path: path, app: app))
+                try await checkDenied(post(id, path: path, app: app), serviceType: id)
                 access.setAllowed(true, for: id)
                 access.removeService(id)
-                try await checkDenied(post(id, path: path, app: app))
+                try await checkDenied(post(id, path: path, app: app), serviceType: id)
             }
         } catch {
             try? await app.asyncShutdown()
@@ -239,6 +241,8 @@ struct HTTPTranslationAccessTests {
     private struct ErrorBody: Decodable {
         let error: Bool
         let reason: String
+        let serviceType: String
+        let message: String
     }
 
     private func post(_ id: String, path: String, app: Application) async throws -> Response {
@@ -250,11 +254,13 @@ struct HTTPTranslationAccessTests {
         return try await app.responder.respond(to: request).get()
     }
 
-    private func checkDenied(_ response: Response) throws {
+    private func checkDenied(_ response: Response, serviceType: String) throws {
         #expect(response.status == .forbidden)
         #expect(response.headers.contentType?.subType == "json")
         let body = try response.content.decode(ErrorBody.self)
         #expect(body.error)
         #expect(body.reason == "http_service_disabled")
+        #expect(body.serviceType == serviceType)
+        #expect(body.message == "HTTP access is disabled for \(serviceType). Enable it in Settings > Services > HTTP.")
     }
 }
