@@ -138,10 +138,30 @@ struct DiagnosticSettings: Encodable {
         let preferAppleScriptAPI = Defaults[.preferAppleScriptAPI]
         let enableCompatibilityReplace = Defaults[.enableCompatibilityReplace]
         let excludedLanguages = Defaults[.autoShowQueryIconExcludedLanguages].compactMap(languageCode).sorted()
-        // Summarize trigger masks without identifying installed applications.
-        let appRulesByMask = Dictionary(grouping: LocalStorage.shared().selectTextTypeAppModelList) {
-            String($0.triggerType.rawValue)
-        }.mapValues(\.count)
+        let appRules = LocalStorage.shared().selectTextTypeAppModelList.map(AppRule.init)
+    }
+
+    struct AppRule: Encodable {
+        // MARK: Lifecycle
+
+        init(_ rule: AppTriggerConfig) {
+            self.bundleID = rule.appBundleID
+            self.appName = NSWorkspace.shared.urlForApplication(withBundleIdentifier: rule.appBundleID)
+                .flatMap { Bundle(url: $0)?.applicationName }
+            self.triggerMask = rule.triggerType.rawValue
+            let options: [(EZTriggerType, String)] = [
+                (.doubleClick, "doubleClick"), (.tripleClick, "tripleClick"), (.dragged, "dragged"),
+                (.shift, "shift"), (.selectAllShortcut, "selectAllShortcut"),
+            ]
+            self.triggers = options.compactMap { rule.triggerType.contains($0.0) ? $0.1 : nil }
+        }
+
+        // MARK: Internal
+
+        let bundleID: String
+        let appName: String?
+        let triggerMask: UInt
+        let triggers: [String]
     }
 
     struct OCR: Encodable {
@@ -182,7 +202,7 @@ struct DiagnosticSettings: Encodable {
         let aliServiceApiTypeKey = Defaults[.aliServiceApiTypeKey].rawValue
         let baiduServiceApiTypeKey = Defaults[.baiduServiceApiTypeKey].rawValue
         let deepLEndpointConfigured = !Defaults[.deepLTranslateEndPointKey].isEmpty
-        let doubaoModel = modelName(Defaults[.doubaoModel])
+        let doubaoModel = Defaults[.doubaoModel]
         let credentialsConfigured = [
             "deepL": !Defaults[.deepLAuth].isEmpty,
             "bing": !Defaults[.bingCookieKey].isEmpty,
@@ -232,17 +252,6 @@ struct DiagnosticSettings: Encodable {
 
     private static func languageCode(_ language: Language) -> String? {
         Language.allCases.contains(language) ? language.rawValue : nil
-    }
-
-    /// Only publish identifiers shipped with the app. Custom fields can contain private deployment names.
-    private static func modelName(_ value: String) -> String? {
-        guard !value.isEmpty else { return nil }
-        let known = value == DoubaoService.defaultModelIdentifier
-            || OpenAIModel(rawValue: value) != nil || ClaudeModel(rawValue: value) != nil
-            || GeminiModel(rawValue: value) != nil || DeepSeekModel(rawValue: value) != nil
-            || GroqModel(rawValue: value) != nil || ZhipuModel(rawValue: value) != nil
-            || MiniMaxModel(rawValue: value) != nil || TokenHubModel(rawValue: value) != nil
-        return known ? value : "[custom]"
     }
 }
 
@@ -301,7 +310,7 @@ extension DiagnosticSettings {
                 func read<T: Defaults.Serializable>(_ key: ServiceConfigurationKey, _ fallback: T) -> T {
                     Defaults[serivceConfigurationKey(key, serviceType: type, id: metadata.uuid, defaultValue: fallback)]
                 }
-                self.model = modelName(read(.model, ""))
+                self.model = read(.model, "")
                 if metadata.apiKeyRequirement == .agentCLI {
                     self.responseSpeed = read(.responseSpeed, CLIResponseSpeed.automatic).rawValue
                     let tier = read(.cliEffort, "")
