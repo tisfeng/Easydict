@@ -146,12 +146,17 @@ final class CodexService: CLIService {
         fetcher: {
             try await CodexAppServer.shared.fetchModelCatalog()
         },
-        isEnabled: {
-            [EZWindowType.main, .mini, .fixed].contains {
-                LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.codexCLI.rawValue)
+        isEnabled: { isEnabledInAnyWindow }
+    )
+
+    /// The process is shared across all windows and service identifiers.
+    static var isEnabledInAnyWindow: Bool {
+        [EZWindowType.fixed, .mini, .main].contains { window in
+            LocalStorage.shared().enabledServiceTypeIDs(window).contains {
+                ServiceIdentifier($0).serviceType == .codexCLI
             }
         }
-    )
+    }
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
@@ -191,6 +196,13 @@ final class CodexService: CLIService {
             "additionalProperties": false,
         ]
         return try await recognizeImage(imageURL, prompt: prompt, outputSchema: schema, onDelta: onDelta)
+    }
+
+    @MainActor
+    static func updateRuntime() {
+        let model = isEnabledInAnyWindow ? CodexService().model : nil
+        let lifetime = Defaults[.codexIdleLifetime]
+        Task { await CodexAppServer.shared.configure(model: model, lifetime: lifetime) }
     }
 
     // MARK: Private

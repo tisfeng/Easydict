@@ -21,7 +21,7 @@ from .core import (
     resolve_lock_root, sha256_text, validate_remote_url_matches_repository,
 )
 IGNORED_BOT_LOGINS = {"app/dependabot", "app/github-actions", "dependabot[bot]", "github-actions[bot]"}
-ENTRY_PATTERN = re.compile(r"^(?P<bullet>\s*[*+-]\s+)(?P<title>.+?)\s+by\s+(?P<author>@\S+)\s+in\s+(?P<reference>.+?)\s*$")
+ENTRY_PATTERN = re.compile(r"^(?P<bullet>(?:\s*[*+-]\s+)?)(?P<title>.+?)\s+by\s+(?P<author>@\S+)\s+in\s+(?P<reference>.+?)\s*$")
 MARKDOWN_PR_REF = re.compile(r"^\[#(?P<label_number>\d+)\]\((?P<url>https://github\.com/(?P<repo>[^/\s]+/[^/\s]+)/pull/(?P<url_number>\d+))\)$")
 RAW_PR_REF = re.compile(r"^(?P<url>https://github\.com/(?P<repo>[^/\s]+/[^/\s]+)/pull/(?P<number>\d+))$")
 MARKDOWN_COMMIT_REF = re.compile(r"^\[`?(?P<label>[0-9a-fA-F]{7,40})`?\]\((?P<url>https://github\.com/(?P<repo>[^/\s]+/[^/\s]+)/commit/(?P<sha>[0-9a-fA-F]{7,40}))\)$")
@@ -349,7 +349,7 @@ def classify_release_pr(pr: dict[str, Any]) -> dict[str, str]:
     return {"decision": "included", "reason": "human-authored release change"}
 
 def _gh_json(cmd: list[str]) -> dict[str, Any]:
-    res = subprocess.run(cmd, check=False, capture_output=True, text=True)
+    res = subprocess.run(cmd, timeout=180, check=False, capture_output=True, text=True)
     if res.returncode != 0:
         raise ReleaseContentError(f"command failed: {' '.join(cmd)}\n{res.stderr.strip() or res.stdout.strip()}")
     payload = json.loads(res.stdout)
@@ -514,7 +514,7 @@ def capture_payload(
 
 # MARK: - Idempotent Post-Release Notes Sync (Zero-Worktree Git Plumbing)
 def _git_out(repo: Path, *args: str) -> str:
-    res = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
+    res = subprocess.run(["git", "-C", str(repo), *args], timeout=180, capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise NotesSyncError(f"git {' '.join(args)} failed: {res.stderr.strip() or res.stdout.strip()}")
     return res.stdout
@@ -645,7 +645,7 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
                     summary["branches"][br]["local_update"] = "update-ref"
         if verify_snapshot(expected, {before, target}) != target:
             rid = rel["databaseId"]
-            subprocess.run(["gh", "api", "--method", "PATCH", f"repos/{repo}/releases/{rid}", "-f", f"body={notes_text}"], check=True, capture_output=True, text=True)
+            subprocess.run(["gh", "api", "--method", "PATCH", f"repos/{repo}/releases/{rid}", "-f", f"body={notes_text}"], timeout=120, check=True, capture_output=True, text=True)
             verify_snapshot(expected, {target})
         journal.unlink()
         return summary

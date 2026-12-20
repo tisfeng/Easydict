@@ -44,7 +44,6 @@
 ### 受影响文件
 
 - `Easydict/Swift/Service/GitHubCopilot/GitHubCopilotRunner.swift`
-- `docs/exec-plans/completed/2026-09/2026-09-27-fix-copilot-output-finalization.md`
 - `docs/histories/2026-09/2026-09-27-fix-copilot-output-finalization.md`
 
 ### 后续事项

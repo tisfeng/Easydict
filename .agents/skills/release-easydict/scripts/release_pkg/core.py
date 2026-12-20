@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from typing import Any, Callable, Iterator
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
@@ -397,6 +398,31 @@ class ReleaseContext:
             public_verify_attempts=int(attempts), public_verify_interval=int(interval), public_verify_timeout=int(timeout),
             sparkle_public_key_override=e.get("RELEASE_SPARKLE_PUBLIC_KEY", ""), runner=runner, env=e,
         )
+    @contextmanager
+    def timed(self, phase: str) -> Iterator[None]:
+        """Keep elapsed times outside the disposable version directory, including retries."""
+        run_id = self.state.data.get("run", {}).get("run_id")
+        if not run_id:
+            yield
+            return
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", run_id):
+            raise ReleaseError("invalid timing run ID")
+        folder = self.release_root / "completion" / "timings"
+        start, stamp, ok = time.monotonic(), now_iso8601(), False
+        try:
+            yield
+            ok = True
+        finally:
+            seconds = round(time.monotonic() - start, 3)
+            row = {"version": self.version, "phase": phase, "started_at": stamp, "seconds": seconds, "ok": ok}
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                with (folder / f"{run_id}.jsonl").open("a", encoding="utf-8") as out:
+                    out.write(json.dumps(row) + "\n")
+            except OSError as exc:
+                self.log(f"warning: unable to record {phase} duration: {exc}")
+            self.log(f"{phase}: {seconds:.2f}s ({'ok' if ok else 'failed'})")
+
     def require_version(self) -> None:
         if not VERSION_RE.fullmatch(self.version):
             raise ReleaseError("VERSION must use x.y.z format")
@@ -494,6 +520,8 @@ class ReleaseContext:
         check: bool = True, input_text: str | None = None, timeout: float | None = None,
     ) -> subprocess.CompletedProcess[str]:
         kwargs: dict[str, Any] = {"cwd": cwd, "env": self.env if env is None else env, "input": input_text, "capture_output": True, "text": True, "check": False}
+        if timeout is None and command[0] in ("git", "gh", "curl"):
+            timeout = 600 if "upload" in command or "download" in command else 180
         if timeout is not None:
             kwargs["timeout"] = timeout
         try:

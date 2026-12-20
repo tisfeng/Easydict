@@ -18,7 +18,6 @@ final class CLIDebugFileLogger: @unchecked Sendable {
 
     init(logDirectory: @escaping @Sendable () -> URL, command: String, prompt: String) {
         self.logDirectory = logDirectory
-        self.saveLocally = Defaults[.localAutoSave]
         self.command = command
         self.prompt = prompt
     }
@@ -31,7 +30,6 @@ final class CLIDebugFileLogger: @unchecked Sendable {
         duration: TimeInterval,
         usage: String = ""
     ) {
-        guard saveLocally, Defaults[.localAutoSave] else { return }
         let timestamp = ISO8601DateFormatter().string(from: Date())
         let fileName = "\(timestamp.replacingOccurrences(of: ":", with: "-"))_\(UUID().uuidString.lowercased()).log"
         let usageLine = usage.isEmpty ? "" : "\n[USAGE] \(usage)"
@@ -54,7 +52,6 @@ final class CLIDebugFileLogger: @unchecked Sendable {
     // MARK: Private
 
     private let logDirectory: @Sendable () -> URL
-    private let saveLocally: Bool
     private let command: String
     private let prompt: String
     private let queue = DispatchQueue(label: "com.easydict.cli-debug-logger", qos: .utility)
@@ -219,6 +216,26 @@ enum CLIResponseSpeed: String, Defaults.Serializable {
     case fast
 }
 
+// MARK: - CLIIdleLifetime
+
+enum CLIIdleLifetime: Int, Defaults.Serializable {
+    case tenMinutes = 600
+    case oneHour = 3600
+    case sixHours = 21600
+    case forever = 0
+
+    // MARK: Internal
+
+    static let defaultLifetime = Self.sixHours
+}
+
+extension Defaults.Keys {
+    static let copilotIdleLifetime = Key<CLIIdleLifetime>("copilotIdleLifetime", default: .defaultLifetime)
+    static let agyIdleLifetime = Key<CLIIdleLifetime>("agyIdleLifetime", default: .defaultLifetime)
+    static let claudeIdleLifetime = Key<CLIIdleLifetime>("claudeIdleLifetime", default: .defaultLifetime)
+    static let codexIdleLifetime = Key<CLIIdleLifetime>("codexIdleLifetime", default: .defaultLifetime)
+}
+
 // MARK: - CLIService
 
 /// Shared base class for all local LLM CLI translation services.
@@ -237,6 +254,8 @@ class CLIService: StreamService {
     }
 
     // MARK: Internal
+
+    override var streamUpdateInterval: TimeInterval { 0.08 }
 
     override var defaultModels: [String] { [""] }
 
@@ -261,7 +280,11 @@ class CLIService: StreamService {
     }
 
     @MainActor override var modelDisplayName: String {
-        model.isEmpty ? String(localized: "service.cli.model.default") : model
+        guard model.isEmpty else { return cliCatalogStore.displayName(for: model) }
+        guard cliCatalogStore.lastUpdated != nil, let identifier = cliCatalogStore.resolvedDefaultModelID else {
+            return String(localized: "service.cli.model.default")
+        }
+        return cliCatalogStore.displayName(for: identifier)
     }
 
     @MainActor override var selectableModels: [String] {
@@ -271,6 +294,15 @@ class CLIService: StreamService {
             ids.append(current)
         }
         return ids
+    }
+
+    var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> {
+        switch self {
+        case is GitHubCopilotService: .copilotIdleLifetime
+        case is AntigravityCLIService: .agyIdleLifetime
+        case is ClaudeCodeService: .claudeIdleLifetime
+        default: .codexIdleLifetime
+        }
     }
 
     var cliCatalogStore: CLIModelCatalogStore { fatalError(mustOverride) }
@@ -288,7 +320,7 @@ class CLIService: StreamService {
     @MainActor
     override func modelSelectionTitle(for identifier: String) -> String {
         let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? cliCatalogStore.defaultModelTitle : trimmed
+        return trimmed.isEmpty ? cliCatalogStore.defaultModelTitle : cliCatalogStore.displayName(for: trimmed)
     }
 
     @MainActor
@@ -303,6 +335,23 @@ class CLIService: StreamService {
             if !supported.contains(savedEffort) {
                 Defaults[cliEffortDefaultsKey] = ""
             }
+        }
+    }
+
+    @MainActor
+    static func updateRuntimes() {
+        CodexService.updateRuntime()
+        let enabled = Set([EZWindowType.fixed, .mini, .main].flatMap { window in
+            LocalStorage.shared().enabledServiceTypeIDs(window).map { ServiceIdentifier($0).serviceType }
+        })
+        ClaudeCodeRunner.configure(enabled: enabled.contains(.claudeCode))
+        runtimeRevision += 1
+        let revision = runtimeRevision
+        Task {
+            await GitHubCopilotACPClient.shared.configure(enabled: enabled.contains(.gitHubCopilot), revision: revision)
+        }
+        Task {
+            await AntigravityCLI.configure(enabled: enabled.contains(.antigravityCLI), revision: revision)
         }
     }
 
@@ -338,4 +387,9 @@ class CLIService: StreamService {
         }
         .store(in: &cancellables)
     }
+
+    // MARK: Private
+
+    // Actor messages from successive settings changes can arrive out of order.
+    @MainActor private static var runtimeRevision = 0
 }

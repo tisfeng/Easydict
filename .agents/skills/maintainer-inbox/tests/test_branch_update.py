@@ -21,10 +21,25 @@ class BranchUpdateTests(unittest.TestCase):
         inbox._upsert_item(self.db, self.pr)
         self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.fingerprint(self.pr, True), approved=True)
 
+    def test_inconsistent_pages_cannot_offer_writes(self):
+        other = dict(self.pr, number=2, baseRef=dict(target=dict(oid=self.new)))
+        self.assertEqual(branch_update.plan(self.db, [self.pr, other]), {"unknown": [1, 2]})
+
+    def test_unknown_backoff_and_snapshot(self):
+        rows = [dict(self.pr, mergeable="UNKNOWN")]
+        with patch.object(branch_update.time, "time", return_value=100):
+            report = workflow.branch_report(self.db, rows)
+            self.assertEqual(report["branchRetry"]["due"], 130)
+            self.assertEqual(report["progress"][1]["action"], "refresh")
+        with patch.object(branch_update.time, "time", return_value=130):
+            self.assertEqual(workflow.branch_report(self.db, rows)["branchRetry"]["due"], 250)
+        self.assertIsNone(workflow.branch_report(self.db, [self.pr])["branchRetry"])
+        self.assertFalse(inbox.kv_get(self.db, "branchRetry"))
+
     def test_scan_unchanged_pr_and_new_base(self):
         row = dict(self.pr, comments=dict(totalCount=0), reviews=dict(totalCount=0),
                    reviewThreads=dict(totalCount=0))
-        page = dict(pullRequests=dict(nodes=[row], pageInfo=dict(hasNextPage=False)))
+        page = dict(issues=dict(nodes=[], pageInfo=dict(hasNextPage=False)), pullRequests=dict(nodes=[row], pageInfo=dict(hasNextPage=False)))
         with patch.object(inbox, "query", return_value=page), patch.object(inbox, "api", return_value=[]):
             result = workflow.run(self.db, {"op": "scan"})
         self.assertEqual(result["changed"], [])
@@ -110,6 +125,21 @@ class ConflictTests(unittest.TestCase):
                 check_additions(merged, result)
         with self.assertRaises(ValueError):
             check_additions(merged.replace(b"base\n", b"base\nold\n"), b"before\na\nb\nafter\n")
+
+    def test_context_requires_disjoint_edits_or_a_direct_method_rename(self):
+        from conflict import check_additions
+        merged = b"<<<<<<< pr\nA\nb\n||||||| base\na\nb\n=======\na\nB\n>>>>>>> dev\n"
+        self.assertTrue(check_additions(merged, b"A\nB\n"))
+        with self.assertRaises(ValueError):
+            check_additions(merged, b"A\nb\n")
+        rename = b"<<<<<<< pr\nx.old(2)\n||||||| base\nx.old(1)\n=======\nx.new(1)\n>>>>>>> dev\n"
+        self.assertTrue(check_additions(rename, b"x.new(2)\n", "A.swift"))
+        with self.assertRaises(ValueError):
+            check_additions(rename.replace(b"new(1)", b"new(3)"), b"x.new(2)\n", "A.swift")
+
+        with self.assertRaises(ValueError):
+            check_additions(rename.replace(b"(1)", b"(1).run()").replace(b"(2)", b"(1).stop()"),
+                            b"x.new(1).stop()\n", "A.swift")
 
     def test_conflict_cannot_bypass_holds_or_native_update(self):
         with sqlite3.connect(":memory:") as db:

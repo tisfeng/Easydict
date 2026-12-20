@@ -57,7 +57,7 @@ installed and authenticated.
 
 Search [existing issues](https://github.com/tisfeng/Easydict/issues) first. Include steps to reproduce the problem, logs, or a concrete use case.
 
-We welcome high-quality pull requests. If you’re new to the project or its codebase, have little experience with this kind of development, or are still learning to use AI coding agents, a detailed issue is enough. Maintainers will work with automated agents to fix confirmed bugs and implement requests that fit the project’s goals. See the [contribution guide](./CONTRIBUTING.md).
+We welcome high-quality pull requests. If you’re new to the project or its codebase, have little experience with this kind of development, or are still learning to use AI coding agents, a detailed issue is enough. A detailed issue is a contribution too. If your report helps us fix a bug or we implement your suggestion, we’ll invite you to be a co-author, even if you didn’t write any code. See the [contribution guide](./CONTRIBUTING.md).
 
 ## Installation
 
@@ -115,8 +115,6 @@ Easydict is licensed under the [GPL-3.0](https://github.com/tisfeng/Easydict/blo
 Easydict is a free and open source project, currently mainly developed and maintained by the author. If you like this project and find it helpful, you can consider sponsoring this project to support it, so that it can go further.
 
 Thanks to [@CanglongCl](https://github.com/CanglongCl) for providing the Apple Developer account, which solved the app [signature issue](https://github.com/tisfeng/Easydict/issues/2), allowing more people to use Easydict conveniently.
-
-<a href="https://afdian.com/a/tisfeng"><img width="20%" src="https://pic1.afdiancdn.com/static/img/welcome/button-sponsorme.jpg" alt=""></a>
 
 <div>
   <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/IMG_4739-1684680971.JPG" width="30%">

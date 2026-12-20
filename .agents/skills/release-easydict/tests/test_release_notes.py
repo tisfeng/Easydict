@@ -14,6 +14,11 @@ from helpers import appcast_document, appcast_item_xml, commit_remote_branch, cr
 from release_pkg import notes  # noqa: E402
 
 class ReleaseNotesAndSyncTests(unittest.TestCase):
+    def test_release_highlight_without_bullet(self):
+        text = "Fix DeepL by @author in [#1468](https://github.com/tisfeng/Easydict/pull/1468)"
+        parsed = notes.parse_release_notes_entries(text, "tisfeng/Easydict")
+        self.assertEqual([row["pr_number"] for row in parsed["entries"]], [1468])
+
     def test_strict_bilingual_headings(self) -> None:
         def validate(en: str, zh: str, shared: str = "Screenshot") -> None:
             notes.parse_notes_sections(

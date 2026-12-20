@@ -18,6 +18,8 @@ def base_tip(pr):
 
 
 def eligibility(db, pr):
+    if core.protected(db, core.get_item(db, pr["number"]) or pr):
+        return "no_bot"
     if pr["state"] != "OPEN" or pr["baseRefName"] != "dev":
         return "out_of_scope"
     if pr["isDraft"] is not False:
@@ -25,6 +27,9 @@ def eligibility(db, pr):
     if pr["autoMergeRequest"] or pr["mergeQueueEntry"]:
         return "queued"
     if not pr["headRefName"] or (not pr["isCrossRepository"] and pr["headRefName"] in ("main", "dev", "master")):
+        return "protected"
+    default = ((pr.get("headRepository") or {}).get("defaultBranchRef") or {}).get("name")
+    if default and default == pr["headRefName"]:
         return "protected"
     hold = db.execute("SELECT inflight_token,decision_state,decision_until FROM items WHERE number=?",
                       (pr["number"],)).fetchone()
@@ -37,6 +42,9 @@ def eligibility(db, pr):
     if pr["viewerCanUpdateBranch"] is not True or (
             pr["isCrossRepository"] is not False and pr["maintainerCanModify"] is not True):
         return "no_permission"
+    item = core.get_item(db, pr["number"])
+    if item and core.pause_reason(db, item):
+        return "paused"
     previous = core.kv_get(db, f"branch:{pr['number']}", {})
     if (previous.get("status") == "rejected" and previous["at"][:10] == core.today()
             and (previous["head"], previous["base"]) == (pr["headRefOid"], base_tip(pr))):
@@ -46,19 +54,47 @@ def eligibility(db, pr):
 
 def plan(db, rows):
     # Include unchanged PRs: advancing dev need not touch the PR's updatedAt.
+    tips = {base_tip(pr) for pr in rows if pr["baseRefName"] == "dev" and base_tip(pr)}
+    numbers = [pr["number"] for pr in rows]
+    if len(tips) > 1 or len(set(numbers)) != len(numbers):
+        return {"unknown": sorted(set(numbers))}
     result = {}
     for pr in rows:
         number = pr["number"]
         pending = core.kv_get(db, f"branch:{number}", {})
         state = "verify" if pending.get("status") == "pending" else eligibility(db, pr)
+        if state in ("eligible", "conflict"):
+            item = core.get_item(db, number)
+            if not item or item.get("headRefOid") != pr["headRefOid"]:
+                state = "changed"
         result.setdefault(state, []).append(
             dict(number=number, head=pr["headRefOid"], base=base_tip(pr), version=core.summary(db, number)["version"])
             if state in ("eligible", "conflict") else number)
     return result
 
 
+def schedule_retry(db, groups):
+    numbers = sorted(groups.get("unknown", []))
+    previous = core.kv_get(db, "branchRetry", {})
+    if not numbers:
+        if previous:
+            core.kv_put(db, "branchRetry", {})
+        return None
+    now = int(time.time())
+    attempt = 0
+    if previous.get("numbers") == numbers:
+        if previous["due"] > now:
+            return previous
+        attempt = min(previous["attempt"] + 1, 2)
+    retry = dict(numbers=numbers, attempt=attempt, due=now + (30, 120, 300)[attempt])
+    core.kv_put(db, "branchRetry", retry)
+    return retry
+
+
 def save(db, record):
     core.kv_put(db, "branch:" + str(record["number"]), record)
+    if record["status"] == "updated":
+        core.kv_put(db, f"verifiedBranch:{record['number']}:{record['newHead']}", record)
     db.commit()  # Persist the attempt before the PUT, including across interruption.
     return record
 
@@ -101,6 +137,7 @@ def run(db, n, req):
     pr = core.query(f"pullRequest(number:{n}){{{FIELDS}}}")["pullRequest"]
     if not pr or pr["number"] != n:
         raise ValueError("Missing pull request")
+    core.guard(db, core.get_item(db, n), {})
     state = eligibility(db, pr)
     resolving = preview or req["op"] == "resolve-conflict"
     if state != ("conflict" if resolving else "eligible"):
@@ -142,7 +179,7 @@ def run(db, n, req):
             return save(db, dict(record, status="rejected", error=str(exc), http=exc.status))
         record = save(db, dict(record, error=str(exc)))
     # HTTP 202 is only an acknowledgement. Never resend an uncertain request.
-    for delay in (0, 2, 4):
+    for delay in (0, 1, 2):
         if delay:
             time.sleep(delay)
         record = verify(db, record)

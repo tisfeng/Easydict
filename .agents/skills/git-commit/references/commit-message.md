@@ -1,6 +1,6 @@
 # 提交信息契约
 
-起草或创建提交前核对真实 staged diff；[`validate-commit-message.py`](../scripts/validate-commit-message.py) 强制校验格式、区块、分隔线、`References:` 与 `Co-authored-by:` 语法。
+起草或创建提交前核对真实 diff（创建提交时以对应批次真实 staged diff 为准）；[`validate-commit-message.py`](../scripts/validate-commit-message.py) 强制校验格式、区块、分隔线、`References:` 与 `Co-authored-by:` 语法。
 
 ## 语言与结构
 
@@ -11,7 +11,7 @@
 
 ## 外部引用与共同作者
 
-- **外部引用（`References:`）**：
+- **外部引用（`References:`）**：若有 `BREAKING CHANGE:`，先写该 footer，再空一行写 `References:`。
   - 仅当请求、已采纳调查或 staged 内容包含直接影响本次动机、诊断、设计或验证的外部 PR、Issue、thread、文档或网页时，在每个语言区块末尾添加 `References:`（双语两区块各 1 份相同 URL）。
   - 优先按首个语言区块正文的首次出现顺序去重排列；正文未提及时按已采纳证据的首次出现顺序排列。
   - 使用精确 canonical URL（不用仓库首页、搜索页或裸编号；目标无法唯一确认时不猜测，先报告缺失信息），不使用 `Closes:`/`Fixes:`/`Resolves:`；正文须说明引用关系及证据边界。
