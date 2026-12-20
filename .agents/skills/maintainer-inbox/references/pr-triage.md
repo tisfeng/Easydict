@@ -29,7 +29,7 @@
 扫描使用远程 dev 当前提交。GitHub 尚在计算时，脚本持久化 branchRetry，按 30、120、300 秒退避，后续到期的 begin 或完整 scan 重查，分页刷新全部开放 PR 的轻量分支信息，整批替换以避免混用不同 dev 基线。changed 项先按编号同步快照并重扫。仍不确定的留待下轮。逐项记录跳过原因或新提交、双亲和 CI，失败只重试对应编号。若 dev 再前进，弃用旧候选，按最新版本重扫。
 
 1. 仅主维护会话在明确授权下执行。每轮全量巡查检查 `flow` 的 `scan.branches`，覆盖全部开放 PR。先用 `{"op":"check-branch","number":123}` 核对 verify 项。每个候选先 `show` 核对最新讨论和本地决定，排除维护者或作者明确暂缓、正在改写分支等情况。人工审查、PR 风险等级和旧 CI 运行中不单独阻止同步。
-2. 对 eligible 项原样带入扫描结果的 number、head、base、version，传 `{"op":"update-branch","number":123,"head":"…","base":"…","version":"…","approved":true}`。脚本复核 tisfeng 身份、目标 dev、非草稿、无冲突、已落后且有更新权限，外部 fork 还须允许维护者修改。仅用 GitHub Update branch 将 dev 合入来源分支，锁定原 head。不 rebase、不强推、不改代码或绕过保护，禁止据此合并 PR。
+2. 同优先级先处理待验收项。上次已核实合入 dev 后 2 小时内，原 head 再次落后且无冲突的非 P0 项列为 cooldown，后续分支扫描按最新 dev 重判。期间继续核查反馈、CI 和冲突，不沿用旧验收合并。对 eligible 项原样带入扫描结果的 number、head、base、version，传 `{"op":"update-branch","number":123,"head":"…","base":"…","version":"…","approved":true}`。脚本复核 tisfeng 身份、目标 dev、非草稿、无冲突、已落后且有更新权限，外部 fork 还须允许维护者修改。仅用 GitHub Update branch 将 dev 合入来源分支，锁定原 head。不 rebase、不强推、不改代码或绕过保护，禁止据此合并 PR。
 3. 仅 updated 表示已核实新提交的双亲。pending 或结果未知时只用 check-branch 对账，不重发。changed、拒绝或快照漂移时刷新重判。同一 head/base 当天已明确拒绝时不反复提交。单项失败不影响其他 PR。conflict 项先按下节处理。超出修复范围或确认无权限且确需作者同步时，按[标签规则](labels.md)说明一次并标 needs author。排队中、草稿、暂缓及状态未知时跳过，后续复查。
 4. 更新后核对新 head、当前 dev、CI 和审查线程，旧验收不得用于合并。复用原审查对话，纯同步不计作者修订轮次。正常更新只记录回执并汇入晚报，不催作者、不改已有人工决定。
 

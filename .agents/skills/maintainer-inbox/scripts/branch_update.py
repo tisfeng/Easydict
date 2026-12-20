@@ -1,4 +1,5 @@
 """GitHub's merge-style Update branch. Never merge a PR into its base."""
+from datetime import datetime
 import re
 import time
 import subprocess
@@ -59,7 +60,13 @@ def eligibility(db, pr, *, repairing=False):
     if (previous.get("status") == "rejected" and previous["at"][:10] == core.today()
             and (previous["head"], previous["base"]) == (pr["headRefOid"], base_tip(pr))):
         return "rejected"
-    return "conflict" if pr["mergeable"] == "CONFLICTING" else "eligible"
+    if pr["mergeable"] == "CONFLICTING":
+        return "conflict"
+    if not repairing and item and not any(v["name"] == "P0" for v in item["labels"]):
+        last = core.kv_get(db, f"verifiedBranch:{pr['number']}:{pr['headRefOid']}")
+        if last and not last.get("repair") and time.time() < datetime.fromisoformat(last["verifiedAt"]).timestamp() + 7200:
+            return "cooldown"
+    return "eligible"
 
 
 def plan(db, rows):
@@ -80,6 +87,14 @@ def plan(db, rows):
         result.setdefault(state, []).append(
             dict(number=number, head=pr["headRefOid"], base=base_tip(pr), version=core.summary(db, number)["version"])
             if state in ("eligible", "conflict") else number)
+    def priority(row):
+        n = row["number"]
+        labels = {v["name"] for v in core.get_item(db, n)["labels"]}
+        return (sorted(labels & core.PRIORITY) or ["P3"], not core.kv_get(db, f"uiPending:{n}"), n)
+
+    for group in ("eligible", "conflict"):
+        if group in result:
+            result[group].sort(key=priority)
     return result
 
 

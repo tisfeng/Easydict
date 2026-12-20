@@ -21,6 +21,12 @@ class BranchUpdateTests(unittest.TestCase):
         inbox._upsert_item(self.db, self.pr)
         self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.fingerprint(self.pr, True), approved=True)
 
+    def test_only_repeat_clean_sync_on_verified_head_is_deferred(self):
+        inbox.kv_put(self.db, f"verifiedBranch:1:{self.head}", dict(verifiedAt=inbox.now_iso()))
+        self.assertEqual(branch_update.plan(self.db, [self.pr]), {"cooldown": [1]})
+        self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, mergeable="CONFLICTING")), "conflict")
+        self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, headRefOid=self.new)), "eligible")
+
     def test_repair_checks_fork_consent_independently_of_update_button(self):
         pr = dict(self.pr, mergeStateStatus="CLEAN", viewerCanUpdateBranch=False, isCrossRepository=True)
         self.assertEqual(branch_update.eligibility(self.db, pr, repairing=True), "no_permission")
