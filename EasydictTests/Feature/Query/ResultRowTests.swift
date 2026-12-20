@@ -34,7 +34,9 @@ struct ResultRowTests {
 
     @Test("Expand state waits for visible content and empty stream chunks keep loading")
     func expandStateAndEmptyStreamLoading() {
-        let session = QuerySession(windowType: .fixed, services: [OpenAIService()])
+        let service = OpenAIService()
+        service.hideThinkTagContent = true
+        let session = QuerySession(windowType: .fixed, services: [service])
         let row = session.results.rows[0]
         row.beginRequest()
         row.result.isLoading = true
@@ -44,7 +46,13 @@ struct ResultRowTests {
         session.results.receive(row, error: nil, text: "hello", record: false, growth: .incremental)
         #expect(row.result.isLoading && !row.showsContent)
 
-        row.result.translatedResults = ["你好"]
+        for prefix in [" \n", "<think>one", "<think>one</think>"] {
+            service.updateResultText(prefix, queryType: .translation, error: nil) { _ in }
+            session.results.receive(row, error: nil, text: "hello", record: false, growth: .incremental)
+            #expect(row.result.isLoading && !row.showsContent)
+        }
+
+        service.updateResultText("<think>one</think>你好", queryType: .translation, error: nil) { _ in }
         session.results.receive(row, error: nil, text: "hello", record: false, growth: .incremental)
         #expect(!row.result.isLoading && row.showsContent)
 

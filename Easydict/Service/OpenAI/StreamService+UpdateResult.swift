@@ -131,7 +131,8 @@ extension StreamService {
         if queryType == .dictionary {
             resultToUpdate.isDictionaryDefinition = error == nil
         }
-        resultToUpdate.translatedResults = [finalText]
+        // A filtered prefix has no visible content yet. Keep the row waiting for the first translation.
+        resultToUpdate.translatedResults = finalText.isEmpty && !resultToUpdate.isStreamFinished ? nil : [finalText]
         completeWithResult(resultToUpdate, error: completionError)
 
         func completeWithResult(_ result: QueryResult, error: Error?) {
