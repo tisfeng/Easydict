@@ -88,8 +88,12 @@ final class VaporServer: ObservableObject {
     private var wantsServer = false
     private var updating = false
 
+    private func effectivePort(_ port: String) -> String {
+        port.isEmpty ? "8080" : port
+    }
+
     private func start(port: String) async throws {
-        guard let env, let number = UInt16(port.isEmpty ? "8080" : port) else { throw URLError(.badURL) }
+        guard let env, let number = UInt16(effectivePort(port)) else { throw URLError(.badURL) }
         let server = try await Application.make(env)
         server.http.server.configuration.hostname = "127.0.0.1"
         server.http.server.configuration.port = Int(number)
@@ -112,12 +116,21 @@ final class VaporServer: ObservableObject {
         }
     }
 
-    // Show alert when error
     private func showAlert(error: Error, port: String) {
         let alert = NSAlert()
-        alert.messageText = String(localized: "start_server_error \(port)")
-        alert.informativeText = String(describing: error)
-        alert.addButton(withTitle: "OK")
+        if let ioError = error as? NIOCore.IOError, ioError.errnoCode == EADDRINUSE {
+            let bundle = I18nHelper.shared.localizedBundle
+            alert.messageText = String(localized: "start_server_error.title", bundle: bundle)
+            alert.informativeText = String(
+                localized: "start_server_error.port_in_use \(effectivePort(port))",
+                bundle: bundle
+            )
+            alert.addButton(withTitle: String(localized: "got_it", bundle: bundle))
+        } else {
+            alert.messageText = String(localized: "start_server_error \(port)")
+            alert.informativeText = String(describing: error)
+            alert.addButton(withTitle: "OK")
+        }
         alert.runModal()
     }
 }
