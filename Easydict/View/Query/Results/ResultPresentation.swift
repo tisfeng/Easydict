@@ -28,7 +28,7 @@ struct ResultPresentation {
            error == nil, !hasMarkdownToggle, result.dictionaryEntry == nil, !result.isLoading,
            result.queryModel.actionType == .inputQuery, result.queryModel.ocrImage == nil,
            let response = result.raw as? YoudaoTranslateResponse, let translation {
-            pairedText = response.interleavedText(source: result.queryModel.inputText, translation: translation)
+            pairedText = response.interleavedText(source: result.queryText, translation: translation)
         }
         self.hasSentencePairs = pairedText != nil
         self.showsSentencePairs = hasSentencePairs && row.showsSentencePairs
