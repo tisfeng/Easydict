@@ -1155,7 +1155,9 @@ static BOOL EZCanRecordQueryHistory(NSObject *session) {
     [self resetAllResults];
     [self bindQueryModel:model];
 
-    EZQueryService *restoredFirstService = nil;
+    EZQueryService *restoredPrimaryService = nil;
+    EZQueryService *restoredTextService = nil;
+    EZQueryService *restoredHTMLService = nil;
     NSMutableArray<EZQueryResult *> *results = [NSMutableArray arrayWithCapacity:self.services.count];
     for (EZQueryService *service in self.services) {
         NSString *serviceIdentifier = service.serviceTypeWithUniqueIdentifier;
@@ -1164,15 +1166,21 @@ static BOOL EZCanRecordQueryHistory(NSObject *session) {
         service.historyCardEnablesQuery = canRestore && result.isShowing;
         if (canRestore) {
             service.result = result;
-            BOOL hasTranslation = [result.translatedText ns_trim].length > 0 || result.htmlString.length > 0;
-            if (hasTranslation && (!restoredFirstService ||
-                                   [serviceIdentifier isEqualToString:entry.firstServiceIdentifier])) {
-                restoredFirstService = service;
+            BOOL hasText = [result.copiedText ns_trim].length > 0 || [result.translatedText ns_trim].length > 0;
+            // A collapsed HTML card will not render to produce copyable text.
+            BOOL canRenderHTML = result.isShowing && result.htmlString.length > 0;
+            if ((hasText || canRenderHTML) && [serviceIdentifier isEqualToString:entry.firstServiceIdentifier]) {
+                restoredPrimaryService = service;
+            }
+            if (hasText) {
+                restoredTextService = restoredTextService ?: service;
+            } else if (canRenderHTML && !restoredHTMLService) {
+                restoredHTMLService = service;
             }
         }
         [results addObject:service.result];
     }
-    self.firstService = restoredFirstService;
+    self.firstService = restoredPrimaryService ?: restoredTextService ?: restoredHTMLService;
     self.inputText = model.inputText;
     [self cancelAutoQuery];
     [self cancelDelayDetectQueryText];
