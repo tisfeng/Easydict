@@ -84,7 +84,7 @@ class DeepSeekService: OpenAIService {
             throw apiError
         }
         try validateHTTPResponse(httpResponse)
-        let result = try JSONDecoder().decode(ChatResult.self, from: data)
+        let result = try ChatResult.decodeCompleteResponse(from: data)
         guard let text = result.choices.first?.message.content, !text.isEmpty else {
             throw QueryError(type: .noResult)
         }
@@ -120,7 +120,7 @@ class DeepSeekService: OpenAIService {
         let data = try response.result.get()
         guard let http = response.response else { throw QueryError(type: .api) }
         try validateHTTPResponse(http)
-        let result = try JSONDecoder().decode(ChatResult.self, from: data)
+        let result = try ChatResult.decodeCompleteResponse(from: data)
         guard let text = result.choices.first?.message.content else { throw QueryError(type: .noResult) }
         return text
     }
@@ -259,20 +259,23 @@ class DeepSeekService: OpenAIService {
             if let text = String(data: dataBuffer, encoding: .utf8) {
                 textBuffer.append(text)
                 dataBuffer.removeAll()
-                processCompleteEvents(from: &textBuffer, continuation: continuation)
+                try processCompleteEvents(from: &textBuffer, continuation: continuation)
             }
         }
 
         if !dataBuffer.isEmpty, let text = String(data: dataBuffer, encoding: .utf8) {
             textBuffer.append(text)
         }
-        processCompleteEvents(from: &textBuffer, continuation: continuation)
+        if !textBuffer.isEmpty {
+            textBuffer += "\n\n"
+            try processCompleteEvents(from: &textBuffer, continuation: continuation)
+        }
     }
 
     private func processCompleteEvents(
         from textBuffer: inout String,
         continuation: AsyncThrowingStream<String, Error>.Continuation
-    ) {
+    ) throws {
         textBuffer = textBuffer.replacingOccurrences(of: "\r\n", with: "\n")
         let eventSeparator = "\n\n"
         guard textBuffer.contains(eventSeparator) else { return }
@@ -281,12 +284,17 @@ class DeepSeekService: OpenAIService {
         textBuffer = String(parts.last ?? "")
 
         for event in parts.dropLast() where !event.isEmpty {
-            guard let content = parseSSEEvent(String(event)) else { continue }
-            continuation.yield(content)
+            guard let choice = parseSSEEvent(String(event)) else { continue }
+            if let content = choice.delta?.content {
+                continuation.yield(content)
+            }
+            if choice.finishReason == "length" {
+                throw QueryError(type: .outputLimitExceeded)
+            }
         }
     }
 
-    private func parseSSEEvent(_ event: String) -> String? {
+    private func parseSSEEvent(_ event: String) -> DeepSeekStreamChunk.Choice? {
         let dataPrefix = "data:"
         let doneFlag = "[DONE]"
         var dataString = ""
@@ -308,7 +316,7 @@ class DeepSeekService: OpenAIService {
             return nil
         }
 
-        return chunk.choices.first?.delta.content
+        return chunk.choices.first
     }
 }
 
@@ -421,11 +429,16 @@ private struct DeepSeekThinking: Encodable {
 
 // MARK: - DeepSeekStreamChunk
 
-/// Streaming chat-completions chunk returned by DeepSeek. Only the assistant
-/// content delta is needed for Easydict's text output pipeline.
+/// DeepSeek may send a finish reason without any text.
 private struct DeepSeekStreamChunk: Decodable {
     struct Choice: Decodable {
-        let delta: Delta
+        enum CodingKeys: String, CodingKey {
+            case delta
+            case finishReason = "finish_reason"
+        }
+
+        let delta: Delta?
+        let finishReason: String?
     }
 
     struct Delta: Decodable {

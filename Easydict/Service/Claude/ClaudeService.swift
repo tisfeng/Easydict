@@ -289,7 +289,10 @@ public final class ClaudeService: StreamService {
         if !dataBuffer.isEmpty, let text = String(data: dataBuffer, encoding: .utf8) {
             textBuffer.append(text)
         }
-        try processCompleteEvents(from: &textBuffer, continuation: continuation)
+        if !textBuffer.isEmpty {
+            textBuffer += "\n\n"
+            try processCompleteEvents(from: &textBuffer, continuation: continuation)
+        }
     }
 
     /// Splits the text buffer on double-newlines and processes complete SSE events.

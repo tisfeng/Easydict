@@ -10,6 +10,8 @@
 import Foundation
 import Testing
 
+// MARK: - ClaudeSSEParserTests
+
 /// Unit tests for Claude SSE event normalization and parsing.
 @Suite("Claude SSE Parser", .tags(.unit))
 struct ClaudeSSEParserTests {
@@ -63,6 +65,22 @@ struct ClaudeSSEParserTests {
         } catch {
             Issue.record("Unexpected error type: \(error)")
         }
+    }
+
+    @Test("Reports a token limit after text but accepts a normal stop")
+    func checksMessageStopReason() throws {
+        let partial = normalizedContentDeltaEvent(text: "Hello")
+        let limit = """
+        event: message_delta
+        data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}
+        """
+        #expect(try ClaudeSSEParser.parseEvent(partial) == "Hello")
+        let error = #expect(throws: QueryError.self) {
+            try ClaudeSSEParser.parseEvent(limit)
+        }
+        #expect(error?.type == .outputLimitExceeded)
+        let normal = limit.replacingOccurrences(of: "max_tokens", with: "end_turn")
+        #expect(try ClaudeSSEParser.parseEvent(normal) == nil)
     }
 
     // MARK: Private

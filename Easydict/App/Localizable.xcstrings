@@ -7131,6 +7131,53 @@
         }
       }
     },
+    "output_limit_exceeded" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The response was cut off at the output limit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se alcanzó el límite de salida y la respuesta quedó incompleta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出力上限に達したため、応答が途中で切れました。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odpoveď bola skrátená po dosiahnutí limitu výstupu."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "آؤٹ پٹ کی حد پوری ہونے کی وجہ سے جواب ادھورا رہ گیا۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已达到输出上限，回复不完整。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已達輸出上限，回覆不完整。"
+          }
+        }
+      }
+    },
     "parameter_error" : {
       "localizations" : {
         "en" : {
