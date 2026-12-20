@@ -12,7 +12,7 @@ import time
 import zipfile
 
 from . import git_appcast as feed, github, notes
-from .core import (VERSION_RE, ReleaseContext, ReleaseError, atomic_write_json, file_lock, now_iso8601,
+from .core import (CHANGELOG_DIR, VERSION_RE, ReleaseContext, ReleaseError, atomic_write_json, file_lock, now_iso8601,
                    read_json_object, require_idle_publication, resolve_lock_root, version_is_greater)
 
 
@@ -132,7 +132,7 @@ def _prepare(ctx: ReleaseContext, refs: dict, snap: dict, folder: Path, *, previ
         ctx.verify_appcast_file_mode(oid)
         if not ctx.is_ancestor(refs[tag + "^{}"], oid):
             raise ReleaseError("release tag not in branch history")
-        changelog.write_text(ctx.git("show", f"{oid}:changelog/{ctx.version}.md").stdout, encoding="utf-8")
+        changelog.write_text(ctx.git("show", f"{oid}:{CHANGELOG_DIR}/{ctx.version}.md").stdout, encoding="utf-8")
         notes.verify_release(changelog, ctx.version, snap)
         raw = ctx.git("show", f"{oid}:appcast.xml").stdout.encode()
         if original.exists() and raw != original.read_bytes():

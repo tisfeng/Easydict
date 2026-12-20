@@ -260,7 +260,9 @@ def next_action(db, pr, branch=None):
         return "recheck", "bot"
     if short.get("stage") == "review":
         return "review", "bot"
-    if state == "author" and not short:
+    if not short and (state == "author" or any(l["name"] == "needs author" for l in pr["labels"])):
+        if not core.author_blocked(db, pr):
+            return "assess_repair", "bot"
         return "await_author", "author"
     if pr.get("reviewDecision") == "CHANGES_REQUESTED" or any(not t["isResolved"] for t in pr["reviewThreads"]):
         return "verify_threads", "bot"
@@ -819,7 +821,7 @@ def run(db, req):
     n = core._parse_positive_number(req["number"])
     if op == "refactor-reviewed":
         return record_refactor(db, n, req)
-    if op in ("update-branch", "check-branch", "preview-conflict", "resolve-conflict"):
+    if op in ("update-branch", "check-branch", "preview-conflict", "resolve-conflict", "preview-repair", "apply-repair"):
         return branch_update.run(db, n, req)
     if op == "mail":
         return mail_update(db, req)
