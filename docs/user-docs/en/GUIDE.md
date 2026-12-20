@@ -11,8 +11,8 @@ Requires macOS 13.0 or later (macOS 11/12 users can use [2.7.2](https://github.c
 
 ### Developer build
 
-Building the current source needs CocoaPods. Xcode 27 is recommended; it runs on a Mac with Apple
-silicon and macOS Tahoe 26.6 or later. Xcode 26.6 fails in `actool` when it compiles the app icons.
+The project uses Swift Package Manager. We recommend Xcode 27, which requires a Mac with Apple
+silicon running macOS Tahoe 26.6 or later. Xcode 26.6 fails in `actool` when it compiles the app icons.
 
 See [Contributing Guide](../../../CONTRIBUTING.md#开始开发) for source builds and local signing setup.
 

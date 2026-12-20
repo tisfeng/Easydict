@@ -55,7 +55,7 @@ struct LocalizationTests {
     ])
     @MainActor
     func naturalQueryText(text: String) {
-        let textView = EZTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        let textView = QueryEditor(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
         textView.updateTextAndParagraphStyle(text)
         #expect(textView.string == text)
         #expect(textView.alignment == .natural)

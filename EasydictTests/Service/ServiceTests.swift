@@ -59,7 +59,7 @@ struct ServiceTests {
         case .appleDictionary, .mDict:
             #expect(hasText(result.htmlString), "Dictionary [\(serviceType.rawValue)] returned no entry")
         case .youdao:
-            let meanings = result.wordResult?.parts?.flatMap(\.means) ?? []
+            let meanings = result.dictionaryEntry?.parts?.flatMap(\.means) ?? []
             #expect(
                 hasText(result.translatedText) || meanings.contains { hasText($0) },
                 "Service [\(serviceType.rawValue)] returned no output"
