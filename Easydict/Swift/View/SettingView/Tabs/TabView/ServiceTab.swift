@@ -22,7 +22,7 @@ struct ServiceTab: View {
     var body: some View {
         // Isolate the scope picker's adaptive sizing from repeated list layout during scrolling.
         GeometryReader { _ in
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 if visibleWindowTypes.count > 1 || server.listener != nil {
                     ServiceScopePicker(
                         scope: scope, windowTypes: visibleWindowTypes, hasHTTP: server.listener != nil
