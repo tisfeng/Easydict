@@ -1155,18 +1155,24 @@ static BOOL EZCanRecordQueryHistory(NSObject *session) {
     [self resetAllResults];
     [self bindQueryModel:model];
 
+    EZQueryService *restoredFirstService = nil;
     NSMutableArray<EZQueryResult *> *results = [NSMutableArray arrayWithCapacity:self.services.count];
     for (EZQueryService *service in self.services) {
-        EZQueryResult *result = [entry resultForService:service.serviceTypeWithUniqueIdentifier];
+        NSString *serviceIdentifier = service.serviceTypeWithUniqueIdentifier;
+        EZQueryResult *result = [entry resultForService:serviceIdentifier];
         BOOL canRestore = result && [result canRestoreForService:service];
         service.historyCardEnablesQuery = canRestore && result.isShowing;
         if (canRestore) {
             service.result = result;
+            BOOL hasTranslation = [result.translatedText ns_trim].length > 0 || result.htmlString.length > 0;
+            if (hasTranslation && (!restoredFirstService ||
+                                   [serviceIdentifier isEqualToString:entry.firstServiceIdentifier])) {
+                restoredFirstService = service;
+            }
         }
         [results addObject:service.result];
     }
-    NSString *firstServiceIdentifier = entry.firstServiceIdentifier;
-    self.firstService = firstServiceIdentifier ? [self serviceWithType:firstServiceIdentifier] : nil;
+    self.firstService = restoredFirstService;
     self.inputText = model.inputText;
     [self cancelAutoQuery];
     [self cancelDelayDetectQueryText];

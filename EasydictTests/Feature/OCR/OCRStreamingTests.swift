@@ -723,21 +723,21 @@ extension OCRStreamingTests {
         }
     }
 
-    @Test("A restored expanded service translates again after a target language change")
-    func historyRestoresExpandedServiceForTargetChange() async throws {
+    @Test("History restores a fallback service and lets it translate after a target change")
+    func historyRestoresFallbackServiceForTargetChange() async throws {
         let defaults = UserDefaults.standard
         let windowType = EZWindowType.fixed
-        let serviceType = ServiceType.apple
-        let serviceKey = "kServiceInfoStorageKey-\(serviceType.rawValue)-\(windowType.rawValue)"
+        let serviceTypes: [ServiceType] = [.deepL, .apple]
+        let serviceKeys = serviceTypes.map { "kServiceInfoStorageKey-\($0.rawValue)-\(windowType.rawValue)" }
         let usageKey = "kQueryServiceRecordKey"
         let intelligenceKey = EZConstKey.constkey("IntelligentQueryMode", windowType: windowType)
-        let originalService = defaults.object(forKey: serviceKey)
+        let originalServices = serviceKeys.map { defaults.object(forKey: $0) }
         let originalUsage = defaults.object(forKey: usageKey)
         let originalIntelligence = defaults.object(forKey: intelligenceKey)
         let originalSource = Defaults[.queryFromLanguage], originalTarget = Defaults[.queryToLanguage]
         let originalCopy = Defaults[.autoCopyFirstTranslatedText]
         defer {
-            defaults.set(originalService, forKey: serviceKey)
+            for (key, value) in zip(serviceKeys, originalServices) { defaults.set(value, forKey: key) }
             defaults.set(originalUsage, forKey: usageKey)
             defaults.set(originalIntelligence, forKey: intelligenceKey)
             Defaults[.queryFromLanguage] = originalSource
@@ -748,32 +748,42 @@ extension OCRStreamingTests {
         Defaults[.queryFromLanguage] = .simplifiedChinese
         Defaults[.queryToLanguage] = .traditionalChinese
         Defaults[.autoCopyFirstTranslatedText] = false
-        let config = QueryServiceConfiguration(type: serviceType, windowType: windowType)
-        LocalStorage.shared().setServiceInfo(config, windowType: windowType)
+        for type in serviceTypes {
+            let config = QueryServiceConfiguration(type: type, windowType: windowType)
+            LocalStorage.shared().setServiceInfo(config, windowType: windowType)
+        }
 
-        try await withHistoryController(serviceTypes: [serviceType.rawValue]) { controller, storage in
-            let service = try #require(controller.services.first as? AppleService)
+        try await withHistoryController(serviceTypes: serviceTypes.map(\.rawValue)) { controller, storage in
+            try #require(controller.services.first is DeepLService)
+            var service = try #require(controller.services.last as? AppleService)
             let originalCount = storage.queryCount
             service.queryModel.userSourceLanguage = .simplifiedChinese
             service.queryModel.userTargetLanguage = .traditionalChinese
-            // AppleService handles this Chinese conversion locally.
+            // Both services handle this Chinese conversion locally.
             controller.startQueryText("开门", actionType: .inputQuery)
             try await waitUntil {
                 storage.queryCount == originalCount + 1 && service.result?.translatedText == "開門"
-                    && service.result?.isLoading == false
+                    && service.result?.isLoading == false && controller.firstTranslatedText() == "開門"
+                    && controller.firstTranslatedResult()?.isLoading == false
             }
             controller.startQueryText("关门", actionType: .inputQuery)
             try await waitUntil {
                 storage.queryCount == originalCount + 2 && service.result?.translatedText == "關門"
-                    && service.result?.isLoading == false
+                    && service.result?.isLoading == false && controller.firstTranslatedText() == "關門"
+                    && controller.firstTranslatedResult()?.isLoading == false
             }
             try #require(service.result.isShowing)
             // Match the result-arrow callback's expansion and persisted query state.
             service.result.isShowing = false
             service.enabledQuery = false
 
+            storage.setServiceEnabled(false, serviceTypeId: ServiceType.deepL.rawValue, windowType: windowType)
+            NotificationCenter.default.postServiceUpdateNotification(windowType: windowType)
+            try #require(controller.services.count == 1)
+            service = try #require(controller.services.first as? AppleService)
             try #require(controller.showPreviousQuery())
             try #require(service.result.isShowing && service.result.translatedText == "開門")
+            #expect(controller.firstTranslatedResult() === service.result && controller.firstTranslatedText() == "開門")
             #expect(service.isQueryEnabled && !service.enabledQuery)
 
             service.queryModel.userTargetLanguage = .simplifiedChinese
@@ -783,7 +793,7 @@ extension OCRStreamingTests {
                     && service.result?.isLoading == false
             }
             #expect(!service.enabledQuery)
-            let stored = storage.serviceInfo(withType: serviceType, serviceId: service.uuid, windowType: windowType)
+            let stored = storage.serviceInfo(withType: .apple, serviceId: service.uuid, windowType: windowType)
             #expect(stored?.enabledQuery == false)
 
             controller.startQueryText("换个句子", actionType: .inputQuery)
