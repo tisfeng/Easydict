@@ -3,9 +3,24 @@
 保留 bug、enhancement、discussion、documentation、localization、dependencies 及无关人工属性。状态和优先级分别互斥。
 
 - Issue：等待补充 need more info，待关闭 pending closure，待分诊 needs triage，调查中 investigating，已明确待实现 awaiting implementation，已修复待发布 fixed in next release。
-- PR：等待作者 needs author，待复查 needs review，需重新设计 needs redesign。
-- 共用：人工取舍 needs decision，正在验证、实现或审核 in progress。每个开放 Issue 应有且只有一个处理状态和一个优先级，人工保护项除外。
+- PR：待评估 needs triage，等待作者 needs author，待复查 needs review，需重新设计 needs redesign。
+- 共用：人工取舍 needs decision，正在验证、实现或审核 in progress。每个开放 Issue 和 PR 应有且只有一个处理状态和一个优先级，人工保护项除外。
 - P0 为数据、隐私、严重崩溃或核心不可用，立即通知。P1 为高频故障、重要回归，P2 为一般缺陷和明确的改进。缺证据仍可标优先级。避免给未接受的需求承诺开发。
+
+## 首次补录与复核
+
+- 每轮看 flow status.classification。完整轮按 scan.classification 与 scan.conflictLabelChanges 逐帖复核，包括未变化的历史项、草稿与机器人提交。写前逐号 sync、核实最新原文、方向、审查和代码，先判断价值、方案和实现。不得按是否有冲突、关键词或作者类型推断责任方。暂停、人工接管、no bot、等待 Codex 和事件合并窗口继续遵守原限制。
+- 仅补缺失字段时，Issue 沿用 [Issue 分诊](triage.md)。PR 将下面的数组传给 preview。state 与 priority 均须明确，已有值必须保持，reason 记本帖判断依据和下一步。只有实时确认冲突且还未标记时才带 conflict=true。只允许补缺，不覆盖已有状态，不处理多重标签。按原流程逐项审核 token、apply 并同步回读。纯补录或清理重复标签不单独发帖，不得借此跳过实质进展说明。
+  ```json
+  [{"op":"intake","number":123,"version":"最新版本","state":"needs review","priority":"P2","reason":"作者已修订，待复核兼容性","conflict":true}]
+  ```
+- 主状态待评估才用 needs triage。尚未就绪的草稿或必须由作者修订用 needs author，已交回复核用 needs review，实际开始处理才用 in progress。评估与修订方向按 PR 分诊规则处理。主状态变化继续按下文先说明再变更，新增替代标签后才可移除旧标签。纯纠错优先复用已核实说明，无凭据不绕过保护。
+- has conflicts 仅表示 GitHub 当前确认的冲突，可与任何主状态并存。独立增删用 scan.conflictLabelChanges 的 label / unlabel 候选，按最新版本重新预览和回读。脚本复核 PR 和 head，UNKNOWN 保留原标记后重查。先检查能否由项目处理，不能仅因冲突要求作者修改。标记本身不授权合并、邀审或修复。
+- decide 可用 expectedState 记录 Agent 结合上下文判定的目标主状态。复核结论明确时填写，标签与判断不符先重查原文和人工更改。尚缺实质进展说明用 progress=pending，补发或确认已有说明后更新 decide。不得把先前判断自动覆盖到新的人工决定上。
+
+## 低质量反馈
+
+`low quality` 仅标记[核实后关闭的新 Issue](triage.md#新-issue-的质量检查)，不是开放帖的处理状态。仅通过质量流程添加和撤销。首次提醒使用 need more info，满 24 小时复核后仍缺关键内容才关闭并替换此标签，保留其余标签。
 
 ## 待界面实测
 
@@ -18,7 +33,7 @@
 
 Issue 与 PR 收到新证据、作者提交修复、复现或复审有结论、开始实测、验证受阻或通过、关闭、重开、合并等实质变化时，在当轮按授权同步状态。即使标签未变，也在对应原帖用简短评论说明变化及原因、当前结论、下一步和由谁处理。作者已修复的先转待复审，开始验证才标 in progress，禁止提前宣称验证通过。关联帖有独立进展时分别说明。
 
-同轮相邻变化合并说明。自身回执、纯翻译、无实质影响的同步和 CI 轮询不刷屏。所有 decide 必填 progress。对公开进展传 progress=public 和已核实的 explanation 评论 URL，敏感事项用 private 并私下报告，无实质变化用 unchanged。缺回执或预登记用 pending 保留待办，核对成功后再结束该项。重开须另获授权，不由巡查自动执行。
+同轮相邻变化合并说明。自身回执、纯翻译、无实质影响的同步和 CI 轮询不刷屏。所有 decide 必填 progress。对公开进展传 progress=public 和已核实的 explanation 评论 URL，敏感事项用 private 并私下报告，无实质变化用 unchanged。缺回执或预登记用 pending 保留待办，核对成功后再结束该项。除质量流程明确授权的补齐恢复外，重开须另获授权。
 合并前说明复审结果和合并计划，实际结果与计划不符时补充说明。关闭及待关闭遵循下文顺序。
 
 逐帖查重，本轮等价的维护者说明（含已核验的收件箱代发评论）复用一次。正文编辑、提交记录和其他机器人消息不能替代说明。
@@ -26,6 +41,6 @@ Issue 与 PR 收到新证据、作者提交修复、复现或复审有结论、�
 
 先用 `preview comment`、`apply` 发说明，刷新核对作者、正文和 URL。用 `explanation` 传同帖维护者评论 URL，直接 `preview label/unlabel` 也遵守此规则。回复失败或结果未知先停止，按原 token 对账。标签已在但本次缺说明时只补回复。记录回执到 `decide`。待关闭按[专门流程](triage.md)先标再说明，未核实说明不得计时或关闭。关闭用主入口的原子操作。
 
-传 `{"op":"labels","number":123,"version":"…","state":"awaiting implementation","priority":"P1","explanation":"<同帖说明 URL>"}` 给 flow。省略字段保留原值，null 仅适用于 PR。每次只返回一步 preview，apply 后刷新，确认无新证据再按最新版本继续至空数组。保留维护者手改和待发布保护。普通类型标签用 preview label，清理过期标签用 unlabel。停用 PR wanted、help wanted、good first issue 引导。旧 priority、todo、please follow issue template 结合内容迁移，不改历史关闭项。
+传 `{"op":"labels","number":123,"version":"…","state":"awaiting implementation","priority":"P1","explanation":"<同帖说明 URL>"}` 给 flow。省略字段保留原值，状态和优先级均不接受 null。每次只返回一步 preview，apply 后刷新，确认无新证据再按最新版本继续至空数组。保留维护者手改和待发布保护。普通类型标签用 preview label，清理过期标签用 unlabel。停用 PR wanted、help wanted、good first issue 引导。旧 priority、todo、please follow issue template 结合内容迁移，不改历史关闭项。
 
 只有维护者手动管理 no bot。命中后本地保留保护，status.manualHolds 列出保留项。观察到撤标事件，先 sync，再用 flow check-release 传 number 核对最后一次事件、人工身份、仓库权限与版本。未能确认继续保护。只取消本地保护，不代为撤标。状态和优先级均先加新值，后删旧值。
