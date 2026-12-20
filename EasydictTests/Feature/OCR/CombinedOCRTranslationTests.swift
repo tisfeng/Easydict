@@ -281,18 +281,19 @@ struct CombinedOCRTranslationTests {
             config.enableQueryRecords = oldEnableQueryRecords
         }
         let base: AnyClass = try #require(NSClassFromString("EZBaseQueryViewController"))
-        let selector = NSSelectorFromString("queryWithModel:service:")
+        let selector = NSSelectorFromString("queryWithModel:service:historySession:")
         let originalMethod = try #require(class_getInstanceMethod(base, selector))
-        typealias Query = @convention(c) (AnyObject, Selector, AnyObject, AnyObject) -> ()
+        typealias Query = @convention(c) (AnyObject, Selector, AnyObject, AnyObject, NSObject?) -> ()
+        typealias QueryBlock = @convention(block) (NSObject, QueryModel, QueryService, NSObject?) -> ()
         let original = unsafeBitCast(method_getImplementation(originalMethod), to: Query.self)
         var textCalls: [String] = [], otherStartedBeforeTranslationFinished = false
-        let spy: @convention(block) (NSObject, QueryModel, QueryService) -> () = { controller, model, service in
+        let spy: QueryBlock = { controller, model, service, historySession in
             textCalls.append(service.serviceTypeWithUniqueIdentifier())
             if service === other {
                 otherStartedBeforeTranslationFinished = !ocr.result.isStreamFinished
                 #expect(!model.needDetectLanguage && model.inputText.contains("EDLUNA-4736"))
             }
-            original(controller, selector, model, service)
+            original(controller, selector, model, service, historySession)
         }
         let subclass: AnyClass = try #require(objc_allocateClassPair(base, "CombinedOCRWindow_\(UUID().uuidString)", 0))
         let implementation = imp_implementationWithBlock(spy)

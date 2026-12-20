@@ -164,15 +164,25 @@ public class QueryResult: NSObject {
 
     /// Creates a new query result with default values.
     override init() {
+        queryModel = QueryModel()
         super.init()
         reset()
     }
 
+    /// The default stored values are sufficient for detached history data.
+    private init(historyModel: QueryModel) {
+        queryModel = historyModel
+        super.init()
+    }
+
     // MARK: Internal
 
-    var queryModel: QueryModel = .init()
+    var queryModel: QueryModel
 
     var serviceTypeWithUniqueIdentifier: String = ServiceType.youdao.rawValue
+
+    /// The stream service's selected model when its request began. An empty ID denotes the CLI default.
+    var requestedModelIdentifier: String?
 
     var isShowing: Bool = false
     var viewHeight: CGFloat = 0
@@ -209,6 +219,9 @@ public class QueryResult: NSObject {
     var innerTexts: [String]?
 
     var didFinishLoadingHTMLBlock: (@convention(block) () -> ())?
+
+    /// Reports an explicit stop once the visible result is finished.
+    var didStopBlock: ((QueryResult) -> ())?
 
     var webViewManager: EZWebViewManager = .init()
 
@@ -292,6 +305,50 @@ public class QueryResult: NSObject {
         markdownRenderingOverride = !isMarkdownRenderingEnabled
     }
 
+    /// Stops the request and publishes the finished result to its owner.
+    func stopQuery() {
+        queryModel.stopServiceRequest(serviceTypeWithUniqueIdentifier)
+        isStreamFinished = true
+        let callback = didStopBlock
+        didStopBlock = nil
+        callback?(self)
+    }
+
+    @objc(canRestoreForService:)
+    func canRestore(for service: QueryService) -> Bool {
+        guard let streamService = service as? StreamService, hasTranslatedResult else { return true }
+        return requestedModelIdentifier == streamService.model
+    }
+
+    /// Copies presentation data without retaining the live request model or WebView state.
+    @nonobjc func historyCopy() -> QueryResult {
+        let copy = QueryResult(historyModel: QueryModel(observeDefaults: false))
+        copy.serviceTypeWithUniqueIdentifier = serviceTypeWithUniqueIdentifier
+        copy.requestedModelIdentifier = requestedModelIdentifier
+        copy.queryText = queryText
+        copy.from = from
+        copy.to = to
+        copy.isShowing = isShowing
+        copy.manualShow = manualShow
+        copy.translatedResults = translatedResults
+        copy.wordResult = wordResult
+        copy.error = error
+        copy.isCombinedOCRFailure = isCombinedOCRFailure
+        copy.validationMessage = validationMessage
+        copy.fromSpeakURL = fromSpeakURL
+        copy.toSpeakURL = toSpeakURL
+        copy.promptTitle = promptTitle
+        copy.promptURL = promptURL
+        copy.showBigWord = showBigWord
+        copy.translateResultsTopInset = translateResultsTopInset
+        copy.htmlString = htmlString
+        copy.htmlStrings = htmlStrings
+        copy.innerTexts = innerTexts
+        copy.copiedText = storedCopiedText
+        copy.markdownRenderingOverride = markdownRenderingOverride
+        return copy
+    }
+
     /// Resets the result to its initial state.
     func reset() {
         queryModel = QueryModel()
@@ -300,6 +357,7 @@ public class QueryResult: NSObject {
         error = nil
         validationMessage = nil
         serviceTypeWithUniqueIdentifier = ServiceType.youdao.rawValue
+        requestedModelIdentifier = nil
         isShowing = false
         isLoading = false
         viewHeight = 0
@@ -323,6 +381,7 @@ public class QueryResult: NSObject {
         innerTexts = nil
         copiedText = nil
         didFinishLoadingHTMLBlock = nil
+        didStopBlock = nil
         webViewManager.reset()
         showReplaceButton = false
         markdownRenderingOverride = nil

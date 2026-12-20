@@ -12,7 +12,7 @@ import Testing
 
 // MARK: - ServiceTabAdditionTests
 
-@Suite("Service Tab Addition", .serialized)
+@Suite("Service Tab Addition", .serialized, QueryStateIsolationTrait())
 @MainActor
 struct ServiceTabAdditionTests {
     // MARK: Internal

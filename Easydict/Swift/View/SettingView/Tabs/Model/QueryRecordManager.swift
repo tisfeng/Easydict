@@ -150,11 +150,18 @@ class QueryRecordManager: NSObject {
     }
 
     /// Removes a record by ID from the specified category.
+    @MainActor
     func removeRecord(id: UUID, from type: RecordType) {
-        updateRecords(for: type) { records in
-            let originalCount = records.count
-            records.removeAll { $0.id == id }
-            return records.count != originalCount
+        var records = loadRecords(for: type)
+        guard let removed = records.first(where: { $0.id == id }) else { return }
+        records.removeAll { $0.id == id }
+        saveRecords(records, for: type)
+        if type == .history {
+            NotificationCenter.default.post(
+                name: .queryHistoryRecordRemoved,
+                object: self,
+                userInfo: [UserInfoKey.queryText: removed.queryText]
+            )
         }
     }
 
@@ -164,8 +171,15 @@ class QueryRecordManager: NSObject {
     }
 
     /// Clears all records for the specified category.
+    @MainActor
     func clearAllRecords(for type: RecordType) {
+        if type == .history {
+            MyConfiguration.shared.invalidateQueryHistorySession()
+        }
         saveRecords([], for: type)
+        if type == .history {
+            NotificationCenter.default.post(name: .queryHistoryCleared, object: nil)
+        }
     }
 
     /// Checks whether the given query text exists in the specified category.

@@ -62,6 +62,7 @@ extension StreamService {
                         try Task.checkCancellation()
                         guard targetGeneration == resultGeneration else { throw CancellationError() }
                         targetResult.isStreamFinished = false
+                        targetResult.requestedModelIdentifier = model
                         // Runner creation can replace an existing request. Keep it
                         // atomic with reset/stop rather than checking then unlocking.
                         return contentStreamTranslate(text, from: from, to: to)
