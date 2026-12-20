@@ -78,6 +78,16 @@ GitHub Copilot and Antigravity run translations separately from your regular cha
 | Baidu Translate, Volcano Translate, Alibaba Translate, Doubao Translate | User key | Enter credentials from the translation provider. |
 | NiuTrans, Caiyun | Built in | No personal API key required. |
 
+### Doubao Translate
+
+Use an [Ark API key](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey) with access to the translation model.
+The model field takes a model ID (default `doubao-seed-translation-250915`). Easydict sends requests to
+`https://ark.cn-beijing.volces.com/api/v3/responses` automatically.
+
+For HTTP 400, check the model ID and language pair. If a code such as `InvalidParameter` appears below the status,
+look it up in the [Ark error reference](https://docs.volcengine.com/docs/ark/error-codes?lang=en).
+When reporting the issue, include the code, model ID and language pair. Keep your API key and source text private.
+
 ## Configuration tips
 
 1. Keep only a few frequently used services enabled to avoid unnecessary requests for each query.

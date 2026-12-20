@@ -75,6 +75,12 @@ GitHub Copilot 和 Antigravity 的翻译会话与日常对话隔离，不写入�
 | 百度翻译、火山翻译、阿里翻译、豆包翻译 | 用户密钥 | 填写对应翻译平台的凭据。 |
 | 小牛翻译、彩云小译 | 项目内置 | 无需自行申请密钥。 |
 
+### 豆包翻译
+
+使用有权访问翻译模型的[火山方舟 API Key](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey)。模型栏填写模型 ID，默认值为 `doubao-seed-translation-250915`。Easydict 会自动请求 `https://ark.cn-beijing.volces.com/api/v3/responses`，无需填写网址。
+
+遇到 HTTP 400 时，先核对模型 ID 和翻译语言对。若状态码下方显示了 `InvalidParameter` 等错误码，可查阅[方舟错误码说明](https://docs.volcengine.com/docs/ark/error-codes?lang=zh)。反馈时请提供错误码、模型 ID 和语言对，勿附上密钥或翻译原文。
+
 ## 配置建议
 
 1. 先保留少量常用服务，避免一次查询产生过多网络请求。
