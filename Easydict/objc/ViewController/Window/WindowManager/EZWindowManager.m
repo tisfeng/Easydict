@@ -164,8 +164,7 @@ static EZWindowManager *_instance;
     [self.popButtonWindow orderOut:nil];
     
     EZWindowType windowType = MyConfiguration.shared.mouseSelectTranslateWindowType;
-    self.actionType = EZActionTypeAutoSelectQuery;
-    [self showFloatingWindowType:windowType queryText:self.selectedText];
+    [self showSelection:self.selectedText windowType:windowType actionType:EZActionTypeAutoSelectQuery];
 }
 
 #pragma mark - Getter && Setter
@@ -292,6 +291,16 @@ static EZWindowManager *_instance;
 - (BOOL)usesMousePositionForWindowType:(EZWindowType)windowType {
     return (windowType == EZWindowTypeFixed && MyConfiguration.shared.fixedWindowPosition == EZShowWindowPositionMouse) ||
         (windowType == EZWindowTypeMini && MyConfiguration.shared.miniWindowPosition == EZShowWindowPositionMouse);
+}
+
+- (void)showSelection:(nullable NSString *)selection windowType:(EZWindowType)windowType actionType:(EZActionType)actionType {
+    if (!selection.length) {
+        [self showFloatingWindowType:windowType queryText:selection actionType:actionType];
+        return;
+    }
+    [self.eventMonitor resolveQuerySelection:selection completion:^(NSString *text) {
+        [self showFloatingWindowType:windowType queryText:text actionType:actionType];
+    }];
 }
 
 /// Show floating window.
@@ -827,12 +836,8 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
     MMLogInfo(@"selectTextTranslate windowType: %@", @(windowType));
     self.eventMonitor.actionType = EZActionTypeShortcutQuery;
     [self.eventMonitor getSelectedTextWithCompletion:^(NSString *_Nullable text) {
-        self.actionType = self.eventMonitor.actionType;
-        self.selectedText = text;
-
-        // Run it on main thread to avoid some UI bugs.
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self showFloatingWindowType:windowType queryText:self.selectedText];
+            [self showSelection:text windowType:windowType actionType:EZActionTypeShortcutQuery];
         });
     }];
 }
