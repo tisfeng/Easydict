@@ -52,17 +52,11 @@ def ledger(db):
         task = inbox.kv_get(db, f"task:{n}", {})
         age = int(now - datetime.fromisoformat(task["at"]).timestamp()) if task.get("at") else None
         tasks[n] = dict(step=task.get("step"), seconds=age)
-    missing, conflicts, intro, review = [], [], [], []
+    intro, review = [], []
     for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
         item = json.loads(raw)
         if inbox.protected(db, item):
             continue
-        states = inbox.ISSUE if item["kind"] == "issue" else inbox.PR
-        labels = states.intersection(label["name"] for label in item["labels"])
-        if not labels:
-            missing.append(n)
-        elif len(labels) > 1:
-            conflicts.append(n)
         if inbox.missing_intro(item):
             intro.append(n)
         if inbox.attention(db, item) in ("human-review", "owner-review"):
@@ -83,7 +77,7 @@ def ledger(db):
     return dict(patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
                 webhookCount=len(pending.get("ids", [])), retryDue=pending.get("after", now+1) <= now,
                 lastAck=verified.get("at"), uncertain=sorted(set(uncertain)), lastBotReceipt=max(replies, default=None),
-                missingStatus=missing, conflictingStatus=conflicts, missingIntro=intro, needsAssessment=len(review))
+                **inbox.classification_audit(db), missingIntro=intro, needsAssessment=len(review))
 
 
 if __name__ == "__main__":
