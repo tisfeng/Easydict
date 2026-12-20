@@ -7,6 +7,8 @@ description: 维护单个 Easydict Issue 或 PR 的状态、处理已授权的�
 
 先按[事件协调](references/coordination.md)核对等待时间、维护者意见、人工介入和当前提交的 Codex 审查。
 
+每轮先按[新帖质量检查](references/triage.md#新-issue-的质量检查)处理新报告、已关闭帖补充和私下累计提醒。
+
 意图由当前 Agent 结合完整讨论判断。脚本只识别身份、变化和操作限制。判断前先读原帖及最新修订，不能从等待状态推断用户要求人工接管。
 
 从可信 checkout 运行本目录的 `python3 scripts/inbox.py`（下文省略前缀，需要 Python 3.9+，联网操作另需 `gh`）。
@@ -37,6 +39,8 @@ description: 维护单个 Easydict Issue 或 PR 的状态、处理已授权的�
 授权可覆盖已关闭的 Issue，此流程不得用于补发收件箱受阻的评论。
 
 ## 定时维护
+
+每个非保护开放 Issue 和 PR 均须恰有一个主状态和一个优先级。按[首次补录](references/labels.md#首次补录与复核)核对缺项，待判断为零不能代替实际标签与进展回执。
 
 每个开放 PR 按[持续推进](references/pr-triage.md#持续推进)记录下一步与责任人。作者推送、反馈或检查变化后主动复核，人工交接保留跟进直至关闭或合并。
 
