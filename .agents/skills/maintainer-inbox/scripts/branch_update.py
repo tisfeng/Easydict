@@ -19,6 +19,13 @@ def base_tip(pr):
     return ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
 
 
+def cooldown_until(db, pr):
+    last = core.kv_get(db, f"verifiedBranch:{pr['number']}:{pr['headRefOid']}")
+    if not last or last.get("repair"):
+        return 0
+    return datetime.fromisoformat(last["verifiedAt"]).timestamp() + 7200
+
+
 def eligibility(db, pr, *, repairing=False):
     if core.protected(db, core.get_item(db, pr["number"]) or pr):
         return "no_bot"
@@ -62,10 +69,9 @@ def eligibility(db, pr, *, repairing=False):
         return "rejected"
     if pr["mergeable"] == "CONFLICTING":
         return "conflict"
-    if not repairing and item and not any(v["name"] == "P0" for v in item["labels"]):
-        last = core.kv_get(db, f"verifiedBranch:{pr['number']}:{pr['headRefOid']}")
-        if last and not last.get("repair") and time.time() < datetime.fromisoformat(last["verifiedAt"]).timestamp() + 7200:
-            return "cooldown"
+    if (not repairing and item and not any(v["name"] == "P0" for v in item["labels"])
+            and time.time() < cooldown_until(db, pr)):
+        return "cooldown"
     return "eligible"
 
 
@@ -80,13 +86,14 @@ def plan(db, rows):
         number = pr["number"]
         pending = core.kv_get(db, f"branch:{number}", {})
         state = "verify" if pending.get("status") == "pending" else eligibility(db, pr)
-        if state in ("eligible", "conflict"):
+        if state in ("eligible", "conflict", "cooldown"):
             item = core.get_item(db, number)
             if not item or item.get("headRefOid") != pr["headRefOid"]:
                 state = "changed"
         result.setdefault(state, []).append(
             dict(number=number, head=pr["headRefOid"], base=base_tip(pr), version=core.summary(db, number)["version"])
             if state in ("eligible", "conflict") else number)
+
     def priority(row):
         n = row["number"]
         labels = {v["name"] for v in core.get_item(db, n)["labels"]}
@@ -110,7 +117,10 @@ def schedule_retry(db, groups):
     if previous.get("numbers") == numbers:
         if previous["due"] > now:
             return previous
-        attempt = min(previous["attempt"] + 1, 2)
+        if previous["attempt"] >= 2:
+            core.kv_put(db, "branchRetry", {})
+            return None
+        attempt = previous["attempt"] + 1
     retry = dict(numbers=numbers, attempt=attempt, due=now + (30, 120, 300)[attempt])
     core.kv_put(db, "branchRetry", retry)
     return retry

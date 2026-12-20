@@ -407,6 +407,12 @@ def kv_get(db, key, default=None):
 def kv_put(db, key, value):
     db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (str(key), encode(value)))
 
+def branch_check_due(db, now):
+    retry = kv_get(db, "branchRetry", {})
+    cooldown = kv_get(db, "branchCooldown")
+    return bool((retry and retry["due"] <= now) or (cooldown and cooldown <= now))
+
+
 def active_tasks(db):
     # Older databases stored one number or null.
     active = kv_get(db, "heavy")
@@ -483,6 +489,28 @@ def pause_reason(db, item):
     if codex_state(db, item) == "waiting":
         return "await-codex"
     return None
+
+
+def verification_candidates(db):
+    """Open queued items eligible for a foreground recheck, never write authorization."""
+    active = set(active_tasks(db))
+    for n, raw, state, until, wake in db.execute("""
+        SELECT number,item_json,decision_state,decision_until,wake FROM items
+        JOIN kv ON kv.key='uiPending:' || items.number
+        WHERE items.state='OPEN' AND inflight_token IS NULL ORDER BY number"""):
+        if n in active or (state == "deferred" and (not until or until > today())):
+            continue
+        item = json.loads(raw)
+        if item["kind"] == "pullRequest":
+            if item.get("isDraft") or item.get("baseRefName") != "dev" or author_blocked(db, item):
+                continue
+        elif state == "author" and not wake:
+            continue
+        decision = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (n,)).fetchone()
+        if decision and json.loads(decision[0]).get("progress") == "pending":
+            continue
+        if not protected(db, item) and not pause_reason(db, item):
+            yield n
 
 
 def ui_labeled(item):
@@ -585,28 +613,6 @@ def check_release(db, item):
 def classification(item):
     labels = {label["name"] for label in item["labels"]}
     return labels & (ISSUE if item["kind"] == "issue" else PR), labels & PRIORITY
-
-
-def classification_audit(db):
-    """Report work left after triage, independently of event acknowledgement."""
-    gaps = dict(missingStatus=[], conflictingStatus=[], missingPriority=[], conflictingPriority=[],
-                statusMismatch=[], pendingExplanation=[])
-    latest = {n: json.loads(raw) for n, raw in db.execute(
-        "SELECT number, entry_json FROM decisions WHERE id IN (SELECT MAX(id) FROM decisions GROUP BY number)")}
-    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
-        item = json.loads(raw)
-        if protected(db, item):
-            continue
-        states, priorities = classification(item)
-        for name, values in (("Status", states), ("Priority", priorities)):
-            if len(values) != 1:
-                gaps[("missing" if not values else "conflicting") + name].append(n)
-        decision = latest.get(n, {})
-        if decision.get("progress") == "pending":
-            gaps["pendingExplanation"].append(n)
-        if decision.get("expectedState") and states != {decision["expectedState"]}:
-            gaps["statusMismatch"].append(n)
-    return gaps
 
 
 def intake_labels(item, priority, state=None):

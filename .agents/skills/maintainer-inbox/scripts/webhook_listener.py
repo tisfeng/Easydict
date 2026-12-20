@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from inbox import ROOT, active_tasks, init_db, kv_get, kv_put
+from inbox import ROOT, active_tasks, branch_check_due, init_db, kv_get, kv_put, verification_candidates
 from webhook_relay import EVENTS
 from maintenance_time import mode
 
@@ -79,9 +79,9 @@ def allowed(config, now):
 
 
 def due(db, now):
-    if mode() == "normal" and db.execute("SELECT 1 FROM kv WHERE key GLOB 'uiPending:*' LIMIT 1").fetchone():
+    if mode() == "normal" and any(verification_candidates(db)):
         return True
-    if active_tasks(db) or kv_get(db, "mailPending"):
+    if active_tasks(db) or kv_get(db, "mailPending") or branch_check_due(db, now):
         return True
     return bool(db.execute("""
         SELECT 1 FROM kv WHERE key GLOB 'follow:*'
