@@ -33,6 +33,14 @@ macOS 版本、网络环境、账号权限和上游接口状态。
 | 自定义 OpenAI | 用户密钥 | 填写兼容 OpenAI 的接口地址和密钥，可添加多个配置。 |
 | Ollama | 无需密钥 | 连接本机运行的 Ollama，或填写其他服务器地址。 |
 
+### 用本机 Ollama 单独润色
+
+要同时保留翻译和润色，保留原来的 Ollama 服务，在“设置 → 服务”中另加一个“自定义 OpenAI”，命名为“Ollama 润色”。
+
+1. 接口地址填 `http://localhost:11434/v1/chat/completions`，模型填本机已安装的完整名称，例如 `llama3.2:latest`。本机默认 Ollama 无需鉴权，密钥栏填占位值 `ollama`，无需填写真实密钥。
+2. 启用自定义提示词，用户提示词留空，Easydict 会直接发送查询原文。以英文润色为例，系统提示词可填 `Rewrite the text in its original language for clarity and fluency. Preserve its meaning. Return only the revised text.`
+3. 在需要的窗口启用润色服务。只想润色时，可在该窗口停用其他服务。
+
 ## CLI
 
 如果你已在终端登录以下命令行工具，可以直接使用对应账号翻译，无需另填 API Key。
