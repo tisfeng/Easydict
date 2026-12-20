@@ -415,15 +415,36 @@ def main(argv: list[str] | None = None) -> int:
     cp.add_argument("--no-restore", action="store_true")
     cp.add_argument("--timeout", type=float, default=90.0)
     args, repo_root = parser.parse_args(argv), Path(__file__).resolve().parents[2]
-    if args.command == "status":
-        return cmd_status(repo_root, args.json)
     queue = Path.home() / "Library/Application Support/Easydict-Maintainer/debug-queue.json"
+    def quiet():
+        if args.command in ("cancel", "release"):
+            return False
+        import runpy
+        import sqlite3
+        maintenance = os.getenv("EASYDICT_MAINTENANCE") == "1"
+        relay = queue.with_name("relay.json")
+        sessions = {args.session, os.getenv("CODEX_THREAD_ID")} - {None}
+        if relay.exists() and sessions and not maintenance:
+            maintenance = json.loads(relay.read_text())["thread"] in sessions
+            if not maintenance and queue.with_name("inbox.sqlite3").exists():
+                with sqlite3.connect(queue.with_name("inbox.sqlite3").as_uri() + "?mode=ro", uri=True) as db:
+                    maintenance = any(thread in sessions for thread, in db.execute(
+                        "SELECT json_extract(value,'$.thread') FROM kv WHERE key GLOB 'task:*'"))
+        policy = repo_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
+        return maintenance and runpy.run_path(str(policy))["mode"]() != "normal"
+
+    if args.command == "status":
+        if quiet():
+            return _err("Quiet hours: defer Xcode inspection.")
+        return cmd_status(repo_root, args.json)
     queue.parent.mkdir(parents=True, exist_ok=True)
     # Keep the existing process lock short; the ticket covers the entire UI session.
     lock = Path.home() / "Library/Caches" / f"{DEBUG_BUNDLE_ID}.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
+        if quiet():
+            return _err("Quiet hours: defer UI work and preserve session for later cleanup.")
         result = ui_queue(queue, repo_root, args.session, args.command)
         if result or args.command in ("queue", "acquire", "cancel", "release"):
             return result

@@ -29,6 +29,10 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 - 文档使用相对仓库路径，不提交机器本地绝对路径。
 - 历史记录与设计文档仅在被当前任务明确采用时构成约束。
 
+## GitHub 评论身份
+
+Easydict 自动回复统一通过 [maintainer-inbox](.agents/skills/maintainer-inbox/references/outreach.md) 使用 easydict-bot。发布通知、submit-pr 关联回帖和 review-pr 授权行内回复使用项目入口，替代通用技能的个人评论命令。Bot 不可用时保留待办，不以个人身份补发。原授权边界不变，人工发言不受影响。
+
 ## 任务路由
 
 - 构建、测试、工程文件与界面验证：[`build-and-test.md`](docs/agents/build-and-test.md)
@@ -38,4 +42,5 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 - 产品与技术设计：[`design-docs/README.md`](docs/design-docs/README.md)
 - 通用 UI 设计与交互规范（含设置界面与功能显隐）：[`ui-design.md`](docs/design-docs/ui-design.md)（改动用户界面或用户可见选项时默认采用）
 - GitHub Issue/PR 维护、单项状态变更与已授权的合并：[`maintainer-inbox`](.agents/skills/maintainer-inbox/SKILL.md)
+- 基于社区反馈提交、创建或更新 PR、接手重写及合并时，配合 git-commit 和 submit-pr 执行[贡献署名](.agents/skills/maintainer-inbox/references/credits.md)。
 - Git 分支命名：[`branch-naming.md`](.agents/skills/git-commit/references/branch-naming.md)
