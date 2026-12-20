@@ -325,6 +325,8 @@ def render_demo(content: PRContent) -> str:
 
 def render_pr_body(content: PRContent) -> str:
     validate_content(content)
+    check_verification_limit("verification", content.verification)
+    check_verification_limit("manual_verification", content.manual_verification)
     links = render_issue_links(content.issues, content.related_prs)
     if content.historical_prs:
         history = render_issue_links((), content.historical_prs)
@@ -332,8 +334,8 @@ def render_pr_body(content: PRContent) -> str:
     values = {
         "context": content.context.strip(),
         "changes": content.changes.strip(),
-        "verification": content.verification.strip(),
-        "manual_verification": content.manual_verification.strip(),
+        "verification_summary": content.verification.strip(),
+        "optional_manual_steps": content.manual_verification.strip(),
         "media": render_demo(content),
         "issues": links.strip() or "N/A",
     }
@@ -1360,6 +1362,12 @@ def apply_pr_body_updates(remote_body: str, args: argparse.Namespace) -> str:
         new_body = _preserve_media(remote_body, new_body)
     if args.issue_policy == "forbid" and AUTO_CLOSE_RE.search(new_body):
         raise SubmitPRError("PR body contains a GitHub auto-closing Issue reference")
+    previous = parse_pr_body(remote_body).by_key()
+    for section in parse_pr_body(new_body).sections:
+        if section.key in ("verification", "manual_verification"):
+            old = previous.get(section.key)
+            if old is None or old.content != section.content:
+                check_verification_limit(section.key, section.content)
     return new_body
 
 
@@ -1726,6 +1734,19 @@ def build_update_plan(
     return plan, pr
 
 
+def list_items(text: str) -> list[str]:
+    return [
+        match.group(1) for _, line, visible in _iter_body_lines(text)
+        if visible and (match := re.match(r"^ {0,3}(?:[-*+]|\d+[.)])[ \t]+(\S.*)", line))
+    ]
+
+
+def check_verification_limit(key: str, text: str) -> None:
+    count = len(list_items(text))
+    if count > 5:
+        raise SubmitPRError(f"{key}: {count} items (maximum 5). Condense the results and rerun plan.")
+
+
 def quality_warnings(body: str, ui_change: bool) -> list[str]:
     """Flag visible writing patterns without rewriting prose or deciding coverage."""
     sections = parse_pr_body(body).by_key()
@@ -1734,10 +1755,12 @@ def quality_warnings(body: str, ui_change: bool) -> list[str]:
     warnings = []
     if len(prose.get("context", "")) > 150:
         warnings.append("Why: consider shortening the problem, impact and goal.")
-    for key, low, high in (("changes", 1, 6), ("verification", 2, 5), ("manual_verification", 1, 5)):
+    for key, low, high in (("changes", 1, 6), ("verification", 1, 3), ("manual_verification", 0, 3)):
         if key not in prose:
             continue
-        items = re.findall(r"(?m)^ {0,3}(?:[-*+]|\d+[.)])\s+(.+)", prose[key])
+        items = list_items(prose[key] if key == "changes" else sections[key].content)
+        if key == "verification" and any(len(item.lstrip("✅❌⚠️ ")) > 60 for item in items):
+            warnings.append("verification: shorten long items to about 60 characters.")
         if not low <= len(items) <= high:
             warnings.append(f"{key}: aim for {low}–{high} items.")
         if key == "changes" and any(len(item) > 80 for item in items):

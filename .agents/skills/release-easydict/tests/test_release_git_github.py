@@ -11,10 +11,44 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from helpers import FakeRunner, appcast_document, appcast_item_xml, build_assets_payload, build_signed_zip, commit_remote_branch, create_template_repo, run_cmd  # noqa: E402
-from release_pkg import git_appcast, github, promote  # noqa: E402
-from release_pkg.core import ReleaseContext, ReleaseError  # noqa: E402
+from release_pkg import build, git_appcast, github, promote  # noqa: E402
+from release_pkg.core import ReleaseContext, ReleaseError, file_sha256  # noqa: E402
 
 class ReleaseGitAndGitHubTests(unittest.TestCase):
+    def test_symbols_require_verified_publication_and_do_not_repeat(self) -> None:
+        for action, steps in github.WORKFLOW_STEPS.items():
+            names = [name for name, _ in steps]
+            if action in ("publish", "release"):
+                self.assertGreater(names.index("sentry_upload"), names.index("verify_remote_release"))
+            else:
+                self.assertNotIn("sentry_upload", names)
+        with tempfile.TemporaryDirectory() as td:
+            repo, _, _ = create_template_repo(Path(td))
+            ctx = ReleaseContext(repo, version="8.8.9", env={"PATH": os.environ["PATH"]})
+            vc = ctx.resolve_local_ref_or_raise("HEAD")
+            dwarf = ctx.archive_path / build.SYMBOLS_DWARF
+            dwarf.parent.mkdir(parents=True)
+            dwarf.write_bytes(b"symbols")
+            ctx.state.section("release")["version_commit"] = vc
+            ctx.state.section("build").update(version_commit=vc, symbols_sha256=file_sha256(dwarf))
+            ctx.state.section("run")["workflow"] = "publish"
+            with self.assertRaisesRegex(ReleaseError, "verified public release"):
+                build.step_upload_symbols(ctx)
+            ctx.state.data["completed_steps"] = ["verify_remote_release"]
+            # Run real local Git commands, intercept only the external upload.
+            uploads = FakeRunner(lambda _: (0, "", ""))
+            ctx.runner = lambda cmd, **kw: subprocess.run(cmd, **kw) if cmd[0] == "git" else uploads(cmd, **kw)
+            with patch.object(build.shutil, "which", return_value="sentry-cli"):
+                dwarf.write_bytes(b"other archive")
+                build.step_upload_symbols(ctx)
+                self.assertFalse(uploads.calls)
+                dwarf.write_bytes(b"symbols")
+                build.step_upload_symbols(ctx)
+                build.step_upload_symbols(ctx)
+            self.assertEqual(len(uploads.calls), 1)
+            self.assertEqual(uploads.calls[0][0], "sentry-cli")
+            self.assertEqual(uploads.calls[0][-1], str(dwarf))
+
     def test_completed_draft_preserves_run(self):
         with tempfile.TemporaryDirectory() as td:
             ctx = ReleaseContext(Path(td), version="7.8.9")
