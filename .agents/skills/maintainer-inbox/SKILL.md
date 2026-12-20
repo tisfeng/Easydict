@@ -87,7 +87,7 @@ description: 维护单个 Easydict Issue 或 PR 的状态、处理已授权的�
 
 ## 验收与合并
 
-- 按 [PR 取证流程](../review-pr/references/evidence-workflow.md) 用 `pr_review_api.py collect` 只读收集线程与 CI，另行核对同一 PR 快照的准确 diff，配合同级 `review` 审查。手动收件箱查询禁止写线程。
+- 按 [PR 取证流程](../review-pr/references/evidence-workflow.md) 用 `pr_review_api.py collect` 只读收集线程与 CI，另行核对同一 PR 快照的准确 diff，配合同级 `review` 审查。手动收件箱查询禁止写线程。推送更新、授权审查及巡查复审按[审查线程处理](references/outreach.md#审查线程处理)逐条复核并回读。
 - 复杂或交互改动先独立选择验收场景；外部 PR 仅在无个人钥匙串、签名和 GitHub 写凭证的隔离环境运行，遵循宿主 `docs/agents/build-and-test.md`。
 - 手动合并需明确批准。完成审查、本地验证和[合并说明](references/labels.md#状态变更说明)后，若仅涉及简单文档更正，或维护者已明确同意合并当前版本，无需等待排队或运行中的 CI。明确要求等待、检查失败或缺失、存在其他阻塞时不适用。head 或 base 变化后重新核实。
 - 手动合并前复核最新 head、目标分支和仓库策略。按授权用 `gh pr merge --match-head-commit` 锁定已审查的 head，
