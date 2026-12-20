@@ -128,8 +128,10 @@ struct HTTPRequestSection: View {
                 Text(verbatim: id).textSelection(.enabled)
                 Button("setting.http.copy_id") { copy(id) }
             }
-            LabeledContent("POST") {
+            LabeledContent {
                 Text(verbatim: example.url).textSelection(.enabled)
+            } label: {
+                Text(verbatim: "POST")
             }
             LabeledContent("setting.http.response") {
                 Text(verbatim: "translatedText").textSelection(.enabled)
@@ -138,7 +140,11 @@ struct HTTPRequestSection: View {
                 Button("setting.http.copy_address") { copy(example.url) }
                 Menu("setting.http.examples") {
                     Button("setting.http.json") { copy(example.json) }
-                    Button("cURL") { copy(example.curl(stream: false)) }
+                    Button {
+                        copy(example.curl(stream: false))
+                    } label: {
+                        Text(verbatim: "cURL")
+                    }
                     if example.isStream {
                         Button("setting.http.sse") { copy(example.curl(stream: true)) }
                     }
