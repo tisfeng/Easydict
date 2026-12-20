@@ -13,13 +13,15 @@ import SettingsAccess
 import Sparkle
 import SwiftUI
 
-// MARK: - EasydictCmpatibilityEntry
+// MARK: - EasydictEntry
 
 @main
-enum EasydictCmpatibilityEntry {
+enum EasydictEntry {
+    @MainActor
     static func main() {
+        LocalizedBundle.install()
         AppPathMigration.prepareForLaunch()
-        parseArmguments()
+        LaunchArguments.handleLaunch()
 
         // Ignore SIGPIPE before starting crash services so broken pipes/sockets return EPIPE
         // instead of terminating the process, and Sentry preserves SIG_IGN.
@@ -32,7 +34,7 @@ enum EasydictCmpatibilityEntry {
         // compositor to re-render every frame. Must run before any window is created.
         // See https://github.com/electron/electron/issues/48311
         if #available(macOS 26, *) {
-            EZPatchWindowServerCornerMask()
+            WindowServerPatch.restoreCornerMask()
         }
 
         // Workaround for macOS 26 Tahoe: AppKit's AutoFill heuristics launch

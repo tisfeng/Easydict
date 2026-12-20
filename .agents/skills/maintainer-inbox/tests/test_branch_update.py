@@ -47,6 +47,22 @@ class BranchUpdateTests(unittest.TestCase):
         self.assertEqual(result["classification"]["missingPriority"], [1])
         self.assertEqual(result["branches"], {"eligible": [dict(number=1, head=self.head, base=self.base, version=self.req["version"])]})
 
+    def test_conflict_audit_tracks_readback_and_rejects_stale_heads(self):
+        pr = dict(self.pr, baseRefOid=self.base, mergeable="CONFLICTING", mergeStateStatus="DIRTY")
+        inbox._upsert_item(self.db, pr)
+        drift = dict(pr, baseRef=dict(target=dict(oid=self.new)))
+        self.assertIn(1, workflow.branch_report(self.db, [drift])["conflictLabelChanges"])
+        inbox._upsert_item(self.db, dict(pr, baseRefOid=self.new))
+        self.assertEqual(workflow.audit(self.db)["classification"]["conflictUnknown"], [1])
+        self.assertIn(1, workflow.branch_report(self.db, [pr])["conflictLabelChanges"])
+        self.assertEqual(workflow.audit(self.db)["classification"]["conflictMismatch"], [1])
+        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.CONFLICT)]))
+        self.assertFalse(workflow.audit(self.db)["classification"]["conflictMismatch"])
+        inbox._upsert_item(self.db, dict(pr, headRefOid=self.new))
+        gaps = workflow.audit(self.db)["classification"]
+        self.assertEqual(gaps["conflictUnknown"], [1])
+        self.assertFalse(gaps["conflictMismatch"])
+
     def test_eligibility(self):
         for change, expected in [
             (dict(isCrossRepository=True, maintainerCanModify=True, headRefName="dev"), "eligible"),

@@ -8,11 +8,11 @@
 
 ## Agent 验证 / Agent Verification
 
-{{verification}}
+{{verification_summary}}
 
 ## 人工验证 / Manual Verification
 
-{{manual_verification}}
+{{optional_manual_steps}}
 
 ## 效果演示 / Demo
 
