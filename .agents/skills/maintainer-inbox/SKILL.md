@@ -42,6 +42,8 @@ description: 维护单个 Easydict Issue 或 PR 的状态、处理已授权的�
 
 每个非保护开放 Issue 和 PR 均须恰有一个主状态和一个优先级。按[首次补录](references/labels.md#首次补录与复核)核对缺项，待判断为零不能代替实际标签与进展回执。
 
+完整轮按 [巡查收尾](references/automation.md#巡查收尾)核对无人跟进、冲突和实测标签。缺少可靠快照时报告未知。
+
 每个开放 PR 按[持续推进](references/pr-triage.md#持续推进)记录下一步与责任人。作者推送、反馈或检查变化后主动复核，人工交接保留跟进直至关闭或合并。
 
 远程 dev 推送后，合并连续事件并核对全部开放 PR，按[分支更新与冲突修复](references/pr-triage.md#更新分支)自动同步获准的来源分支。分支更新不授权合并 PR。

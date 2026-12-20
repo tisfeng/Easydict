@@ -97,7 +97,7 @@ struct MarkdownRendererTests {
     @MainActor
     @Test("Leading terminal symbols do not replace the font of the entire label", arguments: [false, true])
     func terminalSymbolFont(markdown: Bool) throws {
-        let label: EZLabel = markdown ? MarkdownLabel(frame: .zero) : EZLabel(frame: .zero)
+        let label: ResultTextLabel = markdown ? MarkdownLabel(frame: .zero) : ResultTextLabel(frame: .zero)
         let font = NSFont.systemFont(ofSize: 18)
         label.font = font
         let source = "\u{E0B6} Hello 翻译内容\nSecond line 第二行"
