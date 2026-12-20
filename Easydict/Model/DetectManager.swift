@@ -206,6 +206,9 @@ public final class DetectManager {
 
     var combinedOCRRequest: OCRTranslationRequest?
 
+    @MainActor
+    var isPerformingStandaloneOCR: Bool { latestOCRRequestID != nil }
+
     func ocrAndDetectText(
         using service: QueryService, progress: @escaping (String) -> (),
         completion: @escaping (QueryModel, Error?) -> ()

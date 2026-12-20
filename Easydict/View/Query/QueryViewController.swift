@@ -231,8 +231,16 @@ final class QueryViewController: NSViewController {
         let type = QueryWindowType(rawValue: info?[UserInfoKey.windowType] as? Int ?? QueryWindowType.none.rawValue)
         guard type == session.windowType || type == QueryWindowType.none else { return }
         let services = LocalStorage.shared().enabledServices(session.windowType)
-        if type == session.windowType, !autoQuery, services.map({ $0.serviceTypeWithUniqueIdentifier() }) ==
-            session.results.services.map({ $0.serviceTypeWithUniqueIdentifier() }) { return }
+        if type == session.windowType, !autoQuery {
+            let current = session.results.services.map { $0.serviceTypeWithUniqueIdentifier() }
+            let updated = services.map { $0.serviceTypeWithUniqueIdentifier() }
+            guard current != updated else { return }
+            // Standalone OCR owns no result row. Reordering translators must not cancel it.
+            if session.detector.isPerformingStandaloneOCR, Set(current) == Set(updated) {
+                session.results.install(services)
+                return
+            }
+        }
         session.reload(services, autoQuery: autoQuery)
     }
 }
