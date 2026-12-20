@@ -218,10 +218,12 @@ final class QueryWindowManager {
     func close(_ window: QueryWindow) {
         guard window.isVisible, closing.insert(window.windowType).inserted else { return }
         defer { closing.remove(window.windowType) }
+        // A resign-key dismissal must not take focus back from the incoming panel.
+        let restoreFocus = window.isKeyWindow && settingsWindow == nil
         window.isPinned = false
         window.close()
         focusOrder.removeAll { $0 == window.windowType }
-        if settingsWindow == nil { activeLastFrontmostApplication() }
+        if restoreFocus { activeLastFrontmostApplication() }
         window.scheduleDocumentDiscard()
     }
 
