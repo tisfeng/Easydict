@@ -41,6 +41,8 @@ struct LogArchiveExporterTests {
         let sandbox = try makeSandbox()
         defer { cleanupSandbox(sandbox) }
 
+        let settings = DiagnosticSettings()
+        try writeFile(sandbox.source.appendingPathComponent("settings.json"), contents: Data("stale".utf8))
         let defaultLog = sandbox.source.appendingPathComponent("app/Default/com.izual.Easydict.log", isDirectory: false)
         let crashLog = sandbox.source.appendingPathComponent("app/Crash/Crash.log", isDirectory: false)
         let imageFile = sandbox.source.appendingPathComponent("app/Image/snip_image.png", isDirectory: false)
@@ -58,7 +60,8 @@ struct LogArchiveExporterTests {
                 to: sandbox.destination,
                 appName: "Easydict",
                 date: date,
-                timeZone: utc
+                timeZone: utc,
+                settings: settings
             )
         )
         let expectedBaseName = "Easydict.log.2026-11-23.10-36-27-839"
@@ -66,10 +69,19 @@ struct LogArchiveExporterTests {
 
         let entries = try listZipEntries(at: zipURL)
         #expect(!entries.isEmpty)
-        #expect(entries.allSatisfy { $0.hasPrefix("\(expectedBaseName)/app/") })
+        let settingsPath = "\(expectedBaseName)/settings.json"
+        #expect(entries.filter { $0 == settingsPath }.count == 1)
+        #expect(entries.allSatisfy { $0 == settingsPath || $0.hasPrefix("\(expectedBaseName)/app/") })
         #expect(!entries.contains { $0.hasPrefix("app/") })
 
         try unzip(zipURL, to: sandbox.extracted)
+        let data = try Data(contentsOf: sandbox.extracted.appendingPathComponent(settingsPath))
+        let snapshot = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(snapshot["inputShortcutConfigured"] as? Bool == settings.inputShortcutConfigured)
+        #expect(snapshot["selectionShortcutConfigured"] as? Bool == settings.selectionShortcutConfigured)
+        #expect(snapshot.allSatisfy { key, value in
+            value is NSNumber || ["appVersion", "systemVersion", "sourceLanguage", "targetLanguage"].contains(key)
+        })
         let topLevelItems = try FileManager.default.contentsOfDirectory(atPath: sandbox.extracted.path)
         #expect(topLevelItems == [expectedBaseName])
 
