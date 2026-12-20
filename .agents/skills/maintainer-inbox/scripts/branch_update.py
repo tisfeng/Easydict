@@ -151,7 +151,10 @@ def run(db, n, req):
     record = dict(number=n, head=head, base=base, at=core.now_iso(), status="pending")
     if resolving:
         target = conflict.destination(pr)
-        details = conflict.validate(head, base, req.get("tree", ""))
+        method = req.get("manualResolution")
+        if method is not None and core.kv_get(db, "patrol"):
+            raise ValueError("Manual resolution cannot run during patrol")
+        details = conflict.validate(head, base, req.get("tree", ""), method)
         snapshot = dict(number=n, version=req["version"], head=head, base=base, **target, **details)
         if preview:
             return dict(snapshot, token=core.digest(snapshot))
