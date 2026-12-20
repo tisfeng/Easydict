@@ -47,7 +47,9 @@ struct LogArchiveExporter {
         -> URL? {
         let rootFolderName = archiveBaseName(appName: appName, date: date, timeZone: timeZone)
         let zipURL = destinationDirectory.appendingPathComponent("\(rootFolderName).zip", isDirectory: false)
-        if let settings, let data = try? JSONEncoder().encode(settings),
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        if let settings, let data = try? encoder.encode(settings),
            createZipArchive(at: zipURL, from: sourceDirectory, rootFolderName: rootFolderName, settings: data) {
             return zipURL
         }

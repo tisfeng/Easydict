@@ -36,7 +36,8 @@ struct LogArchiveExporterTests {
         )
     }
 
-    @Test("Wraps single child directory under matching root folder", .tags(.utilities, .unit))
+    @MainActor
+    @Test("Exports organized logs and all shortcut bindings without raw credentials", .tags(.utilities, .unit))
     func testWrapsSingleChildDirectoryUnderMatchingRootFolder() throws {
         let sandbox = try makeSandbox()
         defer { cleanupSandbox(sandbox) }
@@ -77,11 +78,18 @@ struct LogArchiveExporterTests {
         try unzip(zipURL, to: sandbox.extracted)
         let data = try Data(contentsOf: sandbox.extracted.appendingPathComponent(settingsPath))
         let snapshot = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(snapshot["inputShortcutConfigured"] as? Bool == settings.inputShortcutConfigured)
-        #expect(snapshot["selectionShortcutConfigured"] as? Bool == settings.selectionShortcutConfigured)
-        #expect(snapshot.allSatisfy { key, value in
-            value is NSNumber || ["appVersion", "systemVersion", "sourceLanguage", "targetLanguage"].contains(key)
-        })
+        let shortcuts = try #require(snapshot["shortcuts"] as? [String: [String: Any]])
+        let global = try #require(shortcuts["global"])
+        let application = try #require(shortcuts["application"])
+        #expect(Set(global.keys) == Set(ShortcutAction.globalActions.map(\.rawValue)))
+        #expect(Set(application.keys) == Set(ShortcutAction.appActions.map(\.rawValue)))
+        #expect((Array(global.values) + application.values).allSatisfy { $0 is String || $0 is NSNull })
+
+        let providers = try #require(snapshot["providers"] as? [String: Any])
+        #expect(providers["credentialsConfigured"] is [String: Bool])
+        #expect(providers["deepLAuth"] == nil)
+        #expect(snapshot["environment"] is [String: Any])
+        #expect(snapshot["services"] is [String: Any])
         let topLevelItems = try FileManager.default.contentsOfDirectory(atPath: sandbox.extracted.path)
         #expect(topLevelItems == [expectedBaseName])
 
