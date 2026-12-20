@@ -24,11 +24,10 @@
 - 完整轮合并 reviewDue、issueProgress、progress 和在途记录，按编号去重。reviewDue 提示缺判断、延期到期或跨日未复核的处理项。每轮按原文重查有变化的条目和已认可但仍等决策的事项。沿用有效结论，先判断价值、方案，再核实现与验收。结合最新维护者决定推进，禁止因跨日自动催问、解除暂缓或邀人。
 - 台账按编号保存阻塞依据、下一步责任人、重查触发条件（新提交、作者反馈、CI、下一普通时段或下次完整轮）和最近复核时间。复用 decide.reason、until 和已有队列，按实际进展更新。人工取舍仅保留明确未决问题，已授权部分独立推进。无实质变化不重复发帖。
 - classification 的 conflictMismatch 与 uiMismatch 是对账缺口，分别核对实时 conflictLabelChanges 和 uiLabelChanges。conflictUnknown 表示缺快照、版本漂移或状态未知，按原重试和完整轮重查，禁止猜测。写后同步并复核，旧快照仅供诊断。classificationComplete 仅代表本地分类检查，另报事件回执、实际解决情况和未完验证。
-- health 读取失败时返回非零退出码、ledger=null 和诊断信息。核对锁占用、数据库目录权限和 SQLite 错误码，稍后复查，不能清锁、删 WAL 或把未知算作零。
 
 ## 本机诊断
 
-从技能目录运行 `python3 -B scripts/health.py`（Python 3.11+），只读核对本机任务、会话绑定、监听器副本、缓存状态和回执。长时间未变化的巡查、在途任务和到期重试先查原会话，不能自动清锁。pending 预览不算发帖。缓存缺口先同步确认，不据此直接操作。另用 `python3 -B scripts/check_bot.py` 联网验证 App 权限，不发帖。
+从技能目录运行 `python3 -B scripts/health.py`（Python 3.11+），只读核对本机任务、会话绑定、监听器副本、缓存状态和回执。ledger.lockBusy 表示取样时应用锁被占用，诊断仅显示 SQLite 已提交快照，不据此判定进行中的写入已结束。读取失败返回非零、ledger=null 和错误信息，核对目录权限和 SQLite 错误码，不能把未知算作零。长时间未变化的巡查、在途任务和到期重试先查原会话，不能清锁或删除 WAL。pending 预览不算发帖。缓存缺口先同步确认，不据此直接操作。另用 `python3 -B scripts/check_bot.py` 联网验证 App 权限，不发帖。
 
 ## 人工介入
 
