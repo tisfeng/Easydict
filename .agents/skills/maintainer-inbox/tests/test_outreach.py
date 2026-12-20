@@ -81,13 +81,27 @@ class OutreachTests(unittest.TestCase):
     def test_bot_review_retry_stops_on_any_new_discussion(self):
         comments = [dict(id="a", body="question", state="SUBMITTED")]
         decision = dict(reply_body="fixed", expected_thread_fp=thread_reply.review.thread_state_fingerprint(comments))
-        thread = dict(isResolved=False, viewerCanResolve=True, comments=dict(nodes=comments, totalCount=1))
+        thread = dict(isResolved=False, viewerCanResolve=False, comments=dict(nodes=comments, totalCount=1))
         self.assertEqual(thread_reply.evaluate(thread, decision), "reply")
-        comments.append(dict(id="b", body="fixed", state="SUBMITTED",
+        comments.append(dict(id="b", body="fixed", state="SUBMITTED", url="https://github.com/a/b/pull/1#discussion_r42",
                              author={"login": "easydict-bot", "__typename": "Bot"}))
         thread["comments"]["totalCount"] += 1
         self.assertEqual(thread_reply.evaluate(thread, decision), "reuse")
+        after_reply = dict(decision, expected_thread_fp=thread_reply.review.thread_state_fingerprint(comments))
+        comments.append(dict(id="translation", body="<!-- issues-translate-action:review-comment:42 -->",
+                             author={"login": "github-actions", "__typename": "Bot"}, state="SUBMITTED"))
+        thread["comments"]["totalCount"] += 1
+        self.assertEqual(thread_reply.evaluate(thread, decision), "reuse")
+        self.assertEqual(thread_reply.evaluate(thread, after_reply), "reuse")
         comments.append(dict(id="c", body="still broken", state="SUBMITTED"))
         thread["comments"]["totalCount"] += 1
         with self.assertRaisesRegex(ValueError, "changed"):
             thread_reply.evaluate(thread, decision)
+
+    def test_review_resolution_requires_bot_receipt_and_never_falls_back(self):
+        thread = dict(isResolved=True, resolvedBy=dict(login="tisfeng"))
+        self.assertFalse(thread_reply.resolved_by_bot(thread))
+        thread["resolvedBy"] = dict(login="easydict-bot[bot]", __typename="User")
+        self.assertTrue(thread_reply.resolved_by_bot(thread))
+        with self.assertRaisesRegex(ValueError, "Missing Bot token"):
+            thread_reply.bot_graphql(None, "mutation {}")

@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import branch_update
+import webhook_listener as listener
 import workflow
 
 
@@ -21,6 +22,20 @@ class BranchUpdateTests(unittest.TestCase):
         inbox._upsert_item(self.db, self.pr)
         self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.fingerprint(self.pr, True), approved=True)
 
+    def test_only_repeat_clean_sync_on_verified_head_is_deferred(self):
+        inbox.kv_put(self.db, f"verifiedBranch:1:{self.head}", dict(verifiedAt=inbox.now_iso()))
+        report = workflow.branch_report(self.db, [self.pr])
+        self.assertEqual(report["branches"], {"cooldown": [1]})
+        self.assertEqual(report["progress"][1]["action"], "cooldown")
+        deadline = report["progress"][1]["until"]
+        self.assertFalse(listener.due(self.db, deadline - 1))
+        self.assertTrue(listener.due(self.db, deadline))
+        with patch.object(branch_update.time, "time", return_value=deadline):
+            self.assertIn("eligible", workflow.branch_report(self.db, [self.pr])["branches"])
+            self.assertFalse(listener.due(self.db, deadline))
+        self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, mergeable="CONFLICTING")), "conflict")
+        self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, headRefOid=self.new)), "eligible")
+
     def test_repair_checks_fork_consent_independently_of_update_button(self):
         pr = dict(self.pr, mergeStateStatus="CLEAN", viewerCanUpdateBranch=False, isCrossRepository=True)
         self.assertEqual(branch_update.eligibility(self.db, pr, repairing=True), "no_permission")
@@ -32,14 +47,30 @@ class BranchUpdateTests(unittest.TestCase):
         other = dict(self.pr, number=2, baseRef=dict(target=dict(oid=self.new)))
         self.assertEqual(branch_update.plan(self.db, [self.pr, other]), {"unknown": [1, 2]})
 
+    def test_unknown_snapshot_precedes_ui_but_not_a_hold(self):
+        row = dict(self.pr, mergeStateStatus="CLEAN", baseRefOid=self.base)
+        inbox._upsert_item(self.db, row)
+        inbox.kv_put(self.db, "uiPending:1", dict(reason="verify"))
+        for rows in ([row, row], [dict(row, mergeStateStatus="UNKNOWN")]):
+            self.assertEqual(workflow.branch_report(self.db, rows)["progress"][1]["action"], "refresh")
+        inbox.kv_put(self.db, "heavy", [1])
+        self.assertEqual(workflow.branch_report(self.db, [row, row])["progress"][1]["action"], "inflight")
+
     def test_unknown_backoff_and_snapshot(self):
         rows = [dict(self.pr, mergeable="UNKNOWN")]
+        inbox.kv_put(self.db, "codex:1", dict(head=self.head, deadline=90))
         with patch.object(branch_update.time, "time", return_value=100):
             report = workflow.branch_report(self.db, rows)
             self.assertEqual(report["branchRetry"]["due"], 130)
             self.assertEqual(report["progress"][1]["action"], "refresh")
         with patch.object(branch_update.time, "time", return_value=130):
+            self.assertTrue(listener.due(self.db, 130))
             self.assertEqual(workflow.branch_report(self.db, rows)["branchRetry"]["due"], 250)
+        with patch.object(branch_update.time, "time", return_value=250):
+            self.assertEqual(workflow.branch_report(self.db, rows)["branchRetry"]["due"], 550)
+        with patch.object(branch_update.time, "time", return_value=550):
+            self.assertIsNone(workflow.branch_report(self.db, rows)["branchRetry"])
+            self.assertFalse(listener.due(self.db, 550))
         self.assertIsNone(workflow.branch_report(self.db, [self.pr])["branchRetry"])
         self.assertFalse(inbox.kv_get(self.db, "branchRetry"))
 

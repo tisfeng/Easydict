@@ -1,5 +1,5 @@
 """Persistent maintenance operations. Called under the inbox file lock."""
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import re
 import time
@@ -7,6 +7,7 @@ import subprocess
 import runpy
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import inbox as core
 import issue_quality as quality
@@ -57,7 +58,29 @@ def scan(db):
     result["issueProgress"] = issue_progress(db)
     result.update(branch_report(db, branches))
     result.update(audit(db))
-    result["reviewReady"] = [n for n in sorted(open_prs) if (pr := core.get_item(db, n)) and reviewer_invites.gate(db, pr)]
+    total = db.execute("SELECT COUNT(*) FROM items WHERE state='OPEN'").fetchone()[0]
+    rows = kv_get(db, "branchSnapshot")["rows"]
+    current = dict(at=now_iso(), total=total,
+                   clean=[n for n, row in rows.items() if row["mergeable"] == "MERGEABLE"],
+                   conflicts=[n for n, row in rows.items() if row["mergeable"] == "CONFLICTING"])
+    last = kv_get(db, "lastInventory")
+    if not last or last["at"][:10] != current["at"][:10]:
+        kv_put(db, "inventoryBaseline", last or current)
+    kv_put(db, "lastInventory", current)
+    result["reviewReady"] = []
+    result["openReviewThreads"] = {}
+    for n in sorted(open_prs):
+        pr = core.get_item(db, n)
+        if not pr:
+            continue
+        if reviewer_invites.gate(db, pr):
+            result["reviewReady"].append(n)
+        pending = [t for t in pr["reviewThreads"] if not t["isResolved"]]
+        if pending:
+            author = pr["author"]["login"] if pr.get("author") else None
+            replied = sum(any(author and (c.get("author") or {}).get("login") == author
+                              for c in t["comments"][1:]) for t in pending)
+            result["openReviewThreads"][str(n)] = dict(open=len(pending), authorReplied=replied)
     kv_put(db, "gitThrough", end)
     return result
 
@@ -129,9 +152,8 @@ def patrol(db, req):
                                  and (item := core.get_item(db, int(n))) and item["state"] == "OPEN"
                                  and not core.protected(db, item)]
         current["codexDue"] = [int(n) for n, clock in entries(db, "codex:")
-                               if clock.get("waiting") and clock["deadline"] <= current["started"]]
-        retry = kv_get(db, "branchRetry", {})
-        if not current["full"] and retry and retry["due"] <= current["started"]:
+                               if clock.get("waiting") and clock.get("nextCheck", clock["deadline"]) <= current["started"]]
+        if not current["full"] and core.branch_check_due(db, current["started"]):
             rows = []
             _, changed = core._collect_changed_open_numbers(db, "pullRequest", False, rows)
             current.update(core.sync_numbers(db, changed))
@@ -159,8 +181,10 @@ def patrol(db, req):
 
 def issue_progress(db):
     result = {}
-    for n, raw, wake, manual, inflight in db.execute(
-            "SELECT number,item_json,wake,pending_manual,inflight_token FROM items WHERE kind='issue' AND state='OPEN'"):
+    active = set(active_tasks(db))
+    for n, raw, wake, manual, inflight, state, until in db.execute(
+            "SELECT number,item_json,wake,pending_manual,inflight_token,decision_state,decision_until "
+            "FROM items WHERE kind='issue' AND state='OPEN'"):
         item = json.loads(raw)
         if core.protected(db, item):
             continue
@@ -175,6 +199,12 @@ def issue_progress(db):
             action = reason
         elif len(states) != 1 or len(priority) != 1 or core.placeholder(item["title"]):
             action = "classify"
+        elif n in active:
+            action = "inflight"
+        elif state == "deferred" and (not until or until > core.today()) and not wake:
+            action = "deferred"
+        elif pending and state == "author" and not wake:
+            action = "await_author"
         elif pending:
             action = "verify" if mode() == "normal" else "defer-ui"
         elif core.ui_labeled(item):
@@ -193,11 +223,29 @@ def issue_progress(db):
     return result
 
 
+def outcomes(db, day):
+    baseline = kv_get(db, "inventoryBaseline")
+    last = kv_get(db, "lastInventory")
+    inventory = None
+    yesterday = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+    if last and baseline and last["at"][:10] == day and baseline["at"][:10] in (yesterday, day):
+        inventory = dict(start=baseline["at"], end=last["at"], net=last["total"] - baseline["total"],
+                         clearedConflicts=sorted(int(n) for n in baseline["conflicts"] if n in last["clean"]))
+    triaged = {n for n, raw in db.execute(
+        "SELECT d.number,entry_json FROM decisions d JOIN items i ON i.number=d.number WHERE i.kind='issue'")
+        if (entry := json.loads(raw)).get("date") == day and entry.get("triageEvidence") and entry.get("progress") != "pending"}
+    verified = {int(n) for n, v in entries(db, "uiResult:") if v["at"][:10] == day and v["outcome"] == "verified"}
+    merged = [n for n, stamp in db.execute(
+        "SELECT number,json_extract(item_json,'$.mergedAt') FROM items WHERE state='MERGED'")
+        if stamp and datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat() == day]
+    return dict(inventory=inventory, triaged=sorted(triaged), uiVerified=sorted(verified), merged=sorted(merged))
+
+
 def digest(db):
     day = core.today()
     actions = [json.loads(row[0]) for row in db.execute(
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
-    return dict(date=day, **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+    return dict(date=day, outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 codexReviews=coordination_status(db)["codexReviews"], mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
                 branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
@@ -213,7 +261,7 @@ def pending_mail(db):
     return mail
 
 
-def next_action(db, pr, branch=None):
+def next_action(db, pr, branch=None, *, unknown=False):
     """Route work only. No transition here grants permission to write or merge."""
     n = pr["number"]
     state, until, locked, wake = db.execute(
@@ -230,16 +278,14 @@ def next_action(db, pr, branch=None):
         return "reconcile", "bot"
     if reason := core.pause_reason(db, pr):
         return reason, "bot"
-    if kv_get(db, f"uiPending:{n}"):
-        return ("verify" if mode() == "normal" else "defer-ui"), "bot"
-    if core.ui_labeled(pr):
-        return "reconcile", "bot"
     if n in active_tasks(db) or short.get("stage") == "fix":
         return "inflight", "bot"
     if pr["baseRefName"] != "dev" or pr.get("isDraft"):
         return "out_of_scope", "author"
     if state == "deferred" and (not until or until > core.today()):
         return "deferred", "maintainer"
+    if unknown:
+        return "refresh", "bot"
     if branch:
         if branch.get("autoMergeRequest") or branch.get("mergeQueueEntry"):
             return "queued", "github"
@@ -254,6 +300,12 @@ def next_action(db, pr, branch=None):
             return "refresh", "bot"
     if wait and wait["signal"] != core.pr_signal(pr):
         return "recheck", "bot"
+    if kv_get(db, f"uiPending:{n}"):
+        if core.author_blocked(db, pr):
+            return "await_author", "author"
+        return ("verify" if mode() == "normal" else "defer-ui"), "bot"
+    if core.ui_labeled(pr):
+        return "reconcile", "bot"
     if not wait and task.get("head") and (task["head"], task.get("base")) != (pr["headRefOid"], pr["baseRefOid"]):
         return "recheck", "bot"
     if not wait and wake and state in ("author", "shown", "test"):
@@ -302,14 +354,18 @@ def next_action(db, pr, branch=None):
 def audit(db):
     """Reconcile current labels with the most recent complete branch observation."""
     snapshot = kv_get(db, "branchSnapshot", {})
-    gaps = core.classification_audit(db)
-    gaps.update(conflictMismatch=[], conflictUnknown=[], uiMismatch=sorted(ui_label_changes(db)))
+    gaps = dict(missingStatus=[], conflictingStatus=[], missingPriority=[], conflictingPriority=[],
+                statusMismatch=[], pendingExplanation=[], conflictMismatch=[], conflictUnknown=[], uiMismatch=[])
+    queued = {int(n) for n, v in entries(db, "uiPending:") if v}
+    changes = {}
     counts = {}
     latest = {n: json.loads(raw) for n, raw in db.execute(
         "SELECT number,entry_json FROM decisions WHERE id IN (SELECT MAX(id) FROM decisions GROUP BY number)")}
     today = core.today()
     active = set(active_tasks(db))
-    review_due = []
+    review_due, backlog, verification = [], [], []
+    ready = set(core.verification_candidates(db)) if mode() == "normal" else set()
+    locked = {n for n, in db.execute("SELECT number FROM items WHERE inflight_token IS NOT NULL")}
     for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
         item = json.loads(raw)
         if core.protected(db, item):
@@ -317,18 +373,35 @@ def audit(db):
         group = counts.setdefault(item["kind"], dict(total=0, classified=0, decisions=0, ui=0))
         states, priorities = core.classification(item)
         decision = latest.get(n, {})
+        for name, values in (("Status", states), ("Priority", priorities)):
+            if len(values) != 1:
+                gaps[("missing" if not values else "conflicting") + name].append(n)
+        if decision.get("progress") == "pending":
+            gaps["pendingExplanation"].append(n)
+        if decision.get("expectedState") and states != {decision["expectedState"]}:
+            gaps["statusMismatch"].append(n)
+        if (n in queued) != core.ui_labeled(item):
+            gaps["uiMismatch"].append(n)
+            op = "label" if n in queued else "unlabel" if core.ui_result_current(db, item) else "reconcile"
+            changes[n] = dict(op=op, value=core.UI_LABEL, number=n, version=fingerprint(item, True))
+
         # A review cue only. Waiting for someone never authorizes a reminder.
         if decision.get("state") == "deferred":
             due = bool(decision.get("until") and decision["until"] <= today)
         else:
             pending = states & {"in progress", "needs triage", "investigating", "needs review", "awaiting implementation"}
             due = pending and decision.get("date", "") < today
-        if due and n not in active and not core.pause_reason(db, item) and not kv_get(db, f"uiPending:{n}"):
+        if due and n not in active and n not in queued and not core.pause_reason(db, item):
             review_due.append(n)
+            if (item["kind"] == "issue" and states == {"needs triage"} and len(priorities) == 1
+                    and n not in locked and decision.get("progress") != "pending" and not core.ui_labeled(item)):
+                backlog.append((min(priorities), decision.get("date", ""), item["createdAt"], n))
+        if n in ready:
+            verification.append((min(priorities, default="P3"), item["createdAt"], n))
         group["total"] += 1
         group["classified"] += int(len(states) == len(priorities) == 1)
         group["decisions"] += int("needs decision" in states)
-        group["ui"] += int(bool(kv_get(db, f"uiPending:{n}")))
+        group["ui"] += int(n in queued)
         if item["kind"] != "pullRequest":
             continue
         row = snapshot.get("rows", {}).get(str(n))
@@ -337,8 +410,9 @@ def audit(db):
             gaps["conflictUnknown"].append(n)
         elif (row["mergeable"] == "CONFLICTING") != any(l["name"] == core.CONFLICT for l in item["labels"]):
             gaps["conflictMismatch"].append(n)
-    return dict(classification=gaps, classificationComplete=not any(gaps.values()),
-                coverage=counts, reviewDue=review_due, branchesAsOf=snapshot.get("at"))
+    return dict(classification=gaps, uiLabelChanges=changes, classificationComplete=not any(gaps.values()),
+                coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
+                verifyFirst=[r[-1] for r in sorted(verification)], branchesAsOf=snapshot.get("at"))
 
 
 def refactor_report(db, rows, groups):
@@ -386,7 +460,7 @@ def refactor_report(db, rows, groups):
         if key not in state.get("pending", {}) and key not in state.get("reviewed", {}):
             continue
         if row["number"] not in candidates:
-            if row["number"] in groups.get("unknown", []) + groups.get("changed", []):
+            if row["number"] in groups.get("unknown", []) + groups.get("changed", []) + groups.get("cooldown", []):
                 pending[key] = row["headRefOid"]
             continue
         if state.get("reviewed", {}).get(key, {}).get("head") != row["headRefOid"]:
@@ -419,12 +493,16 @@ def record_refactor(db, n, req):
 def branch_report(db, rows):
     groups = branch_update.plan(db, rows)
     retry = branch_update.schedule_retry(db, groups)
-    actions = progress(db, rows)
-    for n in groups.get("unknown", []):
-        if n in actions and actions[n]["action"] not in ("deferred", "reconcile", "inflight"):
-            actions[n] = dict(action="refresh", owner="bot")
-    snapshot = {}
     unknown = set(groups.get("unknown", []))
+    actions = progress(db, rows, unknown=unknown)
+    cooling = set(groups.get("cooldown", []))
+    deadlines = {row["number"]: branch_update.cooldown_until(db, row)
+                 for row in rows if row["number"] in cooling}
+    kv_put(db, "branchCooldown", min(deadlines.values(), default=None))
+    for n, until in deadlines.items():
+        if actions.get(n, {}).get("action") == "update":
+            actions[n] = dict(action="cooldown", owner="bot", until=until)
+    snapshot = {}
     changes = {}
     for row in rows:
         n = row["number"]
@@ -445,30 +523,18 @@ def branch_report(db, rows):
     return dict(refactor=refactor_report(db, rows, groups), branches=groups, progress=actions, branchRetry=retry, conflictLabelChanges=changes)
 
 
-def progress(db, branches=None):
+def progress(db, branches=None, *, unknown=()):
     by_number = {b["number"]: b for b in branches or []}
     result = {}
     for n, raw in db.execute("SELECT number,item_json FROM items WHERE kind='pullRequest' AND state='OPEN' ORDER BY number"):
         if branches is not None and n not in by_number:
             continue
-        if core.protected(db, json.loads(raw)):
+        item = json.loads(raw)
+        if core.protected(db, item):
             continue
-        action, owner = next_action(db, json.loads(raw), by_number.get(n))
+        action, owner = next_action(db, item, by_number.get(n), unknown=n in unknown)
         result[n] = dict(action=action, owner=owner)
     return result
-
-
-def ui_label_changes(db):
-    """Surface drift even after a restart between queue and GitHub writes."""
-    changes = {}
-    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN'"):
-        item = json.loads(raw)
-        queued = bool(kv_get(db, f"uiPending:{n}"))
-        if queued != core.ui_labeled(item) and not core.protected(db, item):
-            op = "label" if queued else "unlabel" if core.ui_result_current(db, item) else "reconcile"
-            changes[n] = dict(op=op, value=core.UI_LABEL,
-                              number=n, version=fingerprint(item, True))
-    return changes
 
 
 def coordination_status(db):
@@ -488,7 +554,7 @@ def coordination_status(db):
         state = core.codex_state(db, item)
         if state:
             reviews[n] = state
-        waiting = state == "waiting"
+        waiting = core.codex_label_needed(db, item)
         if waiting != any(v["name"] == coord.LABEL for v in item["labels"]):
             labels[n] = dict(op="label" if waiting else "unlabel", number=n, value=coord.LABEL,
                              version=fingerprint(item, True))
@@ -504,9 +570,10 @@ def status(db):
                for n, v in entries(db, "notice:") if v}
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
-    changes = ui_label_changes(db)
-    return dict(**audit(db), **coordination_status(db), quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
-                                                           if v["status"] == "pending"], uiLabelChanges=changes,
+    summary = audit(db)
+    changes = summary["uiLabelChanges"]
+    return dict(**summary, **coordination_status(db), quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
+                                                           if v["status"] == "pending"],
                 uiResults={n: kv_get(db, f"uiResult:{n}") for n in changes if changes[n]["op"] != "label"},
                 manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
