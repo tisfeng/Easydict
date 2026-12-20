@@ -1,67 +1,33 @@
 # 编码规范
 
-本文统一规定跨语言代码质量、Swift 实践、库与 API 以及用户可见文本本地化。构建与测试见
-[`build-and-test.md`](build-and-test.md)。
+机械规则已由 [`.swiftlint.yml`](../../.swiftlint.yml)、[`.swiftformat`](../../.swiftformat) 和 [`.agents/scripts/agent-preflight.py`](../../.agents/scripts/agent-preflight.py) 强制执行；本文仅保留需人工判断的约束。构建与测试见 [`build-and-test.md`](build-and-test.md)。
 
 ## 跨语言代码质量
 
-以下规则适用于手写的 Swift、Objective-C、Python、Shell、JavaScript/TypeScript 和其他源码。
+- **极简优雅**：代码结构与 UI 交互都保持简洁克制，优先统一公共抽象、合并碎片文件，不堆砌非必要的中间协调层、防御性分支或干扰用户的警告/弹窗提示。
+- **改动范围与复杂度**：仅针对明确需求或有现实触发依据的边界情况编写防护代码，不擅自扩大改动范围；确需新增复杂防护时，先说明触发条件、影响与维护成本，确认后再实现。
+- **职责与状态**：解析、UI、I/O 与编排职责清晰分离；现有大文件不自动纳入重构范围；避免不必要的全局可变状态，优先沿用既有 `async/await` 模式。
+- **注释**：为公开 API 及非显而易见的约束、副作用或设计原因补充注释（不注释明显 accessor 或薄 wrapper），保留现有文件头。
 
-### 组织与命名
+## 语言与框架
 
-- 按功能和明确职责组织不断增长的区域；解析、UI、I/O、编排和验证混杂时提取同级文件或模块。
-- 每个源码文件聚焦一个职责。手写文件通常控制在 500 行以内；没有具体拆分计划时不得超过
-  1000 行。生成文件、第三方代码、纯数据、模板、大型 fixture 和随仓库维护的完整第三方运行时
-  副本除外。
-- 较长文件使用 section marker 组织生命周期、状态、命令处理、I/O、解析和恢复逻辑。
-- 遵循语言常规命名约定；不参与导入的文档、导出产物、应用管理的运行时路径和独立脚本使用
-  kebab-case，编译的 Swift、Objective-C 和测试文件使用 `UpperCamelCase`。
-- 名称保持简洁，除简单循环索引外避免单字母变量。避免没有语义价值的一次性变量、全局可变
-  状态和无领域意义的类型级 helper。
-- 代码库已经采用 async/await 时优先沿用。
+- **语言**：应用和测试使用 Swift。AppKit 的 target-action、通知等系统接口需要选择器时，仅向运行时暴露对应的方法。
+- **UI 框架边界**：将语言选择与 UI 框架解耦，按交互职责选择 SwiftUI 或 Swift + AppKit：
+  - 设置页、调试窗口、静态信息展示与常规独立面板优先使用 SwiftUI。
+  - 核心查词窗口、悬浮/弹窗、窗口定位与尺寸约束、焦点/快捷键响应、复杂文本编辑及高频滚动列表优先使用 Swift + AppKit；避免通过依赖 SwiftUI 底层私有视图或零散命中补丁维持窗口行为。
 
-### 注释
+## Swift 组织与实践
 
-- 为非简单脚本或模块添加文件级注释，说明入口、职责和重要副作用。
-- 为复杂函数、状态机、解析器、I/O 边界和恢复逻辑添加文档，不注释明显 accessor 或薄 wrapper。
-- 注释简洁并随行为更新；可行时每行不超过 80 个字符，使用对应语言的常规文档风格。
-- 源码文件头使用当前 Git 用户名，不使用 Agent 名称。
+- 按职责组织 Swift 文件与协议实现，结构较长时用 `// MARK:` 分组；文档注释使用简洁英文。
+- 仅在存在明确类型级契约或需要跨实例共享状态/资源时使用 `static`；共享可变状态集中到职责明确的组件并说明同步方式，不通过顶层全局变量规避。
+- 常量使用最小作用域（优先局部或实例 `let`）；跨模块 App 级常量放入 `AppConstants`（按 `// MARK:` 分组并带领域前缀），同类外部标识集合（如 `AppBundleIDs`）可单独维护，不为一两个值新建常量类型。
 
-## 语言与迁移
-
-- 新功能优先使用 Swift/SwiftUI；现有 AppKit 或 Objective-C 集成需要时沿用对应边界。
-- 现有 Objective-C 允许必要的 bug 修复，不要求为局部修复先迁移。迁移只在任务范围内进行。
-- Swift 迁移进度见 [`swift-migration.md`](../exec-plans/active/swift-migration.md)。
-
-## Swift 实践
-
-### Swift 组织与实践
-
-- 每个 Swift 文件聚焦一个主要 class 或 struct；紧密耦合的 protocol、简单模型、私有 helper
-  或直接支持主类型的 extension 可以同文件维护。
-- 将同一 protocol 的函数放在一起，并使用 `// MARK: - <ProtocolName>` 标记；较长类型使用
-  `// MARK:` 区分生命周期、状态、协议和私有 helper。
-- 除非确实需要类型级语义，否则避免 `static` 函数和变量；utility type 除外。
-- 优先使用 `for ... where`，而不是循环后的行内过滤。
-- 每个 class、struct、enum、protocol 和 actor 前添加类型级文档。核心类型保持 2–4 个简洁
-  句子、约 220–320 个英文字符；简单私有 helper 控制在 180 个字符以内。
-- 为不明显的函数和推理添加英文文档注释。
 ## 库与 API
 
-- 使用 SFSafeSymbols，不硬编码 SF Symbol 字符串；优先使用 `Image(systemSymbol:)` 和
-  `Label(systemSymbol:)`。
-- SwiftUI 使用 `foregroundStyle`，不使用已弃用的 `foregroundColor`。
-- SwiftUI background 优先使用 trailing-closure 或专用 shape-style 重载。
-- 网络请求使用 Alamofire 的 async/await API。
-- 用户偏好使用 Defaults，不引入直接的 UserDefaults 使用。
+- 通用基础能力（如 CLI 参数解析、协议或格式处理、序列化等）优先复用项目已有依赖、系统框架或官方/生态内成熟可靠的第三方库（例如命令行解析优先使用 `apple/swift-argument-parser`），避免手写脆弱或高维护成本的通用解析器；引入新依赖前须评估维护活跃度、体积、许可证与系统版本兼容性。
+- 常规 HTTP 请求优先使用 Alamofire 的 `async/await` API；流式 SSE / 字节流或系统下载委托沿用相邻的 `URLSession` 用法。
 
 ## 本地化
 
-- 所有用户可见 UI 文本必须本地化，不在 SwiftUI、AppKit、脚本或打包 web 资源中硬编码。
-- `Localizable.xcstrings` 是应用主 String Catalog。新增 key 或改变含义时检查现有 locale，
-  并更新所有受影响的 locale。
-- 在 UI 和字符串 API 中优先直接使用静态 String Catalog key。
-- 不动态构建本地化 key，也不拼接本地化片段；本地化完整句子并传入运行时参数。
-- key 使用小写、点号分隔，并按 `<scope>.<category>.<subcategory>.<element>` 使用 snake_case
-  片段。
-- 公共贡献说明位于 `docs/user-docs/en/How-to-translate-Easydict.md` 及其中文对应文档。
+- 应用自身的 UI 文案与面向用户的固定提示使用 `Localizable.xcstrings` 本地化；新增 key 或调整语义时同步更新受影响 locale，优先使用静态 key 完整句并传入运行时参数。
+- 外部接口、CLI、协议或系统返回的原始信息与底层技术报错可直接原样展示，不强制本地化。

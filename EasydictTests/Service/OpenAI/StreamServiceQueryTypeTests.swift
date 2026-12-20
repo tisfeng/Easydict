@@ -16,7 +16,7 @@ import Testing
 ///
 /// `ClaudeCodeService` is used as the concrete `StreamService`: it has no API key
 /// or network dependency, and the routing under test lives in the base class.
-@Suite("StreamService Query Type", .serialized)
+@Suite("StreamService Query Type", .tags(.unit), .serialized)
 struct StreamServiceQueryTypeTests {
     // MARK: Internal
 
@@ -32,6 +32,10 @@ struct StreamServiceQueryTypeTests {
         #expect(queryType(service, "見つめ直す") == .dictionary)
         #expect(queryType(service, "行きます") == .dictionary)
         #expect(queryType(service, "励ます") == .dictionary)
+        #expect(queryType(service, "コミュニケーション") == .dictionary)
+        #expect(queryType(service, "見てください") == .sentence)
+        #expect(queryType(service, "読んでください") == .sentence)
+        #expect(queryType(service, "「見てください」") == .sentence)
         #expect(queryType(service, "私は学生です") == .sentence)
         #expect(queryType(service, "お元気ですか") == .sentence)
         #expect(queryType(service, "東京に行きます") == .sentence)
@@ -85,7 +89,7 @@ struct StreamServiceQueryTypeTests {
         _ text: String,
         from: Language = .japanese
     )
-        -> EZQueryTextType {
+        -> QueryTextType {
         service.queryType(text: text, from: from, to: .simplifiedChinese)
     }
 }

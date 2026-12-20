@@ -5,37 +5,26 @@
 //  Created by tisfeng on 2026/4/12.
 //
 
+@testable import Easydict
 import Foundation
 import Testing
 
-@testable import Easydict
-
 // MARK: - AppleScriptExecutorTests
 
-/// Validates the preferred `NSAppleScript` backend with stable, permission-free scripts. These
-/// tests focus on the deterministic parts of the executor, namely successful string return values
-/// and `QueryError.appleScript` mapping for invalid scripts. Timeout coverage stays lightweight and
-/// only verifies that callers stop waiting promptly, because a running script is not forcefully
-/// interrupted after timeout.
-@Suite("AppleScript Executor", .tags(.utilities, .unit))
+/// Validates `AppleScriptTask.runAppleScript` with stable, permission-free scripts.
+@Suite("AppleScript Executor", .serialized, .tags(.utilities, .unit))
 struct AppleScriptExecutorTests {
-    /// Verifies that the `NSAppleScript` backend returns a simple string result.
-    @Test("Runs AppleScript through NSAppleScript", .tags(.utilities, .unit))
+    @Test("Runs AppleScript through NSAppleScript")
     func runsAppleScriptThroughNSAppleScript() async throws {
-        let executor = AppleScriptExecutor()
-        let result = try await executor.run("return \"hello\"")
-
+        let result = try await AppleScriptTask.runAppleScript("return \"hello\"")
         #expect(result == "hello")
     }
 
-    /// Verifies that invalid script source is mapped into `QueryError.appleScript`.
-    @Test("Maps NSAppleScript failures to QueryError", .tags(.utilities, .unit))
+    @Test("Maps NSAppleScript failures to QueryError")
     func mapsNSAppleScriptFailuresToQueryError() async {
-        let executor = AppleScriptExecutor()
         let script = "this is not valid AppleScript"
-
         do {
-            _ = try await executor.run(script)
+            _ = try await AppleScriptTask.runAppleScript(script)
             Issue.record("Expected NSAppleScript execution to fail")
         } catch let error as QueryError {
             #expect(error.type == .appleScript)
@@ -45,19 +34,13 @@ struct AppleScriptExecutorTests {
         }
     }
 
-    /// Verifies that timeout returns promptly instead of waiting for the delayed script to finish.
-    @Test("Returns timeout before delayed script finishes", .tags(.utilities, .unit))
+    @Test("Returns timeout before delayed script finishes")
     func returnsTimeoutBeforeDelayedScriptFinishes() async {
-        let executor = AppleScriptExecutor()
         let clock = ContinuousClock()
         let start = clock.now
-        let script = """
-        delay 0.3
-        return "late"
-        """
-
+        let script = "delay 0.3\nreturn \"late\""
         do {
-            _ = try await executor.run(script, timeout: 0.01)
+            _ = try await AppleScriptTask.runAppleScript(script, timeout: 0.01)
             Issue.record("Expected AppleScript execution to time out")
         } catch let error as QueryError {
             #expect(error.type == .appleScript)
@@ -66,8 +49,38 @@ struct AppleScriptExecutorTests {
         } catch {
             Issue.record("Unexpected error type: \(error)")
         }
+        #expect(start.duration(to: clock.now) < .milliseconds(200))
+    }
 
-        let elapsed = start.duration(to: clock.now)
-        #expect(elapsed < .milliseconds(200))
+    @Test("Skips queued script that expires before starting")
+    func skipsQueuedScriptThatExpiresBeforeStarting() async throws {
+        let markerURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("easydict-applescript-expired-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: markerURL) }
+
+        let blocker = Task {
+            try await AppleScriptTask.runAppleScript("delay 0.25\nreturn \"done\"", timeout: 2)
+        }
+
+        // Give the blocker a moment to claim the serial queue.
+        try await Task.sleep(for: .milliseconds(40))
+
+        let expiredScript = """
+        do shell script "echo ran > " & quoted form of "\(markerURL.path)"
+        return "unexpected"
+        """
+        do {
+            _ = try await AppleScriptTask.runAppleScript(expiredScript, timeout: 0.05)
+            Issue.record("Expected queued AppleScript to time out")
+        } catch let error as QueryError {
+            #expect(error.type == .appleScript)
+            #expect(error.message?.contains("timed out") == true)
+        }
+
+        _ = try await blocker.value
+        // Drain one more script on the serial queue to ensure the skipped item already passed.
+        let followUp = try await AppleScriptTask.runAppleScript("return \"ok\"", timeout: 2)
+        #expect(followUp == "ok")
+        #expect(!FileManager.default.fileExists(atPath: markerURL.path))
     }
 }

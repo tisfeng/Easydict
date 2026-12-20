@@ -1,9 +1,12 @@
 name: 功能建议
 description: 功能建议
-title: "🚀 功能建议：请填写标题，不要留空"
 labels: ["enhancement"]
 
 body:
+  - type: markdown
+    attributes:
+      value: |
+        详细的 Issue 同样是贡献。即使你没有写代码，只要你的反馈帮助我们修复了问题，或你的建议被采纳并实现，我们也会邀请你成为共同作者。
   - type: checkboxes
     id: checklist
     attributes:
@@ -44,11 +47,3 @@ body:
       label: 实现方案（可选）
       description: 对于该功能，您有什么预想的实现方案，或者建议？
       placeholder: 实现方案
-
-  - type: checkboxes
-    id: PR
-    attributes:
-      label: 是否愿意提交 PR 实现该功能
-      description: 我们非常欢迎您提交 PR，当开发者人力不足时，提交 PR 是实现该功能的最快的方式。如果对 objc 或 Swift 语言不熟悉，可以尝试使用 ChatGPT，也许它能帮到你。
-      options:
-        - label: 我愿意提交 PR 实现该功能

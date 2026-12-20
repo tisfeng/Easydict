@@ -1,9 +1,12 @@
 name: Feature request
 description: Request a new feature
-title: "🚀 Feature Request: Please fill in the title, don't leave it blank"
 labels: ["enhancement"]
 
 body:
+  - type: markdown
+    attributes:
+      value: |
+        A detailed issue is a contribution too. If your report helps us fix a bug or we implement your suggestion, we’ll invite you to be a co-author, even if you didn’t write any code.
   - type: checkboxes
     id: checklist
     attributes:
@@ -44,11 +47,3 @@ body:
       label: Proposed solution (optional)
       description: Do you have any proposed solutions or suggestions for implementing this feature?
       placeholder: Proposed solution
-
-  - type: checkboxes
-    id: PR
-    attributes:
-      label: Are you willing to submit a PR to implement this feature
-      description: We welcome you to submit PR. When the developer is short of manpower, submitting PR is the fastest way to implement the feature. If you are not familiar with objc or Swift, you can try ChatGPT, maybe it can help you.
-      options:
-        - label: I'm willing to submit PR to implement this feature

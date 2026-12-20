@@ -1,73 +1,50 @@
-# 线程收集与安全 resolve
+# 线程检查、回复与关闭
 
-此流程 resolve review conversation，不关闭 PR/issue，也不发布回复。只读或禁用评论
-处理时仅 collect 和报告。必须由 Agent 阅读完整评论、回复以及准确远程代码作语义判断，
-helper 不会验证证据文字是否真的成立。
+授权规则遵循[入口的模式与授权](../SKILL.md#模式与授权)；仅在原 review thread 回复依据后 resolve conversation（不关闭 PR 或 issue）。
 
-## 收集与判定
+## 收集与统一判定表
 
-普通 PR review 若已经通过 `review_snapshot.py collect` 取得完整 threads、comments、每线程
-`fingerprint` 和准确 `headRefOid`，直接复用该快照进行语义判定，不要紧接着重复 collect。
-需要生成 apply plan 时使用这些真实字段；apply helper 仍会按下文在每次 mutation 前自行刷新。
+基于 `pr_review_api.py collect` 取得的完整 threads 与 `headRefOid`，逐条对照准确远程代码评估全部 `isResolved == false` 线程（含 outdated、bot 与回复），统一使用以下口径：
 
-```bash
-python3 "<review-pr-skill-dir>/scripts/review_threads.py" collect --repo OWNER/REPO --pr NUMBER
-```
+| 审查判断 | 计入代码问题 | 允许关闭线程 | `apply-threads` `assessment` |
+| --- | --- | --- | --- |
+| 成立 | 是（`C`） | 否 | — |
+| 部分成立 | 有实际缺陷时（`C`） | 否 | — |
+| 已修复 | 否 | 是 | `fixed`（当前远程代码已消除原问题） |
+| 不再适用 | 否 | 是 | `not_applicable`（代码/需求实质变化且无未答复追问） |
+| 不成立 | 否 | 否 | —（保留开放，避免因意见分歧误关） |
+| 证据不足 | 否 | 否 | — |
+| 需要产品决策 | 单独计入 `Q` | 否 | — |
 
-输出 PR 的 `id`、`headRefOid`、状态及完整 threads/comments，每个 thread 有内容
-`fingerprint`。输出不自动保存文件；如需重用，通过已授权文件工具保存到任务临时目录。
-所有 `isResolved == false` 都必须评估，包括 outdated、bot 及有回复线程。
+禁止仅凭 `isOutdated`、CI 绿色、作者自称已修、主观不同意、本地未推送修复或 latest-base 本地合并关闭线程。
 
-只有以下两类可以列入 apply plan：
+## 回复与批量应用
 
-- `fixed`：当前远程代码已消除原问题，证据注明路径、逻辑/行号和验证情况。
-- `not_applicable`：代码/需求的实质变化让原问题不再存在，且没有未答复的实质问题。
-
-不能仅凭 `isOutdated`、CI 绿色、评论声称修好、作者身份、主观不同意或本地未推送修复
-关闭线程。latest-base 本地合并内容也不能证明远程已修复。合理、部分合理、需产品决策
-或证据不足的评论保持开放，并提供修复建议/问题。刷新失败时不继续 mutation。
-
-## Plan 与 apply
-
-用当前 collect 的实际值生成以下 JSON，不能猜测 thread ID、SHA 或 fingerprint：
+1. 回复使用当前请求语言，简明说明如何消除或为何不再适用，附修复提交或远程代码链接并区分已执行与未执行验证（不虚构验证或仅写“已解决”）。
+2. 按真实字段生成 JSON plan（`evidence_head` 必须等于远程 `headRefOid`，`expected_thread_fp` 取自 `collect` 线程的 `fingerprint`，`reply_body` 非空）：
 
 ```json
 {
-  "version": 1,
   "repo": "OWNER/REPO",
   "number": 123,
-  "id": "PR_ID",
   "headRefOid": "REMOTE_HEAD_SHA",
   "decisions": [{
     "thread_id": "THREAD_ID",
-    "fingerprint": "COLLECTED_FINGERPRINT",
     "assessment": "fixed",
     "evidence_head": "REMOTE_HEAD_SHA",
+    "expected_thread_fp": "THREAD_FINGERPRINT_FROM_COLLECT",
     "evidence": "path:line 的实际远程代码如何消除原问题；相关验证结果",
-    "permalink": "评论的实际 URL"
+    "permalink": "评论的实际 URL",
+    "reply_body": "已在 <实际提交链接> 修复：<当前逻辑如何消除原问题>。验证：<实际结果或未执行情况>。"
   }]
 }
 ```
 
-获准后执行，不需要每条再问一次：
+3. 运行批量应用：
 
 ```bash
-python3 "<review-pr-skill-dir>/scripts/review_threads.py" apply --plan PLAN.json --allow-resolve
+python3 "<review-pr-skill-dir>/scripts/pr_review_api.py" apply-threads --plan PLAN.json --allow-reply --allow-resolve
 ```
 
-helper 每条操作前定向读取请求 PR 与目标 thread，核对该线程确实属于该 PR，并完整分页读取
-目标线程全部回复；不为处理一条线程再次扫描其他所有线程。核对 PR 身份、开放状态、远程 head、thread 内容和
-`viewerCanResolve`。已解决的线程直接跳过；PR head 变化时停止后续处理，线程内容变化时
-跳过该线程。重新阅读变化并重新判定后生成新 plan，不自动改写旧 plan 的 SHA/指纹。
-
-mutation 后再次定向读取同一线程，复验身份、head、状态和所有回复；每次分页结束额外核验
-线程标志与回复总数。初始/最终全量线程扫描仍由 snapshot helper 完成。异常可能意味着请求已经生效；保留结果并重新
-collect 确认，不盲目重试、不自动 unresolve。输出保留 evidence/permalink，报告
-resolved、already_resolved、stale、cannot_resolve、error、unknown 或 not_attempted。
-部分失败返回非零退出码，不能把整个批次写为成功。apply 后仍执行 skill 的最终全量
-PR/CI/thread 刷新，并记录本轮 resolve 与最终开放线程。
-
-GitHub [`resolveReviewThread`](https://docs.github.com/en/graphql/reference/pulls#resolvereviewthread)
-没有 expected-head CAS。分页读取也不是事务快照；前后校验只能减少竞态，不能保证
-原子性。若 head/回复在请求期间变化，明确报告变更后的实际状态，重新审查，不声称
-旧证据覆盖新状态。禁止测试时访问真实 PR；使用 fake API 验证守卫及部分失败。
+- `expected_thread_fp` 在 `apply-threads` 前置查询时校验线程评论总数与最近 20 条评论，期间出现新追问或编辑会返回 `stale_thread` 而不关闭（更早历史编辑及前置查询之后的并发变化由随后的最终刷新兜底）。若 resolve 阶段发生部分失败或传输错误，脚本保留已成功的 `reply_id`/`reply_url`、已确认的 resolve 状态与未确认项（`isResolved: null`）并返回非零退出码。遇部分失败、`stale_thread` 或 head 漂移时保留结果与报错细节，先重新 `collect` 核实状态再决定后续动作，不自动 unresolve。
+- apply 后按[最终刷新](evidence-workflow.md#最终刷新)复验，并在报告统计本轮回复数、resolve 数与最终开放线程数。

@@ -1,123 +1,46 @@
 ---
 name: submit-pr
-description: >
-  根据当前 Git checkout 的已提交变更规划、创建或继续 GitHub Pull Request
-  提交流程，安全推送任务分支、复用远程状态并验证最终 PR。不用于
-  PR review、merge 或仅本地提交。
+description: 创建、复用或无损更新当前 checkout 已提交变更的 GitHub PR，必要时推送任务分支，核查关联 Issue 和更新推送后的开放审查线程，按授权跟进。PR 审查使用 review-pr；仅本地提交使用 git-commit。
 ---
 
 # 提交 GitHub PR
 
-根据当前 Git checkout 的已提交变更，创建或复用 GitHub Pull Request。
+基于当前 Git checkout 的已提交变更规划、创建、幂等复用或无损更新 GitHub Pull Request。`<submit-pr-skill-dir>` 指实际加载的本 Skill 目录。
 
-下文的 `<submit-pr-skill-dir>` 表示当前加载的 `submit-pr/SKILL.md` 所在目录。
-运行随 skill 分发的脚本时，先解析该实际目录；不要假设 skill 安装在某个固定的
-Agent 或项目路径中。
+PR 正文只使用自带[固定模板](assets/pull_request_template.md)，禁止读取或合并目标仓库模板（更新已有非模板 PR 时除外，须先读取远程原文）。分支命名与按需提交依赖同级安装的 `git-commit`（[统一分支命名](../git-commit/references/branch-naming.md)）；缺失时停止于任何 Git 写入前并报告缺口。
 
-仅在需要把既有 staged 内容创建为提交时，依赖 `git-commit`：先从当前 Skill 清单定位并读取
-实际入口，未提供位置时再检查 [同级安装位置](../git-commit/SKILL.md)。向它提供提交任务、
-有效范围和已有证据，由它完成预览、提交及校验；不依赖内部章节名或宿主指定的数据字段。
-纯 plan 和干净的已有提交不要求安装 `git-commit`。需要提交而依赖缺失时，可继续只读检查，
-但在提交、fetch 或 push 前停止该写入路径，报告缺口；不自行裸提交或修改项目规则补偿。
+新建正文让维护者在一分钟内读懂，按[写作规则](references/workflow.md#标题正文与关联证据)依次写为什么修改、主要变更、Agent 验证、人工验证、效果演示、关联 Issue 与 PR。Agent 验证默认 1–3 条，每条尽量在 60 个汉字以内，只写当前核心结果、重要未解决失败或实质合并风险。人工验证默认 0–3 条，与演示均可省略。新建或改写任一验证章节最多 5 条，超限由 Agent 自行归纳后重新预览，无需询问用户。核对 `plan` 的 `quality_warnings` 和完整正文，保留重要风险和未解决失败。未测项仅披露与本次改动直接相关、可能影响合并判断的验证缺口。更新时按完整差异重新归纳，保留维护者编辑、勾选状态与媒体，不自动迁移旧模板。
 
-## 模式
+## 模式与授权
 
-- `plan`：只读发现仓库拓扑，预览提交范围、标题、正文、base、head 和 push remote；
-  不 fetch、不创建分支、不写仓库文件、不 push、不创建 PR。
-- 默认：使用 helper 的 `apply`，fetch base、推送任务分支、创建或复用正式 PR 并验证。
-- `draft`：与默认相同，但创建 Draft PR。
+- **`plan`**：只读预览范围、标题、正文、diff、base、head 与 push remote，不 fetch、建分支、push 或修改 PR。
+- **默认**：fetch 精确 base、推送任务分支，新建 Ready for review 的 PR 或幂等复用已有 PR，核验远程状态。
+- **`draft`**：仅在用户明确要求草稿时新建 Draft PR，其余同默认模式。
+- **`update`**：在已有开放 PR 的分支上检查描述漂移、保护维护者手工编辑与媒体、按需无损更新正文并快进推送新提交。
 
-用户没有指定模式时使用默认模式。
+用户未指定时使用默认模式；只读、确认、暂缓与范围限制优先。分支已关联开放 PR 时走 `update` 流程，复用或更新均保留原有 Draft / Ready 状态。
 
-## 必需流程
+## 主流程
 
-1. 先确定用户模式和限制，阅读 [工作流契约](references/workflow.md)。用户语言、正文标准、模板、
-   Issue 策略、拓扑、身份验证和恢复规则以该文档为准。
-2. 运行 `git status --short --branch`，记录 HEAD 与 staged、unstaged、untracked 边界。
-3. **纯 plan**：只检查现有提交与缓存，按工作流契约起草内容并运行 helper `plan`，展示完整
-   PR 预览后停止。无新增提交或缺少 cached base 时，报告已有证据和预览缺口；不为使预览
-   成功而提交、fetch 或创建分支。
-4. **默认或 draft**：先准备可交付内容，再生成最终预览。
-   - unstaged 或 untracked 非空时停止，不运行 `git add`。
-   - 仅 staged 非空时，按目标仓库交付规则用可用的 `git-commit` 提交既有索引；工作树干净时
-     复用已有提交。helper 本身不暂存或提交。
-   - 按工作流契约确认 base repository、remote 和 branch，在干净工作树中 fetch 精确 base ref：
+1. 读取[工作流契约](references/workflow.md)，确定英文标题、正文语言、关联证据、Issue 策略、拓扑与附件规则。
+2. 记录 `HEAD`、分支与工作树状态；若为 detached checkout，按统一分支命名确定字面名并在后续 `inspect`/`plan`/`apply` 传入 `--head-branch`（或 `--pr` 锁定已有 PR，不在脚本外手动切分支）。
+3. 若存在待提交 staged 内容、需在提交前确认分支安全，先运行 `preflight`；工作树已干净时可直接跳过。**当前分支与 base/default 同名，或 `--head-branch` 与保护分支同名时一律停止**（前者须先切新建任务分支后重跑，保留已有提交）。
+4. 工作树安全检查：
+   - `plan` 模式跳过干净检查，直接进入只读检查与预览（缺少提交或 cached base 时只报告缺口）。
+   - 默认/`draft`/`update` 模式若有 unstaged 或 untracked 内容时停止（不运行 `git add`）；仅 staged 非空时按宿主规则先用 `git-commit` 提交；工作树干净时直接继续。
+5. 新建与更新均须按[关联证据](references/workflow.md#标题正文与关联证据)逐项核查 Issue。运行只读 `inspect`（通过 `gh pr view` 读取远程当前 `title`、`body`、`updatedAt`、`commits` 与 `files`）确认分支是否已关联开放 PR：
+   - **无开放 PR（新建流程）**：`update` 显式模式在此停止；否则核查关联 Issue/PR，按[验证附件交付](references/workflow.md#验证附件交付)准备脱敏媒体材料，运行 `plan` 展示语言来源与完整预览（用户要求确认或暂缓时停止），草稿在预览和执行时均加 `--draft`。按相同参数加 `--expected-plan-sha256 <plan_sha256>` 运行 `apply`，指纹变化时停止并重新预览。
+   - **已有开放 PR（`update` 流程）**：按[已有 PR 更新与漂移检查](references/workflow.md#已有-pr-更新与漂移检查)执行推送前描述漂移检查与远程媒体保护；有正文改动时基于 `inspect` 远程原文做最小编辑并通过 `--body-file <path|->` 传入，运行 `plan --update-existing` 预览 `body_diff`（无实质漂移时仅推代码；用户要求确认或暂缓时停止），再带并发锁参数运行 `apply --update-existing` 并复核写后远程状态。
+   - 仅已有开放 PR 可在 base 领先或合并冲突时快进推送或只改描述。按目标仓库实时分支引用判断 base 漂移（PR 的 `baseRefOid` 仅作元数据），按唯一 merge-base 核对完整差异，按旧远程 head 核对增量，报告 base 是否已包含在本地 HEAD 及 GitHub 合并状态。仅 base 漂移或推送后编辑失败时按[恢复规则](references/workflow.md#已有-pr-更新与漂移检查)自动复查并安全重试一次。
+6. 若有建后补传媒体，按[验证附件交付](references/workflow.md#验证附件交付)在网页上传并更新正文。
+7. 已有 PR 本轮推送新提交后，交付前必须按[推送后审查线程](references/workflow.md#推送后审查线程)检查并报告最新开放线程。仅推代码、恢复重试变为无推送或推送成功后后续步骤失败也不能漏查。
+8. 按[关联 Issue 跟进](references/workflow.md#关联-issue-跟进)核对正文，按授权回帖并逐项报告结果。报告 PR 链接、base/head 仓库与分支、head SHA、Draft、分支/push/PR 动作、漂移检查与更新摘要、附件结果及本轮新建提交的 `git-commit` 回执。
 
-     ```bash
-     git fetch --no-tags <base-remote> refs/heads/<base>:refs/remotes/<base-remote>/<base>
-     ```
+面向用户的回复和报告中，每个 Issue 或 PR 编号都用 Markdown 直链指向对应原帖，跨仓库时在链接文字中标明 `OWNER/REPO#编号`。
 
-   - 检查完整 `<base-remote>/<base>..HEAD` 提交和文件范围；无关、为空、来源不明或 HEAD
-     未包含 base 时停止，不自动 rebase、merge 或修正历史。
-5. 按工作流契约解析用户首选语言及来源，再起草内容。运行 helper `plan` 渲染并展示首选语言、
-   语言来源和完整 PR 预览；语言与正文不一致时先修正，不把自然语言判断交给 helper。默认模式
-   继续，用户要求确认或暂缓时遵守限制。禁止使用可能 push 的 `gh pr create --dry-run`。
-6. 使用 helper `apply` 重新核对状态、fetch base、精确推送并创建或复用 PR；draft 追加 `--draft`。
-   最终报告 PR URL、base/head repository 与 branch、head SHA、Draft 状态、分支/push/PR 动作
-   及截图提醒。本轮创建过提交时，一并保留 `git-commit` 的完整回执，Push 字段反映实际结果。
-   helper 成功结果已包含最终 PR 校验摘要，正常路径不再额外读取完整 PR 正文。
+## 安全红线
 
-## 快速执行协议
-
-保持完整预览、写前重新发现、精确 fetch、提交范围审核、现有 PR 防覆盖、精确 push 和写后验证；
-优化正常成功路径的模型与工具往返，不删除远程状态检查或权限边界。
-
-- 首次调用 helper 前选择一个可用的 Python 3.10+ 解释器；项目已有兼容版本时优先使用，同一任务的
-  `plan` 和 `apply` 复用该解释器。helper 会在任何 Git 或 GitHub 调用前拒绝不兼容版本。
-  这是工具运行时要求，不是产品依赖；项目使用更旧的 Python 时，可选环境中其他兼容解释器，
-  不要求修改项目配置。找不到兼容版本时报告所缺运行时，不声称 helper 已运行。
-- 展示最终 PR 预览后，如果用户没有确认、暂缓或其他持续限制，在一次程序化工具调用中依次等待
-  独立的 `apply` 命令和必要的本地回执命令。按实际工具契约确认完成且命令退出码为 0
-  才能继续；运行中会话、审批未完成、非零退出码或工具错误都停止后续动作，等待完成或处理错误。
-- `apply` 成功时直接使用其 `pr_verification` 和其他 JSON 字段交付，不再调用 `gh pr view` 重复
-  获取正文。需要检查 CI 时只查询 checks，不重新读取完整 PR。
-- 默认不等待 CI。只报告调用时已经获得的状态；仅当用户或目标仓库规则明确要求等待时，才执行
-  `gh pr checks --watch` 或等价等待。
-- 需要显式更新已有 PR 的 title/body 时，继续冻结旧值和仓库身份，在已获远程编辑授权后单独更新，
-  再运行 `apply` 完成写前及写后验证。正常新建或内容一致的复用路径不进入该迁移分支。
-- 语言、正文、范围、身份或远程状态变化，现有 PR 不匹配，授权拒绝或验证失败时立即返回模型；
-  不自动覆盖维护者编辑、不跳过 apply 的重新发现，也不跨 `plan` 与 `apply` 缓存可变远程状态。
-
-## Helper 调用
-
-最小调用示例：
-
-```bash
-"<python-executable>" "<submit-pr-skill-dir>/scripts/submit_pr.py" plan \
-  --title '<type(scope): subject>' \
-  --summary '<summary>' \
-  --verification '<verification>' \
-  --head-branch '<task-branch>' \
-  [--issue '#123'] \
-  [--issue 'https://github.com/owner/repo/issues/123'] \
-  [--issue 'owner/repo#123'] \
-  [--ui-change]
-```
-
-`<python-executable>` 是已选定的兼容解释器路径，`plan` 与 `apply` 使用同一个。
-`<task-branch>` 使用用户指定或项目已有的 Git 合法字面名称；没有命名约定时，默认推导
-`<type>/<kebab-case-summary>`。当前分支已符合默认 Conventional 格式且不受保护时，可省略
-`--head-branch`；使用项目其他命名格式时显式传入该名称，复用已有分支而不要求项目改名。
-创建时把 `plan` 改为 `apply`。字符串必须作为独立参数传递，不能通过 `eval` 或拼接可执行 shell。
-
-存在拓扑歧义或项目专属规则时使用：
-
-```bash
-  [--repo owner/repo] \
-  [--base main] \
-  [--base-remote upstream] \
-  [--head-remote fork] \
-  [--protected-branch production] \
-  [--template .github/PULL_REQUEST_TEMPLATE/feature.md] \
-  [--extra-body-file /path/to/project-sections.md] \
-  [--issue-policy neutral|allow|forbid]
-```
-
-## 安全边界
-
-- 明确提交 PR 才允许上述默认/draft 写入；纯 plan 保持只读。
-- 只支持 GitHub remote；拓扑有歧义时要求显式参数，不创建 fork。
-- 不 force push，不执行 rebase、merge、reset、stash、删除分支或 remote；不切换当前 checkout
-  或推送保护分支。
-- 不自动添加 reviewer、label、milestone、project，不 merge PR、评论或关闭 Issue。
-- 远程状态不匹配时保留现场，不覆盖已有 PR。恢复时按工作流契约复用已完成动作，不重复创建。
+- 仅支持 `github.com` remote；拓扑歧义时停止并要求显式参数，不创建 fork。
+- 不 force push，不 rebase、merge、reset、stash、删 remote/分支、不切换 checkout 或推送保护分支。
+- 不自动添加 reviewer、label、milestone 或 project，不合并 PR，不关闭或重开 Issue。仅在明确授权范围内跟进关联 Issue 或回复、解决原审查线程。默认不等待 CI。
+- 附件另查 `needs_media` 和 `attachments_status`，未齐时报告部分完成。仅在 `apply` 成功且 `pr_verification.status == "passed"` 后可报告 PR 已验证；除上述受限恢复外，漂移、并发指纹冲突或校验失败时停止，不覆盖维护者编辑或重复建 PR。

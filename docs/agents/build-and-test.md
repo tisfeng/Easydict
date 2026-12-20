@@ -1,139 +1,71 @@
 # 构建与测试
 
-## 验证原则
+<a id="测试与验证原则"></a>
 
-### 什么时候添加测试
+## 交付验证与门禁
 
-- 修复真实 bug 时，添加能复现问题的回归测试。
-- 新增或修改复杂逻辑时，覆盖关键分支和边界，例如取消、超时、状态切换和错误恢复。
-- 优先更新现有用例，不重复覆盖已有场景。
+### 必跑交付门禁
 
-### 什么时候不添加测试
+- **源码、测试、工程配置、依赖或运行时资源变更（以及 rebase/merge 合入后）**：交付前须基于最终代码树通过以下两项：
+  1. **Xcode 零项目警告构建**：运行 `.agents/scripts/agent-xcodebuild.sh build-for-testing`（覆盖同一最终代码的 `test` 可替代；无本机签名配置时传 `CODE_SIGNING_ALLOWED=NO`），退出码须为 `0` 且 `Project warnings: 0`（涵盖项目编译警告与内嵌 SwiftLint 警告；禁止传 `EASYDICT_RELEASE_PACKAGING=YES` 绕过）。第三方依赖或工具链提示记为 `Other warnings`，可归属我方配置的新增问题一并处理。
+  2. **静态预检**：运行 `.agents/scripts/agent-preflight.py`（包含已提交范围时传 `--base <ref>`），`debug_signing` 与脚本适用范围内的检查须全部通过。
+- **仅修改文档或构建图外脚本**：免除 `xcodebuild` 与 `swiftlint`，只须通过 `.agents/scripts/agent-preflight.py`；脚本路径、参数或行为有变时额外运行受影响脚本入口或单元测试。
 
-- 简单赋值、固定返回值、getter/setter、参数透传等明显逻辑。
-- 不改变行为的重命名、移动文件、拆分和重构，以及文档、注释、纯视觉调整。
-- 为简单逻辑专门构造测试子类、mock 或辅助设施，测试成本明显超过收益。
-- 只验证人为构造的调用过程或内部实现细节，无法说明能防止什么实际问题。
+### 风险匹配附加验证
 
-### 如何验证
+| 变更 | 附加运行 | 何时验证 UI |
+| --- | --- | --- |
+| 业务逻辑、缺陷修复 | 运行覆盖该行为的定向测试 | 用户可见结果或操作反馈有变时 |
+| 新增或修改翻译服务 | 按[翻译服务验证](#翻译服务验证)执行 | 调用通过后在查询窗口核对同一服务 |
+| 界面或交互 | 有覆盖该路径的现有逻辑测试时定向运行；简单或 UI 局部计算不新增长期测试，必要时一次性核对后删除 | 用本次构建逐项验证改动的交互 |
+| 工程、依赖、资源 | 运行受影响测试 target 的相关用例 | 影响展示或操作时 |
 
-- 优先通过真实生产逻辑验证结果，不为凑测试增加生产抽象或测试 hook。
-- 先运行与改动直接相关的检查；只有新变化、失败或未解决风险影响结论时才扩大验证。
-- 同一任务中，相同内容快照、命令和环境的有效结果可以复用。执行者保留命令、退出状态和必要
-  输出，主 Agent 核验覆盖范围；快照或环境变化、失败、证据缺口影响结论时重跑相关检查。
-- GitHub PR review 中，准确同一 head 上已经完成且全部通过的远程 checks 可以按 `review-pr`
-  契约复用；仓库强制验证或远程 checks 未覆盖的范围仍执行针对性检查。pending 或 failed checks
-  是当前审查状态，默认不等待，也不能作为通过证据。
-- 相互独立且没有共享写入冲突的检查可以并行；同一 workspace 和 DerivedData 的 Xcode 操作仍
-  按下文保持串行。
-- 需要编写测试或复杂独立验证时由主 Agent 完成；测试只修改已授权的测试与 fixture，生产缺陷
-  在主 Agent 的实现范围内修复。
-- 不把未运行、失败或环境阻塞的检查写成通过。
+常用命令、选项说明、`test-without-building`（须复用同一工作树、同一配置与同一测试计划的最终构建产物）及 `agent-preflight.py` 检查明细见 [`.agents/scripts/README.md`](../../.agents/scripts/README.md)。常规构建门禁只覆盖 Debug，Release、Archive 与签名另行验证。
 
-## 测试目录与文件组织
+### 问题复现与修复验证
 
-- 测试目录尽量对应被测主项目的功能和模块结构。Swift 测试以 `Easydict/Swift/` 为映射根，
-  例如 `Service/OpenAI/` 对应 `EasydictTests/Service/OpenAI/`。
-- 按明确的领域或职责建立子目录，避免将不同模块的测试长期堆积在 `Service/`、`Utility/`
-  等顶层目录。跨模块测试按主要业务归属放置，不要求机械复制所有源码层级。
-- 每个测试文件聚焦一个主要被测类型或行为领域，且最多声明一个 `@Suite` 类型。接近文件规模
-  限制时按职责拆分 suite 和 fixture，并保留原有覆盖。
-- 单文件使用的 helper 保持局部；同一领域共享的测试工具就近放置，跨目录复用的 fixture
-  或工具放入 `EasydictTests/Support/<Domain>/`，资源放入对应测试资源目录。
-- 拆分测试时保留标签、actor 隔离、共享状态恢复和串行执行边界。独立 suite 的
-  `.serialized` 不提供跨 suite 串行保证。
-- 测试文件的工程引用同步见下节；现有目录按任务范围渐进调整。
+1. **先对齐用户环境**。优先使用报告中的版本、构建渠道、macOS、相关设置、服务和操作步骤。未说明渠道时默认按正式版（Release）复现。记录预期与实际表现，注明无法还原的条件。
+2. **修复前定位**。先在受影响版本重现。涉及编译条件、SDK 初始化、请求或时序差异时，用 Xcode 调试对应构建，结合断点、运行日志或脱敏的网络请求核对真实执行路径。若调试器会改变行为，另做脱离调试器的对照。仅 Debug 正常不能排除正式版问题。
+3. **修复后复测**。在相同配置、输入和操作下重复验证，对照修复前后的现象与关键证据，再检查相关回归。例如第三方请求异常时，对比相同 Release 配置下的实际请求头名称、响应状态和译文，隐去凭据及用户内容。
+4. **如实报告**。区分代码推断、他人提供的结果、本机复现、根因确认与修复验收。未复现或无法实测时，写明已验证范围、缺口和下一步。
 
-## 工程文件与资源
+使用隔离的 Release 构建或独立测试环境，先确认应用标识、偏好、数据库和钥匙串不会影响日常使用。涉及界面或共享状态时遵守下方[界面队列](#应用实例与调试会话)。不覆盖、停用或修改用户正在使用的正式版，不用 Debug 实例脚本启停 Release。
 
-新增、移动或删除由 Xcode 管理的源码文件或运行时资源时，同步
-`Easydict.xcodeproj/project.pbxproj` 中的 group、文件和 build phase 引用；测试文件同时同步
-测试 target 的 Sources，删除文件不保留悬空引用。仓库治理 Markdown、
-计划、history、skill、参考资料和 `docs/` 下的公共 Markdown 不需要工程引用；除非文档作为
-运行时资源发布，否则不加入 build phase。
+## 翻译服务验证
 
-## 选择 Xcode 验证
+1. **真实服务边界**：
+   - 直接调用产品使用的函数和真实可用 endpoint，断言实际返回的译文或识图结果。禁止构造假登录、网络拦截桩或用模拟响应充当真实服务验收。
+   - 禁止在测试代码中写入真实密钥或伪造凭据；本机密钥或 CLI 登录态仅用于可信本地验证（外部 PR 沿用 [维护收件箱](../../.agents/skills/maintainer-inbox/SKILL.md#验收与合并) 的隔离与限额边界）。
+   - 新增服务须补齐真实服务验证并在本机运行通过；修改已有服务时优先运行覆盖改动路径的现有真实用例；请求、鉴权、解析或流式路径未运行或缺少覆盖时须列为未验证缺口。
+2. **本地环境计划**：需要本机凭据、本地 CLI 登录态或修改本机系统状态的 suite / `@Test` 加上 `.tags(.requiresLocalEnvironment)`（如 [千帆用例](../../EasydictTests/Service/Qianfan/QianfanServiceTests.swift)）。在 Xcode 中切到 **LocalEnvironment** 计划运行后记得切回 **Default**，或通过 `.agents/scripts/agent-xcodebuild.sh test -testPlan LocalEnvironment` 定向运行（用法见脚本 README）。
+3. **实机核对**：核对测试报告中目标用例已执行通过（缺少凭据或语言包跳过计为未验证），随后在查询窗口用同一服务、输入和语言对核对译文（涉及流式输出、取消或错误提示时一并验证）。
 
-根据变更需要证明的结果，选择最小且充分的 Xcode 验证。变更行数只用于决定是否扩大验证范围，
-不作为运行 `xcodebuild` 的硬阈值。
+## 界面验证与截图
 
-- 纯治理 Markdown、plan、history、注释，以及不进入 Xcode 构建图的脚本或配置，默认只运行相应
-  静态检查。
-- Xcode 编译的生产源码发生实质变化，且本轮不会运行能覆盖同一内容和构建配置的测试时，运行
-  `xcodebuild build`，验证应用 target 的编译、链接和资源集成。
-- 工程/workspace、target、build setting、build phase、依赖、entitlement、Info.plist 或运行时资源
-  发生变化时，运行覆盖受影响配置的 `xcodebuild build`；如果同一配置已由后续要求的测试覆盖，
-  不重复运行 `build`。
-- 修复 bug 或修改可测试行为且存在对应自动化测试时，直接运行覆盖该行为的 `xcodebuild test`。
-- 新增、修改或删除 `EasydictTests/**/*.swift` 下的测试源码，或调整测试 target 引用时，运行覆盖
-  相应 suite 或方法的 `xcodebuild test`。
+### 应用实例与调试会话
 
-`xcodebuild build` 只证明构建集成，不证明业务行为正确。`xcodebuild test` 会构建测试所需产物；
-在 workspace、scheme、destination、configuration 和 DerivedData 兼容时，成功的测试同时满足相应
-编译验证，不预先重复运行 `build`。只有测试动作未覆盖的 Release、Archive、签名或其他配置需要验证
-时，才追加对应构建。
+- 仅运行命令行测试时，使用独立测试宿主进程（但仍共享本机偏好与系统状态，涉及共享状态须隔离并还原），不关闭用户的调试会话。
+- 手动或自动化任务需运行 Debug 应用时，统一通过 [Debug 实例管理脚本](../../.agents/scripts/README.md#debug-实例管理agent-debug-apppy) 操作。
+  手动、定时和独立对话共用[界面队列](../../.agents/scripts/README.md#debug-实例管理agent-debug-apppy)。先完成独立构建，再在接触共享设置、Xcode 实例或 Computer Use 前 acquire。退出码 75 时留队等待并按原身份重试，禁止提前操作。持有至截图、录屏、cleanup、原调试会话及设置还原核实完毕，最后 release。失败保留恢复记录。共享状态测试同样排队。
+  默认授权停止已有 Debug 应用，无需另行确认。其他工作树管理的实例由原工作树清理。
+  仅操作 `com.izual.Easydict-debug`，不操作正式版，不终止 XCTest 宿主或调试器。
+- 验证后先在界面还原临时设置，再执行 `cleanup`，核对原 Xcode 调试会话恢复结果并还原持久设置。
 
-优先运行能覆盖风险的最小测试范围。共享基础设施、依赖升级、跨模块行为变化或无法可靠确定受影响
-测试时，扩大到相关 suite，必要时运行完整测试 target。同一内容和配置需要反复测试时，先执行一次
-`build-for-testing`，再使用 `test-without-building`；`build-for-testing` 本身不构成测试通过证据。
+### 实测、截图与证据交付
 
-在实现稳定后选择验证；实现、构建配置或测试发生影响结论的变化时，重新评估并复验相关范围。
-不要针对同一个 workspace 和 DerivedData 位置并发运行 `xcodebuild`。
+- 用固定、脱敏输入从正常入口走通改动路径并覆盖关键边界；PR 审查涉及界面时同样按本节实测并说明覆盖与限制。
+- 将脱敏截图保存在仓库外并在交付时附上（对照场景保持输入、窗口宽度和主题一致；交互时序可补录屏），注明场景、输入和结果，明确区分本次实测、单测、CI、作者截图与未验证场景。
+- 修复后须用最终产物重测并重新截图；任一环节受阻时说明原因与缺失场景。
 
-默认不传 `-derivedDataPath`，优先使用 Xcode 默认 DerivedData，复用与当前 workspace、scheme、
-destination 和 configuration 兼容的本地缓存。只有默认构建或测试失败，且证据表明原因来自
-DerivedData 权限、缓存损坏或 runner 状态时，才使用显式临时 DerivedData 重试；普通源码、编译、
-链接或测试失败不能据此切换目录。报告 fallback 的使用情况，并只删除本任务创建且未被使用的临时目录。
+## 测试与工程文件约定
 
-## 常用命令
-
-```bash
-# Build
-set -o pipefail
-xcodebuild build \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict | xcbeautify
-
-# Test all tests
-xcodebuild test \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict | xcbeautify
-
-# Build for repeated test runs
-xcodebuild build-for-testing \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict | xcbeautify
-
-# Run a test suite after a compatible build-for-testing
-xcodebuild test-without-building \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -only-testing:EasydictTests/UtilityFunctionsTests | xcbeautify
-
-# Run one test method after a compatible build-for-testing
-xcodebuild test-without-building \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -only-testing:EasydictTests/UtilityFunctionsTests/testAES | xcbeautify
-```
-
-使用 `xcbeautify` 时启用 `pipefail`，保留 `xcodebuild` 的真实退出状态。默认命令不指定
-DerivedData；仅在上节规定的 fallback 条件成立时，才改用以下形式：
-
-```bash
-# Fallback only when the default DerivedData is proven unusable
-xcodebuild build \
-  -workspace Easydict.xcworkspace \
-  -scheme Easydict \
-  -derivedDataPath ~/Library/Developer/Xcode/DerivedData/Easydict-Temporary | xcbeautify
-```
-
-测试命令需要 fallback 时，在对应命令中添加相同的 `-derivedDataPath` 参数，不重复维护另一套
-命令矩阵。
-
-## 非 Xcode 检查
-
-- 每次变更运行 `git diff --check`。
-- 对变更的 `.xcstrings` 或 JSON 数据运行 `jq -e .`。
-- 对变更的 Shell 脚本运行 `bash -n`。
-- 纯治理 Markdown 默认运行格式、相对链接、锚点和规则语义检查。
+- **长期测试**仅覆盖核心业务逻辑、复杂状态、解析与并发边界、高风险回归及新增翻译服务的真实验证。
+  简单修改、一次性验证和 UI 微调默认不新增测试文件或用例。
+- **临时验证**优先在仓库外进行。无论通过、失败还是中止，结束时清理临时文件和工程引用。
+- 功能测试验证结果、状态和事件顺序，避免用受机器负载、网络或模型初始化影响的耗时判定成败。
+  性能指标单独测量。保留防止异步测试挂起的等待上限和明确的超时行为测试。
+- **测试服从生产设计**。移除不适用的测试，不为测试保留冗余抽象、添加专用 hook 或分支、放宽访问权限。
+  使用正常入口和轻量输入，禁止重型测试替身、网络拦截、运行时方法替换和私有反射。
+- 测试目录按业务对应源码，每个测试文件聚焦一个类型或行为；跨目录复用的轻量辅助放 `EasydictTests/Support/<Domain>/`，资源放 `EasydictTests/Resources/`。并发测试存在共享资源冲突时隔离或串行（`.serialized` 仅作用于本 suite）。
+- 增删或移动 Xcode 管理的源码、测试或运行时资源时同步 `project.pbxproj`（区分工程导航器引用、target Sources 与打包资源）；只将应用运行时需要的文档加入 target。
+- **Debug 签名配置**：本机 Debug 签名仅通过被忽略的 `Easydict-debug.local.xcconfig`（`BuildTools/setup-team.sh`）配置，受跟踪文件的 Debug 签名由 `debug_signing` 校验。
