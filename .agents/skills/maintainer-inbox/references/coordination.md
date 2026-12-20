@@ -18,7 +18,9 @@ responsible 限 bot、author、maintainer。以原帖或原评论 URL 为 source
 
 ## PR 自动审查
 
-针对开放、非草稿、目标 dev 的 PR，按当前 head 核对 Codex Bot 结构化回执。每次推送重新等待，旧提交、普通评论及表情不能证明完成。等待时仅同步、查 CI 与核对人工反馈。按 codexLabelChanges 逐帖刷新后 preview、apply 并回读辅助标签 awaiting Codex review，保留主状态与优先级，不单独评论。不可提前评审、催促、更新分支或合并。
+针对开放、非草稿、目标 dev 的 PR，按当前 head 核对 Codex Bot 结构化回执。每次推送重新等待，旧提交、普通评论及表情不能证明完成。等待时仅同步、查 CI 与核对人工反馈。等待满 10 分钟仍未完成才新增公开标签，已有标签跨连续推送保留到审查结束。按 codexLabelChanges 逐帖刷新后 preview、apply 并回读辅助标签 awaiting Codex review，保留主状态与优先级，不单独评论。不可提前评审、催促、更新分支或合并。
+
+同步时仅在前一完整版本、操作、标签和一分钟内的成功执行回执均匹配且仅该辅助标签变化时，记录 reviewLabelEcho 并保留原 wake。仍核对投递、人工反馈和其他变更，不按账号过滤事件。
 
 完成及时撤标。findings 逐条验证和跟进，clear 仍需独立审查。失败、结果不明确或 30 分钟超时（首次同步历史项按最后活动估算）主动接手完整审查，记录原因，不能视为通过。迟到结果按当前 head 复查。新提交使旧结论失效。
 

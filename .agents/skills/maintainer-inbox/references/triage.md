@@ -54,6 +54,7 @@
 ## 持续分诊
 
 1. 完整扫描核对全部开放 Issue，增量事件刷新对应编号。按 flow issue-progress 的 classify、reassess、defer-ui 和 verify 分批处理，先高风险、再新反馈和积压。查重并读全正文、人工评论及 authorAssociation、关联提交、日志和当前 dev。分清协作者提问与明确决定，分别判断同帖多项诉求。依次说明价值、方案、实现、验证及下一步。新证据到达立即复核，历史分析不能直接沿用。
+   每次完整轮从 backlogBatch 开始深入分诊至少 5 个历史 Issue。按优先级、上次决定日期和创建时间排序，遇保护、在途、等待补充或缺乏新证据的已评估项从 reviewDue 顺延。可处理不足 5 个时列明缺口，不重复计数。完成后在 decide 的 triageEvidence 写明已核实的材料、结论及下一步。仅补标签、排队或待发送不计入。
 2. 历史库存首次登记可用 preview op=intake，带 number、version、priority，仅补缺失的 needs triage 和优先级，核实回读，不批量留言。该状态仍须后续调查。已有结论走 labels.md，实质变化必须有逐帖说明。纯缺项登记不计解决。
 3. 空白、默认、过泛或误导的 Issue 标题，读正文后按主诉概括，保留语言和有用前缀，禁止猜测根因、泄露隐私、改 PR 或覆盖人工修订。证据不足先补问。preview op=title 带 number、version、old、value 和 reason，再 apply、回读。单纯改题不留言。
 4. 仅剩本人必须裁决的产品、风险或规则取舍时，decide 的 assessment 须包含 decision（product、risk 或 policy）、scenario、maintainer、value、approach、implementation、verification、evidence、recommendation、question。写明依据及证据链接、已验证和未验证部分、具体选项及建议。调查不足、静默期延验或等待回复不算人工决定。核验同帖回执后再更新决定。

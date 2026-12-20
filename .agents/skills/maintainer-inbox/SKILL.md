@@ -104,4 +104,4 @@ description: 维护单个 Easydict Issue 或 PR 的状态、处理已授权的�
 
 - 按 [自动化流程](references/automation.md#全天巡查) 复核模式。绑定会话、专项任务和在途验证都受实时限制。
 - 先核对最新人工保护，再执行任何动作。维护者手动管理 `no bot`，维护自动化永不添加、移除或覆盖。命中或本机 manualHold 生效时只读，跳过评论、改题、标签、关闭、邀审、派工、分支操作、合并、发布跟进和催办。核验标签事件的操作者，不确定时继续保护。人工解除后重新同步、分诊，旧预览不自动重放。
-- 每轮检查 [Issue 分诊](references/triage.md#持续分诊)，无判断依据不交给维护者。
+- 完整轮从 backlogBatch 开始深入分诊至少 5 个历史 Issue，普通时段优先核对 verifyFirst。每轮检查 [Issue 分诊](references/triage.md#持续分诊)，无判断依据不交给维护者。

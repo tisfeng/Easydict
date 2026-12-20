@@ -82,7 +82,8 @@ def due(db, now):
         return True
     return bool(db.execute("""
         SELECT 1 FROM kv WHERE key GLOB 'follow:*'
-        OR (key GLOB 'codex:*' AND json_extract(value,'$.waiting')=1 AND json_extract(value,'$.deadline') <= ?)
+        OR (key GLOB 'codex:*' AND json_extract(value,'$.waiting')=1
+            AND coalesce(json_extract(value,'$.nextCheck'), json_extract(value,'$.deadline')) <= ?)
         OR (key GLOB 'notice:*' AND json_extract(value,'$.deadline') <= ?)
         OR (key GLOB 'branch:*' AND json_extract(value,'$.status')='pending')
         OR (key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed'))

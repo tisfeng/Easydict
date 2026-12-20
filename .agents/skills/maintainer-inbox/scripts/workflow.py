@@ -1,5 +1,5 @@
 """Persistent maintenance operations. Called under the inbox file lock."""
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import re
 import time
@@ -7,6 +7,7 @@ import subprocess
 import runpy
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import inbox as core
 import issue_quality as quality
@@ -57,6 +58,15 @@ def scan(db):
     result["issueProgress"] = issue_progress(db)
     result.update(branch_report(db, branches))
     result.update(audit(db))
+    total = db.execute("SELECT COUNT(*) FROM items WHERE state='OPEN'").fetchone()[0]
+    rows = kv_get(db, "branchSnapshot")["rows"]
+    current = dict(at=now_iso(), total=total,
+                   clean=[n for n, row in rows.items() if row["mergeable"] == "MERGEABLE"],
+                   conflicts=[n for n, row in rows.items() if row["mergeable"] == "CONFLICTING"])
+    last = kv_get(db, "lastInventory")
+    if not last or last["at"][:10] != current["at"][:10]:
+        kv_put(db, "inventoryBaseline", last or current)
+    kv_put(db, "lastInventory", current)
     result["reviewReady"] = [n for n in sorted(open_prs) if (pr := core.get_item(db, n)) and reviewer_invites.gate(db, pr)]
     kv_put(db, "gitThrough", end)
     return result
@@ -129,7 +139,7 @@ def patrol(db, req):
                                  and (item := core.get_item(db, int(n))) and item["state"] == "OPEN"
                                  and not core.protected(db, item)]
         current["codexDue"] = [int(n) for n, clock in entries(db, "codex:")
-                               if clock.get("waiting") and clock["deadline"] <= current["started"]]
+                               if clock.get("waiting") and clock.get("nextCheck", clock["deadline"]) <= current["started"]]
         retry = kv_get(db, "branchRetry", {})
         if not current["full"] and retry and retry["due"] <= current["started"]:
             rows = []
@@ -193,11 +203,29 @@ def issue_progress(db):
     return result
 
 
+def outcomes(db, day):
+    baseline = kv_get(db, "inventoryBaseline")
+    last = kv_get(db, "lastInventory")
+    inventory = None
+    yesterday = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+    if last and baseline and last["at"][:10] == day and baseline["at"][:10] in (yesterday, day):
+        inventory = dict(start=baseline["at"], end=last["at"], net=last["total"] - baseline["total"],
+                         clearedConflicts=sorted(int(n) for n in baseline["conflicts"] if n in last["clean"]))
+    triaged = {n for n, raw in db.execute(
+        "SELECT d.number,entry_json FROM decisions d JOIN items i ON i.number=d.number WHERE i.kind='issue'")
+        if (entry := json.loads(raw)).get("date") == day and entry.get("triageEvidence") and entry.get("progress") != "pending"}
+    verified = {int(n) for n, v in entries(db, "uiResult:") if v["at"][:10] == day and v["outcome"] == "verified"}
+    merged = [n for n, stamp in db.execute(
+        "SELECT number,json_extract(item_json,'$.mergedAt') FROM items WHERE state='MERGED'")
+        if stamp and datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat() == day]
+    return dict(inventory=inventory, triaged=sorted(triaged), uiVerified=sorted(verified), merged=sorted(merged))
+
+
 def digest(db):
     day = core.today()
     actions = [json.loads(row[0]) for row in db.execute(
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
-    return dict(date=day, **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+    return dict(date=day, outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 codexReviews=coordination_status(db)["codexReviews"], mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
                 branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
@@ -309,7 +337,9 @@ def audit(db):
         "SELECT number,entry_json FROM decisions WHERE id IN (SELECT MAX(id) FROM decisions GROUP BY number)")}
     today = core.today()
     active = set(active_tasks(db))
-    review_due = []
+    review_due, backlog, verification = [], [], []
+    normal = mode() == "normal"
+    locked = {n for n, in db.execute("SELECT number FROM items WHERE inflight_token IS NOT NULL")}
     for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
         item = json.loads(raw)
         if core.protected(db, item):
@@ -325,6 +355,13 @@ def audit(db):
             due = pending and decision.get("date", "") < today
         if due and n not in active and not core.pause_reason(db, item) and not kv_get(db, f"uiPending:{n}"):
             review_due.append(n)
+            if (item["kind"] == "issue" and states == {"needs triage"} and len(priorities) == 1
+                    and n not in locked and decision.get("progress") != "pending" and not core.ui_labeled(item)):
+                backlog.append((min(priorities), decision.get("date", ""), item["createdAt"], n))
+        if (normal and n not in locked and n not in active and kv_get(db, f"uiPending:{n}")
+                and not core.pause_reason(db, item) and decision.get("progress") != "pending"
+                and (decision.get("state") != "deferred" or due)):
+            verification.append((min(priorities, default="P3"), item["createdAt"], n))
         group["total"] += 1
         group["classified"] += int(len(states) == len(priorities) == 1)
         group["decisions"] += int("needs decision" in states)
@@ -338,7 +375,8 @@ def audit(db):
         elif (row["mergeable"] == "CONFLICTING") != any(l["name"] == core.CONFLICT for l in item["labels"]):
             gaps["conflictMismatch"].append(n)
     return dict(classification=gaps, classificationComplete=not any(gaps.values()),
-                coverage=counts, reviewDue=review_due, branchesAsOf=snapshot.get("at"))
+                coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
+                verifyFirst=[r[-1] for r in sorted(verification)], branchesAsOf=snapshot.get("at"))
 
 
 def refactor_report(db, rows, groups):
@@ -386,7 +424,7 @@ def refactor_report(db, rows, groups):
         if key not in state.get("pending", {}) and key not in state.get("reviewed", {}):
             continue
         if row["number"] not in candidates:
-            if row["number"] in groups.get("unknown", []) + groups.get("changed", []):
+            if row["number"] in groups.get("unknown", []) + groups.get("changed", []) + groups.get("cooldown", []):
                 pending[key] = row["headRefOid"]
             continue
         if state.get("reviewed", {}).get(key, {}).get("head") != row["headRefOid"]:
@@ -488,7 +526,7 @@ def coordination_status(db):
         state = core.codex_state(db, item)
         if state:
             reviews[n] = state
-        waiting = state == "waiting"
+        waiting = core.codex_label_needed(db, item)
         if waiting != any(v["name"] == coord.LABEL for v in item["labels"]):
             labels[n] = dict(op="label" if waiting else "unlabel", number=n, value=coord.LABEL,
                              version=fingerprint(item, True))

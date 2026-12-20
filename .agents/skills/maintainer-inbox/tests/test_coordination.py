@@ -51,6 +51,47 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(inbox.codex_state(self.db, pr), "timeout")
         self.assertFalse(listener.due(self.db, time.time()))
 
+    def test_short_review_is_private_but_still_blocks_work(self):
+        pr = dict(make_item(2, kind="pullRequest"), updatedAt=inbox.now_iso())
+        inbox._upsert_item(self.db, pr, True)
+        clock = inbox.kv_get(self.db, "codex:2")
+        self.assertTrue(listener.due(self.db, time.time() + 601))
+        self.assertEqual(inbox.pause_reason(self.db, pr), "await-codex")
+        action = dict(op="label", value=coord.LABEL, number=2, version=inbox.fingerprint(pr, True))
+        with self.assertRaisesRegex(ValueError, "Codex review state"):
+            inbox.guard(self.db, pr, action)
+        clock["deadline"] -= 601
+        inbox.kv_put(self.db, "codex:2", clock)
+        self.assertEqual(workflow.coordination_status(self.db)["codexLabelChanges"][2]["op"], "label")
+        inbox.guard(self.db, pr, action)
+        inbox._save_action(self.db, dict(status="done", resolution="executed", action=dict(action, token="t")))
+        self.db.execute("UPDATE items SET wake=0")
+        labeled = dict(pr, labels=[dict(name=coord.LABEL)])
+        inbox._upsert_item(self.db, labeled, True)
+        self.assertEqual(self.db.execute("SELECT wake FROM items").fetchone()[0], 0)
+        inbox._upsert_item(self.db, dict(labeled, headRefOid="new"), True)
+        self.assertEqual(self.db.execute("SELECT wake FROM items").fetchone()[0], 1)
+        self.assertFalse(workflow.coordination_status(self.db)["codexLabelChanges"])
+
+    def test_inventory_ignores_missing_day_and_unknown_conflicts(self):
+        inbox.kv_put(self.db, "inventoryBaseline", dict(at="2026-12-20", total=8, conflicts=["1", "2"]))
+        inbox.kv_put(self.db, "lastInventory", dict(at="2026-12-21", total=7, clean=["2"]))
+        snapshot = workflow.outcomes(self.db, "2026-12-21")["inventory"]
+        self.assertEqual((snapshot["net"], snapshot["clearedConflicts"]), (-1, [2]))
+        inbox.kv_put(self.db, "lastInventory", dict(at="2026-12-22", total=6, clean=["1", "2"]))
+        self.assertIsNone(workflow.outcomes(self.db, "2026-12-22")["inventory"])
+
+    def test_backlog_rotates_and_respects_holds(self):
+        for n in range(1, 9):
+            item = dict(make_item(n), labels=[dict(name="needs triage"), dict(name="P1" if n == 8 else "P2")])
+            inbox._upsert_item(self.db, item)
+        inbox.kv_put(self.db, "manualHold:1", "label")
+        self.assertEqual(workflow.audit(self.db)["backlogBatch"], [8, 2, 3, 4, 5])
+        inbox.record(self.db, "decide", [dict(number=8, state="test", progress="private", reason="pending test",
+                                              triageEvidence="reviewed logs", version=inbox.summary(self.db, 8)["version"])])
+        self.assertEqual(workflow.audit(self.db)["backlogBatch"], [2, 3, 4, 5, 6])
+        self.assertEqual(workflow.digest(self.db)["outcomes"]["triaged"], [8])
+
     def test_owner_edit_and_removal_require_reassessment(self):
         issue = make_item(3, comments=[dict(author={"login":"tisfeng", "__typename":"User"},
                                             url="comment", updatedAt="1")])
