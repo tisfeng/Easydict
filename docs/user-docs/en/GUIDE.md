@@ -70,6 +70,7 @@ Install an ACP-capable `agy` CLI and sign in with `agy` or `agy acp --login`. Tr
 
 - Enable **Favorites & History** in Settings → General (off by default) to record query history and add/view favorites; up to 10 recent diagnostic screenshots are retained automatically in the app log directory.
 - AI responses render Markdown; results support favorites, copy, retry, and collapse.
+- Display equations support `$$`, `\[...\]`, `math` fences, and LaTeX environments such as `equation` and `align`. Copying a formula preserves its original LaTeX.
 
 ## In-app shortcuts
 
