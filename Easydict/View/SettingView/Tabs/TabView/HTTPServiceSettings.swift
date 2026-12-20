@@ -126,52 +126,48 @@ struct HTTPRequestSection: View {
         Section {
             LabeledContent("setting.http.identifier") {
                 Text(verbatim: id).textSelection(.enabled)
-                Button("setting.http.copy_id") { copy(id) }
+                Button {
+                    copy(id, for: .identifier)
+                } label: {
+                    copyLabel("setting.http.copy_id", for: .identifier)
+                }
             }
             LabeledContent {
                 Text(verbatim: example.url).textSelection(.enabled)
+                Button {
+                    copy(example.url, for: .address)
+                } label: {
+                    copyLabel("setting.http.copy_address", for: .address)
+                }
             } label: {
                 Text(verbatim: "POST")
             }
-            LabeledContent("setting.http.response") {
-                Text(verbatim: "translatedText").textSelection(.enabled)
-            }
+        } header: {
             HStack {
-                Button("setting.http.copy_address") { copy(example.url) }
-                Menu("setting.http.examples") {
-                    Button("setting.http.json") { copy(example.json) }
+                Text("setting.http.api")
+                Spacer()
+                Menu {
+                    Button("setting.http.json") { copy(example.json, for: .example) }
                     Button {
-                        copy(example.curl(stream: false))
+                        copy(example.curl(stream: false), for: .example)
                     } label: {
                         Text(verbatim: "cURL")
                     }
                     if example.isStream {
-                        Button("setting.http.sse") { copy(example.curl(stream: true)) }
+                        Button("setting.http.sse") { copy(example.curl(stream: true), for: .example) }
                     }
+                } label: {
+                    copyLabel("setting.http.examples", for: .example)
                 }
                 .fixedSize()
                 Link("setting.http.guide", destination: guideURL)
-                Spacer()
-                if copied != nil {
-                    Text("setting.http.copied")
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } header: {
-            if service.serviceType() == .customOpenAI {
-                CustomServiceInstanceName(id: id)
-            } else {
-                Text(verbatim: service.name())
             }
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                if !access.allowedServiceIDs.contains(id) {
-                    Text("setting.http.disabled")
-                }
-                Text("setting.http.shared")
+            if !access.allowedServiceIDs.contains(id) {
+                Text("setting.http.disabled")
             }
         }
-        .task(id: copied) {
+        .task(id: copied?.id) {
             guard copied != nil else { return }
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { copied = nil }
@@ -180,17 +176,31 @@ struct HTTPRequestSection: View {
 
     // MARK: Private
 
+    private enum CopyTarget {
+        case identifier, address, example
+    }
+
     @ObservedObject private var access = HTTPTranslationAccess.shared
     @Environment(\.locale) private var locale
-    @State private var copied: UUID?
+    @State private var copied: (target: CopyTarget, id: UUID)?
 
     private var guideURL: URL {
         let language = locale.language.languageCode?.identifier == "zh" ? "zh" : "en"
         return AppConstants.repoURL.appending(path: "blob/dev/docs/user-docs/\(language)/GUIDE.md")
     }
 
-    private func copy(_ string: String) {
+    private func copyLabel(_ title: LocalizedStringKey, for target: CopyTarget) -> some View {
+        let didCopy = copied?.target == target
+        // Reserve both widths so feedback never moves the value or adjacent controls.
+        return ZStack {
+            Text(title).opacity(didCopy ? 0 : 1)
+            Text("setting.http.copied").opacity(didCopy ? 1 : 0)
+        }
+        .fixedSize()
+    }
+
+    private func copy(_ string: String, for target: CopyTarget) {
         string.copyToPasteboard()
-        copied = UUID()
+        copied = (target, UUID())
     }
 }
