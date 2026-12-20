@@ -109,7 +109,7 @@ Codex 会按照适用的 [`AGENTS.md`](AGENTS.md) 规则提供额外审查；也
 
 ## 详细文档
 
-- [开发者构建指南](docs/user-docs/zh/GUIDE.md#开发者构建)
+- [参与本地化](docs/user-docs/zh/How-to-translate-Easydict.md) · [Localization guide](docs/user-docs/en/How-to-translate-Easydict.md)
 - [产品与技术设计](docs/design-docs/README.md)
 - [构建与测试](docs/agents/build-and-test.md)
 - [编码规范（代码质量、Swift/API 与本地化）](docs/agents/coding-guidelines.md)
