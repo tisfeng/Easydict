@@ -4,6 +4,7 @@ import time
 import subprocess
 
 import conflict
+import repair
 
 import inbox as core
 
@@ -17,7 +18,7 @@ def base_tip(pr):
     return ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
 
 
-def eligibility(db, pr):
+def eligibility(db, pr, *, repairing=False):
     if core.protected(db, core.get_item(db, pr["number"]) or pr):
         return "no_bot"
     if pr["state"] != "OPEN" or pr["baseRefName"] != "dev":
@@ -37,9 +38,18 @@ def eligibility(db, pr):
         return "paused"
     if not base_tip(pr) or pr["mergeable"] not in ("MERGEABLE", "CONFLICTING") or pr["mergeStateStatus"] == "UNKNOWN":
         return "unknown"
-    if pr["mergeable"] == "MERGEABLE" and pr["mergeStateStatus"] != "BEHIND":
+    if repairing:
+        if pr["mergeable"] != "MERGEABLE" or pr["mergeStateStatus"] == "BEHIND":
+            return "sync_first"
+        n = pr["number"]
+        if (n in core.active_tasks(db) or core.kv_get(db, f"task:{n}", {}).get("issue")
+                or core.kv_get(db, f"waiting:{n}", {}).get("progress") == "pending"):
+            return "paused"
+    elif pr["mergeable"] == "MERGEABLE" and pr["mergeStateStatus"] != "BEHIND":
         return "not_behind"
-    if pr["viewerCanUpdateBranch"] is not True or (
+    # The native Update branch action is unavailable on an up-to-date PR.
+    # Editing its source requires base write access and explicit fork consent.
+    if (not repairing and pr["viewerCanUpdateBranch"] is not True) or (
             pr["isCrossRepository"] is not False and pr["maintainerCanModify"] is not True):
         return "no_permission"
     item = core.get_item(db, pr["number"])
@@ -117,7 +127,8 @@ def verify(db, record):
         return save(db, dict(record, verificationError=f"HTTP 404 reading {new}"))
     record.pop("verificationError", None)
     parents = [p["sha"] for p in commit["parents"]]
-    exact = parents == [record["head"], record["base"]] and new == record.get("commit", new)
+    expected = [record["head"]] if record.get("repair") else [record["head"], record["base"]]
+    exact = parents == expected and new == record.get("commit", new)
     return save(db, dict(record, status="updated" if exact else "changed",
                          newHead=new, parents=parents, verifiedAt=core.now_iso()))
 
@@ -126,7 +137,8 @@ def run(db, n, req):
     prior = core.kv_get(db, f"branch:{n}")
     if req["op"] == "check-branch" or (prior and prior["status"] == "pending"):
         return verify(db, prior) if prior and prior["status"] == "pending" else prior
-    preview = req["op"] == "preview-conflict"
+    repairing = req["op"] in ("preview-repair", "apply-repair")
+    preview = req["op"] in ("preview-conflict", "preview-repair")
     if (not preview and req.get("approved") is not True) or core.api("user")["login"] != "tisfeng":
         raise ValueError("Branch update requires maintainer authorization")
     core.sync_numbers(db, [n])
@@ -134,42 +146,56 @@ def run(db, n, req):
         # Commit the new snapshot for triage, not an update based on stale consent.
         db.commit()
         raise ValueError("PR activity changed, check for holds and rescan")
-    pr = core.query(f"pullRequest(number:{n}){{{FIELDS}}}")["pullRequest"]
+    selection = f"pullRequest(number:{n}){{{FIELDS}}}"
+    data = core.query(("viewerPermission " if repairing else "") + selection)
+    if repairing and data.get("viewerPermission") not in ("ADMIN", "MAINTAIN", "WRITE"):
+        return dict(number=n, status="no_permission")
+    pr = data["pullRequest"]
     if not pr or pr["number"] != n:
         raise ValueError("Missing pull request")
     core.guard(db, core.get_item(db, n), {})
-    state = eligibility(db, pr)
-    resolving = preview or req["op"] == "resolve-conflict"
+    state = eligibility(db, pr, repairing=repairing)
+    resolving = req["op"] in ("preview-conflict", "resolve-conflict")
     if state != ("conflict" if resolving else "eligible"):
         return dict(number=n, status=state)
     head, base = pr["headRefOid"], base_tip(pr)
     if (not all(re.fullmatch("[0-9a-f]{40}", sha or "") for sha in (head, base))
             or (head, base) != (req.get("head"), req.get("base"))):
         raise ValueError("Stale branch update, rescan")
-    if prior and prior["status"] == "updated" and prior["newHead"] == head and prior["base"] == base:
+    if not repairing and prior and prior["status"] == "updated" and prior["newHead"] == head and prior["base"] == base:
         return prior
     record = dict(number=n, head=head, base=base, at=core.now_iso(), status="pending")
-    if resolving:
+    if resolving or repairing:
         target = conflict.destination(pr)
         method = req.get("manualResolution")
         if method is not None and core.kv_get(db, "patrol"):
             raise ValueError("Manual resolution cannot run during patrol")
-        details = conflict.validate(head, base, req.get("tree", ""), method)
+        if repairing:
+            if core.get_item(db, n)["headRefOid"] != head:
+                raise ValueError("Refresh PR before repair")
+            details = repair.candidate(head, base, req.get("tree", ""))
+        else:
+            details = conflict.validate(head, base, req.get("tree", ""), method)
         snapshot = dict(number=n, version=req["version"], head=head, base=base, **target, **details)
         if preview:
             return dict(snapshot, token=core.digest(snapshot))
         if req.get("token") != core.digest(snapshot) or any(req.get(k) != v for k, v in snapshot.items()):
-            raise ValueError("Conflict preview changed")
-        for key in ("riskReason", "validation", "independentReview"):
-            if not isinstance(req.get(key), str) or not req[key].strip():
-                raise ValueError(f"Missing {key}")
-            record[key] = req[key]
-        commit = conflict.git("commit-tree", details["tree"], "-p", head, "-p", base,
-                              "-m", f"Merge dev into PR #{n} and resolve conflicts").decode().strip()
+            raise ValueError("Branch preview changed")
+        if repairing:
+            record.update(repair.require_evidence(req, core.ui_blocked(db, core.get_item(db, n))))
+            commit = conflict.git("commit-tree", details["tree"], "-p", head,
+                                  "-m", f"fix: address verified findings in PR #{n}").decode().strip()
+        else:
+            for key in ("riskReason", "validation", "independentReview"):
+                if not isinstance(req.get(key), str) or not req[key].strip():
+                    raise ValueError(f"Missing {key}")
+                record[key] = req[key]
+            commit = conflict.git("commit-tree", details["tree"], "-p", head, "-p", base,
+                                  "-m", f"Merge dev into PR #{n} and resolve conflicts").decode().strip()
         record.update(target, **details, commit=commit)
     save(db, record)
     try:
-        if resolving:
+        if resolving or repairing:
             conflict.publish(record)
         else:
             core.api(f"repos/{core.REPO}/pulls/{n}/update-branch", {"expected_head_sha": head}, method="PUT")

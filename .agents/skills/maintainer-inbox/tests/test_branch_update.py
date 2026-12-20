@@ -21,6 +21,13 @@ class BranchUpdateTests(unittest.TestCase):
         inbox._upsert_item(self.db, self.pr)
         self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.fingerprint(self.pr, True), approved=True)
 
+    def test_repair_checks_fork_consent_independently_of_update_button(self):
+        pr = dict(self.pr, mergeStateStatus="CLEAN", viewerCanUpdateBranch=False, isCrossRepository=True)
+        self.assertEqual(branch_update.eligibility(self.db, pr, repairing=True), "no_permission")
+        pr["maintainerCanModify"] = True
+        self.assertEqual(branch_update.eligibility(self.db, pr, repairing=True), "eligible")
+        self.assertEqual(branch_update.eligibility(self.db, pr), "not_behind")
+
     def test_inconsistent_pages_cannot_offer_writes(self):
         other = dict(self.pr, number=2, baseRef=dict(target=dict(oid=self.new)))
         self.assertEqual(branch_update.plan(self.db, [self.pr, other]), {"unknown": [1, 2]})

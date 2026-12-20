@@ -73,7 +73,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         pr = make_item(2, kind="pullRequest")
         pr.update(isDraft=False, commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})
         inbox._upsert_item(self.db, pr)
-        inbox.record(self.db, "decide", [dict(progress="unchanged", number=2, state="author", reason="fix navigation",
+        inbox.record(self.db, "decide", [dict(progress="unchanged", number=2, state="author", authorBlocker="Missing fork permission", reason="fix navigation",
                                               version=inbox.fingerprint(pr, True))])
         self.assertEqual(flow.progress(self.db)[2]["action"], "await_author")
         self.assertFalse(flow.status(self.db)["followups"])
