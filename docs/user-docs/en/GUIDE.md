@@ -109,7 +109,7 @@ end tell
 ## Local HTTP translation API
 
 1. Open Settings → General → App Integrations, enable the HTTP server and keep Easydict running. The default port is `8080`. After editing it, turn the server off and back on. Use the displayed listening address.
-2. Click Manage HTTP translation services or open Settings → Services → HTTP. On a new installation, allow a service first, such as Google for the example below. Any app that can reach the port can use allowed services. Online calls may consume account quota.
+2. Click Manage HTTP translation services or open Settings → Services → HTTP. Click + to add a service, such as Google for the example below, then turn on its switch. Any app that can reach the port can use allowed services. Online calls may consume account quota.
 3. Select a service to check its model and credentials. Copy the URL and JSON body or run the copied cURL command in Terminal. Copying sends no request. Read the translation from `translatedText` in the `POST /translate` response.
 
 ```bash
@@ -128,8 +128,8 @@ curl http://127.0.0.1:8080/translate \
 
 ### Access and troubleshooting
 
-- If either endpoint returns HTTP 403 with `http_service_disabled`, allow that service in the Easydict instance listening on the port. For HTTP 400, check the exact ID and request fields. Codex uses `CodexCLI` and requires CLI sign-in. Streaming requires a service that supports SSE.
-- If the server was on before upgrading, review the access retained for all recognized services and saved instances. An installation with the server off and no access record starts empty. New services start disabled. If the record cannot be read, translation is blocked until you reset permissions and select services again.
+- If either endpoint returns HTTP 403 with `http_service_disabled`, make sure the service is added and enabled in the Easydict instance listening on the port. For HTTP 400, check the exact ID and request fields. Codex uses `CodexCLI` and requires CLI sign-in. Streaming requires a service that supports SSE.
+- Upgrades retain existing grants. If the server was on and had no access record before upgrading, review the access retained for all recognized services and saved instances. An installation with the server off and no access record starts empty. New services start disabled. If the record cannot be read, translation is blocked until you reset permissions and select services again.
 - Revoking access blocks new translations. It cannot recall content already sent. Restarting the server preserves your choices. Only the server switch controls `/ocr`, `/detect` and `/selectedText`. See [service access and shared settings](./SERVICES.md#http-translation-access).
 
 ## Troubleshooting

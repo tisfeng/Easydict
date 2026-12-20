@@ -40,6 +40,7 @@ struct ServiceTests {
             let defaults = try #require(UserDefaults(suiteName: domain))
             defer { defaults.removePersistentDomain(forName: domain) }
             let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+            access.addServices(["BuiltInAI"])
             access.setAllowed(true, for: "BuiltInAI")
             try routes(app, access: access)
             let request = Request(application: app, method: .POST, url: "/translate", on: app.eventLoopGroup.next())

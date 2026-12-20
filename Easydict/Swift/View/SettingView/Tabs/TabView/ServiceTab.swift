@@ -112,6 +112,8 @@ struct ServiceTab: View {
                 } detail: {
                     if let httpService {
                         ServiceDetailView(service: httpService, httpAddress: listener.address)
+                    } else {
+                        HTTPAccessNotice()
                     }
                 }
             }
@@ -147,8 +149,13 @@ struct ServiceTab: View {
             }
             .borderedCard()
 
-            ServiceListControls()
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ServiceListControls(
+                canRemove: viewModel.canRemoveSelectedServices,
+                availableItems: { viewModel.availableServiceItems },
+                addServices: viewModel.addServices,
+                removeAction: viewModel.removeSelectedServices
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

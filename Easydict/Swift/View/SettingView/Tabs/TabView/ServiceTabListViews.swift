@@ -41,7 +41,6 @@ struct ServiceItemView: View {
     let item: ServiceListItem
     let isSelected: Bool
     var isHTTP = false
-    var isToggleDisabled = false
     let toggleEnabled: () -> ()
 
     var body: some View {
@@ -49,7 +48,7 @@ struct ServiceItemView: View {
             HStack {
                 ServiceIcon(type: item.type, iconSize: 18, containerSize: 22)
                 if isHTTP, item.type == .customOpenAI {
-                    HTTPInstanceName(id: item.id)
+                    CustomServiceInstanceName(id: item.id)
                 } else {
                     Text(verbatim: item.name).lineLimit(1)
                 }
@@ -74,7 +73,6 @@ struct ServiceItemView: View {
             }
             .buttonStyle(.borderless)
             .frame(width: 40, alignment: .center)
-            .disabled(isToggleDisabled)
             .help(toggleLabel)
             .accessibilityLabel(Text(toggleLabel) + Text(verbatim: " " + item.name))
             .accessibilityValue(Text(item.enabled ? "setting.sheet.enabled" : "setting.sheet.disabled"))
@@ -92,10 +90,10 @@ struct ServiceItemView: View {
     }
 }
 
-// MARK: - HTTPInstanceName
+// MARK: - CustomServiceInstanceName
 
 /// Keep names live even for the base instance with no window configuration subscribers.
-struct HTTPInstanceName: View {
+struct CustomServiceInstanceName: View {
     // MARK: Lifecycle
 
     init(id: String) {
@@ -131,28 +129,28 @@ struct HTTPInstanceName: View {
 struct ServiceListControls: View {
     // MARK: Internal
 
+    let canRemove: Bool
+    let availableItems: () -> [ServiceListItem]
+    let addServices: @MainActor ([ServiceListItem]) async -> ()
+    let removeAction: () -> ()
+
     var body: some View {
         ServiceListControl(
-            canRemove: viewModel.canRemoveSelectedServices,
-            addAction: {
-                isShowingAddServiceSheet = true
-            },
-            removeAction: {
-                viewModel.removeSelectedServices()
-            }
+            canRemove: canRemove,
+            addAction: { isShowingAddServiceSheet = true },
+            removeAction: removeAction
         )
         .frame(width: 112, height: 24)
         .sheet(isPresented: $isShowingAddServiceSheet) {
-            AddServiceSheet()
-                .environmentObject(viewModel)
+            AddServiceSheet(availableServiceItems: availableItems(), addServices: addServices)
+                .environment(\.locale, locale)
         }
     }
 
     // MARK: Private
 
+    @Environment(\.locale) private var locale
     @State private var isShowingAddServiceSheet = false
-
-    @EnvironmentObject private var viewModel: ServiceTabViewModel
 }
 
 // MARK: - ServiceListControl
@@ -222,6 +220,9 @@ private struct ServiceListControl: NSViewRepresentable {
 private struct AddServiceSheet: View {
     // MARK: Internal
 
+    let availableServiceItems: [ServiceListItem]
+    let addServices: @MainActor ([ServiceListItem]) async -> ()
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("setting.service.add")
@@ -229,7 +230,7 @@ private struct AddServiceSheet: View {
 
             Divider()
 
-            if viewModel.availableServiceItems.isEmpty {
+            if availableServiceItems.isEmpty {
                 Text("setting.service.add.empty")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -295,21 +296,19 @@ private struct AddServiceSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    @EnvironmentObject private var viewModel: ServiceTabViewModel
-
     private var gridColumns: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
     }
 
     private var selectedServiceItems: [ServiceListItem] {
-        viewModel.availableServiceItems.filter {
+        availableServiceItems.filter {
             selectedTypeIds.contains($0.id)
         }
     }
 
     private var requirementGroups: [ServiceGroup] {
         ServiceAPIKeyRequirement.addSheetOrder.compactMap { requirement in
-            let items = viewModel.availableServiceItems.filter {
+            let items = availableServiceItems.filter {
                 $0.requirement == requirement
             }
             guard !items.isEmpty else {
@@ -329,7 +328,7 @@ private struct AddServiceSheet: View {
         guard additionTask == nil else { return }
         let items = selectedServiceItems
         additionTask = Task { @MainActor in
-            await viewModel.addServices(items)
+            await addServices(items)
             guard !Task.isCancelled else { return }
             additionTask = nil
             dismiss()
@@ -351,10 +350,14 @@ private struct AddServiceTile: View {
             HStack(spacing: 6) {
                 ServiceIcon(type: item.type, iconSize: 22, containerSize: 24)
 
-                Text(verbatim: item.name)
-                    .font(.callout)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                Group {
+                    if item.type == .customOpenAI, item.id.contains("#") {
+                        CustomServiceInstanceName(id: item.id)
+                    } else {
+                        Text(verbatim: item.name).lineLimit(1)
+                    }
+                }
+                .font(.callout)
 
                 Spacer(minLength: 4)
 

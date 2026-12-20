@@ -18,6 +18,8 @@ struct HTTPAccessNotice: View {
                 Text("setting.http.invalid")
             } else if access.needsReview {
                 Text("setting.http.migrated")
+            } else if access.addedServiceIDs.isEmpty {
+                Text("setting.http.add_services")
             } else if access.allowedServiceIDs.isEmpty {
                 Text("setting.http.empty")
             }
@@ -41,19 +43,10 @@ struct HTTPServiceList: View {
 
     var body: some View {
         List(selection: Binding(get: { selectedID }, set: select)) {
-            ForEach(access.serviceIDs, id: \.self) { id in
-                if let metadata = QueryServiceFactory.shared.metadata(withTypeId: id) {
-                    let item = ServiceListItem(
-                        id: id,
-                        type: metadata.serviceType,
-                        name: metadata.title,
-                        enabled: access.allowedServiceIDs.contains(id),
-                        requirement: metadata.apiKeyRequirement,
-                        isStream: metadata.isStream,
-                        createsNewInstance: false
-                    )
+            ForEach(access.addedServiceIDs, id: \.self) { id in
+                if let item = serviceItem(id) {
                     ServiceItemView(
-                        item: item, isSelected: id == selectedID, isHTTP: true, isToggleDisabled: access.needsReset
+                        item: item, isSelected: id == selectedID, isHTTP: true
                     ) {
                         access.setAllowed(!item.enabled, for: id)
                     }
@@ -64,11 +57,26 @@ struct HTTPServiceList: View {
         .listStyle(.plain)
         .borderedCard()
         .onAppear { restoreSelection() }
-        .onChange(of: access.serviceIDs) { _ in restoreSelection() }
+        .onChange(of: access.addedServiceIDs) { _ in restoreSelection() }
 
-        HTTPAccessNotice()
         if access.needsReset {
             Button("setting.http.reset") { access.resetInvalidRecord() }
+        } else {
+            ServiceListControls(
+                canRemove: selectedID != nil,
+                availableItems: {
+                    access.serviceIDs.filter { !access.addedServiceIDs.contains($0) }.compactMap(serviceItem)
+                },
+                addServices: { items in
+                    access.addServices(items.map(\.id))
+                    select(items.last?.id)
+                },
+                removeAction: {
+                    if let selectedID { access.removeService(selectedID) }
+                }
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if selection != nil { HTTPAccessNotice() }
         }
         Text("setting.http.warning")
             .font(.caption)
@@ -82,13 +90,26 @@ struct HTTPServiceList: View {
 
     private var selectedID: String? { selection?.serviceTypeWithUniqueIdentifier() }
 
+    private func serviceItem(_ id: String) -> ServiceListItem? {
+        guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: id) else { return nil }
+        return ServiceListItem(
+            id: id, type: metadata.serviceType, name: metadata.title,
+            enabled: access.allowedServiceIDs.contains(id),
+            requirement: metadata.apiKeyRequirement, isStream: metadata.isStream, createsNewInstance: false
+        )
+    }
+
     private func restoreSelection() {
-        guard !access.serviceIDs.contains(selectedID ?? "") else { return }
-        select(ServiceType.builtInAI.rawValue)
+        if let selectedID, access.addedServiceIDs.contains(selectedID) { return }
+        if let first = access.addedServiceIDs.first {
+            select(first)
+        } else {
+            selection = nil
+        }
     }
 
     private func select(_ id: String?) {
-        guard let id, id != selectedID else { return }
+        guard let id, id != selectedID, access.addedServiceIDs.contains(id) else { return }
         selection = QueryServiceFactory.shared.service(withTypeId: id)
     }
 }
@@ -134,7 +155,7 @@ struct HTTPRequestSection: View {
             }
         } header: {
             if service.serviceType() == .customOpenAI {
-                HTTPInstanceName(id: id)
+                CustomServiceInstanceName(id: id)
             } else {
                 Text(verbatim: service.name())
             }

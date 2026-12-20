@@ -21,7 +21,9 @@ The Services settings use these access types:
 
 ## HTTP translation access
 
-With the server running, grant access under Settings → Services → HTTP. New installations start with no grants. Review the retained services if the server was on during upgrade. Window switches control only that window. You can allow Codex (`CodexCLI`) over HTTP without adding it to any window.
+With the server running, open Settings → Services → HTTP. New installations start with an empty list. Click + to add one or more services, then turn on each service you want to allow. Turning a service off keeps it in the list. Click − to remove it and revoke access. Adding it again leaves it off.
+
+Upgrades retain existing grants. If the server was on and the old version had no access record, review the list of previously available services. Window switches control only that window. You can allow Codex (`CodexCLI`) over HTTP without adding it to any window.
 
 The same instance shares account and model settings. CLI default uses the CLI configuration. New requests use the current settings in the app listening on that port. Cached subtitles are not automatically retranslated. If an allowed service fails, check sign-in or validate its key.
 

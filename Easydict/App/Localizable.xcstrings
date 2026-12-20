@@ -21337,6 +21337,52 @@
         }
       }
     },
+    "setting.http.add_services" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click + to add services, then turn on HTTP access."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa + para añadir servicios y activa el acceso HTTP."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「＋」でサービスを追加し、HTTP アクセスを許可してください。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kliknite na +, pridajte služby a povoľte prístup cez HTTP."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏+ سے سروسز شامل کریں، پھر HTTP رسائی فعال کریں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点「＋」添加服务，再打开开关允许 HTTP 调用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按「＋」加入服務，再開啟開關允許 HTTP 呼叫。"
+          }
+        }
+      }
+    },
     "setting.http.allow" : {
       "localizations" : {
         "en" : {
@@ -21618,43 +21664,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select services to allow HTTP calls."
+            "value" : "Turn on a service to allow HTTP calls."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elige los servicios para llamadas HTTP."
+            "value" : "Activa un servicio para permitir llamadas HTTP."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HTTP 呼び出しを許可するサービスを選んでください。"
+            "value" : "サービスをオンにすると HTTP 呼び出しを許可できます。"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vyberte služby pre volania HTTP."
+            "value" : "Zapnutím služby povoľte volania HTTP."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HTTP کالز کے لیے سروسز منتخب کریں۔"
+            "value" : "HTTP کالز کی اجازت دینے کے لیے سروس فعال کریں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请先选择允许 HTTP 调用的服务。"
+            "value" : "打开服务开关即可允许 HTTP 调用。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "請先選擇允許 HTTP 呼叫的服務。"
+            "value" : "開啟服務開關即可允許 HTTP 呼叫。"
           }
         }
       }

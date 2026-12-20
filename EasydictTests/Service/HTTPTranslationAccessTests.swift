@@ -24,6 +24,7 @@ struct HTTPTranslationAccessTests {
         let saved = ["CustomOpenAI#one", "CustomOpenAI#two", "CustomOpenAI#one"]
         let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: saved)
         #expect(access.serviceIDs == QueryServiceFactory.shared.allServiceTypeIDs + saved.prefix(2))
+        #expect(access.addedServiceIDs == (enabled == true ? access.serviceIDs : []))
         #expect(access.needsReview == (enabled == true))
         #expect(access.allowedServiceIDs == (enabled == true ? Set(access.serviceIDs) : []))
 
@@ -31,7 +32,56 @@ struct HTTPTranslationAccessTests {
         defaults.set(true, forKey: "enableHTTPServer")
         let restarted = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: saved)
         #expect(restarted.allowedServiceIDs.isEmpty)
+        #expect(restarted.addedServiceIDs == access.addedServiceIDs)
         #expect(!restarted.needsReview)
+    }
+
+    @Test("Migrate only existing grants and preserve deliberate removal on restart")
+    func legacyGrants() throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set(true, forKey: "enableHTTPServer")
+        let record = #"{"version":1,"allowedServiceIDs":["CodexCLI","CustomOpenAI#gone"],"needsReview":true}"#
+        defaults.set(Data(record.utf8), forKey: "httpTranslationAccess")
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        #expect(access.addedServiceIDs == ["CodexCLI"])
+        #expect(access.allowedServiceIDs == ["CodexCLI"])
+        #expect(access.needsReview)
+        access.removeService("CodexCLI")
+        let restarted = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: ["CustomOpenAI#gone"])
+        #expect(restarted.addedServiceIDs.isEmpty)
+        #expect(restarted.allowedServiceIDs.isEmpty)
+        #expect(!restarted.needsReview)
+
+        let empty = #"{"version":1,"allowedServiceIDs":[]}"#
+        defaults.set(Data(empty.utf8), forKey: "httpTranslationAccess")
+        let migrated = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        #expect(migrated.addedServiceIDs.isEmpty)
+        #expect(migrated.allowedServiceIDs.isEmpty)
+        #expect(!migrated.needsReset)
+    }
+
+    @Test("Membership survives disabling, but removal and re-adding never restore a grant")
+    func membership() throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        access.setAllowed(true, for: "CodexCLI")
+        access.addServices(["CodexCLI", "Unknown", "BuiltInAI", "CodexCLI"])
+        access.addServices(["BuiltInAI"])
+        #expect(access.allowedServiceIDs.isEmpty)
+        access.setAllowed(true, for: "CodexCLI")
+        access.setAllowed(true, for: "BuiltInAI")
+        access.setAllowed(false, for: "BuiltInAI")
+        let restarted = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        #expect(restarted.addedServiceIDs == ["CodexCLI", "BuiltInAI"])
+        #expect(restarted.allowedServiceIDs == ["CodexCLI"])
+        restarted.removeService("CodexCLI")
+        restarted.addServices(["CodexCLI"])
+        #expect(restarted.addedServiceIDs == ["BuiltInAI", "CodexCLI"])
+        #expect(restarted.allowedServiceIDs.isEmpty)
     }
 
     @Test("Last reference revokes a custom grant and newly added IDs stay disabled")
@@ -42,6 +92,7 @@ struct HTTPTranslationAccessTests {
         let first = "CustomOpenAI#one"
         let second = "CustomOpenAI#two"
         let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [first, first])
+        access.addServices([first, "CustomOpenAI"])
         access.setAllowed(true, for: first)
         access.refresh(savedIDs: [first, second])
         #expect(access.allowedServiceIDs == [first])
@@ -49,15 +100,19 @@ struct HTTPTranslationAccessTests {
         access.refresh(savedIDs: [second])
         access.refresh(savedIDs: [second, first])
         #expect(access.allowedServiceIDs == ["CustomOpenAI"])
+        #expect(access.addedServiceIDs == ["CustomOpenAI"])
+        access.addServices([second])
         access.setAllowed(true, for: second)
         let restarted = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [first])
         #expect(restarted.allowedServiceIDs == ["CustomOpenAI"])
         let restored = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [first, second])
+        #expect(restored.addedServiceIDs == ["CustomOpenAI"])
         #expect(restored.allowedServiceIDs == ["CustomOpenAI"])
     }
 
     @Test("Invalid and future records fail closed and survive catalog changes", arguments: [
-        "broken", #"{"version":2,"allowedServiceIDs":["CodexCLI"]}"#,
+        "broken", #"{"version":3,"addedServiceIDs":[],"allowedServiceIDs":[]}"#,
+        #"{"version":2,"allowedServiceIDs":["CodexCLI"]}"#,
     ])
     func invalidRecord(record: String) throws {
         let domain = UUID().uuidString
@@ -67,7 +122,9 @@ struct HTTPTranslationAccessTests {
         let data = Data(record.utf8)
         defaults.set(data, forKey: "httpTranslationAccess")
         let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        access.addServices(["CodexCLI"])
         access.setAllowed(true, for: "CodexCLI")
+        #expect(access.addedServiceIDs.isEmpty)
         access.refresh(savedIDs: ["CustomOpenAI#new"])
         #expect(access.needsReset)
         #expect(access.allowedServiceIDs.isEmpty)
@@ -116,6 +173,8 @@ struct HTTPTranslationAccessTests {
             for path in ["/translate", "/streamTranslate"] {
                 let id = "BuiltInAI"
                 try await checkDenied(post(id, path: path, app: app))
+                access.addServices([id])
+                try await checkDenied(post(id, path: path, app: app))
                 access.setAllowed(true, for: id)
                 let response = try await post(id, path: path, app: app)
                 try #require(response.status == .ok)
@@ -130,6 +189,9 @@ struct HTTPTranslationAccessTests {
                     #expect(text.contains("鼻"))
                 }
                 access.setAllowed(false, for: id)
+                try await checkDenied(post(id, path: path, app: app))
+                access.setAllowed(true, for: id)
+                access.removeService(id)
                 try await checkDenied(post(id, path: path, app: app))
             }
         } catch {
