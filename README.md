@@ -32,6 +32,15 @@ the complete list and access requirements.
 [**Codex**](./docs/user-docs/en/GUIDE.md#codex-translation) uses the local Codex CLI you
 installed and authenticated.
 
+> [!NOTE]
+> **🙋 We're looking for maintainers**
+>
+> Our small team could use a hand keeping up with issues and pull requests. Developers, product managers, UI/UX designers, and enthusiastic users are all welcome to help us decide which features to build and which changes to merge.
+>
+> We use AI agents throughout our workflow, so familiarity with them is helpful. Active maintainers may qualify for GitHub Copilot Pro and ChatGPT Pro with Codex.
+>
+> [Find out how to get involved](https://github.com/tisfeng/Easydict/issues/1475)
+
 ![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
 
 <table>
@@ -112,7 +121,7 @@ Easydict is licensed under the [GPL-3.0](https://github.com/tisfeng/Easydict/blo
 
 ## Sponsor
 
-Easydict is a free and open source project, currently mainly developed and maintained by the author. If you like this project and find it helpful, you can consider sponsoring this project to support it, so that it can go further.
+Easydict is a free and open source project. If you like this project and find it helpful, you can consider sponsoring this project to support it, so that it can go further.
 
 Thanks to [@CanglongCl](https://github.com/CanglongCl) for providing the Apple Developer account, which solved the app [signature issue](https://github.com/tisfeng/Easydict/issues/2), allowing more people to use Easydict conveniently.
 
