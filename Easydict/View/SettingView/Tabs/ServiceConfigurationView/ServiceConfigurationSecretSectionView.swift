@@ -82,8 +82,8 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
         } message: {
             Text(viewModel.errorMessage.prefix(1000))
         }
-        .onChange(of: isEnabled) { enabled in
-            if !enabled { cancelValidation() }
+        .onReceive(servicePaneDidHide) {
+            cancelValidation()
         }
         .onDisappear {
             cancelValidation()
@@ -121,12 +121,14 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
 
     // MARK: Private
 
-    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.servicePaneDidHide) private var servicePaneDidHide
     @State private var validationTask: Task<(), Never>?
     @ObservedObject private var viewModel: ServiceValidationViewModel
 
     private func cancelValidation() {
-        validationTask?.cancel()
+        guard let validationTask else { return }
+        validationTask.cancel()
+        self.validationTask = nil
         viewModel.reset()
     }
 }

@@ -34,7 +34,6 @@ struct ServiceTab: View {
                 serviceColumns
             }
         }
-        .environmentObject(viewModel)
         .onReceive(serviceHasUpdatedNotification) { _ in
             viewModel.updateServices()
         }
@@ -46,9 +45,6 @@ struct ServiceTab: View {
         }
         .onChange(of: visibleWindowTypes) { newValue in
             viewModel.syncVisibleWindowTypes(newValue)
-        }
-        .onChange(of: viewModel.windowType) { _ in
-            viewModel.handleWindowTypeChange()
         }
     }
 
@@ -72,17 +68,13 @@ struct ServiceTab: View {
         Binding(
             get: { httpAddress == nil ? .window(viewModel.windowType) : .http },
             set: { value in
-                showHTTP = value == .http
-                if case let .window(type) = value { viewModel.windowType = type }
+                // The segmented picker can write its binding during a SwiftUI update.
+                DispatchQueue.main.async {
+                    showHTTP = value == .http && server.listener != nil
+                    if case let .window(type) = value { viewModel.selectWindow(type) }
+                }
             }
         )
-    }
-
-    private var serviceSelection: Set<ServiceTabSelection> {
-        viewModel.selectedItems.filter {
-            if case .service = $0 { return true }
-            return false
-        }
     }
 
     private var visibleWindowTypes: [QueryWindowType] {
@@ -94,32 +86,51 @@ struct ServiceTab: View {
     }
 
     private var serviceColumns: some View {
-        // Keep both lists and forms mounted so switching scopes doesn't rebuild every row.
         ZStack {
-            servicePane(isActive: httpAddress == nil) {
-                windowList
-            } detail: {
-                if let service = viewModel.selectedService {
-                    ServiceDetailView(service: service)
-                } else {
-                    WindowConfigurationView(windowType: viewModel.windowType)
-                }
+            ServicePaneHost(isActive: httpAddress == nil) {
+                WindowServicePane()
+                    .environmentObject(viewModel)
             }
 
             if let listener = server.listener {
-                servicePane(isActive: showHTTP) {
-                    HTTPServiceList(selection: $httpService)
-                } detail: {
-                    if let httpService {
-                        ServiceDetailView(service: httpService, httpAddress: listener.address)
-                    } else {
-                        HTTPAccessNotice()
-                    }
+                ServicePaneHost(isActive: showHTTP) {
+                    HTTPServicePane(address: listener.address, selection: $httpService)
                 }
+                // Recreate the HTTP root only when its immutable listener address changes.
+                .id(listener.address)
             }
         }
         .padding(.leading, 40)
         .padding(.trailing, 20)
+    }
+}
+
+// MARK: - WindowServicePane
+
+private struct WindowServicePane: View {
+    // MARK: Internal
+
+    var body: some View {
+        ServiceColumns {
+            windowList
+        } detail: {
+            if let service = viewModel.selectedService {
+                ServiceDetailView(service: service)
+            } else {
+                WindowConfigurationView(windowType: viewModel.windowType)
+            }
+        }
+    }
+
+    // MARK: Private
+
+    @EnvironmentObject private var viewModel: ServiceTabViewModel
+
+    private var serviceSelection: Set<ServiceTabSelection> {
+        viewModel.selectedItems.filter {
+            if case .service = $0 { return true }
+            return false
+        }
     }
 
     private var windowList: some View {
@@ -158,27 +169,103 @@ struct ServiceTab: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+}
 
-    private func servicePane(
-        isActive: Bool,
-        @ViewBuilder sidebar: () -> some View,
-        @ViewBuilder detail: () -> some View
-    )
-        -> some View {
+// MARK: - HTTPServicePane
+
+private struct HTTPServicePane: View {
+    let address: String
+
+    @Binding var selection: QueryService?
+
+    var body: some View {
+        ServiceColumns {
+            HTTPServiceList(selection: $selection)
+        } detail: {
+            if let selection {
+                ServiceDetailView(service: selection, httpAddress: address)
+            } else {
+                HTTPAccessNotice()
+            }
+        }
+    }
+}
+
+// MARK: - ServiceColumns
+
+private struct ServiceColumns<Sidebar: View, Detail: View>: View {
+    @ViewBuilder let sidebar: Sidebar
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
         HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: 12, content: sidebar)
+            VStack(spacing: 12) { sidebar }
                 .frame(width: 272)
                 .frame(maxHeight: .infinity)
                 .padding(.vertical, 20)
 
-            detail()
+            detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .opacity(isActive ? 1 : 0)
-        .disabled(!isActive)
-        .allowsHitTesting(isActive)
-        .accessibilityHidden(!isActive)
     }
+}
+
+// MARK: - EnvironmentValues
+
+extension EnvironmentValues {
+    /// Only sensitive fields and validation tasks need to react to a hidden pane.
+    @Entry var servicePaneDidHide: AnyPublisher<(), Never> = Empty().eraseToAnyPublisher()
+}
+
+// MARK: - ServicePaneHost
+
+/// Keep each pane mounted in its own responder tree. Its model and bindings drive updates
+/// independently, so changing scope never has to replace the root or disable every control.
+private struct ServicePaneHost<Content: View>: View {
+    // MARK: Internal
+
+    let isActive: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Pane(isActive: isActive) {
+            content
+                .environment(\.servicePaneDidHide, didHide.eraseToAnyPublisher())
+                .interfaceLanguage()
+        }
+        .onChange(of: isActive) { active in
+            if !active { didHide.send() }
+        }
+    }
+
+    // MARK: Private
+
+    private struct Pane<Root: View>: NSViewRepresentable {
+        let isActive: Bool
+        @ViewBuilder let root: Root
+
+        func makeNSView(context: Context) -> NSView {
+            // Keep the inner layout independent of the outer SwiftUI layout proposals.
+            let container = NSView()
+            let host = NSHostingView(rootView: root)
+            host.sizingOptions = []
+            host.frame = container.bounds
+            host.autoresizingMask = [.width, .height]
+            container.addSubview(host)
+            container.isHidden = !isActive
+            return container
+        }
+
+        func updateNSView(_ container: NSView, context: Context) {
+            container.isHidden = !isActive
+        }
+
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+            proposal.replacingUnspecifiedDimensions()
+        }
+    }
+
+    @State private var didHide = PassthroughSubject<(), Never>()
 }
 
 // MARK: - ServiceTabSelection
@@ -208,7 +295,7 @@ class ServiceTabViewModel: ObservableObject {
 
     @Published private(set) var selectedService: QueryService?
 
-    @Published var windowType: QueryWindowType
+    @Published private(set) var windowType: QueryWindowType
 
     @Published private(set) var selectedItems: Set<ServiceTabSelection> = [
         .windowConfiguration,
@@ -241,16 +328,16 @@ class ServiceTabViewModel: ObservableObject {
     /// Ensures `windowType` stays within `visibleTypes`, falling back to `.fixed` when hidden.
     func syncVisibleWindowTypes(_ visibleTypes: [QueryWindowType]) {
         guard !visibleTypes.contains(windowType) else { return }
-        let fallback = visibleTypes.first ?? .fixed
-        guard windowType != fallback else { return }
-        windowType = fallback
-        handleWindowTypeChange()
+        selectWindow(visibleTypes.first ?? .fixed)
     }
 
-    /// Refresh services when the window type changes.
-    func handleWindowTypeChange() {
+    /// Publish the new scope and its rows together, preserving selection when returning from HTTP.
+    func selectWindow(_ type: QueryWindowType) {
+        guard windowType != type else { return }
+        windowType = type
+        serviceItems = Self.loadServiceItems(type)
+        availableServiceItems = Self.loadAvailableServiceItems(type)
         setSelection([.windowConfiguration])
-        updateServices()
     }
 
     func updateServices() {

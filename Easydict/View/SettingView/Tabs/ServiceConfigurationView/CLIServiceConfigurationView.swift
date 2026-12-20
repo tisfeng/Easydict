@@ -5,6 +5,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Combine
 import Defaults
 import SFSafeSymbols
 import SwiftUI
@@ -142,8 +143,8 @@ private struct CLIInstallationStatusRow: View {
             failure = nil
             validating = false
         }
-        .onChange(of: isEnabled) { enabled in
-            if !enabled { validating = false }
+        .onReceive(servicePaneDidHide) {
+            validating = false
         }
         .task(id: validating) {
             if validating { await validate() }
@@ -164,7 +165,7 @@ private struct CLIInstallationStatusRow: View {
 
     // MARK: Private
 
-    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.servicePaneDidHide) private var servicePaneDidHide
     @State private var path: String?
     @State private var detectionID = UUID()
     @State private var validating = false
