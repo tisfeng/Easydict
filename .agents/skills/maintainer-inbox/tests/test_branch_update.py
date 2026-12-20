@@ -43,6 +43,8 @@ class BranchUpdateTests(unittest.TestCase):
         with patch.object(inbox, "query", return_value=page), patch.object(inbox, "api", return_value=[]):
             result = workflow.run(self.db, {"op": "scan"})
         self.assertEqual(result["changed"], [])
+        self.assertEqual(result["classification"]["missingStatus"], [1])
+        self.assertEqual(result["classification"]["missingPriority"], [1])
         self.assertEqual(result["branches"], {"eligible": [dict(number=1, head=self.head, base=self.base, version=self.req["version"])]})
 
     def test_eligibility(self):

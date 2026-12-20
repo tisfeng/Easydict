@@ -42,6 +42,10 @@ class OCRWindowManager {
         displayWindow()
     }
 
+    func hideWindow() {
+        ocrWindow?.orderOut(nil)
+    }
+
     // MARK: Private
 
     private var ocrWindow: OCRWindow?
@@ -73,7 +77,7 @@ class OCRWindowManager {
         // Create the custom OCR window
         let window = OCRWindow(
             contentRect: screenVisibleFrame,
-            styleMask: [.borderless, .resizable],
+            styleMask: [.borderless, .resizable, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -105,9 +109,8 @@ class OCRWindowManager {
 
         logInfo("Making OCR window key and ordering front")
 
-        NSApplication.shared.activateApp()
+        // Match the query panels so switching focus never activates a different app.
         window.makeKeyAndOrderFront(nil)
-        window.level = .normal
 
         logInfo("OCR window isKey: \(window.isKeyWindow)")
         logInfo("OCR window isVisible: \(window.isVisible)")
