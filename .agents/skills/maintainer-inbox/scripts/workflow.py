@@ -67,7 +67,20 @@ def scan(db):
     if not last or last["at"][:10] != current["at"][:10]:
         kv_put(db, "inventoryBaseline", last or current)
     kv_put(db, "lastInventory", current)
-    result["reviewReady"] = [n for n in sorted(open_prs) if (pr := core.get_item(db, n)) and reviewer_invites.gate(db, pr)]
+    result["reviewReady"] = []
+    result["openReviewThreads"] = {}
+    for n in sorted(open_prs):
+        pr = core.get_item(db, n)
+        if not pr:
+            continue
+        if reviewer_invites.gate(db, pr):
+            result["reviewReady"].append(n)
+        pending = [t for t in pr["reviewThreads"] if not t["isResolved"]]
+        if pending:
+            author = pr["author"]["login"] if pr.get("author") else None
+            replied = sum(any(author and (c.get("author") or {}).get("login") == author
+                              for c in t["comments"][1:]) for t in pending)
+            result["openReviewThreads"][str(n)] = dict(open=len(pending), authorReplied=replied)
     kv_put(db, "gitThrough", end)
     return result
 
