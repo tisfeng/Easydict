@@ -407,6 +407,12 @@ def kv_get(db, key, default=None):
 def kv_put(db, key, value):
     db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (str(key), encode(value)))
 
+def branch_check_due(db, now):
+    retry = kv_get(db, "branchRetry", {})
+    cooldown = kv_get(db, "branchCooldown")
+    return bool((retry and retry["due"] <= now) or (cooldown and cooldown <= now))
+
+
 def active_tasks(db):
     # Older databases stored one number or null.
     active = kv_get(db, "heavy")
@@ -426,6 +432,13 @@ def _invalidate_pending_actions(db, number, reason):
 def protected(db, item):
     return (any(label["name"].casefold() == "no bot" for label in item.get("labels", []))
             or kv_get(db, f"manualHold:{item['number']}", False))
+
+
+def codex_label_needed(db, item):
+    clock = coord.clock_for(item, kv_get(db, f"codex:{item['number']}"), time.time())
+    # Keep an existing label across successive heads until review finishes.
+    return coord.review(item, clock) == "waiting" and (
+        any(v["name"] == coord.LABEL for v in item["labels"]) or time.time() >= coord.label_due(clock))
 
 
 def codex_state(db, item):
@@ -476,6 +489,28 @@ def pause_reason(db, item):
     if codex_state(db, item) == "waiting":
         return "await-codex"
     return None
+
+
+def verification_candidates(db):
+    """Open queued items eligible for a foreground recheck, never write authorization."""
+    active = set(active_tasks(db))
+    for n, raw, state, until, wake in db.execute("""
+        SELECT number,item_json,decision_state,decision_until,wake FROM items
+        JOIN kv ON kv.key='uiPending:' || items.number
+        WHERE items.state='OPEN' AND inflight_token IS NULL ORDER BY number"""):
+        if n in active or (state == "deferred" and (not until or until > today())):
+            continue
+        item = json.loads(raw)
+        if item["kind"] == "pullRequest":
+            if item.get("isDraft") or item.get("baseRefName") != "dev" or author_blocked(db, item):
+                continue
+        elif state == "author" and not wake:
+            continue
+        decision = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (n,)).fetchone()
+        if decision and json.loads(decision[0]).get("progress") == "pending":
+            continue
+        if not protected(db, item) and not pause_reason(db, item):
+            yield n
 
 
 def ui_labeled(item):
@@ -531,7 +566,7 @@ def guard(db, item, action, *, matched=False):
         if reason and not (auxiliary and reason == "await-codex"):
             raise ValueError("Maintenance paused: " + reason)
         if auxiliary:
-            if item["kind"] != "pullRequest" or (codex_state(db, item) == "waiting") != (action["op"] == "label"):
+            if item["kind"] != "pullRequest" or codex_label_needed(db, item) != (action["op"] == "label"):
                 raise ValueError("Codex review state changed")
     if (not matched and action.get("op") in ("label", "unlabel")
             and action["value"].strip().casefold() == UI_LABEL.casefold()):
@@ -580,28 +615,6 @@ def classification(item):
     return labels & (ISSUE if item["kind"] == "issue" else PR), labels & PRIORITY
 
 
-def classification_audit(db):
-    """Report work left after triage, independently of event acknowledgement."""
-    gaps = dict(missingStatus=[], conflictingStatus=[], missingPriority=[], conflictingPriority=[],
-                statusMismatch=[], pendingExplanation=[])
-    latest = {n: json.loads(raw) for n, raw in db.execute(
-        "SELECT number, entry_json FROM decisions WHERE id IN (SELECT MAX(id) FROM decisions GROUP BY number)")}
-    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
-        item = json.loads(raw)
-        if protected(db, item):
-            continue
-        states, priorities = classification(item)
-        for name, values in (("Status", states), ("Priority", priorities)):
-            if len(values) != 1:
-                gaps[("missing" if not values else "conflicting") + name].append(n)
-        decision = latest.get(n, {})
-        if decision.get("progress") == "pending":
-            gaps["pendingExplanation"].append(n)
-        if decision.get("expectedState") and states != {decision["expectedState"]}:
-            gaps["statusMismatch"].append(n)
-    return gaps
-
-
 def intake_labels(item, priority, state=None):
     states, priorities = classification(item)
     if priority not in PRIORITY or len(states) > 1 or len(priorities) > 1:
@@ -647,6 +660,24 @@ def assessment_ok(entry):
                     "evidence", "recommendation", "question"))
 
 
+def review_label_echo(db, old, item, fields):
+    # Suppress only a second local wake. Still store the update and process the delivery.
+    if not old or set(fields) - {"labels", "updatedAt"} or "labels" not in fields:
+        return False
+    before, after = ({v["name"] for v in row["labels"]} for row in (old, item))
+    if before ^ after != {coord.LABEL}:
+        return False
+    op = "label" if coord.LABEL in after else "unlabel"
+    return bool(db.execute("""
+        SELECT 1 FROM actions WHERE number=? AND status='done'
+        AND json_extract(record_json,'$.resolution')='executed'
+        AND json_extract(record_json,'$.action.version')=?
+        AND json_extract(record_json,'$.action.op')=?
+        AND json_extract(record_json,'$.action.value')=?
+        AND abs(julianday(json_extract(record_json,'$.verifiedAt')) - julianday(?)) * 86400 <= 60
+        LIMIT 1""", (item["number"], fingerprint(old, True), op, coord.LABEL, item.get("updatedAt"))).fetchone())
+
+
 def _upsert_item(db, item, fetched=False):
     number, old = item["number"], get_item(db, item["number"])
     if fetched and (item["state"] != "OPEN" or protected(db, item)):
@@ -658,6 +689,10 @@ def _upsert_item(db, item, fetched=False):
         clock = coord.clock_for(item, kv_get(db, key), time.time())
         if clock and not protected(db, item):
             clock["waiting"] = coord.review(item, clock) == "waiting"
+            clock["nextCheck"] = clock["deadline"]
+            if clock["waiting"] and time.time() < coord.label_due(clock) and not any(
+                    v["name"] == coord.LABEL for v in item["labels"]):
+                clock["nextCheck"] = coord.label_due(clock)
             kv_put(db, key, clock)
         else:
             db.execute("DELETE FROM kv WHERE key=?", (key,))
@@ -683,7 +718,10 @@ def _upsert_item(db, item, fetched=False):
             merge_commit=(item.get("mergeCommit") or {}).get("oid"), closing_issues=[r["url"] for r in item.get("closingIssuesReferences", [])],
             references=sorted(_extract_refs(item.get("body") or "")),
         )
-        db.execute("UPDATE items SET wake=1, delta_json=? WHERE number=?", (encode(fields), number))
+        if fetched and review_label_echo(db, old, item, fields):
+            upd["reviewLabelEcho"] = True
+        else:
+            db.execute("UPDATE items SET wake=1, delta_json=? WHERE number=?", (encode(fields), number))
         db.execute("INSERT INTO updates(number, entry_json) VALUES (?,?)", (number, encode(upd)))
     if item.get("state") == "GONE":
         _invalidate_pending_actions(db, number, "Item marked GONE on sync")
@@ -999,6 +1037,9 @@ def record(db, command, entries):
                 raise ValueError("Issue decision requires assessment")
             if "expectedState" in entry and entry["expectedState"] not in (ISSUE if info["kind"] == "issue" else PR):
                 raise ValueError("Invalid expected workflow state")
+            if "triageEvidence" in entry and (info["kind"] != "issue" or not isinstance(entry["triageEvidence"], str)
+                                               or not entry["triageEvidence"].strip()):
+                raise ValueError("Document the Issue investigation and next step")
             progress = entry.get("progress")
             if progress not in ("public", "private", "unchanged", "pending"):
                 raise ValueError("Missing or unknown progress classification")

@@ -31,7 +31,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 
 ## GitHub 评论身份
 
-Easydict 自动回复统一通过 [maintainer-inbox](.agents/skills/maintainer-inbox/references/outreach.md) 使用 easydict-bot。发布通知、submit-pr 关联回帖和 review-pr 授权行内回复使用项目入口，替代通用技能的个人评论命令。Bot 不可用时保留待办，不以个人身份补发。原授权边界不变，人工发言不受影响。
+Easydict 自动回复统一通过 [maintainer-inbox](.agents/skills/maintainer-inbox/references/outreach.md) 使用 easydict-bot。发布通知和 submit-pr 关联回帖沿用项目入口。更新已有 PR 推送后、手动审查和定时复审时，按[审查线程处理](.agents/skills/maintainer-inbox/references/outreach.md#审查线程处理)检查全部开放线程。仅由 easydict-bot 回复并解决已确认修复或不再适用且无追问的线程。禁止通用个人账号写入，Bot 不可用时保留待办。其他授权边界和人工发言不变。
 
 ## 任务路由
 

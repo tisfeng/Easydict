@@ -1,4 +1,5 @@
 """GitHub's merge-style Update branch. Never merge a PR into its base."""
+from datetime import datetime
 import re
 import time
 import subprocess
@@ -16,6 +17,13 @@ FIELDS = ("number state isDraft baseRefName baseRef{target{oid}} headRefName hea
 def base_tip(pr):
     # baseRefOid can still refer to the previous base used by the PR.
     return ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
+
+
+def cooldown_until(db, pr):
+    last = core.kv_get(db, f"verifiedBranch:{pr['number']}:{pr['headRefOid']}")
+    if not last or last.get("repair"):
+        return 0
+    return datetime.fromisoformat(last["verifiedAt"]).timestamp() + 7200
 
 
 def eligibility(db, pr, *, repairing=False):
@@ -59,7 +67,12 @@ def eligibility(db, pr, *, repairing=False):
     if (previous.get("status") == "rejected" and previous["at"][:10] == core.today()
             and (previous["head"], previous["base"]) == (pr["headRefOid"], base_tip(pr))):
         return "rejected"
-    return "conflict" if pr["mergeable"] == "CONFLICTING" else "eligible"
+    if pr["mergeable"] == "CONFLICTING":
+        return "conflict"
+    if (not repairing and item and not any(v["name"] == "P0" for v in item["labels"])
+            and time.time() < cooldown_until(db, pr)):
+        return "cooldown"
+    return "eligible"
 
 
 def plan(db, rows):
@@ -73,13 +86,22 @@ def plan(db, rows):
         number = pr["number"]
         pending = core.kv_get(db, f"branch:{number}", {})
         state = "verify" if pending.get("status") == "pending" else eligibility(db, pr)
-        if state in ("eligible", "conflict"):
+        if state in ("eligible", "conflict", "cooldown"):
             item = core.get_item(db, number)
             if not item or item.get("headRefOid") != pr["headRefOid"]:
                 state = "changed"
         result.setdefault(state, []).append(
             dict(number=number, head=pr["headRefOid"], base=base_tip(pr), version=core.summary(db, number)["version"])
             if state in ("eligible", "conflict") else number)
+
+    def priority(row):
+        n = row["number"]
+        labels = {v["name"] for v in core.get_item(db, n)["labels"]}
+        return (sorted(labels & core.PRIORITY) or ["P3"], not core.kv_get(db, f"uiPending:{n}"), n)
+
+    for group in ("eligible", "conflict"):
+        if group in result:
+            result[group].sort(key=priority)
     return result
 
 
@@ -95,7 +117,10 @@ def schedule_retry(db, groups):
     if previous.get("numbers") == numbers:
         if previous["due"] > now:
             return previous
-        attempt = min(previous["attempt"] + 1, 2)
+        if previous["attempt"] >= 2:
+            core.kv_put(db, "branchRetry", {})
+            return None
+        attempt = previous["attempt"] + 1
     retry = dict(numbers=numbers, attempt=attempt, due=now + (30, 120, 300)[attempt])
     core.kv_put(db, "branchRetry", retry)
     return retry

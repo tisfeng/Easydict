@@ -1,6 +1,6 @@
 ---
 name: submit-pr
-description: 创建、复用或无损更新当前 checkout 已提交变更的 GitHub PR，必要时推送任务分支，核查关联 Issue 并按授权跟进。PR 审查使用 review-pr；仅本地提交使用 git-commit。
+description: 创建、复用或无损更新当前 checkout 已提交变更的 GitHub PR，必要时推送任务分支，核查关联 Issue 和更新推送后的开放审查线程，按授权跟进。PR 审查使用 review-pr；仅本地提交使用 git-commit。
 ---
 
 # 提交 GitHub PR
@@ -33,7 +33,8 @@ PR 正文只使用自带[固定模板](assets/pull_request_template.md)，禁止
    - **已有开放 PR（`update` 流程）**：按[已有 PR 更新与漂移检查](references/workflow.md#已有-pr-更新与漂移检查)执行推送前描述漂移检查与远程媒体保护；有正文改动时基于 `inspect` 远程原文做最小编辑并通过 `--body-file <path|->` 传入，运行 `plan --update-existing` 预览 `body_diff`（无实质漂移时仅推代码；用户要求确认或暂缓时停止），再带并发锁参数运行 `apply --update-existing` 并复核写后远程状态。
    - 仅已有开放 PR 可在 base 领先或合并冲突时快进推送或只改描述。按目标仓库实时分支引用判断 base 漂移（PR 的 `baseRefOid` 仅作元数据），按唯一 merge-base 核对完整差异，按旧远程 head 核对增量，报告 base 是否已包含在本地 HEAD 及 GitHub 合并状态。仅 base 漂移或推送后编辑失败时按[恢复规则](references/workflow.md#已有-pr-更新与漂移检查)自动复查并安全重试一次。
 6. 若有建后补传媒体，按[验证附件交付](references/workflow.md#验证附件交付)在网页上传并更新正文。
-7. 按[关联 Issue 跟进](references/workflow.md#关联-issue-跟进)核对正文，按授权回帖并逐项报告结果。报告 PR 链接、base/head 仓库与分支、head SHA、Draft、分支/push/PR 动作、漂移检查与更新摘要、附件结果及本轮新建提交的 `git-commit` 回执。
+7. 已有 PR 本轮推送新提交后，交付前必须按[推送后审查线程](references/workflow.md#推送后审查线程)检查并报告最新开放线程。仅推代码、恢复重试变为无推送或推送成功后后续步骤失败也不能漏查。
+8. 按[关联 Issue 跟进](references/workflow.md#关联-issue-跟进)核对正文，按授权回帖并逐项报告结果。报告 PR 链接、base/head 仓库与分支、head SHA、Draft、分支/push/PR 动作、漂移检查与更新摘要、附件结果及本轮新建提交的 `git-commit` 回执。
 
 面向用户的回复和报告中，每个 Issue 或 PR 编号都用 Markdown 直链指向对应原帖，跨仓库时在链接文字中标明 `OWNER/REPO#编号`。
 
@@ -41,5 +42,5 @@ PR 正文只使用自带[固定模板](assets/pull_request_template.md)，禁止
 
 - 仅支持 `github.com` remote；拓扑歧义时停止并要求显式参数，不创建 fork。
 - 不 force push，不 rebase、merge、reset、stash、删 remote/分支、不切换 checkout 或推送保护分支。
-- 不自动添加 reviewer、label、milestone 或 project，不合并 PR，不关闭或重开 Issue。除明确授权的关联 Issue 跟进外不发表评论。默认不等待 CI。
+- 不自动添加 reviewer、label、milestone 或 project，不合并 PR，不关闭或重开 Issue。仅在明确授权范围内跟进关联 Issue 或回复、解决原审查线程。默认不等待 CI。
 - 附件另查 `needs_media` 和 `attachments_status`，未齐时报告部分完成。仅在 `apply` 成功且 `pr_verification.status == "passed"` 后可报告 PR 已验证；除上述受限恢复外，漂移、并发指纹冲突或校验失败时停止，不覆盖维护者编辑或重复建 PR。
