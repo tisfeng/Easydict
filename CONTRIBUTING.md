@@ -41,7 +41,7 @@
 
 1. 克隆仓库并切换到 `dev` 分支。
 2. 使用 Xcode 打开 `Easydict.xcodeproj`，等 Xcode 按工程的 `Package.resolved` 解析依赖后，选择 `Easydict` scheme 编译运行。
-3. 经常调试划词或 OCR 时，建议配置本地 Apple Development 签名（避免 ad-hoc 重建重置权限）：运行 `./scripts/setup-team.sh`（支持传 Team ID、`--adhoc` 或 `--uninstall`）。
+3. 经常调试划词或 OCR 时，建议配置本地 Apple Development 签名（避免 ad-hoc 重建重置权限）：运行 `./BuildTools/setup-team.sh`（支持传 Team ID、`--adhoc` 或 `--uninstall`）。
 
 修改前请先理解涉及的实际行为、调用关系和架构边界。
 
