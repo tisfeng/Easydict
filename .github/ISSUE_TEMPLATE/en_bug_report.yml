@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Attach the runtime log ZIP (menu bar → Help → Export Log). Check the logs and settings summary for private information before uploading. Reports missing logs or key details, or filled with repeated placeholder text, will be labeled low quality and closed. Add the missing details on the same issue so we can reopen it and remove the label after verification.**
+        **Attach the runtime log ZIP (menu bar → Help → Export Log). Check the logs and settings summary for private information before uploading. If logs or key details are missing or fields contain repeated placeholders, the bot will ask you to fill them in. Reports still incomplete when reviewed after 24 hours will be labeled low quality and closed. Add the missing details on the same issue so we can reopen it and remove the label after verification.**
 
         A detailed issue is a contribution too. If your report helps us fix a bug or we implement your suggestion, we’ll invite you to be a co-author, even if you didn’t write any code.
   - type: checkboxes
@@ -22,7 +22,7 @@ body:
           required: true
         - label: Easydict has been upgraded to the [latest version](https://github.com/tisfeng/Easydict/releases)
           required: true
-        - label: I understand and agree to the above, and understand that the project maintainer has limited energy, **issues that do not follow the rules may be ignored or closed directly**
+        - label: I understand that **if the bot gives me a 24-hour deadline, my report will be closed if key details are still missing after that deadline.**
           required: true
 
   - type: textarea

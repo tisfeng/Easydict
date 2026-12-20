@@ -124,6 +124,10 @@ def patrol(db, req):
             if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
                 raise ValueError("Unknown or stale webhook wake")
             current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or event["scan"])
+        current["qualityDue"] = [int(n) for n, warning in entries(db, "qualityWarning:")
+                                 if warning["deadline"] <= current["started"]
+                                 and (item := core.get_item(db, int(n))) and item["state"] == "OPEN"
+                                 and not core.protected(db, item)]
         current["codexDue"] = [int(n) for n, clock in entries(db, "codex:")
                                if clock.get("waiting") and clock["deadline"] <= current["started"]]
         retry = kv_get(db, "branchRetry", {})
@@ -705,12 +709,21 @@ def run(db, req):
         return core.check_release(db, item)
     if op not in ("finish", "cancel-reservation", "cancel"):
         core.guard(db, item, {})
-    if op == "quality-pass":
+    if op in ("quality-pass", "quality-incomplete"):
         core.guard(db, item, req)
+        notice = kv_get(db, f"qualityWarning:{n}")
         if (not core.needs_quality_check(db, item) or req.get("version") != fingerprint(item, True)
-                or not req.get("evidence", "").strip() or (quality.evidence(item)["bug"]
-                                                          and req.get("logsVerified") is not True)):
+                or not req.get("evidence", "").strip()):
+            raise ValueError("Review current evidence before updating quality")
+        if op == "quality-incomplete":
+            if not notice or quality.warning_state(db, item, notice) != "reassess":
+                raise ValueError("No new submission to reassess")
+            notice["submission"] = core.digest(quality.submitted(item))
+            kv_put(db, f"qualityWarning:{n}", notice)
+            return n
+        if (quality.evidence(item)["bug"] or (notice and notice["bug"])) and req.get("logsVerified") is not True:
             raise ValueError("Review current evidence and verify Bug logs first")
+        db.execute("DELETE FROM kv WHERE key=?", (f"qualityWarning:{n}",))
         kv_put(db, f"qualityPass:{n}", dict(logsVerified=req.get("logsVerified") is True, evidence=req["evidence"]))
         return n
     if op in ("handoff", "ui-defer", "reserve") and item["kind"] == "issue":

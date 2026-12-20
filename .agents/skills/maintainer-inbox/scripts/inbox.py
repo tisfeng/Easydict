@@ -26,7 +26,7 @@ PAGE = "pageInfo{hasNextPage endCursor}"
 COMMENT_FIELDS = "id url author{login __typename} authorAssociation body updatedAt"
 FIELDS = {
     "labels": "name",
-    "comments": COMMENT_FIELDS,
+    "comments": COMMENT_FIELDS + " createdAt",
     "files": "path",
     "closingIssuesReferences": "number url repository{nameWithOwner}",
     "reviews": COMMENT_FIELDS + " state",
@@ -297,6 +297,9 @@ def pr_signal(pr):
 
 def fingerprint(item, strict=False):
     data = dict(item)
+    # The immutable comment timestamp is for reminder deadlines, not a change to old snapshots.
+    if "comments" in data:
+        data["comments"] = [{k: v for k, v in c.items() if k != "createdAt"} for c in data["comments"]]
     if not strict:
         data.pop("updatedAt", None)
         data.pop("baseRefOid", None)
@@ -497,6 +500,14 @@ def guard(db, item, action, *, matched=False):
                                and action["value"].strip().casefold() == "no bot"):
         raise ValueError("Manual-only no bot protection")
     if not matched and action.get("op"):
+        if action.get("quality"):
+            require_quality_deadline(db, item, action.get("warningToken"))
+        elif (action["op"] == "close" and action.get("state_reason") == "not_planned"
+              and kv_get(db, f"qualityWarning:{item['number']}")):
+            raise ValueError("Use quality-close for a pending quality warning")
+        elif action.get("warning") and (not needs_quality_check(db, item)
+                                        or kv_get(db, f"qualityWarning:{item['number']}")):
+            raise ValueError("Quality warning already handled")
         reason = pause_reason(db, item)
         if reason == "settling":
             raise ValueError("Waiting for recent activity")
@@ -1072,7 +1083,8 @@ def observed(item, action):
         exp = action.get("state_reason")
         if item.get("state") != "CLOSED" or (exp and (item.get("stateReason") or "").lower() != exp):
             return {"matched": False, "receipt": receipt, "merged": False}
-        if action.get("quality") and not (receipt and quality.active(item)):
+        if action.get("quality") and (not receipt or not quality.active(item) or any(
+                l["name"].casefold() == quality.WAITING for l in item["labels"])):
             return dict(matched=False, receipt=receipt, merged=False)
         if exp == "duplicate":
             target = query(f"issue(number:{item['number']}){{duplicateOf{{url}}}}")["issue"]["duplicateOf"]
@@ -1198,6 +1210,13 @@ def discussion_body(db, item, body):
     return ("" if seen else coord.INTRO) + coord.without_intro(body)
 
 
+def require_quality_deadline(db, item, token):
+    notice = kv_get(db, f"qualityWarning:{item['number']}")
+    if (not notice or notice["token"] != token or not needs_quality_check(db, item)
+            or quality.warning_state(db, item, notice) != "due"):
+        raise ValueError("Expected a verified 24-hour warning and reviewed current submission")
+
+
 def quality_action(db, item, entry):
     n = item["number"]
     key = f"quality:{n}"
@@ -1218,11 +1237,21 @@ def quality_action(db, item, entry):
         raise ValueError("Review the new report and its attachments before closing")
     reason = entry.get("reason", "")
     bug = quality.evidence(item)["bug"] or entry["problem"] == "logs"
-    comment = quality.explanation(item, reason, bug)
+    warning = entry["op"] == "quality-warn"
+    comment = quality.explanation(item, reason, entry["problem"] == "logs", warning)
+    notice = kv_get(db, f"qualityWarning:{n}")
+    if warning:
+        if notice:
+            raise ValueError("Already warned; reassess without resetting the deadline")
+        return dict(op="comment", value=comment, warning=dict(reason=reason, bug=bug,
+                    submission=digest(quality.submitted(item))))
+    token = notice and notice["token"]
+    require_quality_deadline(db, item, token)
+    bug = bug or notice["bug"]
     remote = api(f"repos/{REPO}/issues/{n}")
     if remote["user"]["login"] != item["author"]["login"] or remote["state"] != "open":
         raise ValueError("Issue author or state changed")
-    return dict(op="close", state_reason="not_planned", comment=comment,
+    return dict(op="close", state_reason="not_planned", comment=comment, warningToken=token,
                 quality=dict(userId=remote["user"]["id"], reason=reason, submission=digest(quality.submitted(item)),
                              bug=bug))
 
@@ -1246,7 +1275,7 @@ def preview(db, entries):
             raise ValueError("Closed item or stale preview")
         op = entry.get("op")
         action = dict(number=num, version=entry["version"], op=op, url=item["url"])
-        if op in ("quality-close", "quality-reopen"):
+        if op in ("quality-warn", "quality-close", "quality-reopen"):
             action.update(quality_action(db, item, entry))
             if action.get("quality") and (prior := _prior_close_comment(db, action)):
                 if not _verified_explanation(db, item, prior):
@@ -1395,7 +1424,7 @@ def apply_one(db, token):
         if op == "close" and kind == "issue":
             close_payload = {"state": "closed", "state_reason": action["state_reason"]}
             if action.get("quality"):
-                close_payload["labels"] = [l["name"] for l in item["labels"] if l["name"].lower() != quality.LABEL] + [quality.LABEL]
+                close_payload["labels"] = [l["name"] for l in item["labels"] if l["name"].lower() not in (quality.LABEL, quality.WAITING)] + [quality.LABEL]
             if action["state_reason"] == "duplicate":
                 primary = api(f"repos/{REPO}/issues/{action['duplicate_of']}")
                 if primary["state"] != "open" or "pull_request" in primary:
@@ -1475,7 +1504,7 @@ def apply_one(db, token):
         if obs["receipt"] and not rec.get("receipt"):
             rec["receipt"] = obs["receipt"]
         rec["status"], rec["resolution"] = "done", "executed"
-    if action.get("quality") or action["op"] == "quality-reopen":
+    if action.get("warning") or action.get("quality") or action["op"] == "quality-reopen":
         _record_quality_transition(db, rec, next(fetch(kind, num)))
     db.execute("UPDATE items SET inflight_token=NULL WHERE number=? AND inflight_token=?", (num, token))
     _save_action(db, rec)
@@ -1485,12 +1514,22 @@ def apply_one(db, token):
 def _record_quality_transition(db, rec, live):
     action = rec["action"]
     num = action["number"]
-    if action.get("quality") or action["op"] == "quality-reopen":
+    if action.get("warning"):
+        receipt = _observed_comment(live, action["token"], action)
+        if not receipt or (rec.get("receipt") and rec["receipt"] != receipt):
+            raise ValueError("Unconfirmed quality warning")
+        comment = next(c for c in live["comments"] if c["url"] == receipt)
+        sent = datetime.fromisoformat(comment["createdAt"].replace("Z", "+00:00")).timestamp()
+        kv_put(db, f"qualityWarning:{num}", dict(action["warning"], token=action["token"],
+                                               receipt=receipt, deadline=sent + 86400))
+        _upsert_item(db, live, fetched=True)
+    elif action.get("quality") or action["op"] == "quality-reopen":
         if not observed(live, action)["matched"]:
             raise ValueError("Unconfirmed quality transition")
         if action.get("quality"):
             if not rec.get("closedAt") or live.get("closedAt") != rec["closedAt"]:
                 raise ValueError("Missing quality closure receipt; reconcile manually")
+            db.execute("DELETE FROM kv WHERE key=?", (f"qualityWarning:{num}",))
             kv_put(db, f"quality:{num}", dict(action["quality"], closedAt=rec["closedAt"]))
         else:
             kv_put(db, f"qualityPass:{num}", dict(logsVerified=action["logsVerified"], evidence=action["evidence"]))
