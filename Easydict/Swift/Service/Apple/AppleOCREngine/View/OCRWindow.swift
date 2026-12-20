@@ -11,7 +11,7 @@ import AppKit
 // MARK: - OCRWindow
 
 /// Custom NSWindow for OCR debug functionality with proper focus handling
-class OCRWindow: NSWindow {
+class OCRWindow: NSPanel {
     // MARK: Lifecycle
 
     override init(
@@ -30,6 +30,7 @@ class OCRWindow: NSWindow {
         // Set up window properties
         backgroundColor = .clear
         hasShadow = true
+        hidesOnDeactivate = false
         level = .normal
         isOpaque = false
         titlebarAppearsTransparent = true
