@@ -7,7 +7,7 @@ Markdown 来源。
 
 - 文件名必须为 `<version>.md`，例如 `2.22.0.md`；版本使用 `x.y.z` 格式。
 - 正文使用 UTF-8 和 LF 换行，不添加 YAML front matter 或 Release 标题。
-- GitHub Release 名称为版本号，正文必须与对应 Markdown 一致。双语首标题按[发布技能的标题格式](../.agents/skills/release-easydict/references/release-workflow.md#标题格式)选用同一类型和主题。
+- GitHub Release 名称为版本号，正文必须与对应 Markdown 一致。双语首标题按[发布技能的标题格式](../../.agents/skills/release-easydict/references/release-workflow.md#标题格式)选用同一类型和主题。
 - 新版本使用单文件**中英文双语分区**（**先英文、后中文**），以成对 HTML 注释标记划分供 Sparkle 提取：
 
 ```markdown
@@ -37,7 +37,7 @@ Markdown 来源。
 ## 发布关系
 
 ```text
-changelog/<version>.md
+docs/changelog/<version>.md
 ├── GitHub Release body（完整双语 Markdown：先英文，--- 分隔，后中文）
 └── Sparkle appcast description（按系统语言匹配）
     ├── <description xml:lang="en">      （英文 HTML；非中文系统默认回退）

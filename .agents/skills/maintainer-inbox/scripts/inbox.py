@@ -461,6 +461,12 @@ def attention(db, item):
     return prior.get("action")
 
 
+def author_blocked(db, item):
+    wait = kv_get(db, f"waiting:{item['number']}", {})
+    return (wait.get("state") == "author" and wait.get("authorBlocker")
+            and wait.get("signal") == pr_signal(item))
+
+
 def pause_reason(db, item):
     if kv_get(db, "settling", {}).get(str(item["number"]), 0) > time.time():
         return "settling"
@@ -508,6 +514,11 @@ def guard(db, item, action, *, matched=False):
         elif action.get("warning") and (not needs_quality_check(db, item)
                                         or kv_get(db, f"qualityWarning:{item['number']}")):
             raise ValueError("Quality warning already handled")
+        if item["kind"] == "pullRequest" and not item.get("isDraft") and (
+                (action["op"] == "label" and action["value"].strip().casefold() == "needs author")
+                or (action["op"] == "intake" and action.get("state") == "needs author")):
+            if not author_blocked(db, item):
+                raise ValueError("Record current author-only blocker and attempted work first")
         reason = pause_reason(db, item)
         if reason == "settling":
             raise ValueError("Waiting for recent activity")
@@ -1005,7 +1016,11 @@ def record(db, command, entries):
             if "pending_manual" in entry and not isinstance(entry["pending_manual"], bool):
                 raise ValueError("pending_manual must be boolean")
             if info["kind"] == "pullRequest":
-                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(get_item(db, num)), at=now_iso(),
+                blocker = entry.get("authorBlocker")
+                if state == "author" and not get_item(db, num).get("isDraft"):
+                    if not isinstance(blocker, str) or not blocker.strip():
+                        raise ValueError("Explain why the author is required")
+                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(get_item(db, num)), at=now_iso(), authorBlocker=blocker,
                                                    state=state, reason=reason, progress=progress))
             db.execute("INSERT INTO decisions(number, entry_json) VALUES (?,?)", (num, encode(entry)))
             db.execute("UPDATE items SET decision_state=?, decision_until=?, pending_manual=?, wake=? WHERE number=?",

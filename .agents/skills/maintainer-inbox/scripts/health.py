@@ -34,7 +34,7 @@ def deployment():
     launch = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.easydict.inbox.webhook"],
                             capture_output=True, text=True, timeout=5)
     scripts = ("branch_update check_bot comment_bot conflict coordination inbox issue_quality maintenance_time "
-               "reviewer_invites webhook_listener webhook_relay workflow").split()
+               "repair reviewer_invites webhook_listener webhook_relay workflow").split()
     drift = []
     for name in scripts:
         installed = root / "listener" / (name + ".py")
