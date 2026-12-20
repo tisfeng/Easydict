@@ -7,6 +7,7 @@
 //
 
 import AppKit
+import Combine
 import Defaults
 import Logging
 import NIOCore
@@ -16,7 +17,7 @@ import Vapor
 // MARK: - HTTPServer
 
 @MainActor
-class VaporServer {
+final class VaporServer: ObservableObject {
     // MARK: Lifecycle
 
     init() {
@@ -45,72 +46,92 @@ class VaporServer {
 
     // MARK: Internal
 
+    struct Listener: Equatable {
+        let address: String
+        let requestedPort: String
+    }
+
     static let shared = VaporServer()
 
-    var app: Vapor.Application?
-    var env: Environment?
+    @Published private(set) var listener: Listener?
 
-    var httpPort: Int {
-        Int(Defaults[.httpPort]) ?? 8080
-    }
-
-    var enableHTTPServer: Bool {
-        get { Defaults[.enableHTTPServer] }
-        set { Defaults[.enableHTTPServer] = newValue }
-    }
-
+    /// Serialize shutdown and startup even if the switch changes while Vapor is binding.
     func startServer(isOn: Bool) async {
-        logInfo("Start server: \(isOn)")
+        wantsServer = isOn
+        guard !updating else { return }
+        updating = true
+        defer { updating = false }
 
-        if isOn {
-            do {
-                try await start()
-                logInfo("Server started on http://localhost:\(httpPort)")
-            } catch {
-                enableHTTPServer = false
-
-                logError("Failed to start server: \(error)")
-                showAlert(error: error)
+        while wantsServer != (app != nil) {
+            if let running = app {
+                listener = nil
+                try? await running.asyncShutdown()
+                app = nil
+            } else {
+                let port = Defaults[.httpPort]
+                do {
+                    try await start(port: port)
+                } catch {
+                    guard wantsServer else { return }
+                    Defaults[.enableHTTPServer] = false
+                    logError("Failed to start server: \(error)")
+                    showAlert(error: error, port: port)
+                    return
+                }
             }
-        } else {
-            await stop()
-            logInfo("Server stopped")
         }
     }
 
     // MARK: Private
 
-    private func start() async throws {
-        guard let env else {
-            return
-        }
+    private var env: Environment?
+    private var app: Application?
+    private var wantsServer = false
+    private var updating = false
 
-        let app = try await Application.make(env)
-        self.app = app
+    private func effectivePort(_ port: String) -> String {
+        port.isEmpty ? "8080" : port
+    }
 
-        app.http.server.configuration.port = httpPort
+    private func start(port: String) async throws {
+        guard let env, let number = UInt16(effectivePort(port)) else { throw URLError(.badURL) }
+        let server = try await Application.make(env)
+        server.http.server.configuration.hostname = "127.0.0.1"
+        server.http.server.configuration.port = Int(number)
 
         do {
-            try await configure(app)
+            try await configure(server)
+            // execute() also waits for shutdown. Publish only after the socket has bound.
+            try await server.startup()
+            guard let socket = server.http.server.shared.localAddress,
+                  let host = socket.ipAddress, let boundPort = socket.port else {
+                throw URLError(.cannotConnectToHost)
+            }
+            app = server
+            if wantsServer {
+                listener = Listener(address: "http://\(host):\(boundPort)", requestedPort: port)
+            }
         } catch {
-            app.logger.report(error: error)
-            try? await app.asyncShutdown()
+            try? await server.asyncShutdown()
             throw error
         }
-
-        try await app.execute()
     }
 
-    private func stop() async {
-        try? await app?.asyncShutdown()
-    }
-
-    // Show alert when error
-    private func showAlert(error: Error) {
+    private func showAlert(error: Error, port: String) {
         let alert = NSAlert()
-        alert.messageText = String(localized: "start_server_error \(String(httpPort))")
-        alert.informativeText = String(describing: error)
-        alert.addButton(withTitle: "OK")
+        if let ioError = error as? NIOCore.IOError, ioError.errnoCode == EADDRINUSE {
+            let bundle = I18nHelper.shared.localizedBundle
+            alert.messageText = String(localized: "start_server_error.title", bundle: bundle)
+            alert.informativeText = String(
+                localized: "start_server_error.port_in_use \(effectivePort(port))",
+                bundle: bundle
+            )
+            alert.addButton(withTitle: String(localized: "got_it", bundle: bundle))
+        } else {
+            alert.messageText = String(localized: "start_server_error \(port)")
+            alert.informativeText = String(describing: error)
+            alert.addButton(withTitle: "OK")
+        }
         alert.runModal()
     }
 }

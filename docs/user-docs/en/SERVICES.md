@@ -16,8 +16,18 @@ The Services settings use these access types:
 - **CLI**: Requires the corresponding command-line tool to be installed and signed in.
 
 > [!NOTE]
-> New installations enable Youdao, DeepL, and Built-in AI by default. Open Settings → Services to
+> On new installations, query windows enable Youdao, DeepL, and Built-in AI by default. Open Settings → Services to
 > add, remove, enable, disable, or reorder services. `CustomOpenAI` supports multiple instances.
+
+## HTTP translation access
+
+With the server running, open Settings → Services → HTTP. New installations start with an empty list. Click + to add one or more services, then turn on each service you want to allow. Turning a service off keeps it in the list. Click − to remove it and revoke access. Adding it again leaves it off.
+
+Upgrades start with an empty list unless you already added services manually. The old server switch and legacy permissions no longer add services. Unreviewed automatic grants are removed. Manually added services keep their switch settings. Window switches control only that window. You can allow Codex (`CodexCLI`) over HTTP without adding it to any window.
+
+The same instance shares account and model settings. CLI default uses the CLI configuration. New requests use the current settings in the app listening on that port. Cached subtitles are not automatically retranslated. If an allowed service fails, check sign-in or validate its key.
+
+Create custom instances in a window list. Grant access separately to `CustomOpenAI` and each `CustomOpenAI#instanceID`. The suffix distinguishes matching names and survives renaming. Removing the last window reference revokes access. If an old ID returns HTTP 400, copy a current ID. See [requests and troubleshooting](./GUIDE.md#local-http-translation-api).
 
 ## Dictionaries
 

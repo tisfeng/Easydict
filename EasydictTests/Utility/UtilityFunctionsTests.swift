@@ -30,6 +30,21 @@ struct UtilityFunctionsTests {
         #expect(input.filterThinkTagContent() == expected)
     }
 
+    @Test("Resolve regional tags without losing supported language variants", arguments: [
+        ("en-US", Language.english),
+        ("pt-PT", .portuguese),
+        ("pt-br", .brazilianPortuguese),
+        ("zh-CN", .simplifiedChinese),
+        ("zh-HK", .traditionalChinese),
+        ("zh-Hans-TW", .simplifiedChinese),
+        ("sr-Latn", .auto),
+        ("und", .auto),
+        ("zz-ZZ", .auto),
+    ])
+    func resolveLanguageTag(code: String, expected: Language) {
+        #expect(Language.language(fromCode: code) == expected)
+    }
+
     @Test("Distinguish Chinese, ASCII, Latin and numeric text")
     func testStringDetectionHelpers() {
         #expect("開門".isChineseTextByRegex)

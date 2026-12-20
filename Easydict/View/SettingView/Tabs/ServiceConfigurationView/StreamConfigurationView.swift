@@ -120,6 +120,13 @@ struct StreamConfigurationView: View {
                         maxHeight: 100
                     )
                     .disabled(!isEditable)
+                    .onReceive(Defaults.publisher(service.supportedModelsKey, options: [])
+                        .removeDuplicates()) { change in
+                            // GlobalContext only synchronizes the model picker for services in a window.
+                            let id = service.serviceTypeWithUniqueIdentifier()
+                            guard !LocalStorage.shared().savedServiceIDs.contains(id) else { return }
+                            service.supportedModelsTextDidChanged(change.newValue)
+                    }
 
                     if canFetchModels {
                         Button {

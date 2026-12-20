@@ -70,11 +70,14 @@ struct SettingView: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            GeneralTab()
-                .tabItem { Label(SettingTab.general.titleKey, systemSymbol: SettingTab.general.icon) }
-                .tag(SettingTab.general)
+            GeneralTab {
+                showHTTPServices = true
+                selection = .service
+            }
+            .tabItem { Label(SettingTab.general.titleKey, systemSymbol: SettingTab.general.icon) }
+            .tag(SettingTab.general)
 
-            ServiceTab()
+            ServiceTab(showHTTP: $showHTTPServices)
                 .tabItem { Label(SettingTab.service.titleKey, systemSymbol: SettingTab.service.icon) }
                 .tag(SettingTab.service)
 
@@ -171,6 +174,7 @@ struct SettingView: View {
     private static let screenEdgeInset: CGFloat = 20
     private static let maxHeightScreenRatio: CGFloat = 0.88
 
+    @State private var showHTTPServices = false
     @State private var selection = SettingTab(rawValue: Defaults[.settingsSelectedTab]) ?? .general
     @State private var window: NSWindow?
 

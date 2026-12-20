@@ -17,61 +17,32 @@ import SwiftUI
 struct ServiceTab: View {
     // MARK: Internal
 
+    @Binding var showHTTP: Bool
+
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: 12) {
-                if visibleWindowTypes.count > 1 {
-                    WindowTypePicker(
-                        windowType: $viewModel.windowType,
-                        windowTypes: visibleWindowTypes
+        // Isolate the scope picker's adaptive sizing from repeated list layout during scrolling.
+        GeometryReader { _ in
+            VStack(alignment: .leading, spacing: 0) {
+                if visibleWindowTypes.count > 1 || server.listener != nil {
+                    ServiceScopePicker(
+                        scope: scope, windowTypes: visibleWindowTypes, hasHTTP: server.listener != nil
                     )
+                    .padding(.horizontal, 40)
+                    .padding(.top, 16)
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    VStack(spacing: 0) {
-                        WindowConfigurationRow(
-                            isSelected: viewModel.selectedItems.contains(.windowConfiguration)
-                        ) {
-                            viewModel.selectItems([.windowConfiguration])
-                        }
-
-                        Divider()
-
-                        List(
-                            selection: Binding(
-                                get: { serviceSelection },
-                                set: { newSelection in
-                                    guard newSelection != serviceSelection else { return }
-                                    viewModel.scheduleSelectionUpdate(newSelection)
-                                }
-                            )
-                        ) {
-                            ServiceItems()
-                        }
-                        .listStyle(.plain)
-                        .scrollIndicators(.never)
-                        .onReceive(serviceHasUpdatedNotification) { _ in
-                            viewModel.updateServices()
-                        }
-                    }
-                    .borderedCard()
-
-                    ServiceListControls()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                serviceColumns
             }
-            .frame(width: 272)
-            .frame(maxHeight: .infinity)
-            .padding(.vertical, 20)
-
-            ServiceDetailView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.leading, 40)
-        .padding(.trailing, 20)
         .environmentObject(viewModel)
+        .onReceive(serviceHasUpdatedNotification) { _ in
+            viewModel.updateServices()
+        }
         .onAppear {
             viewModel.syncVisibleWindowTypes(visibleWindowTypes)
+        }
+        .onChange(of: server.listener) { listener in
+            if listener == nil { showHTTP = false }
         }
         .onChange(of: visibleWindowTypes) { newValue in
             viewModel.syncVisibleWindowTypes(newValue)
@@ -83,6 +54,8 @@ struct ServiceTab: View {
 
     // MARK: Private
 
+    @ObservedObject private var server = VaporServer.shared
+    @State private var httpService: QueryService?
     @StateObject private var viewModel: ServiceTabViewModel = .init()
 
     @Default(.hideMainWindow) private var hideMainWindow
@@ -92,6 +65,18 @@ struct ServiceTab: View {
     private let serviceHasUpdatedNotification = NotificationCenter.default
         .publisher(for: .serviceHasUpdated)
         .receive(on: DispatchQueue.main)
+
+    private var httpAddress: String? { showHTTP ? server.listener?.address : nil }
+
+    private var scope: Binding<ServiceScope> {
+        Binding(
+            get: { httpAddress == nil ? .window(viewModel.windowType) : .http },
+            set: { value in
+                showHTTP = value == .http
+                if case let .window(type) = value { viewModel.windowType = type }
+            }
+        )
+    }
 
     private var serviceSelection: Set<ServiceTabSelection> {
         viewModel.selectedItems.filter {
@@ -106,6 +91,93 @@ struct ServiceTab: View {
             mouseWindowType: mouseSelectTranslateWindowType,
             shortcutWindowType: shortcutSelectTranslateWindowType
         )
+    }
+
+    private var serviceColumns: some View {
+        // Keep both lists and forms mounted so switching scopes doesn't rebuild every row.
+        ZStack {
+            servicePane(isActive: httpAddress == nil) {
+                windowList
+            } detail: {
+                if let service = viewModel.selectedService {
+                    ServiceDetailView(service: service)
+                } else {
+                    WindowConfigurationView(windowType: viewModel.windowType)
+                }
+            }
+
+            if let listener = server.listener {
+                servicePane(isActive: showHTTP) {
+                    HTTPServiceList(selection: $httpService)
+                } detail: {
+                    if let httpService {
+                        ServiceDetailView(service: httpService, httpAddress: listener.address)
+                    } else {
+                        HTTPAccessNotice()
+                    }
+                }
+            }
+        }
+        .padding(.leading, 40)
+        .padding(.trailing, 20)
+    }
+
+    private var windowList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 0) {
+                WindowConfigurationRow(
+                    isSelected: viewModel.selectedItems.contains(.windowConfiguration)
+                ) {
+                    viewModel.selectItems([.windowConfiguration])
+                }
+
+                Divider()
+
+                List(
+                    selection: Binding(
+                        get: { serviceSelection },
+                        set: { newSelection in
+                            guard newSelection != serviceSelection else { return }
+                            viewModel.scheduleSelectionUpdate(newSelection)
+                        }
+                    )
+                ) {
+                    ServiceItems()
+                }
+                .listStyle(.plain)
+                .scrollIndicators(.never)
+            }
+            .borderedCard()
+
+            ServiceListControls(
+                canRemove: viewModel.canRemoveSelectedServices,
+                availableItems: { viewModel.availableServiceItems },
+                addServices: viewModel.addServices,
+                removeAction: viewModel.removeSelectedServices
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func servicePane(
+        isActive: Bool,
+        @ViewBuilder sidebar: () -> some View,
+        @ViewBuilder detail: () -> some View
+    )
+        -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(spacing: 12, content: sidebar)
+                .frame(width: 272)
+                .frame(maxHeight: .infinity)
+                .padding(.vertical, 20)
+
+            detail()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .opacity(isActive ? 1 : 0)
+        .disabled(!isActive)
+        .allowsHitTesting(isActive)
+        .accessibilityHidden(!isActive)
     }
 }
 
@@ -147,7 +219,7 @@ class ServiceTabViewModel: ObservableObject {
         return selectedCount > 0 && selectedCount < serviceItems.count
     }
 
-    /// Computes which window types should appear in the service settings sidebar.
+    /// Computes which window types should appear in the service scope picker.
     /// Fixed window is always available; mini appears when selected for mouse or shortcut
     /// translation; main appears only when the main window is enabled.
     static func visibleWindowTypes(
@@ -486,55 +558,66 @@ private struct WindowConfigurationRow: View {
 // MARK: - ServiceDetailView
 
 private struct ServiceDetailView: View {
-    // MARK: Internal
+    let service: QueryService
+    var httpAddress: String?
 
     var body: some View {
-        Group {
-            if let service = viewModel.selectedService {
-                if let view = service.configurationListItems() as? (any View) {
-                    Form {
-                        AnyView(view)
-                    }
-                    .formStyle(.grouped)
-                    .id(service.serviceTypeWithUniqueIdentifier())
-                } else {
-                    VStack {
-                        Spacer()
-
-                        Text("setting.service.detail.no_configuration \(service.name())")
-
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let configuration = service.configurationListItems() as? (any View)
+        if configuration != nil || httpAddress != nil {
+            Form {
+                if let httpAddress {
+                    HTTPRequestSection(service: service, address: httpAddress)
                 }
-            } else {
-                WindowConfigurationView(windowType: viewModel.windowType)
+                if let configuration {
+                    AnyView(configuration)
+                }
             }
+            .formStyle(.grouped)
+            .id(service.serviceTypeWithUniqueIdentifier())
+        } else {
+            Text("setting.service.detail.no_configuration \(service.name())")
+        }
+    }
+}
+
+// MARK: - ServiceScope
+
+private enum ServiceScope: Hashable {
+    case window(QueryWindowType)
+    case http
+}
+
+// MARK: - ServiceScopePicker
+
+private struct ServiceScopePicker: View {
+    // MARK: Internal
+
+    @Binding var scope: ServiceScope
+
+    let windowTypes: [QueryWindowType]
+    let hasHTTP: Bool
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            picker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+            picker.pickerStyle(.menu)
         }
     }
 
     // MARK: Private
 
-    @EnvironmentObject private var viewModel: ServiceTabViewModel
-}
-
-// MARK: - WindowTypePicker
-
-private struct WindowTypePicker: View {
-    @Binding var windowType: QueryWindowType
-
-    let windowTypes: [QueryWindowType]
-
-    var body: some View {
-        Picker(selection: $windowType) {
+    private var picker: some View {
+        Picker(selection: $scope) {
             ForEach(windowTypes, id: \.rawValue) { windowType in
                 Text(windowType.localizedStringResource)
-                    .tag(windowType)
+                    .tag(ServiceScope.window(windowType))
+            }
+            if hasHTTP {
+                Text(verbatim: "HTTP").tag(ServiceScope.http)
             }
         } label: {
-            EmptyView()
+            Text("service")
         }
         .labelsHidden()
-        .pickerStyle(.segmented)
     }
 }

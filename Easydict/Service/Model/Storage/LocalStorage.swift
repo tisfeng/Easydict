@@ -23,6 +23,16 @@ final class LocalStorage {
 
     // MARK: Internal
 
+    @MainActor private(set) lazy var httpTranslationAccess = HTTPTranslationAccess(
+        defaults: userDefaults,
+        domain: Bundle.main.bundleIdentifier ?? AppConstants.bundleID,
+        savedIDs: savedServiceIDs
+    )
+
+    var savedServiceIDs: [String] {
+        [QueryWindowType.fixed, .main, .mini].flatMap { allServiceTypes($0) }
+    }
+
     // MARK: Public API
 
     /// Disabled app trigger configurations for select-text.
@@ -89,16 +99,16 @@ final class LocalStorage {
     /// - Parameters:
     ///   - allServiceTypes: Ordered service type identifiers.
     ///   - windowType: Target window type.
+    @MainActor
     func setAllServiceTypes(_ allServiceTypes: [String], windowType: QueryWindowType) {
         let allServiceTypesKey = serviceTypesKey(of: windowType)
         userDefaults.set(allServiceTypes, forKey: allServiceTypesKey)
+        httpTranslationAccess.refresh(savedIDs: savedServiceIDs)
     }
 
     func availableServiceTypeIDs(windowType: QueryWindowType) -> [String] {
         let addedServiceTypeIds = allServiceTypes(windowType)
-        let savedServiceTypeIds = [QueryWindowType.fixed, .main, .mini]
-            .flatMap { allServiceTypes($0) }
-        let allServiceTypeIds = QueryServiceFactory.shared.allServiceTypeIDs + savedServiceTypeIds
+        let allServiceTypeIds = QueryServiceFactory.shared.allServiceTypeIDs + savedServiceIDs
         var seenTypeIds = Set<String>()
         let uniqueTypeIds = allServiceTypeIds.filter {
             seenTypeIds.insert($0).inserted
@@ -136,11 +146,13 @@ final class LocalStorage {
         return true
     }
 
+    @MainActor
     @discardableResult
     func removeServiceType(_ serviceTypeId: String, windowType: QueryWindowType) -> Bool {
         removeServiceType(serviceTypeId, windowType: windowType, allowRemovingLast: false)
     }
 
+    @MainActor
     @discardableResult
     func removeServiceType(
         _ serviceTypeId: String,

@@ -37,7 +37,13 @@ struct SecureInputCell: View {
 
     var body: some View {
         SecureTextField(title: textFieldTitleKey, placeholder: placeholder, text: $value, showText: showText)
+            // Reset the reveal button when switching away from a retained service pane.
+            .id(isEnabled)
     }
+
+    // MARK: Private
+
+    @Environment(\.isEnabled) private var isEnabled
 }
 
 // MARK: - InputCell

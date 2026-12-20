@@ -106,6 +106,35 @@ tell application "Easydict"
 end tell
 ```
 
+## 本地 HTTP 翻译接口
+
+开发客户端时，可查阅 [HTTP 接口文档](./HTTP_API.md) 或导入 [OpenAPI 规范](../openapi.yaml)。文档包含请求参数、流式响应、错误处理和可运行的示例。
+
+1. 在「设置 → 通用 → 应用集成」开启 HTTP 服务器，保持 Easydict 运行。默认端口为 `8080`。改端口后关闭再开启服务器，以显示的监听地址为准。
+2. 点「管理 HTTP 翻译服务」，或进入「设置 → 服务 → HTTP」。点「＋」添加要调用的服务（例如下方的 Google），再打开该行的开关。所有能访问该端口的应用都能使用已允许的服务，在线请求可能消耗账号额度。
+3. 点服务名查看模型与凭据要求。复制地址和 JSON 请求体，或复制完整 cURL 在终端执行。复制本身不会发请求。从 `POST /translate` 响应的 `translatedText` 读取译文。
+
+```bash
+curl http://127.0.0.1:8080/translate \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Good morning.","targetLanguage":"zh-Hans","serviceType":"Google","recordVocabulary":false}'
+```
+
+- 必填字段为原文 `text`、目标语言 `targetLanguage` 和翻译服务 `serviceType`。省略 `sourceLanguage` 时自动识别原文语言。
+- 语言代码优先匹配已支持的完整标签，如 `pt-BR`。也可以传入 `en-US`、`zh-TW` 等地区标签，分别解析为 `en`、`zh-Hant`。
+- 可选的 `recordVocabulary: false` 仅跳过本次请求的生词本写入。省略或设为 `true` 时遵循用户设置。
+- `POST /translate` 会等到翻译完成后一次性返回 JSON。要使用内置 AI，可在上例中将 `serviceType` 改为 `"BuiltInAI"`，并加上 `"queryType": 1`，让短语也按翻译处理。
+- 两个翻译接口都接受可选的 `context` 字符串。使用默认 AI 翻译提示词时，可传入标题或相邻原文帮助消歧。例如，翻译 `"They have long trunks."` 时可传 `"context": "We are watching elephants."`。模型只需翻译 `text`，生词本不保存 `context`。上下文仅用于本次请求，使用在线 AI 时会一并发送给服务商。
+- 省略 `context` 或传入空白字符串可保持原有行为。自定义提示词、查词、句子分析和不支持上下文的服务会忽略此字段。
+- 如果服务支持流式输出，也可以向 `POST /streamTranslate` 发送相同字段，通过服务器发送事件（SSE）逐段读取译文。使用在线服务时，原文会发送给所选服务。
+
+### 授权与排错
+
+- HTTP 403 和 `reason: "http_service_disabled"` 表示服务器正在响应，但指定的翻译服务未获 HTTP 授权。两个接口都会返回 JSON，`/streamTranslate` 此时不会开启 SSE。用 `serviceType` 确认完整服务标识，按 `message` 提示在「设置 → 服务 → HTTP」中添加并开启该服务。
+- HTTP 400 时检查完整标识和请求字段。Codex 使用 `CodexCLI`，需先登录 CLI。流式请求还需选择支持 SSE 的服务。
+- 新安装和从旧版授权列表升级时，HTTP 服务列表默认为空。即使之前已开启服务器，也需要手动添加并启用服务。已手动添加的服务及开关状态会保留。授权记录无法读取时会拒绝翻译，请在 HTTP 列表重置并重新选择。
+- 关闭单项会阻止新的翻译请求，已发送的内容无法撤回。重启服务器保留选择。`/ocr`、`/detect` 和 `/selectedText` 只受总开关控制。详见[服务授权与共享设置](./SERVICES.md#http-翻译授权)。
+
 ## 常见问题
 
 - **选中英文时没有图标，但按 `Option + D` 能查词？** 升级时会保留你在旧版中手动排除的语言。如果在“设置 → 划词 → 图标触发条件 → 排除语言”中勾选了“英语”，请取消勾选。若只有短词不显示图标，可调低“最小字符长度”。

@@ -21,7 +21,9 @@ extension QueryService {
             from = Language.language(fromCode: sourceLanguage)
         }
 
-        return try await translate(text, from: from, to: to, enablePrehandle: true)
+        return try await StreamService.$translationContext.withValue(request.context) {
+            try await translate(text, from: from, to: to, enablePrehandle: true)
+        }
     }
 
     func translate(

@@ -11,37 +11,30 @@ import OpenAI
 import SelectedTextKit
 import Vapor
 
-func routes(_ app: Application) throws {
+func routes(_ app: Application, access: HTTPTranslationAccess) throws {
     app.get { _ async in
         "Hello, Welcome to Easydict server!"
     }
 
     /// Translate text
-    app.post("translate") { req async throws -> TranslationResponse in
+    app.post("translate") { req async throws -> Response in
         let request = try req.content.decode(TranslationRequest.self)
         let appleDictionaryNames = request.appleDictionaryNames
 
-        guard let service = QueryServiceFactory.shared.service(withTypeId: request.serviceType) else {
-            throw QueryError(
-                type: .unsupportedServiceType, message: "\(request.serviceType)"
-            )
+        guard let service = try await translationService(for: request.serviceType, access: access) else {
+            return try disabledServiceResponse(for: request.serviceType)
         }
 
         if let appleDictionary = service as? AppleDictionary, let appleDictionaryNames {
             appleDictionary.appleDictionaryNames = appleDictionaryNames
         }
 
-        // Reject `/translate` only when the current transport is actually streaming.
-        // A stream-capable service may still route this request through a non-streaming
-        // transport, so capability and transport must not be conflated here.
-        if let streamService = service as? StreamService,
-           streamService.usesStreamingTransport {
-            let message =
-                "\(request.serviceType) is stream service, which does not support 'translate'. Please use 'streamTranslate instead."
-            throw QueryError(type: .api, message: message)
-        }
-
+        // StreamService.translate waits for the final result, regardless of the upstream transport.
         let result = try await service.translate(request: request)
+        try Task.checkCancellation()
+        if let error = result.error {
+            throw error
+        }
 
         var response = TranslationResponse(
             translatedText: result.translatedText ?? "",
@@ -54,20 +47,18 @@ func routes(_ app: Application) throws {
             response.HTMLStrings = result.htmlStrings
         }
 
-        recordVocabularyEntry(service: service, result: result)
+        if request.recordVocabulary {
+            recordVocabularyEntry(service: service, result: result)
+        }
 
-        return response
+        return try await response.encodeResponse(for: req)
     }
 
-    // Currently, streamTranslate only supports base OpenAI services.
     app.post("streamTranslate") { req async throws -> Response in
         let request = try req.content.decode(TranslationRequest.self)
 
-        guard let service = QueryServiceFactory.shared.service(withTypeId: request.serviceType)
-        else {
-            throw QueryError(
-                type: .unsupportedServiceType, message: "\(request.serviceType)"
-            )
+        guard let service = try await translationService(for: request.serviceType, access: access) else {
+            return try disabledServiceResponse(for: request.serviceType)
         }
 
         guard let streamService = service as? StreamService else {
@@ -84,6 +75,7 @@ func routes(_ app: Application) throws {
 
         let chatStream = try await streamService.streamTranslate(request: request)
         let fallbackModel = streamService.model
+        let recordVocabulary = request.recordVocabulary
 
         let asyncBodyStream: @Sendable (AsyncBodyStreamWriter) async throws -> () = { writer in
             var accumulatedText = ""
@@ -108,7 +100,7 @@ func routes(_ app: Application) throws {
             }
 
             // `streamError == nil` after the loop proves normal completion.
-            if streamError == nil, let result = streamService.result {
+            if recordVocabulary, streamError == nil, let result = streamService.result {
                 recordStreamedVocabularyEntry(result: result, accumulatedText: accumulatedText)
             }
 
@@ -158,13 +150,42 @@ func routes(_ app: Application) throws {
     }
 }
 
-/// Appends a completed non-streaming query to the vocabulary notebook when it has
+/// Only known but unauthorized IDs return nil, before service creation or SSE headers.
+private func translationService(for id: String, access: HTTPTranslationAccess) async throws -> QueryService? {
+    let allowed = try await MainActor.run {
+        guard access.serviceIDs.contains(id) else {
+            throw QueryError(type: .unsupportedServiceType, message: id)
+        }
+        return access.allowedServiceIDs.contains(id)
+    }
+    guard allowed else { return nil }
+    guard let service = QueryServiceFactory.shared.service(withTypeId: id) else {
+        throw QueryError(type: .unsupportedServiceType, message: id)
+    }
+    return service
+}
+
+private func disabledServiceResponse(for id: String) throws -> Response {
+    struct Body: Encodable {
+        let error = true
+        let reason = "http_service_disabled"
+        let serviceType: String
+        let message: String
+    }
+
+    let response = Response(status: .forbidden)
+    let body = Body(
+        serviceType: id,
+        message: "HTTP access is disabled for \(id). Enable it in Settings > Services > HTTP."
+    )
+    try response.content.encode(body, as: .json)
+    return response
+}
+
+/// Appends a completed /translate query to the vocabulary notebook when it has
 /// content. HTML-only dictionary results (Apple Dictionary, MDict) carry neither a word
 /// result nor translated text, so a non-empty `htmlString` counts as content too.
 private func recordVocabularyEntry(service: QueryService, result: QueryResult) {
-    guard result.error == nil else {
-        return
-    }
     let text = result.queryText
     let shouldRecord = !service.isStream() || result.isStreamFinished
     let hasContent = !text.isEmpty
