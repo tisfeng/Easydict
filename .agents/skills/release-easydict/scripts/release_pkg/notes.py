@@ -16,6 +16,7 @@ import sys
 import tempfile
 from typing import Any
 from .core import (
+    CHANGELOG_DIR,
     DEFAULT_REPOSITORY, VERSION_RE, ReleaseError,
     atomic_write_json, file_lock, read_json_object, require_idle_publication,
     resolve_lock_root, sha256_text, validate_remote_url_matches_repository,
@@ -314,7 +315,7 @@ def notes_metadata(path: Path, version: str, *, repo: str = DEFAULT_REPOSITORY, 
     notes = read_notes(path, version)
     descs = render_appcast_descriptions(notes, f"https://github.com/{repo}/releases/tag/{version}", require_bilingual=require_bilingual)
     meta: dict[str, Any] = {
-        "schema_version": 1, "version": version, "path": f"changelog/{version}.md",
+        "schema_version": 1, "version": version, "path": f"{CHANGELOG_DIR}/{version}.md",
         "markdown_sha256": notes_sha256(notes), "renderer": renderer_identity(), "html_sha256": descriptions_sha256(descs),
     }
     if len(descs) > 1 or descs[0][0] is not None:
@@ -546,7 +547,7 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
     if not VERSION_RE.fullmatch(version):
         raise NotesSyncError("invalid version")
     root = (source_root or Path.cwd()).resolve()
-    nfile = notes_file or (root / f"changelog/{version}.md")
+    nfile = notes_file or (root / f"{CHANGELOG_DIR}/{version}.md")
     notes_text = read_notes(nfile, version)
     sections = parse_notes_sections(notes_text)
     if sections["mode"] == "bilingual":
