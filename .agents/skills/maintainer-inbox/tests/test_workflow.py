@@ -446,6 +446,50 @@ class MaintenancePolicy(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Manual-only"):
                 inbox.preview(self.db, [dict(self.entry, version=inbox.fingerprint(item, True), op="comment", value="test")])
 
+    def test_pr_intake_preserves_existing_classification_and_detects_drift(self):
+        pr = make_item(98, kind="pullRequest")
+        pr["labels"] = [dict(name="P1"), dict(name="awaiting UI verification")]
+        inbox._upsert_item(self.db, pr)
+        entry = dict(number=98, version=inbox.fingerprint(pr, True), op="intake",
+                     state="needs review", priority="P1", reason="作者已修订，待复核")
+        with self.assertRaises(ValueError):
+            inbox.preview(self.db, [dict(entry, priority="P2")])
+        action = inbox.preview(self.db, [entry])[0]["action"]
+        self.assertEqual(action["labels"], ["needs review"])
+        self.assertIn(98, inbox.classification_audit(self.db)["missingStatus"])
+        pr["labels"].append(dict(name="needs review"))
+        self.assertTrue(inbox.observed(pr, action)["matched"])
+        pr["labels"].append(dict(name="needs author"))
+        self.assertFalse(inbox.observed(pr, action)["matched"])
+        inbox._upsert_item(self.db, pr)
+        self.assertIn(98, inbox.classification_audit(self.db)["conflictingStatus"])
+        with self.assertRaises(ValueError):
+            inbox.intake_labels(pr, "P1", "needs review")
+
+    def test_audit_tracks_pending_progress_and_disagreed_state_without_stealing_patrol(self):
+        pr = make_item(97, kind="pullRequest")
+        pr["labels"] = [dict(name="needs author"), dict(name="P1")]
+        inbox._upsert_item(self.db, pr)
+        inbox.record(self.db, "decide", [dict(number=97, version=inbox.fingerprint(pr, True),
+                                               state="test", reason="修订待复核", expectedState="needs review",
+                                               progress="pending")])
+        patrol = flow.run(self.db, dict(op="begin", fullAfter=60))
+        result = flow.run(self.db, dict(op="end", id=patrol["id"], completed=True))
+        self.assertFalse(result["classificationComplete"])
+        self.assertEqual(result["classification"]["pendingExplanation"], [97])
+        self.assertEqual(result["classification"]["statusMismatch"], [97])
+        self.assertIsNone(inbox.kv_get(self.db, "patrol"))
+
+    def test_conflict_marker_requires_current_head_and_known_mergeability(self):
+        pr = make_item(97, kind="pullRequest")
+        branch = dict(pr, mergeable="CONFLICTING")
+        self.assertEqual(inbox.conflict_change(pr, branch), "label")
+        pr["labels"] = [dict(name="has conflicts")]
+        self.assertIsNone(inbox.conflict_change(pr, dict(branch, mergeable="UNKNOWN")))
+        branch["mergeable"] = "MERGEABLE"
+        self.assertIsNone(inbox.conflict_change(pr, dict(branch, headRefOid="old")))
+        self.assertEqual(inbox.conflict_change(pr, branch), "unlabel")
+
     def test_inventory_preserves_status_and_requires_assessment(self):
         item = dict(self.item, labels=[dict(name="needs decision")])
         self.assertEqual(inbox.intake_labels(item, "P1"), ["P1"])

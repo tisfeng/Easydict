@@ -41,11 +41,19 @@ struct LogArchiveExporter {
         to destinationDirectory: URL,
         appName: String,
         date: Date = Date(),
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        settings: DiagnosticSettings? = nil
     )
         -> URL? {
         let rootFolderName = archiveBaseName(appName: appName, date: date, timeZone: timeZone)
         let zipURL = destinationDirectory.appendingPathComponent("\(rootFolderName).zip", isDirectory: false)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        if let settings, let data = try? encoder.encode(settings),
+           createZipArchive(at: zipURL, from: sourceDirectory, rootFolderName: rootFolderName, settings: data) {
+            return zipURL
+        }
+        // A failed snapshot must not prevent exporting the original logs.
         guard createZipArchive(at: zipURL, from: sourceDirectory, rootFolderName: rootFolderName) else {
             return nil
         }
@@ -53,7 +61,13 @@ struct LogArchiveExporter {
     }
 
     /// Creates a zip archive at `zipURL` containing the contents of `sourceDirectory` nested inside `rootFolderName`.
-    func createZipArchive(at zipURL: URL, from sourceDirectory: URL, rootFolderName: String) -> Bool {
+    func createZipArchive(
+        at zipURL: URL,
+        from sourceDirectory: URL,
+        rootFolderName: String,
+        settings: Data? = nil
+    )
+        -> Bool {
         guard !rootFolderName.isEmpty, !rootFolderName.contains("/") else {
             return false
         }
@@ -83,6 +97,8 @@ struct LogArchiveExporter {
         var wroteEntry = false
 
         for relativePath in relativePaths {
+            // Reserve the diagnostic entry, even if a stale file exists on disk.
+            if relativePath == "settings.json" { continue }
             let fullPath = (sourcePath as NSString).appendingPathComponent(relativePath)
             let standardizedFullPath = URL(fileURLWithPath: fullPath).standardizedFileURL.path(percentEncoded: false)
             if standardizedFullPath == standardizedZipPath {
@@ -104,6 +120,10 @@ struct LogArchiveExporter {
             }
         }
 
+        if let settings {
+            success = archive.write(settings, filename: rootFolderName + "/settings.json", withPassword: nil) && success
+            wroteEntry = true
+        }
         if !wroteEntry {
             success = archive
                 .writeFolder(atPath: sourcePath, withFolderName: rootFolderName, withPassword: nil) && success
