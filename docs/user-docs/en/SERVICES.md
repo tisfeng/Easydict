@@ -36,6 +36,14 @@ The Services settings use these access types:
 | Custom OpenAI | User key | Enter an OpenAI-compatible endpoint and key. You can add multiple configurations. |
 | Ollama | No key | Run Ollama on this Mac or enter a server URL. |
 
+### Proofread with a local Ollama model
+
+To keep translation and proofreading separate, leave Ollama configured for translation. In Settings → Services, add a Custom OpenAI service and name it “Ollama Proofreading”.
+
+1. Set the endpoint to `http://localhost:11434/v1/chat/completions` and enter the exact name of an installed model, such as `llama3.2:latest`. The default local Ollama server needs no authentication. Enter `ollama` as a placeholder in the API key field.
+2. Enable custom prompts. Set the system prompt to “Rewrite the text in its original language for clarity and fluency. Preserve its meaning. Return only the revised text.” Leave the user prompt blank to send the original input.
+3. Enable proofreading in the windows where you want it. For proofreading alone, disable the other services in that window.
+
 ## CLI
 
 If you already use one of these command-line tools, you can translate with the same account without entering a separate API key.

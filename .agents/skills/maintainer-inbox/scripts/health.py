@@ -87,13 +87,16 @@ def read_ledger(root):
     for delay in (0, 0.15, 0.45):
         time.sleep(delay)
         try:
+            # Observe contention without keeping a shared application lock during diagnostics.
             with (root / "lock").open("rb") as lock:
-                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                with closing(sqlite3.connect(path, uri=True, timeout=1)) as db:
-                    db.execute("BEGIN")
-                    return ledger(db)
-        except BlockingIOError as exc:
-            error = exc
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    busy = False
+                except BlockingIOError:
+                    busy = True
+            with closing(sqlite3.connect(path, uri=True, timeout=1)) as db:
+                db.execute("BEGIN")
+                return dict(ledger(db), lockBusy=busy)
         except sqlite3.OperationalError as exc:
             if getattr(exc, "sqlite_errorcode", 0) & 255 not in (
                     sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_CANTOPEN):
