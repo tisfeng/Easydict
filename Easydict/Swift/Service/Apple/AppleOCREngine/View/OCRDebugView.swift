@@ -97,8 +97,17 @@ struct OCRDebugView: View {
 
             Spacer()
 
-            // Invisible spacer to balance the left button for perfect centering
-            Color.clear.frame(width: width, height: width)
+            Button {
+                OCRWindowManager.shared.hideWindow()
+            } label: {
+                Image(systemSymbol: .xmark)
+                    .frame(width: width, height: width)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel(Text("ocr.window.close"))
+            .help("ocr.window.close")
         }
         .frame(height: 45)
         .padding(.horizontal, 10)
