@@ -18,6 +18,10 @@
 - has conflicts 仅表示 GitHub 当前确认的冲突，可与任何主状态并存。独立增删用 scan.conflictLabelChanges 的 label / unlabel 候选，按最新版本重新预览和回读。脚本复核 PR 和 head，UNKNOWN 保留原标记后重查。先检查能否由项目处理，不能仅因冲突要求作者修改。标记本身不授权合并、邀审或修复。
 - decide 可用 expectedState 记录 Agent 结合上下文判定的目标主状态。复核结论明确时填写，标签与判断不符先重查原文和人工更改。尚缺实质进展说明用 progress=pending，补发或确认已有说明后更新 decide。不得把先前判断自动覆盖到新的人工决定上。
 
+## 低质量反馈
+
+`low quality` 仅标记[核实后关闭的新 Issue](triage.md#新-issue-的质量检查)，不是开放帖的处理状态。仅通过质量流程添加和撤销，保留其他标签。
+
 ## 待界面实测
 
 `awaiting UI verification` 是 Issue 和 PR 共用的辅助标签，保留主状态和优先级。仅实际有待测场景时使用，静默本身不触发。

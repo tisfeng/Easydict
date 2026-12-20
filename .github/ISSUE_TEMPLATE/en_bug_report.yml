@@ -6,6 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Attach the runtime log ZIP (menu bar → Help → Export Log). Check the logs and settings summary for private information before uploading. Reports missing logs or key details, or filled with repeated placeholder text, will be labeled low quality and closed. Add the missing details on the same issue so we can reopen it and remove the label after verification.**
+
         A detailed issue is a contribution too. If your report helps us fix a bug or we implement your suggestion, we’ll invite you to be a co-author, even if you didn’t write any code.
   - type: checkboxes
     id: checklist

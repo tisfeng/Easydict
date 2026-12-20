@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import inbox as core
+import issue_quality as quality
 import coordination as coord
 from maintenance_time import mode
 import branch_update
@@ -131,6 +132,8 @@ def patrol(db, req):
             _, changed = core._collect_changed_open_numbers(db, "pullRequest", False, rows)
             current.update(core.sync_numbers(db, changed))
             current.update(branch_report(db, rows))
+        if not kv_get(db, "qualitySince"):
+            kv_put(db, "qualitySince", current["at"])
         kv_put(db, "patrol", current)
         return current
     if not current or current["id"] != req.get("id"):
@@ -182,6 +185,8 @@ def issue_progress(db):
         else:
             action = states[0]
         result[n] = dict(action=action, states=states, priority=priority)
+        if core.needs_quality_check(db, item):
+            result[n]["quality"] = quality.evidence(item)
     return result
 
 
@@ -365,7 +370,7 @@ def status(db):
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     changes = ui_label_changes(db)
-    return dict(classification=core.classification_audit(db), **coordination_status(db), outreachPending=[v for _, v in entries(db, "outreach:")
+    return dict(classification=core.classification_audit(db), **coordination_status(db), quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"], uiLabelChanges=changes,
                 uiResults={n: kv_get(db, f"uiResult:{n}") for n in changes if changes[n]["op"] != "label"},
                 manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
@@ -646,6 +651,13 @@ def run(db, req):
     op = req["op"]
     if op in ("begin", "end"):
         return patrol(db, req)
+    if op == "quality-notified":
+        uid = str(req["userId"])
+        alert = quality.status(db)["alerts"].get(uid)
+        if not alert or req["numbers"] != alert["numbers"]:
+            raise ValueError("Stale quality notification")
+        kv_put(db, "qualityAlert:" + uid, alert["numbers"])
+        return dict(notified=uid)
     if op == "issue-progress":
         return issue_progress(db)
     if op == "digest":
@@ -693,6 +705,16 @@ def run(db, req):
         return core.check_release(db, item)
     if op not in ("finish", "cancel-reservation", "cancel"):
         core.guard(db, item, {})
+    if op == "quality-pass":
+        core.guard(db, item, req)
+        if (not core.needs_quality_check(db, item) or req.get("version") != fingerprint(item, True)
+                or not req.get("evidence", "").strip() or (quality.evidence(item)["bug"]
+                                                          and req.get("logsVerified") is not True)):
+            raise ValueError("Review current evidence and verify Bug logs first")
+        kv_put(db, f"qualityPass:{n}", dict(logsVerified=req.get("logsVerified") is True, evidence=req["evidence"]))
+        return n
+    if op in ("handoff", "ui-defer", "reserve") and item["kind"] == "issue":
+        core.guard(db, item, req)
     if op in ("ui-defer", "ui-done"):
         if req.get("version") != fingerprint(item, True):
             raise ValueError("Stale verification")
