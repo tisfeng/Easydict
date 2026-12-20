@@ -138,24 +138,35 @@ struct ActionManagerTests {
     @Test("Preserves saved Ollama model while automatic model discovery is pending")
     func preservesOllamaSavedModelBeforeDiscovery() async throws {
         let domainName = try #require(Bundle.main.bundleIdentifier)
-        let ollama = OllamaService()
-        let hadModel = persistedValue(for: ollama.modelKey.name, in: domainName) != nil
-        let hadSupportedModels = persistedValue(for: ollama.supportedModelsKey.name, in: domainName) != nil
-        let hadValidModels = persistedValue(for: ollama.validModelsKey.name, in: domainName) != nil
-        let hadEndpoint = persistedValue(for: ollama.endpointKey.name, in: domainName) != nil
-        let restoreModel = captureAndRestore(ollama.modelKey, in: domainName)
-        let restoreSupportedModels = captureAndRestore(ollama.supportedModelsKey, in: domainName)
-        let restoreValidModels = captureAndRestore(ollama.validModelsKey, in: domainName)
-        let restoreEndpoint = captureAndRestore(ollama.endpointKey, in: domainName)
+        let instanceID = "\(ServiceType.ollama.rawValue)#\(UUID().uuidString)"
+        let ollama = try #require(
+            QueryServiceFactory.shared.service(withTypeId: instanceID) as? OllamaService
+        )
 
-        let restoreAll = {
-            restoreModel()
-            restoreSupportedModels()
-            restoreValidModels()
-            restoreEndpoint()
+        let isolatedKeys = [
+            ollama.modelKey.name,
+            ollama.supportedModelsKey.name,
+            ollama.validModelsKey.name,
+            ollama.endpointKey.name,
+        ]
+        let defaultOllamaKeys = [
+            serivceConfigurationKey(.model, serviceType: .ollama, id: "", defaultValue: "").name,
+            serivceConfigurationKey(.supportedModels, serviceType: .ollama, id: "", defaultValue: "").name,
+            serivceConfigurationKey(.validModels, serviceType: .ollama, id: "", defaultValue: [String]()).name,
+            serivceConfigurationKey(.endpoint, serviceType: .ollama, id: "", defaultValue: "").name,
+        ]
+        let defaultSnapshots = Dictionary(
+            uniqueKeysWithValues: defaultOllamaKeys.map { ($0, persistedValue(for: $0, in: domainName)) }
+        )
+
+        let resetIsolatedKeys = {
+            Defaults.reset(ollama.modelKey)
+            Defaults.reset(ollama.supportedModelsKey)
+            Defaults.reset(ollama.validModelsKey)
+            Defaults.reset(ollama.endpointKey)
         }
         defer {
-            restoreAll()
+            resetIsolatedKeys()
         }
 
         await ollama.ensureLocalModelsLoaded()
@@ -165,18 +176,32 @@ struct ActionManagerTests {
         Defaults[ollama.endpointKey] = "://invalid"
         Defaults[ollama.modelKey] = "qwen2.5:7b"
 
-        let freshOllama = OllamaService()
+        let freshOllama = try #require(
+            QueryServiceFactory.shared.service(withTypeId: instanceID) as? OllamaService
+        )
         #expect(freshOllama.model == "qwen2.5:7b")
         #expect(Defaults[freshOllama.modelKey] == "qwen2.5:7b")
         #expect(Defaults[freshOllama.supportedModelsKey].isEmpty)
 
         await freshOllama.ensureLocalModelsLoaded()
-        restoreAll()
+        resetIsolatedKeys()
 
-        #expect((persistedValue(for: ollama.modelKey.name, in: domainName) != nil) == hadModel)
-        #expect((persistedValue(for: ollama.supportedModelsKey.name, in: domainName) != nil) == hadSupportedModels)
-        #expect((persistedValue(for: ollama.validModelsKey.name, in: domainName) != nil) == hadValidModels)
-        #expect((persistedValue(for: ollama.endpointKey.name, in: domainName) != nil) == hadEndpoint)
+        // Allow any throttled preference observers (0.1s window) to drain before checking persistence.
+        try await Task.sleep(for: .milliseconds(150))
+        await MainActor.run {}
+
+        for key in isolatedKeys {
+            #expect(persistedValue(for: key, in: domainName) == nil)
+        }
+        for (key, originalValue) in defaultSnapshots {
+            let currentValue = persistedValue(for: key, in: domainName)
+            #expect((currentValue == nil) == (originalValue == nil))
+            if let originalString = originalValue as? String {
+                #expect(currentValue as? String == originalString)
+            } else if let originalArray = originalValue as? [String] {
+                #expect(currentValue as? [String] == originalArray)
+            }
+        }
     }
 
     @Test("Tears down AppleTranslation hosting views across repeated replacements")
