@@ -18,6 +18,13 @@
 6. 完整轮分批处理 [分类缺口](labels.md#首次补录与复核)。scan 与 status 的 classification 列出缺状态、缺优先级、同类多标、与最近 expectedState 不符、待说明。连同 conflictLabelChanges 及新反馈逐项核对。每批以最新快照回读，能处理的当轮补齐，受限的记录原因、责任人和下次检查条件。不得仅凭缺口批量填默认值。最后看 end.classificationComplete 和未完成清单；仍有缺口时明确报告，不能声称分类完成。投递回执只确认本批事件处理，禁止因无关历史缺口重复投递或占锁。
 7. 所有退出路径（含无增量和部分失败）回查 status、逐项核对未结邮件，最后传 `{"op":"end","id":"本轮 id","completed":true}`。完整轮未完成时传 false，保留补查。晚报独立执行，常规结果只记入台账。
 
+## 巡查收尾
+
+- 完整轮合并 reviewDue、issueProgress、progress 和在途记录，按编号去重。reviewDue 提示缺判断、延期到期或跨日未复核的处理项。每轮按原文重查有变化的条目和已认可但仍等决策的事项。沿用有效结论，先判断价值、方案，再核实现与验收。结合最新维护者决定推进，禁止因跨日自动催问、解除暂缓或邀人。
+- 台账按编号保存阻塞依据、下一步责任人、重查触发条件（新提交、作者反馈、CI、下一普通时段或下次完整轮）和最近复核时间。复用 decide.reason、until 和已有队列，按实际进展更新。人工取舍仅保留明确未决问题，已授权部分独立推进。无实质变化不重复发帖。
+- classification 的 conflictMismatch 与 uiMismatch 是对账缺口，分别核对实时 conflictLabelChanges 和 uiLabelChanges。conflictUnknown 表示缺快照、版本漂移或状态未知，按原重试和完整轮重查，禁止猜测。写后同步并复核，旧快照仅供诊断。classificationComplete 仅代表本地分类检查，另报事件回执、实际解决情况和未完验证。
+- health 读取失败时返回非零退出码、ledger=null 和诊断信息。核对锁占用、数据库目录权限和 SQLite 错误码，稍后复查，不能清锁、删 WAL 或把未知算作零。
+
 ## 本机诊断
 
 从技能目录运行 `python3 -B scripts/health.py`（Python 3.11+），只读核对本机任务、会话绑定、监听器副本、缓存状态和回执。长时间未变化的巡查、在途任务和到期重试先查原会话，不能自动清锁。pending 预览不算发帖。缓存缺口先同步确认，不据此直接操作。另用 `python3 -B scripts/check_bot.py` 联网验证 App 权限，不发帖。

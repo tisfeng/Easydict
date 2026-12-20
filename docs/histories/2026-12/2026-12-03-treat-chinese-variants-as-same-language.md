@@ -34,18 +34,21 @@
 - 12-17 按 Codex 意见（ui-design「动态隐藏无关控件」）：仅当第一语言为简体或繁体中文、第二语言不是中文时显示开关，其余语言对隐藏该行但保留已存的值；`OCRTranslationRoutingTests` 新增 6 种语言对的显隐判断测试。
 - 12-17 按维护者意见：截图请求只在目标语言为自动、且第一/第二语言组合适用时才因切换开关失效；手动指定目标语言（如日文）或组合不适用时保留请求。适用规则统一为 `EZLanguageManager canTreatChineseVariantsAsSameLanguageWithFirstLanguage:secondLanguage:`，目标语言判断、设置页显隐与请求失效共用同一处。
 - 请求过程中切换开关：`OCRTranslationRoutingTests` 新增测试，核对开关变化后捕获的语言偏好不再相等，正在进行的截图请求因此失效。
+- 12-20 同步 dev 的 Swift 重构（#1466）：`EZLanguageManager` 已删除，规则移入 `LanguagePreferences`（`target(for:)`、`languagesTreatedAsFirst`、`canTreatChineseVariantsAsSameLanguage(pair:)`），文本查询、截图翻译的提示词与结果语言、设置页显隐、请求失效共用这一处；上文提到的 `EZLanguageManager` 方法以此为准。`DiagnosticSettings` 同步导出该开关。`LanguagePreferencesTests` 新增目标语言（开关开、关及不适用组合）与显隐的参数化测试。
 
 ### 受影响文件
 
 - `Easydict/App/Localizable.xcstrings`
-- `Easydict/Swift/Feature/Configuration/Defaults.Keys+Extension.swift`
-- `Easydict/Swift/Feature/Configuration/MyConfiguration.swift`
-- `Easydict/Swift/View/SettingView/Tabs/TabView/TranslationTab.swift`
-- `Easydict/objc/Service/Language/EZLanguageManager.m`
-- `Easydict/Swift/Service/OpenAI/StreamService+OCRTranslation.swift`
-- `Easydict/Swift/Model/OCRTranslationRequest.swift`
+- `Easydict/Feature/Configuration/Defaults.Keys+Extension.swift`
+- `Easydict/Feature/Configuration/MyConfiguration.swift`
+- `Easydict/Model/LanguagePreferences.swift`
+- `Easydict/Model/OCRTranslationRequest.swift`
+- `Easydict/Service/OpenAI/StreamService+OCRTranslation.swift`
+- `Easydict/Utility/Logging/DiagnosticSettings.swift`
+- `Easydict/View/SettingView/Tabs/TabView/TranslationTab.swift`
 - `EasydictTests/Feature/OCR/OCRTranslationRoutingTests.swift`
+- `EasydictTests/Model/LanguagePreferencesTests.swift`
 
 ### 后续事项
 
-- 未新增单元测试；如维护者需要，可为 `userTargetLanguageWithSourceLanguage:` 补充覆盖开关开、关两种情况的测试。
+- 未用真实服务验证截图翻译请求进行中切换开关的时序。

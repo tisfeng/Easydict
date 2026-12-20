@@ -43,6 +43,7 @@ description: "编排 Easydict macOS 的 draft、publish、release、promote 和 
 
 ## 核心不变量
 
+- 仅在 `publish` 或 `release` 通过远程发布验证后，才允许向 Sentry 上传该版本的调试符号和源码上下文。恢复任务沿用原流程，普通构建、归档、`prepare`、`draft` 和预演均不上传。
 - `release` 等价于先执行 `draft` 检查/创建后继续 `publish` 并自动完成 `issue-followup` 与清理。
 - 严格遵守 [Git 与状态边界](references/release-workflow.md#git-与状态边界)与[发布架构与 Git 模型](references/release-architecture.md#发布架构与-git-模型)：所有构建、公证、Appcast 与发布集成提交均在 `.tmp/release/<version>/` 隔离 worktree 完成，绝不直接重写用户工作树 `dev` 或 `main`。
 - 禁止用 `--admin`、force-push 或手动 `gh release edit` 绕过保护规则或覆盖规范日志。

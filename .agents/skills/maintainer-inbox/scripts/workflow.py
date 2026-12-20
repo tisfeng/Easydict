@@ -55,8 +55,8 @@ def scan(db):
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
     result = core.sync_numbers(db, sorted(numbers))
     result["issueProgress"] = issue_progress(db)
-    result["classification"] = core.classification_audit(db)
     result.update(branch_report(db, branches))
+    result.update(audit(db))
     result["reviewReady"] = [n for n in sorted(open_prs) if (pr := core.get_item(db, n)) and reviewer_invites.gate(db, pr)]
     kv_put(db, "gitThrough", end)
     return result
@@ -154,8 +154,7 @@ def patrol(db, req):
                 kv_put(db, "webhook", dict(event, after=time.time() + 600))
     kv_put(db, "wakeAfter", time.time() + 600)
     kv_put(db, "patrol", None)
-    gaps = core.classification_audit(db)
-    return dict(ended=current["id"], classification=gaps, classificationComplete=not any(gaps.values()))
+    return dict(ended=current["id"], **audit(db))
 
 
 def issue_progress(db):
@@ -198,7 +197,7 @@ def digest(db):
     day = core.today()
     actions = [json.loads(row[0]) for row in db.execute(
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
-    return dict(date=day, outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+    return dict(date=day, **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 codexReviews=coordination_status(db)["codexReviews"], mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
                 branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
@@ -298,6 +297,123 @@ def next_action(db, pr, branch=None):
     return "review", "bot"
 
 
+def audit(db):
+    """Reconcile current labels with the most recent complete branch observation."""
+    snapshot = kv_get(db, "branchSnapshot", {})
+    gaps = core.classification_audit(db)
+    gaps.update(conflictMismatch=[], conflictUnknown=[], uiMismatch=sorted(ui_label_changes(db)))
+    counts = {}
+    latest = {n: json.loads(raw) for n, raw in db.execute(
+        "SELECT number,entry_json FROM decisions WHERE id IN (SELECT MAX(id) FROM decisions GROUP BY number)")}
+    today = core.today()
+    active = set(active_tasks(db))
+    review_due = []
+    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
+        item = json.loads(raw)
+        if core.protected(db, item):
+            continue
+        group = counts.setdefault(item["kind"], dict(total=0, classified=0, decisions=0, ui=0))
+        states, priorities = core.classification(item)
+        decision = latest.get(n, {})
+        # A review cue only. Waiting for someone never authorizes a reminder.
+        if decision.get("state") == "deferred":
+            due = bool(decision.get("until") and decision["until"] <= today)
+        else:
+            pending = states & {"in progress", "needs triage", "investigating", "needs review", "awaiting implementation"}
+            due = pending and decision.get("date", "") < today
+        if due and n not in active and not core.pause_reason(db, item) and not kv_get(db, f"uiPending:{n}"):
+            review_due.append(n)
+        group["total"] += 1
+        group["classified"] += int(len(states) == len(priorities) == 1)
+        group["decisions"] += int("needs decision" in states)
+        group["ui"] += int(bool(kv_get(db, f"uiPending:{n}")))
+        if item["kind"] != "pullRequest":
+            continue
+        row = snapshot.get("rows", {}).get(str(n))
+        if (not row or row["head"] != item.get("headRefOid") or row["target"] != item.get("baseRefName")
+                or not row.get("base") or row.get("observedBase") != item.get("baseRefOid")):
+            gaps["conflictUnknown"].append(n)
+        elif (row["mergeable"] == "CONFLICTING") != any(l["name"] == core.CONFLICT for l in item["labels"]):
+            gaps["conflictMismatch"].append(n)
+    return dict(classification=gaps, classificationComplete=not any(gaps.values()),
+                coverage=counts, reviewDue=review_due, branchesAsOf=snapshot.get("at"))
+
+
+def refactor_report(db, rows, groups):
+    """Keep a read-only review queue across partial scans, including unchanged heads."""
+    dev = [r for r in rows if r["baseRefName"] == "dev"]
+    tips = {branch_update.base_tip(r) for r in dev}
+    state = kv_get(db, "refactorPatrol", {})
+    if not dev:
+        kv_put(db, "refactorPatrol", {})
+        return {}
+    if (len(tips) != 1 or not re.fullmatch("[a-f0-9]{40}", next(iter(tips)) or "")
+            or len({r["number"] for r in rows}) != len(rows)):
+        return dict(status="retry", pending=[])
+    tip = tips.pop()
+    previous = state.get("base")
+    if previous != tip:
+        if not state.get("unavailable"):
+            state["fromBase"] = previous or tip + "~5"
+        state.update(base=tip, removed=None)
+    measuring = state.get("removed") is None
+    if measuring:
+        removed = None
+        try:
+            # Compare the entire interval, not just the last commit of a coalesced push.
+            data = subprocess.check_output(
+                ["git", "--no-replace-objects", "-C", str(Path(__file__).resolve().parent),
+                 "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--diff-filter=D",
+                 "--name-only", "-z", state["fromBase"],
+                 tip, "--", ":(top)Easydict", ":(top)EasydictTests"],
+                timeout=10, stderr=subprocess.DEVNULL)
+            removed = sum(p.endswith((b".swift", b".h", b".m", b".mm")) for p in data.split(b"\0"))
+        except (OSError, subprocess.SubprocessError):
+            pass
+        state.update(removed=removed, unavailable=removed is None)
+    dirty = sum(r["mergeable"] == "CONFLICTING" for r in dev)
+    wave = dirty >= 5 and state.get("conflicts", 0) < 5
+    if (measuring and (state["removed"] or 0) >= 20) or wave:
+        state.update(batch=tip, reviewed={}, pending={str(r["number"]): r["headRefOid"] for r in dev})
+    if wave or not groups.get("unknown"):
+        state["conflicts"] = dirty
+    candidates = {p["number"]: p for k in ("conflict", "eligible") for p in groups.get(k, [])}
+    pending = {}
+    for row in dev:
+        key = str(row["number"])
+        if key not in state.get("pending", {}) and key not in state.get("reviewed", {}):
+            continue
+        if row["number"] not in candidates:
+            if row["number"] in groups.get("unknown", []) + groups.get("changed", []):
+                pending[key] = row["headRefOid"]
+            continue
+        if state.get("reviewed", {}).get(key, {}).get("head") != row["headRefOid"]:
+            pending[key] = row["headRefOid"]
+    state["pending"] = pending
+    kv_put(db, "refactorPatrol", state)
+    return dict(base=tip, batch=state.get("batch"), removed=state["removed"], unavailable=state["unavailable"], conflicts=dirty,
+                pending=[p for n, p in candidates.items() if str(n) in pending])
+
+
+def record_refactor(db, n, req):
+    state = kv_get(db, "refactorPatrol", {})
+    key = str(n)
+    item = core.get_item(db, n)
+    if (not item or not state.get("base") or state["base"] != req.get("base")
+            or not req.get("head") or state["pending"].get(key) != req["head"]
+            or item.get("headRefOid") != req["head"] or item.get("baseRefName") != "dev"
+            or item["state"] != "OPEN" or core.protected(db, item) or core.pause_reason(db, item)
+            or core.summary(db, n)["version"] != req.get("version")):
+        raise ValueError("Stale or protected refactor review")
+    if (req.get("route") not in ("sync", "port", "reassess", "blocked")
+            or not isinstance(req.get("reason"), str) or not req["reason"].strip()):
+        raise ValueError("Missing refactor assessment")
+    state.setdefault("reviewed", {})[key] = dict(head=req["head"], route=req["route"], reason=req["reason"], at=now_iso())
+    del state["pending"][key]
+    kv_put(db, "refactorPatrol", state)
+    return dict(number=n, remaining=len(state["pending"]))
+
+
 def branch_report(db, rows):
     groups = branch_update.plan(db, rows)
     retry = branch_update.schedule_retry(db, groups)
@@ -305,13 +421,26 @@ def branch_report(db, rows):
     for n in groups.get("unknown", []):
         if n in actions and actions[n]["action"] not in ("deferred", "reconcile", "inflight"):
             actions[n] = dict(action="refresh", owner="bot")
+    snapshot = {}
+    unknown = set(groups.get("unknown", []))
     changes = {}
     for row in rows:
-        item = core.get_item(db, row["number"])
-        if item and not core.protected(db, item) and (op := core.conflict_change(item, row)):
+        n = row["number"]
+        if (n in unknown or not branch_update.base_tip(row) or row.get("mergeStateStatus") == "UNKNOWN"
+                or row.get("mergeable") not in ("MERGEABLE", "CONFLICTING")):
+            continue
+        item = core.get_item(db, n)
+        if not item or row["baseRefName"] != item.get("baseRefName") or row["headRefOid"] != item["headRefOid"]:
+            continue
+        # GitHub may retain the last merge baseRefOid on a conflicting PR. Track
+        # that value separately to invalidate the observation after local sync.
+        snapshot[str(n)] = dict(head=row["headRefOid"], base=branch_update.base_tip(row),
+                                observedBase=item.get("baseRefOid"), target=row["baseRefName"], mergeable=row["mergeable"])
+        if not core.protected(db, item) and not core.pause_reason(db, item) and (op := core.conflict_change(item, row)):
             changes[item["number"]] = dict(op=op, value=core.CONFLICT, number=item["number"],
                                            version=fingerprint(item, True))
-    return dict(branches=groups, progress=actions, branchRetry=retry, conflictLabelChanges=changes)
+    kv_put(db, "branchSnapshot", dict(at=now_iso(), rows=snapshot))
+    return dict(refactor=refactor_report(db, rows, groups), branches=groups, progress=actions, branchRetry=retry, conflictLabelChanges=changes)
 
 
 def progress(db, branches=None):
@@ -374,7 +503,7 @@ def status(db):
     branches = {n: v for n, v in entries(db, "branch:")
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     changes = ui_label_changes(db)
-    return dict(classification=core.classification_audit(db), **coordination_status(db), quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
+    return dict(**audit(db), **coordination_status(db), quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"], uiLabelChanges=changes,
                 uiResults={n: kv_get(db, f"uiResult:{n}") for n in changes if changes[n]["op"] != "label"},
                 manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
@@ -688,6 +817,8 @@ def run(db, req):
         kv_put(db, "report", core.today())
         return core.today()
     n = core._parse_positive_number(req["number"])
+    if op == "refactor-reviewed":
+        return record_refactor(db, n, req)
     if op in ("update-branch", "check-branch", "preview-conflict", "resolve-conflict"):
         return branch_update.run(db, n, req)
     if op == "mail":

@@ -63,6 +63,31 @@ def seed_repo(root: Path) -> tuple[Path, Path, str, str]:
 
 
 class SubmitPRTests(unittest.TestCase):
+    def test_condense_verification_without_rewriting_legacy_sections(self) -> None:
+        history = [
+            "✅ abc1234 构建通过", "✅ def5678 再次构建", "✅ 静态检查", "✅ 单测",
+            "❌ OCR 冷启动超时", "✅ 重启后恢复", "✅ 截图识别", "✅ 划词翻译",
+            "✅ 快捷键取词", "⚠️ 无双屏", "⚠️ 未连接外接键盘",
+        ]
+        verbose = "\n".join(f"- {result}" for result in history)
+        concise = "- ✅ 构建、静态检查和单测通过\n- ✅ 截图 OCR 识别正确\n- ✅ 划词和快捷键取词均能显示译文"
+        with self.assertRaisesRegex(sp.SubmitPRError, "verification: 11"):
+            sp.render_pr_body(sp.prepare_content(make_args(verification=verbose)))
+        manual = "- [x] 保留维护者确认"
+        body = sp.render_pr_body(sp.prepare_content(make_args(changes="- OCR", verification=concise, manual_verification=manual)))
+        self.assertFalse(sp.quality_warnings(body, False))
+        legacy = body.replace("Agent 验证 / Agent Verification", "验证 / Verification") + "## 效果演示 / Demo\n![图](a.png)\n"
+        remote = legacy.replace(concise, verbose)
+        args = make_args(True, body_file="-")
+        edited = remote.replace("Ctx.", "New.")
+        with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(edited.encode()))):
+            self.assertEqual(sp.apply_pr_body_updates(remote, args), edited)
+        with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(edited.replace("构建", "编译").encode()))):
+            with self.assertRaisesRegex(sp.SubmitPRError, "verification: 11"):
+                sp.apply_pr_body_updates(remote, args)
+        with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(legacy.encode()))):
+            self.assertEqual(sp.apply_pr_body_updates(remote, args), legacy)
+
     def test_demo_between_manual_steps_and_links(self) -> None:
         args = sp.build_parser().parse_args([
             "plan", "--title", "fix: preserve exports", "--context", "Data loss",

@@ -1,5 +1,6 @@
 """Validate a reviewed merge tree in an isolated Git repository before publishing."""
 import difflib
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -101,12 +102,79 @@ def replacements(before, after):
             yield a[i:j], b[k:l]
 
 
-def validate(head, base, tree):
+def catalog_merge(original, proposed, current):
+    """Reapply a single new locale to surviving entries without changing dev metadata."""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate catalog key")
+        return result
+
+    def encode(doc):
+        return json.dumps(doc, ensure_ascii=False, indent=2, separators=(",", " : ")).encode()
+
+    old, source, target = [json.loads(data, object_pairs_hook=unique)
+                           for data in (original, proposed, current)]
+    locales = set()
+    count = 0
+    for key, entry in source["strings"].items():
+        previous = old["strings"][key].get("localizations", {})
+        translations = entry.get("localizations", {})
+        for language in translations.keys() - previous.keys():
+            locales.add(language)
+            value = translations.pop(language)
+            if key not in target["strings"]:
+                continue
+            existing = target["strings"][key]["localizations"]
+            if language in existing or existing.get("en") != previous.get("en"):
+                raise ValueError(f"Translation needs review: {key}")
+            existing[language] = value
+            target["strings"][key]["localizations"] = dict(sorted(existing.items()))
+            count += 1
+    if len(locales) != 1 or not count or encode(source) != encode(old):
+        raise ValueError("Expected only additional translations")
+    return encode(target)
+
+
+def manual_tree(head, base, tree, ancestor, method):
+    """Explicit manual sync only. Never accept arbitrary edits to an auto-merge."""
+    args = ("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", head, base)
+    if method == "automatic":
+        result = git("-c", "merge.directoryRenames=true", *args)
+        if result != tree.encode() + b"\0":
+            raise ValueError("Expected exact automatic merge")
+        paths = []
+    elif method == "catalog":
+        path = "Easydict/App/Localizable.xcstrings"
+        try:
+            git(*args)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 1 or not re.fullmatch(rb"[0-9a-f]{40}\x00" + re.escape(path.encode()) + rb"\x00", exc.stdout):
+                raise ValueError("Expected a single catalog conflict") from exc
+            auto = exc.stdout[:40].decode()
+        else:
+            raise ValueError("No catalog conflict")
+        delta = git("diff-tree", "--no-renames", "-r", "-z", auto, tree)
+        if not re.fullmatch(rb":100644 100644 [a-f0-9]{40} [a-f0-9]{40} M\x00" + re.escape(path.encode()) + rb"\x00", delta):
+            raise ValueError("Unexpected catalog merge delta")
+        expected = catalog_merge(*(git("cat-file", "blob", f"{rev}:{path}") for rev in (ancestor, head, base)))
+        if git("cat-file", "blob", f"{tree}:{path}") != expected:
+            raise ValueError("Catalog differs from reviewed overlay")
+        paths = [path]
+    else:
+        raise ValueError("Unknown manual resolution")
+    git("diff", "--check", "--no-ext-diff", base, tree)
+    return dict(tree=tree, conflicts=paths, migrations=[], contextual=[], manualResolution=method)
+
+
+def validate(head, base, tree, manual=None):
     if not re.fullmatch("[a-f0-9]{40}", tree) or git("cat-file", "-t", tree) != b"tree\n":
         raise ValueError("Expected the reviewed tree SHA")
     ancestor = git("merge-base", "--all", head, base).decode().strip()
     if not re.fullmatch("[a-f0-9]{40}", ancestor):
         raise ValueError("Ambiguous merge base")
+    if manual is not None:
+        return manual_tree(head, base, tree, ancestor, manual)
     try:
         git("-c", "merge.conflictStyle=diff3", "merge-tree", "--write-tree",
             "--name-only", "--no-messages", "-z", head, base)

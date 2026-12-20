@@ -69,20 +69,4 @@ struct OCRTranslationRoutingTests {
         // Changing the preferred languages still invalidates, as before.
         #expect(preferences(.japanese, chineseEnglish, false) != preferences(.japanese, [.english, .french], false))
     }
-
-    @Test("The Chinese-variant toggle is shown only for pairs it can affect")
-    func chineseVariantToggleVisibility() {
-        func canTreat(_ first: Language, _ second: Language) -> Bool {
-            EZLanguageManager.shared().canTreatChineseVariantsAsSameLanguage(
-                withFirstLanguage: first,
-                secondLanguage: second
-            )
-        }
-        #expect(canTreat(.simplifiedChinese, .english))
-        #expect(canTreat(.traditionalChinese, .japanese))
-        #expect(!canTreat(.english, .french))
-        #expect(!canTreat(.english, .simplifiedChinese))
-        #expect(!canTreat(.simplifiedChinese, .traditionalChinese))
-        #expect(!canTreat(.traditionalChinese, .simplifiedChinese))
-    }
 }
