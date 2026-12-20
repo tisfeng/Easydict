@@ -316,7 +316,7 @@ extension StreamService {
         var messages: [ChatMessage] = enableSystemPrompt ? [systemMessage(queryType: .sentence)] : []
 
         // Examples use the same language for both explanations and translations.
-        if answerLanguage.isChinese, targetLanguage.isChinese {
+        if answerLanguage == .simplifiedChinese, targetLanguage == .simplifiedChinese {
             messages += chineseFewShot
         } else if answerLanguage == .english, targetLanguage == .english {
             messages += englishFewShot
