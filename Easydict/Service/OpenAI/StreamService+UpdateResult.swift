@@ -87,6 +87,8 @@ extension StreamService {
         }
 
         if resultToUpdate.isStreamFinished {
+            // A queued throttle delivery must not turn a truncated response into a success.
+            if resultToUpdate.error?.type == .outputLimitExceeded { return }
             cancelStream()
 
             var queryError: QueryError?
