@@ -11,7 +11,8 @@
 
 - **公开 API 收不到其他应用的重按**：后台进程的 NSEvent 全局 `.pressure` 监听、session 层与 HID 层 CGEventTap（全部事件类型）在真实重按时都收到 0 个压力事件（type 34）。因此改为 `dlopen` 私有 MultitouchSupport，按帧读取原始压力；任一符号缺失时功能静默失效。
 - **自己判定重按，而不是依赖系统 stage 2**：拖动持续一段时间后，系统不再识别第二档按压（无震动），原始压力仍然可读。`ForceClickMonitor` 用一把锁保护 `idle → pressing → selecting → fired` 状态机：拖离按下点 8pt 进入 selecting，压力 ≥ 450 触发一次；不拖动的原地重按不触发，避免与系统「查询」手势和空选区冲突。
-- **按下即翻译**：触发时回到主线程，先确认焦点是可选文本元素（排除拖文件、拖窗口），更新 `lastPoint` 后复用 `selectTextTranslate` 的流程（抽出 `selectTextTranslateIgnoringEmptyText:`，空选区不开窗）；抬手时只吞掉本次的查询图标。
+- **按下即翻译**：按下时记录窗口 ID、所属进程和边框，重按时按原 ID 核对窗口，再校验起点与焦点是否允许取词。按手势隔离异步回调，取词为空时保留松手查询。
+- **避免重新命中最上层窗口**：T3 Code 中 4 次重按的压力峰值为 915–1701，起点均为可选文本，但重按时按坐标重查均未匹配原窗口。临时浮层遮住起点可复现此误判。按 ID 查询后，遮挡不影响判断，原窗口移动仍会被拒绝。
 - **震动只能用私有接口**：`NSHapticFeedbackManager` 在后台应用中不震；`MTActuatorActuate` 可用，有效 actuation ID 为 1–6、15、16，用户实测选定 ID 6、参数 `(0, 0.0, 0.0)`。
 
 ### 验证

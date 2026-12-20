@@ -26,14 +26,44 @@ final class ForceClickMonitor {
 
     // MARK: Internal
 
+    /// Only the main thread updates the query outcome and the deferred release action.
+    final class Press {
+        // MARK: Internal
+
+        var querying = false
+
+        func release(_ fallback: @escaping () -> ()) {
+            if querying {
+                onEmptyRelease = fallback
+            } else if !translated {
+                fallback()
+            }
+        }
+
+        func finish(translated: Bool) {
+            querying = false
+            self.translated = translated
+            if !translated { onEmptyRelease?() }
+            onEmptyRelease = nil
+        }
+
+        // MARK: Private
+
+        private var translated = false
+        private var onEmptyRelease: (() -> ())?
+    }
+
     static let shared = ForceClickMonitor()
 
     /// Called on the main thread when a hard press happens during a selection, while the button is still held.
     var onFire: (() -> ())?
 
     /// Mouse down anywhere: start a new press.
-    func beginPress() {
-        state.withLockUnchecked { $0.phase = .pressing }
+    func beginPress(_ press: Press) {
+        state.withLockUnchecked {
+            $0.press = press
+            $0.phase = .pressing
+        }
     }
 
     /// The cursor moved far enough from the mouse-down point to count as a text selection.
@@ -43,12 +73,18 @@ final class ForceClickMonitor {
         }
     }
 
-    /// Mouse up: returns whether a hard press already fired during this press, and resets for the next press.
-    func endPress() -> Bool {
+    func endPress() {
         state.withLockUnchecked {
-            let fired = $0.phase == .fired
             $0.phase = .idle
-            return fired
+            $0.press = nil
+        }
+    }
+
+    /// Call after checking the drag target, while the same press is active.
+    func confirm(_ press: Press) {
+        state.withLockUnchecked {
+            guard $0.press === press, let api = Self.api, let actuator = $0.actuator else { return }
+            _ = api.actuate(actuator, Constants.hapticActuationID, 0, 0, 0)
         }
     }
 
@@ -98,6 +134,7 @@ final class ForceClickMonitor {
 
     private struct State {
         var phase = Phase.idle
+        var press: Press?
         var actuator: UnsafeMutableRawPointer?
     }
 
@@ -126,20 +163,18 @@ final class ForceClickMonitor {
     private var devices: CFArray?
     private var wakeObserver: NSObjectProtocol?
 
-    /// Fires the haptic and `onFire` once per press, only after the selection started.
+    /// Delivers `onFire` once per press, only after the selection started.
     private func handle(pressure: Float) {
         guard pressure >= Constants.firePressure else { return }
-        let didFire = state.withLockUnchecked {
-            guard $0.phase == .selecting else { return false }
+        let press: Press? = state.withLockUnchecked {
+            guard $0.phase == .selecting else { return nil }
             $0.phase = .fired
-            if let api = Self.api, let actuator = $0.actuator {
-                _ = api.actuate(actuator, Constants.hapticActuationID, 0, 0, 0)
-            }
-            return true
+            return $0.press
         }
-        guard didFire else { return }
+        guard let press else { return }
         DispatchQueue.main.async { [weak self] in
-            self?.onFire?()
+            guard let self, state.withLockUnchecked({ $0.press === press && $0.phase == .fired }) else { return }
+            onFire?()
         }
     }
 
@@ -175,6 +210,7 @@ final class ForceClickMonitor {
         let actuator = state.withLockUnchecked {
             let actuator = $0.actuator
             $0.phase = .idle
+            $0.press = nil
             $0.actuator = nil
             return actuator
         }
