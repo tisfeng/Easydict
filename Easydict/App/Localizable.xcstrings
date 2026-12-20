@@ -17876,6 +17876,98 @@
         }
       }
     },
+    "setting.advance.force_click_translate" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Force Click Translate"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traducir con clic forzado"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "強く押して翻訳"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preklad silným stlačením"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "زور سے دبا کر ترجمہ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重按翻译"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重按翻譯"
+          }
+        }
+      }
+    },
+    "setting.advance.force_click_translate.desc" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After drag-selecting text, keep holding and press the trackpad harder to translate the selection, with a light vibration. Requires a Force Touch trackpad."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tras arrastrar para seleccionar texto, no sueltes y presiona el trackpad con más fuerza para traducir la selección; notarás una ligera vibración. Requiere un trackpad con Force Touch."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ドラッグでテキストを選択したら、指を離さずにトラックパッドをさらに強く押すと、軽い振動とともに選択範囲を翻訳します。感圧トラックパッドが必要です。"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Po výbere textu ťahaním podržte tlačidlo a stlačte trackpad silnejšie – vybraný text sa preloží a pocítite jemnú vibráciu. Vyžaduje trackpad s technológiou Force Touch."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "متن کو گھسیٹ کر منتخب کرنے کے بعد انگلی نہ اٹھائیں اور ٹریک پیڈ کو زیادہ زور سے دبائیں، ہلکے ارتعاش کے ساتھ منتخب متن کا ترجمہ ہو جائے گا۔ فورس ٹچ ٹریک پیڈ درکار ہے۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖动选中文字后不要松手，继续用力按压触控板，感到轻微震动即翻译选中内容。需要支持压感的触控板。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖曳選取文字後不要放開，繼續用力按壓觸控板，感到輕微震動即翻譯選取內容。需要支援壓力感應的觸控板。"
+          }
+        }
+      }
+    },
     "setting.advance.force_get_selected_text_options.menu_bar_action_copy_first" : {
       "localizations" : {
         "en" : {

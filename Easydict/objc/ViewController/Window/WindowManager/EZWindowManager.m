@@ -810,6 +810,13 @@ allowsResultGrowthToMoveWindow:(BOOL)allowsResultGrowthToMoveWindow {
 
 #pragma mark - Menu Actions, Global Shortcut
 
+- (void)showForceClickTranslation:(NSString *)text {
+    [self saveFrontmostApplication];
+    self.actionType = EZActionTypeShortcutQuery;
+    self.selectedText = text;
+    [self showFloatingWindowType:MyConfiguration.shared.shortcutSelectTranslateWindowType queryText:text];
+}
+
 - (void)selectTextTranslate {
     MMLogInfo(@"selectTextTranslate");
 

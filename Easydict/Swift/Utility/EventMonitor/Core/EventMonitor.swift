@@ -35,6 +35,7 @@ final class EventMonitor: NSObject {
         self.eventMonitorEngine = EventMonitorEngine()
         self.highFrequencyEventMonitorEngine = EventMonitorEngine()
         self.eventTapMonitor = EventTapMonitor()
+        self.forceClickMonitor = ForceClickMonitor.shared
         self.selectionWorkflow = SelectionWorkflow()
         self.triggerEvaluator = TriggerEvaluator()
         self.popButtonController = PopButtonVisibilityController()
@@ -180,6 +181,17 @@ final class EventMonitor: NSObject {
             return event
         }
         addBothMonitor(MyConfiguration.shared.autoSelectText)
+        setForceClickTranslateEnabled(MyConfiguration.shared.forceClickTranslate)
+    }
+
+    /// Starts or stops reading trackpad pressure for force-click translate.
+    func setForceClickTranslateEnabled(_ isEnabled: Bool) {
+        if isEnabled {
+            forceClickMonitor.start()
+        } else {
+            forcePress = nil
+            forceClickMonitor.stop()
+        }
     }
 
     func isAccessibilityEnabled() -> Bool {
@@ -211,14 +223,23 @@ final class EventMonitor: NSObject {
         static let dismissPopButtonDelay: TimeInterval = 0.1
         static let delayGetSelectedText: TimeInterval = 0.1
         static let expandedRadius: CGFloat = 120
+        /// Distance from the mouse-down point at which a drag counts as a text selection for force click.
+        static let forceClickDragDistance: CGFloat = 8
         static let highFrequencyEventMask: NSEvent.EventTypeMask = [.scrollWheel, .mouseMoved]
         /// Throttle interval for mouse-moved events to reduce CPU usage.
         static let mouseMovedThrottleInterval: TimeInterval = 0.1
     }
 
+    private struct DragWindow: Equatable {
+        let id: CGWindowID
+        let owner: pid_t
+        let frame: CGRect
+    }
+
     private let eventMonitorEngine: EventMonitorEngine
     private let highFrequencyEventMonitorEngine: EventMonitorEngine
     private let eventTapMonitor: EventTapMonitor
+    private let forceClickMonitor: ForceClickMonitor
     private let selectionWorkflow: SelectionWorkflow
     private let triggerEvaluator: TriggerEvaluator
     private let popButtonController: PopButtonVisibilityController
@@ -233,7 +254,8 @@ final class EventMonitor: NSObject {
     private var isAutoSelectTextMonitoringEnabled = false
     private var autoSelectionGeneration: UInt = 0
     private var selectionEventScope: EventScope?
-    private var dragStartWindowOwnerPID: pid_t?
+    private var forcePress: ForceClickMonitor.Press?
+    private var dragStartWindow: DragWindow?
     private var applicationActivationObserver: NSObjectProtocol?
 }
 
@@ -248,6 +270,10 @@ extension EventMonitor {
             queue: .main
         ) { [weak self] _ in
             self?.forceDismissPopButton()
+        }
+
+        forceClickMonitor.onFire = { [weak self] in
+            self?.translateForceSelection()
         }
 
         eventTapMonitor.keyDownHandler = { [weak self] keyCode, flags in
@@ -270,6 +296,57 @@ extension EventMonitor {
         }
     }
 
+    private func translateForceSelection() {
+        guard let press = forcePress, let window = dragStartWindow,
+              window == dragWindow(id: window.id),
+              window.owner == appContextProvider.frontmostApplication?.processIdentifier,
+              isTextDragOrigin(startPoint, owner: window.owner),
+              systemUtility.isFocusedSelectableTextElement(),
+              !Screenshot.shared.isTakingScreenshot, isAccessibilityEnabled() else { return }
+
+        forceDismissPopButton()
+        forceClickMonitor.confirm(press)
+        press.querying = true
+        actionType = .shortcutQuery
+        EZWindowManager.shared().lastPoint = NSEvent.mouseLocation
+        selectionWorkflow.getSelectedTextSnapshot { [weak self, weak press] snapshot in
+            DispatchQueue.main.async {
+                guard let self, let press, self.forcePress === press,
+                      window.owner == self.appContextProvider.frontmostApplication?.processIdentifier else { return }
+                guard let snapshot, let text = snapshot.text, !text.removeInvisibleChar().trim().isEmpty else {
+                    press.finish(translated: false)
+                    return
+                }
+                press.finish(translated: true)
+                self.selectTextType = snapshot.selectTextType
+                self.isSelectedTextEditable = snapshot.isEditable
+                EZWindowManager.shared().showForceClickTranslation(text)
+            }
+        }
+    }
+
+    /// Hit-test only on a hard press to avoid AX calls on every click. AX uses a top-left origin.
+    private func isTextDragOrigin(_ point: CGPoint, owner: pid_t) -> Bool {
+        guard let height = NSScreen.screens.first?.frame.maxY else { return false }
+        var target: AXUIElement?
+        let app = AXUIElementCreateApplication(owner)
+        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(height - point.y), &target) == .success,
+              let target else { return false }
+        var role: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(target, kAXRoleAttribute as CFString, &role) == .success,
+              let role = role as? String, FocusedElementInfo.selectableTextRoles.contains(role) else { return false }
+        // A window title can itself be AXStaticText.
+        var parent: CFTypeRef?
+        if role == kAXStaticTextRole,
+           AXUIElementCopyAttributeValue(target, kAXParentAttribute as CFString, &parent) == .success,
+           let parent {
+            var parentRole: CFTypeRef?
+            AXUIElementCopyAttributeValue(parent as! AXUIElement, kAXRoleAttribute as CFString, &parentRole)
+            if parentRole as? String == kAXWindowRole { return false }
+        }
+        return true
+    }
+
     private func handleMonitorEvent(_ event: NSEvent, scope: EventScope) {
         let eventStart = BuildConfig.isDebug ? CFAbsoluteTimeGetCurrent() : nil
         defer {
@@ -285,17 +362,25 @@ extension EventMonitor {
         popButtonController.lastEvent = event
 
         frontmostApplication = appContextProvider.frontmostApplication
-        let mouseLocation = NSEvent.mouseLocation
+        let mouseLocation: CGPoint
+        switch event.type {
+        case .leftMouseDown, .leftMouseDragged, .leftMouseUp:
+            // Global events have no window and already carry screen coordinates.
+            mouseLocation = scope == .global ? event.locationInWindow : NSEvent.mouseLocation
+        default:
+            mouseLocation = NSEvent.mouseLocation
+        }
 
         switch event.type {
         case .leftMouseUp:
-            defer { dragStartWindowOwnerPID = nil }
+            defer { dragStartWindow = nil }
             EZWindowManager.shared().lastPoint = mouseLocation
             endPoint = mouseLocation
+            if forcePress != nil { forceClickMonitor.endPress() }
             if triggerEvaluator.checkIfLeftMouseDragged() {
                 // System overlays can receive the drag without becoming the AX selection target.
-                if let dragStartWindowOwnerPID,
-                   dragStartWindowOwnerPID != frontmostApplication?.processIdentifier {
+                if let dragStartWindow,
+                   dragStartWindow.owner != frontmostApplication?.processIdentifier {
                     return
                 }
                 triggerType = .dragged
@@ -303,20 +388,36 @@ extension EventMonitor {
                     forceGetSelectedTextType: MyConfiguration.shared.forceGetSelectedTextType
                 )
                 if frontmostTriggerType.contains(triggerType) {
-                    autoGetSelectedText()
+                    if scope == .global, let forcePress {
+                        forcePress.release { [weak self] in self?.autoGetSelectedText() }
+                    } else {
+                        autoGetSelectedText()
+                    }
                 }
             }
         case .leftMouseDown:
+            if scope == .global, MyConfiguration.shared.forceClickTranslate, !event.modifierFlags.contains(.command) {
+                let press = ForceClickMonitor.Press()
+                forcePress = press
+                forceClickMonitor.beginPress(press)
+            } else if forcePress != nil {
+                forceClickMonitor.endPress()
+                forcePress = nil
+            }
             invalidateAutoSelection()
             selectionEventScope = scope
-            dragStartWindowOwnerPID = scope == .global && isAutoSelectTextMonitoringEnabled
-                ? windowOwnerPID(at: mouseLocation)
+            dragStartWindow = scope == .global && (isAutoSelectTextMonitoringEnabled || forcePress != nil)
+                ? dragWindow(at: mouseLocation)
                 : nil
             triggerEvaluator.updateRecordedEvents(event)
             handleLeftMouseDown(event, mouseLocation: mouseLocation)
         case .leftMouseDragged:
             triggerEvaluator.updateRecordedEvents(event)
             endPoint = mouseLocation
+            let dragDistance = hypot(mouseLocation.x - startPoint.x, mouseLocation.y - startPoint.y)
+            if scope == .global, dragDistance >= Constants.forceClickDragDistance {
+                forceClickMonitor.markSelecting()
+            }
         case .rightMouseDown:
             invalidateAutoSelection()
             selectionEventScope = nil
@@ -510,15 +611,21 @@ extension EventMonitor {
         return windowNumberAtPoint == popButtonWindow.windowNumber
     }
 
-    private func windowOwnerPID(at mouseLocation: CGPoint) -> pid_t? {
+    private func dragWindow(at mouseLocation: CGPoint) -> DragWindow? {
         let windowNumber = NSWindow.windowNumber(at: mouseLocation, belowWindowWithWindowNumber: 0)
         guard windowNumber > 0, let windowID = CGWindowID(exactly: windowNumber) else { return nil }
-        let options: CGWindowListOption = [.optionOnScreenAboveWindow, .optionIncludingWindow]
-        let windows = CGWindowListCopyWindowInfo(options, windowID) as? [[String: Any]]
-        guard let window = windows?.last, window[kCGWindowNumber as String] as? CGWindowID == windowID else {
-            return nil
-        }
-        return window[kCGWindowOwnerPID as String] as? pid_t
+        return dragWindow(id: windowID)
+    }
+
+    /// A transient overlay can cover the mouse-down point during selection.
+    /// Track the original window so moving it still invalidates the gesture.
+    private func dragWindow(id windowID: CGWindowID) -> DragWindow? {
+        let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]]
+        guard let window = windows?.first, window[kCGWindowNumber as String] as? CGWindowID == windowID,
+              let owner = window[kCGWindowOwnerPID as String] as? pid_t,
+              let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+        return DragWindow(id: windowID, owner: owner, frame: frame)
     }
 
     /// Handles mouse-moved events with throttling to prevent excessive computation.

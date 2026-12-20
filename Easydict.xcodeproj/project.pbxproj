@@ -422,6 +422,7 @@
 		03F2D0372F0FE6D600A99FC0 /* RectHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2D02A2F0FE6D600A99FC0 /* RectHelper.swift */; };
 		03F2D0382F0FE6D600A99FC0 /* GeometryHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2D0292F0FE6D600A99FC0 /* GeometryHelper.swift */; };
 		03F2D0392F0FE6D600A99FC0 /* EventTapMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2D0232F0FE6D600A99FC0 /* EventTapMonitor.swift */; };
+		03F2D03B2F0FE6D600A99FC0 /* ForceClickMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2D03A2F0FE6D600A99FC0 /* ForceClickMonitor.swift */; };
 		03F2F08D2E4074FF00496F71 /* CharacterSet+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2F08C2E4074FF00496F71 /* CharacterSet+Extension.swift */; };
 		03F2F1A62E54D70500FF71E3 /* OCRWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F2F1A52E54D70500FF71E3 /* OCRWindow.swift */; };
 		03F4142E2E6B251000FF1994 /* SystemUtility+MenuAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F4142D2E6B251000FF1994 /* SystemUtility+MenuAction.swift */; };
@@ -534,6 +535,7 @@
 		A1C1A10430ABCDEF00112233 /* ClaudeSSEParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C1A10330ABCDEF00112233 /* ClaudeSSEParser.swift */; };
 		A1D1807B2F8D100100B1C0D1 /* ThrottleGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D1807A2F8D100100B1C0D1 /* ThrottleGate.swift */; };
 		A1D1807E2F8D100100B1C0D3 /* AppContextProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D1807D2F8D100100B1C0D3 /* AppContextProviderTests.swift */; };
+		BFE2918E2F8D100100B1C0D3 /* ForceClickPressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFE2918D2F8D100100B1C0D3 /* ForceClickPressTests.swift */; };
 		D10A57012026121000000003 /* Toast.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10A57012026121000000002 /* Toast.swift */; };
 		A1D1807E2F8D100100B1C0D1 /* ThrottleGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D1807D2F8D100100B1C0D1 /* ThrottleGateTests.swift */; };
 		A2016EDA90ED45B5B66FA986 /* AnalyticsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14921B68C1D645268F93668E /* AnalyticsService.swift */; };
@@ -1153,6 +1155,7 @@
 		03F2D0202F0FE6D600A99FC0 /* EventMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventMonitor.swift; sourceTree = "<group>"; };
 		03F2D0222F0FE6D600A99FC0 /* EventMonitorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventMonitorEngine.swift; sourceTree = "<group>"; };
 		03F2D0232F0FE6D600A99FC0 /* EventTapMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventTapMonitor.swift; sourceTree = "<group>"; };
+		03F2D03A2F0FE6D600A99FC0 /* ForceClickMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForceClickMonitor.swift; sourceTree = "<group>"; };
 		03F2D0252F0FE6D600A99FC0 /* SelectedTextSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectedTextSnapshot.swift; sourceTree = "<group>"; };
 		03F2D0272F0FE6D600A99FC0 /* PopButtonVisibilityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopButtonVisibilityController.swift; sourceTree = "<group>"; };
 		03F2D0292F0FE6D600A99FC0 /* GeometryHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryHelper.swift; sourceTree = "<group>"; };
@@ -1288,6 +1291,7 @@
 		A1C1A10330ABCDEF00112233 /* ClaudeSSEParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeSSEParser.swift; sourceTree = "<group>"; };
 		A1D1807A2F8D100100B1C0D1 /* ThrottleGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThrottleGate.swift; sourceTree = "<group>"; };
 		A1D1807D2F8D100100B1C0D3 /* AppContextProviderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppContextProviderTests.swift; sourceTree = "<group>"; };
+		BFE2918D2F8D100100B1C0D3 /* ForceClickPressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForceClickPressTests.swift; sourceTree = "<group>"; };
 		D10A57012026121000000002 /* Toast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Toast.swift; sourceTree = "<group>"; };
 		A1D1807D2F8D100100B1C0D1 /* ThrottleGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThrottleGateTests.swift; sourceTree = "<group>"; };
 		A20908010000000000000002 /* OpenAIStreamTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIStreamTransport.swift; sourceTree = "<group>"; };
@@ -3134,6 +3138,7 @@
 			children = (
 				03F2D0222F0FE6D600A99FC0 /* EventMonitorEngine.swift */,
 				03F2D0232F0FE6D600A99FC0 /* EventTapMonitor.swift */,
+				03F2D03A2F0FE6D600A99FC0 /* ForceClickMonitor.swift */,
 			);
 			path = Engine;
 			sourceTree = "<group>";
@@ -3281,6 +3286,7 @@
 				A77009172026000000000002 /* CrashReportArchiverTests.swift */,
 				A77009192026000000000002 /* LogArchiveExporterTests.swift */,
 				A1D1807D2F8D100100B1C0D3 /* AppContextProviderTests.swift */,
+				BFE2918D2F8D100100B1C0D3 /* ForceClickPressTests.swift */,
 				A1D1807D2F8D100100B1C0D1 /* ThrottleGateTests.swift */,
 				003F53EF2A8C452998524A99 /* UtilityFunctionsTests.swift */,
 			);
@@ -4391,6 +4397,7 @@
 				A77009172026000000000001 /* CrashReportArchiverTests.swift in Sources */,
 				A77009192026000000000001 /* LogArchiveExporterTests.swift in Sources */,
 				A1D1807E2F8D100100B1C0D3 /* AppContextProviderTests.swift in Sources */,
+				BFE2918E2F8D100100B1C0D3 /* ForceClickPressTests.swift in Sources */,
 				A1D1807E2F8D100100B1C0D1 /* ThrottleGateTests.swift in Sources */,
 				B95E8E65988E4351BF03462E /* UtilityFunctionsTests.swift in Sources */,
 				A73120261023000000000001 /* LocalizationTests.swift in Sources */,
@@ -4566,6 +4573,7 @@
 				03F2D0372F0FE6D600A99FC0 /* RectHelper.swift in Sources */,
 				03F2D0382F0FE6D600A99FC0 /* GeometryHelper.swift in Sources */,
 				03F2D0392F0FE6D600A99FC0 /* EventTapMonitor.swift in Sources */,
+				03F2D03B2F0FE6D600A99FC0 /* ForceClickMonitor.swift in Sources */,
 				037A9CCD2E29421D00668C49 /* OCRMergeStrategy.swift in Sources */,
 				03D0F0132F00000200ABCDEF /* QueryResult.swift in Sources */,
 				03BDA7BF2A26DA280079D04F /* NSScanner+EscapedScanning.m in Sources */,

@@ -41,6 +41,7 @@ extension Defaults.Keys {
         default: 0
     )
     static let clickQuery = Key<Bool>("EZConfiguration_kClickQueryKey", default: false)
+    static let forceClickTranslate = Key<Bool>("EZConfiguration_kForceClickTranslateKey", default: false)
     static let autoPlayAudio = Key<Bool>("EZConfiguration_kAutoPlayAudioKey", default: false)
     static let pronunciation = Key<EnglishPronunciation>(
         "EZConfiguration_kPronunciationKey",

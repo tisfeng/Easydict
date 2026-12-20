@@ -43,6 +43,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)inputTranslate;
 - (void)selectTextTranslate;
+- (void)showForceClickTranslation:(NSString *)text;
 - (void)showMiniFloatingWindow;
 - (void)snipTranslate;
 - (void)silentScreenshotOCR;
