@@ -577,6 +577,7 @@
 		FC9F1EC728AC9FA12463A913 /* WordTagStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5909CF21485043469298EAA /* WordTagStrip.swift */; };
 		FD109371C7E6761A789A2384 /* QueryInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFA24D44C8DBFB181FA07FC4 /* QueryInputView.swift */; };
 		FDA3E4A66E3F1D523C8C8903 /* YoudaoDictionaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0457DB06A079B82BFE7D345B /* YoudaoDictionaryTests.swift */; };
+		014AE8189F0249C79B542EB6 /* YoudaoAlignmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13CB96BFF62C41CFBC067110 /* YoudaoAlignmentTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -910,6 +911,7 @@
 		03FEF1622D45D5C2002D5F28 /* HostWindowManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostWindowManager.swift; sourceTree = "<group>"; };
 		03FF0D5E2E1959EC00ABBF17 /* String+Removing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+Removing.swift"; sourceTree = "<group>"; };
 		0457DB06A079B82BFE7D345B /* YoudaoDictionaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YoudaoDictionaryTests.swift; sourceTree = "<group>"; };
+		13CB96BFF62C41CFBC067110 /* YoudaoAlignmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YoudaoAlignmentTests.swift; sourceTree = "<group>"; };
 		04D7C0A12F00000100D1C7A1 /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		0606A7EF1C2AE9FC815D9882 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		0652043BE29F4DEC887CAA78 /* AppleServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleServiceTests.swift; sourceTree = "<group>"; };
@@ -2531,6 +2533,7 @@
 			isa = PBXGroup;
 			children = (
 				0457DB06A079B82BFE7D345B /* YoudaoDictionaryTests.swift */,
+				13CB96BFF62C41CFBC067110 /* YoudaoAlignmentTests.swift */,
 			);
 			path = Youdao;
 			sourceTree = "<group>";
@@ -3424,6 +3427,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FDA3E4A66E3F1D523C8C8903 /* YoudaoDictionaryTests.swift in Sources */,
+				014AE8189F0249C79B542EB6 /* YoudaoAlignmentTests.swift in Sources */,
 				2EB50E82ED481AD979D9D4A0 /* DictionaryEntryTests.swift in Sources */,
 				0C33896DF18100DB92AA7CB2 /* QueryPlanTests.swift in Sources */,
 				78A2593A1B4FED936157E0DB /* ResultRowTests.swift in Sources */,
