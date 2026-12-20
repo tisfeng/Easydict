@@ -553,6 +553,7 @@
 		A74B55A1C000000000000004 /* QianfanServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A74B55A1C000000000000005 /* QianfanServiceTests.swift */; };
 		A77009152026000000000001 /* AppPathMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009152026000000000002 /* AppPathMigration.swift */; };
 		A77009162026000000000001 /* CrashReportArchiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009162026000000000002 /* CrashReportArchiver.swift */; };
+		DA6120202026000000000001 /* DiagnosticSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6120202026000000000002 /* DiagnosticSettings.swift */; };
 		A77009182026000000000001 /* LogArchiveExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009182026000000000002 /* LogArchiveExporter.swift */; };
 		A77009172026000000000001 /* CrashReportArchiverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009172026000000000002 /* CrashReportArchiverTests.swift */; };
 		A77009192026000000000001 /* LogArchiveExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009192026000000000002 /* LogArchiveExporterTests.swift */; };
@@ -1310,6 +1311,7 @@
 		A74B55A1C000000000000005 /* QianfanServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QianfanServiceTests.swift; sourceTree = "<group>"; };
 		A77009152026000000000002 /* AppPathMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPathMigration.swift; sourceTree = "<group>"; };
 		A77009162026000000000002 /* CrashReportArchiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportArchiver.swift; sourceTree = "<group>"; };
+		DA6120202026000000000002 /* DiagnosticSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticSettings.swift; sourceTree = "<group>"; };
 		A77009182026000000000002 /* LogArchiveExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogArchiveExporter.swift; sourceTree = "<group>"; };
 		A77009172026000000000002 /* CrashReportArchiverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportArchiverTests.swift; sourceTree = "<group>"; };
 		A77009192026000000000002 /* LogArchiveExporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogArchiveExporterTests.swift; sourceTree = "<group>"; };
@@ -3420,6 +3422,7 @@
 			children = (
 				14921B68C1D645268F93668E /* AnalyticsService.swift */,
 				A77009162026000000000002 /* CrashReportArchiver.swift */,
+				DA6120202026000000000002 /* DiagnosticSettings.swift */,
 				A77009182026000000000002 /* LogArchiveExporter.swift */,
 			);
 			path = Logging;
@@ -4844,6 +4847,7 @@
 				0A9AFBAB2B7F8D7E0064C9A8 /* CustomOpenAIService.swift in Sources */,
 				A2016EDA90ED45B5B66FA986 /* AnalyticsService.swift in Sources */,
 				A77009162026000000000001 /* CrashReportArchiver.swift in Sources */,
+				DA6120202026000000000001 /* DiagnosticSettings.swift in Sources */,
 				A77009182026000000000001 /* LogArchiveExporter.swift in Sources */,
 				034E309A2E17809C0079E371 /* OCRTextProcessor.swift in Sources */,
 				03BDA7C02A26DA280079D04F /* XPMArgumentPackage.m in Sources */,
