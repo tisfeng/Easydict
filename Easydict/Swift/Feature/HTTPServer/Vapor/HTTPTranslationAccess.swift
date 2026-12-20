@@ -17,29 +17,32 @@ final class HTTPTranslationAccess: ObservableObject {
         self.defaults = defaults
         self.serviceIDs = Self.catalog(savedIDs)
 
-        // Ignore registered defaults and launch arguments when deciding whether this is an upgrade.
-        let persisted = defaults.persistentDomain(forName: domain) ?? [:]
-        if let value = persisted[Self.key] {
-            guard let data = value as? Data,
-                  let record = try? JSONDecoder().decode(Record.self, from: data),
-                  record.version == 1 || (record.version == 2 && record.addedServiceIDs != nil) else {
-                self.needsReset = true
-                return
-            }
-            // Version 1 stored only grants. Preserve them in catalog order, including an empty selection.
-            let grants = Set(record.allowedServiceIDs)
-            if record.version == 1 {
-                self.addedServiceIDs = serviceIDs.filter { grants.contains($0) }
-            } else if let members = record.addedServiceIDs {
-                self.addedServiceIDs = validAdditions(members)
-            }
+        guard let value = defaults.persistentDomain(forName: domain)?[Self.key] else {
+            save()
+            return
+        }
+        guard let data = value as? Data, let record = try? JSONDecoder().decode(Record.self, from: data) else {
+            self.needsReset = true
+            return
+        }
+        // Version 1 stored grants without a user-managed list.
+        if record.version == 1 {
+            save()
+            return
+        }
+        guard record.version == 2, let members = record.addedServiceIDs else {
+            self.needsReset = true
+            return
+        }
+
+        let grants = Set(record.allowedServiceIDs)
+        if record.needsReview == true {
+            // Only disabled entries could have been added manually since the automatic import.
+            self.addedServiceIDs = validAdditions(members.filter { !grants.contains($0) })
+        } else {
+            self.addedServiceIDs = validAdditions(members)
             self.allowedServiceIDs = grants.intersection(addedServiceIDs)
-            self.needsReview = record.needsReview == true && !allowedServiceIDs.isEmpty
-            if record.version == 2, record.addedServiceIDs == addedServiceIDs, grants == allowedServiceIDs { return }
-        } else if persisted["enableHTTPServer"] as? Bool == true {
-            self.addedServiceIDs = serviceIDs
-            self.allowedServiceIDs = Set(serviceIDs)
-            self.needsReview = true
+            if members == addedServiceIDs, grants == allowedServiceIDs { return }
         }
         save()
     }
@@ -51,7 +54,6 @@ final class HTTPTranslationAccess: ObservableObject {
     @Published private(set) var serviceIDs: [String]
     @Published private(set) var addedServiceIDs: [String] = []
     @Published private(set) var allowedServiceIDs = Set<String>()
-    @Published private(set) var needsReview = false
     @Published private(set) var needsReset = false
 
     func refresh(savedIDs: [String]) {
@@ -62,7 +64,6 @@ final class HTTPTranslationAccess: ObservableObject {
         guard remaining != addedServiceIDs else { return }
         addedServiceIDs = remaining
         allowedServiceIDs.formIntersection(remaining)
-        if allowedServiceIDs.isEmpty { needsReview = false }
         save()
     }
 
@@ -78,7 +79,6 @@ final class HTTPTranslationAccess: ObservableObject {
         guard !needsReset, addedServiceIDs.contains(id) else { return }
         allowedServiceIDs.remove(id)
         addedServiceIDs.removeAll { $0 == id }
-        needsReview = false
         save()
     }
 
@@ -89,7 +89,6 @@ final class HTTPTranslationAccess: ObservableObject {
         } else {
             allowedServiceIDs.remove(id)
         }
-        needsReview = false
         save()
     }
 
@@ -106,7 +105,7 @@ final class HTTPTranslationAccess: ObservableObject {
         let version: Int
         let addedServiceIDs: [String]?
         let allowedServiceIDs: [String]
-        let needsReview: Bool?
+        var needsReview: Bool?
     }
 
     private static let key = "httpTranslationAccess"
@@ -134,7 +133,7 @@ final class HTTPTranslationAccess: ObservableObject {
     private func save() {
         let record = Record(
             version: 2, addedServiceIDs: addedServiceIDs,
-            allowedServiceIDs: allowedServiceIDs.sorted(), needsReview: needsReview
+            allowedServiceIDs: allowedServiceIDs.sorted()
         )
         if let data = try? JSONEncoder().encode(record) {
             defaults.set(data, forKey: Self.key)

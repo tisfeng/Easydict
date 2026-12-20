@@ -16,8 +16,6 @@ struct HTTPAccessNotice: View {
         Group {
             if access.needsReset {
                 Text("setting.http.invalid")
-            } else if access.needsReview {
-                Text("setting.http.migrated")
             } else if access.addedServiceIDs.isEmpty {
                 Text("setting.http.add_services")
             } else if access.allowedServiceIDs.isEmpty {

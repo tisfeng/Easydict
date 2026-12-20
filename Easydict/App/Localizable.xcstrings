@@ -22027,52 +22027,6 @@
         }
       }
     },
-    "setting.http.migrated" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Previous HTTP access was preserved. Review the allowed services."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se conservó el acceso HTTP anterior. Revisa los servicios permitidos."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以前の HTTP 権限を引き継ぎました。許可したサービスを確認してください。"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pôvodný prístup HTTP zostal zachovaný. Skontrolujte povolené služby."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سابقہ HTTP رسائی برقرار ہے۔ مجاز سروسز کا جائزہ لیں۔"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已沿用原有 HTTP 访问范围，请检查允许调用的服务。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已沿用原有 HTTP 存取範圍，請檢查允許呼叫的服務。"
-          }
-        }
-      }
-    },
     "setting.http.pending" : {
       "localizations" : {
         "en" : {

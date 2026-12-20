@@ -15,7 +15,7 @@ import Vapor
 struct HTTPTranslationAccessTests {
     // MARK: Internal
 
-    @Test("Only the persisted switch at upgrade grants existing services", arguments: [nil, false, true] as [Bool?])
+    @Test("The server switch never adds or authorizes services", arguments: [nil, false, true] as [Bool?])
     func migration(enabled: Bool?) throws {
         let domain = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: domain))
@@ -24,42 +24,60 @@ struct HTTPTranslationAccessTests {
         let saved = ["CustomOpenAI#one", "CustomOpenAI#two", "CustomOpenAI#one"]
         let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: saved)
         #expect(access.serviceIDs == QueryServiceFactory.shared.allServiceTypeIDs + saved.prefix(2))
-        #expect(access.addedServiceIDs == (enabled == true ? access.serviceIDs : []))
-        #expect(access.needsReview == (enabled == true))
-        #expect(access.allowedServiceIDs == (enabled == true ? Set(access.serviceIDs) : []))
+        #expect(access.addedServiceIDs.isEmpty)
+        #expect(access.allowedServiceIDs.isEmpty)
+        #expect(!access.needsReset)
 
-        for id in access.allowedServiceIDs { access.setAllowed(false, for: id) }
         defaults.set(true, forKey: "enableHTTPServer")
         let restarted = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: saved)
+        #expect(restarted.addedServiceIDs.isEmpty)
         #expect(restarted.allowedServiceIDs.isEmpty)
-        #expect(restarted.addedServiceIDs == access.addedServiceIDs)
-        #expect(!restarted.needsReview)
     }
 
-    @Test("Migrate only existing grants and preserve deliberate removal on restart")
-    func legacyGrants() throws {
+    @Test("Legacy grants never populate the manual service list", arguments: [
+        #"{"version":1,"allowedServiceIDs":[]}"#,
+        #"{"version":1,"allowedServiceIDs":["CodexCLI"],"needsReview":false}"#,
+        #"{"version":1,"allowedServiceIDs":["CodexCLI"],"needsReview":true}"#,
+        #"{"version":2,"addedServiceIDs":["CodexCLI"],"allowedServiceIDs":["CodexCLI"],"needsReview":true}"#,
+    ])
+    func legacyGrants(record: String) throws {
         let domain = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
         defaults.set(true, forKey: "enableHTTPServer")
-        let record = #"{"version":1,"allowedServiceIDs":["CodexCLI","CustomOpenAI#gone"],"needsReview":true}"#
         defaults.set(Data(record.utf8), forKey: "httpTranslationAccess")
         let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
-        #expect(access.addedServiceIDs == ["CodexCLI"])
-        #expect(access.allowedServiceIDs == ["CodexCLI"])
-        #expect(access.needsReview)
-        access.removeService("CodexCLI")
-        let restarted = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: ["CustomOpenAI#gone"])
-        #expect(restarted.addedServiceIDs.isEmpty)
-        #expect(restarted.allowedServiceIDs.isEmpty)
-        #expect(!restarted.needsReview)
+        #expect(access.addedServiceIDs.isEmpty)
+        #expect(access.allowedServiceIDs.isEmpty)
+        #expect(!access.needsReset)
 
-        let empty = #"{"version":1,"allowedServiceIDs":[]}"#
-        defaults.set(Data(empty.utf8), forKey: "httpTranslationAccess")
-        let migrated = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
-        #expect(migrated.addedServiceIDs.isEmpty)
-        #expect(migrated.allowedServiceIDs.isEmpty)
-        #expect(!migrated.needsReset)
+        access.addServices(["CodexCLI"])
+        #expect(access.allowedServiceIDs.isEmpty)
+        access.setAllowed(true, for: "CodexCLI")
+        let restarted = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        #expect(restarted.addedServiceIDs == ["CodexCLI"])
+        #expect(restarted.allowedServiceIDs == ["CodexCLI"])
+        restarted.removeService("CodexCLI")
+        let cleared = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        #expect(cleared.addedServiceIDs.isEmpty)
+        #expect(cleared.allowedServiceIDs.isEmpty)
+    }
+
+    @Test("Removing unreviewed grants preserves manually added disabled services")
+    func mixedMembership() throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let record = """
+        {"version":2,"addedServiceIDs":["CodexCLI","BuiltInAI"],"allowedServiceIDs":["CodexCLI"],"needsReview":true}
+        """
+        defaults.set(Data(record.utf8), forKey: "httpTranslationAccess")
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        #expect(access.addedServiceIDs == ["BuiltInAI"])
+        #expect(access.allowedServiceIDs.isEmpty)
+        let restarted = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        #expect(restarted.addedServiceIDs == ["BuiltInAI"])
+        #expect(restarted.allowedServiceIDs.isEmpty)
     }
 
     @Test("Membership survives disabling, but removal and re-adding never restore a grant")
@@ -141,6 +159,7 @@ struct HTTPTranslationAccessTests {
         let domain = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set(true, forKey: "enableHTTPServer")
         let invalid = ["Unknown", "CodexCLI#", "CodexCLI#x", "CustomOpenAI#", "CustomOpenAI#a#b"]
         let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: invalid)
         let app = try await Application.make(.testing)
