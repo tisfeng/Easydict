@@ -152,7 +152,6 @@ private struct ServiceListControlButton: View {
         }
         .buttonStyle(.plain)
         .help(Text(label))
-        .accessibilityLabel(Text(label))
         .onHover { hovering in
             isHovered = hovering
         }
@@ -213,7 +212,6 @@ private struct AddServiceSheet: View {
                 Spacer()
                 if additionTask != nil {
                     ProgressView().controlSize(.small)
-                        .accessibilityLabel(Text("setting.service.add"))
                 }
                 Button("cancel") {
                     additionTask?.cancel()
@@ -329,7 +327,6 @@ private struct AddServiceTile: View {
                 .strokeBorder(borderColor, lineWidth: borderWidth)
         }
         .animation(.easeOut(duration: 0.12), value: isSelected)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.12)) {
                 isHovered = hovering

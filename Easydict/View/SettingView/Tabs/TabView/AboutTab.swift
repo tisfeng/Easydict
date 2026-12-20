@@ -81,7 +81,6 @@ struct AboutTab: View {
                         }
                         .buttonStyle(.plain)
                         .help(String(localized: "setting.about.copy_version"))
-                        .accessibilityLabel(Text("setting.about.copy_version"))
                     }
                     .frame(minHeight: 20)
 

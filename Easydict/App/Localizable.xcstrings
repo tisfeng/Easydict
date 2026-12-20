@@ -7512,6 +7512,12 @@
             "value" : "Zavrieť okno OCR"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR penceresini kapat"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -26115,58 +26121,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逾時錯誤"
-          }
-        }
-      }
-    },
-    "toast.copied_to_clipboard" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copied to clipboard"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiado al portapapeles"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クリップボードにコピーしました"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skopírované do schránky"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panoya kopyalandı"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "کلپ بورڈ پر کاپی ہو گیا"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已复制到剪贴板"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已複製到剪貼簿"
           }
         }
       }

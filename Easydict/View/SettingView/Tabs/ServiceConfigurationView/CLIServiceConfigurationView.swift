@@ -111,7 +111,6 @@ private struct CLIInstallationStatusRow: View {
                     if !path.isEmpty {
                         Image(systemSymbol: .checkmarkCircleFill)
                             .foregroundStyle(.green)
-                            .accessibilityHidden(true)
                     }
                     Text(LocalizedStringKey(path.isEmpty ? "service.cli.missing" : "service.cli.installed"))
                         .foregroundStyle(.secondary)
@@ -258,7 +257,6 @@ private struct CLIModelConfigurationRows: View {
                 .buttonStyle(.borderless)
                 .disabled(catalogStore.isRefreshing)
                 .help("service.cli.catalog.refresh")
-                .accessibilityLabel("service.cli.catalog.refresh")
             }
         }
         .task {

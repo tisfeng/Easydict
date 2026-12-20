@@ -42,7 +42,6 @@ enum MarkdownMathRenderer {
             guard error == nil, let image, let layout,
                   image.size.width.isFinite, image.size.height.isFinite,
                   image.size.width > 0, image.size.height > 0 else { return nil }
-            image.accessibilityDescription = latex
             formula = Formula(image: image, descent: layout.descent)
             cache.setObject(formula, forKey: key)
         }
