@@ -68,4 +68,4 @@
   使用正常入口和轻量输入，禁止重型测试替身、网络拦截、运行时方法替换和私有反射。
 - 测试目录按业务对应源码，每个测试文件聚焦一个类型或行为；跨目录复用的轻量辅助放 `EasydictTests/Support/<Domain>/`，资源放 `EasydictTests/Resources/`。并发测试存在共享资源冲突时隔离或串行（`.serialized` 仅作用于本 suite）。
 - 增删或移动 Xcode 管理的源码、测试或运行时资源时同步 `project.pbxproj`（区分工程导航器引用、target Sources 与打包资源）；只将应用运行时需要的文档加入 target。
-- **Debug 签名配置**：本机 Debug 签名仅通过被忽略的 `Easydict-debug.local.xcconfig`（`scripts/setup-team.sh`）配置，受跟踪文件的 Debug 签名由 `debug_signing` 校验。
+- **Debug 签名配置**：本机 Debug 签名仅通过被忽略的 `Easydict-debug.local.xcconfig`（`BuildTools/setup-team.sh`）配置，受跟踪文件的 Debug 签名由 `debug_signing` 校验。

@@ -17,6 +17,7 @@ from typing import Any, Callable
 import xml.etree.ElementTree as ET
 from . import build, git_appcast, issues, notes
 from .core import (
+    CHANGELOG_DIR,
     VERSION_RE, ReleaseContext, ReleaseError,
     atomic_write_json, check_active_publication, clear_active_publication,
     configure_release_auth_env, configure_sparkle_signing_env, file_sha256,
@@ -212,7 +213,7 @@ def step_preflight_release(ctx: ReleaseContext) -> None:
     ctx.require_file(ctx.worktree / "appcast.xml")
     ctx.require_file(ctx.notes_file)
     src_commit = ctx.state.section("source")["commit"]
-    for rel_path in (".agents/skills/release-easydict", "changelog"):
+    for rel_path in (".agents/skills/release-easydict", CHANGELOG_DIR):
         if ctx.git("rev-parse", f"{src_commit}:{rel_path}").stdout.strip() != ctx.git("rev-parse", f"HEAD:{rel_path}", repo=ctx.worktree).stdout.strip():
             raise ReleaseError(f"{rel_path} differs between synced source and release worktree")
     ctx.verify_notes_snapshot()

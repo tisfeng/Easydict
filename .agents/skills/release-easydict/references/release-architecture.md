@@ -12,7 +12,7 @@
 | 公开已验证 Draft | `release-easydict.sh publish <ver>` | 合入并推送 `dev`/`main`/Tag，公开 Release，校验证书与直链后跟进 Issue 与清理 |
 | 全流程发布 | `release-easydict.sh release <ver> [--channel beta\|stable] [--build-number N]` | 依次执行 `draft` → `publish` → `issue-followup` → 清理 |
 | 中断续跑 | `release-easydict.sh resume <run-id> [--dry-run]` | 从 `.tmp/release/runs/<run-id>.json` 与 `state.json` 恢复 |
-| 同步已改日志 | `release-easydict.sh sync-notes <ver> [--execute]` | 预览或同步 `changelog/<ver>.md` 至 GitHub Release 与 `appcast.xml` |
+| 同步已改日志 | `release-easydict.sh sync-notes <ver> [--execute]` | 预览或同步 `docs/changelog/<ver>.md` 至 GitHub Release 与 `appcast.xml` |
 | 清理临时工作区 | `release-easydict.sh cleanup <ver> [--execute]` | 安全移除隔离 worktree 与状态（保留 `.tmp/release/cache`） |
 
 > 所有命令前缀均为 `.agents/skills/release-easydict/scripts/`；`scripts/release.py`、`scripts/release_notes.py`、`scripts/release_content.py`、`scripts/release_issues.py` 与 `scripts/release_pkg/` 提供对应模块能力与兼容 CLI 入口。

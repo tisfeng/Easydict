@@ -14,7 +14,7 @@
   ```json
   [{"op":"intake","number":123,"version":"最新版本","state":"needs review","priority":"P2","reason":"作者已修订，待复核兼容性","conflict":true}]
   ```
-- 主状态待评估才用 needs triage。尚未就绪的草稿或必须由作者修订用 needs author，已交回复核用 needs review，实际开始处理才用 in progress。评估与修订方向按 PR 分诊规则处理。主状态变化继续按下文先说明再变更，新增替代标签后才可移除旧标签。纯纠错优先复用已核实说明，无凭据不绕过保护。
+- 非草稿 PR 设置 needs author 前先按当前版本 decide，state 用 author，reason 写已做的尝试，authorBlocker 写只有作者能提供的证据、意图或权限。补录也须满足。旧判断失效时主动复核，Bot 已接手则说明无需作者操作，切换到 in progress，实测延期另加辅助标签。主状态待评估才用 needs triage。尚未就绪的草稿或必须由作者修订用 needs author，已交回复核用 needs review，实际开始处理才用 in progress。评估与修订方向按 PR 分诊规则处理。主状态变化继续按下文先说明再变更，新增替代标签后才可移除旧标签。纯纠错优先复用已核实说明，无凭据不绕过保护。
 - has conflicts 仅表示 GitHub 当前确认的冲突，可与任何主状态并存。独立增删用 scan.conflictLabelChanges 的 label / unlabel 候选，按最新版本重新预览和回读。脚本复核 PR 和 head，UNKNOWN 保留原标记后重查。先检查能否由项目处理，不能仅因冲突要求作者修改。标记本身不授权合并、邀审或修复。
 - decide 可用 expectedState 记录 Agent 结合上下文判定的目标主状态。复核结论明确时填写，标签与判断不符先重查原文和人工更改。尚缺实质进展说明用 progress=pending，补发或确认已有说明后更新 decide。不得把先前判断自动覆盖到新的人工决定上。
 
