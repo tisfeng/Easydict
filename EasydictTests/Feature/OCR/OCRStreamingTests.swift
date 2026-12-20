@@ -760,17 +760,13 @@ extension OCRStreamingTests {
             service.queryModel.userSourceLanguage = .simplifiedChinese
             service.queryModel.userTargetLanguage = .traditionalChinese
             // Both services handle this Chinese conversion locally.
-            controller.startQueryText("开门", actionType: .inputQuery)
-            try await waitUntil {
-                storage.queryCount == originalCount + 1 && service.result?.translatedText == "開門"
-                    && service.result?.isLoading == false && controller.firstTranslatedText() == "開門"
-                    && controller.firstTranslatedResult()?.isLoading == false
-            }
-            controller.startQueryText("关门", actionType: .inputQuery)
-            try await waitUntil {
-                storage.queryCount == originalCount + 2 && service.result?.translatedText == "關門"
-                    && service.result?.isLoading == false && controller.firstTranslatedText() == "關門"
-                    && controller.firstTranslatedResult()?.isLoading == false
+            for (index, (input, output)) in [("开门", "開門"), ("关门", "關門")].enumerated() {
+                controller.startQueryText(input, actionType: .inputQuery)
+                try await waitUntil {
+                    storage.queryCount == originalCount + index + 1 && service.result?.translatedText == output
+                        && service.result?.isLoading == false && controller.firstTranslatedText() == output
+                        && controller.firstTranslatedResult()?.isLoading == false
+                }
             }
             try #require(service.result.isShowing)
             // Match the result-arrow callback's expansion and persisted query state.
