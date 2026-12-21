@@ -151,11 +151,7 @@ final class GitHubCopilotService: CLIService {
         fetcher: {
             try await GitHubCopilotCatalogClient.fetchModelCatalog()
         },
-        isEnabled: {
-            [QueryWindowType.main, .mini, .fixed].contains {
-                LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.gitHubCopilot.rawValue)
-            }
-        }
+        isEnabled: { CLIService.enabledServiceTypes().contains(.gitHubCopilot) }
     )
 
     override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .copilotIdleLifetime }

@@ -338,15 +338,19 @@ class CLIService: StreamService {
         type == .codexCLI ? .reasoningEffort : .cliEffort
     }
 
-    @MainActor
-    static func updateRuntimes() {
-        CodexService.updateRuntime()
-        let enabled = Set([QueryWindowType.fixed, .mini, .main].flatMap { window in
+    static func enabledServiceTypes() -> Set<ServiceType> {
+        Set([QueryWindowType.fixed, .mini, .main].flatMap { window in
             LocalStorage.shared().enabledServiceTypeIDs(window).map { ServiceIdentifier($0).serviceType }
         })
+    }
+
+    @MainActor
+    static func updateRuntimes() {
+        let enabled = enabledServiceTypes()
         ClaudeCodeRunner.configure(enabled: enabled.contains(.claudeCode))
         runtimeRevision += 1
         let revision = runtimeRevision
+        CodexService.updateRuntime(enabled: enabled.contains(.codexCLI), revision: revision)
         Task {
             await GitHubCopilotACPClient.shared.configure(enabled: enabled.contains(.gitHubCopilot), revision: revision)
         }

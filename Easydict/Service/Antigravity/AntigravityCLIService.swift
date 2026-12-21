@@ -141,11 +141,7 @@ final class AntigravityCLIService: CLIService {
         fetcher: {
             try await AntigravityCLI.fetchModelCatalog()
         },
-        isEnabled: {
-            [QueryWindowType.main, .mini, .fixed].contains {
-                LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.antigravityCLI.rawValue)
-            }
-        }
+        isEnabled: { CLIService.enabledServiceTypes().contains(.antigravityCLI) }
     )
 
     override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .agyIdleLifetime }

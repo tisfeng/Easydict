@@ -325,8 +325,7 @@ actor CodexAppServer {
     private var startupTask: (id: UUID, task: Task<SessionState, Error>)?
     private var translations: [UUID: TranslationState] = [:]
     private var requestByThread: [String: UUID] = [:]
-    private var preferredModel: String?
-    private var lifetime = CLIIdleLifetime.defaultLifetime
+    private var runtime = RuntimeConfiguration()
     private var lastActivity = ContinuousClock.now
     private var activeRequests = 0
     private var warming: Task<(), Never>?
@@ -686,12 +685,30 @@ extension CodexAppServer {
 // MARK: - Single-use prewarming and process lifetime
 
 extension CodexAppServer {
+    struct RuntimeConfiguration {
+        // MARK: Internal
+
+        private(set) var model: String?
+        private(set) var lifetime = CLIIdleLifetime.defaultLifetime
+
+        mutating func apply(model: String?, lifetime: CLIIdleLifetime, revision: Int) -> Bool {
+            guard revision > self.revision else { return false }
+            self.revision = revision
+            self.model = model
+            self.lifetime = lifetime
+            return true
+        }
+
+        // MARK: Private
+
+        private var revision = 0
+    }
+
     /// A nil model disables background work. An empty model follows the CLI configuration.
-    func configure(model: String?, lifetime: CLIIdleLifetime) {
-        let changed = preferredModel != model
-        preferredModel = model
-        self.lifetime = lifetime
-        if changed {
+    func configure(model: String?, lifetime: CLIIdleLifetime, revision: Int) {
+        let previousModel = runtime.model
+        guard runtime.apply(model: model, lifetime: lifetime, revision: revision) else { return }
+        if previousModel != model {
             lastActivity = .now
             if let session, let spare = session.spare {
                 session.spare = nil
@@ -704,13 +721,13 @@ extension CodexAppServer {
 
     /// Only a fully checked blank thread is eligible. Never delay a query for speculative work.
     private func prepareSpare() {
-        guard let model = preferredModel, warming == nil, session?.spare == nil,
+        guard let model = runtime.model, warming == nil, session?.spare == nil,
               session?.retireWhenIdle != true else { return }
         warming = Task(priority: .utility) {
             defer {
                 if !Task.isCancelled {
                     warming = nil
-                    if model != preferredModel { prepareSpare() }
+                    if model != runtime.model { prepareSpare() }
                     scheduleIdleShutdown()
                 }
             }
@@ -718,10 +735,10 @@ extension CodexAppServer {
                 try Task.checkCancellation()
                 let current = try await ensureSession()
                 try await checkIsolation(current)
-                guard model == preferredModel else { return }
+                guard model == runtime.model else { return }
                 let defaultModel = current.configuredModel
                 let identifier = try await startThread(current, model: model, isOCR: false, speculative: true)
-                guard !Task.isCancelled, session === current, model == preferredModel,
+                guard !Task.isCancelled, session === current, model == runtime.model,
                       !model.isEmpty || current.configuredModel == defaultModel else {
                     unsubscribe(identifier, from: current)
                     return
@@ -791,12 +808,12 @@ extension CodexAppServer {
         idleTask?.cancel()
         idleTask = nil
         guard activeRequests == 0, session != nil || warming != nil else { return }
-        guard preferredModel != nil, session?.retireWhenIdle != true else {
+        guard runtime.model != nil, session?.retireWhenIdle != true else {
             stopSession(error: CancellationError())
             return
         }
-        guard lifetime != .forever else { return }
-        let deadline = lastActivity.advanced(by: .seconds(lifetime.rawValue))
+        guard runtime.lifetime != .forever else { return }
+        let deadline = lastActivity.advanced(by: .seconds(runtime.lifetime.rawValue))
         idleTask = Task { [weak self] in
             try? await Task.sleep(until: deadline, clock: .continuous)
             await self?.stopIfIdle()

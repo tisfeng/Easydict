@@ -132,11 +132,7 @@ final class ClaudeCodeService: CLIService {
         fetcher: {
             try await ClaudeCodeRunner.fetchModelCatalog()
         },
-        isEnabled: {
-            [QueryWindowType.main, .mini, .fixed].contains {
-                LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.claudeCode.rawValue)
-            }
-        }
+        isEnabled: { CLIService.enabledServiceTypes().contains(.claudeCode) }
     )
 
     override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .claudeIdleLifetime }
