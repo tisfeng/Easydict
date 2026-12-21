@@ -16,6 +16,7 @@ export function guideFor(locale: Locale, slug = '') {
 
 export const copy = {
   en: {
+    language: '简体中文',
     features: 'Usage',
     guide: 'Guide',
     download: 'Download',
@@ -68,6 +69,7 @@ export const copy = {
     fullGuide: 'Read the full guide',
   },
   zh: {
+    language: 'English',
     features: '使用方式',
     guide: '使用指南',
     download: '下载',

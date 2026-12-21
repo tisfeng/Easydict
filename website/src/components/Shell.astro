@@ -6,7 +6,7 @@ import { copy, guideFor, pathFor, repo, type Locale, type Page } from '../conten
 interface Props { locale: Locale; page?: Page; slug?: string; documentTitle?: string }
 const { locale, page = 'home', slug, documentTitle } = Astro.props;
 const t = copy[locale];
-
+const alternate = locale === 'zh' ? 'en' : 'zh';
 const appearance = locale === 'zh'
   ? { label: '网站外观', system: '跟随系统', light: '浅色', dark: '深色' }
   : { label: 'Site appearance', system: 'System', light: 'Light', dark: 'Dark' };
@@ -68,14 +68,7 @@ const url = (language: Locale) => new URL(pathFor(language, page, slug), Astro.s
           <a class="nav-detail" href={`${pathFor(locale)}#how-it-works`}>{t.features}</a>
           <a class="nav-guide" href={guideFor(locale)} aria-current={page === 'docs' && !slug ? 'page' : undefined}>{t.guide}</a>
           <div class="nav-actions">
-            <span class="languages">
-              {(['zh', 'en'] as const).map(code => (
-                <a href={pathFor(code, page, slug)} lang={code === 'zh' ? 'zh-Hans' : 'en'}
-                  data-language={code} aria-current={locale === code ? 'page' : undefined}>
-                  {code === 'zh' ? '中文' : 'English'}
-                </a>
-              ))}
-            </span>
+            <a class="nav-icon" data-language={alternate} href={pathFor(alternate, page, slug)} lang={alternate === 'zh' ? 'zh-Hans' : 'en'} hreflang={alternate === 'zh' ? 'zh-Hans' : 'en'} aria-label={t.language} title={t.language}><Icon name="globe" size={18} /></a>
             <a class="nav-icon" href={repo} aria-label="GitHub" title="GitHub"><Icon name="github" size={18} /></a>
             <details class="site-appearance" id="site-appearance" data-theme-choice="system" hidden>
               <summary aria-label={appearance.label} title={appearance.label}>
