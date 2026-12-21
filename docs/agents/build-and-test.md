@@ -62,8 +62,10 @@
 - **长期测试**仅覆盖核心业务逻辑、复杂状态、解析与并发边界、高风险回归及新增翻译服务的真实验证。
   简单修改、一次性验证和 UI 微调默认不新增测试文件或用例。
 - **临时验证**优先在仓库外进行。无论通过、失败还是中止，结束时清理临时文件和工程引用。
+- 功能测试验证结果、状态和事件顺序，避免用受机器负载、网络或模型初始化影响的耗时判定成败。
+  性能指标单独测量。保留防止异步测试挂起的等待上限和明确的超时行为测试。
 - **测试服从生产设计**。移除不适用的测试，不为测试保留冗余抽象、添加专用 hook 或分支、放宽访问权限。
   使用正常入口和轻量输入，禁止重型测试替身、网络拦截、运行时方法替换和私有反射。
 - 测试目录按业务对应源码，每个测试文件聚焦一个类型或行为；跨目录复用的轻量辅助放 `EasydictTests/Support/<Domain>/`，资源放 `EasydictTests/Resources/`。并发测试存在共享资源冲突时隔离或串行（`.serialized` 仅作用于本 suite）。
 - 增删或移动 Xcode 管理的源码、测试或运行时资源时同步 `project.pbxproj`（区分工程导航器引用、target Sources 与打包资源）；只将应用运行时需要的文档加入 target。
-- **Debug 签名配置**：本机 Debug 签名仅通过被忽略的 `Easydict-debug.local.xcconfig`（`scripts/setup-team.sh`）配置，受跟踪文件的 Debug 签名由 `debug_signing` 校验。
+- **Debug 签名配置**：本机 Debug 签名仅通过被忽略的 `Easydict-debug.local.xcconfig`（`BuildTools/setup-team.sh`）配置，受跟踪文件的 Debug 签名由 `debug_signing` 校验。

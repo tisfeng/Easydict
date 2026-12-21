@@ -27,6 +27,17 @@ class MaintenanceWorkflow(unittest.TestCase):
     def invoke(self, op, **kwargs):
         return flow.run(self.db, dict(op=op, number=1, version=self.version, **kwargs))
 
+    def test_held_and_deferred_ui_items_do_not_trigger_foreground_work(self):
+        for n in (15, 16, 17):
+            inbox._upsert_item(self.db, make_item(n))
+            inbox.kv_put(self.db, f"uiPending:{n}", dict(reason="verify"))
+        inbox.kv_put(self.db, "manualHold:15", "label")
+        inbox.record(self.db, "decide", [dict(number=16, version=inbox.summary(self.db, 16)["version"],
+                                             state="deferred", until="2099-01-01", progress="private", reason="wait")])
+        self.assertEqual(list(inbox.verification_candidates(self.db)), [17])
+        with patch.object(flow, "mode", return_value="normal"):
+            self.assertEqual(flow.audit(self.db)["verifyFirst"], [17])
+
     def test_review_handoff_requires_current_pass_and_manual_decision(self):
         pr = make_item(2, kind="pullRequest")
         pr.update(isDraft=False, commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})
@@ -73,10 +84,12 @@ class MaintenanceWorkflow(unittest.TestCase):
         pr = make_item(2, kind="pullRequest")
         pr.update(isDraft=False, commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})
         inbox._upsert_item(self.db, pr)
-        inbox.record(self.db, "decide", [dict(progress="unchanged", number=2, state="author", reason="fix navigation",
+        inbox.record(self.db, "decide", [dict(progress="unchanged", number=2, state="author", authorBlocker="Missing fork permission", reason="fix navigation",
                                               version=inbox.fingerprint(pr, True))])
         self.assertEqual(flow.progress(self.db)[2]["action"], "await_author")
         self.assertFalse(flow.status(self.db)["followups"])
+        inbox.kv_put(self.db, "uiPending:2", dict(reason="test after permission"))
+        self.assertEqual(list(inbox.verification_candidates(self.db)), [])
         bot = dict(author=dict(login="easydict-bot", __typename="Bot"), body="receipt")
         self.assertEqual(flow.next_action(self.db, dict(pr, comments=[bot]))[0], "await_author")
         for delta in (dict(headRefOid="new"), dict(baseRefOid="new"), dict(commits={"nodes": []}),
@@ -456,13 +469,13 @@ class MaintenancePolicy(unittest.TestCase):
             inbox.preview(self.db, [dict(entry, priority="P2")])
         action = inbox.preview(self.db, [entry])[0]["action"]
         self.assertEqual(action["labels"], ["needs review"])
-        self.assertIn(98, inbox.classification_audit(self.db)["missingStatus"])
+        self.assertIn(98, flow.audit(self.db)["classification"]["missingStatus"])
         pr["labels"].append(dict(name="needs review"))
         self.assertTrue(inbox.observed(pr, action)["matched"])
         pr["labels"].append(dict(name="needs author"))
         self.assertFalse(inbox.observed(pr, action)["matched"])
         inbox._upsert_item(self.db, pr)
-        self.assertIn(98, inbox.classification_audit(self.db)["conflictingStatus"])
+        self.assertIn(98, flow.audit(self.db)["classification"]["conflictingStatus"])
         with self.assertRaises(ValueError):
             inbox.intake_labels(pr, "P1", "needs review")
 
@@ -540,12 +553,12 @@ class MaintenancePolicy(unittest.TestCase):
             inbox.guard(self.db, self.item, change)
         labeled = dict(self.item, labels=[dict(name=inbox.UI_LABEL), dict(name="investigating")])
         inbox._upsert_item(self.db, labeled, fetched=True)
-        self.assertFalse(flow.ui_label_changes(self.db))
+        self.assertFalse(flow.audit(self.db)["uiLabelChanges"])
         done = dict(number=99, op="ui-done", outcome="cancelled", reason="feature removed")
         with self.assertRaisesRegex(ValueError, "Stale"):
             flow.run(self.db, dict(done, version=self.entry["version"]))
         flow.run(self.db, dict(done, version=inbox.fingerprint(labeled, True)))
-        self.assertEqual(flow.ui_label_changes(self.db)[99]["op"], "unlabel")
+        self.assertEqual(flow.audit(self.db)["uiLabelChanges"][99]["op"], "unlabel")
         self.assertTrue(inbox.ui_blocked(self.db, labeled))
         with self.assertRaisesRegex(ValueError, "queue changed"):
             inbox.guard(self.db, labeled, change)
@@ -553,11 +566,11 @@ class MaintenancePolicy(unittest.TestCase):
         inbox.guard(self.db, self.item, removed, matched=inbox.observed(self.item, removed)["matched"])
         revised = dict(labeled, title="changed")
         inbox._upsert_item(self.db, revised, fetched=True)
-        self.assertEqual(flow.ui_label_changes(self.db)[99]["op"], "reconcile")
+        self.assertEqual(flow.audit(self.db)["uiLabelChanges"][99]["op"], "reconcile")
         with self.assertRaisesRegex(ValueError, "current UI result"):
             inbox.guard(self.db, revised, dict(change, op="unlabel"))
         inbox.kv_put(self.db, "manualHold:99", True)
-        self.assertFalse(flow.ui_label_changes(self.db))
+        self.assertFalse(flow.audit(self.db)["uiLabelChanges"])
 
     def test_pending_ui_blocks_review_and_merge(self):
         pr = make_item(100, kind="pullRequest")

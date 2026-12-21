@@ -7,6 +7,8 @@ from datetime import datetime
 
 CODEX = "chatgpt-codex-connector"
 LABEL = "awaiting Codex review"
+REVIEW_TIMEOUT = 1800
+LABEL_DELAY = 600
 _GREETING = "> [!NOTE]\n> 🤖 你好，我是 Easydict 的 [AI 维护助手](https://github.com/tisfeng/Easydict/issues/1470)，"
 INTRO = (_GREETING + "会协助维护者跟进这个问题。  \n"
          "> 我的判断可能有误，请自行斟酌。如有疑问，欢迎直接指出，必要时可 @ 维护者介入。\n\n")
@@ -75,7 +77,11 @@ def clock_for(pr, old, now):
     since = now
     if not old and pr.get("updatedAt"):
         since = min(now, datetime.fromisoformat(pr["updatedAt"].replace("Z", "+00:00")).timestamp())
-    return dict(head=pr["headRefOid"], deadline=since + 1800)
+    return dict(head=pr["headRefOid"], deadline=since + REVIEW_TIMEOUT)
+
+
+def label_due(clock):
+    return clock["deadline"] - REVIEW_TIMEOUT + LABEL_DELAY
 
 
 def review(pr, clock):

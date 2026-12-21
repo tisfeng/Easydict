@@ -1,6 +1,7 @@
 """Read-only local diagnostics. Run with Python 3.11+ from trusted dev."""
 from contextlib import closing
 from datetime import datetime
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import time
 import tomllib
 
 import inbox
+import workflow
 from maintenance_time import mode
 
 
@@ -31,8 +33,8 @@ def deployment():
                                                    rule=task.get("rrule")))
     launch = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.easydict.inbox.webhook"],
                             capture_output=True, text=True, timeout=5)
-    scripts = ("branch_update check_bot comment_bot conflict coordination inbox maintenance_time "
-               "reviewer_invites webhook_listener webhook_relay workflow").split()
+    scripts = ("branch_update check_bot comment_bot conflict coordination inbox issue_quality maintenance_time "
+               "repair reviewer_invites webhook_listener webhook_relay workflow").split()
     drift = []
     for name in scripts:
         installed = root / "listener" / (name + ".py")
@@ -77,11 +79,37 @@ def ledger(db):
     return dict(patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
                 webhookCount=len(pending.get("ids", [])), retryDue=pending.get("after", now+1) <= now,
                 lastAck=verified.get("at"), uncertain=sorted(set(uncertain)), lastBotReceipt=max(replies, default=None),
-                **inbox.classification_audit(db), missingIntro=intro, needsAssessment=len(review))
+                **workflow.audit(db)["classification"], missingIntro=intro, needsAssessment=len(review))
+
+
+def read_ledger(root):
+    path = (root / "inbox.sqlite3").as_uri() + "?mode=ro"
+    for delay in (0, 0.15, 0.45):
+        time.sleep(delay)
+        try:
+            # Observe contention without keeping a shared application lock during diagnostics.
+            with (root / "lock").open("rb") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    busy = False
+                except BlockingIOError:
+                    busy = True
+            with closing(sqlite3.connect(path, uri=True, timeout=1)) as db:
+                db.execute("BEGIN")
+                return dict(ledger(db), lockBusy=busy)
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", 0) & 255 not in (
+                    sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_CANTOPEN):
+                raise
+            error = exc
+    raise error
 
 
 if __name__ == "__main__":
-    path = (inbox.ROOT / "inbox.sqlite3").as_uri()
-    with closing(sqlite3.connect(path + "?mode=ro", uri=True)) as db:
-        db.execute("BEGIN")
-        print(json.dumps(dict(mode=mode(), deployment=deployment(), ledger=ledger(db)), indent=2))
+    result = dict(mode=mode(), deployment=deployment())
+    try:
+        result["ledger"] = read_ledger(inbox.ROOT)
+    except (OSError, sqlite3.Error) as exc:
+        result.update(ledger=None, error=getattr(exc, "sqlite_errorname", type(exc).__name__), detail=str(exc))
+    print(json.dumps(result, indent=2))
+    raise SystemExit(int(result["ledger"] is None))

@@ -60,11 +60,11 @@ Custom OpenAI 设置页缺少思考强度（reasoning effort）选项。要求�
 
 ### 受影响文件
 
-- `Easydict/Swift/Service/OpenAI/OpenAIReasoningEffort.swift`
-- `Easydict/Swift/Service/OpenAI/BaseOpenAIService.swift`
-- `Easydict/Swift/Service/CustomOpenAI/CustomOpenAIService.swift`
-- `Easydict/Swift/Feature/Configuration/ServiceConfigurationKey.swift`
-- `Easydict/Swift/View/SettingView/Tabs/ServiceConfigurationView/StreamConfigurationView.swift`
+- `Easydict/Service/OpenAI/OpenAIReasoningEffort.swift`
+- `Easydict/Service/OpenAI/BaseOpenAIService.swift`
+- `Easydict/Service/CustomOpenAI/CustomOpenAIService.swift`
+- `Easydict/Feature/Configuration/ServiceConfigurationKey.swift`
+- `Easydict/View/SettingView/Tabs/ServiceConfigurationView/StreamConfigurationView.swift`
 - `Easydict/App/Localizable.xcstrings`
 - `Easydict.xcodeproj/project.pbxproj`
 - `EasydictTests/Service/OpenAI/OpenAIReasoningEffortTests.swift`
