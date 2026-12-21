@@ -39,6 +39,8 @@ Easydict 自动回复统一通过 [maintainer-inbox](.agents/skills/maintainer-i
 
 ## 任务路由
 
+- 官网与发布工作流：[官网维护](website/AGENTS.md)。仅官网变动按官网指南验证，客户端与官网混合变动分别验证。
+
 - 构建、测试、工程文件与界面验证：[`build-and-test.md`](docs/agents/build-and-test.md)
 - 代码质量、Swift、API 与本地化：[`coding-guidelines.md`](docs/agents/coding-guidelines.md)
 - 重要任务 history 记录：[`histories/README.md`](docs/histories/README.md)
