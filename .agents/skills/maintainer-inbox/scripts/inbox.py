@@ -419,6 +419,15 @@ def active_tasks(db):
     return [active] if isinstance(active, int) else (active or [])
 
 
+def development_active(record):
+    return record.get("step") in ("reserve", "bind")
+
+
+def current_task(db, number):
+    dev = kv_get(db, f"prDevelopment:{number}", {})
+    return dev if development_active(dev) else kv_get(db, f"task:{number}", {})
+
+
 def get_item(db, number):
     row = db.execute("SELECT item_json FROM items WHERE number=?", (int(number),)).fetchone()
     return json.loads(row[0]) if row else None
@@ -970,7 +979,7 @@ def summary(db, number):
     if not row:
         raise ValueError(f"Unknown item {number}")
     info = _row_to_summary(db, row, today())
-    info["chat"] = kv_get(db, f"task:{number}", {}).get("thread")
+    info["chat"] = current_task(db, number).get("thread")
     return info
 
 def decision_current(db, number):
@@ -989,6 +998,8 @@ def _list_rows(db, args):
     rows = db.execute(f"SELECT {_SUMMARY_COLS} FROM items WHERE state='OPEN' OR inflight_token IS NOT NULL OR decision_state='shown' OR pending_manual=1{extra} ORDER BY number").fetchall()
     items = [_row_to_summary(db, r, today_str) for r in rows]
     tasks = {k: json.loads(v).get("thread") for k, v in db.execute("SELECT key,value FROM kv WHERE key GLOB 'task:*'")}
+    for number in active_tasks(db):
+        tasks[f"task:{number}"] = current_task(db, number).get("thread")
     for item in items:
         item["chat"] = tasks.get("task:" + str(item["number"]))
     if getattr(args, "daily", False) or not getattr(args, "all", False):
