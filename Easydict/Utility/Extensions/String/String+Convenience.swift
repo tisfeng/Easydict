@@ -98,8 +98,11 @@ extension String {
         return unescaped
     }
 
+    @MainActor
     func copyAndShowToast(_ showToast: Bool) {
-        copyToPasteboard()
+        if copyToPasteboard(), showToast {
+            AppToast.showCopied()
+        }
     }
 
     /// Delay copy to avoid clipboard contention with other apps.
