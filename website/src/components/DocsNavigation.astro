@@ -1,0 +1,23 @@
+---
+import { guideFor } from '../content';
+import type { DocumentProps } from '../docs';
+
+type Props = Pick<DocumentProps, 'locale' | 'document' | 'navigation'> & { class?: string };
+const { locale, document, navigation, class: className } = Astro.props;
+const groups = locale === 'zh'
+  ? { start: '快速上手', setup: '专题配置', community: '参与项目' }
+  : { start: 'Getting started', setup: 'Configuration', community: 'Community' };
+const navLabel = locale === 'zh' ? '文档目录' : 'Documentation';
+---
+<nav class={className} aria-label={navLabel}>
+  {Object.entries(groups).map(([group, title]) => (
+    <div class="docs-nav-group">
+      <p>{title}</p>
+      <ul>
+        {navigation.filter(item => item.group === group).map(item => (
+          <li><a aria-current={item.slug === document.slug ? 'page' : undefined} href={guideFor(locale, item.slug)}>{item.entry.data.title}</a></li>
+        ))}
+      </ul>
+    </div>
+  ))}
+</nav>
