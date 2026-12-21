@@ -1,0 +1,10 @@
+[
+  { "slug": "", "file": "GUIDE.md", "group": "start" },
+  { "slug": "services", "file": "SERVICES.md", "group": "start" },
+  { "slug": "apple-dictionary", "file": "How-to-use-macOS-system-dictionary-in-Easydict.md", "group": "setup" },
+  { "slug": "mdict", "file": "How-to-use-MDict-in-Easydict.md", "group": "setup" },
+  { "slug": "apple-translate", "file": "How-to-use-macOS-system-translation-in-Easydict.md", "group": "setup" },
+  { "slug": "localization", "file": "How-to-translate-Easydict.md", "group": "community" },
+  { "slug": "contributing", "file": "CONTRIBUTING.md", "group": "community" },
+  { "slug": "sponsors", "file": "SPONSOR_LIST.md", "group": "community" }
+]
