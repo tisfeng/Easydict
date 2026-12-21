@@ -44,8 +44,6 @@ Easydict 支持 **20 多种词典与翻译服务**，包括 Apple 系统词典�
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.26-1685262803.png">
 </table>
 
-![immerse-1686534718.gif](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/immerse-1686534718.gif)
-
 ## 功能特性
 
 - 🚀 开箱即用，自动识别输入语言，支持 52 种可选翻译语言

@@ -44,8 +44,6 @@ Choose from **over 20 services**, including Apple Dictionary, MDict, Youdao Dict
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.26-1685262803.png">
 </table>
 
-![immerse-1686534718.gif](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/immerse-1686534718.gif)
-
 ## Features
 
 - 🚀 Automatic language detection and 52 translation languages
