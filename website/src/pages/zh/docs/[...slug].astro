@@ -1,0 +1,11 @@
+---
+import DocsPage from '../../../components/DocsPage.astro';
+import { documentPages, type DocumentProps } from '../../../docs';
+
+export async function getStaticPaths() {
+  return documentPages('zh');
+}
+
+const props: DocumentProps = Astro.props;
+---
+<DocsPage {...props} />
