@@ -163,10 +163,6 @@ final class CodexService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliEffortDefaultsKey: Defaults.Key<String> {
-        serviceDefaultsKey(.reasoningEffort, defaultValue: "")
-    }
-
     override var cliNotInstalledKey: String { "service.codex_cli.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {

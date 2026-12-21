@@ -303,7 +303,7 @@ class CLIService: StreamService {
     var cliCatalogStore: CLIModelCatalogStore { fatalError(mustOverride) }
 
     var cliEffortDefaultsKey: Defaults.Key<String> {
-        serviceDefaultsKey(.cliEffort, defaultValue: "")
+        serviceDefaultsKey(Self.effortConfigurationKey(for: serviceType()), defaultValue: "")
     }
 
     var cliNotInstalledKey: String { fatalError(mustOverride) }
@@ -331,6 +331,11 @@ class CLIService: StreamService {
                 Defaults[cliEffortDefaultsKey] = ""
             }
         }
+    }
+
+    static func effortConfigurationKey(for type: ServiceType) -> ServiceConfigurationKey {
+        // Codex predates the shared CLI picker. Keep existing preferences readable.
+        type == .codexCLI ? .reasoningEffort : .cliEffort
     }
 
     @MainActor

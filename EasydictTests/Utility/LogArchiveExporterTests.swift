@@ -6,6 +6,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Defaults
 @testable import Easydict
 import Foundation
 import Testing
@@ -15,6 +16,26 @@ import Testing
 @Suite("Log Archive Exporter", .tags(.utilities, .unit))
 struct LogArchiveExporterTests {
     // MARK: Internal
+
+    @MainActor
+    @Test("Exports only the CLI effort tier stored under the service's own key")
+    func exportsCLIEffort() throws {
+        for type in [ServiceType.codexCLI, .claudeCode, .gitHubCopilot, .antigravityCLI] {
+            let id = UUID().uuidString
+            let metadata = try #require(QueryServiceFactory.shared.metadata(withTypeId: "\(type.rawValue)#\(id)"))
+            let legacy = serivceConfigurationKey(.reasoningEffort, serviceType: type, id: id, defaultValue: "")
+            let shared = serivceConfigurationKey(.cliEffort, serviceType: type, id: id, defaultValue: "")
+            defer { Defaults.reset(legacy, shared) }
+
+            Defaults[legacy] = "high"
+            Defaults[shared] = "low"
+            #expect(DiagnosticSettings.Services.Options(metadata).effort == (type == .codexCLI ? "high" : "low"))
+
+            Defaults[legacy] = "unknown"
+            Defaults[shared] = "unknown"
+            #expect(DiagnosticSettings.Services.Options(metadata).effort == nil)
+        }
+    }
 
     @Test("Builds dot-separated archive base name", .tags(.utilities, .unit))
     func testBuildsDotSeparatedArchiveBaseName() throws {
