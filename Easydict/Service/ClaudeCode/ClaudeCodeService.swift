@@ -139,6 +139,10 @@ final class ClaudeCodeService: CLIService {
         }
     )
 
+    override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .claudeIdleLifetime }
+
+    override var idleMemoryEstimateMB: String { "40" }
+
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
     override var cliNotInstalledKey: String { "service.claude_code.not_installed" }
