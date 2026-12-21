@@ -15,14 +15,20 @@
 </p>
 
 <div align="center">
-<a href="./README_ZH.md">中文</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="./README.md">English</a>
+<a href="./README_ZH.md">中文</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="./README.md">English</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="https://easydict.app/zh/">官网</a>
 </div>
 
 ## Easydict
 
-Easydict 是一款 macOS 词典和翻译应用。输入文字、选中一段文本或截取屏幕区域，即可查词或翻译。
+Easydict 是一款简洁优雅、免费开源的 macOS 词典与翻译应用，让查词和翻译变得轻松自然。
 
-你可以同时查看多个服务的结果，对比 Apple 词典的释义、DeepL 的译文和 AI 的解释。[查看全部服务](./docs/user-docs/zh/SERVICES.md)
+开箱即用，自动识别输入语言，支持输入翻译、划词翻译和 OCR 截图翻译。你可以在同一个窗口里对比词典释义、不同服务的译文和 AI 的详细解释。
+
+Easydict 支持 **20 多种词典与翻译服务**，包括 Apple 系统词典、MDict、有道词典、Apple 翻译、DeepL、Google、Bing，以及 OpenAI、Gemini、Claude、DeepSeek 等 AI 服务。你还可以通过 Ollama 使用本地模型，或接入 Codex、Claude Code 等命令行工具。
+
+[查看全部服务](./docs/user-docs/zh/SERVICES.md) · [使用指南](./docs/user-docs/zh/GUIDE.md) · [官方网站](https://easydict.app/zh/)
+
+![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
 
 > [!NOTE]
 > **🙋 招募项目维护者**
@@ -32,8 +38,6 @@ Easydict 是一款 macOS 词典和翻译应用。输入文字、选中一段文�
 > 项目的日常维护中广泛使用 AI Agent，熟悉相关工作流程会很有帮助。积极参与维护还有机会获得 GitHub Copilot Pro、ChatGPT Pro（含 Codex）等开源项目权益。
 >
 > [了解详情，加入我们](https://github.com/tisfeng/Easydict/issues/1475)
-
-![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
 
 <table>
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.18-1685262784.png">
