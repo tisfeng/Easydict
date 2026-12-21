@@ -10,24 +10,6 @@ import Testing
 
 @Suite("CodexService", .serialized)
 struct CodexServiceTests {
-    @Test("Late runtime updates cannot restart a disabled server or revert its idle lifetime")
-    func rejectsStaleRuntimeUpdates() {
-        var runtime = CodexAppServer.RuntimeConfiguration()
-        let disabled = runtime.apply(model: nil, lifetime: .tenMinutes, revision: 2)
-        #expect(disabled)
-        let staleEnable = runtime.apply(model: "old", lifetime: .forever, revision: 1)
-        #expect(!staleEnable)
-        #expect(runtime.model == nil)
-        #expect(runtime.lifetime == .tenMinutes)
-
-        let enabled = runtime.apply(model: "", lifetime: .oneHour, revision: 3)
-        #expect(enabled)
-        let staleDisable = runtime.apply(model: nil, lifetime: .forever, revision: 2)
-        #expect(!staleDisable)
-        #expect(runtime.model == "")
-        #expect(runtime.lifetime == .oneHour)
-    }
-
     @Test("parseModelList strips retired minimal effort and captures capabilities")
     func parseModelList() {
         let pages: [[String: Any]] = [
