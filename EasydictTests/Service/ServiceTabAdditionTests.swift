@@ -23,7 +23,7 @@ struct ServiceTabAdditionTests {
         defer { snapshot.restore() }
 
         let storage = LocalStorage.shared()
-        let windowType = EZWindowType.fixed
+        let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
 
         for serviceType in [ServiceType.bing, .niuTrans, .baidu] {
@@ -46,7 +46,7 @@ struct ServiceTabAdditionTests {
         defer { snapshot.restore() }
 
         let storage = LocalStorage.shared()
-        let windowType = EZWindowType.fixed
+        let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         let priorConfig = QueryServiceConfiguration(
             uuid: "",
@@ -75,7 +75,7 @@ struct ServiceTabAdditionTests {
         defer { snapshot.restore() }
 
         let storage = LocalStorage.shared()
-        let windowType = EZWindowType.fixed
+        let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
 
         for serviceType in [ServiceType.claudeCode, .gitHubCopilot, .antigravityCLI] {
@@ -98,7 +98,7 @@ struct ServiceTabAdditionTests {
         defer { snapshot.restore() }
 
         let storage = LocalStorage.shared()
-        let windowType = EZWindowType.fixed
+        let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         storage.setServiceEnabled(true, serviceTypeId: ServiceType.youdao.rawValue, windowType: windowType)
 
@@ -121,7 +121,7 @@ struct ServiceTabAdditionTests {
         defer { snapshot.restore() }
 
         let storage = LocalStorage.shared()
-        let windowType = EZWindowType.fixed
+        let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         storage.setServiceEnabled(true, serviceTypeId: ServiceType.youdao.rawValue, windowType: windowType)
 
@@ -144,7 +144,7 @@ struct ServiceTabAdditionTests {
         defer { snapshot.restore() }
 
         let storage = LocalStorage.shared()
-        let windowType = EZWindowType.fixed
+        let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes(
             [ServiceType.youdao.rawValue, ServiceType.bing.rawValue, ServiceType.deepL.rawValue],
             windowType: windowType

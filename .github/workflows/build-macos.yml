@@ -80,7 +80,7 @@ jobs:
         if: needs.scope.outputs.docs_only != 'true'
         run: |
           xcodebuild build \
-            -workspace Easydict.xcworkspace \
+            -project Easydict.xcodeproj \
             -scheme Easydict \
             -configuration Debug \
             -destination 'generic/platform=macOS' \

@@ -14,9 +14,11 @@ import time
 from typing import Any, Callable
 import xml.etree.ElementTree as ET
 from .core import (
-    NONNEG_INT_RE, SPARKLE_NS, ReleaseContext, ReleaseError,
+    HEX40_RE, NONNEG_INT_RE, SPARKLE_NS, ReleaseContext, ReleaseError,
     atomic_write_text, file_lock, file_sha256, now_iso8601, resolve_lock_root,
 )
+SYMBOLS_DWARF = Path("dSYMs/Easydict.app.dSYM/Contents/Resources/DWARF/Easydict")
+PACKAGE_LOCK = "Easydict.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 MARKETING_VER_RE = re.compile(r"(MARKETING_VERSION\s*=\s*)[0-9.]+;")
 PROJECT_VER_RE = re.compile(r"(CURRENT_PROJECT_VERSION\s*=\s*)[0-9]+;")
 DEFAULT_POLL_SCHEDULE = (5.0, 10.0, 15.0, 15.0)
@@ -55,12 +57,13 @@ def compute_build_fingerprint(
     pbx = (root / "Easydict.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
     norm_pbx = PROJECT_VER_RE.sub(r"\1<build>;", MARKETING_VER_RE.sub(r"\1<version>;", pbx)).encode("utf-8")
     digest.update(b"pbxproj\x00" + norm_pbx + b"\x00")
-    pkg_res = root / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+    pkg_res = root / PACKAGE_LOCK
     if not pkg_res.is_file():
         raise ReleaseError(f"required build input missing: {pkg_res}")
     digest.update(b"pkg\x00" + pkg_res.read_bytes() + b"\x00")
     pod_lock, man_lock = root / "Podfile.lock", root / "Pods/Manifest.lock"
-    if pod_lock.exists() or (root / "Pods").exists():
+    # Ignored metadata can keep the directory alive after switching to a SwiftPM-only revision.
+    if (root / "Podfile").exists() or pod_lock.exists() or man_lock.exists():
         if not pod_lock.is_file() or not man_lock.is_file() or pod_lock.read_bytes() != man_lock.read_bytes():
             raise ReleaseError("Podfile.lock and Pods/Manifest.lock are missing or out of sync")
         digest.update(b"pods\x00" + pod_lock.read_bytes() + b"\x00")
@@ -154,6 +157,15 @@ def step_update_version(ctx: ReleaseContext) -> None:
     ctx.state.save()
     ctx.log(f"version commit: {vc}")
 
+def checkout_build_source(ctx: ReleaseContext, vc: str) -> None:
+    """Use the shared checkout only while holding the build-cache lock."""
+    if not ctx.build_worktree.exists():
+        ctx.git("worktree", "add", "--detach", str(ctx.build_worktree), vc)
+    else:
+        if not ctx.worktree_is_registered(ctx.build_worktree) or not ctx.git_clean(ctx.build_worktree):
+            raise ReleaseError(f"persistent build worktree invalid or dirty: {ctx.build_worktree}")
+        ctx.git("checkout", "--detach", vc, repo=ctx.build_worktree)
+
 def step_archive_application(ctx: ReleaseContext) -> None:
     ctx.ensure_layout()
     ctx.require_worktree()
@@ -162,12 +174,7 @@ def step_archive_application(ctx: ReleaseContext) -> None:
     keep_count = int(ctx.derived_data_keep_count)
     dd_root = ctx.build_cache_dir / "derived-data"
     with file_lock(resolve_lock_root(ctx.source_root, ctx.env), "build-cache", {"version": ctx.version, "action": "archive"}):
-        if not ctx.build_worktree.exists():
-            ctx.git("worktree", "add", "--detach", str(ctx.build_worktree), vc)
-        else:
-            if not ctx.worktree_is_registered(ctx.build_worktree) or not ctx.git_clean(ctx.build_worktree):
-                raise ReleaseError(f"persistent build worktree invalid or dirty: {ctx.build_worktree}")
-            ctx.git("checkout", "--detach", vc, repo=ctx.build_worktree)
+        checkout_build_source(ctx, vc)
         with ThreadPoolExecutor(max_workers=3) as pool:
             f_xc = pool.submit(lambda: ctx.run(["xcodebuild", "-version"]).stdout)
             f_sdk = pool.submit(lambda: ctx.run(["xcrun", "--sdk", "macosx", "--show-sdk-version"]).stdout)
@@ -184,23 +191,27 @@ def step_archive_application(ctx: ReleaseContext) -> None:
         os.utime(derived_data, None)
         def prewarm() -> None:
             script = ctx.build_worktree / ".agents/scripts/prewarm-source-packages.py"
-            lockfile = ctx.build_worktree / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+            lockfile = ctx.build_worktree / PACKAGE_LOCK
             agent_root = Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent"
             if script.is_file():
-                res = ctx.run(["python3", str(script), str(derived_data), str(agent_root), str(lockfile), str(dd_root)], check=False)
+                with ctx.timed("dependency_seed"):
+                    res = ctx.run(["python3", str(script), str(derived_data), str(agent_root), str(lockfile), str(dd_root)], check=False)
+                ctx.log(res.stdout.strip() or "No package seed output")
                 if res.returncode != 0:
                     ctx.log("warning: dependency prewarm failed; Xcode will resolve dependencies")
         prewarm()
         cmd = [
-            "asc", "xcode", "archive", "--workspace", str(ctx.build_worktree / "Easydict.xcworkspace"),
+            "asc", "xcode", "archive", "--project", str(ctx.build_worktree / "Easydict.xcodeproj"),
             "--scheme", "Easydict", "--configuration", "Release", "--archive-path", str(ctx.archive_path), "--overwrite",
+            "--xcodebuild-flag=-onlyUsePackageVersionsFromResolvedFile",
             "--xcodebuild-flag=-destination", "--xcodebuild-flag=generic/platform=macOS",
             "--xcodebuild-flag=-derivedDataPath", f"--xcodebuild-flag={derived_data}",
             *[f"--xcodebuild-flag={f}" for f in flags],
         ]
         if ctx.enable_cas == "1":
             cmd += [f"--xcodebuild-flag=COMPILATION_CACHE_CAS_PATH={ctx.build_cache_dir / 'CompilationCache.noindex'}", "--xcodebuild-flag=COMPILATION_CACHE_LIMIT_SIZE=16G"]
-        cmd += ["--output", "table"]
+        # Also suppress the Xcode upload phase when archiving older revisions.
+        cmd += ["--xcodebuild-flag=EASYDICT_SKIP_SENTRY_UPLOAD=YES", "--output", "table"]
         if ctx.force_clean == "1":
             cmd.append("--clean")
         mode = "forced-clean" if ctx.force_clean == "1" else "incremental"
@@ -219,8 +230,69 @@ def step_archive_application(ctx: ReleaseContext) -> None:
         ctx.require_dir(ctx.archive_path)
         os.utime(derived_data, None)
         prune_derived_data(dd_root, fp, keep_count)
-    ctx.state.section("build").update({"derived_data": str(derived_data), "fingerprint": fp, "version_commit": vc})
+    dwarf = ctx.archive_path / SYMBOLS_DWARF
+    ctx.state.section("build").update({
+        "derived_data": str(derived_data), "fingerprint": fp, "version_commit": vc,
+        "symbols_sha256": file_sha256(dwarf) if dwarf.is_file() else None,
+    })
     ctx.state.save()
+
+def step_upload_symbols(ctx: ReleaseContext) -> None:
+    """Only a verified public release may send symbols and source context."""
+    state = ctx.state.data
+    if (state.get("run", {}).get("workflow") not in ("publish", "release")
+            or "verify_remote_release" not in state.get("completed_steps", [])):
+        raise ReleaseError("Sentry requires a verified public release")
+    build = ctx.state.section("build")
+    if ctx.env.get("EASYDICT_SKIP_SENTRY_UPLOAD") == "YES":
+        ctx.log("Sentry upload explicitly disabled")
+        return
+    if "symbols_sha256" not in build or build.get("symbols_status") in ("uploaded", "retained"):
+        ctx.log("Skipping legacy or already processed Sentry symbols")
+        return
+    vc = ctx.state.section("release").get("version_commit", "")
+    if not HEX40_RE.fullmatch(vc) or vc != build.get("version_commit"):
+        ctx.log("warning: Sentry archive commit mismatch; upload skipped")
+        return
+    dwarf = ctx.archive_path / SYMBOLS_DWARF
+    if not dwarf.is_file() or not build["symbols_sha256"] or file_sha256(dwarf) != build["symbols_sha256"]:
+        ctx.log("warning: missing or mismatched Sentry symbols; upload skipped")
+        return
+    try:
+        if build.get("symbols_status") == "started":
+            raise ReleaseError("previous Sentry upload outcome unknown; verify before retrying")
+        if not shutil.which("sentry-cli", path=ctx.env.get("PATH")):
+            raise ReleaseError("sentry-cli unavailable")
+        with file_lock(resolve_lock_root(ctx.source_root, ctx.env), "build-cache", {"version": ctx.version, "action": "symbols"}):
+            checkout_build_source(ctx, vc)
+            if ctx.resolve_local_ref("HEAD", ctx.build_worktree) != vc or not ctx.git_clean(ctx.build_worktree):
+                raise ReleaseError("Sentry source checkout no longer matches the archive")
+            env = upload_env(ctx.env, "SENTRY", "sentry.io,.sentry.io")
+            env.update(SENTRY_ORG="izual", SENTRY_PROJECT="easydict")
+            build["symbols_status"] = "started"
+            ctx.state.save()
+            for attempt in range(3):
+                res = ctx.run(["sentry-cli", "debug-files", "upload", "--include-sources", str(dwarf)],
+                              cwd=ctx.build_worktree, env=env, check=False, timeout=600)
+                if not res.returncode:
+                    build["symbols_status"] = "uploaded"
+                    ctx.state.save()
+                    ctx.log("Uploaded Sentry debug symbols")
+                    return
+                if res.returncode < 0 or res.returncode == 124:
+                    raise ReleaseError("Sentry upload interrupted or timed out; verify before retrying")
+                if attempt < 2:
+                    time.sleep(2)
+            raise ReleaseError("Sentry upload failed after 3 attempts")
+    except (ReleaseError, OSError) as exc:
+        ctx.log(f"warning: {exc}")
+        retry = ctx.release_root / "sentry-retry" / ctx.version / vc
+        retry.mkdir(parents=True, exist_ok=True)
+        dsym = ctx.archive_path / "dSYMs/Easydict.app.dSYM"
+        shutil.copytree(dsym, retry / dsym.name, dirs_exist_ok=True)
+        build["symbols_status"] = "retained"
+        ctx.state.save()
+        ctx.log(f"retry symbols retained at {retry}")
 
 def step_export_application(ctx: ReleaseContext) -> None:
     ctx.ensure_layout()
@@ -246,17 +318,18 @@ def verify_bundle_signature_with_cdhash(ctx: ReleaseContext, label: str, target_
         raise ReleaseError(f"{target_path} failed signature metadata check (authority={authority!r}, team={team_id!r})")
     return cdhash
 
-def build_notary_env(direct_hosts: str, upload_timeout: str | None, base_env: dict[str, str] | None = None) -> dict[str, str]:
-    env = dict(os.environ if base_env is None else base_env)
-    env["ASC_UPLOAD_TIMEOUT"] = upload_timeout or env.get("ASC_UPLOAD_TIMEOUT", "15m")
-    stripped = direct_hosts.strip()
-    if stripped:
-        if "NO_PROXY" not in env and "no_proxy" not in env:
-            env["NO_PROXY"] = env["no_proxy"] = stripped
-        else:
-            for k in ("NO_PROXY", "no_proxy"):
-                if k in env:
-                    env[k] = "*" if env[k] == "*" else (f"{env[k]},{stripped}" if env[k] else stripped)
+def upload_env(base: dict[str, str], service: str, default_direct: str = "") -> dict[str, str]:
+    """Limit proxy overrides to this service's child process."""
+    key = "EASYDICT_NOTARY_DIRECT_HOST" if service == "NOTARY" else f"EASYDICT_{service}_DIRECT_HOSTS"
+    direct = base.get(key, default_direct).strip()
+    env = base.copy()
+    if direct:
+        for k in ("NO_PROXY", "no_proxy"):
+            if k in base or not ("NO_PROXY" in base or "no_proxy" in base):
+                existing = base.get(k, "")
+                env[k] = "*" if existing == "*" else ",".join(filter(None, (existing, direct)))
+    if service == "NOTARY":
+        env["ASC_UPLOAD_TIMEOUT"] = env.get("ASC_UPLOAD_TIMEOUT") or "15m"
     return env
 
 def _extract_asc_submission(payload: Any, *, expected_id: str | None = None) -> tuple[str, str]:
@@ -311,8 +384,7 @@ def notarize_artifact(
     vc = ctx.state.section("release").get("version_commit", "")
     if rec and (rec.get("version_commit"), rec.get("source_identity")) != (vc, source_identity):
         rec = None
-    direct = ctx.env.get("EASYDICT_NOTARY_DIRECT_HOST", "notary-submissions-prod.s3.us-west-2.amazonaws.com")
-    env = build_notary_env(direct, ctx.env.get("ASC_UPLOAD_TIMEOUT"), base_env=ctx.env)
+    env = upload_env(ctx.env, "NOTARY")
     poll_override = float(ctx.env["EASYDICT_NOTARY_POLL_INTERVAL"]) if ctx.env.get("EASYDICT_NOTARY_POLL_INTERVAL", "").strip() else None
     timeout_s = float(ctx.env.get("EASYDICT_NOTARY_TIMEOUT_SECONDS") or DEFAULT_TIMEOUT_SECONDS)
     req_timeout = float(ctx.env.get("EASYDICT_NOTARY_REQUEST_TIMEOUT_SECONDS") or DEFAULT_REQUEST_TIMEOUT)
@@ -353,7 +425,8 @@ def notarize_artifact(
         notary_map[kind] = rec
         ctx.state.save()
         ctx.log(f"submitting {kind} for notarization: {upload_path.name}")
-        res = ctx.run(["asc", "notarization", "submit", "--file", str(upload_path), "--output", "json"], env=env, check=False)
+        with ctx.timed(f"{kind}_submit"):
+            res = ctx.run(["asc", "notarization", "submit", "--file", str(upload_path), "--output", "json"], env=env, check=False)
         if res.returncode == 0:
             sid, status = _extract_asc_submission(json.loads(res.stdout))
         else:
@@ -365,41 +438,42 @@ def notarize_artifact(
             sid, status = recovered
         rec.update({"submission_id": sid, "status": status})
         ctx.state.save()
-    deadline = time.monotonic() + timeout_s
-    consecutive_errors = 0
-    while True:
-        if status == TERMINAL_ACCEPTED:
-            rec.update({"submission_id": sid, "status": TERMINAL_ACCEPTED})
-            ctx.state.save()
-            return rec
-        if status in TERMINAL_FAILURES:
-            lp = _fetch_failure_log(ctx, sid, kind, env, req_timeout)
-            rec.update({"submission_id": sid, "status": status, "log_path": lp})
-            ctx.state.save()
-            raise NotarizeError(f"notarization {sid} finished with status {status} (log: {lp})")
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            rec["status"] = "timed_out"
-            ctx.state.save()
-            raise NotarizeError(f"notarization {sid} timed out after {timeout_s}s")
-        attempt = int(rec.get("poll_attempts", 0))
-        delay = poll_override if poll_override is not None else DEFAULT_POLL_SCHEDULE[min(attempt, len(DEFAULT_POLL_SCHEDULE) - 1)]
-        if delay > 0:
-            time.sleep(min(delay, remaining))
-        res = ctx.run(["asc", "notarization", "status", "--id", sid, "--output", "json"], env=env, timeout=min(req_timeout, max(1.0, deadline - time.monotonic())), check=False)
-        if res.returncode == 0:
-            consecutive_errors = 0
-            _, status = _extract_asc_submission(json.loads(res.stdout), expected_id=sid)
-            rec.update({"poll_attempts": attempt + 1, "status": status})
-            ctx.state.save()
-            continue
-        detail = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
-        low = detail.lower()
-        if HTTP_PERM_RE.search(low) or "not_found" in low or any(m in low for m in ("unauthorized", "forbidden", "invalid submission")):
-            raise NotarizeError(f"notarization status failed permanently for {sid}: {detail}")
-        consecutive_errors += 1
-        if consecutive_errors >= max_errs:
-            raise NotarizeError(f"notarization status polling failed {consecutive_errors} times: {detail}")
+    with ctx.timed(f"{kind}_apple_wait"):
+        deadline = time.monotonic() + timeout_s
+        consecutive_errors = 0
+        while True:
+            if status == TERMINAL_ACCEPTED:
+                rec.update({"submission_id": sid, "status": TERMINAL_ACCEPTED})
+                ctx.state.save()
+                return rec
+            if status in TERMINAL_FAILURES:
+                lp = _fetch_failure_log(ctx, sid, kind, env, req_timeout)
+                rec.update({"submission_id": sid, "status": status, "log_path": lp})
+                ctx.state.save()
+                raise NotarizeError(f"notarization {sid} finished with status {status} (log: {lp})")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                rec["status"] = "timed_out"
+                ctx.state.save()
+                raise NotarizeError(f"notarization {sid} timed out after {timeout_s}s")
+            attempt = int(rec.get("poll_attempts", 0))
+            delay = poll_override if poll_override is not None else DEFAULT_POLL_SCHEDULE[min(attempt, len(DEFAULT_POLL_SCHEDULE) - 1)]
+            if delay > 0:
+                time.sleep(min(delay, remaining))
+            res = ctx.run(["asc", "notarization", "status", "--id", sid, "--output", "json"], env=env, timeout=min(req_timeout, max(1.0, deadline - time.monotonic())), check=False)
+            if res.returncode == 0:
+                consecutive_errors = 0
+                _, status = _extract_asc_submission(json.loads(res.stdout), expected_id=sid)
+                rec.update({"poll_attempts": attempt + 1, "status": status})
+                ctx.state.save()
+                continue
+            detail = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
+            low = detail.lower()
+            if HTTP_PERM_RE.search(low) or "not_found" in low or any(m in low for m in ("unauthorized", "forbidden", "invalid submission")):
+                raise NotarizeError(f"notarization status failed permanently for {sid}: {detail}")
+            consecutive_errors += 1
+            if consecutive_errors >= max_errs:
+                raise NotarizeError(f"notarization status polling failed {consecutive_errors} times: {detail}")
 
 # MARK: - App Notarization & Parallel ZIP/Appcast + DMG Packaging
 def step_notarize_application(ctx: ReleaseContext) -> None:
@@ -414,7 +488,8 @@ def step_notarize_application(ctx: ReleaseContext) -> None:
         tmp.replace(upload_path)
     rec = notarize_artifact(ctx, "app", "zip", src_id, build_app_zip)
     if not rec.get("stapled"):
-        ctx.capture("staple-app", ["xcrun", "stapler", "staple", str(ctx.app_path)])
+        with ctx.timed("app_staple"):
+            ctx.capture("staple-app", ["xcrun", "stapler", "staple", str(ctx.app_path)])
         rec["stapled"] = True
         ctx.state.save()
     ctx.capture("validate-app-staple", ["xcrun", "stapler", "validate", str(ctx.app_path)])
@@ -486,7 +561,8 @@ def _build_and_notarize_dmg(ctx: ReleaseContext, app_cdhash: str) -> None:
         staging.unlink(missing_ok=True)
         shutil.copy2(up_path, staging)
         try:
-            ctx.capture("staple-dmg", ["xcrun", "stapler", "staple", str(staging)])
+            with ctx.timed("dmg_staple"):
+                ctx.capture("staple-dmg", ["xcrun", "stapler", "staple", str(staging)])
             ctx.capture("validate-dmg-staple", ["xcrun", "stapler", "validate", str(staging)])
             verify_bundle_signature_with_cdhash(ctx, "verify-dmg-signature", staging, deep=False)
             staging.replace(ctx.dmg_path)

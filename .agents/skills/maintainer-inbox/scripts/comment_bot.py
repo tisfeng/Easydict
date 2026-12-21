@@ -30,16 +30,29 @@ COMMENT_PERMISSIONS = {"issue": "issues", "pullRequest": "pull_requests"}
 
 
 def installation_token(api, directory, kind):
-    permission = COMMENT_PERMISSIONS[kind]
+    return _token(api, directory, {COMMENT_PERMISSIONS[kind]: "write"})
+
+
+def resolution_token(api, directory):
+    """Only resolving a review thread needs repository contents write access."""
+    return _token(api, directory, {"pull_requests": "write", "contents": "write"})
+
+
+def installation_info(api, directory):
     app_id, jwt = _jwt(directory)
     installation = api("repos/tisfeng/Easydict/installation", bearer=jwt)
     if (installation["app_id"] != app_id or installation["app_slug"] != SLUG
             or installation["account"]["login"] != "tisfeng" or installation.get("suspended_at")):
         raise ValueError("Unexpected or suspended Easydict GitHub App installation")
+    return installation, jwt
+
+
+def _token(api, directory, permissions):
+    installation, jwt = installation_info(api, directory)
     result = api(f"app/installations/{int(installation['id'])}/access_tokens",
-                 {"repositories": ["Easydict"], "permissions": {permission: "write"}}, bearer=jwt)
-    if not result.get("token") or result["permissions"].get(permission) != "write":
-        raise ValueError(f"Missing Easydict {permission} write credential")
+                 {"repositories": ["Easydict"], "permissions": permissions}, bearer=jwt)
+    if not result.get("token") or not permissions.items() <= result["permissions"].items():
+        raise ValueError(f"Missing Easydict permissions: {sorted(permissions)}")
     return result["token"]
 
 

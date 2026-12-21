@@ -22,11 +22,9 @@ struct AppleDictionaryTests {
     }
 
     @Test("Handles dictionaries without a resource URL")
-    func handlesDictionaryWithoutResourceURL() {
-        let html = AppleDictionary(dictionaryNames: []).queryAllIframeHTMLResult(
-            ofWord: "test", fromToLanguages: nil, inDictionaries: [MissingURLDictionary()]
-        )
-        #expect(html?.contains("Dictionary definition") == true)
+    func handlesDictionaryWithoutResourceURL() throws {
+        let html = try render(entryHTML: "<div>Dictionary definition</div>", contents: nil)
+        #expect(html.contains("Dictionary definition"))
     }
 
     @Test("Leaves the active dictionary list to DictionaryServices")
@@ -36,7 +34,7 @@ struct AppleDictionaryTests {
         let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "DCSGetActiveDictionaries"))
         let getActiveDictionaries = unsafeBitCast(symbol, to: GetActiveDictionaries.self)
 
-        let dictionaries = TTTDictionary.activeDictionaries()
+        let dictionaries = SystemDictionary.active
         // DictionaryServices owns the active-dictionaries array (Get rule), so a subsequent read crashes if
         // the wrapper over-released it.
         let activeList = try #require(getActiveDictionaries()?.takeUnretainedValue())
@@ -131,62 +129,10 @@ struct AppleDictionaryTests {
         )
     }
 
-    private func render(entryHTML: String, contents: URL) throws -> String {
-        let dictionary = AudioDictionary(url: contents.deletingLastPathComponent(), html: entryHTML)
-        let html = AppleDictionary(dictionaryNames: []).queryAllIframeHTMLResult(
-            ofWord: "test", fromToLanguages: nil, inDictionaries: [dictionary]
-        )
-        return try #require(html).unescapedXMLString()
+    private func render(entryHTML: String, contents: URL?) throws -> String {
+        let entry = SystemDictionary.Entry(headword: "test", text: "Dictionary definition", html: entryHTML)
+        let article = AppleDictionary.Article(title: "Dictionary", contentsURL: contents, entries: [entry])
+        let page = AppleDictionary(dictionaryNames: []).render(word: "test", articles: [article])
+        return try #require(page).html.unescapedXMLString()
     }
-}
-
-// MARK: - AudioDictionary
-
-private final class AudioDictionary: TTTDictionary {
-    // MARK: Lifecycle
-
-    init(url: URL, html: String) { self.url = url; self.entryHTML = html; super.init() }
-
-    // MARK: Internal
-
-    override var name: String { "Audio Dictionary" }
-    override var shortName: String { "Audio" }
-    override var identifier: String? { "com.easydict.audio-test" }
-    override var dictionaryURL: URL? { url }
-
-    override func entries(forSearchTerm term: String) -> [TTTDictionaryEntry] { [StubDictionaryEntry(html: entryHTML)] }
-
-    // MARK: Private
-
-    private let url: URL
-    private let entryHTML: String
-}
-
-// MARK: - MissingURLDictionary
-
-private final class MissingURLDictionary: TTTDictionary {
-    override var name: String { "Missing URL Dictionary" }
-    override var shortName: String { "Missing URL" }
-    override var identifier: String? { "com.easydict.missing-url" }
-    override var dictionaryURL: URL? { nil }
-
-    override func entries(forSearchTerm term: String) -> [TTTDictionaryEntry] { [StubDictionaryEntry()] }
-}
-
-// MARK: - StubDictionaryEntry
-
-private final class StubDictionaryEntry: TTTDictionaryEntry {
-    // MARK: Lifecycle
-
-    init(html: String = "<div>Dictionary definition</div>") { self.entryHTML = html; super.init() }
-
-    // MARK: Internal
-
-    override var headword: String { "test" }
-    override var text: String { "Dictionary definition" }
-    override var htmlWithAppCSS: String { entryHTML }
-
-    // MARK: Private
-
-    private let entryHTML: String
 }

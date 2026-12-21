@@ -4,6 +4,26 @@
 
 请先搜索已有 Issue，反馈缺陷时提供版本、复现步骤和日志，提出建议时描述实际场景和期望结果。
 
+## 成为项目维护者
+
+欢迎开发者、产品经理、UI/UX 设计师和热心用户长期参与 Easydict 的维护。我们尤其需要大家一起跟进 Issue、试用 PR 中的新功能，讨论需求优先级和改动是否适合合并。这些工作不要求会写代码。
+
+我们在分析 Issue、审查 PR 和验证改动时经常使用 AI Agent，希望你对相关工作流程有一定了解。
+
+你可以先在感兴趣的 Issue 或 PR 下发表意见、帮助其他用户，或者提交 PR。等彼此有了一定了解，如果你希望成为维护者，欢迎在[维护者招募帖](https://github.com/tisfeng/Easydict/issues/1475)下直接 @tisfeng。
+
+参与维护可以积累成熟开源项目的运营和维护经验，活跃维护者还有机会获得 GitHub Copilot Pro、ChatGPT Pro（含 Codex）等开源项目权益。
+
+## 贡献与署名
+
+如果你不熟悉项目代码，提一个详细的 Issue 就很好了。能帮我们复现问题的步骤、一个真实的使用场景，或者一个好的解决思路，都是有价值的贡献。
+
+如果你的反馈帮助我们定位并修复了问题，或者我们采纳并实现了你的建议，即使你没有写一行代码，我们也会邀请你成为相关提交的共同作者（Co-author）。
+
+有时 PR 的思路很好，但结合项目现有设计，重新实现会更合适。我们会说明原因和后续安排。即使原 PR 没有合并，只要采用了你的实质贡献，同样会邀请你署名。
+
+署名完全自愿。确认时可以使用 GitHub 提供的 `noreply` 邮箱，请不要公开私人邮箱。
+
 ## 代码贡献要求
 
 我们欢迎高质量的 PR。如果你还不熟悉项目或代码、缺少相关开发经验，或者还在摸索怎么用 AI Agent 辅助开发，提个详细的 Issue 就好。维护者会和自动化 Agent 一起跟进，修复已确认的问题，实现符合项目方向的需求。
@@ -27,11 +47,11 @@
 
 ## 开始开发
 
-构建当前源码需要 CocoaPods，推荐使用 Xcode 27（需搭载 Apple 芯片且运行 macOS Tahoe 26.6 或更高版本的 Mac）；Xcode 26.6 编译应用图标时会在 `actool` 失败。步骤如下：
+项目使用 Swift Package Manager 管理依赖。推荐使用 Xcode 27（需搭载 Apple 芯片且运行 macOS Tahoe 26.6 或更高版本的 Mac）。Xcode 26.6 编译应用图标时会在 `actool` 失败。步骤如下：
 
-1. 克隆仓库并切换到 `dev` 分支，在仓库根目录运行 `pod install`。
-2. 使用 Xcode 打开 `Easydict.xcworkspace`（不要打开 `Easydict.xcodeproj`），选择 `Easydict` scheme 编译运行。
-3. 经常调试划词或 OCR 时，建议配置本地 Apple Development 签名（避免 ad-hoc 重建重置权限）：运行 `./scripts/setup-team.sh`（支持传 Team ID、`--adhoc` 或 `--uninstall`）。
+1. 克隆仓库并切换到 `dev` 分支。
+2. 使用 Xcode 打开 `Easydict.xcodeproj`，等 Xcode 按工程的 `Package.resolved` 解析依赖后，选择 `Easydict` scheme 编译运行。
+3. 经常调试划词或 OCR 时，建议配置本地 Apple Development 签名（避免 ad-hoc 重建重置权限）：运行 `./BuildTools/setup-team.sh`（支持传 Team ID、`--adhoc` 或 `--uninstall`）。
 
 修改前请先理解涉及的实际行为、调用关系和架构边界。
 
@@ -89,7 +109,7 @@ Codex 会按照适用的 [`AGENTS.md`](AGENTS.md) 规则提供额外审查；也
 
 ## 详细文档
 
-- [开发者构建指南](docs/user-docs/zh/GUIDE.md#开发者构建)
+- [参与本地化](docs/user-docs/zh/How-to-translate-Easydict.md) · [Localization guide](docs/user-docs/en/How-to-translate-Easydict.md)
 - [产品与技术设计](docs/design-docs/README.md)
 - [构建与测试](docs/agents/build-and-test.md)
 - [编码规范（代码质量、Swift/API 与本地化）](docs/agents/coding-guidelines.md)

@@ -1,19 +1,23 @@
-## 背景 / Context
+## 为什么修改 / Why
 
 {{context}}
 
-## 变更内容 / Changes
+## 主要变更 / Key Changes
 
 {{changes}}
 
-## 关联 Issue / Linked Issues
+## Agent 验证 / Agent Verification
 
-{{issues}}
+{{verification_summary}}
 
-## 验证 / Verification
+## 人工验证 / Manual Verification
 
-{{verification}}
+{{optional_manual_steps}}
 
-## {{media_heading}}
+## 效果演示 / Demo
 
 {{media}}
+
+## 关联 Issue 与 PR / Related Issues & PRs
+
+{{issues}}

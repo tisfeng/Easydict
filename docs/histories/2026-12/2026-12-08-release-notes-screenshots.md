@@ -1,6 +1,6 @@
 ## 2026-12-08 | 任务：同步 DeepL 修复截图与 Draft 选图规则
 
-**Links:** [执行计划](../../exec-plans/completed/2026-12/2026-12-08-release-notes-screenshots.md)、[2.28.1 正式版](https://github.com/tisfeng/Easydict/releases/tag/2.28.1)、[PR #1441 实测截图](https://github.com/tisfeng/Easydict/pull/1441#screenshots)
+**Links:** [2.28.1 正式版](https://github.com/tisfeng/Easydict/releases/tag/2.28.1)、[PR #1441 实测截图](https://github.com/tisfeng/Easydict/pull/1441#screenshots)
 
 ### 执行上下文
 
@@ -32,7 +32,7 @@
 
 ### 受影响文件
 
-- `changelog/2.28.1.md`
+- `docs/changelog/2.28.1.md`
 - `appcast.xml`
 - `.agents/skills/release-easydict/references/release-workflow.md`
 

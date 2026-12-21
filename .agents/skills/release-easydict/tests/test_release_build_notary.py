@@ -19,7 +19,7 @@ class ReleaseBuildAndNotaryTests(unittest.TestCase):
             (root / "Easydict.xcodeproj").mkdir()
             pbx = root / "Easydict.xcodeproj/project.pbxproj"
             pbx.write_text("MARKETING_VERSION = 2.27.0;\nCURRENT_PROJECT_VERSION = 64;\n", encoding="utf-8")
-            pkg = root / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+            pkg = root / "Easydict.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
             pkg.parent.mkdir(parents=True)
             pkg.write_text("{}\n", encoding="utf-8")
             args = dict(build_worktree=root, xcode_version="27.2", sdk_version="27.2", sdk_build_version="27B52",
@@ -28,6 +28,20 @@ class ReleaseBuildAndNotaryTests(unittest.TestCase):
             fp1 = build.compute_build_fingerprint(**args)
             pbx.write_text("MARKETING_VERSION = 2.28.0;\nCURRENT_PROJECT_VERSION = 65;\n", encoding="utf-8")
             self.assertEqual(fp1, build.compute_build_fingerprint(**args))
+            # The persistent build worktree can keep ignored files across checkouts.
+            pods = root / "Pods"
+            pods.mkdir()
+            (pods / ".DS_Store").touch()
+            self.assertEqual(fp1, build.compute_build_fingerprint(**args))
+            (root / "Podfile").touch()
+            with self.assertRaises(ReleaseError):
+                build.compute_build_fingerprint(**args)
+            (root / "Podfile.lock").write_bytes(b"v1")
+            (pods / "Manifest.lock").write_bytes(b"v2")
+            with self.assertRaises(ReleaseError):
+                build.compute_build_fingerprint(**args)
+            (pods / "Manifest.lock").write_bytes(b"v1")
+            self.assertNotEqual(fp1, build.compute_build_fingerprint(**args))
             with self.assertRaises(ReleaseError):
                 build.compute_build_fingerprint(**{**args, "env": {"TOOLCHAINS": "custom"}})
             dd = root / "dd"
@@ -44,7 +58,7 @@ class ReleaseBuildAndNotaryTests(unittest.TestCase):
             ctx = ReleaseContext(source_root=root, version="7.8.9", env={"NO_PROXY": "*", "EASYDICT_NOTARY_POLL_INTERVAL": "0"})
             ctx.ensure_layout()
             ctx.state.section("release")["version_commit"] = "a" * 40
-            self.assertEqual(build.build_notary_env("s3.example.com", None, {"NO_PROXY": "*"})["NO_PROXY"], "*")
+            self.assertEqual(build.upload_env({"NO_PROXY": "*"}, "NOTARY", "s3.example.com")["NO_PROXY"], "*")
             calls: list[list[str]] = []
             def fake_submit_timeout(cmd: list[str]) -> tuple[int, str, str]:
                 calls.append(cmd)
