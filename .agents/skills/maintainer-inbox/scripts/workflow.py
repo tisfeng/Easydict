@@ -577,6 +577,7 @@ def status(db):
                 uiResults={n: kv_get(db, f"uiResult:{n}") for n in changes if changes[n]["op"] != "label"},
                 manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
+                prDevelopment=dict(entries(db, "prDevelopment:")),
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 
 
@@ -664,18 +665,34 @@ def release(db, number, record):
                dict(record, number=number))
 
 
+def shares_workspace(first, second):
+    if first.get("thread") and first["thread"] == second.get("thread"):
+        return True
+    left, right = first.get("worktree"), second.get("worktree")
+    return bool(left and right and Path(left).resolve() == Path(right).resolve())
+
+
 def check_binding(db, active, number, candidate):
     for other in active:
         if number == other:
             continue
-        bound = kv_get(db, f"task:{other}", {})
-        if any(candidate.get(k) and candidate[k] == bound.get(k) for k in ("thread", "worktree")):
+        bound = core.current_task(db, other)
+        if shares_workspace(candidate, bound):
             raise ValueError("Task already bound to another active item")
 
 
 def task(db, req, number):
-    key = f"task:{number}"
-    old = kv_get(db, key, {})
+    if req.get("role") not in (None, "development"):
+        raise ValueError("Unknown task role")
+    developing = req.get("role") == "development"
+    review = kv_get(db, f"task:{number}", {})
+    dev = kv_get(db, f"prDevelopment:{number}", {})
+    if developing and (core.get_item(db, number)["kind"] != "pullRequest" or review.get("issue")):
+        raise ValueError("Use the original issue development task")
+    if req["op"] != "reserve" and developing != core.development_active(dev):
+        raise ValueError("Task role mismatch")
+    key = f"prDevelopment:{number}" if developing else f"task:{number}"
+    old, counterpart = (dev, review) if developing else (review, dev)
     active = active_tasks(db)
     if req["op"] == "reserve":
         if reason := core.pause_reason(db, core.get_item(db, number)):
@@ -697,7 +714,10 @@ def task(db, req, number):
     elif req["op"] == "finish":
         if not req.get("result"):
             raise ValueError("Missing outcome")
-        if core.get_item(db, number)["kind"] == "pullRequest":
+        if developing:
+            if not old.get("thread") or req.get("thread") != old["thread"] or req.get("stage"):
+                raise ValueError("Development cannot deliver a review")
+        elif core.get_item(db, number)["kind"] == "pullRequest":
             if not old.get("thread") or req.get("thread") != old["thread"]:
                 raise ValueError("Review thread mismatch")
             item = core.get_item(db, number)
@@ -716,6 +736,17 @@ def task(db, req, number):
             raise ValueError("Independent reviewer required")
         if ("branch" in req and old.get("branch") not in (None, "HEAD", req["branch"])):
             raise ValueError("Conflicting task branch")
+        if developing or core.get_item(db, number)["kind"] == "issue":
+            tree = req.get("worktree", old.get("worktree"))
+            branch = req.get("branch", old.get("branch"))
+            if (not isinstance(tree, str) or not Path(tree).is_absolute()
+                    or Path(tree).resolve() == Path(__file__).resolve().parents[4]
+                    or not isinstance(branch, str) or not branch.strip()
+                    or branch in ("dev", "main", "master") or (developing and branch == "HEAD")):
+                raise ValueError("Independent development worktree and task branch required")
+            req = dict(req, worktree=str(Path(tree).resolve()))
+        if shares_workspace(counterpart, {**old, **req}):
+            raise ValueError("Development and review must use separate threads and worktrees")
         old.update({k: req[k] for k in ("thread", "worktree", "branch") if k in req})
         check_binding(db, active, number, old)
     old.update(at=now_iso(), step=req["op"], result=req.get("result"))
