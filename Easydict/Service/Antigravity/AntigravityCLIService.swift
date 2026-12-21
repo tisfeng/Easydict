@@ -148,6 +148,10 @@ final class AntigravityCLIService: CLIService {
         }
     )
 
+    override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .agyIdleLifetime }
+
+    override var idleMemoryEstimateMB: String { "120–170" }
+
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
     override var cliNotInstalledKey: String { "service.antigravity_cli.not_installed" }
