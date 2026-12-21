@@ -26,6 +26,12 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 面向用户的回复、巡查通知和报告中，每个 Issue、PR 编号均用 Markdown 直链原帖，跨仓库时在链接文字中注明仓库名。
 保留命令、决策码和结构化数据中的编号格式。
 
+## 代码修改必须隔离
+
+手动单项、批量、继续处理和自动巡查均适用。凡 Issue 或 PR 需要改文件（含候选补丁、测试、文档、冲突处理和审查返修），动手前必须按[开发交接](references/development.md#开发交接)逐项使用独立 Codex 对话和独立 Git 工作树。无需 UI 实测、改动小或已获提交授权都不能省略。
+
+主收件箱负责只读调查、分诊、派工、验收和已授权的维护操作。禁止在主对话代写补丁，在用户工作树切分支、改文件或提交，以及把修复直接提交到 dev。无法隔离时保留待办并说明阻塞，继续其他可做事项。
+
 ## Issue 与 PR 处理顺序
 
 每次新建、补充信息、推送或复审时，依次核对以下三项。已有结论仍适用时复用，有变化从受影响的最早一步重判。
@@ -34,7 +40,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 2. **方案是否合适**。比较现有能力、简单替代方案、设计规范、兼容性和回归风险。方案不合适先说明取舍及建议，避免在错误方向上反复调整实现。
 3. **实现是否正确且足够好**。核对最新代码、边界、性能与可维护性，优先采用收益明确的简化。按[本地验证](references/development.md#本地验证)完成复现和验收。
 
-先自行查证、修复和验证，能独立解决的缺陷不要求作者代改或代测。Issue 走已有开发交付，外部 PR 按[主动修复](references/pr-triage.md#主动修复)执行。
+先自行查证，交独立开发对话修复和验证，能独立解决的缺陷不要求作者代改或代测。Issue 走已有开发交付，外部 PR 按[主动修复](references/pr-triage.md#主动修复)执行。
 
 每次有实质进展，按[状态变更说明](references/labels.md#状态变更说明)同步原帖。最后仍需维护者评审或决定时才邀人。安全风险、权限不足或需要本人授权时先停止受限动作，按[人工介入](references/automation.md#人工介入)私下报告。
 
@@ -64,7 +70,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 - [邮件同步](references/mail.md) · [状态和优先级](references/labels.md) · [Issue 分诊](references/triage.md)
 - [独立开发](references/development.md) · [PR 分支更新、低风险与中风险冲突修复与复查](references/pr-triage.md) · [合并条件](references/auto-merge.md)
 
-开发验证后默认创建正式 PR，按[在途跟进](references/automation.md#在途跟进)持续复审。低风险验收通过后由主会话按授权合并，必要的技术取舍与最终评审按[专项复核与邀审](references/pr-triage.md#技术邀审)处理。需本人判断时按[人工介入](references/automation.md#人工介入)区分公开提问与私下提醒。
+获准新建 PR 时，开发验证后默认创建正式 PR，按[在途跟进](references/automation.md#在途跟进)持续复审。低风险验收通过后由主会话按授权合并，必要的技术取舍与最终评审按[专项复核与邀审](references/pr-triage.md#技术邀审)处理。需本人判断时按[人工介入](references/automation.md#人工介入)区分公开提问与私下提醒。
 
 ## 看收件箱
 
