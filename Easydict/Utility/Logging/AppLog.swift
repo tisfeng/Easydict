@@ -28,7 +28,7 @@ private enum AppLog {
         console.logFormatter = AppLogFormatter(includeTimestamp: false)
         logger.add(console)
 
-        let directory = AppPathManager.current.appLogDirectory.appendingPathComponent("Default", isDirectory: true)
+        let directory = AppPathManager.current.defaultLogDirectory
         let files = DDLogFileManagerDefault(logsDirectory: directory.path)
         files.maximumNumberOfLogFiles = 100
         files.logFilesDiskQuota = 20 * 1024 * 1024
