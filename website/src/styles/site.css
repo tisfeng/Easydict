@@ -39,10 +39,6 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .top-nav, .site-footer nav { display: flex; align-items: center; gap: 24px; }
 .top-nav a, .site-footer nav a { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 560; color: var(--muted); white-space: nowrap; }
 .top-nav a[aria-current="page"], .top-nav a:hover, .site-footer nav a:hover { color: var(--accent-deep); }
-.languages { display: inline-flex; align-items: center; margin-inline-end: 6px; }
-.languages a { min-height: 36px; padding-inline: 6px; }
-.languages a + a::before { content: ""; height: 12px; border-left: 1px solid var(--line); }
-.languages a[aria-current] { font-weight: 700; }
 .nav-actions { display: flex; align-items: center; gap: 8px; }
 .top-nav :is(.nav-icon, .nav-download), .site-appearance summary { min-height: 38px; border: 1px solid var(--line); border-radius: 8px; }
 .top-nav .nav-icon { width: 38px; justify-content: center; }
@@ -155,11 +151,6 @@ h2 { font-size: clamp(25px, 3vw, 43px); font-weight: 680; line-height: 1.15; let
   .usage article { grid-template-columns: 1fr; gap: 14px; padding-block: 20px; }
   .site-footer nav { gap: 10px 15px; }
 }
-@media (max-width: 640px) {
-  .top-nav .nav-detail { display: none; }
-  .header-inner { flex-wrap: wrap; gap: 4px; padding-block: 8px; }
-  .top-nav { margin-inline-start: auto; }
-}
 @media (max-width: 520px) {
   .wrap { width: calc(100% - 32px); }
   .header-inner { min-height: 61px; gap: 8px; }
@@ -171,8 +162,7 @@ h2 { font-size: clamp(25px, 3vw, 43px); font-weight: 680; line-height: 1.15; let
   .site-appearance summary { min-width: 34px; padding: 0; }
   .site-appearance summary .theme-chevron { display: none; }
   .top-nav a { font-size: 12px; }
-  .languages { margin: 0; }
-  .languages a { padding-inline: 4px; }
+  .top-nav .nav-detail { display: none; }
   .top-nav .nav-download { margin-inline-start: 0; padding-inline: 8px; }
   .hero-picture { width: min(100%, 320px); }
   .hero-actions { gap: 9px 13px; }
@@ -182,9 +172,7 @@ h2 { font-size: clamp(25px, 3vw, 43px); font-weight: 680; line-height: 1.15; let
   .download-page { padding-block: 46px 58px; }
   .install-grid, .permissions dl { grid-template-columns: 1fr; }
 }
-@media (max-width: 450px) {
-  .header-inner { display: grid; grid-template-columns: 1fr auto auto auto; gap: 4px 8px; }
-  .top-nav, .nav-actions { display: contents; }
-  .languages { grid-column: 2 / -1; grid-row: 1; justify-self: end; }
-  .nav-guide { grid-area: 2 / 1; }
+@media (max-width: 360px) {
+  .header-inner { flex-wrap: wrap; gap: 4px 8px; padding-block: 8px; }
+  .top-nav { margin-inline-start: auto; }
 }

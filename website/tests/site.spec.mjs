@@ -52,14 +52,14 @@ test.describe('language selection', () => {
   test('homepage follows the browser until a language is selected', async ({ page }) => {
     await page.goto('/?from=test#how-it-works', { waitUntil: 'commit' });
     await expect(page).toHaveURL('/zh/?from=test#how-it-works');
-    await page.locator('.languages').getByText('English').click();
+    await page.getByRole('link', { name: 'English', exact: true }).click();
     await expect(page).toHaveURL('/?from=test#how-it-works');
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await page.goto('/zh/docs/services/');
-    await page.locator('.languages').getByText('English').click();
+    await page.getByRole('link', { name: 'English', exact: true }).click();
     await expect(page).toHaveURL('/docs/services/');
-    await page.locator('.languages').getByText('中文').click();
+    await page.getByRole('link', { name: '简体中文', exact: true }).click();
     await page.goto('/', { waitUntil: 'commit' });
     await expect(page).toHaveURL('/zh/');
   });
@@ -69,7 +69,7 @@ test.describe('language selection', () => {
       get() { throw new DOMException('blocked', 'SecurityError'); },
     }));
     await page.goto('/zh/');
-    await page.locator('.languages').getByText('English').click();
+    await page.getByRole('link', { name: 'English', exact: true }).click();
     await expect(page).toHaveURL('/?lang=en');
     await page.locator('.nav-detail').click();
     await expect(page).toHaveURL('/?lang=en#how-it-works');
