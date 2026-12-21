@@ -1,5 +1,5 @@
 //
-//  FavoritesTab.swift
+//  QueryRecordsSheet.swift
 //  Easydict
 //
 //  Created by Copilot on 2025/11/19.
@@ -12,10 +12,10 @@ import SFSafeSymbols
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - FavoritesTab
+// MARK: - QueryRecordsSheet
 
 /// Displays favorites and history in a single segmented view.
-struct FavoritesTab: View {
+struct QueryRecordsSheet: View {
     // MARK: Internal
 
     var body: some View {
