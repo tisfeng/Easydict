@@ -64,7 +64,7 @@ struct GeneralTab: View {
                         width: 680,
                         height: 540
                     ) {
-                        FavoritesTab()
+                        QueryRecordsSheet()
                     }
                 }
             }
@@ -75,7 +75,7 @@ struct GeneralTab: View {
                 }
 
                 SheetChevronRow("privacy", width: 560, height: 340) {
-                    PrivacyTab()
+                    PrivacySettingsSheet()
                 }
 
                 SheetChevronRow("setting.general.integrations") {
@@ -96,7 +96,7 @@ struct GeneralTab: View {
                     trailingText: "v\(version)",
                     width: 560
                 ) {
-                    UpdatesSheet()
+                    UpdatesSheet(version: version)
                 }
             } header: {
                 Text("setting.general.other.header")
@@ -323,6 +323,8 @@ private struct IntegrationsSettingsSheet: View {
 private struct UpdatesSheet: View {
     // MARK: Internal
 
+    let version: String
+
     var body: some View {
         Form {
             Section {
@@ -343,28 +345,21 @@ private struct UpdatesSheet: View {
                     Text("auto_check_update ")
                 }
 
-                HStack {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("setting.general.startup_and_update.include_beta")
-                        Text("setting.general.startup_and_update.include_beta.description")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Toggle(
-                        isOn: $includeBetaUpdates.didSet(execute: { state in
-                            AnalyticsService.logEvent(
-                                withName: "settings",
-                                parameters: ["include_beta_updates": state]
-                            )
-                            if state {
-                                MyConfiguration.shared.updater.checkForUpdates()
-                            }
-                        })
-                    ) {
-                        EmptyView()
-                    }
-                    .labelsHidden()
+                Toggle(
+                    isOn: $includeBetaUpdates.didSet(execute: { state in
+                        AnalyticsService.logEvent(
+                            withName: "settings",
+                            parameters: ["include_beta_updates": state]
+                        )
+                        if state {
+                            MyConfiguration.shared.updater.checkForUpdates()
+                        }
+                    })
+                ) {
+                    SettingRowLabel(
+                        titleKey: "setting.general.startup_and_update.include_beta",
+                        subtitleKey: "setting.general.startup_and_update.include_beta.description"
+                    )
                 }
             }
         }
@@ -380,10 +375,6 @@ private struct UpdatesSheet: View {
     @State private var latestVersion: String?
 
     @Default(.includeBetaUpdates) private var includeBetaUpdates
-
-    private var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-    }
 
     /// Never lower than the running version.
     private var displayedLatestVersion: String {
