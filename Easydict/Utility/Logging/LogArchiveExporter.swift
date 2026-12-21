@@ -68,76 +68,103 @@ struct LogArchiveExporter {
         settings: Data? = nil
     )
         -> Bool {
-        guard !rootFolderName.isEmpty, !rootFolderName.contains("/") else {
+        guard !rootFolderName.isEmpty,
+              rootFolderName != ".", rootFolderName != "..",
+              !rootFolderName.contains("/"), !rootFolderName.contains("\\"),
+              let root = try? sourceDirectory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              root.isDirectory == true, root.isSymbolicLink == false else {
             return false
         }
 
-        let fileManager = FileManager()
-        let sourcePath = sourceDirectory.path(percentEncoded: false)
-        var sourceIsDirectory: ObjCBool = false
-        guard fileManager.fileExists(atPath: sourcePath, isDirectory: &sourceIsDirectory),
-              sourceIsDirectory.boolValue
-        else {
+        let manager = FileManager.default
+        let source = sourceDirectory.standardizedFileURL
+        let destination = zipURL.standardizedFileURL
+        let parent = destination.deletingLastPathComponent()
+        guard let sourcePath = canonicalPath(source) else { return false }
+        let prefix = sourcePath + "/"
+        if let parentPath = canonicalPath(parent),
+           parentPath == sourcePath || parentPath.hasPrefix(prefix) {
             return false
         }
 
-        let destinationDirectory = zipURL.deletingLastPathComponent()
-        try? fileManager.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
-
-        let zipPath = zipURL.path(percentEncoded: false)
-        let standardizedZipPath = zipURL.standardizedFileURL.path(percentEncoded: false)
-
-        let archive = SSZipArchive(path: zipPath)
-        guard archive.open() else {
+        let partial = parent.appending(component: ".easydict-log-export-\(UUID().uuidString).zip")
+        do {
+            try manager.createDirectory(at: parent, withIntermediateDirectories: true)
+        } catch {
             return false
         }
+        defer { try? manager.removeItem(at: partial) }
+        guard let parentPath = canonicalPath(parent),
+              parentPath != sourcePath, !parentPath.hasPrefix(prefix) else { return false }
 
-        let relativePaths = (fileManager.enumerator(atPath: sourcePath)?.allObjects as? [String]) ?? []
-        var success = true
-        var wroteEntry = false
+        let archive = SSZipArchive(path: partial.path)
+        guard archive.open() else { return false }
 
-        for relativePath in relativePaths {
-            // Reserve the diagnostic entry, even if a stale file exists on disk.
-            if relativePath == "settings.json" { continue }
-            let fullPath = (sourcePath as NSString).appendingPathComponent(relativePath)
-            let standardizedFullPath = URL(fileURLWithPath: fullPath).standardizedFileURL.path(percentEncoded: false)
-            if standardizedFullPath == standardizedZipPath {
+        let keys: [URLResourceKey] = [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]
+        let entries = manager.enumerator(at: source, includingPropertiesForKeys: keys)
+        var success = entries != nil && archive.writeFolder(
+            atPath: sourcePath,
+            withFolderName: rootFolderName,
+            withPassword: nil
+        )
+        while success, let entry = entries?.nextObject() as? URL {
+            guard let values = try? entry.resourceValues(forKeys: Set(keys)) else {
+                success = false
+                break
+            }
+            // URL enumeration does not descend into symbolic links.
+            if values.isSymbolicLink == true { continue }
+            guard let path = canonicalPath(entry), path.hasPrefix(prefix) else {
+                success = false
+                break
+            }
+            let relativePath = String(path.dropFirst(prefix.count))
+            // Reserve the diagnostic entry, even if a stale file or directory exists on disk.
+            if relativePath == "settings.json" {
+                if values.isDirectory == true { entries?.skipDescendants() }
                 continue
             }
-
-            var isDirectory: ObjCBool = false
-            guard fileManager.fileExists(atPath: fullPath, isDirectory: &isDirectory) else {
-                continue
-            }
-
-            let entryName = (rootFolderName as NSString).appendingPathComponent(relativePath)
-            if !isDirectory.boolValue {
-                success = archive.writeFile(atPath: fullPath, withFileName: entryName, withPassword: nil) && success
-                wroteEntry = true
-            } else if fileManager.enumerator(atPath: fullPath)?.nextObject() == nil {
-                success = archive.writeFolder(atPath: fullPath, withFolderName: entryName, withPassword: nil) && success
-                wroteEntry = true
+            let name = rootFolderName + "/" + relativePath
+            if values.isDirectory == true {
+                success = archive.writeFolder(atPath: path, withFolderName: name, withPassword: nil)
+            } else if values.isRegularFile == true {
+                success = archive.writeFile(atPath: path, withFileName: name, withPassword: nil)
             }
         }
-
-        if let settings {
-            success = archive.write(settings, filename: rootFolderName + "/settings.json", withPassword: nil) && success
-            wroteEntry = true
+        if success, let settings {
+            let settingsFile = manager.temporaryDirectory
+                .appending(component: ".easydict-settings-\(UUID().uuidString).json")
+            defer { try? manager.removeItem(at: settingsFile) }
+            do {
+                try settings.write(to: settingsFile, options: .atomic)
+                try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: settingsFile.path)
+                success = archive.writeFile(
+                    atPath: settingsFile.path,
+                    withFileName: rootFolderName + "/settings.json",
+                    withPassword: nil
+                )
+            } catch {
+                success = false
+            }
         }
-        if !wroteEntry {
-            success = archive
-                .writeFolder(atPath: sourcePath, withFolderName: rootFolderName, withPassword: nil) && success
+        guard archive.close(), success else { return false }
+        do {
+            try manager.moveItem(at: partial, to: destination)
+            return true
+        } catch {
+            return false
         }
-
-        let closed = archive.close()
-        let succeeded = success && closed
-        if !succeeded {
-            try? fileManager.removeItem(atPath: zipPath)
-        }
-        return succeeded
     }
 
     // MARK: Private
+
+    private func canonicalPath(_ url: URL) -> String? {
+        url.withUnsafeFileSystemRepresentation { path in
+            guard let path, let resolved = realpath(path, nil) else { return nil }
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
+    }
 
     private func sanitizeAppName(_ appName: String, fallback: String) -> String {
         let components = appName

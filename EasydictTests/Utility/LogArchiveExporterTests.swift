@@ -93,11 +93,17 @@ struct LogArchiveExporterTests {
         #expect(!entries.isEmpty)
         let settingsPath = "\(expectedBaseName)/settings.json"
         #expect(entries.filter { $0 == settingsPath }.count == 1)
-        #expect(entries.allSatisfy { $0 == settingsPath || $0.hasPrefix("\(expectedBaseName)/app/") })
+        #expect(entries.allSatisfy {
+            $0 == "\(expectedBaseName)/" || $0 == settingsPath || $0.hasPrefix("\(expectedBaseName)/app/")
+        })
         #expect(!entries.contains { $0.hasPrefix("app/") })
 
         try unzip(zipURL, to: sandbox.extracted)
-        let data = try Data(contentsOf: sandbox.extracted.appendingPathComponent(settingsPath))
+        let extractedSettingsURL = sandbox.extracted.appendingPathComponent(settingsPath)
+        let permissions = try FileManager.default
+            .attributesOfItem(atPath: extractedSettingsURL.path)[.posixPermissions] as? Int
+        #expect(permissions == 0o644)
+        let data = try Data(contentsOf: extractedSettingsURL)
         let snapshot = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let shortcuts = try #require(snapshot["shortcuts"] as? [String: [String: Any]])
         let global = try #require(shortcuts["global"])
@@ -175,6 +181,42 @@ struct LogArchiveExporterTests {
             .appendingPathComponent("\(nestedBaseName)/app/EmptyDir", isDirectory: true)
         #expect(FileManager.default.fileExists(atPath: extractedEmptySubdir.path, isDirectory: &isDir))
         #expect(isDir.boolValue)
+    }
+
+    @Test("Skips stale settings.json directory descendants and symbolic links", .tags(.utilities, .unit))
+    func testSkipsStaleSettingsDirectoryAndSymlinks() throws {
+        let sandbox = try makeSandbox()
+        defer { cleanupSandbox(sandbox) }
+
+        try writeFile(
+            sandbox.source.appendingPathComponent("settings.json/nested.txt", isDirectory: false),
+            contents: Data("stale-child".utf8)
+        )
+        let externalFile = sandbox.root.appendingPathComponent("secret.txt", isDirectory: false)
+        try writeFile(externalFile, contents: Data("do-not-export".utf8))
+        try FileManager.default.createSymbolicLink(
+            at: sandbox.source.appendingPathComponent("escape.txt", isDirectory: false),
+            withDestinationURL: externalFile
+        )
+        try writeFile(
+            sandbox.source.appendingPathComponent("app/Default/app.log", isDirectory: false),
+            contents: Data("ok".utf8)
+        )
+
+        let exporter = LogArchiveExporter()
+        let zipURL = sandbox.destination.appendingPathComponent("logs.zip", isDirectory: false)
+        let created = exporter.createZipArchive(
+            at: zipURL,
+            from: sandbox.source,
+            rootFolderName: "Easydict.log.test",
+            settings: Data("{}".utf8)
+        )
+        #expect(created)
+
+        let entries = try listZipEntries(at: zipURL)
+        #expect(entries.contains("Easydict.log.test/settings.json"))
+        #expect(!entries.contains { $0.contains("nested.txt") })
+        #expect(!entries.contains { $0.contains("escape.txt") })
     }
 
     // MARK: Private
