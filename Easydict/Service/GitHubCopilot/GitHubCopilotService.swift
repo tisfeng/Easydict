@@ -158,6 +158,10 @@ final class GitHubCopilotService: CLIService {
         }
     )
 
+    override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .copilotIdleLifetime }
+
+    override var idleMemoryEstimateMB: String { "60" }
+
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
     override var cliNotInstalledKey: String { "service.github_copilot.not_installed" }

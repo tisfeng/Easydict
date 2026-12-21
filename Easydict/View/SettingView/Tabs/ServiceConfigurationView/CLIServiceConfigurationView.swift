@@ -40,7 +40,7 @@ struct CLIServiceConfigurationView: View {
             }
             .onChange(of: lifetime) { _ in CLIService.updateRuntimes() }
 
-            Text("service.cli.idle.help \(service.name()) \(memoryEstimate)")
+            Text("service.cli.idle.help \(service.name()) \(service.idleMemoryEstimateMB)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -59,16 +59,6 @@ struct CLIServiceConfigurationView: View {
 
     @Default private var lifetime: CLIIdleLifetime
     private let service: CLIService
-
-    /// Rounded physical footprints of idle CLI subprocesses, in MB.
-    private var memoryEstimate: String {
-        switch service {
-        case is AntigravityCLIService: "120–170"
-        case is GitHubCopilotService: "60"
-        case is ClaudeCodeService: "40"
-        default: "50"
-        }
-    }
 }
 
 // MARK: - CLIInstallationStatusRow

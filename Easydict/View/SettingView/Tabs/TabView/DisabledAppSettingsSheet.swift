@@ -1,5 +1,5 @@
 //
-//  DisabledAppTab.swift
+//  DisabledAppSettingsSheet.swift
 //  Easydict
 //
 //  Created by phlpsong on 2024/1/15.
@@ -76,9 +76,9 @@ private class DisabledAppViewModel: ObservableObject {
     }
 }
 
-// MARK: - DisabledAppTab
+// MARK: - DisabledAppSettingsSheet
 
-struct DisabledAppTab: View {
+struct DisabledAppSettingsSheet: View {
     // MARK: Internal
 
     var listToolbar: some View {
@@ -279,5 +279,5 @@ private class AppItemViewModel: ObservableObject {
 }
 
 #Preview {
-    DisabledAppTab()
+    DisabledAppSettingsSheet()
 }
