@@ -15,14 +15,20 @@
 </p>
 
 <div align="center">
-<a href="./README_ZH.md">中文</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="./README.md">English</a>
+<a href="./README_ZH.md">中文</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="./README.md">English</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="https://easydict.app/">Website</a>
 </div>
 
 ## Easydict
 
-Easydict is a dictionary and translation app for macOS. Type a word, select text, or capture part of your screen to look up a word or translate a passage.
+Easydict is a free, open-source dictionary and translator for macOS.
 
-Compare definitions from Apple Dictionary, translations from DeepL, and AI explanations in one window. [Explore all services](./docs/user-docs/en/SERVICES.md)
+It works out of the box and detects the language automatically. Type a word, select a passage, or use OCR to capture text on screen to compare definitions, translations, and AI explanations in one window.
+
+Choose from **over 20 services**, including Apple Dictionary, MDict, Youdao Dictionary, Apple Translate, DeepL, Google, Bing, OpenAI, Gemini, Claude, and DeepSeek. You can also run local models with Ollama or connect command-line tools such as Codex and Claude Code.
+
+[Explore all services](./docs/user-docs/en/SERVICES.md) · [User guide](./docs/user-docs/en/GUIDE.md) · [Official website](https://easydict.app/)
+
+![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
 
 > [!NOTE]
 > **🙋 We're looking for maintainers**
@@ -33,14 +39,10 @@ Compare definitions from Apple Dictionary, translations from DeepL, and AI expla
 >
 > [Find out how to get involved](https://github.com/tisfeng/Easydict/issues/1475)
 
-![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
-
 <table>
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.18-1685262784.png">
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.26-1685262803.png">
 </table>
-
-![immerse-1686534718.gif](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/immerse-1686534718.gif)
 
 ## Features
 
