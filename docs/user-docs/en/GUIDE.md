@@ -20,7 +20,24 @@ Requires macOS 13.0 or later (macOS 11/12 users can use [2.7.2](https://github.c
 | Silent screenshot OCR | `Option + Shift + S` | Recognize text from an area and copy to clipboard |
 | Show mini window | `Option + F` | Open the mini query window |
 
-Customize global shortcuts (including clipboard translation and translate/polish-and-replace) in Settings → Translation → More Shortcuts and Settings → Screenshot → More Shortcuts.
+### Restore a shortcut
+
+Use the default combinations in the table above and in [In-app shortcuts](#in-app-shortcuts) to
+restore a shortcut you changed. Click its shortcut field and press the default combination.
+Return to query and Shift + Return to insert a new line are built into the query input.
+
+- **Settings → Translation** has **Input Translate**, **Select Translate**, and **Pasteboard Translate**.
+  Open **More Shortcuts** on that page for the other translation shortcuts and the in-app shortcuts.
+- **Settings → Screenshot** has the screenshot translation and silent screenshot OCR shortcuts.
+  Open **More Shortcuts** on that page for **Screenshot OCR**, **Pasteboard OCR**, and **Show OCR Window**.
+
+Some actions start with an empty shortcut field: **Pasteboard Translate**, **Toggle Select Translate**,
+**Translate and Replace**, **Polish and Replace**, **Screenshot OCR**, **Pasteboard OCR**, and
+**Show OCR Window**. To return one of these to its initial state, use the clear button at the
+right end of its shortcut field.
+
+If another Easydict action already uses the combination you want, clear or reassign that action
+first. Then record the combination for the action you are restoring.
 
 ## Permissions
 
