@@ -200,6 +200,9 @@ def check_markdown_links(repo_root: Path, paths: list[Path]) -> tuple[str, list[
         return "SKIP", []
     errors, anchor_cache, resolved_root = [], {}, repo_root.resolve()
     for rel in targets:
+        # The optional importer resolves this template against the selected app revision.
+        if rel == Path("website/scripts/contributing.en.md"):
+            continue
         md_file = (repo_root / rel).resolve()
         for lineno, raw_line in _iter_markdown_lines(md_file):
             for match in MD_LINK_RE.finditer(re.sub(r"`[^`]*`", "", raw_line)):
@@ -207,6 +210,9 @@ def check_markdown_links(repo_root: Path, paths: list[Path]) -> tuple[str, list[
                     continue
                 target = target[1:target.index(">")].strip() if target.startswith("<") and ">" in target else target.split()[0]
                 if target.startswith(("http://", "https://", "mailto:", "conversation://", "file://")):
+                    continue
+                # Astro resolves site routes. check-links.py validates the built HTML and anchors.
+                if rel.is_relative_to("website/src/docs-content") and target.startswith("/"):
                     continue
                 path_part, _, fragment = target.partition("#")
                 dest = (md_file.parent / unquote(path_part)).resolve() if path_part else md_file

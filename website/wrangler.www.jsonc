@@ -1,0 +1,8 @@
+{
+  "name": "easydict-website-www",
+  "main": "./scripts/redirect-www.mjs",
+  "compatibility_date": "2026-11-16",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "www.easydict.app", "custom_domain": true }]
+}

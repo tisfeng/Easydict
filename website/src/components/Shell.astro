@@ -1,0 +1,206 @@
+---
+import '../styles/site.css';
+import Icon from './Icon.astro';
+import { copy, guideFor, pathFor, repo, type Locale, type Page } from '../content';
+
+interface Props { locale: Locale; page?: Page; slug?: string; documentTitle?: string }
+const { locale, page = 'home', slug, documentTitle } = Astro.props;
+const t = copy[locale];
+
+const appearance = locale === 'zh'
+  ? { label: '网站外观', system: '跟随系统', light: '浅色', dark: '深色' }
+  : { label: 'Site appearance', system: 'System', light: 'Light', dark: 'Dark' };
+const appearanceModes = [
+  { value: 'system', icon: 'monitor', title: appearance.system },
+  { value: 'light', icon: 'sun', title: appearance.light },
+  { value: 'dark', icon: 'moon', title: appearance.dark },
+];
+const title = documentTitle ? `${documentTitle} · Easydict` : page === 'download' ? t.downloadTitle : t.title;
+const description = documentTitle ?? (page === 'download' ? t.downloadDescription : t.description);
+const url = (language: Locale) => new URL(pathFor(language, page, slug), Astro.site);
+---
+<!doctype html>
+<html lang={locale === 'zh' ? 'zh-Hans' : 'en'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {Astro.site?.hostname === 'dev.easydict.app' && <meta name="robots" content="noindex" />}
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#faf9f6" />
+    <script is:inline>
+      if (location.pathname === '/') {
+        const explicit = new URLSearchParams(location.search).get('lang');
+        let preferred;
+        try { preferred = localStorage.getItem('easydict-language'); } catch {}
+        const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
+        const first = languages.find(tag => /^(zh|en)(-|$)/i.test(tag));
+        if (explicit !== 'en' && (preferred === 'zh' || (preferred !== 'en' && /^zh/i.test(first)))) {
+          location.replace('/zh/' + location.search + location.hash);
+        }
+      }
+      try {
+        const theme = localStorage.getItem('easydict-theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+    <link rel="icon" href="/images/icon.png" type="image/png" />
+    <link rel="canonical" href={url(locale)} />
+    <link rel="alternate" hreflang="en" href={url('en')} />
+    <link rel="alternate" hreflang="zh-Hans" href={url('zh')} />
+    <link rel="alternate" hreflang="x-default" href={url('en')} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Easydict" />
+    <meta property="og:locale" content={locale === 'zh' ? 'zh_CN' : 'en_US'} />
+    <meta property="og:image" content={new URL('/images/query-window-light.png', Astro.site)} />
+    <meta property="og:image:alt" content={t.heroImage} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url(locale)} />
+  </head>
+  <body>
+    <a class="skip" href="#main">{t.skip}</a>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href={pathFor(locale)}><img src="/images/icon.png" width="36" height="36" alt="" /> Easydict</a>
+        <nav class="top-nav" aria-label={locale === 'zh' ? '主导航' : 'Main navigation'}>
+          <a class="nav-detail" href={`${pathFor(locale)}#how-it-works`}>{t.features}</a>
+          <a class="nav-guide" href={guideFor(locale)} aria-current={page === 'docs' && !slug ? 'page' : undefined}>{t.guide}</a>
+          <div class="nav-actions">
+            <span class="languages">
+              {(['zh', 'en'] as const).map(code => (
+                <a href={pathFor(code, page, slug)} lang={code === 'zh' ? 'zh-Hans' : 'en'}
+                  data-language={code} aria-current={locale === code ? 'page' : undefined}>
+                  {code === 'zh' ? '中文' : 'English'}
+                </a>
+              ))}
+            </span>
+            <a class="nav-icon" href={repo} aria-label="GitHub" title="GitHub"><Icon name="github" size={18} /></a>
+            <details class="site-appearance" id="site-appearance" data-theme-choice="system" hidden>
+              <summary aria-label={appearance.label} title={appearance.label}>
+                {appearanceModes.map(({ value, icon }) => (
+                  <span data-theme-icon={value} aria-hidden="true"><Icon name={icon} size={17} /></span>
+                ))}
+                <span class="theme-chevron"><Icon name="chevron-down" size={12} /></span>
+              </summary>
+              <div class="theme-menu" role="group" aria-label={appearance.label}>
+                {appearanceModes.map(({ value, icon, title }) => (
+                  <button type="button" data-theme-option={value} aria-pressed={value === 'system'}>
+                    <Icon name={icon} size={17} />
+                    <span>{title}</span>
+                    <span class="theme-selected"><Icon name="check" size={15} /></span>
+                  </button>
+                ))}
+              </div>
+            </details>
+            <a class="nav-download" href={pathFor(locale, 'download')} aria-current={page === 'download' ? 'page' : undefined}>{t.download}</a>
+          </div>
+        </nav>
+      </div>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <div>
+          <a class="brand" href={pathFor(locale)}><img src="/images/icon.png" width="30" height="30" alt="" /> Easydict</a>
+          <p>{t.footer}</p>
+        </div>
+        <nav aria-label={locale === 'zh' ? '项目链接' : 'Project links'}>
+          <a href={repo}><Icon name="github" size={16} />{t.source}</a>
+          <a href={`${repo}/releases`}>{t.releases}</a>
+          <a href={`${repo}/issues`}>{t.issues}</a>
+          <a href={guideFor(locale, 'sponsors')}>{t.sponsor}</a>
+        </nav>
+      </div>
+    </footer>
+    <script is:inline>
+      (() => {
+        // English pages link back to the unprefixed homepage, which otherwise negotiates again.
+        if (document.documentElement.lang === 'en') {
+          for (const home of document.querySelectorAll('a[href="/"], a[href^="/#"]')) {
+            home.search = '?lang=en';
+          }
+        }
+        for (const link of document.querySelectorAll('[data-language]')) {
+          const language = link.dataset.language;
+          function updateLink() {
+            link.search = location.search;
+            link.hash = location.hash;
+            const url = new URL(link.href);
+            url.searchParams.delete('lang');
+            // Keep an explicit English route when storage is blocked or opened in another tab.
+            if (url.pathname === '/') url.searchParams.set('lang', 'en');
+            link.href = url.href;
+          }
+          updateLink();
+          window.addEventListener('hashchange', updateLink);
+          link.addEventListener('click', () => {
+            try {
+              localStorage.setItem('easydict-language', language);
+              const url = new URL(link.href);
+              url.searchParams.delete('lang');
+              link.href = url.href;
+            } catch {}
+          });
+        }
+        const root = document.documentElement;
+        const menu = document.getElementById('site-appearance');
+        const trigger = menu.querySelector('summary');
+        const options = [...menu.querySelectorAll('[data-theme-option]')];
+        const screenshot = document.getElementById('hero-dark-source');
+        const browserColor = document.querySelector('meta[name="theme-color"]');
+        const system = matchMedia('(prefers-color-scheme: dark)');
+
+        function apply(theme) {
+          if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
+          else delete root.dataset.theme;
+          const dark = theme === 'dark' || (theme === 'system' && system.matches);
+          if (screenshot) screenshot.media = theme === 'system' ? system.media : dark ? 'all' : 'not all';
+          browserColor.content = dark ? '#181a1d' : '#faf9f6';
+          menu.dataset.themeChoice = theme;
+          for (const option of options) {
+            option.setAttribute('aria-pressed', String(option.dataset.themeOption === theme));
+          }
+        }
+
+        function restore() {
+          let preference = root.dataset.theme;
+          try { preference = localStorage.getItem('easydict-theme'); } catch {}
+          apply(preference === 'dark' || preference === 'light' ? preference : 'system');
+        }
+
+        restore();
+        menu.hidden = false;
+        for (const option of options) {
+          option.addEventListener('click', () => {
+            const theme = option.dataset.themeOption;
+            apply(theme);
+            try { localStorage.setItem('easydict-theme', theme); } catch {}
+            menu.open = false;
+            trigger.focus();
+          });
+        }
+        menu.addEventListener('keydown', (event) => {
+          if (!menu.open || event.key !== 'Escape') return;
+          event.preventDefault();
+          menu.open = false;
+          trigger.focus();
+        });
+        document.addEventListener('pointerdown', (event) => {
+          if (menu.open && !menu.contains(event.target)) menu.open = false;
+        });
+        menu.addEventListener('focusout', (event) => {
+          if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+        });
+        system.addEventListener('change', () => {
+          if (menu.dataset.themeChoice === 'system') apply('system');
+        });
+        window.addEventListener('pageshow', restore);
+        window.addEventListener('storage', (event) => {
+          if (event.key === 'easydict-theme' || event.key === null) restore();
+        });
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,118 @@
+---
+title: "贡献指南"
+---
+
+## 如何参与
+
+请先搜索已有 Issue，反馈缺陷时提供版本、复现步骤和日志，提出建议时描述实际场景和期望结果。
+
+## 成为项目维护者
+
+欢迎开发者、产品经理、UI/UX 设计师和热心用户长期参与 Easydict 的维护。我们尤其需要大家一起跟进 Issue、试用 PR 中的新功能，讨论需求优先级和改动是否适合合并。这些工作不要求会写代码。
+
+我们在分析 Issue、审查 PR 和验证改动时经常使用 AI Agent，希望你对相关工作流程有一定了解。
+
+你可以先在感兴趣的 Issue 或 PR 下发表意见、帮助其他用户，或者提交 PR。等彼此有了一定了解，如果你希望成为维护者，欢迎在[维护者招募帖](https://github.com/tisfeng/Easydict/issues/1475)下直接 @tisfeng。
+
+参与维护可以积累成熟开源项目的运营和维护经验，活跃维护者还有机会获得 GitHub Copilot Pro、ChatGPT Pro（含 Codex）等开源项目权益。
+
+## 贡献与署名
+
+如果你不熟悉项目代码，提一个详细的 Issue 就很好了。能帮我们复现问题的步骤、一个真实的使用场景，或者一个好的解决思路，都是有价值的贡献。
+
+如果你的反馈帮助我们定位并修复了问题，或者我们采纳并实现了你的建议，即使你没有写一行代码，我们也会邀请你成为相关提交的共同作者（Co-author）。
+
+有时 PR 的思路很好，但结合项目现有设计，重新实现会更合适。我们会说明原因和后续安排。即使原 PR 没有合并，只要采用了你的实质贡献，同样会邀请你署名。
+
+署名完全自愿。确认时可以使用 GitHub 提供的 `noreply` 邮箱，请不要公开私人邮箱。
+
+## 代码贡献要求
+
+我们欢迎高质量的 PR。如果你还不熟悉项目或代码、缺少相关开发经验，或者还在摸索怎么用 AI Agent 辅助开发，提个详细的 Issue 就好。维护者会和自动化 Agent 一起跟进，修复已确认的问题，实现符合项目方向的需求。
+
+- 开发前请先沟通目标和实现方向，阅读 [AGENTS.md](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/AGENTS.md) 和相关模块的现有设计。
+- 确保能解释每项改动、独立排查问题、验证实际效果并跟进审查意见。
+- 保持范围聚焦，不混入无关修改、本地配置、密钥或用户数据。
+- 缺少必要验证、设计存在明显缺陷、引入不必要复杂度或需要大量返工的 PR 可能会被关闭。
+
+## 使用编程 Agent
+
+使用 Agent 不会转移贡献者的责任。提交者应理解最终代码，确认改动符合项目架构、代码
+规范和实际需求，并排除无关修改、虚构实现或未经验证的假设。
+
+### Skill
+
+常用 Skill，包括 `review`、`review-pr`、`submit-pr`、`git-commit` 和
+`worktree-rebase-merge` 等，由 [`tisfeng/skills`](https://github.com/tisfeng/skills) 统一
+维护。具体能力、安装和使用方式以上游文档为准；Easydict 的项目专属规则仍以
+[`AGENTS.md`](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/AGENTS.md) 为准。
+
+## 开始开发
+
+项目使用 Swift Package Manager 管理依赖。推荐使用 Xcode 27（需搭载 Apple 芯片且运行 macOS Tahoe 26.6 或更高版本的 Mac）。Xcode 26.6 编译应用图标时会在 `actool` 失败。步骤如下：
+
+1. 克隆仓库并切换到 `dev` 分支。
+2. 使用 Xcode 打开 `Easydict.xcodeproj`，等 Xcode 按工程的 `Package.resolved` 解析依赖后，选择 `Easydict` scheme 编译运行。
+3. 经常调试划词或 OCR 时，建议配置本地 Apple Development 签名（避免 ad-hoc 重建重置权限）：运行 `./BuildTools/setup-team.sh`（支持传 Team ID、`--adhoc` 或 `--uninstall`）。
+
+修改前请先理解涉及的实际行为、调用关系和架构边界。
+
+## 提交 Pull Request
+
+- 使用 Agent 提交 PR 时，须先按[提交前确认](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/agents/submit-pr.md)检查贡献者身份并完成必要确认。
+- PR 默认以 `dev` 为目标分支；维护者指定其他目标时以其为准。
+- 提交 PR 时使用独立任务分支作为来源分支，不直接使用 `dev` 或 `main`。
+  这项要求仅适用于 PR 来源分支，不限制日常本地提交。
+- 分支命名统一遵循 [`git-commit` 分支命名规范](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/.agents/skills/git-commit/references/branch-naming.md)。
+- 提交使用 Angular-style 格式，并保持单个提交语义聚焦。
+- 请在 PR 模板的“关联 Issue”区域填写相关 Issue；请勿使用 GitHub 自动关闭关键字或
+  Development 侧栏的自动关闭关联。
+- PR 应说明目的、主要变化、影响范围和验证结果。UI 变化请附截图或录屏；行为变化请同步必要测试和用户文档。
+
+## 提交前的 review 与验证
+
+对于 Agent 参与的改动，提交 PR 前必须仔细 review 最终 diff，并在实际使用场景中运行
+验证。至少覆盖原问题或目标场景、正常流程和受影响的关键边界；Agent review、自动测试和
+CI 都不能替代实际场景验证。
+
+请在 PR 中写明验证环境、步骤、结果和未验证项。纯文档或其他静态修改按实际范围完成
+链接、格式或配置检查即可；不要把未运行的构建或测试写成已通过。
+
+## 提交后的 review 流程
+
+本项目会为 GitHub Pull Request 启用 Codex Automatic reviews。PR 进入 review 后，
+Codex 会按照适用的 [`AGENTS.md`](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/AGENTS.md) 规则提供额外审查；也可以通过
+[`@codex review`](https://learn.chatgpt.com/docs/third-party/github)
+请求审查。
+
+请先逐条甄别并处理 Codex 和其他 reviewer 的意见：
+
+- 有效问题应修复并重新验证。
+- 不准确或不适用的评论不必盲从，但应回复原因，并提供代码、测试或运行证据。
+- 有分歧时继续讨论，不要只为清空状态而直接 resolve thread。
+- 更新代码后检查 CI、冲突和剩余评论，确认没有无人回应或尚未处理的有效 review 问题。
+
+自动 review 是额外的质量检查，不能替代贡献者 review、测试、分支保护或维护者的最终判断。
+
+## Review 周期与处理优先级
+
+当前活跃维护者数量有限，待 review 的贡献 PR 较多，因此人工 review 周期可能较长，
+也无法承诺固定处理时间。等待期间请主动推进 review 流程：自查 diff、处理 CI 和冲突、
+回复 review 评论、补齐验证证据；准备完成后可以简要说明进展并请求复审。
+
+范围明确、证据充分的高质量 PR 通常会被优先处理，例如：
+
+- 明确修复可复现的 bug，或解决具体且已充分说明的问题。
+- 改动聚焦，代码清晰，并符合现有架构与代码规范。
+- 提供自动测试或可靠的实际场景验证结果，且 CI 通过。
+- review 意见已充分处理，没有无人回应或尚未处理的有效开放问题。
+
+优先处理不代表必然合并；维护者仍会根据正确性、产品方向、兼容性和维护成本作出最终判断。
+
+## 详细文档
+
+- [参与本地化](/zh/docs/localization/) · [Localization guide](/docs/localization/)
+- [产品与技术设计](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/design-docs/README.md)
+- [构建与测试](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/agents/build-and-test.md)
+- [编码规范（代码质量、Swift/API 与本地化）](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/agents/coding-guidelines.md)
+- [Agent 开发入口](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/AGENTS.md)
