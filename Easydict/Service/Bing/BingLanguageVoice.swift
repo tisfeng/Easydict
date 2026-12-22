@@ -23,7 +23,7 @@ struct BingLanguageVoice {
 extension BingLanguageVoice {
     // MARK: - Language Voices Dictionary
 
-    static let languageVoices: [Language: BingLanguageVoice] = [
+    static let languageVoices: [TranslationLanguage: BingLanguageVoice] = [
         .simplifiedChinese: BingLanguageVoice(lang: "zh-CN", voiceName: "zh-CN-XiaoxiaoNeural"),
         .traditionalChinese: BingLanguageVoice(lang: "zh-TW", voiceName: "zh-TW-HsiaoChenNeural"),
         .english: BingLanguageVoice(lang: "en-US", voiceName: "en-US-JennyNeural"),

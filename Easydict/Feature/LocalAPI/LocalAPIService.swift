@@ -25,8 +25,8 @@ struct LocalAPIError: LocalizedError, Sendable {
 
 struct LocalTranslationOutput {
     let translatedText: String
-    let sourceLanguage: Language
-    let targetLanguage: Language
+    let sourceLanguage: TranslationLanguage
+    let targetLanguage: TranslationLanguage
     let serviceType: String
     let htmlStrings: [String]?
     let dictionaryEntry: DictionaryEntry?
@@ -38,8 +38,8 @@ struct LocalStreamTranslation {
     let streamService: StreamService
     let chatStream: AsyncThrowingStream<ChatStreamResult, Error>
     let fallbackModel: String
-    let sourceLanguage: Language
-    let targetLanguage: Language
+    let sourceLanguage: TranslationLanguage
+    let targetLanguage: TranslationLanguage
     let serviceType: String
 }
 
@@ -503,8 +503,8 @@ extension LocalAPIService {
         if recordVocabulary, let result = streamService.result {
             recordStreamedVocabularyEntry(result: result, accumulatedText: accumulatedText)
         }
-        let sourceLanguage = request.sourceLanguage.map { Language.language(fromCode: $0) } ?? .auto
-        let targetLanguage = Language.language(fromCode: request.targetLanguage)
+        let sourceLanguage = request.sourceLanguage.map { TranslationLanguage.language(fromCode: $0) } ?? .auto
+        let targetLanguage = TranslationLanguage.language(fromCode: request.targetLanguage)
         return LocalTranslationOutput(
             translatedText: accumulatedText,
             sourceLanguage: sourceLanguage,
@@ -519,7 +519,7 @@ extension LocalAPIService {
         let queryModel = QueryModel()
         queryModel.ocrImage = image
         if let sourceLanguage, !sourceLanguage.isEmpty {
-            queryModel.userSourceLanguage = Language.language(fromCode: sourceLanguage)
+            queryModel.userSourceLanguage = TranslationLanguage.language(fromCode: sourceLanguage)
         } else {
             queryModel.userSourceLanguage = .auto
         }
@@ -587,10 +587,10 @@ extension LocalAPIService {
         sourceLanguage: String?,
         targetLanguage: String?
     ) async throws
-        -> (Language, Language) {
-        var from = Language.auto
+        -> (TranslationLanguage, TranslationLanguage) {
+        var from = TranslationLanguage.auto
         if let sourceLanguage, !sourceLanguage.isEmpty, sourceLanguage.lowercased() != "auto" {
-            from = Language.language(fromCode: sourceLanguage)
+            from = TranslationLanguage.language(fromCode: sourceLanguage)
         }
 
         if from == .auto {
@@ -598,9 +598,9 @@ extension LocalAPIService {
             from = queryModel.detectedLanguage
         }
 
-        let to: Language
+        let to: TranslationLanguage
         if let targetLanguage, !targetLanguage.isEmpty, targetLanguage.lowercased() != "auto" {
-            to = Language.language(fromCode: targetLanguage)
+            to = TranslationLanguage.language(fromCode: targetLanguage)
         } else {
             to = LanguagePreferences.target(for: from)
         }

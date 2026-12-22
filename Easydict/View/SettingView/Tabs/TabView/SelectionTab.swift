@@ -167,7 +167,7 @@ private struct ExcludedLanguagesMenu: View {
     }
 
     private var languageOptions: some View {
-        ForEach(Language.allAvailableOptions, id: \.rawValue) { language in
+        ForEach(TranslationLanguage.allAvailableOptions, id: \.rawValue) { language in
             Toggle(isOn: Binding(
                 get: { excludedLanguages.contains(language) },
                 set: { isExcluded in

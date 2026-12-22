@@ -53,7 +53,7 @@ class BingRequest {
 
     func fetchTextToAudio(
         text: String,
-        fromLanguage from: Language,
+        fromLanguage from: TranslationLanguage,
         accent: String?,
         requestID: UUID? = nil,
         completion: @escaping (Data?, Error?) -> ()
@@ -784,7 +784,7 @@ extension BingRequest {
 
     /// Generate ssml with text and language.
     /// Docs: https://learn.microsoft.com/zh-cn/azure/ai-services/speech-service/speech-synthesis-markup-structure#speak-examples
-    private func generateSSML(text: String, language: Language, accent: String?) -> String {
+    private func generateSSML(text: String, language: TranslationLanguage, accent: String?) -> String {
         let voiceRate = "-10%" // bing web is -20%
 
         var languageVoice = BingLanguageVoice.languageVoices[language]
