@@ -15,9 +15,9 @@ struct ReverseTranslationTests {
     // MARK: Internal
 
     @Test("The displayed direction survives automatic source detection and changes in other windows", arguments: [
-        (Language.auto, Language.simplifiedChinese), (.english, .french), (.japanese, .auto),
+        (TranslationLanguage.auto, TranslationLanguage.simplifiedChinese), (.english, .french), (.japanese, .auto),
     ])
-    func completed(source: Language, target: Language) throws {
+    func completed(source: TranslationLanguage, target: TranslationLanguage) throws {
         let model = QueryModel()
         model.inputText = "こんにちは"
         model.userSourceLanguage = source
@@ -62,9 +62,9 @@ struct ReverseTranslationTests {
     }
 
     @Test("Invalid translation direction preserves the original input", arguments: [
-        (Language.english, Language.english), (.auto, .english), (.english, .auto),
+        (TranslationLanguage.english, TranslationLanguage.english), (.auto, .english), (.english, .auto),
     ])
-    func invalidDirection(from: Language, to: Language) throws {
+    func invalidDirection(from: TranslationLanguage, to: TranslationLanguage) throws {
         let model = QueryModel()
         model.inputText = "こんにちは"
         model.userTargetLanguage = .simplifiedChinese
@@ -135,14 +135,19 @@ struct ReverseTranslationTests {
             set {}
         }
 
-        override var languageCodes: [Language: String] {
+        override var languageCodes: [TranslationLanguage: String] {
             [.japanese: "ja", .simplifiedChinese: "zh"]
         }
 
         override func supportedQueryType() -> QueryTextType { .translation }
         override func serviceType() -> ServiceType { .apple }
         override func name() -> String { "Stub" }
-        override func translate(_ text: String, from: Language, to: Language) async throws -> QueryResult {
+        override func translate(
+            _ text: String,
+            from: TranslationLanguage,
+            to: TranslationLanguage
+        ) async throws
+            -> QueryResult {
             let result = QueryResult()
             result.queryText = text
             result.from = from

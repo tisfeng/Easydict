@@ -14,8 +14,8 @@ extension BingService {
     func bingTranslate(
         _ text: String,
         useDictQuery: Bool,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         retryOnInvalidToken: Bool = true,
         queryGeneration: UInt? = nil,
         completion: @escaping (QueryResult, (any Error)?) -> ()
@@ -138,8 +138,8 @@ extension BingService {
     private func processTranslateResult(
         _ translateData: Data?,
         text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         needRetry: inout Bool
     )
         -> Error? {

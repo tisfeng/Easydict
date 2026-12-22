@@ -20,11 +20,14 @@ struct GeneralTab: View {
     var body: some View {
         Form {
             Section {
-                Picker("setting.general.language", selection: $languageState.language) {
-                    ForEach(LanguageState.LanguageType.allCases, id: \.rawValue) { language in
+                Picker("setting.general.language", selection: $appLanguage) {
+                    ForEach(AppLanguage.allCases, id: \.rawValue) { language in
                         Text(language.name)
                             .tag(language)
                     }
+                }
+                .onChange(of: appLanguage) { _ in
+                    NotificationCenter.default.post(name: .languagePreferenceChanged, object: nil)
                 }
 
                 Picker(
@@ -107,7 +110,7 @@ struct GeneralTab: View {
 
     // MARK: Private
 
-    @EnvironmentObject private var languageState: LanguageState
+    @AppStorage(AppLanguage.preferenceKey) private var appLanguage = AppLanguage.current
 
     @Default(.appearanceType) private var appearanceType
     @Default(.fontSizeOptionIndex) private var fontSizeOptionIndex

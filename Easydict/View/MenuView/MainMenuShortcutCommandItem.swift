@@ -29,7 +29,7 @@ struct MainMenuShortcutCommandItem: View {
 
     // MARK: Internal
 
-    let language: LanguageState.LanguageType
+    let language: AppLanguage
 
     var body: some View {
         Button(I18nHelper.localizedString(dataItem.action.title, language: language)) {

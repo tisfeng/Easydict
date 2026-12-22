@@ -46,7 +46,7 @@ public class StreamService: QueryService {
     }
 
     public override func ocrAndTranslate(
-        _ image: NSImage, from: Language, to: Language,
+        _ image: NSImage, from: TranslationLanguage, to: TranslationLanguage,
         ocrSuccess: @escaping (OCRResult, Bool) -> ()
     ) async throws
         -> (OCRResult?, QueryResult?) {
@@ -67,12 +67,17 @@ public class StreamService: QueryService {
         return pair
     }
 
-    public override func ocr(_ image: NSImage, from: Language, to _: Language) async throws -> OCRResult? {
+    public override func ocr(
+        _ image: NSImage,
+        from: TranslationLanguage,
+        to _: TranslationLanguage
+    ) async throws
+        -> OCRResult? {
         try await ocr(image, from: from, to: .auto, onDelta: { _ in })
     }
 
     public override func ocr(
-        _ image: NSImage, from: Language, to _: Language,
+        _ image: NSImage, from: TranslationLanguage, to _: TranslationLanguage,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> OCRResult? {
@@ -140,8 +145,8 @@ public class StreamService: QueryService {
     /// Translate text and return the final streaming result.
     public override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         let generation = updateResultLock.withLock { resultGeneration }
@@ -169,8 +174,8 @@ public class StreamService: QueryService {
     /// Translate text and return a throttled stream of results.
     public override func translateStream(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<QueryResult, Error> {
         let (activeResult, activeGeneration) = updateResultLock.withLock {
@@ -249,7 +254,7 @@ public class StreamService: QueryService {
 
     // MARK: Internal
 
-    override var languageCodes: [Language: String] {
+    override var languageCodes: [TranslationLanguage: String] {
         let excluded = unsupportedLanguages
         guard !excluded.isEmpty else { return super.languageCodes }
         return super.languageCodes.filter { !excluded.contains($0.key) }
@@ -344,7 +349,7 @@ public class StreamService: QueryService {
 
     @MainActor var selectableModels: [String] { validModels }
 
-    var unsupportedLanguages: [Language] {
+    var unsupportedLanguages: [TranslationLanguage] {
         []
     }
 
@@ -613,8 +618,8 @@ public class StreamService: QueryService {
     /// Content is the original delta text.
     func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in

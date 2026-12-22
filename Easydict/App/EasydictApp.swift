@@ -67,7 +67,6 @@ struct EasydictApp: App {
     var body: some Scene {
         MenuBarExtra(isInserted: $hideMenuBar.toggledValue) {
             MenuItemView()
-                .environmentObject(languageState)
                 .appLanguage()
         } label: {
             Label {
@@ -99,7 +98,6 @@ struct EasydictApp: App {
 
         Settings {
             SettingView()
-                .environmentObject(languageState)
                 .appLanguage()
         }
     }
@@ -139,8 +137,6 @@ struct EasydictApp: App {
     // I'm not sure why. Just leave `AppStorage` here.
     @AppStorage(Defaults.Key<Bool>.hideMenuBarIcon.name)
     private var hideMenuBar = Defaults.Key<Bool>.hideMenuBarIcon.defaultValue
-
-    @StateObject private var languageState = LanguageState()
 
     @Default(.selectedMenuBarIcon) private var menuBarIcon
 

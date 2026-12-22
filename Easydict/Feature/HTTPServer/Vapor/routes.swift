@@ -128,9 +128,9 @@ func routes(_ app: Application) throws {
         let queryModel = QueryModel()
         queryModel.ocrImage = NSImage(data: request.imageData)
 
-        var from = Language.auto
+        var from = TranslationLanguage.auto
         if let sourceLanguage = request.sourceLanguage {
-            from = Language.language(fromCode: sourceLanguage)
+            from = TranslationLanguage.language(fromCode: sourceLanguage)
         }
         queryModel.userSourceLanguage = from
 

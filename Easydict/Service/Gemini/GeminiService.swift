@@ -48,7 +48,7 @@ final class GeminiService: OpenAIService {
     }
 
     // https://ai.google.dev/available_regions
-    override var unsupportedLanguages: [Language] {
+    override var unsupportedLanguages: [TranslationLanguage] {
         [
             .persian,
             .filipino,
