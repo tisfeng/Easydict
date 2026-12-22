@@ -19,17 +19,16 @@ class BaiduApiTranslate {
 
     // MARK: Internal
 
-    var result: QueryResult?
-
     var isEnable: Bool {
         Defaults[.baiduServiceApiTypeKey] == ServiceAPIType.secretKey
     }
 
     func translate(
         _ text: String,
-        from: Language,
-        to: Language,
-        completion: @escaping (QueryResult?, Error?) -> ()
+        from: String,
+        to: String,
+        result: QueryResult,
+        completion: @escaping (QueryResult, Error?) -> ()
     ) {
         if appId.isEmpty || secretKey.isEmpty {
             let message =
@@ -54,8 +53,8 @@ class BaiduApiTranslate {
 
         let param: [String: Any] = [
             "q": utf8String,
-            "from": from.rawValue,
-            "to": to.rawValue,
+            "from": from,
+            "to": to,
             "appid": appId,
             "salt": salt,
             "sign": signMd5,
@@ -69,13 +68,7 @@ class BaiduApiTranslate {
                 "Content-Type": "application/x-www-form-urlencoded",
             ]
         )
-        let task = Task { [weak self] in
-            guard let self else { return }
-            let result = result ?? QueryResult()
-            result.from = from
-            result.to = to
-            result.queryText = text
-
+        let task = Task {
             let dataTask = request
                 .validate()
                 .serializingDecodable(BaiduApiResponse.self)

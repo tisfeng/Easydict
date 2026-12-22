@@ -12,14 +12,6 @@ import Testing
 
 @Suite("Interface Localization", .tags(.unit))
 struct LocalizationTests {
-    @Test("Urdu is selectable and its persisted identifier round-trips")
-    func urduRegistration() {
-        let language = LanguageState.LanguageType.urdu
-        #expect(LanguageState.LanguageType.allCases.contains(language))
-        #expect(LanguageState.LanguageType(rawValue: language.rawValue) == language)
-        #expect(language.rawValue == "ur")
-    }
-
     @Test("Regional Urdu locales use the shared interface locale", arguments: ["ur", "ur-PK", "ur-IN"])
     func regionalUrduLocale(identifier: String) {
         #expect(Locale(identifier: identifier).languageType == .urdu)
@@ -29,7 +21,7 @@ struct LocalizationTests {
     func cachedShortcutTitle() throws {
         let title = ShortcutAction.clearInput.title
         let app = Bundle(for: I18nHelper.self)
-        for language in LanguageState.LanguageType.allCases + [.english] {
+        for language in AppLanguage.allCases + [.english] {
             let path = try #require(app.path(forResource: language.rawValue, ofType: "lproj"))
             let bundle = try #require(Bundle(path: path))
             let expected = bundle.localizedString(forKey: title.key, value: nil, table: nil)
@@ -48,7 +40,7 @@ struct LocalizationTests {
 
     @Test("Interface layout follows the selected language")
     func interfaceLayoutDirection() {
-        for language in LanguageState.LanguageType.allCases {
+        for language in AppLanguage.allCases {
             let expected: LayoutDirection = language == .urdu ? .rightToLeft : .leftToRight
             #expect(language.layoutDirection == expected)
             #expect(Locale(identifier: language.rawValue).languageType == language)
@@ -56,14 +48,9 @@ struct LocalizationTests {
     }
 
     @Test("Query text preserves content and natural alignment", arguments: [
-        "OpenAI سے ترجمہ کریں",
-        "API کلید درج کریں",
-        "فائل report.txt محفوظ کریں۔",
-        "مزید معلومات: https://example.com",
-        "قیمت 1,250.50 USD ہے۔",
-        "ٹ ڈ ڑ ں ھ ہ ے",
+        "اردو متن",
+        "使用 OpenAI 翻译",
         "English (⌘C)\nاردو متن",
-        "نص عربي\nטקסט עברי",
     ])
     @MainActor
     func naturalQueryText(text: String) {

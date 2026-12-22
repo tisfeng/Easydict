@@ -30,7 +30,7 @@ struct WordPhonetic: Codable, Equatable, Sendable {
     // MARK: Internal
 
     let word: String
-    let language: Language
+    let language: TranslationLanguage
     var value: String?
     var speakURL: String?
     var accent: String?

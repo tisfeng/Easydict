@@ -33,8 +33,7 @@ private struct AppLanguageModifier: ViewModifier {
 
     // MARK: Private
 
-    @AppStorage(languagePreferenceLocalKey)
-    private var language: LanguageState.LanguageType = I18nHelper.shared.languageType
+    @AppStorage(AppLanguage.preferenceKey) private var language: AppLanguage = .current
 }
 
 extension View {

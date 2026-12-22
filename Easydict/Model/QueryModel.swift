@@ -25,7 +25,7 @@ open class QueryModel {
     private(set) var queryText: String = ""
 
     /// User selected target language.
-    var userTargetLanguage: Language = .auto
+    var userTargetLanguage: TranslationLanguage = .auto
 
     /// Whether to show the auto language indicator.
     var showAutoLanguage: Bool = false
@@ -37,7 +37,7 @@ open class QueryModel {
     var audioURL: String?
 
     /// User selected source language.
-    var userSourceLanguage: Language = .auto {
+    var userSourceLanguage: TranslationLanguage = .auto {
         didSet {
             logInfo("User source language changed to: \(userSourceLanguage), self: \(self)")
         }
@@ -83,7 +83,7 @@ open class QueryModel {
     }
 
     /// Detected language for the current query text.
-    var detectedLanguage: Language {
+    var detectedLanguage: TranslationLanguage {
         get { detectedLanguageStorage }
         set {
             detectedLanguageStorage = newValue
@@ -92,12 +92,12 @@ open class QueryModel {
     }
 
     /// Effective query source language.
-    var queryFromLanguage: Language {
+    var queryFromLanguage: TranslationLanguage {
         hasUserSourceLanguage ? userSourceLanguage : detectedLanguage
     }
 
     /// Effective query target language.
-    var queryTargetLanguage: Language {
+    var queryTargetLanguage: TranslationLanguage {
         let fromLanguage = queryFromLanguage
         if hasUserTargetLanguage {
             return userTargetLanguage
@@ -133,7 +133,7 @@ open class QueryModel {
     }
 
     /// Store corrections under the same normalized text used during detection.
-    func rememberSourceLanguage(_ language: Language) {
+    func rememberSourceLanguage(_ language: TranslationLanguage) {
         needDetectLanguage = false
         guard ocrImage == nil, canQueryText else { return }
         specifiedTextLanguageDict[queryText] = language
@@ -191,9 +191,9 @@ open class QueryModel {
 
     // MARK: - Stored Properties
 
-    private var specifiedTextLanguageDict: [String: Language] = [:]
+    private var specifiedTextLanguageDict: [String: TranslationLanguage] = [:]
     private var inputTextStorage: String = ""
-    private var detectedLanguageStorage: Language = .auto
+    private var detectedLanguageStorage: TranslationLanguage = .auto
     private var needDetectLanguageStorage: Bool = true
     // Protects only cancellation registrations shared by service tasks and UI callers.
     private let stopBlockLock = NSLock()

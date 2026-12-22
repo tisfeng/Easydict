@@ -40,8 +40,8 @@ struct ReverseTranslation {
 
     // MARK: Internal
 
-    let source: Language
-    let target: Language
+    let source: TranslationLanguage
+    let target: TranslationLanguage
     let input: String?
 
     var keepsAutomaticSelection: Bool {
