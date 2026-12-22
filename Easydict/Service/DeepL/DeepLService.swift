@@ -29,7 +29,7 @@ class DeepLService: QueryService {
             InputCell(
                 textFieldTitleKey: "service.configuration.deepl.endpoint.title",
                 key: .deepLTranslateEndPointKey,
-                placeholder: "service.configuration.deepl.endpoint.placeholder"
+                placeholder: String(localized: "service.configuration.deepl.endpoint.placeholder")
             )
 
             StaticPickerCell(
