@@ -13,6 +13,7 @@ import inbox as core
 import issue_quality as quality
 import coordination as coord
 from maintenance_time import mode
+import contribution
 import branch_update
 import reviewer_invites
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
@@ -572,7 +573,8 @@ def status(db):
                 if v["status"] == "pending" or v["at"][:10] == core.today()}
     summary = audit(db)
     changes = summary["uiLabelChanges"]
-    return dict(**summary, **coordination_status(db), quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
+    return dict(**summary, **coordination_status(db), creditPending=dict(entries(db, "creditPending:")),
+                quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"],
                 uiResults={n: kv_get(db, f"uiResult:{n}") for n in changes if changes[n]["op"] != "label"},
                 manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations=dict(entries(db, "invitation:")), patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
@@ -757,37 +759,7 @@ def task(db, req, number):
 
 
 def check_credits(db, evidence, message):
-    """The maintainer verifies consent and adoption. Check sources and actual Git trailers."""
-    credits = evidence.get("credits")
-    if not isinstance(credits, list):
-        raise ValueError("Review contribution sources before merging")
-    if not credits:
-        return
-    members = core.evidence_members(evidence)
-    trailers = subprocess.run(["git", "interpret-trailers", "--parse"], input=message or "",
-                              text=True, capture_output=True, check=True, timeout=10).stdout.splitlines()
-    authors = [line.partition(":")[2].strip() for line in trailers
-               if line.partition(":")[0].casefold() == "co-authored-by"]
-    seen = set()
-    for credit in credits:
-        n = core._parse_positive_number(credit["source"])
-        source = core.get_item(db, n)
-        if (not source or not members or members.get(n) != fingerprint(source, True)
-                or core.protected(db, source) or not credit.get("reason", "").strip()):
-            raise ValueError("Missing or stale contribution source")
-        login = (source.get("author") or {}).get("login")
-        if (not login or login.casefold() in seen or not credit.get("consent")
-                or not any(c["url"] == credit["consent"] and (c.get("author") or {}).get("login") == login
-                           and (c.get("author") or {}).get("__typename") == "User" and c["body"].strip()
-                           for c in source["comments"])):
-            raise ValueError("Check contributor identity and consent")
-        seen.add(login.casefold())
-        author = credit["author"]
-        match = re.fullmatch(r"[^<>\r\n]+ <((?:[0-9]+\+)?" + re.escape(login)
-                             + r"@users\.noreply\.github\.com)>", author, re.I)
-        if (not match or author not in authors
-                or sum(a.casefold().endswith("<" + match[1].casefold() + ">") for a in authors) != 1):
-            raise ValueError("Missing, duplicate or invalid contributor trailer")
+    contribution.check_trailers(contribution.prepare(db, evidence), message)
 
 
 def merge_gate(db, item, message):
@@ -913,6 +885,13 @@ def run(db, req):
         return result
     if op == "status":
         return status(db)
+    if op == "verify-credits":
+        pending = kv_get(db, "creditPending:" + req["commit"])
+        if pending:
+            if pending["credits"] != req["credits"]:
+                raise ValueError("Use the frozen contribution list")
+            return branch_update.verify_credits(db, pending)["creditReceipt"]
+        return contribution.verify(req["commit"], req["credits"])
     if op == "reported":
         kv_put(db, "report", core.today())
         return core.today()
@@ -930,10 +909,12 @@ def run(db, req):
         core.guard(db, item, {})
         return dict(version=fingerprint(item, True), prior=kv_get(db, f"direction:{n}"),
                     signals=core.human_inputs(db, item), action=core.attention(db, item))
-    if op == "check-credits":
+    if op in ("prepare-credits", "check-credits"):
         core.guard(db, item, {})
         if not core.members_current(db, req) or not core.members_current(db, req, live=True):
             raise ValueError("Contribution source changed, refresh before verifying")
+        if op == "prepare-credits":
+            return dict(number=n, members=req.get("members", {}), credits=contribution.prepare(db, req))
         check_credits(db, req, req.get("message"))
         return dict(number=n, checked=len(req["credits"]))
     if op == "check-release":
