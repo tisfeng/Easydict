@@ -18,7 +18,7 @@ public class AppleSpeechService {
     /// Play text using system speech synthesizer
     public func playAudio(
         text: String,
-        language: Language,
+        language: TranslationLanguage,
         completion: @escaping (Error?) -> ()
     )
         -> NSSpeechSynthesizer? {
@@ -40,7 +40,7 @@ public class AppleSpeechService {
     }
 
     /// Get available voices for language
-    public func availableVoices(for language: Language) -> [String] {
+    public func availableVoices(for language: TranslationLanguage) -> [String] {
         let localeIdentifier = localeIdentifier(for: language)
         let availableVoices = NSSpeechSynthesizer.availableVoices
 
@@ -96,7 +96,7 @@ public class AppleSpeechService {
 
     // MARK: Private
 
-    private func voiceIdentifier(for language: Language) -> String? {
+    private func voiceIdentifier(for language: TranslationLanguage) -> String? {
         let localeIdentifier = localeIdentifier(for: language)
         let availableVoices = NSSpeechSynthesizer.availableVoices
 
@@ -115,7 +115,7 @@ public class AppleSpeechService {
         return preferredVoiceIdentifier(from: matchingVoices)
     }
 
-    private func localeIdentifier(for language: Language) -> String {
+    private func localeIdentifier(for language: TranslationLanguage) -> String {
         AppleLanguageMapper.shared.supportedLanguages[language] ?? "en_US"
     }
 }

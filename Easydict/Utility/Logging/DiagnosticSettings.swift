@@ -71,7 +71,7 @@ struct DiagnosticSettings: Encodable {
         let allowAnalytics = Defaults[.allowAnalytics]
         let includeBetaUpdates = Defaults[.includeBetaUpdates]
         let enableBetaFeature = Defaults[.enableBetaFeature]
-        let interfaceLanguage = LanguageState().language.rawValue
+        let interfaceLanguage = AppLanguage.current.rawValue
         let launchAtLogin = LaunchAtLogin.isEnabled
         let automaticallyChecksForUpdates = MyConfiguration.shared.automaticallyChecksForUpdates
     }
@@ -249,8 +249,8 @@ struct DiagnosticSettings: Encodable {
         })
     }
 
-    private static func languageCode(_ language: Language) -> String? {
-        Language.allCases.contains(language) ? language.rawValue : nil
+    private static func languageCode(_ language: TranslationLanguage) -> String? {
+        TranslationLanguage.allCases.contains(language) ? language.rawValue : nil
     }
 }
 

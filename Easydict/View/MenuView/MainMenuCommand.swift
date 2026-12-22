@@ -13,11 +13,11 @@ struct EasydictMainMenu: Commands {
 
     var body: some Commands {
         // Shortcuts
-        MainMenuShortcutCommand()
+        MainMenuShortcutCommand(language: language)
 
         // Override Help
         CommandGroup(replacing: .help) {
-            Button("menu_feedback") {
+            Button(I18nHelper.localizedString("menu_feedback", language: language)) {
                 openURL(AppConstants.issuesURL)
             }
         }
@@ -27,7 +27,7 @@ struct EasydictMainMenu: Commands {
             Button {
                 HostWindowManager.shared.showAboutWindow()
             } label: {
-                Text("menubar.about")
+                Text(verbatim: I18nHelper.localizedString("menubar.about", language: language))
             }
         }
 
@@ -36,7 +36,7 @@ struct EasydictMainMenu: Commands {
             Button {
                 MyConfiguration.shared.updater.checkForUpdates()
             } label: {
-                Text("check_updates")
+                Text(verbatim: I18nHelper.localizedString("check_updates", language: language))
             }
         })
     }
@@ -44,5 +44,5 @@ struct EasydictMainMenu: Commands {
     // MARK: Private
 
     @Environment(\.openURL) private var openURL
-    @Environment(\.openWindow) private var openWindow
+    @AppStorage(AppLanguage.preferenceKey) private var language = AppLanguage.current
 }

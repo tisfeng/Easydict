@@ -23,7 +23,7 @@ extension StreamService {
     // MARK: Translation Messages
 
     private func translationPrompt(
-        text: String, from sourceLanguage: Language, to targetLanguage: Language
+        text: String, from sourceLanguage: TranslationLanguage, to targetLanguage: TranslationLanguage
     )
         -> String {
         "Translate the following \(sourceLanguage.queryLanguageName) text into \(targetLanguage.queryLanguageName) text: \"\"\"\(text)\"\"\""
@@ -827,7 +827,7 @@ extension StreamService {
     }
 }
 
-extension Language {
+extension TranslationLanguage {
     var queryLanguageName: String {
         let languageName =
             switch self {

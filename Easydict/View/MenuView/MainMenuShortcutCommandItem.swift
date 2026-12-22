@@ -29,8 +29,10 @@ struct MainMenuShortcutCommandItem: View {
 
     // MARK: Internal
 
+    let language: AppLanguage
+
     var body: some View {
-        Button(dataItem.action.title) {
+        Button(I18nHelper.localizedString(dataItem.action.title, language: language)) {
             dataItem.action.executeAction()
         }
         .keyboardShortcut(dataItem.action)

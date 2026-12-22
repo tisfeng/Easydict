@@ -20,14 +20,14 @@ class LanguageButton: QueryButton {
 
     // MARK: Internal
 
-    var selected: Language = .auto
-    var onSelect: ((Language) -> ())?
+    var selected: TranslationLanguage = .auto
+    var onSelect: ((TranslationLanguage) -> ())?
     var isTarget = false
     var includesAutomatic = true
 
-    func label(for language: Language) -> String {
-        if isTarget, language == .auto, I18nHelper.shared.isSimplifiedChineseLocalize {
-            return "自动选择"
+    func label(for language: TranslationLanguage) -> String {
+        if isTarget, language == .auto {
+            return I18nHelper.localizedString("language.auto_select")
         }
         return language.localizedName
     }
@@ -36,12 +36,12 @@ class LanguageButton: QueryButton {
 
     private func showLanguages() {
         let menu = NSMenu()
-        for language in Language.allCases where includesAutomatic || language != .auto {
+        for language in TranslationLanguage.allCases where includesAutomatic || language != .auto {
             let item = menu.addItem(
                 withTitle: "\(language.flagEmoji) \(label(for: language))",
                 action: #selector(choose(_:)), keyEquivalent: ""
             )
-            item.representedObject = language.rawValue
+            item.representedObject = language
             item.target = self
             item.state = selected == language ? .on : .off
         }
@@ -50,8 +50,8 @@ class LanguageButton: QueryButton {
 
     @objc
     private func choose(_ item: NSMenuItem) {
-        guard let id = item.representedObject as? String else { return }
-        selected = Language(rawValue: id)
+        guard let language = item.representedObject as? TranslationLanguage else { return }
+        selected = language
         onSelect?(selected)
     }
 }
@@ -80,10 +80,10 @@ final class DetectedLanguageButton: LanguageButton {
         NSSize(width: attributedTitle.size().width + 18, height: 20)
     }
 
-    var onLanguageChange: ((Language) -> ())?
+    var onLanguageChange: ((TranslationLanguage) -> ())?
     var showAutoLanguage = false
 
-    var detectedLanguage: Language = .auto {
+    var detectedLanguage: TranslationLanguage = .auto {
         didSet {
             selected = detectedLanguage
             setFaded(detectedLanguage == .auto && !showAutoLanguage)

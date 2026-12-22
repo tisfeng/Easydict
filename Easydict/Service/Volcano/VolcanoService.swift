@@ -47,8 +47,8 @@ public final class VolcanoService: QueryService {
     /// Translate text using Volcano API.
     override public func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         guard let result = result else {
@@ -174,7 +174,7 @@ public final class VolcanoService: QueryService {
 
     // MARK: Internal
 
-    override var languageCodes: [Language: String] { VolcanoTranslateType.supportLanguagesDictionary }
+    override var languageCodes: [TranslationLanguage: String] { VolcanoTranslateType.supportLanguagesDictionary }
 
     // MARK: Private
 

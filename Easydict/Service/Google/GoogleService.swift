@@ -17,7 +17,7 @@ class GoogleService: QueryService {
     // MARK: - Supported Languages
 
     /// Google translate support languages: https://cloud.google.com/translate/docs/languages?hl=zh-cn
-    override var languageCodes: [Language: String] { Self.providerCodes }
+    override var languageCodes: [TranslationLanguage: String] { Self.providerCodes }
 
     /// Default endpoint used by general Google Translate requests.
     let defaultTranslateURL = "https://translate.google.com"
@@ -46,8 +46,8 @@ class GoogleService: QueryService {
     /// Translate text using Google web or GTX APIs.
     override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         let processedText = maxTextLength(text, fromLanguage: from)
@@ -123,7 +123,7 @@ class GoogleService: QueryService {
     // MARK: - Language Detection
 
     /// Detect language using Google web detection.
-    override func detectText(_ text: String) async throws -> Language {
+    override func detectText(_ text: String) async throws -> TranslationLanguage {
         try await withCheckedThrowingContinuation { continuation in
             webAppDetect(text) { language, error in
                 if let error {
@@ -138,7 +138,7 @@ class GoogleService: QueryService {
     /// Detect the language without spawning a Task bridge.
     override func detectText(
         _ text: String,
-        completionHandler: @escaping (Language, Error?) -> ()
+        completionHandler: @escaping (TranslationLanguage, Error?) -> ()
     ) {
         webAppDetect(text) { language, error in
             DispatchQueue.main.async {
@@ -152,7 +152,7 @@ class GoogleService: QueryService {
     /// Generate audio URL using Google TTS.
     override func textToAudio(
         _ text: String,
-        fromLanguage: Language,
+        fromLanguage: TranslationLanguage,
         accent: String?
     ) async throws
         -> String? {
@@ -180,11 +180,11 @@ class GoogleService: QueryService {
 
     // MARK: - Language Code Helpers
 
-    internal override func languageEnum(fromCode code: String) -> Language {
+    internal override func languageEnum(fromCode code: String) -> TranslationLanguage {
         language(fromCode: code) ?? .auto
     }
 
-    internal override func getTTSLanguageCode(_ language: Language, accent _: String?) -> String {
+    internal override func getTTSLanguageCode(_ language: TranslationLanguage, accent _: String?) -> String {
         if language == .english {
             // Google TTS rejects regional English codes such as en-US/en-GB.
             // Accent selection is handled by the English TTS RPC host.
@@ -195,7 +195,7 @@ class GoogleService: QueryService {
     }
 
     /// Converts a Google response language code into a TTS language code.
-    func ttsLanguageCode(for language: Language, fallbackCode: String? = nil) -> String {
+    func ttsLanguageCode(for language: TranslationLanguage, fallbackCode: String? = nil) -> String {
         if language == .english || fallbackCode?.hasPrefix("en") == true {
             return getTTSLanguageCode(.english, accent: nil)
         }
@@ -238,7 +238,7 @@ class GoogleService: QueryService {
 
     // MARK: Private
 
-    private static let providerCodes: [Language: String] = [
+    private static let providerCodes: [TranslationLanguage: String] = [
         .auto: "auto",
         .simplifiedChinese: "zh-CN",
         .traditionalChinese: "zh-TW",

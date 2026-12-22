@@ -13,7 +13,7 @@ import OpenAI
 
 extension StreamService {
     /// Resolves the query mode from the requested mode, text, and source language.
-    func queryType(text: String, from: Language, to: Language) -> QueryTextType {
+    func queryType(text: String, from: TranslationLanguage, to: TranslationLanguage) -> QueryTextType {
         if !queryType.isEmpty {
             return queryType
         }
@@ -45,8 +45,8 @@ extension StreamService {
 
     func chatStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<ChatStreamResult, Error> {
         let contentStream = contentStreamTranslate(text, from: from, to: to)
@@ -57,8 +57,8 @@ extension StreamService {
     /// - Note: This func does not throttle result.
     func streamTranslate(
         text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         targetResult: QueryResult,
         targetGeneration: UInt
     )
