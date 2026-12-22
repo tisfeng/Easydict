@@ -13,7 +13,7 @@ struct VolcanoTranslateType: Equatable {
 
     // Volcano supported languages: https://www.volcengine.com/docs/4640/35107
     // Volcano languages support bidirectional translations except Slovak
-    static let supportLanguagesDictionary: [Language: String] = [
+    static let supportLanguagesDictionary: [TranslationLanguage: String] = [
         .simplifiedChinese: "zh",
         .traditionalChinese: "zh-Hant",
         .vietnamese: "vi",
@@ -68,7 +68,7 @@ struct VolcanoTranslateType: Equatable {
     var sourceLanguage: String
     var targetLanguage: String
 
-    static func transType(from: Language, to: Language) -> VolcanoTranslateType {
+    static func transType(from: TranslationLanguage, to: TranslationLanguage) -> VolcanoTranslateType {
         guard let fromLanguage = supportLanguagesDictionary[from],
               let toLanguage = supportLanguagesDictionary[to]
         else {

@@ -79,7 +79,7 @@ struct SecureInput_Previews: PreviewProvider {
         Group {
             SecureTextField(
                 title: "caiyun_translate",
-                placeholder: String(localized: "service.configuration.input.placeholder"),
+                placeholder: I18nHelper.localizedString("service.configuration.input.placeholder"),
                 text: .constant("1234567")
             )
             .padding()
@@ -87,7 +87,7 @@ struct SecureInput_Previews: PreviewProvider {
 
             SecureTextField(
                 title: "caiyun_translate",
-                placeholder: String(localized: "service.configuration.input.placeholder"),
+                placeholder: I18nHelper.localizedString("service.configuration.input.placeholder"),
                 text: .constant("")
             )
             .padding()

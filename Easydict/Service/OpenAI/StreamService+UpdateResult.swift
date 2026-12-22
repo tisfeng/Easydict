@@ -188,21 +188,21 @@ extension StreamService {
             if context.contains("text/html") {
                 return QueryError(
                     type: .contentTypeMismatch,
-                    message: String(localized: "error.content_type.html"),
-                    errorDataMessage: String(localized: "error.content_type.html.suggestion")
+                    message: I18nHelper.localizedString("error.content_type.html"),
+                    errorDataMessage: I18nHelper.localizedString("error.content_type.html.suggestion")
                 )
             }
             if context.contains("application/json") {
                 return QueryError(
                     type: .contentTypeMismatch,
-                    message: String(localized: "error.content_type.json"),
-                    errorDataMessage: String(localized: "error.content_type.json.suggestion")
+                    message: I18nHelper.localizedString("error.content_type.json"),
+                    errorDataMessage: I18nHelper.localizedString("error.content_type.json.suggestion")
                 )
             }
             return QueryError(
                 type: .contentTypeMismatch,
-                message: String(localized: "error.content_type.unknown"),
-                errorDataMessage: String(localized: "error.content_type.unknown.suggestion")
+                message: I18nHelper.localizedString("error.content_type.unknown"),
+                errorDataMessage: I18nHelper.localizedString("error.content_type.unknown.suggestion")
             )
         }
 

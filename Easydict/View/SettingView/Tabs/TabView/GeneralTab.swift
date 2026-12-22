@@ -20,11 +20,14 @@ struct GeneralTab: View {
     var body: some View {
         Form {
             Section {
-                Picker("setting.general.language", selection: $languageState.language) {
-                    ForEach(LanguageState.LanguageType.allCases, id: \.rawValue) { language in
+                Picker("setting.general.language", selection: $appLanguage) {
+                    ForEach(AppLanguage.allCases, id: \.rawValue) { language in
                         Text(language.name)
                             .tag(language)
                     }
+                }
+                .onChange(of: appLanguage) { _ in
+                    NotificationCenter.default.post(name: .languagePreferenceChanged, object: nil)
                 }
 
                 Picker(
@@ -32,7 +35,7 @@ struct GeneralTab: View {
                     selection: $appearanceType
                 ) {
                     ForEach(AppearanceType.allCases, id: \.rawValue) { option in
-                        Text(option.title)
+                        Text(option.localizedStringResource)
                             .tag(option)
                     }
                 }
@@ -107,7 +110,7 @@ struct GeneralTab: View {
 
     // MARK: Private
 
-    @EnvironmentObject private var languageState: LanguageState
+    @AppStorage(AppLanguage.preferenceKey) private var appLanguage = AppLanguage.current
 
     @Default(.appearanceType) private var appearanceType
     @Default(.fontSizeOptionIndex) private var fontSizeOptionIndex
@@ -183,24 +186,24 @@ private struct MenuBarSettingsSheet: View {
             }
         }
         .formStyle(.grouped)
-        .alert("hide_menu_bar_icon", isPresented: $showRefuseAlert) {
-            Button("ok") {
+        .alert(I18nHelper.localizedString("hide_menu_bar_icon"), isPresented: $showRefuseAlert) {
+            Button(I18nHelper.localizedString("ok")) {
                 showRefuseAlert = false
             }
         } message: {
-            Text("refuse_hide_menu_bar_icon_msg")
+            Text(verbatim: I18nHelper.localizedString("refuse_hide_menu_bar_icon_msg"))
         }
-        .alert("hide_menu_bar_icon", isPresented: $showHideMenuBarIconAlert) {
+        .alert(I18nHelper.localizedString("hide_menu_bar_icon"), isPresented: $showHideMenuBarIconAlert) {
             HStack {
-                Button("ok") {
+                Button(I18nHelper.localizedString("ok")) {
                     showHideMenuBarIconAlert = false
                 }
-                Button("cancel") {
+                Button(I18nHelper.localizedString("cancel")) {
                     Defaults[.hideMenuBarIcon] = false
                 }
             }
         } message: {
-            Text("hide_menu_bar_icon_msg")
+            Text(verbatim: I18nHelper.localizedString("hide_menu_bar_icon_msg"))
         }
     }
 
@@ -286,7 +289,7 @@ private struct IntegrationsSettingsSheet: View {
     /// The directory path shown in the picker row, or a placeholder when unset.
     private var displayedVocabularyNotebookDirectory: String {
         vocabularyNotebookDirectory.isEmpty
-            ? String(localized: "setting.advance.vocabulary_notebook_directory_placeholder")
+            ? I18nHelper.localizedString("setting.advance.vocabulary_notebook_directory_placeholder")
             : vocabularyNotebookDirectory
     }
 
@@ -297,7 +300,7 @@ private struct IntegrationsSettingsSheet: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
-        panel.prompt = String(localized: "setting.advance.vocabulary_notebook_choose_directory")
+        panel.prompt = I18nHelper.localizedString("setting.advance.vocabulary_notebook_choose_directory")
 
         guard panel.runModal() == .OK, let url = panel.url else {
             return
@@ -306,10 +309,8 @@ private struct IntegrationsSettingsSheet: View {
         let directory = url.path
         guard FileManager.default.isWritableFile(atPath: directory) else {
             let alert = NSAlert()
-            alert.messageText = String(
-                localized: "setting.advance.vocabulary_notebook_directory_not_writable"
-            )
-            alert.addButton(withTitle: String(localized: "ok"))
+            alert.messageText = I18nHelper.localizedString("setting.advance.vocabulary_notebook_directory_not_writable")
+            alert.addButton(withTitle: I18nHelper.localizedString("ok"))
             alert.runModal()
             return
         }

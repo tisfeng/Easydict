@@ -21,7 +21,7 @@ struct DictionaryEntryTests {
         let encoded = try JSONEncoder().encode(entry)
         let json = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         let phonetics = try #require(json["phonetics"] as? [[String: String]])
-        #expect(phonetics == [["word": "good", "language": Language.english.rawValue]])
+        #expect(phonetics == [["word": "good", "language": TranslationLanguage.english.rawValue]])
         let words = try #require(json["simpleWords"] as? [[String: Any]])
         #expect(Set(words[0].keys) == ["word", "means"])
         #expect(words[0]["means"] as? [String] == ["好", "善"])

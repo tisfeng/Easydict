@@ -38,8 +38,8 @@ extension DeepLService {
     /// https://github.com/OwO-Network/DLX/pull/217
     func deepLWebTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         generation: UInt? = nil,
         completion: @escaping (QueryResult, (any Error)?) -> ()
     ) {
@@ -78,8 +78,8 @@ extension DeepLService {
 
     private func performDeepLWebTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         context: DeepLWebTranslationContext,
         completion: @escaping (QueryResult, (any Error)?) -> ()
     ) {
@@ -200,8 +200,8 @@ extension DeepLService {
     /// Docs: https://www.deepl.com/zh/docs-api/translating-text
     func deepLTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         generation: UInt? = nil,
         completion: @escaping (QueryResult, (any Error)?) -> ()
     ) {

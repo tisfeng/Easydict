@@ -14,8 +14,8 @@ extension BaiduService {
     /// Perform OCR using Baidu web endpoint.
     func performBaiduOCR(
         _ image: NSImage,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> OCRResult? {
         guard let data = image.pngData() else {

@@ -63,8 +63,8 @@ class SummaryService: AIToolService {
 
     private func summaryPrompt(
         text: String,
-        sourceLanguage: Language,
-        answerLanguage: Language
+        sourceLanguage: TranslationLanguage,
+        answerLanguage: TranslationLanguage
     )
         -> String {
         "Using \(answerLanguage.rawValue) to summarize the following \(sourceLanguage.queryLanguageName) text: \"\"\"\(text)\"\"\"."
