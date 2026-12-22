@@ -188,7 +188,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Analiz verilerinin toplanmasına izin ver"
+            "value" : "Anonim kullanım verilerinin toplanmasına izin ver"
           }
         },
         "ur" : {
@@ -292,7 +292,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Analiz:"
+            "value" : "Anonim kullanım verileri:"
           }
         },
         "ur" : {
@@ -1228,7 +1228,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Okunuş"
+            "value" : "Fonetik Yazım"
           }
         },
         "ur" : {
@@ -1644,7 +1644,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sistemi İzle"
+            "value" : "Sistem Ayarını Kullan"
           }
         },
         "ur" : {
@@ -1956,7 +1956,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İlk çeviri metnini otomatik kopyala"
+            "value" : "İlk çeviri sonucunu otomatik olarak kopyala"
           }
         },
         "ur" : {
@@ -2008,7 +2008,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR’den sonra OCR metnini otomatik kopyala"
+            "value" : "OCR ile tanınan metni otomatik olarak kopyala"
           }
         },
         "ur" : {
@@ -2060,7 +2060,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seçili metni otomatik kopyala"
+            "value" : "Seçili metni otomatik olarak kopyala"
           }
         },
         "ur" : {
@@ -2112,7 +2112,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR’den sonra otomatik sorgula"
+            "value" : "OCR ile tanınan metni otomatik olarak sorgula"
           }
         },
         "ur" : {
@@ -2164,7 +2164,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Metin yapıştırıldıktan sonra otomatik sorgula"
+            "value" : "Yapıştırılan metni otomatik olarak sorgula"
           }
         },
         "ur" : {
@@ -2216,7 +2216,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Metin seçildikten sonra otomatik sorgula"
+            "value" : "Seçilen metni otomatik olarak sorgula"
           }
         },
         "ur" : {
@@ -2425,7 +2425,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yerleşik Yapay Zekâ Çeviri"
+            "value" : "Yerleşik Yapay Zekâ Çevirisi"
           }
         },
         "ur" : {
@@ -2895,7 +2895,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Çeviri yaparken girişi temizle"
+            "value" : "“Metin Girerek Çevir” penceresi açıldığında önceki metni temizle"
           }
         },
         "ur" : {
@@ -3522,7 +3522,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Algılandı"
+            "value" : "Algılanan dil:"
           }
         },
         "ur" : {
@@ -3575,7 +3575,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Devre Dışı"
+            "value" : "Hariç Tutulan Uygulamalar"
           }
         },
         "ur" : {
@@ -3627,7 +3627,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uygulama “Devre Dışı Uygulamalar Listesi”ndeyse fare otomatik sözcük almayı tetiklemez."
+            "value" : "Bu listedeki uygulamalarda fareyle seçtiğiniz metin otomatik olarak alınmaz."
           }
         },
         "ur" : {
@@ -4757,7 +4757,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sabit pencere"
+            "value" : "Kayan pencere"
           }
         },
         "ur" : {
@@ -5376,7 +5376,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Geri getirmek isterseniz `Cmd + ,` kestirmesiyle sorgu penceresinde ayarlar sayfasını açın, ardından [Menü Çubuğu Simgesini Gizle] seçeneğini kapatın."
+            "value" : "Simgeyi yeniden göstermek için sorgu penceresinde `Cmd + ,` ile ayarları açın ve [Menü Çubuğu Simgesini Gizle] seçeneğini kapatın."
           }
         },
         "ur" : {
@@ -5428,7 +5428,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yazı boyutu, çeviri pencerelerinde ⌘ +/- kestirmesiyle değiştirilebilir."
+            "value" : "Çeviri pencerelerinde yazı boyutunu ⌘ +/- ile değiştirebilirsiniz."
           }
         },
         "ur" : {
@@ -5740,7 +5740,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lütfen hizmetin resmî web sitesine gidip kaydolun ve kişisel bir API anahtarı başvurusunda bulunun."
+            "value" : "Kişisel API anahtarı almak için hizmetin resmî web sitesine kaydolun."
           }
         },
         "ur" : {
@@ -5792,7 +5792,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seçili metin boşken önceki sonucu koru"
+            "value" : "Metin seçilmemişse önceki sonucu koru"
           }
         },
         "ur" : {
@@ -6000,7 +6000,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İyileştirme için Baidu dil algılamayı kullan"
+            "value" : "Dil algılamayı iyileştirmek için Baidu’yu kullan"
           }
         },
         "ur" : {
@@ -6052,7 +6052,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İyileştirme için Google dil algılamayı kullan"
+            "value" : "Dil algılamayı iyileştirmek için Google’ı kullan"
           }
         },
         "ur" : {
@@ -6104,7 +6104,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yalnızca sistem dil algılamayı kullan"
+            "value" : "Yalnızca sistemin dil algılama özelliğini kullan"
           }
         },
         "ur" : {
@@ -6566,7 +6566,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Girişi Çevir"
+            "value" : "Metin Girerek Çevir"
           }
         },
         "ur" : {
@@ -6618,7 +6618,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pano OCR"
+            "value" : "Panodaki Görseli Tara (OCR)"
           }
         },
         "ur" : {
@@ -6670,7 +6670,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Panoyu Çevir"
+            "value" : "Pano İçeriğini Çevir"
           }
         },
         "ur" : {
@@ -6722,7 +6722,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Düzelt ve Değiştir"
+            "value" : "Metni İyileştir ve Değiştir"
           }
         },
         "ur" : {
@@ -6774,7 +6774,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ekran Görüntüsü OCR"
+            "value" : "Ekran Görüntüsündeki Metni Tanı"
           }
         },
         "ur" : {
@@ -7034,7 +7034,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sessiz Ekran Görüntüsü OCR"
+            "value" : "Ekran Görüntüsündeki Metni Kopyala"
           }
         },
         "ur" : {
@@ -8023,7 +8023,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Google’da Aç"
+            "value" : "Google’da Ara"
           }
         },
         "ur" : {
@@ -8335,7 +8335,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorgulamak için `Enter`, yeni satır için `Shift + Enter`"
+            "value" : "Sorgulamak için `Enter` tuşuna, yeni satıra geçmek için `Shift + Enter` tuşlarına basın"
           }
         },
         "ur" : {
@@ -8439,7 +8439,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lütfen bakın 👉"
+            "value" : "Bkz. 👉"
           }
         },
         "ur" : {
@@ -8491,7 +8491,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Düzeltme"
+            "value" : "Metin İyileştirme"
           }
         },
         "ur" : {
@@ -8700,7 +8700,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İng."
+            "value" : "Britanya İngilizcesi"
           }
         },
         "ur" : {
@@ -8752,7 +8752,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Amer."
+            "value" : "Amerikan İngilizcesi"
           }
         },
         "ur" : {
@@ -9116,7 +9116,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Giriş çevirisi veya seçim çevirisi için bir kestirme tuşu ayarlanmadığı algılandı!\n\nMenü çubuğu simgesini gizledikten sonra da Easydict’e ulaşabilmek için bir kestirme tuşu ayarlayın."
+            "value" : "“Metin Girerek Çevir” ve “Seçimi Çevir” komutlarına kestirme atanmamış.\n\nSimgeyi gizledikten sonra da Easydict’e erişebilmek için önce bu komutlardan birine kestirme atayın."
           }
         },
         "ur" : {
@@ -9534,7 +9534,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Klavye yalıtımı kullanılamıyor. Yazmaktan kaçının; yakalamak için sürükleyin veya iptal etmek için sağ tıklayın. Sistem Ayarları’nda Easydict’in Erişilebilirlik iznini denetleyin."
+            "value" : "Klavye girişi engellenemiyor. Lütfen yazı yazmayın. Alanı seçmek için fareyi sürükleyin, iptal etmek için sağ tıklayın. Sistem Ayarları’nda Easydict’in Erişilebilirlik iznini kontrol edin."
           }
         },
         "ur" : {
@@ -9691,7 +9691,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yüklü Antigravity CLI, ACP’yi (acp --stdio) desteklemiyor. Antigravity CLI’ı güncelleyip yeniden deneyin."
+            "value" : "Yüklü Antigravity CLI sürümü ACP’yi (acp --stdio) desteklemiyor. Lütfen en son sürüme güncelleyip yeniden deneyin."
           }
         },
         "ur" : {
@@ -9743,7 +9743,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "sıfır olmayan çıkış kodu, stderr çıktısı yok"
+            "value" : "işlem sıfırdan farklı bir kodla sonlandı, stderr çıktısı yok"
           }
         },
         "ur" : {
@@ -10055,7 +10055,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Antigravity bir araç çağrısı yapmaya çalıştı; çeviride buna izin verilmez. Yanıt atıldı."
+            "value" : "Antigravity bir araç çağırmaya çalıştı. Çeviri sırasında buna izin verilmediği için yanıt yok sayıldı."
           }
         },
         "ur" : {
@@ -10160,7 +10160,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "sıfır olmayan çıkış kodu, stderr çıktısı yok"
+            "value" : "işlem sıfırdan farklı bir kodla sonlandı, stderr çıktısı yok"
           }
         },
         "ur" : {
@@ -10993,7 +10993,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ çalışır durumda tutulursa sonraki sorgu daha hızlı yanıtlanır; bu, yaklaşık %2$@ MB ek bellek kullanır."
+            "value" : "%1$@ arka planda çalışmaya devam ederse bir sonraki sorgu daha hızlı yanıtlanır. Bu işlem yaklaşık %2$@ MB ek bellek kullanır."
           }
         },
         "ur" : {
@@ -11201,7 +11201,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorgudan Sonra Çalışır Durumda Tut"
+            "value" : "Sorgudan Sonra Çalışma Süresi"
           }
         },
         "ur" : {
@@ -11617,7 +11617,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ChatGPT Business, 31 Aralık 2026’ya kadar standart ücretleri kullanır."
+            "value" : "ChatGPT Business için 31 Aralık 2026’ya kadar standart ücretler geçerlidir."
           }
         },
         "ur" : {
@@ -11669,7 +11669,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hızlı mod ile Standart karşılaştırması: 2,5 kata kadar çıkış hızı, 2 kat giriş ve çıkış token fiyatı. Aboneler kullanım kredileriyle öder."
+            "value" : "Hızlı modda yanıt üretme hızı standart modun 2,5 katına kadar çıkar. Giriş ve çıkış token’larının birim fiyatı iki katına çıkar. Ücret abonelerin kullanım kredilerinden düşülür."
           }
         },
         "ur" : {
@@ -11721,7 +11721,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hızlı mod, token’ları standart hızın %1$@ katında üretir. Dahil olan kullanım hakkının %2$@ katını ve satın alınan kredilerin veya Enterprise PAYG ücretlerinin 2 katını kullanır."
+            "value" : "Hızlı modun standart moda göre çarpanları: yanıt üretme hızı %1$@, pakete dahil kota tüketimi %2$@. Satın alınan kredilerin tüketimi ve Enterprise PAYG ücretleri iki katına çıkar."
           }
         },
         "ur" : {
@@ -11877,7 +11877,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hızlı mod, token’ları standart hızın 1,5 katında üretir. Enterprise PAYG maliyeti standart ücretin 2 katıdır."
+            "value" : "Hızlı modda yanıt üretme hızı standart modun 1,5 katına, Enterprise PAYG ücretleri ise iki katına çıkar."
           }
         },
         "ur" : {
@@ -12137,7 +12137,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Doğrulandı · İlk metin %@ sn’de"
+            "value" : "Doğrulandı · İlk yanıt süresi: %@ sn"
           }
         },
         "ur" : {
@@ -12241,7 +12241,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kısa bir cümleyi çevirir. Kullanım kotanızdan düşebilir."
+            "value" : "Deneme amacıyla kısa bir cümle çevirir. Bu işlem kotanızdan düşebilir."
           }
         },
         "ur" : {
@@ -12397,7 +12397,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seçili model ekran görüntüleri için kullanılamıyor. Görüntü destekleyen bir model seçin."
+            "value" : "Seçili model ekran görüntülerini işleyemiyor. Görsel girdiyi destekleyen bir model seçin."
           }
         },
         "ur" : {
@@ -12449,7 +12449,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Codex geçerli, tamamlanmış bir çeviri döndürmedi. Lütfen yeniden deneyin."
+            "value" : "Codex geçerli ve eksiksiz bir çeviri döndürmedi. Lütfen yeniden deneyin."
           }
         },
         "ur" : {
@@ -13594,7 +13594,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Model adı; birden fazla modeli virgülle (,) ayırın."
+            "value" : "Birden fazla model adı girecekseniz adları virgülle (,) ayırın."
           }
         },
         "ur" : {
@@ -14998,7 +14998,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cümle"
+            "value" : "Cümle Analizi"
           }
         },
         "ur" : {
@@ -15986,7 +15986,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek OCR, görüntü destekleyen bir Flash modeli gerektirir. DeepSeek hizmet ayarlarında deepseek-flash’ı seçin."
+            "value" : "DeepSeek ile metin tanıma için görsel girdiyi destekleyen bir Flash modeli gerekir. DeepSeek hizmet ayarlarında deepseek-flash modelini seçin."
           }
         },
         "ur" : {
@@ -16038,7 +16038,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yüklü GitHub Copilot CLI, ACP’yi (--acp) desteklemiyor. Copilot CLI’ı güncelleyip yeniden deneyin."
+            "value" : "Yüklü GitHub Copilot CLI sürümü ACP’yi (--acp) desteklemiyor. Lütfen en son sürüme güncelleyip yeniden deneyin."
           }
         },
         "ur" : {
@@ -16143,7 +16143,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "sıfır olmayan çıkış kodu, stderr çıktısı yok"
+            "value" : "işlem sıfırdan farklı bir kodla sonlandı, stderr çıktısı yok"
           }
         },
         "ur" : {
@@ -16457,7 +16457,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GitHub Copilot bir araç çağrısı yapmaya çalıştı; çeviride buna izin verilmez. Yanıt atıldı."
+            "value" : "GitHub Copilot bir araç çağırmaya çalıştı. Çeviri sırasında buna izin verilmediği için yanıt yok sayıldı."
           }
         },
         "ur" : {
@@ -16665,7 +16665,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İçe aktarılmış sözlük yok. Bir MDX dosyası içe aktarmak için + düğmesine dokunun."
+            "value" : "Henüz sözlük içe aktarılmadı. Bir MDX dosyasını içe aktarmak için + düğmesine tıklayın."
           }
         },
         "ur" : {
@@ -18591,7 +18591,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Metin alanında seçili metin yoksa çevir ve değiştir işlemleri sırasında tüm metin içeriğini otomatik olarak seç"
+            "value" : "Metin alanında seçim yoksa “Çevir ve Değiştir” komutunu kullandığınızda tüm metin otomatik olarak seçilir."
           }
         },
         "ur" : {
@@ -18643,7 +18643,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Metin seçildikten sonra sorgu simgesini otomatik göster"
+            "value" : "Metin seçildiğinde sorgu simgesini otomatik olarak göster"
           }
         },
         "ur" : {
@@ -18695,7 +18695,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Simge, seçim en az uzunluğu karşıladığında ve dili hariç tutulmadığında görünür."
+            "value" : "Simge, seçili metin belirtilen uzunluğa ulaştığında ve metnin dili hariç tutulan diller arasında olmadığında görünür."
           }
         },
         "ur" : {
@@ -18799,7 +18799,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hariç tutulan yok"
+            "value" : "Hiçbir dil hariç tutulmadı"
           }
         },
         "ur" : {
@@ -18851,7 +18851,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En az karakter uzunluğu"
+            "value" : "En Az Karakter Sayısı"
           }
         },
         "ur" : {
@@ -18903,7 +18903,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorgularken metindeki \"/*#\" kod yorumu simgelerini otomatik olarak kaldır."
+            "value" : "Sorgulama sırasında kod yorumlarında kullanılan işaretleri (/*#) otomatik olarak kaldır"
           }
         },
         "ur" : {
@@ -18955,7 +18955,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorgularken metindeki \"yeni satır\" karakterlerini otomatik olarak \"boşluk\" ile değiştir"
+            "value" : "Sorgulama sırasında satır sonlarını otomatik olarak boşlukla değiştir"
           }
         },
         "ur" : {
@@ -19007,7 +19007,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorgularken tek sözcüklük metni otomatik olarak böl: key_value —> key value"
+            "value" : "Sorgu tek sözcükten oluşuyorsa sözcüğü otomatik olarak ayır (key_value → key value)"
           }
         },
         "ur" : {
@@ -19059,7 +19059,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yalnızca sorgu simgesine tıklandığında sorgula (ana pencere gizliyken)"
+            "value" : "Ana pencere gizliyken yalnızca sorgu simgesine tıklandığında sorgula"
           }
         },
         "ur" : {
@@ -19215,7 +19215,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beta özellikleri etkinleştir"
+            "value" : "Beta özelliklerini etkinleştir"
           }
         },
         "ur" : {
@@ -19371,7 +19371,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seçili Metni Zorla Almayı Etkinleştir"
+            "value" : "Seçili Metin Okunamazsa Kopyalamayı Dene"
           }
         },
         "ur" : {
@@ -19527,7 +19527,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Metin ararken Kitaplar alıntısının telif hakkı bildirimini kaldır"
+            "value" : "Metni alırken Kitaplar uygulamasından yapılan alıntılardaki telif hakkı bildirimini kaldır"
           }
         },
         "ur" : {
@@ -19579,7 +19579,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Youdao OCR tanıma"
+            "value" : "Youdao OCR’yi Kullan"
           }
         },
         "ur" : {
@@ -19631,7 +19631,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Varsayılan OCR başarısız olursa Youdao OCR’ye geç"
+            "value" : "Varsayılan OCR başarısız olursa Youdao OCR’yi kullan"
           }
         },
         "ur" : {
@@ -19683,7 +19683,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not: Bu, özgün metni değiştirmez; yalnızca sorgu içeriğini işler."
+            "value" : "Yalnızca sorgulanacak metin işlenir. Özgün metin değişmez."
           }
         },
         "ur" : {
@@ -19735,7 +19735,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Önce Menü Çubuğu Eylemiyle Kopyala"
+            "value" : "Önce Menüden Kopyalamayı Dene"
           }
         },
         "ur" : {
@@ -19787,7 +19787,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Önce Benzetilmiş Kestirmeyle Kopyala"
+            "value" : "Önce Kopyalama Kestirmesini Dene"
           }
         },
         "ur" : {
@@ -19839,7 +19839,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seçili Metni Zorla Alma Türü"
+            "value" : "Kopyalama Yöntemi"
           }
         },
         "ur" : {
@@ -20255,7 +20255,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ekran görüntüsü yakalama başladığında ipucu görünümünü gizle."
+            "value" : "Ekran görüntüsü alırken ipuçlarını gizle"
           }
         },
         "ur" : {
@@ -20411,7 +20411,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Klasik Çinceyi algılamak için en az metin uzunluğu"
+            "value" : "Klasik Çince İçin Minimum Karakter Sayısı"
           }
         },
         "ur" : {
@@ -20619,7 +20619,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ekran görüntüsü çevirisi, pano görüntüleri ve sessiz ekran görüntüsü OCR için geçerlidir. Codex, OpenAI ve DeepSeek görüntü destekleyen bir model gerektirir. Görüntüler seçili sağlayıcıya gönderilir."
+            "value" : "Ekran görüntülerini çevirirken, panodaki görselleri işlerken ve ekran görüntülerindeki metni kopyalarken kullanılır. Codex, OpenAI ve DeepSeek için görsel girdiyi destekleyen bir model gerekir. Görseller seçtiğiniz hizmete gönderilir."
           }
         },
         "ur" : {
@@ -20671,7 +20671,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pencere gösterildiğinde otomatik olarak sabitle."
+            "value" : "Açılan pencereyi otomatik olarak sabitle"
           }
         },
         "ur" : {
@@ -20723,7 +20723,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AppleScript API’yi Tercih Et"
+            "value" : "AppleScript API’sine Öncelik Ver"
           }
         },
         "ur" : {
@@ -20775,7 +20775,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tarayıcılarda metin seçme ve değiştirme için AppleScript API’ye öncelik ver. Bu seçenek doğruluğu ve başarı oranını artırır."
+            "value" : "Tarayıcılarda seçili metni alırken ve değiştirirken AppleScript API’sine öncelik verir. Böylece seçili metin daha doğru ve güvenilir bir şekilde alınır."
           }
         },
         "ur" : {
@@ -20827,7 +20827,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İngilizce Sözcükler İçin Youdao Seslendirmeyi Tercih Et"
+            "value" : "İngilizce Telaffuz İçin Youdao’ya Öncelik Ver"
           }
         },
         "ur" : {
@@ -20983,7 +20983,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Menü çubuğunda OCR ile ilgili menü öğelerini (Ekran Görüntüsü OCR, Pano OCR, OCR Penceresi) göster."
+            "value" : "Menü çubuğunda ekran görüntüsü ve pano için OCR komutlarını ve OCR penceresini açma seçeneğini göster."
           }
         },
         "ur" : {
@@ -21139,7 +21139,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Harici gözden geçirme araçları için her sorguyu yerel bir JSONL dosyasına ekle."
+            "value" : "Sorgularınızı başka uygulamalarda gözden geçirebilmeniz için her sorgu yerel bir JSONL dosyasına eklenir."
           }
         },
         "ur" : {
@@ -21451,7 +21451,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pencerenin En Fazla Yükseklik Yüzdesi"
+            "value" : "Maksimum Pencere Yüksekliği"
           }
         },
         "ur" : {
@@ -21711,7 +21711,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uygulama Ayarı"
+            "value" : "Uygulama Ayarları"
           }
         },
         "ur" : {
@@ -21919,7 +21919,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yapay zekâ çeviri sonuçlarında başlıklar, listeler ve vurgular biçimlendirilmiş metin olarak gösterilir. Kart bazında değiştirmek için sonucun yanındaki simgeye tıklayın."
+            "value" : "Yapay zekâ çevirilerinde başlıklar, listeler ve vurgular Markdown biçiminde gösterilir. Yalnızca bir sonucun görünümünü değiştirmek için yanındaki simgeye tıklayın."
           }
         },
         "ur" : {
@@ -22231,7 +22231,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Birinci dil, ikinci dil (%1$@) ile aynı olmamalı. %2$@, %3$@ ile değiştirildi."
+            "value" : "Birinci ve ikinci dil aynı olamaz (%1$@). Bu nedenle %2$@ olarak %3$@ seçildi."
           }
         },
         "ur" : {
@@ -22387,7 +22387,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yinelenen Dil"
+            "value" : "Aynı Dil İki Kez Seçildi"
           }
         },
         "ur" : {
@@ -22803,7 +22803,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorgu geçmişini yerel olarak kaydet ve kayıtların favorilere eklenmesine izin ver."
+            "value" : "Sorgu geçmişini bu aygıtta sakla ve sorguların favorilere eklenmesine izin ver."
           }
         },
         "ur" : {
@@ -23271,7 +23271,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Simge Tetikleme Koşulları"
+            "value" : "Simgenin Görünme Koşulları"
           }
         },
         "ur" : {
@@ -23479,7 +23479,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ için yapılandırma yok"
+            "value" : "%@ için ayarlanabilecek bir seçenek yok."
           }
         },
         "ur" : {
@@ -23583,7 +23583,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Giriş Metin Alanını Göster"
+            "value" : "Metin Giriş Alanını Göster"
           }
         },
         "ur" : {
@@ -24155,7 +24155,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dil ve Konuşma"
+            "value" : "Dil Algılama ve Seslendirme"
           }
         },
         "ur" : {
@@ -24311,7 +24311,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Konuşma"
+            "value" : "Seslendirme"
           }
         },
         "ur" : {
@@ -24773,7 +24773,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seçimi Çevir devre dışı"
+            "value" : "Sorgu simgesi artık otomatik olarak gösterilmeyecek"
           }
         },
         "ur" : {
@@ -24825,7 +24825,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seçimi Çevir etkin"
+            "value" : "Sorgu simgesi artık otomatik olarak gösterilecek"
           }
         },
         "ur" : {
@@ -25085,7 +25085,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu kestirme zaten \"%@\" tarafından kullanıldığı için kullanılamaz"
+            "value" : "Bu kestirme zaten “%@” için kullanılıyor."
           }
         },
         "ur" : {
@@ -25137,7 +25137,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kestirme \"%@\" ile çakışıyor, kullanılamaz"
+            "value" : "“%@” kestirmesi kullanılamıyor"
           }
         },
         "ur" : {
@@ -25241,7 +25241,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İlk çeviri metnini kopyala"
+            "value" : "İlk çeviri sonucunu kopyala"
           }
         },
         "ur" : {
@@ -25449,7 +25449,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oynat"
+            "value" : "Metni Seslendir"
           }
         },
         "ur" : {
@@ -25501,7 +25501,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seçimi Çevir’i Aç/Kapat"
+            "value" : "Sorgu Simgesinin Otomatik Gösterimini Aç/Kapat"
           }
         },
         "ur" : {
@@ -26335,7 +26335,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "İng."
+            "value" : "BK"
           }
         },
         "ur" : {
