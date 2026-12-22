@@ -45,7 +45,7 @@ final class HostWindowManager {
         window.center()
 
         let wrappedContent = content()
-            .interfaceLanguage { [weak window] in
+            .appLanguage { [weak window] in
                 window?.title = title ?? NSLocalizedString(windowId, comment: "")
             }
             .frame(

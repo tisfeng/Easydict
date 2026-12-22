@@ -192,7 +192,7 @@ class Screenshot {
         let state = ScreenshotState(screen: screen)
         state.isKeyboardAvailable = isKeyboardAvailable
         let contentView = ScreenshotOverlayView(state: state)
-        let hostingView = ScreenshotOverlayHostingView(rootView: contentView.interfaceLanguage())
+        let hostingView = ScreenshotOverlayHostingView(rootView: contentView.appLanguage())
         hostingView.onMouseMoved = { [weak state] in state?.handleMouseMoved() }
         window.contentView = hostingView
         if let contentView = window.contentView {

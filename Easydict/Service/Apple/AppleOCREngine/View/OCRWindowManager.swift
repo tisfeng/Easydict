@@ -70,7 +70,7 @@ class OCRWindowManager {
         currentViewModel = viewModel
 
         let debugView = OCRDebugView(viewModel: viewModel)
-        let hostingController = NSHostingController(rootView: debugView.interfaceLanguage())
+        let hostingController = NSHostingController(rootView: debugView.appLanguage())
 
         let screenVisibleFrame = QueryWindowManager.shared.placement.visibleFrame
 
