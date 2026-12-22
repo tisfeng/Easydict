@@ -107,6 +107,7 @@ final class WordButton: QueryButton {
 
     var openURL: String? {
         didSet {
+            clickBlock = nil
             guard let openURL, openURL.isURL(), let url = URL(string: openURL) else { return }
             clickBlock = { _ in NSWorkspace.shared.open(url) }
         }
