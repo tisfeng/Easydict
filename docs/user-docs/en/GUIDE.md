@@ -83,7 +83,7 @@ Active when an Easydict window is focused:
 Select two paragraphs separated by a blank line, press `Option + D` and check the **original text** in Easydict.
 
 - **The blank line is missing from the input.** Copy the same selection and paste it into a plain text editor. If the blank line survives, return to Easydict. If the input window is closed, press `Option + A` (**Input Translate**) to open it. Paste over the previous text, then press `Return` if translation does not start automatically. When reporting the problem, include the source app and version, and say whether direct copying preserved the break.
-- **The input still has the blank line.** In Settings → Translation → Query Behavior & Text Processing, look for **When querying, automatically replace the "newline" in the text with "space"** under **Query Text Processing**. It changes the text sent for translation while leaving the input intact. If enabled, turn it off and select the passage again. Translation services may also reformat the result.
+- **The input still has the blank line.** In Settings → Translation → Query Behavior & Text Processing, look for **When querying, automatically replace the "newline" in the text with "space"** under **Query Text Processing**. It changes the text sent for translation while leaving the input intact. If it's on, turn it off and clear the input in the query window before selecting and translating the same passage again. A pinned window can otherwise reuse text processed with the previous setting. Translation services may also reformat the result.
 
 ## Advanced usage
 
