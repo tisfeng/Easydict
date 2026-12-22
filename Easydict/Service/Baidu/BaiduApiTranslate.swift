@@ -33,7 +33,10 @@ class BaiduApiTranslate {
     ) {
         if appId.isEmpty || secretKey.isEmpty {
             let message =
-                String(localized: "service.configuration.api_missing.tips \(String(localized: "baidu_translate"))")
+                I18nHelper
+                    .localizedString(
+                        "service.configuration.api_missing.tips \(I18nHelper.localizedString("baidu_translate"))"
+                    )
             completion(result, QueryError(type: .missingSecretKey, message: message))
             return
         }

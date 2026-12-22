@@ -187,6 +187,6 @@ final class QueryServiceFactory {
                 return customName
             }
         }
-        return NSLocalizedString(fallbackKey, comment: "")
+        return I18nHelper.shared.localizedBundle.localizedString(forKey: fallbackKey, value: nil, table: nil)
     }
 }

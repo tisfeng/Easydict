@@ -96,7 +96,7 @@ struct ClaudeCodeStreamState {
             return .cliError(message: stdoutGenericMessage)
         }
 
-        let message = cleaned.isEmpty ? String(localized: "service.claude_code.cli_error.unknown") : cleaned
+        let message = cleaned.isEmpty ? I18nHelper.localizedString("service.claude_code.cli_error.unknown") : cleaned
         return .cliError(message: message)
     }
 }
