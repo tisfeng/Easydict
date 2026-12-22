@@ -5,6 +5,7 @@ import time
 import subprocess
 
 import conflict
+import contribution
 import repair
 
 import inbox as core
@@ -21,6 +22,10 @@ def base_tip(pr):
 
 def cooldown_until(db, pr):
     last = core.kv_get(db, f"verifiedBranch:{pr['number']}:{pr['headRefOid']}")
+    if not last:
+        pending = core.kv_get(db, f"creditPending:{pr['headRefOid']}")
+        if pending and pending["number"] == pr["number"]:
+            last = pending
     if not last or last.get("repair"):
         return 0
     return datetime.fromisoformat(last["verifiedAt"]).timestamp() + 7200
@@ -154,12 +159,32 @@ def verify(db, record):
     parents = [p["sha"] for p in commit["parents"]]
     expected = [record["head"]] if record.get("repair") else [record["head"], record["base"]]
     exact = parents == expected and new == record.get("commit", new)
+    if exact and record.get("credits"):
+        # Persist the push before querying attribution. A failed lookup must never replay it.
+        record = dict(record, status="credit-unverified", newHead=new, parents=parents,
+                      verifiedAt=core.now_iso())
+        core.kv_put(db, "creditPending:" + new, record)
+        save(db, record)
+        return verify_credits(db, record)
     return save(db, dict(record, status="updated" if exact else "changed",
                          newHead=new, parents=parents, verifiedAt=core.now_iso()))
 
 
+def verify_credits(db, record):
+    receipt = contribution.verify(record["newHead"], record["credits"])
+    db.execute("DELETE FROM kv WHERE key=?", ("creditPending:" + record["newHead"],))
+    result = dict(record, status="updated", creditReceipt=receipt)
+    if core.kv_get(db, f"branch:{record['number']}") == record:
+        return save(db, result)
+    # A later push owns the branch record. Reconcile only the older SHA.
+    core.kv_put(db, f"verifiedBranch:{record['number']}:{record['newHead']}", result)
+    return result
+
+
 def run(db, n, req):
     prior = core.kv_get(db, f"branch:{n}")
+    if req["op"] == "check-branch" and prior and prior["status"] == "credit-unverified":
+        return verify_credits(db, prior)
     if req["op"] == "check-branch" or (prior and prior["status"] == "pending"):
         return verify(db, prior) if prior and prior["status"] == "pending" else prior
     repairing = req["op"] in ("preview-repair", "apply-repair")
@@ -201,23 +226,31 @@ def run(db, n, req):
             details = repair.candidate(head, base, req.get("tree", ""))
         else:
             details = conflict.validate(head, base, req.get("tree", ""), method)
-        snapshot = dict(number=n, version=req["version"], head=head, base=base, **target, **details)
+        credits = contribution.prepare(db, req)
+        if credits and (not core.members_current(db, req) or not core.members_current(db, req, live=True)):
+            raise ValueError("Contribution source changed, refresh before publishing")
+        snapshot = dict(number=n, version=req["version"], head=head, base=base, **target, **details,
+                        credits=credits, members=req.get("members", {}))
         if preview:
             return dict(snapshot, token=core.digest(snapshot))
         if req.get("token") != core.digest(snapshot) or any(req.get(k) != v for k, v in snapshot.items()):
             raise ValueError("Branch preview changed")
         if repairing:
             record.update(repair.require_evidence(req, core.ui_blocked(db, core.get_item(db, n))))
-            commit = conflict.git("commit-tree", details["tree"], "-p", head,
-                                  "-m", f"fix: address verified findings in PR #{n}").decode().strip()
+            subject = f"fix: address verified findings in PR #{n}"
         else:
             for key in ("riskReason", "validation", "independentReview"):
                 if not isinstance(req.get(key), str) or not req[key].strip():
                     raise ValueError(f"Missing {key}")
                 record[key] = req[key]
-            commit = conflict.git("commit-tree", details["tree"], "-p", head, "-p", base,
-                                  "-m", f"Merge dev into PR #{n} and resolve conflicts").decode().strip()
-        record.update(target, **details, commit=commit)
+            subject = f"Merge dev into PR #{n} and resolve conflicts"
+        message = subject
+        if credits:
+            message += "\n\n" + "\n".join("Co-authored-by: " + c["author"] for c in credits)
+            contribution.check_trailers(credits, message)
+        parents = ["-p", head] if repairing else ["-p", head, "-p", base]
+        commit = conflict.git("commit-tree", details["tree"], *parents, "-m", message).decode().strip()
+        record.update(target, **details, commit=commit, credits=credits)
     save(db, record)
     try:
         if resolving or repairing:

@@ -51,7 +51,6 @@ enum AppToast {
                 tint: .green,
                 size: .compact
             )
-            .accessibilityLabel(Text("toast.copied_to_clipboard"))
         }
     }
 
