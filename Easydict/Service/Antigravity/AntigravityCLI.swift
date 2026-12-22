@@ -291,7 +291,7 @@ enum AntigravityCLI {
         }
 
         guard !trimmed.isEmpty else {
-            return .cliError(message: String(localized: "service.antigravity_cli.cli_error.unknown"))
+            return .cliError(message: I18nHelper.localizedString("service.antigravity_cli.cli_error.unknown"))
         }
 
         if lower.contains("rate limit") || lower.contains("quota") || lower.contains("usage limit")

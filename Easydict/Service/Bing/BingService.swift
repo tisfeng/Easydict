@@ -29,7 +29,7 @@ class BingService: QueryService {
     // MARK: - Supported Languages
 
     /// Azure translate supported languages: https://learn.microsoft.com/zh-cn/azure/ai-services/translator/language-support
-    override var languageCodes: [Language: String] { Self.providerCodes }
+    override var languageCodes: [TranslationLanguage: String] { Self.providerCodes }
 
     // MARK: - Internal Properties (for extension)
 
@@ -85,8 +85,8 @@ class BingService: QueryService {
     /// Translate text using Bing APIs.
     override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         let generation = updateResultLock.withLock { QueryService.queryGeneration ?? resultGeneration }
@@ -128,7 +128,7 @@ class BingService: QueryService {
     /// Generate audio URL using Bing TTS.
     override func textToAudio(
         _ text: String,
-        fromLanguage from: Language,
+        fromLanguage from: TranslationLanguage,
         accent: String?
     ) async throws
         -> String? {
@@ -175,14 +175,14 @@ class BingService: QueryService {
 
     // MARK: - Internal Methods (for extension)
 
-    func maxTextLength(_ text: String, fromLanguage: Language) -> String {
+    func maxTextLength(_ text: String, fromLanguage: TranslationLanguage) -> String {
         if text.count > 1000 {
             return String(text.prefix(1000))
         }
         return text
     }
 
-    func isEnglishWordToChinese(_ text: String, from: Language, to: Language) -> Bool {
+    func isEnglishWordToChinese(_ text: String, from: TranslationLanguage, to: TranslationLanguage) -> Bool {
         if from == .english, to == .simplifiedChinese,
            text.shouldQueryDictionary(withLanguage: from, maxWordCount: 1) {
             return true
@@ -192,7 +192,7 @@ class BingService: QueryService {
 
     // MARK: Private
 
-    private static let providerCodes: [Language: String] = [
+    private static let providerCodes: [TranslationLanguage: String] = [
         .auto: "auto-detect",
         .simplifiedChinese: "zh-Hans",
         .traditionalChinese: "zh-Hant",

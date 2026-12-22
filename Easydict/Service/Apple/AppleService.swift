@@ -42,7 +42,7 @@ public class AppleService: QueryService {
     }
 
     /// Detect language using Apple's language detection.
-    public override func detectText(_ text: String) async throws -> Language {
+    public override func detectText(_ text: String) async throws -> TranslationLanguage {
         let language = detectTextSync(text)
         return language
     }
@@ -50,7 +50,7 @@ public class AppleService: QueryService {
     /// Detect the language without spinning up a Task.
     public override func detectText(
         _ text: String,
-        completionHandler: @escaping (Language, Error?) -> ()
+        completionHandler: @escaping (TranslationLanguage, Error?) -> ()
     ) {
         completionHandler(detectTextSync(text), nil)
     }
@@ -58,8 +58,8 @@ public class AppleService: QueryService {
     /// Translate text using Apple translation services.
     public override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         try await translateAsync(text: text, from: from, to: to)
@@ -68,8 +68,8 @@ public class AppleService: QueryService {
     /// Perform OCR using Apple's Vision-based engine.
     public override func ocr(
         _ image: NSImage,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> OCRResult? {
         _ = to
@@ -84,8 +84,8 @@ public class AppleService: QueryService {
     /// Async translation method
     public func translateAsync(
         text: String,
-        from sourceLanguage: Language,
-        to targetLanguage: Language
+        from sourceLanguage: TranslationLanguage,
+        to targetLanguage: TranslationLanguage
     ) async throws
         -> QueryResult {
         // Use macOS 15+ API to translate if available
@@ -111,17 +111,17 @@ public class AppleService: QueryService {
         )
     }
 
-    public func detectTextSync(_ text: String) -> Language {
+    public func detectTextSync(_ text: String) -> TranslationLanguage {
         languageDetector.detectLanguage(text: text)
     }
 
     /// Play text audio using system speech synthesizer
-    public func playTextAudio(_ text: String, textLanguage: Language) -> NSSpeechSynthesizer? {
+    public func playTextAudio(_ text: String, textLanguage: TranslationLanguage) -> NSSpeechSynthesizer? {
         speechService.playAudio(text: text, language: textLanguage) { _ in }
     }
 
     /// Convert NLLanguage to Language enum
-    public func languageEnum(fromAppleLanguage appleLanguage: NLLanguage) -> Language {
+    public func languageEnum(fromAppleLanguage appleLanguage: NLLanguage) -> TranslationLanguage {
         languageMapper.languageEnum(from: appleLanguage)
     }
 
@@ -130,7 +130,7 @@ public class AppleService: QueryService {
     static let shared = AppleService()
 
     /// Supported languages dictionary
-    override var languageCodes: [Language: String] { languageMapper.supportedLanguages }
+    override var languageCodes: [TranslationLanguage: String] { languageMapper.supportedLanguages }
 
     var supportedLanguages = [Locale.Language]()
 
@@ -174,8 +174,8 @@ public class AppleService: QueryService {
     /// Fallback translation using AppleScript
     private func translateWithAppleScript(
         text: String,
-        from sourceLanguage: Language,
-        to targetLanguage: Language
+        from sourceLanguage: TranslationLanguage,
+        to targetLanguage: TranslationLanguage
     ) async throws
         -> QueryResult {
         guard let fromLanguage = languageMapper.shortcutLanguageCode(for: sourceLanguage),
@@ -228,8 +228,8 @@ extension AppleTranslation {
     /// Map Easydict languages to the locale identifiers used by Apple Translation.
     public func translate(
         text: String,
-        sourceLanguage: Language,
-        targetLanguage: Language
+        sourceLanguage: TranslationLanguage,
+        targetLanguage: TranslationLanguage
     ) async throws
         -> String {
         let mapper = AppleLanguageMapper.shared
