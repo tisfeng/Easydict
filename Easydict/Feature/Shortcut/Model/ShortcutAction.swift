@@ -34,6 +34,7 @@ public enum ShortcutAction: String, Identifiable, CaseIterable {
     // In App shortcuts
     case clearInput
     case clearAll
+    case replaceNewlineWithSpace
     case copy
     case copyFirstResult
     case focus
@@ -213,6 +214,14 @@ extension ShortcutAction {
                 icon: .clearFill,
                 defaultsKey: .clearAllShortcut,
                 action: { QueryWindowManager.shared.floatingWindow?.controller.clearAll() }
+            ),
+            .replaceNewlineWithSpace: .init(
+                title: "replace_newline_with_space",
+                icon: .textformatAlt,
+                defaultsKey: .replaceNewlineWithSpaceShortcut,
+                action: {
+                    QueryWindowManager.shared.floatingWindow?.controller.receiveTitlebarAction(.replaceNewlineWithSpace)
+                }
             ),
             .copy: .init(
                 title: "shortcut_copy",

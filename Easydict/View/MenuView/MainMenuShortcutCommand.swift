@@ -28,6 +28,7 @@ extension EasydictMainMenu {
         @State private var appShortcutCommandList = [
             MainMenuShortcutCommandDataItem(action: .clearInput),
             MainMenuShortcutCommandDataItem(action: .clearAll),
+            MainMenuShortcutCommandDataItem(action: .replaceNewlineWithSpace),
             MainMenuShortcutCommandDataItem(action: .copy),
             MainMenuShortcutCommandDataItem(action: .copyFirstResult),
             MainMenuShortcutCommandDataItem(action: .focus),

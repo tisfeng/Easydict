@@ -131,6 +131,7 @@ extension KeyHolderWrapper {
                 .showOCRWindow: DefaultsKeyWrapper(.showOCRWindowShortcut),
                 .clearInput: DefaultsKeyWrapper(.clearInputShortcut),
                 .clearAll: DefaultsKeyWrapper(.clearAllShortcut),
+                .replaceNewlineWithSpace: DefaultsKeyWrapper(.replaceNewlineWithSpaceShortcut),
                 .copy: DefaultsKeyWrapper(.copyShortcut),
                 .copyFirstResult: DefaultsKeyWrapper(.copyFirstResultShortcut),
                 .focus: DefaultsKeyWrapper(.focusShortcut),
