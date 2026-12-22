@@ -124,10 +124,9 @@ extension GoogleService {
                     if googleFrom == .english {
                         let accent = googleFromAccent ?? englishTTSAccent()
                         phonetic.accent = accent
-                        phonetic.name = NSLocalizedString(
-                            accent == "uk" ? "uk_phonetic" : "us_phonetic",
-                            comment: ""
-                        )
+                        phonetic.name = accent == "uk"
+                            ? String(localized: "uk_phonetic", bundle: I18nHelper.shared.localizedBundle)
+                            : String(localized: "us_phonetic", bundle: I18nHelper.shared.localizedBundle)
                     } else {
                         phonetic.name = NSLocalizedString("chinese_phonetic", comment: "")
                     }

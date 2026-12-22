@@ -132,11 +132,7 @@ final class ClaudeCodeService: CLIService {
         fetcher: {
             try await ClaudeCodeRunner.fetchModelCatalog()
         },
-        isEnabled: {
-            [QueryWindowType.main, .mini, .fixed].contains {
-                LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.claudeCode.rawValue)
-            }
-        }
+        isEnabled: { CLIService.enabledServiceTypes().contains(.claudeCode) }
     )
 
     override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .claudeIdleLifetime }
@@ -145,7 +141,7 @@ final class ClaudeCodeService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliNotInstalledKey: String { "service.claude_code.not_installed" }
+    override var cliNotInstalledKey: LocalizedStringResource { "service.claude_code.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {
         ClaudeCodeRunner.detectBinaryPath()

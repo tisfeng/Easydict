@@ -259,7 +259,7 @@ def prune_derived_data(
 
 if __name__ == "__main__":
     if not (3 <= len(sys.argv[1:]) <= 4):
-        print("Usage: prewarm-source-packages.py <derived_data> <agent_root> <lockfile> [locked_peer_root]", file=sys.stderr)
+        print("Usage: xcode_packages.py <derived_data> <agent_root> <lockfile> [locked_peer_root]", file=sys.stderr)
         sys.exit(2)
     dd, ar, lf, *lpr = map(Path, sys.argv[1:])
     dd.mkdir(parents=True, exist_ok=True)

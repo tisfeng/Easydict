@@ -151,11 +151,7 @@ final class GitHubCopilotService: CLIService {
         fetcher: {
             try await GitHubCopilotCatalogClient.fetchModelCatalog()
         },
-        isEnabled: {
-            [QueryWindowType.main, .mini, .fixed].contains {
-                LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.gitHubCopilot.rawValue)
-            }
-        }
+        isEnabled: { CLIService.enabledServiceTypes().contains(.gitHubCopilot) }
     )
 
     override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .copilotIdleLifetime }
@@ -164,7 +160,7 @@ final class GitHubCopilotService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliNotInstalledKey: String { "service.github_copilot.not_installed" }
+    override var cliNotInstalledKey: LocalizedStringResource { "service.github_copilot.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {
         GitHubCopilotACPClient.detectBinaryPath()
