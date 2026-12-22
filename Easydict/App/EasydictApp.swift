@@ -21,9 +21,6 @@ enum EasydictEntry {
     static func main() {
         LocalizedBundle.install()
         AppPathMigration.prepareForLaunch()
-        if let domain = Bundle.main.bundleIdentifier {
-            LanguagePreferences.migrate(in: .standard, domain: domain)
-        }
         LaunchArguments.handleLaunch()
 
         // Ignore SIGPIPE before starting crash services so broken pipes/sockets return EPIPE

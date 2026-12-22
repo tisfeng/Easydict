@@ -211,7 +211,7 @@ struct OCRStreamingTests {
         model.userTargetLanguage = .german
         QueryRecordManager.shared.addFavorite(for: model, result: result)
         let saved = try #require(Defaults[.favorites].first { $0.queryText == model.queryText })
-        #expect(saved.queryFromLanguage == .english && saved.queryToLanguage == .simplifiedChinese)
+        #expect(saved.queryFromLanguage == "English" && saved.queryToLanguage == "Simplified-Chinese")
         #expect(saved.translatedResult == result.translatedText)
 
         model.inputText = "Unrelated new source " + UUID().uuidString

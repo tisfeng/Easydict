@@ -157,9 +157,9 @@ public enum TranslationLanguage: String, CaseIterable, Codable, Sendable {
     }
 }
 
-// MARK: Defaults.Serializable, Defaults.PreferRawRepresentable
+// MARK: Defaults.Serializable
 
-extension TranslationLanguage: Defaults.Serializable, Defaults.PreferRawRepresentable {}
+extension TranslationLanguage: Defaults.Serializable {}
 
 // MARK: CustomStringConvertible
 

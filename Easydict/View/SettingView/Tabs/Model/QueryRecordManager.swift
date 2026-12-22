@@ -144,8 +144,8 @@ class QueryRecordManager {
         updateRecords(for: type) { records in
             guard let index = records.firstIndex(where: { $0.id == id }),
                   records[index].queryText == result.queryText,
-                  records[index].queryFromLanguage == result.from,
-                  records[index].queryToLanguage == result.to else {
+                  records[index].queryFromLanguage == result.from.rawValue,
+                  records[index].queryToLanguage == result.to.rawValue else {
                 return false
             }
             records[index].translatedResult = translatedResult

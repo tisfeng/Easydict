@@ -6,7 +6,6 @@
 //  Copyright © 2022 izual. All rights reserved.
 //
 
-import Defaults
 import Foundation
 import NaturalLanguage
 
@@ -58,38 +57,6 @@ enum LanguagePreferences {
             }
         }
         return languages
-    }
-
-    /// Normalize earlier Codable strings before Defaults registers or reads language settings.
-    static func migrate(in defaults: UserDefaults, domain: String) {
-        guard let saved = defaults.persistentDomain(forName: domain) else { return }
-
-        func identifier(_ value: String) -> String {
-            guard value.first == "\"" else { return value }
-            return (try? JSONDecoder().decode(TranslationLanguage.self, from: Data(value.utf8)))?.rawValue ?? value
-        }
-
-        let legacyKey = "EZConfiguration_kAutoShowQueryIconExcludedLanguageKey"
-        let keys = [
-            Defaults.Keys.queryFromLanguage.name, Defaults.Keys.queryToLanguage.name,
-            Defaults.Keys.firstLanguage.name, Defaults.Keys.secondLanguage.name, legacyKey,
-        ]
-        for key in keys {
-            guard let old = saved[key] as? String else { continue }
-            let new = identifier(old)
-            if new != old { defaults.set(new, forKey: key) }
-        }
-
-        let key = Defaults.Keys.autoShowQueryIconExcludedLanguages.name
-        if let values = saved[key] as? [String] {
-            let normalized = values.map(identifier)
-            if normalized != values { defaults.set(normalized, forKey: key) }
-        } else if saved[key] == nil, let old = saved[legacyKey] as? String,
-                  let language = TranslationLanguage(rawValue: identifier(old)),
-                  TranslationLanguage.allAvailableOptions.contains(language) {
-            // An explicitly empty list must not resurrect a legacy exclusion.
-            defaults.set([language.rawValue], forKey: key)
-        }
     }
 
     // MARK: Private
