@@ -18,7 +18,7 @@ struct SecureInputCell: View {
     init(
         textFieldTitleKey: LocalizedStringKey,
         key: Defaults.Key<String>,
-        placeholder: String = String(localized: "service.configuration.input.placeholder"),
+        placeholder: String = I18nHelper.localizedString("service.configuration.input.placeholder"),
         showText: Bool = false
     ) {
         self.textFieldTitleKey = textFieldTitleKey

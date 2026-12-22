@@ -127,8 +127,8 @@ class DeepSeekService: OpenAIService {
 
     override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
@@ -194,7 +194,7 @@ class DeepSeekService: OpenAIService {
         guard imageModels.contains(model) else {
             throw QueryError(
                 type: .parameter,
-                message: String(localized: "service.deepseek.ocr.image_model_required")
+                message: I18nHelper.localizedString("service.deepseek.ocr.image_model_required")
             )
         }
         return try makeChatRequest(

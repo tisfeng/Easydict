@@ -73,6 +73,9 @@ struct ServiceTab: View {
         .onAppear {
             viewModel.syncVisibleWindowTypes(visibleWindowTypes)
         }
+        .onChange(of: locale) { _ in
+            viewModel.refreshServiceNames()
+        }
         .onChange(of: visibleWindowTypes) { newValue in
             viewModel.syncVisibleWindowTypes(newValue)
         }
@@ -83,6 +86,7 @@ struct ServiceTab: View {
 
     // MARK: Private
 
+    @Environment(\.locale) private var locale
     @StateObject private var viewModel: ServiceTabViewModel = .init()
 
     @Default(.hideMainWindow) private var hideMainWindow
@@ -181,9 +185,13 @@ class ServiceTabViewModel: ObservableObject {
         updateServices()
     }
 
-    func updateServices() {
+    func refreshServiceNames() {
         serviceItems = Self.loadServiceItems(windowType)
         availableServiceItems = Self.loadAvailableServiceItems(windowType)
+    }
+
+    func updateServices() {
+        refreshServiceNames()
 
         let availableSelections = Set(
             serviceItems.map { ServiceTabSelection.service($0.id) }

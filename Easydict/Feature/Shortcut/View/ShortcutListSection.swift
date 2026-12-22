@@ -21,39 +21,18 @@ struct ShortcutRows: View {
     // MARK: Internal
 
     var body: some View {
-        let showAlert = Binding<Bool>(
-            get: { !conflictAlertMessage.message.isEmpty },
-            set: { newValue in
-                if !newValue {
-                    conflictAlertMessage = ShortcutConfictAlertMessage(title: "", message: "")
-                }
-            }
-        )
-
-        Group {
-            ForEach(actions) { action in
-                KeyHolderRowView(
-                    action: action,
-                    confictAlterMessage: $conflictAlertMessage
-                )
-            }
+        ForEach(actions) { action in
+            KeyHolderRowView(
+                action: action,
+                confictAlterMessage: $conflictAlertMessage
+            )
         }
-        .alert(
-            String(localized: "shortcut_confict \(conflictAlertMessage.title)"),
-            isPresented: showAlert,
-            presenting: conflictAlertMessage
-        ) { _ in
-            Button(String(localized: "shortcut_confict_confirm")) {
-                conflictAlertMessage = ShortcutConfictAlertMessage(title: "", message: "")
-            }
-        } message: { message in
-            Text(message.message)
-        }
+        .shortcutConflictAlert($conflictAlertMessage)
     }
 
     // MARK: Private
 
-    @State private var conflictAlertMessage = ShortcutConfictAlertMessage(title: "", message: "")
+    @State private var conflictAlertMessage: ShortcutConfictAlertMessage?
 
     private let actions: [ShortcutAction]
 }

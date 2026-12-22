@@ -120,10 +120,10 @@ final class OCRTranslationRequest {
     private let service: StreamService
     private let image: NSImage?
     private let action: ActionType
-    private let sourcePreference: Language
-    private let from: Language
-    private let to: Language
-    private let preferredLanguages: [Language]
+    private let sourcePreference: TranslationLanguage
+    private let from: TranslationLanguage
+    private let to: TranslationLanguage
+    private let preferredLanguages: [TranslationLanguage]
     private let configuration: [String]
     private let generation: UInt
     private let activeResult: QueryResult
