@@ -94,6 +94,8 @@ brew install --cask easydict
 
 请先搜索[已有 Issue](https://github.com/tisfeng/Easydict/issues)。反馈问题时请附上复现步骤和运行日志，上传前请检查并移除隐私信息。提出建议时请描述使用场景和期望效果。
 
+即使 Issue 或 PR 是别人提交的，只要你的建议被采纳，你也可以成为相关提交的共同作者。
+
 [贡献指南与署名规则](./CONTRIBUTING.md) · [从源码构建](./CONTRIBUTING.md#开始开发) · [参与本地化](./docs/user-docs/zh/How-to-translate-Easydict.md)
 
 ---
