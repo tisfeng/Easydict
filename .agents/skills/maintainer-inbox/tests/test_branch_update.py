@@ -36,6 +36,13 @@ class BranchUpdateTests(unittest.TestCase):
         self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, mergeable="CONFLICTING")), "conflict")
         self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, headRefOid=self.new)), "eligible")
 
+    def test_credit_lookup_does_not_change_sync_cooldown(self):
+        record = dict(number=1, verifiedAt=inbox.now_iso())
+        inbox.kv_put(self.db, "creditPending:" + self.head, record)
+        self.assertEqual(branch_update.eligibility(self.db, self.pr), "cooldown")
+        inbox.kv_put(self.db, "creditPending:" + self.head, dict(record, repair=True))
+        self.assertEqual(branch_update.eligibility(self.db, self.pr), "eligible")
+
     def test_repair_checks_fork_consent_independently_of_update_button(self):
         pr = dict(self.pr, mergeStateStatus="CLEAN", viewerCanUpdateBranch=False, isCrossRepository=True)
         self.assertEqual(branch_update.eligibility(self.db, pr, repairing=True), "no_permission")

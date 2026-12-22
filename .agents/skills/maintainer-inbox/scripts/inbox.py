@@ -18,7 +18,9 @@ import sqlite3
 import subprocess
 import sys
 import time
-from urllib.parse import quote
+import zlib
+from urllib.parse import quote, urlsplit
+from urllib.request import getproxies, proxy_bypass
 from zoneinfo import ZoneInfo
 REPO = "tisfeng/Easydict"
 ROOT = Path.home() / "Library/Application Support/Easydict-Maintainer"
@@ -101,6 +103,44 @@ def _github_token():
     _TOKEN_CACHE = res.stdout.strip()
     return _TOKEN_CACHE
 
+def _local_proxy(url):
+    try:
+        proxy = urlsplit(url)
+        if (proxy.scheme == "http" and proxy.hostname in ("127.0.0.1", "::1", "localhost")
+                and proxy.username is None and proxy.port):
+            return proxy.hostname, proxy.port
+    except ValueError:
+        pass
+    return None
+
+def _github_connection():
+    host = "api.github.com"
+    proxy = _local_proxy(getproxies().get("https", ""))
+    if proxy and not proxy_bypass(host):
+        # CONNECT before TLS so certificate verification and credentials stay with GitHub.
+        conn = http.client.HTTPSConnection(*proxy, timeout=60)
+        conn.set_tunnel(host, 443)
+        return conn
+    return http.client.HTTPSConnection(host, timeout=60)
+
+def _disconnect():
+    global _HTTP_CONN
+    try:
+        _HTTP_CONN.close()
+    except OSError:
+        pass
+    _HTTP_CONN = None
+
+def _read_only(method, path, payload):
+    if path != "/graphql":
+        return method == "GET"
+    query = payload.get("query") if isinstance(payload, dict) else None
+    return (method == "POST" and isinstance(query, str)
+            and query.lstrip().startswith(("query", "{")) and not re.search(r"\bmutation\b", query))
+
+def _retry_response(status, parsed):
+    return status in (502, 503, 504) or (200 <= status < 300 and parsed is None)
+
 def api(path, payload=None, method=None, *, bearer=None):
     global _HTTP_CONN
     req_path = "/graphql" if path.lstrip("/") == "graphql" else f"/{path.lstrip('/')}"
@@ -113,36 +153,33 @@ def api(path, payload=None, method=None, *, bearer=None):
     if payload is not None:
         headers["Content-Type"] = "application/json"
         body_bytes = encode(payload).encode("utf-8")
-    resp_status, raw_body = None, ""
-    is_idempotent = http_method == "GET" or (
-        req_path == "/graphql" and (payload or {}).get("query", "").lstrip().startswith(("query", "{")))
-    attempts = 2 if is_idempotent else 1
+    attempts = 3 if _read_only(http_method, req_path, payload) else 1
     for attempt in range(attempts):
         if _HTTP_CONN is None:
-            _HTTP_CONN = http.client.HTTPSConnection("api.github.com", timeout=60)
+            _HTTP_CONN = _github_connection()
+        status = None
         try:
             _HTTP_CONN.request(http_method, req_path, body=body_bytes, headers=headers)
             resp = _HTTP_CONN.getresponse()
-            resp_status, data = resp.status, resp.read()
+            status = resp.status
+            data = resp.read()
             if getattr(resp, "headers", {}).get("Content-Encoding") == "gzip":
                 data = gzip.decompress(data)
-            raw_body = data.decode("utf-8", errors="replace")
-            break
-        except (http.client.HTTPException, OSError, EOFError) as exc:
+            raw = data.decode("utf-8")
             try:
-                _HTTP_CONN.close()
-            except OSError:
-                pass
-            _HTTP_CONN = None
-            if attempt + 1 >= attempts:
-                raise ApiError(f"GitHub request failed for {path}: {exc}") from exc
-    parsed = None
-    if raw_body:
-        try:
-            parsed = json.loads(raw_body)
-        except ValueError:
-            parsed = None
-    if resp_status is None or not (200 <= resp_status < 300):
+                parsed = json.loads(raw)
+            except ValueError:
+                parsed = None
+            if not _retry_response(status, parsed) or attempt + 1 == attempts:
+                break
+        except (http.client.HTTPException, OSError, EOFError, zlib.error, UnicodeDecodeError) as exc:
+            _disconnect()
+            if attempt + 1 == attempts or (status is not None and not _retry_response(status, None)):
+                raise ApiError(f"GitHub request failed for {path}: {exc}", status=status) from exc
+        else:
+            _disconnect()
+        time.sleep(2 ** attempt)
+    if status is None or not (200 <= status < 300):
         gql_errs = parsed.get("errors") if isinstance(parsed, dict) else None
         detail = None
         if isinstance(parsed, dict):
@@ -150,9 +187,9 @@ def api(path, payload=None, method=None, *, bearer=None):
                 detail = "; ".join(str(e.get("message") or e) for e in gql_errs if isinstance(e, dict))
             elif parsed.get("message"):
                 detail = str(parsed["message"])
-        raise ApiError(detail or f"GitHub API {path} returned HTTP {resp_status}", status=resp_status, stdout=raw_body, graphql_errors=gql_errs, data=parsed)
+        raise ApiError(detail or f"GitHub API {path} returned HTTP {status}", status=status, stdout=raw, graphql_errors=gql_errs, data=parsed)
     if parsed is None:
-        raise ApiError(f"Invalid JSON response from GitHub API {path}", status=resp_status, stdout=raw_body)
+        raise ApiError(f"Invalid JSON response from GitHub API {path}", status=status, stdout=raw)
     return parsed
 
 def graphql(request_query):
@@ -250,8 +287,9 @@ def fetch_many(numbers, kinds=None):
     issue_sel = COMMON + " " + ISSUE_SEL + " " + " ".join(map(connection, ["labels", "comments"]))
     pr_sel = COMMON + " " + PR_SEL + " " + " ".join(map(connection, list(FIELDS)))
     found, not_found = {}, set()
-    for start in range(0, len(ordered), 8):
-        chunk = ordered[start : start + 8]
+    batch_size = 4  # Each alias includes review threads and their nested comments.
+    for start in range(0, len(ordered), batch_size):
+        chunk = ordered[start : start + batch_size]
         sel = " ".join(f"n{i}: issueOrPullRequest(number:{n}){{__typename ... on Issue{{{issue_sel}}} ... on PullRequest{{{pr_sel}}}}}" for i, n in enumerate(chunk))
         try:
             repo_data, errors = query(sel), []
@@ -745,13 +783,14 @@ def _collect_changed_open_numbers(db, kind, force_full, branch_rows=None):
         data = json.loads(raw)
         cached[num] = (upd, len(data.get("comments", [])), data.get("headRefOid"), len(data.get("reviews", [])), len(data.get("reviewThreads", [])), data.get("commits"))
     plural = kind + "s"
+    page_size = 25 if kind == "pullRequest" else 100
     extra = "headRefOid reviews{totalCount} reviewThreads{totalCount} " + CI_SEL if kind == "pullRequest" else ""
     if branch_rows is not None:
         import branch_update
         extra += " " + branch_update.FIELDS
     cursor, open_nums, to_fetch = None, set(), []
     while True:
-        page = query(f"{plural}(states:OPEN,first:100,after:{encode(cursor)}){{{PAGE} nodes{{number updatedAt comments{{totalCount}} {extra}}}}}")[plural]
+        page = query(f"{plural}(states:OPEN,first:{page_size},after:{encode(cursor)}){{{PAGE} nodes{{number updatedAt comments{{totalCount}} {extra}}}}}")[plural]
         if branch_rows is not None:
             branch_rows.extend(page["nodes"])
         for row in page["nodes"]:

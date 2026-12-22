@@ -545,7 +545,8 @@ class MaintenancePolicy(unittest.TestCase):
             inbox.record(self.db, "decide", [dict(self.entry, state="shown", progress="pending", reason="manual")])
         self.assertFalse(inbox.decision_current(self.db, 99))
 
-    def test_contribution_source_and_squash_trailer(self):
+    @patch.object(inbox, "api", return_value=dict(type="User", id=123, login="alice"))
+    def test_contribution_source_and_squash_trailer(self, api):
         source = dict(self.item, comments=[dict(author=dict(login="alice", __typename="User"),
                                                url="consent", body="Yes, please credit me.")])
         inbox._upsert_item(self.db, source)
@@ -561,6 +562,60 @@ class MaintenancePolicy(unittest.TestCase):
                        dict(credits=[dict(credit, consent="other")]), dict(credits=None)):
             with self.assertRaises(ValueError):
                 flow.check_credits(self.db, dict(request, **change), change.get("message", request["message"]))
+
+    @patch.object(inbox, "api", return_value=dict(type="User", id=456, login="bob", name=None))
+    def test_adopted_review_uses_reviewer_identity(self, api):
+        source = make_item(2, kind="pullRequest")
+        note = dict(url="review", body="Use the actual label", author=dict(login="bob", __typename="User"))
+        credit = dict(source=2, review="review", reason="menu wording")
+        for location in ("reviews", "reviewThreads", "comments"):
+            pr = dict(source, **{location: [dict(comments=[note])] if location == "reviewThreads" else [note]})
+            inbox._upsert_item(self.db, pr)
+            request = dict(credits=[credit], members={"2": inbox.fingerprint(pr, True)})
+            prepared, = flow.contribution.prepare(self.db, request)
+            api.assert_called_with("users/bob")
+            self.assertEqual(prepared["author"], "bob <456+bob@users.noreply.github.com>")
+            flow.check_credits(self.db, request, "Fix label\n\nCo-authored-by: " + prepared["author"])
+        for invalid in (dict(review="deleted"), dict(userId=1),
+                        dict(author="Bob <123+bob@users.noreply.github.com>")):
+            with self.assertRaises(ValueError):
+                flow.contribution.prepare(self.db, dict(request, credits=[dict(credit, **invalid)]))
+        note["author"]["__typename"] = "Bot"
+        inbox._upsert_item(self.db, pr)
+        with self.assertRaisesRegex(ValueError, "identity"):
+            flow.contribution.prepare(self.db, dict(request, members={"2": inbox.fingerprint(pr, True)}))
+
+    def test_pushed_credit_requires_github_user_and_retries_only_attribution(self):
+        sha = "a" * 40
+        email = "456+bob@users.noreply.github.com"
+        author = f"Bob <{email}>"
+        credit = dict(login="bob", userId=456, author=author)
+        node = dict(email=email, user=None)
+        commit = dict(oid=sha, message="Fix label\n\nCo-authored-by: " + author,
+                      authors=dict(pageInfo=dict(hasNextPage=False), nodes=[{}, node]))
+        record = dict(number=1, head="old", commit=sha, repair=True, credits=[credit], status="pending")
+        with patch.object(inbox, "query", return_value=dict(object=commit)):
+            with patch.object(inbox, "sync_numbers"), patch.object(inbox, "get_item", return_value=dict(
+                    state="OPEN", headRefOid=sha)), patch.object(inbox, "api", return_value=dict(parents=[dict(sha="old")])):
+                with self.assertRaisesRegex(ValueError, "did not confirm"):
+                    flow.branch_update.verify(self.db, record)
+            pending = inbox.kv_get(self.db, "branch:1")
+            self.assertEqual(pending["status"], "credit-unverified")
+            self.assertEqual(inbox.kv_get(self.db, "creditPending:" + sha), pending)
+            self.assertIsNone(inbox.kv_get(self.db, "verifiedBranch:1:" + sha))
+            node["user"] = dict(login="bob", databaseId=999)
+            with self.assertRaisesRegex(ValueError, "did not confirm"):
+                flow.run(self.db, dict(op="check-branch", number=1))
+            node["user"]["databaseId"] = 456
+            newer = dict(number=1, status="closed")
+            inbox.kv_put(self.db, "branch:1", newer)
+            receipt = flow.run(self.db, dict(op="verify-credits", commit=sha, credits=[credit]))
+            self.assertEqual(inbox.kv_get(self.db, "branch:1"), newer)
+            self.assertIsNone(inbox.kv_get(self.db, "creditPending:" + sha))
+            self.assertEqual(receipt, dict(commit=sha, verified={"bob": 456}))
+            commit["message"] = "Thanks Bob"
+            with self.assertRaisesRegex(ValueError, "trailer"):
+                flow.run(self.db, dict(op="verify-credits", commit=sha, credits=[credit]))
 
     def test_shanghai_boundaries(self):
         from datetime import datetime

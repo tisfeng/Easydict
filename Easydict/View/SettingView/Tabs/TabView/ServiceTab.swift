@@ -476,7 +476,6 @@ private struct WindowConfigurationRow: View {
         .buttonStyle(.plain)
         .padding(6)
         .onHover { isHovering = $0 }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: Private

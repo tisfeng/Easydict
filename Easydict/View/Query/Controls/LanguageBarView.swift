@@ -141,7 +141,6 @@ private final class LanguageSelector: LanguageButton {
         let actual = language == .auto ? automatic : language
         name.stringValue = "\(label(for: language)) \(actual.flagEmoji)"
         toolTip = language == .auto && actual != .auto ? actual.localizedName : nil
-        setAccessibilityLabel(name.stringValue)
         invalidateIntrinsicContentSize()
         needsLayout = true
     }
