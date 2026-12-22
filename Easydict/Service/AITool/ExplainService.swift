@@ -63,7 +63,7 @@ class ExplainService: AIToolService {
     You are a knowledgeable assistant skilled at identifying what a given text refers to and explaining it clearly. The input may be a term, an error message, a piece of code, an abbreviation, slang, a sentence, or an everyday object. Explain what it is, its key facts, and relevant context, adapting the depth and format to the input. Prioritize authoritative sources for proper nouns and jargon. Answer in the requested language. Only return the explanation, without redundant quotes or additional notes.
     """
 
-    private func explainPrompt(text: String, answerLanguage: Language) -> String {
+    private func explainPrompt(text: String, answerLanguage: TranslationLanguage) -> String {
         "Using \(answerLanguage.rawValue) to explain the following text: \"\"\"\(text)\"\"\"."
     }
 }

@@ -46,7 +46,7 @@ final class QRCode {
     }
 
     /// Creates an OCR result when the image contains QR codes but no recognized text.
-    func makeResult(payloads: [String], language: Language) -> OCRResult {
+    func makeResult(payloads: [String], language: TranslationLanguage) -> OCRResult {
         let result = OCRResult()
         result.from = language
         result.texts = payloads

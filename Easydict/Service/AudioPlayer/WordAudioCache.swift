@@ -12,7 +12,7 @@ import AVFoundation
 
 struct Pronunciation {
     let text: String
-    let language: Language
+    let language: TranslationLanguage
     let accent: String?
 }
 
@@ -22,7 +22,13 @@ struct Pronunciation {
 enum WordAudioCache {
     // MARK: Internal
 
-    static func fileURL(_ text: String, language: Language, accent: String?, serviceType: ServiceType) -> URL {
+    static func fileURL(
+        _ text: String,
+        language: TranslationLanguage,
+        accent: String?,
+        serviceType: ServiceType
+    )
+        -> URL {
         let directory = AppPathManager.current.audioCacheDirectory
         let fileManager = FileManager.default
         try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)

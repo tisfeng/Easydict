@@ -17,14 +17,14 @@ import SwiftUI
 struct KeyHolderWrapper: NSViewRepresentable {
     // MARK: Lifecycle
 
-    init(shortcutType: ShortcutAction, confictAlterMessage: Binding<ShortcutConfictAlertMessage>) {
+    init(shortcutType: ShortcutAction, confictAlterMessage: Binding<ShortcutConfictAlertMessage?>) {
         self.type = shortcutType
         _confictAlterMessage = confictAlterMessage
     }
 
     // MARK: Internal
 
-    @Binding var confictAlterMessage: ShortcutConfictAlertMessage
+    @Binding var confictAlterMessage: ShortcutConfictAlertMessage?
 
     func makeCoordinator() -> Coordinator {
         .init(shortcutType: type, confictAlterMessage: $confictAlterMessage)
@@ -55,7 +55,7 @@ extension KeyHolderWrapper {
         // MARK: Lifecycle
 
         init(
-            shortcutType: ShortcutAction, confictAlterMessage: Binding<ShortcutConfictAlertMessage>
+            shortcutType: ShortcutAction, confictAlterMessage: Binding<ShortcutConfictAlertMessage?>
         ) {
             self.action = shortcutType
             _confictAlterMessage = confictAlterMessage
@@ -63,7 +63,7 @@ extension KeyHolderWrapper {
 
         // MARK: Internal
 
-        @Binding var confictAlterMessage: ShortcutConfictAlertMessage
+        @Binding var confictAlterMessage: ShortcutConfictAlertMessage?
 
         func recordViewShouldBeginRecording(_: KeyHolder.RecordView) -> Bool {
             MyConfiguration.shared.isRecordingSelectTextShortcutKey = true
@@ -82,19 +82,9 @@ extension KeyHolderWrapper {
             if let key = keyCombo {
                 // shortcut validate confict
                 if ShortcutManager.validateShortcut(key, excluding: action) {
-                    let title =
-                        String(
-                            localized:
-                            "shortcut_confict_title \(key.keyEquivalentModifierMaskString + key.characters)"
-                        )
-                    let message =
-                        String(
-                            localized:
-                            "shortcut_confict_message \(ShortcutManager.shared.confictShortcutTitle)"
-                        )
                     confictAlterMessage = ShortcutConfictAlertMessage(
-                        title: title,
-                        message: message
+                        shortcut: key.keyEquivalentModifierMaskString + key.characters,
+                        owner: ShortcutManager.shared.confictShortcutTitle
                     )
                     recordView.clear()
                     HotKeyCenter.shared.unregisterHotKey(with: action.rawValue)

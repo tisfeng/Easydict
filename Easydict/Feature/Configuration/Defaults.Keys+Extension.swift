@@ -19,21 +19,21 @@ extension Defaults.Keys {
 // Setting
 extension Defaults.Keys {
     // rename `from`
-    static let queryFromLanguage = Key<Language>("EZConfiguration_kFromKey", default: .auto)
+    static let queryFromLanguage = Key<TranslationLanguage>("EZConfiguration_kFromKey", default: .auto)
     // rename `to`
-    static let queryToLanguage = Key<Language>("EZConfiguration_kToKey", default: .auto)
+    static let queryToLanguage = Key<TranslationLanguage>("EZConfiguration_kToKey", default: .auto)
 
-    static let firstLanguage = Key<Language>(
+    static let firstLanguage = Key<TranslationLanguage>(
         "EZConfiguration_kFirstLanguageKey",
         default: LanguagePreferences.systemPair[0]
     )
-    static let secondLanguage = Key<Language>(
+    static let secondLanguage = Key<TranslationLanguage>(
         "EZConfiguration_kSecondLanguageKey",
         default: LanguagePreferences.systemPair[1]
     )
 
     static let autoShowQueryIcon = Key<Bool>("EZConfiguration_kAutoSelectTextKey", default: true)
-    static let autoShowQueryIconExcludedLanguages = Key<Set<Language>>(
+    static let autoShowQueryIconExcludedLanguages = Key<Set<TranslationLanguage>>(
         "EZConfiguration_kAutoShowQueryIconExcludedLanguagesKey", default: []
     )
     static let autoShowQueryIconMinTextLength = Key<Int>(

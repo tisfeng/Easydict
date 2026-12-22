@@ -104,21 +104,21 @@ open class QueryService {
     /// Whether a text query can publish incremental results with the current service configuration.
     open var deliversIncrementalTextResults: Bool { isStream() }
 
-    open func languageCode(forLanguage language: Language) -> String? {
+    open func languageCode(forLanguage language: TranslationLanguage) -> String? {
         languageCodes[language]
     }
 
-    open func languageEnum(fromCode code: String) -> Language {
+    open func languageEnum(fromCode code: String) -> TranslationLanguage {
         // Some providers use "zh" for both scripts. Resolve ties in the app's language order.
         let codes = languageCodes
-        return Language.allCases.first { codes[$0] == code } ?? .auto
+        return TranslationLanguage.allCases.first { codes[$0] == code } ?? .auto
     }
 
     /// Preprocess a query and return the result when handled.
     open func prehandleQueryText(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> (Bool, QueryResult) {
         // Standalone service calls supply their own input. A window stream already has a
@@ -138,7 +138,7 @@ open class QueryService {
     /// - Parameters:
     ///   - language: Text language.
     ///   - accent: English accent, such as en-US, en-GB.
-    open func getTTSLanguageCode(_ language: Language, accent: String?) -> String {
+    open func getTTSLanguageCode(_ language: TranslationLanguage, accent: String?) -> String {
         var currentLanguage = language
         if currentLanguage == .classicalChinese {
             currentLanguage = .simplifiedChinese
@@ -287,8 +287,8 @@ open class QueryService {
     /// Translate text and return the final result.
     open func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         fatalError("You must override \(#function) in a subclass.")
@@ -297,8 +297,8 @@ open class QueryService {
     /// Translate text and return an async stream of results.
     open func translateStream(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<QueryResult, Error> {
         let generation = updateResultLock.withLock { resultGeneration }
@@ -387,14 +387,14 @@ open class QueryService {
     }
 
     /// Detect the language of the given text.
-    open func detectText(_ text: String) async throws -> Language {
+    open func detectText(_ text: String) async throws -> TranslationLanguage {
         fatalError("You must override \(#function) in a subclass.")
     }
 
     /// Detect the language of the given text using completion callbacks.
     open func detectText(
         _ text: String,
-        completionHandler: @escaping (Language, Error?) -> ()
+        completionHandler: @escaping (TranslationLanguage, Error?) -> ()
     ) {
         Task { [weak self] in
             guard let self else { return }
@@ -414,7 +414,7 @@ open class QueryService {
     /// Only TTS providers supply an audio source. The player owns fallback and cancellation.
     open func textToAudio(
         _ text: String,
-        fromLanguage: Language,
+        fromLanguage: TranslationLanguage,
         accent: String? = nil
     ) async throws
         -> String? {
@@ -429,8 +429,8 @@ open class QueryService {
     /// Perform OCR for the given image.
     open func ocr(
         _ image: NSImage,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> OCRResult? {
         fatalError("You must override \(#function) in a subclass.")
@@ -438,7 +438,7 @@ open class QueryService {
 
     /// Streams image transcription deltas when supported; ordinary OCR remains a single result.
     open func ocr(
-        _ image: NSImage, from: Language, to: Language,
+        _ image: NSImage, from: TranslationLanguage, to: TranslationLanguage,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> OCRResult? {
@@ -460,8 +460,8 @@ open class QueryService {
     /// Perform OCR and translation with an intermediate OCR callback.
     open func ocrAndTranslate(
         _ image: NSImage,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         ocrSuccess: @escaping (OCRResult, Bool) -> ()
     ) async throws
         -> (OCRResult?, QueryResult?) {
@@ -485,7 +485,7 @@ open class QueryService {
 
     /// Dictionary and free-form text services use Easydict identifiers directly.
     /// Providers with their own wire format supply a typed lookup table.
-    var languageCodes: [Language: String] { Self.defaultLanguageCodes }
+    var languageCodes: [TranslationLanguage: String] { Self.defaultLanguageCodes }
 
     /// Keep the validation request short and avoid triggering dictionary mode.
     func validate() async -> QueryResult {
@@ -511,7 +511,7 @@ open class QueryService {
     // MARK: Private
 
     private static let defaultLanguageCodes = Dictionary(
-        uniqueKeysWithValues: Language.allCases.map { ($0, $0.rawValue) }
+        uniqueKeysWithValues: TranslationLanguage.allCases.map { ($0, $0.rawValue) }
     )
 
     private var storedEnabledQuery: Bool = true
@@ -586,8 +586,8 @@ extension QueryService {
     /// Builds and returns a consistent query result for prehandle checks.
     private func prehandleQueryTextOutcome(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> (handled: Bool, result: QueryResult, error: Error?) {
         if result == nil {
@@ -605,7 +605,7 @@ extension QueryService {
         // Chinese conversion prehandle.
         let languages = [from, to]
         if autoConvertTraditionalChinese(for: currentResult),
-           Language.onlyChineseVariants(languages) {
+           TranslationLanguage.onlyChineseVariants(languages) {
             var translatedText: String?
             if to == .simplifiedChinese {
                 translatedText = text.toSimplifiedChinese()

@@ -54,12 +54,12 @@ enum AIToolType {
 
 struct ChatQueryParam {
     let text: String
-    let sourceLanguage: Language
-    let targetLanguage: Language
+    let sourceLanguage: TranslationLanguage
+    let targetLanguage: TranslationLanguage
     let queryType: QueryTextType
     let enableSystemPrompt: Bool
 
-    func unpack() -> (String, Language, Language, QueryTextType, Bool) {
+    func unpack() -> (String, TranslationLanguage, TranslationLanguage, QueryTextType, Bool) {
         (text, sourceLanguage, targetLanguage, queryType, enableSystemPrompt)
     }
 }

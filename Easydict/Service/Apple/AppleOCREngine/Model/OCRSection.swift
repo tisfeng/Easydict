@@ -31,7 +31,7 @@ class OCRSection {
     /// Initializes the metrics object, optionally with an image, language, and observations to begin processing immediately.
     convenience init(
         ocrImage: NSImage? = nil,
-        language: Language = .auto,
+        language: TranslationLanguage = .auto,
         observations: [OCRTextObservation] = []
     ) {
         self.init()
@@ -62,7 +62,7 @@ class OCRSection {
     var ocrImage: NSImage? = .init()
 
     /// The dominant language detected in the OCR text.
-    var language: Language = .auto
+    var language: TranslationLanguage = .auto
 
     /// The complete array of text observations from the Vision framework.
     var observations: [OCRTextObservation] = []
@@ -127,7 +127,7 @@ class OCRSection {
     private(set) var mergedText: String = ""
 
     /// The detected language for this section
-    private(set) var detectedLanguage: Language = .auto
+    private(set) var detectedLanguage: TranslationLanguage = .auto
 
     var genre: Genre = .plain {
         didSet {
@@ -167,7 +167,7 @@ class OCRSection {
     /// This is the main entry point for processing a new set of OCR data.
     func setupWithOCRData(
         ocrImage: NSImage,
-        language: Language,
+        language: TranslationLanguage,
         observations: [OCRTextObservation]
     ) {
         // Ensure we have clean state
@@ -290,7 +290,7 @@ class OCRSection {
     /// - Parameters:
     ///   - mergedText: The final merged and formatted text for this section
     ///   - detectedLanguage: The detected language for this section
-    func setSectionResults(mergedText: String, detectedLanguage: Language) {
+    func setSectionResults(mergedText: String, detectedLanguage: TranslationLanguage) {
         self.mergedText = mergedText
         self.detectedLanguage = detectedLanguage
     }
