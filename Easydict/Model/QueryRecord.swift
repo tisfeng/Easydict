@@ -18,15 +18,15 @@ struct QueryRecord: Codable, Identifiable, Hashable, Defaults.Serializable {
     init(
         id: UUID = UUID(),
         queryText: String,
-        queryFromLanguage: Language,
-        queryToLanguage: Language,
+        queryFromLanguage: TranslationLanguage,
+        queryToLanguage: TranslationLanguage,
         translatedResult: String? = nil,
         timestamp: Date = Date()
     ) {
         self.id = id
         self.queryText = queryText
-        self.queryFromLanguage = queryFromLanguage
-        self.queryToLanguage = queryToLanguage
+        self.queryFromLanguage = queryFromLanguage.rawValue
+        self.queryToLanguage = queryToLanguage.rawValue
         self.translatedResult = translatedResult
         self.timestamp = timestamp
     }
@@ -35,8 +35,8 @@ struct QueryRecord: Codable, Identifiable, Hashable, Defaults.Serializable {
 
     let id: UUID
     let queryText: String
-    let queryFromLanguage: Language
-    let queryToLanguage: Language
+    let queryFromLanguage: String
+    let queryToLanguage: String
     var translatedResult: String?
     let timestamp: Date
 

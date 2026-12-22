@@ -45,7 +45,7 @@ extension YoudaoService {
         ]
     }
 
-    func webTranslate(text: String, from: Language, to: Language) async throws
+    func webTranslate(text: String, from: TranslationLanguage, to: TranslationLanguage) async throws
         -> YoudaoTranslateResponse {
         let key = try await getYoudaoKey()
         let aesKey = key.data.aesKey

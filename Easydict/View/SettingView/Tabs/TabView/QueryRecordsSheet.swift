@@ -217,14 +217,18 @@ struct QueryRecordsSheet: View {
 
     /// Converts records to a CSV string.
     private func makeCSV(for records: [QueryRecord]) -> String {
+        func languageName(_ id: String) -> String {
+            TranslationLanguage(rawValue: id)?.localizedName ?? id
+        }
+
         var rows = ["queryText,queryFromLanguage,queryToLanguage,translatedResult,timestamp"]
         rows.reserveCapacity(records.count + 1)
         for record in records {
             let timestamp = Self.exportTimestampFormatter.string(from: record.timestamp)
             let values = [
                 record.queryText,
-                record.queryFromLanguage.localizedName,
-                record.queryToLanguage.localizedName,
+                languageName(record.queryFromLanguage),
+                languageName(record.queryToLanguage),
                 record.translatedResult ?? "",
                 timestamp,
             ]

@@ -91,7 +91,7 @@ public class AppleLanguageDetector {
     ///
     /// - Parameter text: Text to analyze for language detection
     /// - Returns: Most likely Language enum value (.auto for empty text)
-    public func detectLanguage(text: String) -> Language {
+    public func detectLanguage(text: String) -> TranslationLanguage {
         // Reset analysis state for each detection
         resetAnalysis()
         return detectLanguageInternal(text: text, analyzeMixedContent: true)
@@ -153,7 +153,7 @@ public class AppleLanguageDetector {
     private var chineseGenreAnalyzer: ChineseGenreAnalyzer?
 
     /// Classifies text, optionally checking mixed scripts with one secondary pass.
-    private func detectLanguageInternal(text: String, analyzeMixedContent: Bool) -> Language {
+    private func detectLanguageInternal(text: String, analyzeMixedContent: Bool) -> TranslationLanguage {
         // Handle empty or whitespace-only text
         if text.isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .auto
@@ -273,13 +273,13 @@ public class AppleLanguageDetector {
     ///   - analyzeMixedContent: Whether mixed-script analysis may run for this text
     /// - Returns: Corrected language after all post-processing steps
     private func applyPostProcessingCorrections(
-        detectedLanguage: Language,
+        detectedLanguage: TranslationLanguage,
         confidence: Double,
         text: String,
         allProbabilities: [NLLanguage: Double],
         analyzeMixedContent: Bool
     )
-        -> Language {
+        -> TranslationLanguage {
         let cleanText = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Early return for edge cases
@@ -325,7 +325,7 @@ public class AppleLanguageDetector {
     ///
     /// - Parameter text: Input text that failed normal detection
     /// - Returns: .english as safe fallback for most cases
-    private func detectFallbackLanguage(for text: String) -> Language {
+    private func detectFallbackLanguage(for text: String) -> TranslationLanguage {
         // Check if numeric-only
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isNumeric {
             // For numeric text, default to English (simpler and more predictable)
@@ -344,11 +344,11 @@ public class AppleLanguageDetector {
     ///   - confidence: Detection confidence score
     /// - Returns: Corrected language if applicable, nil to continue processing
     private func handleMixedContent(
-        detectedLanguage: Language,
+        detectedLanguage: TranslationLanguage,
         text: String,
         confidence: Double
     )
-        -> Language? {
+        -> TranslationLanguage? {
         // Use unified analysis to get comprehensive character statistics
         analyzeTextCharacterComposition(for: text)
 
@@ -427,9 +427,9 @@ public class AppleLanguageDetector {
     /// Determine Chinese type (simplified,traditional, or classical)
     private func determineChineseType(
         for text: String,
-        detectedLanguage: Language
+        detectedLanguage: TranslationLanguage
     )
-        -> Language? {
+        -> TranslationLanguage? {
         // This function is only used for Chinese text detection
         if !detectedLanguage.isChinese {
             return nil
@@ -477,12 +477,12 @@ public class AppleLanguageDetector {
     ///   - allProbabilities: All language probabilities for fallback analysis
     /// - Returns: Corrected language if applicable, nil to trust original detection
     private func handleShortTextCorrections(
-        detectedLanguage: Language,
+        detectedLanguage: TranslationLanguage,
         text: String,
         confidence: Double,
         allProbabilities: [NLLanguage: Double]
     )
-        -> Language? {
+        -> TranslationLanguage? {
         // Handle numeric-heavy text
         if text.isNumericHeavy {
             return .english
@@ -522,7 +522,7 @@ public class AppleLanguageDetector {
     ///   - detectedLanguage: Current detected language (optional condition check)
     private func analyzeTextCharacterComposition(
         for text: String,
-        detectedLanguage: Language? = nil
+        detectedLanguage: TranslationLanguage? = nil
     ) {
         // Only analyze once per detction call
         guard !isAnalyzed else { return }
