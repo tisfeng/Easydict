@@ -12,6 +12,7 @@ import tomllib
 
 import inbox
 import workflow
+from webhook_listener import authorized_event_thread
 from maintenance_time import mode
 
 
@@ -19,18 +20,27 @@ def deployment():
     root = inbox.ROOT
     config = json.loads((root / "relay.json").read_text())
     schedules = {}
+    rules = {}
     for path in (Path.home() / ".codex/automations").glob("*/automation.toml"):
         with path.open("rb") as handle:
             task = tomllib.load(handle)
         if path.parent.name == config["automation"]:
             role = "main"
-        elif task.get("name") == "Easydict · 维护收件箱晚报":
+        elif path.parent.name == config.get("dailyAutomation"):
             role = "daily"
         else:
             continue
+        rules[role] = task
+        expected = config.get("scheduledThread" if role == "main" else "dailyThread")
         schedules.setdefault(role, []).append(dict(active=task.get("status") == "ACTIVE",
-                                                   bound=task.get("target_thread_id") == config["thread"],
+                                                   bound=bool(expected) and task.get("target_thread_id") == expected,
                                                    rule=task.get("rrule")))
+    event_bound = False
+    if "main" in rules and "daily" in rules:
+        try:
+            event_bound = bool(authorized_event_thread(config, rules["main"], rules["daily"]))
+        except (KeyError, ValueError, TypeError, AttributeError):
+            pass
     launch = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.easydict.inbox.webhook"],
                             capture_output=True, text=True, timeout=5)
     scripts = ("branch_update check_bot comment_bot conflict coordination inbox issue_quality maintenance_time "
@@ -40,7 +50,7 @@ def deployment():
         installed = root / "listener" / (name + ".py")
         if not installed.is_file() or installed.read_bytes() != Path(__file__).with_name(installed.name).read_bytes():
             drift.append(installed.name)
-    return dict(enabled=config["enabled"], schedules=schedules, missing=sorted({"main", "daily"} - schedules.keys()),
+    return dict(enabled=config["enabled"], eventBound=event_bound, schedules=schedules, missing=sorted({"main", "daily"} - schedules.keys()),
                 running=launch.returncode == 0 and "state = running" in launch.stdout, drift=drift)
 
 
