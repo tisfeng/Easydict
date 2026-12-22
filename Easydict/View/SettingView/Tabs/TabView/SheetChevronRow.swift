@@ -54,10 +54,9 @@ struct ModalSheetContainer<Content: View>: View {
             if let titleKey {
                 Text(titleKey)
                     .font(.headline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.horizontal, 20)
-                    .padding(.top, 16)
-                    .padding(.bottom, 12)
+                    .padding(.vertical, 14)
 
                 Divider()
             }

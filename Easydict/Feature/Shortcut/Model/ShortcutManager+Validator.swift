@@ -107,9 +107,7 @@ extension ShortcutManager {
             return false
         }
 
-        ShortcutManager.shared.confictShortcutTitle = String(
-            localized: LocalizedStringResource(stringLiteral: matchedAction.localizedStringKey())
-        )
+        ShortcutManager.shared.confictShortcutTitle = String(localized: matchedAction.title)
         return true
     }
 }
