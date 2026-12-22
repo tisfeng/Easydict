@@ -88,6 +88,12 @@ AI 结果支持 Markdown。你可以复制结果、重试查询或折叠结果�
 easydict://query?text=hello%20world
 ```
 
+默认使用“设置 → 划词 → 划词窗口”中的“快捷键划词窗口类型”。要为本次查询单独指定窗口，请在 `text` 前加上 `windowType=mini`（迷你窗口）或 `windowType=fixed`（固定窗口）：
+
+```text
+easydict://query?windowType=mini&text=hello%20world
+```
+
 配合 [PopClip](https://www.popclip.app/) 使用时，可安装以下 AppleScript 扩展：
 
 ```applescript

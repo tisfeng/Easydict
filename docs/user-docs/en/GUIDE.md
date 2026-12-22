@@ -88,6 +88,12 @@ Trigger a query from another app (`text` must be URL-encoded):
 easydict://query?text=hello%20world
 ```
 
+This uses the **Shortcut Window Type** under Settings → Selection → Selection Window. To choose a window for one query, put `windowType=mini` or `windowType=fixed` before `text`:
+
+```text
+easydict://query?windowType=mini&text=hello%20world
+```
+
 [PopClip](https://www.popclip.app/) AppleScript extension:
 
 ```applescript
