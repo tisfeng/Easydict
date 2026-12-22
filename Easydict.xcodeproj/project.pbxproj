@@ -3145,6 +3145,7 @@
 				ur,
 				"zh-Hans",
 				"zh-Hant",
+				tr,
 			);
 			mainGroup = C99EEB0F2385796700FEE666;
 			packageReferences = (

@@ -65,6 +65,12 @@
             "value" : "Easydict"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Easydict"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -144,6 +150,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Easydict"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Easydict"
@@ -233,6 +245,12 @@
             "value" : "Easydict vyžaduje povolenie na vykonanie AppleScriptu."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Easydict, AppleScript çalıştırmak için izin gerektirir."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -315,6 +333,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Autorské práva © 2023-2026 tisfeng. Všetky práva vyhradené."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copyright © 2023-2026 tisfeng. Tüm hakları saklıdır."
           }
         },
         "ur" : {
