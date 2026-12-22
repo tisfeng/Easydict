@@ -2,17 +2,17 @@
 
 `.agents/scripts/` 提供 Easydict 的确定性构建、静态预检与 Debug 实例管理入口；触发条件与交付门禁见 [`docs/agents/build-and-test.md`](../../docs/agents/build-and-test.md)。
 
-## 构建与测试（`agent-xcodebuild.sh`）
+## 构建与测试（`xcode-build.sh`）
 
 从仓库根目录运行（其他目录调用时使用绝对路径）：
 
 ```bash
-.agents/scripts/agent-xcodebuild.sh build
-.agents/scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/UtilityFunctionsTests
-.agents/scripts/agent-xcodebuild.sh test -testPlan LocalEnvironment '-only-testing:EasydictTests/QianfanServiceTests/validatesQianfanTranslation()'
-.agents/scripts/agent-xcodebuild.sh build-for-testing
-.agents/scripts/agent-xcodebuild.sh test-without-building -only-testing:EasydictTests/UtilityFunctionsTests
-.agents/scripts/agent-xcodebuild.sh prune   # 手动清理孤儿 worktree 或闲置超 3 天的 DerivedData
+.agents/scripts/xcode-build.sh build
+.agents/scripts/xcode-build.sh test -only-testing:EasydictTests/UtilityFunctionsTests
+.agents/scripts/xcode-build.sh test -testPlan LocalEnvironment '-only-testing:EasydictTests/QianfanServiceTests/validatesQianfanTranslation()'
+.agents/scripts/xcode-build.sh build-for-testing
+.agents/scripts/xcode-build.sh test-without-building -only-testing:EasydictTests/UtilityFunctionsTests
+.agents/scripts/xcode-build.sh prune   # 手动清理孤儿 worktree 或闲置超 3 天的 DerivedData
 ```
 
 - 固定使用 `Easydict.xcodeproj`、`Easydict` scheme 和 Debug 配置；其他 `xcodebuild` 参数直接追加（锁定依赖加 `-onlyUsePackageVersionsFromResolvedFile`，无本机签名配置加 `CODE_SIGNING_ALLOWED=NO`）；`test-without-building` 须复用同一工作树、同一配置与同一测试计划的最终构建产物。
@@ -67,5 +67,5 @@
 | `EASYDICT_AGENT_PRUNE_DAYS` | `3`（默认 DerivedData 路径下清理孤儿或过期目录，构建时按 1 小时间隔节流；`prune` 子命令立即执行） | 调整保留天数，设为 `0` 关闭 |
 | `EASYDICT_AGENT_DISABLE_PRUNE` | 自动清理开启（尽量保留一份 `SourcePackages` 种子） | 设为 `1` 跳过清理 |
 
-- 首次构建由 [`prewarm-source-packages.py`](prewarm-source-packages.py) 按 `Package.resolved` 复用本机匹配的 `SourcePackages` 种子，无可用种子时回退 Xcode 解析。
+- 首次构建由 [`xcode_packages.py`](xcode_packages.py) 按 `Package.resolved` 复用本机匹配的 `SourcePackages` 种子，无可用种子时回退 Xcode 解析。
 - 需要本机签名时从主工作树复制 `Easydict-debug.local.xcconfig`；需在保留本地源码断点的同时复用 SDK 编译缓存时，可在其中启用 `COMPILATION_CACHE_ENABLE_CACHING = YES` 并关闭 `SWIFT_ENABLE_PROJECT_PREFIX_MAPPING` / `CLANG_ENABLE_PROJECT_PREFIX_MAPPING`（对照见 [本机对照记录](../../docs/histories/2026-11/2026-11-30-agent-xcodebuild.md)）。

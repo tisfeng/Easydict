@@ -9,17 +9,13 @@
 import SwiftUI
 
 struct KeyHolderRowView: View {
-    // MARK: Public
+    let action: ShortcutAction
 
-    @State public var title: String
-    @State public var action: ShortcutAction
-    @Binding public var confictAlterMessage: ShortcutConfictAlertMessage
-
-    // MARK: Internal
+    @Binding var confictAlterMessage: ShortcutConfictAlertMessage
 
     var body: some View {
         HStack {
-            Text(LocalizedStringKey(title))
+            Text(action.title)
             Spacer()
             KeyHolderWrapper(shortcutType: action, confictAlterMessage: $confictAlterMessage)
                 .frame(width: 150, height: 28)

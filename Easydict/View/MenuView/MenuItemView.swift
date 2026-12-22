@@ -147,7 +147,7 @@ struct MenuItemView: View {
 
     /// Settings item
     @ViewBuilder private var settingItem: some View {
-        let titleKey = LocalizedStringKey("Settings...")
+        let titleKey: LocalizedStringKey = "Settings..."
         if #available(macOS 14.0, *) {
             SettingsLink {
                 Text(titleKey)
@@ -255,7 +255,7 @@ extension MenuItemView {
         MenuItemBuilder(
             data: MenuItemData(
                 icon: shortcutType.icon,
-                titleKey: shortcutType.localizedStringKey(),
+                title: shortcutType.title,
                 action: shortcutType.executeAction
             )
         )
@@ -268,16 +268,16 @@ extension MenuItemView {
 private struct MenuItemData {
     // MARK: Lifecycle
 
-    init(icon: SFSymbol, titleKey: String, action: @escaping () -> ()) {
+    init(icon: SFSymbol, title: LocalizedStringResource, action: @escaping () -> ()) {
         self.icon = icon
-        self.titleKey = titleKey
+        self.title = title
         self.action = action
     }
 
     // MARK: Internal
 
     let icon: SFSymbol
-    let titleKey: String
+    let title: LocalizedStringResource
     let action: () -> ()
 }
 
@@ -288,14 +288,13 @@ private struct MenuItemBuilder: View {
     let data: MenuItemData
 
     var body: some View {
-        let titleKey = data.titleKey
         Button {
-            logInfo("Menu Action: \(titleKey)")
+            logInfo("Menu Action: \(data.title.key)")
             data.action()
         } label: {
             HStack {
                 Image(systemSymbol: data.icon)
-                Text(LocalizedStringKey(titleKey))
+                Text(data.title)
             }
         }
     }
