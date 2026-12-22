@@ -6,8 +6,11 @@
 //
 
 import AppKit
+import Defaults
 import Foundation
 import os
+
+// MARK: - OCRTranslationRequest
 
 /// Publishes a single screenshot request through the existing input and service-result callbacks.
 @MainActor
@@ -31,7 +34,7 @@ final class OCRTranslationRequest {
         self.sourcePreference = model.userSourceLanguage
         self.from = model.queryFromLanguage
         self.to = model.userTargetLanguage
-        self.preferredLanguages = LanguagePreferences.userPair
+        self.languagePreferences = .current(target: model.userTargetLanguage)
         self.configuration = service.ocrTranslationConfiguration
         let prepared = service.updateResultLock.withLock {
             // A replacement needs its own generation before the old cancellation task unwinds.
@@ -123,7 +126,7 @@ final class OCRTranslationRequest {
     private let sourcePreference: Language
     private let from: Language
     private let to: Language
-    private let preferredLanguages: [Language]
+    private let languagePreferences: OCRTranslationLanguagePreferences
     private let configuration: [String]
     private let generation: UInt
     private let activeResult: QueryResult
@@ -148,7 +151,7 @@ final class OCRTranslationRequest {
             && service.ocrTranslationConfiguration == configuration
             && model.ocrImage === image && model.actionType == action && model.inputText == expectedInput
             && model.userSourceLanguage == sourcePreference && model.userTargetLanguage == to
-            && LanguagePreferences.userPair == preferredLanguages
+            && OCRTranslationLanguagePreferences.current(target: to) == languagePreferences
     }
 
     private func finishCancellation() {
@@ -194,5 +197,35 @@ final class OCRTranslationRequest {
         activeResult.isLoading = !finished
         activeResult.isCombinedOCRInProgress = !finished
         translation(activeResult, nil)
+    }
+}
+
+// MARK: - OCRTranslationLanguagePreferences
+
+/// Settings that decide the automatic target language; any change makes a pending image request stale.
+struct OCRTranslationLanguagePreferences: Equatable {
+    let preferredLanguages: [Language]
+    /// Whether the Chinese-variant setting actually affects this request. It only matters when the target is
+    /// chosen automatically and the first/second pair can use it, so toggling it elsewhere keeps the request.
+    let treatsChineseVariantsAsSameLanguage: Bool
+
+    static func current(target: Language) -> Self {
+        current(
+            target: target,
+            preferredLanguages: LanguagePreferences.userPair,
+            treatsChineseVariantsAsSameLanguage: Defaults[.treatChineseVariantsAsSameLanguage]
+        )
+    }
+
+    static func current(
+        target: Language, preferredLanguages: [Language], treatsChineseVariantsAsSameLanguage: Bool
+    )
+        -> Self {
+        let applies = target == .auto
+            && LanguagePreferences.canTreatChineseVariantsAsSameLanguage(pair: preferredLanguages)
+        return .init(
+            preferredLanguages: preferredLanguages,
+            treatsChineseVariantsAsSameLanguage: applies && treatsChineseVariantsAsSameLanguage
+        )
     }
 }

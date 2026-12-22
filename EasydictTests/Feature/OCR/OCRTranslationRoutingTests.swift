@@ -52,4 +52,21 @@ struct OCRTranslationRoutingTests {
         #expect(!first.canCombineOCR(with: AppleService.shared))
         #expect(!AppleService.shared.supportsOCRAndTranslation())
     }
+
+    @Test("Toggling Chinese variants invalidates a pending request only when it can change the target")
+    func chineseVariantToggleInvalidation() {
+        func preferences(_ target: Language, _ pair: [Language], _ enabled: Bool) -> OCRTranslationLanguagePreferences {
+            .current(target: target, preferredLanguages: pair, treatsChineseVariantsAsSameLanguage: enabled)
+        }
+        let chineseEnglish: [Language] = [.simplifiedChinese, .english]
+
+        // Automatic target: the toggle changes Traditional Chinese routing, so a pending request becomes stale.
+        #expect(preferences(.auto, chineseEnglish, false) != preferences(.auto, chineseEnglish, true))
+        // Manual target: the target stays Japanese either way, so the request is kept.
+        #expect(preferences(.japanese, chineseEnglish, false) == preferences(.japanese, chineseEnglish, true))
+        // Pairs the toggle cannot affect keep the request too.
+        #expect(preferences(.auto, [.english, .french], false) == preferences(.auto, [.english, .french], true))
+        // Changing the preferred languages still invalidates, as before.
+        #expect(preferences(.japanese, chineseEnglish, false) != preferences(.japanese, [.english, .french], false))
+    }
 }

@@ -29,4 +29,38 @@ struct LanguagePreferencesTests {
         #expect(Language.bridge.deserialize(#""unknown-provider-code""#)?.rawValue == "unknown-provider-code")
         #expect(Language.bridge.deserialize("{") == nil)
     }
+
+    @Test("Chinese variants share the second-language target only when enabled and the pair allows it", arguments: [
+        // Off: the other Chinese script is translated into the first language, as before.
+        (Language.traditionalChinese, [Language.simplifiedChinese, .english], false, Language.simplifiedChinese),
+        (.simplifiedChinese, [.simplifiedChinese, .english], false, .english),
+        // On: both scripts go to the second language; everything else still goes to the first.
+        (.traditionalChinese, [.simplifiedChinese, .english], true, .english),
+        (.simplifiedChinese, [.simplifiedChinese, .english], true, .english),
+        (.simplifiedChinese, [.traditionalChinese, .japanese], true, .japanese),
+        (.english, [.simplifiedChinese, .english], true, .simplifiedChinese),
+        (.classicalChinese, [.simplifiedChinese, .english], true, .simplifiedChinese),
+        // On, but the pair cannot use it.
+        (.traditionalChinese, [.simplifiedChinese, .traditionalChinese], true, .simplifiedChinese),
+        (.traditionalChinese, [.english, .simplifiedChinese], true, .english),
+        // Identical languages keep the existing fallback.
+        (.english, [.english, .english], true, .simplifiedChinese),
+    ])
+    func chineseVariantTarget(source: Language, pair: [Language], enabled: Bool, expected: Language) {
+        #expect(LanguagePreferences.target(
+            for: source, pair: pair, treatsChineseVariantsAsSameLanguage: enabled
+        ) == expected)
+    }
+
+    @Test("The Chinese-variant toggle is shown only for pairs it can affect", arguments: [
+        ([Language.simplifiedChinese, .english], true),
+        ([.traditionalChinese, .japanese], true),
+        ([.english, .french], false),
+        ([.english, .simplifiedChinese], false),
+        ([.simplifiedChinese, .traditionalChinese], false),
+        ([.traditionalChinese, .simplifiedChinese], false),
+    ])
+    func chineseVariantToggleVisibility(pair: [Language], visible: Bool) {
+        #expect(LanguagePreferences.canTreatChineseVariantsAsSameLanguage(pair: pair) == visible)
+    }
 }

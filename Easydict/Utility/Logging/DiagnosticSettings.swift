@@ -107,6 +107,7 @@ struct DiagnosticSettings: Encodable {
         let queryFromLanguage = languageCode(Defaults[.queryFromLanguage])
         let queryToLanguage = languageCode(Defaults[.queryToLanguage])
         let languageDetectOptimize = String(describing: Defaults[.languageDetectOptimize])
+        let treatChineseVariantsAsSameLanguage = Defaults[.treatChineseVariantsAsSameLanguage]
         let autoQueryPastedText = Defaults[.autoQueryPastedText]
         let autoQueryWhenTextChanged = Defaults[.autoQueryWhenTextChanged]
         let autoCopyFirstTranslatedText = Defaults[.autoCopyFirstTranslatedText]

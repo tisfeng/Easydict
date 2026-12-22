@@ -13,10 +13,19 @@ import SwiftUI
 
 /// Primary settings tab for translation languages, automatic query behavior, and shortcuts.
 struct TranslationTab: View {
+    // MARK: Internal
+
     var body: some View {
         Form {
             Section {
                 FirstAndSecondLanguageSettingView()
+                // Hidden for pairs it cannot affect; the saved value is kept for when the pair applies again.
+                if LanguagePreferences.canTreatChineseVariantsAsSameLanguage(pair: [firstLanguage, secondLanguage]) {
+                    Toggle(
+                        "setting.general.language.treat_chinese_variants_as_same_language",
+                        isOn: $treatChineseVariantsAsSameLanguage
+                    )
+                }
             } header: {
                 Text("setting.general.query_language.header")
             }
@@ -62,6 +71,12 @@ struct TranslationTab: View {
         }
         .formStyle(.grouped)
     }
+
+    // MARK: Private
+
+    @Default(.firstLanguage) private var firstLanguage
+    @Default(.secondLanguage) private var secondLanguage
+    @Default(.treatChineseVariantsAsSameLanguage) private var treatChineseVariantsAsSameLanguage
 }
 
 // MARK: - FirstAndSecondLanguageSettingView
