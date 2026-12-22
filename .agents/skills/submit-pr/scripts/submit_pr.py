@@ -88,16 +88,28 @@ class MediaAttachment:
     kind: str
     label: str
     source: str
+    after: str | None = None
 
 
 class AppendMedia(argparse.Action):
-    """Keep argument order when image and video flags share a destination."""
+    """Keep argument order when image, video, and compare flags share a destination."""
 
     def __call__(self, parser: Any, ns: argparse.Namespace, values: Sequence[str], option_string: str | None = None) -> None:
-        kind = "video" if option_string in ("--video", "--video-file") else "screenshot"
-        label, source = values
+        if option_string in ("--compare", "--compare-file"):
+            kind = "compare"
+            label, before, after = values
+            item = MediaAttachment(
+                kind,
+                label.strip(),
+                before.strip() if self.dest == "media" else before,
+                after.strip() if self.dest == "media" else after,
+            )
+        else:
+            kind = "video" if option_string in ("--video", "--video-file") else "screenshot"
+            label, source = values
+            item = MediaAttachment(kind, label.strip(), source.strip() if self.dest == "media" else source)
         items = getattr(ns, self.dest)
-        setattr(ns, self.dest, [*items, MediaAttachment(kind, label.strip(), source.strip() if self.dest == "media" else source)])
+        setattr(ns, self.dest, [*items, item])
 
 
 @dataclass(frozen=True)
@@ -241,6 +253,16 @@ def validate_title_text(title: str) -> str:
     return cleaned
 
 
+def _validate_https_url(url: str, kind: str) -> None:
+    try:
+        parsed = urlsplit(url)
+        ok = parsed.scheme == "https" and bool(parsed.hostname) and parsed.username is None and parsed.password is None
+    except ValueError:
+        ok = False
+    if not ok or re.search(r"[\s\x00-\x1f\x7f<>\\|]", url):
+        raise SubmitPRError(f"{kind} URL must be a valid HTTPS URL")
+
+
 def validate_issues_and_media(
     issues: Sequence[str],
     related_prs: Sequence[tuple[str, str]],
@@ -269,13 +291,15 @@ def validate_issues_and_media(
 
     for item in media:
         validate_single_line(item.label, f"{item.kind} label")
-        try:
-            parsed = urlsplit(item.source)
-            ok = parsed.scheme == "https" and bool(parsed.hostname) and parsed.username is None and parsed.password is None
-        except ValueError:
-            ok = False
-        if not ok or re.search(r"[\s\x00-\x1f\x7f<>\\]", item.source):
-            raise SubmitPRError(f"{item.kind} URL must be a valid HTTPS URL")
+        if item.kind == "compare":
+            if not item.after:
+                raise SubmitPRError("compare requires both before and after URLs")
+            _validate_https_url(item.source, "compare before")
+            _validate_https_url(item.after, "compare after")
+            if item.source == item.after:
+                raise SubmitPRError("compare before and after URLs must differ")
+        else:
+            _validate_https_url(item.source, item.kind)
 
 
 def validate_content(content: PRContent) -> None:
@@ -294,27 +318,65 @@ def render_issue_links(issues: Sequence[str], related_prs: Sequence[tuple[str, s
     return "\n".join(links)
 
 
-def attachment_path(index: int, item: MediaAttachment) -> str:
+def attachment_path(index: int, source: str) -> str:
     # gh resolves inline references relative to --body-file before appending unmatched files.
-    return f"attachments/attachment-{index}{Path(item.source).suffix.lower()}"
+    return f"attachments/attachment-{index}{Path(source).suffix.lower()}"
+
+
+def expand_attachment_files(files: Sequence[MediaAttachment]) -> tuple[MediaAttachment, ...]:
+    expanded: list[MediaAttachment] = []
+    for item in files:
+        if item.kind == "compare":
+            if item.after is None:
+                raise SubmitPRError("compare-file requires both before and after files")
+            expanded.append(MediaAttachment("screenshot", f"{item.label} - Before", item.source))
+            expanded.append(MediaAttachment("screenshot", f"{item.label} - After", item.after))
+        else:
+            expanded.append(item)
+    return tuple(expanded)
+
+
+def _render_compare_table(raw_label: str, before_dest: str, after_dest: str) -> str:
+    heading_label = re.sub(r"([\\\[\]])", r"\\\1", raw_label)
+    cell_label = re.sub(r"([\\\[\]|])", r"\\\1", raw_label)
+    return (
+        f"**{heading_label}**\n\n"
+        "| 修改前 / Before | 修改后 / After |\n"
+        "| :---: | :---: |\n"
+        f"| ![{cell_label} - Before]({before_dest}) | ![{cell_label} - After]({after_dest}) |"
+    )
 
 
 def render_demo(content: PRContent) -> str:
     items = []
-    for index, item in enumerate((*content.media, *content.media_files), 1):
-        file_index = index - len(content.media)
-        label = re.sub(r"([\\\[\]])", r"\\\1", item.label)
-        if file_index > 0:
-            path = attachment_path(file_index, item)
-            embed = f"![{label}]({path})" if item.kind == "screenshot" else f"![]({path})"
-        elif item.kind == "screenshot":
-            embed = f"![{label}](<{item.source}>)"
-        elif re.fullmatch(r"https://github\.com/user-attachments/assets/[A-Za-z0-9-]+", item.source):
-            embed = item.source
-        else:
-            items.append(f"[{label}](<{item.source}>)")
-            continue
-        items.append(f"**{label}**\n\n{embed}")
+    file_index = 1
+    for is_file, group in ((False, content.media), (True, content.media_files)):
+        for item in group:
+            if item.kind == "compare":
+                if item.after is None:
+                    raise SubmitPRError("compare requires both before and after sources")
+                if is_file:
+                    before_dest = attachment_path(file_index, item.source)
+                    after_dest = attachment_path(file_index + 1, item.after)
+                    file_index += 2
+                else:
+                    before_dest = f"<{item.source}>"
+                    after_dest = f"<{item.after}>"
+                items.append(_render_compare_table(item.label, before_dest, after_dest))
+                continue
+            label = re.sub(r"([\\\[\]])", r"\\\1", item.label)
+            if is_file:
+                path = attachment_path(file_index, item.source)
+                file_index += 1
+                embed = f"![{label}]({path})" if item.kind == "screenshot" else f"![]({path})"
+            elif item.kind == "screenshot":
+                embed = f"![{label}](<{item.source}>)"
+            elif re.fullmatch(r"https://github\.com/user-attachments/assets/[A-Za-z0-9-]+", item.source):
+                embed = item.source
+            else:
+                items.append(f"[{label}](<{item.source}>)")
+                continue
+            items.append(f"**{label}**\n\n{embed}")
     if len(items) > 3:
         extra = "\n\n".join(items[3:])
         items[3:] = [f"<details><summary>更多演示 / More demos</summary>\n\n{extra}\n\n</details>"]
@@ -354,16 +416,20 @@ def render_pr_body(content: PRContent) -> str:
 
 def prepare_content(args: argparse.Namespace) -> PRContent:
     files = tuple(args.media_files)
-    if len(files) > 50:
-        raise SubmitPRError("at most 50 files can be attached with --screenshot-file and --video-file")
+    expanded_files = expand_attachment_files(files)
+    if len(expanded_files) > 50:
+        raise SubmitPRError("at most 50 files can be attached with --screenshot-file, --video-file, and --compare-file")
     for item in files:
         validate_single_line(item.label, f"{item.kind} label")
+        if item.kind == "compare" and item.source == item.after:
+            raise SubmitPRError("compare-file before and after paths must differ")
         if args.issue_policy == "forbid" and AUTO_CLOSE_RE.search(item.label):
             raise SubmitPRError(f"{item.kind} label contains a GitHub auto-closing Issue reference")
+    for item in expanded_files:
         exts = VIDEO_EXTS if item.kind == "video" else IMAGE_EXTS
         if Path(item.source).suffix.lower() not in exts:
             raise SubmitPRError(f"unsupported {item.kind} file type: {item.source}")
-    if len({(item.kind, item.label) for item in files}) != len(files):
+    if len({(item.kind, item.label) for item in expanded_files}) != len(expanded_files):
         raise SubmitPRError("attachment file labels must be distinct within each media type")
 
     media = tuple(args.media)
@@ -1246,7 +1312,8 @@ def validate_update_flags(args: argparse.Namespace) -> None:
             ("--manual-verification", args.manual_verification is not None),
             ("--historical-pr", bool(args.historical_pr)),
             ("--issue", bool(args.issue)), ("--related-pr", bool(args.related_pr)),
-            ("--screenshot/--video", bool(args.media)), ("--screenshot-file/--video-file", bool(args.media_files)),
+            ("--screenshot/--video/--compare", bool(args.media)),
+            ("--screenshot-file/--video-file/--compare-file", bool(args.media_files)),
             ("--ui-change", bool(args.ui_change)),
             ("--screenshots-incomplete/--media-incomplete", bool(args.screenshots_incomplete or args.media_incomplete)),
         ) if active
@@ -1771,6 +1838,23 @@ def quality_warnings(body: str, ui_change: bool) -> list[str]:
             warnings.append("manual_verification: use a checklist with expected results.")
     if (ui_change or "⚠" in prose.get("verification", "")) and not prose.get("manual_verification", "").strip():
         warnings.append("manual_verification: check whether uncovered scenarios need manual steps.")
+    if ui_change and "media" in sections:
+        media_text = sections["media"].content
+        has_incomplete = UI_SCREENSHOT_NOTICE in media_text or UI_MEDIA_NOTICE in media_text
+        has_comparison = (
+            (bool(re.search(r"(?i)\bbefore\b", media_text)) and bool(re.search(r"(?i)\bafter\b", media_text)))
+            or ("修改前" in media_text and "修改后" in media_text)
+            or ("改动前" in media_text and "改动后" in media_text)
+            or ("修复前" in media_text and "修复后" in media_text)
+        )
+        has_video = bool(
+            re.search(r"^https://github\.com/user-attachments/assets/[A-Za-z0-9-]+\s*$", media_text, re.M)
+            or re.search(r"(?i)\.(?:mp4|mov|webm)(?:[?#>\s)]|$)", media_text)
+        )
+        if not (has_incomplete or has_comparison or has_video):
+            warnings.append(
+                "media: UI change has no Before/After comparison; use --compare/--compare-file or note why Before is N/A (e.g. new UI)."
+            )
     text = re.sub(r"https?://\S+", "", "\n".join(prose.values()))
     if re.search(r"(?:[\w.-]+/){2,}\S+|\b(?:xcodebuild|python3?|swift test|npm test|git log)\b|\x60{3}", text):
         warnings.append("Use short links and fold necessary reproduction commands.")
@@ -1994,7 +2078,7 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
     if not args.expected_plan_sha256:
         raise SubmitPRError("creation requires --expected-plan-sha256 from plan")
     content = prepare_content(args)
-    files = content.media_files
+    files = expand_attachment_files(content.media_files)
     validated: set[str] = set()
     context = resolve_repository_context(args, repo_root)
     protected = preflight_branch_safety(context, args, validated=validated)
@@ -2054,7 +2138,7 @@ def apply_command(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
             if files:
                 attach_dir.mkdir()
             for idx, item in enumerate(files, start=1):
-                staged = Path(tmpdir) / attachment_path(idx, item)
+                staged = Path(tmpdir) / attachment_path(idx, item.source)
                 shutil.copyfile(item.source, staged)
                 cmd.extend(("--attach", f"{staged}#{item.label}" if item.kind == "screenshot" else str(staged)))
             res = run_command(cmd, cwd=repo_root, check=not files)
@@ -2118,6 +2202,8 @@ def build_parser() -> argparse.ArgumentParser:
         for opt in ("screenshot", "video"):
             sub.add_argument(f"--{opt}", action=AppendMedia, dest="media", nargs=2, default=[])
             sub.add_argument(f"--{opt}-file", action=AppendMedia, dest="media_files", nargs=2, default=[])
+        sub.add_argument("--compare", action=AppendMedia, dest="media", nargs=3, default=[], metavar=("LABEL", "BEFORE_URL", "AFTER_URL"))
+        sub.add_argument("--compare-file", action=AppendMedia, dest="media_files", nargs=3, default=[], metavar=("LABEL", "BEFORE_PATH", "AFTER_PATH"))
         sub.add_argument("--screenshots-incomplete", action="store_true")
         sub.add_argument("--media-incomplete", action="store_true")
         sub.add_argument("--draft", action="store_true")
