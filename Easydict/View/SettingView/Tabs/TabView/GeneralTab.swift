@@ -32,7 +32,7 @@ struct GeneralTab: View {
                     selection: $appearanceType
                 ) {
                     ForEach(AppearanceType.allCases, id: \.rawValue) { option in
-                        Text(option.title)
+                        Text(option.localizedStringResource)
                             .tag(option)
                     }
                 }
