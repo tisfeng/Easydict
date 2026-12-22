@@ -36,8 +36,8 @@ public class QueryResult {
     var combinedOCRRetryRequiresImage: Bool = false
 
     var queryText: String = ""
-    var from: Language = .auto
-    var to: Language = .auto
+    var from: TranslationLanguage = .auto
+    var to: TranslationLanguage = .auto
 
     var dictionaryEntry: DictionaryEntry?
 
@@ -110,7 +110,7 @@ public class QueryResult {
         }
     }
 
-    var queryFromLanguage: Language {
+    var queryFromLanguage: TranslationLanguage {
         queryModel.queryFromLanguage
     }
 

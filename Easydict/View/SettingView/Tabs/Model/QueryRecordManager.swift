@@ -98,8 +98,8 @@ class QueryRecordManager {
     @discardableResult
     func addRecord(
         queryText: String,
-        fromLanguage: Language,
-        toLanguage: Language,
+        fromLanguage: TranslationLanguage,
+        toLanguage: TranslationLanguage,
         translatedResult: String? = nil,
         to type: RecordType
     )
@@ -204,8 +204,8 @@ class QueryRecordManager {
     /// Creates a query record from the provided values.
     private func makeRecord(
         queryText: String,
-        fromLanguage: Language,
-        toLanguage: Language,
+        fromLanguage: TranslationLanguage,
+        toLanguage: TranslationLanguage,
         translatedResult: String?
     )
         -> QueryRecord {

@@ -12,7 +12,7 @@ extension EasydictMainMenu {
     struct MainMenuShortcutCommand: Commands {
         // MARK: Internal
 
-        let language: LanguageState.LanguageType
+        let language: AppLanguage
 
         var body: some Commands {
             // shortcut Commands

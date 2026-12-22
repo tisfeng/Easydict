@@ -27,7 +27,7 @@ struct AppleLanguageDetectorTests {
 
     @Test("Detects pure languages, short texts, numbers, symbols, and empty inputs")
     func detectsPureAndEdgeInputs() {
-        let cases: [(String, Language)] = [
+        let cases: [(String, TranslationLanguage)] = [
             // English & short words
             ("Hello, how are you today?", .english),
             ("apple", .english),
@@ -73,7 +73,7 @@ struct AppleLanguageDetectorTests {
 
     @Test("Detects mixed-script, technical, URL, and social inputs")
     func detectsMixedScriptInputs() {
-        let cases: [(String, Language)] = [
+        let cases: [(String, TranslationLanguage)] = [
             ("苹果apple", .simplifiedChinese),
             ("Hello 你好", .simplifiedChinese),
             ("欢迎使用 Easydict翻译软件!", .simplifiedChinese),
@@ -110,7 +110,7 @@ struct AppleLanguageDetectorTests {
     }
 
     @Test("Intelligent Chinese Simplified vs Traditional detection", arguments: [
-        ("很棒", Language.simplifiedChinese),
+        ("很棒", TranslationLanguage.simplifiedChinese),
         ("苹果", .simplifiedChinese),
         ("电脑", .simplifiedChinese),
         ("软件", .simplifiedChinese),
@@ -124,7 +124,7 @@ struct AppleLanguageDetectorTests {
         ("開門apple", .traditionalChinese),
         ("這個軟體真的很好用", .traditionalChinese),
     ])
-    func intelligentChineseTypeDetection(text: String, expected: Language) {
+    func intelligentChineseTypeDetection(text: String, expected: TranslationLanguage) {
         #expect(detector.detectLanguage(text: text) == expected)
     }
 
@@ -146,7 +146,7 @@ struct AppleLanguageDetectorTests {
 
     @Test("Catalan Language Code Mapping")
     func testCatalanLanguageCodeMapping() {
-        #expect(Language.language(fromCode: "ca") == .catalan)
+        #expect(TranslationLanguage.language(fromCode: "ca") == .catalan)
         #expect(AppleLanguageMapper.shared.languageCode(for: .catalan) == "ca")
         #expect(GoogleService().languageCode(for: .catalan) == "ca")
         #expect(GoogleService().language(fromCode: "ca") == .catalan)

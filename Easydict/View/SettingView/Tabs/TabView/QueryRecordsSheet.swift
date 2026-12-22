@@ -215,6 +215,19 @@ struct QueryRecordsSheet: View {
         return "Easydict \(typeName) \(dateString).csv"
     }
 
+    /// Preserve the original CSV vocabulary independently of localized menu labels.
+    private func exportLanguage(_ id: String) -> String {
+        guard let language = TranslationLanguage(rawValue: id) else { return id }
+        guard AppLanguage.current == .simplifiedChinese else { return language == .auto ? "Auto" : id }
+        switch language {
+        case .indonesian: return "印尼语"
+        case .norwegian: return "挪威语"
+        case .serbian: return "塞尔维亚语"
+        case .mongolian: return "蒙古语"
+        default: return language.localizedName
+        }
+    }
+
     /// Converts records to a CSV string.
     private func makeCSV(for records: [QueryRecord]) -> String {
         var rows = ["queryText,queryFromLanguage,queryToLanguage,translatedResult,timestamp"]
@@ -223,8 +236,8 @@ struct QueryRecordsSheet: View {
             let timestamp = Self.exportTimestampFormatter.string(from: record.timestamp)
             let values = [
                 record.queryText,
-                record.queryFromLanguage.localizedName,
-                record.queryToLanguage.localizedName,
+                exportLanguage(record.queryFromLanguageID),
+                exportLanguage(record.queryToLanguageID),
                 record.translatedResult ?? "",
                 timestamp,
             ]

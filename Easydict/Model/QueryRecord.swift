@@ -18,15 +18,15 @@ struct QueryRecord: Codable, Identifiable, Hashable, Defaults.Serializable {
     init(
         id: UUID = UUID(),
         queryText: String,
-        queryFromLanguage: Language,
-        queryToLanguage: Language,
+        queryFromLanguage: TranslationLanguage,
+        queryToLanguage: TranslationLanguage,
         translatedResult: String? = nil,
         timestamp: Date = Date()
     ) {
         self.id = id
         self.queryText = queryText
-        self.queryFromLanguage = queryFromLanguage
-        self.queryToLanguage = queryToLanguage
+        self.queryFromLanguageID = queryFromLanguage.rawValue
+        self.queryToLanguageID = queryToLanguage.rawValue
         self.translatedResult = translatedResult
         self.timestamp = timestamp
     }
@@ -35,10 +35,15 @@ struct QueryRecord: Codable, Identifiable, Hashable, Defaults.Serializable {
 
     let id: UUID
     let queryText: String
-    let queryFromLanguage: Language
-    let queryToLanguage: Language
+    // Preserve unknown identifiers when an older app edits a newer history or favorites list.
+    let queryFromLanguageID: String
+    let queryToLanguageID: String
+
     var translatedResult: String?
     let timestamp: Date
+
+    var queryFromLanguage: TranslationLanguage? { TranslationLanguage(rawValue: queryFromLanguageID) }
+    var queryToLanguage: TranslationLanguage? { TranslationLanguage(rawValue: queryToLanguageID) }
 
     static func == (lhs: QueryRecord, rhs: QueryRecord) -> Bool {
         lhs.id == rhs.id
@@ -46,5 +51,13 @@ struct QueryRecord: Codable, Identifiable, Hashable, Defaults.Serializable {
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
+    }
+
+    // MARK: Private
+
+    private enum CodingKeys: String, CodingKey {
+        case id, queryText, translatedResult, timestamp
+        case queryFromLanguageID = "queryFromLanguage"
+        case queryToLanguageID = "queryToLanguage"
     }
 }

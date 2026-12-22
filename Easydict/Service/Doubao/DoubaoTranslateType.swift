@@ -15,7 +15,7 @@ struct DoubaoTranslateType: Equatable {
 
     /// Doubao supported languages
     /// Docs: https://console.volcengine.com/ark/region:ark+cn-beijing/model/detail?Id=doubao-seed-translation
-    static let supportLanguagesDictionary: [Language: String] = [
+    static let supportLanguagesDictionary: [TranslationLanguage: String] = [
         .auto: "auto",
         .simplifiedChinese: "zh",
         .traditionalChinese: "zh-Hant",
@@ -50,7 +50,7 @@ struct DoubaoTranslateType: Equatable {
     let sourceLanguage: String
     let targetLanguage: String
 
-    static func transType(from: Language, to: Language) -> DoubaoTranslateType {
+    static func transType(from: TranslationLanguage, to: TranslationLanguage) -> DoubaoTranslateType {
         guard let sourceLang = supportLanguagesDictionary[from],
               let targetLang = supportLanguagesDictionary[to]
         else {

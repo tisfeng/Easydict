@@ -36,11 +36,11 @@ extension StreamService {
         queryType = request.queryType
 
         let text = request.text
-        var from = Language.auto
-        let to = Language.language(fromCode: request.targetLanguage)
+        var from = TranslationLanguage.auto
+        let to = TranslationLanguage.language(fromCode: request.targetLanguage)
 
         if let sourceLanguage = request.sourceLanguage {
-            from = Language.language(fromCode: sourceLanguage)
+            from = TranslationLanguage.language(fromCode: sourceLanguage)
         }
 
         if from == .auto {

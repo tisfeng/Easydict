@@ -23,7 +23,7 @@ let kYoudaoDictURL = "https://dict.youdao.com"
 class YoudaoService: QueryService {
     // MARK: Internal
 
-    override var languageCodes: [Language: String] { Self.providerCodes }
+    override var languageCodes: [TranslationLanguage: String] { Self.providerCodes }
 
     var headers: HTTPHeaders {
         [
@@ -105,8 +105,8 @@ class YoudaoService: QueryService {
     /// Translate text using Youdao API.
     override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         guard !text.isEmpty else {
@@ -167,7 +167,7 @@ class YoudaoService: QueryService {
     /// Generate audio URL using Youdao TTS.
     override func textToAudio(
         _ text: String,
-        fromLanguage from: Language,
+        fromLanguage from: TranslationLanguage,
         accent: String?
     ) async throws
         -> String? {
@@ -192,7 +192,7 @@ class YoudaoService: QueryService {
         return audioURL
     }
 
-    override func getTTSLanguageCode(_ language: Language, accent: String?) -> String {
+    override func getTTSLanguageCode(_ language: TranslationLanguage, accent: String?) -> String {
         if language.isChinese {
             return "zh"
         }
@@ -202,8 +202,8 @@ class YoudaoService: QueryService {
     /// Perform OCR using Youdao service.
     override func ocr(
         _ image: NSImage,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> OCRResult? {
         try await ocr(image: image, from: from, to: to)
@@ -212,8 +212,8 @@ class YoudaoService: QueryService {
     /// Perform OCR and translation using Youdao service.
     override func ocrAndTranslate(
         _ image: NSImage,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         ocrSuccess: @escaping (OCRResult, Bool) -> ()
     ) async throws
         -> (OCRResult?, QueryResult?) {
@@ -230,7 +230,7 @@ class YoudaoService: QueryService {
 
     /// Follows the Youdao web translation API used by this service.
     /// Do not extend this list from the official text translation API docs.
-    private static let providerCodes: [Language: String] = [
+    private static let providerCodes: [TranslationLanguage: String] = [
         .simplifiedChinese: "zh-CHS",
         .traditionalChinese: "zh-CHT",
         .english: "en",

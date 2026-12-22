@@ -36,7 +36,7 @@ struct StringAnalysisTests {
     }
 
     @Test("Dictionary query detection", arguments: [
-        ("hello", Language.english, 3, true),
+        ("hello", TranslationLanguage.english, 3, true),
         ("world", .english, 1, true),
         ("hel", .english, 2, true),
         ("hello world", .english, 3, false),
@@ -45,17 +45,17 @@ struct StringAnalysisTests {
         ("世界", .simplifiedChinese, 4, true),
         ("你好世界!!", .simplifiedChinese, 5, false),
     ])
-    func dictionaryQueryDetection(text: String, language: Language, maxWordCount: Int, expected: Bool) {
+    func dictionaryQueryDetection(text: String, language: TranslationLanguage, maxWordCount: Int, expected: Bool) {
         #expect(text.queryType(language: language, maxWordCount: maxWordCount).contains(.dictionary) == expected)
     }
 
     @Test("Sentence query detection", arguments: [
-        ("Hello world, how are you today?", Language.english, true),
+        ("Hello world, how are you today?", TranslationLanguage.english, true),
         ("This is a test", .english, true),
         ("SingleWord", .english, false),
         ("你好世界", .simplifiedChinese, false),
     ])
-    func sentenceQueryDetection(text: String, language: Language, expected: Bool) {
+    func sentenceQueryDetection(text: String, language: TranslationLanguage, expected: Bool) {
         #expect(text.queryType(language: language, maxWordCount: 1).contains(.sentence) == expected)
     }
 }

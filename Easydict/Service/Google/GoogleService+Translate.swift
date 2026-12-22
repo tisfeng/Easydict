@@ -74,8 +74,8 @@ extension GoogleService {
     /// This API can get word info, like pronunciation, but transaltion may be inaccurate, compare to web transaltion.
     func webAppTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         completion: @escaping (QueryResult, (any Error)?) -> ()
     ) {
         guard !text.isEmpty else {
@@ -206,7 +206,7 @@ extension GoogleService {
     /// Applies the translated text and its audio URL from a WebApp response.
     private func applyTranslation(
         from responseArray: [Any],
-        to language: Language,
+        to language: TranslationLanguage,
         result: QueryResult
     ) {
         guard let normalArray = responseArray[0] as? [[Any]] else { return }
@@ -236,8 +236,8 @@ extension GoogleService {
 
     func sendWebAppTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         completion: @escaping (Any?, String?, NSMutableDictionary?, Error?) -> ()
     ) {
         let sign = signFunction.call(withArguments: [text])?.toString() ?? ""
@@ -402,8 +402,8 @@ extension GoogleService {
     /// GTX can only get translation and src language.
     func sendGTXTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         completion: @escaping (Any?, String?, NSMutableDictionary?, Error?) -> ()
     ) {
         let sign = signFunction.call(withArguments: [text])?.toString() ?? ""
@@ -466,8 +466,8 @@ extension GoogleService {
 
     func gtxTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         completion: @escaping (QueryResult, (any Error)?) -> ()
     ) {
         guard !text.isEmpty else {
@@ -539,7 +539,7 @@ extension GoogleService {
 
     func gtxDetect(
         _ text: String,
-        completion: @escaping (Language, Error?) -> ()
+        completion: @escaping (TranslationLanguage, Error?) -> ()
     ) {
         guard !text.isEmpty else {
             completion(.auto, QueryError(type: .parameter, message: "识别语言的文本为空"))
@@ -570,7 +570,7 @@ extension GoogleService {
 
     func webAppDetect(
         _ text: String,
-        completion: @escaping (Language, Error?) -> ()
+        completion: @escaping (TranslationLanguage, Error?) -> ()
     ) {
         guard !text.isEmpty else {
             completion(.auto, QueryError(type: .parameter, message: "识别语言的文本为空"))

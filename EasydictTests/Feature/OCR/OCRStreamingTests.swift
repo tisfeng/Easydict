@@ -270,8 +270,8 @@ private final class ControlledOCRService: QueryService {
 
     override func ocr(
         _: NSImage,
-        from _: Language,
-        to _: Language,
+        from _: TranslationLanguage,
+        to _: TranslationLanguage,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> OCRResult? {
@@ -303,7 +303,7 @@ private final class ControlledOCRService: QueryService {
 
 private final class SingleResultOCRService: QueryService {
     override func serviceType() -> ServiceType { .apple }
-    override func ocr(_: NSImage, from _: Language, to _: Language) async throws -> OCRResult? {
+    override func ocr(_: NSImage, from _: TranslationLanguage, to _: TranslationLanguage) async throws -> OCRResult? {
         let result = OCRResult(); result.mergedText = "ordinary OCR"; result.from = .english; return result
     }
 }

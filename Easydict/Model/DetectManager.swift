@@ -391,7 +391,7 @@ public final class DetectManager {
     ///   - error: Optional error from detection.
     ///   - completion: Callback to invoke with the updated query model and error.
     private func handleDetectedLanguage(
-        _ language: Language,
+        _ language: TranslationLanguage,
         queryText: String,
         error: Error?,
         completion: @escaping (QueryModel, Error?) -> ()
@@ -416,7 +416,7 @@ public final class DetectManager {
     ///   - completion: Callback to invoke with the updated query model and error.
     private func baiduDetect(
         queryText: String,
-        fallbackLanguage: Language,
+        fallbackLanguage: TranslationLanguage,
         fallbackError: Error?,
         completion: @escaping (QueryModel, Error?) -> ()
     ) {
@@ -452,7 +452,7 @@ public final class DetectManager {
     ///   - completion: Callback to invoke with the updated query model and error.
     private func googleDetect(
         queryText: String,
-        fallbackLanguage: Language,
+        fallbackLanguage: TranslationLanguage,
         fallbackError: Error?,
         completion: @escaping (QueryModel, Error?) -> ()
     ) {
