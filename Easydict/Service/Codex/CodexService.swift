@@ -145,17 +145,8 @@ final class CodexService: CLIService {
         fetcher: {
             try await CodexAppServer.shared.fetchModelCatalog()
         },
-        isEnabled: { isEnabledInAnyWindow }
+        isEnabled: { CLIService.enabledServiceTypes().contains(.codexCLI) }
     )
-
-    /// The process is shared across all windows and service identifiers.
-    static var isEnabledInAnyWindow: Bool {
-        [QueryWindowType.fixed, .mini, .main].contains { window in
-            LocalStorage.shared().enabledServiceTypeIDs(window).contains {
-                ServiceIdentifier($0).serviceType == .codexCLI
-            }
-        }
-    }
 
     override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .codexIdleLifetime }
 
@@ -163,11 +154,7 @@ final class CodexService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliEffortDefaultsKey: Defaults.Key<String> {
-        serviceDefaultsKey(.reasoningEffort, defaultValue: "")
-    }
-
-    override var cliNotInstalledKey: String { "service.codex_cli.not_installed" }
+    override var cliNotInstalledKey: LocalizedStringResource { "service.codex_cli.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {
         CodexCLIInstallation.detectBinaryPath()
@@ -202,10 +189,10 @@ final class CodexService: CLIService {
     }
 
     @MainActor
-    static func updateRuntime() {
-        let model = isEnabledInAnyWindow ? CodexService().model : nil
+    static func updateRuntime(enabled: Bool, revision: Int) {
+        let model = enabled ? CodexService().model : nil
         let lifetime = Defaults[.codexIdleLifetime]
-        Task { await CodexAppServer.shared.configure(model: model, lifetime: lifetime) }
+        Task { await CodexAppServer.shared.configure(model: model, lifetime: lifetime, revision: revision) }
     }
 
     // MARK: Private
