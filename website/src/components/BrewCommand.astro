@@ -1,0 +1,46 @@
+---
+import { brew, copy, type Locale } from '../content';
+const { locale } = Astro.props as { locale: Locale };
+const t = copy[locale];
+---
+<copy-command class="command" data-copied={t.copied} data-error={t.copyError}>
+  <code aria-label={t.command}>{brew}</code>
+  <button hidden type="button">{t.copy}</button>
+  <span class="sr-only" role="status"></span>
+</copy-command>
+
+<script>
+  class CopyCommand extends HTMLElement {
+    connectedCallback() {
+      const button = this.querySelector('button');
+      const code = this.querySelector('code');
+      const status = this.querySelector('[role="status"]');
+      if (!button || !code || !status || !navigator.clipboard) return;
+      button.hidden = false;
+      const initialText = button.textContent;
+      let reset: ReturnType<typeof setTimeout>;
+      button.addEventListener('click', async () => {
+        clearTimeout(reset);
+        status.textContent = '';
+        try {
+          await navigator.clipboard.writeText(code.textContent ?? '');
+          button.textContent = status.textContent = this.dataset.copied ?? '';
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(code);
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+          button.textContent = initialText;
+          status.textContent = this.dataset.error ?? '';
+        }
+        reset = setTimeout(() => {
+          button.textContent = initialText;
+          status.textContent = '';
+        }, 2300);
+      });
+    }
+  }
+
+  customElements.define('copy-command', CopyCommand);
+</script>

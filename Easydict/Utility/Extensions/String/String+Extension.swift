@@ -64,12 +64,13 @@ extension String {
     }
 
     /// Copy string to pasteboard.
-    func copyToPasteboard() {
+    @discardableResult
+    func copyToPasteboard() -> Bool {
         guard !isEmpty else {
-            return
+            return false
         }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(self, forType: .string)
+        return pasteboard.setString(self, forType: .string)
     }
 }

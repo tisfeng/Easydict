@@ -199,9 +199,44 @@ class MaintenanceWorkflow(unittest.TestCase):
         inbox.record(self.db, "decide", [dict(progress="unchanged", number=1, version=self.version, state="done", reason="checked")])
         self.assertFalse(inbox._list_rows(self.db, args))
 
+    def test_pr_development_and_review_are_serial_and_keep_separate_bindings(self):
+        inbox._upsert_item(self.db, make_item(2, kind="pullRequest"))
+
+        def run(op, **fields):
+            return flow.run(self.db, dict(op=op, number=2, **fields))
+
+        run("reserve")
+        run("bind", thread="review", worktree="/review/")
+        run("finish", thread="review", head="abc123", base="def456", result="needs fix", stage="manual")
+        run("reserve", role="development")
+        with self.assertRaises(ValueError):
+            run("reserve")
+        for thread, tree in [("review", "/fix"), ("fix", "/review")]:
+            with self.assertRaises(ValueError):
+                run("bind", role="development", thread=thread, worktree=tree, branch="feature")
+        run("bind", role="development", thread="fix", worktree="/fix", branch="feature")
+        status = self.invoke("status")
+        self.assertEqual(status["tasks"]["2"]["thread"], "review")
+        self.assertEqual(status["prDevelopment"]["2"]["thread"], "fix")
+        self.assertEqual(inbox.summary(self.db, 2)["chat"], "fix")
+        rows = inbox._list_rows(self.db, inbox.argparse.Namespace(queue=True))
+        self.assertEqual(next(r["chat"] for r in rows if r["number"] == 2), "fix")
+        with self.assertRaises(ValueError):
+            run("finish", role="development", thread="fix", result="pass", stage="merge")
+        with self.assertRaises(ValueError):
+            run("finish", thread="review", head="abc123", base="def456", result="pass", stage="merge")
+        run("finish", role="development", thread="fix", result="candidate ready")
+        self.assertNotIn(2, inbox.active_tasks(self.db))
+        self.assertEqual(run("reserve")["thread"], "review")
+        run("bind", thread="review", worktree="/review/")
+
     def test_heavy_task_binding_and_capacity(self):
         self.invoke("reserve")
-        self.invoke("bind", thread="abc")
+        with self.assertRaises(ValueError):
+            self.invoke("bind", thread="abc", worktree="/issue", branch="dev")
+        with self.assertRaises(ValueError):
+            self.invoke("bind", thread="abc", branch="fix/one")
+        self.invoke("bind", thread="abc", worktree="/issue", branch="fix/one")
         self.assertEqual(inbox.summary(self.db, 1)["chat"], "abc")
         with self.assertRaises(ValueError):
             self.invoke("bind", thread="def")
@@ -217,7 +252,7 @@ class MaintenanceWorkflow(unittest.TestCase):
             flow.run(self.db, dict(op="reserve", number=4))
         self.invoke("finish", result="done")
         self.assertEqual(self.invoke("status")["active"], [2, 3])
-        flow.run(self.db, dict(op="bind", number=2, thread="abc"))
+        flow.run(self.db, dict(op="bind", number=2, thread="abc", worktree="/second", branch="fix/second"))
         with self.assertRaises(ValueError):
             self.invoke("reserve")
         flow.run(self.db, dict(op="reserve", number=4))
@@ -238,7 +273,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("cancel-reservation", confirmed_not_started=True)
         self.assertEqual(self.invoke("status")["active"], [])
         self.invoke("reserve")
-        self.invoke("bind", thread="a", branch="codex/one")
+        self.invoke("bind", thread="a", worktree="/one", branch="codex/one")
         with self.assertRaises(ValueError):
             self.invoke("cancel-reservation", confirmed_not_started=True)
         with self.assertRaises(ValueError):
@@ -250,7 +285,7 @@ class MaintenanceWorkflow(unittest.TestCase):
         def review(op, **fields):
             return flow.run(self.db, dict(op=op, number=2, **fields))
         self.invoke("reserve")
-        self.invoke("bind", thread="developer", branch="HEAD")
+        self.invoke("bind", thread="developer", worktree="/developer", branch="HEAD")
         delivery = dict(pr=2, thread="developer", head="abc123", base="def456", branch="fix/test")
         info = dict(state="open", user=dict(login="tisfeng"), base=dict(sha="def456", ref="dev"),
                     head=dict(repo=dict(full_name="other/fork"), ref="fix/test", sha="abc123"))

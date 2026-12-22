@@ -51,7 +51,7 @@ def ledger(db):
     verified = inbox.kv_get(db, "webhookVerified") or {}
     tasks = {}
     for n in inbox.active_tasks(db):
-        task = inbox.kv_get(db, f"task:{n}", {})
+        task = inbox.current_task(db, n)
         age = int(now - datetime.fromisoformat(task["at"]).timestamp()) if task.get("at") else None
         tasks[n] = dict(step=task.get("step"), seconds=age)
     intro, review = [], []
