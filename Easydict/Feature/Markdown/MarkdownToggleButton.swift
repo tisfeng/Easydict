@@ -25,7 +25,7 @@ final class MarkdownToggleButton: QueryButton {
     var clickAction: (() -> ())?
 
     /// Whether Markdown rendering is currently active for the owning result.
-    /// Drives the icon color and the accessibility / tooltip strings.
+    /// Drives the icon color and tooltip.
     var markdownEnabled: Bool = true {
         didSet {
             guard oldValue != markdownEnabled else { return }
