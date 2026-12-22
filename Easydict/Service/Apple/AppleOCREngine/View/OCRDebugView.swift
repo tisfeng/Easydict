@@ -106,7 +106,6 @@ struct OCRDebugView: View {
             }
             .buttonStyle(.borderless)
             .keyboardShortcut(.cancelAction)
-            .accessibilityLabel(Text("ocr.window.close"))
             .help("ocr.window.close")
         }
         .frame(height: 45)
