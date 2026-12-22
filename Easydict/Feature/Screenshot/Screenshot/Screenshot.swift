@@ -243,7 +243,7 @@ extension Screenshot {
                 ($0.modifiedAt, $0.url.lastPathComponent) > ($1.modifiedAt, $1.url.lastPathComponent)
             }
 
-            for screenshot in screenshots.dropFirst(10) {
+            for screenshot in screenshots.dropFirst(5) {
                 try fileManager.removeItem(at: screenshot.url)
             }
         } catch {

@@ -1,6 +1,6 @@
 ## 2026-12-17 | 任务：提前交付 GitHub Draft 并缩短发布等待
 
-- **Links:** [发布流程与计时](../../releases/easydict.md#耗时与网络)
+- **Links:** [发布流程与计时](../../../.agents/skills/release-easydict/references/release-architecture.md#耗时与网络)
 - **Context:** `Codex / GPT-6 / macOS 27.2.1 / Xcode 27.2`
 
 ### 目标

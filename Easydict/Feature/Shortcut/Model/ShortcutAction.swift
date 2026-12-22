@@ -84,15 +84,15 @@ extension ShortcutAction {
     var configuration: ActionConfiguration {
         Self.configurations[self]
             ?? .init(
-                titleKey: "unknown",
+                title: "shortcut",
                 icon: .questionmark,
                 defaultsKey: nil,
                 action: {}
             )
     }
 
-    func localizedStringKey() -> String {
-        configuration.titleKey
+    var title: LocalizedStringResource {
+        configuration.title
     }
 
     var icon: SFSymbol {
@@ -120,65 +120,62 @@ extension ShortcutAction {
         [
             // Global shortcuts
             .inputTranslate: .init(
-                titleKey: "menu_input_translate",
+                title: "menu_input_translate",
                 icon: .keyboard,
                 defaultsKey: .inputShortcut,
                 action: { QueryWindowManager.shared.inputTranslate() }
             ),
             .snipTranslate: .init(
-                titleKey: "menu_screenshot_Translate",
+                title: "menu_screenshot_Translate",
                 icon: .cameraViewfinder,
                 defaultsKey: .snipShortcut,
                 action: { QueryWindowManager.shared.capture(.translate) }
             ),
             .selectTranslate: .init(
-                titleKey: "menu_selectWord_Translate",
+                title: "menu_selectWord_Translate",
                 icon: .highlighter,
                 defaultsKey: .selectionShortcut,
                 action: { QueryWindowManager.shared.selectTextTranslate() }
             ),
             .toggleAutoSelectText: .init(
-                titleKey: "shortcut_toggle_auto_select_text",
+                title: "shortcut_toggle_auto_select_text",
                 icon: .cursorarrowRays,
                 defaultsKey: .toggleAutoSelectTextShortcut,
                 action: {
                     let isOn = !Defaults[.autoShowQueryIcon]
                     Defaults[.autoShowQueryIcon] = isOn
-                    let message = NSLocalizedString(
-                        isOn
-                            ? "shortcut_auto_select_text.on"
-                            : "shortcut_auto_select_text.off",
-                        comment: ""
-                    )
+                    let message = isOn
+                        ? String(localized: "shortcut_auto_select_text.on", bundle: I18nHelper.shared.localizedBundle)
+                        : String(localized: "shortcut_auto_select_text.off", bundle: I18nHelper.shared.localizedBundle)
                     AppToast.banner(message, kind: .info)
                 }
             ),
             .silentScreenshotOCR: .init(
-                titleKey: "menu_silent_screenshot_OCR",
+                title: "menu_silent_screenshot_OCR",
                 icon: .cameraMeteringSpot,
                 defaultsKey: .silentScreenshotOCRShortcut,
                 action: { QueryWindowManager.shared.capture(.copy) }
             ),
             .pasteboardTranslate: .init(
-                titleKey: "menu_pasteboard_translate",
+                title: "menu_pasteboard_translate",
                 icon: .docOnClipboard,
                 defaultsKey: .pasteboardTranslateShortcut,
                 action: { QueryWindowManager.shared.pasteboardTranslate(.fixed) }
             ),
             .polishAndReplace: .init(
-                titleKey: "menu_polish_and_replace",
+                title: "menu_polish_and_replace",
                 icon: .wandAndStars,
                 defaultsKey: .polishAndReplaceShortcut,
                 action: { await ActionManager.shared.polishAndReplace() }
             ),
             .translateAndReplace: .init(
-                titleKey: "menu_translate_and_replace",
+                title: "menu_translate_and_replace",
                 icon: .arrowLeftArrowRightSquare,
                 defaultsKey: .translateAndReplaceShortcut,
                 action: { await ActionManager.shared.translateAndReplace() }
             ),
             .showMiniWindow: .init(
-                titleKey: "menu_show_mini_window",
+                title: "menu_show_mini_window",
                 icon: .dockRectangle,
                 defaultsKey: .showMiniWindowShortcut,
                 action: { QueryWindowManager.shared.showMiniFloatingWindow() }
@@ -186,19 +183,19 @@ extension ShortcutAction {
 
             // OCR specific shortcuts
             .screenshotOCR: .init(
-                titleKey: "menu_screenshot_OCR",
+                title: "menu_screenshot_OCR",
                 icon: .cameraMeteringMultispot,
                 defaultsKey: .screenshotOCRShortcut,
                 action: { QueryWindowManager.shared.capture(.preview) }
             ),
             .pasteboardOCR: .init(
-                titleKey: "menu_pasteboard_OCR",
+                title: "menu_pasteboard_OCR",
                 icon: .listClipboard,
                 defaultsKey: .pasteboardOCRShortcut,
                 action: { AppleOCREngine().pasteboardOCR() }
             ),
             .showOCRWindow: .init(
-                titleKey: "menu_show_ocr_window",
+                title: "menu_show_ocr_window",
                 icon: .textAndCommandMacwindow,
                 defaultsKey: .showOCRWindowShortcut,
                 action: { OCRWindowManager.shared.showWindow() }
@@ -206,67 +203,67 @@ extension ShortcutAction {
 
             // In App shortcuts
             .clearInput: .init(
-                titleKey: "shortcut_clear_input",
+                title: "shortcut_clear_input",
                 icon: .deleteBackward,
                 defaultsKey: .clearInputShortcut,
                 action: { QueryWindowManager.shared.floatingWindow?.controller.clearInput() }
             ),
             .clearAll: .init(
-                titleKey: "shortcut_clear_all",
+                title: "shortcut_clear_all",
                 icon: .clearFill,
                 defaultsKey: .clearAllShortcut,
                 action: { QueryWindowManager.shared.floatingWindow?.controller.clearAll() }
             ),
             .copy: .init(
-                titleKey: "shortcut_copy",
+                title: "shortcut_copy",
                 icon: .docOnDoc,
                 defaultsKey: .copyShortcut,
                 action: { QueryWindowManager.shared.floatingWindow?.controller.copyQueryText() }
             ),
             .copyFirstResult: .init(
-                titleKey: "shortcut_copy_first_translated_text",
+                title: "shortcut_copy_first_translated_text",
                 icon: .docOnClipboard,
                 defaultsKey: .copyFirstResultShortcut,
                 action: { QueryWindowManager.shared.floatingWindow?.controller.copyFirstTranslatedText() }
             ),
             .focus: .init(
-                titleKey: "shortcut_focus",
+                title: "shortcut_focus",
                 icon: .cursorarrowRays,
                 defaultsKey: .focusShortcut,
                 action: { QueryWindowManager.shared.floatingWindow?.controller.focusInputTextView() }
             ),
             .play: .init(
-                titleKey: "shortcut_play",
+                title: "shortcut_play",
                 icon: .playFill,
                 defaultsKey: .playShortcut,
                 action: { QueryWindowManager.shared.floatingWindow?.controller.togglePlayQueryText() }
             ),
             .retry: .init(
-                titleKey: "retry",
+                title: "retry",
                 icon: .arrowClockwise,
                 defaultsKey: .retryShortcut,
                 action: { QueryWindowManager.shared.retry() }
             ),
             .toggle: .init(
-                titleKey: "toggle_languages",
+                title: "toggle_languages",
                 icon: .arrowLeftArrowRight,
                 defaultsKey: .toggleShortcut,
                 action: { QueryWindowManager.shared.floatingWindow?.controller.toggleTranslationLanguages() }
             ),
             .pin: .init(
-                titleKey: "pin",
+                title: "pin",
                 icon: .pin,
                 defaultsKey: .pinShortcut,
                 action: { QueryWindowManager.shared.floatingWindow?.isPinned.toggle() }
             ),
             .hide: .init(
-                titleKey: "hide",
+                title: "hide",
                 icon: .eyeSlash,
                 defaultsKey: .hideShortcut,
                 action: { QueryWindowManager.shared.closeWindowOrExitScreenshot() }
             ),
             .increaseFontSize: .init(
-                titleKey: "shortcut_increase_font",
+                title: "shortcut_increase_font",
                 icon: .textformatAlt,
                 defaultsKey: .increaseFontSize,
                 action: {
@@ -276,7 +273,7 @@ extension ShortcutAction {
                 }
             ),
             .decreaseFontSize: .init(
-                titleKey: "shortcut_decrease_font",
+                title: "shortcut_decrease_font",
                 icon: .textformatAlt,
                 defaultsKey: .decreaseFontSize,
                 action: {
@@ -286,7 +283,7 @@ extension ShortcutAction {
                 }
             ),
             .google: .init(
-                titleKey: "open_in_google",
+                title: "open_in_google",
                 icon: .magnifyingglass,
                 defaultsKey: .googleShortcut,
                 action: {
@@ -294,7 +291,7 @@ extension ShortcutAction {
                 }
             ),
             .eudic: .init(
-                titleKey: "open_in_eudic",
+                title: "open_in_eudic",
                 icon: .bookClosed,
                 defaultsKey: .eudicShortcut,
                 action: {
@@ -302,7 +299,7 @@ extension ShortcutAction {
                 }
             ),
             .appleDic: .init(
-                titleKey: "open_in_apple_dictionary",
+                title: "open_in_apple_dictionary",
                 icon: .book,
                 defaultsKey: .appleDictionaryShortcut,
                 action: {
