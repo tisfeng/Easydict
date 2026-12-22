@@ -33,7 +33,6 @@ struct ShortcutRows: View {
         Group {
             ForEach(actions) { action in
                 KeyHolderRowView(
-                    title: action.localizedStringKey(),
                     action: action,
                     confictAlterMessage: $conflictAlertMessage
                 )
