@@ -28,6 +28,12 @@
             "value" : "Pridať medzi obľúbené"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorilere ekle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -74,6 +80,12 @@
             "value" : "Pokročilé"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gelişmiş"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -116,6 +128,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ali Translate"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ali Translate"
@@ -167,6 +185,12 @@
             "value" : "Povoliť zbieranie analytických údajov"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analiz verilerinin toplanmasına izin ver"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -211,6 +235,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Povoliť zbieranie záznamov o pádoch"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çökme günlüklerinin toplanmasına izin ver"
           }
         },
         "ur" : {
@@ -259,6 +289,12 @@
             "value" : "Analytika:"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analiz:"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -303,6 +339,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pridať do Anki"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anki’ye Ekle"
           }
         },
         "ur" : {
@@ -351,6 +393,12 @@
             "value" : "Pridané"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eklendi"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -395,6 +443,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Anki Connect je vypnutý"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anki Connect devre dışı"
           }
         },
         "ur" : {
@@ -443,6 +497,12 @@
             "value" : "Mapované polia Anki sa nesmú opakovať"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlenen Anki alanları birbirinden farklı olmalı"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -487,6 +547,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Polia načítané"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alanlar yüklendi"
           }
         },
         "ur" : {
@@ -535,6 +601,12 @@
             "value" : "Nekompletné nastavenia Anki"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anki ayarları eksik"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -579,6 +651,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Typ poznámky nemá žiadne polia"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not türünün hiç alanı yok"
           }
         },
         "ur" : {
@@ -627,6 +705,12 @@
             "value" : "Neplatný endpoint"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçersiz uç nokta"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -671,6 +755,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Neplatná odpoveď"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçersiz yanıt"
           }
         },
         "ur" : {
@@ -719,6 +809,12 @@
             "value" : "Zadajte slovo na ukážku"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önizlemek için bir sözcük girin"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -763,6 +859,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nepodporovaná služba ukážky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desteklenmeyen önizleme hizmeti"
           }
         },
         "ur" : {
@@ -811,6 +913,12 @@
             "value" : "Definícia"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanım"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -855,6 +963,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "HTML slovníka"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözlük HTML’si"
           }
         },
         "ur" : {
@@ -903,6 +1017,12 @@
             "value" : "Text slovníka"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözlük Metni"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -947,6 +1067,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Etymológia"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Köken"
           }
         },
         "ur" : {
@@ -995,6 +1121,12 @@
             "value" : "Tvary slov"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözcük Biçimleri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1039,6 +1171,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Celý výsledok"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam Sonuç"
           }
         },
         "ur" : {
@@ -1087,6 +1225,12 @@
             "value" : "Výslovnosť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunuş"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1131,6 +1275,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Súvisiace slová"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İlgili Sözcükler"
           }
         },
         "ur" : {
@@ -1179,6 +1329,12 @@
             "value" : "Preklad"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1223,6 +1379,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Slovo"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözcük"
           }
         },
         "ur" : {
@@ -1271,6 +1433,12 @@
             "value" : "Protiklady"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zıt Anlamlılar"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1315,6 +1483,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chyba API"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Hatası"
           }
         },
         "ur" : {
@@ -1363,6 +1537,12 @@
             "value" : "Skratka aplikácie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama Kestirmesi"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1407,6 +1587,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tmavý"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koyu"
           }
         },
         "ur" : {
@@ -1455,6 +1641,12 @@
             "value" : "Podľa systému"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistemi İzle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1499,6 +1691,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Svetlý"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açık"
           }
         },
         "ur" : {
@@ -1547,6 +1745,12 @@
             "value" : "Apple Slovník"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Sözlük"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1591,6 +1795,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chyba Apple Skriptu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AppleScript Hatası"
           }
         },
         "ur" : {
@@ -1639,6 +1849,12 @@
             "value" : "Apple Tlmočník"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1683,6 +1899,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automaticky kontrolovať pre aktualizácie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama güncellemelerini otomatik olarak denetle"
           }
         },
         "ur" : {
@@ -1731,6 +1953,12 @@
             "value" : "Automaticky skopírovať prvý preložený text"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İlk çeviri metnini otomatik kopyala"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1775,6 +2003,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automaticky skopírovať OCR text po rozpoznaní"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR’den sonra OCR metnini otomatik kopyala"
           }
         },
         "ur" : {
@@ -1823,6 +2057,12 @@
             "value" : "Automaticky skopírovať označený text"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçili metni otomatik kopyala"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1867,6 +2107,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automatické prekladanie po OCR"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR’den sonra otomatik sorgula"
           }
         },
         "ur" : {
@@ -1915,6 +2161,12 @@
             "value" : "Automatické prekladanie po vložení textu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin yapıştırıldıktan sonra otomatik sorgula"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1961,6 +2213,12 @@
             "value" : "Automatické prekladanie po označení textu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin seçildikten sonra otomatik sorgula"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2005,6 +2263,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automatické prekladanie počas písania"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yazarken otomatik sorgula"
           }
         },
         "ur" : {
@@ -2054,6 +2318,12 @@
             "value" : "Baidu Translate"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baidu Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2098,6 +2368,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bing Translate"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bing Çeviri"
           }
         },
         "ur" : {
@@ -2146,6 +2422,12 @@
             "value" : "Vstavaný AI prekladač"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yerleşik Yapay Zekâ Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2188,6 +2470,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LingoCloud"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "LingoCloud"
@@ -2239,6 +2527,12 @@
             "value" : "Zrušiť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vazgeç"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2283,6 +2577,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Skontrolovať aktualizácie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncellemeleri denetle"
           }
         },
         "ur" : {
@@ -2331,6 +2631,12 @@
             "value" : "Skontrolovať teraz"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdi Denetle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2377,6 +2683,12 @@
             "value" : "Skontrolovať aktualizácie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncellemeleri Denetle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2421,6 +2733,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Výslovnosť"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telaffuz"
           }
         },
         "ur" : {
@@ -2470,6 +2788,12 @@
             "value" : "Claude Translate"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2514,6 +2838,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vymazať všetko"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tümünü Temizle"
           }
         },
         "ur" : {
@@ -2562,6 +2892,12 @@
             "value" : "Vymazať zadaný text pri preklade"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çeviri yaparken girişi temizle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2606,6 +2942,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ustálené spojenie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşdizimlilik"
           }
         },
         "ur" : {
@@ -2654,6 +2996,12 @@
             "value" : "Odstrániť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sil"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2698,6 +3046,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Exportovať"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dışa Aktar"
           }
         },
         "ur" : {
@@ -2746,6 +3100,12 @@
             "value" : "Dotaz"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2790,6 +3150,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nezhoda Content-Type"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçerik Türü Uyuşmazlığı"
           }
         },
         "ur" : {
@@ -2838,6 +3204,12 @@
             "value" : "Kopírovať text"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metni Kopyala"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2884,6 +3256,12 @@
             "value" : "Záznam o páde:"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çökme Günlüğü:"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2928,6 +3306,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verzia %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sürüm %@"
           }
         },
         "ur" : {
@@ -2977,6 +3361,12 @@
             "value" : "Vlastná OpenAI"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel OpenAI"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3021,6 +3411,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "DeepL Translate"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepL Çeviri"
           }
         },
         "ur" : {
@@ -3070,6 +3466,12 @@
             "value" : "DeepSeek Translate"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3115,6 +3517,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zistené"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algılandı"
           }
         },
         "ur" : {
@@ -3164,6 +3572,12 @@
             "value" : "Zakázané"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devre Dışı"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3208,6 +3622,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ak je aplikácia na zozname zakázaných aplikácií, myš nebude spúšťať automatické prekladanie."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama “Devre Dışı Uygulamalar Listesi”ndeyse fare otomatik sözcük almayı tetiklemez."
           }
         },
         "ur" : {
@@ -3257,6 +3677,12 @@
             "value" : "Doubao Translate"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doubao Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3302,6 +3728,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chyba HTTP: %d"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP hatası: %d"
           }
         },
         "ur" : {
@@ -3351,6 +3783,12 @@
             "value" : "Neplatná odpoveď"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçersiz yanıt"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3398,6 +3836,12 @@
             "value" : "Chýba Doubao API kľúč. Získajte svoj API kľúč na https://www.volcengine.com/product/doubao"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doubao API anahtarı eksik. API anahtarınızı https://www.volcengine.com/product/doubao adresinden alın"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3438,6 +3882,12 @@
             "value" : "Easydict"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Easydict"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3473,6 +3923,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Easydict 🍃"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Easydict 🍃"
@@ -3524,6 +3980,12 @@
             "value" : "Koncový bod vrátil HTML stránku"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uç nokta bir HTML sayfası döndürdü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3568,6 +4030,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Skontrolujte, či je URL koncového bodu správna a obsahuje úplnú cestu API."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uç nokta URL’sinin doğru olduğunu ve API yolunun tamamını içerdiğini denetleyin."
           }
         },
         "ur" : {
@@ -3616,6 +4084,12 @@
             "value" : "Koncový bod vrátil JSON namiesto streamu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uç nokta akış yerine JSON döndürdü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3660,6 +4134,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Skúste vypnúť \"Povoliť streamovanie\" v nastaveniach služby."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmet ayarlarında “Akışı Etkinleştir” seçeneğini kapatmayı deneyin."
           }
         },
         "ur" : {
@@ -3708,6 +4188,12 @@
             "value" : "Neočakávaný formát odpovede"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beklenmeyen yanıt biçimi"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3752,6 +4238,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Koncový bod nemusí byť plne kompatibilný s OpenAI. Skontrolujte URL a dokumentáciu API."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uç nokta OpenAI ile tam uyumlu olmayabilir. Uç nokta URL’sini ve API belgelerini denetleyin."
           }
         },
         "ur" : {
@@ -3800,6 +4292,12 @@
             "value" : "Pôvod slova:"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Köken:"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3846,6 +4344,12 @@
             "value" : "Vysvetlenie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açıkla"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3884,6 +4388,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Exportovať záznam"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Günlüğü Dışa Aktar"
           }
         },
         "ur" : {
@@ -3932,6 +4442,12 @@
             "value" : "Naozaj chcete vymazať všetky obľúbené položky? Túto akciu nemožno vrátiť späť."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm favorileri temizlemek istediğinizden emin misiniz? Bu işlem geri alınamaz."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3976,6 +4492,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zatiaľ žiadne obľúbené položky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz favori yok"
           }
         },
         "ur" : {
@@ -4024,6 +4546,12 @@
             "value" : "Exportovať obľúbené položky"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorileri Dışa Aktar"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4068,6 +4596,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obľúbené položky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favoriler"
           }
         },
         "ur" : {
@@ -4116,6 +4650,12 @@
             "value" : "Obľúbené položky"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favoriler"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4160,6 +4700,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Spätná väzba"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geri Bildirim"
           }
         },
         "ur" : {
@@ -4208,6 +4754,12 @@
             "value" : "Fixné okno"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sabit pencere"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4252,6 +4804,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stred obrazovky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekranın ortası"
           }
         },
         "ur" : {
@@ -4300,6 +4858,12 @@
             "value" : "Posledná pozícia"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son konum"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4346,6 +4910,12 @@
             "value" : "Pozícia kurzora"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fare konumu"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4390,6 +4960,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pravá strana obrazovky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekranın sağ tarafı"
           }
         },
         "ur" : {
@@ -4439,6 +5015,12 @@
             "value" : "Gemini Translate"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4483,6 +5065,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Globálna skratka"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Genel Kestirme"
           }
         },
         "ur" : {
@@ -4531,6 +5119,12 @@
             "value" : "Google Translate"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4577,6 +5171,12 @@
             "value" : "Groq Translate"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groq Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4615,6 +5215,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pomocník"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yardım"
           }
         },
         "ur" : {
@@ -4663,6 +5269,12 @@
             "value" : "Skryť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4707,6 +5319,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Skryť ikonu v lište"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menü Çubuğu Simgesini Gizle"
           }
         },
         "ur" : {
@@ -4755,6 +5373,12 @@
             "value" : "Pre obnovenie otvor stránku s nastaveniami v okne prekladu použitím skratky ⌘ + , a potom zruš možnosť [Skryť ikonu v lište]."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geri getirmek isterseniz `Cmd + ,` kestirmesiyle sorgu penceresinde ayarlar sayfasını açın, ardından [Menü Çubuğu Simgesini Gizle] seçeneğini kapatın."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4799,6 +5423,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Veľkosť písma môžeš zmeniť pomocou skratky ⌘ + +/- v okne prekladu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yazı boyutu, çeviri pencerelerinde ⌘ +/- kestirmesiyle değiştirilebilir."
           }
         },
         "ur" : {
@@ -4847,6 +5477,12 @@
             "value" : "Naozaj chcete vymazať celú históriu? Túto akciu nemožno vrátiť späť."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm geçmişi temizlemek istediğinizden emin misiniz? Bu işlem geri alınamaz."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4891,6 +5527,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Žiadna história dopytov"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu geçmişi yok"
           }
         },
         "ur" : {
@@ -4939,6 +5581,12 @@
             "value" : "Exportovať históriu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçmişi Dışa Aktar"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4983,6 +5631,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "História"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçmiş"
           }
         },
         "ur" : {
@@ -5031,6 +5685,12 @@
             "value" : "História dopytov"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu Geçmişi"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5075,6 +5735,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Navštív oficiálnu webstránku služby pre registráciu a požiadaj o osobný API kľúč."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lütfen hizmetin resmî web sitesine gidip kaydolun ve kişisel bir API anahtarı başvurusunda bulunun."
           }
         },
         "ur" : {
@@ -5123,6 +5789,12 @@
             "value" : "Ponechať predchádzajúci výsledok, keď je označený text prázdny"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçili metin boşken önceki sonucu koru"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5167,6 +5839,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automaticky rozpoznať"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otomatik Algıla"
           }
         },
         "ur" : {
@@ -5215,6 +5893,12 @@
             "value" : "Automaticky vybrať"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otomatik Seç"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5259,6 +5943,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Klasická čínština"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasik Çince"
           }
         },
         "ur" : {
@@ -5307,6 +5997,12 @@
             "value" : "Použiť Baidu detekciu jazyka pre optimalizáciu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İyileştirme için Baidu dil algılamayı kullan"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5351,6 +6047,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Použiť Google detekciu jazyka pre optimalizáciu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İyileştirme için Google dil algılamayı kullan"
           }
         },
         "ur" : {
@@ -5399,6 +6101,12 @@
             "value" : "Použiť len detekciu jazyka systému"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca sistem dil algılamayı kullan"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5443,6 +6151,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Veľké"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Büyük"
           }
         },
         "ur" : {
@@ -5491,6 +6205,12 @@
             "value" : "Najnovšia verzia %@"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En son sürüm %@"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5537,6 +6257,12 @@
             "value" : "Spustiť pri prihlásení"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oturum açıldığında başlat"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5575,6 +6301,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Priečinok so záznamom"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Günlük Klasörü"
           }
         },
         "ur" : {
@@ -5623,6 +6355,12 @@
             "value" : "Hlavné okno"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ana pencere"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5667,6 +6405,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prepnúť na vykresľovanie Markdown"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markdown görüntülemeye geç"
           }
         },
         "ur" : {
@@ -5715,6 +6459,12 @@
             "value" : "Prepnúť na obyčajný text"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düz metne geç"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5759,6 +6509,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Spätná väzba"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geri Bildirim"
           }
         },
         "ur" : {
@@ -5807,6 +6563,12 @@
             "value" : "Preklad vstupu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Girişi Çevir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5851,6 +6613,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OCR schránky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pano OCR"
           }
         },
         "ur" : {
@@ -5899,6 +6667,12 @@
             "value" : "Preklad schránky"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panoyu Çevir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5943,6 +6717,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vylepšiť a nahradiť"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düzelt ve Değiştir"
           }
         },
         "ur" : {
@@ -5991,6 +6771,12 @@
             "value" : "OCR snímka obrazovky"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran Görüntüsü OCR"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6035,6 +6821,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preklad snímky obrazovky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran Görüntüsünü Çevir"
           }
         },
         "ur" : {
@@ -6083,6 +6875,12 @@
             "value" : "Preklad výberu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçimi Çevir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6127,6 +6925,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zobraziť mini okno"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mini Pencereyi Göster"
           }
         },
         "ur" : {
@@ -6175,6 +6979,12 @@
             "value" : "Zobraziť OCR okno"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR Penceresini Göster"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6219,6 +7029,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tichý OCR snímok obrazovky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessiz Ekran Görüntüsü OCR"
           }
         },
         "ur" : {
@@ -6267,6 +7083,12 @@
             "value" : "Preložiť a nahradiť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çevir ve Değiştir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6311,6 +7133,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O aplikácii Easydict"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Easydict Hakkında"
           }
         },
         "ur" : {
@@ -6359,6 +7187,12 @@
             "value" : "Mini okno"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mini pencere"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6403,6 +7237,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MiniMax Translate"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MiniMax Çeviri"
           }
         },
         "ur" : {
@@ -6451,6 +7291,12 @@
             "value" : "Chýbajúci tajný kľúč"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizli anahtar eksik"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6495,6 +7341,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ikona v lište"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menü çubuğu simgesi"
           }
         },
         "ur" : {
@@ -6543,6 +7395,12 @@
             "value" : "Potrebné povolenie na snímanie obrazovky"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran kaydı izni gerekli"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6584,6 +7442,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NiuTrans"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "NiuTrans"
@@ -6635,6 +7499,12 @@
             "value" : "Žiadny výsledok"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonuç yok"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6679,6 +7549,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nenašli sa žiadne výsledky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonuç bulunamadı"
           }
         },
         "ur" : {
@@ -6727,6 +7603,12 @@
             "value" : "Žiadne okno"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencere yok"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6771,6 +7653,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zavrieť okno OCR"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR penceresini kapat"
           }
         },
         "ur" : {
@@ -6819,6 +7707,12 @@
             "value" : "Nerozpoznal sa žiadny text\nSkontroluj vybranú oblasť alebo zmeň jazyk rozpoznávania."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin tanınmadı\nSeçili alanı denetleyin veya tanıma dilini değiştirin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6865,6 +7759,12 @@
             "value" : "OK"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamam"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -6909,6 +7809,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ollama Translate"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ollama Çeviri"
           }
         },
         "ur" : {
@@ -6958,6 +7864,12 @@
             "value" : "Otvoriť nastavenia aplikácie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama Ayarlarını Aç"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7002,6 +7914,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Otvoriť v Apple Slovníku"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Sözlük’te Aç"
           }
         },
         "ur" : {
@@ -7050,6 +7968,12 @@
             "value" : "Otvoriť v Eudic"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eudic’te Aç"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7094,6 +8018,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Otvoriť v Google"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google’da Aç"
           }
         },
         "ur" : {
@@ -7142,6 +8072,12 @@
             "value" : "Otvoriť systémové nastavenia"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem Ayarları’nı Aç"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7186,6 +8122,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Otvoriť webový odkaz"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web Bağlantısını Aç"
           }
         },
         "ur" : {
@@ -7234,6 +8176,12 @@
             "value" : "OpenAI Translate"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7278,6 +8226,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chyba parametra"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parametre Hatası"
           }
         },
         "ur" : {
@@ -7326,6 +8280,12 @@
             "value" : "Pripnúť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sabitle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7370,6 +8330,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "\"Enter\" pre prekladanie, \"Shift + Enter\" pre nový riadok"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgulamak için `Enter`, yeni satır için `Shift + Enter`"
           }
         },
         "ur" : {
@@ -7418,6 +8384,12 @@
             "value" : "Prehrať zvuk"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesi Oynat"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7464,6 +8436,12 @@
             "value" : "Pozri prosím 👉"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lütfen bakın 👉"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7508,6 +8486,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vylepšovanie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düzeltme"
           }
         },
         "ur" : {
@@ -7557,6 +8541,12 @@
             "value" : "Súkromie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizlilik"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7601,6 +8591,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vyhlásenie o ochrane osobných údajov"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizlilik Bildirimi"
           }
         },
         "ur" : {
@@ -7649,6 +8645,12 @@
             "value" : "Easydict používa Sentry a Firebase na zbieranie záznamov o pádoch (pre opravy chýb) a anonymných analytických údajov. Tieto údaje však nie sú spájané s tvojou identitou, slúžia iba na vylepšenie aplikácie a nikdy nebudú zdieľané s tretími stranami.\n\nEasydict je open source softvér. V prípade záujmu si môžeš skontrolovať kód."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Easydict, çökme günlüklerini (hata düzeltmeleri için) ve anonim analiz verilerini toplamak için Sentry ve Firebase kullanır. Bu veriler kimliğinizle ilişkilendirilmez, yalnızca kullanıcı deneyimini iyileştirmek için kullanılır ve hiçbir zaman başka platformlarla paylaşılmaz.\n\nEasydict açık kaynaklı bir yazılımdır; ilgileniyorsanız kodu inceleyebilirsiniz."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7693,6 +8695,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Britská angličtina"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İng."
           }
         },
         "ur" : {
@@ -7741,6 +8749,12 @@
             "value" : "Americká angličtina"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amer."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7785,6 +8799,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "💥 Zlyhalo"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "💥 Başarısız"
           }
         },
         "ur" : {
@@ -7833,6 +8853,12 @@
             "value" : "Preklad v aplikácii"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulamada Sorgula"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7877,6 +8903,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Upraviť zdroj LaTeX"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LaTeX Kaynağını Düzenle"
           }
         },
         "ur" : {
@@ -7925,6 +8957,12 @@
             "value" : "Zobraziť náhľad vzorcov"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Formül Önizlemesini Göster"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7969,6 +9007,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rýchla akcia"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı eylem"
           }
         },
         "ur" : {
@@ -8017,6 +9061,12 @@
             "value" : "Ukončiť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çık"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8061,6 +9111,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Teraz bolo zistené, že nie je nastavená žiadna klávesová skratka pre preklad vstupu alebo preklad výberu!\n\nNastav klávesovú skratku, aby si mohol používať Easydict a skryť ikonu v lište."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giriş çevirisi veya seçim çevirisi için bir kestirme tuşu ayarlanmadığı algılandı!\n\nMenü çubuğu simgesini gizledikten sonra da Easydict’e ulaşabilmek için bir kestirme tuşu ayarlayın."
           }
         },
         "ur" : {
@@ -8110,6 +9166,12 @@
             "value" : "Odstrániť symboly komentárov kódu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kod yorumu simgelerini kaldır"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8155,6 +9217,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nahradiť nový riadok medzerou"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni satırları boşlukla değiştir"
           }
         },
         "ur" : {
@@ -8203,6 +9271,12 @@
             "value" : "Nahradiť prekladom"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çeviriyle Değiştir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8247,6 +9321,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prejdi do Systémové nastavenia > Súkromie a bezpečnosť > Nahrávanie obrazovky a systémového audia o povoľ oprávnenia pre Easydict."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Easydict’e izin vermek için lütfen Sistem Ayarları > Gizlilik ve Güvenlik > Ekran ve Sistem Sesi Kaydı sayfasına gidin."
           }
         },
         "ur" : {
@@ -8295,6 +9375,12 @@
             "value" : "Opakovať"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden Dene"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8339,6 +9425,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kliknite Esc alebo pravým tlačidlom myši pre zrušenie snímky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yakalamayı iptal etmek için Esc tuşuna basın veya sağ tıklayın"
           }
         },
         "ur" : {
@@ -8387,6 +9479,12 @@
             "value" : "Kliknite D pre výber poslednej oblasti snímky"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son ekran görüntüsü alanını seçmek için D tuşuna basın"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8433,6 +9531,12 @@
             "value" : "Izolácia klávesnice nie je dostupná. Nepíšte; potiahnutím vytvorte snímku alebo pravým kliknutím zrušte. Skontrolujte povolenie Prístupnosti pre Easydict v Systémových nastaveniach."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klavye yalıtımı kullanılamıyor. Yazmaktan kaçının; yakalamak için sürükleyin veya iptal etmek için sağ tıklayın. Sistem Ayarları’nda Easydict’in Erişilebilirlik iznini denetleyin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8477,6 +9581,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Označiť prekladaný text pri aktivácii okna"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencere etkinleştiğinde sorgu metnini seç"
           }
         },
         "ur" : {
@@ -8526,6 +9636,12 @@
             "value" : "Služba"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmet"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8570,6 +9686,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nainštalované Antigravity CLI nepodporuje ACP (acp --stdio). Aktualizujte Antigravity CLI a skúste to znova."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüklü Antigravity CLI, ACP’yi (acp --stdio) desteklemiyor. Antigravity CLI’ı güncelleyip yeniden deneyin."
           }
         },
         "ur" : {
@@ -8618,6 +9740,12 @@
             "value" : "nenulový exit kód, žiadny stderr výstup"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sıfır olmayan çıkış kodu, stderr çıktısı yok"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8664,6 +9792,12 @@
             "value" : "Chyba CLI: %@\nV nastaveniach služby Antigravity obnovte zoznam modelov a vyberte dostupný model a úroveň uvažovania."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI hatası: %@\nAntigravity hizmet ayarlarında model listesini yenileyin ve kullanılabilir bir model ile akıl yürütme düzeyi seçin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8705,6 +9839,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Antigravity"
@@ -8756,6 +9896,12 @@
             "value" : "Antigravity CLI sa nenašiel. Najprv ho nainštalujte."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI bulunamadı. Lütfen önce yükleyin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8800,6 +9946,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Antigravity CLI nie je prihlásený. Spustite `agy` alebo `agy acp --login` na prihlásenie."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity CLI’da oturum açılmamış. Oturum açmak için `agy` veya `agy acp --login` komutunu çalıştırın."
           }
         },
         "ur" : {
@@ -8848,6 +10000,12 @@
             "value" : "Bol dosiahnutý limit využitia Antigravity."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity kullanım sınırına ulaşıldı."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8894,6 +10052,12 @@
             "value" : "Antigravity sa pokúsil použiť nástroj, čo preklad neumožňuje. Odpoveď bola zahodená."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antigravity bir araç çağrısı yapmaya çalıştı; çeviride buna izin verilmez. Yanıt atıldı."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8938,6 +10102,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chyba CLI: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI hatası: %@"
           }
         },
         "ur" : {
@@ -8987,6 +10157,12 @@
             "value" : "nenulový exit kód, žiadny stderr výstup"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sıfır olmayan çıkış kodu, stderr çıktısı yok"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9029,6 +10205,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude Code"
@@ -9080,6 +10262,12 @@
             "value" : "Claude Code sa nenašiel. Najprv ho nainštalujte."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code bulunamadı. Lütfen önce yükleyin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9124,6 +10312,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude Code nie je prihlásený. Spustite `claude` na prihlásenie."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code’da oturum açılmamış. Oturum açmak için `claude` komutunu çalıştırın."
           }
         },
         "ur" : {
@@ -9172,6 +10366,12 @@
             "value" : "Bol dosiahnutý limit využitia Claude Code."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code kullanım sınırına ulaşıldı."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9216,6 +10416,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obnoviť modely"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelleri yenile"
           }
         },
         "ur" : {
@@ -9264,6 +10470,12 @@
             "value" : "Vysoké"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüksek"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9308,6 +10520,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nízke"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düşük"
           }
         },
         "ur" : {
@@ -9356,6 +10574,12 @@
             "value" : "Maximálne"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Yüksek"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9400,6 +10624,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stredné"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orta"
           }
         },
         "ur" : {
@@ -9448,6 +10678,12 @@
             "value" : "Žiadne"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yok"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9489,6 +10725,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ultra"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ultra"
@@ -9540,6 +10782,12 @@
             "value" : "Veľmi vysoké"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çok Yüksek"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9584,6 +10832,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preklad nebol vrátený."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çeviri alınamadı."
           }
         },
         "ur" : {
@@ -9632,6 +10886,12 @@
             "value" : "Overenie zlyhalo"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test başarısız"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9676,6 +10936,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ponechať spustené"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sürekli"
           }
         },
         "ur" : {
@@ -9724,6 +10990,12 @@
             "value" : "Ak necháte %1$@ bežať na pozadí, ďalší dotaz bude rýchlejší, no využije sa približne %2$@ MB pamäte navyše."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ çalışır durumda tutulursa sonraki sorgu daha hızlı yanıtlanır; bu, yaklaşık %2$@ MB ek bellek kullanır."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9768,6 +11040,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 hodina"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 saat"
           }
         },
         "ur" : {
@@ -9816,6 +11094,12 @@
             "value" : "6 hodín"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "6 saat"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9860,6 +11144,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "10 minút"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10 dakika"
           }
         },
         "ur" : {
@@ -9908,6 +11198,12 @@
             "value" : "Ponechať spustené po vyhľadaní"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgudan Sonra Çalışır Durumda Tut"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9952,6 +11248,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Návod na inštaláciu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kurulum Kılavuzu"
           }
         },
         "ur" : {
@@ -10000,6 +11302,12 @@
             "value" : "Nainštalované"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüklü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10044,6 +11352,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nenájdené"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bulunamadı"
           }
         },
         "ur" : {
@@ -10092,6 +11406,12 @@
             "value" : "Predvolený model CLI"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI varsayılan modeli"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10138,6 +11458,12 @@
             "value" : "Predvolené (%@)"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI varsayılanı: %@"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10179,6 +11505,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model"
@@ -10230,6 +11562,12 @@
             "value" : "Znova zistiť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden Denetle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10274,6 +11612,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pre ChatGPT Business platí do 31. 12. 2026 štandardná sadzba."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT Business, 31 Aralık 2026’ya kadar standart ücretleri kullanır."
           }
         },
         "ur" : {
@@ -10322,6 +11666,12 @@
             "value" : "Rýchly režim generuje až 2,5× rýchlejšie. Cena vstupných a výstupných tokenov je dvojnásobná. Predplatiteľom sa účtujú kredity."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı mod ile Standart karşılaştırması: 2,5 kata kadar çıkış hızı, 2 kat giriş ve çıkış token fiyatı. Aboneler kullanım kredileriyle öder."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10366,6 +11716,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rýchly režim oproti štandardnému: rýchlosť generovania %1$@, čerpanie limitu %2$@, zakúpené kredity a platby za používanie v Enterprise 2×."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı mod, token’ları standart hızın %1$@ katında üretir. Dahil olan kullanım hakkının %2$@ katını ve satın alınan kredilerin veya Enterprise PAYG ücretlerinin 2 katını kullanır."
           }
         },
         "ur" : {
@@ -10414,6 +11770,12 @@
             "value" : "Predvolená"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varsayılan"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10458,6 +11820,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rýchla"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı"
           }
         },
         "ur" : {
@@ -10506,6 +11874,12 @@
             "value" : "Rýchly režim generuje tokeny 1,5× rýchlejšie. Sadzba za používanie v Enterprise je dvojnásobná."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı mod, token’ları standart hızın 1,5 katında üretir. Enterprise PAYG maliyeti standart ücretin 2 katıdır."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10550,6 +11924,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ceny rýchleho režimu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı mod fiyatlandırması"
           }
         },
         "ur" : {
@@ -10598,6 +11978,12 @@
             "value" : "Štandardná"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standart"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10642,6 +12028,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rýchlosť odpovede"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıt Hızı"
           }
         },
         "ur" : {
@@ -10690,6 +12082,12 @@
             "value" : "Nastavenia prekladu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çeviri Ayarları"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10734,6 +12132,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Overené · Prvý text za %@ s"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğrulandı · İlk metin %@ sn’de"
           }
         },
         "ur" : {
@@ -10782,6 +12186,12 @@
             "value" : "Overiť službu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmeti Test Et"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10826,6 +12236,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preloží krátku vetu. Môže čerpať z limitu."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kısa bir cümleyi çevirir. Kullanım kotanızdan düşebilir."
           }
         },
         "ur" : {
@@ -10874,6 +12290,12 @@
             "value" : "Overenie Codex zlyhalo. Skontrolujte pripojenie alebo spustite `codex login` a skúste to znova."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex kimlik doğrulaması başarısız oldu. Bağlantınızı denetleyin veya `codex login` komutunu çalıştırıp yeniden deneyin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10918,6 +12340,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chyba CLI: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI hatası: %@"
           }
         },
         "ur" : {
@@ -10966,6 +12394,12 @@
             "value" : "Vybraný model nie je dostupný pre snímky. Vyberte model s podporou obrázkov."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçili model ekran görüntüleri için kullanılamıyor. Görüntü destekleyen bir model seçin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11010,6 +12444,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Codex nevrátil platný dokončený preklad. Skúste to znova."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex geçerli, tamamlanmış bir çeviri döndürmedi. Lütfen yeniden deneyin."
           }
         },
         "ur" : {
@@ -11058,6 +12498,12 @@
             "value" : "Kontrola izolácie Codexu zlyhala. Nebol odoslaný žiadny text ani obrázok."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex yalıtım denetimleri başarısız oldu. Hiçbir metin veya görüntü gönderilmedi."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11104,6 +12550,12 @@
             "value" : "Codex nemá prístup ku Kľúčenke macOS. Povoľte prístup a skúste to znova. Údaje sa neuložia ako obyčajný text."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex, macOS Anahtar Zinciri’ne erişemedi. Erişime izin verip yeniden deneyin; kimlik bilgileri düz metin olarak kaydedilmez."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11146,6 +12598,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Codex"
@@ -11197,6 +12655,12 @@
             "value" : "Codex CLI sa nenašiel. Najprv ho nainštalujte."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex CLI bulunamadı. Lütfen önce yükleyin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11241,6 +12705,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Codex nie je prihlásený. Spustite `codex login` na prihlásenie."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex’te oturum açılmamış. Oturum açmak için `codex login` komutunu çalıştırın."
           }
         },
         "ur" : {
@@ -11289,6 +12759,12 @@
             "value" : "Bol dosiahnutý limit využitia Codex."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex kullanım sınırına ulaşıldı."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11333,6 +12809,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Snímku sa nepodarilo pripraviť. Zachyťte oblasť znova."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu ekran görüntüsü hazırlanamadı. Alanı yeniden yakalayın."
           }
         },
         "ur" : {
@@ -11381,6 +12863,12 @@
             "value" : "Snímka je príliš veľká. Zachyťte menšiu oblasť a skúste to znova."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran görüntüsü çok büyük. Daha küçük bir alan yakalayıp yeniden deneyin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11427,6 +12915,12 @@
             "value" : "Časový limit Codex vypršal. Skúste to znova."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex zaman aşımına uğradı. Lütfen yeniden deneyin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11468,6 +12962,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AccessKey ID"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "AccessKey ID"
@@ -11519,6 +13019,12 @@
             "value" : "AccessKey Secret"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AccessKey Secret"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11563,6 +13069,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ API kľúč"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ API Anahtarı"
           }
         },
         "ur" : {
@@ -11611,6 +13123,12 @@
             "value" : "Aktuálne používaš typ Secret Key API, ale niektorý Secret Key je prázdny. Prejdi do Nastavenia > Služba > %@, vyplň požadované konfiguračné informácie alebo prepni typy API."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şu anda Secret Key API türü kullanılıyor ancak Secret Key alanlarından biri boş. Lütfen Ayarlar > Hizmet > %@ bölümüne gidip gerekli yapılandırma bilgilerini doldurun veya API türünü değiştirin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11655,6 +13173,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Offline preklad vyžaduje stiahnutie jazykov do zariadenia. V Systémových nastaveniach môžete [spravovať stiahnuté jazyky](x-apple.systempreferences:com.apple.Localization-Settings.extension?translation)."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çevrimdışı çeviri için dillerin aygıta indirilmesi gerekir. [İndirilen dilleri yönetmek](x-apple.systempreferences:com.apple.Localization-Settings.extension?translation) için Sistem Ayarları’nı kullanın."
           }
         },
         "ur" : {
@@ -11703,6 +13227,12 @@
             "value" : "Apple Offline Preklad"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Çevrimdışı Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11749,6 +13279,12 @@
             "value" : "ID aplikácie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App ID"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11790,6 +13326,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secret Key"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Secret Key"
@@ -11841,6 +13383,12 @@
             "value" : "Cookie Key (voliteľné)"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cookie Key (isteğe bağlı)"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11882,6 +13430,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Token"
@@ -11933,6 +13487,12 @@
             "value" : "Vypnite, ak koncový bod nepodporuje streamované odpovede."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uç nokta akışlı yanıtları desteklemiyorsa kapatın."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11977,6 +13537,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Povoliť streamovanie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akışı Etkinleştir"
           }
         },
         "ur" : {
@@ -12025,6 +13591,12 @@
             "value" : "Názov modelu, použi čiarky (,) na oddelenie viacerých modelov."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model adı; birden fazla modeli virgülle (,) ayırın."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12069,6 +13641,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Názov vlastnej služby"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel Hizmet Adı"
           }
         },
         "ur" : {
@@ -12117,6 +13695,12 @@
             "value" : "Podporované modely"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desteklenen Modeller"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12158,6 +13742,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auth Key"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Auth Key"
@@ -12209,6 +13799,12 @@
             "value" : "Najskôr Auth Key"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce Auth Key"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12255,6 +13851,12 @@
             "value" : "Len Auth Key"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca Auth Key"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12296,6 +13898,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://api-free.deepl.com/v2/translate"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "https://api-free.deepl.com/v2/translate"
@@ -12347,6 +13955,12 @@
             "value" : "API koncový bod"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Uç Noktası"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12391,6 +14005,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Priorita využívania API"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Kullanım Önceliği"
           }
         },
         "ur" : {
@@ -12439,6 +14059,12 @@
             "value" : "Najskôr Web API"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce Web API"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12485,6 +14111,12 @@
             "value" : "API Key"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Anahtarı"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12526,6 +14158,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model"
@@ -12577,6 +14215,12 @@
             "value" : "Zrušiť výber"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm Seçimleri Kaldır"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12621,6 +14265,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Načítať lokálne modely"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yerel Modelleri Getir"
           }
         },
         "ur" : {
@@ -12669,6 +14319,12 @@
             "value" : "Hľadať modely"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model ara"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12713,6 +14369,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vybrať všetko"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tümünü Seç"
           }
         },
         "ur" : {
@@ -12761,6 +14423,12 @@
             "value" : "Načítať modely"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelleri Getir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12802,6 +14470,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "xxxxxxxxxx"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "xxxxxxxxxx"
@@ -12853,6 +14527,12 @@
             "value" : "API Key"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Anahtarı"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12897,6 +14577,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "API Key"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Anahtarı"
           }
         },
         "ur" : {
@@ -12945,6 +14631,12 @@
             "value" : "Slovník"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözlük"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12989,6 +14681,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keď je povolená vlastná výzva, predvolený preklad, analýza viet a výzva slovníka budú zakázané."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel istem etkinleştirildiğinde varsayılan çeviri, cümle analizi ve sözlük istemleri devre dışı bırakılır."
           }
         },
         "ur" : {
@@ -13037,6 +14735,12 @@
             "value" : "Povoliť vlastnú výzvu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel İstemi Etkinleştir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13081,6 +14785,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Celá URL adresa požiadavky, napr. https://api.openai.com/v1/chat/completions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam istek URL’si, örneğin https://api.openai.com/v1/chat/completions"
           }
         },
         "ur" : {
@@ -13129,6 +14839,12 @@
             "value" : "API koncový bod"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Uç Noktası"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13173,6 +14889,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Skryť obsah <think> Tag"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "<think> Etiketi İçeriğini Gizle"
           }
         },
         "ur" : {
@@ -13221,6 +14943,12 @@
             "value" : "Použiť model"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanılacak Model"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13265,6 +14993,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Veta"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cümle"
           }
         },
         "ur" : {
@@ -13313,6 +15047,12 @@
             "value" : "Si užitočným pomocníkom pri preklade."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yardımsever bir çeviri asistanısın."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13357,6 +15097,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Systémová výzva"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sistem İstemi"
           }
         },
         "ur" : {
@@ -13405,6 +15151,12 @@
             "value" : "Preklad"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13449,6 +15201,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vždy vypnuté"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her Zaman Kapalı"
           }
         },
         "ur" : {
@@ -13497,6 +15255,12 @@
             "value" : "Vždy zapnuté"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her Zaman Açık"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13541,6 +15305,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Predvolené"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varsayılan"
           }
         },
         "ur" : {
@@ -13589,6 +15359,12 @@
             "value" : "Stav používania"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanım Durumu"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13633,6 +15409,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Podporuje nasledujúce premenné prostredia:\n\n${{queryText}}: Text dotazu\n${{queryFromLanguage}}: Jazyk dotazu\n${{queryTargetLanguage}}: Cieľový jazyk\n${{firstLanguage}}: Prvý jazyk používateľa\n\nPríklad: Prelož nasledujúci text ${{queryFromLanguage}} do ${{queryTargetLanguage}}: ${{queryText}}"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şu ortam değişkenleri desteklenir:\n\n${{queryText}}: Sorgu metni\n${{queryFromLanguage}}: Sorgu dili\n${{queryTargetLanguage}}: Hedef dil\n${{firstLanguage}}: Kullanıcının birinci dili\n\nÖrnek: Aşağıdaki ${{queryFromLanguage}} metnini ${{queryTargetLanguage}} diline çevir: ${{queryText}}"
           }
         },
         "ur" : {
@@ -13681,6 +15463,12 @@
             "value" : "Preložte nasledujúci text ${{queryFromLanguage}} do ${{queryTargetLanguage}}: ${{queryText}}"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aşağıdaki ${{queryFromLanguage}} metnini ${{queryTargetLanguage}} diline çevir: ${{queryText}}"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13725,6 +15513,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uživatelská výzva"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanıcı İstemi"
           }
         },
         "ur" : {
@@ -13773,6 +15567,12 @@
             "value" : "Úroveň uvažovania"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akıl Yürütme Düzeyi"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13817,6 +15617,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Identifikátor služby"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmet Tanımlayıcısı"
           }
         },
         "ur" : {
@@ -13865,6 +15671,12 @@
             "value" : "Overenie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğrula"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -13909,6 +15721,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Overenie zlyhalo 💔"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğrulama başarısız 💔"
           }
         },
         "ur" : {
@@ -13957,6 +15775,12 @@
             "value" : "Overenie úspešné 🎉"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğrulama başarılı 🎉"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14003,6 +15827,12 @@
             "value" : "Tento koncový bod nepodporuje streamovanie a bolo automaticky vypnuté."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu uç nokta akışı desteklemiyor; akış otomatik olarak kapatıldı."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14044,6 +15874,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access Key ID"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Access Key ID"
@@ -14095,6 +15931,12 @@
             "value" : "Secret Access Key"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secret Access Key"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14139,6 +15981,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OCR DeepSeek vyžaduje model Flash s podporou obrázkov. V nastaveniach služby DeepSeek vyberte deepseek-flash."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek OCR, görüntü destekleyen bir Flash modeli gerektirir. DeepSeek hizmet ayarlarında deepseek-flash’ı seçin."
           }
         },
         "ur" : {
@@ -14187,6 +16035,12 @@
             "value" : "Nainštalované GitHub Copilot CLI nepodporuje ACP (--acp). Aktualizujte Copilot CLI a skúste to znova."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüklü GitHub Copilot CLI, ACP’yi (--acp) desteklemiyor. Copilot CLI’ı güncelleyip yeniden deneyin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14231,6 +16085,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modely z Copilot CLI sa nepodarilo načítať. Skontrolujte prihlásenie, pripojenie a verziu CLI a skúste to znova."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copilot CLI’dan modeller yüklenemedi. Oturumunuzu, bağlantınızı ve CLI sürümünüzü denetleyip yeniden deneyin."
           }
         },
         "ur" : {
@@ -14280,6 +16140,12 @@
             "value" : "nenulový exit kód, žiadny stderr výstup"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sıfır olmayan çıkış kodu, stderr çıktısı yok"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14326,6 +16192,12 @@
             "value" : "Chyba CLI: %@\nV nastaveniach služby GitHub Copilot obnovte zoznam modelov a vyberte dostupný model a úroveň uvažovania."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLI hatası: %@\nGitHub Copilot hizmet ayarlarında model listesini yenileyin ve kullanılabilir bir model ile akıl yürütme düzeyi seçin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14368,6 +16240,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub Copilot"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "GitHub Copilot"
@@ -14419,6 +16297,12 @@
             "value" : "GitHub Copilot CLI sa nenašiel. Najprv ho nainštalujte."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub Copilot CLI bulunamadı. Lütfen önce yükleyin."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14465,6 +16349,12 @@
             "value" : "GitHub Copilot nie je prihlásený. Spustite `copilot login`."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub Copilot’ta oturum açılmamış. Oturum açmak için `copilot login` komutunu çalıştırın."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14509,6 +16399,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bol dosiahnutý limit využitia GitHub Copilot."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub Copilot kullanım sınırına ulaşıldı."
           }
         },
         "ur" : {
@@ -14558,6 +16454,12 @@
             "value" : "GitHub Copilot sa pokúsil použiť nástroj, čo preklad neumožňuje. Odpoveď bola zahodená."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub Copilot bir araç çağrısı yapmaya çalıştı; çeviride buna izin verilmez. Yanıt atıldı."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14602,6 +16504,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Importovať slovník"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözlük İçe Aktar"
           }
         },
         "ur" : {
@@ -14650,6 +16558,12 @@
             "value" : "Import zlyhal"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe Aktarma Başarısız"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14694,6 +16608,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Žiadne MDict slovníky nie sú povolené."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etkin MDict sözlüğü yok. Lütfen hizmet ayarlarından sözlük içe aktarın."
           }
         },
         "ur" : {
@@ -14742,6 +16662,12 @@
             "value" : "Žiadne slovníky. Kliknutím na + importujte súbor MDX."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İçe aktarılmış sözlük yok. Bir MDX dosyası içe aktarmak için + düğmesine dokunun."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14788,6 +16714,12 @@
             "value" : "MDict Slovník"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MDict Sözlüğü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14832,6 +16764,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Slovníky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözlükler"
           }
         },
         "ur" : {
@@ -14881,6 +16819,12 @@
             "value" : "Prekladač Baidu Qianfan"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baidu Qianfan Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -14925,6 +16869,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vysoké"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüksek"
           }
         },
         "ur" : {
@@ -14973,6 +16923,12 @@
             "value" : "Maximálne"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Yüksek"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15019,6 +16975,12 @@
             "value" : "Vypnuté"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapalı"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15063,6 +17025,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Všeobecné"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Genel"
           }
         },
         "ur" : {
@@ -15112,6 +17080,12 @@
             "value" : "O aplikácii"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hakkında"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15156,6 +17130,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Díky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teşekkürler"
           }
         },
         "ur" : {
@@ -15204,6 +17184,12 @@
             "value" : "Komunita a podpora"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Topluluk ve Destek"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15248,6 +17234,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prispeli"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Katkıda Bulunanlar"
           }
         },
         "ur" : {
@@ -15296,6 +17288,12 @@
             "value" : "Kopírovať informácie o verzii"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sürüm Bilgilerini Kopyala"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15337,6 +17335,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "GitHub"
@@ -15388,6 +17392,12 @@
             "value" : "Stručná a elegantná open-source slovníková a prekladová aplikácia pre macOS."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sade ve şık, açık kaynaklı bir macOS sözlük ve çeviri uygulaması."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15432,6 +17442,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verzia %1$@ (%2$@)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sürüm %1$@ (%2$@)"
           }
         },
         "ur" : {
@@ -15480,6 +17496,12 @@
             "value" : "Pridať mapovanie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme Ekle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15524,6 +17546,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nastavenia kariet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kart Ayarları"
           }
         },
         "ur" : {
@@ -15572,6 +17600,12 @@
             "value" : "Nastavenia pripojenia"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlantı Ayarları"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15616,6 +17650,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Balíček"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deste"
           }
         },
         "ur" : {
@@ -15664,6 +17704,12 @@
             "value" : "Endpoint"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uç Nokta"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15708,6 +17754,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Predvolená adresa Anki Connect je http://127.0.0.1:8765"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varsayılan Anki Connect adresi: http://127.0.0.1:8765"
           }
         },
         "ur" : {
@@ -15756,6 +17808,12 @@
             "value" : "Načítať polia z Anki"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alanları Anki’den yükle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15800,6 +17858,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mapovanie polí"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alan Eşleme"
           }
         },
         "ur" : {
@@ -15848,6 +17912,12 @@
             "value" : "Skladajte každé pole Anki z premenných Easydict, napríklad {Word}"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her Anki alanını {Word} gibi Easydict değişkenleriyle oluşturun"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15892,6 +17962,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vložiť premennú Easydict"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Easydict Değişkeni Ekle"
           }
         },
         "ur" : {
@@ -15940,6 +18016,12 @@
             "value" : "Typ poznámky"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Türü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15984,6 +18066,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ukážka"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önizleme"
           }
         },
         "ur" : {
@@ -16032,6 +18120,12 @@
             "value" : "Vyhľadajte slovo a zobrazte výsledné polia Anki"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sözcük sorgulayın ve oluşturulan Anki alanlarını önizleyin"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16076,6 +18170,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prázdne"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boş"
           }
         },
         "ur" : {
@@ -16124,6 +18224,12 @@
             "value" : "Ukážka"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önizleme"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16168,6 +18274,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Polia Anki"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anki Alanları"
           }
         },
         "ur" : {
@@ -16216,6 +18328,12 @@
             "value" : "Premenné Easydict"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Easydict Değişkenleri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16260,6 +18378,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Slovo"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözcük"
           }
         },
         "ur" : {
@@ -16308,6 +18432,12 @@
             "value" : "Odstrániť mapovanie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşlemeyi Kaldır"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16352,6 +18482,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Použite premenné ako {Word} alebo {Definition}"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{Word} veya {Definition} gibi değişkenler kullanın"
           }
         },
         "ur" : {
@@ -16400,6 +18536,12 @@
             "value" : "Automaticky vybrať celý text"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm Metni Otomatik Seç"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16444,6 +18586,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ak nie je v poli aktuálne vybraný žiadny text, automaticky vybrať všetok obsah textu pri prekladových a nahrádzacích operáciách"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin alanında seçili metin yoksa çevir ve değiştir işlemleri sırasında tüm metin içeriğini otomatik olarak seç"
           }
         },
         "ur" : {
@@ -16492,6 +18640,12 @@
             "value" : "Automaticky zobraziť ikonu prekladania po označení textu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin seçildikten sonra sorgu simgesini otomatik göster"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16536,6 +18690,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ikona sa zobrazí, ak má vybraný text minimálnu dĺžku a jeho jazyk nie je vylúčený."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simge, seçim en az uzunluğu karşıladığında ve dili hariç tutulmadığında görünür."
           }
         },
         "ur" : {
@@ -16584,6 +18744,12 @@
             "value" : "Vylúčené jazyky"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hariç tutulan diller"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16628,6 +18794,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nevylúčiť žiadny jazyk"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hariç tutulan yok"
           }
         },
         "ur" : {
@@ -16676,6 +18848,12 @@
             "value" : "Minimum character length"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En az karakter uzunluğu"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16720,6 +18898,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pri dotazovaní sa automaticky odstráni symbol komentára kódu \"/*#\" z textu."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgularken metindeki \"/*#\" kod yorumu simgelerini otomatik olarak kaldır."
           }
         },
         "ur" : {
@@ -16768,6 +18952,12 @@
             "value" : "Pri dotazovaní automaticky nahraď \"nový riadok\" v texte \"medzerou\""
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgularken metindeki \"yeni satır\" karakterlerini otomatik olarak \"boşluk\" ile değiştir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16812,6 +19002,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pri dotazovaní automaticky rozdeľ jednoduchý slovný text na key_value —> key value"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgularken tek sözcüklük metni otomatik olarak böl: key_value —> key value"
           }
         },
         "ur" : {
@@ -16860,6 +19056,12 @@
             "value" : "Prekladať len po kliknutí na ikonu vyberania textu (pri skrytom hlavnom okne)"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca sorgu simgesine tıklandığında sorgula (ana pencere gizliyken)"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16904,6 +19106,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Predvolená TTS služba"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varsayılan Seslendirme Hizmeti"
           }
         },
         "ur" : {
@@ -16952,6 +19160,12 @@
             "value" : "Povoliť Anki Connect"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anki Connect’i Etkinleştir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16996,6 +19210,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zapnúť beta funkcie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beta özellikleri etkinleştir"
           }
         },
         "ur" : {
@@ -17044,6 +19264,12 @@
             "value" : "Náhrada v režime kompatibility"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uyumluluk Modunda Değiştir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17088,6 +19314,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ak je povolené, nahrádzanie textu bude používať režim kompatibility, ktorý funguje lepšie v niektorých aplikáciách."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etkinleştirildiğinde metin değiştirme, bazı uygulamalarda daha iyi çalışan uyumluluk modunu kullanır."
           }
         },
         "ur" : {
@@ -17136,6 +19368,12 @@
             "value" : "Zapnúť vynútené získanie vybraného textu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçili Metni Zorla Almayı Etkinleştir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17180,6 +19418,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Poznámka: Toto môže ovplyvniť obsah schránky."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not: Bu, pano içeriğini etkileyebilir"
           }
         },
         "ur" : {
@@ -17228,6 +19472,12 @@
             "value" : "Zapnúť HTTP server"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP Sunucusunu Etkinleştir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17272,6 +19522,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pri získavaní textu odstrániť informácie o autorských právach z výpisov z Books"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin ararken Kitaplar alıntısının telif hakkı bildirimini kaldır"
           }
         },
         "ur" : {
@@ -17320,6 +19576,12 @@
             "value" : "Youdao OCR rozpoznávanie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Youdao OCR tanıma"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17364,6 +19626,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Použiť Youdao OCR ako zálohu, ak zlyhá predvolený OCR"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Varsayılan OCR başarısız olursa Youdao OCR’ye geç"
           }
         },
         "ur" : {
@@ -17412,6 +19680,12 @@
             "value" : "Poznámka: Toto nebude meniť pôvodný text, len spracuje text dotazu."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not: Bu, özgün metni değiştirmez; yalnızca sorgu içeriğini işler."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17456,6 +19730,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akcia ponuky skopírovať prvý"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce Menü Çubuğu Eylemiyle Kopyala"
           }
         },
         "ur" : {
@@ -17504,6 +19784,12 @@
             "value" : "Simulované skratky skopírovať prvý"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce Benzetilmiş Kestirmeyle Kopyala"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17550,6 +19836,12 @@
             "value" : "Vynútené získanie vybraného typu textu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçili Metni Zorla Alma Türü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17591,6 +19883,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anki Connect"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Anki Connect"
@@ -17642,6 +19940,12 @@
             "value" : "HTTP Server"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP Sunucusu"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17686,6 +19990,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nastavenia OCR"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR Ayarları"
           }
         },
         "ur" : {
@@ -17734,6 +20044,12 @@
             "value" : "Spracovanie textu dotazu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu Metni İşleme"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17778,6 +20094,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Výber a nahradenie textu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin Seçme ve Değiştirme"
           }
         },
         "ur" : {
@@ -17826,6 +20148,12 @@
             "value" : "Slovník slovíčok"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözcük Defteri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17870,6 +20198,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Skryť tipy pri snímke"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran Görüntüsü İpuçlarını Gizle"
           }
         },
         "ur" : {
@@ -17918,6 +20252,12 @@
             "value" : "Skryť tipy pri spustení snímania obrazovky."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran görüntüsü yakalama başladığında ipucu görünümünü gizle."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17962,6 +20302,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "HTTP Port"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP Portu"
           }
         },
         "ur" : {
@@ -18010,6 +20356,12 @@
             "value" : "Po zmene portu je nutné reštartovať server"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port değiştirildikten sonra sunucunun yeniden başlatılması gerekir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18054,6 +20406,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Minimálna dĺžka textu na detekciu klasickej čínštiny"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasik Çinceyi algılamak için en az metin uzunluğu"
           }
         },
         "ur" : {
@@ -18102,6 +20460,12 @@
             "value" : "Preklad textu myšou"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fareyle Seçerek Sorgula"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18148,6 +20512,12 @@
             "value" : "Služba OCR"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR Hizmeti"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18189,6 +20559,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple OCR"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple OCR"
@@ -18240,6 +20616,12 @@
             "value" : "Platí pre preklad snímok obrazovky a obrázkov zo schránky aj pre tiché OCR snímok. Codex, OpenAI a DeepSeek vyžadujú model s podporou obrázkov. Obrázky sa odošlú vybranému poskytovateľovi."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran görüntüsü çevirisi, pano görüntüleri ve sessiz ekran görüntüsü OCR için geçerlidir. Codex, OpenAI ve DeepSeek görüntü destekleyen bir model gerektirir. Görüntüler seçili sağlayıcıya gönderilir."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18284,6 +20666,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automatické pripnutie po zobrazení okna."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencere gösterildiğinde otomatik olarak sabitle."
           }
         },
         "ur" : {
@@ -18332,6 +20720,12 @@
             "value" : "Uprednostniť AppleScript API"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AppleScript API’yi Tercih Et"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18376,6 +20770,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "V prehliadačoch uprednostniť používanie AppleScript API pre výber a nahradenie textu. Povolenie tejto možnosti zlepšuje presnosť a úspešnosť."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarayıcılarda metin seçme ve değiştirme için AppleScript API’ye öncelik ver. Bu seçenek doğruluğu ve başarı oranını artırır."
           }
         },
         "ur" : {
@@ -18424,6 +20824,12 @@
             "value" : "Uprednostniť Youdao TTS pre anglické slová"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İngilizce Sözcükler İçin Youdao Seslendirmeyi Tercih Et"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18468,6 +20874,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Po vypnutí sa na výslovnosť anglických slov použije predvolená TTS služba"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapalıyken İngilizce sözcüklerin telaffuzunda varsayılan seslendirme hizmeti kullanılır"
           }
         },
         "ur" : {
@@ -18516,6 +20928,12 @@
             "value" : "Zobraziť položky OCR menu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR Menü Öğelerini Göster"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18560,6 +20978,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zobrazovať položky súvisiace s OCR (Snímka OCR, Schránka OCR, OCR okno) v menu lište."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menü çubuğunda OCR ile ilgili menü öğelerini (Ekran Görüntüsü OCR, Pano OCR, OCR Penceresi) göster."
           }
         },
         "ur" : {
@@ -18608,6 +21032,12 @@
             "value" : "Slovník slovíčok"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözcük Defteri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18652,6 +21082,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vybrať…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seç…"
           }
         },
         "ur" : {
@@ -18700,6 +21136,12 @@
             "value" : "Každý dotaz pridá do lokálneho JSONL súboru pre externé nástroje na opakovanie."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Harici gözden geçirme araçları için her sorguyu yerel bir JSONL dosyasına ekle."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18744,6 +21186,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ukladací adresár"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saklama Klasörü"
           }
         },
         "ur" : {
@@ -18792,6 +21240,12 @@
             "value" : "Vybraný adresár nie je zapisovateľný."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçilen klasöre yazılamıyor."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18836,6 +21290,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nevybrané"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçilmedi"
           }
         },
         "ur" : {
@@ -18884,6 +21344,12 @@
             "value" : "Správa okna"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencere Yönetimi"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18928,6 +21394,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pozícia plávajúceho okna"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayan Pencere Konumu"
           }
         },
         "ur" : {
@@ -18976,6 +21448,12 @@
             "value" : "Maximálne percento výšky okna"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencerenin En Fazla Yükseklik Yüzdesi"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19020,6 +21498,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pozícia mini okna"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mini Pencere Konumu"
           }
         },
         "ur" : {
@@ -19068,6 +21552,12 @@
             "value" : "Typ okna myši"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fareyle Seçimde Açılan Pencere"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19112,6 +21602,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Typ okna skratky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kestirmeyle Seçimde Açılan Pencere"
           }
         },
         "ur" : {
@@ -19160,6 +21656,12 @@
             "value" : "Nie je možné pridať aplikáciu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama eklenemiyor"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19204,6 +21706,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nastavenie aplikácie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama Ayarı"
           }
         },
         "ur" : {
@@ -19252,6 +21760,12 @@
             "value" : "Vzhľad"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görünüm"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19296,6 +21810,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automatické prekladanie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otomatik Sorgu"
           }
         },
         "ur" : {
@@ -19344,6 +21864,12 @@
             "value" : "Povoliť vykresľovanie Markdown"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markdown görüntülemeyi etkinleştir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19388,6 +21914,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Výsledky AI prekladov sa zobrazia s nadpismi, zoznamami a zvýrazneniami. Pre prepnutie pre jednotlivý výsledok kliknite na ikonu vedľa neho."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yapay zekâ çeviri sonuçlarında başlıklar, listeler ve vurgular biçimlendirilmiş metin olarak gösterilir. Kart bazında değiştirmek için sonucun yanındaki simgeye tıklayın."
           }
         },
         "ur" : {
@@ -19436,6 +21968,12 @@
             "value" : "Zobrazenie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görüntü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19480,6 +22018,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Veľkosť písma"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yazı Boyutu"
           }
         },
         "ur" : {
@@ -19528,6 +22072,12 @@
             "value" : "Vstupné pole"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giriş Alanı"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19572,6 +22122,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Integrácie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entegrasyonlar"
           }
         },
         "ur" : {
@@ -19620,6 +22176,12 @@
             "value" : "Jazyk"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dil"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19664,6 +22226,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prvý jazyk by nemal byť rovnaký ako druhý jazyk (%1$@). %2$@ bol nahradený %3$@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birinci dil, ikinci dil (%1$@) ile aynı olmamalı. %2$@, %3$@ ile değiştirildi."
           }
         },
         "ur" : {
@@ -19712,6 +22280,12 @@
             "value" : "prvý jazyk"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "birinci dil"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19756,6 +22330,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "druhý jazyk"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ikinci dil"
           }
         },
         "ur" : {
@@ -19804,6 +22384,12 @@
             "value" : "Automatické pripnutie po zobrazení okna"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yinelenen Dil"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19848,6 +22434,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prvý jazyk"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birinci Dil"
           }
         },
         "ur" : {
@@ -19896,6 +22488,12 @@
             "value" : "Detekcia jazyka"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dil Algılama"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19940,6 +22538,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Druhý jazyk"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İkinci Dil"
           }
         },
         "ur" : {
@@ -19988,6 +22592,12 @@
             "value" : "Lišta ponúk"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menü Çubuğu"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20032,6 +22642,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Iné"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer"
           }
         },
         "ur" : {
@@ -20080,6 +22696,12 @@
             "value" : "Jazyk prekladu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu Dili"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20124,6 +22746,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obľúbené a história"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favoriler ve Geçmiş"
           }
         },
         "ur" : {
@@ -20172,6 +22800,12 @@
             "value" : "Ukladá históriu dopytov lokálne a umožňuje pridávať a zobrazovať obľúbené."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu geçmişini yerel olarak kaydet ve kayıtların favorilere eklenmesine izin ver."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20216,6 +22850,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zobraziť záznamy"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıtları Görüntüle"
           }
         },
         "ur" : {
@@ -20264,6 +22904,12 @@
             "value" : "Rýchly odkaz"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı Bağlantı"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20308,6 +22954,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zahrnúť beta verzie"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beta sürümleri dahil et"
           }
         },
         "ur" : {
@@ -20356,6 +23008,12 @@
             "value" : "Získajte skorý prístup k novým funkciám, ale môže byť nestabilné"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni özelliklere erken erişin, ancak beta sürümler kararsız olabilir."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20400,6 +23058,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automaticky prehrať výslovnosť po preklade anglických slov"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İngilizce sözcükleri sorguladıktan sonra telaffuzu otomatik oynat"
           }
         },
         "ur" : {
@@ -20448,6 +23112,12 @@
             "value" : "Anglická výslovnosť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İngilizce Telaffuz"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20492,6 +23162,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ďalšie možnosti OCR"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer OCR Seçenekleri"
           }
         },
         "ur" : {
@@ -20540,6 +23216,12 @@
             "value" : "Skratky OCR"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OCR Kestirmeleri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20584,6 +23266,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Podmienky zobrazenia ikony"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simge Tetikleme Koşulları"
           }
         },
         "ur" : {
@@ -20632,6 +23320,12 @@
             "value" : "Okno výberu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçim Penceresi"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20676,6 +23370,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pridať službu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hizmet Ekle"
           }
         },
         "ur" : {
@@ -20724,6 +23424,12 @@
             "value" : "Všetky služby sú už pridané"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm hizmetler eklendi"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20768,6 +23474,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Žiadna konfigurácia pre %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için yapılandırma yok"
           }
         },
         "ur" : {
@@ -20816,6 +23528,12 @@
             "value" : "Odstrániť zo zoznamu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listeden Kaldır"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20860,6 +23578,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zobraziť pole na zadávanie textu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giriş Metin Alanını Göster"
           }
         },
         "ur" : {
@@ -20908,6 +23632,12 @@
             "value" : "Zobraziť panel na výber jazyka"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dil Seçme Çubuğunu Göster"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -20952,6 +23682,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nastavenie okna"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencere Yapılandırması"
           }
         },
         "ur" : {
@@ -21000,6 +23736,12 @@
             "value" : "Vypnuté"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devre Dışı"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21044,6 +23786,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hotovo"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitti"
           }
         },
         "ur" : {
@@ -21092,6 +23840,12 @@
             "value" : "Zapnuté"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etkin"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21136,6 +23890,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ďalšie skratky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer Kestirmeler"
           }
         },
         "ur" : {
@@ -21184,6 +23944,12 @@
             "value" : "Snímka"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ekran Görüntüsü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21228,6 +23994,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Výber"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçim"
           }
         },
         "ur" : {
@@ -21276,6 +24048,12 @@
             "value" : "Preklad"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21320,6 +24098,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Správanie dopytu a spracovanie textu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu Davranışı ve Metin İşleme"
           }
         },
         "ur" : {
@@ -21368,6 +24152,12 @@
             "value" : "Jazyk a reč"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dil ve Konuşma"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21412,6 +24202,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Výber a nahradenie textu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçme ve Değiştirme"
           }
         },
         "ur" : {
@@ -21460,6 +24256,12 @@
             "value" : "Okno dopytu a zobrazenie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu Penceresi ve Görüntü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21506,6 +24308,12 @@
             "value" : "Reč"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuşma"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21547,6 +24355,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple"
@@ -21598,6 +24412,12 @@
             "value" : "Baidu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baidu"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21639,6 +24459,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bing"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bing"
@@ -21690,6 +24516,12 @@
             "value" : "Google"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21731,6 +24563,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Youdao"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Youdao"
@@ -21782,6 +24620,12 @@
             "value" : "Povoliť hlavné okno"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ana Pencereyi Etkinleştir"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21820,6 +24664,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nastavenia..."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarlar..."
           }
         },
         "ur" : {
@@ -21868,6 +24718,12 @@
             "value" : "Skratka"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kestirme"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -21912,6 +24768,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preklad výberu vypnutý"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçimi Çevir devre dışı"
           }
         },
         "ur" : {
@@ -21960,6 +24822,12 @@
             "value" : "Preklad výberu zapnutý"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçimi Çevir etkin"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22004,6 +24872,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vymazať všetko"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tümünü Temizle"
           }
         },
         "ur" : {
@@ -22052,6 +24926,12 @@
             "value" : "Vymazať vstup"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Girişi Temizle"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22093,6 +24973,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@"
@@ -22144,6 +25030,12 @@
             "value" : "Potvrdiť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayla"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22188,6 +25080,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Táto skratka sa nemôže použiť, pretože sa už používa pre \"%@\""
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kestirme zaten \"%@\" tarafından kullanıldığı için kullanılamaz"
           }
         },
         "ur" : {
@@ -22236,6 +25134,12 @@
             "value" : "Konflikt skratky s \"%@\" Nemožno ju použiť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kestirme \"%@\" ile çakışıyor, kullanılamaz"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22280,6 +25184,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kopírovať"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopyala"
           }
         },
         "ur" : {
@@ -22328,6 +25238,12 @@
             "value" : "Kopírovať prvý preložený text"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İlk çeviri metnini kopyala"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22372,6 +25288,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zmenšiť veľkosť písma"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yazı Boyutunu Küçült"
           }
         },
         "ur" : {
@@ -22420,6 +25342,12 @@
             "value" : "Zaostriť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odaklan"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22464,6 +25392,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zväčšiť veľkosť písma"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yazı Boyutunu Büyüt"
           }
         },
         "ur" : {
@@ -22512,6 +25446,12 @@
             "value" : "Prehrať"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oynat"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22556,6 +25496,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prepnúť preklad výberu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçimi Çevir’i Aç/Kapat"
           }
         },
         "ur" : {
@@ -22604,6 +25550,12 @@
             "value" : "Zobraziť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Göster"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22648,6 +25600,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zobraziť Apple Slovník ikonu rýchleho odkazu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Sözlük hızlı bağlantı simgesini göster"
           }
         },
         "ur" : {
@@ -22696,6 +25654,12 @@
             "value" : "Zobraziť Eudic ikonu rýchleho odkazu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eudic hızlı bağlantı simgesini göster"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22740,6 +25704,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zobraziť Google ikonu rýchleho odkazu"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google hızlı bağlantı simgesini göster"
           }
         },
         "ur" : {
@@ -22788,6 +25758,12 @@
             "value" : "Zobraziť ikonu Nastavenia rýchleho odkazu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarlar hızlı bağlantı simgesini göster"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22832,6 +25808,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Malé"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Küçük"
           }
         },
         "ur" : {
@@ -22881,6 +25863,12 @@
             "value" : "Rozdeliť slová"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözcükleri ayır"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22925,6 +25913,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "💥 Nepodarilo sa spustiť lokálny server, port: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "💥 Yerel sunucu başlatılamadı, port: %@"
           }
         },
         "ur" : {
@@ -22973,6 +25967,12 @@
             "value" : "Zastaviť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durdur"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23017,6 +26017,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zastaviť prehrávanie zvuku"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesi Oynatmayı Durdur"
           }
         },
         "ur" : {
@@ -23065,6 +26071,12 @@
             "value" : "Zhrnutie"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özet"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23109,6 +26121,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Synonymá"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eş Anlamlılar"
           }
         },
         "ur" : {
@@ -23157,6 +26175,12 @@
             "value" : "Chyba časového limitu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman aşımı hatası"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23173,52 +26197,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逾時錯誤"
-          }
-        }
-      }
-    },
-    "toast.copied_to_clipboard" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copied to clipboard"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiado al portapapeles"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "クリップボードにコピーしました"
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skopírované do schránky"
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "کلپ بورڈ پر کاپی ہو گیا"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已复制到剪贴板"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已複製到剪貼簿"
           }
         }
       }
@@ -23247,6 +26225,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prepnúť jazyky"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dillerin Yerini Değiştir"
           }
         },
         "ur" : {
@@ -23291,6 +26275,12 @@
           }
         },
         "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tencent TokenHub"
+          }
+        },
+        "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tencent TokenHub"
@@ -23342,6 +26332,12 @@
             "value" : "UK"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İng."
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23386,6 +26382,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Neznáma chyba"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilinmeyen hata"
           }
         },
         "ur" : {
@@ -23435,6 +26437,12 @@
             "value" : "Odopnúť"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sabitlemeyi Kaldır"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23479,6 +26487,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nepodporovaný jazyk"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desteklenmeyen dil"
           }
         },
         "ur" : {
@@ -23527,6 +26541,12 @@
             "value" : "Nepodporovaný typ dotazu"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desteklenmeyen sorgu türü"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23571,6 +26591,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nepodporovaný typ služby"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desteklenmeyen hizmet türü"
           }
         },
         "ur" : {
@@ -23619,6 +26645,12 @@
             "value" : "US"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ABD"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23663,6 +26695,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zápis do slovného zásobníka zlyhal. Vyberte iný adresár."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözcük defterine yazılamadı. Lütfen başka bir klasör seçin."
           }
         },
         "ur" : {
@@ -23712,6 +26750,12 @@
             "value" : "Volcano Translate"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volcano Çeviri"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23758,6 +26802,12 @@
             "value" : "Youdao Dictionary"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Youdao Sözlük"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23802,6 +26852,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zhipu Translate"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zhipu Çeviri"
           }
         },
         "ur" : {
