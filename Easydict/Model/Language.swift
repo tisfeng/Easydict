@@ -172,6 +172,12 @@ extension Language {
         model.voiceLocaleIdentifier
     }
 
+    /// Preserve script and region qualifiers when displaying a language in the app locale.
+    func localizedName(in locale: Locale) -> String {
+        guard code != "und" else { return localizedName }
+        return locale.localizedString(forIdentifier: code) ?? localizedName
+    }
+
     public var localizedName: String {
         if I18nHelper.shared.isSimplifiedChineseLocalize {
             chineseName

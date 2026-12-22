@@ -108,7 +108,7 @@ class VaporServer {
     // Show alert when error
     private func showAlert(error: Error) {
         let alert = NSAlert()
-        alert.messageText = String(localized: "start_server_error \(String(httpPort))")
+        alert.messageText = I18nHelper.localizedString("start_server_error \(String(httpPort))")
         alert.informativeText = String(describing: error)
         alert.addButton(withTitle: "OK")
         alert.runModal()

@@ -75,8 +75,8 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
         } footer: {
             if !(service is CLIService) { footer }
         }
-        .alert(viewModel.alertTitle, isPresented: $viewModel.isAlertPresented) {
-            Button("ok") {
+        .alert(I18nHelper.localizedString(viewModel.alertTitle), isPresented: $viewModel.isAlertPresented) {
+            Button(I18nHelper.localizedString("ok")) {
                 viewModel.reset()
             }
         } message: {
@@ -111,7 +111,7 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
             viewModel.isValidating = false
             viewModel.isAlertPresented = true
 
-            let alertTitle = String(localized: viewModel.alertTitle)
+            let alertTitle = I18nHelper.localizedString(viewModel.alertTitle)
             logInfo("\(service.serviceType().rawValue) \(alertTitle)")
         }
     }

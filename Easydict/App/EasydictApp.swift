@@ -68,7 +68,7 @@ struct EasydictApp: App {
         MenuBarExtra(isInserted: $hideMenuBar.toggledValue) {
             MenuItemView()
                 .environmentObject(languageState)
-                .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
+                .appLanguage()
         } label: {
             Label {
                 Text("Easydict")
@@ -100,7 +100,7 @@ struct EasydictApp: App {
         Settings {
             SettingView()
                 .environmentObject(languageState)
-                .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
+                .appLanguage()
         }
     }
 

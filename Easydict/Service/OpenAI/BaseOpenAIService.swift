@@ -111,9 +111,8 @@ public class BaseOpenAIService: StreamService {
         // Non-streaming succeeded — `supportsStreamingToggle` was required to enter the retry path.
         enableStreaming = false
         logInfo("Non-streaming validation succeeded, streaming auto-disabled.")
-        retryResult.validationMessage = String(
-            localized: "service.configuration.validation_success.streaming_disabled"
-        )
+        retryResult.validationMessage = I18nHelper
+            .localizedString("service.configuration.validation_success.streaming_disabled")
         return retryResult
     }
 

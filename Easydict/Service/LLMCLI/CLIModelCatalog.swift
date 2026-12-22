@@ -49,13 +49,13 @@ enum CLIReasoningEffort {
     /// Returns the localized UI label for a reasoning effort tier.
     static func localizedTitle(for effort: String) -> String {
         switch effort.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "none": String(localized: "service.cli.effort.none")
-        case "low": String(localized: "service.cli.effort.low")
-        case "medium": String(localized: "service.cli.effort.medium")
-        case "high": String(localized: "service.cli.effort.high")
-        case "xhigh": String(localized: "service.cli.effort.xhigh")
-        case "max": String(localized: "service.cli.effort.max")
-        case "ultra": String(localized: "service.cli.effort.ultra")
+        case "none": I18nHelper.localizedString("service.cli.effort.none")
+        case "low": I18nHelper.localizedString("service.cli.effort.low")
+        case "medium": I18nHelper.localizedString("service.cli.effort.medium")
+        case "high": I18nHelper.localizedString("service.cli.effort.high")
+        case "xhigh": I18nHelper.localizedString("service.cli.effort.xhigh")
+        case "max": I18nHelper.localizedString("service.cli.effort.max")
+        case "ultra": I18nHelper.localizedString("service.cli.effort.ultra")
         default: effort.capitalized
         }
     }
@@ -183,9 +183,12 @@ final class CLIModelCatalogStore: ObservableObject, @unchecked Sendable {
 
     var defaultModelTitle: String {
         guard lastUpdated != nil, let identifier = resolvedDefaultModelID, !identifier.isEmpty else {
-            return String(localized: "service.cli.model.default")
+            return I18nHelper.localizedString("service.cli.model.default")
         }
-        return String(format: String(localized: "service.cli.model.default_value %@"), displayName(for: identifier))
+        return String(
+            format: I18nHelper.localizedString("service.cli.model.default_value %@"),
+            displayName(for: identifier)
+        )
     }
 
     func displayName(for identifier: String) -> String {
