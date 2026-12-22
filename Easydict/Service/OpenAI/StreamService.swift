@@ -421,7 +421,7 @@ public class StreamService: QueryService {
     var endpointPlaceholder: String {
         defaultEndpoint
             .isEmpty
-            ? String(localized: "service.configuration.openai.endpoint.placeholder")
+            ? I18nHelper.localizedString("service.configuration.openai.endpoint.placeholder")
             : defaultEndpoint
     }
 
@@ -471,7 +471,7 @@ public class StreamService: QueryService {
     }
 
     var apiKeyPlaceholder: String {
-        String(localized: "service.configuration.api_key.placeholder \(serviceType().rawValue)")
+        I18nHelper.localizedString("service.configuration.api_key.placeholder \(serviceType().rawValue)")
     }
 
     var enableStreamingKey: Defaults.Key<Bool> {
@@ -666,7 +666,7 @@ extension StreamService {
         guard let cgImage = image.toCGImage() else {
             throw QueryError(
                 type: .parameter,
-                message: String(localized: "service.codex_cli.screenshot.encoding_failed")
+                message: I18nHelper.localizedString("service.codex_cli.screenshot.encoding_failed")
             )
         }
         let bitmap = NSBitmapImageRep(cgImage: cgImage)
@@ -682,9 +682,12 @@ extension StreamService {
         if png == nil, jpeg == nil {
             throw QueryError(
                 type: .parameter,
-                message: String(localized: "service.codex_cli.screenshot.encoding_failed")
+                message: I18nHelper.localizedString("service.codex_cli.screenshot.encoding_failed")
             )
         }
-        throw QueryError(type: .parameter, message: String(localized: "service.codex_cli.screenshot.too_large"))
+        throw QueryError(
+            type: .parameter,
+            message: I18nHelper.localizedString("service.codex_cli.screenshot.too_large")
+        )
     }
 }

@@ -1,5 +1,5 @@
 //
-//  InterfaceLanguageModifier.swift
+//  AppLanguageModifier.swift
 //  Easydict
 //
 //  Copyright © 2026 izual. All rights reserved.
@@ -8,10 +8,10 @@
 import Combine
 import SwiftUI
 
-// MARK: - InterfaceLanguageModifier
+// MARK: - AppLanguageModifier
 
 /// Gives every SwiftUI window the selected app locale and live layout direction.
-private struct InterfaceLanguageModifier: ViewModifier {
+private struct AppLanguageModifier: ViewModifier {
     // MARK: Internal
 
     var onChange: (() -> ())?
@@ -39,7 +39,7 @@ private struct InterfaceLanguageModifier: ViewModifier {
 
 extension View {
     /// Also refreshes an AppKit window's localized title when supplied by its owner.
-    func interfaceLanguage(onChange: (() -> ())? = nil) -> some View {
-        modifier(InterfaceLanguageModifier(onChange: onChange))
+    func appLanguage(onChange: (() -> ())? = nil) -> some View {
+        modifier(AppLanguageModifier(onChange: onChange))
     }
 }

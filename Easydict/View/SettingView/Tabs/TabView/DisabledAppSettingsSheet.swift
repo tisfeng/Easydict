@@ -99,8 +99,8 @@ struct DisabledAppSettingsSheet: View {
             .alert(isPresented: $disabledAppViewModel.isShowImportErrorAlert) {
                 Alert(
                     title: Text(verbatim: ""),
-                    message: Text("setting.disabled.import_app_error.message"),
-                    dismissButton: .default(Text("ok"))
+                    message: Text(verbatim: I18nHelper.localizedString("setting.disabled.import_app_error.message")),
+                    dismissButton: .default(Text(verbatim: I18nHelper.localizedString("ok")))
                 )
             }
     }
