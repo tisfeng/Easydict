@@ -103,10 +103,11 @@ private struct FirstAndSecondLanguageSettingView: View {
             }
         }
         .alert(
-            "setting.general.language.duplicated_alert.title",
+            I18nHelper.localizedString("setting.general.language.duplicated_alert.title"),
             isPresented: showLanguageDuplicatedAlert,
             presenting: languageDuplicatedAlert
         ) { _ in
+            Button(I18nHelper.localizedString("ok")) {}
         } message: { alert in
             Text(alert.description)
         }
@@ -136,9 +137,9 @@ private struct FirstAndSecondLanguageSettingView: View {
         let setLanguage: Language
 
         var description: String {
-            String(
-                localized:
-                "setting.general.language.duplicated_alert \(duplicatedLanguage.localizedName)\(String(localized: setField.localizedStringResource))\(setLanguage.localizedName)"
+            let fieldName = I18nHelper.localizedString(setField.localizedStringResource)
+            return I18nHelper.localizedString(
+                "setting.general.language.duplicated_alert \(duplicatedLanguage.localizedName)\(fieldName)\(setLanguage.localizedName)"
             )
         }
     }

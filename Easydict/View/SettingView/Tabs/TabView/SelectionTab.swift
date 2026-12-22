@@ -156,7 +156,7 @@ private struct ExcludedLanguagesMenu: View {
 
     private var summary: String {
         guard !excludedLanguages.isEmpty else {
-            return String(localized: "setting.advance.auto_show_query_icon.condition.language.none")
+            return I18nHelper.localizedString("setting.advance.auto_show_query_icon.condition.language.none")
         }
         return excludedLanguages
             .sorted { $0.rawValue < $1.rawValue }

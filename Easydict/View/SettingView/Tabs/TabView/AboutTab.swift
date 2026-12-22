@@ -37,9 +37,9 @@ private enum AboutInfo {
 
     static var versionDisplayText: String {
         if !build.isEmpty {
-            return String(localized: "setting.about.version_with_build \(version) \(build)")
+            return I18nHelper.localizedString("setting.about.version_with_build \(version) \(build)")
         }
-        return String(localized: "current_version \(version)")
+        return I18nHelper.localizedString("current_version \(version)")
     }
 
     static var copyableVersionText: String {
@@ -80,7 +80,7 @@ struct AboutTab: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(String(localized: "setting.about.copy_version"))
+                        .help("setting.about.copy_version")
                         .accessibilityLabel(Text("setting.about.copy_version"))
                     }
                     .frame(minHeight: 20)

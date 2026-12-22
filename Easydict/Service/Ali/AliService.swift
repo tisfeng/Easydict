@@ -116,7 +116,7 @@ class AliService: QueryService {
     ) async throws
         -> QueryResult {
         if id.isEmpty || secret.isEmpty {
-            let message = String(localized: "service.configuration.api_missing.tips \(name())")
+            let message = I18nHelper.localizedString("service.configuration.api_missing.tips \(name())")
             throw QueryError(type: .missingSecretKey, message: message)
         }
 
