@@ -18,6 +18,11 @@ extension AppPathManager {
         logsDirectory.appendingPathComponent("app", isDirectory: true)
     }
 
+    /// The default application log directory.
+    var defaultLogDirectory: URL {
+        appLogDirectory.appendingPathComponent("Default", isDirectory: true)
+    }
+
     /// The directory for archived app crash and diagnostic reports.
     var crashLogDirectory: URL {
         appLogDirectory.appendingPathComponent("Crash", isDirectory: true)
