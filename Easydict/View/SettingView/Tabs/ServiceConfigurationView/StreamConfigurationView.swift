@@ -442,8 +442,8 @@ private struct RemoteModelsSheet: View {
                 } label: {
                     Text(
                         isAllSelected
-                            ? LocalizedStringKey("service.configuration.fetch_models.deselect_all")
-                            : LocalizedStringKey("service.configuration.fetch_models.select_all")
+                            ? "service.configuration.fetch_models.deselect_all"
+                            : "service.configuration.fetch_models.select_all"
                     )
                 }
                 .disabled(selectableIDs.isEmpty)

@@ -312,7 +312,7 @@ extension DiagnosticSettings {
                 self.model = read(.model, "")
                 if metadata.apiKeyRequirement == .agentCLI {
                     self.responseSpeed = read(.responseSpeed, CLIResponseSpeed.automatic).rawValue
-                    let tier = read(.cliEffort, "")
+                    let tier = read(CLIService.effortConfigurationKey(for: type), "")
                     self.effort = CLIReasoningEffort.orderedTiers.first { $0 == tier }
                 } else {
                     self.apiKeyConfigured = !read(.apiKey, "").isEmpty

@@ -18,12 +18,12 @@ struct ActionConfiguration {
     // MARK: Lifecycle
 
     init(
-        titleKey: String,
+        title: LocalizedStringResource,
         icon: SFSymbol,
         defaultsKey: Defaults.Key<KeyCombo?>? = nil,
         action: @MainActor @escaping () async -> ()
     ) {
-        self.titleKey = titleKey
+        self.title = title
         self.icon = icon
         self.defaultsKey = defaultsKey
         self.action = action
@@ -31,7 +31,7 @@ struct ActionConfiguration {
 
     // MARK: Internal
 
-    let titleKey: String
+    let title: LocalizedStringResource
     let icon: SFSymbol
     let defaultsKey: Defaults.Key<KeyCombo?>?
     let action: @MainActor () async -> ()

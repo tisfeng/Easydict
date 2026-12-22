@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
-import importlib.util, math, os, re, subprocess, sys, time
+import math, os, re, subprocess, sys, time
 from pathlib import Path
+
+import xcode_packages as packages
 
 ACTIONS = {"build", "test", "build-for-testing", "test-without-building", "prune"}
 FORBIDDEN_OPTIONS = {"-configuration", "-derivedDataPath", "-project", "-workspace", "-scheme", "build", "test", "build-for-testing", "test-without-building", "clean", "archive", "install", "installhdrs", "installsrc", "analyze"}
@@ -59,7 +61,7 @@ def validate_cas_limit(raw: str, *, allow_empty: bool = False) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    usage = "Usage: .agents/scripts/agent-xcodebuild.sh {build|test|build-for-testing|test-without-building|prune} [xcodebuild options]"
+    usage = "Usage: .agents/scripts/xcode-build.sh {build|test|build-for-testing|test-without-building|prune} [xcodebuild options]"
     if not args:
         return _fail(usage)
     action, rest = args[0], args[1:]
@@ -75,9 +77,6 @@ def main(argv: list[str] | None = None) -> int:
     worktree_prefixes = tuple(dict.fromkeys([f"{worktree}/", f"{worktree_raw}/", "/^wt/"]))
     os.chdir(worktree)
 
-    spec = importlib.util.spec_from_file_location("prewarm_source_packages", script_dir / "prewarm-source-packages.py")
-    packages = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(packages)
     agent_root = Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent"
     lockfile = worktree / "Easydict.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 

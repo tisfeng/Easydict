@@ -30,7 +30,7 @@ struct MainMenuShortcutCommandItem: View {
     // MARK: Internal
 
     var body: some View {
-        Button(LocalizedStringKey(dataItem.action.localizedStringKey())) {
+        Button(dataItem.action.title) {
             dataItem.action.executeAction()
         }
         .keyboardShortcut(dataItem.action)
