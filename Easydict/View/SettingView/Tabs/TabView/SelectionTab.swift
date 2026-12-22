@@ -152,20 +152,22 @@ private struct ExcludedLanguagesMenu: View {
 
     // MARK: Private
 
+    @Environment(\.locale) private var locale
+
     @Default(.autoShowQueryIconExcludedLanguages) private var excludedLanguages
 
     private var summary: String {
         guard !excludedLanguages.isEmpty else {
-            return String(localized: "setting.advance.auto_show_query_icon.condition.language.none")
+            return I18nHelper.localizedString("setting.advance.auto_show_query_icon.condition.language.none")
         }
         return excludedLanguages
             .sorted { $0.rawValue < $1.rawValue }
-            .map { "\($0.flagEmoji) \($0.localizedName)" }
+            .map { "\($0.flagEmoji) \($0.localizedName(in: locale))" }
             .joined(separator: ", ")
     }
 
     private var languageOptions: some View {
-        ForEach(Language.allAvailableOptions, id: \.rawValue) { language in
+        ForEach(TranslationLanguage.allAvailableOptions, id: \.rawValue) { language in
             Toggle(isOn: Binding(
                 get: { excludedLanguages.contains(language) },
                 set: { isExcluded in
@@ -176,7 +178,7 @@ private struct ExcludedLanguagesMenu: View {
                     }
                 }
             )) {
-                Text(verbatim: "\(language.flagEmoji) \(language.localizedName)")
+                Text(verbatim: "\(language.flagEmoji) \(language.localizedName(in: locale))")
             }
         }
     }

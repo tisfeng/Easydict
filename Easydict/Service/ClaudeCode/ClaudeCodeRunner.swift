@@ -150,7 +150,7 @@ enum ClaudeCodeRunner {
         }
         let catalog = parseInitializeCatalog(from: response, configuredDefaultModel: execution.defaultModel)
         guard !catalog.models.isEmpty else {
-            throw ClaudeCodeError.cliError(message: String(localized: "service.claude_code.cli_error.unknown"))
+            throw ClaudeCodeError.cliError(message: I18nHelper.localizedString("service.claude_code.cli_error.unknown"))
         }
         return CLIModelCatalogSnapshot(
             models: catalog.models,

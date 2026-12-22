@@ -126,7 +126,7 @@ extension String {
     }
 
     /// Check if the text should be treated as an English word for the given language context
-    func isEnglishWord(withLanguage language: Language) -> Bool {
+    func isEnglishWord(withLanguage language: TranslationLanguage) -> Bool {
         guard language == .english else { return false }
         return isEnglishWord
     }

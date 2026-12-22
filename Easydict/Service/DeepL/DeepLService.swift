@@ -29,7 +29,7 @@ class DeepLService: QueryService {
             InputCell(
                 textFieldTitleKey: "service.configuration.deepl.endpoint.title",
                 key: .deepLTranslateEndPointKey,
-                placeholder: String(localized: "service.configuration.deepl.endpoint.placeholder")
+                placeholder: I18nHelper.localizedString("service.configuration.deepl.endpoint.placeholder")
             )
 
             StaticPickerCell(
@@ -45,7 +45,7 @@ class DeepLService: QueryService {
     // MARK: - Supported Languages
 
     /// Supported languages: https://www.deepl.com/zh/docs-api/translate-text/
-    override var languageCodes: [Language: String] { Self.providerCodes }
+    override var languageCodes: [TranslationLanguage: String] { Self.providerCodes }
 
     var activeDataRequest: DataRequest?
     var webTranslationTask: Task<(), Never>?
@@ -102,8 +102,8 @@ class DeepLService: QueryService {
     /// Translate text using DeepL API or web fallback.
     override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         let generation = QueryService.queryGeneration ?? updateResultLock.withLock { resultGeneration }
@@ -137,7 +137,7 @@ class DeepLService: QueryService {
 
     // MARK: Private
 
-    private static let providerCodes: [Language: String] = [
+    private static let providerCodes: [TranslationLanguage: String] = [
         .auto: "auto",
         .simplifiedChinese: "zh-hans",
         .traditionalChinese: "zh-hant",
@@ -226,7 +226,7 @@ extension DeepLAPIUsagePriority: EnumLocalizedStringConvertible {
 extension DeepLService {
     // MARK: - Language Code Mapping
 
-    func languageCode(for language: Language) -> String? {
+    func languageCode(for language: TranslationLanguage) -> String? {
         switch language {
         case .auto: return "auto"
         case .simplifiedChinese: return "zh-hans"

@@ -104,7 +104,7 @@ final class QuerySession {
         }
     }
 
-    func retry(language: Language) {
+    func retry(language: TranslationLanguage) {
         player.stop()
         cancelDetection()
         detector.cancelOCR()

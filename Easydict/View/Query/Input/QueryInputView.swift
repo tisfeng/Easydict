@@ -67,7 +67,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     var playAudioBlock: ((String) -> ())?
     var copyTextBlock: ((String) -> ())?
     var clearBlock: ((String) -> ())?
-    var selectedLanguageBlock: ((Language) -> ())?
+    var selectedLanguageBlock: ((TranslationLanguage) -> ())?
     var updateInputTextBlock: ((String, CGFloat) -> ())?
 
     var windowType: QueryWindowType = .fixed {

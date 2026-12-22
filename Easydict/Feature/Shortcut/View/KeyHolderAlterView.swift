@@ -8,47 +8,18 @@
 
 import SwiftUI
 
-// MARK: - KeyHolderAlterView
-
-struct KeyHolderAlterView: ViewModifier {
-    // MARK: Lifecycle
-
-    init(showAlter: Binding<Bool>, confictAlterMessage: Binding<ShortcutConfictAlertMessage>) {
-        _showAlter = showAlter
-        _confictAlterMessage = confictAlterMessage
-    }
-
-    // MARK: Public
-
-    @Binding public var confictAlterMessage: ShortcutConfictAlertMessage
-
-    // MARK: Internal
-
-    @Binding var showAlter: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .alert(
-                String(localized: "shortcut_confict \(confictAlterMessage.title)"),
-                isPresented: $showAlter,
-                presenting: confictAlterMessage
-            ) { _ in
-                Button(String(localized: "shortcut_confict_confirm")) {
-                    confictAlterMessage = ShortcutConfictAlertMessage(title: "", message: "")
-                }
-            } message: { message in
-                Text(message.message)
-            }
-    }
-}
-
 extension View {
-    @ViewBuilder
-    public func keyHolderConfictAlter(
-        _ showAlter: Binding<Bool>,
-        _ confictAlterMessage: Binding<ShortcutConfictAlertMessage>
-    )
-        -> some View {
-        modifier(KeyHolderAlterView(showAlter: showAlter, confictAlterMessage: confictAlterMessage))
+    func shortcutConflictAlert(_ conflict: Binding<ShortcutConfictAlertMessage?>) -> some View {
+        alert(item: conflict) { conflict in
+            let title = I18nHelper.localizedString("shortcut_confict_title \(conflict.shortcut)")
+            let message = conflict.owner.isEmpty
+                ? nil
+                : Text(verbatim: I18nHelper.localizedString("shortcut_confict_message \(conflict.owner)"))
+            return Alert(
+                title: Text(verbatim: I18nHelper.localizedString("shortcut_confict \(title)")),
+                message: message,
+                dismissButton: .default(Text(verbatim: I18nHelper.localizedString("shortcut_confict_confirm")))
+            )
+        }
     }
 }

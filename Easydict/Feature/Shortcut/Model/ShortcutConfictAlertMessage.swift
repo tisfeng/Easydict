@@ -8,16 +8,9 @@
 
 import Foundation
 
-// MARK: - ShortcutConfictAlertMessage
+struct ShortcutConfictAlertMessage: Identifiable {
+    let shortcut: String
+    let owner: String
 
-// Confict Message
-public struct ShortcutConfictAlertMessage: Identifiable {
-    // MARK: Public
-
-    public var id: String { message }
-
-    // MARK: Internal
-
-    var title: String
-    var message: String
+    var id: String { shortcut }
 }
