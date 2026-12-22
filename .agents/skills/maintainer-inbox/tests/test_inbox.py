@@ -460,11 +460,32 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox.apply_one(self.db, retry[0]["action"]["token"])
             api.assert_called_once_with("repos/tisfeng/Easydict/pulls/8", {"state":"closed"}, "PATCH")
 
+    def test_local_connect_proxy(self):
+        self.assertEqual(inbox._local_proxy("http://127.0.0.1:6152"), ("127.0.0.1", 6152))
+        for url in ("", "http://external.test:80", "http://127.0.0.1:99999",
+                    "http://user@localhost:8080", "https://localhost:443"):
+            self.assertIsNone(inbox._local_proxy(url))
+
+    def test_retry_boundary_for_graphql_and_rest(self):
+        self.assertTrue(inbox._read_only("GET", "/repos/example", None))
+        self.assertTrue(inbox._read_only("POST", "/graphql", {"query": " query { viewer { login } }"}))
+        for method in ("POST", "PATCH", "DELETE"):
+            self.assertFalse(inbox._read_only(method, "/repos/example", {}))
+        for document in ("mutation { closeIssue }", "query A { viewer { login } } mutation B { closeIssue }", None):
+            self.assertFalse(inbox._read_only("POST", "/graphql", {"query": document}))
+        for status in (502, 503, 504, 200):
+            self.assertTrue(inbox._retry_response(status, None))
+        for status in (301, 401, 403, 404, 422, 429):
+            self.assertFalse(inbox._retry_response(status, None))
+        self.assertFalse(inbox._retry_response(200, {"errors": [{"type": "NOT_FOUND"}]}))
+
     def test_api_retry_3xx_reconcile_failed_close_and_atomic_init(self):
         # POST mutation must NOT retry on socket drop; GET may retry; 301 rejected
         class Conn:
             def __init__(self, responses):
                 self.responses, self.calls = list(responses), 0
+            def set_tunnel(self, host, port):
+                assert (host, port) == ("api.github.com", 443)
             def request(self, m, p, body=None, headers=None):
                 self.calls += 1
             def getresponse(self):
@@ -479,6 +500,10 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             Conn([TimeoutError("drop")]),
             Conn([(200, b'{"ok":true}')]),
             Conn([(301, b'{"message":"Moved"}')]),
+            Conn([(403, bytes([255]))]),
+            Conn([(502, b"Bad Gateway")]),
+            Conn([inbox.http.client.IncompleteRead(b"partial")]),
+            Conn([(200, b'{"data":{}}')]),
         ]
         with patch.object(inbox, "_github_token", return_value="tok"), patch.object(inbox.http.client, "HTTPSConnection", side_effect=lambda *a, **kw: fake_conns.pop(0)):
             inbox._HTTP_CONN = None
@@ -489,6 +514,12 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox._HTTP_CONN = None
             with self.assertRaises(inbox.ApiError):
                 inbox.api("repos/tisfeng/Easydict/issues/1")
+            inbox._HTTP_CONN = None
+            with self.assertRaises(inbox.ApiError) as rejected:
+                inbox.api("graphql", {"query": "mutation { closeIssue }"})
+            self.assertEqual(rejected.exception.status, 403)
+            self.assertEqual(inbox.graphql("query { viewer { login } }"), {"data": {}})
+            self.assertFalse(fake_conns)
             inbox._HTTP_CONN = None
         # Failed compound close comment_token + reconcile recovery + atomic _needs_init
         i5 = make_item(5)
