@@ -91,7 +91,7 @@ private struct CLIInstallationStatusRow: View {
                         .textSelection(.enabled)
                         .help(path)
                 } else if path != nil {
-                    Text(LocalizedStringKey(service.cliNotInstalledKey))
+                    Text(service.cliNotInstalledKey)
                         .font(.caption)
                 }
             }
@@ -102,7 +102,7 @@ private struct CLIInstallationStatusRow: View {
                         Image(systemSymbol: .checkmarkCircleFill)
                             .foregroundStyle(.green)
                     }
-                    Text(LocalizedStringKey(path.isEmpty ? "service.cli.missing" : "service.cli.installed"))
+                    Text(path.isEmpty ? "service.cli.missing" : "service.cli.installed")
                         .foregroundStyle(.secondary)
                 }
                 .font(.caption)

@@ -172,6 +172,7 @@ private struct AddServiceSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("setting.service.add")
                 .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .center)
 
             Divider()
 
