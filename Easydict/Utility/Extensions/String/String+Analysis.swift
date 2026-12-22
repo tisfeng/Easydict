@@ -15,7 +15,7 @@ import NaturalLanguage
 extension String {
     /// Determine query type based on language and word count constraints
 
-    func queryType(language: Language, maxWordCount: Int) -> QueryTextType {
+    func queryType(language: TranslationLanguage, maxWordCount: Int) -> QueryTextType {
         if shouldQueryDictionary(withLanguage: language, maxWordCount: maxWordCount) {
             return .dictionary
         }
@@ -29,9 +29,9 @@ extension String {
 
     /// Check if text should be queried as dictionary entry
 
-    func shouldQueryDictionary(withLanguage language: Language, maxWordCount: Int) -> Bool {
+    func shouldQueryDictionary(withLanguage language: TranslationLanguage, maxWordCount: Int) -> Bool {
         // Check if language is Chinese based
-        let chineseLanguages: Set<Language> = [
+        let chineseLanguages: Set<TranslationLanguage> = [
             .simplifiedChinese, .traditionalChinese, .classicalChinese,
         ]
 
@@ -54,7 +54,7 @@ extension String {
 
     /// Check if text should be queried as sentence
 
-    func shouldQuerySentence(withLanguage language: Language) -> Bool {
+    func shouldQuerySentence(withLanguage language: TranslationLanguage) -> Bool {
         // Single words should never query sentence
         guard wordCount > 1 || hasEndPunctuationSuffix else { return false }
         // Don't query dictionary for this text

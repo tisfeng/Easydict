@@ -15,16 +15,16 @@ public class AppleLanguageMapper {
     // MARK: Public
 
     /// Returns a dictionary mapping `Language` to `String` for Apple Translation Shortcut.
-    public var supportedLanguages: [Language: String] {
+    public var supportedLanguages: [TranslationLanguage: String] {
         languageMap
     }
 
     /// Language code passed to the Apple Translate Shortcut, which does not support `pt_PT`.
-    public func shortcutLanguageCode(for language: Language) -> String? {
+    public func shortcutLanguageCode(for language: TranslationLanguage) -> String? {
         language == .portuguese ? languageMap[.brazilianPortuguese] : languageMap[language]
     }
 
-    public func language(for appleLanguageCode: String) -> Language? {
+    public func language(for appleLanguageCode: String) -> TranslationLanguage? {
         for (key, value) in languageMap where value == appleLanguageCode {
             return key
         }
@@ -32,7 +32,7 @@ public class AppleLanguageMapper {
     }
 
     /// Convert Language to BCP-47 language code for Apple Translation API, supported macOS 15+.
-    public func languageCode(for language: Language) -> String {
+    public func languageCode(for language: TranslationLanguage) -> String {
         switch language {
         case .auto: return "und"
         case .simplifiedChinese: return "zh-Hans"
@@ -62,7 +62,7 @@ public class AppleLanguageMapper {
     }
 
     /// Convert NLLanguage to Language enum
-    public func languageEnum(from appleLanguage: NLLanguage) -> Language {
+    public func languageEnum(from appleLanguage: NLLanguage) -> TranslationLanguage {
         for (language, nlLanguage) in appleLanguagesDictionary where nlLanguage == appleLanguage {
             return language
         }
@@ -92,7 +92,7 @@ public class AppleLanguageMapper {
     /// - Integration with Apple's ML and NLP frameworks
     ///
     /// - Note: Based on the comprehensive language mapping from the original Objective-C implementation
-    var appleLanguagesDictionary: [Language: NLLanguage] {
+    var appleLanguagesDictionary: [TranslationLanguage: NLLanguage] {
         [
             .auto: .undetermined, // und
             .simplifiedChinese: .simplifiedChinese, // zh-Hans
@@ -233,7 +233,7 @@ public class AppleLanguageMapper {
     }
 
     /// Get OCR recognition languages for a specific language.
-    func ocrRecognitionLanguageStrings(for language: Language, isModernOCR: Bool = false)
+    func ocrRecognitionLanguageStrings(for language: TranslationLanguage, isModernOCR: Bool = false)
         -> [String] {
         let languages = sortedOCRRecognitionLanguages(for: language, isModernOCR: isModernOCR)
         let dictionary = ocrLanguageDictionary(isModernOCR: isModernOCR)
@@ -242,7 +242,7 @@ public class AppleLanguageMapper {
         return languages.compactMap { dictionary[$0] }
     }
 
-    func ocrRecognitionLocaleLanguages(for language: Language, isModernOCR: Bool = false) -> [Locale
+    func ocrRecognitionLocaleLanguages(for language: TranslationLanguage, isModernOCR: Bool = false) -> [Locale
         .Language
     ] {
         let languages = sortedOCRRecognitionLanguages(for: language, isModernOCR: isModernOCR)
@@ -252,7 +252,7 @@ public class AppleLanguageMapper {
     }
 
     /// Check if the language is supported by Apple OCR.
-    func isSupportedOCRLanguage(_ language: Language, isModernOCR: Bool = false) -> Bool {
+    func isSupportedOCRLanguage(_ language: TranslationLanguage, isModernOCR: Bool = false) -> Bool {
         let dictionary = ocrLanguageDictionary(isModernOCR: isModernOCR)
         return dictionary.keys.contains(language)
     }
@@ -261,7 +261,7 @@ public class AppleLanguageMapper {
     /// - Parameter appleLanguage: The BCP-47 language code for Apple OCR.
     /// - Parameter isModernOCR: Whether to check in modern OCR language mappings
     /// - Returns: The corresponding Language enum, or nil if not found.
-    func languageEnum(appleOCRLanguage: String, isModernOCR: Bool = false) -> Language? {
+    func languageEnum(appleOCRLanguage: String, isModernOCR: Bool = false) -> TranslationLanguage? {
         let dictionary = ocrLanguageDictionary(isModernOCR: isModernOCR)
         for (language, code) in dictionary where code == appleOCRLanguage {
             return language
@@ -272,7 +272,7 @@ public class AppleLanguageMapper {
     // MARK: Private
 
     /// Apple Translation Shortcut supported languages map.
-    private let languageMap: [Language: String] = [
+    private let languageMap: [TranslationLanguage: String] = [
         .auto: "auto",
         .simplifiedChinese: "zh_CN",
         .traditionalChinese: "zh_TW",
@@ -302,8 +302,8 @@ public class AppleLanguageMapper {
     /// Apple OCR languages mapping from Language enum to BCP-47 language codes.
     /// - Parameter isModernOCR: Whether to include languages for modern OCR API (macOS 15.0+)
     /// - Returns: Dictionary mapping Language to BCP-47 language code
-    private func ocrLanguageDictionary(isModernOCR: Bool = false) -> [Language: String] {
-        var dictionary: [Language: String] = [
+    private func ocrLanguageDictionary(isModernOCR: Bool = false) -> [TranslationLanguage: String] {
+        var dictionary: [TranslationLanguage: String] = [
             // Base languages supported in legacy OCR
             .simplifiedChinese: "zh-Hans",
             .traditionalChinese: "zh-Hant",
@@ -347,9 +347,9 @@ public class AppleLanguageMapper {
     /// Returns sorted OCR languages for Apple OCR recognition.
     /// - Parameter isModernOCR: Whether to return languages for modern OCR API (macOS 15.0+) which supports more languages
     /// - Note: The order of languages is important for recognition accuracy.
-    private func sortedOCRLanguages(isModernOCR: Bool = false) -> [Language] {
+    private func sortedOCRLanguages(isModernOCR: Bool = false) -> [TranslationLanguage] {
         // Base languages supported in legacy OCR (macOS 14.x and earlier)
-        var languages: [Language] = [
+        var languages: [TranslationLanguage] = [
             .english,
             .simplifiedChinese,
             .traditionalChinese,
@@ -390,8 +390,8 @@ public class AppleLanguageMapper {
     }
 
     /// Get sorted OCR recognition languages for a specific language.
-    private func sortedOCRRecognitionLanguages(for language: Language, isModernOCR: Bool = false)
-        -> [Language] {
+    private func sortedOCRRecognitionLanguages(for language: TranslationLanguage, isModernOCR: Bool = false)
+        -> [TranslationLanguage] {
         // User preferred languages
         let perferredLanguages = LanguagePreferences.preferred
 
@@ -415,10 +415,10 @@ public class AppleLanguageMapper {
     /// The langauges will be sorted such that the preferred languages appear first.
     /// THe front of languages will be recognized first.
     private func sortOCRLanguages(
-        recognitionLanguages: [Language],
-        preferredLanguages: [Language]
+        recognitionLanguages: [TranslationLanguage],
+        preferredLanguages: [TranslationLanguage]
     )
-        -> [Language] {
+        -> [TranslationLanguage] {
         var newRecognitionLanguages = recognitionLanguages
         for preferredLanguage in preferredLanguages.reversed() {
             if let index = newRecognitionLanguages.firstIndex(of: preferredLanguage) {

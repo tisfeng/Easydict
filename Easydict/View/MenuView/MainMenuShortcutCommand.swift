@@ -12,11 +12,13 @@ extension EasydictMainMenu {
     struct MainMenuShortcutCommand: Commands {
         // MARK: Internal
 
+        let language: AppLanguage
+
         var body: some Commands {
             // shortcut Commands
-            CommandMenu("shortcut") {
+            CommandMenu(I18nHelper.localizedString("shortcut", language: language)) {
                 ForEach(appShortcutCommandList) { item in
-                    MainMenuShortcutCommandItem(dataItem: item)
+                    MainMenuShortcutCommandItem(dataItem: item, language: language)
                 }
             }
         }

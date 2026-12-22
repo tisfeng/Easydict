@@ -70,7 +70,7 @@ public final class DoubaoService: StreamService {
 
     // MARK: Internal
 
-    override var languageCodes: [Language: String] { DoubaoTranslateType.supportLanguagesDictionary }
+    override var languageCodes: [TranslationLanguage: String] { DoubaoTranslateType.supportLanguagesDictionary }
 
     override var defaultModels: [String] {
         [Self.defaultModelIdentifier]
@@ -82,8 +82,8 @@ public final class DoubaoService: StreamService {
 
     override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
@@ -145,7 +145,7 @@ public final class DoubaoService: StreamService {
     ///   - from: The source language
     ///   - to: The target language
     /// - Returns: A QueryError with unsupported language message
-    private func createUnsupportedLanguageError(from: Language, to: Language) -> QueryError {
+    private func createUnsupportedLanguageError(from: TranslationLanguage, to: TranslationLanguage) -> QueryError {
         let showingFrom = from.localizedName
         let showingTo = to.localizedName
         return QueryError(type: .unsupportedLanguage, message: "\(showingFrom) --> \(showingTo)")

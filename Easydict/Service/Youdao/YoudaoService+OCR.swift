@@ -20,8 +20,8 @@ extension YoudaoService {
     ///   - to: Target language
     func ocr(
         image: NSImage,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> OCRResult {
         let imageData: Data
@@ -86,8 +86,8 @@ extension YoudaoService {
     ///   - ocrSuccess: Callback when OCR succeeds
     func ocrAndTranslate(
         image: NSImage,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         ocrSuccess: @escaping (OCRResult, Bool) -> ()
     ) async throws
         -> (ocrResult: OCRResult, queryResult: QueryResult?) {

@@ -37,14 +37,9 @@ final class BaiduService: QueryService {
 
     // MARK: Internal
 
-    override var languageCodes: [Language: String] { Self.providerCodes }
+    override var languageCodes: [TranslationLanguage: String] { Self.providerCodes }
 
     // MARK: - Overrides
-
-    override func resultDidUpdate(_ result: QueryResult) {
-        super.resultDidUpdate(result)
-        apiTranslate.result = result
-    }
 
     override func serviceType() -> ServiceType {
         .baidu
@@ -87,8 +82,8 @@ final class BaiduService: QueryService {
     /// Translate text using the Baidu API.
     override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         guard !text.isEmpty else {
@@ -96,32 +91,26 @@ final class BaiduService: QueryService {
         }
 
         let trimmedText = text.trimToMaxLength(5000)
-        apiTranslate.result = result
-        let fromCode = languageCode(forLanguage: from).map(Language.init(rawValue:)) ?? from
-        let toCode = languageCode(forLanguage: to).map(Language.init(rawValue:)) ?? to
+        let output = result ?? QueryResult()
+        output.from = from
+        output.to = to
+        output.queryText = trimmedText
+        let fromCode = languageCode(forLanguage: from) ?? from.rawValue
+        let toCode = languageCode(forLanguage: to) ?? to.rawValue
 
         return try await withCheckedThrowingContinuation { continuation in
-            apiTranslate.translate(trimmedText, from: fromCode, to: toCode) { [weak self] result, error in
-                guard let self else {
-                    continuation.resume(
-                        throwing: QueryError.error(
-                            type: .unknown,
-                            message: "Service released before completing the request"
-                        )
-                    )
-                    return
-                }
+            apiTranslate.translate(trimmedText, from: fromCode, to: toCode, result: output) { result, error in
                 if let error {
                     continuation.resume(throwing: error)
                 } else {
-                    continuation.resume(returning: result ?? self.result ?? QueryResult())
+                    continuation.resume(returning: result)
                 }
             }
         }
     }
 
     /// Detect language using the Baidu API.
-    override func detectText(_ text: String) async throws -> Language {
+    override func detectText(_ text: String) async throws -> TranslationLanguage {
         guard !text.isEmpty else {
             throw QueryError.error(type: .parameter, message: "识别语言的文本为空")
         }
@@ -137,7 +126,7 @@ final class BaiduService: QueryService {
     /// Generate audio URL for Baidu TTS.
     override func textToAudio(
         _ text: String,
-        fromLanguage: Language,
+        fromLanguage: TranslationLanguage,
         accent: String?
     ) async throws
         -> String? {
@@ -159,7 +148,7 @@ final class BaiduService: QueryService {
         )
     }
 
-    override func getTTSLanguageCode(_ language: Language, accent: String?) -> String {
+    override func getTTSLanguageCode(_ language: TranslationLanguage, accent: String?) -> String {
         if language == .english {
             return accent == "uk" ? "uk" : "en"
         }
@@ -170,8 +159,8 @@ final class BaiduService: QueryService {
 
     override func ocr(
         _ image: NSImage,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> OCRResult? {
         try await performBaiduOCR(image, from: from, to: to)
@@ -179,8 +168,8 @@ final class BaiduService: QueryService {
 
     override func ocrAndTranslate(
         _ image: NSImage,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         ocrSuccess: @escaping (OCRResult, Bool) -> ()
     ) async throws
         -> (OCRResult?, QueryResult?) {
@@ -196,7 +185,7 @@ final class BaiduService: QueryService {
     /// Detect the language without creating nested async tasks.
     override func detectText(
         _ text: String,
-        completionHandler: @escaping (Language, Error?) -> ()
+        completionHandler: @escaping (TranslationLanguage, Error?) -> ()
     ) {
         Task { [weak self] in
             guard let self else { return }
@@ -223,7 +212,7 @@ final class BaiduService: QueryService {
 
     // MARK: Private
 
-    private static let providerCodes: [Language: String] = [
+    private static let providerCodes: [TranslationLanguage: String] = [
         // Baidu Text Translation API language tiers:
         // https://fanyi-api.baidu.com/product/113
         .auto: "auto",
@@ -297,7 +286,7 @@ final class BaiduService: QueryService {
     }
 
     /// Requests detected language for the given text.
-    private func requestDetectedLanguage(for text: String) async throws -> Language {
+    private func requestDetectedLanguage(for text: String) async throws -> TranslationLanguage {
         let queryString = text.trimToMaxLength(73)
         let url = "\(kBaiduTranslateURL)/langdetect"
 

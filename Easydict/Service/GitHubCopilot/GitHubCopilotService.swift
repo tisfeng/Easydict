@@ -25,21 +25,21 @@ enum GitHubCopilotError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .notInstalled:
-            return String(localized: "service.github_copilot.not_installed")
+            return I18nHelper.localizedString("service.github_copilot.not_installed")
         case .notLoggedIn:
-            return String(localized: "service.github_copilot.not_logged_in")
+            return I18nHelper.localizedString("service.github_copilot.not_logged_in")
         case let .quotaExceeded(message):
-            let base = String(localized: "service.github_copilot.quota_exceeded")
+            let base = I18nHelper.localizedString("service.github_copilot.quota_exceeded")
             if let message, !message.isEmpty {
                 return "\(base)\n\(message)"
             }
             return base
         case .unexpectedToolUse:
-            return String(localized: "service.github_copilot.unexpected_tool_use")
+            return I18nHelper.localizedString("service.github_copilot.unexpected_tool_use")
         case .catalogUnavailable:
-            return String(localized: "service.github_copilot.catalog.unavailable")
+            return I18nHelper.localizedString("service.github_copilot.catalog.unavailable")
         case let .modelUnavailable(message):
-            return String(format: String(localized: "service.github_copilot.model_unavailable %@"), message)
+            return String(format: I18nHelper.localizedString("service.github_copilot.model_unavailable %@"), message)
         case let .cliError(message):
             return message
         }
@@ -65,7 +65,7 @@ final class GitHubCopilotService: CLIService {
     }
 
     public override func name() -> String {
-        String(localized: "service.github_copilot.name")
+        I18nHelper.localizedString("service.github_copilot.name")
     }
 
     public override func cancelStream() {
@@ -74,8 +74,8 @@ final class GitHubCopilotService: CLIService {
 
     public override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         let queryType = queryType(text: text, from: from, to: to)
@@ -106,7 +106,7 @@ final class GitHubCopilotService: CLIService {
                 )
                 guard capabilities.supportsACP else {
                     throw GitHubCopilotError.cliError(
-                        message: String(localized: "service.github_copilot.acp_unsupported")
+                        message: I18nHelper.localizedString("service.github_copilot.acp_unsupported")
                     )
                 }
                 try Task.checkCancellation()
