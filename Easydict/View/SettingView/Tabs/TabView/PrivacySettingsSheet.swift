@@ -1,5 +1,5 @@
 //
-//  PrivacyTab.swift
+//  PrivacySettingsSheet.swift
 //  Easydict
 //
 //  Created by Kyle on 2023/10/30.
@@ -9,7 +9,7 @@
 import Defaults
 import SwiftUI
 
-struct PrivacyTab: View {
+struct PrivacySettingsSheet: View {
     // MARK: Internal
 
     var body: some View {
@@ -42,5 +42,5 @@ struct PrivacyTab: View {
 }
 
 #Preview {
-    PrivacyTab()
+    PrivacySettingsSheet()
 }

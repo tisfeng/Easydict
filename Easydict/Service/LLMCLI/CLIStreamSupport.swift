@@ -295,14 +295,10 @@ class CLIService: StreamService {
         return ids
     }
 
-    var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> {
-        switch self {
-        case is GitHubCopilotService: .copilotIdleLifetime
-        case is AntigravityCLIService: .agyIdleLifetime
-        case is ClaudeCodeService: .claudeIdleLifetime
-        default: .codexIdleLifetime
-        }
-    }
+    var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { fatalError(mustOverride) }
+
+    /// Rounded physical footprint of an idle CLI subprocess, in MB.
+    var idleMemoryEstimateMB: String { fatalError(mustOverride) }
 
     var cliCatalogStore: CLIModelCatalogStore { fatalError(mustOverride) }
 

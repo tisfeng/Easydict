@@ -157,6 +157,10 @@ final class CodexService: CLIService {
         }
     }
 
+    override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .codexIdleLifetime }
+
+    override var idleMemoryEstimateMB: String { "50" }
+
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
     override var cliEffortDefaultsKey: Defaults.Key<String> {
