@@ -73,8 +73,8 @@ public class BaseOpenAIService: StreamService {
 
     override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, any Error> {
         let queryType = queryType(text: text, from: from, to: to)

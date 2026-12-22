@@ -65,8 +65,8 @@ final class ClaudeCodeService: CLIService {
 
     public override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         let queryType = queryType(text: text, from: from, to: to)

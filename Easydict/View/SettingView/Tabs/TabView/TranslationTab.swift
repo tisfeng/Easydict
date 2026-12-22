@@ -72,13 +72,13 @@ private struct FirstAndSecondLanguageSettingView: View {
     var body: some View {
         Group {
             Picker("setting.general.language.first_language", selection: $firstLanguage) {
-                ForEach(Language.allAvailableOptions, id: \.rawValue) { option in
+                ForEach(TranslationLanguage.allAvailableOptions, id: \.rawValue) { option in
                     Text(verbatim: "\(option.flagEmoji) \(option.localizedName(in: locale))")
                         .tag(option)
                 }
             }
             Picker("setting.general.language.second_language", selection: $secondLanguage) {
-                ForEach(Language.allAvailableOptions, id: \.rawValue) { option in
+                ForEach(TranslationLanguage.allAvailableOptions, id: \.rawValue) { option in
                     Text(verbatim: "\(option.flagEmoji) \(option.localizedName(in: locale))")
                         .tag(option)
                 }
@@ -132,9 +132,9 @@ private struct FirstAndSecondLanguageSettingView: View {
             }
         }
 
-        let duplicatedLanguage: Language
+        let duplicatedLanguage: TranslationLanguage
         let setField: Field
-        let setLanguage: Language
+        let setLanguage: TranslationLanguage
 
         func message(in locale: Locale) -> String {
             let duplicate = duplicatedLanguage.localizedName(in: locale)

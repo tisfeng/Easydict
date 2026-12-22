@@ -44,5 +44,5 @@ struct EasydictMainMenu: Commands {
     // MARK: Private
 
     @Environment(\.openURL) private var openURL
-    @AppStorage(languagePreferenceLocalKey) private var language = I18nHelper.shared.languageType
+    @AppStorage(AppLanguage.preferenceKey) private var language = AppLanguage.current
 }

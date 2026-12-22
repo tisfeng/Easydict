@@ -33,14 +33,14 @@ class AliService: QueryService {
 
     public override func autoConvertTraditionalChinese(for result: QueryResult) -> Bool {
         // If translate traditionalChinese <--> simplifiedChinese, use Ali API directly.
-        !Language.onlyChineseVariants([result.from, result.to])
+        !TranslationLanguage.onlyChineseVariants([result.from, result.to])
     }
 
     /// Translate text using the Aliyun API.
     override public func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         let limit = 5000
@@ -65,7 +65,7 @@ class AliService: QueryService {
 
     // MARK: Internal
 
-    override var languageCodes: [Language: String] { AliTranslateType.supportLanguagesDictionary }
+    override var languageCodes: [TranslationLanguage: String] { AliTranslateType.supportLanguagesDictionary }
 
     /// Returns configuration items for the Ali service settings view.
     override func configurationListItems() -> Any? {
@@ -111,8 +111,8 @@ class AliService: QueryService {
         secret: String,
         transType: AliTranslateType,
         text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         if id.isEmpty || secret.isEmpty {
