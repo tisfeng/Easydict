@@ -43,4 +43,15 @@ class I18nHelper {
     var isSimplifiedChineseLocalize: Bool {
         localizeCode == LanguageState.LanguageType.simplifiedChinese.rawValue
     }
+
+    /// Resolve outside SwiftUI using the interface language, even for cached resources.
+    static func localizedString(
+        _ resource: LocalizedStringResource,
+        language: LanguageState.LanguageType = shared.languageType
+    )
+        -> String {
+        var resource = resource
+        resource.locale = Locale(identifier: language.rawValue)
+        return String(localized: resource)
+    }
 }

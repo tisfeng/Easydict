@@ -41,11 +41,13 @@ final class HostWindowManager {
             defer: false
         )
 
-        window.title = title ?? NSLocalizedString(windowId, comment: "")
         window.titlebarAppearsTransparent = true
         window.center()
 
         let wrappedContent = content()
+            .interfaceLanguage { [weak window] in
+                window?.title = title ?? NSLocalizedString(windowId, comment: "")
+            }
             .frame(
                 minWidth: width, maxWidth: .infinity,
                 minHeight: height, maxHeight: .infinity
