@@ -150,7 +150,7 @@ final class AntigravityCLIService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliNotInstalledKey: String { "service.antigravity_cli.not_installed" }
+    override var cliNotInstalledKey: LocalizedStringResource { "service.antigravity_cli.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {
         AntigravityCLI.detectBinaryPath()

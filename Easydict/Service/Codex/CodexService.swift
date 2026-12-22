@@ -154,7 +154,7 @@ final class CodexService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliNotInstalledKey: String { "service.codex_cli.not_installed" }
+    override var cliNotInstalledKey: LocalizedStringResource { "service.codex_cli.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {
         CodexCLIInstallation.detectBinaryPath()

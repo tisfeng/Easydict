@@ -306,7 +306,7 @@ class CLIService: StreamService {
         serviceDefaultsKey(Self.effortConfigurationKey(for: serviceType()), defaultValue: "")
     }
 
-    var cliNotInstalledKey: String { fatalError(mustOverride) }
+    var cliNotInstalledKey: LocalizedStringResource { fatalError(mustOverride) }
 
     var cliSpeedDefaultsKey: Defaults.Key<CLIResponseSpeed> {
         serviceDefaultsKey(.responseSpeed, defaultValue: .automatic)

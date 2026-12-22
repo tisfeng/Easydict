@@ -160,7 +160,7 @@ final class GitHubCopilotService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliNotInstalledKey: String { "service.github_copilot.not_installed" }
+    override var cliNotInstalledKey: LocalizedStringResource { "service.github_copilot.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {
         GitHubCopilotACPClient.detectBinaryPath()

@@ -141,7 +141,7 @@ final class ClaudeCodeService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliNotInstalledKey: String { "service.claude_code.not_installed" }
+    override var cliNotInstalledKey: LocalizedStringResource { "service.claude_code.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {
         ClaudeCodeRunner.detectBinaryPath()
