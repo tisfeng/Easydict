@@ -55,7 +55,11 @@ struct AnkiConnectSettingsView: View {
         VStack(spacing: 0) {
             Text("setting.advance.header.anki_connect")
                 .font(.headline)
-                .padding()
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+
+            Divider()
 
             Form {
                 Section {
