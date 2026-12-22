@@ -134,8 +134,8 @@ private final class ControlledStreamService: StreamService, @unchecked Sendable 
 
     override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in

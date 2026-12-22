@@ -583,7 +583,7 @@ extension AnkiConnectSettingsView {
 
     private func queryAnkiPreview(text: String, serviceID: String) async throws -> QueryResult {
         guard let service = QueryServiceFactory.shared.service(withTypeId: serviceID) else {
-            let message = String(localized: "anki.connect.preview_unsupported_service")
+            let message = I18nHelper.localizedString("anki.connect.preview_unsupported_service")
             throw QueryError(type: .unsupportedServiceType, message: message)
         }
 
@@ -622,7 +622,7 @@ extension AnkiConnectSettingsView {
 
     private func displayPreviewText(_ text: String) -> String {
         let value = cleanField(text)
-        return value.isEmpty ? String(localized: "setting.advance.anki_preview_empty") : value
+        return value.isEmpty ? I18nHelper.localizedString("setting.advance.anki_preview_empty") : value
     }
 
     private func cleanField(_ field: String) -> String {

@@ -160,7 +160,7 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
     static func classifyError(message: String) -> GitHubCopilotError {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return .cliError(message: String(localized: "service.github_copilot.cli_error.unknown"))
+            return .cliError(message: I18nHelper.localizedString("service.github_copilot.cli_error.unknown"))
         }
         let lower = trimmed.lowercased()
         if lower.contains("not logged in") || lower.contains("not authenticated") || lower.contains("no authentication")

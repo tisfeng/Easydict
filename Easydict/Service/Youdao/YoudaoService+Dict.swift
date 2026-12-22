@@ -10,7 +10,12 @@ import Alamofire
 import Foundation
 
 extension YoudaoService {
-    func queryDictionaryV4(text: String, from: Language, to: Language) async throws -> YoudaoDictResponseV4 {
+    func queryDictionaryV4(
+        text: String,
+        from: TranslationLanguage,
+        to: TranslationLanguage
+    ) async throws
+        -> YoudaoDictResponseV4 {
         guard supportedQueryType().contains(.dictionary) else {
             throw QueryError(type: .unsupportedQueryType)
         }
@@ -57,10 +62,10 @@ extension YoudaoService {
     }
 
     /// Validation and HTTP requests can supply a pair without filling the window's query model.
-    func dictionaryLanguage(from: Language, to: Language) -> String? {
+    func dictionaryLanguage(from: TranslationLanguage, to: TranslationLanguage) -> String? {
         let foreign = from.isChinese ? to : from
         guard from.isChinese || to.isChinese,
-              [Language.english, .japanese, .french, .korean].contains(foreign)
+              [TranslationLanguage.english, .japanese, .french, .korean].contains(foreign)
         else { return nil }
         return languageCode(forLanguage: foreign)
     }

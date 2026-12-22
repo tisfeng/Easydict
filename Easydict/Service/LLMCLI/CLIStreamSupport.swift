@@ -281,7 +281,7 @@ class CLIService: StreamService {
     @MainActor override var modelDisplayName: String {
         guard model.isEmpty else { return cliCatalogStore.displayName(for: model) }
         guard cliCatalogStore.lastUpdated != nil, let identifier = cliCatalogStore.resolvedDefaultModelID else {
-            return String(localized: "service.cli.model.default")
+            return I18nHelper.localizedString("service.cli.model.default")
         }
         return cliCatalogStore.displayName(for: identifier)
     }

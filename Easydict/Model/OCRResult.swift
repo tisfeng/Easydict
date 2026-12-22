@@ -19,8 +19,8 @@ public final class OCRText {
 // MARK: - OCRResult
 
 public final class OCRResult {
-    var from: Language = .auto
-    var to: Language = .auto
+    var from: TranslationLanguage = .auto
+    var to: TranslationLanguage = .auto
     var ocrTextArray: [OCRText] = []
     var texts: [String] = []
     var mergedText = ""
