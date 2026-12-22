@@ -91,7 +91,7 @@ struct QueryPlanTests {
     func conversionTarget() throws {
         let session = QuerySession(windowType: .none, services: [AppleService()])
         let row = try #require(session.results.rows.first)
-        for target in [Language.traditionalChinese, .simplifiedChinese] {
+        for target in [TranslationLanguage.traditionalChinese, .simplifiedChinese] {
             session.model.userTargetLanguage = target == .traditionalChinese ? .simplifiedChinese : .traditionalChinese
             row.result.from = .english
             row.result.to = target

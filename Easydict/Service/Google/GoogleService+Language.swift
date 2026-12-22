@@ -14,7 +14,7 @@ extension GoogleService {
     // MARK: - Text Length Helper
 
     /// Get max text length for Google Translate.
-    func maxTextLength(_ text: String, fromLanguage: Language) -> String {
+    func maxTextLength(_ text: String, fromLanguage: TranslationLanguage) -> String {
         // Chinese max text length 1800
         // English max text length 5000
         if fromLanguage.isChinese, text.count > 1800 {
@@ -26,7 +26,7 @@ extension GoogleService {
 
     // MARK: - Language Code Mapping
 
-    func languageCode(for language: Language) -> String? {
+    func languageCode(for language: TranslationLanguage) -> String? {
         switch language {
         case .auto: return "auto"
         case .simplifiedChinese: return "zh-CN"
@@ -87,7 +87,7 @@ extension GoogleService {
 
     // MARK: - Language from Code
 
-    func language(fromCode code: String) -> Language? {
+    func language(fromCode code: String) -> TranslationLanguage? {
         switch code {
         case "auto": return .auto
         case "zh-CN": return .simplifiedChinese

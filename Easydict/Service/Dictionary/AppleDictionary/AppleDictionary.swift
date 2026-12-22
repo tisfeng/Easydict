@@ -94,8 +94,8 @@ class AppleDictionary: QueryService, @unchecked Sendable {
     /// Translate text using Apple Dictionary HTML lookup.
     override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         let generation = QueryService.queryGeneration ?? updateResultLock.withLock { resultGeneration }
@@ -140,13 +140,13 @@ class AppleDictionary: QueryService, @unchecked Sendable {
         }
     }
 
-    override func detectText(_ text: String) async throws -> Language {
+    override func detectText(_ text: String) async throws -> TranslationLanguage {
         dictionaryLanguage(for: text)
     }
 
     override func detectText(
         _ text: String,
-        completionHandler: @escaping (Language, Error?) -> ()
+        completionHandler: @escaping (TranslationLanguage, Error?) -> ()
     ) {
         completionHandler(dictionaryLanguage(for: text), nil)
     }
@@ -154,8 +154,8 @@ class AppleDictionary: QueryService, @unchecked Sendable {
     /// Apple Dictionary does not support OCR.
     override func ocr(
         _ image: NSImage,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> OCRResult? {
         _ = image
@@ -166,7 +166,7 @@ class AppleDictionary: QueryService, @unchecked Sendable {
 
     // MARK: - Public Methods
 
-    func queryDictionary(forText text: String, language: Language) -> Bool {
+    func queryDictionary(forText text: String, language: TranslationLanguage) -> Bool {
         guard let name = SystemDictionary.languageNames.first(where: { $0.language == language })?.name,
               let dictionary = SystemDictionary(named: name) else { return false }
         return !entries(for: text, in: dictionary, language: language).isEmpty
@@ -176,7 +176,7 @@ class AppleDictionary: QueryService, @unchecked Sendable {
 
     private var appleDictionaries: [SystemDictionary] = []
 
-    private func dictionaryLanguage(for text: String) -> Language {
+    private func dictionaryLanguage(for text: String) -> TranslationLanguage {
         SystemDictionary.languageNames.first { queryDictionary(forText: text, language: $0.language) }?
             .language ?? .auto
     }
@@ -184,7 +184,7 @@ class AppleDictionary: QueryService, @unchecked Sendable {
     private func entries(
         for word: String,
         in dictionary: SystemDictionary,
-        language: Language
+        language: TranslationLanguage
     )
         -> [SystemDictionary.Entry] {
         dictionary.entries(for: word).filter {
@@ -469,7 +469,7 @@ extension AppleDictionary {
 extension AppleDictionary {
     // MARK: Private
 
-    private func isValidHeadword(_ headword: String, queryWord word: String, language: Language?)
+    private func isValidHeadword(_ headword: String, queryWord word: String, language: TranslationLanguage?)
         -> Bool {
         // Convert to case-insensitive and accent-insensitive normalized string
         let normalizedWord = word.foldedString()
