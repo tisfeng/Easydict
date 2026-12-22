@@ -35,6 +35,7 @@ struct EasydictCLI: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "easydict",
         abstract: "Native command-line interface for Easydict.",
+        version: AppTargetResolution.resolve().formattedVersion,
         subcommands: [
             TranslateCommand.self,
             OCRCommand.self,

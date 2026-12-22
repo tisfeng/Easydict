@@ -134,9 +134,29 @@ struct CLIServerTests {
         )
     }
 
+    @Test("CLIServer still returns response when client half-closes write side with SHUT_WR")
+    func halfCloseWriteSideDoesNotCancelRequest() throws {
+        let socketPath = "/tmp/ed-halfclose-\(UUID().uuidString.prefix(8)).sock"
+        let server = CLIServer(socketPath: socketPath)
+        defer {
+            server.stop()
+            unlink(socketPath)
+        }
+
+        #expect(server.start())
+        let response = try sendRequest(CLIRequest(cmd: .status), to: socketPath, halfCloseAfterWrite: true)
+        #expect(response.type == .result)
+        #expect(response.status?.socketPath == socketPath)
+    }
+
     // MARK: Private
 
-    private func sendRequest(_ request: CLIRequest, to socketPath: String) throws -> CLIResponseFrame {
+    private func sendRequest(
+        _ request: CLIRequest,
+        to socketPath: String,
+        halfCloseAfterWrite: Bool = false
+    ) throws
+        -> CLIResponseFrame {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         #expect(fd >= 0)
         defer { close(fd) }
@@ -167,6 +187,9 @@ struct CLIServerTests {
         data.withUnsafeBytes { rawBuffer in
             guard let base = rawBuffer.baseAddress else { return }
             _ = write(fd, base, rawBuffer.count)
+        }
+        if halfCloseAfterWrite {
+            shutdown(fd, SHUT_WR)
         }
 
         var responseData = Data()

@@ -15,12 +15,14 @@ enum CLIInstallStatus: Equatable {
     case notInstalled
     case installed(linkPath: String)
     case installedElsewhere(linkPath: String, targetPath: String)
+    case conflictWithFile(linkPath: String)
 }
 
 // MARK: - CLIInstallError
 
 enum CLIInstallError: LocalizedError {
     case binaryMissing
+    case regularFileExists(String)
     case privilegedOperationFailed(String)
 
     // MARK: Internal
@@ -29,6 +31,8 @@ enum CLIInstallError: LocalizedError {
         switch self {
         case .binaryMissing:
             String(localized: "setting.cli.error.binary_missing")
+        case let .regularFileExists(path):
+            String(localized: "setting.cli.error.regular_file_exists \(path)")
         case let .privilegedOperationFailed(message):
             message
         }
@@ -77,20 +81,26 @@ enum CLIInstaller {
             return .installedElsewhere(linkPath: linkPath, targetPath: resolvedDest)
         }
 
-        return .installedElsewhere(linkPath: linkPath, targetPath: linkPath)
+        return .conflictWithFile(linkPath: linkPath)
     }
 
     /// Creates or updates the `/usr/local/bin/easydict` symlink pointing to the bundled binary.
-    /// Falls back to macOS administrator authorization when `/usr/local/bin` is not writable.
+    /// Refuses to overwrite a non-symlink file or directory, and falls back to administrator
+    /// authorization when `/usr/local/bin` is not writable.
     static func install(linkPath: String = defaultLinkPath) throws {
         let fm = FileManager.default
         guard fm.isExecutableFile(atPath: bundledCLIURL.path) else {
             throw CLIInstallError.binaryMissing
         }
 
+        let isSymlink = (try? fm.destinationOfSymbolicLink(atPath: linkPath)) != nil
+        if fm.fileExists(atPath: linkPath), !isSymlink {
+            throw CLIInstallError.regularFileExists(linkPath)
+        }
+
         let parentDir = (linkPath as NSString).deletingLastPathComponent
         if fm.isWritableFile(atPath: parentDir) {
-            if fm.fileExists(atPath: linkPath) || (try? fm.destinationOfSymbolicLink(atPath: linkPath)) != nil {
+            if isSymlink {
                 try fm.removeItem(atPath: linkPath)
             }
             try fm.createSymbolicLink(atPath: linkPath, withDestinationPath: bundledCLIURL.path)

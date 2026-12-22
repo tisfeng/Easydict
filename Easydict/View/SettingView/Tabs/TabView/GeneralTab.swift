@@ -266,7 +266,7 @@ private struct IntegrationsSettingsSheet: View {
                             Button("setting.cli.reinstall") {
                                 installCLI()
                             }
-                        case .binaryMissing:
+                        case .binaryMissing, .conflictWithFile:
                             EmptyView()
                         }
                     }
@@ -346,6 +346,8 @@ private struct IntegrationsSettingsSheet: View {
             String(localized: "setting.cli.status.not_installed")
         case .installedElsewhere:
             String(localized: "setting.cli.status.other_version")
+        case .conflictWithFile:
+            String(localized: "setting.cli.status.conflict")
         case .binaryMissing:
             String(localized: "setting.cli.status.unavailable")
         }

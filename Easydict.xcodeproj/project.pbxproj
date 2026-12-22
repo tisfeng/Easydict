@@ -4200,6 +4200,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				PRODUCT_MODULE_NAME = EasydictCLI;
 				PRODUCT_NAME = easydict;
+				SKIP_INSTALL = YES;
 				SDKROOT = macosx;
 				SWIFT_VERSION = 5.0;
 			};
@@ -4213,6 +4214,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				PRODUCT_MODULE_NAME = EasydictCLI;
 				PRODUCT_NAME = easydict;
+				SKIP_INSTALL = YES;
 				SDKROOT = macosx;
 				SWIFT_VERSION = 5.0;
 			};

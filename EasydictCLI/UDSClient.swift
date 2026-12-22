@@ -67,9 +67,21 @@ struct AppTargetResolution {
     let appBundleURL: URL?
     let bundleIdentifier: String
     let socketPath: String
+    let appVersion: String?
+    let appBuild: String?
+
+    var formattedVersion: String {
+        if let appVersion, !appVersion.isEmpty {
+            if let appBuild, !appBuild.isEmpty {
+                return "\(appVersion) (\(appBuild))"
+            }
+            return appVersion
+        }
+        return "unknown"
+    }
 
     /// Resolves the enclosing `.app` bundle (if running from `<App>.app/Contents/MacOS/easydict`
-    /// or a symlink pointing to it), its bundle identifier, and its Unix domain socket path.
+    /// or a symlink pointing to it), its bundle identifier, version metadata, and Unix domain socket path.
     static func resolve(
         executablePath: String? = nil,
         bundleIDOverride: String? = nil,
@@ -80,11 +92,13 @@ struct AppTargetResolution {
         let resolvedURL = URL(fileURLWithPath: rawPath).resolvingSymlinksInPath()
         let appBundleURL = findEnclosingAppBundle(from: resolvedURL)
 
-        let detectedBundleID: String? = appBundleURL.flatMap { url in
+        let infoPlist: NSDictionary? = appBundleURL.flatMap { url in
             let infoPlistURL = url.appendingPathComponent("Contents/Info.plist")
-            guard let dict = NSDictionary(contentsOf: infoPlistURL) else { return nil }
-            return dict["CFBundleIdentifier"] as? String
+            return NSDictionary(contentsOf: infoPlistURL)
         }
+        let detectedBundleID = infoPlist?["CFBundleIdentifier"] as? String
+        let detectedVersion = infoPlist?["CFBundleShortVersionString"] as? String
+        let detectedBuild = infoPlist?["CFBundleVersion"] as? String
 
         let bundleID = bundleIDOverride?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
             ?? detectedBundleID
@@ -100,7 +114,9 @@ struct AppTargetResolution {
         return Self(
             appBundleURL: appBundleURL,
             bundleIdentifier: bundleID,
-            socketPath: socketPath
+            socketPath: socketPath,
+            appVersion: detectedVersion,
+            appBuild: detectedBuild
         )
     }
 
@@ -160,6 +176,10 @@ private final class ActiveSocketGuard: @unchecked Sendable {
         activeFD = -1
         lock.unlock()
         if fd >= 0 {
+            let cancelFrame = "{\"version\":\(CLIProtocol.version),\"cmd\":\"cancel\"}\n"
+            cancelFrame.withCString { ptr in
+                _ = Darwin.send(fd, ptr, strlen(ptr), MSG_DONTWAIT)
+            }
             Darwin.shutdown(fd, SHUT_RDWR)
             Darwin.close(fd)
         }

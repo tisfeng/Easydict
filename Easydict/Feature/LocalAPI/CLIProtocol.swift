@@ -27,6 +27,7 @@ enum CLICommand: String, Codable, Sendable {
     case action
     case services
     case status
+    case cancel
 }
 
 // MARK: - CLIErrorCode

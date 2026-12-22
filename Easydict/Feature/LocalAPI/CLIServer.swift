@@ -354,6 +354,9 @@ final class CLIServer: @unchecked Sendable {
                     apiService.status(socketPath: socketPath)
                 }
                 _ = connection.sendFrame(CLIResponseFrame(type: .result, status: status))
+
+            case .cancel:
+                _ = connection.sendFrame(.error(code: .cancelled, message: "Request cancelled"))
             }
         } catch is CancellationError {
             _ = connection.sendFrame(.error(code: .cancelled, message: "Request cancelled"))
@@ -448,10 +451,15 @@ private final class ActiveConnection: @unchecked Sendable {
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: monitorQueue)
         source.setEventHandler { [weak self] in
             guard let self else { return }
-            var probe: UInt8 = 0
-            let readCount = recv(fd, &probe, 1, MSG_PEEK | MSG_DONTWAIT)
-            if readCount == 0 || (readCount < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
-                handlePeerDisconnect()
+            var buffer = [UInt8](repeating: 0, count: 256)
+            let readCount = recv(fd, &buffer, buffer.count, MSG_DONTWAIT)
+            if readCount == 0 {
+                // Peer half-closed its write side (e.g. `shutdown(SHUT_WR)`). Keep serving the
+                // response and stop monitoring reads to avoid a level-triggered EOF busy-loop.
+                suspendReadMonitor()
+            } else if readCount > 0 || (readCount < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+                // Peer either sent an explicit cancel frame or reset the connection.
+                handlePeerCancel()
             }
         }
         // Own `close(fd)` in the cancel handler so `recv(fd, ...)` can never observe a reused fd.
@@ -513,11 +521,16 @@ private final class ActiveConnection: @unchecked Sendable {
         isClosed = true
         let source = disconnectSource
         disconnectSource = nil
+        let wasSuspended = isReadMonitorSuspended
+        isReadMonitorSuspended = false
         let closeDirectly = !ownsFDViaSource
         task = nil
         lock.unlock()
 
         if let source {
+            if wasSuspended {
+                source.resume()
+            }
             source.cancel()
         } else if closeDirectly {
             Darwin.close(fd)
@@ -529,21 +542,40 @@ private final class ActiveConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var isClosed = false
     private var isCancelled = false
+    private var isReadMonitorSuspended = false
     private var ownsFDViaSource = false
     private var task: Task<(), Never>?
     private var disconnectSource: DispatchSourceRead?
 
-    private func handlePeerDisconnect() {
+    private func suspendReadMonitor() {
+        lock.lock()
+        guard !isClosed, !isReadMonitorSuspended, let source = disconnectSource else {
+            lock.unlock()
+            return
+        }
+        isReadMonitorSuspended = true
+        source.suspend()
+        lock.unlock()
+    }
+
+    private func handlePeerCancel() {
         lock.lock()
         isCancelled = true
         let currentTask = task
         let source = disconnectSource
         disconnectSource = nil
+        let wasSuspended = isReadMonitorSuspended
+        isReadMonitorSuspended = false
         isClosed = true
         task = nil
         lock.unlock()
 
         currentTask?.cancel()
-        source?.cancel()
+        if let source {
+            if wasSuspended {
+                source.resume()
+            }
+            source.cancel()
+        }
     }
 }
