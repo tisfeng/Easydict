@@ -48,7 +48,7 @@ struct InputCell: View {
     init(
         textFieldTitleKey: LocalizedStringKey,
         key: Defaults.Key<String>,
-        placeholder: LocalizedStringKey,
+        placeholder: String,
         limitLength: Int = Int.max
     ) {
         self.textFieldTitleKey = textFieldTitleKey
@@ -61,12 +61,12 @@ struct InputCell: View {
 
     @Default var value: String
     let textFieldTitleKey: LocalizedStringKey
-    let placeholder: LocalizedStringKey
+    let placeholder: String
 
     var limitLength: Int
 
     var body: some View {
-        TextField(textFieldTitleKey, text: $value, prompt: Text(placeholder))
+        TextField(textFieldTitleKey, text: $value, prompt: Text(verbatim: placeholder))
             .onReceive(Just(value)) { _ in
                 limit(limitLength)
             }
