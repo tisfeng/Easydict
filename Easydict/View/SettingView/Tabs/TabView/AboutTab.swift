@@ -15,6 +15,12 @@ import SwiftUI
 private enum AboutInfo {
     static let contributorsURL = AppConstants.repoURL.appending(path: "graphs/contributors")
 
+    static let copyrightInfo = LocalizedStringResource(
+        "NSHumanReadableCopyright",
+        defaultValue: "Copyright © 2023-2026 tisfeng. All rights reserved.",
+        table: "InfoPlist"
+    )
+
     static var appName: String {
         Bundle.main.infoDictionary?["CFBundleName"] as? String ?? "Easydict"
     }
@@ -27,19 +33,11 @@ private enum AboutInfo {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
     }
 
-    static var copyrightInfo: String {
-        Bundle.main.localizedString(
-            forKey: "NSHumanReadableCopyright",
-            value: "Copyright © 2023-2026 tisfeng. All rights reserved.",
-            table: "InfoPlist"
-        )
-    }
-
-    static var versionDisplayText: String {
+    static var versionDisplayText: LocalizedStringResource {
         if !build.isEmpty {
-            return String(localized: "setting.about.version_with_build \(version) \(build)")
+            return "setting.about.version_with_build \(version) \(build)"
         }
-        return String(localized: "current_version \(version)")
+        return "current_version \(version)"
     }
 
     static var copyableVersionText: String {
@@ -80,7 +78,7 @@ struct AboutTab: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(String(localized: "setting.about.copy_version"))
+                        .help("setting.about.copy_version")
                         .accessibilityLabel(Text("setting.about.copy_version"))
                     }
                     .frame(minHeight: 20)

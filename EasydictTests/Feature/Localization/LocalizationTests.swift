@@ -25,6 +25,18 @@ struct LocalizationTests {
         #expect(Locale(identifier: identifier).languageType == .urdu)
     }
 
+    @Test("A cached shortcut title follows interface language switches")
+    func cachedShortcutTitle() throws {
+        let title = ShortcutAction.clearInput.title
+        let app = Bundle(for: I18nHelper.self)
+        for language in LanguageState.LanguageType.allCases + [.english] {
+            let path = try #require(app.path(forResource: language.rawValue, ofType: "lproj"))
+            let bundle = try #require(Bundle(path: path))
+            let expected = bundle.localizedString(forKey: title.key, value: nil, table: nil)
+            #expect(I18nHelper.localizedString(title, language: language) == expected)
+        }
+    }
+
     @Test("Both Urdu catalogs are included in the application bundle")
     func bundledUrduCatalogs() throws {
         let appBundle = Bundle(for: I18nHelper.self)

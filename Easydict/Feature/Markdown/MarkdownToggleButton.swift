@@ -58,7 +58,7 @@ final class MarkdownToggleButton: QueryButton {
         contentTintColor = markdownEnabled ? onColor : offColor
 
         toolTip = markdownEnabled
-            ? String(localized: "markdown.toggle.tooltip.on")
-            : String(localized: "markdown.toggle.tooltip.off")
+            ? I18nHelper.localizedString("markdown.toggle.tooltip.on")
+            : I18nHelper.localizedString("markdown.toggle.tooltip.off")
     }
 }

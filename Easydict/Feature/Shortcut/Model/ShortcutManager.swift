@@ -34,10 +34,10 @@ class ShortcutManager {
 extension ShortcutManager {
     /// Update shortcut menu
     func updateMenu(_ action: ShortcutAction) {
-        let shortcutTitle = String(localized: action.title)
-        let menuTitle = String(localized: "shortcut")
+        let shortcutTitle = I18nHelper.localizedString(action.title)
+        let menuTitle = I18nHelper.localizedString("shortcut")
         let shortcutMenu = NSApp.mainMenu?.items.first(where: { $0.title == menuTitle })
-        let clearInput = shortcutMenu?.submenu?.items.first(where: { $0.title == shortcutTitle })
-        clearInput?.keyEquivalent = ""
+        let menuItem = shortcutMenu?.submenu?.items.first(where: { $0.title == shortcutTitle })
+        menuItem?.keyEquivalent = ""
     }
 }

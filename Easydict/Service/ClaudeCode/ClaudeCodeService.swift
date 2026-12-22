@@ -22,17 +22,17 @@ enum ClaudeCodeError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .notInstalled:
-            return String(localized: "service.claude_code.not_installed")
+            return I18nHelper.localizedString("service.claude_code.not_installed")
         case .notLoggedIn:
-            return String(localized: "service.claude_code.not_logged_in")
+            return I18nHelper.localizedString("service.claude_code.not_logged_in")
         case let .quotaExceeded(message):
-            let base = String(localized: "service.claude_code.quota_exceeded")
+            let base = I18nHelper.localizedString("service.claude_code.quota_exceeded")
             if let message, !message.isEmpty {
                 return "\(base)\n\(message)"
             }
             return base
         case let .cliError(message):
-            return String(format: String(localized: "service.claude_code.cli_error %@"), message)
+            return String(format: I18nHelper.localizedString("service.claude_code.cli_error %@"), message)
         }
     }
 }
@@ -56,7 +56,7 @@ final class ClaudeCodeService: CLIService {
     }
 
     public override func name() -> String {
-        String(localized: "service.claude_code.name")
+        I18nHelper.localizedString("service.claude_code.name")
     }
 
     public override func cancelStream() {
