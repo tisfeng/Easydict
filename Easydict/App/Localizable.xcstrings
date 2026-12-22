@@ -5376,7 +5376,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Geri getirmek isterseniz `Cmd + ,` kestirmesiyle sorgu penceresinde ayarlar sayfasını açın, ardından [Durum Çubuğu Simgesini Gizle] seçeneğini kapatın."
+            "value" : "Geri getirmek isterseniz `Cmd + ,` kestirmesiyle sorgu penceresinde ayarlar sayfasını açın, ardından [Menü Çubuğu Simgesini Gizle] seçeneğini kapatın."
           }
         },
         "ur" : {
@@ -5841,6 +5841,12 @@
             "value" : "Automaticky rozpoznať"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otomatik Algıla"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5887,6 +5893,12 @@
             "value" : "Automaticky vybrať"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otomatik Seç"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5931,6 +5943,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Klasická čínština"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klasik Çince"
           }
         },
         "ur" : {
@@ -20289,7 +20307,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HTTP Kapısı"
+            "value" : "HTTP Portu"
           }
         },
         "ur" : {
@@ -20341,7 +20359,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kapı değiştirildikten sonra sunucunun yeniden başlatılması gerekir"
+            "value" : "Port değiştirildikten sonra sunucunun yeniden başlatılması gerekir"
           }
         },
         "ur" : {
@@ -21537,7 +21555,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fare Penceresi Türü"
+            "value" : "Fareyle Seçimde Açılan Pencere"
           }
         },
         "ur" : {
@@ -21589,7 +21607,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kestirme Penceresi Türü"
+            "value" : "Kestirmeyle Seçimde Açılan Pencere"
           }
         },
         "ur" : {
@@ -22993,7 +23011,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yeni özelliklere erken erişin, ancak kararsız olabilir"
+            "value" : "Yeni özelliklere erken erişin, ancak beta sürümler kararsız olabilir."
           }
         },
         "ur" : {
@@ -25900,7 +25918,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "💥 Yerel sunucu başlatılamadı, kapı: %@"
+            "value" : "💥 Yerel sunucu başlatılamadı, port: %@"
           }
         },
         "ur" : {
@@ -26212,7 +26230,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dilleri Değiştir"
+            "value" : "Dillerin Yerini Değiştir"
           }
         },
         "ur" : {
