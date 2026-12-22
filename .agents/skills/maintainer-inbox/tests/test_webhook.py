@@ -6,10 +6,27 @@ from uuid import uuid4
 
 from test_inbox import inbox
 import webhook_relay as relay
+from webhook_listener import authorized_event_thread
 import workflow
 
 
 class WebhookTests(unittest.TestCase):
+    def test_event_dispatch_requires_separate_explicitly_authorized_thread(self):
+        event, scheduled, daily, task_id = (str(uuid4()) for _ in range(4))
+        config = dict(thread=event, scheduledThread=scheduled, dailyThread=daily, automation=task_id, dailyAutomation=str(uuid4()))
+        report = dict(id=config["dailyAutomation"], kind="heartbeat", target_thread_id=daily)
+        rule = dict(id=task_id, kind="heartbeat", status="ACTIVE", target_thread_id=scheduled,
+                    prompt=f"Webhook 事件对话 ID = {event}")
+        self.assertEqual(authorized_event_thread(config, rule, report), event)
+        for other in (event, scheduled, str(uuid4())):
+            self.assertIsNone(authorized_event_thread(config, rule, dict(report, target_thread_id=other)))
+        for change in (dict(status="PAUSED"), dict(target_thread_id=event), dict(id=str(uuid4())),
+                       dict(prompt=""), dict(prompt=rule["prompt"] + " revoked"),
+                       dict(prompt=rule["prompt"] + f"\nWebhook 事件对话 ID = {daily}")):
+            self.assertIsNone(authorized_event_thread(config, {**rule, **change}, report))
+        for change in (dict(thread=str(uuid4())), dict(dailyThread=event), dict(dailyThread=scheduled)):
+            self.assertIsNone(authorized_event_thread({**config, **change}, rule, report))
+
     def test_signed_delivery_replay_and_filter(self):
         db = relay.connect(":memory:")
         self.addCleanup(db.close)
