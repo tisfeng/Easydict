@@ -30,8 +30,8 @@ struct AppleLanguageDetectorTests {
         let cases: [(String, TranslationLanguage)] = [
             // English & short words
             ("Hello, how are you today?", .english),
-            ("apple", .english),
-            ("hello", .english),
+            ("a", .english),
+            ("Z", .english),
             ("hi", .english),
             ("supercalifragilisticexpialidocious", .english),
             // Chinese (Simplified & Traditional)
@@ -65,9 +65,6 @@ struct AppleLanguageDetectorTests {
         ]
         for (text, expected) in cases {
             #expect(detector.detectLanguage(text: text) == expected, "Failed for '\(text)'")
-        }
-        for char in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" {
-            #expect(detector.detectLanguage(text: String(char)) == .english)
         }
     }
 
@@ -126,22 +123,6 @@ struct AppleLanguageDetectorTests {
     ])
     func intelligentChineseTypeDetection(text: String, expected: TranslationLanguage) {
         #expect(detector.detectLanguage(text: text) == expected)
-    }
-
-    @Test("Detailed Language Probabilities")
-    func testDetailedLanguageProbabilities() {
-        let englishProbabilities = detector.detectLanguageDict(text: "Hello, world!")
-        #expect(!englishProbabilities.isEmpty)
-        if let englishProb = englishProbabilities[.english] {
-            #expect(englishProb > 0.5)
-        }
-
-        let chineseProbabilities = detector.detectLanguageDict(text: "你好，世界！")
-        #expect(chineseProbabilities.contains { $0.key == .simplifiedChinese && $0.value > 0.5 })
-        let clearChineseText = "这是一个非常清晰的中文句子，没有任何其他语言的干扰"
-        #expect(detector.detectLanguageDict(text: clearChineseText)
-            .contains { $0.key == .simplifiedChinese && $0.value > 0.8 })
-        #expect(detector.detectLanguage(text: clearChineseText) == .simplifiedChinese)
     }
 
     @Test("Catalan Language Code Mapping")

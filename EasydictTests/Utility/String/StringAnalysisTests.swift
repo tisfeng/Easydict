@@ -23,16 +23,16 @@ struct StringAnalysisTests {
     }
 
     @Test("Word at character index", arguments: [
-        (0, "Hello"),
-        (6, "world"),
-        (11, nil),
-        (12, "test"),
-        (-1, nil),
-        (100, nil),
+        ("Hello world test", 0, "Hello"),
+        ("Hello world test", 6, "world"),
+        ("Hello world test", 11, nil),
+        ("Hello world test", 12, "test"),
+        ("Hello world test", -1, nil),
+        ("Hello world test", 100, nil),
+        ("", 0, nil),
     ])
-    func wordAtIndex(index: Int, expected: String?) {
-        #expect("Hello world test".word(at: index) == expected)
-        #expect("".word(at: 0) == nil)
+    func wordAtIndex(text: String, index: Int, expected: String?) {
+        #expect(text.word(at: index) == expected)
     }
 
     @Test("Dictionary query detection", arguments: [
