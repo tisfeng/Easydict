@@ -73,13 +73,13 @@ private struct FirstAndSecondLanguageSettingView: View {
         Group {
             Picker("setting.general.language.first_language", selection: $firstLanguage) {
                 ForEach(Language.allAvailableOptions, id: \.rawValue) { option in
-                    Text(verbatim: "\(option.flagEmoji) \(option.localizedName)")
+                    Text(verbatim: "\(option.flagEmoji) \(option.localizedName(in: locale))")
                         .tag(option)
                 }
             }
             Picker("setting.general.language.second_language", selection: $secondLanguage) {
                 ForEach(Language.allAvailableOptions, id: \.rawValue) { option in
-                    Text(verbatim: "\(option.flagEmoji) \(option.localizedName)")
+                    Text(verbatim: "\(option.flagEmoji) \(option.localizedName(in: locale))")
                         .tag(option)
                 }
             }
@@ -109,13 +109,13 @@ private struct FirstAndSecondLanguageSettingView: View {
         ) { _ in
             Button(I18nHelper.localizedString("ok")) {}
         } message: { alert in
-            Text(alert.description)
+            Text(alert.message(in: locale))
         }
     }
 
     // MARK: Private
 
-    private struct LanguageDuplicateAlert: CustomStringConvertible {
+    private struct LanguageDuplicateAlert {
         enum Field: CustomLocalizedStringResourceConvertible {
             case first
             case second
@@ -136,14 +136,17 @@ private struct FirstAndSecondLanguageSettingView: View {
         let setField: Field
         let setLanguage: Language
 
-        var description: String {
+        func message(in locale: Locale) -> String {
+            let duplicate = duplicatedLanguage.localizedName(in: locale)
+            let replacement = setLanguage.localizedName(in: locale)
             let fieldName = I18nHelper.localizedString(setField.localizedStringResource)
             return I18nHelper.localizedString(
-                "setting.general.language.duplicated_alert \(duplicatedLanguage.localizedName)\(fieldName)\(setLanguage.localizedName)"
+                "setting.general.language.duplicated_alert \(duplicate)\(fieldName)\(replacement)"
             )
         }
     }
 
+    @Environment(\.locale) private var locale
     @State private var languageDuplicatedAlert: LanguageDuplicateAlert?
 
     @Default(.firstLanguage) private var firstLanguage

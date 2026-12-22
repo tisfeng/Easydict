@@ -152,6 +152,8 @@ private struct ExcludedLanguagesMenu: View {
 
     // MARK: Private
 
+    @Environment(\.locale) private var locale
+
     @Default(.autoShowQueryIconExcludedLanguages) private var excludedLanguages
 
     private var summary: String {
@@ -160,7 +162,7 @@ private struct ExcludedLanguagesMenu: View {
         }
         return excludedLanguages
             .sorted { $0.rawValue < $1.rawValue }
-            .map { "\($0.flagEmoji) \($0.localizedName)" }
+            .map { "\($0.flagEmoji) \($0.localizedName(in: locale))" }
             .joined(separator: ", ")
     }
 
@@ -176,7 +178,7 @@ private struct ExcludedLanguagesMenu: View {
                     }
                 }
             )) {
-                Text(verbatim: "\(language.flagEmoji) \(language.localizedName)")
+                Text(verbatim: "\(language.flagEmoji) \(language.localizedName(in: locale))")
             }
         }
     }
