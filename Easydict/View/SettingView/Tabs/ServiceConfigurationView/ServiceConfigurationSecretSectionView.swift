@@ -111,7 +111,7 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
             viewModel.isValidating = false
             viewModel.isAlertPresented = true
 
-            let alertTitle = NSLocalizedString(viewModel.alertTitle.stringKey!, comment: "")
+            let alertTitle = String(localized: viewModel.alertTitle)
             logInfo("\(service.serviceType().rawValue) \(alertTitle)")
         }
     }
@@ -119,12 +119,6 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
     // MARK: Private
 
     @ObservedObject private var viewModel: ServiceValidationViewModel
-}
-
-extension LocalizedStringKey {
-    var stringKey: String? {
-        Mirror(reflecting: self).children.first(where: { $0.label == "key" })?.value as? String
-    }
 }
 
 // MARK: - ServiceValidationViewModel
@@ -166,7 +160,7 @@ private class ServiceValidationViewModel: ObservableObject {
 
     @Published var isAlertPresented = false
     @Published var isValidating = false
-    @Published var alertTitle = LocalizedStringKey(String())
+    @Published var alertTitle: LocalizedStringResource = "service.configuration.validation_success"
     @Published var errorMessage = ""
     @Published var isValidateBtnDisabled = false
 
@@ -183,7 +177,6 @@ private class ServiceValidationViewModel: ObservableObject {
 
     func reset() {
         isValidating = false
-        alertTitle = LocalizedStringKey(String())
         errorMessage = ""
         isAlertPresented = false
     }
