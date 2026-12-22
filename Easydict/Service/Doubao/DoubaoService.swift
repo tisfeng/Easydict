@@ -62,7 +62,7 @@ public final class DoubaoService: StreamService {
             InputCell(
                 textFieldTitleKey: "service.configuration.doubao.model.title",
                 key: .doubaoModel,
-                placeholder: LocalizedStringKey(DoubaoService.defaultModelIdentifier),
+                placeholder: DoubaoService.defaultModelIdentifier,
                 limitLength: 100
             )
         }
