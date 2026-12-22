@@ -565,6 +565,18 @@
 		FC9F1EC728AC9FA12463A913 /* WordTagStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5909CF21485043469298EAA /* WordTagStrip.swift */; };
 		FD109371C7E6761A789A2384 /* QueryInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFA24D44C8DBFB181FA07FC4 /* QueryInputView.swift */; };
 		FDA3E4A66E3F1D523C8C8903 /* YoudaoDictionaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0457DB06A079B82BFE7D345B /* YoudaoDictionaryTests.swift */; };
+		C11026122200000000000011 /* CLISocketPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000001 /* CLISocketPath.swift */; };
+		C11026122200000000000012 /* CLIProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000002 /* CLIProtocol.swift */; };
+		C11026122200000000000013 /* LocalAPIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000003 /* LocalAPIService.swift */; };
+		C11026122200000000000014 /* CLIServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000004 /* CLIServer.swift */; };
+		C11026122200000000000015 /* CLIInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000005 /* CLIInstaller.swift */; };
+		C11026122200000000000016 /* easydict in Copy CLI Binary */ = {isa = PBXBuildFile; fileRef = C11026122200000000000008 /* easydict */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		C11026122200000000000021 /* CLISocketPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000001 /* CLISocketPath.swift */; };
+		C11026122200000000000022 /* CLIProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000002 /* CLIProtocol.swift */; };
+		C11026122200000000000023 /* EasydictCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000006 /* EasydictCLI.swift */; };
+		C11026122200000000000024 /* UDSClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000007 /* UDSClient.swift */; };
+		C11026122200000000000025 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = C11026122200000000000049 /* ArgumentParser */; };
+		C11026122200000000000062 /* CLIServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000061 /* CLIServerTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -574,6 +586,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = C99EEB172385796700FEE666;
 			remoteInfo = Easydict;
+		};
+		C11026122200000000000044 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C99EEB102385796700FEE666 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C11026122200000000000040;
+			remoteInfo = EasydictCLI;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -585,6 +604,17 @@
 			dstSubfolderSpec = 1;
 			files = (
 			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C11026122200000000000043 /* Copy CLI Binary */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				C11026122200000000000016 /* easydict in Copy CLI Binary */,
+			);
+			name = "Copy CLI Binary";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -1136,6 +1166,15 @@
 		FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PronunciationPlayer.swift; sourceTree = "<group>"; };
 		FDE7459A8E746C1CDC587BDF /* QueryWindowGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWindowGeometry.swift; sourceTree = "<group>"; };
 		FED70C029AC2438A8EBE25F1 /* AppPathManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPathManager.swift; sourceTree = "<group>"; };
+		C11026122200000000000001 /* CLISocketPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLISocketPath.swift; sourceTree = "<group>"; };
+		C11026122200000000000002 /* CLIProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIProtocol.swift; sourceTree = "<group>"; };
+		C11026122200000000000003 /* LocalAPIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAPIService.swift; sourceTree = "<group>"; };
+		C11026122200000000000004 /* CLIServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIServer.swift; sourceTree = "<group>"; };
+		C11026122200000000000005 /* CLIInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIInstaller.swift; sourceTree = "<group>"; };
+		C11026122200000000000006 /* EasydictCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EasydictCLI.swift; sourceTree = "<group>"; };
+		C11026122200000000000007 /* UDSClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UDSClient.swift; sourceTree = "<group>"; };
+		C11026122200000000000008 /* easydict */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = easydict; sourceTree = BUILT_PRODUCTS_DIR; };
+		C11026122200000000000061 /* CLIServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIServerTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1177,6 +1216,14 @@
 				03E534BC2CE0D38C00B37264 /* AcknowList in Frameworks */,
 				860409132DDD5F090095781D /* FirebaseAnalytics in Frameworks */,
 				5C5B3D6F80CB486E9D615E07 /* Sentry in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C11026122200000000000042 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C11026122200000000000025 /* ArgumentParser in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2568,6 +2615,7 @@
 				03A00D862E616D3D001A4D82 /* ActionManager */,
 				0370A0B22FBA0001000A0B12 /* AnkiConnect */,
 				032AAA502C456D96007996A1 /* HTTPServer */,
+				C11026122200000000000031 /* LocalAPI */,
 				A1B2C3D4E5F6000000000005 /* VocabularyNotebook */,
 				EA3B81F72B52549B004C0E8B /* Configuration */,
 				03779F122BB256B5008D3C42 /* DefaultAPIKeys */,
@@ -2739,6 +2787,7 @@
 				A12760012026090500000003 /* Query */,
 				02DEDC0420260430000000C1 /* Markdown */,
 				030732CB2F24862A0001382A /* OCR */,
+				C11026122200000000000063 /* LocalAPI */,
 			);
 			path = Feature;
 			sourceTree = "<group>";
@@ -2821,6 +2870,7 @@
 				27B7919D2AEC36A1006E07C6 /* Easydict-debug.xcconfig */,
 				03B0221829231FA6001C7E63 /* Easydict */,
 				03022F2F2B370B7100B63209 /* EasydictTests */,
+				C11026122200000000000032 /* EasydictCLI */,
 				C99EEB192385796700FEE666 /* Products */,
 				F85ED7C3B686A1F75E052D1A /* Frameworks */,
 			);
@@ -2832,6 +2882,7 @@
 			children = (
 				C99EEB182385796700FEE666 /* Easydict-debug.app */,
 				03022F2E2B370B7100B63209 /* EasydictTests.xctest */,
+				C11026122200000000000008 /* easydict */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -3040,6 +3091,35 @@
 			path = Results;
 			sourceTree = "<group>";
 		};
+		C11026122200000000000031 /* LocalAPI */ = {
+			isa = PBXGroup;
+			children = (
+				C11026122200000000000001 /* CLISocketPath.swift */,
+				C11026122200000000000002 /* CLIProtocol.swift */,
+				C11026122200000000000003 /* LocalAPIService.swift */,
+				C11026122200000000000004 /* CLIServer.swift */,
+				C11026122200000000000005 /* CLIInstaller.swift */,
+			);
+			path = LocalAPI;
+			sourceTree = "<group>";
+		};
+		C11026122200000000000032 /* EasydictCLI */ = {
+			isa = PBXGroup;
+			children = (
+				C11026122200000000000006 /* EasydictCLI.swift */,
+				C11026122200000000000007 /* UDSClient.swift */,
+			);
+			path = EasydictCLI;
+			sourceTree = "<group>";
+		};
+		C11026122200000000000063 /* LocalAPI */ = {
+			isa = PBXGroup;
+			children = (
+				C11026122200000000000061 /* CLIServerTests.swift */,
+			);
+			path = LocalAPI;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -3071,10 +3151,12 @@
 				C99EEB152385796700FEE666 /* Frameworks */,
 				C99EEB162385796700FEE666 /* Resources */,
 				C98CAE74239F45DA005F7DCA /* CopyFiles */,
+				C11026122200000000000043 /* Copy CLI Binary */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C11026122200000000000045 /* PBXTargetDependency */,
 			);
 			name = Easydict;
 			packageProductDependencies = (
@@ -3106,6 +3188,25 @@
 			productName = Easydict;
 			productReference = C99EEB182385796700FEE666 /* Easydict-debug.app */;
 			productType = "com.apple.product-type.application";
+		};
+		C11026122200000000000040 /* EasydictCLI */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C11026122200000000000046 /* Build configuration list for PBXNativeTarget "EasydictCLI" */;
+			buildPhases = (
+				C11026122200000000000041 /* Sources */,
+				C11026122200000000000042 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = EasydictCLI;
+			packageProductDependencies = (
+				C11026122200000000000049 /* ArgumentParser */,
+			);
+			productName = easydict;
+			productReference = C11026122200000000000008 /* easydict */;
+			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
 
@@ -3177,6 +3278,7 @@
 			projectRoot = "";
 			targets = (
 				C99EEB172385796700FEE666 /* Easydict */,
+				C11026122200000000000040 /* EasydictCLI */,
 				03022F2D2B370B7100B63209 /* EasydictTests */,
 			);
 		};
@@ -3335,6 +3437,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C11026122200000000000062 /* CLIServerTests.swift in Sources */,
 				FDA3E4A66E3F1D523C8C8903 /* YoudaoDictionaryTests.swift in Sources */,
 				2EB50E82ED481AD979D9D4A0 /* DictionaryEntryTests.swift in Sources */,
 				0C33896DF18100DB92AA7CB2 /* QueryPlanTests.swift in Sources */,
@@ -3402,6 +3505,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C11026122200000000000011 /* CLISocketPath.swift in Sources */,
+				C11026122200000000000012 /* CLIProtocol.swift in Sources */,
+				C11026122200000000000013 /* LocalAPIService.swift in Sources */,
+				C11026122200000000000014 /* CLIServer.swift in Sources */,
+				C11026122200000000000015 /* CLIInstaller.swift in Sources */,
 				52F1E0CF72E24AFE800E5BF4 /* DictionaryEntry.swift in Sources */,
 				E8F52FD6DE5CB8BBFE4BB7AE /* QueryResult+Youdao.swift in Sources */,
 				106E33C5363F0B7F8A9B48E7 /* Language.swift in Sources */,
@@ -3786,6 +3894,17 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C11026122200000000000041 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C11026122200000000000023 /* EasydictCLI.swift in Sources */,
+				C11026122200000000000024 /* UDSClient.swift in Sources */,
+				C11026122200000000000021 /* CLISocketPath.swift in Sources */,
+				C11026122200000000000022 /* CLIProtocol.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -3793,6 +3912,11 @@
 			isa = PBXTargetDependency;
 			target = C99EEB172385796700FEE666 /* Easydict */;
 			targetProxy = 03022F322B370B7100B63209 /* PBXContainerItemProxy */;
+		};
+		C11026122200000000000045 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C11026122200000000000040 /* EasydictCLI */;
+			targetProxy = C11026122200000000000044 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -4069,6 +4193,31 @@
 			};
 			name = Release;
 		};
+		C11026122200000000000047 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				PRODUCT_MODULE_NAME = EasydictCLI;
+				PRODUCT_NAME = easydict;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		C11026122200000000000048 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				PRODUCT_MODULE_NAME = EasydictCLI;
+				PRODUCT_NAME = easydict;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -4095,6 +4244,15 @@
 			buildConfigurations = (
 				C99EEB2D2385796900FEE666 /* Debug */,
 				C99EEB2E2385796900FEE666 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C11026122200000000000046 /* Build configuration list for PBXNativeTarget "EasydictCLI" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C11026122200000000000047 /* Debug */,
+				C11026122200000000000048 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -4448,6 +4606,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = EA3B81FA2B52555C004C0E8B /* XCRemoteSwiftPackageReference "Defaults" */;
 			productName = Defaults;
+		};
+		C11026122200000000000049 /* ArgumentParser */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 038EA1AB2B41282F008A6DD1 /* XCRemoteSwiftPackageReference "swift-argument-parser" */;
+			productName = ArgumentParser;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -151,6 +151,7 @@ struct EasydictApp: App {
         CodexService.catalogStore.startAutomaticRefresh()
         CLIService.updateRuntimes()
         AntigravityCLIService.catalogStore.startAutomaticRefresh()
+        CLIServer.shared.start()
         Task.detached(priority: .utility) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
             try? await Task.sleep(for: .seconds(20))
@@ -169,6 +170,7 @@ struct EasydictApp: App {
         CodexAppServer.shared.shutdownSync()
         GitHubCopilotACPClient.shared.shutdownSync()
         AntigravityCLI.shutdownSync()
+        CLIServer.shared.stop()
         VocabularyNotebookService.shared.flush()
     }
 }
