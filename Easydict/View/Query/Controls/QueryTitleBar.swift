@@ -66,9 +66,18 @@ final class QueryTitleBar: NSView {
 
     func updateShortcutButtonsToolTip() {
         let config = MyConfiguration.shared
-        google.toolTip = tooltip("open_in_google", shortcut: config.googleShortcutString)
-        dictionary.toolTip = tooltip("open_in_apple_dictionary", shortcut: config.appleDictShortcutString)
-        eudic.toolTip = tooltip("open_in_eudic", shortcut: config.eudicDictShortcutString)
+        google.toolTip = tooltip(
+            NSLocalizedString("open_in_google", comment: ""),
+            shortcut: config.googleShortcutString
+        )
+        dictionary.toolTip = tooltip(
+            NSLocalizedString("open_in_apple_dictionary", comment: ""),
+            shortcut: config.appleDictShortcutString
+        )
+        eudic.toolTip = tooltip(
+            NSLocalizedString("open_in_eudic", comment: ""),
+            shortcut: config.eudicDictShortcutString
+        )
         quickAction.toolTip = NSLocalizedString("quick_action", comment: "")
         refreshPin()
     }
@@ -114,7 +123,10 @@ final class QueryTitleBar: NSView {
         let name = pin ? "new_pin_selected" : "new_pin_normal"
         let image = NSImage(named: name)?.queryImage(size: NSSize(width: 18, height: 18))
         pinButton.image = pin ? image : image?.imageWithTintColor(iconTint)
-        pinButton.toolTip = tooltip(pin ? "unpin" : "pin", shortcut: MyConfiguration.shared.pinShortcutString)
+        pinButton.toolTip = tooltip(
+            pin ? NSLocalizedString("unpin", comment: "") : NSLocalizedString("pin", comment: ""),
+            shortcut: MyConfiguration.shared.pinShortcutString
+        )
     }
 
     private func refreshButtons() {
@@ -143,23 +155,22 @@ final class QueryTitleBar: NSView {
         refreshPin()
     }
 
-    private func tooltip(_ key: String, shortcut: String) -> String {
-        let hint = NSLocalizedString(key, comment: "")
-        return shortcut.isEmpty ? hint : "\(hint), \(shortcut)"
+    private func tooltip(_ hint: String, shortcut: String) -> String {
+        shortcut.isEmpty ? hint : "\(hint), \(shortcut)"
     }
 
     private func showQuickActions() {
         let menu = NSMenu()
         let actions: [(String, TitlebarQuickAction)] = [
-            ("add_to_favorites", .addFavorite),
-            ("replace_newline_with_space", .replaceNewlineWithSpace),
-            ("remove_code_comment_symbols", .removeCommentBlockSymbols),
-            ("split_words", .wordsSegmentation),
+            (NSLocalizedString("add_to_favorites", comment: ""), .addFavorite),
+            (NSLocalizedString("replace_newline_with_space", comment: ""), .replaceNewlineWithSpace),
+            (NSLocalizedString("remove_code_comment_symbols", comment: ""), .removeCommentBlockSymbols),
+            (NSLocalizedString("split_words", comment: ""), .wordsSegmentation),
         ]
-        for (key, action) in actions {
+        for (title, action) in actions {
             if action == .addFavorite, !MyConfiguration.shared.enableQueryRecords { continue }
             let item = menu.addItem(
-                withTitle: NSLocalizedString(key, comment: ""),
+                withTitle: title,
                 action: #selector(selectAction(_:)),
                 keyEquivalent: ""
             )

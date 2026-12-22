@@ -13,7 +13,7 @@ import Testing
 @MainActor
 @Suite("Diagnostic Screenshot Retention", .tags(.unit))
 struct DiagnosticScreenshotTests {
-    @Test("Keeps the ten latest captures and only prunes diagnostic screenshots")
+    @Test("Keeps the five latest captures and only prunes diagnostic screenshots")
     func testRetainsRecentScreenshots() throws {
         let fileManager = FileManager.default
         let directory = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -35,7 +35,7 @@ struct DiagnosticScreenshotTests {
         try fileManager.setAttributes([.modificationDate: firstDate], ofItemAtPath: legacy.path)
         var retained = Set([legacy.lastPathComponent, cropped.lastPathComponent])
         var saved: [String] = []
-        for index in 1 ... 11 {
+        for index in 1 ... 6 {
             Screenshot.saveDiagnosticScreenshot(image, in: directory)
             let files = try Set(fileManager.contentsOfDirectory(atPath: directory.path))
             let name = try #require(files.subtracting(retained).first)
@@ -49,8 +49,8 @@ struct DiagnosticScreenshotTests {
                 [.modificationDate: firstDate.addingTimeInterval(Double(index))], ofItemAtPath: latest.path
             )
             saved.append(name)
-            retained = Set(saved.suffix(10)).union([cropped.lastPathComponent])
-            if index < 10 {
+            retained = Set(saved.suffix(5)).union([cropped.lastPathComponent])
+            if index < 5 {
                 retained.insert(legacy.lastPathComponent)
             }
             #expect(files == retained)
