@@ -197,7 +197,7 @@ extension AnkiConnectSettingsView {
                         EmptyView()
                     }
                     .labelsHidden()
-                    .frame(width: 140)
+                    .frame(width: 200)
 
                     TextField(
                         text: $previewTextInput,

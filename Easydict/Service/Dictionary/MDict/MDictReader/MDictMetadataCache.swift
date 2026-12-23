@@ -45,7 +45,7 @@ final class MDictMetadataCache {
         guard let signature = fileSignature(for: fileURL) else { return nil }
         let cacheURL = cacheURL(for: fileURL)
         guard let data = try? Data(contentsOf: cacheURL),
-              let entry = try? decoder.decode(CacheEntry.self, from: data),
+              let entry = try? JSONDecoder().decode(CacheEntry.self, from: data),
               entry.schemaVersion == Self.schemaVersion,
               entry.signature == signature
         else { return nil }
@@ -65,6 +65,8 @@ final class MDictMetadataCache {
                 signature: signature,
                 metadata: metadata
             )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
             let data = try encoder.encode(entry)
             try data.write(to: cacheURL(for: fileURL), options: .atomic)
         } catch {
@@ -91,13 +93,6 @@ final class MDictMetadataCache {
 
     private let fileManager = FileManager.default
     private let cacheDirectory: URL
-    private let encoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        return encoder
-    }()
-
-    private let decoder = JSONDecoder()
 
     private func cacheURL(for fileURL: URL) -> URL {
         let digest = SHA256.hash(data: Data(fileURL.standardizedFileURL.path.utf8))
