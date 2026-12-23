@@ -318,7 +318,7 @@
 		0E2ADD0A9F4863CA9AF0D036 /* ResultPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15F6FD43BF810A56B92C752B /* ResultPresentation.swift */; };
 		106E33C5363F0B7F8A9B48E7 /* TranslationLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81295DBFC18F1EE6DACB89B9 /* TranslationLanguage.swift */; };
 		10BCB967DD706DD33B593892 /* PronunciationPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDBE8EACD156158544D1F6D1 /* PronunciationPlayer.swift */; };
-		11F98489481B416DA6201252 /* AnkiConnectSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71E61BD21DF447CDB6B01D74 /* AnkiConnectSettingsView.swift */; };
+		11F98489481B416DA6201252 /* AnkiSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71E61BD21DF447CDB6B01D74 /* AnkiSettings.swift */; };
 		13A893BFBE2B4FD695223394 /* GitHubCopilotCatalogClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C335534370E4C3DB5E2B412 /* GitHubCopilotCatalogClient.swift */; };
 		1460E92BF8B9455E95020DA2 /* OCRStreamingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABDD6BB67A5A4D4786F78427 /* OCRStreamingTests.swift */; };
 		19A4FE3B811EB53AE619D9D1 /* LanguagePreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15DFE747208ACF944F036B5 /* LanguagePreferences.swift */; };
@@ -339,6 +339,7 @@
 		27FE980B2B3DD5D1000AD654 /* MenuItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27FE980A2B3DD5D1000AD654 /* MenuItemView.swift */; };
 		29A2E3F31FB86FC8CDFB794A /* CLIJSONLProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21ADB097F73A77653F8CFD34 /* CLIJSONLProcess.swift */; };
 		2A2FFF4289154137B673F7FA /* ClaudeCodeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E05FAE652054152B23EB28E /* ClaudeCodeService.swift */; };
+		2B62555071924F3BD7427C64 /* AnkiFieldMappingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0159CC1B7944AA8814DDD78D /* AnkiFieldMappingTests.swift */; };
 		2DDA248A713FDD10283D9A42 /* QueryActionButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40266C7A058AFBB9A34D0FA4 /* QueryActionButtons.swift */; };
 		2EB50E82ED481AD979D9D4A0 /* DictionaryEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B224DEF832F48C2DD45953 /* DictionaryEntryTests.swift */; };
 		303490B34573C4F0977AAE24 /* QueryWindowPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C3DE8D6801F2FF6300E2D7D /* QueryWindowPlacement.swift */; };
@@ -352,6 +353,7 @@
 		43D9DD6610A34B56B85C8813 /* GitHubCopilot-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 43D9DD6610A34B56B85C8814 /* GitHubCopilot-LICENSE.txt */; };
 		46D62FBB510D4CD782AA49AA /* ocr-en-formula.png in Resources */ = {isa = PBXBuildFile; fileRef = 41A2F668F52C4618839B2C17 /* ocr-en-formula.png */; };
 		4805613FB940CD4AC4AC69F3 /* WordEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7EE132F5EED692C33A0AD28 /* WordEntry.swift */; };
+		4967B2857565E59667BD742B /* AnkiTemplateRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1154624C489B03833EC61F8E /* AnkiTemplateRendererTests.swift */; };
 		4A28979953228E6D14D23994 /* LanguageButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A67B6FD5612C0AE81DBF4EAD /* LanguageButton.swift */; };
 		4A598F413CFCAB55A6552D26 /* QueryInputToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 734AF932EE49E41A94BAC2F2 /* QueryInputToolbar.swift */; };
 		4BD34A5CCD2197F0B5D7A16A /* WordEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8654A27C59995FF24C75BDCD /* WordEntryView.swift */; };
@@ -395,6 +397,7 @@
 		8049F3692F0376B000DD454F /* NSImage+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8049F3652F0376B000DD454F /* NSImage+Extension.swift */; };
 		8049F36A2F0376B000DD454F /* NSImage+ImageFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8049F3662F0376B000DD454F /* NSImage+ImageFormat.swift */; };
 		8049F36C2F0376B000DD454F /* NSImage+RoundedCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8049F3672F0376B000DD454F /* NSImage+RoundedCorner.swift */; };
+		8433A86D81BA6D5FF8718CC4 /* AnkiTemplateRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8D9128F82A308F32BC8EC1D /* AnkiTemplateRenderer.swift */; };
 		860409132DDD5F090095781D /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = 860409122DDD5F090095781D /* FirebaseAnalytics */; };
 		8690C51A141D8E9B5ADF4E72 /* OCRTranslationProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BC5FCD7944400085F6DEA41 /* OCRTranslationProgress.swift */; };
 		8A70972CD8F583A8588580B4 /* QueryViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E05FAFCFD7224EB9B76327BE /* QueryViewController.swift */; };
@@ -431,6 +434,7 @@
 		A74B55A1C000000000000001 /* QianfanService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A74B55A1C000000000000002 /* QianfanService.swift */; };
 		A74B55A1C000000000000004 /* QianfanServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A74B55A1C000000000000005 /* QianfanServiceTests.swift */; };
 		A7554F63FF3A7454FED48403 /* WordAudioCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36616D79289E2DF29826C710 /* WordAudioCache.swift */; };
+		A768F13C3ECCA893D62F93DD /* AnkiFieldMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44084586988859A0E1D5C2DB /* AnkiFieldMapping.swift */; };
 		A77009152026000000000001 /* AppPathMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009152026000000000002 /* AppPathMigration.swift */; };
 		A77009162026000000000001 /* CrashReportArchiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009162026000000000002 /* CrashReportArchiver.swift */; };
 		A77009172026000000000001 /* CrashReportArchiverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009172026000000000002 /* CrashReportArchiverTests.swift */; };
@@ -537,6 +541,7 @@
 		FC9F1EC728AC9FA12463A913 /* WordTagStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5909CF21485043469298EAA /* WordTagStrip.swift */; };
 		FD109371C7E6761A789A2384 /* QueryInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFA24D44C8DBFB181FA07FC4 /* QueryInputView.swift */; };
 		FDA3E4A66E3F1D523C8C8903 /* YoudaoDictionaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0457DB06A079B82BFE7D345B /* YoudaoDictionaryTests.swift */; };
+		FE8F56FE85E2CE509390E786 /* AnkiPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5143F858367B118AC1229F4B /* AnkiPreview.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -564,6 +569,7 @@
 /* Begin PBXFileReference section */
 		003F53EF2A8C452998524A99 /* UtilityFunctionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtilityFunctionsTests.swift; sourceTree = "<group>"; };
 		0051B36178ED71DA1F63765F /* DictionaryDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryDocument.swift; sourceTree = "<group>"; };
+		0159CC1B7944AA8814DDD78D /* AnkiFieldMappingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnkiFieldMappingTests.swift; sourceTree = "<group>"; };
 		0166A3BEE8AAEEC2E92E47C3 /* OCRTranslationRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTranslationRoutingTests.swift; sourceTree = "<group>"; };
 		01CE1710FFE21D0DD4CE7783 /* BackgroundQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundQuery.swift; sourceTree = "<group>"; };
 		02DEDC042026043000000002 /* MarkdownRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownRenderer.swift; sourceTree = "<group>"; };
@@ -868,6 +874,7 @@
 		0DEEFE010002000000000015 /* ReasoningEffort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReasoningEffort.swift; sourceTree = "<group>"; };
 		0E05FAE652054152B23EB28E /* ClaudeCodeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeService.swift; sourceTree = "<group>"; };
 		0EB5D97E08B32F5D6D076474 /* ResultTextLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultTextLabel.swift; sourceTree = "<group>"; };
+		1154624C489B03833EC61F8E /* AnkiTemplateRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnkiTemplateRendererTests.swift; sourceTree = "<group>"; };
 		12FD08DFC06366BD91225D82 /* QuerySession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuerySession.swift; sourceTree = "<group>"; };
 		14921B68C1D645268F93668E /* AnalyticsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsService.swift; sourceTree = "<group>"; };
 		15F6FD43BF810A56B92C752B /* ResultPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultPresentation.swift; sourceTree = "<group>"; };
@@ -906,6 +913,7 @@
 		416B3D3DC9164AB48ABDE7A4 /* TestSuites.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSuites.swift; sourceTree = "<group>"; };
 		41A2F668F52C4618839B2C17 /* ocr-en-formula.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-en-formula.png"; sourceTree = "<group>"; };
 		43D9DD6610A34B56B85C8814 /* GitHubCopilot-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "GitHubCopilot-LICENSE.txt"; sourceTree = "<group>"; };
+		44084586988859A0E1D5C2DB /* AnkiFieldMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnkiFieldMapping.swift; sourceTree = "<group>"; };
 		4A24CD3552E706671624809E /* ResultToolbarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultToolbarView.swift; sourceTree = "<group>"; };
 		4B2485E5F3D2D70442B64036 /* LaunchArgumentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchArgumentsTests.swift; sourceTree = "<group>"; };
 		4C3DE8D6801F2FF6300E2D7D /* QueryWindowPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWindowPlacement.swift; sourceTree = "<group>"; };
@@ -915,6 +923,7 @@
 		4D4D6D6F0000000000000014 /* darkreader.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = darkreader.min.js; sourceTree = "<group>"; };
 		4D4D6D6F0000000000000015 /* DarkReader-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "DarkReader-LICENSE.txt"; sourceTree = "<group>"; };
 		4D4D6D6F0000000000000016 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		5143F858367B118AC1229F4B /* AnkiPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnkiPreview.swift; sourceTree = "<group>"; };
 		5C74F56BE2B29632FB0C3EF8 /* WindowServerPatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowServerPatch.swift; sourceTree = "<group>"; };
 		5DDA84970F8F45CDB80EA32A /* CodexFormulaImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexFormulaImageTests.swift; sourceTree = "<group>"; };
 		5F8B9C002F1D4E5A9C730401 /* MDictSearchIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictSearchIndex.swift; sourceTree = "<group>"; };
@@ -931,7 +940,7 @@
 		6BC5FCD7944400085F6DEA41 /* OCRTranslationProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTranslationProgress.swift; sourceTree = "<group>"; };
 		6C3F84B513D845C38F346217 /* ClaudeResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeResponse.swift; sourceTree = "<group>"; };
 		7001D8B5DE1F877E6BCE9A78 /* QueryMenuTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryMenuTextView.swift; sourceTree = "<group>"; };
-		71E61BD21DF447CDB6B01D74 /* AnkiConnectSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnkiConnectSettingsView.swift; sourceTree = "<group>"; };
+		71E61BD21DF447CDB6B01D74 /* AnkiSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnkiSettings.swift; sourceTree = "<group>"; };
 		734AF932EE49E41A94BAC2F2 /* QueryInputToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryInputToolbar.swift; sourceTree = "<group>"; };
 		761310DE697A10F1D960C618 /* QueryButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryButton.swift; sourceTree = "<group>"; };
 		7AD4CBC536A238B7F9B5531D /* CodexStreamInvalidationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexStreamInvalidationTests.swift; sourceTree = "<group>"; };
@@ -1069,6 +1078,7 @@
 		E42C7E80B650424CB13CBF01 /* QueryUsageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryUsageStore.swift; sourceTree = "<group>"; };
 		E54300FF4F544CC2A180FE53 /* DeviceSystemInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSystemInfo.swift; sourceTree = "<group>"; };
 		E7D2F504B1DE13C0AFC215A2 /* ResultRowState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultRowState.swift; sourceTree = "<group>"; };
+		E8D9128F82A308F32BC8EC1D /* AnkiTemplateRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnkiTemplateRenderer.swift; sourceTree = "<group>"; };
 		EA1013432B5DBDB1005E43F9 /* KeyCombo+Defaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KeyCombo+Defaults.swift"; sourceTree = "<group>"; };
 		EA3B81F82B5254AA004C0E8B /* Defaults.Keys+Extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Defaults.Keys+Extension.swift"; sourceTree = "<group>"; };
 		EAE3D34F2B62E9DE001EE3E3 /* GlobalContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalContext.swift; sourceTree = "<group>"; };
@@ -1432,6 +1442,9 @@
 			isa = PBXGroup;
 			children = (
 				0370A0B02FBA0001000A0B12 /* AnkiConnectClient.swift */,
+				44084586988859A0E1D5C2DB /* AnkiFieldMapping.swift */,
+				5143F858367B118AC1229F4B /* AnkiPreview.swift */,
+				E8D9128F82A308F32BC8EC1D /* AnkiTemplateRenderer.swift */,
 			);
 			path = AnkiConnect;
 			sourceTree = "<group>";
@@ -2046,6 +2059,15 @@
 			path = App;
 			sourceTree = "<group>";
 		};
+		33E65AC70B68259490841650 /* AnkiConnect */ = {
+			isa = PBXGroup;
+			children = (
+				0159CC1B7944AA8814DDD78D /* AnkiFieldMappingTests.swift */,
+				1154624C489B03833EC61F8E /* AnkiTemplateRendererTests.swift */,
+			);
+			path = AnkiConnect;
+			sourceTree = "<group>";
+		};
 		35A57A81A929B2B2BB0884B8 /* Service */ = {
 			isa = PBXGroup;
 			children = (
@@ -2435,6 +2457,7 @@
 		BE5912DE778CDCD8495CA4E5 /* Feature */ = {
 			isa = PBXGroup;
 			children = (
+				33E65AC70B68259490841650 /* AnkiConnect */,
 				A73120261023000000000003 /* Localization */,
 				A12760012026090500000003 /* Query */,
 				02DEDC0420260430000000C1 /* Markdown */,
@@ -2586,7 +2609,7 @@
 		E2178D39875AADD0089127CF /* Sheets */ = {
 			isa = PBXGroup;
 			children = (
-				71E61BD21DF447CDB6B01D74 /* AnkiConnectSettingsView.swift */,
+				71E61BD21DF447CDB6B01D74 /* AnkiSettings.swift */,
 				0A8685C72B552A590022534F /* DisabledAppSettingsSheet.swift */,
 				276742042B3DC230002A2C75 /* PrivacySettingsSheet.swift */,
 				0377C0F22F13FA4B00302A2C /* QueryRecordsSheet.swift */,
@@ -3049,6 +3072,8 @@
 				A77009172026000000000001 /* CrashReportArchiverTests.swift in Sources */,
 				A77009192026000000000001 /* LogArchiveExporterTests.swift in Sources */,
 				A1D1807E2F8D100100B1C0D3 /* AppContextProviderTests.swift in Sources */,
+				4967B2857565E59667BD742B /* AnkiTemplateRendererTests.swift in Sources */,
+				2B62555071924F3BD7427C64 /* AnkiFieldMappingTests.swift in Sources */,
 				A1D1807E2F8D100100B1C0D1 /* ThrottleGateTests.swift in Sources */,
 				B95E8E65988E4351BF03462E /* UtilityFunctionsTests.swift in Sources */,
 				A73120261023000000000001 /* LocalizationTests.swift in Sources */,
@@ -3427,13 +3452,16 @@
 				03B73F7B2D9C51580051CB74 /* ChineseDetection+Poetry.swift in Sources */,
 				DC46DF802B4417B900DEAE3E /* MyConfiguration.swift in Sources */,
 				0370A0B12FBA0001000A0B12 /* AnkiConnectClient.swift in Sources */,
+				FE8F56FE85E2CE509390E786 /* AnkiPreview.swift in Sources */,
+				8433A86D81BA6D5FF8718CC4 /* AnkiTemplateRenderer.swift in Sources */,
+				A768F13C3ECCA893D62F93DD /* AnkiFieldMapping.swift in Sources */,
 				E20261210000000100000001 /* TranslationTab.swift in Sources */,
 				E20261210000000200000001 /* TranslationSheets.swift in Sources */,
 				E20261210000000600000001 /* SelectionTab.swift in Sources */,
 				E20261210000000300000001 /* ScreenshotTab.swift in Sources */,
 				E20261210000000400000001 /* ShortcutListSection.swift in Sources */,
 				CAEB481F1E2B475DBB446F8D /* SheetChevronRow.swift in Sources */,
-				11F98489481B416DA6201252 /* AnkiConnectSettingsView.swift in Sources */,
+				11F98489481B416DA6201252 /* AnkiSettings.swift in Sources */,
 				035FB78C2ED4E08500F3EB27 /* String+Layout.swift in Sources */,
 				0AC8A8452B6A4D97006DA5CC /* ServiceCells.swift in Sources */,
 				276742092B3DC230002A2C75 /* AboutTab.swift in Sources */,

@@ -1,5 +1,5 @@
 //
-//  AnkiConnectSettingsView.swift
+//  AnkiSettings.swift
 //  Easydict
 //
 //  Created by leexiaobu on 2026/7/9.
@@ -11,10 +11,10 @@ import Defaults
 import SFSafeSymbols
 import SwiftUI
 
-// MARK: - AnkiConnectSettingsView
+// MARK: - AnkiSettings
 
 /// Edits Anki connection, card templates, and previews in a settings sheet.
-struct AnkiConnectSettingsView: View {
+struct AnkiSettings: View {
     // MARK: Internal
 
     var body: some View {
@@ -22,7 +22,7 @@ struct AnkiConnectSettingsView: View {
         return contentBody
             .frame(width: sheetSize.width, height: sheetSize.height)
             .onAppear {
-                ensureAnkiMappings()
+                ensureMappings()
             }
             .onExitCommand {
                 dismiss()
@@ -38,18 +38,17 @@ struct AnkiConnectSettingsView: View {
     @State private var previewTextInput = ""
     @State private var previewServiceID = ServiceType.youdao.rawValue
     @State private var previewError: String?
-    @State private var previewValues: [AnkiFieldPreviewValue] = []
-    @State private var previewFields: [AnkiRenderedFieldPreview] = []
+    @State private var preview: AnkiPreview?
     @State private var previewRequestID = UUID()
 
     @Default(.enableAnkiConnect) private var enableAnkiConnect
     @Default(.ankiConnectEndpoint) private var ankiConnectEndpoint
     @Default(.ankiConnectDeck) private var ankiConnectDeck
     @Default(.ankiConnectModel) private var ankiConnectModel
-    @Default(.ankiConnectFrontField) private var ankiConnectFrontField
-    @Default(.ankiConnectBackField) private var ankiConnectBackField
-    @Default(.ankiConnectModelFields) private var ankiConnectModelFields
-    @Default(.ankiConnectFieldMappings) private var ankiConnectFieldMappings
+    @Default(.ankiConnectFrontField) private var frontField
+    @Default(.ankiConnectBackField) private var backField
+    @Default(.ankiConnectModelFields) private var modelFields
+    @Default(.ankiConnectFieldMappings) private var mappings
 
     private var contentBody: some View {
         VStack(spacing: 0) {
@@ -99,7 +98,7 @@ struct AnkiConnectSettingsView: View {
     }
 }
 
-extension AnkiConnectSettingsView {
+extension AnkiSettings {
     private var previewServiceTypes: [ServiceType] {
         if Defaults[.mdictDictionaries].contains(where: \.enabled) {
             return [.youdao, .appleDictionary, .mDict, .google]
@@ -150,20 +149,20 @@ extension AnkiConnectSettingsView {
     private var mappingRow: some View {
         LabeledContent {
             VStack(alignment: .trailing, spacing: 8) {
-                ForEach($ankiConnectFieldMappings) { mapping in
+                ForEach($mappings) { mapping in
                     mappingControl(mapping)
                 }
 
                 HStack(spacing: 8) {
                     Button {
-                        addAnkiMapping()
+                        addMapping()
                     } label: {
                         Label("setting.advance.anki_add_mapping", systemSymbol: .plus)
                     }
                     .buttonStyle(.borderless)
 
                     Button {
-                        fetchAnkiFields()
+                        fetchFields()
                     } label: {
                         if isFetchingFields {
                             ProgressView()
@@ -209,7 +208,7 @@ extension AnkiConnectSettingsView {
 
                     Button {
                         Task {
-                            await loadAnkiPreview()
+                            await loadPreview()
                         }
                     } label: {
                         if isLoadingPreview {
@@ -238,24 +237,22 @@ extension AnkiConnectSettingsView {
             )
         }
         .onChange(of: previewTextInput) { _ in
-            clearPreviewResults()
+            clearPreview()
         }
         .onChange(of: previewServiceID) { _ in
-            clearPreviewResults()
+            clearPreview()
         }
     }
 
     @ViewBuilder
     private var previewContent: some View {
-        if !previewValues.isEmpty || !previewFields.isEmpty {
+        if let preview {
             VStack(alignment: .leading, spacing: 12) {
-                if !previewValues.isEmpty {
-                    previewVariablesSection
-                }
+                previewVariablesSection(preview.values)
 
-                if !previewFields.isEmpty {
+                if !preview.fields.isEmpty {
                     Divider()
-                    previewRenderedFieldsSection
+                    previewRenderedFieldsSection(preview.fields)
                 }
             }
             .frame(width: 430, alignment: .leading)
@@ -269,32 +266,33 @@ extension AnkiConnectSettingsView {
         }
     }
 
-    private var previewVariablesSection: some View {
+    private func previewVariablesSection(_ values: [AnkiVariablePreview]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("setting.advance.anki_preview_variables")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            ForEach(previewValues) { value in
+            ForEach(values) { value in
                 previewVariableRow(value)
             }
         }
     }
 
-    private var previewRenderedFieldsSection: some View {
+    private func previewRenderedFieldsSection(_ fields: [AnkiFieldPreview]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("setting.advance.anki_preview_rendered_fields")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            ForEach(previewFields) { field in
+            ForEach(fields) { field in
                 previewRenderedFieldRow(field)
             }
         }
     }
 
     private func mappingControl(_ mapping: Binding<AnkiFieldMapping>) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        let mappingID = mapping.wrappedValue.id
+        return HStack(alignment: .top, spacing: 8) {
             Picker(selection: mapping.ankiField) {
-                ForEach(ankiFieldOptions(current: mapping.wrappedValue.ankiField), id: \.self) { field in
+                ForEach(mappingConfig.options(including: mapping.wrappedValue.ankiField), id: \.self) { field in
                     Text(verbatim: field)
                         .tag(field)
                 }
@@ -324,9 +322,10 @@ extension AnkiConnectSettingsView {
             )
 
             Menu {
-                ForEach(AnkiEasydictField.allCases) { field in
+                ForEach(AnkiVariable.allCases) { field in
                     Button {
-                        insertAnkiToken(field, mappingID: mapping.wrappedValue.id)
+                        guard let index = mappings.firstIndex(where: { $0.id == mappingID }) else { return }
+                        mappings[index].insertToken(field)
                     } label: {
                         HStack {
                             Text(verbatim: field.templateToken)
@@ -342,18 +341,18 @@ extension AnkiConnectSettingsView {
             .padding(.top, 6)
 
             Button {
-                removeAnkiMapping(id: mapping.wrappedValue.id)
+                removeMapping(id: mappingID)
             } label: {
                 Image(systemSymbol: .minusCircle)
             }
             .buttonStyle(.borderless)
-            .disabled(ankiConnectFieldMappings.count <= 1)
+            .disabled(mappings.count <= 1)
             .help(Text("setting.advance.anki_remove_mapping"))
             .padding(.top, 6)
         }
     }
 
-    private func previewVariableRow(_ value: AnkiFieldPreviewValue) -> some View {
+    private func previewVariableRow(_ value: AnkiVariablePreview) -> some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: value.field.templateToken)
@@ -372,7 +371,7 @@ extension AnkiConnectSettingsView {
         }
     }
 
-    private func previewRenderedFieldRow(_ field: AnkiRenderedFieldPreview) -> some View {
+    private func previewRenderedFieldRow(_ field: AnkiFieldPreview) -> some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: field.ankiField)
@@ -392,13 +391,13 @@ extension AnkiConnectSettingsView {
         }
     }
 
-    private func fetchAnkiFields() {
-        let requestedModel = cleanField(ankiConnectModel)
+    private func fetchFields() {
+        let requestedModel = ankiConnectModel.trim()
         let targetScreen = NSApp.keyWindow?.screen
         isFetchingFields = true
         AnkiConnectClient.shared.fetchModelFieldNames { success, fields, message in
             isFetchingFields = false
-            guard requestedModel == cleanField(ankiConnectModel) else { return }
+            guard requestedModel == ankiConnectModel.trim() else { return }
 
             guard success else {
                 AppToast.banner(message, kind: .error, on: targetScreen)
@@ -414,200 +413,71 @@ extension AnkiConnectSettingsView {
                 return
             }
 
-            let shouldReplaceMappings = shouldReplaceMappingsAfterFetching()
-            ankiConnectModelFields = fields
+            let shouldReplaceMappings = mappingConfig.shouldReplace(mappings)
+            modelFields = fields
             if shouldReplaceMappings {
-                ankiConnectFieldMappings = AnkiFieldMapping.defaultMappings(
-                    ankiFields: fields,
-                    frontFallback: ankiConnectFrontField,
-                    backFallback: ankiConnectBackField
-                )
+                mappings = AnkiMappingConfig(fields: fields, front: frontField, back: backField).defaults
             }
             AppToast.banner(message, kind: .success, on: targetScreen)
         }
     }
 
-    private func shouldReplaceMappingsAfterFetching() -> Bool {
-        guard !ankiConnectFieldMappings.isEmpty else { return true }
-
-        let fallbackDefaults = AnkiFieldMapping.defaultMappings(
-            frontFallback: ankiConnectFrontField,
-            backFallback: ankiConnectBackField
-        )
-        let currentDefaults = AnkiFieldMapping.defaultMappings(
-            ankiFields: ankiConnectModelFields,
-            frontFallback: ankiConnectFrontField,
-            backFallback: ankiConnectBackField
-        )
-
-        return mappings(ankiConnectFieldMappings, match: fallbackDefaults) ||
-            mappings(ankiConnectFieldMappings, match: currentDefaults)
+    private var mappingConfig: AnkiMappingConfig {
+        AnkiMappingConfig(fields: modelFields, front: frontField, back: backField)
     }
 
-    private func mappings(_ lhs: [AnkiFieldMapping], match rhs: [AnkiFieldMapping]) -> Bool {
-        guard lhs.count == rhs.count else { return false }
-
-        return zip(lhs, rhs).allSatisfy { left, right in
-            cleanField(left.ankiField) == cleanField(right.ankiField) &&
-                left.fieldRawValue == right.fieldRawValue &&
-                cleanField(left.template) == cleanField(right.template)
+    private func ensureMappings() {
+        if mappings.isEmpty {
+            mappings = mappingConfig.defaults
         }
     }
 
-    private func ensureAnkiMappings() {
-        guard ankiConnectFieldMappings.isEmpty else { return }
-
-        ankiConnectFieldMappings = AnkiFieldMapping.defaultMappings(
-            ankiFields: ankiConnectModelFields,
-            frontFallback: ankiConnectFrontField,
-            backFallback: ankiConnectBackField
-        )
+    private func addMapping() {
+        ensureMappings()
+        let next = mappingConfig.nextMapping(after: mappings)
+        mappings.append(next)
     }
 
-    private func addAnkiMapping() {
-        ensureAnkiMappings()
-        ankiConnectFieldMappings.append(
-            AnkiFieldMapping(
-                ankiField: nextAnkiField(),
-                easydictField: nextEasydictField()
-            )
-        )
+    private func removeMapping(id: UUID) {
+        guard mappings.count > 1 else { return }
+        mappings.removeAll { $0.id == id }
     }
 
-    private func removeAnkiMapping(id: UUID) {
-        guard ankiConnectFieldMappings.count > 1 else { return }
-        ankiConnectFieldMappings.removeAll { $0.id == id }
-    }
-
-    private func insertAnkiToken(_ field: AnkiEasydictField, mappingID: UUID) {
-        guard let index = ankiConnectFieldMappings.firstIndex(where: { $0.id == mappingID }) else { return }
-
-        let token = field.templateToken
-        let template = ankiConnectFieldMappings[index].template
-        if template.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            ankiConnectFieldMappings[index].template = token
-        } else if template.hasSuffix("\n") || template.hasSuffix(" ") {
-            ankiConnectFieldMappings[index].template += token
-        } else {
-            ankiConnectFieldMappings[index].template += "\n\(token)"
-        }
-    }
-
-    private func ankiFieldOptions(current: String) -> [String] {
-        let baseFields = ankiConnectModelFields.isEmpty
-            ? [ankiConnectFrontField, ankiConnectBackField]
-            : ankiConnectModelFields
-        return uniqueFields(baseFields + [current])
-    }
-
-    private func nextAnkiField() -> String {
-        let usedFields = Set(ankiConnectFieldMappings.map { cleanField($0.ankiField) })
-        return ankiFieldOptions(current: "")
-            .first { !usedFields.contains(cleanField($0)) } ?? ""
-    }
-
-    private func nextEasydictField() -> AnkiEasydictField {
-        let usedFields = Set(ankiConnectFieldMappings.map(\.fieldRawValue))
-        let candidates: [AnkiEasydictField] = [
-            .phonetic,
-            .definition,
-            .translation,
-            .dictionaryText,
-            .exchange,
-            .related,
-            .etymology,
-            .dictionaryHTML,
-            .fullResult,
-        ]
-        return candidates.first { !usedFields.contains($0.rawValue) } ?? .fullResult
-    }
-
-    private func uniqueFields(_ fields: [String]) -> [String] {
-        var seen = Set<String>()
-        return fields.compactMap { field in
-            let value = cleanField(field)
-            guard !value.isEmpty, seen.insert(value).inserted else { return nil }
-            return value
-        }
-    }
-
-    private func effectiveAnkiMappings() -> [AnkiFieldMapping] {
-        if !ankiConnectFieldMappings.isEmpty {
-            return ankiConnectFieldMappings
-        }
-
-        return AnkiFieldMapping.defaultMappings(
-            ankiFields: ankiConnectModelFields,
-            frontFallback: ankiConnectFrontField,
-            backFallback: ankiConnectBackField
-        )
-    }
-
-    private func loadAnkiPreview() async {
-        let text = cleanField(previewTextInput)
+    private func loadPreview() async {
+        let text = previewTextInput.trim()
         guard !text.isEmpty else {
             previewError = NSLocalizedString("anki.connect.preview_empty_word", comment: "")
-            previewValues = []
-            previewFields = []
+            preview = nil
             return
         }
 
         let requestID = UUID()
         previewRequestID = requestID
         isLoadingPreview = true
-        clearPreviewResults()
-        let serviceID = normalizedPreviewServiceID()
+        clearPreview()
+        let serviceID = resolvedServiceID()
         previewServiceID = serviceID
 
+        let response: Result<QueryResult, Error>
         do {
-            let result = try await queryAnkiPreview(text: text, serviceID: serviceID)
-            guard previewRequestID == requestID else { return }
-            isLoadingPreview = false
-            guard text == cleanField(previewTextInput), serviceID == normalizedPreviewServiceID() else { return }
-
-            previewValues = AnkiTemplateRenderer.previewValues(from: result)
-            previewFields = AnkiTemplateRenderer.renderedPreviewFields(
-                from: result,
-                mappings: effectiveAnkiMappings()
-            )
+            response = .success(try await AnkiPreviewQuery.query(text: text, serviceID: serviceID))
         } catch {
-            guard previewRequestID == requestID else { return }
-            isLoadingPreview = false
-            guard text == cleanField(previewTextInput), serviceID == normalizedPreviewServiceID() else { return }
+            response = .failure(error)
+        }
 
+        guard previewRequestID == requestID else { return }
+        isLoadingPreview = false
+        guard text == previewTextInput.trim(), serviceID == resolvedServiceID() else { return }
+
+        switch response {
+        case let .success(result):
+            preview = AnkiTemplateRenderer.preview(from: result, mappings: mappingConfig.resolved(mappings))
+        case let .failure(error):
             previewError = error.localizedDescription
-            previewValues = []
-            previewFields = []
         }
     }
 
-    private func queryAnkiPreview(text: String, serviceID: String) async throws -> QueryResult {
-        guard let service = QueryServiceFactory.shared.service(withTypeId: serviceID) else {
-            let message = I18nHelper.localizedString("anki.connect.preview_unsupported_service")
-            throw QueryError(type: .unsupportedServiceType, message: message)
-        }
-
-        let model = QueryModel()
-        model.inputText = text
-        let detectedModel = try await DetectManager(model: model).detectText(text)
-        do {
-            return try await service.startQuery(detectedModel)
-        } catch let error as QueryError where error.type == .noResult {
-            return emptyPreviewResult(text: text, model: detectedModel, serviceID: serviceID)
-        }
-    }
-
-    private func emptyPreviewResult(text: String, model: QueryModel, serviceID: String) -> QueryResult {
-        let result = QueryResult()
-        result.queryModel = model
-        result.queryText = model.queryText.isEmpty ? text : model.queryText
-        result.serviceTypeWithUniqueIdentifier = serviceID
-        result.from = model.queryFromLanguage
-        result.to = model.queryTargetLanguage
-        return result
-    }
-
-    private func normalizedPreviewServiceID() -> String {
+    private func resolvedServiceID() -> String {
         let serviceIDs = previewServiceTypes.map(\.rawValue)
         if serviceIDs.contains(previewServiceID) {
             return previewServiceID
@@ -621,17 +491,12 @@ extension AnkiConnectSettingsView {
     }
 
     private func displayPreviewText(_ text: String) -> String {
-        let value = cleanField(text)
+        let value = text.trim()
         return value.isEmpty ? I18nHelper.localizedString("setting.advance.anki_preview_empty") : value
     }
 
-    private func cleanField(_ field: String) -> String {
-        field.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func clearPreviewResults() {
+    private func clearPreview() {
         previewError = nil
-        previewValues = []
-        previewFields = []
+        preview = nil
     }
 }

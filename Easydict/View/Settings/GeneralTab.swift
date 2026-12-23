@@ -91,7 +91,7 @@ struct GeneralTab: View {
                         trailingKey: enableAnkiConnect ? "setting.sheet.enabled" : "setting.sheet.disabled"
                     )
                 } content: {
-                    AnkiConnectSettingsView()
+                    AnkiSettings()
                 }
 
                 SheetChevronRow(
