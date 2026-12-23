@@ -1,14 +1,14 @@
 //
-//  MaxWindowHeightPercentageOption.swift
+//  WindowHeightLimit.swift
 //  Easydict
 //
-//  Created by AI Agent on 2025-06-19.
+//  Created on 2025-06-19.
 //  Copyright © 2025 izual. All rights reserved.
 //
 
 import Foundation
 
-enum MaxWindowHeightPercentageOption: Int, CaseIterable, Identifiable {
+enum WindowHeightLimit: Int, CaseIterable, Identifiable {
     case twenty = 20
     case thirty = 30
     case forty = 40
@@ -20,10 +20,6 @@ enum MaxWindowHeightPercentageOption: Int, CaseIterable, Identifiable {
     case oneHundred = 100
 
     // MARK: Internal
-
-    static var defaultOption: MaxWindowHeightPercentageOption {
-        .oneHundred
-    }
 
     var id: Int { rawValue }
 

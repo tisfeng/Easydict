@@ -76,7 +76,7 @@ struct WindowDisplaySheet: View {
                     "setting.advance.window.max_height_percentage",
                     selection: $maxWindowHeightPercentageValue
                 ) {
-                    ForEach(MaxWindowHeightPercentageOption.allCases) { option in
+                    ForEach(WindowHeightLimit.allCases) { option in
                         Text(option.title)
                             .tag(option)
                     }

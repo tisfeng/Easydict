@@ -1,5 +1,5 @@
 //
-//  KeyHolderAlterView.swift
+//  View+ShortcutConflict.swift
 //  Easydict
 //
 //  Created by Sharker on 2024/2/6.
@@ -9,7 +9,7 @@
 import SwiftUI
 
 extension View {
-    func shortcutConflictAlert(_ conflict: Binding<ShortcutConfictAlertMessage?>) -> some View {
+    func shortcutConflictAlert(_ conflict: Binding<ShortcutConflict?>) -> some View {
         alert(item: conflict) { conflict in
             let title = I18nHelper.localizedString("shortcut_confict_title \(conflict.shortcut)")
             let message = conflict.owner.isEmpty

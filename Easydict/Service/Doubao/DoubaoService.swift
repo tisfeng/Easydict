@@ -53,7 +53,7 @@ public final class DoubaoService: StreamService {
 
     /// Returns configuration items for the Doubao service settings view.
     public override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(service: self, observeKeys: [.doubaoAPIKey, .doubaoModel]) {
+        ServiceCredentialsSection(service: self, observeKeys: [.doubaoAPIKey, .doubaoModel]) {
             SecureInputCell(
                 textFieldTitleKey: "service.configuration.doubao.api_key.title",
                 key: .doubaoAPIKey

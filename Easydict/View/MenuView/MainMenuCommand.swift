@@ -13,7 +13,7 @@ struct EasydictMainMenu: Commands {
 
     var body: some Commands {
         // Shortcuts
-        MainMenuShortcutCommand(language: language)
+        ShortcutCommands(language: language)
 
         // Override Help
         CommandGroup(replacing: .help) {

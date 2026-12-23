@@ -1,5 +1,5 @@
 //
-//  RecognizedTextObservation+Extension.swift
+//  RecognizedTextObservation+OCR.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/8/22.

@@ -249,7 +249,7 @@ class CLIService: StreamService {
     }
 
     public override func configurationListItems() -> Any? {
-        CLIServiceConfigurationView(service: self)
+        CLIServiceSettings(service: self)
     }
 
     // MARK: Internal

@@ -1,5 +1,5 @@
 //
-//  ShortcutConfictAlertMessage.swift
+//  ShortcutConflict.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/8/25.
@@ -8,7 +8,7 @@
 
 import Foundation
 
-struct ShortcutConfictAlertMessage: Identifiable {
+struct ShortcutConflict: Identifiable {
     let shortcut: String
     let owner: String
 

@@ -35,9 +35,9 @@ enum ReasoningEffort: String, CaseIterable, Defaults.Serializable {
     }
 }
 
-// MARK: EnumLocalizedStringConvertible
+// MARK: LocalizedTitleProviding
 
-extension ReasoningEffort: EnumLocalizedStringConvertible {
+extension ReasoningEffort: LocalizedTitleProviding {
     var title: LocalizedStringKey {
         switch self {
         case .off:

@@ -1,5 +1,5 @@
 //
-//  ServiceConfigurationSecretSectionView.swift
+//  ServiceCredentialsSection.swift
 //  Easydict
 //
 //  Created by phlpsong on 2024/1/31.
@@ -10,9 +10,9 @@ import Combine
 import Defaults
 import SwiftUI
 
-// MARK: - ServiceConfigurationSecretSectionView
+// MARK: - ServiceCredentialsSection
 
-struct ServiceConfigurationSecretSectionView<Content: View>: View {
+struct ServiceCredentialsSection<Content: View>: View {
     // MARK: Lifecycle
 
     init(
@@ -198,7 +198,7 @@ private class ServiceValidationViewModel: ObservableObject {
 }
 
 #Preview {
-    ServiceConfigurationSecretSectionView(service: BingService(), observeKeys: [.bingCookieKey], requiredKeys: []) {
+    ServiceCredentialsSection(service: BingService(), observeKeys: [.bingCookieKey], requiredKeys: []) {
         SecureInputCell(
             textFieldTitleKey: "service.configuration.bing.cookie.title",
             key: .bingCookieKey

@@ -21,7 +21,7 @@ class NiuTransService: QueryService {
 
     /// Returns configuration items for the NiuTrans service settings view.
     open override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(service: self, observeKeys: [.niuTransAPIKey]) {
+        ServiceCredentialsSection(service: self, observeKeys: [.niuTransAPIKey]) {
             SecureInputCell(
                 textFieldTitleKey: "service.configuration.niutrans.api_key.title",
                 key: .niuTransAPIKey

@@ -1,5 +1,5 @@
 //
-//  CLIServiceConfigurationView.swift
+//  CLIServiceSettings.swift
 //  Easydict
 //
 //  Copyright © 2026 izual. All rights reserved.
@@ -9,10 +9,10 @@ import Defaults
 import SFSafeSymbols
 import SwiftUI
 
-// MARK: - CLIServiceConfigurationView
+// MARK: - CLIServiceSettings
 
 /// Unified configuration view shared by all local LLM CLI translation services.
-struct CLIServiceConfigurationView: View {
+struct CLIServiceSettings: View {
     // MARK: Lifecycle
 
     init(service: CLIService) {

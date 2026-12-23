@@ -10,7 +10,7 @@ import Defaults
 import Foundation
 import SwiftUI
 
-enum ServiceAPIType: String, CaseIterable, Defaults.Serializable, EnumLocalizedStringConvertible {
+enum ServiceAPIType: String, CaseIterable, Defaults.Serializable, LocalizedTitleProviding {
     case web = "Web API"
     case secretKey = "Secret Key API"
 

@@ -16,7 +16,7 @@ struct TranslationTab: View {
     var body: some View {
         Form {
             Section {
-                FirstAndSecondLanguageSettingView()
+                PreferredLanguagesView()
             } header: {
                 Text("setting.general.query_language.header")
             }
@@ -64,9 +64,9 @@ struct TranslationTab: View {
     }
 }
 
-// MARK: - FirstAndSecondLanguageSettingView
+// MARK: - PreferredLanguagesView
 
-private struct FirstAndSecondLanguageSettingView: View {
+private struct PreferredLanguagesView: View {
     // MARK: Internal
 
     var body: some View {

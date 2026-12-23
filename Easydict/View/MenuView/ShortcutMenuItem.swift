@@ -1,5 +1,5 @@
 //
-//  MainMenuShortcutCommandItem.swift
+//  ShortcutMenuItem.swift
 //  Easydict
 //
 //  Created by Sharker on 2024/2/6.
@@ -8,9 +8,9 @@
 
 import SwiftUI
 
-// MARK: - MainMenuShortcutCommandItem
+// MARK: - ShortcutMenuItem
 
-struct MainMenuShortcutCommandItem: View {
+struct ShortcutMenuItem: View {
     let action: ShortcutAction
     let language: AppLanguage
 

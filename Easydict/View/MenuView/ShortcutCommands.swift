@@ -1,5 +1,5 @@
 //
-//  MainMenuShortcutCommand.swift
+//  ShortcutCommands.swift
 //  Easydict
 //
 //  Created by Sharker on 2024/2/4.
@@ -9,7 +9,7 @@
 import SwiftUI
 
 extension EasydictMainMenu {
-    struct MainMenuShortcutCommand: Commands {
+    struct ShortcutCommands: Commands {
         // MARK: Internal
 
         let language: AppLanguage
@@ -18,7 +18,7 @@ extension EasydictMainMenu {
             // shortcut Commands
             CommandMenu(I18nHelper.localizedString("shortcut", language: language)) {
                 ForEach(actions) { action in
-                    MainMenuShortcutCommandItem(action: action, language: language)
+                    ShortcutMenuItem(action: action, language: language)
                 }
             }
         }

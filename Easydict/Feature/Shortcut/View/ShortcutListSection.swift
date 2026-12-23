@@ -24,15 +24,15 @@ struct ShortcutRows: View {
         ForEach(actions) { action in
             KeyHolderRowView(
                 action: action,
-                confictAlterMessage: $conflictAlertMessage
+                shortcutConflict: $shortcutConflict
             )
         }
-        .shortcutConflictAlert($conflictAlertMessage)
+        .shortcutConflictAlert($shortcutConflict)
     }
 
     // MARK: Private
 
-    @State private var conflictAlertMessage: ShortcutConfictAlertMessage?
+    @State private var shortcutConflict: ShortcutConflict?
 
     private let actions: [ShortcutAction]
 }

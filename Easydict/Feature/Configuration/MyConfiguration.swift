@@ -13,10 +13,23 @@ import Foundation
 
 // MARK: - LanguageDetectOptimize
 
-enum LanguageDetectOptimize: Int {
+enum LanguageDetectOptimize: Int, CaseIterable, Defaults.Serializable, CustomLocalizedStringResourceConvertible {
     case none = 0
     case baidu = 1
     case google = 2
+
+    // MARK: Internal
+
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .none:
+            "language_detect_optimize_none"
+        case .google:
+            "language_detect_optimize_google"
+        case .baidu:
+            "language_detect_optimize_baidu"
+        }
+    }
 }
 
 // MARK: - EnglishPronunciation

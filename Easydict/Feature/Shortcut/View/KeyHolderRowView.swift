@@ -11,13 +11,13 @@ import SwiftUI
 struct KeyHolderRowView: View {
     let action: ShortcutAction
 
-    @Binding var confictAlterMessage: ShortcutConfictAlertMessage?
+    @Binding var shortcutConflict: ShortcutConflict?
 
     var body: some View {
         HStack {
             Text(action.title)
             Spacer()
-            KeyHolderWrapper(shortcutType: action, confictAlterMessage: $confictAlterMessage)
+            KeyHolderWrapper(shortcutType: action, shortcutConflict: $shortcutConflict)
                 .frame(width: 150, height: 28)
                 .borderedCard()
         }

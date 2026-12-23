@@ -1,5 +1,5 @@
 //
-//  NSScreen+Extention.swift
+//  NSScreen+Screenshot.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/3/20.

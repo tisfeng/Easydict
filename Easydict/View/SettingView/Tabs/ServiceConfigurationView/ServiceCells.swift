@@ -83,7 +83,7 @@ struct InputCell: View {
 
 // MARK: - StaticPickerCell
 
-struct StaticPickerCell<T: Hashable & Defaults.Serializable & EnumLocalizedStringConvertible>: View {
+struct StaticPickerCell<T: Hashable & Defaults.Serializable & LocalizedTitleProviding>: View {
     // MARK: Lifecycle
 
     init(titleKey: LocalizedStringKey, key: Defaults.Key<T>, values: [T]) {
@@ -109,7 +109,7 @@ struct StaticPickerCell<T: Hashable & Defaults.Serializable & EnumLocalizedStrin
 
 // MARK: - PickerCell
 
-struct PickerCell<T: Hashable & Defaults.Serializable & EnumLocalizedStringConvertible>: View {
+struct PickerCell<T: Hashable & Defaults.Serializable & LocalizedTitleProviding>: View {
     // MARK: Lifecycle
 
     init(titleKey: LocalizedStringKey, selectionKey: Defaults.Key<T>, valuesKey: Defaults.Key<[T]>) {

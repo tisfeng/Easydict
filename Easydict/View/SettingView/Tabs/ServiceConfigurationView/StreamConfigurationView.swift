@@ -80,7 +80,7 @@ struct StreamConfigurationView: View {
     @Default var showCustomPromptTextEditor: Bool
 
     var body: some View {
-        ServiceConfigurationSecretSectionView(
+        ServiceCredentialsSection(
             service: service,
             observeKeys: service.observeKeys
         ) {
