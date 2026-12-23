@@ -38,6 +38,13 @@ Avoid granting access to your entire Downloads folder.
 Each selection replaces the previous one. To remove access, choose **Revoke Access to Extra Files**
 in the same menu and look up the word again.
 
+Scripts from other dictionaries on the same results page can also read embedded resources. Enable only
+dictionaries you trust. If you replace an MDX at the same path, Easydict asks whether to reuse its
+file permissions when you import it again. If you decline, lookups and the matching CSS still work.
+Grant access again to load other companion files.
+
+Anki exports keep text and basic formatting from the entry. They omit scripts, styles, media and link destinations.
+
 ## Manage dictionaries
 
 The MDict service settings let you:
