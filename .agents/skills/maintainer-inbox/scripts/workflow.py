@@ -162,10 +162,24 @@ def patrol(db, req):
             current.update(branch_report(db, rows))
         if not kv_get(db, "qualitySince"):
             kv_put(db, "qualitySince", current["at"])
+        # Persist the fallback once, even for legacy entries with no label history.
+        for n in core.verification_candidates(db, include_blocked=True):
+            pending = kv_get(db, f"uiPending:{n}")
+            if not pending.get("since"):
+                kv_put(db, f"uiPending:{n}", dict(pending, since=ui_since(db, n, pending)))
         kv_put(db, "patrol", current)
         return current
     if not current or current["id"] != req.get("id"):
         raise ValueError("Patrol ownership changed")
+    if req.get("completed") is True and any(
+            n in active_tasks(db) and core.current_task(db, n).get("step") == "reserve"
+            for n in current.get("uiReserved", [])):
+        raise ValueError("Dispatch UI verification: bind or cancel the outstanding reservation")
+    if (req.get("completed") is True and current["mode"] == mode() == "normal"
+            and not current.get("uiDispatched") and len(active_tasks(db)) < 3):
+        ready = audit(db)["verifyFirst"]
+        if ready:
+            raise ValueError(f"Dispatch UI verification or record ui-blocked for {ready[0]} before completion")
     if current.get("scanned") and req.get("completed") is True:
         kv_put(db, "lastFullStart", current["started"])
     if current.get("deliveries"):
@@ -353,6 +367,56 @@ def next_action(db, pr, branch=None, *, unknown=False):
     return "review", "bot"
 
 
+def ui_since(db, n, pending):
+    if pending.get("since"):
+        return pending["since"]
+    # Legacy entries lack a timestamp. Recover the current uninterrupted label interval.
+    since = None
+    for raw, in db.execute("SELECT entry_json FROM updates WHERE number=? ORDER BY id DESC", (n,)):
+        update = json.loads(raw)
+        if core.UI_LABEL not in update.get("labels", []):
+            break
+        since = update.get("observed_at")
+    return since or kv_get(db, f"waiting:{n}", {}).get("at") or now_iso()
+
+
+def public_test_commitment(db, n):
+    for raw, in db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC", (n,)):
+        entry = json.loads(raw)
+        if entry.get("state") != "test":
+            break
+        if entry.get("progress") != "unchanged":
+            return entry.get("progress") == "public"
+    return False
+
+
+def verification_plan(db, priorities, now):
+    queue, due, alerts = [], [], []
+    normal = mode() == "normal"
+    for n in core.verification_candidates(db, include_blocked=True):
+        pending = kv_get(db, f"uiPending:{n}")
+        direction = kv_get(db, f"direction:{n}", {})
+        accepted = (direction.get("action") == "accepted" and direction.get("responsible") == "bot"
+                    and (direction.get("source") or {}).get("kind") in ("owner", "maintainer"))
+        since = datetime.fromisoformat(ui_since(db, n, pending))
+        progress = datetime.fromisoformat(pending.get("progressAt") or since.isoformat())
+        if accepted:
+            progress = max(progress, datetime.fromisoformat(direction["at"]))
+        idle = now - progress
+        if idle >= timedelta(days=1) and pending.get("reviewAfter", 0) <= now.timestamp():
+            due.append(n)
+        if (idle >= timedelta(days=2) and not pending.get("notifiedAt")
+                and (accepted or public_test_commitment(db, n))):
+            alerts.append(n)
+        if not normal or pending.get("retryAfter", 0) > now.timestamp():
+            continue
+        # Age by one class per day, preserving P0 for genuine emergencies.
+        priority = int(priorities[n][1])
+        rank = 0 if priority == 0 else max(1, priority - max(0, (now - since).days))
+        queue.append((rank, not accepted, since, n))
+    return dict(verifyFirst=[row[-1] for row in sorted(queue)], uiReviewDue=due, uiAlerts=alerts)
+
+
 def audit(db):
     """Reconcile current labels with the most recent complete branch observation."""
     snapshot = kv_get(db, "branchSnapshot", {})
@@ -365,8 +429,7 @@ def audit(db):
         "SELECT number,entry_json FROM decisions WHERE id IN (SELECT MAX(id) FROM decisions GROUP BY number)")}
     today = core.today()
     active = set(active_tasks(db))
-    review_due, backlog, verification = [], [], []
-    ready = set(core.verification_candidates(db)) if mode() == "normal" else set()
+    review_due, backlog, ui_priorities = [], [], {}
     locked = {n for n, in db.execute("SELECT number FROM items WHERE inflight_token IS NOT NULL")}
     for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
         item = json.loads(raw)
@@ -406,8 +469,8 @@ def audit(db):
             if (item["kind"] == "issue" and states == {"needs triage"} and len(priorities) == 1
                     and n not in locked and decision.get("progress") != "pending" and not core.ui_labeled(item)):
                 backlog.append((min(priorities), decision.get("date", ""), item["createdAt"], n))
-        if n in ready:
-            verification.append((min(priorities, default="P3"), item["createdAt"], n))
+        if n in queued:
+            ui_priorities[n] = min(priorities, default="P3")
         group["total"] += 1
         group["classified"] += int(len(states) == len(priorities) == 1)
         group["decisions"] += int("needs decision" in states)
@@ -426,7 +489,7 @@ def audit(db):
                 gaps["conflictReview"].append(n)
     return dict(classification=gaps, uiLabelChanges=changes, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
-                verifyFirst=[r[-1] for r in sorted(verification)], branchesAsOf=snapshot.get("at"))
+                branchesAsOf=snapshot.get("at"), **verification_plan(db, ui_priorities, datetime.fromisoformat(now_iso())))
 
 
 def refactor_report(db, rows, groups):
@@ -726,6 +789,10 @@ def task(db, req, number):
             raise ValueError("Task already active or capacity reached")
         check_binding(db, active, number, old)
         old["mechanicalOnly"] = bool(developing and core.manual_review(db, item))
+        patrol_record = kv_get(db, "patrol")
+        if patrol_record and mode() == "normal" and kv_get(db, f"uiPending:{number}"):
+            if audit(db)["verifyFirst"][:1] == [number]:
+                kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
         kv_put(db, "heavy", active + [number])
     elif number not in active:
         raise ValueError("Not the active task")
@@ -776,6 +843,9 @@ def task(db, req, number):
             raise ValueError("Development and review must use separate threads and worktrees")
         old.update({k: req[k] for k in ("thread", "worktree", "branch") if k in req})
         check_binding(db, active, number, old)
+        patrol_record = kv_get(db, "patrol")
+        if patrol_record and number in patrol_record.get("uiReserved", []) and mode() == "normal":
+            kv_put(db, "patrol", dict(patrol_record, uiDispatched=number))
     old.update(at=now_iso(), step=req["op"], result=req.get("result"))
     if req["op"] in ("finish", "cancel-reservation"):
         release(db, number, old)
@@ -989,13 +1059,39 @@ def run(db, req):
         return n
     if op in ("handoff", "ui-defer", "reserve") and item["kind"] == "issue":
         core.guard(db, item, req)
-    if op in ("ui-defer", "ui-done"):
+    if op in ("ui-defer", "ui-done", "ui-blocked", "ui-progress", "ui-reviewed", "ui-notified"):
         if req.get("version") != fingerprint(item, True):
             raise ValueError("Stale verification")
+        pending = kv_get(db, f"uiPending:{n}", {})
         if op == "ui-defer":
             if not req.get("reason", "").strip() or item["state"] != "OPEN":
                 raise ValueError("Missing UI verification scenario")
-            kv_put(db, f"uiPending:{n}", dict(reason=req["reason"], version=req["version"]))
+            pending.update(since=ui_since(db, n, pending) if pending else now_iso(),
+                           reason=req["reason"], version=req["version"])
+            kv_put(db, f"uiPending:{n}", pending)
+        elif op != "ui-done":
+            if not pending or n not in core.verification_candidates(db, include_blocked=True):
+                raise ValueError("No eligible verification")
+            pending["since"] = ui_since(db, n, pending)
+            if op == "ui-notified":
+                if n not in audit(db)["uiAlerts"]:
+                    raise ValueError("No pending verification alert")
+                pending["notifiedAt"] = now_iso()
+            elif not req.get("reason", "").strip():
+                raise ValueError("Record verification evidence or blocker and next step")
+            elif op == "ui-reviewed":
+                if n not in audit(db)["uiReviewDue"]:
+                    raise ValueError("No verification review due")
+                pending.update(reviewAfter=int(time.time()) + 86400, review=req["reason"])
+            elif op == "ui-progress":
+                pending.update(progressAt=now_iso(), evidence=req["reason"])
+                for field in ("notifiedAt", "retryAfter", "blocker", "reviewAfter", "review"):
+                    pending.pop(field, None)
+            else:
+                if n not in audit(db)["verifyFirst"]:
+                    raise ValueError("No verification due")
+                pending.update(blocker=req["reason"], retryAfter=int(time.time()) + 3600)
+            kv_put(db, f"uiPending:{n}", pending)
         else:
             if req.get("outcome") not in ("verified", "cancelled") or not req.get("reason", "").strip():
                 raise ValueError("Record verification result or cancellation reason")

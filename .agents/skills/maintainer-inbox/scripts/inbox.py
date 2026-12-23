@@ -597,7 +597,7 @@ def pause_reason(db, item):
     return None
 
 
-def verification_candidates(db):
+def verification_candidates(db, *, include_blocked=False):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
     for n, raw, state, until, wake in db.execute("""
@@ -614,6 +614,8 @@ def verification_candidates(db):
             continue
         decision = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (n,)).fetchone()
         if decision and json.loads(decision[0]).get("progress") == "pending":
+            continue
+        if not include_blocked and kv_get(db, f"uiPending:{n}").get("retryAfter", 0) > time.time():
             continue
         if not protected(db, item) and not pause_reason(db, item):
             yield n
