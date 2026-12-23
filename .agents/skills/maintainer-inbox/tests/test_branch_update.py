@@ -211,6 +211,16 @@ class ConflictTests(unittest.TestCase):
             check_additions(rename.replace(b"(1)", b"(1).run()").replace(b"(2)", b"(1).stop()"),
                             b"x.new(1).stop()\n", "A.swift")
 
+    def test_localized_case_preserves_both_keys(self):
+        from conflict import combine
+        old = b'    String(localized: "previous")\n'
+        new = b'    I18nHelper.localizedString("previous")\n'
+        case = b'case .truncated:\n'
+        pr = old + case + old.replace(b"previous", b"truncated")
+        expected = new + case + new.replace(b"previous", b"truncated")
+        self.assertIn(expected, combine(pr, old, new, "Error.swift"))
+        self.assertNotIn(expected, combine(pr, old, new.replace(b"previous", b"other"), "Error.swift"))
+
     def test_conflict_cannot_bypass_holds_or_native_update(self):
         with sqlite3.connect(":memory:") as db:
             inbox.init_db(db)
