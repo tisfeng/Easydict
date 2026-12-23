@@ -8,9 +8,9 @@
 import Foundation
 
 extension QwenMTService {
-    static func makeLanguageDictionary() -> [Language: String] {
+    static func makeLanguageDictionary() -> [TranslationLanguage: String] {
         // The app's language set intersected with Qwen-MT Plus/Flash's documented languages.
-        let codes: [Language: String] = [
+        let codes: [TranslationLanguage: String] = [
             .auto: "auto",
             .simplifiedChinese: "zh",
             .traditionalChinese: "zh_tw",
@@ -67,7 +67,7 @@ extension QwenMTService {
     }
 
     /// Lite supports fewer languages than Plus and Flash, including their dated variants.
-    func translationLanguageCode(for language: Language, model: String) -> String? {
+    func translationLanguageCode(for language: TranslationLanguage, model: String) -> String? {
         guard let code = languageCode(forLanguage: language) else { return nil }
         if model.hasPrefix("qwen-mt-lite") {
             let liteCodes: Set = [

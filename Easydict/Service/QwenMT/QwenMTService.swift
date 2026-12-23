@@ -51,7 +51,7 @@ class QwenMTService: StreamService {
 
     // MARK: Internal
 
-    override var languageCodes: [Language: String] { Self.providerLanguageCodes }
+    override var languageCodes: [TranslationLanguage: String] { Self.providerLanguageCodes }
 
     override var defaultModels: [String] {
         ["qwen-mt-flash", "qwen-mt-plus", "qwen-mt-lite"]
@@ -75,8 +75,8 @@ class QwenMTService: StreamService {
 
     override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         let taskControl = taskControl
@@ -116,7 +116,7 @@ class QwenMTService: StreamService {
     /// Builds the provider payload without adding dictionary, sentence, or system prompts.
     @nonobjc
     func translationRequest(
-        text: String, from: Language, to: Language, model: String
+        text: String, from: TranslationLanguage, to: TranslationLanguage, model: String
     ) throws
         -> QwenMTTranslationRequest {
         guard let source = translationLanguageCode(for: from, model: model) else {

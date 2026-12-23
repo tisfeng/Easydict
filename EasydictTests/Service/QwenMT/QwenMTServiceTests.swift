@@ -107,13 +107,13 @@ struct QwenMTServiceTests {
             "Configure a Qwen-MT API key in Easydict on this Mac before running this test"
         ),
         arguments: [
-            ("qwen-mt-flash", Language.simplifiedChinese),
-            ("qwen-mt-plus", Language.simplifiedChinese),
-            ("qwen-mt-lite", Language.simplifiedChinese),
-            ("qwen-mt-flash", Language.traditionalChinese),
+            ("qwen-mt-flash", TranslationLanguage.simplifiedChinese),
+            ("qwen-mt-plus", TranslationLanguage.simplifiedChinese),
+            ("qwen-mt-lite", TranslationLanguage.simplifiedChinese),
+            ("qwen-mt-flash", TranslationLanguage.traditionalChinese),
         ]
     )
-    func translatesWithConfiguredCredentials(model: String, target: Language) async throws {
+    func translatesWithConfiguredCredentials(model: String, target: TranslationLanguage) async throws {
         let service = QwenMTService()
         let originalModel = service.model
         defer { service.model = originalModel }

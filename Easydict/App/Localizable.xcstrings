@@ -16872,6 +16872,12 @@
             "value" : "Qwen-MT"
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen-MT"
+          }
+        },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
