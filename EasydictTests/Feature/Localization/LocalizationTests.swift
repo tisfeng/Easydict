@@ -17,6 +17,33 @@ struct LocalizationTests {
         #expect(Locale(identifier: identifier).languageType == .urdu)
     }
 
+    @Test(
+        "Brazilian Portuguese locales match by language region even with formatting overrides",
+        arguments: ["pt-BR", "pt_BR", "pt-BR-u-rg-uszzzz"]
+    )
+    func brazilianPortugueseLocale(identifier: String) {
+        #expect(Locale(identifier: identifier).languageType == .brazilianPortuguese)
+    }
+
+    @Test(
+        "Non-Brazilian Portuguese locales do not match Brazilian Portuguese",
+        arguments: ["pt", "pt-PT", "pt-PT-u-rg-brzzzz"]
+    )
+    func nonBrazilianPortugueseLocale(identifier: String) {
+        #expect(Locale(identifier: identifier).languageType == nil)
+    }
+
+    @Test("All non-English interface languages bundle Localizable and InfoPlist catalogs")
+    func bundledLocalizationCatalogs() throws {
+        let appBundle = Bundle(for: I18nHelper.self)
+        for language in AppLanguage.allCases where language != .english {
+            let path = try #require(appBundle.path(forResource: language.rawValue, ofType: "lproj"))
+            let bundle = try #require(Bundle(path: path))
+            #expect(bundle.path(forResource: "Localizable", ofType: "strings") != nil)
+            #expect(bundle.path(forResource: "InfoPlist", ofType: "strings") != nil)
+        }
+    }
+
     @Test("A cached shortcut title follows interface language switches")
     func cachedShortcutTitle() throws {
         let title = ShortcutAction.clearInput.title
