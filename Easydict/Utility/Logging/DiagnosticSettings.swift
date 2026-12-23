@@ -221,6 +221,7 @@ struct DiagnosticSettings: Encodable {
     }
 
     let environment = Environment()
+    let usage = LocalStorage.shared().usageSnapshot
     let screens: [Screen]
     let permissions = Permissions()
     let shortcuts: [String: [String: String?]]

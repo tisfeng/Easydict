@@ -8,7 +8,7 @@ body:
       value: |
         Write in any language. Our translation bot will help.
 
-        **Attach the runtime log ZIP (menu bar → Help → Export Log). Check the logs and settings summary for private information before uploading. If logs or key details are missing or fields contain repeated placeholders, the bot will ask you to fill them in. Reports still incomplete when reviewed after 24 hours will be labeled low quality and closed. Add the missing details on the same issue so we can reopen it and remove the label after verification.**
+        **Attach the runtime log ZIP (menu bar → Help → Export Log). The settings summary includes first launch and latest query timestamps and usage statistics. Review the archive and remove private information before uploading. If logs or key details are missing or fields contain repeated placeholders, the bot will ask you to fill them in. Reports still incomplete when reviewed after 24 hours will be labeled low quality and closed. Add the missing details on the same issue so we can reopen it and remove the label after verification.**
 
         A detailed issue is a contribution too. If your report helps us fix a bug or we implement your suggestion, we’ll invite you to be a co-author, even if you didn’t write any code.
   - type: checkboxes
