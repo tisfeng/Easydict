@@ -8,7 +8,7 @@ body:
       value: |
         Write in any language. Our translation bot will help.
 
-        Niche requests are welcome. We favor solutions that leave other users’ workflows intact. If we use your idea, we’ll invite you to be a co-author.
+        We prioritize common needs and weigh long-term maintenance costs carefully when a feature would benefit very few users. If we use your idea, we’ll invite you to be a co-author.
   - type: checkboxes
     id: checklist
     attributes:
