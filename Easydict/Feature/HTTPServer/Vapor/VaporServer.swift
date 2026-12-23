@@ -91,7 +91,7 @@ class VaporServer {
         app.http.server.configuration.port = httpPort
 
         do {
-            try await configure(app)
+            try routes(app)
         } catch {
             app.logger.report(error: error)
             try? await app.asyncShutdown()

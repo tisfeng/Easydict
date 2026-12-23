@@ -171,11 +171,6 @@ extension SystemUtility {
 
     private func isEditableTextInputElement(_ element: UIElement) -> Bool {
         // !!!: `enabled` is not reliable for some apps, e.g. ChatGPT app.
-//        if element.boolAttribute(.enabled) != true {
-//            logInfo("Focused text input element is not enabled")
-//            return false
-//        }
-
         let isSettable = try? element.attributeIsSettable(.value)
 
         if isSettable != true {
@@ -229,23 +224,5 @@ extension SystemUtility {
     /// Check if there is a focused text field element
     func isFocusedTextField() -> Bool {
         (try? focusedTextFieldElement()) != nil
-    }
-}
-
-extension UIElement {
-    func boolAttribute(_ attribute: Attribute) -> Bool? {
-        guard let value: Any = try? self.attribute(attribute) else {
-            return nil
-        }
-
-        if let bool = value as? Bool {
-            return bool
-        }
-
-        if let number = value as? NSNumber {
-            return number.boolValue
-        }
-
-        return nil
     }
 }

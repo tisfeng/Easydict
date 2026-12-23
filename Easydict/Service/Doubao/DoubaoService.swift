@@ -10,6 +10,8 @@ import Defaults
 import Foundation
 import SwiftUI
 
+// MARK: - DoubaoService
+
 /**
  The specifically designed Doubao AI Model for translation.
  Documentation: https://www.volcengine.com/docs/82379/1820188
@@ -53,7 +55,7 @@ public final class DoubaoService: StreamService {
 
     /// Returns configuration items for the Doubao service settings view.
     public override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(service: self, observeKeys: [.doubaoAPIKey, .doubaoModel]) {
+        ServiceCredentialsSection(service: self, observeKeys: [.doubaoAPIKey, .doubaoModel]) {
             SecureInputCell(
                 textFieldTitleKey: "service.configuration.doubao.api_key.title",
                 key: .doubaoAPIKey
@@ -339,4 +341,13 @@ public final class DoubaoService: StreamService {
 
         return streamEvent.delta
     }
+}
+
+// MARK: - DoubaoStreamEvent
+
+/// Represents a Doubao streaming event for SSE (Server-Sent Events) parsing
+/// Only the delta field is used for extracting incremental translation text
+struct DoubaoStreamEvent: Codable {
+    /// The incremental translation text chunk
+    let delta: String?
 }
