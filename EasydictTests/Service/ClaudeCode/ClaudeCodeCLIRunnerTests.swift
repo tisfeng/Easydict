@@ -10,6 +10,45 @@ import Testing
 
 @Suite("ClaudeCodeCLIRunner")
 struct ClaudeCodeCLIRunnerTests {
+    @Test("Claude children inherit only runtime keys and one source of provider configuration")
+    func childEnvironmentIsolation() {
+        let key = "ANTHROPIC_API_KEY"
+        let endpoint = "ANTHROPIC_BASE_URL"
+        let shell = [endpoint: "https://example.invalid", "PATH": "/bin", "UNRELATED_SHELL": "shell"]
+        let host = [key: key, "HOME": "/home", "PATH": "/usr/bin", "UNRELATED_HOST": "host"]
+        let env = ClaudeCodeRunner.childEnvironment(inherited: host, loginShell: shell, settings: [:])
+        #expect(env == [key: key, "HOME": "/home", "PATH": "/usr/bin:/bin"])
+
+        let settings = [endpoint: "https://configured.invalid", "API_TIMEOUT_MS": "5000"]
+        let configured = ClaudeCodeRunner.childEnvironment(inherited: host, loginShell: shell, settings: settings)
+        #expect(configured[key] == nil)
+        #expect(configured[endpoint] == settings[endpoint])
+        #expect(configured["API_TIMEOUT_MS"] == "5000")
+
+        let token = "ANTHROPIC_AUTH_TOKEN"
+        let gateway = [endpoint: "https://example.invalid", token: token]
+        let fallback = ClaudeCodeRunner.childEnvironment(inherited: [:], loginShell: gateway, settings: [:])
+        #expect(fallback == gateway)
+    }
+
+    @Test("Cloud credentials stay with the configured provider")
+    func cloudEnvironmentIsolation() {
+        let token = "AWS_BEARER_TOKEN_BEDROCK"
+        let vertex = "GOOGLE_APPLICATION_CREDENTIALS"
+        let bedrock = ["CLAUDE_CODE_USE_BEDROCK": "1", "AWS_PROFILE": "work", token: token]
+        let host = bedrock.merging([vertex: vertex]) { _, value in value }
+        let cloud = ClaudeCodeRunner.childEnvironment(inherited: host, loginShell: [:], settings: [:])
+        #expect(cloud == bedrock)
+
+        let route = ["CLAUDE_CODE_USE_BEDROCK": "1", "ANTHROPIC_BEDROCK_BASE_URL": "https://example.invalid"]
+        let isolated = ClaudeCodeRunner.childEnvironment(inherited: route, loginShell: [:], settings: [token: token])
+        #expect(isolated == [token: token])
+
+        let google = ["CLAUDE_CODE_USE_VERTEX": "1", vertex: vertex]
+        let configured = ClaudeCodeRunner.childEnvironment(inherited: google, loginShell: bedrock, settings: [:])
+        #expect(configured == google)
+    }
+
     @Test("buildArguments enforces isolation flags and handles model and effort overrides")
     func isolationArgumentsAndEffort() {
         let arguments = ClaudeCodeRunner.buildArguments(
