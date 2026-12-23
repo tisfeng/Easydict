@@ -1,5 +1,5 @@
 //
-//  YoudaoTranslateResponese.swift
+//  YoudaoResponses.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/1/1.
@@ -23,7 +23,7 @@ struct YoudaoTranslateResponse: Codable {
     let code: Int
 }
 
-/**
+/*
  {
    "code": 0,
    "dictResult": {
@@ -57,3 +57,45 @@ struct YoudaoTranslateResponse: Codable {
    "type": "zh-CHS2en"
  }
  */
+
+// MARK: - YoudaoKey
+
+struct YoudaoKey: Codable {
+    let data: YoudaoKeyData
+    let code: Int
+    let msg: String
+}
+
+// MARK: - YoudaoKeyData
+
+struct YoudaoKeyData: Codable {
+    let secretKey, aesKey, aesIv: String
+}
+
+/*
+ {
+     "data": {
+         "secretKey": "",
+         "aesKey": "",
+         "aesIv": ""
+     },
+     "code": 0,
+     "msg": "OK"
+ }
+ */
+
+// MARK: - YoudaoOCRResponse
+
+struct YoudaoOCRResponse: Codable {
+    let lanFrom: String
+    let lanTo: String
+    let errorCode: String
+    let lines: [YoudaoOCRLine]
+}
+
+// MARK: - YoudaoOCRLine
+
+struct YoudaoOCRLine: Codable {
+    let context: String // original text
+    let tranContent: String // translated text
+}

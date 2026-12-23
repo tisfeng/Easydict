@@ -127,3 +127,11 @@ public final class CaiyunService: QueryService {
         }
     }
 }
+
+// MARK: - CaiyunResponse
+
+struct CaiyunResponse: Codable {
+    var confidence: Double
+    var rc: Int
+    var target: [String]
+}

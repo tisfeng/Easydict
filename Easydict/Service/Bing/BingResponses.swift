@@ -1,5 +1,5 @@
 //
-//  BingTranslateResponse.swift
+//  BingResponses.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/11/28.
@@ -50,4 +50,33 @@ struct BingTransliteration: Codable {
 struct BingSentLen: Codable {
     let srcSentLen: [Int]?
     let transSentLen: [Int]?
+}
+
+// MARK: - BingLookupModel
+
+/// Bing lookup response model
+struct BingLookupModel: Codable {
+    let normalizedSource: String?
+    let displaySource: String?
+    let translations: [BingLookupTranslation]?
+}
+
+// MARK: - BingLookupTranslation
+
+struct BingLookupTranslation: Codable {
+    let normalizedTarget: String?
+    let displayTarget: String?
+    let posTag: String?
+    let confidence: Double?
+    let prefixWord: String?
+    let backTranslations: [BingLookupBackTranslation]?
+}
+
+// MARK: - BingLookupBackTranslation
+
+struct BingLookupBackTranslation: Codable {
+    let normalizedText: String?
+    let displayText: String?
+    let numExamples: Int?
+    let frequencyCount: Int?
 }
