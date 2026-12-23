@@ -53,13 +53,11 @@ enum ClaudeCodeRunner {
     /// Loads one snapshot of `~/.claude/settings.json` (cached by mtime/size) for env and model resolution.
     static func resolveExecutionEnvironment(effort: String? = nil) -> ExecutionEnvironment {
         let settings = loadCachedSettings()
-        var env = CLIEnvironment.merge(
+        var env = childEnvironment(
             inherited: ProcessInfo.processInfo.environment,
-            allowedKeys: shellKeys
+            loginShell: CLIEnvironment.sharedLoginShellEnvironment() ?? [:],
+            settings: settings?.env ?? [:]
         )
-        for (key, value) in settings?.env ?? [:] {
-            env[key] = value
-        }
         // Easydict controls reasoning effort exclusively; never inherit shell/settings effort overrides.
         env.removeValue(forKey: "CLAUDE_CODE_EFFORT_LEVEL")
         if let effort = effort?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty {
@@ -429,32 +427,6 @@ enum ClaudeCodeRunner {
         let model: String?
     }
 
-    private static let shellKeys = [
-        "PATH",
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "ANTHROPIC_BASE_URL",
-        "ANTHROPIC_MODEL",
-        "CLAUDE_CODE_USE_BEDROCK",
-        "CLAUDE_CODE_USE_VERTEX",
-        "CLAUDE_CODE_USE_FOUNDRY",
-        "AWS_PROFILE",
-        "AWS_REGION",
-        "AWS_DEFAULT_REGION",
-        "CLOUD_ML_REGION",
-        "ANTHROPIC_VERTEX_PROJECT_ID",
-        "SSL_CERT_FILE",
-        "NODE_EXTRA_CA_CERTS",
-        "HTTPS_PROXY",
-        "HTTP_PROXY",
-        "ALL_PROXY",
-        "NO_PROXY",
-        "https_proxy",
-        "http_proxy",
-        "all_proxy",
-        "no_proxy",
-    ]
-
     private static let pool = WorkerPool()
 
     private static let locator = CLIExecutableLocator(
@@ -572,4 +544,98 @@ enum ClaudeCodeRunner {
             process.terminate()
         }
     }
+}
+
+// MARK: - Child Environment
+
+extension ClaudeCodeRunner {
+    // MARK: Internal
+
+    /// Keep the provider and its credentials together, even when a higher-priority source is incomplete.
+    static func childEnvironment(
+        inherited: [String: String],
+        loginShell: [String: String],
+        settings: [String: String]
+    )
+        -> [String: String] {
+        var env = CLIEnvironment.merge(
+            inherited: inherited.filter { runtimeKeys.contains($0.key) || shellKeys.contains($0.key) },
+            loginShell: loginShell,
+            allowedKeys: shellKeys
+        )
+        env.merge(settings) { _, value in value }
+        let providerKeys = shellProviderKeys.union(hostProviderKeys)
+        let cloudKeys = bedrockKeys + vertexKeys
+        let credentialKeys = bedrockCredentials.union(["GOOGLE_APPLICATION_CREDENTIALS"])
+        guard providerKeys.union(credentialKeys).union(cloudKeys).isDisjoint(with: settings.keys) else { return env }
+
+        let useShell = providerKeys.isDisjoint(with: inherited.keys)
+        let source = useShell ? loginShell : inherited
+        var allowed = useShell ? shellProviderKeys : providerKeys
+        // Cloud credentials are host-only and belong to the selected backend.
+        if source["CLAUDE_CODE_USE_BEDROCK"] == "1" {
+            allowed.formUnion(bedrockKeys)
+            if !useShell { allowed.formUnion(bedrockCredentials) }
+        }
+        if source["CLAUDE_CODE_USE_VERTEX"] == "1" {
+            allowed.formUnion(vertexKeys)
+            if !useShell { allowed.insert("GOOGLE_APPLICATION_CREDENTIALS") }
+        }
+        env.merge(source.filter { allowed.contains($0.key) }) { _, value in value }
+        return env
+    }
+
+    // MARK: Private
+
+    private static let runtimeKeys: Set<String> = [
+        "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR",
+    ]
+
+    private static let shellProviderKeys: Set<String> = [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+    ]
+
+    private static let hostProviderKeys = [
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "ANTHROPIC_BEDROCK_BASE_URL",
+        "ANTHROPIC_VERTEX_BASE_URL",
+        "ANTHROPIC_FOUNDRY_BASE_URL",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+        "ANTHROPIC_FOUNDRY_RESOURCE",
+    ]
+
+    private static let bedrockCredentials: Set<String> = [
+        "AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+    ]
+
+    private static let bedrockKeys = [
+        "AWS_PROFILE",
+        "AWS_REGION",
+        "AWS_DEFAULT_REGION",
+    ]
+
+    private static let vertexKeys = [
+        "CLOUD_ML_REGION",
+        "ANTHROPIC_VERTEX_PROJECT_ID",
+    ]
+
+    private static let shellKeys = [
+        "PATH",
+        "ANTHROPIC_MODEL",
+        "SSL_CERT_FILE",
+        "NODE_EXTRA_CA_CERTS",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "all_proxy",
+        "no_proxy",
+    ]
 }
