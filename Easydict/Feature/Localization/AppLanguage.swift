@@ -15,9 +15,15 @@ enum AppLanguage: String, CaseIterable {
     case english = "en"
     case simplifiedChinese = "zh-Hans"
     case traditionalChinese = "zh-Hant"
-    case slovak = "sk"
     case japanese = "ja"
+    case korean = "ko"
+    case french = "fr"
     case spanish = "es"
+    case brazilianPortuguese = "pt-BR"
+    case italian = "it"
+    case german = "de"
+    case russian = "ru"
+    case slovak = "sk"
     case urdu = "ur"
     case turkish = "tr"
 
@@ -38,12 +44,24 @@ enum AppLanguage: String, CaseIterable {
             "简体中文"
         case .traditionalChinese:
             "繁體中文"
-        case .slovak:
-            "Slovak"
         case .japanese:
             "日本語"
+        case .korean:
+            "한국어"
+        case .french:
+            "Français"
         case .spanish:
             "Español"
+        case .brazilianPortuguese:
+            "Português (Brasil)"
+        case .italian:
+            "Italiano"
+        case .german:
+            "Deutsch"
+        case .russian:
+            "Русский"
+        case .slovak:
+            "Slovenčina"
         case .urdu:
             "اردو"
         case .turkish:
@@ -63,6 +81,9 @@ extension Locale {
         guard let code = language.languageCode?.identifier else { return nil }
         if code == "zh", let script = language.script?.identifier {
             return AppLanguage(rawValue: "zh-\(script)")
+        }
+        if code == "pt", language.region?.identifier == "BR" {
+            return .brazilianPortuguese
         }
         return AppLanguage(rawValue: code)
     }
