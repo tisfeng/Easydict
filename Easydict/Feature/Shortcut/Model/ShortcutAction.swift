@@ -93,7 +93,11 @@ extension ShortcutAction {
     }
 
     var title: LocalizedStringResource {
-        configuration.title
+        // The window shortcut follows the mouse selection preference, even after shortcuts are cached.
+        if self == .showMiniWindow, Defaults[.mouseSelectTranslateWindowType] == .fixed {
+            return "menu_toggle_floating_window"
+        }
+        return configuration.title
     }
 
     var icon: SFSymbol {
