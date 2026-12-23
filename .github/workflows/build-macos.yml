@@ -40,6 +40,7 @@ jobs:
               diff = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"])
               paths = diff.split(b"\0")[:-1]
               docs = re.compile(
+                  rb"website/[\s\S]+|\.github/workflows/website\.yml|"
                   rb"README(?:_ZH)?\.md|CONTRIBUTING\.md|"
                   rb"docs/user-docs/(?:en|zh)/(?!AGENTS\.md)[\w.-]+\.md|"
                   rb"docs/histories/\d{4}-\d{2}/\d{4}-\d{2}-\d{2}-[\w-]+\.md"
@@ -80,7 +81,7 @@ jobs:
         if: needs.scope.outputs.docs_only != 'true'
         run: |
           xcodebuild build \
-            -workspace Easydict.xcworkspace \
+            -project Easydict.xcodeproj \
             -scheme Easydict \
             -configuration Debug \
             -destination 'generic/platform=macOS' \

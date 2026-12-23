@@ -80,16 +80,18 @@ struct CodexStreamInvalidationTests {
     @Test("a producer created before reset cannot start a content request")
     func producerCreatedBeforeResetCannotStartContentRequest() async throws {
         let service = ControlledStreamService()
+        let current = queryModel("  second\n")
         let (firstStream, secondStream, secondResult) = service.updateResultLock.withLock {
             service.resetServiceResult().isLoading = true
             let first = service.startQueryStream(queryModel("first"))
             let result = service.resetServiceResult(); result.isLoading = true
-            return (first, service.startQueryStream(queryModel("second")), result)
+            return (first, service.startQueryStream(current), result)
         }
         await drain(firstStream)
         let consumer = Task { await drain(secondStream) }
         try await waitUntil { service.count >= 1 }
         #expect(service.requestedTexts == ["second"])
+        #expect(current.inputText == "  second\n")
         service.yield("current", index: 0); service.finish(index: 0)
         await consumer.value
         try await waitUntil { secondResult.translatedText == "current" && secondResult.isStreamFinished }
@@ -132,8 +134,8 @@ private final class ControlledStreamService: StreamService, @unchecked Sendable 
 
     override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in

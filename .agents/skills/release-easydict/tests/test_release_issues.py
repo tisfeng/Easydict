@@ -12,15 +12,42 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_pkg import issues  # noqa: E402
 
 class ReleaseIssuesTests(unittest.TestCase):
-    def test_notification_trust_before_and_after_post(self):
-        with patch.object(issues, "_run_json", return_value={"login": "other"}) as run:
-            with self.assertRaisesRegex(issues.ReleaseIssueError, "untrusted"):
-                issues._post_comment("tisfeng/Easydict", 1, "notice", {"tisfeng"})
-            run.assert_called_once()
-        with patch.object(issues, "_run_json", side_effect=[{"login": "tisfeng"}, {"id": 2},
-                          dict(id=2, user=dict(login="other"), body="notice", issue_url="issues/1")]):
-            with self.assertRaisesRegex(issues.ReleaseIssueError, "author"):
-                issues._post_comment("tisfeng/Easydict", 1, "notice", {"tisfeng"})
+    def test_only_visible_same_repo_links_count(self):
+        body = ("<details>\n## Linked Issues\n#1\n</details>\n#2\n"
+                "## Linked Issues\n~~~md\n#3\n~~~\n<!-- #4 -->\n"
+                "- other/repo#5\n- tisfeng/Easydict#6\n> #7\n"
+                "- [#8](https://github.com/other/repo/issues/8)\n"
+                "- [#9](https://github.com/tisfeng/Easydict/issues/10)\n")
+        refs = issues.extract_text_references(body, "tisfeng/Easydict", "pr_body")
+        self.assertEqual([v["issue_number"] for v in refs if v["kind"] == "linked_issue"], [10, 6])
+
+    def test_pr_linked_issues_exclude_history_and_next_section(self):
+        for heading, summary in (
+            ("关联 Issue / Linked Issues", "<details>\n<summary>历史背景与相关 PR</summary>"),
+            ("关联 Issue 与 PR / Related Issues & PRs", "<details><summary>历史参考 / History</summary>"),
+        ):
+            with self.subTest(heading=heading):
+                body = (
+                    f"## {heading}\n\n- https://github.com/tisfeng/Easydict/issues/1\n\n"
+                    f"{summary}\n\n- https://github.com/tisfeng/Easydict/pull/7 — 参考 #2\n\n"
+                    "</details>\n\n- #3\n\n## Other\n#4"
+                ).replace("\n", "\r\n")
+                refs = issues.extract_text_references(body, "tisfeng/Easydict", "pr_body")
+                self.assertEqual(
+                    [(ref["issue_number"], ref["kind"]) for ref in refs],
+                    [(1, "linked_issue"), (2, "local_number"), (3, "linked_issue"), (4, "local_number")],
+                )
+
+    def test_release_receipts_only_accept_verified_bot_and_channel(self):
+        marker = issues.marker_for("2.30.0", "issue", 3, "beta")
+        def confirmed(login, kind, channel="beta"):
+            notes = issues._norm_comments([dict(user=dict(login=login, type=kind), body="notice\n" + marker)])
+            return issues.find_marker_comment(notes, "2.30.0", "issue", 3, {"tisfeng"}, channel)
+        self.assertTrue(confirmed("easydict-bot[bot]", "Bot"))
+        self.assertFalse(confirmed("easydict-bot[bot]", "User"))
+        self.assertFalse(confirmed("github-actions[bot]", "Bot"))
+        self.assertFalse(confirmed("easydict-bot[bot]", "Bot", "stable"))
+        self.assertTrue(confirmed("tisfeng", "User"))
 
     def test_channel_deduplication_with_normalized_legacy_comments(self):
         old = "已随 [2.30.0 Beta](https://github.com/tisfeng/Easydict/releases/tag/2.30.0) 发布。\n<!-- easydict-release-notification:2.30.0:pr:1468 -->"
@@ -100,6 +127,18 @@ class ReleaseIssuesTests(unittest.TestCase):
                     issues.execute_plan(repo, version, plan, dec_map, cands, decs, state_p, plan_p, sum_p,
                                         issue_loader=lambda *_: self.fail("accessed wrong issue"))
             self.assertFalse(state_p.exists())
+            def protect_before_close(repo, num):
+                raise issues.outreach.Protected("Manual-only thread")
+
+            import copy
+            protected_plan = copy.deepcopy(plan)
+            issues.execute_plan("tisfeng/Easydict", "2.28.0", protected_plan, dec_map, cands, decs,
+                                tp / "protected.json", tp / "protected-plan.json", tp / "protected.md",
+                                issue_loader=lambda _, n: issue_db.get(n),
+                                comment_poster=lambda *args: {"id": 42, "url": "receipt-link"},
+                                comments_loader=lambda *_: [], issue_closer=protect_before_close)
+            summary = (tp / "protected.md").read_text()
+            self.assertIn("已发布版本通知，未执行关闭 [评论](receipt-link)", summary)
             # Spoofed marker comment from untrusted author must be ignored
             spoof = [{"id": 999, "author": {"login": "stranger"}, "body": issues.marker_for("2.28.0", "pr", 12, "beta"), "url": "s12"}]
             self.assertIsNone(issues.find_marker_comment(spoof, "2.28.0", "pr", 12, issues.default_trusted_authors("tisfeng/Easydict"), "beta"))
@@ -128,7 +167,7 @@ class ReleaseIssuesTests(unittest.TestCase):
                 issues.execute_plan("tisfeng/Easydict", "2.28.0", pending_plan, dec_map, cands, decs,
                                     tp / "pending.json", plan_p, sum_p, issue_loader=lambda _, n: issue_db[n],
                                     comment_poster=fake_post, comments_loader=lambda *_: [], issue_closer=timeout_after_close)
-            with self.assertRaises(TimeoutError):
+            with self.assertRaisesRegex(issues.ReleaseIssueError, "TimeoutError"):
                 retry()
             issue_db[1].update(state="open", state_reason="reopened")
             transition.return_value = 12

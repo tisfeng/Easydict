@@ -6,6 +6,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Defaults
 @testable import Easydict
 import Foundation
 import Testing
@@ -15,6 +16,26 @@ import Testing
 @Suite("Log Archive Exporter", .tags(.utilities, .unit))
 struct LogArchiveExporterTests {
     // MARK: Internal
+
+    @MainActor
+    @Test("Exports only the CLI effort tier stored under the service's own key")
+    func exportsCLIEffort() throws {
+        for type in [ServiceType.codexCLI, .claudeCode, .gitHubCopilot, .antigravityCLI] {
+            let id = UUID().uuidString
+            let metadata = try #require(QueryServiceFactory.shared.metadata(withTypeId: "\(type.rawValue)#\(id)"))
+            let legacy = serivceConfigurationKey(.reasoningEffort, serviceType: type, id: id, defaultValue: "")
+            let shared = serivceConfigurationKey(.cliEffort, serviceType: type, id: id, defaultValue: "")
+            defer { Defaults.reset(legacy, shared) }
+
+            Defaults[legacy] = "high"
+            Defaults[shared] = "low"
+            #expect(DiagnosticSettings.Services.Options(metadata).effort == (type == .codexCLI ? "high" : "low"))
+
+            Defaults[legacy] = "unknown"
+            Defaults[shared] = "unknown"
+            #expect(DiagnosticSettings.Services.Options(metadata).effort == nil)
+        }
+    }
 
     @Test("Builds dot-separated archive base name", .tags(.utilities, .unit))
     func testBuildsDotSeparatedArchiveBaseName() throws {
@@ -36,11 +57,14 @@ struct LogArchiveExporterTests {
         )
     }
 
-    @Test("Wraps single child directory under matching root folder", .tags(.utilities, .unit))
+    @MainActor
+    @Test("Exports organized logs and all shortcut bindings without raw credentials", .tags(.utilities, .unit))
     func testWrapsSingleChildDirectoryUnderMatchingRootFolder() throws {
         let sandbox = try makeSandbox()
         defer { cleanupSandbox(sandbox) }
 
+        let settings = DiagnosticSettings()
+        try writeFile(sandbox.source.appendingPathComponent("settings.json"), contents: Data("stale".utf8))
         let defaultLog = sandbox.source.appendingPathComponent("app/Default/com.izual.Easydict.log", isDirectory: false)
         let crashLog = sandbox.source.appendingPathComponent("app/Crash/Crash.log", isDirectory: false)
         let imageFile = sandbox.source.appendingPathComponent("app/Image/snip_image.png", isDirectory: false)
@@ -58,7 +82,8 @@ struct LogArchiveExporterTests {
                 to: sandbox.destination,
                 appName: "Easydict",
                 date: date,
-                timeZone: utc
+                timeZone: utc,
+                settings: settings
             )
         )
         let expectedBaseName = "Easydict.log.2026-11-23.10-36-27-839"
@@ -66,10 +91,32 @@ struct LogArchiveExporterTests {
 
         let entries = try listZipEntries(at: zipURL)
         #expect(!entries.isEmpty)
-        #expect(entries.allSatisfy { $0.hasPrefix("\(expectedBaseName)/app/") })
+        let settingsPath = "\(expectedBaseName)/settings.json"
+        #expect(entries.filter { $0 == settingsPath }.count == 1)
+        #expect(entries.allSatisfy {
+            $0 == "\(expectedBaseName)/" || $0 == settingsPath || $0.hasPrefix("\(expectedBaseName)/app/")
+        })
         #expect(!entries.contains { $0.hasPrefix("app/") })
 
         try unzip(zipURL, to: sandbox.extracted)
+        let extractedSettingsURL = sandbox.extracted.appendingPathComponent(settingsPath)
+        let permissions = try FileManager.default
+            .attributesOfItem(atPath: extractedSettingsURL.path)[.posixPermissions] as? Int
+        #expect(permissions == 0o644)
+        let data = try Data(contentsOf: extractedSettingsURL)
+        let snapshot = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let shortcuts = try #require(snapshot["shortcuts"] as? [String: [String: Any]])
+        let global = try #require(shortcuts["global"])
+        let application = try #require(shortcuts["application"])
+        #expect(Set(global.keys) == Set(ShortcutAction.globalActions.map(\.rawValue)))
+        #expect(Set(application.keys) == Set(ShortcutAction.appActions.map(\.rawValue)))
+        #expect((Array(global.values) + application.values).allSatisfy { $0 is String || $0 is NSNull })
+
+        let providers = try #require(snapshot["providers"] as? [String: Any])
+        #expect(providers["credentialsConfigured"] is [String: Bool])
+        #expect(providers["deepLAuth"] == nil)
+        #expect(snapshot["environment"] is [String: Any])
+        #expect(snapshot["services"] is [String: Any])
         let topLevelItems = try FileManager.default.contentsOfDirectory(atPath: sandbox.extracted.path)
         #expect(topLevelItems == [expectedBaseName])
 
@@ -134,6 +181,42 @@ struct LogArchiveExporterTests {
             .appendingPathComponent("\(nestedBaseName)/app/EmptyDir", isDirectory: true)
         #expect(FileManager.default.fileExists(atPath: extractedEmptySubdir.path, isDirectory: &isDir))
         #expect(isDir.boolValue)
+    }
+
+    @Test("Skips stale settings.json directory descendants and symbolic links", .tags(.utilities, .unit))
+    func testSkipsStaleSettingsDirectoryAndSymlinks() throws {
+        let sandbox = try makeSandbox()
+        defer { cleanupSandbox(sandbox) }
+
+        try writeFile(
+            sandbox.source.appendingPathComponent("settings.json/nested.txt", isDirectory: false),
+            contents: Data("stale-child".utf8)
+        )
+        let externalFile = sandbox.root.appendingPathComponent("secret.txt", isDirectory: false)
+        try writeFile(externalFile, contents: Data("do-not-export".utf8))
+        try FileManager.default.createSymbolicLink(
+            at: sandbox.source.appendingPathComponent("escape.txt", isDirectory: false),
+            withDestinationURL: externalFile
+        )
+        try writeFile(
+            sandbox.source.appendingPathComponent("app/Default/app.log", isDirectory: false),
+            contents: Data("ok".utf8)
+        )
+
+        let exporter = LogArchiveExporter()
+        let zipURL = sandbox.destination.appendingPathComponent("logs.zip", isDirectory: false)
+        let created = exporter.createZipArchive(
+            at: zipURL,
+            from: sandbox.source,
+            rootFolderName: "Easydict.log.test",
+            settings: Data("{}".utf8)
+        )
+        #expect(created)
+
+        let entries = try listZipEntries(at: zipURL)
+        #expect(entries.contains("Easydict.log.test/settings.json"))
+        #expect(!entries.contains { $0.contains("nested.txt") })
+        #expect(!entries.contains { $0.contains("escape.txt") })
     }
 
     // MARK: Private

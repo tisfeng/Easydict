@@ -1,0 +1,50 @@
+---
+import { render } from 'astro:content';
+import Shell from './Shell.astro';
+import DocsNavigation from './DocsNavigation.astro';
+import { guideFor, repo } from '../content';
+import type { DocumentProps } from '../docs';
+import '../styles/docs.css';
+
+type Props = DocumentProps;
+const { locale, document, navigation } = Astro.props;
+const { Content, headings } = await render(document.entry);
+const sections = headings.filter(heading => heading.depth === 2);
+const title = document.entry.data.title;
+const labels = locale === 'zh'
+  ? { nav: '文档目录', contents: '本页目录', docs: '使用指南', donate: '赞助 Easydict' }
+  : { nav: 'Documentation', contents: 'On this page', docs: 'Guide', donate: 'Support Easydict' };
+---
+<Shell locale={locale} page="docs" slug={document.slug} documentTitle={title}>
+  <div class="wrap docs-frame">
+    <aside class="docs-sidebar">
+      <details class="docs-mobile-nav">
+        <summary>{labels.nav}</summary>
+        <DocsNavigation {locale} {document} {navigation} />
+      </details>
+      <DocsNavigation class="docs-desktop-nav" {locale} {document} {navigation} />
+    </aside>
+    <article class="docs-article">
+      <header class="docs-article-header">
+        {document.slug && <a class="text-link" href={guideFor(locale)}>{labels.docs}</a>}
+        <h1>{title}</h1>
+      </header>
+      {sections.length > 0 && (
+        <details class="docs-mobile-toc">
+          <summary>{labels.contents}</summary>
+          <ul>{sections.map(({ slug, text }) => <li><a href={`#${slug}`}>{text}</a></li>)}</ul>
+        </details>
+      )}
+      <div class="prose">
+        {document.slug === 'sponsors' && <p><a href={`${repo}/blob/dev/${locale === 'zh' ? 'README_ZH.md#赞助支持' : 'README.md#sponsor'}`}>{labels.donate}</a></p>}
+        <Content />
+      </div>
+    </article>
+    {sections.length > 0 && (
+      <nav class="docs-toc" aria-label={labels.contents}>
+        <p>{labels.contents}</p>
+        <ul>{sections.map(({ slug, text }) => <li><a href={`#${slug}`}>{text}</a></li>)}</ul>
+      </nav>
+    )}
+  </div>
+</Shell>

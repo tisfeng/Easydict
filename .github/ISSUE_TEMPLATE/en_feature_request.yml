@@ -1,40 +1,41 @@
 name: Feature request
-description: Request a new feature
-title: "🚀 Feature Request: Please fill in the title, don't leave it blank"
+description: Suggest a feature in any language.
 labels: ["enhancement"]
 
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in any language. Our translation bot will help.
+
+        We prioritize common needs and weigh long-term maintenance costs carefully when a feature would benefit very few users. If we use your idea, we’ll invite you to be a co-author.
   - type: checkboxes
     id: checklist
     attributes:
       label: "Please confirm the following:"
       options:
-        - label: I have carefully read the [README](https://github.com/tisfeng/Easydict#readme)
+        - label: I’ve read the [README](https://github.com/tisfeng/Easydict#readme).
           required: true
-        - label: I have searched through the [issues](https://github.com/tisfeng/Easydict/issues) page and didn't find a similar feature request.(Including issue that has been closed)
+        - label: I’ve searched [open and closed issues](https://github.com/tisfeng/Easydict/issues) and found no similar request.
           required: true
-        - label: Easydict has been upgraded to the [latest version](https://github.com/tisfeng/Easydict/releases)
+        - label: I’m using the [latest release](https://github.com/tisfeng/Easydict/releases).
           required: true
-        - label: I understand and agree to the above, and understand that the project maintainer has limited energy, **issues that do not follow the rules may be ignored or closed directly**
+        - label: I understand that issues that don’t follow the guidelines may be ignored or closed.
           required: true
 
   - type: textarea
     id: feature_description
     attributes:
       label: Feature description
-      description: Please describe the feature you would like to request. If necessary, screenshots can be provided for developers' reference.
-      placeholder: Feature description
+      description: What would you like to be able to do?
     validations:
       required: true
 
   - type: textarea
     id: feature_usecase
     attributes:
-      label: Use case
-      description: |
-        Please describe the use case of the feature you're requesting, and whether there are any similar app features for reference.
-        If the feature has no actual usage scenarios or is not well understood by the developers it might get deprioritized or even ignored, so be sure to describe it clearly.
-      placeholder: Use case
+      label: Use case and impact
+      description: Who runs into this problem, and when? How might the change affect others? It’s fine if you’re unsure.
     validations:
       required: true
 
@@ -42,5 +43,4 @@ body:
     id: resolution
     attributes:
       label: Proposed solution (optional)
-      description: Do you have any proposed solutions or suggestions for implementing this feature?
-      placeholder: Proposed solution
+      description: Could this reuse an existing control or appear only when needed?

@@ -99,6 +99,8 @@ def verified(db, item, review):
 
 
 def gate(db, item):
+    if core.protected(db, item) or core.ui_blocked(db, item) or core.pause_reason(db, item):
+        return False
     n = item["number"]
     review = core.kv_get(db, f"task:{n}", {})
     held = db.execute("SELECT pending_manual,inflight_token,decision_state FROM items WHERE number=?", (n,)).fetchone()
@@ -107,7 +109,7 @@ def gate(db, item):
     return (item["state"] == "OPEN" and not item["isDraft"] and item["baseRefName"] == "dev"
             and item.get("reviewDecision") != "CHANGES_REQUESTED"
             and not any(t for t in item["reviewThreads"] if not t["isResolved"])
-            and not {"needs author", "needs redesign"}.intersection(l["name"] for l in item["labels"])
+            and not {"needs triage", "needs author", "needs maintainer", "needs redesign", core.CONFLICT}.intersection(l["name"] for l in item["labels"])
             and held[0] and not held[1] and held[2] == "shown"
             and waiting is not None and waiting.get("progress") in ("public", "unchanged")
             and waiting["signal"] == core.pr_signal(item)
@@ -208,6 +210,7 @@ def run(db, req, item):
         if not question or len(question) > 200 or "@" in question or "\n" in question:
             raise ValueError("Provide one public technical question without mentions")
     live = next(core.fetch("pullRequest", n))
+    core.guard(db, live, {})
     info = core.api(f"{ROOT}/pulls/{n}")
     if (core.fingerprint(live, True) != plan["version"] or info["mergeable"] is not True
             or info["mergeable_state"] not in ("clean", "blocked")

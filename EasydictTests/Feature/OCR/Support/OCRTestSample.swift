@@ -1,16 +1,17 @@
 //
 //  OCRTestSample.swift
-//  EasydictSwiftTests
+//  EasydictTests
 //
 //  Created by tisfeng on 2025/7/10.
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+@testable import Easydict
 import Foundation
+import Testing
 
-/// Enum representing the OCR test samples.
-/// This provides a type-safe way to access test data, including the image name and the expected OCR text result.
-enum OCRTestSample: String, CaseIterable {
+/// Keep test inputs independent of the recorded output so a missing snapshot fails the case.
+enum OCRTestSample: String, CaseIterable, Sendable {
     // MARK: - English Text Cases
 
     case enText1 = "ocr-en-text-1.png"
@@ -22,11 +23,10 @@ enum OCRTestSample: String, CaseIterable {
     case enTextBitcoin = "ocr-en-text-bitcoin.png"
     case enTextReddit = "ocr-en-text-reddit.png"
 
-    /// Entire English page of paper with two culoumns.
+    /// Entire English page of paper with two columns.
     case enTextTwoColumns1 = "ocr-en-text-two-columns-1.png"
     case enTextTwoColumns2 = "ocr-en-text-two-columns-2.png"
 
-    // ocr english paper 1-14
     case enPaper1 = "ocr-en-paper-1.png"
     case enPaper2 = "ocr-en-paper-2.png"
     case enPaper3 = "ocr-en-paper-3.png"
@@ -49,6 +49,7 @@ enum OCRTestSample: String, CaseIterable {
 
     case enPoetry8 = "ocr-en-poetry-8.png" // Match zhPoetry8
 
+    case enFormula = "ocr-en-formula.png"
     case enNumber729 = "ocr-en-number-729.png"
     case enNumberPi = "ocr-en-number-pi.png"
 
@@ -100,7 +101,6 @@ enum OCRTestSample: String, CaseIterable {
 
     // MARK: - Japanese Text Cases
 
-    // ocr japanese text
     case jaText1 = "ocr-ja-text-1.png"
     case jaText2 = "ocr-ja-text-2.png"
     case jaText3 = "ocr-ja-text-3.png"
@@ -112,49 +112,36 @@ enum OCRTestSample: String, CaseIterable {
 
     case plText1 = "ocr-pl-text-1.png"
 
-    // MARK: Unsupported Languages
-
-    // For unsupported languages, we use automatically detected language, so result is not guaranteed.
-
     // MARK: Internal
 
-    // MARK: - Expected Results
+    struct Snapshot: Decodable, Sendable {
+        let visionLines: [String]
+        let mergedLines: [String]
 
-    /// A dictionary holding all the expected results from different language files.
-    static let expectedResults: [OCRTestSample: String] = {
-        var results = [OCRTestSample: String]()
-
-        // Merge all language-specific expected results
-        results.merge(englishExpectedResults) { _, new in new }
-        results.merge(chineseExpectedResults) { _, new in new }
-        results.merge(classicalChineseExpectedResults) { _, new in new }
-        results.merge(japaneseExpectedResults) { _, new in new }
-        results.merge(otherLanguageExpectedResults) { _, new in new }
-
-        return results
-    }()
-
-    /// The name of the image file for the test case.
-    var imageName: String {
-        rawValue
+        var mergedText: String { mergedLines.joined(separator: "\n") }
     }
 
-    /// The expected text content after OCR processing.
-    var expectedText: String {
-        Self.expectedResults[self] ?? ""
+    var imageName: String { rawValue }
+
+    /// Mixed scripts and Japanese use automatic detection. Classical Chinese has its own merging rules.
+    var language: TranslationLanguage {
+        if imageName.hasPrefix("ocr-en-") { return .english }
+        if imageName.hasPrefix("ocr-zh-classical-") { return .classicalChinese }
+        return .auto
     }
 
-    /// Get test cases by language
-    static func cases(for language: String) -> [OCRTestSample] {
-        switch language.lowercased() {
-        case "en", "english":
-            return englishCases
-        case "chinese", "zh":
-            return chineseCases
-        case "ja", "japanese":
-            return japaneseCases
-        default:
-            return otherLanguageCases
-        }
+    func snapshot() throws -> Snapshot {
+        let snapshots = try Self.snapshots.get()
+        return try #require(snapshots[imageName], "Missing OCR snapshot for \(imageName)")
+    }
+
+    // MARK: Private
+
+    private final class BundleLocator {}
+
+    private static let snapshots = Result {
+        let bundle = Bundle(for: BundleLocator.self)
+        let url = try #require(bundle.url(forResource: "OCRTextSnapshots", withExtension: "json"))
+        return try JSONDecoder().decode([String: Snapshot].self, from: Data(contentsOf: url))
     }
 }

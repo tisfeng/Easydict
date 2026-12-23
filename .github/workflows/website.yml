@@ -1,0 +1,180 @@
+name: Website
+on:
+  pull_request:
+    branches: [dev, main]
+    paths: ['website/**', '.github/workflows/website.yml']
+  push:
+    branches: [dev, main]
+    paths: ['website/**', '.github/workflows/website.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Website CI
+    outputs:
+      attempt: ${{ steps.artifact.outputs.attempt }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+        env:
+          PREVIEW: ${{ github.ref == 'refs/heads/dev' || github.base_ref == 'dev' }}
+      - run: npm run check:links
+      - run: npx --no-install playwright install --with-deps --only-shell chromium
+      - run: npm run check:smoke
+      - if: github.event_name == 'push'
+        id: artifact
+        run: |
+          echo "$GITHUB_SHA" > dist/revision.txt
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: website/dist
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-${{ github.run_attempt }}
+          path: website/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  preview:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      queue: max
+    environment:
+      name: github-pages
+      url: https://dev.easydict.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check latest dev revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # New client-only pushes should not cancel a checked website.
+          for path in website .github/workflows/website.yml; do
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/dev?recursive=1" --jq ".tree[] | select(.path == \"$path\") | .sha")
+            test -n "$latest" && test "$latest" = "$(git rev-parse "HEAD:$path")" || exit 1
+          done
+
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: production
+      queue: max
+    environment:
+      name: website-production
+      url: https://easydict.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site-${{ needs.check.outputs.attempt }}
+          path: website/dist
+      - name: Compare www with the last successful push, including any skipped changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(cat dist/revision.txt)" = "$GITHUB_SHA"
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/website.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          # Include reverted changes after partially successful deployments.
+          files=(wrangler.www.jsonc scripts/redirect-www.mjs)
+          if [[ -z "$previous" ]]; then
+            previous=$(git log --first-parent --format=%H --diff-filter=A -- wrangler.www.jsonc | tail -1)
+            test -n "$previous"
+            # Compare the first import with the live redirect Worker from 3b55923.
+            if [[ "$(git rev-parse "$previous:website/wrangler.www.jsonc")" != 58b1fb863ff21345cfbfaa52bde068a58d4e2666 ||
+                  "$(git rev-parse "$previous:website/scripts/redirect-www.mjs")" != bdf60352d3209bf388219e16ae38e8e0c999e8b5 ]]; then
+              echo "DEPLOY_WWW=true" >> "$GITHUB_ENV"
+            fi
+          fi
+          changes=$(git log -1 --first-parent --format=%H "$previous..HEAD" -- "${files[@]}")
+          if [[ -n "$changes" ]]; then echo "DEPLOY_WWW=true" >> "$GITHUB_ENV"; fi
+      - name: Verify current main immediately before deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # New client-only pushes should not cancel a checked website.
+          for path in website .github/workflows/website.yml; do
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/main?recursive=1" --jq ".tree[] | select(.path == \"$path\") | .sha")
+            test -n "$latest" && test "$latest" = "$(git rev-parse "HEAD:$path")" || exit 1
+          done
+
+      - name: Publish checked assets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?}" "${CLOUDFLARE_ACCOUNT_ID:?}"
+          ./node_modules/.bin/wrangler deploy --config wrangler.jsonc
+          if [[ "${DEPLOY_WWW:-}" == true ]]; then
+            ./node_modules/.bin/wrangler deploy --config wrangler.www.jsonc
+          fi
+      - name: Verify production
+        run: |
+          probe() {
+            echo "Checking $1" >&2
+            curl -fsS --retry 3 --retry-all-errors --max-time 15 \
+              --user-agent "Easydict-Website-CI (+$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" \
+              -w '%{http_code}:%{redirect_url}' -o "$2" "$1"
+          }
+          for attempt in {1..12}; do
+            status=$(probe "https://easydict.app/revision.txt?v=$GITHUB_SHA" revision.txt)
+            if [[ "$status" == "200:" && "$(cat revision.txt)" == "$GITHUB_SHA" ]]; then break; fi
+            sleep 5
+          done
+          test "$status" = "200:"
+          test "$(cat revision.txt)" = "$GITHUB_SHA"
+          for path in / /zh/ /download/ /zh/download/ /docs/ /zh/docs/; do
+            status=$(probe "https://easydict.app$path" page.html)
+            test "$status" = "200:"
+            grep -q 'Easydict' page.html
+          done
+          status=$(probe 'https://www.easydict.app/zh/?from=test' /dev/null)
+          test "$status" = '301:https://easydict.app/zh/?from=test'

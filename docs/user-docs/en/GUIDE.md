@@ -9,13 +9,6 @@ Requires macOS 13.0 or later (macOS 11/12 users can use [2.7.2](https://github.c
 - **Homebrew (recommended)**: `brew install --cask easydict`
 - **Manual**: download the latest release from [GitHub Releases](https://github.com/tisfeng/Easydict/releases).
 
-### Developer build
-
-Building the current source needs CocoaPods. Xcode 27 is recommended; it runs on a Mac with Apple
-silicon and macOS Tahoe 26.6 or later. Xcode 26.6 fails in `actool` when it compiles the app icons.
-
-See [Contributing Guide](../../../CONTRIBUTING.md#开始开发) for source builds and local signing setup.
-
 ## Quick start
 
 | Action | Default shortcut | Description |
@@ -29,15 +22,17 @@ See [Contributing Guide](../../../CONTRIBUTING.md#开始开发) for source build
 
 Customize global shortcuts (including clipboard translation and translate/polish-and-replace) in Settings → Translation → More Shortcuts and Settings → Screenshot → More Shortcuts.
 
-By default, the lookup icon can appear for any language. To hide it for one or more languages, check them under Settings → Selection → Icon Trigger Conditions → **Excluded languages**. Choose **No exclusions** to clear the list. The language and minimum length filters apply only to the icon. The selection shortcut ignores both filters.
-
 ## Permissions
 
-Grant permissions as needed under System Settings → Privacy & Security (rebuilding or re-signing may require re-granting):
+Grant permissions as needed under System Settings → Privacy & Security (reinstalling the app may require re-granting):
 
 - **Accessibility**: read selected text and perform text replacement.
 - **Screen Recording**: screenshot translation and OCR.
 - **Automation**: control browsers or Shortcuts when used.
+
+## Selection translation
+
+By default, the lookup icon can appear for any language. To hide it for one or more languages, check them under Settings → Selection → Icon Trigger Conditions → **Excluded languages**. Choose **No exclusions** to clear the list. The language and minimum length filters apply only to the icon. The selection shortcut ignores both filters.
 
 ## OCR and text to speech
 
@@ -48,28 +43,18 @@ Grant permissions as needed under System Settings → Privacy & Security (rebuil
 
 Open Settings → Services to add, enable, reorder, and assign services separately for the main, floating, and mini windows. See [Services Overview](./SERVICES.md) for the full list.
 
-Dictionary guides: [Apple Dictionary](./How-to-use-macOS-system-dictionary-in-Easydict.md) · [MDict](./How-to-use-MDict-in-Easydict.md) · [Apple Translate](./How-to-use-macOS-system-translation-in-Easydict.md)
+Setup guides: [Apple Dictionary](./How-to-use-macOS-system-dictionary-in-Easydict.md) · [MDict](./How-to-use-MDict-in-Easydict.md) · [Apple Translate](./How-to-use-macOS-system-translation-in-Easydict.md)
 
-### Local CLI services
+[Set up CLI services](./SERVICES.md#cli)
 
-Use locally authenticated AI CLIs without a separate API key. General steps: install and sign in to the CLI in your terminal → add the service in Settings → Services → confirm the detected CLI path and click Validate. Refresh and pick models or reasoning tiers in settings.
+## Results and favorites
 
-#### Codex translation
+AI results support Markdown. You can copy a result, retry a query, or collapse a result card. To save entries, turn on Favorites & History in Settings → General.
 
-Install and authenticate the local `codex` CLI (replaces the retired built-in ChatGPT sign-in).
+## Privacy
 
-#### GitHub Copilot translate
-
-Install an ACP-capable `copilot` CLI (e.g. `brew install --cask copilot-cli`) and run `copilot login`. Translations run in an isolated environment without saving conversation history.
-
-#### Antigravity translation
-
-Install an ACP-capable `agy` CLI and sign in with `agy` or `agy acp --login`. Translations run in an isolated environment without polluting your local Antigravity history.
-
-## Privacy and results
-
-- Enable **Favorites & History** in Settings → General (off by default) to record query history and add/view favorites; up to 10 recent diagnostic screenshots are retained automatically in the app log directory.
-- AI responses render Markdown; results support favorites, copy, retry, and collapse.
+- **Query history** is off by default. Turning on Favorites & History also records your queries.
+- **Diagnostic screenshots** are saved separately in the app log folder by default. Easydict keeps the last 10. Check for sensitive information before sharing logs.
 
 ## In-app shortcuts
 
@@ -83,9 +68,19 @@ Active when an Easydict window is focused:
 | `Command + I` / `Command + S` / `Command + R` | Focus input / speak query / re-query |
 | `Command + T` / `Command + P` / `Command + Y` | Swap languages / pin window / hide window |
 | `Command + Keypad +/-` | Adjust result font size |
-| `Command + Return` / `Shift + Return` / `Shift + D` | Look up in Google / Eudic / Apple Dictionary |
+| `Command + Return` / `Command + Shift + Return` / `Command + Shift + D` | Look up in Google / Eudic / Apple Dictionary |
 
-## URL scheme and PopClip
+## Troubleshooting
+
+- **The selection shortcut works but no icon appears**. Check the [language and length filters](#selection-translation). Languages you previously excluded stay excluded after an upgrade.
+- **Selection or screenshot not working**: check Accessibility / Screen Recording permission and restart Easydict; use screenshot OCR when an app blocks copying.
+- **Single service failing**: check that it is enabled, along with its API key, CLI login, or network.
+- **Unsupported language**: language coverage varies by provider; try another service.
+- **Settings not applying**: quit and reopen Easydict, and ensure only one copy is running.
+
+## Advanced usage
+
+### URL scheme and PopClip
 
 Trigger a query from another app (`text` must be URL-encoded):
 
@@ -105,15 +100,3 @@ tell application "Easydict"
   open location "easydict://query?text={popclip text}"
 end tell
 ```
-
-## Troubleshooting
-
-- **No icon for English text, but `Option + D` works?** Easydict keeps any language you manually excluded before upgrading. Under Settings → Selection → Icon Trigger Conditions → **Excluded languages**, uncheck **English** if it's selected. If only short words are affected, lower **Minimum character length**.
-- **Selection or screenshot not working**: check Accessibility / Screen Recording permission and restart Easydict; use screenshot OCR when an app blocks copying.
-- **Single service failing**: check that it is enabled, along with its API key, CLI login, or network.
-- **Unsupported language**: language coverage varies by provider; try another service.
-- **Settings not applying**: quit and reopen Easydict, and ensure only one copy is running.
-
-## Contributing
-
-[Contributing Guide](../../../CONTRIBUTING.md) · [How to translate Easydict](./How-to-translate-Easydict.md) · [GitHub Issues](https://github.com/tisfeng/Easydict/issues)

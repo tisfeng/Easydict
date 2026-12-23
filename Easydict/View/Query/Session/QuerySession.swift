@@ -1,0 +1,316 @@
+//
+//  QuerySession.swift
+//  Easydict
+//
+//  Copyright © 2026 izual. All rights reserved.
+//
+
+import AppKit
+
+/// One query per window. Owns the input, language detection and cancellation boundary.
+@MainActor
+final class QuerySession {
+    // MARK: Lifecycle
+
+    init(windowType: QueryWindowType, services: [QueryService]) {
+        self.windowType = windowType
+        self.detector = DetectManager(model: model)
+        self.results = QueryResults(model: model, windowType: windowType)
+        // A new window can start OCR before the initial Defaults events reach the main queue.
+        model.userSourceLanguage = config.fromLanguage
+        model.userTargetLanguage = config.toLanguage
+        results.configureRow = { [weak self] row in self?.configure(row) }
+        results.install(services)
+    }
+
+    deinit {
+        pendingDetection?.cancel()
+        detector.cancelOCR()
+        model.stopAllService()
+    }
+
+    // MARK: Internal
+
+    let windowType: QueryWindowType
+    let model = QueryModel()
+    let detector: DetectManager
+    let results: QueryResults
+    let player = PronunciationPlayer()
+    var onInput: ((ResultGrowth) -> ())?
+    var onReset: ((Bool) -> ())?
+    var onLoading: ((Bool) -> ())?
+    var onOCRText: ((ResultGrowth, Bool) -> ())?
+    var onToggle: (() -> ())?
+    var screen: NSScreen?
+
+    func edit(_ text: String) {
+        guard model.inputText != text else { return }
+        let previous = model.inputText.trim()
+        if model.actionType == .inputQuery { detector.cancelOCR() }
+        model.inputText = text
+        onInput?(.none)
+        if previous != text.trim() {
+            cancelDetection()
+            guard model.canQueryText else { return }
+            pendingDetection = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                self?.detect()
+            }
+        }
+    }
+
+    func clearInput() {
+        cancelDetection()
+        detector.cancelOCR()
+        onLoading?(false)
+        player.stop()
+        model.ocrImage = nil
+        model.inputText = ""
+        onInput?(.none)
+    }
+
+    func clear() {
+        onReset?(true)
+        results.reset()
+        clearInput()
+    }
+
+    func start(_ text: String, action: ActionType, continuingOCR: Bool = false) {
+        guard !text.trim().isEmpty, !QueryURL.isAppURL(text) else { return }
+        cancelDetection()
+        detector.cancelOCR()
+        onLoading?(false)
+        if !continuingOCR { onReset?(text != model.inputText) }
+        model.inputText = text
+        model.actionType = action
+        if action != .ocrQuery, action != .pasteboardOCR { model.ocrImage = nil }
+        onInput?(.none)
+        results.reset()
+        afterDetection { [weak self] in self?.run() }
+    }
+
+    func detect(_ completion: (() -> ())? = nil) {
+        pendingDetection?.cancel()
+        pendingDetection = nil
+        guard model.canQueryText else { return }
+        let text = model.queryText
+        detector.detectText(text) { [weak self, revision] _, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.revision == revision, model.queryText == text else { return }
+                model.showAutoLanguage = !text.isEmpty
+                onInput?(.none)
+                completion?()
+            }
+        }
+    }
+
+    func retry(language: TranslationLanguage) {
+        player.stop()
+        cancelDetection()
+        detector.cancelOCR()
+        if model.ocrImage != nil { model.inputText = "" }
+        model.detectedLanguage = language
+        model.needDetectLanguage = language == .auto
+        if let image = model.ocrImage, model.actionType == .ocrQuery || model.actionType == .pasteboardOCR {
+            recognize(image, action: model.actionType, autoQuery: true)
+        } else if model.inputText.trim().isEmpty {
+            results.reset()
+            onInput?(.none)
+        } else {
+            start(model.inputText, action: model.actionType)
+        }
+    }
+
+    func recognize(_ image: NSImage, action: ActionType, autoQuery: Bool) {
+        cancelDetection()
+        detector.cancelOCR()
+        onReset?(true)
+        model.actionType = action
+        let combined = autoQuery ? detector.combinedOCRService(in: results.services) : nil
+        let source = model.queryFromLanguage
+        let detect = model.needDetectLanguage
+        results.reset()
+        model.inputText = ""
+        if !detect { model.detectedLanguage = source }
+        model.needDetectLanguage = detect
+        model.ocrImage = image
+        onInput?(.none)
+        onLoading?(true)
+        var streamed = false
+        let mode: ResultGrowth = combined?.deliversIncrementalOCRTranslation == false ? .batch : .incremental
+        let progress: (String) -> () = { [weak self] _ in
+            streamed = true
+            self?.onLoading?(false)
+            self?.onOCRText?(mode, false)
+        }
+        let completion: (QueryModel, Error?) -> () = { [weak self, weak combined] _, error in
+            guard let self else { return }
+            let growth = combined == nil && !streamed ? ResultGrowth.batch : mode
+            finishRecognition(error, growth: growth, autoQuery: autoQuery, combined: combined)
+        }
+        guard let combined, let row = results.rows.first(where: { $0.service === combined }) else {
+            detector.ocrAndDetectText(progress: progress, completion: completion)
+            return
+        }
+        let record = config.enableQueryRecords
+        detector.ocrAndTranslate(
+            using: combined, progress: progress, ocrCompletion: completion
+        ) { [weak self, weak row] _ in
+            if let row { self?.results.combinedStateChanged(row) }
+        } translation: { [weak self, weak row] result, error in
+            guard let self, let row, row.result === result else { return }
+            results.receive(row, error: error, text: result.queryText, record: record, growth: mode)
+        }
+    }
+
+    func reverse() {
+        let first = results.first
+        guard let reverse = ReverseTranslation(
+            model: model, result: first?.result, streaming: first?.service.isStream() == true
+        ) else { return }
+        if let input = reverse.input {
+            if reverse.keepsAutomaticSelection {
+                start(input, action: .inputQuery)
+                return
+            }
+            model.inputText = input
+            model.actionType = .inputQuery
+        }
+        model.userSourceLanguage = reverse.source
+        model.userTargetLanguage = reverse.target
+        config.fromLanguage = reverse.source
+        config.toLanguage = reverse.target
+        retry(language: .auto)
+    }
+
+    func toggleAudio() {
+        if player.isPlaying {
+            player.stop()
+        } else if model.hasQueryFromLanguage {
+            playAudio()
+        } else {
+            detect { [weak self] in self?.playAudio() }
+        }
+    }
+
+    func reload(_ services: [QueryService], autoQuery: Bool) {
+        cancelDetection()
+        detector.cancelOCR()
+        onLoading?(false)
+        results.install(services)
+        if autoQuery, model.canQueryText {
+            onReset?(false)
+            afterDetection { [weak self] in self?.run() }
+        }
+    }
+
+    // MARK: Private
+
+    private let config = MyConfiguration.shared
+    private var pendingDetection: Task<(), Never>?
+    private var revision: UInt = 0
+
+    private func cancelDetection() {
+        revision &+= 1
+        pendingDetection?.cancel()
+        pendingDetection = nil
+    }
+
+    private func afterDetection(_ action: @escaping () -> ()) {
+        if model.needDetectLanguage { detect(action) } else { action() }
+    }
+
+    private func run(reusing combined: QueryService? = nil) {
+        guard model.canQueryText else { return }
+        results.run(reusing: combined)
+        if config.autoPlayAudio, model.queryText.isEnglishWord(withLanguage: model.queryFromLanguage) {
+            playAudio()
+        }
+    }
+
+    private func finishRecognition(_ error: Error?, growth: ResultGrowth, autoQuery: Bool, combined: StreamService?) {
+        onLoading?(false)
+        if (error as? CocoaError)?.code == .userCancelled { return }
+        AnalyticsService.logEvent(withName: "ocr", parameters: [
+            "detectedLanguage": model.detectedLanguage.rawValue, "actionType": model.actionType.rawValue,
+        ])
+        if let error {
+            AppToast.showOCRError(error, on: screen)
+            return
+        }
+        model.showAutoLanguage = true
+        onOCRText?(growth, true)
+        if config.autoCopyOCRText { model.inputText.copyToPasteboard() }
+        if model.inputText.isURL() {
+            model.inputText += " "
+            onInput?(.none)
+            return
+        }
+        guard autoQuery else { return }
+        if let combined, combined.canReuseOCRTranslation(for: model) {
+            run(reusing: combined)
+        } else {
+            start(model.inputText, action: model.actionType, continuingOCR: true)
+        }
+    }
+
+    private func configure(_ row: ResultRowState) {
+        row.onQuery = { [weak self] text in
+            guard let self else { return }
+            start(text, action: model.actionType)
+        }
+        row.onReplace = { [weak self] in
+            guard let self else { return }
+            for row in results.rows {
+                row.disableReplacement()
+                results.onRefresh?(row, .none)
+            }
+        }
+        row.onRetry = { [weak self, weak row] in
+            guard let self, let row, results.contains(row) else { return }
+            if row.result.combinedOCRRetryRequiresImage, let image = model.ocrImage,
+               row.result.queryText == model.queryText {
+                row.service.enabledQuery = true
+                recognize(image, action: model.actionType, autoQuery: true)
+            } else {
+                results.retry(row)
+            }
+        }
+        row.onToggle = { [weak self, weak row] in
+            if let row { self?.toggle(row) }
+        }
+    }
+
+    private func toggle(_ row: ResultRowState) {
+        guard results.contains(row) else { return }
+        row.service.enabledQuery = row.isExpanded
+        let needsQuery = row.isExpanded && !detector.isAwaitingCombinedOCRSource
+            && !row.result.isCombinedOCRInProgress && results.prepareExpansion(row)
+        results.onRefresh?(row, .none)
+        onToggle?()
+        guard needsQuery else { return }
+        let generation = row.result.revision
+        afterDetection { [weak self, weak row] in
+            guard let self, let row, row.isExpanded, results.contains(row), row.result.revision == generation,
+                  !detector.isAwaitingCombinedOCRSource, !row.result.isCombinedOCRInProgress,
+                  !row.result.hasShowingResult, !row.result.isLoading else { return }
+            results.start(row)
+        }
+    }
+
+    private func playAudio() {
+        guard model.canQueryText else { return }
+        let language = model.queryFromLanguage
+        let useYoudao = config.preferYoudaoTTSForEnglishWord && model.queryText.isEnglishWord(withLanguage: language)
+        let type = useYoudao ? ServiceType.youdao : config.defaultTTSServiceType
+        let service = results.services.last { $0.serviceType() == type }
+            ?? LocalStorage.shared().service(type.rawValue, windowType: windowType)
+            ?? QueryServiceFactory.shared.service(withTypeId: type.rawValue)
+        player.play(
+            model.queryText,
+            language: language,
+            accent: config.pronunciation == .uk ? "uk" : "us",
+            service: service
+        )
+    }
+}

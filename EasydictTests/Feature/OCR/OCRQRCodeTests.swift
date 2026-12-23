@@ -58,7 +58,8 @@ struct OCRQRCodeTests {
         let sample = OCRTestSample.enText1
         let image = try NSImage.loadTestImage(named: sample.imageName)
         let result = try await ocrEngine.recognizeText(image: image, language: .english)
-        #expect(result.mergedText == sample.expectedText)
+        let expected = try sample.snapshot()
+        #expect(result.mergedText == expected.mergedText)
     }
 
     // MARK: Private
