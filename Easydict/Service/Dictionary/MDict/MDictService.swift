@@ -120,14 +120,6 @@ class MDictService: QueryService, @unchecked Sendable {
           color: var(--mdict-text);
           background-color: var(--mdict-bg);
           font-family: system-ui;
-          /*
-           Matches the 14pt body text of the app's own result views instead of the
-           dictionary's usual 16px root. Dictionary headwords are sized relatively
-           (`<b style="font-size:180%">`, `h1.headword { font-size: 2.125rem }`), so
-           a 16px base made them look oversized at the same time as the body text.
-           `html:root` also means `rem`-based rules follow this value, which is why
-           OALD10's headword drops along with everything else.
-           */
           font-size: 14px;
           line-height: normal;
         }
@@ -167,7 +159,6 @@ class MDictService: QueryService, @unchecked Sendable {
           background-color: var(--mdict-summary-bg);
           background-image: none;
           text-align: center;
-          /* Matches the 13pt Service title bar in EZResultView. */
           font-size: 13px;
           font-weight: 400;
           line-height: normal;
@@ -182,45 +173,25 @@ class MDictService: QueryService, @unchecked Sendable {
           background-color: var(--mdict-bg);
           overflow-wrap: anywhere;
         }
-        /* Same specificity reason: `html` lifts these above bare element rules. */
-        html body .mdict-entry img,
-        html body .mdict-entry svg,
-        html body .mdict-entry video {
+        html body .mdict-entry :is(img, svg, video) {
           max-width: 100%;
           height: auto;
         }
-        html body .mdict-entry a[href^="data:audio"],
-        html body .mdict-entry a[href^="mdict-sound://"],
-        html body .mdict-entry a[href^="sound://"] {
-          display: inline-flex !important;
+        /* Text links must grow with their labels. Only icons have fixed dimensions. */
+        html body .mdict-entry a:is([href^="data:audio"], [href^="mdict-sound://"], [href^="sound://"]) {
+          display: inline-flex;
           align-items: center;
           justify-content: center;
-          width: 24px !important;
-          height: 24px !important;
-          line-height: 24px !important;
+          min-width: 24px;
+          min-height: 24px;
           vertical-align: middle;
-          overflow: hidden;
         }
-        html body .mdict-entry [class*="sound" i],
-        html body .mdict-entry [class*="audio" i],
-        html body .mdict-entry [class*="speaker" i] {
+        html body .mdict-entry :is([class*="sound" i], [class*="audio" i], [class*="speaker" i]) {
           font-size: 16px;
         }
-        html body .mdict-entry a[href^="data:audio"] img,
-        html body .mdict-entry a[href^="data:audio"] svg,
-        html body .mdict-entry a[href^="mdict-sound://"] img,
-        html body .mdict-entry a[href^="mdict-sound://"] svg,
-        html body .mdict-entry a[href^="sound://"] img,
-        html body .mdict-entry a[href^="sound://"] svg,
-        html body .mdict-entry input[type="image"][class*="sound" i],
-        html body .mdict-entry input[type="image"][class*="audio" i],
-        html body .mdict-entry input[type="image"][class*="speaker" i],
-        html body .mdict-entry [class*="sound" i] img,
-        html body .mdict-entry [class*="audio" i] img,
-        html body .mdict-entry [class*="speaker" i] img,
-        html body .mdict-entry [class*="sound" i] svg,
-        html body .mdict-entry [class*="audio" i] svg,
-        html body .mdict-entry [class*="speaker" i] svg {
+        html body .mdict-entry a:is([href^="data:audio"], [href^="mdict-sound://"], [href^="sound://"]) :is(img, svg),
+        html body .mdict-entry input[type="image"]:is([class*="sound" i], [class*="audio" i], [class*="speaker" i]),
+        html body .mdict-entry :is([class*="sound" i], [class*="audio" i], [class*="speaker" i]) :is(img, svg) {
           width: 24px !important;
           height: 24px !important;
           max-width: 24px !important;
@@ -229,17 +200,7 @@ class MDictService: QueryService, @unchecked Sendable {
         html body .mdict-entry a[href^="mdict-entry://"] {
           cursor: pointer;
         }
-        /*
-         COCA measures the widest `.pos` with jQuery `.width()` on load and freezes
-         it as an inline px width (48.83px -> "width: 49px") so that every `RANK`
-         column lines up. This app scales the page afterwards via
-         `changeWebViewBodyFontSize`, so the enlarged `.pos:after { content: "." }`
-         no longer fits and the dot wraps onto its own line, which reads as a stray
-         red dot. Releasing the width fixes the wrap, and the em-based `min-width`
-         restores the column alignment the dictionary wanted without pinning it to
-         a px value that stops matching once the font size changes. `!important` is
-         required because the value to beat is an inline style.
-         */
+        /* COCA pins the measured width in pixels before the app scales the text. */
         html body .mdict-entry .coca .pos {
           width: auto !important;
           min-width: 3em;
@@ -252,9 +213,7 @@ class MDictService: QueryService, @unchecked Sendable {
             background-color: \(darkBG) !important;
             filter: none !important;
           }
-          html body .mdict-entry img,
-          html body .mdict-entry svg,
-          html body .mdict-entry video {
+          html body .mdict-entry :is(img, svg, video) {
             filter: none !important;
           }
         }
@@ -292,13 +251,16 @@ class MDictService: QueryService, @unchecked Sendable {
         in dictionaries: [MDictDictionary]
     ) async throws
         -> String? {
+        // Large collections may match the same term in many books. Keep later definitions
+        // readable even when earlier sections exhaust the page's inline resource allowance.
+        var remaining = 32 * 1024 * 1024
         var sections: [DictionaryHTMLSection] = []
 
         for dict in dictionaries {
             try Task.checkCancellation()
             let definition: String
             do {
-                guard let lookupResult = try dict.lookup(text),
+                guard let lookupResult = try dict.lookup(text, resourceLimit: remaining),
                       !lookupResult.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 else { continue }
                 definition = lookupResult
@@ -308,25 +270,18 @@ class MDictService: QueryService, @unchecked Sendable {
             }
 
             let content = dict.isHTML ? definition : Self.plainTextToHTML(definition)
+            remaining = max(0, remaining - content.utf8.count)
             sections.append(DictionaryHTMLSection(title: dict.title, html: content))
             await Task.yield()
         }
 
         try Task.checkCancellation()
-        return renderWebViewHTML(word: text, sections: sections)
+        return renderWebViewHTML(sections: sections)
     }
 
-    private static func renderWebViewHTML(
-        word _: String,
-        sections: [DictionaryHTMLSection]
-    )
-        -> String? {
-        let visibleSections = sections.filter {
-            !$0.html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-        guard !visibleSections.isEmpty else { return nil }
-
-        let sectionsHTML = visibleSections.map { section in
+    private static func renderWebViewHTML(sections: [DictionaryHTMLSection]) -> String? {
+        guard !sections.isEmpty else { return nil }
+        let sectionsHTML = sections.map { section in
             let title = section.title.escapedXMLString()
             return """
             <details class="mdict-section" open>\

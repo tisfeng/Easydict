@@ -34,7 +34,7 @@ extension MDictReader {
         let description = extractAttribute("Description", from: headerText) ?? ""
         let formatStr = extractAttribute("Format", from: headerText) ?? "Html"
         let caseSensitive = extractAttribute("KeyCaseSensitive", from: headerText) ?? "No"
-        let encodingStr = extractAttribute("Encoding", from: headerText) ?? "utf-8"
+        let encodingStr = extractAttribute("Encoding", from: headerText) ?? ""
         let encryptedStr = extractAttribute("Encrypted", from: headerText) ?? "0"
         let encrypted = parseEncryptedValue(encryptedStr)
         let compactStr = extractAttribute("Compact", from: headerText)

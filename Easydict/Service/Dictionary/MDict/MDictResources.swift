@@ -8,89 +8,70 @@
 import Darwin
 import Foundation
 
-// MARK: - MDictResourceAccess
-
-/// Stored with one MDX record. Selecting a folder includes its supported assets recursively.
-struct MDictResourceAccess: Codable, Hashable, Sendable {
-    // MARK: Lifecycle
-
-    init?(mdxURL: URL, selection: [URL]) {
-        guard !selection.isEmpty, let root = Self.rootPath(for: mdxURL) else { return nil }
-        for url in selection {
-            let keys: Set<URLResourceKey> = [.canonicalPathKey, .isDirectoryKey, .isRegularFileKey]
-            guard let values = try? url.resourceValues(forKeys: keys), let path = values.canonicalPath,
-                  path == root || path.hasPrefix(root + "/")
-            else { return nil }
-
-            if values.isDirectory == true {
-                directories.insert(path)
-            } else if values.isRegularFile == true, MDictResources.extensions.contains(url.pathExtension.lowercased()) {
-                files.insert(path)
-            } else {
-                return nil
-            }
-        }
-    }
-
-    // MARK: Internal
-
-    var paths: [String] { files.union(directories).sorted() }
-
-    // MARK: Fileprivate
-
-    // canonicalPath also expands system aliases such as /var before the no-follow open.
-    fileprivate static func rootPath(for mdxURL: URL) -> String? {
-        try? mdxURL.deletingLastPathComponent().resourceValues(forKeys: [.canonicalPathKey]).canonicalPath
-    }
-
-    fileprivate func allows(_ path: String) -> Bool {
-        files.contains(path) || directories.contains { path.hasPrefix($0 + "/") }
-    }
-
-    fileprivate func matchesIgnoringCase(_ path: String) -> Bool {
-        files.contains { path.caseInsensitiveCompare($0) == .orderedSame }
-            || directories.contains { path.range(of: $0 + "/", options: [.anchored, .caseInsensitive]) != nil }
-    }
-
-    // MARK: Private
-
-    private var files = Set<String>()
-    private var directories = Set<String>()
-}
-
 // MARK: - MDictResourceBudget
 
 /// Every occurrence consumes space in the output, including cache hits and CSS URLs.
 struct MDictResourceBudget {
+    // MARK: Lifecycle
+
+    init(limit: Int) {
+        self.remaining = max(0, limit)
+    }
+
+    // MARK: Internal
+
+    var textLimit: Int { min(remaining, textRemaining) }
+
+    mutating func reserveText(_ text: String) -> Bool {
+        let bytes = text.utf8.count
+        guard bytes <= textLimit else { return false }
+        textRemaining -= bytes
+        remaining -= bytes
+        return true
+    }
+
     // MARK: Fileprivate
 
+    fileprivate func rawLimit(for mime: String, prefix: Int) -> Int {
+        let pool = self[keyPath: pool(for: mime)]
+        return pool.remainingItems > 0 ? max(0, min(remaining, pool.bytes) - prefix) / 4 * 3 : 0
+    }
+
     fileprivate mutating func reserve(_ bytes: Int, for mime: String) -> Bool {
-        switch mime.prefix(while: { $0 != "/" }) {
-        case "image": return images.reserve(bytes)
-        case "audio", "video": return media.reserve(bytes)
-        case "font": return fonts.reserve(bytes)
-        default: return other.reserve(bytes)
-        }
+        guard remaining >= bytes, self[keyPath: pool(for: mime)].reserve(bytes) else { return false }
+        remaining -= bytes
+        return true
     }
 
     // MARK: Private
 
     private struct Allowance {
         var bytes: Int
-        var count = 96
+        var remainingItems = 96
 
         mutating func reserve(_ size: Int) -> Bool {
-            guard count > 0, bytes >= size else { return false }
-            count -= 1
+            guard remainingItems > 0, bytes >= size else { return false }
+            remainingItems -= 1
             bytes -= size
             return true
         }
     }
 
+    private var remaining: Int
+    private var textRemaining = 8 * 1024 * 1024
     private var images = Allowance(bytes: 1536 * 1024)
     private var media = Allowance(bytes: 2048 * 1024)
     private var fonts = Allowance(bytes: 1536 * 1024)
     private var other = Allowance(bytes: 512 * 1024)
+
+    private func pool(for mime: String) -> WritableKeyPath<Self, Allowance> {
+        switch mime.prefix(while: { $0 != "/" }) {
+        case "image": return \.images
+        case "audio", "video": return \.media
+        case "font": return \.fonts
+        default: return \.other
+        }
+    }
 }
 
 // MARK: - ResourcePath
@@ -198,7 +179,7 @@ final class MDictResources {
         self.baseCSS = mdxURL.deletingPathExtension().appendingPathExtension("css").lastPathComponent
         self.mddURLs = mddURLs
         self.encoding = encoding
-        self.access = access
+        self.access = access?.applies(to: mdxURL) == true ? access : nil
     }
 
     // MARK: Internal
@@ -207,19 +188,17 @@ final class MDictResources {
         let text: String
         let directory: String?
         let isBaseFile: Bool
+        let sourceBytes: Int
     }
 
     static let extensions = Set(mimeTypes.keys).union(["css", "js"])
 
     /// The traditional same-name stylesheet is independent of any archive entry with the same key.
-    private(set) lazy var baseStylesheet: String? = {
-        guard let data = readFile(baseCSS) else { return nil }
-        return decode((data, true))
-    }()
-
-    func lookupResource(_ key: String) throws -> Data? {
-        guard let path = ResourcePath(key) else { return nil }
-        return try archiveData(for: path)
+    func baseStylesheet(limit: Int) -> String? {
+        if let cachedBase { return cachedBase.sourceBytes <= limit ? cachedBase.text : nil }
+        guard let source = readFile(baseCSS, limit: limit), let text = decode(source) else { return nil }
+        cachedBase = (text, source.data.count)
+        return text
     }
 
     func dataURI(for key: String, relativeTo directory: String?, budget: inout MDictResourceBudget) -> String? {
@@ -228,8 +207,9 @@ final class MDictResources {
         if let cached = dataURIs.value(for: path) {
             return budget.reserve(cached.utf8.count, for: mime) ? cached : nil
         }
-        guard let data = resource(for: path)?.data else { return nil }
         let prefix = "data:\(mime);base64,"
+        let limit = budget.rawLimit(for: mime, prefix: prefix.utf8.count)
+        guard limit > 0, let data = resource(for: path, limit: limit)?.data else { return nil }
         let size = prefix.utf8.count + (data.count + 2) / 3 * 4
         guard budget.reserve(size, for: mime) else { return nil }
         let result = prefix + data.base64EncodedString()
@@ -237,21 +217,25 @@ final class MDictResources {
         return result
     }
 
-    func scriptText(for key: String) -> String? {
+    func scriptText(for key: String, limit: Int) -> String? {
         guard let path = ResourcePath(key),
-              let resource = resource(for: path, textExtension: "js")
+              let resource = resource(for: path, textExtension: "js", limit: limit)
         else { return nil }
         return decode(resource)
     }
 
-    func stylesheet(for key: String) -> Stylesheet? {
+    func stylesheet(for key: String, limit: Int) -> Stylesheet? {
         guard let path = ResourcePath(key) else { return nil }
-        if let cached = stylesheets.value(for: path) { return cached }
-        guard let source = resource(for: path, textExtension: "css"), let text = decode(source) else { return nil }
+        if let cached = stylesheets.value(for: path) {
+            return cached.sourceBytes <= limit ? cached : nil
+        }
+        guard let source = resource(for: path, textExtension: "css", limit: limit),
+              let text = decode(source) else { return nil }
         let sheet = Stylesheet(
             text: text,
             directory: path.directory,
-            isBaseFile: source.isFile && path.normalized == baseCSS
+            isBaseFile: source.isBaseFile,
+            sourceBytes: source.data.count
         )
         // Cache source text only. Resolving URLs here would bake one entry's budget into the next.
         if text.utf8.count <= 2 * 1024 * 1024 {
@@ -262,7 +246,8 @@ final class MDictResources {
 
     // MARK: Private
 
-    private typealias Source = (data: Data, isFile: Bool)
+    private typealias Source = (data: Data, isFile: Bool, isBaseFile: Bool)
+    private enum ReadError: Error { case overBudget }
 
     private static let mimeTypes = [
         "apng": "image/apng", "avif": "image/avif", "bmp": "image/bmp", "gif": "image/gif",
@@ -273,6 +258,8 @@ final class MDictResources {
         "webm": "video/webm", "woff": "font/woff", "woff2": "font/woff2", "ttf": "font/ttf", "otf": "font/otf",
     ]
 
+    private var cachedBase: (text: String, sourceBytes: Int)?
+
     private let root: String?
     private let baseCSS: String
     private let mddURLs: [URL]
@@ -280,7 +267,7 @@ final class MDictResources {
     private let access: MDictResourceAccess?
     private var dataURIs = ResourceCache<String>(limit: 32 * 1024 * 1024)
     private var stylesheets = ResourceCache<Stylesheet>(limit: 4 * 1024 * 1024)
-    private var missing = ResourceCache<Bool>(limit: 512)
+    private var archiveMisses = ResourceCache<Bool>(limit: 512)
 
     private lazy var readers: [MDictReader] = mddURLs.compactMap { url in
         do {
@@ -291,30 +278,40 @@ final class MDictResources {
         }
     }
 
-    private func archiveData(for path: ResourcePath) throws -> Data? {
+    private func archiveData(for path: ResourcePath, limit: Int) throws -> Data? {
+        guard archiveMisses.value(for: path) == nil else { return nil }
         for keys in [path.archiveKeys, path.rootKeys] where !keys.isEmpty {
             for reader in readers {
                 for key in keys {
-                    if let data = try reader.lookupData(for: key), !data.isEmpty { return data }
+                    for entry in try reader.matchingEntries(for: key) {
+                        let span = try reader.recordSpan(for: entry)
+                        guard span.size > 0 else { continue }
+                        // An oversized hit still shadows lower-priority archives and files.
+                        guard span.size <= limit else { throw ReadError.overBudget }
+                        return try reader.readRecord(at: span.offset, size: span.size)
+                    }
                 }
             }
         }
+        archiveMisses.insert(true, for: path, cost: 1)
         return nil
     }
 
-    private func resource(for path: ResourcePath, textExtension: String? = nil) -> Source? {
-        guard missing.value(for: path) == nil else { return nil }
-        if let data = try? archiveData(for: path) { return (data, false) }
+    private func resource(for path: ResourcePath, textExtension: String? = nil, limit: Int) -> Source? {
+        guard limit > 0 else { return nil }
+        do {
+            if let data = try archiveData(for: path, limit: limit) { return (data, false, false) }
+        } catch {
+            return nil
+        }
         // A media reference (e.g. @import url(...)) cannot read a script or stylesheet.
         let ext = path.fileExtension
         guard !path.isRooted, textExtension.map({ ext == $0 }) ?? (Self.mimeTypes[ext] != nil) else { return nil }
-        if let data = readFile(path.normalized) { return (data, true) }
-        missing.insert(true, for: path, cost: 1)
-        return nil
+        return readFile(path.normalized, limit: limit)
     }
 
-    private func readFile(_ relativePath: String) -> Data? {
-        guard let root else { return nil }
+    private func readFile(_ relativePath: String, limit: Int) -> Source? {
+        guard limit > 0, let root else { return nil }
         let path = root + "/" + relativePath
         let needsVerification = relativePath != baseCSS && access?.allows(path) != true
         if needsVerification, access?.matchesIgnoringCase(path) != true { return nil }
@@ -330,9 +327,15 @@ final class MDictResources {
         }
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_size > 0, info.st_size <= 8 * 1024 * 1024
+              info.st_size > 0, info.st_size <= limit,
+              let data = try? handle.read(upToCount: Int(info.st_size)), data.count == info.st_size
         else { return nil }
-        return try? handle.read(upToCount: Int(info.st_size))
+        var base = stat()
+        let isBase = relativePath == baseCSS || (
+            relativePath.caseInsensitiveCompare(baseCSS) == .orderedSame &&
+                lstat(root + "/" + baseCSS, &base) == 0 && base.st_dev == info.st_dev && base.st_ino == info.st_ino
+        )
+        return (data, true, isBase)
     }
 
     private func decode(_ source: Source) -> String? {

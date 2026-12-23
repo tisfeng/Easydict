@@ -28420,6 +28420,52 @@
         }
       }
     },
+    "service.mdict.resources.allow" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Access"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir acceso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクセスを許可"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Povoliť prístup"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رسائی دیں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许访问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許存取"
+          }
+        }
+      }
+    },
     "service.mdict.resources.choose" : {
       "localizations" : {
         "en" : {
@@ -28471,43 +28517,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use the folder button to let a dictionary load extra styles, scripts and media. Only grant access to files you trust."
+            "value" : "Only grant access to trusted companion files. Scripts in other dictionaries shown on the same page can read embedded content."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usa el botón de carpeta para permitir que un diccionario cargue estilos, scripts y contenido multimedia adicionales. Autoriza solo archivos de confianza."
+            "value" : "Autoriza solo archivos de confianza. Los scripts de otros diccionarios de la misma página pueden leer el contenido incrustado."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "フォルダボタンから辞書に追加のスタイル、スクリプト、メディアの読み込みを許可できます。信頼できるファイルのみ許可してください。"
+            "value" : "信頼できる関連ファイルにのみアクセスを許可してください。同じページに表示される他の辞書のスクリプトも、埋め込まれた内容を読み取れます。"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tlačidlom priečinka povoľte slovníku načítať ďalšie štýly, skripty a médiá. Povoľte prístup iba k dôveryhodným súborom."
+            "value" : "Povoľte len dôveryhodné súbory. Skripty iných slovníkov zobrazených na tej istej stránke môžu čítať vložený obsah."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "اضافی اسٹائل، اسکرپٹ اور میڈیا لوڈ کرنے کی اجازت دینے کے لیے فولڈر کا بٹن استعمال کریں۔ صرف قابلِ اعتماد فائلوں تک رسائی دیں۔"
+            "value" : "صرف قابلِ اعتماد فائلوں تک رسائی دیں۔ اسی صفحے پر موجود دیگر لغات کے اسکرپٹ بھی شامل کردہ مواد پڑھ سکتے ہیں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击文件夹按钮，允许词典加载额外的样式、脚本和媒体。请只授权可信的配套文件。"
+            "value" : "请只授权可信的配套文件。同页显示的其他词典脚本也能读取已嵌入页面的内容。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "按一下檔案夾按鈕，允許字典載入額外的樣式、指令碼和媒體。請只授權可信任的配套檔案。"
+            "value" : "請只授權可信任的配套檔案。同頁顯示的其他詞典指令碼也能讀取已嵌入頁面的內容。"
           }
         }
       }
@@ -28600,6 +28646,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請選擇配套檔案或字典專用的檔案夾。字典可讀取所選檔案夾及其子檔案夾中所有支援的資源檔案。這次選擇會取代原有授權。"
+          }
+        }
+      }
+    },
+    "service.mdict.resources.reuse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow the replacement dictionary to use the previously selected files and folders?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Permitir que el nuevo diccionario acceda a los archivos y carpetas seleccionados anteriormente?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "辞書ファイルが置き換えられました。以前選択したファイルとフォルダへのアクセスを新しい辞書に許可しますか？"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Povoliť novému slovníku prístup k predtým vybratým súborom a priečinkom?"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کیا نئی لغت کو پہلے منتخب کی گئی فائلوں اور فولڈروں تک رسائی دی جائے؟"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "词典文件已更换，是否允许新词典访问之前选择的文件和文件夹？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "詞典檔案已更換，要允許新詞典存取先前選取的檔案和檔案夾嗎？"
           }
         }
       }

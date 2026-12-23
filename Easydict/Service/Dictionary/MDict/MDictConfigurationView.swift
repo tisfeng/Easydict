@@ -60,6 +60,19 @@ struct MDictConfigurationView: View {
         ) { result in
             handleImport(result)
         }
+        .confirmationDialog(
+            I18nHelper.localizedString("service.mdict.resources.reuse"),
+            isPresented: Binding(get: { pendingGrant != nil }, set: { if !$0 { pendingGrant = nil } }),
+            titleVisibility: .visible,
+            presenting: pendingGrant
+        ) { grant in
+            Button(I18nHelper.localizedString("service.mdict.resources.allow")) {
+                manager.setResourceAccess(grant.access, for: grant.record)
+            }
+            Button(I18nHelper.localizedString("cancel"), role: .cancel) {}
+        } message: { grant in
+            Text(verbatim: ([grant.record.mdxURL.lastPathComponent] + grant.access.paths).joined(separator: "\n"))
+        }
         .alert(
             I18nHelper.localizedString("service.mdict.error.import_failed"),
             isPresented: $showError
@@ -81,6 +94,7 @@ struct MDictConfigurationView: View {
     @State private var isImporting = false
     @State private var showError = false
     @State private var importError: String?
+    @State private var pendingGrant: (record: MDictDictionaryRecord, access: MDictResourceAccess)?
 
     private func handleImport(_ result: Result<[URL], Error>) {
         switch result {
@@ -89,7 +103,12 @@ struct MDictConfigurationView: View {
             let accessed = url.startAccessingSecurityScopedResource()
             defer { if accessed { url.stopAccessingSecurityScopedResource() } }
             do {
+                let previous = manager.records.first { $0.mdxPath == url.path }
                 try manager.importDictionary(mdxURL: url)
+                if let previous, let access = previous.resourceAccess, !access.applies(to: url),
+                   let renewed = access.renewed(for: url) {
+                    pendingGrant = (previous, renewed)
+                }
             } catch {
                 importError = error.localizedDescription
                 showError = true
@@ -179,7 +198,7 @@ private struct DictionaryRow: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [.folder] + MDictResources.extensions.compactMap { UTType(filenameExtension: $0) }
-        panel.message = String(localized: "service.mdict.resources.message")
+        panel.message = I18nHelper.localizedString("service.mdict.resources.message")
         guard panel.runModal() == .OK else { return }
         guard let access = MDictResourceAccess(mdxURL: record.mdxURL, selection: panel.urls) else {
             showInvalidSelection = true
