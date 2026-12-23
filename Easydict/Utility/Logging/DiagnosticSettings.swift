@@ -10,6 +10,7 @@ import AppKit
 import Defaults
 import LaunchAtLogin
 import Magnet
+import Security
 
 // MARK: - DiagnosticSettings
 
@@ -221,7 +222,6 @@ struct DiagnosticSettings: Encodable {
     }
 
     let environment = Environment()
-    let usage = LocalStorage.shared().usageSnapshot
     let screens: [Screen]
     let permissions = Permissions()
     let shortcuts: [String: [String: String?]]
@@ -236,6 +236,34 @@ struct DiagnosticSettings: Encodable {
     let providers = Providers()
 
     // MARK: Private
+
+    private struct EncryptedUsage: Encodable {
+        // MARK: Lifecycle
+
+        init?(_ snapshot: QueryUsageStore.Snapshot) {
+            // P-256 public key for the matching version in .agents/scripts/decrypt-usage.swift.
+            let publicKey = "BBluZ2gtDk65toF1Jff803ZvoDzoc2Bfv77uSSNj/YQ5WIG/DAW9edovLxrm528nxLYv06DCdZOQANP1JVArai0="
+            let attributes: [CFString: Any] = [
+                kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
+                kSecAttrKeyClass: kSecAttrKeyClassPublic,
+            ]
+            guard let bytes = Data(base64Encoded: publicKey),
+                  let key = SecKeyCreateWithData(bytes as CFData, attributes as CFDictionary, nil),
+                  let data = try? JSONEncoder().encode(snapshot),
+                  let ciphertext = SecKeyCreateEncryptedData(
+                      key, .eciesEncryptionStandardVariableIVX963SHA256AESGCM, data as CFData, nil
+                  ) else { return nil }
+            self.encrypted = ciphertext as Data
+        }
+
+        // MARK: Internal
+
+        let version = 1
+        let encrypted: Data
+    }
+
+    // Keep plaintext out of the encoded settings even when encryption fails.
+    private let usage = EncryptedUsage(LocalStorage.shared().usageSnapshot)
 
     /// Keep unassigned actions as JSON null, including actions added in future releases.
     private static func bindings(_ actions: [ShortcutAction]) -> [String: String?] {
