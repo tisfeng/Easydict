@@ -12,11 +12,11 @@
 - 每轮看 flow status.classification。完整轮按 scan.classification 与 scan.conflictLabelChanges 逐帖复核，包括未变化的历史项、草稿与机器人提交。写前逐号 sync、核实最新原文、方向、审查和代码，先判断价值、方案和实现。不得按是否有冲突、关键词或作者类型推断责任方。暂停、人工接管、no bot、等待 Codex 和事件合并窗口继续遵守原限制。
 - 仅补缺失字段时，Issue 沿用 [Issue 分诊](triage.md)。PR 将下面的数组传给 preview。state 与 priority 均须明确，已有值必须保持，reason 记本帖判断依据和下一步。只有实时确认冲突且还未标记时才带 conflict=true。只允许补缺，不覆盖已有状态，不处理多重标签。按原流程逐项审核 token、apply 并同步回读。仅补 needs triage、缺失优先级或清理重复标签可静默。首次补录其他主状态、增删 has conflicts、调整优先级均须先说明并传 explanation。
   ```json
-  [{"op":"intake","number":123,"version":"最新版本","state":"needs maintainer","priority":"P2","reason":"项目方待移植到新版查询入口","conflict":true,"explanation":"<同帖评论 URL>"}]
+  [{"op":"intake","number":123,"version":"最新版本","state":"needs maintainer","priority":"P2","reason":"原分支受保护，需维护者核对写权限","conflict":true,"explanation":"<同帖评论 URL>"}]
   ```
 - 非草稿 PR 设置 needs author 前先按当前版本 decide，state 用 author，reason 写已做的尝试，authorBlocker 写只有作者能提供的证据、意图或权限。补录也须满足。旧判断失效时主动复核，Bot 已接手则说明无需作者操作，切换到 in progress，实测延期另加辅助标签。主状态待评估才用 needs triage。尚未就绪的草稿或必须由作者修订用 needs author，已交回且确认无冲突才用 needs review，实际开始处理才用 in progress。评估与修订方向按 PR 分诊规则处理。主状态变化继续按下文先说明再变更，新增替代标签后才可移除旧标签。纯纠错优先复用已核实说明，无凭据不绕过保护。
 - GitHub 确认冲突时保留 has conflicts，禁止进入 needs review。逐项复核 classification.conflictReview，即使已有冲突标签、旧 expectedState 一致也要处理。先按下列规则替换主状态，再补缺失标签或优先级，保留实测队列。尚未解除冲突也要继续核查反馈和审查线程。
-  - 项目方待同步、移植或评估冲突用 needs maintainer，已在实现或验证用 in progress。确需本人取舍沿用 needs decision 及其凭据要求。仍在首次评估、重设计或等待作者时保留相应状态，只有作者能处理时才转 needs author。
+  - 按[冲突移植与交回](pr-triage.md#冲突移植与交回)先主动处理，只有需要维护者介入才用 needs maintainer。尚未评估用 needs triage，已在实现或验证用 in progress。等待名额时记录队列和下次检查条件，不虚报开工。确需本人取舍沿用 needs decision 及其凭据要求。仍在首次评估、重设计或等待作者时保留相应状态，只有作者能处理时才转 needs author。
   - 新增 needs review 前，预览与执行均须实时确认同一 PR、来源提交和目标分支为 MERGEABLE，并已撤掉 has conflicts。未知或漂移时重查，不猜测责任人。
 - has conflicts 独立反映 GitHub 确认的冲突。独立增删用 scan.conflictLabelChanges 的 label / unlabel 候选，按最新版本重新预览和回读。脚本复核 PR 和 head，UNKNOWN 保留原标记后重查。先检查能否由项目处理，不能仅因冲突要求作者修改。标记本身不授权合并、邀审或修复。
 - decide 可用 expectedState 记录 Agent 结合上下文判定的目标主状态。复核结论明确时填写，标签与判断不符先重查原文和人工更改。尚缺实质进展说明用 progress=pending，补发或确认已有说明后更新 decide。不得把先前判断自动覆盖到新的人工决定上。

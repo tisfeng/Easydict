@@ -167,13 +167,48 @@ def manual_tree(head, base, tree, ancestor, method):
     return dict(tree=tree, conflicts=paths, migrations=[], contextual=[], manualResolution=method)
 
 
-def validate(head, base, tree, manual=None):
+def port_delta(auto, base, tree, conflicts, manifest):
+    """Check the reviewed port relative to Git's merge, not the entire upstream diff."""
+    if not isinstance(manifest, list) or not manifest or not all(isinstance(p, str) for p in manifest):
+        raise ValueError("Expected explicit port paths")
+    delta = git("diff-tree", "--no-renames", "-r", "-z", auto, tree).split(b"\0")
+    paths = [p.decode() for p in delta[1::2]]
+    if sorted(manifest) != sorted(paths) or not set(conflicts).issubset(paths):
+        raise ValueError("Port scope changed or conflicts remain")
+    for meta, path in zip(delta[::2], paths):
+        if not meta.startswith(b":100644 ") or "/." in path:
+            raise ValueError(f"Unsafe port: {path}")
+        current = git("--literal-pathspecs", "ls-tree", base, "--", path)
+        if path == "Easydict.xcodeproj/project.pbxproj" and path in conflicts:
+            if not current or git("diff-tree", "-r", base, tree, "--", path):
+                raise ValueError("Project changes require separate review")
+            continue
+        if not path.startswith(("Easydict/", "EasydictTests/", "docs/user-docs/")):
+            raise ValueError(f"Unsupported port: {path}")
+        if meta.endswith(b" D") and path in conflicts and not current and path.endswith((".m", ".h", ".swift")):
+            continue
+        if (not meta.startswith(b":100644 100644 ") or not meta.endswith(b" M")
+                or not current.startswith(b"100644 blob ")
+                or not (path.endswith(".swift") or
+                        (path in conflicts and path.endswith((".xcstrings", ".md"))))):
+            raise ValueError(f"Unsupported port change: {path}")
+        if re.search(rb"^(?:<{7}|>{7}|={7}|\|{7})", git("cat-file", "blob", f"{tree}:{path}"), re.M):
+            raise ValueError("Unresolved port markers")
+    git("diff", "--check", "--no-ext-diff", base, tree)
+    if not git("diff-tree", "-r", "--name-only", base, tree):
+        raise ValueError("Port drops the entire PR")
+    return dict(tree=tree, conflicts=conflicts, portPaths=paths, contextual=paths, migrations=[])
+
+
+def validate(head, base, tree, manual=None, *, port_paths=None):
     if not re.fullmatch("[a-f0-9]{40}", tree) or git("cat-file", "-t", tree) != b"tree\n":
         raise ValueError("Expected the reviewed tree SHA")
     ancestor = git("merge-base", "--all", head, base).decode().strip()
     if not re.fullmatch("[a-f0-9]{40}", ancestor):
         raise ValueError("Ambiguous merge base")
     if manual is not None:
+        if port_paths is not None:
+            raise ValueError("Choose one resolution method")
         return manual_tree(head, base, tree, ancestor, manual)
     try:
         git("-c", "merge.conflictStyle=diff3", "merge-tree", "--write-tree",
@@ -186,6 +221,8 @@ def validate(head, base, tree, manual=None):
         raise ValueError("No conflict; use native Update branch")
     if not paths or not re.fullmatch("[a-f0-9]{40}", auto):
         raise ValueError("Missing conflict paths")
+    if port_paths is not None:
+        return port_delta(auto, base, tree, paths, port_paths)
     changed = git("diff-tree", "--no-renames", "-r", "-z", auto, tree).split(b"\0")
     migrations, contextual = [], []
     for meta, name in zip(changed[::2], changed[1::2]):

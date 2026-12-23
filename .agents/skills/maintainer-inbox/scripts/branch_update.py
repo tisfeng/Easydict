@@ -1,5 +1,6 @@
 """GitHub's merge-style Update branch. Never merge a PR into its base."""
 from datetime import datetime
+from pathlib import Path
 import re
 import time
 import subprocess
@@ -225,7 +226,20 @@ def run(db, n, req):
                 raise ValueError("Refresh PR before repair")
             details = repair.candidate(head, base, req.get("tree", ""))
         else:
-            details = conflict.validate(head, base, req.get("tree", ""), method)
+            port = req.get("portPaths")
+            if port is not None:
+                issue = core.kv_get(db, f"task:{n}", {}).get("issue")
+                task = core.kv_get(db, f"task:{issue}" if issue else f"prDevelopment:{n}", {})
+                if ((issue or n) not in core.active_tasks(db) or task.get("step") != "bind"
+                        or not task.get("thread") or task["thread"] != req.get("thread")
+                        or task.get("branch") != target["branch"]
+                        or Path(task["worktree"]).resolve() != Path(conflict.git("rev-parse", "--show-toplevel").decode().strip()).resolve()
+                        or conflict.git("write-tree").decode().strip() != req.get("tree")
+                        or conflict.git("rev-parse", "HEAD").decode().strip() != head):
+                    raise ValueError("Expected the bound conflict development task at the PR head")
+            details = conflict.validate(head, base, req.get("tree", ""), method, port_paths=port)
+            if port is not None:
+                details["thread"] = task["thread"]
         credits = contribution.prepare(db, req)
         if credits and (not core.members_current(db, req) or not core.members_current(db, req, live=True)):
             raise ValueError("Contribution source changed, refresh before publishing")
@@ -239,6 +253,8 @@ def run(db, n, req):
             record.update(repair.require_evidence(req, core.ui_blocked(db, core.get_item(db, n))))
             subject = f"fix: address verified findings in PR #{n}"
         else:
+            if "portPaths" in details:
+                record.update(repair.require_evidence(req, core.ui_blocked(db, core.get_item(db, n))))
             for key in ("riskReason", "validation", "independentReview"):
                 if not isinstance(req.get(key), str) or not req[key].strip():
                     raise ValueError(f"Missing {key}")

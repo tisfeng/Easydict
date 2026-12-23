@@ -979,7 +979,13 @@ def run(db, req):
         if req.get("version") != fingerprint(item, True) or not kv_get(db, f"task:{n}"):
             raise ValueError("Stale or unbound follow-up")
         active = active_tasks(db)
-        if (req.get("stage") not in ("review", "manual", "done")
+        if req.get("stage") == "fix":
+            core.guard(db, item, req)
+            branch = core.query(f"pullRequest(number:{n}){{{branch_update.FIELDS}}}")["pullRequest"]
+            if (not branch or branch.get("headRefOid") != item["headRefOid"]
+                    or branch_update.eligibility(db, branch) != "conflict"):
+                raise ValueError("Expected a current conflict on the delivered PR")
+        if (req.get("stage") not in ("review", "manual", "done", "fix")
                 or {n, kv_get(db, f"task:{n}").get("issue")}.intersection(active)):
             raise ValueError("Re-review required before merge")
         task_info = kv_get(db, f"task:{n}")
