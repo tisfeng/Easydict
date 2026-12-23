@@ -1,8 +1,8 @@
 //
-//  String+QuoteHandling.swift
+//  String+Quotes.swift
 //  Easydict
 //
-//  Created by Claude on 2025/1/30.
+//  Created on 2025/1/30.
 //  Copyright © 2025 izual. All rights reserved.
 //
 
@@ -11,15 +11,22 @@ import Foundation
 // MARK: - Quote Detection
 
 extension String {
-    /// Check if string has a prefix quote
-    var hasPrefixQuote: Bool {
-        !prefixQuote.isEmpty
-    }
-
-    /// Check if string has a suffix quote
-    var hasSuffixQuote: Bool {
-        !suffixQuote.isEmpty
-    }
+    /// Quote pairs for matching
+    private static let quotePairs: [String: String] = [
+        "\"": "\"",
+        "'": "'",
+        "`": "`",
+        "“": "”",
+        "‘": "’",
+        "«": "»",
+        "‹": "›",
+        "「": "」",
+        "『": "』",
+        "《": "》",
+        "〈": "〉",
+        "﹁": "﹂",
+        "﹃": "﹄",
+    ]
 
     /// Get prefix quote characters from the beginning of the string
     var prefixQuote: String {
@@ -51,28 +58,6 @@ extension String {
             }
         }
         return String(quotes.reversed())
-    }
-
-    /// Remove prefix quote characters
-    func tryRemovingPrefixQuote() -> String {
-        let prefix = prefixQuote
-        guard !prefix.isEmpty else { return self }
-        return String(dropFirst(prefix.count))
-    }
-
-    /// Remove suffix quote characters
-    func tryRemovingSuffixQuote() -> String {
-        let suffix = suffixQuote
-        guard !suffix.isEmpty else { return self }
-        return String(dropLast(suffix.count))
-    }
-
-    /// Count total number of quote characters in text
-    var countQuoteNumberInText: Int {
-        let allQuotes = Array(Self.quotePairs.keys) + Array(Self.quotePairs.values)
-        return unicodeScalars.map { String($0) }.compactMap { char in
-            allQuotes.contains(char) ? 1 : 0
-        }.reduce(0, +)
     }
 
     /// Check if string starts and ends with specified strings

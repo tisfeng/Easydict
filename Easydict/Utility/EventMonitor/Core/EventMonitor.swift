@@ -107,18 +107,6 @@ final class EventMonitor {
         resetPopButtonState()
     }
 
-    func addLocalMonitorWithEvent(_ mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> ()) {
-        eventMonitorEngine.monitor(type: .local, mask: mask) { event, _ in handler(event) }
-    }
-
-    func addGlobalMonitorWithEvent(_ mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> ()) {
-        eventMonitorEngine.monitor(type: .global, mask: mask) { event, _ in handler(event) }
-    }
-
-    func bothMonitorWithEvent(_ mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> ()) {
-        eventMonitorEngine.monitor(type: .both, mask: mask) { event, _ in handler(event) }
-    }
-
     func addBothMonitor(_ isAutoSelectTextEnabled: Bool) {
         selectionEventScope = nil
         isAutoSelectTextMonitoringEnabled = isAutoSelectTextEnabled
@@ -184,20 +172,8 @@ final class EventMonitor {
         return isEnabled
     }
 
-    func authorize() {
-        logInfo("AuthorizeButton clicked")
-        let urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        if let url = URL(string: urlString) {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
     func updateSelectedTextEditableState() {
         isSelectedTextEditable = systemUtility.isFocusedTextField()
-    }
-
-    func frameFromStartPoint(_ startPoint: CGPoint, endPoint: CGPoint) -> CGRect {
-        RectHelper.frame(from: startPoint, to: endPoint, expandedRadius: Constants.expandedRadius)
     }
 
     // MARK: Private

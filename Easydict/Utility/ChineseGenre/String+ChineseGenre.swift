@@ -1,5 +1,5 @@
 //
-//  String+Utils.swift
+//  String+ChineseGenre.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/3/31.
@@ -8,18 +8,9 @@
 
 import Foundation
 
-// MARK: - String with Punctuation
+// MARK: - Chinese Text Features
 
 extension String {
-    /// Remove specific punctuation marks from text.
-    /// - Parameter punctuations: Array of punctuation strings to remove
-    /// - Returns: String with specified punctuation removed
-    func removePunctuations(_ punctuations: [String]) -> String {
-        components(separatedBy: .init(charactersIn: punctuations.joined())).joined()
-    }
-
-    // MARK: - Feature Detection Methods
-
     /// Calculate the ratio of classical Chinese characters in text
     func calculateClassicalChineseMarkerRatio() -> Double {
         calculateLinguisticFeatureRatio(for: ChinseseMarker.Prose.particles)
@@ -59,19 +50,6 @@ extension String {
     /// - Returns: Array of matched elements. e.g. "这是一个的的的啊啊测试文本", ["的", "啊"] -> ["的", "啊"]
     func findMatchedPatterns(in patterns: [String]) -> [String] {
         patterns.filter { contains($0) }
-    }
-
-    /// Calculate the ratio of punctuation marks in text
-    func calculatePunctuationRatio() -> Double {
-        let text = trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return 0.0 }
-
-        var punctuationCount = 0
-        for char in text where char.isPunctuation {
-            punctuationCount += 1
-        }
-
-        return Double(punctuationCount) / Double(text.count)
     }
 }
 

@@ -36,10 +36,6 @@ extension AppPathManager {
         ocrImageDirectory.appendingPathComponent("ocr_cropped_image.png", isDirectory: false)
     }
 
-    var codexCLILogDirectory: URL {
-        logsDirectory.appendingPathComponent("codex-cli", isDirectory: true)
-    }
-
     var claudeCodeLogDirectory: URL {
         logsDirectory.appendingPathComponent("claude-code", isDirectory: true)
     }

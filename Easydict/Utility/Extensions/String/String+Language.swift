@@ -1,5 +1,5 @@
 //
-//  String+Detect.swift
+//  String+Language.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/7/5.
@@ -9,7 +9,7 @@
 import Foundation
 import RegexBuilder
 
-// MARK: - String Detection Extensions
+// MARK: - Language Detection
 
 extension String {
     /// Check if the string is predominantly Simplified Chinese.
@@ -58,11 +58,6 @@ extension String {
     /// Chinese-only characters extracted from the string.
     var chineseChars: String {
         filter { String($0).isChineseTextByRegex }
-    }
-
-    /// Non-Chinese characters extracted from the string.
-    var nonChineseChars: String {
-        filter { !String($0).isChineseTextByRegex }
     }
 
     /// Check if the string is Chinese text by regex unicode range.

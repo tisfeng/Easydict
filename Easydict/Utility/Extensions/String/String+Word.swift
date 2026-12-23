@@ -1,8 +1,8 @@
 //
-//  String+Detection.swift
+//  String+Word.swift
 //  Easydict
 //
-//  Created by Claude on 2025/1/30.
+//  Created on 2025/1/30.
 //  Copyright © 2025 izual. All rights reserved.
 //
 
@@ -12,41 +12,8 @@ import NaturalLanguage
 // MARK: - Character Detection
 
 extension String {
-    /// Check if it is a single letter of the alphabet, like 'a', 'A'
-    var isAlphabet: Bool {
-        count == 1 && range(of: "[a-zA-Z]", options: .regularExpression) != nil
-    }
-
-    /// Check if the string contains only letters
-    var isLetterString: Bool {
-        guard !isEmpty else { return false }
-        let letterSet = CharacterSet.letters
-        return unicodeScalars.allSatisfy { letterSet.contains($0) }
-    }
-
-    /// Check if the string is all lowercase letters
-    var isLowercaseLetter: Bool {
-        let lowercaseSet = CharacterSet.lowercaseLetters
-        return unicodeScalars.allSatisfy { lowercaseSet.contains($0) }
-    }
-
-    /// Check if the first character is lowercase
-    var isLowercaseFirstChar: Bool {
-        guard let firstChar = first else { return false }
-        return String(firstChar).isLowercaseLetter
-    }
-
-    /// Check if the string is all uppercase letters
-    var isUppercaseLetter: Bool {
-        let uppercaseSet = CharacterSet.uppercaseLetters
-        return unicodeScalars.allSatisfy { uppercaseSet.contains($0) }
-    }
-
-    /// Check if the first character is uppercase
-    var isUppercaseFirstChar: Bool {
-        guard let firstChar = first else { return false }
-        return firstChar.isUppercase
-    }
+    /// Maximum English word length for dictionary lookup
+    static let englishWordMaxLength = 20
 
     /// Get the first word of the string
     var firstWord: String {
@@ -56,12 +23,6 @@ extension String {
     /// Get the last word of the string
     var lastWord: String {
         components(separatedBy: " ").last ?? ""
-    }
-
-    /// Check if text ends with a punctuation mark
-    var hasEndPunctuationSuffix: Bool {
-        guard let lastChar = last else { return false }
-        return Self.endPunctuationMarks.contains(String(lastChar))
     }
 
     /// Get the first character of the string
@@ -80,22 +41,10 @@ extension String {
         return Self.pointCharacters.contains(firstWord)
     }
 
-    /// Check if the first character is a point character
-    var isPointFirstChar: Bool {
-        guard let firstChar = firstChar else { return false }
-        return Self.pointCharacters.contains(String(firstChar))
-    }
-
     /// Check if the first word is a dash character
     var isDashFirstWord: Bool {
         let firstWord = firstWord
         return Self.dashCharacters.contains(firstWord)
-    }
-
-    /// Check if the first character is a dash character
-    var isDashFirstChar: Bool {
-        guard let firstChar = firstChar else { return false }
-        return Self.dashCharacters.contains(String(firstChar))
     }
 
     /// Check if the first word represents a number
@@ -180,24 +129,10 @@ extension String {
         return range(of: pattern, options: .regularExpression) != nil
     }
 
-    /// Check if the text contains only Chinese characters (alternative method)
-    var isChineseText2: Bool {
-        let pattern = "^[\\u4e00-\\u9fa5]+$"
-        let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive)
-        let range = NSRange(location: 0, length: utf16.count)
-        let matches = regex?.numberOfMatches(in: self, options: [], range: range)
-        return matches ?? 0 > 0
-    }
-
     /// Check if the text contains only numbers
     var isNumbers: Bool {
         guard !isEmpty else { return false }
         return unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) }
-    }
-
-    /// Check if the text is a sentence
-    var isSentence: Bool {
-        sentenceCount == 1
     }
 }
 
@@ -239,33 +174,6 @@ extension String {
             return true
         }
         return count
-    }
-
-    /// Get an array of words in the text using NLTokenizer
-    var wordsInText: [String] {
-        guard !isEmpty else { return [] }
-        let trimmedText = trimmingCharacters(in: .whitespacesAndNewlines)
-
-        // For Chinese text, use word tokenizer which handles Chinese better
-        let tokenizer = NLTokenizer(unit: .word)
-        tokenizer.string = trimmedText
-        // Set language for better Chinese word segmentation
-        if isChineseText {
-            tokenizer.setLanguage(.simplifiedChinese)
-        }
-
-        var words: [String] = []
-        tokenizer.enumerateTokens(in: trimmedText.startIndex ..< trimmedText.endIndex) { tokenRange, _ in
-            let token = String(trimmedText[tokenRange])
-            // Filter out punctuation-only tokens
-            if !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               token.rangeOfCharacter(from: .punctuationCharacters) == nil {
-                words.append(token)
-            }
-            return true
-        }
-
-        return words
     }
 
     /// Get the word at the specified character index using NLTokenizer

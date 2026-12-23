@@ -8,7 +8,6 @@
 
 import AppKit
 import Foundation
-import NaturalLanguage
 
 // MARK: - Query Type Analysis
 
@@ -113,21 +112,5 @@ extension String {
             language: checkLanguage,
             inSpellDocumentWithTag: 0
         )
-    }
-}
-
-// MARK: - Advanced Text Analysis
-
-extension String {
-    /// Get lexical tags for words in text
-    var taggedWordsInText: [NLTag] {
-        let tagger = NLTagger(tagSchemes: [.lexicalClass])
-        tagger.string = self
-
-        let range = startIndex ..< endIndex
-        let options: NLTagger.Options = [.omitPunctuation, .omitWhitespace]
-
-        return tagger.tags(in: range, unit: .word, scheme: .lexicalClass, options: options)
-            .compactMap { $0.0 }
     }
 }
