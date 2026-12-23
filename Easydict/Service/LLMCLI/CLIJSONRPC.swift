@@ -150,6 +150,24 @@ final class CLIJSONLProcess: @unchecked Sendable {
         return (result.exitCode, String(data: result.data, encoding: .utf8) ?? "")
     }
 
+    /// Share one grace period across all children so shutdown time does not scale with request count.
+    static func terminateAndWait(_ processes: [Process], timeout: TimeInterval = 2) {
+        let running = processes.filter(\.isRunning)
+
+        func waitForExit(timeout: TimeInterval) {
+            let deadline = ProcessInfo.processInfo.systemUptime + timeout
+            while running.contains(where: \.isRunning),
+                  ProcessInfo.processInfo.systemUptime < deadline { Thread.sleep(forTimeInterval: 0.02) }
+        }
+
+        for child in running { child.terminate() }
+        waitForExit(timeout: timeout)
+        for child in running where child.isRunning {
+            kill(child.processIdentifier, SIGKILL)
+        }
+        waitForExit(timeout: 0.5)
+    }
+
     /// Finish a one-shot stream only after all queued input has been written.
     func finishInput() {
         closeStdin(stateLock.withLock { context })
@@ -157,6 +175,7 @@ final class CLIJSONLProcess: @unchecked Sendable {
 
     /// Starts the subprocess after letting `configure` set its executable, arguments, and environment.
     func start(
+        preventSuddenTermination: Bool = false,
         configure: (Process) throws -> (),
         messageReceived: @escaping @Sendable (Data) -> (),
         terminated: @escaping @Sendable (Data, Int) -> ()
@@ -197,14 +216,21 @@ final class CLIJSONLProcess: @unchecked Sendable {
                 }
                 self?.ioQueue.async { [weak self] in self?.appendStderr(data) }
             }
-            process.terminationHandler = { [weak self] terminatedProcess in
-                self?.finish(terminatedProcess)
+            // Keep the guard alive through asynchronous cancellation, even if the transport is released.
+            let guardToken = preventSuddenTermination ? SuddenTerminationGuard() : nil
+            process.terminationHandler = { [weak self, guardToken] terminatedProcess in
+                withExtendedLifetime(guardToken) { self?.finish(terminatedProcess) }
             }
 
             try process.run()
             if stateLock.withLock({ isTerminated }) {
-                stateLock.withLock { self.process = nil }
-                process.terminate()
+                // Cancellation may have arrived before run(), when there was no PID to signal.
+                if preventSuddenTermination {
+                    process.terminationHandler = nil
+                    withExtendedLifetime(guardToken) { Self.terminateAndWait([process]) }
+                } else {
+                    process.terminate()
+                }
                 throw CLIJSONLProcessError.notRunning
             }
             try? context.stdinPipe.fileHandleForReading.close()
@@ -269,19 +295,21 @@ final class CLIJSONLProcess: @unchecked Sendable {
     func terminateAndWait(timeout: TimeInterval = 2) {
         let (currentProcess, currentContext) = beginTermination()
         closeStdin(currentContext)
-        guard let currentProcess, currentProcess.isRunning else { return }
-        currentProcess.terminate()
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        while currentProcess.isRunning,
-              ProcessInfo.processInfo.systemUptime < deadline { Thread.sleep(forTimeInterval: 0.02) }
-        guard currentProcess.isRunning else { return }
-        kill(currentProcess.processIdentifier, SIGKILL)
-        let killDeadline = ProcessInfo.processInfo.systemUptime + 0.5
-        while currentProcess.isRunning,
-              ProcessInfo.processInfo.systemUptime < killDeadline { Thread.sleep(forTimeInterval: 0.02) }
+        guard let currentProcess else { return }
+        Self.terminateAndWait([currentProcess], timeout: timeout)
     }
 
     // MARK: Private
+
+    private final class SuddenTerminationGuard: Sendable {
+        init() {
+            ProcessInfo.processInfo.disableSuddenTermination()
+        }
+
+        deinit {
+            ProcessInfo.processInfo.enableSuddenTermination()
+        }
+    }
 
     private final class Context: @unchecked Sendable {
         let stdinPipe = Pipe()
