@@ -54,6 +54,10 @@ final class LocalStorage {
         set { queryUsageStore.queryCount = newValue }
     }
 
+    var usageSnapshot: QueryUsageStore.Snapshot {
+        queryUsageStore.snapshot()
+    }
+
     // MARK: Singleton
 
     /// Shared storage for the current configuration.
@@ -321,6 +325,13 @@ final class LocalStorage {
 
         info.enabledQuery = enabledQuery
         setServiceInfo(info, windowType: windowType)
+    }
+
+    func recordLaunch() {
+        queryUsageStore.recordLaunch(
+            isFirstLaunch: Defaults[.firstLaunch],
+            version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        )
     }
 
     func increaseQueryCount(_ queryText: String) {

@@ -38,6 +38,70 @@ class MaintenanceWorkflow(unittest.TestCase):
         with patch.object(flow, "mode", return_value="normal"):
             self.assertEqual(flow.audit(self.db)["verifyFirst"], [17])
 
+    @patch.object(flow, "mode", return_value="normal")
+    def test_ui_dispatch_ages_without_displacing_emergencies_and_requires_binding(self, _mode):
+        for n, priority, days in [(2, "P1", 0), (3, "P2", 2), (4, "P2", 1), (5, "P0", 0)]:
+            item = make_item(n)
+            item["labels"] = [dict(name=priority)]
+            inbox._upsert_item(self.db, item)
+            since = flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(days=days)
+            inbox.kv_put(self.db, f"uiPending:{n}", dict(reason="focus", since=since.isoformat()))
+        inbox.kv_put(self.db, "direction:4", dict(action="accepted", responsible="bot", source=dict(kind="maintainer"),
+                     snapshot=inbox.digest(inbox.human_inputs(self.db, inbox.get_item(self.db, 4))), at=flow.now_iso()))
+        patrol = self.invoke("begin", fullAfter=60)
+        self.assertEqual(flow.audit(self.db)["verifyFirst"], [5, 4, 3, 2])
+        with self.assertRaisesRegex(ValueError, "ui-blocked"):
+            self.invoke("end", id=patrol["id"], completed=True)
+        flow.run(self.db, dict(op="ui-blocked", number=5, version=inbox.summary(self.db, 5)["version"],
+                               reason="hardware unavailable, retry in an hour"))
+        self.assertNotIn(5, inbox.verification_candidates(self.db))
+        flow.run(self.db, dict(op="reserve", number=4))
+        with self.assertRaisesRegex(ValueError, "Dispatch UI"):
+            self.invoke("end", id=patrol["id"], completed=True)
+        flow.run(self.db, dict(op="bind", number=4, thread="dev", worktree="/four", branch="fix/focus"))
+        self.assertEqual(self.invoke("end", id=patrol["id"], completed=True)["verifyFirst"], [3, 2])
+
+    @patch.object(flow, "mode", return_value="normal")
+    def test_last_ui_reservation_cannot_complete_patrol_without_dispatch(self, _mode):
+        self.invoke("ui-defer", reason="focus")
+        patrol = self.invoke("begin", fullAfter=60)
+        self.invoke("reserve")
+        with self.assertRaisesRegex(ValueError, "bind or cancel"):
+            self.invoke("end", id=patrol["id"], completed=True)
+        self.invoke("cancel-reservation", confirmed_not_started=True)
+        self.invoke("ui-blocked", reason="no isolated host, retry later")
+        self.invoke("end", id=patrol["id"], completed=True)
+
+    def test_unchanged_reassessment_keeps_public_verification_commitment(self):
+        old = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(hours=49)).isoformat()
+        inbox.kv_put(self.db, "uiPending:1", dict(reason="focus", since=old))
+        for progress in ("public", "unchanged"):
+            self.db.execute("INSERT INTO decisions(number,entry_json) VALUES (1,?)",
+                            (json.dumps(dict(state="test", progress=progress)),))
+        self.assertEqual(flow.audit(self.db)["uiAlerts"], [1])
+
+    @patch.object(flow, "mode", return_value="quiet")
+    def test_legacy_ui_watch_survives_requeue_and_review_until_real_progress(self, _mode):
+        old = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(hours=49)).isoformat()
+        inbox.kv_put(self.db, "uiPending:1", dict(reason="focus"))
+        inbox.kv_put(self.db, "waiting:1", dict(at=old))
+        inbox.kv_put(self.db, "direction:1", dict(action="accepted", responsible="bot", source=dict(kind="owner"),
+                     snapshot=inbox.digest(inbox.human_inputs(self.db, self.item)), at=old))
+        self.invoke("ui-defer", reason="still need focus")
+        summary = flow.audit(self.db)
+        self.assertEqual((summary["verifyFirst"], summary["uiReviewDue"], summary["uiAlerts"]), ([], [1], [1]))
+        self.invoke("ui-reviewed", reason="still waiting for hardware")
+        self.assertEqual(flow.audit(self.db)["uiReviewDue"], [])
+        self.invoke("ui-notified")
+        self.assertEqual(flow.audit(self.db)["uiAlerts"], [])
+        with self.assertRaises(ValueError):
+            self.invoke("ui-notified")
+        self.invoke("ui-progress", reason="ported candidate, syntax check passed")
+        pending = inbox.kv_get(self.db, "uiPending:1")
+        self.assertEqual(pending["since"], old)
+        self.assertNotIn("notifiedAt", pending)
+        self.assertEqual(flow.audit(self.db)["uiReviewDue"], [])
+
     def test_review_handoff_requires_current_pass_and_manual_decision(self):
         pr = make_item(2, kind="pullRequest")
         pr.update(isDraft=False, commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})
