@@ -122,9 +122,16 @@ struct MDictReaderTests {
             try MDictReader.decompressBlock(Data([0x03, 0, 0, 0, 0, 0, 0, 0]) + Data("data".utf8), decompressedSize: 4)
         }
 
+        let zlibHeader = Data([0x02, 0, 0, 0, 0, 0, 0, 0])
+        let emptyBlock = try zlibHeader + zlibCompress(Data())
+        #expect(try MDictReader.decompressBlock(emptyBlock, decompressedSize: 0).isEmpty)
+        let oneByteBlock = try zlibHeader + zlibCompress(Data([0]))
+        #expect(throws: MDictError.self) {
+            try MDictReader.decompressBlock(oneByteBlock, decompressedSize: 0)
+        }
         for size in [0, 4] {
             #expect(throws: MDictError.self) {
-                try MDictReader.decompressBlock(Data([0x02, 0, 0, 0, 0, 0, 0, 0]), decompressedSize: size)
+                try MDictReader.decompressBlock(zlibHeader, decompressedSize: size)
             }
         }
     }

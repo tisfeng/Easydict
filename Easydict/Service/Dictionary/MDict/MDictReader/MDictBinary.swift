@@ -128,25 +128,9 @@ extension MDictReader {
     ) throws
         -> Data {
         guard decompressedSize >= 0, !source.isEmpty else { throw MDictError.decompressionFailed }
-        if decompressedSize == 0 {
-            var scratch: Bytef = 0
-            var destinationSize: uLongf = 0
-            let status = source.withUnsafeBytes { srcPtr -> Int32 in
-                guard let srcBase = srcPtr.baseAddress else { return Z_DATA_ERROR }
-                return uncompress(
-                    &scratch,
-                    &destinationSize,
-                    srcBase.assumingMemoryBound(to: Bytef.self),
-                    uLong(source.count)
-                )
-            }
-            guard status == Z_OK, destinationSize == 0 else {
-                throw MDictError.decompressionFailed
-            }
-            return Data()
-        }
-        var destination = Data(count: decompressedSize)
-        var destinationSize = uLongf(decompressedSize)
+        // With zero capacity zlib can discard one output byte and still report a length of zero.
+        var destination = Data(count: max(1, decompressedSize))
+        var destinationSize = uLongf(destination.count)
         let status = source.withUnsafeBytes { srcPtr in
             destination.withUnsafeMutableBytes { dstPtr -> Int32 in
                 guard let dstBase = dstPtr.baseAddress, let srcBase = srcPtr.baseAddress else {
@@ -163,7 +147,7 @@ extension MDictReader {
         guard status == Z_OK, destinationSize == decompressedSize else {
             throw MDictError.decompressionFailed
         }
-        return destination
+        return decompressedSize == 0 ? Data() : destination
     }
 
     private static func lzoDecompress(
