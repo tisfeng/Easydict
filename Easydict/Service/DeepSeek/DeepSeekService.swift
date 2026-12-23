@@ -57,11 +57,11 @@ class DeepSeekService: OpenAIService {
     }
 
     override var remoteModelsEndpoint: String? {
-        "https://api.deepseek.com/models"
+        endpoint.trim() == defaultEndpoint ? "https://api.deepseek.com/models" : nil
     }
 
     override var remoteModelFetchRequiresEndpoint: Bool {
-        false
+        endpoint.trim() != defaultEndpoint
     }
 
     /// DeepSeek V4 supports reasoning effort, exposing the shared picker and
