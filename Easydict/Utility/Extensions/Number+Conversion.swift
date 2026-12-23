@@ -1,5 +1,5 @@
 //
-//  Double+String.swift
+//  Number+Conversion.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/4/18.
@@ -49,4 +49,10 @@ extension CFAbsoluteTime {
         let elapsedTime = CFAbsoluteTimeGetCurrent() - self
         return elapsedTime.string3f
     }
+}
+
+// MARK: - Int
+
+extension Int {
+    var double: Double { Double(self) }
 }
