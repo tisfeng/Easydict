@@ -337,6 +337,7 @@
 		27FE95272B3DC55F000AD654 /* EasydictApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27FE95262B3DC55F000AD654 /* EasydictApp.swift */; };
 		27FE98092B3DD536000AD654 /* SettingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27FE98082B3DD536000AD654 /* SettingView.swift */; };
 		27FE980B2B3DD5D1000AD654 /* MenuItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27FE980A2B3DD5D1000AD654 /* MenuItemView.swift */; };
+		29A2E3F31FB86FC8CDFB794A /* CLIJSONLProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21ADB097F73A77653F8CFD34 /* CLIJSONLProcess.swift */; };
 		2A2FFF4289154137B673F7FA /* ClaudeCodeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E05FAE652054152B23EB28E /* ClaudeCodeService.swift */; };
 		2DDA248A713FDD10283D9A42 /* QueryActionButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40266C7A058AFBB9A34D0FA4 /* QueryActionButtons.swift */; };
 		2EB50E82ED481AD979D9D4A0 /* DictionaryEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1B224DEF832F48C2DD45953 /* DictionaryEntryTests.swift */; };
@@ -366,6 +367,7 @@
 		5857FEB0FC1E46AC9FF277EE /* OCRTextSnapshots.json in Resources */ = {isa = PBXBuildFile; fileRef = 661F7F290E2F488A9AB3A399 /* OCRTextSnapshots.json */; };
 		5A1787ADE35AE823727E6229 /* SystemDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D046A347D67177F884568E05 /* SystemDictionary.swift */; };
 		5BDF3C57BE1E64234AC15ED3 /* QueryWindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86A7743BA1131DE86697180B /* QueryWindowManager.swift */; };
+		5C4C55F15454C788905AE257 /* CLIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36B25D90B3935C9BAC352DE9 /* CLIService.swift */; };
 		5C5B3D6F80CB486E9D615E07 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = 8FA77A6C61B54C27803F5D7D /* Sentry */; };
 		5D5962A45F622E3E750E2C4C /* SelectionTrigger.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD3311FC6324D51AF9C5CD0 /* SelectionTrigger.swift */; };
 		5DA8E7A2234D4AFDBC264218 /* MDictManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26FFFD863EBF442CB4FCE765 /* MDictManager.swift */; };
@@ -375,6 +377,7 @@
 		62E2BF4C2B4082BA00E42D38 /* AliTranslateType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62E2BF492B4082BA00E42D38 /* AliTranslateType.swift */; };
 		635234F65A9D4655A045FDAF /* MDictReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 897BF162A7D34D6F84F0E5C7 /* MDictReader.swift */; };
 		63D2A8E12F1C4B2E8C9A7101 /* MDictMetadataCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63D2A8E02F1C4B2E8C9A7101 /* MDictMetadataCache.swift */; };
+		67A37EB9DF74FD6E03DAF09B /* CLIACPProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 369D420FE21B59497F8680DA /* CLIACPProtocol.swift */; };
 		6A8C988E2BAC88B500DB835A /* AppLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8C988C2BAC88B500DB835A /* AppLanguage.swift */; };
 		6A8C988F2BAC88B500DB835A /* I18nHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8C988D2BAC88B500DB835A /* I18nHelper.swift */; };
 		6A8C98952BAE841600DB835A /* LocalizedBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8C98942BAE841600DB835A /* LocalizedBundle.swift */; };
@@ -430,7 +433,6 @@
 		A7554F63FF3A7454FED48403 /* WordAudioCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36616D79289E2DF29826C710 /* WordAudioCache.swift */; };
 		A77009152026000000000001 /* AppPathMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009152026000000000002 /* AppPathMigration.swift */; };
 		A77009162026000000000001 /* CrashReportArchiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009162026000000000002 /* CrashReportArchiver.swift */; };
-		DA6120202026000000000001 /* DiagnosticSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6120202026000000000002 /* DiagnosticSettings.swift */; };
 		A77009172026000000000001 /* CrashReportArchiverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009172026000000000002 /* CrashReportArchiverTests.swift */; };
 		A77009182026000000000001 /* LogArchiveExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009182026000000000002 /* LogArchiveExporter.swift */; };
 		A77009192026000000000001 /* LogArchiveExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77009192026000000000002 /* LogArchiveExporterTests.swift */; };
@@ -494,6 +496,7 @@
 		D30A52016E412E7BA700388D /* ResultContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B41F08A32B41017AE3036592 /* ResultContentView.swift */; };
 		D4D726C612106F08996974BA /* QuerySession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12FD08DFC06366BD91225D82 /* QuerySession.swift */; };
 		D6ECFC33FEBD8ACD6832986A /* OCRTranslationResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81E9B3BF330134DA0D74AAA9 /* OCRTranslationResponse.swift */; };
+		DA6120202026000000000001 /* DiagnosticSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6120202026000000000002 /* DiagnosticSettings.swift */; };
 		DC46DF802B4417B900DEAE3E /* MyConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC46DF7F2B4417B900DEAE3E /* MyConfiguration.swift */; };
 		E20261210000000100000001 /* TranslationTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20261210000000100000002 /* TranslationTab.swift */; };
 		E20261210000000200000001 /* TranslationSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20261210000000200000002 /* TranslationSheets.swift */; };
@@ -503,7 +506,7 @@
 		E2026C120000000000000001 /* CLIEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000101 /* CLIEnvironment.swift */; };
 		E2026C120000000000000003 /* CLIJSONRPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000103 /* CLIJSONRPC.swift */; };
 		E2026C120000000000000004 /* CLIModelCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000104 /* CLIModelCatalog.swift */; };
-		E2026C120000000000000005 /* CLIStreamSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000105 /* CLIStreamSupport.swift */; };
+		E2026C120000000000000005 /* CLIStreamBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000105 /* CLIStreamBridge.swift */; };
 		E2026C120000000000000006 /* CLIACPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000106 /* CLIACPClient.swift */; };
 		E2026C120000000000000007 /* ClaudeCodeParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000107 /* ClaudeCodeParser.swift */; };
 		E2026C120000000000000008 /* CodexCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2026C120000000000000108 /* CodexCLI.swift */; };
@@ -870,6 +873,7 @@
 		15F6FD43BF810A56B92C752B /* ResultPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultPresentation.swift; sourceTree = "<group>"; };
 		17AE7AD5399D75282830A203 /* OCRTranslationProgressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTranslationProgressTests.swift; sourceTree = "<group>"; };
 		1F3A48CFB09970D3196CA073 /* ServiceType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceType.swift; sourceTree = "<group>"; };
+		21ADB097F73A77653F8CFD34 /* CLIJSONLProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIJSONLProcess.swift; sourceTree = "<group>"; };
 		223DDDB5B2984382B5744C3C /* ClaudeCodeRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeRunner.swift; sourceTree = "<group>"; };
 		23C50DB027FC5F26D2AED298 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		24832951EE17407C852B2258 /* String+Convenience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+Convenience.swift"; sourceTree = "<group>"; };
@@ -893,6 +897,8 @@
 		3332E8F28CD48779025F550A /* QueryWindowType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWindowType.swift; sourceTree = "<group>"; };
 		3420C6383E766AB90A9713CD /* QueryPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryPlan.swift; sourceTree = "<group>"; };
 		36616D79289E2DF29826C710 /* WordAudioCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordAudioCache.swift; sourceTree = "<group>"; };
+		369D420FE21B59497F8680DA /* CLIACPProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIACPProtocol.swift; sourceTree = "<group>"; };
+		36B25D90B3935C9BAC352DE9 /* CLIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIService.swift; sourceTree = "<group>"; };
 		3C335534370E4C3DB5E2B412 /* GitHubCopilotCatalogClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotCatalogClient.swift; sourceTree = "<group>"; };
 		3E9448196CAA4B98A453AA5C /* QueryServiceFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryServiceFactory.swift; sourceTree = "<group>"; };
 		40266C7A058AFBB9A34D0FA4 /* QueryActionButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryActionButtons.swift; sourceTree = "<group>"; };
@@ -985,7 +991,6 @@
 		A74B55A1C000000000000005 /* QianfanServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QianfanServiceTests.swift; sourceTree = "<group>"; };
 		A77009152026000000000002 /* AppPathMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPathMigration.swift; sourceTree = "<group>"; };
 		A77009162026000000000002 /* CrashReportArchiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportArchiver.swift; sourceTree = "<group>"; };
-		DA6120202026000000000002 /* DiagnosticSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticSettings.swift; sourceTree = "<group>"; };
 		A77009172026000000000002 /* CrashReportArchiverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReportArchiverTests.swift; sourceTree = "<group>"; };
 		A77009182026000000000002 /* LogArchiveExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogArchiveExporter.swift; sourceTree = "<group>"; };
 		A77009192026000000000002 /* LogArchiveExporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogArchiveExporterTests.swift; sourceTree = "<group>"; };
@@ -1041,6 +1046,7 @@
 		D2BDD519F8FC435085E73F8F /* GitHubCopilotServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubCopilotServiceTests.swift; sourceTree = "<group>"; };
 		D79EEFDB39C81F13CF77064E /* ResultCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultCardView.swift; sourceTree = "<group>"; };
 		D9420E6B10E5A721FAD96B4B /* QueryTitleBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryTitleBar.swift; sourceTree = "<group>"; };
+		DA6120202026000000000002 /* DiagnosticSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticSettings.swift; sourceTree = "<group>"; };
 		DC46DF7F2B4417B900DEAE3E /* MyConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyConfiguration.swift; sourceTree = "<group>"; };
 		DC5D5F2C2F72837089BCD56C /* ResultRowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultRowTests.swift; sourceTree = "<group>"; };
 		E05FAFCFD7224EB9B76327BE /* QueryViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryViewController.swift; sourceTree = "<group>"; };
@@ -1053,7 +1059,7 @@
 		E2026C120000000000000101 /* CLIEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIEnvironment.swift; sourceTree = "<group>"; };
 		E2026C120000000000000103 /* CLIJSONRPC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIJSONRPC.swift; sourceTree = "<group>"; };
 		E2026C120000000000000104 /* CLIModelCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIModelCatalog.swift; sourceTree = "<group>"; };
-		E2026C120000000000000105 /* CLIStreamSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIStreamSupport.swift; sourceTree = "<group>"; };
+		E2026C120000000000000105 /* CLIStreamBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIStreamBridge.swift; sourceTree = "<group>"; };
 		E2026C120000000000000106 /* CLIACPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIACPClient.swift; sourceTree = "<group>"; };
 		E2026C120000000000000107 /* ClaudeCodeParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeParser.swift; sourceTree = "<group>"; };
 		E2026C120000000000000108 /* CodexCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLI.swift; sourceTree = "<group>"; };
@@ -2557,11 +2563,14 @@
 		E2026C1100000000000000CA /* LLMCLI */ = {
 			isa = PBXGroup;
 			children = (
-				E2026C120000000000000101 /* CLIEnvironment.swift */,
-				E2026C120000000000000103 /* CLIJSONRPC.swift */,
 				E2026C120000000000000106 /* CLIACPClient.swift */,
+				369D420FE21B59497F8680DA /* CLIACPProtocol.swift */,
+				E2026C120000000000000101 /* CLIEnvironment.swift */,
+				21ADB097F73A77653F8CFD34 /* CLIJSONLProcess.swift */,
+				E2026C120000000000000103 /* CLIJSONRPC.swift */,
 				E2026C120000000000000104 /* CLIModelCatalog.swift */,
-				E2026C120000000000000105 /* CLIStreamSupport.swift */,
+				36B25D90B3935C9BAC352DE9 /* CLIService.swift */,
+				E2026C120000000000000105 /* CLIStreamBridge.swift */,
 			);
 			path = LLMCLI;
 			sourceTree = "<group>";
@@ -3138,9 +3147,12 @@
 				F25083E6690F579EEAD42305 /* WindowServerPatch.swift in Sources */,
 				E2026C120000000000000001 /* CLIEnvironment.swift in Sources */,
 				E2026C120000000000000003 /* CLIJSONRPC.swift in Sources */,
+				5C4C55F15454C788905AE257 /* CLIService.swift in Sources */,
+				67A37EB9DF74FD6E03DAF09B /* CLIACPProtocol.swift in Sources */,
+				29A2E3F31FB86FC8CDFB794A /* CLIJSONLProcess.swift in Sources */,
 				E2026C120000000000000006 /* CLIACPClient.swift in Sources */,
 				E2026C120000000000000004 /* CLIModelCatalog.swift in Sources */,
-				E2026C120000000000000005 /* CLIStreamSupport.swift in Sources */,
+				E2026C120000000000000005 /* CLIStreamBridge.swift in Sources */,
 				E2026C120000000000000007 /* ClaudeCodeParser.swift in Sources */,
 				E2026C120000000000000008 /* CodexCLI.swift in Sources */,
 				E2026C120000000000000009 /* CLIServiceSettings.swift in Sources */,
