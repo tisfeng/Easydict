@@ -1,5 +1,5 @@
 //
-//  PopButtonVisibilityController.swift
+//  PopButtonController.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/xx/xx.
@@ -10,10 +10,10 @@ import AppKit
 import Carbon
 import Foundation
 
-// MARK: - PopButtonVisibilityController
+// MARK: - PopButtonController
 
 /// Controls the visibility lifecycle for the pop button.
-final class PopButtonVisibilityController {
+final class PopButtonController {
     // MARK: Internal
 
     var dismissHandler: (() -> ())?

@@ -35,7 +35,7 @@ final class EventMonitor {
         self.eventTapMonitor = EventTapMonitor()
         self.selectionWorkflow = SelectionWorkflow()
         self.triggerEvaluator = TriggerEvaluator()
-        self.popButtonController = PopButtonVisibilityController()
+        self.popButtonController = PopButtonController()
         self.appContextProvider = AppContextProvider()
         self.systemUtility = SystemUtility.shared
         self.mouseMovedThrottleGate = ThrottleGate(interval: Constants.mouseMovedThrottleInterval)
@@ -192,7 +192,7 @@ final class EventMonitor {
     private let eventTapMonitor: EventTapMonitor
     private let selectionWorkflow: SelectionWorkflow
     private let triggerEvaluator: TriggerEvaluator
-    private let popButtonController: PopButtonVisibilityController
+    private let popButtonController: PopButtonController
     private let appContextProvider: AppContextProvider
     private let systemUtility: SystemUtility
     private let languageDetector = AppleLanguageDetector()
