@@ -124,7 +124,7 @@ enum OCRTestSample: String, CaseIterable, Sendable {
     var imageName: String { rawValue }
 
     /// Mixed scripts and Japanese use automatic detection. Classical Chinese has its own merging rules.
-    var language: Language {
+    var language: TranslationLanguage {
         if imageName.hasPrefix("ocr-en-") { return .english }
         if imageName.hasPrefix("ocr-zh-classical-") { return .classicalChinese }
         return .auto

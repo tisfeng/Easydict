@@ -67,8 +67,7 @@ struct EasydictApp: App {
     var body: some Scene {
         MenuBarExtra(isInserted: $hideMenuBar.toggledValue) {
             MenuItemView()
-                .environmentObject(languageState)
-                .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
+                .appLanguage()
         } label: {
             Label {
                 Text("Easydict")
@@ -99,8 +98,7 @@ struct EasydictApp: App {
 
         Settings {
             SettingView()
-                .environmentObject(languageState)
-                .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
+                .appLanguage()
         }
     }
 
@@ -140,8 +138,6 @@ struct EasydictApp: App {
     @AppStorage(Defaults.Key<Bool>.hideMenuBarIcon.name)
     private var hideMenuBar = Defaults.Key<Bool>.hideMenuBarIcon.defaultValue
 
-    @StateObject private var languageState = LanguageState()
-
     @Default(.selectedMenuBarIcon) private var menuBarIcon
 
     @MainActor
@@ -165,7 +161,7 @@ struct EasydictApp: App {
         GitHubCopilotService.catalogStore.stopAutomaticRefresh()
         CodexService.catalogStore.stopAutomaticRefresh()
         AntigravityCLIService.catalogStore.stopAutomaticRefresh()
-        ClaudeCodeRunner.configure(enabled: false)
+        ClaudeCodeRunner.shutdownSync()
         CodexAppServer.shared.shutdownSync()
         GitHubCopilotACPClient.shared.shutdownSync()
         AntigravityCLI.shutdownSync()

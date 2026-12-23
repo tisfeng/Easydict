@@ -101,7 +101,6 @@ private struct CLIInstallationStatusRow: View {
                     if !path.isEmpty {
                         Image(systemSymbol: .checkmarkCircleFill)
                             .foregroundStyle(.green)
-                            .accessibilityHidden(true)
                     }
                     Text(path.isEmpty ? "service.cli.missing" : "service.cli.installed")
                         .foregroundStyle(.secondary)
@@ -199,7 +198,7 @@ private struct CLIInstallationStatusRow: View {
             if let first {
                 elapsed = first.formatted(.number.precision(.fractionLength(2)))
             } else {
-                failure = String(localized: "service.cli.empty")
+                failure = I18nHelper.localizedString("service.cli.empty")
             }
         } catch {
             guard !Task.isCancelled else { return }
@@ -248,7 +247,6 @@ private struct CLIModelConfigurationRows: View {
                 .buttonStyle(.borderless)
                 .disabled(catalogStore.isRefreshing)
                 .help("service.cli.catalog.refresh")
-                .accessibilityLabel("service.cli.catalog.refresh")
             }
         }
         .task {
@@ -369,7 +367,7 @@ private struct CLIModelConfigurationRows: View {
 
     @ViewBuilder
     private func codexRates(speed: String, usage: String) -> some View {
-        Text(String(format: String(localized: "service.cli.speed.codex %@ %@"), speed, usage))
+        Text("service.cli.speed.codex \(speed) \(usage)")
         // ChatGPT Business promotion through December 31, 2026.
         if Date.now < Date(timeIntervalSince1970: 1_798_761_600) {
             Text("service.cli.speed.business")

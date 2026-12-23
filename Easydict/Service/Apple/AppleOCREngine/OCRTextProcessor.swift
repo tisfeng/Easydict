@@ -197,7 +197,7 @@ public class OCRTextProcessor {
         ocrResult: OCRResult,
         textAnalysis: TextAnalysis?
     )
-        -> Language {
+        -> TranslationLanguage {
         var language = ocrResult.from
         guard language == .auto else { return language }
 
@@ -216,7 +216,7 @@ public class OCRTextProcessor {
     /// Creates and configures an OCRSection instance.
     private func createAndSetupOCRSection(
         observations: [OCRTextObservation],
-        language: Language,
+        language: TranslationLanguage,
         ocrImage: NSImage,
         textAnalysis: TextAnalysis?
     )

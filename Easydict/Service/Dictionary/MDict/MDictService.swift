@@ -49,8 +49,8 @@ class MDictService: QueryService, @unchecked Sendable {
 
     override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         let generation = QueryService.queryGeneration ?? updateResultLock.withLock { resultGeneration }

@@ -20,11 +20,13 @@ You’ll gain experience maintaining an established open source project. Active 
 
 A detailed issue is a valuable contribution. Steps that reproduce a bug, a real use case, or a promising solution can help even if you’re unfamiliar with the code.
 
-If your report helps us identify and fix a problem or we implement your suggestion, we’ll invite you to co-author the relevant commit, even if you wrote no code.
+**If we use your suggestion, we can credit you as a co-author of the relevant commit.** You don’t need to have opened the issue or pull request, or written any code.
+
+For example, you might propose a fix in someone else’s issue or suggest a more natural translation while reviewing a pull request. You can also receive credit if you share details that help us track down and fix a bug.
 
 Sometimes a different implementation fits the existing design better. We’ll explain why and what comes next. If we use your substantive contribution, we’ll offer credit even if the original pull request isn’t merged.
 
-Credit is optional. You can use your GitHub `noreply` address when confirming. Keep private email addresses out of public discussions.
+Credit is optional. Let us know in the discussion if you’d prefer to opt out or use a particular public name. We can use your GitHub `noreply` address so you can keep your personal email private.
 
 ## Code contributions
 

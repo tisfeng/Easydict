@@ -37,7 +37,7 @@ extension StreamService {
     }
 
     func ocrTranslationStream(
-        _ image: NSImage, from: Language, to: Language
+        _ image: NSImage, from: TranslationLanguage, to: TranslationLanguage
     )
         -> AsyncThrowingStream<OCRTranslationEvent, Error> {
         AsyncThrowingStream { continuation in
@@ -71,7 +71,7 @@ extension StreamService {
         }
     }
 
-    func ocrTranslationPrompt(from: Language, to: Language) -> String {
+    func ocrTranslationPrompt(from: TranslationLanguage, to: TranslationLanguage) -> String {
         let preferred = LanguagePreferences.userPair
         let first = preferred.first ?? .simplifiedChinese
         let second = preferred.dropFirst().first ?? .english
@@ -104,14 +104,14 @@ extension StreamService {
 
     /// Uses the same language resolution for the early source and final translation.
     func ocrTranslationResults(
-        _ final: OCRTranslationResponse, from: Language, to: Language
+        _ final: OCRTranslationResponse, from: TranslationLanguage, to: TranslationLanguage
     )
         -> (OCRResult, QueryResult) {
         let preferred = LanguagePreferences.userPair
         let first = preferred.first ?? .simplifiedChinese
         let second = preferred.dropFirst().first ?? .english
         let actualFrom = from == .auto ? AppleLanguageDetector().detectLanguage(text: final.original) : from
-        let actualTo: Language
+        let actualTo: TranslationLanguage
         if to != .auto {
             actualTo = to
         } else {

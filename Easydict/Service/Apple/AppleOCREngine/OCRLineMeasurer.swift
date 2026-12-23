@@ -179,7 +179,7 @@ class OCRLineMeasurer {
     /// Returns the font size threshold based on the specified language.
     /// - Parameter language: The language to determine the threshold for.
     /// - Returns: The font size difference threshold for the given language.
-    func fontSizeThreshold(_ language: Language) -> Double {
+    func fontSizeThreshold(_ language: TranslationLanguage) -> Double {
         language.isChinese
             ? OCRConstants.chineseDifferenceFontThreshold
             : OCRConstants.englishDifferenceFontThreshold

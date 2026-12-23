@@ -11,7 +11,7 @@ import SwiftUI
 struct KeyHolderRowView: View {
     let action: ShortcutAction
 
-    @Binding var confictAlterMessage: ShortcutConfictAlertMessage
+    @Binding var confictAlterMessage: ShortcutConfictAlertMessage?
 
     var body: some View {
         HStack {

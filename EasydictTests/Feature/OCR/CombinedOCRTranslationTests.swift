@@ -322,7 +322,8 @@ struct CombinedOCRTranslationTests {
         #expect(other.result.queryText == model.queryText)
         try assertFormula(model.inputText); try assertFormula(ocr.result.translatedText ?? ""); try assertFormula(other
             .result.translatedText ?? "")
-        let target: Language = automaticLanguages ? LanguagePreferences.target(for: .english) : .simplifiedChinese
+        let target: TranslationLanguage = automaticLanguages ? LanguagePreferences
+            .target(for: .english) : .simplifiedChinese
         #expect(ocr.result.from == .english && ocr.result.to == target && other.result.from == .english && other.result
             .to == target)
     }
