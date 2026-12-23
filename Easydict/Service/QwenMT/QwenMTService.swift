@@ -19,7 +19,7 @@ class QwenMTService: StreamService {
     public override var deliversIncrementalTextResults: Bool { usesStreamingTransport }
 
     public override func name() -> String {
-        String(localized: "service.qwen_mt.name")
+        I18nHelper.localizedString("service.qwen_mt.name")
     }
 
     public override func serviceType() -> ServiceType {
@@ -92,7 +92,7 @@ class QwenMTService: StreamService {
                     let request = try urlRequest(body: body)
                     if body.stream {
                         _ = try await OpenAIStreamTransport().stream(request: request) { result in
-                            if let content = result.choices.first?.delta.content {
+                            if let content = result.choices.first?.delta.content, !content.isEmpty {
                                 continuation.yield(content)
                             }
                         }
