@@ -12,10 +12,12 @@
 
 ## 维护者指令
 
-仅接受当前有写权限的人新发的独立原始评论，不编辑、不引用、不附正文。Issue 下 `/invite` 邀请作者，`/invite @login` 指定贡献者，`/revoke @login` 或 `/revoke` 撤销未使用邀请。PR 下 `/accept` 特批该条。每份邀请按 Issue 和数字用户 ID 绑定，有效 30 天，关闭 Issue 即失效。仅首次放行消耗，已放行的后续推送不重复申请。不要用自然语言、点赞、指派或翻译替代命令。
+仓库所有者 tisfeng 在开放 Issue 上手动添加 `PR invited`，等同于对作者发出一次 `/invite`。只核验最新标签事件，忽略其他账号、GitHub App 和 PR 上的同名标签。核验后由 easydict-bot 在原帖 @ 作者说明期限、提交方式和验证要求。移除该标签使对应未使用的标签邀请失效，重新添加会产生新邀请。保留手动标签，巡查不得代加或移除。`good first issue` 和首次问候均不授予资格。
+
+评论指令仅接受当前有写权限的人新发的独立原始评论，不编辑、不引用、不附正文。Issue 下 `/invite` 邀请作者，`/invite @login` 指定贡献者，`/revoke @login` 或 `/revoke` 撤销未使用邀请。PR 下 `/accept` 特批该条。每份邀请按 Issue 和数字用户 ID 绑定，有效 30 天，关闭 Issue 即失效。仅首次放行消耗，已放行的后续推送不重复申请。不要用自然语言、点赞、指派或翻译替代命令。
 
 ## 巡查
 
-1. 每次事件、同步或全量扫描后，在普通 PR 操作前运行 flow `{"op":"pr-admission","id":"本轮 id"}`。仅处理到期且不受保护的 pending，优先未确认操作、Issue 指令再 PR。未放行的受限 PR 暂停其他分诊、邀审、开发、合并和催办。涉及相关帖先按 coordination.md 阅读和记录 direction，纯协议请求用 assessed。邀请不等于派工。人工接管、争议、no bot 与本地暂停始终优先。
+1. 每次事件、同步或全量扫描后，在普通 PR 操作前运行 flow `{"op":"pr-admission","id":"本轮 id"}`。仅处理到期且不受保护的 pending，优先未确认操作、Issue 邀请标签及指令再 PR。未放行的受限 PR 暂停其他分诊、邀审、开发、合并和催办。涉及相关帖先按 coordination.md 阅读和记录 direction，纯协议请求用 assessed。邀请不等于派工。人工接管、争议、no bot 与本地暂停始终优先。
 2. 原请求加 number 预览，复核 plan、body、作者、范围和授权。只允许协议内的 invite、revoke、admit、close、restore。原请求再加 approved 为当次 token 执行，回读结果并同步。关闭前核对关联和邀请，缺证据、API 失败、数据漂移或歧义时保留待办。恢复仅适用于本机制关闭、补齐有效关联或收到特批的 PR。恢复后再运行 admit 触发构建。重复检查队列至无可推进项。同一编号的未确认写入只核对 GitHub 证据，禁止重发或清库，结果不明报本人核实。仅本人核实对应动作未发生并明确批准后，使用同一编号和 confirmedUnsent（uncertain 内的原 token）释放该条，重新预览前检查是否已有说明，禁止自动解锁。
 3. 对 assess 中的条目，按 show 与关闭时 head 查看正文和必要 diff，禁止运行外部代码。简述解决的问题、验证证据和价值，用 flow `{"op":"pr-assess","id":"本轮 id","number":123,"receipt":"关闭说明 URL","value":"review","summary":"一句话依据与建议"}`。普通为 ordinary，值得人工复看为 review，重大安全或数据风险为 urgent 并按人工介入规则及时私报。优先真实高影响缺陷、积压问题、聚焦且有验证的实现。无证据明确写未验证。不得因评分重开、合并、邀审或通知作者。

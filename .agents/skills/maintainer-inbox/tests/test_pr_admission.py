@@ -32,6 +32,45 @@ class AdmissionTests(unittest.TestCase):
         self.assertFalse(parse("/invite", updatedAt="2026-12-02T00:00:00Z"))
         self.assertFalse(parse("/invite", author={"__typename": "Bot"}))
 
+    def test_only_direct_owner_label_events_can_invite(self):
+        owner = dict(login="tisfeng", id=25194972, type="User")
+        event = dict(actor=owner, event="labeled", id=17, label={"name": "PR invited"}, created_at=self.issue["createdAt"])
+        since = self.policy["since"]
+        self.assertEqual(gate.label_invitation(event, since)["id"], "label:17")
+        for change in (dict(actor=dict(owner, id=42)), dict(actor=dict(owner, type="Bot")),
+                       dict(performed_via_github_app={"id": 1}), dict(event="unlabeled"),
+                       dict(label={"name": "good first issue"}), dict(created_at="2025-01-01T00:00:00Z")):
+            self.assertIsNone(gate.label_invitation(dict(event, **change), since))
+
+    def test_removed_label_after_notification_releases_pending_without_grant(self):
+        plan = dict(command="label:17", op="invite", at=self.issue["createdAt"], uid=33)
+        pending = dict(item=self.issue, plan=plan, token="t", body="Welcome")
+        inbox.kv_put(self.db, "prPending:2", pending)
+        comment = dict(body="Welcome\n\n<!-- pr-admission:t -->", url="receipt",
+                       author={"login": "easydict-bot", "__typename": "Bot"})
+        live = dict(self.issue, comments=[comment])
+        result = gate.reconcile(self.db, live, pending)
+        self.assertEqual(result["op"], "superseded")
+        self.assertEqual(inbox.kv_get(self.db, "prCommand:label:17"), "receipt")
+        for key in ("prPending:2", "prGrant:2:33", "prLabelChecked:2"):
+            self.assertIsNone(inbox.kv_get(self.db, key))
+
+    def test_label_queue_is_independent_of_recognition_and_comment_commands(self):
+        self.issue.update(comments=[], labels=[dict(name="good first issue")])
+        inbox._upsert_item(self.db, self.issue)
+        self.assertEqual(gate.queue(self.db, self.policy), [])
+        self.issue["labels"].append(dict(name="PR invited"))
+        inbox._upsert_item(self.db, self.issue)
+        self.assertEqual(gate.queue(self.db, self.policy), [2])
+        for op in ("label", "unlabel"):
+            with self.assertRaisesRegex(ValueError, "admission"):
+                inbox.guard(self.db, self.issue, dict(op=op, value="PR invited"))
+        inbox.kv_put(self.db, "prLabelChecked:2", self.issue["updatedAt"])
+        self.assertEqual(gate.queue(self.db, self.policy), [])
+        self.issue.update(labels=[], updatedAt="2026-12-05T00:00:00Z")
+        inbox.kv_put(self.db, "prGrant:2:33", dict(command="label:17", op="invite", at=self.issue["createdAt"]))
+        self.assertIsNone(gate.grant(self.db, self.issue, 33, datetime(2026, 12, 5, tzinfo=timezone.utc)))
+
     def test_grant_scoped_to_user_issue_expiry_and_use(self):
         key = "prGrant:2:33"
         row = dict(command="IC_1", op="invite", at=self.issue["createdAt"])
