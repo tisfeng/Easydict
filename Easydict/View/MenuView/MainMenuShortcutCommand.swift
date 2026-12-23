@@ -17,31 +17,31 @@ extension EasydictMainMenu {
         var body: some Commands {
             // shortcut Commands
             CommandMenu(I18nHelper.localizedString("shortcut", language: language)) {
-                ForEach(appShortcutCommandList) { item in
-                    MainMenuShortcutCommandItem(dataItem: item, language: language)
+                ForEach(actions) { action in
+                    MainMenuShortcutCommandItem(action: action, language: language)
                 }
             }
         }
 
         // MARK: Private
 
-        @State private var appShortcutCommandList = [
-            MainMenuShortcutCommandDataItem(action: .clearInput),
-            MainMenuShortcutCommandDataItem(action: .clearAll),
-            MainMenuShortcutCommandDataItem(action: .replaceNewlineWithSpace),
-            MainMenuShortcutCommandDataItem(action: .copy),
-            MainMenuShortcutCommandDataItem(action: .copyFirstResult),
-            MainMenuShortcutCommandDataItem(action: .focus),
-            MainMenuShortcutCommandDataItem(action: .play),
-            MainMenuShortcutCommandDataItem(action: .retry),
-            MainMenuShortcutCommandDataItem(action: .toggle),
-            MainMenuShortcutCommandDataItem(action: .pin),
-            MainMenuShortcutCommandDataItem(action: .hide),
-            MainMenuShortcutCommandDataItem(action: .increaseFontSize),
-            MainMenuShortcutCommandDataItem(action: .decreaseFontSize),
-            MainMenuShortcutCommandDataItem(action: .google),
-            MainMenuShortcutCommandDataItem(action: .eudic),
-            MainMenuShortcutCommandDataItem(action: .appleDic),
+        private let actions: [ShortcutAction] = [
+            .clearInput,
+            .clearAll,
+            .replaceNewlineWithSpace,
+            .copy,
+            .copyFirstResult,
+            .focus,
+            .play,
+            .retry,
+            .toggle,
+            .pin,
+            .hide,
+            .increaseFontSize,
+            .decreaseFontSize,
+            .google,
+            .eudic,
+            .appleDic,
         ]
     }
 }

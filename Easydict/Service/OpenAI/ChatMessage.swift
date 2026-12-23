@@ -41,13 +41,6 @@ struct ChatMessage {
     let content: String
 }
 
-// MARK: - AIToolType
-
-enum AIToolType {
-    case polishing
-    case summary
-}
-
 // MARK: - ChatQueryParam
 
 struct ChatQueryParam {

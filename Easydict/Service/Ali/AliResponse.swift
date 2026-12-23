@@ -8,46 +8,6 @@
 
 import Foundation
 
-// MARK: - AliWebResponse
-
-/**
- {
-     "requestId": "",
-     "success": true,
-     "httpStatusCode": 200,
-     "code": "",
-     "message": "",
-     "data": {
-         "translateText": "你好",
-         "detectLanguage": "en"
-     }
- }
-
- error:
- {
-     "requestId": "",
-     "success": false,
-     "httpStatusCode": 500,
-     "code": "ParamError",
-     "message": "Query length limit exceeded",
-     "data": null
- }
- */
-
-struct AliWebResponse: Codable {
-    struct Data: Codable {
-        var translateText: String?
-        var detectLanguage: String?
-    }
-
-    var requestId: String?
-    var success: Bool
-    var httpStatusCode: Int?
-    var code: AnyCodable?
-    var message: String?
-    var data: Data?
-}
-
 // MARK: - AliAPIResponse
 
 /**
@@ -95,22 +55,6 @@ struct AliAPIResponse: Codable {
     var message: String?
     var hostId: String?
     var recommend: String?
-}
-
-// MARK: - AliTokenResponse
-
-/**
- {
-     "token": "",
-     "parameterName": "",
-     "headerName": ""
- }
- */
-
-struct AliTokenResponse: Codable {
-    var token: String?
-    var parameterName: String?
-    var headerName: String?
 }
 
 // MARK: - AnyCodable

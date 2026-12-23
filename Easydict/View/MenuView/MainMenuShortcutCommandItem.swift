@@ -8,36 +8,19 @@
 
 import SwiftUI
 
-// MARK: - MainMenuShortcutCommandDataItem
-
-struct MainMenuShortcutCommandDataItem: Identifiable {
-    // MARK: Public
-
-    public var id: String { action.rawValue }
-
-    // MARK: Internal
-
-    var action: ShortcutAction
-}
-
 // MARK: - MainMenuShortcutCommandItem
 
 struct MainMenuShortcutCommandItem: View {
-    // MARK: Public
-
-    public var dataItem: MainMenuShortcutCommandDataItem
-
-    // MARK: Internal
-
+    let action: ShortcutAction
     let language: AppLanguage
 
     var body: some View {
-        Button(I18nHelper.localizedString(dataItem.action.title, language: language)) {
-            dataItem.action.executeAction()
+        Button(I18nHelper.localizedString(action.title, language: language)) {
+            action.executeAction()
         }
-        .keyboardShortcut(dataItem.action)
+        .keyboardShortcut(action)
 
-        if dataItem.action == .toggle || dataItem.action == .decreaseFontSize {
+        if action == .toggle || action == .decreaseFontSize {
             Divider()
         }
     }

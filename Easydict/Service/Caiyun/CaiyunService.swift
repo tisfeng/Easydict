@@ -127,9 +127,3 @@ public final class CaiyunService: QueryService {
         }
     }
 }
-
-// MARK: - QueryServiceError
-
-enum QueryServiceError: Error {
-    case notSupported
-}

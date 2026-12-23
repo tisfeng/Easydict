@@ -17,26 +17,6 @@ struct GitHubCopilotUsage {
     let outputTokens: Int?
 }
 
-// MARK: - GitHubCopilotACPParser
-
-/// Copilot-specific ACP notification and completion parser (requires `messageId` on text chunks).
-enum GitHubCopilotACPParser {
-    typealias SessionUpdate = CLIACPParser.SessionUpdate
-
-    static func parseNotification(method: String, params: [String: Any]) -> SessionUpdate {
-        CLIACPParser.parseNotification(method: method, params: params, requireMessageID: true)
-    }
-
-    static func validatePromptCompletion(stopReason: String?, didYieldText: Bool) -> Error? {
-        CLIACPParser.validatePromptCompletion(
-            stopReason: stopReason,
-            didYieldText: didYieldText,
-            serviceName: "GitHub Copilot",
-            makeError: { GitHubCopilotError.cliError(message: $0) }
-        )
-    }
-}
-
 // MARK: - GitHubCopilotACPClient
 
 /// Discovery, auth isolation, and ACP transport wrapper for `copilot --acp --stdio`.
