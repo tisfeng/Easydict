@@ -78,7 +78,7 @@ struct WindowDisplaySheet: View {
                 ) {
                     ForEach(WindowHeightLimit.allCases) { option in
                         Text(option.title)
-                            .tag(option)
+                            .tag(option.rawValue)
                     }
                 }
                 .onChange(of: maxWindowHeightPercentageValue) { _ in
