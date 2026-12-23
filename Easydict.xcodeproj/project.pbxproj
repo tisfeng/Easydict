@@ -3137,10 +3137,18 @@
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
-				ur,
 				en,
 				Base,
+				de,
 				es,
+				fr,
+				it,
+				ja,
+				ko,
+				"pt-BR",
+				ru,
+				sk,
+				ur,
 				"zh-Hans",
 				"zh-Hant",
 				tr,
