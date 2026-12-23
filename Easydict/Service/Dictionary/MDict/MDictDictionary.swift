@@ -515,7 +515,8 @@ extension MDictDictionary {
         var result = html
         result = result.replacingOccurrences(
             of: "entry://",
-            with: "mdict-entry://"
+            with: "mdict-entry://",
+            options: .caseInsensitive
         )
         result = replaceScriptLinks(in: result)
         result = replaceStylesheetLinks(in: result)
