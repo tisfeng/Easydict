@@ -2584,7 +2584,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abbreviazione da tastiera dell’app"
+            "value" : "Scorciatoia nell’app"
           }
         },
         "ja" : {
@@ -3358,13 +3358,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auto copy OCR text after OCR"
+            "value" : "Automatically copy recognized text"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copiar automáticamente texto OCR después de OCR"
+            "value" : "Copiar automáticamente el texto reconocido"
           }
         },
         "fr" : {
@@ -3382,7 +3382,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR 後にテキストを自動コピー"
+            "value" : "認識したテキストを自動コピー"
           }
         },
         "ko" : {
@@ -3406,31 +3406,31 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automaticky skopírovať OCR text po rozpoznaní"
+            "value" : "Automaticky kopírovať rozpoznaný text"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR ile tanınan metni otomatik olarak kopyala"
+            "value" : "Tanınan metni otomatik kopyala"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR کے بعد متن خودکار طور پر کاپی کریں"
+            "value" : "شناخت شدہ متن خود بخود کاپی کریں"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动复制截图 OCR 结果"
+            "value" : "自动复制识别出的文字"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR 完成後自動拷貝 OCR 文本"
+            "value" : "自動拷貝辨識出的文字"
           }
         }
       }
@@ -3528,37 +3528,37 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nach der Texterkennung automatisch nachschlagen"
+            "value" : "Nach der OCR automatisch nachschlagen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auto query after OCR"
+            "value" : "Automatically search after OCR"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Consultar automáticamente después de OCR"
+            "value" : "Buscar automáticamente tras el OCR"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lancer une recherche après la reconnaissance du texte"
+            "value" : "Rechercher automatiquement après l’OCR"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cerca automaticamente dopo il riconoscimento del testo"
+            "value" : "Cerca automaticamente dopo l’OCR"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR 後に自動クエリ"
+            "value" : "OCR 後に自動検索"
           }
         },
         "ko" : {
@@ -3570,43 +3570,43 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Consultar automaticamente após o reconhecimento de texto"
+            "value" : "Pesquisar automaticamente após o OCR"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Искать автоматически после распознавания текста"
+            "value" : "Автоматический поиск после OCR"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatické prekladanie po OCR"
+            "value" : "Automaticky vyhľadať text po OCR"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR ile tanınan metni otomatik olarak sorgula"
+            "value" : "OCR sonrası otomatik ara"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR کے بعد خودکار تلاش کریں"
+            "value" : "OCR کے بعد خودکار تلاش"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "图片 OCR 后自动查询"
+            "value" : "OCR 后自动查询"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR 完成後自動查詢"
+            "value" : "OCR 後自動查詢"
           }
         }
       }
@@ -7799,7 +7799,7 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Obľúbené položky"
+            "value" : "Obľúbené"
           }
         },
         "tr" : {
@@ -8562,7 +8562,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abbreviazione da tastiera globale"
+            "value" : "Scorciatoia globale"
           }
         },
         "ja" : {
@@ -9566,7 +9566,7 @@
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "سابقہ سرگرمیاں"
+            "value" : "سرگزشت"
           }
         },
         "zh-Hans" : {
@@ -9618,7 +9618,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "クエリ履歴"
+            "value" : "検索履歴"
           }
         },
         "ko" : {
@@ -9654,7 +9654,7 @@
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تلاش کی سابقہ سرگرمیاں"
+            "value" : "تلاش کی سرگزشت"
           }
         },
         "zh-Hans" : {
@@ -11084,7 +11084,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Input Translate"
+            "value" : "Type to Translate"
           }
         },
         "es" : {
@@ -11166,13 +11166,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Text im Bild aus der Zwischenablage erkennen"
+            "value" : "OCR aus der Zwischenablage"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pasteboard OCR"
+            "value" : "Clipboard OCR"
           }
         },
         "es" : {
@@ -11184,13 +11184,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reconnaître le texte de l’image du presse-papiers"
+            "value" : "OCR du presse-papiers"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Riconosci il testo nell’immagine negli appunti"
+            "value" : "OCR dagli appunti"
           }
         },
         "ja" : {
@@ -11202,25 +11202,25 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "클립보드 이미지에서 텍스트 인식"
+            "value" : "클립보드 이미지 OCR"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reconhecer texto da imagem na área de transferência"
+            "value" : "OCR da área de transferência"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Распознать текст на изображении из буфера обмена"
+            "value" : "OCR из буфера обмена"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR schránky"
+            "value" : "OCR zo schránky"
           }
         },
         "tr" : {
@@ -11260,7 +11260,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pasteboard Translate"
+            "value" : "Translate Clipboard Contents"
           }
         },
         "es" : {
@@ -11296,7 +11296,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduzir conteúdo da área de transferência"
+            "value" : "Traduzir área de transferência"
           }
         },
         "ru" : {
@@ -11448,13 +11448,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reconnaître le texte d’une capture d’écran"
+            "value" : "OCR de capture d’écran"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Riconosci testo da una schermata"
+            "value" : "OCR della schermata"
           }
         },
         "ja" : {
@@ -11472,19 +11472,19 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reconhecer texto em captura de tela"
+            "value" : "OCR de captura de tela"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Распознать текст на снимке экрана"
+            "value" : "OCR снимка экрана"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR snímka obrazovky"
+            "value" : "OCR snímky obrazovky"
           }
         },
         "tr" : {
@@ -11508,7 +11508,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "螢幕截圖 OCR"
+            "value" : "截圖 OCR"
           }
         }
       }
@@ -11524,7 +11524,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Screenshot Translate"
+            "value" : "Translate Screenshot"
           }
         },
         "es" : {
@@ -11554,7 +11554,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "화면 캡처로 번역"
+            "value" : "화면 캡처 번역"
           }
         },
         "pt-BR" : {
@@ -11596,7 +11596,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "螢幕截圖翻譯"
+            "value" : "截圖翻譯"
           }
         }
       }
@@ -11612,7 +11612,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select Translate"
+            "value" : "Translate Selection"
           }
         },
         "es" : {
@@ -11654,7 +11654,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Перевести выделенный текст"
+            "value" : "Перевести выделение"
           }
         },
         "sk" : {
@@ -11870,7 +11870,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Text im Bildschirmfoto im Hintergrund erkennen"
+            "value" : "Bildschirmfoto-OCR im Hintergrund"
           }
         },
         "en" : {
@@ -11882,49 +11882,49 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR de captura silenciosa"
+            "value" : "OCR de captura en segundo plano"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reconnaître le texte d’une capture en arrière-plan"
+            "value" : "OCR de capture en arrière-plan"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Riconosci testo da una schermata in background"
+            "value" : "OCR della schermata in background"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サイレントスクリーンショット OCR"
+            "value" : "スクリーンショット OCR（サイレント）"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "화면 캡처로 텍스트 인식(백그라운드)"
+            "value" : "백그라운드 화면 캡처 OCR"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reconhecer texto da captura em segundo plano"
+            "value" : "OCR de captura em segundo plano"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Распознать текст на снимке в фоновом режиме"
+            "value" : "OCR снимка экрана в фоновом режиме"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tichý OCR snímok obrazovky"
+            "value" : "OCR snímky obrazovky na pozadí"
           }
         },
         "tr" : {
@@ -11948,7 +11948,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "靜默螢幕截圖 OCR"
+            "value" : "靜默截圖 OCR"
           }
         }
       }
@@ -14007,7 +14007,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fissa la finestra in primo piano"
+            "value" : "Fissa in primo piano"
           }
         },
         "ja" : {
@@ -15416,7 +15416,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non hai impostato abbreviazioni per tradurre il testo digitato o selezionato.\n\nImposta un’abbreviazione per una delle due azioni per poter aprire Easydict anche dopo aver nascosto l’icona nella barra dei menu."
+            "value" : "Non hai impostato scorciatoie per tradurre il testo digitato o selezionato.\n\nImposta una scorciatoia per una delle due azioni per poter aprire Easydict anche dopo aver nascosto l’icona nella barra dei menu."
           }
         },
         "ja" : {
@@ -18495,13 +18495,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sans limite de durée"
+            "value" : "Sans limite"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Senza limiti di tempo"
+            "value" : "Senza limiti"
           }
         },
         "ja" : {
@@ -18519,7 +18519,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Por tempo indeterminado"
+            "value" : "Sem limite"
           }
         },
         "ru" : {
@@ -19909,7 +19909,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impostazione della CLI"
+            "value" : "Predefinita (CLI)"
           }
         },
         "ja" : {
@@ -24110,7 +24110,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lokale Modellliste abrufen"
+            "value" : "Lokale Modelle abrufen"
           }
         },
         "en" : {
@@ -24128,13 +24128,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Actualiser la liste des modèles locaux"
+            "value" : "Obtenir les modèles locaux"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recupera l’elenco dei modelli locali"
+            "value" : "Recupera modelli locali"
           }
         },
         "ja" : {
@@ -24146,19 +24146,19 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "로컬 모델 목록 가져오기"
+            "value" : "로컬 모델 가져오기"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buscar lista de modelos locais"
+            "value" : "Buscar modelos locais"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Получить список локальных моделей"
+            "value" : "Получить локальные модели"
           }
         },
         "sk" : {
@@ -24374,7 +24374,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Modellliste aus der Cloud abrufen"
+            "value" : "Modelle abrufen"
           }
         },
         "en" : {
@@ -24392,13 +24392,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Récupérer la liste des modèles en ligne"
+            "value" : "Obtenir les modèles"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recupera l’elenco dei modelli dal cloud"
+            "value" : "Recupera modelli"
           }
         },
         "ja" : {
@@ -24410,19 +24410,19 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "클라우드 모델 목록 가져오기"
+            "value" : "모델 목록 가져오기"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buscar lista de modelos na nuvem"
+            "value" : "Buscar modelos"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Получить список облачных моделей"
+            "value" : "Получить список моделей"
           }
         },
         "sk" : {
@@ -24446,13 +24446,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从云端获取模型"
+            "value" : "获取模型列表"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "從雲端取得模型"
+            "value" : "取得模型列表"
           }
         }
       }
@@ -28891,7 +28891,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Informazioni"
+            "value" : "Info"
           }
         },
         "ja" : {
@@ -34881,7 +34881,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スクリーンショット翻訳、クリップボード画像の翻訳、サイレント OCR に適用されます。Codex、OpenAI、DeepSeek には画像対応モデルが必要です。画像は選択したプロバイダーに送信されます。"
+            "value" : "スクリーンショット翻訳、クリップボードの画像、サイレント OCR に適用されます。Codex、OpenAI、DeepSeek には画像対応モデルが必要です。画像は選択したサービスに送信されます。"
           }
         },
         "ko" : {
@@ -35473,7 +35473,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show OCR-related menu items (Screenshot OCR, Pasteboard OCR, OCR Window) in the menu bar."
+            "value" : "Show Screenshot OCR, Clipboard OCR, and OCR Window in the menu bar."
           }
         },
         "es" : {
@@ -35521,7 +35521,7 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zobrazovať položky súvisiace s OCR (Snímka OCR, Schránka OCR, OCR okno) v menu lište."
+            "value" : "V lište zobrazí príkazy na OCR snímky obrazovky, OCR zo schránky a otvorenie okna OCR."
           }
         },
         "tr" : {
@@ -35539,13 +35539,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在菜单栏中显示 OCR 相关的菜单项（截图 OCR、剪贴板 OCR、OCR 窗口）。"
+            "value" : "在菜单栏显示截图 OCR、剪贴板 OCR 和 OCR 窗口。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在選單列中顯示 OCR 相關的選單項目（截圖 OCR、剪貼簿 OCR、OCR 視窗）。"
+            "value" : "在選單列顯示截圖 OCR、剪貼簿 OCR 和 OCR 視窗。"
           }
         }
       }
@@ -36013,7 +36013,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun dossier sélectionné"
+            "value" : "Non sélectionné"
           }
         },
         "it" : {
@@ -36037,7 +36037,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhuma pasta selecionada"
+            "value" : "Não selecionada"
           }
         },
         "ru" : {
@@ -36547,13 +36547,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tipo di finestra per l’abbreviazione da tastiera"
+            "value" : "Finestra per la scorciatoia"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ショートカットウィンドウタイプ"
+            "value" : "ショートカット使用時のウインドウ"
           }
         },
         "ko" : {
@@ -36601,7 +36601,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "快速鍵視窗類型"
+            "value" : "快速鍵劃詞視窗類型"
           }
         }
       }
@@ -37585,7 +37585,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The first language should not be the same as the second language (%1$@). The %2$@ was replaced with %3$@."
+            "value" : "You can’t select %1$@ for both languages. The %2$@ was changed to %3$@."
           }
         },
         "es" : {
@@ -37609,7 +37609,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第一言語は第二言語（%1$@）と同じにできません。%2$@ は %3$@ に置き換えられました。"
+            "value" : "両方の言語に「%1$@」は選べません。%2$@を「%3$@」に変更しました。"
           }
         },
         "ko" : {
@@ -37633,7 +37633,7 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prvý jazyk by nemal byť rovnaký ako druhý jazyk (%1$@). %2$@ bol nahradený %3$@."
+            "value" : "Oba jazyky nemôžu byť rovnaké (%1$@). Nová hodnota pre %2$@: %3$@."
           }
         },
         "tr" : {
@@ -37651,13 +37651,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第一语言不能与第二语言相同（%1$@）。%2$@已被替换为%3$@。"
+            "value" : "两种语言不能都选为%1$@。已将%2$@改为%3$@。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第一語言不應與第二語言（%1$@）相同。%2$@ 已被 %3$@ 取代。"
+            "value" : "兩種語言不能都選為%1$@。已將%2$@改為%3$@。"
           }
         }
       }
@@ -37697,7 +37697,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最初の言語"
+            "value" : "第一言語"
           }
         },
         "ko" : {
@@ -37739,7 +37739,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第二语言"
+            "value" : "第一语言"
           }
         },
         "zh-Hant" : {
@@ -37827,7 +37827,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第一语言"
+            "value" : "第二语言"
           }
         },
         "zh-Hant" : {
@@ -37849,7 +37849,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Language Duplicated"
+            "value" : "Duplicate Language"
           }
         },
         "es" : {
@@ -37861,7 +37861,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Langue sélectionnée deux fois"
+            "value" : "Langue en double"
           }
         },
         "it" : {
@@ -37873,7 +37873,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "言語が重複しています"
+            "value" : "言語の重複"
           }
         },
         "ko" : {
@@ -37897,7 +37897,7 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatické pripnutie po zobrazení okna"
+            "value" : "Duplicitný jazyk"
           }
         },
         "tr" : {
@@ -38653,13 +38653,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voir les favoris et l’historique"
+            "value" : "Favoris et historique"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra preferiti e cronologia"
+            "value" : "Preferiti e cronologia"
           }
         },
         "ja" : {
@@ -38683,7 +38683,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открыть избранное и историю"
+            "value" : "Избранное и история"
           }
         },
         "sk" : {
@@ -39193,7 +39193,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "その他の OCR オプション"
+            "value" : "その他の OCR 設定"
           }
         },
         "ko" : {
@@ -39275,7 +39275,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abbreviazioni OCR"
+            "value" : "Scorciatoie OCR"
           }
         },
         "ja" : {
@@ -39445,13 +39445,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fenêtre de recherche de la sélection"
+            "value" : "Fenêtre de sélection"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finestra di ricerca del testo selezionato"
+            "value" : "Finestra di selezione"
           }
         },
         "ja" : {
@@ -39463,7 +39463,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "선택한 텍스트의 검색 윈도우"
+            "value" : "선택 영역 검색 창"
           }
         },
         "pt-BR" : {
@@ -40419,7 +40419,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Altre abbreviazioni"
+            "value" : "Altre scorciatoie"
           }
         },
         "ja" : {
@@ -40513,7 +40513,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スクリーンショット"
+            "value" : "キャプチャ"
           }
         },
         "ko" : {
@@ -40525,13 +40525,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Captura de tela"
+            "value" : "Captura"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Снимок экрана"
+            "value" : "Снимок"
           }
         },
         "sk" : {
@@ -40859,7 +40859,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rilevamento lingua e lettura ad alta voce"
+            "value" : "Lingua e lettura ad alta voce"
           }
         },
         "ja" : {
@@ -40877,7 +40877,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Detecção de idioma e leitura em voz alta"
+            "value" : "Idioma e leitura em voz alta"
           }
         },
         "ru" : {
@@ -41797,31 +41797,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tastaturkurzbefehl"
+            "value" : "Kurzbefehle"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Shortcut"
+            "value" : "Shortcuts"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Atajo"
+            "value" : "Atajos"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Raccourci clavier"
+            "value" : "Raccourcis"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abbreviazione da tastiera"
+            "value" : "Scorciatoie"
           }
         },
         "ja" : {
@@ -41839,31 +41839,31 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Atalho de teclado"
+            "value" : "Atalhos"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сочетание клавиш"
+            "value" : "Сочетания клавиш"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Skratka"
+            "value" : "Skratky"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kestirme"
+            "value" : "Kestirmeler"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "شارٹ کٹ"
+            "value" : "شارٹ کٹس"
           }
         },
         "zh-Hans" : {
@@ -41891,7 +41891,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select Translate disabled"
+            "value" : "Selection translation disabled"
           }
         },
         "es" : {
@@ -41945,7 +41945,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorgu simgesi artık otomatik olarak gösterilmeyecek"
+            "value" : "Sorgu simgesi artık otomatik gösterilmeyecek"
           }
         },
         "ur" : {
@@ -41979,7 +41979,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select Translate enabled"
+            "value" : "Selection translation enabled"
           }
         },
         "es" : {
@@ -42033,7 +42033,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorgu simgesi artık otomatik olarak gösterilecek"
+            "value" : "Sorgu simgesi otomatik gösterilecek"
           }
         },
         "ur" : {
@@ -42437,7 +42437,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questa abbreviazione è già utilizzata da “%@”."
+            "value" : "Questa scorciatoia è già usata da “%@”."
           }
         },
         "ja" : {
@@ -42525,7 +42525,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’abbreviazione “%@” non è disponibile."
+            "value" : "La scorciatoia “%@” non è disponibile."
           }
         },
         "ja" : {
@@ -42859,43 +42859,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Focus"
+            "value" : "Focus Input Field"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enfoque"
+            "value" : "Ir al campo de texto"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Placer le curseur dans le champ de saisie"
+            "value" : "Aller au champ de saisie"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Porta il cursore nel campo di testo"
+            "value" : "Vai al campo di testo"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "フォーカス"
+            "value" : "入力欄に移動"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "입력란으로 포커스 이동"
+            "value" : "입력란으로 이동"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mover o cursor para o campo de texto"
+            "value" : "Ir para o campo de texto"
           }
         },
         "ru" : {
@@ -42907,13 +42907,13 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zaostriť"
+            "value" : "Prejsť na vstupné pole"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Odaklan"
+            "value" : "Giriş Alanına Odaklan"
           }
         },
         "ur" : {
@@ -42925,13 +42925,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "聚焦"
+            "value" : "聚焦输入框"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "焦點"
+            "value" : "聚焦輸入框"
           }
         }
       }
@@ -43123,7 +43123,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toggle Select Translate"
+            "value" : "Toggle Selection Translation"
           }
         },
         "es" : {
@@ -44134,7 +44134,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Краткое содержание"
+            "value" : "Сводка"
           }
         },
         "sk" : {
@@ -44728,7 +44728,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non tenere la finestra in primo piano"
+            "value" : "Rimuovi dal primo piano"
           }
         },
         "ja" : {
