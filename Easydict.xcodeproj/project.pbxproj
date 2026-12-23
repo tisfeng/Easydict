@@ -1179,26 +1179,6 @@
 			path = Extensions;
 			sourceTree = "<group>";
 		};
-		03071E1B2BC03ADE0042CD38 /* TabView */ = {
-			isa = PBXGroup;
-			children = (
-				278540332B3DE04F004E9488 /* GeneralTab.swift */,
-				0A057D6C2B499A000025C51D /* ServiceTab.swift */,
-				0A1189A12F700001005C51D /* ServiceTabListViews.swift */,
-				0377C0F22F13FA4B00302A2C /* QueryRecordsSheet.swift */,
-				0A8685C72B552A590022534F /* DisabledAppSettingsSheet.swift */,
-				E20261210000000100000002 /* TranslationTab.swift */,
-				E20261210000000200000002 /* TranslationSheets.swift */,
-				E20261210000000600000002 /* SelectionTab.swift */,
-				E20261210000000300000002 /* ScreenshotTab.swift */,
-				0B6CC260EE5345A88A8DB738 /* SheetChevronRow.swift */,
-				71E61BD21DF447CDB6B01D74 /* AnkiConnectSettingsView.swift */,
-				276742042B3DC230002A2C75 /* PrivacySettingsSheet.swift */,
-				276742052B3DC230002A2C75 /* AboutTab.swift */,
-			);
-			path = TabView;
-			sourceTree = "<group>";
-		};
 		030732C62F24862A0001382A /* Support */ = {
 			isa = PBXGroup;
 			children = (
@@ -1577,14 +1557,6 @@
 				318A23C5D9C5C299EC8256D0 /* LaunchArguments.swift */,
 			);
 			path = Environment;
-			sourceTree = "<group>";
-		};
-		0377C0C12F13F74100302A2C /* Model */ = {
-			isa = PBXGroup;
-			children = (
-				0377C0D92F13F97100302A2C /* QueryRecordManager.swift */,
-			);
-			path = Model;
 			sourceTree = "<group>";
 		};
 		03792EA02C3830E60074A145 /* Ollama */ = {
@@ -2040,31 +2012,11 @@
 				030D61262CD9BA0F000DF298 /* AcknowListView */,
 				9643D93E2B6FC405000FBEA6 /* MenuView */,
 				B9B77521A47040BE44A475E4 /* Query */,
-				27FE98072B3DD52B000AD654 /* SettingView */,
+				3AF3FE8427DD32042C855EE0 /* Settings */,
 				03FEF15F2D45D06E002D5F28 /* Window */,
 				030D61242CD9B905000DF298 /* AcknowListView.swift */,
 			);
 			path = View;
-			sourceTree = "<group>";
-		};
-		27FE98072B3DD52B000AD654 /* SettingView */ = {
-			isa = PBXGroup;
-			children = (
-				27FE98082B3DD536000AD654 /* SettingView.swift */,
-				27FE980C2B3DD749000AD654 /* Tabs */,
-			);
-			path = SettingView;
-			sourceTree = "<group>";
-		};
-		27FE980C2B3DD749000AD654 /* Tabs */ = {
-			isa = PBXGroup;
-			children = (
-				0377C0C12F13F74100302A2C /* Model */,
-				03071E1B2BC03ADE0042CD38 /* TabView */,
-				9627F9332B59956800B1E999 /* View */,
-				EAED41EA2B54A4900005FE0A /* ServiceConfigurationView */,
-			);
-			path = Tabs;
 			sourceTree = "<group>";
 		};
 		28C8FD7D54691ED27B4203A1 /* Input */ = {
@@ -2100,6 +2052,22 @@
 			path = App;
 			sourceTree = "<group>";
 		};
+		35A57A81A929B2B2BB0884B8 /* Service */ = {
+			isa = PBXGroup;
+			children = (
+				E2026C120000000000000109 /* CLIServiceSettings.swift */,
+				0AC8A83C2B6685EE006DA5CC /* SecureTextField.swift */,
+				0AC8A8442B6A4D97006DA5CC /* ServiceCells.swift */,
+				0AC8A8462B6A4E3F006DA5CC /* ServiceCredentialsSection.swift */,
+				0A057D6C2B499A000025C51D /* ServiceTab.swift */,
+				0A1189A12F700001005C51D /* ServiceTabListViews.swift */,
+				03280B802C23FE4A00E75A24 /* StreamConfigurationView.swift */,
+				0357B9592C04387D00A48CB0 /* TextEditorCell.swift */,
+				03D90F8E2CCA451200EE4E84 /* WindowConfigurationView.swift */,
+			);
+			path = Service;
+			sourceTree = "<group>";
+		};
 		397B077FD120EBADFA4D0499 /* AudioPlayer */ = {
 			isa = PBXGroup;
 			children = (
@@ -2122,6 +2090,22 @@
 				031C66EC2EDB02000025D190 /* MDictReader */,
 			);
 			path = MDict;
+			sourceTree = "<group>";
+		};
+		3AF3FE8427DD32042C855EE0 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				35A57A81A929B2B2BB0884B8 /* Service */,
+				E2178D39875AADD0089127CF /* Sheets */,
+				276742052B3DC230002A2C75 /* AboutTab.swift */,
+				278540332B3DE04F004E9488 /* GeneralTab.swift */,
+				E20261210000000300000002 /* ScreenshotTab.swift */,
+				E20261210000000600000002 /* SelectionTab.swift */,
+				27FE98082B3DD536000AD654 /* SettingView.swift */,
+				0B6CC260EE5345A88A8DB738 /* SheetChevronRow.swift */,
+				E20261210000000100000002 /* TranslationTab.swift */,
+			);
+			path = Settings;
 			sourceTree = "<group>";
 		};
 		40F5D52A2D65B1A200EDB997 /* DeepSeek */ = {
@@ -2210,6 +2194,15 @@
 			path = Ali;
 			sourceTree = "<group>";
 		};
+		66786E334A46F3EEDF5CC448 /* QueryRecords */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000022E00000000000001 /* QueryRecord.swift */,
+				0377C0D92F13F97100302A2C /* QueryRecordManager.swift */,
+			);
+			path = QueryRecords;
+			sourceTree = "<group>";
+		};
 		6A8C988B2BAC88A600DB835A /* Localization */ = {
 			isa = PBXGroup;
 			children = (
@@ -2246,14 +2239,6 @@
 			path = AppServer;
 			sourceTree = "<group>";
 		};
-		9627F9332B59956800B1E999 /* View */ = {
-			isa = PBXGroup;
-			children = (
-				03D90F8E2CCA451200EE4E84 /* WindowConfigurationView.swift */,
-			);
-			path = View;
-			sourceTree = "<group>";
-		};
 		9627F9342B59956800B1E999 /* View */ = {
 			isa = PBXGroup;
 			children = (
@@ -2277,17 +2262,18 @@
 		967712EB2B5B93E200105E0F /* Feature */ = {
 			isa = PBXGroup;
 			children = (
-				D37E7EC090ED1E4A5EC603F9 /* OCR */,
-				0328D0792D7D42520050B2C7 /* Screenshot */,
 				03A00D862E616D3D001A4D82 /* ActionManager */,
 				0370A0B22FBA0001000A0B12 /* AnkiConnect */,
-				032AAA502C456D96007996A1 /* HTTPServer */,
-				A1B2C3D4E5F6000000000005 /* VocabularyNotebook */,
 				EA3B81F72B52549B004C0E8B /* Configuration */,
 				03779F122BB256B5008D3C42 /* DefaultAPIKeys */,
+				032AAA502C456D96007996A1 /* HTTPServer */,
 				6A8C988B2BAC88A600DB835A /* Localization */,
 				02DEDC042026043000000001 /* Markdown */,
+				D37E7EC090ED1E4A5EC603F9 /* OCR */,
+				66786E334A46F3EEDF5CC448 /* QueryRecords */,
+				0328D0792D7D42520050B2C7 /* Screenshot */,
 				967712EC2B5B941600105E0F /* Shortcut */,
+				A1B2C3D4E5F6000000000005 /* VocabularyNotebook */,
 			);
 			path = Feature;
 			sourceTree = "<group>";
@@ -2583,12 +2569,25 @@
 			path = LLMCLI;
 			sourceTree = "<group>";
 		};
+		E2178D39875AADD0089127CF /* Sheets */ = {
+			isa = PBXGroup;
+			children = (
+				71E61BD21DF447CDB6B01D74 /* AnkiConnectSettingsView.swift */,
+				0A8685C72B552A590022534F /* DisabledAppSettingsSheet.swift */,
+				276742042B3DC230002A2C75 /* PrivacySettingsSheet.swift */,
+				0377C0F22F13FA4B00302A2C /* QueryRecordsSheet.swift */,
+				E20261210000000200000002 /* TranslationSheets.swift */,
+			);
+			path = Sheets;
+			sourceTree = "<group>";
+		};
 		EA3B81F72B52549B004C0E8B /* Configuration */ = {
 			isa = PBXGroup;
 			children = (
-				DC46DF7F2B4417B900DEAE3E /* MyConfiguration.swift */,
 				0327A5A52CCA7ACF002BA81B /* Configuration+Extension.swift */,
 				EA3B81F82B5254AA004C0E8B /* Defaults.Keys+Extension.swift */,
+				DC46DF7F2B4417B900DEAE3E /* MyConfiguration.swift */,
+				035F9CCE2C529A04005D1C9A /* ServiceAPIType.swift */,
 				03926A722CCD3A8500511C01 /* ServiceConfigurationKey.swift */,
 				036BCD492BDE8A96009C893F /* WindowConfigurationKey.swift */,
 			);
@@ -2631,7 +2630,6 @@
 				8D6CB84852652FDFD473DA84 /* OCRTranslationRequest.swift */,
 				0340D39D2C951850004C9910 /* QueryError.swift */,
 				03B877552EF9A51F00B5ED68 /* QueryModel.swift */,
-				AA0000022E00000000000001 /* QueryRecord.swift */,
 				F31053785EA50CB904632F0A /* QueryTypes.swift */,
 				3332E8F28CD48779025F550A /* QueryWindowType.swift */,
 				F84B1822CAFD67B6DDA65D7E /* ReverseTranslation.swift */,
@@ -2667,20 +2665,6 @@
 				033EA07D2CFC66380017F86C /* View+Builder.swift */,
 			);
 			path = Extensions;
-			sourceTree = "<group>";
-		};
-		EAED41EA2B54A4900005FE0A /* ServiceConfigurationView */ = {
-			isa = PBXGroup;
-			children = (
-				E2026C120000000000000109 /* CLIServiceSettings.swift */,
-				03280B802C23FE4A00E75A24 /* StreamConfigurationView.swift */,
-				0AC8A83C2B6685EE006DA5CC /* SecureTextField.swift */,
-				0AC8A8462B6A4E3F006DA5CC /* ServiceCredentialsSection.swift */,
-				0AC8A8442B6A4D97006DA5CC /* ServiceCells.swift */,
-				0357B9592C04387D00A48CB0 /* TextEditorCell.swift */,
-				035F9CCE2C529A04005D1C9A /* ServiceAPIType.swift */,
-			);
-			path = ServiceConfigurationView;
 			sourceTree = "<group>";
 		};
 		ED3EC55898A147C8B7CAFBD5 /* ClaudeCode */ = {
