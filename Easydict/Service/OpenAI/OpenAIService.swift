@@ -15,6 +15,8 @@ import SwiftUI
 class OpenAIService: BaseOpenAIService {
     // MARK: Public
 
+    public override func supportsOCR() -> Bool { true }
+
     public override func serviceType() -> ServiceType {
         .openAI
     }

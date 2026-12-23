@@ -13,6 +13,8 @@ import Foundation
 class TokenHubService: OpenAIService {
     // MARK: Public
 
+    public override func supportsOCR() -> Bool { false }
+
     public override func name() -> String {
         NSLocalizedString("tokenhub_translate", comment: "")
     }

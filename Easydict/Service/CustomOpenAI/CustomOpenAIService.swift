@@ -14,6 +14,8 @@ import Foundation
 class CustomOpenAIService: BaseOpenAIService {
     // MARK: Public
 
+    public override func supportsOCR() -> Bool { true }
+
     public override func name() -> String {
         let serviceName = Defaults[super.nameKey]
         return serviceName.isEmpty ? NSLocalizedString("custom_openai", comment: "") : serviceName

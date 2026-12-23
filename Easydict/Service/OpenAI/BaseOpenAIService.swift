@@ -31,8 +31,6 @@ public class BaseOpenAIService: StreamService {
 
     public override var deliversIncrementalTextResults: Bool { usesStreamingTransport }
 
-    public override func supportsOCR() -> Bool { true }
-
     // MARK: Internal
 
     typealias OpenAIChatMessage = ChatQuery.ChatCompletionMessageParam
