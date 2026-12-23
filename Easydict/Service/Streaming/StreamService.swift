@@ -41,7 +41,7 @@ public class StreamService: QueryService {
     // MARK: Public
 
     public override func supportsOCRAndTranslation() -> Bool {
-        supportsOCR() && !enableCustomPrompt
+        supportsOCR() && acceptsOCRImages && !enableCustomPrompt
             && (queryType.isEmpty || queryType == .translation)
     }
 
@@ -83,6 +83,7 @@ public class StreamService: QueryService {
         -> OCRResult? {
         guard supportsOCR() else { throw QueryError(type: .parameter, message: "OCR is not supported") }
         try Task.checkCancellation()
+        try validateOCRModel()
         let languageHint = from == .auto ? "" : " The source language is \(from.queryLanguageName)."
         let prompt = #"""
         Transcribe the attached image in its original language. Preserve headings, paragraphs,
@@ -266,6 +267,9 @@ public class StreamService: QueryService {
 
     var hideThinkTagContent: Bool = true
 
+    /// Service availability is independent of the currently selected model.
+    var acceptsOCRImages: Bool { true }
+
     var streamUpdateInterval: TimeInterval { 0.3 }
 
     /// Compared only in memory; credentials must never be logged or persisted in request records.
@@ -318,13 +322,10 @@ public class StreamService: QueryService {
 
     var model: String {
         get {
-            var model = Defaults[modelKey]
-            let currentValidModels = validModels
-            if !currentValidModels.contains(model) || model.isEmpty {
-                model = currentValidModels.first ?? ""
-                Defaults[modelKey] = model
-            }
-            return model
+            let saved = Defaults[modelKey]
+            let resolved = resolvedModel(saved)
+            if saved != resolved { Defaults[modelKey] = resolved }
+            return resolved
         }
         set {
             Defaults[modelKey] = newValue
@@ -515,7 +516,7 @@ public class StreamService: QueryService {
     }
 
     func recognizeImage(_ imageURL: String, prompt: String) async throws -> String {
-        throw QueryError(type: .parameter, message: "OCR is not supported")
+        try await recognizeImage(imageURL, prompt: prompt, onDelta: { _ in })
     }
 
     /// The callback contains transcription deltas only, never reasoning content.
@@ -523,7 +524,7 @@ public class StreamService: QueryService {
         _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> String {
-        try await recognizeImage(imageURL, prompt: prompt)
+        throw QueryError(type: .parameter, message: "OCR is not supported")
     }
 
     @MainActor
@@ -662,6 +663,15 @@ public class StreamService: QueryService {
 // MARK: - OCR image encoding
 
 extension StreamService {
+    func validateOCRModel() throws {
+        guard acceptsOCRImages else {
+            throw QueryError(
+                type: .parameter,
+                message: I18nHelper.localizedString("setting.advance.ocr_service.model_required")
+            )
+        }
+    }
+
     func ocrImageDataURL(_ image: NSImage) throws -> String {
         guard let cgImage = image.toCGImage() else {
             throw QueryError(

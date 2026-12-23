@@ -6,6 +6,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Combine
 import Defaults
 import SwiftUI
 
@@ -28,23 +29,38 @@ struct ScreenshotTab: View {
             }
 
             Section {
-                Picker("setting.advance.ocr_service", selection: $ocrServiceID) {
-                    Text("setting.advance.ocr_service.apple").tag(ServiceType.apple.rawValue)
-                    ForEach(DetectManager.ocrServiceIDs, id: \.self) { identifier in
-                        if let metadata = QueryServiceFactory.shared.metadata(withTypeId: identifier) {
-                            Text(metadata.title).tag(identifier)
+                LabeledContent("setting.advance.ocr_service") {
+                    if selectedOption?.sendsImages == true {
+                        Text("setting.advance.ocr_service.remote")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Menu {
+                        ForEach(options) { option in
+                            Toggle(isOn: Binding(
+                                get: { ocrServiceID == option.id },
+                                set: { if $0 { ocrServiceID = option.id } }
+                            )) {
+                                Text(verbatim: option.enabled ? option.title : "\(option.title) — \(modelHint)")
+                            }
+                            .disabled(!option.enabled)
                         }
+                    } label: {
+                        Text(verbatim: selectedOption?.title ?? AppleService.shared.name())
                     }
+                    .fixedSize()
                 }
-                .onAppear {
-                    if !DetectManager.ocrServiceIDs.contains(ocrServiceID) {
-                        ocrServiceID = ServiceType.apple.rawValue
-                    }
-                }
+                .onAppear(perform: refreshOptions)
+                .onReceive(
+                    NotificationCenter.default.publisher(for: .cliModelsDidChange)
+                        .merge(with: NotificationCenter.default.publisher(for: .serviceHasUpdated))
+                        .receive(on: DispatchQueue.main)
+                ) { _ in refreshOptions() }
 
                 Text("setting.advance.ocr_service.description")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Toggle("auto_query_ocr_text", isOn: $autoQueryOCRText)
                 Toggle("auto_copy_ocr_text", isOn: $autoCopyOCRText)
@@ -65,9 +81,24 @@ struct ScreenshotTab: View {
 
     // MARK: Private
 
+    @State private var options: [DetectManager.OCRServiceOption] = []
+
     @Default(.ocrServiceID) private var ocrServiceID
     @Default(.autoQueryOCRText) private var autoQueryOCRText
     @Default(.autoCopyOCRText) private var autoCopyOCRText
+
+    private var selectedOption: DetectManager.OCRServiceOption? {
+        options.first { $0.id == ocrServiceID }
+    }
+
+    private var modelHint: String { I18nHelper.localizedString("setting.advance.ocr_service.model_required") }
+
+    private func refreshOptions() {
+        options = DetectManager.ocrServiceOptions
+        if selectedOption == nil {
+            ocrServiceID = ServiceType.apple.rawValue
+        }
+    }
 }
 
 // MARK: - OCRShortcutsSheet

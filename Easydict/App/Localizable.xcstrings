@@ -3088,85 +3088,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple Übersetzen"
+            "value" : "Apple"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple Translate"
+            "value" : "Apple"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traductor de Apple"
+            "value" : "Apple"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduction Apple"
+            "value" : "Apple"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduttore Apple"
+            "value" : "Apple"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple 翻訳"
+            "value" : "Apple"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple 번역"
+            "value" : "Apple"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tradutor da Apple"
+            "value" : "Apple"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переводчик Apple"
+            "value" : "Apple"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple Tlmočník"
+            "value" : "Apple"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple Çeviri"
+            "value" : "Apple"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple Translate"
+            "value" : "Apple"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "苹果翻译"
+            "value" : "Apple"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "蘋果翻譯"
+            "value" : "Apple"
           }
         }
       }
@@ -4063,7 +4063,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Built-In AI Translate"
+            "value" : "Built-In AI"
           }
         },
         "es" : {
@@ -4087,13 +4087,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アプリ内 AI 翻訳"
+            "value" : "アプリ内 AI"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "내장 AI 번역"
+            "value" : "내장 AI"
           }
         },
         "pt-BR" : {
@@ -4123,19 +4123,19 @@
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "بلٹ اِن AI ترجمہ"
+            "value" : "بلٹ اِن AI"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "内置 AI 翻译"
+            "value" : "内置 AI"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "內建 AI 翻譯"
+            "value" : "內建 AI"
           }
         }
       }
@@ -4675,85 +4675,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude-Übersetzung"
+            "value" : "Claude"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude Translate"
+            "value" : "Claude"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude Translate"
+            "value" : "Claude"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduction Claude"
+            "value" : "Claude"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduzione con Claude"
+            "value" : "Claude"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude 翻訳"
+            "value" : "Claude"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude 번역"
+            "value" : "Claude"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tradução do Claude"
+            "value" : "Claude"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переводчик Claude"
+            "value" : "Claude"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude Translate"
+            "value" : "Claude"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude Çeviri"
+            "value" : "Claude"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude Translate"
+            "value" : "Claude"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude 翻译"
+            "value" : "Claude"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude 翻譯"
+            "value" : "Claude"
           }
         }
       }
@@ -5716,7 +5716,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自定义 OpenAI 翻译"
+            "value" : "自定义 OpenAI"
           }
         },
         "zh-Hant" : {
@@ -5827,19 +5827,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek Translate"
+            "value" : "DeepSeek"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traductor DeepSeek"
+            "value" : "DeepSeek"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduction DeepSeek"
+            "value" : "DeepSeek"
           }
         },
         "it" : {
@@ -5851,13 +5851,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 翻訳"
+            "value" : "DeepSeek"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 번역"
+            "value" : "DeepSeek"
           }
         },
         "pt-BR" : {
@@ -5875,31 +5875,31 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek Translate"
+            "value" : "DeepSeek"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek Çeviri"
+            "value" : "DeepSeek"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek Translate"
+            "value" : "DeepSeek"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 翻译"
+            "value" : "DeepSeek"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 翻譯"
+            "value" : "DeepSeek"
           }
         }
       }
@@ -8450,85 +8450,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gemini-Übersetzung"
+            "value" : "Gemini"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gemini Translate"
+            "value" : "Gemini"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traductor Gemini"
+            "value" : "Gemini"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduction Gemini"
+            "value" : "Gemini"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduzione con Gemini"
+            "value" : "Gemini"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gemini 翻訳"
+            "value" : "Gemini"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gemini 번역"
+            "value" : "Gemini"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tradução do Gemini"
+            "value" : "Gemini"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переводчик Gemini"
+            "value" : "Gemini"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gemini Translate"
+            "value" : "Gemini"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gemini Çeviri"
+            "value" : "Gemini"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gemini Translate"
+            "value" : "Gemini"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gemini 翻译"
+            "value" : "Gemini"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gemini 翻譯"
+            "value" : "Gemini"
           }
         }
       }
@@ -8714,85 +8714,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Groq-Übersetzung"
+            "value" : "Groq"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Groq Translate"
+            "value" : "Groq"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traductor de Groq"
+            "value" : "Groq"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduction Groq"
+            "value" : "Groq"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduzione con Groq"
+            "value" : "Groq"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Groq 翻訳"
+            "value" : "Groq"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Groq 번역"
+            "value" : "Groq"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tradução do Groq"
+            "value" : "Groq"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переводчик Groq"
+            "value" : "Groq"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Groq Translate"
+            "value" : "Groq"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Groq Çeviri"
+            "value" : "Groq"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Groq Translate"
+            "value" : "Groq"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Groq 翻译"
+            "value" : "Groq"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Groq 翻譯"
+            "value" : "Groq"
           }
         }
       }
@@ -12310,85 +12310,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniMax-Übersetzung"
+            "value" : "MiniMax"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniMax Translate"
+            "value" : "MiniMax"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traductor de MiniMax"
+            "value" : "MiniMax"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduction MiniMax"
+            "value" : "MiniMax"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduzione con MiniMax"
+            "value" : "MiniMax"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniMax 翻訳"
+            "value" : "MiniMax"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniMax 번역"
+            "value" : "MiniMax"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tradução do MiniMax"
+            "value" : "MiniMax"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переводчик MiniMax"
+            "value" : "MiniMax"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniMax Translate"
+            "value" : "MiniMax"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniMax Çeviri"
+            "value" : "MiniMax"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniMax Translate"
+            "value" : "MiniMax"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniMax 翻译"
+            "value" : "MiniMax"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MiniMax 翻譯"
+            "value" : "MiniMax"
           }
         }
       }
@@ -13278,85 +13278,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama-Übersetzung"
+            "value" : "Ollama"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama Translate"
+            "value" : "Ollama"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traductor de Ollama"
+            "value" : "Ollama"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduction Ollama"
+            "value" : "Ollama"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduzione con Ollama"
+            "value" : "Ollama"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama 翻訳"
+            "value" : "Ollama"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama 번역"
+            "value" : "Ollama"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tradução do Ollama"
+            "value" : "Ollama"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переводчик Ollama"
+            "value" : "Ollama"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama Translate"
+            "value" : "Ollama"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama Çeviri"
+            "value" : "Ollama"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama Translate"
+            "value" : "Ollama"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama 翻译"
+            "value" : "Ollama"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama 翻譯"
+            "value" : "Ollama"
           }
         }
       }
@@ -13895,85 +13895,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI-Übersetzung"
+            "value" : "OpenAI"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI Translate"
+            "value" : "OpenAI"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traductor de OpenAI"
+            "value" : "OpenAI"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduction OpenAI"
+            "value" : "OpenAI"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduzione con OpenAI"
+            "value" : "OpenAI"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 翻訳"
+            "value" : "OpenAI"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 번역"
+            "value" : "OpenAI"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tradução do OpenAI"
+            "value" : "OpenAI"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переводчик OpenAI"
+            "value" : "OpenAI"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI Translate"
+            "value" : "OpenAI"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI Çeviri"
+            "value" : "OpenAI"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI Translate"
+            "value" : "OpenAI"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 翻译"
+            "value" : "OpenAI"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAI 翻譯"
+            "value" : "OpenAI"
           }
         }
       }
@@ -28514,85 +28514,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Baidu Qianfan-Übersetzung"
+            "value" : "Baidu Qianfan"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Baidu Qianfan Translate"
+            "value" : "Baidu Qianfan"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traductor de Baidu Qianfan"
+            "value" : "Baidu Qianfan"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduction Baidu Qianfan"
+            "value" : "Baidu Qianfan"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduzione con Baidu Qianfan"
+            "value" : "Baidu Qianfan"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Baidu Qianfan 翻訳"
+            "value" : "Baidu Qianfan"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Baidu Qianfan 번역"
+            "value" : "Baidu Qianfan"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tradução do Baidu Qianfan"
+            "value" : "Baidu Qianfan"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переводчик Baidu Qianfan"
+            "value" : "Baidu Qianfan"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prekladač Baidu Qianfan"
+            "value" : "Baidu Qianfan"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Baidu Qianfan Çeviri"
+            "value" : "Baidu Qianfan"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "بائیڈو چیان فان ترجمہ"
+            "value" : "بائیڈو چیان فان"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "百度千帆翻译"
+            "value" : "百度千帆"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "百度千帆翻譯"
+            "value" : "百度千帆"
           }
         }
       }
@@ -34846,90 +34846,178 @@
         }
       }
     },
-    "setting.advance.ocr_service.apple" : {
+    "setting.advance.ocr_service.model_required" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "Modell mit Bildeingabe wählen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "Choose a model that accepts images"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OCR de Apple"
+            "value" : "Elige un modelo que admita imágenes"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "Choisissez un modèle acceptant les images"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "Scegli un modello che accetti immagini"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "画像入力に対応したモデルを選択してください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "이미지 입력을 지원하는 모델을 선택하세요"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "Escolha um modelo que aceite imagens"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "Выберите модель с поддержкой изображений"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "Vyberte model s podporou obrázkov"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "Görüntü kabul eden bir model seçin"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "تصاویر قبول کرنے والا ماڈل منتخب کریں"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "请选择支持图片输入的模型"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple OCR"
+            "value" : "請選擇支援圖片輸入的模型"
+          }
+        }
+      }
+    },
+    "setting.advance.ocr_service.remote" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilder werden an den ausgewählten Dienst gesendet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Images are sent to the selected service."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las imágenes se envían al servicio seleccionado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les images sont envoyées au service sélectionné."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le immagini vengono inviate al servizio selezionato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像は選択したサービスに送信されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미지가 선택한 서비스로 전송됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As imagens são enviadas ao serviço selecionado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изображения отправляются выбранному сервису."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrázky sa odosielajú vybranej službe."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görüntüler seçili servise gönderilir."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصاویر منتخب سروس کو بھیجی جاتی ہیں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图片会发送给所选服务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圖片會傳送至所選服務。"
           }
         }
       }
@@ -34939,85 +35027,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gilt für die Übersetzung von Bildschirmfotos, Bilder aus der Zwischenablage und die Texterkennung im Hintergrund. Codex, OpenAI und DeepSeek benötigen ein Modell mit Bildunterstützung. Bilder werden an den gewählten Anbieter gesendet."
+            "value" : "Apple erkennt Text schnell und offline auf diesem Mac.\nFür Formeln und komplexe Layouts empfiehlt sich ein KI-Modell mit Bildeingabe."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Applies to screenshot translation, clipboard images, and silent screenshot OCR. Codex, OpenAI, and DeepSeek require a vision-capable model. Images are sent to the selected provider."
+            "value" : "We recommend Apple for fast, offline text recognition on your Mac.\nFor math formulas or complex layouts, try an AI model that accepts images."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se aplica a la traducción de capturas e imágenes del portapapeles y al OCR silencioso. Codex, OpenAI y DeepSeek requieren un modelo compatible con imágenes. Las imágenes se envían al proveedor seleccionado."
+            "value" : "Recomendamos Apple por su rapidez y reconocimiento local sin conexión.\nPara fórmulas o diseños complejos, prueba un modelo de IA que admita imágenes."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S’applique à la traduction de captures d’écran, aux images du presse-papiers et à la reconnaissance de texte en arrière-plan. Codex, OpenAI et DeepSeek nécessitent un modèle prenant en charge les images. Les images sont envoyées au fournisseur sélectionné."
+            "value" : "Apple est recommandé pour sa rapidité et sa reconnaissance locale hors ligne.\nPour les formules et les mises en page complexes, essayez un modèle d’IA acceptant les images."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si applica alla traduzione delle schermate, alle immagini negli appunti e all’OCR delle schermate in background. Codex, OpenAI e DeepSeek richiedono un modello che supporti le immagini. Le immagini vengono inviate al fornitore selezionato."
+            "value" : "Consigliamo Apple per il riconoscimento rapido e offline sul Mac.\nPer formule o impaginazioni complesse, prova un modello di IA che accetti immagini."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スクリーンショット翻訳、クリップボードの画像、サイレント OCR に適用されます。Codex、OpenAI、DeepSeek には画像対応モデルが必要です。画像は選択したサービスに送信されます。"
+            "value" : "高速でオフラインでも使える、Mac 上で処理する Apple がおすすめです。\n数式や複雑なレイアウトには、画像入力に対応した AI モデルをお試しください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "화면 캡처 번역, 클립보드 이미지 및 백그라운드 화면 캡처 OCR에 적용됩니다. Codex, OpenAI, DeepSeek에는 이미지를 지원하는 모델이 필요합니다. 이미지는 선택한 서비스 제공업체로 전송됩니다."
+            "value" : "Mac에서 오프라인으로 빠르게 인식하는 Apple을 추천합니다.\n수식이나 복잡한 레이아웃에는 이미지 입력을 지원하는 AI 모델을 사용해 보세요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aplica-se à tradução de capturas de tela, às imagens da área de transferência e ao OCR de capturas em segundo plano. Codex, OpenAI e DeepSeek exigem um modelo compatível com imagens. As imagens são enviadas ao provedor selecionado."
+            "value" : "Recomendamos a Apple para reconhecimento rápido e offline no Mac.\nPara fórmulas ou layouts complexos, experimente um modelo de IA que aceite imagens."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Применяется к переводу снимков экрана, изображениям из буфера обмена и фоновому распознаванию текста на снимках. Для Codex, OpenAI и DeepSeek нужна модель с поддержкой изображений. Изображения отправляются выбранному поставщику услуг."
+            "value" : "Рекомендуем Apple для быстрого распознавания на Mac без интернета.\nДля формул и сложной вёрстки попробуйте модель ИИ с поддержкой изображений."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Platí pre preklad snímok obrazovky a obrázkov zo schránky aj pre tiché OCR snímok. Codex, OpenAI a DeepSeek vyžadujú model s podporou obrázkov. Obrázky sa odošlú vybranému poskytovateľovi."
+            "value" : "Odporúčame Apple na rýchle rozpoznávanie priamo na Macu aj bez internetu.\nNa vzorce a zložité rozloženie skúste model AI s podporou obrázkov."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ekran görüntülerini çevirirken, panodaki görselleri işlerken ve ekran görüntülerindeki metni kopyalarken kullanılır. Codex, OpenAI ve DeepSeek için görsel girdiyi destekleyen bir model gerekir. Görseller seçtiğiniz hizmete gönderilir."
+            "value" : "Mac’te hızlı ve çevrimdışı tanıma için Apple’ı öneririz.\nFormüller veya karmaşık düzenler için görüntü kabul eden bir yapay zekâ modeli deneyin."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "اسکرین شاٹ کے ترجمے، کلپ بورڈ کی تصاویر اور خاموش اسکرین شاٹ OCR پر لاگو ہوتا ہے۔ Codex، OpenAI اور DeepSeek کے لیے تصاویر قبول کرنے والا ماڈل درکار ہے۔ تصاویر منتخب فراہم کنندہ کو بھیجی جاتی ہیں۔"
+            "value" : "میک پر تیز رفتار آف لائن شناخت کے لیے Apple تجویز کیا جاتا ہے۔\nریاضی کے فارمولوں یا پیچیدہ ترتیب کے لیے تصاویر قبول کرنے والا AI ماڈل آزمائیں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用于截图翻译、剪贴板图片和静默截图 OCR。Codex、OpenAI 和 DeepSeek 需要支持图片的模型，图片会发送给所选服务。"
+            "value" : "推荐使用 Apple，可在本地离线识别，速度快。\n如需更准确地还原数学公式或复杂排版，可选择支持图片输入的大模型服务。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用於截圖翻譯、剪貼簿圖片和靜默截圖 OCR。Codex、OpenAI 和 DeepSeek 需要支援圖片的模型，圖片會傳送給所選服務。"
+            "value" : "推薦使用 Apple，可在本機離線辨識，速度快。\n如需更準確地還原數學公式或複雜排版，可選擇支援圖片輸入的大型語言模型服務。"
           }
         }
       }
@@ -44599,13 +44687,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "腾讯 TokenHub 翻译"
+            "value" : "腾讯 TokenHub"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "騰訊 TokenHub 翻譯"
+            "value" : "騰訊 TokenHub"
           }
         }
       }
@@ -45497,85 +45585,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zhipu-Übersetzung"
+            "value" : "Zhipu"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zhipu Translate"
+            "value" : "Zhipu"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traductor Zhipu"
+            "value" : "Zhipu"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduction Zhipu"
+            "value" : "Zhipu"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Traduzione con Zhipu"
+            "value" : "Zhipu"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zhipu 翻訳"
+            "value" : "Zhipu"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zhipu 번역"
+            "value" : "Zhipu"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tradução do Zhipu"
+            "value" : "Zhipu"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переводчик Zhipu"
+            "value" : "Zhipu"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zhipu Translate"
+            "value" : "Zhipu"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zhipu Çeviri"
+            "value" : "Zhipu"
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zhipu Translate"
+            "value" : "Zhipu"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智谱翻译"
+            "value" : "智谱"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智譜翻譯"
+            "value" : "智譜"
           }
         }
       }

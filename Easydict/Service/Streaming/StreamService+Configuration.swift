@@ -10,6 +10,12 @@ import Defaults
 import Foundation
 
 extension StreamService {
+    /// Resolve the selection without rewriting preferences while building the OCR menu.
+    func resolvedModel(_ selected: String) -> String {
+        let models = validModels
+        return !selected.isEmpty && models.contains(selected) ? selected : models.first ?? ""
+    }
+
     func setupSubscribers() {
         if let cli = self as? CLIService {
             cli.setupCLISubscribers()

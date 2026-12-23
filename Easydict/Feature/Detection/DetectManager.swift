@@ -200,8 +200,27 @@ public final class DetectManager {
 
     // MARK: Internal
 
-    static var ocrServiceIDs: [String] {
-        configuredServiceIDs.filter { makeOCRService($0) != nil }.sorted()
+    struct OCRServiceOption: Identifiable {
+        let id: String
+        let title: String
+        let enabled: Bool
+        let sendsImages: Bool
+    }
+
+    static var ocrServiceOptions: [OCRServiceOption] {
+        let apple = OCRServiceOption(
+            id: ServiceType.apple.rawValue, title: AppleService.shared.name(), enabled: true, sendsImages: false
+        )
+        return [apple] + configuredServiceIDs.sorted().compactMap { identifier in
+            guard let service = makeOCRService(identifier) else { return nil }
+            let stream = service as? StreamService
+            let host = stream.flatMap { URL(string: $0.endpoint)?.host?.lowercased() }
+            let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? "")
+            return OCRServiceOption(
+                id: identifier, title: service.name(), enabled: stream?.acceptsOCRImages ?? true,
+                sendsImages: !local
+            )
+        }
     }
 
     var combinedOCRRequest: OCRTranslationRequest?
