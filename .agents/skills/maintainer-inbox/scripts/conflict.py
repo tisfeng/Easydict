@@ -14,8 +14,23 @@ def git(*args, **kwargs):
                           timeout=120, check=True, **kwargs).stdout
 
 
-def combine(left, original, right, path):
+def combine(left, original, right, path, *, mechanical=False):
     """Enumerate lossless candidates for one diff3 hunk, never whole-file preference."""
+    if mechanical:
+        if not left.strip() or not right.strip():
+            raise ValueError("Manual review excludes delete/modify")
+        if not original:
+            if path.endswith((".strings", ".xcstrings")):
+                keys = [re.findall(rb'^\s*"([^"]+)"\s*[:=]', side, re.M) for side in (left, right)]
+                if not all(keys) or set(keys[0]).intersection(keys[1]):
+                    raise ValueError("Expected distinct localization keys")
+            else:
+                declaration = rb'(?:import |#import |(?:public |private |static |final )*(?:let|var|case|typealias|struct|class|enum|func) )'
+                if not all(re.match(declaration, line.strip()) for side in (left, right)
+                           for line in side.splitlines() if line.strip()):
+                    raise ValueError("Expected independent declarations")
+            return (left + right, right + left)
+        return adjacent(left, original, right)
     # dev removed adjacent context, while the PR only inserted a declaration or keys.
     if (not right and original.strip() and left.count(original) == 1
             and (left.startswith(original) or left.endswith(original))):
@@ -56,6 +71,10 @@ def combine(left, original, right, path):
                     if (extra.strip() and len(first) > 12 and old_line.startswith(first)
                             and extra not in right and right.splitlines()[-1].startswith(b"- ")):
                         return (right + b"- " + extra,)
+    return adjacent(left, original, right)
+
+
+def adjacent(left, original, right):
     # Adjacent replacements can share a Git conflict even with disjoint ancestor lines.
     lines = original.splitlines(True)
     if len(lines) > 200 or max(len(left), len(right)) > 32000:
@@ -78,7 +97,7 @@ def combine(left, original, right, path):
     return (b"".join(result + lines[cursor:]),)
 
 
-def check_additions(merged, resolved, path=""):
+def check_additions(merged, resolved, path="", *, mechanical=False):
     marker = rb"^(?:<{7}|>{7}|={7}|\|{7})"
     if re.search(marker, resolved, re.M):
         raise ValueError("Unresolved markers")
@@ -91,7 +110,7 @@ def check_additions(merged, resolved, path=""):
     for i in range(0, len(parts) - 1, 4):
         prefix, left, original, right = parts[i:i + 4]
         contextual |= bool(original)
-        for candidate in combine(left, original, right, path):
+        for candidate in combine(left, original, right, path, mechanical=mechanical):
             if remaining.startswith(prefix + candidate):
                 remaining = remaining[len(prefix) + len(candidate):]
                 break
@@ -290,7 +309,9 @@ def port_delta(auto, head, base, tree, conflicts, manifest):
     return dict(tree=tree, conflicts=conflicts, portPaths=paths, contextual=paths, migrations=[])
 
 
-def validate(head, base, tree, manual=None, *, port_paths=None):
+def validate(head, base, tree, manual=None, *, port_paths=None, mechanical=False):
+    if mechanical and (manual is not None or port_paths is not None):
+        raise ValueError("Manual review forbids ports and custom resolutions")
     if not re.fullmatch("[a-f0-9]{40}", tree) or git("cat-file", "-t", tree) != b"tree\n":
         raise ValueError("Expected the reviewed tree SHA")
     ancestor = git("merge-base", "--all", head, base).decode().strip()
@@ -327,9 +348,11 @@ def validate(head, base, tree, manual=None, *, port_paths=None):
                 raise ValueError(f"Expected an existing regular file: {path}")
         before, after = (git("cat-file", "blob", f"{rev}:{path}") for rev in (auto, tree))
         if path in paths:
-            if check_additions(before, after, path):
+            if check_additions(before, after, path, mechanical=mechanical):
                 contextual.append(path)
             continue
+        if mechanical:
+            raise ValueError("Manual review forbids compatibility edits")
         # Permit one exact same-file API migration already made by dev.
         changes = list(replacements(before, after))
         old, new = (git("cat-file", "blob", f"{rev}:{path}") for rev in (ancestor, base))

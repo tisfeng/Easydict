@@ -31,12 +31,12 @@ FIELDS = {
     "comments": COMMENT_FIELDS + " createdAt",
     "files": "path",
     "closingIssuesReferences": "number url repository{nameWithOwner}",
-    "reviews": COMMENT_FIELDS + " state",
-    "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}",
+    "reviews": COMMENT_FIELDS + " state commit{oid}",
+    "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS} path replyTo{{id}} originalCommit{{oid}}}}}}",
 }
 COMMON = "number title body url state author{login __typename} authorAssociation createdAt updatedAt"
 ISSUE_SEL = "stateReason closedAt"
-CI_SEL = "commits(last:1){nodes{commit{statusCheckRollup{state}}}}"
+CI_SEL = "commits(last:1){totalCount nodes{commit{statusCheckRollup{state}}}}"
 PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
 STATES = {"needs decision", "in progress"}
 ISSUE = STATES | {"need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
@@ -229,7 +229,7 @@ def _hydrate_item(item, kind):
         part = thread["comments"]
         comments = part["nodes"]
         while part["pageInfo"]["hasNextPage"]:
-            req = f'query{{node(id:{encode(thread["id"])}){{... on PullRequestReviewThread{{comments(first:50,after:{encode(part["pageInfo"]["endCursor"])}){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}}}}}}}'
+            req = f'query{{node(id:{encode(thread["id"])}){{... on PullRequestReviewThread{{comments(first:50,after:{encode(part["pageInfo"]["endCursor"])}){{{PAGE} nodes{{{COMMENT_FIELDS} path replyTo{{id}} originalCommit{{oid}}}}}}}}}}}}'
             node = graphql(req)["data"].get("node")
             if not node:
                 raise ApiError(f"Review thread {thread['id']} not accessible", status=404)
@@ -476,9 +476,58 @@ def _invalidate_pending_actions(db, number, reason):
         rec["status"], rec["error"] = "invalidated", reason
         db.execute("UPDATE actions SET status='invalidated', record_json=? WHERE token=?", (encode(rec), token))
 
-def protected(db, item):
+def hard_hold(db, item):
     return (any(label["name"].casefold() == "no bot" for label in item.get("labels", []))
             or kv_get(db, f"manualHold:{item['number']}", False))
+
+
+def manual_label(item):
+    return any(l["name"].casefold() == coord.MANUAL for l in item.get("labels", []))
+
+
+def manual_review(db, item):
+    """Also gate a freshly fetched PR before the next durable sync."""
+    if not item or item.get("kind") != "pullRequest":
+        return None
+    n = item["number"]
+    state = kv_get(db, f"manualReview:{n}", {})
+    if state.get("active"):
+        return state
+    reason = None
+    if manual_label(item):
+        reason = "label"
+    elif kv_get(db, f"direction:{n}", {}).get("action") == "taken-over":
+        reason = "taken-over"
+    elif item["state"] == "OPEN":
+        counts = coord.review_counts(item)
+        reason = next((k for k, limit in coord.LIMITS.items()
+                       if counts[k] >= limit > state.get("releasedCounts", {}).get(k, 0)), None)
+    if reason:
+        return dict(state, active=True, reason=reason, since=now_iso())
+    return None
+
+
+def protect_review(db, item):
+    state = manual_review(db, item)
+    if not state:
+        return
+    n = item["number"]
+    if manual_label(item):
+        state["labeled"] = True
+    for note in item["comments"]:
+        if _sender(note) == comment_bot.SLUG and note["body"].strip() == coord.HANDOFF:
+            state.pop("pending", None)
+            state["receipt"] = note["url"]
+            break
+    kv_put(db, f"manualReview:{n}", state)
+    db.execute("UPDATE items SET evidence_json=NULL WHERE number=?", (n,))
+    _invalidate_pending_actions(db, n, "Manual review")
+    for prefix in ("follow", "notice", "codex", "uiPending", "conflictFollowup"):
+        db.execute("DELETE FROM kv WHERE key=?", (f"{prefix}:{n}",))
+
+
+def protected(db, item):
+    return bool(hard_hold(db, item) or manual_review(db, item))
 
 
 def codex_label_needed(db, item):
@@ -519,6 +568,16 @@ def attention(db, item):
     if (notes or prior) and prior.get("snapshot") != digest(notes):
         return "owner-review" if any(x["kind"] == "owner" and x not in prior.get("inputs", []) for x in notes) else "human-review"
     return prior.get("action")
+
+
+def manual_pause(db, item):
+    # New human restrictions still matter even while review and CI are muted.
+    if kv_get(db, "settling", {}).get(str(item["number"]), 0) > time.time():
+        return "settling"
+    status = attention(db, item)
+    if status in ("owner-review", "human-review", "human-hold", "paused"):
+        return status
+    return None
 
 
 def author_blocked(db, item):
@@ -612,8 +671,8 @@ def guard(db, item, action, *, matched=False):
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == quality.LABEL:
         raise ValueError("Use the verified quality workflow")
     if protected(db, item) or (action.get("op") in ("label", "unlabel")
-                               and action["value"].strip().casefold() == "no bot"):
-        raise ValueError("Manual-only no bot protection")
+                               and action["value"].strip().casefold() in ("no bot", coord.MANUAL)):
+        raise ValueError("Manual-only no bot protection or manual review")
     if not matched and action.get("op"):
         if action.get("quality"):
             require_quality_deadline(db, item, action.get("warningToken"))
@@ -652,19 +711,14 @@ def guard(db, item, action, *, matched=False):
         require_explanation(item, action.get("explanation"))
 
 
-def check_release(db, item):
-    """Never clear a hold on absence alone. Verify latest label event and actor."""
-    n = item["number"]
-    key = f"manualHold:{n}"
-    if not kv_get(db, key) or any(l["name"].casefold() == "no bot" for l in item["labels"]):
-        return False
+def maintainer_removal(n, label):
     last = None
     page = 1
     while True:
         events = api(f"repos/{REPO}/issues/{n}/events?per_page=100&page={page}")
         for event in events:
             if (event["event"] in ("labeled", "unlabeled")
-                    and (event.get("label") or {}).get("name", "").casefold() == "no bot"):
+                    and (event.get("label") or {}).get("name", "").casefold() == label):
                 last = event
         if len(events) < 100:
             break
@@ -672,10 +726,23 @@ def check_release(db, item):
     actor = (last or {}).get("actor") or {}
     if (not last or last["event"] != "unlabeled" or actor.get("type") != "User"
             or last.get("performed_via_github_app") or not actor.get("login")):
-        return False
+        return None
     permission = api(f"repos/{REPO}/collaborators/{quote(actor['login'], safe='')}/permission")
     if permission["permission"] not in ("admin", "maintain", "write"):
+        return None
+    return last
+
+
+def check_release(db, item):
+    """Never clear a hold on absence alone. Verify latest label event and actor."""
+    n = item["number"]
+    key = f"manualHold:{n}"
+    if not kv_get(db, key) or any(l["name"].casefold() == "no bot" for l in item["labels"]):
         return False
+    last = maintainer_removal(n, "no bot")
+    if not last:
+        return False
+    actor = last["actor"]
     live = next(fetch(item["kind"], n))
     if fingerprint(live, True) != fingerprint(item, True):
         return False
@@ -784,6 +851,7 @@ def _upsert_item(db, item, fetched=False):
         if (old and item["state"] == "OPEN" and any(l["name"] == CONFLICT for l in old["labels"])
                 and not any(l["name"] == CONFLICT for l in item["labels"])):
             kv_put(db, f"conflictFollowup:{number}", dict(at=now_iso(), head=item.get("headRefOid")))
+        protect_review(db, item)
         key = f"codex:{number}"
         clock = coord.clock_for(item, kv_get(db, key), time.time())
         if clock and not protected(db, item):
@@ -1120,6 +1188,8 @@ def record(db, command, entries):
         info, reason = summary(db, num), entry.get("reason")
         if entry.get("version") != info["version"] or not isinstance(reason, str) or not reason.strip():
             raise ValueError("Stale version or missing reason")
+        if manual_review(db, get_item(db, num)):
+            raise ValueError("Manual review")
         entry = dict(entry, number=num, date=today())
         if command == "group":
             name = entry.get("name")

@@ -34,7 +34,7 @@ def listener_version(directory):
 MESSAGE = ("Easydict 本地事件待处理。先确认原维护主任务仍启用、当前为主任务明确绑定的事件会话且在授权时段内。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/automation.md、webhook.md 和 outreach.md，"
            "按主任务授权执行 flow begin，先核对本地事件与在途任务。"
-           "按主任务授权逐项复核事件 PR 和 scan.openReviewThreads，优先有作者答复的线程。"
+           "同步后先处理 manualReviews 与明确接手，停止在途跟进，按 coordination.md 仅交接一次并限机械冲突。其余按主任务授权逐项复核事件 PR 和 scan.openReviewThreads，优先有作者答复的线程。"
            "无新增、分支冲突或不在 reviewReady 均不能跳过首次核实。按 outreach.md 用 easydict-bot 回复并解决已证实的线程，"
            "按 labels.md 核对实质标签的公开说明，复查 decisionReview 和 conflictFollowup，敏感细节脱敏。"
            "记录数量、链接及保留理由。无待办时静默结束。"
