@@ -92,7 +92,7 @@ final class DictionaryDocument: NSObject, WKNavigationDelegate {
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> ()
     ) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
-        switch url.scheme {
+        switch url.scheme?.lowercased() {
         case "x-dictionary":
             decisionHandler(.cancel)
             followDictionaryLink(url)
@@ -100,6 +100,9 @@ final class DictionaryDocument: NSObject, WKNavigationDelegate {
             decisionHandler(.cancel)
             var target = String(url.absoluteString.dropFirst("mdict-entry:".count))
             if target.hasPrefix("//") { target.removeFirst(2) }
+            if let hashIndex = target.firstIndex(of: "#") {
+                target = String(target[..<hashIndex])
+            }
             let word = (target.removingPercentEncoding ?? target).trim()
             if !word.isEmpty { onLink?(word) }
         default:
