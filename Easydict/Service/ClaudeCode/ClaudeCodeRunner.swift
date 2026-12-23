@@ -198,18 +198,19 @@ enum ClaudeCodeRunner {
 
         let launch = Launch(binary: binaryPath, arguments: arguments, environment: execution.environment)
         let worker = try pool.take(launch)
-        activeProcesses.register(worker.process)
-        defer {
-            activeProcesses.unregister(worker.process)
-            worker.process.terminate()
-        }
+        defer { worker.process.terminate() }
         try Task.checkCancellation()
         var completion: CLIStreamingResult?
         try await withTaskCancellationHandler {
-            try worker.process.send([
-                "type": "user",
-                "message": ["role": "user", "content": prompt.conversationPrompt],
-            ])
+            do {
+                try worker.process.send([
+                    "type": "user",
+                    "message": ["role": "user", "content": prompt.conversationPrompt],
+                ])
+            } catch {
+                try Task.checkCancellation()
+                throw error
+            }
             worker.process.finishInput()
             for await event in worker.events {
                 switch event {
@@ -255,7 +256,6 @@ enum ClaudeCodeRunner {
 
     static func shutdownSync() {
         pool.shutdownSync()
-        activeProcesses.terminateAll()
     }
 
     // MARK: Private
@@ -274,13 +274,9 @@ enum ClaudeCodeRunner {
             self.launch = launch
             let (stream, sink) = AsyncStream<Event>.makeStream()
             self.events = stream
-            try process.start(
-                configure: { child in
-                    child.executableURL = URL(fileURLWithPath: launch.binary)
-                    child.arguments = launch.arguments
-                    child.environment = launch.environment
-                    child.currentDirectoryURL = FileManager.default.temporaryDirectory
-                },
+            try pool.start(
+                process,
+                launch: launch,
                 messageReceived: { data in
                     if let line = String(data: data, encoding: .utf8) { sink.yield(.line(line)) }
                 },
@@ -310,13 +306,14 @@ enum ClaudeCodeRunner {
         let launch: Launch
     }
 
-    /// The lock protects the single idle slot. Never spawn a process while holding it.
+    /// The lock protects the idle worker, child registry and shutdown state.
+    /// Launch processes and wait for them outside the lock.
     private final class WorkerPool: @unchecked Sendable {
         // MARK: Internal
 
         func configure(enabled: Bool, lifetime: CLIIdleLifetime) {
             let discardedWorker = lock.withLock { () -> Worker? in
-                guard self.enabled != enabled || self.lifetime != lifetime else { return nil }
+                guard !shuttingDown, self.enabled != enabled || self.lifetime != lifetime else { return nil }
                 self.enabled = enabled
                 self.lifetime = lifetime
                 generation += 1
@@ -334,7 +331,8 @@ enum ClaudeCodeRunner {
         }
 
         func take(_ launch: Launch) throws -> Worker {
-            let worker = lock.withLock {
+            let worker = try lock.withLock {
+                guard !shuttingDown else { throw CancellationError() }
                 generation += 1
                 expiry?.cancel()
                 defer { spare = nil }
@@ -361,20 +359,53 @@ enum ClaudeCodeRunner {
             }
         }
 
+        func start(
+            _ process: CLIJSONLProcess,
+            launch: Launch,
+            messageReceived: @escaping @Sendable (Data) -> (),
+            terminated: @escaping @Sendable (Data, Int) -> ()
+        ) throws {
+            try lock.withLock {
+                guard !shuttingDown else { throw CancellationError() }
+                starting.enter()
+            }
+            defer { starting.leave() }
+            try process.start(
+                preventSuddenTermination: true,
+                configure: { child in
+                    child.executableURL = URL(fileURLWithPath: launch.binary)
+                    child.arguments = launch.arguments
+                    child.environment = launch.environment
+                    child.currentDirectoryURL = FileManager.default.temporaryDirectory
+                    lock.withLock { children.add(child) }
+                },
+                messageReceived: messageReceived,
+                terminated: terminated
+            )
+        }
+
         func shutdownSync() {
-            let worker = lock.withLock { () -> Worker? in
+            lock.withLock {
+                shuttingDown = true
+                enabled = false
                 generation += 1
                 expiry?.cancel()
                 expiry = nil
-                defer { spare = nil }
-                return spare
             }
-            worker?.process.terminate()
+            // A launch admitted before shutdown may not have reached Process.run() yet.
+            starting.wait()
+            let processes = lock.withLock { children.allObjects }
+            CLIJSONLProcess.terminateAndWait(processes)
+            lock.withLock { spare = nil }
         }
 
         // MARK: Private
 
         private let lock = NSLock()
+        private let starting = DispatchGroup()
+        // Cancellation drops the transport's handle before its delayed SIGKILL runs.
+        private let children = NSHashTable<Process>.weakObjects()
+        private var shuttingDown = false
         private var enabled = true
         private var lifetime = CLIIdleLifetime.defaultLifetime
         private var spare: Worker?
@@ -391,35 +422,6 @@ enum ClaudeCodeRunner {
                 }
             }
         }
-    }
-
-    /// Tracks in-flight CLI processes so synchronous shutdown can terminate active runs.
-    private final class ActiveProcessRegistry: @unchecked Sendable {
-        // MARK: Internal
-
-        func register(_ process: CLIJSONLProcess) {
-            lock.withLock { processes[process.identifier] = process }
-        }
-
-        func unregister(_ process: CLIJSONLProcess) {
-            lock.withLock { _ = processes.removeValue(forKey: process.identifier) }
-        }
-
-        func terminateAll() {
-            let captured = lock.withLock { () -> [CLIJSONLProcess] in
-                let values = Array(processes.values)
-                processes.removeAll()
-                return values
-            }
-            for process in captured {
-                process.terminate()
-            }
-        }
-
-        // MARK: Private
-
-        private let lock = NSLock()
-        private var processes: [UUID: CLIJSONLProcess] = [:]
     }
 
     private struct ClaudeUserSettings: Decodable {
@@ -454,7 +456,6 @@ enum ClaudeCodeRunner {
     ]
 
     private static let pool = WorkerPool()
-    private static let activeProcesses = ActiveProcessRegistry()
 
     private static let locator = CLIExecutableLocator(
         binaryName: "claude",
@@ -516,11 +517,7 @@ enum ClaudeCodeRunner {
         }
 
         let process = CLIJSONLProcess(queueLabel: "com.easydict.claude-probe-io")
-        activeProcesses.register(process)
-        defer {
-            activeProcesses.unregister(process)
-            process.terminate()
-        }
+        defer { process.terminate() }
 
         let requestID = "init-\(UUID().uuidString)"
         let box = ContinuationBox()
@@ -535,17 +532,17 @@ enum ClaudeCodeRunner {
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: timeoutWork)
 
                 do {
-                    try process.start(
-                        configure: { child in
-                            child.executableURL = URL(fileURLWithPath: binaryPath)
-                            child.arguments = [
+                    try pool.start(
+                        process,
+                        launch: Launch(
+                            binary: binaryPath,
+                            arguments: [
                                 "--input-format", "stream-json", "--output-format", "stream-json",
                                 "--verbose", "--no-session-persistence",
                                 "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-                            ]
-                            child.environment = environment
-                            child.currentDirectoryURL = FileManager.default.temporaryDirectory
-                        },
+                            ],
+                            environment: environment
+                        ),
                         messageReceived: { data in
                             guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                                   json["type"] as? String == "control_response",
