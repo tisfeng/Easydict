@@ -8,6 +8,7 @@
 
 import Alamofire
 import AsyncAlgorithms
+import Defaults
 import Foundation
 import OpenAI
 
@@ -30,6 +31,8 @@ public class BaseOpenAIService: StreamService {
 
     public override var deliversIncrementalTextResults: Bool { usesStreamingTransport }
 
+    public override func supportsOCR() -> Bool { true }
+
     // MARK: Internal
 
     typealias OpenAIChatMessage = ChatQuery.ChatCompletionMessageParam
@@ -44,6 +47,19 @@ public class BaseOpenAIService: StreamService {
 
     override var canFetchRemoteModels: Bool {
         true
+    }
+
+    // Custom endpoints and newly listed models often have no modality metadata.
+    override var acceptsOCRImages: Bool {
+        switch resolvedModel(Defaults[modelKey]).lowercased() {
+        case "deepseek-chat", "deepseek-reasoner", "ernie-4.5-turbo-128k", "glm-4-flash-250414",
+             "glm-4.5-flash", "gpt-3.5-turbo", "gpt-4",
+             "gpt-4-turbo-preview", "gpt-oss-20b", "gpt-oss-120b", "hy-mt2-lite", "hy-mt2-plus",
+             "hy-mt2-pro", "o1-mini", "o3-mini", "openai/gpt-oss-20b", "openai/gpt-oss-120b":
+            false
+        default:
+            true
+        }
     }
 
     override func contentStreamTranslate(
@@ -146,6 +162,24 @@ public class BaseOpenAIService: StreamService {
             throw QueryError(type: .api, message: "Invalid models response")
         }
         return normalizedRemoteModelIDs(modelList.data.map(\.id))
+    }
+
+    override func recognizeImage(_ imageURL: String, prompt: String) async throws -> String {
+        let url = try validateChatStreamRequest()
+        return try await requestChatText(query: imageQuery(imageURL, prompt: prompt), url: url, apiKey: apiKey)
+    }
+
+    override func recognizeImage(
+        _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
+    ) async throws
+        -> String {
+        guard usesStreamingTransport else { return try await recognizeImage(imageURL, prompt: prompt) }
+        let url = try validateChatStreamRequest()
+        let transport = OpenAIStreamTransport()
+        let request = try transport.makeRequest(query: imageQuery(imageURL, prompt: prompt), url: url, apiKey: apiKey)
+        return try await transport.stream(request: request) { result in
+            if let delta = result.choices.first?.delta.content { onDelta(delta) }
+        }
     }
 
     func openAIChatQuery(messages: [OpenAIChatMessage]) -> ChatQuery {
@@ -252,6 +286,14 @@ public class BaseOpenAIService: StreamService {
     private var nonStreamingTask: Task<(), Never>?
 
     private let streamTaskControl = OpenAIStreamTaskControl()
+
+    private func imageQuery(_ imageURL: String, prompt: String) -> ChatQuery {
+        let message: OpenAIChatMessage = .user(.init(content: .contentParts([
+            .text(.init(text: prompt)),
+            .image(.init(imageUrl: .init(url: imageURL, detail: nil))),
+        ])))
+        return makeChatQuery(messages: [message])
+    }
 
     private func contentStream(
         messages: [OpenAIChatMessage]

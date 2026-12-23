@@ -45,6 +45,8 @@ class CLIService: StreamService {
 
     public override var observeKeys: [Defaults.Key<String>] { [] }
 
+    public override func supportsOCR() -> Bool { true }
+
     public override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
         .agentCLI
     }
@@ -54,6 +56,10 @@ class CLIService: StreamService {
     }
 
     // MARK: Internal
+
+    override var acceptsOCRImages: Bool {
+        cliCatalogStore.model(for: model)?.supportsImages ?? true
+    }
 
     override var streamUpdateInterval: TimeInterval { 0.08 }
 
@@ -158,6 +164,20 @@ class CLIService: StreamService {
         Task {
             await AntigravityCLI.configure(enabled: enabled.contains(.antigravityCLI), revision: revision)
         }
+    }
+
+    func collectOCRText(
+        _ stream: AsyncThrowingStream<String, Error>, onDelta: @Sendable (String) -> ()
+    ) async throws
+        -> String {
+        var result = ""
+        for try await delta in stream {
+            try Task.checkCancellation()
+            result += delta
+            onDelta(delta)
+        }
+        try Task.checkCancellation()
+        return result
     }
 
     func resolvedCLIResponseSpeed(for modelID: String) -> CLIResponseSpeed {

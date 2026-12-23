@@ -20,8 +20,6 @@ import OpenAI
 class DeepSeekService: OpenAIService {
     // MARK: Public
 
-    public override func supportsOCR() -> Bool { true }
-
     public override func cancelStream() {
         currentTask?.cancel()
     }
@@ -39,6 +37,11 @@ class DeepSeekService: OpenAIService {
     }
 
     // MARK: Internal
+
+    override var acceptsOCRImages: Bool {
+        ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]
+            .contains(resolvedModel(Defaults[modelKey]))
+    }
 
     override var defaultModels: [String] {
         DeepSeekModel.allCases.map(\.rawValue)
@@ -190,8 +193,7 @@ class DeepSeekService: OpenAIService {
     /// Builds image requests with the same credentials and reasoning policy as text translation.
     func imageRecognitionRequest(_ imageURL: String, prompt: String, stream: Bool = false) throws -> URLRequest {
         let endpoint = try validateChatStreamRequest()
-        let imageModels = ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]
-        guard imageModels.contains(model) else {
+        guard acceptsOCRImages else {
             throw QueryError(
                 type: .parameter,
                 message: I18nHelper.localizedString("service.deepseek.ocr.image_model_required")

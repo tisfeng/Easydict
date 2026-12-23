@@ -141,6 +141,7 @@ actor CLIACPClient {
     struct SessionContext {
         let sessionID: String
         let initialConfigOptions: Any?
+        let supportsImages: Bool
         let sendRequest: (String, [String: Any]) async throws -> [String: Any]
     }
 
@@ -173,6 +174,7 @@ actor CLIACPClient {
     func translate(
         launch: LaunchConfig,
         prompt: String,
+        image: OCRImageInput? = nil,
         debugCommand: String? = nil,
         debugLogDirectory: (@Sendable () -> URL)? = nil,
         configureSession: (SessionContext) async throws -> (),
@@ -222,7 +224,14 @@ actor CLIACPClient {
         try await configureSession(context)
         try Task.checkCancellation()
 
-        let promptResult = try await executePrompt(prompt, sessionID: sessionID, on: daemon, state: state)
+        var blocks = [["type": "text", "text": prompt]]
+        if let image {
+            guard daemon.supportsImages else {
+                throw policy.makeCLIError(I18nHelper.localizedString("setting.advance.ocr_service.model_required"))
+            }
+            blocks.append(["type": "image", "data": image.data, "mimeType": image.mimeType])
+        }
+        let promptResult = try await executePrompt(blocks, sessionID: sessionID, on: daemon, state: state)
         let elapsedMs = max(0, Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1000))
         let usage = CLIACPUsage(result: promptResult, durationMs: elapsedMs)
         #if AGENT_CLI_DEBUG
@@ -298,6 +307,7 @@ actor CLIACPClient {
         let sandbox: CLIACPSandbox
         var initialized = false
         var supportsSessionClose = true
+        var supportsImages = false
         var retired = false
         var preparing = false
         var prepared: (sessionID: String, configOptions: Any?)?
@@ -328,6 +338,7 @@ extension CLIACPClient {
         SessionContext(
             sessionID: sessionID,
             initialConfigOptions: configOptions,
+            supportsImages: daemon.supportsImages,
             sendRequest: { [self] method, params in
                 try await sendMappedRequest(
                     sessionID: daemon.sessionID,
@@ -477,6 +488,8 @@ extension CLIACPClient {
         let agentCaps = initResult["agentCapabilities"] as? [String: Any]
         let sessionCaps = (agentCaps?["sessionCapabilities"] as? [String: Any])
             ?? (agentCaps?["session_capabilities"] as? [String: Any])
+        let promptCaps = agentCaps?["promptCapabilities"] as? [String: Any]
+        target.supportsImages = promptCaps?["image"] as? Bool == true
         target.supportsSessionClose = sessionCaps?["close"] != nil
         target.initialized = true
         return target
@@ -506,7 +519,7 @@ extension CLIACPClient {
     }
 
     private func executePrompt(
-        _ prompt: String,
+        _ prompt: [[String: String]],
         sessionID acpSessionID: String,
         on target: DaemonState,
         state: ActiveSession
@@ -523,7 +536,7 @@ extension CLIACPClient {
                     method: "session/prompt",
                     params: [
                         "sessionId": acpSessionID,
-                        "prompt": [["type": "text", "text": prompt]],
+                        "prompt": prompt,
                     ],
                     tag: state.promptTag,
                     timeout: Self.promptTimeout,

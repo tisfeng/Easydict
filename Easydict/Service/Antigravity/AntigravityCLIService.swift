@@ -87,6 +87,55 @@ final class AntigravityCLIService: CLIService {
             enableSystemPrompt: true
         )
         let combinedPrompt = CLIStreamPrompt.combinedRolePrefixed(from: chatMessageDicts(chatQueryParam))
+        return requestStream(combinedPrompt, image: nil)
+    }
+
+    // MARK: Internal
+
+    static let catalogStore = CLIModelCatalogStore(
+        providerID: ServiceType.antigravityCLI.rawValue,
+        cacheURL: AppPathManager.current.cliModelCatalogURL(for: "antigravity-cli-vision"),
+        fallbackModels: [
+            CLIModel(
+                id: "gemini-4-hydrogen",
+                supportedReasoningEfforts: ["low", "medium", "high", "xhigh"],
+                isDefault: true
+            ),
+        ],
+        fetcher: {
+            try await AntigravityCLI.fetchModelCatalog()
+        },
+        isEnabled: { CLIService.enabledServiceTypes().contains(.antigravityCLI) }
+    )
+
+    override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .agyIdleLifetime }
+
+    override var idleMemoryEstimateMB: String { "120–170" }
+
+    override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
+
+    override var cliNotInstalledKey: LocalizedStringResource { "service.antigravity_cli.not_installed" }
+
+    override func recognizeImage(
+        _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
+    ) async throws
+        -> String {
+        let image = try OCRImageInput(imageURL)
+        return try await collectOCRText(requestStream(prompt, image: image), onDelta: onDelta)
+    }
+
+    override func detectCLIBinaryPath() -> String? {
+        AntigravityCLI.detectBinaryPath()
+    }
+
+    // MARK: Private
+
+    private let streamBridge = CLIStreamBridge()
+
+    private func requestStream(
+        _ combinedPrompt: String, image: OCRImageInput?
+    )
+        -> AsyncThrowingStream<String, Error> {
         let selectedModel = model
         let savedEffort = Defaults[cliEffortDefaultsKey]
 
@@ -110,6 +159,7 @@ final class AntigravityCLIService: CLIService {
                 return try await AntigravityCLI.translate(
                     AntigravityCLI.TranslationRequest(
                         prompt: combinedPrompt,
+                        image: image,
                         model: selectedModel,
                         savedEffort: savedEffort,
                         binaryPath: binaryPath,
@@ -124,39 +174,4 @@ final class AntigravityCLIService: CLIService {
             }
         )
     }
-
-    // MARK: Internal
-
-    static let catalogStore = CLIModelCatalogStore(
-        providerID: ServiceType.antigravityCLI.rawValue,
-        cacheURL: AppPathManager.current.cliModelCatalogURL(for: "antigravity-cli"),
-        fallbackModels: [
-            CLIModel(
-                id: "gemini-4-hydrogen",
-                supportedReasoningEfforts: ["low", "medium", "high", "xhigh"],
-                isDefault: true,
-                supportsImages: false
-            ),
-        ],
-        fetcher: {
-            try await AntigravityCLI.fetchModelCatalog()
-        },
-        isEnabled: { CLIService.enabledServiceTypes().contains(.antigravityCLI) }
-    )
-
-    override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .agyIdleLifetime }
-
-    override var idleMemoryEstimateMB: String { "120–170" }
-
-    override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
-
-    override var cliNotInstalledKey: LocalizedStringResource { "service.antigravity_cli.not_installed" }
-
-    override func detectCLIBinaryPath() -> String? {
-        AntigravityCLI.detectBinaryPath()
-    }
-
-    // MARK: Private
-
-    private let streamBridge = CLIStreamBridge()
 }

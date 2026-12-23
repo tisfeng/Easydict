@@ -17,6 +17,8 @@ import Foundation
 public final class ClaudeService: StreamService {
     // MARK: Public
 
+    public override func supportsOCR() -> Bool { true }
+
     public override func cancelStream() {
         taskLock.withLock {
             currentTask?.cancel()
@@ -60,6 +62,25 @@ public final class ClaudeService: StreamService {
         true
     }
 
+    override func recognizeImage(
+        _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
+    ) async throws
+        -> String {
+        guard !apiKey.isEmpty else { throw QueryError(type: .missingSecretKey, message: "Claude API key is empty.") }
+        let content = try OCRImageInput(imageURL).anthropicContent(prompt: prompt)
+        var body = buildRequestBody(systemPrompt: "", messages: [])
+        body["messages"] = [["role": "user", "content": content]]
+        let request = try createURLRequest(body: body)
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        try await validateHTTPResponse(response, asyncBytes: bytes)
+        var text = ""
+        try await processStreamBytes(bytes) { delta in
+            text += delta
+            onDelta(delta)
+        }
+        return text
+    }
+
     override func contentStreamTranslate(
         _ text: String,
         from: TranslationLanguage,
@@ -94,7 +115,7 @@ public final class ClaudeService: StreamService {
                     let (asyncBytes, response) = try await URLSession.shared.bytes(for: urlRequest)
                     try await validateHTTPResponse(response, asyncBytes: asyncBytes)
 
-                    try await processStreamBytes(asyncBytes, continuation: continuation)
+                    try await processStreamBytes(asyncBytes) { continuation.yield($0) }
                     continuation.finish()
                 } catch is CancellationError {
                     logInfo("Claude task was cancelled.")
@@ -276,7 +297,7 @@ public final class ClaudeService: StreamService {
     /// Processes SSE byte stream and yields translated text chunks.
     private func processStreamBytes(
         _ asyncBytes: URLSession.AsyncBytes,
-        continuation: AsyncThrowingStream<String, Error>.Continuation
+        onDelta: (String) -> ()
     ) async throws {
         var dataBuffer = Data()
         var textBuffer = ""
@@ -294,21 +315,21 @@ public final class ClaudeService: StreamService {
             if let text = String(data: dataBuffer, encoding: .utf8) {
                 textBuffer.append(text)
                 dataBuffer.removeAll()
-                try processCompleteEvents(from: &textBuffer, continuation: continuation)
+                try processCompleteEvents(from: &textBuffer, onDelta: onDelta)
             }
         }
 
         if !dataBuffer.isEmpty, let text = String(data: dataBuffer, encoding: .utf8) {
             textBuffer.append(text)
         }
-        try processCompleteEvents(from: &textBuffer, continuation: continuation)
+        try processCompleteEvents(from: &textBuffer, onDelta: onDelta)
     }
 
     /// Splits the text buffer on double-newlines and processes complete SSE events.
     /// Normalizes CRLF to LF before splitting to handle proxies that use CRLF framing.
     private func processCompleteEvents(
         from textBuffer: inout String,
-        continuation: AsyncThrowingStream<String, Error>.Continuation
+        onDelta: (String) -> ()
     ) throws {
         // A trailing standalone `\r` may still pair with the next chunk's leading `\n`,
         // so only normalize completed line endings before splitting SSE events.
@@ -317,7 +338,7 @@ public final class ClaudeService: StreamService {
 
         for event in extractedEvents.events {
             if let content = try ClaudeSSEParser.parseEvent(event) {
-                continuation.yield(content)
+                onDelta(content)
             }
         }
     }
@@ -387,4 +408,32 @@ enum ClaudeModel: String, CaseIterable {
     case claude_sonnet_5_5 = "claude-sonnet-5-5"
     case claude_haiku_5_5 = "claude-haiku-5-5"
     case claude_opus_5_5 = "claude-opus-5-5"
+}
+
+// MARK: - OCRImageInput
+
+/// Split the app-generated data URL for transports requiring separate MIME and base64 fields.
+struct OCRImageInput: Sendable {
+    // MARK: Lifecycle
+
+    init(_ url: String) throws {
+        guard let comma = url.firstIndex(of: ","),
+              ["data:image/png;base64", "data:image/jpeg;base64"].contains(String(url[..<comma])) else {
+            throw QueryError(type: .parameter, message: "Invalid OCR image")
+        }
+        self.mimeType = String(url[..<comma].dropFirst(5).dropLast(7))
+        self.data = String(url[url.index(after: comma)...])
+    }
+
+    // MARK: Internal
+
+    let mimeType: String
+    let data: String
+
+    func anthropicContent(prompt: String) -> [[String: Any]] {
+        [
+            ["type": "image", "source": ["type": "base64", "media_type": mimeType, "data": data]],
+            ["type": "text", "text": prompt],
+        ]
+    }
 }

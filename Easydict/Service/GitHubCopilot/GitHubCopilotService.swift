@@ -87,6 +87,55 @@ final class GitHubCopilotService: CLIService {
             enableSystemPrompt: true
         )
         let combinedPrompt = CLIStreamPrompt.combinedRolePrefixed(from: chatMessageDicts(chatQueryParam))
+        return requestStream(combinedPrompt, image: nil)
+    }
+
+    // MARK: Internal
+
+    static let catalogStore = CLIModelCatalogStore(
+        providerID: ServiceType.gitHubCopilot.rawValue,
+        cacheURL: AppPathManager.current.cliModelCatalogURL(for: "github-copilot"),
+        fallbackModels: [
+            CLIModel(
+                id: "gpt-6-luna",
+                supportedReasoningEfforts: ["none"] + CLIReasoningEffort.fallbackEfforts,
+                isDefault: true
+            ),
+        ],
+        fetcher: {
+            try await GitHubCopilotCatalogClient.fetchModelCatalog()
+        },
+        isEnabled: { CLIService.enabledServiceTypes().contains(.gitHubCopilot) }
+    )
+
+    override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .copilotIdleLifetime }
+
+    override var idleMemoryEstimateMB: String { "60" }
+
+    override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
+
+    override var cliNotInstalledKey: LocalizedStringResource { "service.github_copilot.not_installed" }
+
+    override func recognizeImage(
+        _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
+    ) async throws
+        -> String {
+        let image = try OCRImageInput(imageURL)
+        return try await collectOCRText(requestStream(prompt, image: image), onDelta: onDelta)
+    }
+
+    override func detectCLIBinaryPath() -> String? {
+        GitHubCopilotACPClient.detectBinaryPath()
+    }
+
+    // MARK: Private
+
+    private let streamBridge = CLIStreamBridge()
+
+    private func requestStream(
+        _ combinedPrompt: String, image: OCRImageInput?
+    )
+        -> AsyncThrowingStream<String, Error> {
         let selectedModel = model
 
         return streamBridge.makeStream(
@@ -120,6 +169,7 @@ final class GitHubCopilotService: CLIService {
                 return try await GitHubCopilotACPClient.shared.translate(
                     GitHubCopilotACPClient.TranslationRequest(
                         prompt: combinedPrompt,
+                        image: image,
                         model: effectiveModel,
                         effort: selectedEffort,
                         binaryPath: binaryPath,
@@ -135,38 +185,4 @@ final class GitHubCopilotService: CLIService {
             }
         )
     }
-
-    // MARK: Internal
-
-    static let catalogStore = CLIModelCatalogStore(
-        providerID: ServiceType.gitHubCopilot.rawValue,
-        cacheURL: AppPathManager.current.cliModelCatalogURL(for: "github-copilot"),
-        fallbackModels: [
-            CLIModel(
-                id: "gpt-6-luna",
-                supportedReasoningEfforts: ["none"] + CLIReasoningEffort.fallbackEfforts,
-                isDefault: true
-            ),
-        ],
-        fetcher: {
-            try await GitHubCopilotCatalogClient.fetchModelCatalog()
-        },
-        isEnabled: { CLIService.enabledServiceTypes().contains(.gitHubCopilot) }
-    )
-
-    override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .copilotIdleLifetime }
-
-    override var idleMemoryEstimateMB: String { "60" }
-
-    override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
-
-    override var cliNotInstalledKey: LocalizedStringResource { "service.github_copilot.not_installed" }
-
-    override func detectCLIBinaryPath() -> String? {
-        GitHubCopilotACPClient.detectBinaryPath()
-    }
-
-    // MARK: Private
-
-    private let streamBridge = CLIStreamBridge()
 }

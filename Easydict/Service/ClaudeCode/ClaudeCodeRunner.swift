@@ -162,6 +162,7 @@ enum ClaudeCodeRunner {
 
     static func run(
         prompt: (systemPrompt: String?, conversationPrompt: String),
+        image: OCRImageInput? = nil,
         model: String,
         speed: CLIResponseSpeed,
         execution: ExecutionEnvironment,
@@ -201,9 +202,14 @@ enum ClaudeCodeRunner {
         var completion: CLIStreamingResult?
         try await withTaskCancellationHandler {
             do {
+                let content: Any = if let image {
+                    image.anthropicContent(prompt: prompt.conversationPrompt)
+                } else {
+                    prompt.conversationPrompt
+                }
                 try worker.process.send([
                     "type": "user",
-                    "message": ["role": "user", "content": prompt.conversationPrompt],
+                    "message": ["role": "user", "content": content],
                 ])
             } catch {
                 try Task.checkCancellation()

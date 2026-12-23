@@ -43,6 +43,7 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
 
     struct TranslationRequest {
         let prompt: String
+        var image: OCRImageInput?
         let model: String
         let effort: String?
         let binaryPath: String
@@ -190,6 +191,7 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
         let usage = try await client.translate(
             launch: launch,
             prompt: request.prompt,
+            image: request.image,
             debugCommand: "\(request.binaryPath) --acp --stdio",
             debugLogDirectory: { AppPathManager.current.githubCopilotLogDirectory },
             configureSession: { context in

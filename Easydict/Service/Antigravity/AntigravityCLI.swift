@@ -84,6 +84,7 @@ enum AntigravityCLI {
 
     struct TranslationRequest {
         let prompt: String
+        var image: OCRImageInput?
         let model: String
         let savedEffort: String
         let binaryPath: String
@@ -204,7 +205,7 @@ enum AntigravityCLI {
                     id: modelID,
                     supportedReasoningEfforts: efforts,
                     isDefault: defaultModelID != nil && modelID == defaultModelID,
-                    supportsImages: false
+                    supportsImages: context.supportsImages
                 ))
             }
 
@@ -224,6 +225,7 @@ enum AntigravityCLI {
         return try await client.translate(
             launch: launch,
             prompt: request.prompt,
+            image: request.image,
             debugCommand: "\(request.binaryPath) acp --stdio",
             debugLogDirectory: { AppPathManager.current.antigravityCLILogDirectory },
             configureSession: { context in

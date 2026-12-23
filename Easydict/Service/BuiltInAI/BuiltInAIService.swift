@@ -24,6 +24,9 @@ class BuiltInAIService: BaseOpenAIService {
 
     // MARK: Public
 
+    // The built-in endpoint only exposes fixed text models, including for AI tools.
+    public override func supportsOCR() -> Bool { false }
+
     public override func name() -> String {
         NSLocalizedString("built_in_ai", comment: "")
     }

@@ -69,8 +69,6 @@ final class CodexService: CLIService {
 
     public private(set) var tokenUsage: CodexTokenUsage?
 
-    public override func supportsOCR() -> Bool { true }
-
     public override func serviceType() -> ServiceType {
         .codexCLI
     }

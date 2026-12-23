@@ -78,43 +78,7 @@ final class ClaudeCodeService: CLIService {
             enableSystemPrompt: true
         )
         let formatted = CLIStreamPrompt.splitSystemAndConversation(from: chatMessageDicts(chatQueryParam))
-        let selectedModel = model
-
-        return streamBridge.makeStream(
-            prepareNewRequest: {
-                tokenUsage = nil
-            },
-            run: { [weak self] yield in
-                await self?.cliCatalogStore.ensureCacheLoaded()
-                let initialEnv = ClaudeCodeRunner.resolveExecutionEnvironment()
-                let effectiveModel = selectedModel.isEmpty
-                    ? (initialEnv.defaultModel ?? "")
-                    : selectedModel
-                let selectedEffort = self?.resolvedCLIReasoningEffort(for: effectiveModel)
-
-                var executionEnv = initialEnv
-                if let selectedEffort, !selectedEffort.isEmpty {
-                    var updated = initialEnv.environment
-                    updated["CLAUDE_CODE_EFFORT_LEVEL"] = selectedEffort
-                    executionEnv = ClaudeCodeRunner.ExecutionEnvironment(
-                        environment: updated,
-                        defaultModel: initialEnv.defaultModel
-                    )
-                }
-
-                return try await ClaudeCodeRunner.run(
-                    prompt: formatted,
-                    model: selectedModel,
-                    speed: self?.resolvedCLIResponseSpeed(for: effectiveModel) ?? .automatic,
-                    execution: executionEnv,
-                    onDelta: yield
-                )
-            },
-            onCancel: {},
-            onUsage: { [weak self] usage in
-                self?.tokenUsage = usage
-            }
-        )
+        return requestStream(formatted, image: nil)
     }
 
     // MARK: Internal
@@ -143,6 +107,14 @@ final class ClaudeCodeService: CLIService {
 
     override var cliNotInstalledKey: LocalizedStringResource { "service.claude_code.not_installed" }
 
+    override func recognizeImage(
+        _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
+    ) async throws
+        -> String {
+        let image = try OCRImageInput(imageURL)
+        return try await collectOCRText(requestStream((nil, prompt), image: image), onDelta: onDelta)
+    }
+
     override func detectCLIBinaryPath() -> String? {
         ClaudeCodeRunner.detectBinaryPath()
     }
@@ -150,4 +122,48 @@ final class ClaudeCodeService: CLIService {
     // MARK: Private
 
     private let streamBridge = CLIStreamBridge()
+
+    private func requestStream(
+        _ formatted: (systemPrompt: String?, conversationPrompt: String), image: OCRImageInput?
+    )
+        -> AsyncThrowingStream<String, Error> {
+        let selectedModel = model
+
+        return streamBridge.makeStream(
+            prepareNewRequest: {
+                tokenUsage = nil
+            },
+            run: { [weak self] yield in
+                await self?.cliCatalogStore.ensureCacheLoaded()
+                let initialEnv = ClaudeCodeRunner.resolveExecutionEnvironment()
+                let effectiveModel = selectedModel.isEmpty
+                    ? (initialEnv.defaultModel ?? "")
+                    : selectedModel
+                let selectedEffort = self?.resolvedCLIReasoningEffort(for: effectiveModel)
+
+                var executionEnv = initialEnv
+                if let selectedEffort, !selectedEffort.isEmpty {
+                    var updated = initialEnv.environment
+                    updated["CLAUDE_CODE_EFFORT_LEVEL"] = selectedEffort
+                    executionEnv = ClaudeCodeRunner.ExecutionEnvironment(
+                        environment: updated,
+                        defaultModel: initialEnv.defaultModel
+                    )
+                }
+
+                return try await ClaudeCodeRunner.run(
+                    prompt: formatted,
+                    image: image,
+                    model: selectedModel,
+                    speed: self?.resolvedCLIResponseSpeed(for: effectiveModel) ?? .automatic,
+                    execution: executionEnv,
+                    onDelta: yield
+                )
+            },
+            onCancel: {},
+            onUsage: { [weak self] usage in
+                self?.tokenUsage = usage
+            }
+        )
+    }
 }
