@@ -27,6 +27,13 @@ def combine(left, original, right, path):
             return (addition,)
     if not left.strip() or not right.strip():
         raise ValueError("Delete/modify conflict")
+    # Preserve a new enum case during the same literal-key localization migration.
+    if path.endswith(".swift") and original and left.startswith(original):
+        literal = rb' *String\(localized: "[a-z0-9_]+"\)\n'
+        added = left[len(original):]
+        if (re.fullmatch(literal, original) and re.fullmatch(rb' *case \.\w+:\n' + literal, added)
+                and original.replace(b"String(localized: ", b"I18nHelper.localizedString(") == right):
+            return (right + added.replace(b"String(localized: ", b"I18nHelper.localizedString("),)
     if not original:
         return (left + right, right + left)
     if left == right:
@@ -167,13 +174,131 @@ def manual_tree(head, base, tree, ancestor, method):
     return dict(tree=tree, conflicts=paths, migrations=[], contextual=[], manualResolution=method)
 
 
-def validate(head, base, tree, manual=None):
+def project_sources(blob):
+    """Index Swift source memberships by target and relative group path."""
+    raw = git("cat-file", "blob", blob)
+    doc = json.loads(subprocess.run(["/usr/bin/plutil", "-convert", "json", "-o", "-", "--", "-"],
+                                    input=raw, capture_output=True, check=True, timeout=15).stdout)
+    objects = doc["objects"]
+    root = objects[doc["rootObject"]]
+    parents = {}
+    for group, node in objects.items():
+        if node["isa"] == "PBXGroup":
+            for child in node["children"]:
+                if child in parents:
+                    raise ValueError("Ambiguous project membership")
+                parents[child] = group
+    sources = {}
+    for target in root["targets"]:
+        for phase in objects[target]["buildPhases"]:
+            phase_obj = objects[phase]
+            if phase_obj["isa"] != "PBXSourcesBuildPhase":
+                continue
+            for build in phase_obj["files"]:
+                entry = objects[build]
+                if "fileRef" not in entry:
+                    continue
+                ref = entry["fileRef"]
+                file = objects[ref]
+                if file.get("lastKnownFileType") != "sourcecode.swift":
+                    continue
+                parts, cursor, seen = [], ref, set()
+                while cursor != root["mainGroup"]:
+                    node = objects[cursor]
+                    if (cursor in seen or node.get("sourceTree") != "<group>"
+                            or not re.fullmatch(r"[\w +.-]+", node.get("path", "")) or node["path"] in (".", "..")):
+                        break
+                    seen.add(cursor)
+                    parts.append(node["path"])
+                    cursor = parents[cursor]
+                else:
+                    sources[build] = (objects[target]["name"], "/".join(reversed(parts)), phase, ref, parents[ref])
+    return doc, sources
+
+
+def project_port(head, base, tree, path):
+    """Accept only original PR Swift references inserted into existing dev groups and source phases."""
+    old, before = project_sources(f"{base}:{path}")
+    new, after = project_sources(f"{tree}:{path}")
+    original, proposed = project_sources(f"{head}:{path}")
+    ancestor = git("merge-base", head, base).decode().strip()
+    prior, _ = project_sources(f"{ancestor}:{path}")
+    additions = after.keys() - before.keys()
+    if additions != proposed.keys() - prior["objects"].keys():
+        raise ValueError("Incomplete project source migration")
+    objects = new["objects"]
+    for build in additions:
+        target, name, phase, ref, parent = after[build]
+        old_name = proposed[build][1]
+        if (proposed[build][0] != target or old_name not in (name, name.replace("Easydict/", "Easydict/Swift/", 1))
+                or original["objects"][build] != objects[build]
+                or target not in ("Easydict", "EasydictTests") or not name.startswith(target + "/")
+                or not name.endswith(".swift") or build in old["objects"] or ref in old["objects"]
+                or objects[build] != {"isa": "PBXBuildFile", "fileRef": ref}
+                or proposed[build][3] != ref or objects[ref] != original["objects"][ref]
+                or not git("--literal-pathspecs", "ls-tree", tree, "--", name).startswith(b"100644 blob ")
+                or git("rev-parse", f"{head}:{old_name}") != git("rev-parse", f"{tree}:{name}")):
+            raise ValueError(f"Unexpected project reference: {name}")
+        for doc, membership in ((new, after[build]), (original, proposed[build])):
+            entries = doc["objects"]
+            entries[membership[2]]["files"].remove(build)
+            entries[membership[4]]["children"].remove(ref)
+            del entries[ref], entries[build]
+    if original != prior or new != old:
+        raise ValueError("Project changes require separate review")
+
+
+def port_delta(auto, head, base, tree, conflicts, manifest):
+    """Check the reviewed port relative to Git's merge, not the entire upstream diff."""
+    if not isinstance(manifest, list) or not manifest or not all(isinstance(p, str) for p in manifest):
+        raise ValueError("Expected explicit port paths")
+    delta = git("diff-tree", "--no-renames", "-r", "-z", auto, tree).split(b"\0")
+    paths = [p.decode() for p in delta[1::2]]
+    # Git already places some new files at their renamed destination.
+    for path in set(conflicts) - set(paths):
+        source = path.replace("Easydict/", "Easydict/Swift/", 1)
+        if (not path.startswith("Easydict/") or not path.endswith(".swift") or "/." in path
+                or git("--literal-pathspecs", "ls-tree", base, "--", path)
+                or not git("--literal-pathspecs", "ls-tree", head, "--", source).startswith(b"100644 blob ")
+                or git("rev-parse", f"{head}:{source}") != git("rev-parse", f"{tree}:{path}")):
+            raise ValueError("Unresolved port path")
+    if sorted(manifest) != sorted(paths):
+        raise ValueError("Port scope changed or conflicts remain")
+    for meta, path in zip(delta[::2], paths):
+        if not meta.startswith(b":100644 ") or "/." in path:
+            raise ValueError(f"Unsafe port: {path}")
+        current = git("--literal-pathspecs", "ls-tree", base, "--", path)
+        if path == "Easydict.xcodeproj/project.pbxproj" and path in conflicts:
+            if not meta.startswith(b":100644 100644 ") or not current:
+                raise ValueError("Invalid project file")
+            project_port(head, base, tree, path)
+            continue
+        if not path.startswith(("Easydict/", "EasydictTests/", "docs/user-docs/")):
+            raise ValueError(f"Unsupported port: {path}")
+        if meta.endswith(b" D") and path in conflicts and not current and path.endswith((".m", ".h", ".swift")):
+            continue
+        if (not meta.startswith(b":100644 100644 ") or not meta.endswith(b" M")
+                or not current.startswith(b"100644 blob ")
+                or not (path.endswith(".swift") or
+                        (path in conflicts and path.endswith((".xcstrings", ".md"))))):
+            raise ValueError(f"Unsupported port change: {path}")
+        if re.search(rb"^(?:<{7}|>{7}|={7}|\|{7})", git("cat-file", "blob", f"{tree}:{path}"), re.M):
+            raise ValueError("Unresolved port markers")
+    git("diff", "--check", "--no-ext-diff", base, tree)
+    if not git("diff-tree", "-r", "--name-only", base, tree):
+        raise ValueError("Port drops the entire PR")
+    return dict(tree=tree, conflicts=conflicts, portPaths=paths, contextual=paths, migrations=[])
+
+
+def validate(head, base, tree, manual=None, *, port_paths=None):
     if not re.fullmatch("[a-f0-9]{40}", tree) or git("cat-file", "-t", tree) != b"tree\n":
         raise ValueError("Expected the reviewed tree SHA")
     ancestor = git("merge-base", "--all", head, base).decode().strip()
     if not re.fullmatch("[a-f0-9]{40}", ancestor):
         raise ValueError("Ambiguous merge base")
     if manual is not None:
+        if port_paths is not None:
+            raise ValueError("Choose one resolution method")
         return manual_tree(head, base, tree, ancestor, manual)
     try:
         git("-c", "merge.conflictStyle=diff3", "merge-tree", "--write-tree",
@@ -186,6 +311,8 @@ def validate(head, base, tree, manual=None):
         raise ValueError("No conflict; use native Update branch")
     if not paths or not re.fullmatch("[a-f0-9]{40}", auto):
         raise ValueError("Missing conflict paths")
+    if port_paths is not None:
+        return port_delta(auto, head, base, tree, paths, port_paths)
     changed = git("diff-tree", "--no-renames", "-r", "-z", auto, tree).split(b"\0")
     migrations, contextual = [], []
     for meta, name in zip(changed[::2], changed[1::2]):

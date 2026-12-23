@@ -42,7 +42,7 @@ STATES = {"needs decision", "in progress"}
 ISSUE = STATES | {"need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
 PRIORITY = {"P0", "P1", "P2"}
 CONFLICT = "has conflicts"
-PR = STATES | {"needs triage", "needs author", "needs review", "needs redesign"}
+PR = STATES | {"needs triage", "needs author", "needs maintainer", "needs review", "needs redesign"}
 UI_LABEL = "awaiting UI verification"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
@@ -581,6 +581,33 @@ def needs_quality_check(db, item):
     return not passed or (quality.evidence(item)["bug"] and not passed.get("logsVerified"))
 
 
+def _require_label_receipt(db, item, action):
+    op = action["op"]
+    if op == "intake":
+        labels = set(action.get("labels", [])) - PRIORITY - {"needs triage"}
+    elif op in ("label", "unlabel"):
+        label = action["value"].strip().casefold()
+        labels = {label} if label == CONFLICT or (op == "label" and label == "needs decision") else set()
+    else:
+        return
+    if labels:
+        require_explanation(item, action.get("explanation"))
+    if "needs decision" in labels:
+        row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1",
+                         (item["number"],)).fetchone()
+        entry = json.loads(row[0]) if row else {}
+        if (entry.get("version") != fingerprint(item, True) or not decision_basis(entry)
+                or entry.get("progress") != "public" or entry.get("explanation") != action["explanation"]):
+            raise ValueError("Record the current owner decision and its public explanation first")
+
+
+def decision_basis(entry):
+    return (entry.get("expectedState") == "needs decision"
+            and entry.get("state") == "shown" and entry.get("pending_manual") is True
+            and all(isinstance(entry.get(k), str) and entry[k].strip()
+                    for k in ("question", "options", "recommendation", "ownerOnly")))
+
+
 def guard(db, item, action, *, matched=False):
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == quality.LABEL:
         raise ValueError("Use the verified quality workflow")
@@ -601,6 +628,7 @@ def guard(db, item, action, *, matched=False):
                 or (action["op"] == "intake" and action.get("state") == "needs author")):
             if not author_blocked(db, item):
                 raise ValueError("Record current author-only blocker and attempted work first")
+        _require_label_receipt(db, item, action)
         reason = pause_reason(db, item)
         if reason == "settling":
             raise ValueError("Waiting for recent activity")
@@ -688,6 +716,27 @@ def conflict_change(item, branch):
     return None
 
 
+def verify_review_transition(item, action):
+    if item["kind"] != "pullRequest":
+        return
+    op = action["op"]
+    label = action.get("value", "").casefold() if op in ("label", "unlabel") else None
+    # A two-step status change may finish after the base has moved.
+    keeps_review = (op == "unlabel" and label in PR
+                    and classification(item)[0] - {label} == {"needs review"})
+    if not (keeps_review or (op == "label" and label == "needs review")
+            or (op == "intake" and action["state"] == "needs review")):
+        return
+    if CONFLICT in action.get("labels", []) or any(l["name"] == CONFLICT for l in item["labels"]):
+        raise ValueError("Remove the conflict marker before needs review")
+    n = _parse_positive_number(item["number"])
+    branch = query(f"pullRequest(number:{n}){{number state headRefOid baseRefName mergeable}}")["pullRequest"]
+    if (not branch or branch["number"] != n or branch["state"] != "OPEN"
+            or branch["headRefOid"] != item["headRefOid"] or branch["baseRefName"] != item["baseRefName"]
+            or branch["mergeable"] != "MERGEABLE"):
+        raise ValueError("Confirm a conflict-free PR before needs review")
+
+
 def verify_conflict(item, op):
     n = _parse_positive_number(item["number"])
     branch = query(f"pullRequest(number:{n}){{number state headRefOid mergeable}}")["pullRequest"]
@@ -732,6 +781,9 @@ def _upsert_item(db, item, fetched=False):
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
         kv_put(db, f"manualHold:{number}", "label")
     if fetched and item["kind"] == "pullRequest":
+        if (old and item["state"] == "OPEN" and any(l["name"] == CONFLICT for l in old["labels"])
+                and not any(l["name"] == CONFLICT for l in item["labels"])):
+            kv_put(db, f"conflictFollowup:{number}", dict(at=now_iso(), head=item.get("headRefOid")))
         key = f"codex:{number}"
         clock = coord.clock_for(item, kv_get(db, key), time.time())
         if clock and not protected(db, item):
@@ -1093,6 +1145,13 @@ def record(db, command, entries):
             progress = entry.get("progress")
             if progress not in ("public", "private", "unchanged", "pending"):
                 raise ValueError("Missing or unknown progress classification")
+            if progress == "private" and not (isinstance(entry.get("privateReason"), str) and entry["privateReason"].strip()):
+                raise ValueError("Explain why even a redacted update cannot be shared")
+            if entry.get("expectedState") == "needs decision" and not decision_basis(entry):
+                raise ValueError("Specify question, options, recommendation and ownerOnly")
+            previous = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (num,)).fetchone()
+            if previous and json.loads(previous[0]).get("progress") == "pending" and progress == "unchanged":
+                raise ValueError("Outstanding explanation cannot be cleared as unchanged")
             if progress == "public":
                 require_explanation(get_item(db, num), entry.get("explanation"))
             if entry.get("public_owner_question") and progress != "pending":
@@ -1113,6 +1172,9 @@ def record(db, command, entries):
                         raise ValueError("Explain why the author is required")
                 kv_put(db, f"waiting:{num}", dict(signal=pr_signal(get_item(db, num)), at=now_iso(), authorBlocker=blocker,
                                                    state=state, reason=reason, progress=progress))
+            if (kv_get(db, f"conflictFollowup:{num}") and progress == "public"
+                    and entry.get("expectedState") in classification(get_item(db, num))[0]):
+                kv_put(db, f"conflictFollowup:{num}", None)
             db.execute("INSERT INTO decisions(number, entry_json) VALUES (?,?)", (num, encode(entry)))
             db.execute("UPDATE items SET decision_state=?, decision_until=?, pending_manual=?, wake=? WHERE number=?",
                        (state, entry.get("until"), 1 if entry.get("pending_manual") else 0, int(progress == "pending"), num))
@@ -1216,6 +1278,8 @@ def _check_status_explanation(item, action):
         if not any(l["name"] in states - {label} for l in item["labels"]):
             raise ValueError("Add replacement state first")
     # Pending closure has its own notice and 24-hour receipt check.
+    if action["op"] == "label" and label in {"p0", "p1", "p2"} and classification(item)[1] - {label.upper()}:
+        require_explanation(item, action.get("explanation"))
     if label not in ISSUE | PR or (label == "pending closure" and action["op"] == "label"):
         return
     if action["op"] == "unlabel" and any(
@@ -1225,11 +1289,14 @@ def _check_status_explanation(item, action):
     require_explanation(item, action.get("explanation"))
 
 
+def explanation_urls(item):
+    return {c["url"] for c in item["comments"] if c.get("url") and _sender(c)
+            and re.sub(r"<!--.*?-->", "", c.get("body") or "", flags=re.S).strip()}
+
+
 def require_explanation(item, url):
     """Check the receipt here; the maintainer reviews its relevance to this change."""
-    if not url or not any(c.get("url") == url and _sender(c)
-                          and re.sub(r"<!--.*?-->", "", c.get("body") or "", flags=re.S).strip()
-                          for c in item["comments"]):
+    if not isinstance(url, str) or url not in explanation_urls(item):
         raise ValueError("Status change requires a verified maintainer explanation on this item")
 
 
@@ -1389,6 +1456,8 @@ def preview(db, entries):
                 action["comment_token"] = prior
             op = action["op"]
         elif op == "intake":
+            if entry.get("explanation"):
+                action["explanation"] = entry["explanation"]
             action["labels"] = intake_labels(item, entry["priority"], entry.get("state"))
             if item["kind"] == "pullRequest":
                 if not entry.get("reason", "").strip():
@@ -1449,6 +1518,7 @@ def preview(db, entries):
             if not action.get("comment_token"):
                 action[field] = discussion_body(db, item, action[field])
         guard(db, item, action)
+        verify_review_transition(item, action)
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
         existing = json.loads(row[0]) if row else None
@@ -1525,6 +1595,7 @@ def apply_one(db, token):
                 expected.append(CONFLICT)
             if not expected or expected != action["labels"]:
                 raise ValueError("PR intake changed")
+        verify_review_transition(item, action)
         if op == "close" and not (action.get("comment") or action.get("comment_token")):
             raise ValueError("Missing close explanation")
         if op == "close" and kind == "issue":

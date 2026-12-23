@@ -92,6 +92,8 @@ brew install --cask easydict
 
 ## Feedback and contributions
 
+Feel free to open issues, submit pull requests, and comment in any language. Our translation bot helps us understand each other.
+
 Search [existing issues](https://github.com/tisfeng/Easydict/issues) first. For bugs, include steps to reproduce the problem and remove private information from logs before sharing them. For suggestions, describe your use case and the outcome you want.
 
 If we use a suggestion you make on someone else’s issue or pull request, we can credit you as a co-author of the commit.
