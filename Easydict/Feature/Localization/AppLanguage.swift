@@ -82,7 +82,7 @@ extension Locale {
         if code == "zh", let script = language.script?.identifier {
             return AppLanguage(rawValue: "zh-\(script)")
         }
-        if code == "pt", region?.identifier == "BR" {
+        if code == "pt", language.region?.identifier == "BR" {
             return .brazilianPortuguese
         }
         return AppLanguage(rawValue: code)
