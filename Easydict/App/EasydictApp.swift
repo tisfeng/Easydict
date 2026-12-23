@@ -161,6 +161,7 @@ struct EasydictApp: App {
         GitHubCopilotService.catalogStore.stopAutomaticRefresh()
         CodexService.catalogStore.stopAutomaticRefresh()
         AntigravityCLIService.catalogStore.stopAutomaticRefresh()
+        ClaudeCodeRunner.shutdownSync()
         ClaudeCodeRunner.configure(enabled: false)
         CodexAppServer.shared.shutdownSync()
         GitHubCopilotACPClient.shared.shutdownSync()

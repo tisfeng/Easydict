@@ -53,7 +53,10 @@ enum ClaudeCodeRunner {
     /// Loads one snapshot of `~/.claude/settings.json` (cached by mtime/size) for env and model resolution.
     static func resolveExecutionEnvironment(effort: String? = nil) -> ExecutionEnvironment {
         let settings = loadCachedSettings()
-        var env = ProcessInfo.processInfo.environment
+        var env = CLIEnvironment.merge(
+            inherited: ProcessInfo.processInfo.environment,
+            allowedKeys: shellKeys
+        )
         for (key, value) in settings?.env ?? [:] {
             env[key] = value
         }
@@ -195,21 +198,29 @@ enum ClaudeCodeRunner {
 
         let launch = Launch(binary: binaryPath, arguments: arguments, environment: execution.environment)
         let worker = try pool.take(launch)
-        defer { worker.process.terminate() }
+        activeProcesses.register(worker.process)
+        defer {
+            activeProcesses.unregister(worker.process)
+            worker.process.terminate()
+        }
         try Task.checkCancellation()
-        try worker.process.send([
-            "type": "user",
-            "message": ["role": "user", "content": prompt.conversationPrompt],
-        ])
-        worker.process.finishInput()
         var completion: CLIStreamingResult?
-        for await event in worker.events {
-            switch event {
-            case let .line(line):
-                if let delta = state.consume(line: line, decoder: decoder) { onDelta(delta) }
-            case let .exit(result):
-                completion = result
+        try await withTaskCancellationHandler {
+            try worker.process.send([
+                "type": "user",
+                "message": ["role": "user", "content": prompt.conversationPrompt],
+            ])
+            worker.process.finishInput()
+            for await event in worker.events {
+                switch event {
+                case let .line(line):
+                    if let delta = state.consume(line: line, decoder: decoder) { onDelta(delta) }
+                case let .exit(result):
+                    completion = result
+                }
             }
+        } onCancel: {
+            worker.process.terminate()
         }
         try Task.checkCancellation()
         guard let result = completion else { throw ClaudeCodeError.cliError(message: "Missing CLI result") }
@@ -240,6 +251,11 @@ enum ClaudeCodeRunner {
 
     static func configure(enabled: Bool) {
         pool.configure(enabled: enabled, lifetime: Defaults[.claudeIdleLifetime])
+    }
+
+    static func shutdownSync() {
+        pool.shutdownSync()
+        activeProcesses.terminateAll()
     }
 
     // MARK: Private
@@ -299,15 +315,22 @@ enum ClaudeCodeRunner {
         // MARK: Internal
 
         func configure(enabled: Bool, lifetime: CLIIdleLifetime) {
-            lock.withLock {
-                guard self.enabled != enabled || self.lifetime != lifetime else { return }
+            let discardedWorker = lock.withLock { () -> Worker? in
+                guard self.enabled != enabled || self.lifetime != lifetime else { return nil }
                 self.enabled = enabled
                 self.lifetime = lifetime
                 generation += 1
                 expiry?.cancel()
-                if !enabled { spare = nil }
+                expiry = nil
+                var discarded: Worker?
+                if !enabled {
+                    discarded = spare
+                    spare = nil
+                }
                 if let spare { scheduleExpiry(spare) }
+                return discarded
             }
+            discardedWorker?.process.terminate()
         }
 
         func take(_ launch: Launch) throws -> Worker {
@@ -326,12 +349,27 @@ enum ClaudeCodeRunner {
             guard let ticket else { return }
             Task.detached(priority: .utility) { [self] in
                 guard let worker = try? Worker(launch) else { return }
-                lock.withLock {
-                    guard generation == ticket, spare == nil, enabled else { return }
+                let accepted = lock.withLock {
+                    guard generation == ticket, spare == nil, enabled else { return false }
                     spare = worker
                     scheduleExpiry(worker)
+                    return true
+                }
+                if !accepted {
+                    worker.process.terminate()
                 }
             }
+        }
+
+        func shutdownSync() {
+            let worker = lock.withLock { () -> Worker? in
+                generation += 1
+                expiry?.cancel()
+                expiry = nil
+                defer { spare = nil }
+                return spare
+            }
+            worker?.process.terminate()
         }
 
         // MARK: Private
@@ -355,12 +393,68 @@ enum ClaudeCodeRunner {
         }
     }
 
+    /// Tracks in-flight CLI processes so synchronous shutdown can terminate active runs.
+    private final class ActiveProcessRegistry: @unchecked Sendable {
+        // MARK: Internal
+
+        func register(_ process: CLIJSONLProcess) {
+            lock.withLock { processes[process.identifier] = process }
+        }
+
+        func unregister(_ process: CLIJSONLProcess) {
+            lock.withLock { _ = processes.removeValue(forKey: process.identifier) }
+        }
+
+        func terminateAll() {
+            let captured = lock.withLock { () -> [CLIJSONLProcess] in
+                let values = Array(processes.values)
+                processes.removeAll()
+                return values
+            }
+            for process in captured {
+                process.terminate()
+            }
+        }
+
+        // MARK: Private
+
+        private let lock = NSLock()
+        private var processes: [UUID: CLIJSONLProcess] = [:]
+    }
+
     private struct ClaudeUserSettings: Decodable {
         let env: [String: String]?
         let model: String?
     }
 
+    private static let shellKeys = [
+        "PATH",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_MODEL",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "AWS_PROFILE",
+        "AWS_REGION",
+        "AWS_DEFAULT_REGION",
+        "CLOUD_ML_REGION",
+        "ANTHROPIC_VERTEX_PROJECT_ID",
+        "SSL_CERT_FILE",
+        "NODE_EXTRA_CA_CERTS",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "all_proxy",
+        "no_proxy",
+    ]
+
     private static let pool = WorkerPool()
+    private static let activeProcesses = ActiveProcessRegistry()
 
     private static let locator = CLIExecutableLocator(
         binaryName: "claude",
@@ -422,7 +516,11 @@ enum ClaudeCodeRunner {
         }
 
         let process = CLIJSONLProcess(queueLabel: "com.easydict.claude-probe-io")
-        defer { process.terminate() }
+        activeProcesses.register(process)
+        defer {
+            activeProcesses.unregister(process)
+            process.terminate()
+        }
 
         let requestID = "init-\(UUID().uuidString)"
         let box = ContinuationBox()
