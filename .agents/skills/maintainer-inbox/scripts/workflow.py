@@ -356,7 +356,7 @@ def audit(db):
     """Reconcile current labels with the most recent complete branch observation."""
     snapshot = kv_get(db, "branchSnapshot", {})
     gaps = dict(missingStatus=[], conflictingStatus=[], missingPriority=[], conflictingPriority=[],
-                statusMismatch=[], pendingExplanation=[], conflictMismatch=[], conflictUnknown=[], uiMismatch=[])
+                statusMismatch=[], pendingExplanation=[], decisionReview=[], conflictFollowup=[], conflictMismatch=[], conflictUnknown=[], uiMismatch=[])
     queued = {int(n) for n, v in entries(db, "uiPending:") if v}
     changes = {}
     counts = {}
@@ -377,7 +377,15 @@ def audit(db):
         for name, values in (("Status", states), ("Priority", priorities)):
             if len(values) != 1:
                 gaps[("missing" if not values else "conflicting") + name].append(n)
-        if decision.get("progress") == "pending":
+        if kv_get(db, f"conflictFollowup:{n}"):
+            gaps["conflictFollowup"].append(n)
+        if "needs decision" in states and not core.decision_basis(decision):
+            gaps["decisionReview"].append(n)
+        substantive = states - {"needs triage"} or core.ui_labeled(item) or any(
+            label["name"] == core.CONFLICT for label in item["labels"])
+        if (decision.get("progress") == "pending" or
+                (substantive and not core.explanation_urls(item)
+                 and not (decision.get("progress") == "private" and decision.get("privateReason")))):
             gaps["pendingExplanation"].append(n)
         if decision.get("expectedState") and states != {decision["expectedState"]}:
             gaps["statusMismatch"].append(n)

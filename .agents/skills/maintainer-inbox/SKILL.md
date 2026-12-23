@@ -42,7 +42,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 先自行查证，交独立开发对话修复和验证，能独立解决的缺陷不要求作者代改或代测。Issue 走已有开发交付，外部 PR 按[主动修复](references/pr-triage.md#主动修复)执行。
 
-每次有实质进展，按[状态变更说明](references/labels.md#状态变更说明)同步原帖。最后仍需维护者评审或决定时才邀人。安全风险、权限不足或需要本人授权时先停止受限动作，按[人工介入](references/automation.md#人工介入)私下报告。
+首次分类、冲突解除和每轮收尾均检查[说明回执和后续处理](references/labels.md#每轮复核)。每次有实质进展，按[状态变更说明](references/labels.md#状态变更说明)同步原帖。最后仍需维护者评审或决定时才邀人。安全风险、权限不足或需要本人授权时先停止受限动作，按[人工介入](references/automation.md#人工介入)私下报告。
 
 采纳真人审查建议时将建议者列为共同作者。按[贡献署名](references/credits.md)核对来源和意愿，用 GitHub 数字 ID 和登录名生成 noreply 署名。每次推送、合并后逐笔核验 GitHub 实际关联的账号。
 
