@@ -46,10 +46,10 @@
 
 - 仅运行命令行测试时，使用独立测试宿主进程（但仍共享本机偏好与系统状态，涉及共享状态须隔离并还原），不关闭用户的调试会话。
 - 手动或自动化任务需运行 Debug 应用时，统一通过 [Debug 实例管理脚本](../../.agents/scripts/README.md#debug-实例管理agent-debug-apppy) 操作。
-  手动、定时和独立对话共用[界面队列](../../.agents/scripts/README.md#debug-实例管理agent-debug-apppy)。先完成独立构建，再在接触共享设置、Xcode 实例或 Computer Use 前 acquire。退出码 75 时留队等待并按原身份重试，禁止提前操作。持有至截图、录屏、cleanup、原调试会话及设置还原核实完毕，最后 release。失败保留恢复记录。共享状态测试同样排队。
+  手动、定时和独立对话共用本机跨仓[桌面 UI 队列](../../.agents/scripts/README.md#debug-实例管理agent-debug-apppy)（同一 Mac 用户下的 Easydict、Scoco 等工作树共用）。先完成独立构建，再在接触共享偏好（如 `defaults write`）、`Easydict-debug.app`、Xcode 实例、`cua_repl` / Computer Use 或截屏前 `acquire`。退出码 75 时留队等待（优先非阻塞定时等待，避免高频轮询或长 `sleep` 死等）并按原身份重试，取得队首（退出码 0）前禁止提前操作。持有至截图、录屏、临时偏好还原、`cleanup`、原调试会话及设置还原核实完毕，最后 `release`。失败保留恢复记录。共享状态测试同样排队。
   默认授权停止已有 Debug 应用，无需另行确认。其他工作树管理的实例由原工作树清理。
   仅操作 `com.izual.Easydict-debug`，不操作正式版，不终止 XCTest 宿主或调试器。
-- 验证后先在界面还原临时设置，再执行 `cleanup`，核对原 Xcode 调试会话恢复结果并还原持久设置。
+- 验证后先还原所有临时设置（如语言切换、服务开关与配置），再执行 `cleanup`，核对原 Xcode 调试会话恢复结果并还原持久设置。
 
 ### 实测、截图与证据交付
 
