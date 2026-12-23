@@ -1,8 +1,8 @@
-> 欢迎用母语提交 PR、参与讨论。翻译 Bot 会协助沟通。
->
-> Feel free to submit and discuss PRs in any language. Our translation bot can help.
-
 > [!IMPORTANT]
+> **外部 PR 暂时实行邀请制，包括草稿。** 请先在 Issue 中讨论并获得维护者邀请，在下方「关联 Issue」填写编号。Bot 会自动关闭未经邀请的 PR。漏填时直接补全原描述，核验通过后会重新打开。
+>
+> **External PRs, including drafts, are temporarily by invitation only.** Wait for a maintainer’s invitation and include the issue number under “Linked Issues”. The bot closes uninvited PRs. If you forgot the link, edit this PR to have it checked again.
+
 > 新功能请先在 Issue 中讨论，尤其是新增控件、设置项或改变默认行为时。请阅读[贡献指南](https://github.com/tisfeng/Easydict/blob/dev/CONTRIBUTING.md)，确保理解并验证了所有改动。还不熟悉代码时，提交详细的 Issue 就很好。
 >
 > Please discuss new features in an issue first, especially new controls, settings, or changes to defaults. Read the [contribution guide](https://github.com/tisfeng/Easydict/blob/dev/CONTRIBUTING.md) and make sure you understand and test every change. If you’re new to the codebase, a detailed issue is enough.
@@ -23,12 +23,12 @@ Why this change? For features, explain who benefits, how others are affected, an
 ## 关联 Issue / Linked Issues
 
 <!--
-请填写与本 PR 关联的 Issue；没有则留空。推荐一行一个，但不强制单一格式。
+请填写邀请对应的 Issue。免邀且无关联时可留空。推荐一行一个，但不强制单一格式。
 支持 #<issue-number>、完整 Issue URL 和 owner/repo#<issue-number>。
 请勿使用 GitHub 自动关闭关键字，也不要通过 Development 侧栏建立自动关闭关联。
 关联的 Issue 将在包含本 PR 的版本发布后统一检查、通知和关闭。
 
-List issues associated with this PR, or leave this section blank. One issue per
+Include the issue for your invitation. Only exempt authors may leave this blank. One issue per
 line is recommended, but no single format is required. Supported forms include
 #<issue-number>, full issue URLs, and owner/repo#<issue-number>. Do not use
 GitHub auto-closing keywords or the Development sidebar to create an

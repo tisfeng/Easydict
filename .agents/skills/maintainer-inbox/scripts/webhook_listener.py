@@ -15,9 +15,9 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from inbox import ROOT, active_tasks, branch_check_due, init_db, kv_get, kv_put, verification_candidates
+from inbox import ROOT, active_tasks, branch_check_due, init_db, kv_get, kv_put, request_full, verification_candidates
 from webhook_relay import EVENTS
-from maintenance_time import mode
+from maintenance_time import mode, patrol_slot
 
 WAKE_RESERVATION = 1800
 QUEUE_TIMEOUT = 60
@@ -34,7 +34,7 @@ def listener_version(directory):
 MESSAGE = ("Easydict 本地事件待处理。先确认原维护主任务仍启用、当前为主任务明确绑定的事件会话且在授权时段内。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/automation.md、webhook.md 和 outreach.md，"
            "按主任务授权执行 flow begin，先核对本地事件与在途任务。"
-           "按主任务授权逐项复核事件 PR 和 scan.openReviewThreads，优先有作者答复的线程。"
+           "同步后先处理 manualReviews 与明确接手，停止在途跟进，按 coordination.md 仅交接一次并限机械冲突。其余按主任务授权逐项复核事件 PR 和 scan.openReviewThreads，优先有作者答复的线程。"
            "无新增、分支冲突或不在 reviewReady 均不能跳过首次核实。按 outreach.md 用 easydict-bot 回复并解决已证实的线程，"
            "按 labels.md 核对实质标签的公开说明，复查 decisionReview 和 conflictFollowup，敏感细节脱敏。"
            "记录数量、链接及保留理由。无待办时静默结束。"
@@ -127,6 +127,22 @@ def authorized_event_thread(config, rule, report):
     return None
 
 
+def retry_slot(db, rule, now):
+    """Backstop a missed heartbeat only for the authorized schedule after activation."""
+    if rule.get("rrule") == "FREQ=DAILY;BYHOUR=3,15;BYMINUTE=0;BYSECOND=0":
+        armed = kv_get(db, "scheduleArmed")
+        slot = patrol_slot(now)
+        if armed is None:
+            kv_put(db, "scheduleArmed", now)
+        elif armed <= slot <= now - 600:
+            request_full(db, slot)
+    else:
+        return 0
+    if not kv_get(db, "patrol") and now >= max(kv_get(db, "slotRetry", 0), kv_get(db, "slotCooldown", 0)):
+        return kv_get(db, "pendingSlot", 0)
+    return 0
+
+
 def dispatch(config):
     with locked() as db:
         if not enabled(config) or not allowed(config, datetime.now(ZoneInfo("Asia/Shanghai"))):
@@ -142,17 +158,22 @@ def dispatch(config):
             return
         message = MESSAGE + " 当前模式=" + mode() + "。执行前复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
         now = time.time()
+        slot = retry_slot(db, rule, now)
         if kv_get(db, "patrol"):
             return
         pending = kv_get(db, "webhook")
-        if pending and not pending.get("completed"):
-            if not pending.get("batched") or now < pending["after"]:
-                return
+        if pending and not pending.get("completed") and pending.get("batched") and now >= pending["after"]:
             wake = uuid4().hex
             kv_put(db, "webhook", dict(pending, wake=wake, after=now + WAKE_RESERVATION))
             message += " 本轮 flow begin 须传 wake=" + wake + "，按 webhook.md 核验回执。"
+        elif slot and kv_get(db, "webhookVerified"):
+            message += f" 本轮 flow begin 须传数字 retrySlot={slot}，不传 wake。返回 skipped 或 busy 时退出。"
+        elif pending and not pending.get("completed"):
+            return
         elif not kv_get(db, "webhookVerified") or now < kv_get(db, "wakeAfter", 0) or not due(db, now):
             return
+        if slot:
+            kv_put(db, "slotRetry", now + WAKE_RESERVATION)
         # Only a completed patrol clears the reservation before its retry deadline.
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
     result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
@@ -206,7 +227,7 @@ def tick(config):
         acknowledge(config, event["ids"])
         print("ping acknowledged", flush=True)
         return
-    event.update(batched=True, after=time.time() if isinstance(response, dict) else time.time() + 120)
+    event.update(batched=True, received=time.time(), after=time.time() if isinstance(response, dict) else time.time() + 120)
     with locked() as db:
         if enabled(config) and not kv_get(db, "patrol") and kv_get(db, "webhook") == pending:
             kv_put(db, "webhook", event)
