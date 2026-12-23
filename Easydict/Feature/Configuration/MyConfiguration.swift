@@ -39,6 +39,29 @@ enum EnglishPronunciation: Int {
     case us
 }
 
+// MARK: Defaults.Serializable
+
+extension EnglishPronunciation: Defaults.Serializable {}
+
+// MARK: CaseIterable
+
+extension EnglishPronunciation: CaseIterable {
+    public static let allCases: [EnglishPronunciation] = [.us, .uk]
+}
+
+// MARK: CustomLocalizedStringResourceConvertible
+
+extension EnglishPronunciation: CustomLocalizedStringResourceConvertible {
+    public var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .uk:
+            "pronunciation_uk"
+        case .us:
+            "pronunciation_us"
+        }
+    }
+}
+
 // MARK: - MyConfiguration
 
 /// Singleton class to manage application configuration settings.

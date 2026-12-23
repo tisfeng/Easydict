@@ -68,3 +68,21 @@ struct ShortcutListSection: View {
     private let headerKey: LocalizedStringKey?
     private let actions: [ShortcutAction]
 }
+
+// MARK: - KeyHolderRowView
+
+struct KeyHolderRowView: View {
+    let action: ShortcutAction
+
+    @Binding var shortcutConflict: ShortcutConflict?
+
+    var body: some View {
+        HStack {
+            Text(action.title)
+            Spacer()
+            KeyHolderWrapper(shortcutType: action, shortcutConflict: $shortcutConflict)
+                .frame(width: 150, height: 28)
+                .borderedCard()
+        }
+    }
+}

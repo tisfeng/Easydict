@@ -1,12 +1,24 @@
 //
-//  View+ShortcutConflict.swift
+//  ShortcutConflict.swift
 //  Easydict
 //
-//  Created by Sharker on 2024/2/6.
-//  Copyright © 2024 izual. All rights reserved.
+//  Created by tisfeng on 2025/8/25.
+//  Copyright © 2025 izual. All rights reserved.
 //
 
+import Foundation
 import SwiftUI
+
+// MARK: - ShortcutConflict
+
+struct ShortcutConflict: Identifiable {
+    let shortcut: String
+    let owner: String
+
+    var id: String { shortcut }
+}
+
+// MARK: - View
 
 extension View {
     func shortcutConflictAlert(_ conflict: Binding<ShortcutConflict?>) -> some View {

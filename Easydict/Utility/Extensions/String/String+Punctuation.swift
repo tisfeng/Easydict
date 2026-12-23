@@ -44,3 +44,10 @@ extension String {
         return String(firstChar).isPunctuationCharacter
     }
 }
+
+// MARK: - CharacterSet
+
+extension CharacterSet {
+    /// Set of end punctuation marks
+    static let endPunctuationMarks = CharacterSet(charactersIn: "。！？.!?;:…")
+}

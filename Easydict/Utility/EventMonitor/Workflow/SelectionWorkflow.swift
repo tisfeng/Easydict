@@ -420,3 +420,12 @@ final class SelectionWorkflow {
         return !easydictBundleID.isEmpty && easydictBundleID == frontmostBundleID
     }
 }
+
+// MARK: - SelectedTextSnapshot
+
+/// Captures selected text with metadata for downstream handlers.
+struct SelectedTextSnapshot {
+    let text: String?
+    let selectTextType: SelectionMethod
+    let isEditable: Bool
+}
