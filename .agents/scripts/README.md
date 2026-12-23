@@ -69,3 +69,13 @@
 
 - 首次构建由 [`xcode_packages.py`](xcode_packages.py) 按 `Package.resolved` 复用本机匹配的 `SourcePackages` 种子，无可用种子时回退 Xcode 解析。
 - 需要本机签名时从主工作树复制 `Easydict-debug.local.xcconfig`；需在保留本地源码断点的同时复用 SDK 编译缓存时，可在其中启用 `COMPILATION_CACHE_ENABLE_CACHING = YES` 并关闭 `SWIFT_ENABLE_PROJECT_PREFIX_MAPPING` / `CLANG_ENABLE_PROJECT_PREFIX_MAPPING`（对照见 [本机对照记录](../../docs/histories/2026-11/2026-11-30-agent-xcodebuild.md)）。
+
+## 解密日志使用统计
+
+```bash
+.agents/scripts/decrypt-usage.swift "/path/to/Easydict.log.zip"
+```
+
+在维护者 Mac 上直接读取 ZIP 中的 `settings.json`，用登录钥匙串里的 `Easydict Usage Diagnostics v1` 私钥解密 `usage`，向标准输出打印 JSON。无需解压或提供密码参数。不要把输出贴到公开 Issue。
+
+应用只内置公钥。轮换密钥时同步更新导出版本和脚本，保留旧版私钥以读取旧日志。丢失私钥后无法从仓库恢复。

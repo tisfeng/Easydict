@@ -92,7 +92,9 @@ brew install --cask easydict
 
 ## 问题反馈与参与贡献
 
-欢迎用母语或你最熟悉的语言提交 Issue、PR 和参与讨论。翻译 Bot 会协助沟通。
+**外部 PR 暂时实行邀请制。** 动手前请先在 [Issue](https://github.com/tisfeng/Easydict/issues) 里讨论，收到维护者邀请后再开发，提交时关联该 Issue。Bot 会关闭未经邀请的 PR，包括草稿。详见[贡献指南](./CONTRIBUTING.md#pr-邀请制)。
+
+欢迎所有人用熟悉的语言提交 Issue、参与讨论和审查。翻译 Bot 会协助沟通。
 
 请先搜索[已有 Issue](https://github.com/tisfeng/Easydict/issues)。反馈问题时请附上复现步骤和运行日志，上传前请检查并移除隐私信息。提出建议时请描述使用场景和期望效果。
 

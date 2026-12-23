@@ -97,7 +97,7 @@ def ledger(db):
             uncertain.append(record["number"])
         elif record["status"] == "verified" and record.get("url"):
             replies.append((record["at"], record["url"]))
-    return dict(patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
+    return dict(schedule=workflow.patrol_status(db), patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
                 webhookCount=len(pending.get("ids", [])), retryDue=pending.get("after", now+1) <= now,
                 lastAck=verified.get("at"), uncertain=sorted(set(uncertain)), lastBotReceipt=max(replies, default=None),
                 **workflow.audit(db)["classification"], missingIntro=intro, needsAssessment=len(review))
