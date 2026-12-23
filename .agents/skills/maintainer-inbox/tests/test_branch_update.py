@@ -95,18 +95,25 @@ class BranchUpdateTests(unittest.TestCase):
     def test_conflict_audit_tracks_readback_and_rejects_stale_heads(self):
         pr = dict(self.pr, baseRefOid=self.base, mergeable="CONFLICTING", mergeStateStatus="DIRTY")
         inbox._upsert_item(self.db, pr)
+        pr["labels"] = [dict(name="needs review")]
         drift = dict(pr, baseRef=dict(target=dict(oid=self.new)))
         self.assertIn(1, workflow.branch_report(self.db, [drift])["conflictLabelChanges"])
-        inbox._upsert_item(self.db, dict(pr, baseRefOid=self.new))
+        pr["baseRefOid"] = self.new
+        inbox._upsert_item(self.db, pr)
         self.assertEqual(workflow.audit(self.db)["classification"]["conflictUnknown"], [1])
         self.assertIn(1, workflow.branch_report(self.db, [pr])["conflictLabelChanges"])
         self.assertEqual(workflow.audit(self.db)["classification"]["conflictMismatch"], [1])
-        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.CONFLICT)]))
+        self.assertEqual(workflow.audit(self.db)["classification"]["conflictReview"], [1])
+        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.CONFLICT), dict(name="needs review")]))
+        self.assertEqual(workflow.audit(self.db)["classification"]["conflictReview"], [1])
+        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.CONFLICT), dict(name="needs maintainer")]))
+        self.assertFalse(workflow.audit(self.db)["classification"]["conflictReview"])
         self.assertFalse(workflow.audit(self.db)["classification"]["conflictMismatch"])
         inbox._upsert_item(self.db, dict(pr, headRefOid=self.new))
         gaps = workflow.audit(self.db)["classification"]
         self.assertEqual(gaps["conflictUnknown"], [1])
         self.assertFalse(gaps["conflictMismatch"])
+        self.assertFalse(gaps["conflictReview"])
 
     def test_eligibility(self):
         for change, expected in [

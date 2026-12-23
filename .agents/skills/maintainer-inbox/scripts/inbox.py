@@ -42,7 +42,7 @@ STATES = {"needs decision", "in progress"}
 ISSUE = STATES | {"need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
 PRIORITY = {"P0", "P1", "P2"}
 CONFLICT = "has conflicts"
-PR = STATES | {"needs triage", "needs author", "needs review", "needs redesign"}
+PR = STATES | {"needs triage", "needs author", "needs maintainer", "needs review", "needs redesign"}
 UI_LABEL = "awaiting UI verification"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
@@ -714,6 +714,27 @@ def conflict_change(item, branch):
     if present != (branch["mergeable"] == "CONFLICTING"):
         return "unlabel" if present else "label"
     return None
+
+
+def verify_review_transition(item, action):
+    if item["kind"] != "pullRequest":
+        return
+    op = action["op"]
+    label = action.get("value", "").casefold() if op in ("label", "unlabel") else None
+    # A two-step status change may finish after the base has moved.
+    keeps_review = (op == "unlabel" and label in PR
+                    and classification(item)[0] - {label} == {"needs review"})
+    if not (keeps_review or (op == "label" and label == "needs review")
+            or (op == "intake" and action["state"] == "needs review")):
+        return
+    if CONFLICT in action.get("labels", []) or any(l["name"] == CONFLICT for l in item["labels"]):
+        raise ValueError("Remove the conflict marker before needs review")
+    n = _parse_positive_number(item["number"])
+    branch = query(f"pullRequest(number:{n}){{number state headRefOid baseRefName mergeable}}")["pullRequest"]
+    if (not branch or branch["number"] != n or branch["state"] != "OPEN"
+            or branch["headRefOid"] != item["headRefOid"] or branch["baseRefName"] != item["baseRefName"]
+            or branch["mergeable"] != "MERGEABLE"):
+        raise ValueError("Confirm a conflict-free PR before needs review")
 
 
 def verify_conflict(item, op):
@@ -1497,6 +1518,7 @@ def preview(db, entries):
             if not action.get("comment_token"):
                 action[field] = discussion_body(db, item, action[field])
         guard(db, item, action)
+        verify_review_transition(item, action)
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
         existing = json.loads(row[0]) if row else None
@@ -1573,6 +1595,7 @@ def apply_one(db, token):
                 expected.append(CONFLICT)
             if not expected or expected != action["labels"]:
                 raise ValueError("PR intake changed")
+        verify_review_transition(item, action)
         if op == "close" and not (action.get("comment") or action.get("comment_token")):
             raise ValueError("Missing close explanation")
         if op == "close" and kind == "issue":

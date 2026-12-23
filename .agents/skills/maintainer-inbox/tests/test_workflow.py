@@ -512,8 +512,19 @@ class MaintenancePolicy(unittest.TestCase):
                                                expectedState="needs review", progress="public", explanation=url)])
         with self.assertRaisesRegex(ValueError, "owner decision"):
             inbox.preview(self.db, [dict(entry, state="needs decision", explanation=url)])
-        action = inbox.preview(self.db, [dict(entry, explanation=url)])[0]["action"]
+        with patch.object(inbox, "query", return_value=dict(pullRequest=dict(pr, mergeable="MERGEABLE"))):
+            action = inbox.preview(self.db, [dict(entry, explanation=url)])[0]["action"]
         self.assertEqual(action["labels"], ["needs review"])
+        for status in ("UNKNOWN", "CONFLICTING"):
+            with patch.object(inbox, "query", return_value=dict(pullRequest=dict(pr, mergeable=status))):
+                with self.assertRaisesRegex(ValueError, "conflict-free"):
+                    inbox.preview(self.db, [dict(entry, explanation=url)])
+                with self.assertRaisesRegex(ValueError, "conflict-free"):
+                    inbox.verify_review_transition(pr, dict(op="label", value="needs review"))
+        with patch.object(inbox, "fetch", return_value=iter([pr])), patch.object(
+                inbox, "query", return_value=dict(pullRequest=dict(pr, mergeable="CONFLICTING"))):
+            with self.assertRaisesRegex(ValueError, "conflict-free"):
+                inbox.apply_one(self.db, action["token"])
         self.assertIn(98, flow.audit(self.db)["classification"]["missingStatus"])
         pr["labels"].append(dict(name="needs review"))
         self.assertTrue(inbox.observed(pr, action)["matched"])

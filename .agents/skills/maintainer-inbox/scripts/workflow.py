@@ -53,7 +53,7 @@ def scan(db):
     numbers.update(dirty)
     numbers.update(n for n, in db.execute("SELECT number FROM items WHERE kind='issue' AND state='OPEN'") if n not in opened)
     numbers.update(n for n, raw in db.execute("SELECT number,labels_json FROM items WHERE kind='pullRequest' AND state='OPEN'")
-                   if {"needs triage", "needs review", "needs author", "in progress"}.intersection(json.loads(raw)) or n not in open_prs)
+                   if {"needs triage", "needs review", "needs maintainer", "needs author", "in progress"}.intersection(json.loads(raw)) or n not in open_prs)
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
     result = core.sync_numbers(db, sorted(numbers))
     result["issueProgress"] = issue_progress(db)
@@ -74,7 +74,7 @@ def scan(db):
         pr = core.get_item(db, n)
         if not pr:
             continue
-        if reviewer_invites.gate(db, pr):
+        if rows.get(str(n), {}).get("mergeable") == "MERGEABLE" and reviewer_invites.gate(db, pr):
             result["reviewReady"].append(n)
         pending = [t for t in pr["reviewThreads"] if not t["isResolved"]]
         if pending:
@@ -356,7 +356,7 @@ def audit(db):
     """Reconcile current labels with the most recent complete branch observation."""
     snapshot = kv_get(db, "branchSnapshot", {})
     gaps = dict(missingStatus=[], conflictingStatus=[], missingPriority=[], conflictingPriority=[],
-                statusMismatch=[], pendingExplanation=[], decisionReview=[], conflictFollowup=[], conflictMismatch=[], conflictUnknown=[], uiMismatch=[])
+                statusMismatch=[], pendingExplanation=[], decisionReview=[], conflictFollowup=[], conflictMismatch=[], conflictReview=[], conflictUnknown=[], uiMismatch=[])
     queued = {int(n) for n, v in entries(db, "uiPending:") if v}
     changes = {}
     counts = {}
@@ -398,7 +398,7 @@ def audit(db):
         if decision.get("state") == "deferred":
             due = bool(decision.get("until") and decision["until"] <= today)
         else:
-            pending = states & {"in progress", "needs triage", "investigating", "needs review", "awaiting implementation"}
+            pending = states & {"in progress", "needs triage", "investigating", "needs review", "needs maintainer", "awaiting implementation"}
             due = pending and decision.get("date", "") < today
         if due and n not in active and n not in queued and not core.pause_reason(db, item):
             review_due.append(n)
@@ -417,8 +417,12 @@ def audit(db):
         if (not row or row["head"] != item.get("headRefOid") or row["target"] != item.get("baseRefName")
                 or not row.get("base") or row.get("observedBase") != item.get("baseRefOid")):
             gaps["conflictUnknown"].append(n)
-        elif (row["mergeable"] == "CONFLICTING") != any(l["name"] == core.CONFLICT for l in item["labels"]):
-            gaps["conflictMismatch"].append(n)
+        else:
+            conflicting = row["mergeable"] == "CONFLICTING"
+            if conflicting != any(l["name"] == core.CONFLICT for l in item["labels"]):
+                gaps["conflictMismatch"].append(n)
+            if conflicting and "needs review" in states:
+                gaps["conflictReview"].append(n)
     return dict(classification=gaps, uiLabelChanges=changes, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
                 verifyFirst=[r[-1] for r in sorted(verification)], branchesAsOf=snapshot.get("at"))
@@ -787,7 +791,7 @@ def merge_gate(db, item, message):
     if (item["kind"] != "pullRequest" or item["state"] != "OPEN" or item["isDraft"]
             or item["baseRefName"] != "dev" or item.get("reviewDecision") == "CHANGES_REQUESTED"
             or any(not t["isResolved"] for t in item["reviewThreads"])
-            or any(l["name"] in {"needs triage", "needs decision", "needs redesign", "needs author", core.CONFLICT} for l in item["labels"])
+            or any(l["name"] in {"needs triage", "needs decision", "needs redesign", "needs author", "needs maintainer", core.CONFLICT} for l in item["labels"])
             or not item["files"]):
         raise ValueError("PR requires manual review")
     review = kv_get(db, f"task:{n}", {})

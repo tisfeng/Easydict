@@ -3,7 +3,7 @@
 保留 bug、enhancement、discussion、documentation、localization、dependencies 及无关人工属性。状态和优先级分别互斥。
 
 - Issue：等待补充 need more info，待关闭 pending closure，待分诊 needs triage，调查中 investigating，已明确待实现 awaiting implementation，已修复待发布 fixed in next release。
-- PR：待评估 needs triage，等待作者 needs author，待复查 needs review，需重新设计 needs redesign。
+- PR：待评估 needs triage，等待作者 needs author，等待项目方处理 needs maintainer，待复查 needs review，需重新设计 needs redesign。
 - 共用：人工取舍 needs decision，正在验证、实现或审核 in progress。每个开放 Issue 和 PR 应有且只有一个处理状态和一个优先级，人工保护项除外。
 - P0 为数据、隐私、严重崩溃或核心不可用，立即通知。P1 为高频故障、重要回归，P2 为一般缺陷和明确的改进。缺证据仍可标优先级。避免给未接受的需求承诺开发。
 
@@ -12,10 +12,13 @@
 - 每轮看 flow status.classification。完整轮按 scan.classification 与 scan.conflictLabelChanges 逐帖复核，包括未变化的历史项、草稿与机器人提交。写前逐号 sync、核实最新原文、方向、审查和代码，先判断价值、方案和实现。不得按是否有冲突、关键词或作者类型推断责任方。暂停、人工接管、no bot、等待 Codex 和事件合并窗口继续遵守原限制。
 - 仅补缺失字段时，Issue 沿用 [Issue 分诊](triage.md)。PR 将下面的数组传给 preview。state 与 priority 均须明确，已有值必须保持，reason 记本帖判断依据和下一步。只有实时确认冲突且还未标记时才带 conflict=true。只允许补缺，不覆盖已有状态，不处理多重标签。按原流程逐项审核 token、apply 并同步回读。仅补 needs triage、缺失优先级或清理重复标签可静默。首次补录其他主状态、增删 has conflicts、调整优先级均须先说明并传 explanation。
   ```json
-  [{"op":"intake","number":123,"version":"最新版本","state":"needs review","priority":"P2","reason":"作者已修订，待复核兼容性","conflict":true,"explanation":"<同帖评论 URL>"}]
+  [{"op":"intake","number":123,"version":"最新版本","state":"needs maintainer","priority":"P2","reason":"项目方待移植到新版查询入口","conflict":true,"explanation":"<同帖评论 URL>"}]
   ```
-- 非草稿 PR 设置 needs author 前先按当前版本 decide，state 用 author，reason 写已做的尝试，authorBlocker 写只有作者能提供的证据、意图或权限。补录也须满足。旧判断失效时主动复核，Bot 已接手则说明无需作者操作，切换到 in progress，实测延期另加辅助标签。主状态待评估才用 needs triage。尚未就绪的草稿或必须由作者修订用 needs author，已交回复核用 needs review，实际开始处理才用 in progress。评估与修订方向按 PR 分诊规则处理。主状态变化继续按下文先说明再变更，新增替代标签后才可移除旧标签。纯纠错优先复用已核实说明，无凭据不绕过保护。
-- has conflicts 仅表示 GitHub 当前确认的冲突，可与任何主状态并存。独立增删用 scan.conflictLabelChanges 的 label / unlabel 候选，按最新版本重新预览和回读。脚本复核 PR 和 head，UNKNOWN 保留原标记后重查。先检查能否由项目处理，不能仅因冲突要求作者修改。标记本身不授权合并、邀审或修复。
+- 非草稿 PR 设置 needs author 前先按当前版本 decide，state 用 author，reason 写已做的尝试，authorBlocker 写只有作者能提供的证据、意图或权限。补录也须满足。旧判断失效时主动复核，Bot 已接手则说明无需作者操作，切换到 in progress，实测延期另加辅助标签。主状态待评估才用 needs triage。尚未就绪的草稿或必须由作者修订用 needs author，已交回且确认无冲突才用 needs review，实际开始处理才用 in progress。评估与修订方向按 PR 分诊规则处理。主状态变化继续按下文先说明再变更，新增替代标签后才可移除旧标签。纯纠错优先复用已核实说明，无凭据不绕过保护。
+- GitHub 确认冲突时保留 has conflicts，禁止进入 needs review。逐项复核 classification.conflictReview，即使已有冲突标签、旧 expectedState 一致也要处理。先按下列规则替换主状态，再补缺失标签或优先级，保留实测队列。尚未解除冲突也要继续核查反馈和审查线程。
+  - 项目方待同步、移植或评估冲突用 needs maintainer，已在实现或验证用 in progress。确需本人取舍沿用 needs decision 及其凭据要求。仍在首次评估、重设计或等待作者时保留相应状态，只有作者能处理时才转 needs author。
+  - 新增 needs review 前，预览与执行均须实时确认同一 PR、来源提交和目标分支为 MERGEABLE，并已撤掉 has conflicts。未知或漂移时重查，不猜测责任人。
+- has conflicts 独立反映 GitHub 确认的冲突。独立增删用 scan.conflictLabelChanges 的 label / unlabel 候选，按最新版本重新预览和回读。脚本复核 PR 和 head，UNKNOWN 保留原标记后重查。先检查能否由项目处理，不能仅因冲突要求作者修改。标记本身不授权合并、邀审或修复。
 - decide 可用 expectedState 记录 Agent 结合上下文判定的目标主状态。复核结论明确时填写，标签与判断不符先重查原文和人工更改。尚缺实质进展说明用 progress=pending，补发或确认已有说明后更新 decide。不得把先前判断自动覆盖到新的人工决定上。
 
 ## 每轮复核
@@ -38,7 +41,7 @@
 
 ## 状态变更说明
 
-Issue 与 PR 收到新证据、作者提交修复、复现或复审有结论、开始实测、验证受阻或通过、关闭、重开、合并等实质变化时，在当轮按授权同步状态。即使标签未变，也在对应原帖用简短评论说明变化及原因、当前结论、下一步和由谁处理。作者已修复的先转待复审，开始验证才标 in progress，禁止提前宣称验证通过。关联帖有独立进展时分别说明。
+Issue 与 PR 收到新证据、作者提交修复、复现或复审有结论、开始实测、验证受阻或通过、关闭、重开、合并等实质变化时，在当轮按授权同步状态。即使标签未变，也在对应原帖用简短评论说明变化及原因、当前结论、下一步和由谁处理。作者已修复且无冲突的先转待复审，开始验证才标 in progress，禁止提前宣称验证通过。关联帖有独立进展时分别说明。
 
 同轮相邻变化合并说明。自身回执、纯翻译、无实质影响的同步和 CI 轮询不刷屏。所有 decide 必填 progress。对公开进展传 progress=public 和已核实的 explanation 评论 URL，无法脱敏的事项按上文私下报告，无实质变化用 unchanged。缺回执或预登记用 pending 保留待办，核对成功后再结束该项。除质量流程明确授权的补齐恢复外，重开须另获授权。
 合并前说明复审结果和合并计划，实际结果与计划不符时补充说明。关闭及待关闭遵循下文顺序。
