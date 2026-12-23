@@ -121,6 +121,12 @@ struct MDictReaderTests {
         #expect(throws: MDictError.self) {
             try MDictReader.decompressBlock(Data([0x03, 0, 0, 0, 0, 0, 0, 0]) + Data("data".utf8), decompressedSize: 4)
         }
+
+        for size in [0, 4] {
+            #expect(throws: MDictError.self) {
+                try MDictReader.decompressBlock(Data([0x02, 0, 0, 0, 0, 0, 0, 0]), decompressedSize: size)
+            }
+        }
     }
 
     @Test("Decrypt header preservation, RIPEMD-128 vectors, search index, inflection, and binary helpers")

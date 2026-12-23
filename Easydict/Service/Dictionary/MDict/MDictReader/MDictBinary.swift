@@ -127,15 +127,35 @@ extension MDictReader {
         decompressedSize: Int
     ) throws
         -> Data {
-        guard decompressedSize >= 0 else { throw MDictError.decompressionFailed }
+        guard decompressedSize >= 0, !source.isEmpty else { throw MDictError.decompressionFailed }
+        if decompressedSize == 0 {
+            var scratch: Bytef = 0
+            var destinationSize: uLongf = 0
+            let status = source.withUnsafeBytes { srcPtr -> Int32 in
+                guard let srcBase = srcPtr.baseAddress else { return Z_DATA_ERROR }
+                return uncompress(
+                    &scratch,
+                    &destinationSize,
+                    srcBase.assumingMemoryBound(to: Bytef.self),
+                    uLong(source.count)
+                )
+            }
+            guard status == Z_OK, destinationSize == 0 else {
+                throw MDictError.decompressionFailed
+            }
+            return Data()
+        }
         var destination = Data(count: decompressedSize)
         var destinationSize = uLongf(decompressedSize)
         let status = source.withUnsafeBytes { srcPtr in
-            destination.withUnsafeMutableBytes { dstPtr in
-                uncompress(
-                    dstPtr.baseAddress!.assumingMemoryBound(to: Bytef.self),
+            destination.withUnsafeMutableBytes { dstPtr -> Int32 in
+                guard let dstBase = dstPtr.baseAddress, let srcBase = srcPtr.baseAddress else {
+                    return Z_DATA_ERROR
+                }
+                return uncompress(
+                    dstBase.assumingMemoryBound(to: Bytef.self),
                     &destinationSize,
-                    srcPtr.baseAddress!.assumingMemoryBound(to: Bytef.self),
+                    srcBase.assumingMemoryBound(to: Bytef.self),
                     uLong(source.count)
                 )
             }
