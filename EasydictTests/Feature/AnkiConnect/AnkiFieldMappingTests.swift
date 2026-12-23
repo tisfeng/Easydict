@@ -39,4 +39,18 @@ struct AnkiFieldMappingTests {
         mappings[1].ankiField = "Custom"
         #expect(!config.shouldReplace(mappings))
     }
+
+    @Test("An empty mapping uses fetched model fields before legacy names, without overriding custom rows")
+    func missingMappings() {
+        let config = AnkiMappingConfig(fields: [" ", " Word ", "Meaning"], front: "Front", back: "Back")
+        let result = QueryResult()
+        result.queryText = "apple"
+        result.translatedResults = ["苹果"]
+        let mappings = config.resolved([])
+        let fields = AnkiTemplateRenderer.renderedFields(from: result, mappings: mappings)
+        #expect(fields == ["Word": "apple", "Meaning": "苹果"])
+
+        let custom = [AnkiFieldMapping(ankiField: "Expression", variable: .word)]
+        #expect(config.resolved(custom) == custom)
+    }
 }

@@ -214,15 +214,12 @@ final class AnkiConnectClient {
     }
 
     private func configuredMappings() -> [AnkiFieldMapping] {
-        let mappings = Defaults[.ankiConnectFieldMappings]
-        if !mappings.isEmpty {
-            return mappings
-        }
-
-        return AnkiFieldMapping.defaultMappings(
-            frontFallback: Defaults[.ankiConnectFrontField],
-            backFallback: Defaults[.ankiConnectBackField]
+        let config = AnkiMappingConfig(
+            fields: Defaults[.ankiConnectModelFields],
+            front: Defaults[.ankiConnectFrontField],
+            back: Defaults[.ankiConnectBackField]
         )
+        return config.resolved(Defaults[.ankiConnectFieldMappings])
     }
 
     private func notePayload(from result: QueryResult, mappings: [AnkiFieldMapping]) -> [String: Any] {
