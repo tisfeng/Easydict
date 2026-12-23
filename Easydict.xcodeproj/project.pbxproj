@@ -1460,38 +1460,40 @@
 		03779F0A2BB25688008D3C42 /* Service */ = {
 			isa = PBXGroup;
 			children = (
-				397B077FD120EBADFA4D0499 /* AudioPlayer */,
-				E2026C1100000000000000CA /* LLMCLI */,
-				031C66E72EDB00200025D190 /* Dictionary */,
-				54A84CEDD3AD444B860067F8 /* Model */,
-				03D0F0202F00000100ABCDEF /* Baidu */,
-				03F086F62DB3A93200268DF0 /* Groq */,
-				03F281622D9A323700AE518C /* Zhipu */,
-				03A1B2C52F70000100A1B2C3 /* MiniMax */,
-				A0A000010000000000000003 /* TokenHub */,
-				40F5D52A2D65B1A200EDB997 /* DeepSeek */,
-				036463682CB62B6600D0D6CC /* Apple */,
-				03779F0D2BB256A7008D3C42 /* OpenAI */,
-				036D627F2BCAB5C6002C95C7 /* BuiltInAI */,
-				0A9AFBA92B7F8D6A0064C9A8 /* CustomOpenAI */,
-				A74B55A1C000000000000003 /* Qianfan */,
-				C415C0AB2B450C4500A9D231 /* Gemini */,
-				ED3EC55898A147C8B7CAFBD5 /* ClaudeCode */,
-				C0FFEE6A2026092400000001 /* GitHubCopilot */,
-				A91700052026121100000001 /* Antigravity */,
-				C0DEC11E0003000000000001 /* Codex */,
-				03792EA02C3830E60074A145 /* Ollama */,
 				C4D1ADE12C3F340500A19D02 /* AITool */,
-				2746AEBF2AF95040005FE0A1 /* Caiyun */,
 				62E2BF462B4082BA00E42D38 /* Ali */,
+				A91700052026121100000001 /* Antigravity */,
+				036463682CB62B6600D0D6CC /* Apple */,
+				397B077FD120EBADFA4D0499 /* AudioPlayer */,
+				03D0F0202F00000100ABCDEF /* Baidu */,
+				031C66CB2ED9EB290025D190 /* Bing */,
+				036D627F2BCAB5C6002C95C7 /* BuiltInAI */,
+				2746AEBF2AF95040005FE0A1 /* Caiyun */,
+				5AE858D044C24CD68D5B4DDA /* Claude */,
+				ED3EC55898A147C8B7CAFBD5 /* ClaudeCode */,
+				C0DEC11E0003000000000001 /* Codex */,
+				D0DB3B757488624A50E07262 /* Core */,
+				0A9AFBA92B7F8D6A0064C9A8 /* CustomOpenAI */,
+				033C6DC32ED9D6D700AC39FC /* DeepL */,
+				40F5D52A2D65B1A200EDB997 /* DeepSeek */,
+				031C66E72EDB00200025D190 /* Dictionary */,
+				0D124C3D2E8AD3EA00D6B72C /* Doubao */,
+				C415C0AB2B450C4500A9D231 /* Gemini */,
+				C0FFEE6A2026092400000001 /* GitHubCopilot */,
+				03CE80262ED89AD600FB4EAB /* Google */,
+				03F086F62DB3A93200268DF0 /* Groq */,
+				E2026C1100000000000000CA /* LLMCLI */,
+				03A1B2C52F70000100A1B2C3 /* MiniMax */,
+				54A84CEDD3AD444B860067F8 /* Model */,
+				033C6DC92ED9E2E500AC39FC /* NiuTrans */,
+				03792EA02C3830E60074A145 /* Ollama */,
+				03779F0D2BB256A7008D3C42 /* OpenAI */,
+				A74B55A1C000000000000003 /* Qianfan */,
+				26FB7E15C09C3685780E29FA /* Streaming */,
+				A0A000010000000000000003 /* TokenHub */,
 				C43B566A2C693F4000EF26FD /* Volcano */,
 				03CD01582D24E17C0079D0CB /* Youdao */,
-				0D124C3D2E8AD3EA00D6B72C /* Doubao */,
-				5AE858D044C24CD68D5B4DDA /* Claude */,
-				03CE80262ED89AD600FB4EAB /* Google */,
-				033C6DC32ED9D6D700AC39FC /* DeepL */,
-				033C6DC92ED9E2E500AC39FC /* NiuTrans */,
-				031C66CB2ED9EB290025D190 /* Bing */,
+				03F281622D9A323700AE518C /* Zhipu */,
 			);
 			path = Service;
 			sourceTree = "<group>";
@@ -1499,17 +1501,9 @@
 		03779F0D2BB256A7008D3C42 /* OpenAI */ = {
 			isa = PBXGroup;
 			children = (
-				03A5E0912D3C020200FF7D95 /* StreamService.swift */,
-				FDA48718FC17AD76132B1F8F /* StreamService+OCRTranslation.swift */,
-				0DEEFE010002000000000015 /* ReasoningEffort.swift */,
-				A20908010000000000000002 /* OpenAIStreamTransport.swift */,
-				0365B0682D3BFBDF00865F46 /* StreamService+AsyncStream.swift */,
-				0365B0662D3BE26000865F46 /* StreamService+UpdateResult.swift */,
-				03FA677D2C2EFB10000FEA64 /* StreamService+Configuration.swift */,
-				03779F0C2BB256A7008D3C42 /* StreamService+Prompt.swift */,
 				0396DE542BB5844A009FD2A5 /* BaseOpenAIService.swift */,
 				03779F0B2BB256A7008D3C42 /* OpenAIService.swift */,
-				031CBA632CD76F1500364437 /* ChatMessage.swift */,
+				A20908010000000000000002 /* OpenAIStreamTransport.swift */,
 			);
 			path = OpenAI;
 			sourceTree = "<group>";
@@ -1976,6 +1970,21 @@
 			path = ClaudeCode;
 			sourceTree = "<group>";
 		};
+		26FB7E15C09C3685780E29FA /* Streaming */ = {
+			isa = PBXGroup;
+			children = (
+				031CBA632CD76F1500364437 /* ChatMessage.swift */,
+				0DEEFE010002000000000015 /* ReasoningEffort.swift */,
+				0365B0682D3BFBDF00865F46 /* StreamService+AsyncStream.swift */,
+				03FA677D2C2EFB10000FEA64 /* StreamService+Configuration.swift */,
+				FDA48718FC17AD76132B1F8F /* StreamService+OCRTranslation.swift */,
+				03779F0C2BB256A7008D3C42 /* StreamService+Prompt.swift */,
+				0365B0662D3BE26000865F46 /* StreamService+UpdateResult.swift */,
+				03A5E0912D3C020200FF7D95 /* StreamService.swift */,
+			);
+			path = Streaming;
+			sourceTree = "<group>";
+		};
 		2746AEBF2AF95040005FE0A1 /* Caiyun */ = {
 			isa = PBXGroup;
 			children = (
@@ -2108,12 +2117,10 @@
 		54A84CEDD3AD444B860067F8 /* Model */ = {
 			isa = PBXGroup;
 			children = (
-				27000E1BD78C539AB7CD72F5 /* DictionaryEntry.swift */,
-				1F3A48CFB09970D3196CA073 /* ServiceType.swift */,
 				0396D612292CBDFD006A11D9 /* Storage */,
+				27000E1BD78C539AB7CD72F5 /* DictionaryEntry.swift */,
 				03D0F0032F00000200ABCDEF /* QueryResult.swift */,
-				03D0F0012F00000100ABCDEF /* QueryService.swift */,
-				3E9448196CAA4B98A453AA5C /* QueryServiceFactory.swift */,
+				1F3A48CFB09970D3196CA073 /* ServiceType.swift */,
 				0337D0082C109D0C002ACE72 /* ServiceUsageStatus.swift */,
 				03825DE12F13B4FB005C1BC6 /* TTSServiceType.swift */,
 			);
@@ -2210,6 +2217,14 @@
 			path = Model;
 			sourceTree = "<group>";
 		};
+		842B7D53DAFA3AAB2F0FB7B9 /* Detection */ = {
+			isa = PBXGroup;
+			children = (
+				03DB07152F0C2CDD00D2C68C /* DetectManager.swift */,
+			);
+			path = Detection;
+			sourceTree = "<group>";
+		};
 		8A891D86C3D04F46A099216F /* AppServer */ = {
 			isa = PBXGroup;
 			children = (
@@ -2245,6 +2260,7 @@
 				0370A0B22FBA0001000A0B12 /* AnkiConnect */,
 				EA3B81F72B52549B004C0E8B /* Configuration */,
 				03779F122BB256B5008D3C42 /* DefaultAPIKeys */,
+				842B7D53DAFA3AAB2F0FB7B9 /* Detection */,
 				032AAA502C456D96007996A1 /* HTTPServer */,
 				6A8C988B2BAC88A600DB835A /* Localization */,
 				02DEDC042026043000000001 /* Markdown */,
@@ -2511,6 +2527,15 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		D0DB3B757488624A50E07262 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				03D0F0012F00000100ABCDEF /* QueryService.swift */,
+				3E9448196CAA4B98A453AA5C /* QueryServiceFactory.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
 		D10A57012026121000000001 /* Toast */ = {
 			isa = PBXGroup;
 			children = (
@@ -2522,8 +2547,9 @@
 		D37E7EC090ED1E4A5EC603F9 /* OCR */ = {
 			isa = PBXGroup;
 			children = (
-				81E9B3BF330134DA0D74AAA9 /* OCRTranslationResponse.swift */,
 				6BC5FCD7944400085F6DEA41 /* OCRTranslationProgress.swift */,
+				8D6CB84852652FDFD473DA84 /* OCRTranslationRequest.swift */,
+				81E9B3BF330134DA0D74AAA9 /* OCRTranslationResponse.swift */,
 			);
 			path = OCR;
 			sourceTree = "<group>";
@@ -2602,11 +2628,9 @@
 			isa = PBXGroup;
 			children = (
 				035179172EF301C20054C985 /* AppTriggerConfig.swift */,
-				03DB07152F0C2CDD00D2C68C /* DetectManager.swift */,
 				033EAA9E2CBBBE2B004DC199 /* ForceGetSelectedTextType.swift */,
 				C15DFE747208ACF944F036B5 /* LanguagePreferences.swift */,
 				94BBDF2B0875C54021B5DC7D /* OCRResult.swift */,
-				8D6CB84852652FDFD473DA84 /* OCRTranslationRequest.swift */,
 				0340D39D2C951850004C9910 /* QueryError.swift */,
 				03B877552EF9A51F00B5ED68 /* QueryModel.swift */,
 				F31053785EA50CB904632F0A /* QueryTypes.swift */,
