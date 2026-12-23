@@ -29,9 +29,20 @@ final class QueryUsageStore {
         set { userDefaults.set(newValue, forKey: Constants.queryCountKey) }
     }
 
+    /// Establish a baseline once, without treating an upgrade as a first launch.
+    func recordLaunch(isFirstLaunch: Bool, version: String?, at date: Date = Date()) {
+        guard trackingStart == nil else { return }
+        userDefaults.set(queryCount, forKey: Constants.initialCount)
+        if isFirstLaunch, queryCount == 0 {
+            userDefaults.set(date, forKey: Constants.firstLaunch)
+            userDefaults.set(version, forKey: Constants.firstVersion)
+        }
+        userDefaults.set(date, forKey: Constants.trackingStart)
+    }
+
     /// Increases total query counts using the provided query text length.
     /// - Parameter queryText: Text used for the query.
-    func increaseQueryCount(_ queryText: String) {
+    func increaseQueryCount(_ queryText: String, at date: Date = Date()) {
         let currentCount = queryCount
         let currentLevel = queryLevel(for: currentCount)
         let newCount = currentCount + 1
@@ -51,6 +62,17 @@ final class QueryUsageStore {
 
         queryCount = newCount
         queryCharacterCount += queryText.count
+
+        let today = dayNumber(date)
+        // Keep later days if a time zone change moves the local date backwards.
+        var counts = dailyCounts(in: (today - 29) ... Int.max)
+        let key = String(today)
+        if counts[key] == nil {
+            userDefaults.set(activeDays + 1, forKey: Constants.activeDays)
+        }
+        counts[key, default: 0] += 1
+        userDefaults.set(counts, forKey: Constants.dailyCounts)
+        userDefaults.set(date, forKey: Constants.lastQuery)
     }
 
     /// Updates per-service query statistics.
@@ -155,9 +177,94 @@ final class QueryUsageStore {
     }
 }
 
+// MARK: - Usage diagnostics
+
+extension QueryUsageStore {
+    struct Snapshot: Encodable {
+        struct Recent: Encodable {
+            let activeDays: Int
+            let queryCount: Int
+        }
+
+        let firstLaunchTime: String?
+        let firstLaunchVersion: String?
+        let lastQueryTime: String?
+        let trackingStartDate: String
+        let usageDays: Int?
+        let activeDays: Int
+        let queriesSinceTracking: Int
+        let queryCount: Int
+        let queryCharacterCount: Int
+        let queryLevel: String
+        let averageQueriesPerDay: Double
+        let averageQueriesPerActiveDay: Double
+        let last30Days: Recent
+    }
+
+    /// Frequency uses only queries observed since tracking began, including today's partial day.
+    func snapshot(at date: Date = Date()) -> Snapshot {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = .current
+        let firstLaunch = userDefaults.object(forKey: Constants.firstLaunch) as? Date
+        let lastQuery = userDefaults.object(forKey: Constants.lastQuery) as? Date
+        let start = trackingStart ?? date
+        let today = dayNumber(date)
+        let days = max(1, today - dayNumber(start) + 1)
+        let total = queryCount
+        let tracked = max(0, total - userDefaults.integer(forKey: Constants.initialCount))
+        let recent = dailyCounts(in: (today - 29) ... today)
+        let active = activeDays
+        return Snapshot(
+            firstLaunchTime: firstLaunch.map(formatter.string(from:)),
+            firstLaunchVersion: userDefaults.string(forKey: Constants.firstVersion),
+            lastQueryTime: lastQuery.map(formatter.string(from:)),
+            trackingStartDate: formatter.string(from: start),
+            usageDays: firstLaunch == nil ? nil : days,
+            activeDays: active,
+            queriesSinceTracking: tracked,
+            queryCount: total,
+            queryCharacterCount: queryCharacterCount,
+            queryLevel: queryLevelTitle(queryLevel(for: total)),
+            averageQueriesPerDay: Double(tracked) / Double(days),
+            averageQueriesPerActiveDay: Double(tracked) / Double(max(1, active)),
+            last30Days: .init(activeDays: recent.count, queryCount: recent.values.reduce(0, +))
+        )
+    }
+
+    private var trackingStart: Date? {
+        userDefaults.object(forKey: Constants.trackingStart) as? Date
+    }
+
+    private var activeDays: Int {
+        userDefaults.integer(forKey: Constants.activeDays)
+    }
+
+    /// Use local calendar days so daylight saving transitions do not change the window.
+    private func dayNumber(_ date: Date) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar.ordinality(of: .day, in: .era, for: date) ?? 0
+    }
+
+    private func dailyCounts(in range: ClosedRange<Int>) -> [String: Int] {
+        let counts = userDefaults.dictionary(forKey: Constants.dailyCounts) as? [String: Int] ?? [:]
+        return counts.filter { key, _ in
+            guard let day = Int(key) else { return false }
+            return range.contains(day)
+        }
+    }
+}
+
 // MARK: - Constants
 
 private enum Constants {
+    static let trackingStart = "usage.trackingStart"
+    static let initialCount = "usage.initialCount"
+    static let firstLaunch = "usage.firstLaunch"
+    static let firstVersion = "usage.firstVersion"
+    static let lastQuery = "usage.lastQuery"
+    static let activeDays = "usage.activeDays"
+    static let dailyCounts = "usage.dailyCounts"
     static let queryCountKey = "kQueryCountKey"
     static let queryCharacterCountKey = "kQueryCharacterCountKey"
     static let queryServiceRecordKey = "kQueryServiceRecordKey"

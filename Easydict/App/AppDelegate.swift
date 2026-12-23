@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         logInfo("程序启动")
+        // Shortcut setup consumes the first-launch flag.
+        LocalStorage.shared().recordLaunch()
         ShortcutManager.shared.setupShortcut()
         QueryWindowManager.shared.showMainWindowIfNeeded()
         NSAppleEventManager.shared().setEventHandler(
