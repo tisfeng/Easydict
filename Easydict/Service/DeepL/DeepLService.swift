@@ -20,7 +20,7 @@ class DeepLService: QueryService {
 
     /// Returns configuration items for the DeepL service settings view.
     open override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(service: self, observeKeys: [.deepLAuth]) {
+        ServiceCredentialsSection(service: self, observeKeys: [.deepLAuth]) {
             SecureInputCell(
                 textFieldTitleKey: "service.configuration.deepl.auth_key.title",
                 key: .deepLAuth
@@ -205,9 +205,9 @@ enum DeepLAPIUsagePriority: String, CaseIterable {
 
 extension DeepLAPIUsagePriority: Defaults.Serializable {}
 
-// MARK: EnumLocalizedStringConvertible
+// MARK: LocalizedTitleProviding
 
-extension DeepLAPIUsagePriority: EnumLocalizedStringConvertible {
+extension DeepLAPIUsagePriority: LocalizedTitleProviding {
     /// Localized title for the API usage priority.
     var title: LocalizedStringKey {
         switch self {

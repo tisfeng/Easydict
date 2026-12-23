@@ -537,37 +537,6 @@ extension GoogleService {
 
     // MARK: - Language Detection
 
-    func gtxDetect(
-        _ text: String,
-        completion: @escaping (TranslationLanguage, Error?) -> ()
-    ) {
-        guard !text.isEmpty else {
-            completion(.auto, QueryError(type: .parameter, message: "识别语言的文本为空"))
-            return
-        }
-
-        // 截取一部分识别语言就行
-        let queryString = text.trimToMaxLength(73)
-
-        sendGTXTranslate(queryString, from: .auto, to: .auto) { responseObject, _, _, error in
-            if let error = error {
-                completion(.auto, error)
-                return
-            }
-
-            if let responseDict = responseObject as? [String: Any],
-               let googleFromString = responseDict["src"] as? String {
-                let googleFrom = self.languageEnum(fromCode: googleFromString)
-
-                if googleFrom != .auto {
-                    completion(googleFrom, nil)
-                    return
-                }
-            }
-            completion(.auto, QueryError(type: .api, message: "识别语言失败"))
-        }
-    }
-
     func webAppDetect(
         _ text: String,
         completion: @escaping (TranslationLanguage, Error?) -> ()

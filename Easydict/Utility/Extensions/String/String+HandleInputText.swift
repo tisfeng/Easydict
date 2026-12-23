@@ -30,26 +30,6 @@ extension String {
         tryRemovingQuotes
     }
 
-    /// Remove comment symbol prefix
-    func removeCommentSymbolPrefix() -> String {
-        let pattern = #"^\s*(//+|#+|\*+)\s*"#
-        return replacingOccurrences(of: pattern, with: "", options: .regularExpression)
-    }
-
-    /// Remove comment symbols from text
-    func removeCommentSymbols() -> String {
-        let pattern = "(^|\\s)(\\/\\/|#)(\\s|$)"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
-            return self
-        }
-        return regex.stringByReplacingMatches(
-            in: self,
-            options: [],
-            range: NSRange(startIndex..., in: self),
-            withTemplate: "$1"
-        ).trimmingCharacters(in: .whitespaces)
-    }
-
     /// Remove comment block symbols (/* */) and join texts intelligently
     func removingCommentBlockSymbols() -> String {
         guard allLineStartsWithCommentSymbol() else {
