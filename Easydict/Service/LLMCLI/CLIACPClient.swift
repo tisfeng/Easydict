@@ -7,17 +7,6 @@
 
 import Foundation
 
-// MARK: - CLIACPUsage
-
-/// Usage metrics reported by an ACP prompt turn.
-struct CLIACPUsage: Sendable {
-    let sessionDurationMs: Int
-    let inputTokens: Int?
-    let outputTokens: Int?
-    let thoughtTokens: Int?
-    let cachedReadTokens: Int?
-}
-
 // MARK: - CLIACPSandbox
 
 /// Isolated temporary directory tree owned by one ACP daemon lifetime.
@@ -54,73 +43,6 @@ struct CLIACPSandbox: Sendable {
 
     func remove() {
         try? FileManager.default.removeItem(at: root)
-    }
-}
-
-// MARK: - CLIACPParser
-
-/// Shared ACP notification, protocol-version, and prompt-completion parser.
-enum CLIACPParser {
-    enum SessionUpdate: Equatable {
-        case textDelta(sessionID: String, delta: String)
-        case unexpectedToolUse(sessionID: String)
-        case ignored
-    }
-
-    static func isSupportedProtocolVersion(_ rawValue: Any?) -> Bool {
-        guard let number = rawValue as? NSNumber,
-              CFBooleanGetTypeID() != CFGetTypeID(number)
-        else { return false }
-        return number.doubleValue == 1
-    }
-
-    static func parseNotification(
-        method: String,
-        params: [String: Any],
-        requireMessageID: Bool
-    )
-        -> SessionUpdate {
-        guard method == "session/update",
-              let sessionID = params["sessionId"] as? String, !sessionID.isEmpty,
-              let update = params["update"] as? [String: Any],
-              let kind = update["sessionUpdate"] as? String
-        else { return .ignored }
-
-        switch kind {
-        case "agent_message_chunk":
-            if requireMessageID {
-                guard let messageID = update["messageId"] as? String, !messageID.isEmpty else {
-                    return .ignored
-                }
-            }
-            guard let content = update["content"] as? [String: Any],
-                  content["type"] as? String == "text" || content["type"] == nil,
-                  let text = content["text"] as? String, !text.isEmpty
-            else { return .ignored }
-            return .textDelta(sessionID: sessionID, delta: text)
-
-        case "tool_call", "tool_call_update":
-            return .unexpectedToolUse(sessionID: sessionID)
-
-        default:
-            return .ignored
-        }
-    }
-
-    static func validatePromptCompletion(
-        stopReason: String?,
-        didYieldText: Bool,
-        serviceName: String,
-        makeError: (String) -> Error
-    )
-        -> Error? {
-        if stopReason == "cancelled" {
-            return CancellationError()
-        }
-        if stopReason == nil || stopReason == "end_turn" {
-            return didYieldText ? nil : makeError("ACP turn produced no text")
-        }
-        return makeError("\(serviceName) stopped early: \(stopReason ?? "unknown")")
     }
 }
 
@@ -243,19 +165,7 @@ actor CLIACPClient {
         createdSessionID = sessionID
         try Task.checkCancellation()
 
-        let context = SessionContext(
-            sessionID: sessionID,
-            initialConfigOptions: configOptions,
-            sendRequest: { [self] method, params in
-                try await sendMappedRequest(
-                    sessionID: daemon.sessionID,
-                    method: method,
-                    params: params,
-                    timeout: Self.requestTimeout,
-                    closeOnTimeout: false
-                )
-            }
-        )
+        let context = makeSessionContext(sessionID: sessionID, configOptions: configOptions, daemon: daemon)
         return try await body(context)
     }
 
@@ -308,32 +218,13 @@ actor CLIACPClient {
         activeState = state
         try Task.checkCancellation()
 
-        let context = SessionContext(
-            sessionID: sessionID,
-            initialConfigOptions: configOptions,
-            sendRequest: { [self] method, params in
-                try await sendMappedRequest(
-                    sessionID: daemon.sessionID,
-                    method: method,
-                    params: params,
-                    timeout: Self.requestTimeout,
-                    closeOnTimeout: false
-                )
-            }
-        )
+        let context = makeSessionContext(sessionID: sessionID, configOptions: configOptions, daemon: daemon)
         try await configureSession(context)
         try Task.checkCancellation()
 
         let promptResult = try await executePrompt(prompt, sessionID: sessionID, on: daemon, state: state)
         let elapsedMs = max(0, Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1000))
-        let promptUsage = promptResult["usage"] as? [String: Any]
-        let usage = CLIACPUsage(
-            sessionDurationMs: elapsedMs,
-            inputTokens: (promptUsage?["inputTokens"] as? NSNumber)?.intValue,
-            outputTokens: (promptUsage?["outputTokens"] as? NSNumber)?.intValue,
-            thoughtTokens: (promptUsage?["thoughtTokens"] as? NSNumber)?.intValue,
-            cachedReadTokens: (promptUsage?["cachedReadTokens"] as? NSNumber)?.intValue
-        )
+        let usage = CLIACPUsage(result: promptResult, durationMs: elapsedMs)
         #if AGENT_CLI_DEBUG
         if let debugLogger {
             let tokenPart = if let inputTokens = usage.inputTokens, let outputTokens = usage.outputTokens {
@@ -433,6 +324,22 @@ actor CLIACPClient {
 // MARK: - ACP Daemon & RPC
 
 extension CLIACPClient {
+    private func makeSessionContext(sessionID: String, configOptions: Any?, daemon: DaemonState) -> SessionContext {
+        SessionContext(
+            sessionID: sessionID,
+            initialConfigOptions: configOptions,
+            sendRequest: { [self] method, params in
+                try await sendMappedRequest(
+                    sessionID: daemon.sessionID,
+                    method: method,
+                    params: params,
+                    timeout: Self.requestTimeout,
+                    closeOnTimeout: false
+                )
+            }
+        )
+    }
+
     private func finishSessionUse(daemon activeDaemon: DaemonState?, sessionID createdSessionID: String?) {
         if let activeDaemon {
             activeDaemon.inFlightReservations = max(0, activeDaemon.inFlightReservations - 1)

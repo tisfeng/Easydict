@@ -25,7 +25,7 @@
 
 ## PR 开发与复审
 
-- 已由 Issue 交付并绑定的 PR 走原 Issue 开发对话。其他 PR（含外部贡献）用 PR 编号，开发的 reserve、bind、finish 和 cancel-reservation 均加 `"role":"development"`。先查 `flow status` 的 prDevelopment 续办开发，tasks 保留原审查绑定。两者共用 active 名额，同一编号串行，禁止借用对方的对话或工作树。
+- 已由 Issue 交付并绑定的 PR 走原 Issue 开发对话。冲突返修时先核实原绑定，向 flow 传 PR 编号、当前 version、op=follow、stage=fix，再用 Issue 编号 reserve、bind。推送成功同步双方，以最新 head/base 按上节 handoff 重新排队复审；只有确实阻塞且开发已停止才 finish，保留续办条件。工作树已清理时先在原对话恢复独立工作树并核实起点，不混入本地 dev。其他 PR（含外部贡献）用 PR 编号，开发的 reserve、bind、finish 和 cancel-reservation 均加 `"role":"development"`。先查 `flow status` 的 prDevelopment 续办开发，tasks 保留原审查绑定。两者共用 active 名额，同一编号串行，禁止借用对方的对话或工作树。
 - 开发 bind 必须传独立对话、工作树和真实任务分支。只读审查仍按[交回审查结果](pr-triage.md#交回审查结果)操作。开发结束后由主会话核实工作已停止，传 `{"op":"finish","role":"development","number":456,"thread":"开发会话 ID","result":"候选位置、head/base 和验证结果"}`，不得传审查 stage。开发交回不能替代审查通过。
 - 外部 PR 的 preview-repair 拒绝在途任务。先在开发对话完成候选、测试和交回，保留隔离现场，再在同一开发对话按授权预览和推送。重核队列、候选树及远端版本，有变化重新排队。不得提前释放名额规避检查。
 

@@ -69,7 +69,7 @@ class AliService: QueryService {
 
     /// Returns configuration items for the Ali service settings view.
     override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(service: self, observeKeys: [.aliAccessKeyId, .aliAccessKeySecret]) {
+        ServiceCredentialsSection(service: self, observeKeys: [.aliAccessKeyId, .aliAccessKeySecret]) {
             SecureInputCell(
                 textFieldTitleKey: "service.configuration.ali.access_key_id.title",
                 key: .aliAccessKeyId
