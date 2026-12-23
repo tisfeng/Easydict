@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import inbox as core
 import issue_quality as quality
 import coordination as coord
-from maintenance_time import mode
+from maintenance_time import mode, patrol_slot
 import contribution
 import branch_update
 import reviewer_invites
@@ -135,20 +135,44 @@ def schedule(db, item, token):
     return notice
 
 
+def patrol_status(db):
+    current = kv_get(db, "patrol")
+    pending = kv_get(db, "pendingSlot", 0)
+    now = time.time()
+    return dict(pending=pending, covered=kv_get(db, "coveredSlot", 0),
+                overdue=bool(pending and now - pending >= 3600),
+                checkOwner=current["id"] if current and now - current["started"] >= 3600 else None,
+                lastFailure=kv_get(db, "slotFailure"))
+
+
 def patrol(db, req):
     """Serialize whole patrols across CLI calls, never steal an unfinished run."""
     current = kv_get(db, "patrol")
     if req["op"] == "begin":
-        if current:
-            return dict(busy=current)
         interval = core._parse_positive_number(req["fullAfter"])
-        full = req.get("full") is True or time.time() - kv_get(db, "lastFullStart", 0) >= interval
+        now = time.time()
+        if req.get("scheduled") is True:
+            if "wake" in req or "retrySlot" in req:
+                raise ValueError("Scheduled patrol cannot claim an event")
+            if not core.request_full(db, patrol_slot(now)):
+                return dict(skipped="covered", schedule=patrol_status(db))
+        pending = kv_get(db, "pendingSlot", 0)
+        if "retrySlot" in req and (not pending or req["retrySlot"] != pending or "wake" in req):
+            return dict(skipped="stale")
+        if current:
+            return dict(busy=current, schedule=patrol_status(db))
+        cooling = pending and now < kv_get(db, "slotCooldown", 0)
+        if cooling and (req.get("scheduled") is True or "retrySlot" in req):
+            return dict(skipped="cooldown", schedule=patrol_status(db))
+        full = req.get("full") is True or (not cooling and (
+            bool(pending) or now - kv_get(db, "lastFullStart", 0) >= interval))
         current = dict(mode=mode(), id=uuid4().hex, at=now_iso(), started=int(time.time()), full=full)
         event = kv_get(db, "webhook")
         if "wake" in req:
             if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
                 raise ValueError("Unknown or stale webhook wake")
-            current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or event["scan"])
+            needs_scan = event["scan"] and event.get("received", now) >= kv_get(db, "lastFullStart", 0)
+            current.update(deliveries=event["ids"], numbers=event["numbers"], full=full or needs_scan)
         current["qualityDue"] = [int(n) for n, warning in entries(db, "qualityWarning:")
                                  if warning["deadline"] <= current["started"]
                                  and (item := core.get_item(db, int(n))) and item["state"] == "OPEN"
@@ -180,8 +204,16 @@ def patrol(db, req):
         ready = audit(db)["verifyFirst"]
         if ready:
             raise ValueError(f"Dispatch UI verification or record ui-blocked for {ready[0]} before completion")
+    pending = kv_get(db, "pendingSlot", 0)
     if current.get("scanned") and req.get("completed") is True:
         kv_put(db, "lastFullStart", current["started"])
+        # Cover a simultaneous heartbeat even if its begin arrives just after end.
+        kv_put(db, "coveredSlot", max(pending, patrol_slot(current["started"]), kv_get(db, "coveredSlot", 0)))
+        kv_put(db, "pendingSlot", 0)
+    elif pending and current["full"]:
+        kv_put(db, "slotRetry", 0)
+        kv_put(db, "slotCooldown", time.time() + 600)
+        kv_put(db, "slotFailure", dict(slot=pending, id=current["id"], at=now_iso()))
     if current.get("deliveries"):
         event = kv_get(db, "webhook")
         if event and current["deliveries"] == event["ids"]:
@@ -192,7 +224,7 @@ def patrol(db, req):
                 kv_put(db, "webhook", dict(event, after=time.time() + 600))
     kv_put(db, "wakeAfter", time.time() + 600)
     kv_put(db, "patrol", None)
-    return dict(ended=current["id"], **audit(db))
+    return dict(ended=current["id"], schedule=patrol_status(db), **audit(db))
 
 
 def issue_progress(db):
@@ -264,6 +296,7 @@ def digest(db):
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
     return dict(date=day, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 codexReviews=coordination_status(db)["codexReviews"], mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
+                schedule=patrol_status(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
                 branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
                 read=sum(v["status"] == "read" and v["at"][:10] == day for _, v in entries(db, "gmail:")),
@@ -653,7 +686,7 @@ def status(db):
     summary = audit(db)
     changes = summary["uiLabelChanges"]
     manual = manual_queue(db)
-    return dict(**summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
+    return dict(schedule=patrol_status(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"],
                 uiResults={n: kv_get(db, f"uiResult:{n}") for n in changes if changes[n]["op"] != "label"},

@@ -12,7 +12,8 @@
 
 从项目根运行 `python3 .agents/skills/maintainer-inbox/scripts/inbox.py`。下文命令省略此前缀。用 JSON 对象通过 stdin 传给 `flow`，用 JSON 数组传给 `preview`、`decide` 和 `evidence`。不要将第三方内容拼接进 shell。每一步单独检查退出码和结果。
 
-1. 启动时传 `{"op":"begin","fullAfter":秒数}`，完整核查间隔由调度方传入正整数，手动完整核查另传 `"full":true`。返回 busy 时合并到已有轮次，不重复执行。中断后先从绑定对话确认原轮次已结束，按原 id 以 completed=false 解除占用，不凭超时抢占。仅[事件唤醒](webhook.md)消息附带 wake 时原样传给 begin，逐项处理 numbers，end 另传 handled。取得 id 后读 `flow status`，逐项恢复 active、followups 和未结回执，按[贡献署名](credits.md)核对 creditPending。首次建库先 sync。按[邮件](mail.md)分页，失败不推进对应游标，另一来源继续。
+1. 启动时传 `{"op":"begin","fullAfter":秒数}`，完整核查间隔由调度方传入正整数，手动完整核查另传 `"full":true`。定时入口另传 `"scheduled":true`，仅监听器补跑消息携带数字 retrySlot 时原样传入。返回 skipped 直接结束。busy 时不重复执行，核实持锁轮次；定时请求已持久化，轻量轮结束后由监听器补跑，已有完整轮成功则复用。中断后先从绑定对话确认原轮次已结束，按原 id 以 completed=false 解除占用，不凭超时抢占。仅[事件唤醒](webhook.md)消息附带 wake 时原样传给 begin，逐项处理 numbers，end 另传 handled。取得 id 后读 `flow status`，逐项恢复 active、followups 和未结回执，按[贡献署名](credits.md)核对 creditPending。首次建库先 sync。按[邮件](mail.md)分页，失败不推进对应游标，另一来源继续。
+   - 上海时间 03:00、15:00 各一轮，允许调度提前 10 分钟。监听器启用后到点 10 分钟仍缺回执则补登记，跨时段积压合为一次最新全量。完整轮必须 scan 成功再 end(completed=true)，失败保留待办，监听器 10 分钟后重试。status.schedule 的 pending、covered 为时段时间戳，overdue 或 checkOwner 提示超过一小时须核实，不能据此抢锁。
    - 轻量轮只查新邮件、失败重试、到期事项、在途交回、待核验分支及邀审和可推进的本地队列。按需同步对应编号。没有变化时静默结束，不加载全量历史。
    - 返回 full=true 时另传 `{"op":"scan","id":"本轮 id"}`，核对全部状态、已关闭帖、普通及行内评论、所有开放 PR、发布和关联 Issue。先处理完分支、邀审和发布跟进，再按 daily.md 刷新完整台账。
    - 事件里的 PR 与完整轮的 `scan.openReviewThreads` 单独按[审查线程处理](outreach.md#审查线程处理)复核。先看有作者答复（`authorReplied`）的线程，再看其余。该计数仅供排序。没有新活动、分支冲突或未进入邀审列表均不能代替首次取证。只有已有对应 head 和讨论指纹的逐线程判定且依据仍有效时才复用。结束前记录检查、回复、解决、剩余数和链接，保留项注明理由。
