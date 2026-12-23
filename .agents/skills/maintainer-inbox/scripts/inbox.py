@@ -42,6 +42,7 @@ STATES = {"needs decision", "in progress"}
 ISSUE = STATES | {"need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
 PRIORITY = {"P0", "P1", "P2"}
 CONFLICT = "has conflicts"
+ADMITTED = "PR admitted"
 PR = STATES | {"needs triage", "needs author", "needs maintainer", "needs review", "needs redesign"}
 UI_LABEL = "awaiting UI verification"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
@@ -670,6 +671,8 @@ def decision_basis(entry):
 
 
 def guard(db, item, action, *, matched=False):
+    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == ADMITTED.casefold():
+        raise ValueError("Use the PR admission workflow")
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == quality.LABEL:
         raise ValueError("Use the verified quality workflow")
     if protected(db, item) or (action.get("op") in ("label", "unlabel")

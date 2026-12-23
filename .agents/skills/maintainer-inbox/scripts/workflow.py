@@ -258,10 +258,11 @@ def outcomes(db, day):
 
 
 def digest(db):
+    import pr_admission
     day = core.today()
     actions = [json.loads(row[0]) for row in db.execute(
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
-    return dict(date=day, outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+    return dict(date=day, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 codexReviews=coordination_status(db)["codexReviews"], mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
                 branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
@@ -951,6 +952,9 @@ def run(db, req):
     op = req["op"]
     if op in ("begin", "end"):
         return patrol(db, req)
+    if op in ("pr-admission", "pr-assess"):
+        import pr_admission
+        return pr_admission.run(db, req)
     if op == "quality-notified":
         uid = str(req["userId"])
         alert = quality.status(db)["alerts"].get(uid)
@@ -988,6 +992,8 @@ def run(db, req):
             return branch_update.verify_credits(db, pending)["creditReceipt"]
         return contribution.verify(req["commit"], req["credits"])
     if op == "reported":
+        import pr_admission
+        pr_admission.report(db, req.get("autoClosedReceipts", []))
         kv_put(db, "report", core.today())
         return core.today()
     n = core._parse_positive_number(req["number"])
