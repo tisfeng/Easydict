@@ -21,7 +21,7 @@ class NiuTransService: QueryService {
 
     /// Returns configuration items for the NiuTrans service settings view.
     open override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(service: self, observeKeys: [.niuTransAPIKey]) {
+        ServiceCredentialsSection(service: self, observeKeys: [.niuTransAPIKey]) {
             SecureInputCell(
                 textFieldTitleKey: "service.configuration.niutrans.api_key.title",
                 key: .niuTransAPIKey
@@ -248,4 +248,50 @@ extension NiuTransService {
             completion(result, QueryError(type: .api, message: "Failed to decode response"))
         }
     }
+}
+
+// MARK: - NiuTransTranslateResponse
+
+/// NiuTrans Translate Response
+///
+/// Docs: https://niutrans.com/documents/contents/trans_text#languageList
+///
+/// Success response:
+/// ```json
+/// {
+///     "from": "zh",
+///     "to": "en",
+///     "tgt_text": "Hello"
+/// }
+/// ```
+///
+/// Failure response:
+/// ```json
+/// {
+///     "apikey": "",
+///     "error_code": "13002",
+///     "error_msg": "apikey is empty",
+///     "from": "en",
+///     "src_text": "good",
+///     "to": "zh"
+/// }
+/// ```
+struct NiuTransTranslateResponse: Codable {
+    enum CodingKeys: String, CodingKey {
+        case from
+        case to
+        case tgtText = "tgt_text"
+        case srcText = "src_text"
+        case errorMsg = "error_msg"
+        case errorCode = "error_code"
+        case apikey
+    }
+
+    let from: String?
+    let to: String?
+    let tgtText: String?
+    let srcText: String?
+    let errorMsg: String?
+    let errorCode: String?
+    let apikey: String?
 }

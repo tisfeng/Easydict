@@ -67,40 +67,6 @@ class OCRLineAnalyzer {
         return hasRequestedIndentation
     }
 
-    /// Convenience method to check for positive indentation.
-    func hasPositiveIndentation(
-        observation: OCRTextObservation,
-        comparedObservation: OCRTextObservation? = nil,
-        confidence: ConfidenceLevel = .medium,
-        xComparison: XComparisonType = .minX
-    )
-        -> Bool {
-        hasIndentation(
-            observation: observation,
-            compared: comparedObservation,
-            confidence: confidence,
-            indentationType: .positive,
-            xComparison: xComparison
-        )
-    }
-
-    /// Convenience method to check for negative indentation.
-    func hasNegativeIndentation(
-        observation: OCRTextObservation,
-        comparedObservation: OCRTextObservation? = nil,
-        confidence: ConfidenceLevel = .medium,
-        xComparison: XComparisonType = .minX
-    )
-        -> Bool {
-        hasIndentation(
-            observation: observation,
-            compared: comparedObservation,
-            confidence: confidence,
-            indentationType: .negative,
-            xComparison: xComparison
-        )
-    }
-
     /// Convenience method to check for no indentation (aligned).
     func hasNoIndentation(
         observation: OCRTextObservation,
@@ -114,33 +80,6 @@ class OCRLineAnalyzer {
             compared: compared,
             confidence: confidence,
             indentationType: .none,
-            xComparison: xComparison
-        )
-    }
-
-    /// Returns the full indentation analysis result for detailed inspection.
-    ///
-    /// - Parameters:
-    ///   - observation: The text observation to analyze for indentation.
-    ///   - comparedObservation: The reference observation to compare against (optional, defaults to `metrics.minXObservation`).
-    ///   - confidence: The detection confidence level affecting threshold strictness (default: `.medium`).
-    ///   - xComparison: The type of X position comparison to perform (default: `.minX`).
-    /// - Returns: An `IndentationInfo` containing all analysis details, or `nil` if no comparison observation is available.
-    func getIndentationAnalysis(
-        observation: OCRTextObservation,
-        comparedObservation: OCRTextObservation? = nil,
-        confidence: ConfidenceLevel = .medium,
-        xComparison: XComparisonType = .minX
-    )
-        -> IndentationInfo? {
-        guard let comparedObservation = comparedObservation ?? metrics.minXObservation else {
-            return nil
-        }
-
-        return analyzeIndentationInfo(
-            observation: observation,
-            compared: comparedObservation,
-            confidence: confidence,
             xComparison: xComparison
         )
     }

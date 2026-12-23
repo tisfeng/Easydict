@@ -47,7 +47,7 @@ struct GitHubCopilotServiceTests {
 
     @Test("ACP notification parser filters non-message chunks, tool calls, and empty completions")
     func acpNotificationParser() {
-        let textDelta = GitHubCopilotACPParser.parseNotification(
+        let textDelta = CLIACPParser.parseNotification(
             method: "session/update",
             params: [
                 "sessionId": "session-1",
@@ -56,11 +56,12 @@ struct GitHubCopilotServiceTests {
                     "messageId": "msg-1",
                     "content": ["type": "text", "text": "你好"],
                 ],
-            ]
+            ],
+            requireMessageID: true
         )
         #expect(textDelta == .textDelta(sessionID: "session-1", delta: "你好"))
 
-        let missingMessageID = GitHubCopilotACPParser.parseNotification(
+        let missingMessageID = CLIACPParser.parseNotification(
             method: "session/update",
             params: [
                 "sessionId": "session-1",
@@ -68,20 +69,29 @@ struct GitHubCopilotServiceTests {
                     "sessionUpdate": "agent_message_chunk",
                     "content": ["type": "text", "text": "diagnostic warning"],
                 ],
-            ]
+            ],
+            requireMessageID: true
         )
         #expect(missingMessageID == .ignored)
 
-        let toolCall = GitHubCopilotACPParser.parseNotification(
+        let toolCall = CLIACPParser.parseNotification(
             method: "session/update",
             params: [
                 "sessionId": "session-1",
                 "update": ["sessionUpdate": "tool_call"],
-            ]
+            ],
+            requireMessageID: true
         )
         #expect(toolCall == .unexpectedToolUse(sessionID: "session-1"))
-        #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "end_turn", didYieldText: true) == nil)
-        #expect(GitHubCopilotACPParser.validatePromptCompletion(stopReason: "end_turn", didYieldText: false) != nil)
+        for didYieldText in [true, false] {
+            let error = CLIACPParser.validatePromptCompletion(
+                stopReason: "end_turn",
+                didYieldText: didYieldText,
+                serviceName: "GitHub Copilot",
+                makeError: { GitHubCopilotError.cliError(message: $0) }
+            )
+            #expect((error == nil) == didYieldText)
+        }
     }
 
     @Test("local Copilot CLI returns available models through the catalog", .tags(.requiresLocalEnvironment))

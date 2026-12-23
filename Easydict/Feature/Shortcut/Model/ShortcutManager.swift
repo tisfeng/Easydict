@@ -15,7 +15,7 @@ import Magnet
 class ShortcutManager {
     static let shared = ShortcutManager()
 
-    var confictShortcutTitle = ""
+    var conflictingShortcutTitle = ""
 
     func setupShortcut() {
         // Set default shortcuts for first launch
