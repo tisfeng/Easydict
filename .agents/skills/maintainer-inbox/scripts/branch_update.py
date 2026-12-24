@@ -240,6 +240,9 @@ def run(db, n, req):
                 raise ValueError("Remote branch changed")
             return finish_local(db, prior, req.get("thread"))
         return prior
+    dev = core.kv_get(db, f"prDevelopment:{n}", {})
+    if dev.get("localConflict") and core.development_active(dev):
+        return dict(number=n, status="busy", reason="Manual conflict task is local only")
     repairing = req["op"] in ("preview-repair", "apply-repair")
     planning = req["op"] == "conflict-plan"
     preview = planning or req["op"] in ("preview-conflict", "preview-repair")

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import inbox as core
 import issue_quality as quality
 import coordination as coord
-from maintenance_time import patrol_slot, task_mode as mode
+from maintenance_time import manual_trigger, patrol_slot, task_mode as mode
 import contribution
 import branch_update
 import reviewer_invites
@@ -834,6 +834,22 @@ def check_binding(db, active, number, candidate):
             raise ValueError("Task already bound to another active item")
 
 
+def manual_conflict(db, item, req):
+    """A specific manual request permits local integration only, never publication."""
+    if (not manual_trigger() or req.get("role") != "development" or req.get("mechanicalOnly")
+            or not core.manual_review(db, item) or core.hard_hold(db, item) or core.manual_pause(db, item)
+            or item["state"] != "OPEN" or item.get("baseRefName") != "dev"
+            or req.get("head") != item["headRefOid"] or not req.get("base")):
+        raise ValueError("Expected a current user-requested local conflict task")
+    n = item["number"]
+    state, until, locked = db.execute(
+        "SELECT decision_state,decision_until,inflight_token FROM items WHERE number=?", (n,)).fetchone()
+    if (locked or (state == "deferred" and (not until or until > core.today()))
+            or kv_get(db, f"branch:{n}", {}).get("status") == "pending"):
+        raise ValueError("Resolve the hold or pending update before local integration")
+    return dict(head=req["head"], base=req["base"])
+
+
 def task(db, req, number):
     if req.get("role") not in (None, "development"):
         raise ValueError("Unknown task role")
@@ -848,9 +864,14 @@ def task(db, req, number):
     key = f"prDevelopment:{number}" if developing else f"task:{number}"
     old, counterpart = (dev, review) if developing else (review, dev)
     active = active_tasks(db)
+    local = None
+    if req["op"] in ("reserve", "bind") and req.get("purpose") == "manual-conflict":
+        local = manual_conflict(db, item, req)
+    if req["op"] != "reserve" and old.get("localConflict") and not manual_trigger():
+        raise ValueError("Do not take over a manual conflict task")
     if req["op"] == "reserve":
         reason = core.pause_reason(db, item)
-        if reason and not (developing and req.get("mechanicalOnly") is True and core.mechanical_only(db, item)):
+        if reason and not local and not (developing and req.get("mechanicalOnly") is True and core.mechanical_only(db, item)):
             raise ValueError("Task paused: " + reason)
         if old.get("pr") and kv_get(db, f"follow:{old['pr']}", {}).get("stage") != "fix":
             raise ValueError("No repair requested for delivered issue")
@@ -862,7 +883,10 @@ def task(db, req, number):
         check_binding(db, active, number, old)
         if item["kind"] == "issue":
             old["reproductionOnly"] = req.get("purpose") == "reproduction"
-        old["mechanicalOnly"] = bool(developing and core.mechanical_only(db, item))
+        old.pop("localConflict", None)
+        if local:
+            old["localConflict"] = local
+        old["mechanicalOnly"] = bool(developing and not local and core.mechanical_only(db, item))
         patrol_record = kv_get(db, "patrol")
         if patrol_record and mode() == "normal" and kv_get(db, f"uiPending:{number}"):
             if audit(db)["verifyFirst"][:1] == [number]:
@@ -896,7 +920,9 @@ def task(db, req, number):
             if not core.manual_review(db, core.get_item(db, old["pr"])):
                 follow(db, old["pr"], "manual")
     else:
-        if core.mechanical_only(db, item) and not old.get("mechanicalOnly"):
+        if local != old.get("localConflict"):
+            raise ValueError("Conflict scope or revision changed since reservation")
+        if not local and core.mechanical_only(db, item) and not old.get("mechanicalOnly"):
             raise ValueError("Stop the prior task before mechanical conflict work")
         if not isinstance(req.get("thread"), str) or not req["thread"].strip() or (old.get("thread") and old["thread"] != req["thread"]):
             raise ValueError("Missing or conflicting thread")
@@ -1106,6 +1132,17 @@ def run(db, req):
         return dict(number=n, checked=len(req["credits"]))
     if op == "check-release":
         return core.check_release(db, item)
+    if op in ("reserve", "bind") and req.get("purpose") == "manual-conflict":
+        if not manual_trigger():
+            raise ValueError("Manual request required")
+        core.sync_numbers(db, [n])
+        branch = core.query(f"pullRequest(number:{n}){{{branch_update.FIELDS}}}")["pullRequest"]
+        if (not branch or branch["state"] != "OPEN" or branch["baseRefName"] != "dev"
+                or branch["mergeable"] != "CONFLICTING" or branch["headRefOid"] != req.get("head")
+                or branch_update.base_tip(branch) != req.get("base")
+                or (op == "bind" and branch["headRefName"] != req.get("branch"))):
+            raise ValueError("Refresh conflict revisions before local integration")
+        return task(db, req, n)
     if (op in ("reserve", "bind") and req.get("role") == "development"
             and req.get("mechanicalOnly") is True and core.mechanical_only(db, item)):
         branch = core.query(f"pullRequest(number:{n}){{{branch_update.FIELDS}}}")["pullRequest"]

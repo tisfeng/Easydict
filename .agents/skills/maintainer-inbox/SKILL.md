@@ -5,7 +5,9 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 # Easydict 维护收件箱
 
-所有入口优先执行[人工评审](references/coordination.md#人工评审)。明确接手、标签或阈值命中后静默标记、只读晚报、冲突事实同步和简单机械冲突；立即停止其他操作及在途跟进。
+用户明确要求解决指定 PR 冲突时按[手动解冲突](references/coordination.md#手动解冲突)直接处理，可在本地解决语义冲突并验证，保留 manual review，不因标签重复请示。
+
+自动巡查、Webhook 及自动续办优先执行[人工评审](references/coordination.md#人工评审)。明确接手、标签或阈值命中后静默标记、只读晚报、冲突事实同步和简单机械冲突；立即停止其他操作及在途跟进。
 
 ## 选择入口
 
