@@ -1085,7 +1085,7 @@ def run(db, req):
         return manual_handoff(db, n, req)
     if op == "refactor-reviewed":
         return record_refactor(db, n, req)
-    if op in ("update-branch", "check-branch", "preview-conflict", "resolve-conflict", "preview-repair", "apply-repair"):
+    if op in ("update-branch", "check-branch", "conflict-plan", "preview-conflict", "resolve-conflict", "preview-repair", "apply-repair"):
         return branch_update.run(db, n, req)
     if op == "mail":
         return mail_update(db, req)

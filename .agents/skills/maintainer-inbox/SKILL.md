@@ -75,7 +75,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 每个开放 PR 按[持续推进](references/pr-triage.md#持续推进)记录下一步与责任人。作者推送、反馈或检查变化后主动复核，人工交接保留跟进直至关闭或合并。
 
-每次完整扫描、分支扫描及重试都检查 [大型重构专项巡查](references/pr-triage.md#大型重构专项巡查) 的 `refactor`，按批核对目录迁移、已删除接口和已替代功能，留存每项去向。专项队列不授予写权限。另有明确手动推送授权时参见[精确合并](references/manual-sync.md)。
+每次完整扫描、分支扫描及重试都检查 [大型重构专项巡查](references/pr-triage.md#大型重构专项巡查) 的 `refactor`，按批核对目录迁移、已删除接口和已替代功能，留存每项去向。专项队列不授予写权限。手动、定时和 Webhook 共用[冲突处理](references/pr-triage.md#低风险与中风险冲突修复)。GitHub 报冲突而本地能精确合并也走受控脚本。已授权的隔离、验证与安全推送直接执行，不重复询问。
 
 远程 dev 推送后，合并连续事件并核对全部开放 PR，按[分支更新与冲突修复](references/pr-triage.md#更新分支)自动同步获准的来源分支。分支更新不授权合并 PR。
 
