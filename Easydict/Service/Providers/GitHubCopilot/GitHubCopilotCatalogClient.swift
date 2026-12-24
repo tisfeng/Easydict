@@ -21,10 +21,12 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
             }
             let environment = GitHubCopilotACPClient.resolveEnvironment()
             let capabilities = try GitHubCopilotACPClient.capabilities(binary: binary, environment: environment)
-            let sandbox = try GitHubCopilotACPClient.makeSandboxDirectory()
-            defer { GitHubCopilotACPClient.removeSandbox(sandbox) }
+            let sandbox = try GitHubCopilotACPClient.makeSandbox()
+            defer { sandbox.remove() }
             try Task.checkCancellation()
-            try GitHubCopilotACPClient.prepareAuthentication(in: sandbox.homeDirectory, environment: environment)
+            let home = sandbox.directories["home"] ?? sandbox.root
+            let logs = sandbox.directories["logs"] ?? sandbox.root
+            try GitHubCopilotACPClient.prepareAuthentication(in: home, environment: environment)
 
             var configuredDefault = GitHubCopilotACPClient.configuredDefaultModel(environment: environment)
             if configuredDefault == nil, capabilities.supportsACP {
@@ -36,8 +38,8 @@ final class GitHubCopilotCatalogClient: @unchecked Sendable {
                 try Task.checkCancellation()
             }
             var processEnv = environment
-            processEnv["COPILOT_HOME"] = sandbox.homeDirectory.path
-            let arguments = ["--server", "--stdio", "--log-dir", sandbox.logDirectory.path] + capabilities
+            processEnv["COPILOT_HOME"] = home.path
+            let arguments = ["--server", "--stdio", "--log-dir", logs.path] + capabilities
                 .isolationArguments
 
             let client = GitHubCopilotCatalogClient()

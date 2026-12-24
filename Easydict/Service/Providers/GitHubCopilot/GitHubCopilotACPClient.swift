@@ -8,15 +8,6 @@
 import Defaults
 import Foundation
 
-// MARK: - GitHubCopilotUsage
-
-/// Usage metrics reported by a Copilot ACP turn.
-struct GitHubCopilotUsage {
-    let sessionDurationMs: Int
-    let inputTokens: Int?
-    let outputTokens: Int?
-}
-
 // MARK: - GitHubCopilotACPClient
 
 /// Discovery, auth isolation, and ACP transport wrapper for `copilot --acp --stdio`.
@@ -26,15 +17,6 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
     private init() {}
 
     // MARK: Internal
-
-    struct Sandbox {
-        let base: CLIACPSandbox
-
-        var root: URL { base.root }
-        var homeDirectory: URL { base.directories["home"] ?? base.root }
-        var workingDirectory: URL { base.workingDirectory }
-        var logDirectory: URL { base.directories["logs"] ?? base.root }
-    }
 
     struct CLICapabilities: Equatable, Sendable {
         let isolationArguments: [String]
@@ -123,12 +105,8 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
         return CLICapabilities(isolationArguments: arguments, supportsACP: options.contains("--acp"))
     }
 
-    static func makeSandboxDirectory() throws -> Sandbox {
-        try Sandbox(base: makeSandbox())
-    }
-
-    static func removeSandbox(_ sandbox: Sandbox) {
-        sandbox.base.remove()
+    static func makeSandbox() throws -> CLIACPSandbox {
+        try CLIACPSandbox.make(prefix: "easydict-copilot", subdirectories: ["home", "logs"])
     }
 
     static func prepareAuthentication(in directory: URL, environment: [String: String]) throws {
@@ -181,14 +159,14 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
         _ request: TranslationRequest,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
-        -> GitHubCopilotUsage {
+        -> CLIACPUsage {
         let launch = makeLaunchConfig(
             binaryPath: request.binaryPath,
             environment: request.environment,
             isolationArguments: request.isolationArguments
         )
 
-        let usage = try await client.translate(
+        return try await client.translate(
             launch: launch,
             prompt: request.prompt,
             image: request.image,
@@ -223,11 +201,6 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
                 }
             },
             onDelta: onDelta
-        )
-        return GitHubCopilotUsage(
-            sessionDurationMs: usage.sessionDurationMs,
-            inputTokens: usage.inputTokens,
-            outputTokens: usage.outputTokens
         )
     }
 
@@ -303,10 +276,6 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
         makeUnexpectedToolUseError: { GitHubCopilotError.unexpectedToolUse },
         makeCLIError: { GitHubCopilotError.cliError(message: $0) }
     ))
-
-    private static func makeSandbox() throws -> CLIACPSandbox {
-        try CLIACPSandbox.make(prefix: "easydict-copilot", subdirectories: ["home", "logs"])
-    }
 
     private static func writeAuthentication(_ data: Data, to directory: URL) throws {
         let destination = directory.appendingPathComponent("config.json")
