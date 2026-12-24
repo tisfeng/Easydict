@@ -12,25 +12,15 @@ import Foundation
 
 // MARK: - AppConfiguration
 
-/// Singleton class to manage application configuration settings.
-/// This class uses the `Defaults` library to persist settings and provides
-/// reactive updates using Combine.
-class AppConfiguration {
+/// Shared preferences and transient application settings.
+final class AppConfiguration {
     // MARK: Lifecycle
 
-    private init() {
-        _ = AppUpdater.shared
-        StreamSubscriptions.shared.reload()
-        QueryRecordManager.migrateQueryRecordsPreferenceIfNeeded()
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.observer = ConfigurationObserver()
-        }
-    }
+    private init() {}
 
     // MARK: Internal
 
-    private(set) static var shared = AppConfiguration()
+    static let shared = AppConfiguration()
 
     @DefaultsWrapper(.firstLanguage) var firstLanguage: TranslationLanguage
     @DefaultsWrapper(.secondLanguage) var secondLanguage: TranslationLanguage
@@ -83,13 +73,11 @@ class AppConfiguration {
     @DefaultsWrapper(.showQuickActionButton) var showQuickActionButton: Bool
 
     @DefaultsWrapper(.appearanceType) var appearance: AppearanceType
-    @DefaultsWrapper(.hideMenuBarIcon) var hideMenuBarIcon: Bool
     @DefaultsWrapper(.fontSizeOptionIndex) var fontSizeIndex: UInt
     @DefaultsWrapper(.enableMarkdownRendering) var enableMarkdownRendering: Bool
 
     // Advanced Tab
     @DefaultsWrapper(.enableBetaFeature) private(set) var beta: Bool
-    @DefaultsWrapper(.enableYoudaoOCR) var enableYoudaoOCR: Bool
     @DefaultsWrapper(.enableCompatibilityReplace) var enableCompatibilityReplace: Bool
     @DefaultsWrapper(.forceGetSelectedTextType) var forceGetSelectedTextType:
         ForceGetSelectedTextType
@@ -105,7 +93,6 @@ class AppConfiguration {
     // Max window height percentage, e.g., 80 means 80% of the screen height
     @DefaultsWrapper(.maxWindowHeightPercentage) var maxWindowHeightPercentage: Int
 
-    @DefaultsWrapper(.allowCrashLog) var allowCrashLog: Bool
     @DefaultsWrapper(.allowAnalytics) var allowAnalytics: Bool
 
     @ShortcutWrapper(.pinShortcut) var pinShortcutString: String
@@ -131,8 +118,4 @@ class AppConfiguration {
                 TTSServiceType(rawValue: newValue.rawValue) ?? .youdao
         }
     }
-
-    // MARK: Private
-
-    private var observer: ConfigurationObserver?
 }
