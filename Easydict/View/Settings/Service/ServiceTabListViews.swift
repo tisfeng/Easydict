@@ -295,11 +295,18 @@ private struct AddServiceTile: View {
     var body: some View {
         Button(action: addAction) {
             HStack(spacing: 6) {
-                ServiceIcon(type: item.type, iconSize: 22, containerSize: 24)
+                if item.createsNewInstance {
+                    Image(systemSymbol: .plusCircle)
+                        .font(.title2)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 24)
+                } else {
+                    ServiceIcon(type: item.type, iconSize: 22, containerSize: 24)
+                }
 
                 Text(verbatim: item.name)
                     .font(.callout)
-                    .lineLimit(1)
+                    .lineLimit(item.createsNewInstance ? 2 : 1)
                     .truncationMode(.tail)
 
                 Spacer(minLength: 4)

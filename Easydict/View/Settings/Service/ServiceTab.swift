@@ -365,7 +365,7 @@ class ServiceTabViewModel: ObservableObject {
                 id: typeId,
                 type: metadata.serviceType,
                 name: createsNewInstance
-                    ? NSLocalizedString("custom_openai", comment: "")
+                    ? I18nHelper.localizedString("service.configuration.custom_openai.create")
                     : metadata.title,
                 enabled: info?.enabled == true,
                 requirement: metadata.apiKeyRequirement,

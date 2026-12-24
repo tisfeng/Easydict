@@ -49,6 +49,42 @@ struct ServiceTabAdditionTests {
         #expect(factory.metadata(withTypeId: third)?.title == "\(base) 4")
     }
 
+    @Test("A manual OpenAI name takes priority across windows without renumbering unrelated services")
+    func manualOpenAINameCollision() throws {
+        let snapshot = StorageSnapshot.captureAndReset()
+        let uuid = UUID().uuidString
+        let manual = serivceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: "")
+        defer {
+            Defaults.reset(manual)
+            snapshot.restore()
+        }
+
+        let storage = LocalStorage.shared()
+        let base = I18nHelper.localizedString("custom_openai")
+        let first = "CustomOpenAI#\(uuid)"
+        let second = "CustomOpenAI#\(UUID().uuidString)"
+        let third = "CustomOpenAI#\(UUID().uuidString)"
+        storage.setAllServiceTypes([first, second, third], windowType: .fixed)
+        let main = ServiceTabViewModel(windowType: .main)
+        let create = try #require(main.availableServiceItems.first { $0.createsNewInstance })
+        let reuse = try #require(main.availableServiceItems.first { $0.id == first })
+        #expect(!reuse.createsNewInstance)
+        #expect(create.name != reuse.name)
+        storage.setAllServiceTypes([second], windowType: .main)
+
+        Defaults[manual] = "\(base) 2"
+        storage.refreshCustomOpenAINames()
+        let fixed = ServiceTabViewModel(windowType: .fixed)
+        #expect(fixed.serviceItems.map(\.name) == ["\(base) 2", "\(base) 4", "\(base) 3"])
+        main.refreshServiceNames()
+        #expect(main.serviceItems.first?.name == "\(base) 4")
+
+        Defaults.reset(manual)
+        storage.refreshCustomOpenAINames()
+        fixed.refreshServiceNames()
+        #expect(fixed.serviceItems.map(\.name) == [base, "\(base) 4", "\(base) 3"])
+    }
+
     @Test("Adding non-CLI services enables them by default")
     func addingNonCLIServicesEnablesByDefault() async {
         let snapshot = StorageSnapshot.captureAndReset()

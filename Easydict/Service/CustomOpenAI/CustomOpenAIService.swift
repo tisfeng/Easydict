@@ -63,7 +63,7 @@ class CustomOpenAIService: BaseOpenAIService {
     /// Keep one number per instance across all windows. Only the numeric suffix is persisted.
     static func updateNameNumbers(for serviceIDs: [String]) {
         var seen = Set<String>()
-        var unnamed: [String] = []
+        var unnamed: [(id: String, uuid: String)] = []
         var reserved = Set<String>()
         for id in serviceIDs {
             let identifier = ServiceIdentifier(id)
@@ -73,22 +73,34 @@ class CustomOpenAIService: BaseOpenAIService {
                 reserved.insert(name)
             } else if identifier.uuid.isEmpty {
                 // Prefer the original instance when numbering legacy configurations.
-                unnamed.insert("", at: 0)
+                unnamed.insert((id, identifier.uuid), at: 0)
             } else {
-                unnamed.append(identifier.uuid)
+                unnamed.append((id, identifier.uuid))
             }
         }
 
         let saved = Defaults[.customOpenAINameNumbers]
-        // A locale change or a temporary manual name must not renumber an existing instance.
+        // Keep saved numbers for temporarily named instances and move only conflicting defaults.
         var numbers = saved.filter { seen.contains($0.key) }
-        var next = (numbers.values.max() ?? 0) + 1
-        for uuid in unnamed where numbers[uuid] == nil {
-            while reserved.contains(numberedName(next)) { next += 1 }
-            numbers[uuid] = next
-            next += 1
+        var occupied = Set(numbers.values)
+        var next = (occupied.max() ?? 0) + 1
+        for (_, uuid) in unnamed {
+            let previous = numbers[uuid]
+            var candidate = previous ?? next
+            if previous != nil, !reserved.contains(numberedName(candidate)) { continue }
+            while occupied.contains(candidate) || reserved.contains(numberedName(candidate)) {
+                candidate += 1
+            }
+            numbers[uuid] = candidate
+            occupied.insert(candidate)
+            next = max(next, candidate + 1)
         }
-        if saved != numbers { Defaults[.customOpenAINameNumbers] = numbers }
+        guard saved != numbers else { return }
+        Defaults[.customOpenAINameNumbers] = numbers
+        // A manual rename normally refreshes only the edited row.
+        for (id, uuid) in unnamed where saved[uuid] != nil && saved[uuid] != numbers[uuid] {
+            NotificationCenter.default.postServiceUpdateNotification(serviceType: id, autoQuery: false)
+        }
     }
 
     // MARK: Private
