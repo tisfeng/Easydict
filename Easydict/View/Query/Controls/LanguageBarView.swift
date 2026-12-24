@@ -22,19 +22,18 @@ final class LanguageBarView: NSView {
         addSubview(target)
         addSubview(swap)
         swap.image = NSImage(named: "transform")
-        swap.toolTip = NSLocalizedString("toggle_languages", comment: "") + ", ⌘+T"
         swap.clickBlock = { [weak self] _ in self?.toggleTranslationLanguagesBlock?() }
         source.onSelect = { [weak self] language in
             guard let self, let model = queryModel, language != model.userSourceLanguage else { return }
             model.userSourceLanguage = language
-            MyConfiguration.shared.fromLanguage = language
+            AppConfiguration.shared.fromLanguage = language
             update()
             enterActionBlock?(language, model.userTargetLanguage)
         }
         target.onSelect = { [weak self] language in
             guard let self, let model = queryModel, language != model.userTargetLanguage else { return }
             model.userTargetLanguage = language
-            MyConfiguration.shared.toLanguage = language
+            AppConfiguration.shared.toLanguage = language
             update()
             enterActionBlock?(model.userSourceLanguage, language)
         }
@@ -46,7 +45,7 @@ final class LanguageBarView: NSView {
 
     // MARK: Internal
 
-    var enterActionBlock: ((Language, Language) -> ())?
+    var enterActionBlock: ((TranslationLanguage, TranslationLanguage) -> ())?
     var toggleTranslationLanguagesBlock: (() -> ())?
 
     var queryModel: QueryModel? { didSet { update() } }
@@ -82,6 +81,7 @@ final class LanguageBarView: NSView {
 
     private func update() {
         guard let model = queryModel else { return }
+        swap.toolTip = NSLocalizedString("query.toggle_languages", comment: "") + ", ⌘+T"
         source.display(model.userSourceLanguage, automatic: model.queryFromLanguage)
         target.display(model.userTargetLanguage, automatic: model.queryTargetLanguage)
         needsLayout = true
@@ -136,12 +136,11 @@ private final class LanguageSelector: LanguageButton {
             .imageWithTintColor(queryColors.tint)
     }
 
-    func display(_ language: Language, automatic: Language) {
+    func display(_ language: TranslationLanguage, automatic: TranslationLanguage) {
         selected = language
         let actual = language == .auto ? automatic : language
         name.stringValue = "\(label(for: language)) \(actual.flagEmoji)"
         toolTip = language == .auto && actual != .auto ? actual.localizedName : nil
-        setAccessibilityLabel(name.stringValue)
         invalidateIntrinsicContentSize()
         needsLayout = true
     }

@@ -31,7 +31,7 @@ struct UtilityFunctionsTests {
     }
 
     @Test("Resolve regional tags without losing supported language variants", arguments: [
-        ("en-US", Language.english),
+        ("en-US", TranslationLanguage.english),
         ("pt-PT", .portuguese),
         ("pt-br", .brazilianPortuguese),
         ("zh-CN", .simplifiedChinese),
@@ -41,8 +41,8 @@ struct UtilityFunctionsTests {
         ("und", .auto),
         ("zz-ZZ", .auto),
     ])
-    func resolveLanguageTag(code: String, expected: Language) {
-        #expect(Language.language(fromCode: code) == expected)
+    func resolveLanguageTag(code: String, expected: TranslationLanguage) {
+        #expect(TranslationLanguage.language(fromCode: code) == expected)
     }
 
     @Test("Distinguish Chinese, ASCII, Latin and numeric text")

@@ -30,58 +30,65 @@ macOS 版本、网络环境、账号权限和上游接口状态。
 
 | 服务 | 使用条件 | 说明 |
 | --- | --- | --- |
-| Apple Dictionary (`AppleDictionary`) | 无需密钥 | 查询 macOS“词典”App 中已启用的词典。 |
-| MDict (`MDict`) | 无需密钥 | 直接查询用户导入的 MDX/MDD 词典。 |
-| 有道词典 (`Youdao`) | 无需密钥 | 在线词典查询，也是默认 TTS 服务。 |
+| Apple Dictionary | 无需密钥 | 查询 macOS“词典”App 中已启用的词典。 |
+| MDict | 无需密钥 | 直接查询用户导入的 MDX/MDD 词典。 |
+| 有道词典 | 无需密钥 | 在线词典查询，也是默认 TTS 服务。 |
 
-## AI 模型与本地/命令行服务
+## AI 翻译
 
-| 服务 | 使用条件 | 说明 |
+| 服务 | 使用条件 | 配置 |
 | --- | --- | --- |
-| OpenAI (`OpenAI`) | 用户密钥 | 使用 OpenAI 兼容配置中的官方 OpenAI 服务。 |
-| DeepSeek (`DeepSeek`) | 用户密钥 | 使用 DeepSeek API。 |
-| Groq (`Groq`) | 用户密钥 | 使用 Groq API。 |
-| 智谱 AI (`Zhipu`) | 用户密钥 | 使用智谱开放平台 API。 |
-| MiniMax (`MiniMax`) | 用户密钥 | 使用 MiniMax API。 |
-| 腾讯 TokenHub (`TokenHub`) | 用户密钥 | 使用腾讯 TokenHub API。 |
-| 内置 AI (`BuiltInAI`) | 项目内置 | 无需单独配置 API Key 的 AI 查询服务。 |
-| Claude Code (`ClaudeCode`) | CLI | 调用已安装并登录的 Claude Code CLI。 |
-| Codex (`CodexCLI`) | CLI | 使用已在本机安装并登录的 Codex CLI。见 [Codex 翻译](./GUIDE.md#codex-翻译)。 |
-| GitHub Copilot (`GitHubCopilot`) | CLI | 调用已在本机安装并登录的 Copilot CLI。见 [GitHub Copilot 配置](./GUIDE.md#github-copilot-翻译)。 |
-| Antigravity (`AntigravityCLI`) | CLI | 调用已在本机安装并登录的 Antigravity CLI（`agy`）。见 [Antigravity 翻译](./GUIDE.md#antigravity-翻译)。 |
-| Gemini (`Gemini`) | 用户密钥 | 使用 Gemini API。 |
-| Claude (`Claude`) | 用户密钥 | 使用 Anthropic Claude API。 |
-| Ollama (`Ollama`) | 无需密钥 | 调用本机或自定义地址上的 Ollama 服务。 |
-| 自定义 OpenAI (`CustomOpenAI`) | 用户密钥 | 配置 OpenAI 兼容接口；支持多个实例。 |
-| 百度千帆 (`Qianfan`) | 用户密钥 | 使用百度千帆 Chat V2 API 和账号可用的对话模型。 |
+| 内置 AI | 项目内置 | 默认启用，可直接查询。 |
+| OpenAI、DeepSeek、Groq、智谱 AI、MiniMax、腾讯 TokenHub、Gemini、Claude、百度千帆 | 用户密钥 | 填写对应平台的 API Key，选择账号可用的模型。百度千帆使用 Chat V2 API。 |
+| 自定义 OpenAI | 用户密钥 | 填写兼容 OpenAI 的接口地址和密钥，可添加多个配置。 |
+| Ollama | 无需密钥 | 连接本机运行的 Ollama，或填写其他服务器地址。 |
+
+### 用本机 Ollama 单独润色
+
+要同时保留翻译和润色，保留原来的 Ollama 服务，在“设置 → 服务”中另加一个“自定义 OpenAI”，命名为“Ollama 润色”。
+
+1. 接口地址填 `http://localhost:11434/v1/chat/completions`，模型填本机已安装的完整名称，例如 `llama3.2:latest`。本机默认 Ollama 无需鉴权，密钥栏填占位值 `ollama`，无需填写真实密钥。
+2. 启用自定义提示词，用户提示词留空，Easydict 会直接发送查询原文。以英文润色为例，系统提示词可填 `Rewrite the text in its original language for clarity and fluency. Preserve its meaning. Return only the revised text.`
+3. 在需要的窗口启用润色服务。只想润色时，可在该窗口停用其他服务。
+
+## CLI
+
+如果你已在终端登录以下命令行工具，可以直接使用对应账号翻译，无需另填 API Key。
+
+| 服务 | 在终端中准备 |
+| --- | --- |
+| Claude Code | 安装 Claude Code 后运行 `claude` 并登录。 |
+| Codex | 安装 Codex CLI 后运行 `codex login`。 |
+| GitHub Copilot | 安装支持 ACP 的版本（如 `brew install --cask copilot-cli`），运行 `copilot login`。 |
+| Antigravity | 安装支持 ACP 的 `agy`，运行 `agy` 或 `agy acp --login`。 |
+
+1. 打开“设置 → 服务”，添加对应服务。
+2. 确认检测到的命令行工具路径，点击“验证”。
+3. 按需刷新模型列表，选择模型和可用的推理等级。
+
+GitHub Copilot 和 Antigravity 的翻译会话与日常对话隔离，不写入这两个工具的对话历史。
 
 ## AI 工具
 
 | 服务 | 使用条件 | 说明 |
 | --- | --- | --- |
-| 润色 (`Polishing`) | 项目内置 | 对输入文本进行 AI 润色。 |
-| 总结 (`Summary`) | 项目内置 | 对输入文本进行 AI 总结。 |
-| 这是什么 (`Explain`) | 项目内置 | 使用首选语言解释不熟悉的文本。 |
+| 润色 | 项目内置 | 对输入文本进行 AI 润色。 |
+| 总结 | 项目内置 | 对输入文本进行 AI 总结。 |
+| 这是什么 | 项目内置 | 使用首选语言解释不熟悉的文本。 |
 
 ## 通用翻译
 
 | 服务 | 使用条件 | 说明 |
 | --- | --- | --- |
-| DeepL (`DeepL`) | 无需密钥 | 使用 Easydict 内置的 DeepL 查询方式。 |
-| Google 翻译 (`Google`) | 无需密钥 | 使用 Google 翻译。 |
-| 苹果翻译 (`Apple`) | 无需密钥 | macOS 15+ 可使用系统离线翻译；其他情况可回退到快捷指令。 |
-| 百度翻译 (`Baidu`) | 用户密钥 | 需要百度翻译开放平台凭据。 |
-| Bing 翻译 (`Bing`) | 无需密钥 | 使用 Bing 翻译。 |
-| 火山翻译 (`Volcano`) | 用户密钥 | 需要火山翻译服务凭据。 |
-| 小牛翻译 (`NiuTrans`) | 项目内置 | 使用项目内置访问方式。 |
-| 彩云小译 (`Caiyun`) | 项目内置 | 使用项目内置访问方式。 |
-| 阿里翻译 (`Alibaba`) | 用户密钥 | 需要阿里翻译服务凭据。 |
-| 豆包翻译 (`Doubao`) | 用户密钥 | 需要豆包翻译服务凭据。 |
+| DeepL、Google 翻译、Bing 翻译 | 无需密钥 | 联网即可使用。 |
+| Apple 翻译 | 无需密钥 | macOS 15 及以上可开启离线翻译。未开启或使用 macOS 13/14 时，需[安装快捷指令](./How-to-use-macOS-system-translation-in-Easydict.md)。 |
+| 百度翻译、火山翻译、阿里翻译、豆包翻译 | 用户密钥 | 填写对应翻译平台的凭据。 |
+| 小牛翻译、彩云小译 | 项目内置 | 无需自行申请密钥。 |
 
 ## 配置建议
 
 1. 先保留少量常用服务，避免一次查询产生过多网络请求。
-2. 需要隐私或离线能力时，优先考虑 Apple Dictionary、MDict、Apple 离线翻译或 Ollama。
+2. 需要隐私或离线能力时，优先考虑 Apple Dictionary、MDict、Apple 离线翻译或本机运行的 Ollama，并停用同时查询的在线服务。
 3. 使用 AI 服务时检查目标语言、模型和提示词设置；不同服务的语言覆盖并不完全一致。
 4. 查询失败时先确认服务已启用，再检查凭据、CLI 登录状态、本地服务地址和网络连接。
 5. API 价格、免费额度、模型名称和地区限制请以上游服务的当前说明为准。

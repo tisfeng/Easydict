@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import branch_update
+import webhook_listener as listener
 import workflow
 
 
@@ -21,18 +22,62 @@ class BranchUpdateTests(unittest.TestCase):
         inbox._upsert_item(self.db, self.pr)
         self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.fingerprint(self.pr, True), approved=True)
 
+    def test_only_repeat_clean_sync_on_verified_head_is_deferred(self):
+        inbox.kv_put(self.db, f"verifiedBranch:1:{self.head}", dict(verifiedAt=inbox.now_iso()))
+        report = workflow.branch_report(self.db, [self.pr])
+        self.assertEqual(report["branches"], {"cooldown": [1]})
+        self.assertEqual(report["progress"][1]["action"], "cooldown")
+        deadline = report["progress"][1]["until"]
+        self.assertFalse(listener.due(self.db, deadline - 1))
+        self.assertTrue(listener.due(self.db, deadline))
+        with patch.object(branch_update.time, "time", return_value=deadline):
+            self.assertIn("eligible", workflow.branch_report(self.db, [self.pr])["branches"])
+            self.assertFalse(listener.due(self.db, deadline))
+        self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, mergeable="CONFLICTING")), "conflict")
+        self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, headRefOid=self.new)), "eligible")
+
+    def test_credit_lookup_does_not_change_sync_cooldown(self):
+        record = dict(number=1, verifiedAt=inbox.now_iso())
+        inbox.kv_put(self.db, "creditPending:" + self.head, record)
+        self.assertEqual(branch_update.eligibility(self.db, self.pr), "cooldown")
+        inbox.kv_put(self.db, "creditPending:" + self.head, dict(record, repair=True))
+        self.assertEqual(branch_update.eligibility(self.db, self.pr), "eligible")
+
+    def test_repair_checks_fork_consent_independently_of_update_button(self):
+        pr = dict(self.pr, mergeStateStatus="CLEAN", viewerCanUpdateBranch=False, isCrossRepository=True)
+        self.assertEqual(branch_update.eligibility(self.db, pr, repairing=True), "no_permission")
+        pr["maintainerCanModify"] = True
+        self.assertEqual(branch_update.eligibility(self.db, pr, repairing=True), "eligible")
+        self.assertEqual(branch_update.eligibility(self.db, pr), "not_behind")
+
     def test_inconsistent_pages_cannot_offer_writes(self):
         other = dict(self.pr, number=2, baseRef=dict(target=dict(oid=self.new)))
         self.assertEqual(branch_update.plan(self.db, [self.pr, other]), {"unknown": [1, 2]})
 
+    def test_unknown_snapshot_precedes_ui_but_not_a_hold(self):
+        row = dict(self.pr, mergeStateStatus="CLEAN", baseRefOid=self.base)
+        inbox._upsert_item(self.db, row)
+        inbox.kv_put(self.db, "uiPending:1", dict(reason="verify"))
+        for rows in ([row, row], [dict(row, mergeStateStatus="UNKNOWN")]):
+            self.assertEqual(workflow.branch_report(self.db, rows)["progress"][1]["action"], "refresh")
+        inbox.kv_put(self.db, "heavy", [1])
+        self.assertEqual(workflow.branch_report(self.db, [row, row])["progress"][1]["action"], "inflight")
+
     def test_unknown_backoff_and_snapshot(self):
         rows = [dict(self.pr, mergeable="UNKNOWN")]
+        inbox.kv_put(self.db, "codex:1", dict(head=self.head, deadline=90))
         with patch.object(branch_update.time, "time", return_value=100):
             report = workflow.branch_report(self.db, rows)
             self.assertEqual(report["branchRetry"]["due"], 130)
             self.assertEqual(report["progress"][1]["action"], "refresh")
         with patch.object(branch_update.time, "time", return_value=130):
+            self.assertTrue(listener.due(self.db, 130))
             self.assertEqual(workflow.branch_report(self.db, rows)["branchRetry"]["due"], 250)
+        with patch.object(branch_update.time, "time", return_value=250):
+            self.assertEqual(workflow.branch_report(self.db, rows)["branchRetry"]["due"], 550)
+        with patch.object(branch_update.time, "time", return_value=550):
+            self.assertIsNone(workflow.branch_report(self.db, rows)["branchRetry"])
+            self.assertFalse(listener.due(self.db, 550))
         self.assertIsNone(workflow.branch_report(self.db, [self.pr])["branchRetry"])
         self.assertFalse(inbox.kv_get(self.db, "branchRetry"))
 
@@ -50,18 +95,25 @@ class BranchUpdateTests(unittest.TestCase):
     def test_conflict_audit_tracks_readback_and_rejects_stale_heads(self):
         pr = dict(self.pr, baseRefOid=self.base, mergeable="CONFLICTING", mergeStateStatus="DIRTY")
         inbox._upsert_item(self.db, pr)
+        pr["labels"] = [dict(name="needs review")]
         drift = dict(pr, baseRef=dict(target=dict(oid=self.new)))
         self.assertIn(1, workflow.branch_report(self.db, [drift])["conflictLabelChanges"])
-        inbox._upsert_item(self.db, dict(pr, baseRefOid=self.new))
+        pr["baseRefOid"] = self.new
+        inbox._upsert_item(self.db, pr)
         self.assertEqual(workflow.audit(self.db)["classification"]["conflictUnknown"], [1])
         self.assertIn(1, workflow.branch_report(self.db, [pr])["conflictLabelChanges"])
         self.assertEqual(workflow.audit(self.db)["classification"]["conflictMismatch"], [1])
-        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.CONFLICT)]))
+        self.assertEqual(workflow.audit(self.db)["classification"]["conflictReview"], [1])
+        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.CONFLICT), dict(name="needs review")]))
+        self.assertEqual(workflow.audit(self.db)["classification"]["conflictReview"], [1])
+        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.CONFLICT), dict(name="needs maintainer")]))
+        self.assertFalse(workflow.audit(self.db)["classification"]["conflictReview"])
         self.assertFalse(workflow.audit(self.db)["classification"]["conflictMismatch"])
         inbox._upsert_item(self.db, dict(pr, headRefOid=self.new))
         gaps = workflow.audit(self.db)["classification"]
         self.assertEqual(gaps["conflictUnknown"], [1])
         self.assertFalse(gaps["conflictMismatch"])
+        self.assertFalse(gaps["conflictReview"])
 
     def test_eligibility(self):
         for change, expected in [
@@ -158,6 +210,16 @@ class ConflictTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_additions(rename.replace(b"(1)", b"(1).run()").replace(b"(2)", b"(1).stop()"),
                             b"x.new(1).stop()\n", "A.swift")
+
+    def test_localized_case_preserves_both_keys(self):
+        from conflict import combine
+        old = b'    String(localized: "previous")\n'
+        new = b'    I18nHelper.localizedString("previous")\n'
+        case = b'case .truncated:\n'
+        pr = old + case + old.replace(b"previous", b"truncated")
+        expected = new + case + new.replace(b"previous", b"truncated")
+        self.assertIn(expected, combine(pr, old, new, "Error.swift"))
+        self.assertNotIn(expected, combine(pr, old, new.replace(b"previous", b"other"), "Error.swift"))
 
     def test_conflict_cannot_bypass_holds_or_native_update(self):
         with sqlite3.connect(":memory:") as db:

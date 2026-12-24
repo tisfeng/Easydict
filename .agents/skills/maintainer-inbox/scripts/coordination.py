@@ -7,6 +7,8 @@ from datetime import datetime
 
 CODEX = "chatgpt-codex-connector"
 LABEL = "awaiting Codex review"
+REVIEW_TIMEOUT = 1800
+LABEL_DELAY = 600
 _GREETING = "> [!NOTE]\n> 🤖 你好，我是 Easydict 的 [AI 维护助手](https://github.com/tisfeng/Easydict/issues/1470)，"
 INTRO = (_GREETING + "会协助维护者跟进这个问题。  \n"
          "> 我的判断可能有误，请自行斟酌。如有疑问，欢迎直接指出，必要时可 @ 维护者介入。\n\n")
@@ -75,7 +77,11 @@ def clock_for(pr, old, now):
     since = now
     if not old and pr.get("updatedAt"):
         since = min(now, datetime.fromisoformat(pr["updatedAt"].replace("Z", "+00:00")).timestamp())
-    return dict(head=pr["headRefOid"], deadline=since + 1800)
+    return dict(head=pr["headRefOid"], deadline=since + REVIEW_TIMEOUT)
+
+
+def label_due(clock):
+    return clock["deadline"] - REVIEW_TIMEOUT + LABEL_DELAY
 
 
 def review(pr, clock):
@@ -92,3 +98,31 @@ def without_intro(text):
         if text.startswith(prefix):
             return text[len(prefix):]
     return text
+
+MANUAL = "manual review"
+HANDOFF = "感谢贡献！该 PR 已进入人工评审模式，后续将由维护者审查。机器人暂停自动评审和跟进，仅保留简单的分支冲突处理。"
+AI_REVIEWERS = (CODEX, "copilot-pull-request-reviewer", "coderabbitai", "gemini-code-assist")
+LIMITS = {"commits": 50, "versions": 10, "findings": 30}
+
+
+def review_counts(pr):
+    """Count reviewed revisions once, and only distinct root findings, never summaries."""
+    versions = set()
+    findings = set()
+    for review in pr.get("reviews", []):
+        if bot(review, *AI_REVIEWERS) and review.get("state") != "PENDING":
+            if sha := (review.get("commit") or {}).get("oid"):
+                versions.add(sha)
+    for thread in pr.get("reviewThreads", []):
+        if not thread.get("comments"):
+            continue
+        root = thread["comments"][0]
+        if root.get("replyTo") or not bot(root, *AI_REVIEWERS):
+            continue
+        if sha := (root.get("originalCommit") or {}).get("oid"):
+            versions.add(sha)
+        body = re.sub(r"<!--.*?-->", "", root.get("body") or "", flags=re.S)
+        if body.strip():
+            findings.add((root.get("path"), " ".join(body.split())))
+    return dict(commits=(pr.get("commits") or {}).get("totalCount", 0),
+                versions=len(versions), findings=len(findings))

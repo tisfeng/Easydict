@@ -1,0 +1,104 @@
+---
+title: "Contributing to Easydict"
+---
+
+## How to contribute
+
+Search existing issues first. For bugs, include your version, steps to reproduce the problem, and logs. For suggestions, describe when you would use the feature and what you expect it to do.
+
+## Become a maintainer
+
+Developers, product managers, UI/UX designers, and regular users are welcome to help maintain Easydict. You can follow up on issues, try features in pull requests, discuss priorities, and help decide which changes to merge. None of these tasks require coding.
+
+We often use AI agents to analyze issues, review pull requests, and verify changes. Familiarity with these workflows helps.
+
+Start by joining a discussion on an issue or pull request, helping other users, or submitting a patch. Once we’ve worked together, mention @tisfeng in the [maintainer recruitment thread](https://github.com/tisfeng/Easydict/issues/1475) if you’d like to join.
+
+You’ll gain experience maintaining an established open source project. Active maintainers may also qualify for open source benefits such as GitHub Copilot Pro or ChatGPT Pro with Codex.
+
+## Contributions and credit
+
+A detailed issue is a valuable contribution. Steps that reproduce a bug, a real use case, or a promising solution can help even if you’re unfamiliar with the code.
+
+**If we use your suggestion, we can credit you as a co-author of the relevant commit.** You don’t need to have opened the issue or pull request, or written any code.
+
+For example, you might propose a fix in someone else’s issue or suggest a more natural translation while reviewing a pull request. You can also receive credit if you share details that help us track down and fix a bug.
+
+Sometimes a different implementation fits the existing design better. We’ll explain why and what comes next. If we use your substantive contribution, we’ll offer credit even if the original pull request isn’t merged.
+
+Credit is optional. Let us know in the discussion if you’d prefer to opt out or use a particular public name. We can use your GitHub `noreply` address so you can keep your personal email private.
+
+## Code contributions
+
+We welcome well-tested pull requests. If you’re still learning the project, the technologies involved, or how to develop with AI agents, a detailed issue is enough. Maintainers and automated agents follow up on confirmed bugs and requests that fit the project.
+
+- Discuss the goal and approach before coding. Read [AGENTS.md](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/AGENTS.md) and the relevant module designs.
+- Be prepared to explain each change, debug independently, verify the behavior, and address feedback.
+- Keep changes focused. Leave out unrelated edits, local configuration, secrets, and user data.
+- We may close pull requests that lack verification, have significant design flaws, add unnecessary complexity, or require extensive rework.
+
+## Working with a coding agent
+
+Contributors are responsible for understanding and verifying the resulting code, matching the project's architecture and requirements, and removing unsupported assumptions or unrelated changes.
+
+### Skills
+
+Shared skills such as `review`, `review-pr`, `submit-pr`, `git-commit`, and `worktree-rebase-merge` are maintained in [tisfeng/skills](https://github.com/tisfeng/skills). See the upstream documentation for what each skill does and how to install and use it. Project-specific rules for Easydict still come from [AGENTS.md](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/AGENTS.md).
+
+## Build the app
+
+Easydict uses Swift Package Manager. We recommend Xcode 27 on an Apple silicon Mac running macOS Tahoe 26.6 or later. In Xcode 26.6, `actool` fails when compiling the app icon.
+
+1. Clone the repository and check out `dev`.
+2. Open `Easydict.xcodeproj` in Xcode. Wait for dependencies to resolve using the project’s `Package.resolved`, then select the `Easydict` scheme and build and run.
+3. If you often debug text selection or OCR, use local Apple Development signing to avoid permission resets after ad hoc builds. Run `./BuildTools/setup-team.sh` with an optional Team ID, `--adhoc`, or `--uninstall`.
+
+Check the current behavior, call sites, and architectural boundaries before editing.
+
+## Open a pull request
+
+- When submitting through an agent, verify the contributor’s identity and complete the [required confirmations](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/agents/submit-pr.md).
+- Use `dev` as the default base unless a maintainer specifies another branch. Open the pull request from a dedicated task branch, not directly from `dev` or `main`. This applies to the pull request source branch only; local commits are not restricted.
+- Follow the [branch naming conventions](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/.agents/skills/git-commit/references/branch-naming.md). Use Angular-style commit messages and keep each commit focused.
+- Link relevant issues in the pull request template. Avoid automatic closing keywords and closing links in the Development sidebar.
+- Describe the purpose, main changes, scope, and verification. Attach screenshots or recordings for UI changes, and update relevant tests and user docs when behavior changes.
+
+## Before opening a pull request
+
+For agent-assisted changes, review the final diff carefully before opening the pull request and run the verification in real usage scenarios. At a minimum, cover the reported problem or target scenario, the normal workflow, and the affected edge cases. Agent reviews, automated tests, and CI do not replace real-scenario verification.
+
+State the verification environment, steps, results, and anything you did not verify in the pull request. For documentation-only or other static changes, checking the affected links, formatting, or configuration is enough. Do not describe builds or tests you did not run as passing.
+
+## Review after opening a pull request
+
+Easydict enables Codex Automatic reviews for GitHub pull requests. Once a pull request enters review, Codex reviews it against the applicable [AGENTS.md](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/AGENTS.md) rules; you can also request a review with [`@codex review`](https://learn.chatgpt.com/docs/third-party/github).
+
+Triage each comment from Codex and other reviewers:
+
+- Fix valid issues and verify the fix again.
+- Do not blindly follow comments that are inaccurate or inapplicable; reply with the reason and provide code, tests, or runtime evidence.
+- Continue the discussion when there is disagreement. Do not resolve a thread just to clear the status.
+- After updating the code, check CI, conflicts, and remaining comments to make sure no valid review issue is left unanswered or unaddressed.
+
+Automated review is an extra quality check. It does not replace contributor review, tests, branch protection, or the maintainer's final judgment.
+
+## Review timing and priorities
+
+There are few active maintainers and many pull requests waiting for review, so manual review can take a while and no fixed turnaround is promised. While waiting, keep the review moving: inspect the diff yourself, resolve CI failures and conflicts, reply to review comments, and add verification evidence. When you are ready, briefly summarize the progress and ask for another review.
+
+Focused, well-evidenced pull requests are usually handled first, for example:
+
+- A clear fix for a reproducible bug, or a specific, well-explained problem.
+- A focused diff with clear code that follows the existing architecture and coding guidelines.
+- Automated tests or reliable real-world verification results, with CI passing.
+- All review comments addressed, with no valid open question left unanswered or unaddressed.
+
+Being prioritized does not guarantee a merge. Maintainers still make the final decision based on correctness, product direction, compatibility, and maintenance cost.
+
+## More resources
+
+- [Localization guide](/docs/localization/)
+- [Product and technical design](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/design-docs/README.md)
+- [Build and testing](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/agents/build-and-test.md)
+- [Coding guidelines](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/docs/agents/coding-guidelines.md)
+- [Agent instructions](https://github.com/tisfeng/Easydict/blob/93d8984f4f626001cba37ccfa9f890de0189e80f/AGENTS.md)

@@ -2,7 +2,7 @@
 
 - 状态：adopted
 - 初次记录：2026-12-10
-- 最近更新：2026-12-15
+- 最近更新：2026-12-21
 
 ## 背景
 
@@ -51,16 +51,18 @@ Easydict 长期按功能增量演进，曾出现顶层入口膨胀、装饰性�
 
 设置窗口是上述通用原则的主要承载面，当前参考实现如下（具体数值与模块清单随产品演进调整，但须遵守上方原则）：
 
-- **顶层导航与窗口尺寸**：6 个顶层 Tab（`通用`、`服务`、`翻译`、`划词`、`截图`、`关于`），其中「服务」使用 `.briefcase` 图标、「翻译」在 `macOS 14.4+` 使用 `.translate` 并在低版本回退为 `.characterBubble`、「关于」使用 `.infoBubble` 图标；统一窗口基线 `960 × 720` 并按当前屏幕 `visibleFrame.insetBy(dx: 20, dy: 20)` 与 `floor(visibleFrame.height * 0.88)` 自适应夹紧，禁用 zoom 与 resize（见 `Easydict/View/SettingView/SettingView.swift`）。
+- **顶层导航与窗口尺寸**：6 个顶层 Tab（`通用`、`服务`、`翻译`、`划词`、`截图`、`关于`），其中「服务」使用 `.briefcase` 图标、「翻译」在 `macOS 14.4+` 使用 `.translate` 并在低版本回退为 `.characterBubble`、「关于」使用 `.infoBubble` 图标；统一窗口基线 `960 × 720` 并按当前屏幕 `visibleFrame.insetBy(dx: 20, dy: 20)` 与 `floor(visibleFrame.height * 0.88)` 自适应夹紧，禁用 zoom 与 resize（见 `Easydict/View/Settings/SettingsView.swift`）。
   - *macOS 27 窗口样式时序护栏*：配置设置窗口时必须**先**完成样式调整（包括在 macOS 27 移除 `.fullSizeContentView`、禁用 `.resizable`），**再**按外框计算并执行 `window.setFrame(...)`，同时锁定 `window.minSize` / `window.maxSize` 为目标尺寸，防止首次冷启动开窗与切换 Tab 之间出现标题栏/工具栏高度跳动；仅在屏幕变化或窗口重新显示时按左上角锚点重算边界，不在切换 Tab 时重新缩放。
 - **共享原语**：
-  - `SettingRowLabel`、`SheetChevronTextLabel`、`SheetChevronRow`、`ModalSheetContainer`（`Easydict/View/SettingView/Tabs/TabView/SheetChevronRow.swift`）：统一整行点击、顶部标题、底部右下角突出 `Done` 按钮、键盘触发、`Esc` 关闭与 `locale` 透传。
-  - 自带标题和完成按钮的独立配置页（如 `AnkiConnectSettingsView`）直接由 `SheetChevronRow` 承载，不重复包裹 `ModalSheetContainer`，也不嵌套在其他 Sheet 内部。
+  - `SettingRowLabel`、`SheetChevronTextLabel`、`SheetChevronRow`、`ModalSheetContainer`（`Easydict/View/Settings/Components/SheetChevronRow.swift`）：统一整行点击、顶部标题、底部右下角突出 `Done` 按钮、键盘触发、`Esc` 关闭与 `locale` 透传。
+  - 自带标题和完成按钮的独立配置页（如 `AnkiSettings`）直接由 `SheetChevronRow` 承载，不重复包裹 `ModalSheetContainer`，也不嵌套在其他 Sheet 内部。
   - `ShortcutRows` / `ShortcutListSection`（`Easydict/Feature/Shortcut/View/ShortcutListSection.swift`）：在既有 `Section` 内嵌快捷键行时使用 `ShortcutRows`，需要独立分组时才在 `Form` 顶层使用 `ShortcutListSection`。
-- **服务页留白与动态窗口选择器**：`ServiceTab` 外层采用 `.padding(.leading, 40)`、`.padding(.trailing, 20)`，左侧栏 `.padding(.vertical, 20)` 以对齐右侧详情 `Form`；`ServiceTabViewModel.visibleWindowTypes(...)` 固定保留侧悬浮窗口，仅在划词选用迷你窗口时显示 `.mini`，仅在启用主窗口时显示 `.main`（见 `Easydict/View/SettingView/Tabs/TabView/ServiceTab.swift`）。
-- **收藏与历史记录显隐**：由 `enableQueryRecords` 显式控制；关闭时隐藏通用页查看入口与查词窗口标题栏「添加到收藏」，并停止新增历史及异步译文回填（见 `Easydict/View/SettingView/Tabs/TabView/GeneralTab.swift`）。
+- **服务页留白与动态窗口选择器**：`ServiceTab` 外层采用 `.padding(.leading, 40)`、`.padding(.trailing, 20)`，左侧栏 `.padding(.vertical, 20)` 以对齐右侧详情 `Form`；`ServiceTabViewModel.visibleWindowTypes(...)` 固定保留侧悬浮窗口，仅在划词选用迷你窗口时显示 `.mini`，仅在启用主窗口时显示 `.main`（见 `Easydict/View/Settings/Tabs/ServiceTab.swift` 和 `Easydict/View/Settings/Service/ServiceTabViewModel.swift`）。
+- **收藏与历史记录显隐**：由 `enableQueryRecords` 显式控制；关闭时隐藏通用页查看入口与查词窗口标题栏「添加到收藏」，并停止新增历史及异步译文回填（见 `Easydict/View/Settings/Tabs/GeneralTab.swift`）。
 
 ## 跨界面工程护栏与验收
+
+当前保留系统控件默认的辅助功能行为，不为旁白（VoiceOver）单独添加朗读标签、替代文本或选中状态标注，也不要求旁白实测。仍须验证可见文案、悬浮提示、键盘操作和实际选中状态。此范围不涉及划词取词所需的 macOS 辅助功能权限。
 
 1. **明确 `Form` 与 `Section` 所有权，禁止嵌套 `Section`**：在 macOS 分组 `Form` 中嵌套 `Section` 会破坏视觉层次与排版。由外层容器统一拥有 `Form`（如 `ServiceDetailView`），子视图仅按需提供行或顶层分组。
 2. **跨弹窗/面板边界透传应用内语言（`locale`）**：SwiftUI `.sheet(...)` 在应用内语言与系统语言不一致时可能丢失环境 `locale`。统一复用透传 `.environment(\.locale, locale)` 的封装，并在非系统语言下核对标题、按钮和系统控件。

@@ -109,7 +109,7 @@ def gate(db, item):
     return (item["state"] == "OPEN" and not item["isDraft"] and item["baseRefName"] == "dev"
             and item.get("reviewDecision") != "CHANGES_REQUESTED"
             and not any(t for t in item["reviewThreads"] if not t["isResolved"])
-            and not {"needs triage", "needs author", "needs redesign", core.CONFLICT}.intersection(l["name"] for l in item["labels"])
+            and not {"needs triage", "needs author", "needs maintainer", "needs redesign", core.CONFLICT}.intersection(l["name"] for l in item["labels"])
             and held[0] and not held[1] and held[2] == "shown"
             and waiting is not None and waiting.get("progress") in ("public", "unchanged")
             and waiting["signal"] == core.pr_signal(item)
@@ -231,7 +231,7 @@ def run(db, req, item):
             raise ValueError("Participants changed. Recheck invitations")
         if op == "remind":
             body = " ".join("@" + u for u in remind) + " 有空时麻烦帮忙看一下上面的评审请求，谢谢。"
-            action = core.preview(db, [dict(number=n, op="comment", value=body, version=plan["version"])])[0]["action"]
+            action = core.preview(db, [dict(number=n, op="comment", purpose="request", value=body, version=plan["version"])])[0]["action"]
             prior["reminder"] = dict(token=action["token"], at=int(time.time()))
             core.kv_put(db, key, prior)
             db.commit()
@@ -268,7 +268,7 @@ def run(db, req, item):
                 raise ValueError("Recheck PR before mentioning reviewers")
             core._upsert_item(db, current)
             body = " ".join("@" + name for name in mentions) + " 麻烦有空帮忙看一下。" + prior["question"]
-            action = core.preview(db, [dict(number=n, op="comment", value=body,
+            action = core.preview(db, [dict(number=n, op="comment", purpose="request", value=body,
                                             version=core.fingerprint(current, True))])[0]["action"]
             prior.update(comment=action["token"], mentions=mentions)
             core.kv_put(db, key, prior)

@@ -23,7 +23,7 @@
 3. **Agent 验证 / Agent Verification**（`--verification`）用 Markdown 列表，默认 1–3 条，最多 5 条，每条尽量在 60 个汉字以内。自动化检查合并为一条结论，运行实测按功能归纳。只写当前核心结果（✅）、重要未解决失败及已知原因（❌）或影响合并判断的具体风险（⚠️）。没有实测就如实说明，不凑数。
    - 省略旧 SHA、历史轮次、排障过程、已恢复的环境问题和非必要硬件未测项。必要复现命令放在 `<details>` 中，省略路径、测试名清单和日志。
 4. **人工验证 / Manual Verification**（`--manual-verification`）默认 0–3 项，最多 5 项。仅为需要人工确认的回归风险写 Markdown 未勾选清单，交代必要前置、输入、操作和预期。避免重复 Agent 结果或要求无关设备，无需人工确认时省略。
-5. **效果演示 / Demo** 按[验证附件交付](#验证附件交付)选 1–3 组带短说明的截图、Before/After 对照、视频或 GIF（用截图参数），额外媒体折叠。无可见变化且无附件时省略，必要媒体缺失时保留补传提示。
+5. **效果演示 / Demo** 按[验证附件交付](#验证附件交付)选 1–3 组带短说明的 Before/After 对比截图、单态截图、视频或 GIF（用截图参数），额外演示按组折叠。修改已有 UI 时默认提供 Before/After 并排对比；无可见变化且无附件时省略，必要媒体缺失时保留补传提示。
 6. **关联 Issue 与 PR / Related Issues & PRs** 直接关联优先，逐条简述关系。历史参考较多时用可重复的 `--historical-pr URL '关系说明'` 折叠背景 PR，直接关联仍用下方参数。
 
 新建或改写模板中的验证章节（含旧版验证标题）时，`plan` 和 `apply` 分节检查 Markdown 列表，超过 5 项即拒绝。Agent 自行合并同类结论、删去无关项后重新预览并使用新指纹，无需询问用户，不机械截断。未改的旧章节原样保留。自定义标题由 Agent 核对。4–5 项、明显过长等仅通过 `quality_warnings` 提醒，结合完整差异核实语义和遗漏。
@@ -67,8 +67,11 @@
 
 ## 验证附件交付
 
-- **媒体选择**：静态界面/主题/终态用截图；动画、流式输出、手势或多步交互优先短录屏。优先复用本次验证已脱敏的截图/视频/链接。上传前逐项检查隐私，建后核实演示区位置、图片加载与视频播放。本地附件依赖 gh 能按正文相对路径替换引用，缺少此能力时先在网页上传再用 URL。
-- **CLI 参数**：新建 PR 时 UI 改动传 `--ui-change`；已有 HTTPS URL 传 `--screenshot '描述' URL` / `--video '描述' URL`（GitHub 视频 URL 独占段落以触发内嵌播放器）；本地文件传 `--screenshot-file '描述' PATH` / `--video-file '描述' PATH`（同类描述互异，非空且对 base 仓库有写权限；无写权限时先在网页上传再传 URL）；缺口传 `--media-incomplete`（兼容 `--screenshots-incomplete`）。
+- **媒体选择与前后对比**：
+  - **修改已有 UI**（布局、样式、文案、主题、弹窗、交互态等）默认提供 **Before / After 对比截图**，保持相同输入、窗口尺寸、外观/主题与语言，优先用 `--compare` / `--compare-file` 渲染为并排表格，方便审阅者直接对照变化。优先复用本次验证已脱敏的对比截图；若缺少修改前截图，可在独立 worktree 或临时 checkout `base` 截取（不污染当前工作树），无法截取时如实说明缺口。
+  - **合理例外**：全新界面/入口（修改前不存在对应 UI，在说明中注明“新增界面”并附 After 截图）；动画、流式输出、手势或多步交互（优先短录屏/GIF）；环境受限无法复现修改前状态（传 `--media-incomplete` 或注明原因）。
+  - 上传前逐项检查隐私，建后核实演示区位置、表格渲染、图片加载与视频播放。本地附件依赖 gh 能按正文相对路径替换引用，缺少此能力时先在网页上传再用 URL。
+- **CLI 参数**：新建 PR 时 UI 改动传 `--ui-change`；前后对比图传 `--compare '场景描述' BEFORE_URL AFTER_URL` 或 `--compare-file '场景描述' BEFORE_PATH AFTER_PATH`（每组占 1 个演示槽位，超过 3 组时按组折叠）；已有 HTTPS URL 传 `--screenshot '描述' URL` / `--video '描述' URL`（GitHub 视频 URL 独占段落以触发内嵌播放器）；本地文件传 `--screenshot-file '描述' PATH` / `--video-file '描述' PATH`（展开后总附件数不超过 50，同类描述互异，文件非空且对 base 仓库有写权限；无写权限时先在网页上传再传 URL）；缺口传 `--media-incomplete`（兼容 `--screenshots-incomplete`）。当 `--ui-change` 缺少 Before/After 对比且非录屏/缺口状态时，`plan` 通过 `quality_warnings` 给出软提醒。
 - **建后补传与部分失败恢复**：
   - `pr_verification.status` 仅代表 PR 核验。附件部分失败或复用未上传时，`needs_media=true`，
     `pr_verification.attachments_status` 分别为 `partial_failure` 或 `skipped_reused_pr`。先核对已有附件，再按需补传。
@@ -85,7 +88,7 @@
   - **推送后**：`apply --update-existing` 写后通过 `gh pr view` 和 `git ls-remote` 复验 `OPEN`、目标 `headRefOid` 与实时 base SHA、最终 `title`/`body` 与 `forbid` 策略；即使本轮无实质漂移仅推代码，也须确认远程描述与最终 `merge_base_sha..head_sha` 差异一致。
 - **保护维护者手工编辑与无损更新**：
   - 更新模式的正文修改统一使用单一入口 `--body-file <path|->`（支持 `-` 从 stdin 读入，保留原文换行；省略 `--body-file` 表示仅推代码或仅改标题，不动正文；禁用新建模式的分节/媒体拼装参数）。调用方应基于 `inspect` 读出的远程 `body` 做最小局部编辑，完整保留未改动节区与维护者备注。
-  - 默认严格保护远程媒体（比较时容许 CRLF 和 LF 的差异，写回沿用远端媒体节原始换行）：逐字节保留远程 `效果演示 / Demo`、`截图 / Screenshots` 或 `验证附件 / Verification Media`（含标题、已有链接、手工备注及已删空状态，不得回填维护者手动删掉的图/视频或占位提示），并校验全正文图片/视频/GitHub 附件链接未被增删或隐藏。仅在用户明确要求或 UI 实际变动需补图/换图时，先在网页上传取得 HTTPS URL，再编辑正文并显式传 `--allow-media-change` 经 `body_diff` 预览确认。
+  - 默认严格保护远程媒体（比较时容许 CRLF 和 LF 的差异，写回沿用远端媒体节原始换行）：逐字节保留远程 `效果演示 / Demo`、`截图 / Screenshots` 或 `验证附件 / Verification Media`（含标题、对比表格、已有链接、手工备注及已删空状态，不得回填维护者手动删掉的图/视频或占位提示），并校验全正文图片/视频/GitHub 附件链接未被增删或隐藏。仅在用户明确要求或本轮增量引起 UI 实际变动、原有对比/截图已过时需补图/换图时，先在网页上传取得 HTTPS URL，再编辑正文并显式传 `--allow-media-change` 经 `body_diff` 预览确认。
   - 仅当 `title` 或规范化后的 `body`（忽略 CRLF 与末尾单个换行）存在实质漂移时，`plan --update-existing` 生成 `body_diff` 并在 `apply --update-existing` 中调用 `gh pr edit --repo <repo>`（仅传发生变化的 `--title` / `--body-file`）；无实质漂移时仅快进推送代码，不动正文。
 - **并发防覆盖与已知边界**：
   - `plan --update-existing` 可传入 `inspect` 得到的 `--expected-pr-updated-at` 与 `--expected-pr-body-sha256` 及早拦截并发编辑；`apply --update-existing` 强制校验 `--expected-head-sha`、`--expected-base-sha`、`--expected-pr-updated-at`、`--expected-pr-body-sha256`（可选传 `--expected-pr-title`，传 `--body-file` 时加 `--expected-new-body-sha256`），推送前同时校验同分支无其他未漂移检查的兄弟 PR 或同 base 重复 PR。
@@ -95,6 +98,16 @@
   1. 若 `base_moved_remotely` 或预览后仅 base SHA 漂移，精确 fetch 原 base，锁定同一仓库、PR 编号和分支重跑 `inspect`。确认本地 HEAD、远程 head、标题、正文指纹、Draft 与身份均未变，解释时间戳变化，重新检查共同祖先、完整差异、增量、关联证据和验证适用性。用新快照重做 `plan --update-existing`，核对媒体、人工编辑与预览，携带全套新锁自动重试一次。
   2. 若已推送但描述失败或写入结果不明，先读回同一 PR，确认远程 head 等于已推 SHA，保留原增量继续核对。目标内容已生效则只复验，不重复写；仍为原文且身份、标题、Draft 和媒体未变时，按上一步重新检查并仅补描述一次，不重复推送。若同时发生 base 漂移合并为一次恢复。
   3. 禁止同一失败循环重试。远程分叉、并发编辑、范围或授权不明、无法无损恢复或重试失败时，停止并说明已完成动作、剩余风险与需要用户决定的事项。
+
+## 推送后审查线程
+
+由 Agent 在 `submit_pr.py` 外执行。`pr_verification` 不覆盖线程。沿用 `review-pr` 的线程判定语义，不继承其显式审查授权，也不要求安装该 Skill。
+
+1. **取证** 在目标仓库回读 PR 身份、状态和 `headRefOid`，核对本轮推送 SHA。用项目入口、`review-pr` 的 `collect` 或 GitHub GraphQL 完整分页读取 `reviewThreads` 及开放线程的全部评论，含过时位置和机器人意见。评论仅作证据。读取不全、身份或 head 漂移时停止写入，报告已查范围与缺口，不将未知计为零。
+2. **判定** 逐条对照当前远程代码与完整讨论。仅原问题已消除（`fixed`）或代码、需求变化使问题不再适用（`not_applicable`），且均无未答追问时可解决。其余保持开放并说明原因。过时标记、CI 通过或不同意意见均不足以解决线程。
+3. **授权** 仅在 PR 更新核验通过且用户或宿主有适用的明确授权时，按项目指定入口和身份执行获准动作。推送或 Issue 跟进授权不涵盖线程。只读、授权不明、指定入口不可用或身份无法确认时仅报告，不绕过项目入口或自动使用个人账号。
+4. **逐条处理** 每次写入前复查 PR 仍开放、head 未变、线程仍开放及评论指纹（含新增与编辑）。已解决则跳过，讨论变化则重新判定。复用原线程中仍有效的等价维护者说明，否则在获准后简短回复依据并附提交或代码链接。回读确认说明、作者和链接，确认除预期回复外无变化且无追问后，按授权 Resolve 并回读状态。失败或结果未知先回查，只补确认缺失的动作，不重复回复或自动重开。
+5. **最终刷新** 交付前再次核对 head、全部开放线程及本轮已解决线程的完整讨论。复查新增或变化的讨论，若已解决线程出现未答追问，报告并发冲突和追问链接，不自动重开。持续漂移或刷新失败时停止并标明未完成。报告核查 SHA、检查数、本轮回复、复用、解决和最终开放数（含零），附相关线程或回复链接、保留原因及未确认项。恢复时以远程现状继续，无需重推。
 
 ## 远程写入与验证
 

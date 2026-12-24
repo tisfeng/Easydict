@@ -24,9 +24,9 @@
 ## 内容决策
 
 1. 查看 `origin/main..origin/dev` 范围内的已合并 PR（排除自动化机器人如 `dependabot[bot]`、`github-actions[bot]`）及直接进 `dev` 的功能提交，逐一核对标题、Issue 关联、影响面与提交证据。
-2. `changelog/<version>.md` 使用单文件中英文双语分区（`<!-- release-notes:en:start/end -->` 先英文、后 `---`、`<!-- release-notes:zh:start/end -->` 中文，可选末尾 `<!-- release-notes:shared:start/end -->` 共用截图），两侧保留对应 PR/commit 链接（`* Title by @author in [#123](https://github.com/tisfeng/Easydict/pull/123)`），结尾可选附 `**Full Changelog**: ...`。
+2. `docs/changelog/<version>.md` 使用单文件中英文双语分区（`<!-- release-notes:en:start/end -->` 先英文、后 `---`、`<!-- release-notes:zh:start/end -->` 中文，可选末尾 `<!-- release-notes:shared:start/end -->` 共用截图），两侧保留对应 PR/commit 链接（`* Title by @author in [#123](https://github.com/tisfeng/Easydict/pull/123)`），结尾可选附 `**Full Changelog**: ...`。
 3. 按[标题格式](#标题格式)选择一项核心变化，核对中英文首标题。GitHub Release 名称只用版本号。
-4. 严禁虚构、省略重要 PR、臆造贡献者、混用或手动编写不规范链接；`publish` / `draft` 预检强制双语结构完整性与 `changelog/<version>.md` SHA-256 锁定校验，并为 Sparkle appcast 生成 `en`、`zh-Hans`、`zh-Hant` 三个 `<description xml:lang="...">` 节点。
+4. 严禁虚构、省略重要 PR、臆造贡献者、混用或手动编写不规范链接；`publish` / `draft` 预检强制双语结构完整性与 `docs/changelog/<version>.md` SHA-256 锁定校验，并为 Sparkle appcast 生成 `en`、`zh-Hans`、`zh-Hant` 三个 `<description xml:lang="...">` 节点。
 
 双语日志由脚本在 Sparkle 预览、发布与 `sync-notes` 时自动添加当前版本的 GitHub 发布页链接。
 链接用 ` · ` 接在末行的 `**Full Changelog**:` 或 `**完整更新日志**：` 后，缺少该行时在共享截图前独立成段。
@@ -36,7 +36,7 @@
 
 优先采用用户指定的重点，否则选对用户影响最大的一项变化。中英文标题须概括同一件事，其余变化留在正文。只有能明确说明对用户影响的安全修复才作为标题候选。
 
-按[双语模板](../../../../changelog/README.md#文件约定)编写。英文和中文区块的首个非空行各写唯一的一级标题，使用下表同一行的前缀和简短摘要。英文冒号后留一个空格，中文全角冒号后直接写摘要。共享区块不写一级标题。
+按[双语模板](../../../../docs/changelog/README.md#文件约定)编写。英文和中文区块的首个非空行各写唯一的一级标题，使用下表同一行的前缀和简短摘要。英文冒号后留一个空格，中文全角冒号后直接写摘要。共享区块不写一级标题。
 
 | 英文 | 中文 |
 | --- | --- |
@@ -46,13 +46,13 @@
 | `# 🚀 perf: <summary>` | `# 🚀 性能：<摘要>` |
 | `# 🔧 chore: <summary>` | `# 🔧 维护：<摘要>` |
 
-提交前在仓库根目录运行 `python3 .agents/skills/release-easydict/scripts/release_notes.py validate --file changelog/<version>.md --version <version> --require-bilingual`。预检校验格式，编写者核对选题和语义。
+提交前在仓库根目录运行 `python3 .agents/skills/release-easydict/scripts/release_notes.py validate --file docs/changelog/<version>.md --version <version> --require-bilingual`。预检校验格式，编写者核对选题和语义。
 
 ## 发布截图
 
 - 根据标题和用户实际操作判断。主功能涉及界面、查询、翻译、OCR 或其他可见结果时，必须展示真实使用效果。新增翻译服务应同时看见服务名、原文和译文，不能只展示设置页。可见修复优先展示恢复后的结果。纯后台、性能、崩溃等没有可展示界面时说明原因即可。
 - 通常一张，确需对照时两张。先核对关联 PR 的实测图、最终界面和隐私信息，不适用时按[界面验证与截图](../../../../docs/agents/build-and-test.md#界面验证与截图)重新实测。应配图却缺图时，暂停发布并说明原因，只有用户明确同意才省略。
-- 仅在双语日志末尾的 shared 区写一次 HTML `<img>`，使用公开 HTTPS 地址、描述性 alt、适当宽度和 `max-width: 100%; height: auto;`，附双语图注，断图时正文仍能独立阅读。参照 [2.28.1](../../../../changelog/2.28.1.md)。不要使用 Markdown 图片语法。
+- 仅在双语日志末尾的 shared 区写一次 HTML `<img>`，使用公开 HTTPS 地址、描述性 alt、适当宽度和 `max-width: 100%; height: auto;`，附双语图注，断图时正文仍能独立阅读。参照 [2.28.1](../../../../docs/changelog/2.28.1.md)。不要使用 Markdown 图片语法。
 - 创建草稿、发布或同步前，匿名 GET 检查最终返回 200、图片类型及可解码内容。人工核对截图与标题对应，报告数量和来源或免图依据。预览并回读 GitHub 正文及 Sparkle 三种语言，每张图在正文和各语言各出现一次，窄窗口不溢出。
 
 公开附件检查须区分 GitHub API 元数据和重定向后的 HTTP 响应。仅 SHA256SUMS.txt 下载允许纯文本或 application/octet-stream，仍核对 200、长度与本地产物逐字节一致。API 类型、安装包 Range 与 appcast 类型检查保持严格。
@@ -70,7 +70,7 @@
 
 ## 已发布日志的独立同步
 
-已发布版本只需修订 `changelog/<version>.md` 文案时：先保证工作树干净并推送相关改动到 `origin/dev` 与 `origin/main`（或通过 `--notes-file PATH` 指定文件），运行 `sync-notes <version>` 预览将变更的 GitHub Release 正文、远端 `appcast.xml` `<description>` 与本地分支提交，确认无误后运行 `sync-notes <version> --execute`。同步前后核对发布 ID、渠道、正文与两个分支，未完成的发布会阻止同步。中断后用相同输入重试。若检测到并发修改，先对照共享锁目录的 `sync-notes-<version>.json`、远端正文和分支，确认保留哪些编辑后再归档记录并重新预览。
+已发布版本只需修订 `docs/changelog/<version>.md` 文案时：先保证工作树干净并推送相关改动到 `origin/dev` 与 `origin/main`（或通过 `--notes-file PATH` 指定文件），运行 `sync-notes <version>` 预览将变更的 GitHub Release 正文、远端 `appcast.xml` `<description>` 与本地分支提交，确认无误后运行 `sync-notes <version> --execute`。同步前后核对发布 ID、渠道、正文与两个分支，未完成的发布会阻止同步。中断后用相同输入重试。若检测到并发修改，先对照共享锁目录的 `sync-notes-<version>.json`、远端正文和分支，确认保留哪些编辑后再归档记录并重新预览。
 
 ## Git 与状态边界
 
