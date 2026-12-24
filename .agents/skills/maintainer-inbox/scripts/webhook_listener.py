@@ -33,7 +33,7 @@ def listener_version(directory):
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
-MESSAGE = ("Easydict 本地事件待处理。先确认原维护主任务仍启用、当前为主任务明确绑定的事件会话且在授权时段内。"
+MESSAGE = ("Easydict 本地事件待处理。此次为自动触发，所有维护进程及派工传 EASYDICT_MAINTENANCE=1 和 EASYDICT_MAINTENANCE_TRIGGER=auto。先确认原维护主任务仍启用、当前为主任务明确绑定的事件会话且在授权时段内。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/automation.md、webhook.md 和 outreach.md，"
            "按主任务授权执行 flow begin，先核对本地事件与在途任务。"
            "同步后先处理 manualReviews 与明确接手，停止在途跟进，按 coordination.md 静默交接，仅同步冲突标记和处理机械冲突。其余按主任务授权逐项复核事件 PR 和 scan.openReviewThreads，优先有作者答复的线程。"

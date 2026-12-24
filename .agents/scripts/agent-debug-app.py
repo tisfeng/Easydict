@@ -437,14 +437,15 @@ def main(argv: list[str] | None = None) -> int:
         relay = maintainer_dir / "relay.json"
         sessions = {args.session, os.getenv("CODEX_THREAD_ID"), os.getenv("ANTIGRAVITY_CONVERSATION_ID")} - {None}
         if relay.exists() and sessions and not maintenance:
-            maintenance = json.loads(relay.read_text())["thread"] in sessions
+            config = json.loads(relay.read_text())
+            maintenance = bool(sessions.intersection((config["thread"], config.get("scheduledThread"))))
             inbox = maintainer_dir / "inbox.sqlite3"
             if not maintenance and inbox.exists():
                 with sqlite3.connect(inbox.as_uri() + "?mode=ro", uri=True) as db:
                     maintenance = any(thread in sessions for thread, in db.execute(
                         "SELECT json_extract(value,'$.thread') FROM kv WHERE key GLOB 'task:*'"))
         policy = repo_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
-        return maintenance and runpy.run_path(str(policy))["mode"]() != "normal"
+        return maintenance and runpy.run_path(str(policy))["task_mode"]() != "normal"
 
     if args.command == "status":
         if quiet():

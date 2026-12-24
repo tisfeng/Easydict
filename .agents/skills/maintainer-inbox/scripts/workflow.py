@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import inbox as core
 import issue_quality as quality
 import coordination as coord
-from maintenance_time import mode, patrol_slot
+from maintenance_time import patrol_slot, task_mode as mode
 import contribution
 import branch_update
 import reviewer_invites
