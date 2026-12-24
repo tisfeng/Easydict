@@ -18,8 +18,11 @@ final class PopButtonController {
 
     var dismissHandler: (() -> ())?
 
-    var isPopButtonVisible: Bool = false
     var lastEvent: NSEvent?
+
+    var isPopButtonVisible = false {
+        didSet { mouseMovedThrottleGate.reset() }
+    }
 
     func resetScrollState() {
         movedY = 0
@@ -33,9 +36,16 @@ final class PopButtonController {
         }
     }
 
-    func handleMouseMoved(isMouseInExpandedFrame: Bool) {
-        guard isPopButtonVisible else { return }
-        if !isMouseInExpandedFrame {
+    func handleMouseMoved(in window: NSPanel?) {
+        guard isPopButtonVisible, mouseMovedThrottleGate.shouldAllow() else { return }
+        guard let frame = window?.frame else {
+            dismissHandler?()
+            return
+        }
+        let location = NSEvent.mouseLocation
+        let dx = location.x - frame.midX
+        let dy = location.y - frame.midY
+        if dx * dx + dy * dy > Constants.expandedRadius * Constants.expandedRadius {
             dismissHandler?()
         }
     }
@@ -96,12 +106,15 @@ final class PopButtonController {
     // MARK: Private
 
     private enum Constants {
+        static let expandedRadius: CGFloat = 120
+        static let mouseMovedThrottleInterval: TimeInterval = 0.1
         static let dismissDelay: TimeInterval = 0.1
         static let maxScrollDelta: CGFloat = 80
     }
 
     private let languageDetector = AppleLanguageDetector()
     private var pendingDismissWorkItem: DispatchWorkItem?
+    private var mouseMovedThrottleGate = ThrottleGate(interval: Constants.mouseMovedThrottleInterval)
     private var movedY: CGFloat = 0
 
     /// Checks whether the key code belongs to a modifier key.

@@ -38,13 +38,10 @@ final class EventMonitor {
         self.popButtonController = PopButtonController()
         self.appContextProvider = AppContextProvider()
         self.systemUtility = SystemUtility.shared
-        self.mouseMovedThrottleGate = ThrottleGate(interval: Constants.mouseMovedThrottleInterval)
         configureDependencies()
     }
 
     // MARK: Internal
-
-    // MARK: Public Types
 
     typealias SelectedTextBlock = (String) -> ()
     typealias VoidBlock = () -> ()
@@ -180,10 +177,7 @@ final class EventMonitor {
 
     private enum Constants {
         static let delayGetSelectedText: TimeInterval = 0.1
-        static let expandedRadius: CGFloat = 120
         static let highFrequencyEventMask: NSEvent.EventTypeMask = [.scrollWheel, .mouseMoved]
-        /// Throttle interval for mouse-moved events to reduce CPU usage.
-        static let mouseMovedThrottleInterval: TimeInterval = 0.1
     }
 
     private let eventMonitorEngine: EventMonitorEngine
@@ -195,9 +189,7 @@ final class EventMonitor {
     private let appContextProvider: AppContextProvider
     private let systemUtility: SystemUtility
 
-    private var lastEvent: NSEvent?
     private var currentModifierFlags: NSEvent.ModifierFlags = []
-    private var mouseMovedThrottleGate: ThrottleGate
     private var escapeKeyMonitor: Any?
     private var isAutoSelectTextMonitoringEnabled = false
     private var autoSelectionGeneration: UInt = 0
@@ -251,7 +243,6 @@ extension EventMonitor {
             }
         }
 
-        lastEvent = event
         popButtonController.lastEvent = event
 
         frontmostApplication = appContextProvider.frontmostApplication
@@ -259,23 +250,7 @@ extension EventMonitor {
 
         switch event.type {
         case .leftMouseUp:
-            defer { dragStartWindowOwnerPID = nil }
-            onPointerLocation?(mouseLocation)
-            endPoint = mouseLocation
-            if triggerEvaluator.checkIfLeftMouseDragged() {
-                // System overlays can receive the drag without becoming the AX selection target.
-                if let dragStartWindowOwnerPID,
-                   dragStartWindowOwnerPID != frontmostApplication?.processIdentifier {
-                    return
-                }
-                triggerType = .dragged
-                let frontmostTriggerType = appContextProvider.frontmostAppTriggerType(
-                    forceGetSelectedTextType: AppConfiguration.shared.forceGetSelectedTextType
-                )
-                if frontmostTriggerType.contains(triggerType) {
-                    autoGetSelectedText()
-                }
-            }
+            handleLeftMouseUp(at: mouseLocation)
         case .leftMouseDown:
             invalidateAutoSelection()
             selectionEventScope = scope
@@ -292,57 +267,79 @@ extension EventMonitor {
             selectionEventScope = nil
             onPointerLocation?(mouseLocation)
         case .keyDown:
-//            log("keyDown, characters: \(event.characters ?? "")")
-//            log("keyCode: \(event.keyCode)")
-
-            onPointerLocation?(mouseLocation)
-            // Cmd+A only requests a selection change in the frontmost app.
-            // Handle it before the generic key-down dismissal path and read
-            // the selection later.
-            if handleSelectAllShortcut(event, scope: scope) {
-                return
-            }
-
-            // Simulated Cmd+C must not cancel the selection request that sent it.
-            if !popButtonController.shouldIgnoreDismiss() {
-                invalidateAutoSelection()
-                selectionEventScope = nil
-            }
-
-            if popButtonController.shouldDismissForKeyCombination(
-                keyCode: Int(event.keyCode),
-                modifierFlags: event.modifierFlags.union(currentModifierFlags)
-            ) {
-                forceDismissPopButton()
-                return
-            }
-
-            if popButtonController.isPopButtonVisible {
-                dismissPopButton()
-            }
+            handleKeyDown(event, scope: scope, mouseLocation: mouseLocation)
         case .keyUp:
             // Delayed Cmd+A selection reading may show the pop button before
             // key-up, so key-up must not fall through to the default dismissal
             // path.
             break
         case .flagsChanged:
-//            log("flagsChanged, modifierFlags rawValue: \(event.modifierFlags.rawValue)")
-//            log("keyCode: \(event.keyCode)")
-
-            currentModifierFlags = event.modifierFlags
-            onPointerLocation?(mouseLocation)
-            if event.keyCode == kVK_Command || event.keyCode == kVK_RightCommand {
-                triggerEvaluator.updateCommandKeyEvents(event)
-                if triggerEvaluator.checkIfDoubleCommandEvents() {
-                    // A fast Command release can arrive before the delayed Cmd+A read.
-                    if popButtonController.isPopButtonVisible {
-                        dismissPopButton()
-                    }
-                }
-            }
+            handleFlagsChanged(event, mouseLocation: mouseLocation)
         default:
             if popButtonController.isPopButtonVisible {
                 dismissPopButton()
+            }
+        }
+    }
+
+    private func handleLeftMouseUp(at mouseLocation: CGPoint) {
+        defer { dragStartWindowOwnerPID = nil }
+        onPointerLocation?(mouseLocation)
+        endPoint = mouseLocation
+        if triggerEvaluator.checkIfLeftMouseDragged() {
+            // System overlays can receive the drag without becoming the AX selection target.
+            if let dragStartWindowOwnerPID,
+               dragStartWindowOwnerPID != frontmostApplication?.processIdentifier {
+                return
+            }
+            triggerType = .dragged
+            let frontmostTriggerType = appContextProvider.frontmostAppTriggerType(
+                forceGetSelectedTextType: AppConfiguration.shared.forceGetSelectedTextType
+            )
+            if frontmostTriggerType.contains(triggerType) {
+                autoGetSelectedText()
+            }
+        }
+    }
+
+    private func handleKeyDown(_ event: NSEvent, scope: EventScope, mouseLocation: CGPoint) {
+        onPointerLocation?(mouseLocation)
+        // Cmd+A only requests a selection change in the frontmost app.
+        // Handle it before the generic key-down dismissal path and read
+        // the selection later.
+        if handleSelectAllShortcut(event, scope: scope) {
+            return
+        }
+
+        // Simulated Cmd+C must not cancel the selection request that sent it.
+        if !popButtonController.shouldIgnoreDismiss() {
+            invalidateAutoSelection()
+            selectionEventScope = nil
+        }
+
+        if popButtonController.shouldDismissForKeyCombination(
+            keyCode: Int(event.keyCode),
+            modifierFlags: event.modifierFlags.union(currentModifierFlags)
+        ) {
+            forceDismissPopButton()
+            return
+        }
+
+        if popButtonController.isPopButtonVisible {
+            dismissPopButton()
+        }
+    }
+
+    private func handleFlagsChanged(_ event: NSEvent, mouseLocation: CGPoint) {
+        currentModifierFlags = event.modifierFlags
+        onPointerLocation?(mouseLocation)
+        if event.keyCode == kVK_Command || event.keyCode == kVK_RightCommand {
+            triggerEvaluator.updateCommandKeyEvents(event)
+            if triggerEvaluator.checkIfDoubleCommandEvents() {
+                // A fast Command release can arrive before the delayed Cmd+A read.
+                if popButtonController.isPopButtonVisible {
+                    dismissPopButton()
+                }
             }
         }
     }
@@ -389,12 +386,11 @@ extension EventMonitor {
 
     /// Handles temporary high-frequency input monitors while the pop button is visible.
     private func handleHighFrequencyMonitorEvent(_ event: NSEvent) {
-        lastEvent = event
         popButtonController.lastEvent = event
 
         switch event.type {
         case .mouseMoved:
-            handleMouseMoved()
+            popButtonController.handleMouseMoved(in: selectionWindow)
         case .scrollWheel:
             popButtonController.handleScrollWheel(event)
         default:
@@ -481,14 +477,6 @@ extension EventMonitor {
         return window[kCGWindowOwnerPID as String] as? pid_t
     }
 
-    /// Handles mouse-moved events with throttling to prevent excessive computation.
-    private func handleMouseMoved() {
-        guard popButtonController.isPopButtonVisible else { return }
-        guard mouseMovedThrottleGate.shouldAllow() else { return }
-
-        popButtonController.handleMouseMoved(isMouseInExpandedFrame: isMouseInPopButtonExpandedFrame())
-    }
-
     /// Reads the current selection and updates the auto-query pop button state.
     private func autoGetSelectedText() {
         guard enabledAutoSelectText() else { return }
@@ -568,7 +556,6 @@ extension EventMonitor {
                 return
             }
 
-            mouseMovedThrottleGate.reset()
             popButtonController.isPopButtonVisible = true
             startHighFrequencyEventMonitor()
             selectedText = trimmed
@@ -612,16 +599,11 @@ extension EventMonitor {
         invalidateAutoSelection()
         popButtonController.cancelDismissal()
         popButtonController.isPopButtonVisible = false
-        mouseMovedThrottleGate.reset()
         stopHighFrequencyEventMonitor()
         eventTapMonitor.stop()
     }
 
-    private func delayGetSelectedText() {
-        delayGetSelectedText(Constants.delayGetSelectedText)
-    }
-
-    private func delayGetSelectedText(_ delay: TimeInterval) {
+    private func delayGetSelectedText(_ delay: TimeInterval = Constants.delayGetSelectedText) {
         cancelDelayGetSelectedText()
         let workItem = DispatchWorkItem { [weak self] in
             self?.pendingSelectionWorkItem = nil
@@ -634,21 +616,6 @@ extension EventMonitor {
     private func cancelDelayGetSelectedText() {
         pendingSelectionWorkItem?.cancel()
         pendingSelectionWorkItem = nil
-    }
-
-    private func isMouseInPopButtonExpandedFrame() -> Bool {
-        guard let popButtonWindow = selectionWindow else { return false }
-        let popButtonFrame = popButtonWindow.frame
-        let centerPoint = CGPoint(
-            x: popButtonFrame.origin.x + popButtonFrame.size.width / 2,
-            y: popButtonFrame.origin.y + popButtonFrame.size.height / 2
-        )
-        let mouseLocation = NSEvent.mouseLocation
-        return GeometryHelper.isPoint(
-            mouseLocation,
-            insideCircleWithCenter: centerPoint,
-            radius: Constants.expandedRadius
-        )
     }
 
     /// Starts monitoring mouse-moved and scroll-wheel events only while the pop button is visible.
@@ -664,18 +631,5 @@ extension EventMonitor {
     /// Stops the temporary high-frequency event monitors.
     private func stopHighFrequencyEventMonitor() {
         highFrequencyEventMonitorEngine.stop()
-    }
-}
-
-// MARK: - GeometryHelper
-
-private enum GeometryHelper {
-    /// Checks whether a point lies inside a circle.
-    static func isPoint(_ point: CGPoint, insideCircleWithCenter center: CGPoint, radius: CGFloat) -> Bool {
-        let dx = point.x - center.x
-        let dy = point.y - center.y
-        let distanceSquared = dx * dx + dy * dy
-        let radiusSquared = radius * radius
-        return distanceSquared <= radiusSquared
     }
 }

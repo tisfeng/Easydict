@@ -64,17 +64,6 @@ public class AppleLanguageDetector {
     /// Controls whether classical Chinese detection is enabled
     public let isClassicalChineseDetectionEnabled: Bool
 
-    /// Records Chinese character statistics when English is detected and user prefers Chinese
-    public private(set) var chineseCharacterCount: Int = 0
-    public private(set) var simplifiedCharacterCount: Int = 0
-    public private(set) var traditionalCharacterCount: Int = 0
-    public private(set) var chineseCharacterRatio: Double = 0.0
-
-    public private(set) var isAnalyzed: Bool = false
-    public private(set) var englishCharacterCount: Int = 0
-    public private(set) var englishCharacterRatio: Double = 0.0
-    public private(set) var hasMixedScripts: Bool = false
-
     /// Raw language probabilities from Apple's NaturalLanguage framework
     ///
     /// - Note: These probabilities may be an empty dictionary for certain edge cases
@@ -83,6 +72,15 @@ public class AppleLanguageDetector {
 
     /// Adjusted language probabilities after applying user preference weights
     public private(set) var adjustedProbabilities: [NLLanguage: Double] = [:]
+
+    public var chineseCharacterCount: Int { composition?.chineseCharacterCount ?? 0 }
+    public var simplifiedCharacterCount: Int { composition?.simplifiedCharacterCount ?? 0 }
+    public var traditionalCharacterCount: Int { composition?.traditionalCharacterCount ?? 0 }
+    public var chineseCharacterRatio: Double { composition?.chineseCharacterRatio ?? 0.0 }
+    public var englishCharacterCount: Int { composition?.englishCharacterCount ?? 0 }
+    public var englishCharacterRatio: Double { composition?.englishCharacterRatio ?? 0.0 }
+    public var hasMixedScripts: Bool { composition?.hasMixedScripts ?? false }
+    public var isAnalyzed: Bool { composition != nil }
 
     /// Detect the most likely language of the provided text
     ///
@@ -126,14 +124,7 @@ public class AppleLanguageDetector {
 
     /// Reset all analysis statistics
     public func resetAnalysis() {
-        chineseCharacterCount = 0
-        simplifiedCharacterCount = 0
-        traditionalCharacterCount = 0
-        chineseCharacterRatio = 0.0
-        englishCharacterCount = 0
-        englishCharacterRatio = 0.0
-        hasMixedScripts = false
-        isAnalyzed = false
+        composition = nil
         chineseGenreAnalyzer = nil
 
         rawProbabilities = [:]
@@ -149,7 +140,7 @@ public class AppleLanguageDetector {
     /// Shared language mapper for converting between Apple NLLanguage and Easydict Language enums
     private let languageMapper = AppleLanguageMapper.shared
 
-    /// Chinese text detection utility for classical Chinese analysis
+    private var composition: ScriptComposition?
     private var chineseGenreAnalyzer: ChineseGenreAnalyzer?
 
     /// Classifies text, optionally checking mixed scripts with one secondary pass.
@@ -449,7 +440,7 @@ public class AppleLanguageDetector {
         }
 
         // Record Chinese character statistics if conditions are met
-        analyzeTextCharacterComposition(for: text, detectedLanguage: detectedLanguage)
+        analyzeTextCharacterComposition(for: text)
 
         if isSimplifiedChinese() {
             return .simplifiedChinese
@@ -511,68 +502,10 @@ public class AppleLanguageDetector {
         return nil
     }
 
-    /// Comprehensive text character analysis with script detection and Chinese statistics
-    ///
-    /// Universal function for analyzing character composition including mixed scripts detection.
-    /// Replaces both hasMixedScripts checking and Chinese character statistics in one pass.
-    /// Updates internal properties when conditions are met. Only runs once per instance.
-    ///
-    /// - Parameters:
-    ///   - text: Text to analyze for character composition
-    ///   - detectedLanguage: Current detected language (optional condition check)
-    private func analyzeTextCharacterComposition(
-        for text: String,
-        detectedLanguage: TranslationLanguage? = nil
-    ) {
-        // Only analyze once per detction call
-        guard !isAnalyzed else { return }
-
-        let totalCharacters = text.count
-        guard totalCharacters > 0 else {
-            isAnalyzed = true
-            return
-        }
-
-        // Single pass character analysis
-        var chineseChars: [Character] = []
-        var hasLatin = false
-        var hasChinese = false
-        var hasOther = false
-
-        for char in text {
-            let charString = String(char)
-
-            if charString.isChineseTextByRegex {
-                chineseChars.append(char)
-                hasChinese = true
-            } else if charString.isEnglishAlphabet {
-                englishCharacterCount += 1
-                hasLatin = true
-            } else if charString.isLatinAlphabet {
-                hasLatin = true
-            } else if char.isLetter {
-                hasOther = true
-            }
-        }
-
-        let chineseCount = chineseChars.count
-        chineseCharacterRatio = Double(chineseCount) / Double(totalCharacters)
-        englishCharacterRatio = Double(englishCharacterCount) / Double(totalCharacters)
-
-        // Mixed scripts detection
-        let scriptCount = [hasLatin, hasChinese, hasOther].filter { $0 }.count
-        hasMixedScripts = scriptCount >= 2
-
-        chineseCharacterCount = chineseCount
-
-        // Count traditional characters (those that change when converted to simplified)
-        traditionalCharacterCount =
-            chineseChars.filter {
-                String($0) != String($0).toSimplifiedChinese()
-            }.count
-
-        // Calculate simplified character count
-        simplifiedCharacterCount = chineseCharacterCount - traditionalCharacterCount
+    private func analyzeTextCharacterComposition(for text: String) {
+        guard composition == nil else { return }
+        composition = ScriptComposition(text)
+        guard !text.isEmpty else { return }
 
         // Log the statistics for debugging
         if isDebugLogEnabled {
@@ -591,9 +524,50 @@ public class AppleLanguageDetector {
                 )
             }
         }
-
-        isAnalyzed = true
     }
+}
+
+// MARK: - ScriptComposition
+
+/// Character statistics for one detection pass, discarded together on reset.
+private struct ScriptComposition {
+    // MARK: Lifecycle
+
+    init(_ text: String) {
+        var total = 0
+        var hasLatin = false
+        var hasOther = false
+        for character in text {
+            total += 1
+            let value = String(character)
+            if value.isChineseTextByRegex {
+                chineseCharacterCount += 1
+                if value != value.toSimplifiedChinese() { traditionalCharacterCount += 1 }
+            } else if value.isEnglishAlphabet {
+                englishCharacterCount += 1
+                hasLatin = true
+            } else if value.isLatinAlphabet {
+                hasLatin = true
+            } else if character.isLetter {
+                hasOther = true
+            }
+        }
+        let denominator = Double(max(total, 1))
+        self.chineseCharacterRatio = Double(chineseCharacterCount) / denominator
+        self.englishCharacterRatio = Double(englishCharacterCount) / denominator
+        self.hasMixedScripts = [hasLatin, chineseCharacterCount > 0, hasOther].filter { $0 }.count >= 2
+    }
+
+    // MARK: Internal
+
+    private(set) var chineseCharacterCount = 0
+    private(set) var traditionalCharacterCount = 0
+    private(set) var englishCharacterCount = 0
+    let chineseCharacterRatio: Double
+    let englishCharacterRatio: Double
+    let hasMixedScripts: Bool
+
+    var simplifiedCharacterCount: Int { chineseCharacterCount - traditionalCharacterCount }
 }
 
 // MARK: - Pretty print for [NLLanguage: Double]
