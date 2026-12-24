@@ -11,6 +11,10 @@ import AppKit
 final class TranslationResultLabel: MarkdownLabel {
     // MARK: Internal
 
+    var showsSentencePairs = false {
+        didSet { if oldValue != showsSentencePairs { updateDisplayedText() } }
+    }
+
     override func updateDisplayedText() {
         super.updateDisplayedText()
         guard let textStorage, textStorage.length > 0 else { return }
@@ -19,10 +23,17 @@ final class TranslationResultLabel: MarkdownLabel {
         let rendered = NSAttributedString(attributedString: textStorage)
         let text = rendered.string as NSString
         textStorage.beginEditing()
+        var isSource = true
         text.enumerateSubstrings(
             in: NSRange(location: 0, length: text.length),
             options: [.byParagraphs, .substringNotRequired]
-        ) { _, _, paragraphRange, _ in
+        ) { _, range, paragraphRange, _ in
+            if self.showsSentencePairs, range.length > 0 {
+                if isSource {
+                    textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
+                }
+                isSource.toggle()
+            }
             let original = rendered.attribute(.paragraphStyle, at: paragraphRange.location, effectiveRange: nil)
                 as? NSParagraphStyle ?? .default
             let style = original.mutableCopy() as! NSMutableParagraphStyle

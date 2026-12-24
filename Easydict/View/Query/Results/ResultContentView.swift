@@ -48,6 +48,7 @@ final class ResultContentView: NSView, NSTextViewDelegate {
             return height
         case let .text(content):
             detachPage()
+            translation.showsSentencePairs = presentation.showsSentencePairs
             return display(content, for: row, width: width)
         }
     }

@@ -27,6 +27,7 @@ final class ResultToolbarView: NSView {
             button.isEnabled = false
             self?.row?.addToAnki()
         }
+        pairs.clickBlock = { [weak self] _ in self?.row?.toggleSentencePairs() }
         markdown.clickAction = { [weak self] in self?.onToggleMarkdown?() }
         updateColors()
     }
@@ -71,6 +72,16 @@ final class ResultToolbarView: NSView {
         replace.isEnabled = presentation.canPlay
         anki.isHidden = !presentation.hasAnki
         anki.isEnabled = !row.addedToAnki
+        pairs.isHidden = !presentation.hasSentencePairs
+        if presentation.hasSentencePairs {
+            let active = presentation.showsSentencePairs
+            pairs.image = NSImage.querySymbol(active ? .characterBubbleFill : .characterBubble)
+            pairs.image?.isTemplate = true
+            pairs
+                .toolTip = active ? String(localized: "query.translation_only") :
+                String(localized: "query.sentence_pairs")
+            pairs.setAccessibilityLabel(pairs.toolTip)
+        }
         markdown.isHidden = !presentation.hasMarkdownToggle
         markdown.markdownEnabled = row.markdown
         markdown.isEnabled = presentation.canPlay
@@ -85,9 +96,10 @@ final class ResultToolbarView: NSView {
     private let link = OpenLinkButton(frame: .zero)
     private let replace = ReplaceTextButton(frame: .zero)
     private let anki = QueryButton.symbol(AnkiConnectClient.addNoteButtonSymbolName)
+    private let pairs = QueryButton(frame: .zero)
     private let markdown = MarkdownToggleButton(frame: .zero)
 
-    private var buttons: [NSButton] { [audio, copyButton, link, replace, anki, markdown] }
+    private var buttons: [NSButton] { [audio, copyButton, link, replace, anki, pairs, markdown] }
 
     private func updateColors() {
         link.image = NSImage.querySymbol(.link)?

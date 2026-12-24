@@ -238,6 +238,40 @@ extension YoudaoService {
 }
 
 extension YoudaoTranslateResponse {
+    /// Only use complete pairs from this response. Youdao sometimes includes the same
+    /// separating space at both the end of one source and the start of the next.
+    func interleavedText(source: String, translation: String) -> String? {
+        guard translatedLines.joined(separator: "\n") == translation else { return nil }
+        var remaining = source[...]
+        var lines: [String] = []
+        var pairs = 0
+        for item in translateResult.joined() {
+            var fragment = item.src[...]
+            if !remaining.hasPrefix(fragment), fragment.first == " ",
+               source[..<remaining.startIndex].last == " " {
+                fragment.removeFirst()
+            }
+            guard remaining.hasPrefix(fragment), fragment.hasSuffix("\n") == item.tgt.hasSuffix("\n") else {
+                return nil
+            }
+            remaining = remaining.dropFirst(fragment.count)
+            if fragment == "\n", item.tgt == "\n" {
+                lines.append("")
+                continue
+            }
+            let suffix = fragment.hasSuffix("\n") ? 1 : 0
+            let original = fragment.dropLast(suffix).trimmingCharacters(in: .whitespaces)
+            let translated = item.tgt.dropLast(suffix).trimmingCharacters(in: .whitespaces)
+            guard !original.isEmpty, !translated.isEmpty,
+                  !original.contains(where: \.isNewline), !translated.contains(where: \.isNewline) else { return nil }
+            lines.append(original)
+            lines.append(translated)
+            pairs += 1
+        }
+        guard remaining.isEmpty, pairs > 1 else { return nil }
+        return lines.joined(separator: "\n")
+    }
+
     var translatedLines: [String] {
         let text = translateResult.flatMap { $0 }.map(\.tgt).joined()
         return text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
