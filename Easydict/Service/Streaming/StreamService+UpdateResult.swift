@@ -45,8 +45,8 @@ extension StreamService {
         }
 
         result.isDictionaryDefinition = queryType == .dictionary && result.error == nil
-        // A filtered prefix has no visible content yet. Keep the row waiting for the first translation.
-        result.translatedResults = visible.isEmpty && !finished ? nil : [visible]
+        // A hidden prefix or cancellation before visible text must not count as a translation.
+        result.translatedResults = visible.isEmpty && result.error == nil ? nil : [visible]
     }
 
     private func shouldIgnoreCompletionError(_ error: Error, resultText: String) -> Bool {

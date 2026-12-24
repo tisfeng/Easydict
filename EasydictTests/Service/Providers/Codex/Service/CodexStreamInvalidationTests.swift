@@ -73,7 +73,8 @@ struct CodexStreamInvalidationTests {
         service.finish(index: 0, throwing: CancellationError())
         await consumer.value
         #expect(result.isStreamFinished && !result.isLoading && result.error == nil)
-        if hadFirstChunk { #expect(result.translatedText == "existing") }
+        #expect(result.translatedText == (hadFirstChunk ? "existing" : nil))
+        #expect(result.hasShowingResult == hadFirstChunk)
     }
 
     @Test("stale query error, callback, and stop cannot pollute a newer query")
