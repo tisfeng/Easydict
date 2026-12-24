@@ -14,7 +14,7 @@ final class AutoSelection {
     func invalidate() {
         pending?.cancel()
         pending = nil
-        generation &+= 1
+        current = nil
     }
 
     func schedule(after delay: TimeInterval, _ action: @escaping () -> ()) {
@@ -32,14 +32,20 @@ final class AutoSelection {
         onStartMonitoringKeyboard: @escaping @MainActor () -> (),
         completion: @escaping (SelectedTextSnapshot?) -> ()
     ) {
-        generation &+= 1
-        let token = generation
-        workflow.getSelectedTextSnapshot(onStartMonitoringKeyboard: { [weak self] in
-            guard self?.generation == token else { return }
+        let request = Request()
+        current = request
+        let context = workflow.contextProvider
+        let pid = context?.frontmostApplication?.processIdentifier
+        // Only this owner retains the request. Invalidation also reaches in-flight copy fallbacks.
+        let isCurrent = { [weak request] in
+            request != nil && pid != nil && context?.frontmostApplication?.processIdentifier == pid
+        }
+        workflow.getSelectedTextSnapshot(isCurrent: isCurrent, onStartMonitoringKeyboard: {
+            guard isCurrent() else { return }
             onStartMonitoringKeyboard()
-        }) { [weak self] snapshot in
+        }) { snapshot in
             DispatchQueue.main.async {
-                guard self?.generation == token else { return }
+                guard isCurrent() else { return }
                 completion(snapshot)
             }
         }
@@ -47,6 +53,8 @@ final class AutoSelection {
 
     // MARK: Private
 
-    private var generation: UInt = 0
+    private final class Request {}
+
+    private var current: Request?
     private var pending: DispatchWorkItem?
 }
