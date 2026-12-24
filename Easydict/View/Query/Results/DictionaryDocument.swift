@@ -96,9 +96,10 @@ final class DictionaryDocument: NSObject, WKNavigationDelegate {
         case "x-dictionary":
             decisionHandler(.cancel)
             followDictionaryLink(url)
-        case "mdict-entry":
+        // Scripts can create entry links after the original markup was rendered.
+        case "entry", "mdict-entry":
             decisionHandler(.cancel)
-            var target = String(url.absoluteString.dropFirst("mdict-entry:".count))
+            var target = String(url.absoluteString.dropFirst((url.scheme?.count ?? 0) + 1))
             if target.hasPrefix("//") { target.removeFirst(2) }
             if let hashIndex = target.firstIndex(of: "#") {
                 target = String(target[..<hashIndex])
