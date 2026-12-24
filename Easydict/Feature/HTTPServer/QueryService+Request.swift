@@ -1,5 +1,5 @@
 //
-//  QueryService+Extension.swift
+//  QueryService+Request.swift
 //  Easydict
 //
 //  Created by tisfeng on 2024/7/22.
@@ -33,7 +33,7 @@ extension QueryService {
         -> QueryResult {
         var sourceLanguage = from
         if from == .auto {
-            let queryModel = try await DetectManager().detectText(text)
+            let queryModel = try await LanguageDetector().detectText(text)
             sourceLanguage = queryModel.detectedLanguage
         }
 

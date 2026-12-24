@@ -162,7 +162,7 @@ final class EventMonitor {
             }
             return event
         }
-        addBothMonitor(MyConfiguration.shared.autoSelectText)
+        addBothMonitor(AppConfiguration.shared.autoSelectText)
     }
 
     func isAccessibilityEnabled() -> Bool {
@@ -179,7 +179,6 @@ final class EventMonitor {
     // MARK: Private
 
     private enum Constants {
-        static let dismissPopButtonDelay: TimeInterval = 0.1
         static let delayGetSelectedText: TimeInterval = 0.1
         static let expandedRadius: CGFloat = 120
         static let highFrequencyEventMask: NSEvent.EventTypeMask = [.scrollWheel, .mouseMoved]
@@ -195,7 +194,6 @@ final class EventMonitor {
     private let popButtonController: PopButtonController
     private let appContextProvider: AppContextProvider
     private let systemUtility: SystemUtility
-    private let languageDetector = AppleLanguageDetector()
 
     private var lastEvent: NSEvent?
     private var currentModifierFlags: NSEvent.ModifierFlags = []
@@ -206,7 +204,6 @@ final class EventMonitor {
     private var selectionEventScope: EventScope?
     private var dragStartWindowOwnerPID: pid_t?
     private var applicationActivationObserver: NSObjectProtocol?
-    private var pendingDismissWorkItem: DispatchWorkItem?
     private var pendingSelectionWorkItem: DispatchWorkItem?
 }
 
@@ -230,7 +227,7 @@ extension EventMonitor {
         selectionWorkflow.contextProvider = appContextProvider
         selectionWorkflow.systemUtility = systemUtility
         selectionWorkflow.onStartMonitoringKeyboard = { [weak self] in
-            guard MyConfiguration.shared.autoSelectText else { return }
+            guard AppConfiguration.shared.autoSelectText else { return }
             self?.eventTapMonitor.start()
         }
 
@@ -273,7 +270,7 @@ extension EventMonitor {
                 }
                 triggerType = .dragged
                 let frontmostTriggerType = appContextProvider.frontmostAppTriggerType(
-                    forceGetSelectedTextType: MyConfiguration.shared.forceGetSelectedTextType
+                    forceGetSelectedTextType: AppConfiguration.shared.forceGetSelectedTextType
                 )
                 if frontmostTriggerType.contains(triggerType) {
                     autoGetSelectedText()
@@ -312,7 +309,7 @@ extension EventMonitor {
                 selectionEventScope = nil
             }
 
-            if shouldDismissForKeyCombination(
+            if popButtonController.shouldDismissForKeyCombination(
                 keyCode: Int(event.keyCode),
                 modifierFlags: event.modifierFlags.union(currentModifierFlags)
             ) {
@@ -357,11 +354,12 @@ extension EventMonitor {
     /// Returns `true` when Cmd+A is consumed, including repeat events that
     /// should neither reschedule selection reading nor dismiss the pop button.
     private func handleSelectAllShortcut(_ event: NSEvent, scope: EventScope) -> Bool {
-        guard isSelectAllShortcut(event) else { return false }
+        guard triggerEvaluator.isSelectAllShortcut(event, currentModifierFlags: currentModifierFlags)
+        else { return false }
         guard !event.isARepeat else { return true }
 
         let frontmostTriggerType = appContextProvider.frontmostAppTriggerType(
-            forceGetSelectedTextType: MyConfiguration.shared.forceGetSelectedTextType
+            forceGetSelectedTextType: AppConfiguration.shared.forceGetSelectedTextType
         )
         guard frontmostTriggerType.contains(.selectAllShortcut) else {
             logInfo("Frontmost app trigger type does not contain select all shortcut")
@@ -381,22 +379,12 @@ extension EventMonitor {
 
         // Wait until the frontmost app applies Cmd+A; reading immediately can
         // capture the previous, empty, or partial selection.
-        cancelDismissPopButton()
+        popButtonController.cancelDismissal()
         invalidateAutoSelection()
         selectionEventScope = scope
         delayGetSelectedText()
 
         return true
-    }
-
-    /// Checks for plain Cmd+A while excluding variants such as Cmd+Shift+A.
-    private func isSelectAllShortcut(_ event: NSEvent) -> Bool {
-        guard event.keyCode == kVK_ANSI_A else { return false }
-
-        // Command flag changes can arrive separately from key-down events.
-        let modifierFlags = event.modifierFlags.union(currentModifierFlags)
-        let disallowedModifiers: NSEvent.ModifierFlags = [.option, .shift, .control, .function]
-        return modifierFlags.contains(.command) && modifierFlags.isDisjoint(with: disallowedModifiers)
     }
 
     /// Handles temporary high-frequency input monitors while the pop button is visible.
@@ -432,7 +420,7 @@ extension EventMonitor {
         }
 
         let frontmostTriggerType = appContextProvider.frontmostAppTriggerType(
-            forceGetSelectedTextType: MyConfiguration.shared.forceGetSelectedTextType
+            forceGetSelectedTextType: AppConfiguration.shared.forceGetSelectedTextType
         )
 
         if event.clickCount == 2 {
@@ -520,7 +508,7 @@ extension EventMonitor {
         selectionWorkflow.getSelectedTextSnapshot(onStartMonitoringKeyboard: { [weak self] in
             guard let self,
                   autoSelectionGeneration == selectionGeneration,
-                  MyConfiguration.shared.autoSelectText
+                  AppConfiguration.shared.autoSelectText
             else {
                 return
             }
@@ -545,7 +533,7 @@ extension EventMonitor {
     }
 
     private func enabledAutoSelectText() -> Bool {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         let enabled = config.autoSelectText && !config.disabledAutoSelect
         if !enabled {
             logInfo("disabled autoSelectText")
@@ -572,7 +560,7 @@ extension EventMonitor {
     private func handleSelectedText(_ text: String?) {
         let trimmed = (text ?? "").removeInvisibleChar().trim()
         guard !trimmed.isEmpty else { return }
-        let shouldShow = (actionType == .autoSelectQuery) && shouldShowAutoQueryIcon(for: trimmed)
+        let shouldShow = (actionType == .autoSelectQuery) && popButtonController.shouldShowAutoQueryIcon(for: trimmed)
         let updateUI = { [weak self] in
             guard let self else { return }
             guard enabledAutoSelectText(), shouldShow else {
@@ -584,7 +572,7 @@ extension EventMonitor {
             popButtonController.isPopButtonVisible = true
             startHighFrequencyEventMonitor()
             selectedText = trimmed
-            cancelDismissPopButton()
+            popButtonController.cancelDismissal()
             selectedTextBlock?(trimmed)
         }
 
@@ -595,71 +583,20 @@ extension EventMonitor {
         }
     }
 
-    private func shouldShowAutoQueryIcon(for text: String) -> Bool {
-        let config = MyConfiguration.shared
-        let minLength = max(0, min(50, config.autoShowQueryIconMinTextLength))
-        guard text.count >= minLength else {
-            logInfo("text length \(text.count) < minLength \(minLength), do not show auto query icon")
-            return false
-        }
-
-        let excludedLanguages = config.autoShowQueryIconExcludedLanguages
-        guard !excludedLanguages.isEmpty else { return true }
-
-        let detectedLanguage = languageDetector.detectLanguage(text: text)
-        let shouldShowAutoQueryIcon = !excludedLanguages.contains(detectedLanguage)
-        logInfo(
-            "detected language: \(detectedLanguage), shouldShowAutoQueryIcon: \(shouldShowAutoQueryIcon)"
-        )
-
-        return shouldShowAutoQueryIcon
-    }
-
     private func dismissPopButton() {
         guard !popButtonController.shouldIgnoreDismiss() else { return }
         forceDismissPopButton()
     }
 
-    private func delayDismissPopButton() {
-        delayDismissPopButton(delay: Constants.dismissPopButtonDelay)
-    }
-
     /// Handles CGEventTap key-down callbacks for global key combinations.
     private func handleEventTapKeyDown(keyCode: CGKeyCode, flags: CGEventFlags) {
-        if shouldDismissForKeyCombination(keyCode: Int(keyCode), modifierFlags: flags.toNSEventModifierFlags()) {
+        if popButtonController.shouldDismissForKeyCombination(
+            keyCode: Int(keyCode), modifierFlags: flags.toNSEventModifierFlags()
+        ) {
             forceDismissPopButton()
         } else {
-            delayDismissPopButton()
+            popButtonController.scheduleDismissal()
         }
-    }
-
-    /// Determines whether a key combination should dismiss the pop button.
-    private func shouldDismissForKeyCombination(
-        keyCode: Int,
-        modifierFlags: NSEvent.ModifierFlags
-    )
-        -> Bool {
-        guard popButtonController.isPopButtonVisible else { return false }
-        let supportedModifiers: NSEvent.ModifierFlags = [.command, .option, .shift, .control, .function]
-        guard !modifierFlags.isDisjoint(with: supportedModifiers) else { return false }
-        guard isModifierKeyCode(keyCode) == false else { return false }
-        return true
-    }
-
-    /// Checks whether the key code belongs to a modifier key.
-    private func isModifierKeyCode(_ keyCode: Int) -> Bool {
-        let modifierKeyCodes: Set<Int> = [
-            Int(kVK_Command),
-            Int(kVK_RightCommand),
-            Int(kVK_Shift),
-            Int(kVK_RightShift),
-            Int(kVK_Option),
-            Int(kVK_RightOption),
-            Int(kVK_Control),
-            Int(kVK_RightControl),
-            Int(kVK_Function),
-        ]
-        return modifierKeyCodes.contains(keyCode)
     }
 
     /// Cancels pending selection work even before its pop button becomes visible.
@@ -673,26 +610,11 @@ extension EventMonitor {
 
     private func resetPopButtonState() {
         invalidateAutoSelection()
-        cancelDismissPopButton()
+        popButtonController.cancelDismissal()
         popButtonController.isPopButtonVisible = false
         mouseMovedThrottleGate.reset()
         stopHighFrequencyEventMonitor()
         eventTapMonitor.stop()
-    }
-
-    private func delayDismissPopButton(delay: TimeInterval) {
-        cancelDismissPopButton()
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.pendingDismissWorkItem = nil
-            self?.dismissPopButton()
-        }
-        pendingDismissWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
-    }
-
-    private func cancelDismissPopButton() {
-        pendingDismissWorkItem?.cancel()
-        pendingDismissWorkItem = nil
     }
 
     private func delayGetSelectedText() {

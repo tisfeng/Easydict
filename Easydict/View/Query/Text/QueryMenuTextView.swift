@@ -45,7 +45,7 @@ class QueryMenuTextView: NSTextView {
     private func queryInApp(_ item: NSMenuItem) {
         guard let text = item.representedObject as? String, let source = window as? QueryWindow else { return }
         let manager = QueryWindowManager.shared
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         let current = source.windowType
         let other = current == config.mouseSelectTranslateWindowType
             ? config.shortcutSelectTranslateWindowType : config.mouseSelectTranslateWindowType

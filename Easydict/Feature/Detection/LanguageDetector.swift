@@ -1,5 +1,5 @@
 //
-//  DetectManager.swift
+//  LanguageDetector.swift
 //  Easydict
 //
 //  Created by tisfeng on 2022/11/5.
@@ -9,21 +9,21 @@
 import Defaults
 import Foundation
 
-// MARK: - DetectManager
+// MARK: - LanguageDetector
 
 /// Manager for text detection and OCR functionality.
 /// Coordinates multiple detection services (Apple, Google, Baidu) to provide
 /// accurate language detection and optical character recognition.
-public final class DetectManager {
+public final class LanguageDetector {
     // MARK: Lifecycle
 
-    /// Initializes a new detect manager with the specified query model.
+    /// Initializes a new language detector with the specified query model.
     /// - Parameter model: The query model containing text and image data.
     public init(model: QueryModel) {
         self.queryModel = model
     }
 
-    /// Initializes a new detect manager with an empty query model.
+    /// Initializes a new language detector with an empty query model.
     public convenience init() {
         self.init(model: QueryModel())
         self.allowsDetachedDetection = true
@@ -156,7 +156,7 @@ public final class DetectManager {
 
             let isPreferredLanguage = preferredLanguages.contains(appleDetectedLanguage)
 
-            let languageDetectOptimize = MyConfiguration.shared.languageDetectOptimize
+            let languageDetectOptimize = AppConfiguration.shared.languageDetectOptimize
 
             // If the detected language is preferred or optimization is disabled, use Apple's result.
             if isPreferredLanguage || languageDetectOptimize == .none {
@@ -513,9 +513,9 @@ public final class DetectManager {
     }
 }
 
-// MARK: - DetectManager + Async
+// MARK: - LanguageDetector + Async
 
-extension DetectManager {
+extension LanguageDetector {
     /// Asynchronously detects the language of the given text.
     /// - Parameter text: The text to detect language of.
     /// - Returns: The query model with detected language set.

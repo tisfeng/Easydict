@@ -65,7 +65,7 @@ final class QueryTitleBar: NSView {
     }
 
     func updateShortcutButtonsToolTip() {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         google.toolTip = tooltip(
             NSLocalizedString("open_in_google", comment: ""),
             shortcut: config.googleShortcutString
@@ -125,12 +125,12 @@ final class QueryTitleBar: NSView {
         pinButton.image = pin ? image : image?.imageWithTintColor(iconTint)
         pinButton.toolTip = tooltip(
             pin ? NSLocalizedString("unpin", comment: "") : NSLocalizedString("pin", comment: ""),
-            shortcut: MyConfiguration.shared.pinShortcutString
+            shortcut: AppConfiguration.shared.pinShortcutString
         )
     }
 
     private func refreshButtons() {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         shortcuts.forEach { $0.removeFromSuperview() }
         shortcuts.removeAll(keepingCapacity: true)
         if config.showQuickActionButton { shortcuts.append(quickAction) }
@@ -168,7 +168,7 @@ final class QueryTitleBar: NSView {
             (NSLocalizedString("split_words", comment: ""), .wordsSegmentation),
         ]
         for (title, action) in actions {
-            if action == .addFavorite, !MyConfiguration.shared.enableQueryRecords { continue }
+            if action == .addFavorite, !AppConfiguration.shared.enableQueryRecords { continue }
             let item = menu.addItem(
                 withTitle: title,
                 action: #selector(selectAction(_:)),

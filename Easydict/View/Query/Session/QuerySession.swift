@@ -14,7 +14,7 @@ final class QuerySession {
 
     init(windowType: QueryWindowType, services: [QueryService]) {
         self.windowType = windowType
-        self.detector = DetectManager(model: model)
+        self.detector = LanguageDetector(model: model)
         self.results = QueryResults(model: model, windowType: windowType)
         // A new window can start OCR before the initial Defaults events reach the main queue.
         model.userSourceLanguage = config.fromLanguage
@@ -33,7 +33,7 @@ final class QuerySession {
 
     let windowType: QueryWindowType
     let model = QueryModel()
-    let detector: DetectManager
+    let detector: LanguageDetector
     let results: QueryResults
     let player = PronunciationPlayer()
     var onInput: ((ResultGrowth) -> ())?
@@ -206,7 +206,7 @@ final class QuerySession {
 
     // MARK: Private
 
-    private let config = MyConfiguration.shared
+    private let config = AppConfiguration.shared
     private var pendingDetection: Task<(), Never>?
     private var revision: UInt = 0
 

@@ -175,7 +175,7 @@ struct MenuItemView: View {
         Button("check_updates") {
             logInfo("Check Updates")
             NSApp.activateApp()
-            MyConfiguration.shared.updater.checkForUpdates()
+            AppConfiguration.shared.updater.checkForUpdates()
         }
         .disabled(!store.canCheckForUpdates)
     }
@@ -306,7 +306,7 @@ final class MenuItemStore: ObservableObject {
     // MARK: Lifecycle
 
     init() {
-        MyConfiguration.shared.updater
+        AppConfiguration.shared.updater
             .publisher(for: \.canCheckForUpdates)
             .assign(to: &$canCheckForUpdates)
     }

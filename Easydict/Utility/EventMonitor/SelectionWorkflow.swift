@@ -48,10 +48,10 @@ final class SelectionWorkflow {
                 let editable = systemUtility.isFocusedTextField()
                 isSelectedTextEditable = editable
                 let isBrowser = AppleScriptTask.isBrowserSupportingAppleScript(frontmostBundleID)
-                let preferAppleScript = MyConfiguration.shared.preferAppleScriptAPI
+                let preferAppleScript = AppConfiguration.shared.preferAppleScriptAPI
 
                 if !text.isEmpty {
-                    if MyConfiguration.shared.autoSelectText {
+                    if AppConfiguration.shared.autoSelectText {
                         let startMonitoring = onStartMonitoringKeyboard ?? self.onStartMonitoringKeyboard
                         await startMonitoring?()
                     }
@@ -198,7 +198,7 @@ final class SelectionWorkflow {
         // 显式快捷键查询是用户主动动作，不受强制取词开关限制
         let isZenBrowser = contextProvider?.frontmostApplication?.bundleIdentifier == AppBundleIDs.zenBrowser
         let allowForce = EventMonitor.shared.actionType == .shortcutQuery
-            || MyConfiguration.shared.enableForceGetSelectedText
+            || AppConfiguration.shared.enableForceGetSelectedText
             || isZenBrowser
         logInfo("Allow force get selected text: \(allowForce ? "YES" : "NO")")
         guard allowForce else {
@@ -208,7 +208,7 @@ final class SelectionWorkflow {
 
         logInfo("Use force get selected text")
 
-        if MyConfiguration.shared.forceGetSelectedTextType == .menuBarActionCopy {
+        if AppConfiguration.shared.forceGetSelectedTextType == .menuBarActionCopy {
             getSelectedTextByMenuBarActionCopyFirst(completion)
         } else {
             getSelectedTextBySimulatedKeyFirst(completion)
@@ -343,7 +343,7 @@ final class SelectionWorkflow {
     }
 
     private func shouldForceGetSelectedText(axError: AXError) -> Bool {
-        let enableForce = MyConfiguration.shared.enableForceGetSelectedText
+        let enableForce = AppConfiguration.shared.enableForceGetSelectedText
         logInfo("Enable force get selected text: \(enableForce ? "YES" : "NO")")
 
         let application = contextProvider?.frontmostApplication

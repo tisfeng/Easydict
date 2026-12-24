@@ -29,7 +29,7 @@ enum AnkiPreviewQuery {
 
         let model = QueryModel()
         model.inputText = text
-        let detectedModel = try await DetectManager(model: model).detectText(text)
+        let detectedModel = try await LanguageDetector(model: model).detectText(text)
         do {
             return try await service.startQuery(detectedModel)
         } catch let error as QueryError where error.type == .noResult {

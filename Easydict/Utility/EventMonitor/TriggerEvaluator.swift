@@ -7,6 +7,7 @@
 //
 
 import AppKit
+import Carbon
 import Foundation
 
 // MARK: - TriggerEvaluator
@@ -48,6 +49,16 @@ final class TriggerEvaluator {
         }
         let interval = lastEvent.timestamp - firstEvent.timestamp
         return interval < Constants.doubleCommandInterval
+    }
+
+    /// Checks for plain Cmd+A while excluding variants such as Cmd+Shift+A.
+    func isSelectAllShortcut(_ event: NSEvent, currentModifierFlags: NSEvent.ModifierFlags) -> Bool {
+        guard event.keyCode == kVK_ANSI_A else { return false }
+
+        // Command flag changes can arrive separately from key-down events.
+        let modifierFlags = event.modifierFlags.union(currentModifierFlags)
+        let disallowedModifiers: NSEvent.ModifierFlags = [.option, .shift, .control, .function]
+        return modifierFlags.contains(.command) && modifierFlags.isDisjoint(with: disallowedModifiers)
     }
 
     // MARK: Private

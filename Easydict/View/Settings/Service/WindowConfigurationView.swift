@@ -1,5 +1,5 @@
 //
-//  WindowConfiguration.swift
+//  WindowConfigurationView.swift
 //  Easydict
 //
 //  Created by tisfeng on 2024/10/24.

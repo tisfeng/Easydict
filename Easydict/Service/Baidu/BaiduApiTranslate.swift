@@ -1,5 +1,5 @@
 //
-//  EZBaiduApiTranslate.swift
+//  BaiduApiTranslate.swift
 //  Easydict
 //
 //  Created by karl on 2024/7/13.

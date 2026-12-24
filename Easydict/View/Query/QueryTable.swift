@@ -64,7 +64,7 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     }
 
     func reload(_ rows: [ResultRowState], model: QueryModel) {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         entries = []
         if config.showInputTextField(key: .inputFieldCellVisible, windowType: windowType) {
             entries.append(.input)

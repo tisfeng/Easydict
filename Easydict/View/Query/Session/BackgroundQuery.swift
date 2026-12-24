@@ -25,11 +25,11 @@ final class BackgroundQuery {
     func recognize(_ image: NSImage, screen: NSScreen?, point: CGPoint) {
         screenshotDetector?.cancelOCR()
         let model = QueryModel()
-        model.userSourceLanguage = MyConfiguration.shared.fromLanguage
-        model.userTargetLanguage = MyConfiguration.shared.toLanguage
+        model.userSourceLanguage = AppConfiguration.shared.fromLanguage
+        model.userTargetLanguage = AppConfiguration.shared.toLanguage
         model.actionType = .screenshotOCR
         model.ocrImage = image
-        let detector = DetectManager(model: model)
+        let detector = LanguageDetector(model: model)
         screenshotDetector = detector
         detector.ocrAndDetectText { [weak self, weak detector] current, error in
             guard let self, let detector, detector === screenshotDetector else { return }
@@ -49,6 +49,6 @@ final class BackgroundQuery {
 
     // MARK: Private
 
-    private let languageDetector = DetectManager()
-    private var screenshotDetector: DetectManager?
+    private let languageDetector = LanguageDetector()
+    private var screenshotDetector: LanguageDetector?
 }

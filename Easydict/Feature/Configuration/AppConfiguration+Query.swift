@@ -1,5 +1,5 @@
 //
-//  Configuration+Extension.swift
+//  AppConfiguration+Query.swift
 //  Easydict
 //
 //  Created by tisfeng on 2024/10/24.
@@ -11,7 +11,7 @@ import Foundation
 
 // MARK: Window Frame
 
-extension MyConfiguration {
+extension AppConfiguration {
     func windowFrameWithType(_ windowType: QueryWindowType) -> CGRect {
         Defaults[.windowFrame(for: windowType)]
     }
@@ -23,7 +23,7 @@ extension MyConfiguration {
 
 // MARK: Intelligent Query Text Type of Service
 
-extension MyConfiguration {
+extension AppConfiguration {
     func setIntelligentQueryTextType(_ queryTextType: QueryTextType, serviceType: ServiceType) {
         Defaults[.intelligentQueryTextType(for: serviceType)] = queryTextType
     }
@@ -35,7 +35,7 @@ extension MyConfiguration {
 
 // MARK: Intelligent Query Text Type of Service
 
-extension MyConfiguration {
+extension AppConfiguration {
     func setQueryTextType(_ queryTextType: QueryTextType, serviceType: ServiceType) {
         Defaults[.queryTextType(for: serviceType)] = queryTextType
     }
@@ -47,7 +47,7 @@ extension MyConfiguration {
 
 // MARK: Intelligent Query Mode
 
-extension MyConfiguration {
+extension AppConfiguration {
     func setIntelligentQueryMode(_ enabled: Bool, windowType: QueryWindowType) {
         let key = "IntelligentQueryMode-window\(windowType.rawValue)"
         let stringValue = "\(enabled)"
@@ -70,7 +70,7 @@ extension MyConfiguration {
 
 // MARK: Window Configuration
 
-extension MyConfiguration {
+extension AppConfiguration {
     func showInputTextField(key: WindowConfigurationKey, windowType: QueryWindowType) -> Bool {
         Defaults[windowConfigurationKey(key, windowType: windowType, defaultValue: true)]
     }

@@ -1,5 +1,5 @@
 //
-//  NSPasteboard+Extension.swift
+//  NSPasteboard+Content.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/7/13.

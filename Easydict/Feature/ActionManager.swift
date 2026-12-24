@@ -90,7 +90,7 @@ class ActionManager {
     ) async
         -> TranslationRequest? {
         // Detect language and target
-        let queryModel = try? await DetectManager().detectText(queryText)
+        let queryModel = try? await LanguageDetector().detectText(queryText)
         guard let detectedLanguage = queryModel?.detectedLanguage,
               let targetLanguage = queryModel?.queryTargetLanguage
         else {

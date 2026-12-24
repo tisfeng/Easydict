@@ -13,12 +13,12 @@ import Foundation
 extension String {
     /// Calculate the ratio of classical Chinese characters in text
     func calculateClassicalChineseMarkerRatio() -> Double {
-        calculateLinguisticFeatureRatio(for: ChinseseMarker.Prose.particles)
+        calculateLinguisticFeatureRatio(for: ChineseMarker.Prose.particles)
     }
 
     /// Calculate the ratio of modern Chinese characters in text
     func calculateModernChineseMarkerRatio() -> Double {
-        calculateLinguisticFeatureRatio(for: ChinseseMarker.Modern.particles)
+        calculateLinguisticFeatureRatio(for: ChineseMarker.Modern.particles)
     }
 
     /// Calculate the ratio of specific linguistic features in text
@@ -88,7 +88,7 @@ extension String {
     ///   - omittingEmptySubsequences: Whether to omit empty subsequences, default is false.
     /// - Returns: Array of non-empty phrases with whitespace trimmed
     func splitIntoShortPhrases(
-        separators: [String] = ChinseseMarker.Common.lineSeparators,
+        separators: [String] = ChineseMarker.Common.lineSeparators,
         omittingEmptySubsequences: Bool = false
     )
         -> [String] {

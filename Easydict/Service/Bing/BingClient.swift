@@ -1,5 +1,5 @@
 //
-//  BingRequest.swift
+//  BingClient.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/11/28.
@@ -21,9 +21,9 @@ typealias BingTranslateCompletion = (
 )
     -> ()
 
-// MARK: - BingRequest
+// MARK: - BingClient
 
-class BingRequest {
+class BingClient {
     // MARK: Lifecycle
 
     init(session: Session = .default) {
@@ -76,7 +76,7 @@ class BingRequest {
                     return
                 }
 
-                let ssml = generateSSML(text: text, language: from, accent: accent)
+                let ssml = BingSpeech.ssml(text: text, language: from, accent: accent)
                 let parameters: [String: Any] = [
                     "ssml": ssml,
                     "token": bingConfig.token ?? "",
@@ -219,9 +219,9 @@ class BingRequest {
     private var activeRequests: [Request] = []
 }
 
-// MARK: - BingRequest Translation
+// MARK: - BingClient Translation
 
-extension BingRequest {
+extension BingClient {
     // Responses arrive on the main queue; each query owns its completion.
     private final class TranslationContext {
         // MARK: Lifecycle
@@ -465,9 +465,9 @@ extension BingRequest {
     }
 }
 
-// MARK: - BingRequest Configuration
+// MARK: - BingClient Configuration
 
-extension BingRequest {
+extension BingClient {
     private func fetchBingHost(requestID: UUID, callback: @escaping () -> (), failure: @escaping (Error) -> ()) {
         guard isCurrentTranslation(requestID) else {
             failure(CancellationError())
@@ -563,21 +563,22 @@ extension BingRequest {
                 return
             }
 
-            guard let ig = getIGValue(from: responseString), !ig.isEmpty else {
+            guard let ig = BingConfigParser.getIGValue(from: responseString), !ig.isEmpty else {
                 let error = QueryError(type: .api, message: "bing IG is empty")
                 failure(error)
                 return
             }
             logInfo("bing IG: \(ig)")
 
-            guard let iid = getDataIidValue(from: responseString), !iid.isEmpty else {
+            guard let iid = BingConfigParser.getDataIidValue(from: responseString), !iid.isEmpty else {
                 let error = QueryError(type: .api, message: "bing IID is empty")
                 failure(error)
                 return
             }
             logInfo("bing IID: \(iid)")
 
-            guard let arr = getParamsAbusePreventionHelperArray(from: responseString), arr.count == 3 else {
+            guard let arr = BingConfigParser.getParamsAbusePreventionHelperArray(from: responseString),
+                  arr.count == 3 else {
                 let error = QueryError(type: .api, message: "bing get key and token failed")
                 failure(error)
                 return
@@ -612,9 +613,9 @@ extension BingRequest {
     }
 }
 
-// MARK: - BingRequest Request Management
+// MARK: - BingClient Request Management
 
-extension BingRequest {
+extension BingClient {
     @discardableResult
     private func beginRequest(_ id: UUID = UUID()) -> UUID {
         activeRequestLock.lock()
@@ -750,102 +751,5 @@ extension BingRequest {
             trackedRequest.id == request.id
         }
         activeRequestLock.unlock()
-    }
-}
-
-// MARK: - BingRequest Content Helpers
-
-extension BingRequest {
-    // MARK: - Regex Helpers
-
-    private func getIGValue(from htmlString: String) -> String? {
-        // IG:"8E24D5A82C3240C8A68683C2484870E6",
-        let pattern = #"IG:\s*"([^"]+)""#
-        return htmlString.getStringValue(withPattern: pattern)
-    }
-
-    private func getParamsAbusePreventionHelperArray(from htmlString: String) -> [String]? {
-        // var params_AbusePreventionHelper = [1693880687457,"0T_WDBmVBWjrlS5lBJPS6KYPLOboyyrf",3600000];
-        let pattern = #"params_AbusePreventionHelper\s*=\s*\[([^\]]+)\]"#
-        guard let arrayString = htmlString.getStringValue(withPattern: pattern) else {
-            return nil
-        }
-        let cleanedString = arrayString.replacingOccurrences(of: "\"", with: "")
-        return cleanedString.components(separatedBy: ",")
-    }
-
-    private func getDataIidValue(from htmlString: String) -> String? {
-        // data-iid="translator.5029"
-        let pattern = #"data-iid\s*=\s*"([^"]+)""#
-        return htmlString.getStringValue(withPattern: pattern)
-    }
-
-    // MARK: - SSML Generation
-
-    /// Generate ssml with text and language.
-    /// Docs: https://learn.microsoft.com/zh-cn/azure/ai-services/speech-service/speech-synthesis-markup-structure#speak-examples
-    private func generateSSML(text: String, language: TranslationLanguage, accent: String?) -> String {
-        let voiceRate = "-10%" // bing web is -20%
-
-        var languageVoice = BingLanguageVoice.languageVoices[language]
-
-        /// Handle xml special characters, like ' < &
-        /// Ref: https://learn.microsoft.com/zh-cn/azure/ai-services/speech-service/speech-synthesis-markup-structure#special-characters
-        /// 1000 Chinese characters, is about 1MB, duration 4 minutes (mp3)
-        /// 2000 Chinese characters, is about 1.9MB, duration 8 minutes
-        /// 7000 English characters, is about 2MB, duration 8 minutes
-        var trimText = text.trimToMaxLength(7000)
-        // Chinese text should be shorter, long TTS will cost much time.
-        if !language.requiresWordSpacing {
-            trimText = text.trimToMaxLength(2000)
-        }
-
-        let escapedXMLText = trimText.escapeXMLEntities()
-
-        // Handle uk accent
-        if language == .english, accent == "uk" {
-            languageVoice = BingLanguageVoice(lang: "en-GB", voiceName: "en-GB-SoniaNeural")
-        }
-
-        let lang = languageVoice?.lang ?? "en-US"
-        let voiceName = languageVoice?.voiceName ?? "en-US-JennyNeural"
-
-        let ssml = """
-        <speak version="1.0" xml:lang='\(lang)'>\
-        <voice name='\(voiceName)'>\
-        <prosody rate='\(voiceRate)'>\(escapedXMLText)</prosody>\
-        </voice>\
-        </speak>
-        """
-
-        return ssml
-    }
-}
-
-// MARK: - String Regex Extension
-
-extension String {
-    func getStringValue(withPattern pattern: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: self, range: NSRange(startIndex..., in: self)),
-              match.numberOfRanges >= 2
-        else {
-            return nil
-        }
-
-        if let range = Range(match.range(at: 1), in: self) {
-            return String(self[range])
-        }
-        return nil
-    }
-
-    func escapeXMLEntities() -> String {
-        var result = self
-        result = result.replacingOccurrences(of: "&", with: "&amp;")
-        result = result.replacingOccurrences(of: "<", with: "&lt;")
-        result = result.replacingOccurrences(of: ">", with: "&gt;")
-        result = result.replacingOccurrences(of: "'", with: "&apos;")
-        result = result.replacingOccurrences(of: "\"", with: "&quot;")
-        return result
     }
 }

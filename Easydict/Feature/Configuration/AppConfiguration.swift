@@ -1,5 +1,5 @@
 //
-//  MyConfiguration.swift
+//  AppConfiguration.swift
 //  Easydict
 //
 //  Created by ljk on 2024/1/2.
@@ -62,12 +62,12 @@ extension EnglishPronunciation: CustomLocalizedStringResourceConvertible {
     }
 }
 
-// MARK: - MyConfiguration
+// MARK: - AppConfiguration
 
 /// Singleton class to manage application configuration settings.
 /// This class uses the `Defaults` library to persist settings and provides
 /// reactive updates using Combine.
-class MyConfiguration {
+class AppConfiguration {
     // MARK: Lifecycle
 
     private init() {
@@ -80,7 +80,7 @@ class MyConfiguration {
 
     // MARK: Internal
 
-    private(set) static var shared = MyConfiguration()
+    private(set) static var shared = AppConfiguration()
 
     @DefaultsWrapper(.firstLanguage) var firstLanguage: TranslationLanguage
     @DefaultsWrapper(.secondLanguage) var secondLanguage: TranslationLanguage
@@ -196,247 +196,58 @@ class MyConfiguration {
 
     // MARK: Private
 
-    // swiftlint:disable:next function_body_length
+    private func observe<Value: Defaults.Serializable & Equatable>(
+        _ key: Defaults.Key<Value>,
+        options: Defaults.ObservationOptions = [],
+        onChange: @escaping (AppConfiguration) -> ()
+    ) {
+        Defaults.publisher(key, options: options)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                onChange(self)
+            }
+            .store(in: &cancellables)
+    }
+
     private func observeKeys() {
-        Defaults.publisher(.firstLanguage, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetFirstLanguage()
-            }
-            .store(in: &cancellables)
+        observe(.firstLanguage) { $0.didSetFirstLanguage() }
+        observe(.secondLanguage) { $0.didSetSecondLanguage() }
 
-        Defaults.publisher(.secondLanguage, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetSecondLanguage()
-            }
-            .store(in: &cancellables)
+        observe(.autoShowQueryIcon) { $0.didSetAutoSelectText() }
+        observe(.autoShowQueryIconExcludedLanguages) { $0.didSetAutoShowQueryIconExcludedLanguages() }
+        observe(.autoShowQueryIconMinTextLength) { $0.didSetAutoShowQueryIconMinTextLength() }
+        observe(.enableForceGetSelectedText) { $0.didSetForceAutoGetSelectedText() }
+        observe(.clickQuery) { $0.didSetClickQuery() }
+        observe(.hideMainWindow) { $0.didSetHideMainWindow() }
 
-        Defaults.publisher(.autoShowQueryIcon, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAutoSelectText()
-            }
-            .store(in: &cancellables)
+        observe(.autoQueryOCRText) { $0.didSetAutoQueryOCRText() }
+        observe(.autoQuerySelectedText) { $0.didSetAutoQuerySelectedText() }
+        observe(.autoQueryPastedText) { $0.didSetAutoQueryPastedText() }
+        observe(.autoPlayAudio) { $0.didSetAutoPlayAudio() }
+        observe(.pronunciation) { $0.didSetPronunciation() }
+        observe(.autoCopySelectedText) { $0.didSetAutoCopySelectedText() }
+        observe(.autoCopyOCRText) { $0.didSetAutoCopyOCRText() }
+        observe(.autoCopyFirstTranslatedText) { $0.didSetAutoCopyFirstTranslatedText() }
 
-        Defaults.publisher(.autoShowQueryIconExcludedLanguages, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAutoShowQueryIconExcludedLanguages()
-            }
-            .store(in: &cancellables)
+        observe(.languageDetectOptimize) { $0.didSetLanguageDetectOptimize() }
+        observe(.defaultTTSServiceType) { $0.didSetDefaultTTSServiceType() }
 
-        Defaults.publisher(.autoShowQueryIconMinTextLength, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAutoShowQueryIconMinTextLength()
-            }
-            .store(in: &cancellables)
+        observe(.showGoogleQuickLink) { $0.didSetShowGoogleQuickLink() }
+        observe(.showEudicQuickLink) { $0.didSetShowEudicQuickLink() }
+        observe(.showAppleDictionaryQuickLink) { $0.didSetShowAppleDictionaryQuickLink() }
+        observe(.showQuickActionButton) { $0.didSetShowSettingQuickLink() }
 
-        Defaults.publisher(.enableForceGetSelectedText, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetForceAutoGetSelectedText()
-            }
-            .store(in: &cancellables)
+        observe(.hideMenuBarIcon) { $0.didSetHideMenuBarIcon() }
+        observe(.fixedWindowPosition) { $0.didSetFixedWindowPosition() }
+        observe(.mouseSelectTranslateWindowType) { $0.didSetMouseSelectTranslateWindowType() }
+        observe(.shortcutSelectTranslateWindowType) { $0.didSetShortcutSelectTranslateWindowType() }
 
-        Defaults.publisher(.clickQuery, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetClickQuery()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.hideMainWindow, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetHideMainWindow()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.autoQueryOCRText, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAutoQueryOCRText()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.autoQuerySelectedText, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAutoQuerySelectedText()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.autoQueryPastedText, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAutoQueryPastedText()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.autoPlayAudio, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAutoPlayAudio()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.pronunciation, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetPronunciation()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.autoCopySelectedText, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAutoCopySelectedText()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.autoCopyOCRText, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAutoCopyOCRText()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.autoCopyFirstTranslatedText, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAutoCopyFirstTranslatedText()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.languageDetectOptimize, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetLanguageDetectOptimize()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.defaultTTSServiceType, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetDefaultTTSServiceType()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.showGoogleQuickLink, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetShowGoogleQuickLink()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.showEudicQuickLink, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetShowEudicQuickLink()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.showAppleDictionaryQuickLink, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetShowAppleDictionaryQuickLink()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.showQuickActionButton, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetShowSettingQuickLink()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.hideMenuBarIcon, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetHideMenuBarIcon()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.fixedWindowPosition, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetFixedWindowPosition()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.mouseSelectTranslateWindowType, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetMouseSelectTranslateWindowType()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.shortcutSelectTranslateWindowType, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetShortcutSelectTranslateWindowType()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.allowCrashLog, options: [.initial])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAllowCrashLog()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.allowAnalytics, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetAllowAnalytics()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.clearQueryWhenInputTranslate, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetClearInput()
-            }
-            .store(in: &cancellables)
-
-        Defaults.publisher(.fontSizeOptionIndex, options: [])
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.didSetFontSizeIndex()
-            }
-            .store(in: &cancellables)
+        observe(.allowCrashLog, options: [.initial]) { $0.didSetAllowCrashLog() }
+        observe(.allowAnalytics) { $0.didSetAllowAnalytics() }
+        observe(.clearQueryWhenInputTranslate) { $0.didSetClearInput() }
+        observe(.fontSizeOptionIndex) { $0.didSetFontSizeIndex() }
 
         Defaults.publisher(.appearanceType, options: [])
             .removeDuplicates()
@@ -475,44 +286,44 @@ class MyConfiguration {
     }
 }
 
-// MARK: setter
+// MARK: - Preference Changes
 
-extension MyConfiguration {
-    fileprivate func didSetFirstLanguage() {
+extension AppConfiguration {
+    private func didSetFirstLanguage() {
         logSettings(["first_language": firstLanguage.rawValue])
     }
 
-    fileprivate func didSetSecondLanguage() {
+    private func didSetSecondLanguage() {
         logSettings(["second_language": secondLanguage.rawValue])
     }
 
-    fileprivate func didSetAutoSelectText() {
+    private func didSetAutoSelectText() {
         EventMonitor.shared.addBothMonitor(autoSelectText)
         logSettings(["auto_select_sext": autoSelectText])
     }
 
-    fileprivate func didSetAutoShowQueryIconExcludedLanguages() {
+    private func didSetAutoShowQueryIconExcludedLanguages() {
         let languages = autoShowQueryIconExcludedLanguages.sorted { $0.rawValue < $1.rawValue }
         logSettings(["auto_show_query_icon_excluded_languages": languages.formattedDescription])
     }
 
-    fileprivate func didSetAutoShowQueryIconMinTextLength() {
+    private func didSetAutoShowQueryIconMinTextLength() {
         logSettings(["auto_show_query_icon_min_text_length": autoShowQueryIconMinTextLength])
     }
 
-    fileprivate func didSetForceAutoGetSelectedText() {
+    private func didSetForceAutoGetSelectedText() {
         logSettings(["force_get_selected_text": enableForceGetSelectedText])
     }
 
-    fileprivate func didSetClickQuery() {
+    private func didSetClickQuery() {
         logSettings(["click_query": clickQuery])
     }
 
-    fileprivate func didSetAutomaticallyChecksForUpdates() {
+    private func didSetAutomaticallyChecksForUpdates() {
         logSettings(["automatically_checks_for_updates": automaticallyChecksForUpdates])
     }
 
-    fileprivate func didSetHideMainWindow() {
+    private func didSetHideMainWindow() {
         if hideMainWindow {
             MainActor.assumeIsolated { QueryWindowManager.shared.destroyMainWindow() }
         }
@@ -520,57 +331,57 @@ extension MyConfiguration {
         logSettings(["hide_main_window": hideMainWindow])
     }
 
-    fileprivate func didSetAutoQueryOCRText() {
+    private func didSetAutoQueryOCRText() {
         logSettings(["auto_query_ocr_text": autoQueryOCRText])
     }
 
-    fileprivate func didSetAutoQuerySelectedText() {
+    private func didSetAutoQuerySelectedText() {
         logSettings(["auto_query_selected_text": autoQuerySelectedText])
     }
 
-    fileprivate func didSetAutoQueryPastedText() {
+    private func didSetAutoQueryPastedText() {
         logSettings(["auto_query_pasted_text": autoQueryPastedText])
     }
 
-    fileprivate func didSetAutoPlayAudio() {
+    private func didSetAutoPlayAudio() {
         logSettings(["auto_play_word_audio": autoPlayAudio])
     }
 
-    fileprivate func didSetPronunciation() {
+    private func didSetPronunciation() {
         logSettings(["english_pronunciation": pronunciation.rawValue])
     }
 
-    fileprivate func didSetAutoCopySelectedText() {
+    private func didSetAutoCopySelectedText() {
         logSettings(["auto_copy_selected_text": autoCopySelectedText])
     }
 
-    fileprivate func didSetAutoCopyOCRText() {
+    private func didSetAutoCopyOCRText() {
         logSettings(["auto_copy_ocr_text": autoCopyOCRText])
     }
 
-    fileprivate func didSetAutoCopyFirstTranslatedText() {
+    private func didSetAutoCopyFirstTranslatedText() {
         logSettings(["auto_copy_first_translated_text": autoCopyFirstTranslatedText])
     }
 
-    fileprivate func didSetLanguageDetectOptimize() {
+    private func didSetLanguageDetectOptimize() {
         logSettings(["detect_optimize": languageDetectOptimize.rawValue])
     }
 
-    fileprivate func didSetDefaultTTSServiceType() {
+    private func didSetDefaultTTSServiceType() {
         logSettings(["tts": defaultTTSServiceType.rawValue])
     }
 
-    fileprivate func didSetShowGoogleQuickLink() {
+    private func didSetShowGoogleQuickLink() {
         postUpdateQuickLinkButtonNotification()
         logSettings(["show_google_link": showGoogleQuickLink])
     }
 
-    fileprivate func didSetShowEudicQuickLink() {
+    private func didSetShowEudicQuickLink() {
         postUpdateQuickLinkButtonNotification()
         logSettings(["show_eudic_link": showEudicQuickLink])
     }
 
-    fileprivate func didSetShowAppleDictionaryQuickLink() {
+    private func didSetShowAppleDictionaryQuickLink() {
         postUpdateQuickLinkButtonNotification()
         logSettings(["show_apple_dictionary_link": showAppleDictionaryQuickLink])
     }
@@ -581,47 +392,47 @@ extension MyConfiguration {
         logSettings(["showSettingQuickLink": showQuickActionButton])
     }
 
-    fileprivate func didSetHideMenuBarIcon() {
+    private func didSetHideMenuBarIcon() {
         logSettings(["hide_menu_bar_icon": hideMenuBarIcon])
     }
 
-    fileprivate func didSetFixedWindowPosition() {
+    private func didSetFixedWindowPosition() {
         logSettings(["show_fixed_window_position": fixedWindowPosition.rawValue])
     }
 
-    fileprivate func didSetMouseSelectTranslateWindowType() {
+    private func didSetMouseSelectTranslateWindowType() {
         logSettings(["show_mouse_window_type": mouseSelectTranslateWindowType.rawValue])
     }
 
-    fileprivate func didSetShortcutSelectTranslateWindowType() {
+    private func didSetShortcutSelectTranslateWindowType() {
         logSettings(["show_shortcut_window_type": shortcutSelectTranslateWindowType.rawValue])
     }
 
-    fileprivate func didSetAllowCrashLog() {
+    private func didSetAllowCrashLog() {
         AnalyticsService.setCrashEnabled(allowCrashLog)
         logSettings(["allow_crash_log": allowCrashLog])
     }
 
-    fileprivate func didSetAllowAnalytics() {
+    private func didSetAllowAnalytics() {
         logSettings(["allow_analytics": allowAnalytics])
     }
 
-    fileprivate func didSetClearInput() {
+    private func didSetClearInput() {
         logSettings(["clear_input": clearInput])
     }
 
-    fileprivate func didSetFontSizeIndex() {
+    private func didSetFontSizeIndex() {
         NotificationCenter.default.post(name: .didChangeFontSize, object: nil)
     }
 }
 
-extension MyConfiguration {
-    fileprivate func postUpdateQuickLinkButtonNotification() {
+extension AppConfiguration {
+    private func postUpdateQuickLinkButtonNotification() {
         let notification = Notification(name: Notification.Name.linkButtonUpdated, object: nil)
         NotificationCenter.default.post(notification)
     }
 
-    fileprivate func logSettings(_ parameters: [String: Any]) {
+    private func logSettings(_ parameters: [String: Any]) {
         AnalyticsService.logEvent(withName: "settings", parameters: parameters)
     }
 }

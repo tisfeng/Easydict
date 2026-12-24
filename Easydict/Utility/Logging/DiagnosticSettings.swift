@@ -74,7 +74,7 @@ struct DiagnosticSettings: Encodable {
         let enableBetaFeature = Defaults[.enableBetaFeature]
         let interfaceLanguage = AppLanguage.current.rawValue
         let launchAtLogin = LaunchAtLogin.isEnabled
-        let automaticallyChecksForUpdates = MyConfiguration.shared.automaticallyChecksForUpdates
+        let automaticallyChecksForUpdates = AppConfiguration.shared.automaticallyChecksForUpdates
     }
 
     struct Windows: Encodable {
@@ -336,7 +336,7 @@ extension DiagnosticSettings {
 
                 // Read stored overrides without creating a service or triggering model selection.
                 func read<T: Defaults.Serializable>(_ key: ServiceConfigurationKey, _ fallback: T) -> T {
-                    Defaults[serivceConfigurationKey(key, serviceType: type, id: metadata.uuid, defaultValue: fallback)]
+                    Defaults[serviceConfigurationKey(key, serviceType: type, id: metadata.uuid, defaultValue: fallback)]
                 }
                 self.model = read(.model, "")
                 if metadata.apiKeyRequirement == .agentCLI {

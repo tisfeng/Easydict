@@ -1,5 +1,5 @@
 //
-//  IndentationType.swift
+//  IndentationInfo.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/8/5.

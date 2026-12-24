@@ -1,5 +1,5 @@
 //
-//  vapor.swift
+//  Routes.swift
 //  Easydict
 //
 //  Created by tisfeng on 2024/7/15.
@@ -134,8 +134,8 @@ func routes(_ app: Application) throws {
         }
         queryModel.userSourceLanguage = from
 
-        let detectManager = DetectManager(model: queryModel)
-        let result = try await detectManager.ocr()
+        let detector = LanguageDetector(model: queryModel)
+        let result = try await detector.ocr()
 
         return OCRResponse(
             ocrText: result.mergedText,
@@ -146,7 +146,7 @@ func routes(_ app: Application) throws {
     /// Detect language
     app.post("detect") { req async throws -> DetectResponse in
         let request = try req.content.decode(DetectRequest.self)
-        let queryModel = try await DetectManager().detectText(request.text)
+        let queryModel = try await LanguageDetector().detectText(request.text)
 
         return DetectResponse(sourceLanguage: queryModel.detectedLanguage.code)
     }

@@ -63,7 +63,7 @@ struct CombinedOCRTranslationTests {
     func preferenceChangeWhileAwaitingResponseNotifiesInputCancellation() async throws {
         let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png")), service = DeepSeekService()
         service.queryModel = model; _ = service.resetServiceResult()
-        let manager = DetectManager(model: model)
+        let manager = LanguageDetector(model: model)
         var cancelled = false, unexpectedUpdate = false
         manager.ocrAndTranslate(using: service, progress: { _ in unexpectedUpdate = true }, ocrCompletion: { _, error in
             let error = error as NSError?
@@ -78,7 +78,7 @@ struct CombinedOCRTranslationTests {
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
     func replacingARequestKeepsTheNewGenerationAlive() async throws {
         let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png"))
-        let service = DeepSeekService(), manager = DetectManager(model: model)
+        let service = DeepSeekService(), manager = LanguageDetector(model: model)
         var oldDeltas = 0, newFinished = false
         manager.ocrAndTranslate(
             using: service,
@@ -105,7 +105,7 @@ struct CombinedOCRTranslationTests {
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
     func cancellationAtSourceCompletionStopsTargetPublication() async throws {
         let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png"))
-        let service = DeepSeekService(), manager = DetectManager(model: model)
+        let service = DeepSeekService(), manager = LanguageDetector(model: model)
         var sourceCompletions = 0, cancelled = false, staleUpdates = 0
         manager.ocrAndTranslate(
             using: service,
@@ -128,7 +128,7 @@ struct CombinedOCRTranslationTests {
         let image = try NSImage.loadTestImage(named: "ocr-en-formula.png")
         let firstModel = await makeModel(image), secondModel = await makeModel(image)
         let firstService = DeepSeekService(), secondService = DeepSeekService()
-        let firstManager = DetectManager(model: firstModel), secondManager = DetectManager(model: secondModel)
+        let firstManager = LanguageDetector(model: firstModel), secondManager = LanguageDetector(model: secondModel)
         var firstCancelled = false, firstStaleUpdates = 0, secondFinished = false
         firstManager.ocrAndTranslate(
             using: firstService,
@@ -155,7 +155,7 @@ struct CombinedOCRTranslationTests {
     @Test(.enabled(if: !DeepSeekService().apiKey.isEmpty, "Configure a DeepSeek API key"))
     func editingAfterFirstStreamedSourceStopsOldRequest() async throws {
         let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png"))
-        let service = DeepSeekService(), manager = DetectManager(model: model)
+        let service = DeepSeekService(), manager = LanguageDetector(model: model)
         var edited = false, stale = 0
         manager.ocrAndTranslate(using: service, progress: { text in
             if edited { stale += 1 }
@@ -177,7 +177,7 @@ struct CombinedOCRTranslationTests {
 
     private func verifyImageRequest(_ service: StreamService, named name: String) async throws {
         try await requireCodexConfiguration(service)
-        let config = MyConfiguration.shared, markdown = config.enableMarkdownRendering
+        let config = AppConfiguration.shared, markdown = config.enableMarkdownRendering
         config.enableMarkdownRendering = true
         defer { config.enableMarkdownRendering = markdown }
         let image = try NSImage.loadTestImage(named: "ocr-en-formula.png"), model = await makeModel(image)
@@ -237,7 +237,7 @@ struct CombinedOCRTranslationTests {
         let originalUUID = service.uuid; defer { service.uuid = originalUUID }
         let model = await makeModel(try NSImage.loadTestImage(named: "ocr-en-formula.png"))
         service.queryModel = model
-        let manager = DetectManager(model: model)
+        let manager = LanguageDetector(model: model)
         var laterCallbacks = 0
         manager.ocrAndTranslate(using: service, progress: { _ in laterCallbacks += 1 }, ocrCompletion: { _, error in
             let error = error as NSError?
@@ -265,7 +265,7 @@ struct CombinedOCRTranslationTests {
         ocrFirst: Bool = true, preserveCorrection: Bool = false
     ) async throws {
         try await requireCodexConfiguration(ocr); try await requireCodexConfiguration(other)
-        let config = MyConfiguration.shared, oldOCR = Defaults[.ocrServiceID]
+        let config = AppConfiguration.shared, oldOCR = Defaults[.ocrServiceID]
         let oldAutoQuery = config.autoQueryOCRText
         let oldCopy = config.autoCopyOCRText, oldTranslatedCopy = config.autoCopyFirstTranslatedText,
             oldEnableQueryRecords = config.enableQueryRecords

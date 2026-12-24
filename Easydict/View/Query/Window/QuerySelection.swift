@@ -39,7 +39,7 @@ final class QuerySelection {
 
     func queryShortcut() {
         guard monitor.isAccessibilityEnabled(), !Screenshot.shared.isTakingScreenshot else { return }
-        let type = MyConfiguration.shared.shortcutSelectTranslateWindowType
+        let type = AppConfiguration.shared.shortcutSelectTranslateWindowType
         monitor.actionType = .shortcutQuery
         monitor.getSelectedTextWithCompletion { [weak self] text in
             Task { @MainActor [weak self] in self?.onQuery?(type, text, .shortcutQuery) }
@@ -68,7 +68,7 @@ final class QuerySelection {
         guard let self else { return }
         let text = monitor.selectedText
         dismissIcon()
-        onQuery?(MyConfiguration.shared.mouseSelectTranslateWindowType, text, .autoSelectQuery)
+        onQuery?(AppConfiguration.shared.mouseSelectTranslateWindowType, text, .autoSelectQuery)
     }
 
     private func showIcon() {

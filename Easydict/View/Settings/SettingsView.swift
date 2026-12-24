@@ -1,5 +1,5 @@
 //
-//  SettingView.swift
+//  SettingsView.swift
 //  Easydict
 //
 //  Created by Kyle on 2023/12/29.
@@ -10,9 +10,9 @@ import Defaults
 import SFSafeSymbols
 import SwiftUI
 
-// MARK: - SettingTab
+// MARK: - SettingsTab
 
-enum SettingTab: String, CaseIterable, Identifiable {
+enum SettingsTab: String, CaseIterable, Identifiable {
     case general
     case service
     case translation
@@ -63,42 +63,42 @@ enum SettingTab: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - SettingView
+// MARK: - SettingsView
 
-struct SettingView: View {
+struct SettingsView: View {
     // MARK: Internal
 
     var body: some View {
         TabView(selection: $selection) {
             GeneralTab()
-                .tabItem { Label(SettingTab.general.titleKey, systemSymbol: SettingTab.general.icon) }
-                .tag(SettingTab.general)
+                .tabItem { Label(SettingsTab.general.titleKey, systemSymbol: SettingsTab.general.icon) }
+                .tag(SettingsTab.general)
 
             ServiceTab()
-                .tabItem { Label(SettingTab.service.titleKey, systemSymbol: SettingTab.service.icon) }
-                .tag(SettingTab.service)
+                .tabItem { Label(SettingsTab.service.titleKey, systemSymbol: SettingsTab.service.icon) }
+                .tag(SettingsTab.service)
 
             TranslationTab()
                 .tabItem {
-                    Label(SettingTab.translation.titleKey, systemSymbol: SettingTab.translation.icon)
+                    Label(SettingsTab.translation.titleKey, systemSymbol: SettingsTab.translation.icon)
                 }
-                .tag(SettingTab.translation)
+                .tag(SettingsTab.translation)
 
             SelectionTab()
                 .tabItem {
-                    Label(SettingTab.selection.titleKey, systemSymbol: SettingTab.selection.icon)
+                    Label(SettingsTab.selection.titleKey, systemSymbol: SettingsTab.selection.icon)
                 }
-                .tag(SettingTab.selection)
+                .tag(SettingsTab.selection)
 
             ScreenshotTab()
                 .tabItem {
-                    Label(SettingTab.screenshot.titleKey, systemSymbol: SettingTab.screenshot.icon)
+                    Label(SettingsTab.screenshot.titleKey, systemSymbol: SettingsTab.screenshot.icon)
                 }
-                .tag(SettingTab.screenshot)
+                .tag(SettingsTab.screenshot)
 
             AboutTab()
-                .tabItem { Label(SettingTab.about.titleKey, systemSymbol: SettingTab.about.icon) }
-                .tag(SettingTab.about)
+                .tabItem { Label(SettingsTab.about.titleKey, systemSymbol: SettingsTab.about.icon) }
+                .tag(SettingsTab.about)
         }
         .background(
             WindowAccessor(window: $window.didSet(execute: { newWindow in
@@ -109,7 +109,7 @@ struct SettingView: View {
             }))
         )
         .onAppear {
-            let savedTab = SettingTab(rawValue: settingsSelectedTab) ?? .general
+            let savedTab = SettingsTab(rawValue: settingsSelectedTab) ?? .general
             if selection != savedTab {
                 selection = savedTab
             }
@@ -171,7 +171,7 @@ struct SettingView: View {
     private static let screenEdgeInset: CGFloat = 20
     private static let maxHeightScreenRatio: CGFloat = 0.88
 
-    @State private var selection = SettingTab(rawValue: Defaults[.settingsSelectedTab]) ?? .general
+    @State private var selection = SettingsTab(rawValue: Defaults[.settingsSelectedTab]) ?? .general
     @State private var window: NSWindow?
 
     @Default(.settingsSelectedTab) private var settingsSelectedTab
@@ -207,5 +207,5 @@ struct SettingView: View {
 }
 
 #Preview {
-    SettingView()
+    SettingsView()
 }

@@ -9,7 +9,7 @@
 import Defaults
 import Foundation
 
-func serivceConfigurationKey<T: _DefaultsSerializable>(
+func serviceConfigurationKey<T: _DefaultsSerializable>(
     _ key: ServiceConfigurationKey,
     serviceType: ServiceType,
     id: String? = nil,

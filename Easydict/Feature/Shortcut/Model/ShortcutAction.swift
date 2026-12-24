@@ -280,8 +280,8 @@ extension ShortcutAction {
                 icon: .textformatAlt,
                 defaultsKey: .increaseFontSize,
                 action: {
-                    if MyConfiguration.shared.fontSizeIndex < MyConfiguration.shared.fontSizes.count - 1 {
-                        MyConfiguration.shared.fontSizeIndex += 1
+                    if AppConfiguration.shared.fontSizeIndex < AppConfiguration.shared.fontSizes.count - 1 {
+                        AppConfiguration.shared.fontSizeIndex += 1
                     }
                 }
             ),
@@ -290,8 +290,8 @@ extension ShortcutAction {
                 icon: .textformatAlt,
                 defaultsKey: .decreaseFontSize,
                 action: {
-                    if MyConfiguration.shared.fontSizeIndex > 0 {
-                        MyConfiguration.shared.fontSizeIndex -= 1
+                    if AppConfiguration.shared.fontSizeIndex > 0 {
+                        AppConfiguration.shared.fontSizeIndex -= 1
                     }
                 }
             ),

@@ -1,5 +1,5 @@
 //
-//  ChinseseMarker.swift
+//  ChineseMarker.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/3/30.
@@ -8,13 +8,11 @@
 
 import Foundation
 
-// MARK: - ClassicalText
+// MARK: - ChineseMarker
 
-// A collection of linguistic features and markers for classical Chinese, genertated by AI.
+/// Linguistic markers for Chinese text classification.
 
-// MARK: - ClassicalMarker
-
-enum ChinseseMarker {
+enum ChineseMarker {
     /// Common features shared across all classical Chinese types
     enum Common {
         // Common line separators

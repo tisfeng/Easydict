@@ -1,5 +1,5 @@
 //
-//  URL+IsValid.swift
+//  URL+Validation.swift
 //  Easydict
 //
 //  Created by tisfeng on 2024/3/24.

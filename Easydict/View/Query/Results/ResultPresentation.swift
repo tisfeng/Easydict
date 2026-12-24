@@ -21,7 +21,8 @@ struct ResultPresentation {
         self.canPlay = translation?.isEmpty == false
         self.canCopy = canPlay || result.copiedText?.isEmpty == false
         self.hasMarkdownToggle = streaming || (math && canPlay)
-        self.hasAnki = MyConfiguration.shared.enableAnkiConnect && (result.dictionaryEntry != nil || row.usesDictionary)
+        self.hasAnki = AppConfiguration.shared
+            .enableAnkiConnect && (result.dictionaryEntry != nil || row.usesDictionary)
             && AnkiTemplateRenderer.hasNoteContent(result)
         if row.showingDictionary {
             self.body = .dictionary

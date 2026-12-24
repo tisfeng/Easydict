@@ -242,7 +242,7 @@ class ChineseGenreAnalyzer {
         !line.contains { char in
             let charStr = String(char)
             return charStr.rangeOfCharacter(from: .punctuationCharacters) != nil
-                && !ChinseseMarker.Common.metaPunctuationCharacters.contains(charStr)
+                && !ChineseMarker.Common.metaPunctuationCharacters.contains(charStr)
         }
     }
 

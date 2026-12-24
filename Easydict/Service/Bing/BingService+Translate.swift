@@ -30,7 +30,7 @@ extension BingService {
         isDictQueryResult = false
 
         if useDictQuery {
-            bingRequest.translateTextFromDict(text: text) { [weak self] json, error in
+            bingClient.translateTextFromDict(text: text) { [weak self] json, error in
                 guard let self = self else {
                     completion(QueryResult(), CancellationError())
                     return
@@ -68,7 +68,7 @@ extension BingService {
         let fromCode = languageCode(forLanguage: from) ?? ""
         let toCode = languageCode(forLanguage: to) ?? ""
 
-        bingRequest.translateText(
+        bingClient.translateText(
             text: trimmedText,
             from: fromCode,
             to: toCode
@@ -155,7 +155,7 @@ extension BingService {
                 // Through testing, 205 should be token invalid, need to re-fetch token
                 if let statusCode = dict["statusCode"] as? Int, statusCode == 205 {
                     message = "token invalid, please try again or restart the app."
-                    bingRequest.reset()
+                    bingClient.reset()
                     needRetry = true
                 }
             }

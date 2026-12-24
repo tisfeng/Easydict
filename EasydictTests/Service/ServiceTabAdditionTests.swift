@@ -22,7 +22,7 @@ struct ServiceTabAdditionTests {
     func customOpenAINames() async {
         let snapshot = StorageSnapshot.captureAndReset()
         let uuid = UUID().uuidString
-        let manual = serivceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: "")
+        let manual = serviceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: "")
         defer {
             Defaults.reset(manual)
             snapshot.restore()

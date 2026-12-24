@@ -76,9 +76,9 @@ final class HostWindowManager {
 
 extension HostWindowManager {
     /// Show the acknowledgements window.
-    func showAcknowWindow() {
+    func showAcknowledgementsWindow() {
         showWindow(windowId: .acknowledgementsWindowId) {
-            AcknowListView()
+            AcknowledgementsView()
         }
     }
 

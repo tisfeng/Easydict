@@ -1,5 +1,5 @@
 //
-//  TranslationExample.swift
+//  TranslationView.swift
 //  AppleTranslation
 //
 //  Created by tisfeng on 2024/10/10.

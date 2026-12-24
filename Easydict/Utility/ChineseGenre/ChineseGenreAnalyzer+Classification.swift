@@ -1,5 +1,5 @@
 //
-//  ChineseGenreAnalyzer+Lyrics.swift
+//  ChineseGenreAnalyzer+Classification.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/4/2.
@@ -39,7 +39,7 @@ extension ChineseGenreAnalyzer {
     /// - Returns: Tuple of (pattern, [expectedCount]) if found, nil otherwise
     func hasCiTunePattern(in title: String?) -> (pattern: String, count: [Int])? {
         guard let title = title,
-              let pattern = ChinseseMarker.LyricPoetry.tunePatterns.first(where: {
+              let pattern = ChineseMarker.LyricPoetry.tunePatterns.first(where: {
                   title.contains($0.key)
               })
         else { return nil }
@@ -67,5 +67,55 @@ extension ChineseGenreAnalyzer {
         logInfo("Character count matches: \(matchesCount ? "✅" : "❌")")
 
         return matchesCount
+    }
+}
+
+extension ChineseGenreAnalyzer {
+    /// Detect if the text is Chinese classical Poetry
+    func isClassicalPoetry(_ analysis: TextAnalysis) -> Bool {
+        logInfo("\n----- Classical Poetry Detection -----")
+
+        // Check poetry format characteristics
+        let hasStandardLength = analysis.phraseInfo.phrases.allSatisfy { phrase in
+            let len = phrase.filter { !$0.isWhitespace && !$0.isPunctuation }.count
+            return len == 5 || len == 7 // 五言或七言
+        }
+
+        let hasUniformLength = analysis.phraseInfo.isUniformLength
+        let hasStrongParallel = analysis.phraseInfo.parallelRatio >= 0.7
+        let isPoetry = hasStandardLength && (hasUniformLength || hasStrongParallel)
+        logInfo("Classical Poetry Detection: \(isPoetry ? "✅ Poetry" : "❌ Not Poetry")")
+
+        return isPoetry
+    }
+}
+
+extension ChineseGenreAnalyzer {
+    ///  Detect if the text is classical Prose.
+    func isClassicalProse(_ analysis: TextAnalysis) -> Bool {
+        logInfo("\n ------ detecting classical prose ------")
+
+        let averageLength = analysis.phraseInfo.averageLength
+        let phraseCount = analysis.phraseInfo.phrases.count
+        let maxLength = analysis.phraseInfo.maxLength
+        let hasZeroModernRatio = analysis.lingInfo.hasZeroModernRatio()
+        let hasLowModernRatio = analysis.lingInfo.hasLowModernRatio()
+
+        // Prose case: 烂游胜赏，高低灯火，鼎沸笙箫。一年三百六十日，愿长似今宵。
+        if averageLength < 5, maxLength < 8, hasZeroModernRatio {
+            logInfo(
+                "✅ Prose, phrase average length < 5, max length < 8, and modern Chinese ratio is 0."
+            )
+            return true
+        }
+
+        if phraseCount >= 8, averageLength < 9, hasLowModernRatio {
+            logInfo("✅ Prose, phrase count >= 8, average length < 9, and has low modern ratio.")
+            return true
+        }
+
+        logInfo("❌ No classical Chinese prose detected.")
+
+        return false
     }
 }

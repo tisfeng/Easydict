@@ -1,5 +1,5 @@
 //
-//  AcknowListView.swift
+//  AcknowledgementsView.swift
 //  Easydict
 //
 //  Created by tisfeng on 2024/11/5.
@@ -9,9 +9,9 @@
 import AcknowList
 import SwiftUI
 
-// MARK: - AcknowListView
+// MARK: - AcknowledgementsView
 
-struct AcknowListView: View {
+struct AcknowledgementsView: View {
     // MARK: Lifecycle
 
     init() {
@@ -50,10 +50,10 @@ struct AcknowListView: View {
     }
 }
 
-// MARK: - AcknowListView_Previews
+// MARK: - AcknowledgementsView_Previews
 
-struct AcknowListView_Previews: PreviewProvider {
+struct AcknowledgementsView_Previews: PreviewProvider {
     static var previews: some View {
-        AcknowListView()
+        AcknowledgementsView()
     }
 }

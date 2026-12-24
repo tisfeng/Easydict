@@ -1,5 +1,5 @@
 //
-//  Dictionary+Extension.swift
+//  Dictionary+Formatting.swift
 //  Easydict
 //
 //  Created by tisfeng on 2024/8/19.

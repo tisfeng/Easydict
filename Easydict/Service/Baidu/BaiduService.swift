@@ -51,12 +51,12 @@ final class BaiduService: QueryService {
 
     override func supportedQueryType() -> QueryTextType {
         let defaultType: QueryTextType = [.dictionary, .sentence, .translation]
-        let configured = MyConfiguration.shared.queryTextTypeForServiceType(serviceType())
+        let configured = AppConfiguration.shared.queryTextTypeForServiceType(serviceType())
         return configured.isEmpty ? defaultType : configured
     }
 
     override func intelligentQueryTextType() -> QueryTextType {
-        MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
+        AppConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
     override func name() -> String {

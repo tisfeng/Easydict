@@ -1,5 +1,5 @@
 //
-//  OCRTextObservationPair.swift
+//  OCRObservationPair.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/6/26.

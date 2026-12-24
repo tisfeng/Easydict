@@ -435,7 +435,7 @@ public class AppleLanguageDetector {
             return nil
         }
 
-        if isClassicalChineseDetectionEnabled, MyConfiguration.shared.beta {
+        if isClassicalChineseDetectionEnabled, AppConfiguration.shared.beta {
             // Initialize ChineseDetection if not already created
             if chineseGenreAnalyzer == nil {
                 chineseGenreAnalyzer = ChineseGenreAnalyzer(text: text)

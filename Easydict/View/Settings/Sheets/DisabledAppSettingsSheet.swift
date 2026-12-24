@@ -28,7 +28,7 @@ private class DisabledAppViewModel: ObservableObject {
     @Published var isImporting = false {
         didSet {
             // https://github.com/tisfeng/Easydict/issues/346
-            MyConfiguration.shared.disabledAutoSelect = isImporting
+            AppConfiguration.shared.disabledAutoSelect = isImporting
         }
     }
 

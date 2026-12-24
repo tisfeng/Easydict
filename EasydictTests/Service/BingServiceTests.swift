@@ -10,9 +10,9 @@ import Alamofire
 import Foundation
 import Testing
 
-// MARK: - BingRequestStub
+// MARK: - BingClientStub
 
-private final class BingRequestStub: BingRequest {
+private final class BingClientStub: BingClient {
     var translations: [BingTranslateCompletion] = []
 
     override func translateText(
@@ -85,9 +85,9 @@ struct BingServiceTests {
     // MARK: Private
 
     private func runStubbedTranslate(lookupError: Error) throws -> (BingService, QueryResult?, Error?) {
-        let request = BingRequestStub()
+        let request = BingClientStub()
         let service = BingService()
-        service.bingRequest = request
+        service.bingClient = request
         let initialResult = QueryResult()
         initialResult.from = .english
         initialResult.to = .simplifiedChinese
@@ -110,11 +110,11 @@ struct BingServiceTests {
         ])
     }
 
-    private func makeNetworkRequest() -> (BingRequest, Session, String, BingRequestChannel) {
+    private func makeNetworkRequest() -> (BingClient, Session, String, BingRequestChannel) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [BingURLProtocol.self]
         let session = Session(configuration: configuration)
-        let request = BingRequest(session: session)
+        let request = BingClient(session: session)
         let host = "\(UUID().uuidString.lowercased()).test"
         let channel = BingRequestChannel()
         BingURLProtocol.addChannel(channel, for: host)

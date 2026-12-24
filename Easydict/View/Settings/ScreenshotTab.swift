@@ -81,20 +81,20 @@ struct ScreenshotTab: View {
 
     // MARK: Private
 
-    @State private var options: [DetectManager.OCRServiceOption] = []
+    @State private var options: [LanguageDetector.OCRServiceOption] = []
 
     @Default(.ocrServiceID) private var ocrServiceID
     @Default(.autoQueryOCRText) private var autoQueryOCRText
     @Default(.autoCopyOCRText) private var autoCopyOCRText
 
-    private var selectedOption: DetectManager.OCRServiceOption? {
+    private var selectedOption: LanguageDetector.OCRServiceOption? {
         options.first { $0.id == ocrServiceID }
     }
 
     private var modelHint: String { I18nHelper.localizedString("setting.advance.ocr_service.model_required") }
 
     private func refreshOptions() {
-        options = DetectManager.ocrServiceOptions
+        options = LanguageDetector.ocrServiceOptions
         if selectedOption == nil {
             ocrServiceID = ServiceType.apple.rawValue
         }

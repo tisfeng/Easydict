@@ -77,7 +77,7 @@ struct ReverseTranslationTests {
 
     @Test("QuerySession.reverse updates model input, clears OCR image, and swaps preferences")
     func sessionReverseClearsOCRState() {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         let savedFrom = config.fromLanguage
         let savedTo = config.toLanguage
         let savedRecords = config.enableQueryRecords

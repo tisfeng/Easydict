@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forEventClass: AEEventClass(kInternetEventClass),
             andEventID: AEEventID(kAEGetURL)
         )
-        NSApp.appearance = MyConfiguration.shared.appearance.appKitAppearance
+        NSApp.appearance = AppConfiguration.shared.appearance.appKitAppearance
         NotificationCenter.default.publisher(for: .vocabularyNotebookWriteFailed)
             .receive(on: DispatchQueue.main)
             .sink { notification in
@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let rawURL = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
               let query = QueryURL.text(from: rawURL) else { return }
         QueryWindowManager.shared.showFloating(
-            MyConfiguration.shared.shortcutSelectTranslateWindowType, queryText: query, autoQuery: true,
+            AppConfiguration.shared.shortcutSelectTranslateWindowType, queryText: query, autoQuery: true,
             actionType: .invokeQuery
         )
     }

@@ -112,3 +112,15 @@ extension String {
         return Double(digitCount) / Double(count) > 0.7
     }
 }
+
+extension String {
+    /// Convert Simplified Chinese to Traditional Chinese. 开门 --> 開門
+    func toTraditionalChinese() -> String {
+        applyingTransform(.init("Hans-Hant"), reverse: false) ?? self
+    }
+
+    /// Convert Traditional Chinese to Simplified Chinese. 開門 --> 开门
+    func toSimplifiedChinese() -> String {
+        applyingTransform(.init("Hant-Hans"), reverse: false) ?? self
+    }
+}

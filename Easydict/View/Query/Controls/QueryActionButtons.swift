@@ -185,7 +185,7 @@ final class ReplaceTextButton: QueryButton {
             "app_name": app?.localizedName ?? "",
             "bundle_id": app?.bundleIdentifier ?? "",
             "text_length": AnalyticsService.textLengthRange(text),
-            "use_compatibility_mode": MyConfiguration.shared.enableCompatibilityReplace,
+            "use_compatibility_mode": AppConfiguration.shared.enableCompatibilityReplace,
         ])
         Task { await SystemUtility.shared.insertText(text) }
     }

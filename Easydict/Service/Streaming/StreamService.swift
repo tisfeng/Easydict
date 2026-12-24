@@ -6,7 +6,6 @@
 //  Copyright © 2024 izual. All rights reserved.
 //
 
-import Alamofire
 import AppKit
 import Combine
 import Defaults
@@ -112,7 +111,7 @@ public class StreamService: QueryService {
     }
 
     public override func intelligentQueryTextType() -> QueryTextType {
-        MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
+        AppConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
     public override func supportedQueryType() -> QueryTextType {
@@ -535,15 +534,6 @@ public class StreamService: QueryService {
         if model != identifier { model = identifier }
     }
 
-    func validModels(from supportedModels: String) -> [String] {
-        supportedModels.components(separatedBy: ",")
-            .map { $0.trim() }.filter { !$0.isEmpty }
-    }
-
-    func supportedModels(from validModels: [String]) -> String {
-        validModels.joined(separator: ", ")
-    }
-
     func fetchRemoteModelIDs() async throws -> [String] {
         throw QueryError(type: .unsupportedQueryType)
     }
@@ -562,23 +552,6 @@ public class StreamService: QueryService {
 
     func remoteModelGroupName(_ modelID: String) -> String? {
         nil
-    }
-
-    func fetchRemoteModelData(url: URL, headers: HTTPHeaders = []) async throws -> Data {
-        let response = await AF.request(
-            url,
-            method: .get,
-            headers: headers,
-            requestModifier: { $0.timeoutInterval = AppConstants.networkTimeoutInterval }
-        )
-        .serializingData(automaticallyCancelling: true)
-        .response
-
-        if let statusCode = response.response?.statusCode,
-           !(200 ... 299).contains(statusCode) {
-            throw remoteModelError(statusCode: statusCode, data: response.data)
-        }
-        return try response.result.get()
     }
 
     /// Base on chat query, convert prompt dict to LLM service prompt model.
@@ -627,77 +600,5 @@ public class StreamService: QueryService {
                 )
             )
         }
-    }
-
-    // MARK: Private
-
-    private func remoteModelError(statusCode: Int, data: Data?) -> QueryError {
-        let message = data.flatMap(remoteModelErrorMessage)?.trim()
-        if let message, !message.isEmpty {
-            return QueryError(type: .api, message: message)
-        }
-        return QueryError(type: .api, message: "HTTP \(statusCode)")
-    }
-
-    private func remoteModelErrorMessage(from data: Data) -> String? {
-        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let error = json["error"] as? String {
-                return error
-            }
-            if let error = json["error"] as? [String: Any],
-               let message = error["message"] as? String {
-                return message
-            }
-            if let message = json["message"] as? String {
-                return message
-            }
-        }
-
-        guard let text = String(data: data, encoding: .utf8)?.trim(), !text.isEmpty else {
-            return nil
-        }
-        return String(text.prefix(300))
-    }
-}
-
-// MARK: - OCR image encoding
-
-extension StreamService {
-    func validateOCRModel() throws {
-        guard acceptsOCRImages else {
-            throw QueryError(
-                type: .parameter,
-                message: I18nHelper.localizedString("setting.advance.ocr_service.model_required")
-            )
-        }
-    }
-
-    func ocrImageDataURL(_ image: NSImage) throws -> String {
-        guard let cgImage = image.toCGImage() else {
-            throw QueryError(
-                type: .parameter,
-                message: I18nHelper.localizedString("service.codex_cli.screenshot.encoding_failed")
-            )
-        }
-        let bitmap = NSBitmapImageRep(cgImage: cgImage)
-        let maximumBytes = 10 * 1024 * 1024
-        let png = bitmap.representation(using: .png, properties: [:])
-        if let png, png.count <= maximumBytes {
-            return "data:image/png;base64," + png.base64EncodedString()
-        }
-        let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.94])
-        if let jpeg, jpeg.count <= maximumBytes {
-            return "data:image/jpeg;base64," + jpeg.base64EncodedString()
-        }
-        if png == nil, jpeg == nil {
-            throw QueryError(
-                type: .parameter,
-                message: I18nHelper.localizedString("service.codex_cli.screenshot.encoding_failed")
-            )
-        }
-        throw QueryError(
-            type: .parameter,
-            message: I18nHelper.localizedString("service.codex_cli.screenshot.too_large")
-        )
     }
 }

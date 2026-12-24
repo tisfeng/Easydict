@@ -68,7 +68,7 @@ extension String {
 
     /// Remove the excerpt copyright notice from Books.app selection text.
     func removeBooksExcerptInfo() -> String {
-        guard MyConfiguration.shared.enableRemoveBooksExcerptInfo else {
+        guard AppConfiguration.shared.enableRemoveBooksExcerptInfo else {
             return self
         }
 
@@ -122,17 +122,17 @@ extension String {
         var queryText = self
 
         // Apply automatic word segmentation
-        if MyConfiguration.shared.automaticWordSegmentation {
+        if AppConfiguration.shared.automaticWordSegmentation {
             queryText = queryText.segmentWords()
         }
 
         // Remove comment blocks if enabled
-        if MyConfiguration.shared.automaticallyRemoveCodeCommentSymbols {
+        if AppConfiguration.shared.automaticallyRemoveCodeCommentSymbols {
             queryText = queryText.removingCommentBlockSymbols()
         }
 
         // Replace newlines with whitespace if enabled
-        if MyConfiguration.shared.replaceNewlineWithSpace {
+        if AppConfiguration.shared.replaceNewlineWithSpace {
             queryText = queryText.replacingNewlinesWithWhitespace()
         }
 

@@ -23,8 +23,8 @@ struct LogArchiveExporterTests {
         for type in [ServiceType.codexCLI, .claudeCode, .gitHubCopilot, .antigravityCLI] {
             let id = UUID().uuidString
             let metadata = try #require(QueryServiceFactory.shared.metadata(withTypeId: "\(type.rawValue)#\(id)"))
-            let legacy = serivceConfigurationKey(.reasoningEffort, serviceType: type, id: id, defaultValue: "")
-            let shared = serivceConfigurationKey(.cliEffort, serviceType: type, id: id, defaultValue: "")
+            let legacy = serviceConfigurationKey(.reasoningEffort, serviceType: type, id: id, defaultValue: "")
+            let shared = serviceConfigurationKey(.cliEffort, serviceType: type, id: id, defaultValue: "")
             defer { Defaults.reset(legacy, shared) }
 
             Defaults[legacy] = "high"

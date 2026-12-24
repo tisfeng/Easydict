@@ -44,7 +44,7 @@ extension StreamService {
         }
 
         if from == .auto {
-            let queryModel = try await DetectManager().detectText(text)
+            let queryModel = try await LanguageDetector().detectText(text)
             from = queryModel.detectedLanguage
         }
 

@@ -26,14 +26,14 @@ final class LanguageBarView: NSView {
         source.onSelect = { [weak self] language in
             guard let self, let model = queryModel, language != model.userSourceLanguage else { return }
             model.userSourceLanguage = language
-            MyConfiguration.shared.fromLanguage = language
+            AppConfiguration.shared.fromLanguage = language
             update()
             enterActionBlock?(language, model.userTargetLanguage)
         }
         target.onSelect = { [weak self] language in
             guard let self, let model = queryModel, language != model.userTargetLanguage else { return }
             model.userTargetLanguage = language
-            MyConfiguration.shared.toLanguage = language
+            AppConfiguration.shared.toLanguage = language
             update()
             enterActionBlock?(model.userSourceLanguage, language)
         }

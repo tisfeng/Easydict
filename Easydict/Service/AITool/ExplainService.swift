@@ -30,7 +30,7 @@ class ExplainService: AIToolService {
 
     override func chatMessageDicts(_ chatQuery: ChatQueryParam) -> [ChatMessage] {
         let (text, _, _, _, _) = chatQuery.unpack()
-        let answerLanguage = MyConfiguration.shared.firstLanguage
+        let answerLanguage = AppConfiguration.shared.firstLanguage
         let prompt = explainPrompt(text: text, answerLanguage: answerLanguage)
 
         let fewShot = [

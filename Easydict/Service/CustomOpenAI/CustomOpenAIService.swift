@@ -94,7 +94,7 @@ class CustomOpenAIService: BaseOpenAIService {
     // MARK: Private
 
     private static func customName(for uuid: String) -> String {
-        Defaults[serivceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: "")]
+        Defaults[serviceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: "")]
     }
 
     private static func numberedName(_ number: Int) -> String {

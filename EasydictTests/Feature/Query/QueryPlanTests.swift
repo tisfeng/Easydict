@@ -55,7 +55,7 @@ struct QueryPlanTests {
     @Test("Changing inputText does not carry over a previous word's manual language override")
     func manualLanguageOverrideDoesNotLeakToNextQuery() {
         let model = QueryModel()
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         let previous = config.replaceNewlineWithSpace
         defer { config.replaceNewlineWithSpace = previous }
         config.replaceNewlineWithSpace = true

@@ -78,7 +78,7 @@ class YoudaoService: QueryService {
     }
 
     override func intelligentQueryTextType() -> QueryTextType {
-        MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
+        AppConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
     // TODO: add configuration UI

@@ -94,7 +94,7 @@ final class QueryViewController: NSViewController {
             guard let self, let window, table.input.window === window else { return }
             let text = table.input.visibleTextView
             window.makeFirstResponder(text)
-            if MyConfiguration.shared.selectQueryTextWhenWindowActivate, text === table.input.textView {
+            if AppConfiguration.shared.selectQueryTextWhenWindowActivate, text === table.input.textView {
                 text.setSelectedRange(NSRange(location: 0, length: text.string.utf16.count))
             }
         }
@@ -169,7 +169,7 @@ final class QueryViewController: NSViewController {
             startQueryText(text, actionType: model.actionType)
         }
         input.pasteTextBlock = { [weak self] text in
-            guard let self, MyConfiguration.shared.autoQueryPastedText else { return }
+            guard let self, AppConfiguration.shared.autoQueryPastedText else { return }
             startQueryText(text, actionType: model.actionType)
         }
         input.playAudioBlock = { [weak self] _ in self?.togglePlayQueryText() }

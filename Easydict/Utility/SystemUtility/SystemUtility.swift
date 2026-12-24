@@ -13,6 +13,12 @@ import SelectedTextKit
 // MARK: - SystemUtility
 
 class SystemUtility {
+    // MARK: Public
+
+    public func getSelectedText(strategy: TextStrategy) async throws -> String? {
+        try await selectedTextManager.getSelectedText(strategy: strategy)
+    }
+
     // MARK: Internal
 
     static let shared = SystemUtility()

@@ -92,7 +92,7 @@ class GoogleService: QueryService {
     }
 
     override func intelligentQueryTextType() -> QueryTextType {
-        MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
+        AppConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
     override func name() -> String {
@@ -214,7 +214,7 @@ class GoogleService: QueryService {
             return normalizedAccent ?? "us"
         }
 
-        return MyConfiguration.shared.pronunciation == .uk ? "uk" : "us"
+        return AppConfiguration.shared.pronunciation == .uk ? "uk" : "us"
     }
 
     // MARK: - Audio URL

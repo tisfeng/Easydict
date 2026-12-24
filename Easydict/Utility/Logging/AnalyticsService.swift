@@ -40,7 +40,7 @@ enum AnalyticsService {
     /// - Note: Event names must contain only letters, numbers, or underscores.
     /// - Parameters should use string keys and values that are compatible with analytics.
     static func logEvent(withName name: String, parameters: [String: Any]?) {
-        guard MyConfiguration.shared.allowAnalytics, !BuildConfig.isDebug else {
+        guard AppConfiguration.shared.allowAnalytics, !BuildConfig.isDebug else {
             return
         }
 

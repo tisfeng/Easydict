@@ -79,7 +79,7 @@ final class ResultContentView: NSView, NSTextViewDelegate {
         width: CGFloat
     )
         -> CGFloat {
-        let scale = MyConfiguration.shared.fontSizeRatio
+        let scale = AppConfiguration.shared.fontSizeRatio
         let available = max(1, width - 16)
         var y: CGFloat = 0
         headword.isHidden = content.headword == nil

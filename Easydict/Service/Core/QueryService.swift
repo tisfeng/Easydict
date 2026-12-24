@@ -87,7 +87,7 @@ open class QueryService {
                 return false
             }
 
-            if MyConfiguration.shared.intelligentQueryModeForWindowType(windowType) {
+            if AppConfiguration.shared.intelligentQueryModeForWindowType(windowType) {
                 let queryType = queryModel.queryText.queryType(
                     language: queryModel.queryFromLanguage,
                     maxWordCount: 1

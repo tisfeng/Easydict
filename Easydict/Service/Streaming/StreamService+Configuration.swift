@@ -1,11 +1,12 @@
 //
-//  StreamService+Configuation.swift
+//  StreamService+Configuration.swift
 //  Easydict
 //
 //  Created by tisfeng on 2024/6/28.
 //  Copyright © 2024 izual. All rights reserved.
 //
 
+import Alamofire
 import Defaults
 import Foundation
 
@@ -110,14 +111,74 @@ extension QueryService {
     }
 
     func stringDefaultsKey(_ key: ServiceConfigurationKey, defaultValue: String) -> Defaults.Key<String> {
-        serivceConfigurationKey(key, serviceType: serviceType(), id: uuid, defaultValue: defaultValue)
+        serviceConfigurationKey(key, serviceType: serviceType(), id: uuid, defaultValue: defaultValue)
     }
 
     func boolDefaultsKey(_ key: ServiceConfigurationKey, defaultValue: Bool) -> Defaults.Key<Bool> {
-        serivceConfigurationKey(key, serviceType: serviceType(), id: uuid, defaultValue: defaultValue)
+        serviceConfigurationKey(key, serviceType: serviceType(), id: uuid, defaultValue: defaultValue)
     }
 
     func serviceDefaultsKey<T>(_ key: ServiceConfigurationKey, defaultValue: T) -> Defaults.Key<T> {
-        serivceConfigurationKey(key, serviceType: serviceType(), id: uuid, defaultValue: defaultValue)
+        serviceConfigurationKey(key, serviceType: serviceType(), id: uuid, defaultValue: defaultValue)
+    }
+}
+
+// MARK: - Model Configuration
+
+extension StreamService {
+    func validModels(from supportedModels: String) -> [String] {
+        supportedModels.components(separatedBy: ",")
+            .map { $0.trim() }.filter { !$0.isEmpty }
+    }
+
+    func supportedModels(from validModels: [String]) -> String {
+        validModels.joined(separator: ", ")
+    }
+
+    func fetchRemoteModelData(url: URL, headers: HTTPHeaders = []) async throws -> Data {
+        let response = await AF.request(
+            url,
+            method: .get,
+            headers: headers,
+            requestModifier: { $0.timeoutInterval = AppConstants.networkTimeoutInterval }
+        )
+        .serializingData(automaticallyCancelling: true)
+        .response
+
+        if let statusCode = response.response?.statusCode,
+           !(200 ... 299).contains(statusCode) {
+            throw remoteModelError(statusCode: statusCode, data: response.data)
+        }
+        return try response.result.get()
+    }
+
+    // MARK: Private
+
+    private func remoteModelError(statusCode: Int, data: Data?) -> QueryError {
+        let message = data.flatMap(remoteModelErrorMessage)?.trim()
+        if let message, !message.isEmpty {
+            return QueryError(type: .api, message: message)
+        }
+        return QueryError(type: .api, message: "HTTP \(statusCode)")
+    }
+
+    private func remoteModelErrorMessage(from data: Data) -> String? {
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let error = json["error"] as? String {
+                return error
+            }
+            if let error = json["error"] as? [String: Any],
+               let message = error["message"] as? String {
+                return message
+            }
+            if let message = json["message"] as? String {
+                return message
+            }
+        }
+
+        guard let text = String(data: data, encoding: .utf8)?.trim(), !text.isEmpty else {
+            return nil
+        }
+        return String(text.prefix(300))
     }
 }

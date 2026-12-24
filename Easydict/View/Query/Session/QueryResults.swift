@@ -165,7 +165,7 @@ final class QueryResults {
     private let model: QueryModel
     private let windowType: QueryWindowType
     private let storage = LocalStorage.shared()
-    private let config = MyConfiguration.shared
+    private let config = AppConfiguration.shared
 
     private func makeRow(_ service: QueryService, onlyService: Bool) -> ResultRowState {
         service.windowType = windowType

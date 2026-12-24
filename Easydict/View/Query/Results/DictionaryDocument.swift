@@ -32,7 +32,7 @@ final class DictionaryDocument: NSObject, WKNavigationDelegate {
     var onFailure: (() -> ())?
 
     func render(_ html: String, width: CGFloat, needsText: Bool) {
-        let scale = MyConfiguration.shared.fontSizeRatio
+        let scale = AppConfiguration.shared.fontSizeRatio
         let changed = content != html
         let needsStyle = changed || scale != fontScale || abs(view.frame.width - width) >= 0.5 || styleInvalid
         fontScale = scale

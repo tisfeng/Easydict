@@ -119,7 +119,7 @@ struct AboutTab: View {
                     titleKey: "setting.about.acknowledgements",
                     symbol: .chevronRight
                 ) {
-                    HostWindowManager.shared.showAcknowWindow()
+                    HostWindowManager.shared.showAcknowledgementsWindow()
                 }
             } header: {
                 Text("setting.about.community_and_support")
@@ -233,7 +233,7 @@ struct AboutPanelView: View {
                     }
 
                     Button {
-                        HostWindowManager.shared.showAcknowWindow()
+                        HostWindowManager.shared.showAcknowledgementsWindow()
                     } label: {
                         Label("setting.about.acknowledgements", systemSymbol: .checkmarkSealFill)
                     }

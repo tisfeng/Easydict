@@ -33,7 +33,7 @@ class BingService: QueryService {
 
     // MARK: - Internal Properties (for extension)
 
-    lazy var bingRequest = BingRequest()
+    lazy var bingClient = BingClient()
     var isDictQueryResult = false
 
     // MARK: - Service Type & Configuration
@@ -53,7 +53,7 @@ class BingService: QueryService {
     // MARK: - Query Text Type
 
     override func intelligentQueryTextType() -> QueryTextType {
-        MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
+        AppConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
     // MARK: - Word Link
@@ -73,11 +73,11 @@ class BingService: QueryService {
 
         if isDictQueryResult {
             let encodedText = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text
-            return "https://\(bingRequest.bingConfig.host ?? BingConfig.chinaHost)/dict/search?q=\(encodedText)"
+            return "https://\(bingClient.bingConfig.host ?? BingConfig.chinaHost)/dict/search?q=\(encodedText)"
         }
 
         let encodedText = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text
-        return "\(bingRequest.bingConfig.translatorURLString)/?text=\(encodedText)&from=\(from)&to=\(to)"
+        return "\(bingClient.bingConfig.translatorURLString)/?text=\(encodedText)&from=\(from)&to=\(to)"
     }
 
     // MARK: - Translate
@@ -117,7 +117,7 @@ class BingService: QueryService {
     override func cancelStream() {
         updateResultLock.withLock {
             resultGeneration &+= 1
-            bingRequest.cancelActiveRequests()
+            bingClient.cancelActiveRequests()
             result?.isStreamFinished = true
             result?.isLoading = false
         }
@@ -249,5 +249,5 @@ class BingService: QueryService {
     ]
 
     // Speech and translation must not cancel each other's in-flight requests.
-    private lazy var audioRequest = BingRequest()
+    private lazy var audioRequest = BingClient()
 }

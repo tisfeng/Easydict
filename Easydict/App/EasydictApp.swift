@@ -97,7 +97,7 @@ struct EasydictApp: App {
         }
 
         Settings {
-            SettingView()
+            SettingsView()
                 .appLanguage()
         }
     }

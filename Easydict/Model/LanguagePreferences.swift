@@ -27,7 +27,7 @@ enum LanguagePreferences {
     }()
 
     static var userPair: [TranslationLanguage] {
-        [MyConfiguration.shared.firstLanguage, MyConfiguration.shared.secondLanguage]
+        [AppConfiguration.shared.firstLanguage, AppConfiguration.shared.secondLanguage]
     }
 
     static var preferred: [TranslationLanguage] {

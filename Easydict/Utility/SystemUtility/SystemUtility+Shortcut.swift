@@ -1,5 +1,5 @@
 //
-//  SystemUtility+Shortcut(.swift
+//  SystemUtility+Shortcut.swift
 //  Easydict
 //
 //  Created by tisfeng on 2025/9/2.
