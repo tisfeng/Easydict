@@ -12,20 +12,53 @@ enum MDictMarkup {
     // MARK: Internal
 
     struct Element {
+        // MARK: Internal
+
         let name: String
         let closing: Bool
         let original: Substring
         let attributes: Substring
         let body: Substring?
 
+        var isActiveStylesheet: Bool {
+            guard name == "link", let rel = self["rel"] else { return false }
+            let tokens = rel.lowercased().split { $0 == "\r\n" || " \t\n\r\u{C}".contains($0) }
+            return tokens.contains("stylesheet") && !tokens.contains("alternate")
+        }
+
+        var inlineScriptAttributes: String {
+            attributes.replacing(Self.attribute) { match in
+                ["src", "nonce"].contains(match.1.lowercased()) ? "" : String(match.0)
+            }.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
         func replacingBody(with value: String) -> String {
             guard let body else { return String(original) }
             return String(original[..<body.startIndex]) + value + original[body.endIndex...]
         }
 
-        func replacingAttributes(with value: String) -> String {
-            String(original[..<attributes.startIndex]) + value + original[attributes.endIndex...]
+        subscript(name: String) -> String? {
+            for match in attributes.matches(of: Self.attribute) where match.1.lowercased() == name {
+                return String(match.2 ?? match.3 ?? match.4 ?? "")
+            }
+            return nil
         }
+
+        /// Preserve the spelling and quoting of unchanged attributes, including boolean flags.
+        func rewritingAttributes(_ transform: (String, String) -> String?) -> String {
+            let updated = attributes.replacing(Self.attribute) { match -> String in
+                guard let value = match.2 ?? match.3 ?? match.4,
+                      let replacement = transform(match.1.lowercased(), String(value)),
+                      replacement != value else { return String(match.0) }
+                let quoted = match.4 == nil ? replacement : "\"" + replacement + "\""
+                return match.0[..<value.startIndex] + quoted + match.0[value.endIndex...]
+            }
+            return String(original[..<attributes.startIndex]) + updated + original[attributes.endIndex...]
+        }
+
+        // MARK: Private
+
+        private static let attribute = #/\s+([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/#
     }
 
     static func rewrite(_ html: String, transform: (Element) -> String?) -> String {
@@ -57,18 +90,18 @@ enum MDictMarkup {
         let attrs = #"(?:[^>"']++|"[^"]*"|'[^']*')*"#
         return try! NSRegularExpression(pattern:
             #"(?is)<!--.*?(?:-->|\z)|<!doctype\b[^>]*>|"# +
-                #"<(script|style|textarea|title)(?=[\s>])(\#(attrs))>(.*?)(?:</\1\s*>|\z)|"# +
+                #"<(script|style|textarea|title|noscript)(?=[\s>])(\#(attrs))>(.*?)(?:</\1\s*>|\z)|"# +
                 #"<(/?)([a-z][\w:-]*)(\#(attrs))>"#)
     }()
 
     private static func visit(_ html: String, export: Bool, transform: (Element) -> String?) -> String {
         var result = ""
-        var depth = 0
+        var templateDepth = 0
         var cursor = html.startIndex
         func appendText(_ text: Substring) {
             if !export {
                 result += text
-            } else if depth == 0 {
+            } else if templateDepth == 0 {
                 result += text.replacingOccurrences(of: "<", with: "&lt;")
             }
         }
@@ -78,33 +111,31 @@ enum MDictMarkup {
             cursor = range.upperBound
             let original = html[range]
             let raw = match.range(at: 1).location != NSNotFound
+            let fallback = export ? "" : original
             guard let name = Range(match.range(at: raw ? 1 : 5), in: html),
                   let attributes = Range(match.range(at: raw ? 2 : 6), in: html) else {
-                if !export { result += original }
+                result += fallback
                 continue
             }
             let tag = html[name].lowercased()
             let closing = !raw && match.range(at: 4).length > 0
-            if tag == "template" || (export && tag == "head") {
-                depth = max(0, depth + (closing ? -1 : 1))
-                if !export { result += original }
-            } else if depth == 0 {
-                let body = Range(match.range(at: 3), in: html).map { html[$0] }
-                let element = Element(
-                    name: tag,
-                    closing: closing,
-                    original: original,
-                    attributes: html[attributes],
-                    body: body
-                )
-                if let replacement = transform(element) {
-                    result += replacement
-                } else if !export {
-                    result += original
-                }
-            } else if !export {
-                result += original
+            // Only templates hide an entire subtree. Head metadata is filtered by tag,
+            // since HTML allows the head end tag to be omitted before body content.
+            if tag == "template" {
+                templateDepth = max(0, templateDepth + (closing ? -1 : 1))
             }
+            guard tag != "template", templateDepth == 0 else {
+                result += fallback
+                continue
+            }
+            let element = Element(
+                name: tag,
+                closing: closing,
+                original: original,
+                attributes: html[attributes],
+                body: Range(match.range(at: 3), in: html).map { html[$0] }
+            )
+            result += transform(element) ?? String(fallback)
         }
         appendText(html[cursor...])
         return result

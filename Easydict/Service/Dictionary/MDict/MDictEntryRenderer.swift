@@ -24,143 +24,123 @@ final class MDictEntryRenderer {
 
     func resolveLinks(in records: [String]) -> String {
         let html = records.map { expandCompactPlaceholders(in: $0) }.joined(separator: "\n")
-        var result = MDictMarkup.rewrite(html) { element in
-            let tag = element.name
-            guard !element.closing, !element.attributes.isEmpty || element.body != nil else { return nil }
-            let raw = String(element.attributes)
-            if let content = element.body {
-                guard tag == "script" || tag == "style" else { return nil }
-                let body = String(content)
-                if tag == "script", let src = Self.attribute("src", in: raw) {
-                    guard body.trimmedForMDict.isEmpty, shouldResolveResource(src),
-                          let script = resources.scriptText(for: src, limit: budget.textLimit),
-                          budget.reserveText(script) else { return nil }
-                    let kept = replaceMatches(in: raw, regex: Self.attributeRegex) { item, text in
-                        guard let key = Range(item.range(at: 1), in: text) else { return nil }
-                        return ["src", "nonce"].contains(text[key].lowercased()) ? "" : nil
-                    }.trimmedForMDict
-                    let attrs = kept.isEmpty ? "" : " " + kept
-                    return "<script\(attrs) nonce=\"easydict-mdict\">"
-                        + Self.escapeInlineScript(rewriteScript(script)) + "</script>"
-                }
-                let updated = tag == "style" ? replaceCSSResources(in: body) : rewriteScript(body)
-                return updated == body ? nil : element.replacingBody(with: updated)
-            }
-            if tag == "link", Self.attribute("rel", in: raw)?.lowercased() == "stylesheet",
-               let href = Self.attribute("href", in: raw), shouldResolveResource(href) {
-                // Unresolved local stylesheets can block WebKit's initial layout and hide the entire entry.
-                guard let sheet = resources.stylesheet(for: href, limit: budget.textLimit),
-                      budget.reserveText(sheet.text) else { return "" }
-                if sheet.isBaseFile { didInlineBaseStylesheet = true }
-                let css = replaceCSSResources(in: sheet.text, baseDirectory: sheet.directory)
-                let media = Self.attribute("media", in: raw)
-                    .map { " media=\"\($0.replacingOccurrences(of: "\"", with: "&quot;"))\"" } ?? ""
-                return "<style\(media)>\(css)</style>"
-            }
-            let rewritten = rewriteAttributes(raw, media: Self.mediaElements.contains(tag))
-            guard rewritten != raw else { return nil }
-            return element.replacingAttributes(with: rewritten)
-        }
-        if !didInlineBaseStylesheet, let css = resources.baseStylesheet(limit: budget.textLimit),
-           budget.reserveText(css) {
-            result = "<style>\(replaceCSSResources(in: css))</style>\(result)"
-        }
-        return result
+        let result = MDictMarkup.rewrite(html, transform: render)
+        guard !didInlineBaseStylesheet, let css = resources.baseStylesheet(limit: budget.textLimit),
+              budget.reserveText(css) else { return result }
+        return "<style>\(rewriteCSS(css))</style>\(result)"
     }
 
     // MARK: Private
 
-    private static let attributeRegex = makeRegex(#"(?is)\s+([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+))"#)
     private static let mediaElements: Set<String> = ["img", "source", "audio", "video", "track", "input", "embed"]
-    // A single pass gives earlier references priority when mixed forms compete for media bytes.
-    private static let scriptResourceRegex = makeRegex(
-        #"(?:(?:\.\s*|(?<![\w$-]))(?:src|poster)\s*=\s*|(?i:\bnew\s+Audio\(\s*))"# +
-            #"(["']|&quot;)(.*?)\1|(?i:(?<![A-Za-z0-9_-])(?:mdict-sound|sound)://([^"'\s)<>]+))"#
-    )
-    private static let cssURLRegex = makeRegex(#"(?i)(url\(\s*["']?)([^"')]+?)(["']?\s*\))"#)
-    private static let compactPlaceholderRegex = makeRegex("`(\\d+)`")
 
     private let resources: MDictResources
     private let styleSheet: [String: MDictStyleTagPair]
     private var budget: MDictResourceBudget
     private var didInlineBaseStylesheet = false
 
-    private static func valueRange(_ match: NSTextCheckingResult, in text: String) -> Range<String.Index>? {
-        for i in 2 ... 4 where match.range(at: i).location != NSNotFound {
-            return Range(match.range(at: i), in: text)
+    private func render(_ element: MDictMarkup.Element) -> String? {
+        guard !element.closing else { return nil }
+        if let body = element.body {
+            switch element.name {
+            case "script": return renderScript(element, body: String(body))
+            case "style": return element.replacingBody(with: rewriteCSS(String(body)))
+            default: return nil
+            }
         }
-        return nil
-    }
-
-    private static func attribute(_ name: String, in text: String) -> String? {
-        for match in attributeRegex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            guard let key = Range(match.range(at: 1), in: text), text[key].lowercased() == name,
-                  let value = valueRange(match, in: text) else { continue }
-            return String(text[value])
+        guard !element.attributes.isEmpty else { return nil }
+        if element.isActiveStylesheet, let href = element["href"], shouldResolveResource(href) {
+            return renderStylesheet(href, media: element["media"])
         }
-        return nil
-    }
-
-    private static func makeRegex(_ pattern: String) -> NSRegularExpression {
-        do {
-            return try NSRegularExpression(pattern: pattern)
-        } catch {
-            preconditionFailure("Invalid MDict regex: \(pattern)")
+        let media = Self.mediaElements.contains(element.name)
+        return element.rewritingAttributes { name, value in
+            rewriteAttribute(name, value: value, media: media)
         }
     }
 
-    private static func escapeInlineScript(_ script: String) -> String {
-        script.replacingOccurrences(
+    private func renderStylesheet(_ href: String, media: String?) -> String {
+        // An unresolved local stylesheet can block WebKit's initial layout.
+        guard let sheet = resources.stylesheet(for: href, limit: budget.textLimit),
+              budget.reserveText(sheet.text) else { return "" }
+        if sheet.isBaseFile { didInlineBaseStylesheet = true }
+        let attributes = media.map { " media=\"\($0.replacingOccurrences(of: "\"", with: "&quot;"))\"" } ?? ""
+        return "<style\(attributes)>\(rewriteCSS(sheet.text, directory: sheet.directory))</style>"
+    }
+
+    private func renderScript(_ element: MDictMarkup.Element, body: String) -> String? {
+        guard let src = element["src"] else { return element.replacingBody(with: rewriteScript(body)) }
+        guard body.trimmedForMDict.isEmpty, shouldResolveResource(src),
+              let script = resources.scriptText(for: src, limit: budget.textLimit),
+              budget.reserveText(script) else { return nil }
+        let kept = element.inlineScriptAttributes
+        let attrs = kept.isEmpty ? "" : " " + kept
+        let code = rewriteScript(script).replacingOccurrences(
             of: "</script",
             with: "<\\/script",
             options: .caseInsensitive
         )
+        return "<script\(attrs) nonce=\"easydict-mdict\">\(code)</script>"
     }
 
-    private func rewriteAttributes(_ raw: String, media: Bool) -> String {
-        replaceMatches(in: raw, regex: Self.attributeRegex) { match, tag in
-            guard let full = Range(match.range, in: tag),
-                  let key = Range(match.range(at: 1), in: tag),
-                  let value = Self.valueRange(match, in: tag) else { return nil }
-            let name = tag[key].lowercased()
-            let original = String(tag[value])
-            let lower = original.prefix(32).lowercased()
+    private func rewriteAttribute(_ name: String, value: String, media: Bool) -> String? {
+        let lower = value.prefix(32).lowercased()
+        if name.hasPrefix("on") || (name == "href" && lower.trimmedForMDict.hasPrefix("javascript:")) {
+            return rewriteScript(value)
+        }
+        if name == "style" { return rewriteCSS(value) }
+        if name == "href", lower.hasPrefix("entry://") {
+            return "mdict-entry://" + value.dropFirst("entry://".count)
+        }
+        if lower.hasPrefix("sound://") || lower.hasPrefix("mdict-sound://") { return rewriteSound(value) }
+        if name == "data-srcset" || (media && name == "srcset") { return replaceSourceSets(in: value) }
+        guard name == "data-src" || name == "data-poster" || (media && ["src", "poster"].contains(name))
+        else { return nil }
+        return dataURI(for: value)
+    }
+
+    /// Visit literal bindings in source order so all forms share the same resource allowance.
+    private func rewriteScript(_ script: String) -> String {
+        let bindings = #/
+            //[^\r\n]* | /\*(?:[^*]|\*(?!/))*\*/ |
+            (?:
+                (?:
+                    (\b(?:src|poster)\s*=|(?i:\bnew\s+Audio\s*\()) |
+                    (\bstyle(?:\s*\.\s*\w+)?\s*= |
+                     \bsetAttribute\(\s*["']style["']\s*, |
+                     \bstyle\.setProperty\(\s*["'][^"']+["']\s*,)
+                ) \s*
+            )?
+            (?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|&quot;(.*?)&quot;|`((?:\\.|[^`\\])*)`)
+        /#
+        return script.replacing(bindings.wordBoundaryKind(.simple)) { match -> String in
+            guard let value = match.3 ?? match.4 ?? match.5 ?? match.6 else { return String(match.0) }
+            let text = String(value)
             let replacement: String
-            if name.hasPrefix("on") || (name == "href" && lower.trimmedForMDict.hasPrefix("javascript:")) {
-                replacement = rewriteScript(original)
-            } else if name == "style" {
-                replacement = replaceCSSResources(in: original)
-            } else if name == "href", lower.hasPrefix("entry://") {
-                replacement = "mdict-entry://" + original.dropFirst("entry://".count)
-            } else if lower.hasPrefix("sound://") || lower.hasPrefix("mdict-sound://") {
-                replacement = rewriteScript(original)
-            } else if name == "data-srcset" || (media && name == "srcset") {
-                replacement = replaceSourceSets(in: original)
+            if match.2 != nil {
+                replacement = rewriteCSS(text)
+            } else if match.1 != nil {
+                let prefix = text.prefixMatch(of: #/(?i)(?:mdict-)?sound:///#)
+                let path = prefix.map { String(text[$0.range.upperBound...]) } ?? text
+                replacement = dataURI(for: path) ?? text
             } else {
-                guard name == "data-src" || name == "data-poster" || (media && ["src", "poster"].contains(name)),
-                      shouldResolveResource(original), let uri = dataURI(for: original) else { return nil }
-                replacement = uri
+                replacement = rewriteSound(text)
             }
-            guard original != replacement else { return nil }
-            let quoted = match.range(at: 4).location == NSNotFound ? replacement : "\"\(replacement)\""
-            return String(tag[full.lowerBound ..< value.lowerBound]) + quoted +
-                tag[value.upperBound ..< full.upperBound]
+            return match.0[..<value.startIndex] + replacement + match.0[value.endIndex...]
         }
     }
 
-    private func rewriteScript(_ script: String) -> String {
-        replaceMatches(in: script, regex: Self.scriptResourceRegex) { match, text in
-            if let sound = Range(match.range(at: 3), in: text) {
-                return dataURI(for: String(text[sound]))
-            }
-            guard let full = Range(match.range, in: text),
-                  let key = Range(match.range(at: 2), in: text) else { return nil }
-            var path = String(text[key])
-            if let scheme = path.range(of: #"^(?:mdict-)?sound://"#, options: [.regularExpression, .caseInsensitive]) {
-                path.removeSubrange(scheme)
-            }
-            guard let uri = dataURI(for: path) else { return nil }
-            return String(text[full.lowerBound ..< key.lowerBound]) + uri + text[key.upperBound ..< full.upperBound]
+    private func rewriteSound(_ text: String) -> String {
+        text.replacing(#/(?i)\b(?:mdict-)?sound://([^"'\s)<>]+)/#) { match in
+            dataURI(for: String(match.1)) ?? String(match.0)
+        }
+    }
+
+    private func rewriteCSS(_ css: String, directory: String? = nil) -> String {
+        let urls = #/(?i)\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^"')]+?))\s*\)/#
+        return css.replacing(urls.wordBoundaryKind(.simple)) { match -> String in
+            guard let key = match.1 ?? match.2 ?? match.3,
+                  let uri = dataURI(for: String(key), relativeTo: directory) else { return String(match.0) }
+            return match.0[..<key.startIndex] + uri + match.0[key.endIndex...]
         }
     }
 
@@ -173,49 +153,19 @@ final class MDictEntryRenderer {
     private func expandCompactPlaceholders(in html: String) -> String {
         guard !styleSheet.isEmpty, html.contains("`") else { return html }
 
-        let markers = Self.compactPlaceholderRegex.matches(
-            in: html,
-            range: NSRange(html.startIndex..., in: html)
-        )
-        guard !markers.isEmpty else { return html }
-
         var result = ""
         var cursor = html.startIndex
         var pendingPair: MDictStyleTagPair?
-
-        for marker in markers {
-            guard let markerRange = Range(marker.range, in: html),
-                  let numberRange = Range(marker.range(at: 1), in: html),
-                  let pair = styleSheet[String(html[numberRange])]
-            else { continue }
-
-            let segment = html[cursor ..< markerRange.lowerBound]
+        for marker in html.matches(of: #/`(\d+)`/#) {
+            guard let pair = styleSheet[String(marker.1)] else { continue }
+            let segment = html[cursor ..< marker.range.lowerBound]
             result += pendingPair.map { $0.open + segment + $0.close } ?? segment
             pendingPair = pair
-            cursor = markerRange.upperBound
+            cursor = marker.range.upperBound
         }
-
         let tail = html[cursor...]
         result += pendingPair.map { $0.open + tail + $0.close } ?? tail
         return result
-    }
-
-    private func replaceCSSResources(in html: String, baseDirectory: String? = nil) -> String {
-        replaceMatches(
-            in: html,
-            regex: Self.cssURLRegex
-        ) { match, source in
-            guard let prefixRange = Range(match.range(at: 1), in: source),
-                  let keyRange = Range(match.range(at: 2), in: source),
-                  let suffixRange = Range(match.range(at: 3), in: source)
-            else { return nil }
-
-            let key = String(source[keyRange])
-            guard let dataURI = dataURI(for: key, relativeTo: baseDirectory)
-            else { return nil }
-
-            return "\(source[prefixRange])\(dataURI)\(source[suffixRange])"
-        }
     }
 
     private func replaceSourceSets(in html: String) -> String {
@@ -239,26 +189,6 @@ final class MDictEntryRenderer {
             }
         }
         return rewritten
-    }
-
-    private func replaceMatches(
-        in html: String,
-        regex: NSRegularExpression,
-        replacement: (NSTextCheckingResult, String) -> String?
-    )
-        -> String {
-        var result = ""
-        var cursor = html.startIndex
-        for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
-            guard let range = Range(match.range, in: html),
-                  let value = replacement(match, html) else { continue }
-            result += html[cursor ..< range.lowerBound]
-            result += value
-            cursor = range.upperBound
-        }
-        if cursor == html.startIndex { return html }
-        result += html[cursor...]
-        return result
     }
 
     private func shouldResolveResource(_ key: String) -> Bool {

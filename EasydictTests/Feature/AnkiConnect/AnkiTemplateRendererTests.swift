@@ -48,6 +48,7 @@ struct AnkiTemplateRendererTests {
         result.htmlString = """
         <!doctype html><html><head><script>helper()</script></head><body>\
         <details class="mdict-section" open><summary>Book</summary><div onclick="play()">\
+        <html><head><title>Hidden</title><template><b>Hidden</b></template><body>\
         <b>word</b><img src="data:image/png;base64,YQ=="><style>p{color:red}</style>\
         <script>external()</script><a href="javascript:play()">sound</a></div></details></body></html>
         """

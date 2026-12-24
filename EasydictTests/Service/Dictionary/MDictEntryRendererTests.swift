@@ -126,12 +126,49 @@ struct MDictEntryRendererTests {
         }
     }
 
-    @Test("Mixed script references consume the media allowance in source order")
-    func scriptBudgetOrder() throws {
-        let html = #"<script>new Audio('a.mp3'); player.src='b.mp3';</script>"#
-        try MDictReaderTests.withDictionary([("word", html)], archive: ["a.mp3": "a", "b.mp3": "b"]) { url, mdd in
+    @Test("Linked styles use whole relation tokens and retain their CSS directory")
+    func stylesheetRelations() throws {
+        let inert = #"<link rel="not-stylesheet" href="css/page.css">"#
+            + #"<link rel="alternate stylesheet" title="Dark" href="css/page.css">"#
+        let html = inert + "<link rel='StyleSheet ' href='css/page.css'>" +
+            "<link rel='preload\tSTYLESHEET' href='css/page.css' media=print>"
+        let archive = ["css/page.css": "b{background:url(a.png)}", "css/a.png": "a"]
+        try MDictReaderTests.withDictionary([("word", html)], archive: archive) { url, mdd in
+            let dict = try MDictDictionary(mdxURL: url, mddURLs: mdd)
+            let css = "b{background:url(data:image/png;base64,YQ==)}"
+            #expect(try dict.lookup("word") == inert + "<style>\(css)</style><style media=\"print\">\(css)</style>")
+        }
+    }
+
+    @Test("Style bindings share the media budget with assignments and leave examples alone")
+    func scriptStyles() throws {
+        let example = #"<script>/* img.src='b.png' */ var text="img.src='b.png'";"#
+        let html = example + "img.style.backgroundImage='url(a.png)';img.src='b.png';</script>"
+            + #"<button onclick="this.style.cssText='background:url(a.png)'">Show</button>"#
+        try MDictReaderTests.withDictionary([("word", html)], archive: ["a.png": "a", "b.png": "b"]) { url, mdd in
+            let dict = try MDictDictionary(mdxURL: url, mddURLs: mdd)
+            let image = "data:image/png;base64,YQ=="
+            let expected = example + "img.style.backgroundImage='url(\(image))';img.src='b.png';</script>"
+            for _ in 0 ..< 2 {
+                #expect(try dict.lookup("word", resourceLimit: image.utf8.count)?.hasPrefix(expected) == true)
+                let result = try #require(try dict.lookup("word"))
+                #expect(result.hasPrefix(example))
+                #expect(result.contains("background:url(\(image))"))
+                #expect(result.contains("img.src='data:image/png;base64,Yg=='"))
+            }
+        }
+    }
+
+    @Test(
+        "Mixed script references consume the media allowance in source order",
+        arguments: ["", "sound://", "mdict-sound://"]
+    )
+    func scriptBudgetOrder(scheme: String) throws {
+        let path = scheme + "a (UK).mp3"
+        let html = "<script>new Audio('\(path)'); player.src='b.mp3';</script>"
+        try MDictReaderTests.withDictionary([("word", html)], archive: ["a (UK).mp3": "a", "b.mp3": "b"]) { url, mdd in
             let dictionary = try MDictDictionary(mdxURL: url, mddURLs: mdd)
-            let expected = html.replacingOccurrences(of: "a.mp3", with: "data:audio/mpeg;base64,YQ==")
+            let expected = html.replacingOccurrences(of: path, with: "data:audio/mpeg;base64,YQ==")
             #expect(try dictionary.lookup("word", resourceLimit: 32) == expected)
         }
     }
