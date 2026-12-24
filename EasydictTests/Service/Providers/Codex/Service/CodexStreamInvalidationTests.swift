@@ -17,6 +17,50 @@ import Testing
 @MainActor
 @Suite("Codex stream invalidation", .serialized)
 struct CodexStreamInvalidationTests {
+    @Test("A translation fallback stays a translation through the last throttled chunk")
+    func translationFallback() async throws {
+        let service = ControlledStreamService()
+        let result = service.resetServiceResult()
+        let stream = service.translateStream(
+            "This is a full paragraph of text.",
+            from: .english,
+            to: .simplifiedChinese
+        )
+        var iterator = stream.makeAsyncIterator()
+        try await waitUntil { service.count == 1 }
+        service.yield(" ", index: 0)
+        service.yield("一段", index: 0)
+        try await waitUntil { service.updateResultLock.withLock { result.translatedText == "一段" } }
+        let first = try await iterator.next()
+        #expect(first?.translatedText == "一段")
+        #expect(first?.isDictionaryDefinition == false)
+        service.yield("文字</s>", index: 0)
+        service.finish(index: 0)
+        while try await iterator.next() != nil {}
+        #expect(result.isStreamFinished && !result.isDictionaryDefinition)
+        #expect(result.translatedText == "一段文字")
+    }
+
+    @Test("An empty stream publishes and throws the same terminal error")
+    func emptyStream() async throws {
+        let service = ControlledStreamService()
+        let result = service.resetServiceResult()
+        let stream = service.translateStream("hello", from: .english, to: .simplifiedChinese)
+        try await waitUntil { service.count == 1 }
+        service.finish(index: 0)
+        var deliveries = 0
+        do {
+            for try await update in stream {
+                deliveries += 1
+                #expect(update.isStreamFinished && update.error?.type == .noResult)
+            }
+            Issue.record("Missing terminal error")
+        } catch let error as QueryError {
+            #expect(error === result.error)
+        }
+        #expect(deliveries == 1)
+    }
+
     @Test("cancellation clears loading whether a stream produced text or not", arguments: [false, true])
     func cancellationStopsLoadingWithAndWithoutFirstChunk(hadFirstChunk: Bool) async throws {
         let service = ControlledStreamService(), result = service.resetServiceResult()
@@ -129,6 +173,7 @@ private final class ControlledStreamService: StreamService, @unchecked Sendable 
     var terminatedCount: Int { state.withLock { $0.terminated } }
 
     override func serviceType() -> ServiceType { .codexCLI }
+    override func supportedQueryType() -> QueryTextType { .dictionary }
     override func name() -> String { "Controlled stream" }
     override func apiKeyRequirement() -> ServiceAPIKeyRequirement { .agentCLI }
 
