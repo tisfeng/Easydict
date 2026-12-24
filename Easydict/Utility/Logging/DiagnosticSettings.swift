@@ -10,6 +10,7 @@ import AppKit
 import Defaults
 import LaunchAtLogin
 import Magnet
+import Security
 
 // MARK: - DiagnosticSettings
 
@@ -71,7 +72,7 @@ struct DiagnosticSettings: Encodable {
         let allowAnalytics = Defaults[.allowAnalytics]
         let includeBetaUpdates = Defaults[.includeBetaUpdates]
         let enableBetaFeature = Defaults[.enableBetaFeature]
-        let interfaceLanguage = LanguageState().language.rawValue
+        let interfaceLanguage = AppLanguage.current.rawValue
         let launchAtLogin = LaunchAtLogin.isEnabled
         let automaticallyChecksForUpdates = MyConfiguration.shared.automaticallyChecksForUpdates
     }
@@ -236,6 +237,34 @@ struct DiagnosticSettings: Encodable {
 
     // MARK: Private
 
+    private struct EncryptedUsage: Encodable {
+        // MARK: Lifecycle
+
+        init?(_ snapshot: QueryUsageStore.Snapshot) {
+            // P-256 public key for the matching version in .agents/scripts/decrypt-usage.swift.
+            let publicKey = "BBluZ2gtDk65toF1Jff803ZvoDzoc2Bfv77uSSNj/YQ5WIG/DAW9edovLxrm528nxLYv06DCdZOQANP1JVArai0="
+            let attributes: [CFString: Any] = [
+                kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
+                kSecAttrKeyClass: kSecAttrKeyClassPublic,
+            ]
+            guard let bytes = Data(base64Encoded: publicKey),
+                  let key = SecKeyCreateWithData(bytes as CFData, attributes as CFDictionary, nil),
+                  let data = try? JSONEncoder().encode(snapshot),
+                  let ciphertext = SecKeyCreateEncryptedData(
+                      key, .eciesEncryptionStandardVariableIVX963SHA256AESGCM, data as CFData, nil
+                  ) else { return nil }
+            self.encrypted = ciphertext as Data
+        }
+
+        // MARK: Internal
+
+        let version = 1
+        let encrypted: Data
+    }
+
+    // Keep plaintext out of the encoded settings even when encryption fails.
+    private let usage = EncryptedUsage(LocalStorage.shared().usageSnapshot)
+
     /// Keep unassigned actions as JSON null, including actions added in future releases.
     private static func bindings(_ actions: [ShortcutAction]) -> [String: String?] {
         Dictionary(uniqueKeysWithValues: actions.map { action in
@@ -249,8 +278,8 @@ struct DiagnosticSettings: Encodable {
         })
     }
 
-    private static func languageCode(_ language: Language) -> String? {
-        Language.allCases.contains(language) ? language.rawValue : nil
+    private static func languageCode(_ language: TranslationLanguage) -> String? {
+        TranslationLanguage.allCases.contains(language) ? language.rawValue : nil
     }
 }
 
@@ -312,7 +341,7 @@ extension DiagnosticSettings {
                 self.model = read(.model, "")
                 if metadata.apiKeyRequirement == .agentCLI {
                     self.responseSpeed = read(.responseSpeed, CLIResponseSpeed.automatic).rawValue
-                    let tier = read(.cliEffort, "")
+                    let tier = read(CLIService.effortConfigurationKey(for: type), "")
                     self.effort = CLIReasoningEffort.orderedTiers.first { $0 == tier }
                 } else {
                     self.apiKeyConfigured = !read(.apiKey, "").isEmpty

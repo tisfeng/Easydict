@@ -2,17 +2,17 @@
 
 `.agents/scripts/` 提供 Easydict 的确定性构建、静态预检与 Debug 实例管理入口；触发条件与交付门禁见 [`docs/agents/build-and-test.md`](../../docs/agents/build-and-test.md)。
 
-## 构建与测试（`agent-xcodebuild.sh`）
+## 构建与测试（`xcode-build.sh`）
 
 从仓库根目录运行（其他目录调用时使用绝对路径）：
 
 ```bash
-.agents/scripts/agent-xcodebuild.sh build
-.agents/scripts/agent-xcodebuild.sh test -only-testing:EasydictTests/UtilityFunctionsTests
-.agents/scripts/agent-xcodebuild.sh test -testPlan LocalEnvironment '-only-testing:EasydictTests/QianfanServiceTests/validatesQianfanTranslation()'
-.agents/scripts/agent-xcodebuild.sh build-for-testing
-.agents/scripts/agent-xcodebuild.sh test-without-building -only-testing:EasydictTests/UtilityFunctionsTests
-.agents/scripts/agent-xcodebuild.sh prune   # 手动清理孤儿 worktree 或闲置超 3 天的 DerivedData
+.agents/scripts/xcode-build.sh build
+.agents/scripts/xcode-build.sh test -only-testing:EasydictTests/UtilityFunctionsTests
+.agents/scripts/xcode-build.sh test -testPlan LocalEnvironment '-only-testing:EasydictTests/QianfanServiceTests/validatesQianfanTranslation()'
+.agents/scripts/xcode-build.sh build-for-testing
+.agents/scripts/xcode-build.sh test-without-building -only-testing:EasydictTests/UtilityFunctionsTests
+.agents/scripts/xcode-build.sh prune   # 手动清理孤儿 worktree 或闲置超 3 天的 DerivedData
 ```
 
 - 固定使用 `Easydict.xcodeproj`、`Easydict` scheme 和 Debug 配置；其他 `xcodebuild` 参数直接追加（锁定依赖加 `-onlyUsePackageVersionsFromResolvedFile`，无本机签名配置加 `CODE_SIGNING_ALLOWED=NO`）；`test-without-building` 须复用同一工作树、同一配置与同一测试计划的最终构建产物。
@@ -49,7 +49,7 @@
 先用 `status` 核对归属。默认 `launch` 先通过 Xcode 停止调试，按 PID 退出残留实例，确认退出后再启动。
 仅在用户明确要求多实例时使用 `--allow-multiple`。同一工作区有多个旧实例时，`cleanup` 只恢复一次调试。
 
-同一台 Mac 同一用户的工作树共用持久 FIFO。默认身份为工作树和 `CODEX_THREAD_ID`，缺少对话 ID 或同对话多任务时，所有命令在子命令前传相同的 `--session <唯一任务ID>`。等待时释放命令锁，按原身份重试 acquire，只有队首可操作。退出等待前检查队首，已经轮到自己时用 release。不得绕过队列或借用其他任务身份。
+同一台 Mac 同一用户下所有接入该队列的仓库与工作树（如 Easydict、Scoco）共用跨仓桌面级持久 FIFO（`~/Library/Application Support/Agent-UI/debug-queue.json`，票据记录 `app`、`root`、`session`、`since`）。默认身份为工作树和对话 ID（依次读取 `CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID`）；两者均未设置或同对话并行多任务时，所有命令在子命令前传相同的 `--session <唯一任务ID>`。等待时释放命令锁，按原身份非阻塞定时重试 `acquire`，只有队首可操作（取得队首前禁止改共享偏好、启停实例、调用 `cua_repl` 或截屏）。退出等待前检查队首，已经轮到自己时用 `release`。不得绕过队列或借用其他任务身份。
 
 中断后 queue 核查对话、进程及原工作树 status。确认原任务已经结束才可在原树按原身份取消等待，或 cleanup、恢复设置后 release。归属不明时不得强夺。每个工作树的 `.tmp/agent-debug-session.json` 只记录最近启动的一个实例。
 `stop` 和默认 `launch` 按 PID 与应用路径核对其他工作树的记录，无法据此保护未记录的实例。
@@ -67,5 +67,15 @@
 | `EASYDICT_AGENT_PRUNE_DAYS` | `3`（默认 DerivedData 路径下清理孤儿或过期目录，构建时按 1 小时间隔节流；`prune` 子命令立即执行） | 调整保留天数，设为 `0` 关闭 |
 | `EASYDICT_AGENT_DISABLE_PRUNE` | 自动清理开启（尽量保留一份 `SourcePackages` 种子） | 设为 `1` 跳过清理 |
 
-- 首次构建由 [`prewarm-source-packages.py`](prewarm-source-packages.py) 按 `Package.resolved` 复用本机匹配的 `SourcePackages` 种子，无可用种子时回退 Xcode 解析。
+- 首次构建由 [`xcode_packages.py`](xcode_packages.py) 按 `Package.resolved` 复用本机匹配的 `SourcePackages` 种子，无可用种子时回退 Xcode 解析。
 - 需要本机签名时从主工作树复制 `Easydict-debug.local.xcconfig`；需在保留本地源码断点的同时复用 SDK 编译缓存时，可在其中启用 `COMPILATION_CACHE_ENABLE_CACHING = YES` 并关闭 `SWIFT_ENABLE_PROJECT_PREFIX_MAPPING` / `CLANG_ENABLE_PROJECT_PREFIX_MAPPING`（对照见 [本机对照记录](../../docs/histories/2026-11/2026-11-30-agent-xcodebuild.md)）。
+
+## 解密日志使用统计
+
+```bash
+.agents/scripts/decrypt-usage.swift "/path/to/Easydict.log.zip"
+```
+
+在维护者 Mac 上直接读取 ZIP 中的 `settings.json`，用登录钥匙串里的 `Easydict Usage Diagnostics v1` 私钥解密 `usage`，向标准输出打印 JSON。无需解压或提供密码参数。不要把输出贴到公开 Issue。
+
+应用只内置公钥。轮换密钥时同步更新导出版本和脚本，保留旧版私钥以读取旧日志。丢失私钥后无法从仓库恢复。

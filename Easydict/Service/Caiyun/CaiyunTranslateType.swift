@@ -11,7 +11,7 @@ import Foundation
 struct CaiyunTranslateType: RawRepresentable {
     static let unsupported = CaiyunTranslateType(rawValue: "unsupported")
 
-    static let supportLanguagesDictionary: [Language: String] = [
+    static let supportLanguagesDictionary: [TranslationLanguage: String] = [
         .auto: "auto",
         .simplifiedChinese: "zh",
         .traditionalChinese: "zh-Hant",
@@ -30,7 +30,7 @@ struct CaiyunTranslateType: RawRepresentable {
 
     var rawValue: String
 
-    static func transType(from: Language, to: Language) -> CaiyunTranslateType {
+    static func transType(from: TranslationLanguage, to: TranslationLanguage) -> CaiyunTranslateType {
         // Currently Caiyun does not support translating to the same language
         guard from != to else {
             return .unsupported

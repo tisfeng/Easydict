@@ -53,10 +53,11 @@ enum ClaudeCodeRunner {
     /// Loads one snapshot of `~/.claude/settings.json` (cached by mtime/size) for env and model resolution.
     static func resolveExecutionEnvironment(effort: String? = nil) -> ExecutionEnvironment {
         let settings = loadCachedSettings()
-        var env = ProcessInfo.processInfo.environment
-        for (key, value) in settings?.env ?? [:] {
-            env[key] = value
-        }
+        var env = childEnvironment(
+            inherited: ProcessInfo.processInfo.environment,
+            loginShell: CLIEnvironment.sharedLoginShellEnvironment() ?? [:],
+            settings: settings?.env ?? [:]
+        )
         // Easydict controls reasoning effort exclusively; never inherit shell/settings effort overrides.
         env.removeValue(forKey: "CLAUDE_CODE_EFFORT_LEVEL")
         if let effort = effort?.trimmingCharacters(in: .whitespacesAndNewlines), !effort.isEmpty {
@@ -150,7 +151,7 @@ enum ClaudeCodeRunner {
         }
         let catalog = parseInitializeCatalog(from: response, configuredDefaultModel: execution.defaultModel)
         guard !catalog.models.isEmpty else {
-            throw ClaudeCodeError.cliError(message: String(localized: "service.claude_code.cli_error.unknown"))
+            throw ClaudeCodeError.cliError(message: I18nHelper.localizedString("service.claude_code.cli_error.unknown"))
         }
         return CLIModelCatalogSnapshot(
             models: catalog.models,
@@ -197,19 +198,28 @@ enum ClaudeCodeRunner {
         let worker = try pool.take(launch)
         defer { worker.process.terminate() }
         try Task.checkCancellation()
-        try worker.process.send([
-            "type": "user",
-            "message": ["role": "user", "content": prompt.conversationPrompt],
-        ])
-        worker.process.finishInput()
         var completion: CLIStreamingResult?
-        for await event in worker.events {
-            switch event {
-            case let .line(line):
-                if let delta = state.consume(line: line, decoder: decoder) { onDelta(delta) }
-            case let .exit(result):
-                completion = result
+        try await withTaskCancellationHandler {
+            do {
+                try worker.process.send([
+                    "type": "user",
+                    "message": ["role": "user", "content": prompt.conversationPrompt],
+                ])
+            } catch {
+                try Task.checkCancellation()
+                throw error
             }
+            worker.process.finishInput()
+            for await event in worker.events {
+                switch event {
+                case let .line(line):
+                    if let delta = state.consume(line: line, decoder: decoder) { onDelta(delta) }
+                case let .exit(result):
+                    completion = result
+                }
+            }
+        } onCancel: {
+            worker.process.terminate()
         }
         try Task.checkCancellation()
         guard let result = completion else { throw ClaudeCodeError.cliError(message: "Missing CLI result") }
@@ -242,6 +252,10 @@ enum ClaudeCodeRunner {
         pool.configure(enabled: enabled, lifetime: Defaults[.claudeIdleLifetime])
     }
 
+    static func shutdownSync() {
+        pool.shutdownSync()
+    }
+
     // MARK: Private
 
     private struct Launch: Equatable, Sendable {
@@ -258,13 +272,9 @@ enum ClaudeCodeRunner {
             self.launch = launch
             let (stream, sink) = AsyncStream<Event>.makeStream()
             self.events = stream
-            try process.start(
-                configure: { child in
-                    child.executableURL = URL(fileURLWithPath: launch.binary)
-                    child.arguments = launch.arguments
-                    child.environment = launch.environment
-                    child.currentDirectoryURL = FileManager.default.temporaryDirectory
-                },
+            try pool.start(
+                process,
+                launch: launch,
                 messageReceived: { data in
                     if let line = String(data: data, encoding: .utf8) { sink.yield(.line(line)) }
                 },
@@ -294,24 +304,33 @@ enum ClaudeCodeRunner {
         let launch: Launch
     }
 
-    /// The lock protects the single idle slot. Never spawn a process while holding it.
+    /// The lock protects the idle worker, child registry and shutdown state.
+    /// Launch processes and wait for them outside the lock.
     private final class WorkerPool: @unchecked Sendable {
         // MARK: Internal
 
         func configure(enabled: Bool, lifetime: CLIIdleLifetime) {
-            lock.withLock {
-                guard self.enabled != enabled || self.lifetime != lifetime else { return }
+            let discardedWorker = lock.withLock { () -> Worker? in
+                guard !shuttingDown, self.enabled != enabled || self.lifetime != lifetime else { return nil }
                 self.enabled = enabled
                 self.lifetime = lifetime
                 generation += 1
                 expiry?.cancel()
-                if !enabled { spare = nil }
+                expiry = nil
+                var discarded: Worker?
+                if !enabled {
+                    discarded = spare
+                    spare = nil
+                }
                 if let spare { scheduleExpiry(spare) }
+                return discarded
             }
+            discardedWorker?.process.terminate()
         }
 
         func take(_ launch: Launch) throws -> Worker {
-            let worker = lock.withLock {
+            let worker = try lock.withLock {
+                guard !shuttingDown else { throw CancellationError() }
                 generation += 1
                 expiry?.cancel()
                 defer { spare = nil }
@@ -326,17 +345,65 @@ enum ClaudeCodeRunner {
             guard let ticket else { return }
             Task.detached(priority: .utility) { [self] in
                 guard let worker = try? Worker(launch) else { return }
-                lock.withLock {
-                    guard generation == ticket, spare == nil, enabled else { return }
+                let accepted = lock.withLock {
+                    guard generation == ticket, spare == nil, enabled else { return false }
                     spare = worker
                     scheduleExpiry(worker)
+                    return true
+                }
+                if !accepted {
+                    worker.process.terminate()
                 }
             }
+        }
+
+        func start(
+            _ process: CLIJSONLProcess,
+            launch: Launch,
+            messageReceived: @escaping @Sendable (Data) -> (),
+            terminated: @escaping @Sendable (Data, Int) -> ()
+        ) throws {
+            try lock.withLock {
+                guard !shuttingDown else { throw CancellationError() }
+                starting.enter()
+            }
+            defer { starting.leave() }
+            try process.start(
+                preventSuddenTermination: true,
+                configure: { child in
+                    child.executableURL = URL(fileURLWithPath: launch.binary)
+                    child.arguments = launch.arguments
+                    child.environment = launch.environment
+                    child.currentDirectoryURL = FileManager.default.temporaryDirectory
+                    lock.withLock { children.add(child) }
+                },
+                messageReceived: messageReceived,
+                terminated: terminated
+            )
+        }
+
+        func shutdownSync() {
+            lock.withLock {
+                shuttingDown = true
+                enabled = false
+                generation += 1
+                expiry?.cancel()
+                expiry = nil
+            }
+            // A launch admitted before shutdown may not have reached Process.run() yet.
+            starting.wait()
+            let processes = lock.withLock { children.allObjects }
+            CLIJSONLProcess.terminateAndWait(processes)
+            lock.withLock { spare = nil }
         }
 
         // MARK: Private
 
         private let lock = NSLock()
+        private let starting = DispatchGroup()
+        // Cancellation drops the transport's handle before its delayed SIGKILL runs.
+        private let children = NSHashTable<Process>.weakObjects()
+        private var shuttingDown = false
         private var enabled = true
         private var lifetime = CLIIdleLifetime.defaultLifetime
         private var spare: Worker?
@@ -437,17 +504,17 @@ enum ClaudeCodeRunner {
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: timeoutWork)
 
                 do {
-                    try process.start(
-                        configure: { child in
-                            child.executableURL = URL(fileURLWithPath: binaryPath)
-                            child.arguments = [
+                    try pool.start(
+                        process,
+                        launch: Launch(
+                            binary: binaryPath,
+                            arguments: [
                                 "--input-format", "stream-json", "--output-format", "stream-json",
                                 "--verbose", "--no-session-persistence",
                                 "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-                            ]
-                            child.environment = environment
-                            child.currentDirectoryURL = FileManager.default.temporaryDirectory
-                        },
+                            ],
+                            environment: environment
+                        ),
                         messageReceived: { data in
                             guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                                   json["type"] as? String == "control_response",
@@ -477,4 +544,98 @@ enum ClaudeCodeRunner {
             process.terminate()
         }
     }
+}
+
+// MARK: - Child Environment
+
+extension ClaudeCodeRunner {
+    // MARK: Internal
+
+    /// Keep the provider and its credentials together, even when a higher-priority source is incomplete.
+    static func childEnvironment(
+        inherited: [String: String],
+        loginShell: [String: String],
+        settings: [String: String]
+    )
+        -> [String: String] {
+        var env = CLIEnvironment.merge(
+            inherited: inherited.filter { runtimeKeys.contains($0.key) || shellKeys.contains($0.key) },
+            loginShell: loginShell,
+            allowedKeys: shellKeys
+        )
+        env.merge(settings) { _, value in value }
+        let providerKeys = shellProviderKeys.union(hostProviderKeys)
+        let cloudKeys = bedrockKeys + vertexKeys
+        let credentialKeys = bedrockCredentials.union(["GOOGLE_APPLICATION_CREDENTIALS"])
+        guard providerKeys.union(credentialKeys).union(cloudKeys).isDisjoint(with: settings.keys) else { return env }
+
+        let useShell = providerKeys.isDisjoint(with: inherited.keys)
+        let source = useShell ? loginShell : inherited
+        var allowed = useShell ? shellProviderKeys : providerKeys
+        // Cloud credentials are host-only and belong to the selected backend.
+        if source["CLAUDE_CODE_USE_BEDROCK"] == "1" {
+            allowed.formUnion(bedrockKeys)
+            if !useShell { allowed.formUnion(bedrockCredentials) }
+        }
+        if source["CLAUDE_CODE_USE_VERTEX"] == "1" {
+            allowed.formUnion(vertexKeys)
+            if !useShell { allowed.insert("GOOGLE_APPLICATION_CREDENTIALS") }
+        }
+        env.merge(source.filter { allowed.contains($0.key) }) { _, value in value }
+        return env
+    }
+
+    // MARK: Private
+
+    private static let runtimeKeys: Set<String> = [
+        "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR",
+    ]
+
+    private static let shellProviderKeys: Set<String> = [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+    ]
+
+    private static let hostProviderKeys = [
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "ANTHROPIC_BEDROCK_BASE_URL",
+        "ANTHROPIC_VERTEX_BASE_URL",
+        "ANTHROPIC_FOUNDRY_BASE_URL",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+        "ANTHROPIC_FOUNDRY_RESOURCE",
+    ]
+
+    private static let bedrockCredentials: Set<String> = [
+        "AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+    ]
+
+    private static let bedrockKeys = [
+        "AWS_PROFILE",
+        "AWS_REGION",
+        "AWS_DEFAULT_REGION",
+    ]
+
+    private static let vertexKeys = [
+        "CLOUD_ML_REGION",
+        "ANTHROPIC_VERTEX_PROJECT_ID",
+    ]
+
+    private static let shellKeys = [
+        "PATH",
+        "ANTHROPIC_MODEL",
+        "SSL_CERT_FILE",
+        "NODE_EXTRA_CA_CERTS",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "all_proxy",
+        "no_proxy",
+    ]
 }

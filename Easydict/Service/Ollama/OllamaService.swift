@@ -76,15 +76,15 @@ class OllamaService: BaseOpenAIService {
     /// Get Ollama modles https://github.com/ollama/ollama/blob/main/docs/api.md#list-local-models
     private func localModels() async throws -> OllamaModels {
         // endpoint is http://localhost:11434/v1/chat/completions, we need url http://localhost:11434/api/tags
-        let endpointURL = URL(string: endpoint)
+        let endpointURL = URL(string: endpoint.trim())
         guard let endpointURL, let trueBaseURL = endpointURL.rootURL else {
             throw QueryError(
                 type: .parameter, message: "`\(serviceType().rawValue)` endpoint is invalid"
             )
         }
 
-        let modelsURL = trueBaseURL.appendingPathComponent("api/tags")
-        let dataTask = AF.request(modelsURL).serializingDecodable(OllamaModels.self)
-        return try await dataTask.value
+        let modelsURL = trueBaseURL.appending(path: "api/tags", directoryHint: .notDirectory)
+        let data = try await fetchRemoteModelData(url: modelsURL)
+        return try JSONDecoder().decode(OllamaModels.self, from: data)
     }
 }

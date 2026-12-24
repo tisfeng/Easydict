@@ -1,0 +1,47 @@
+name: Greetings
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  greeting:
+    if: github.event.issue.user.type == 'User' && github.event.sender.id == github.event.issue.user.id
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check first issue and previous greeting
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          # v3.1.0 also considers PR history. Require the author's earliest issue explicitly.
+          first=$(gh api graphql -f owner="$GITHUB_REPOSITORY_OWNER" -f repo="${GITHUB_REPOSITORY#*/}" -f author="$AUTHOR" \
+            -f query='query($owner:String!, $repo:String!, $author:String!) {
+              repository(owner:$owner, name:$repo) {
+                issues(first:1, filterBy:{createdBy:$author}, orderBy:{field:CREATED_AT, direction:ASC}) {
+                  nodes { number }
+                }
+              }
+            }' --jq '.data.repository.issues.nodes[0].number')
+          if [[ "$first" == "$NUMBER" ]]; then
+            greeted=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments?per_page=100" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- easydict:first-issue -->"))) | .id')
+            if [[ -z "$greeted" ]]; then
+              echo "welcome=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - uses: actions/first-interaction@1c4688942c71f71d4f5502a26ea67c331730fa4d # v3.1.0
+        if: steps.check.outputs.welcome == 'true'
+        with:
+          issue_message: |
+            Hello @${{ github.event.issue.user.login }}, thanks for opening your first issue in Easydict! 🎉
+
+            <!-- easydict:first-issue -->
+          # This input is required even on issues. No PR event triggers this workflow.
+          pr_message: unused

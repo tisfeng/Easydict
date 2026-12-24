@@ -91,7 +91,7 @@ class VaporServer {
         app.http.server.configuration.port = httpPort
 
         do {
-            try await configure(app)
+            try routes(app)
         } catch {
             app.logger.report(error: error)
             try? await app.asyncShutdown()
@@ -108,7 +108,7 @@ class VaporServer {
     // Show alert when error
     private func showAlert(error: Error) {
         let alert = NSAlert()
-        alert.messageText = String(localized: "start_server_error \(String(httpPort))")
+        alert.messageText = I18nHelper.localizedString("start_server_error \(String(httpPort))")
         alert.informativeText = String(describing: error)
         alert.addButton(withTitle: "OK")
         alert.runModal()

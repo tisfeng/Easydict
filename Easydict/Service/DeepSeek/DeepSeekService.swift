@@ -57,11 +57,11 @@ class DeepSeekService: OpenAIService {
     }
 
     override var remoteModelsEndpoint: String? {
-        "https://api.deepseek.com/models"
+        endpoint.trim() == defaultEndpoint ? "https://api.deepseek.com/models" : nil
     }
 
     override var remoteModelFetchRequiresEndpoint: Bool {
-        false
+        endpoint.trim() != defaultEndpoint
     }
 
     /// DeepSeek V4 supports reasoning effort, exposing the shared picker and
@@ -127,8 +127,8 @@ class DeepSeekService: OpenAIService {
 
     override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
@@ -194,7 +194,7 @@ class DeepSeekService: OpenAIService {
         guard imageModels.contains(model) else {
             throw QueryError(
                 type: .parameter,
-                message: String(localized: "service.deepseek.ocr.image_model_required")
+                message: I18nHelper.localizedString("service.deepseek.ocr.image_model_required")
             )
         }
         return try makeChatRequest(

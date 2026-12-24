@@ -13,10 +13,23 @@ import Foundation
 
 // MARK: - LanguageDetectOptimize
 
-enum LanguageDetectOptimize: Int {
+enum LanguageDetectOptimize: Int, CaseIterable, Defaults.Serializable, CustomLocalizedStringResourceConvertible {
     case none = 0
     case baidu = 1
     case google = 2
+
+    // MARK: Internal
+
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .none:
+            "language_detect_optimize_none"
+        case .google:
+            "language_detect_optimize_google"
+        case .baidu:
+            "language_detect_optimize_baidu"
+        }
+    }
 }
 
 // MARK: - EnglishPronunciation
@@ -24,6 +37,29 @@ enum LanguageDetectOptimize: Int {
 enum EnglishPronunciation: Int {
     case uk = 1
     case us
+}
+
+// MARK: Defaults.Serializable
+
+extension EnglishPronunciation: Defaults.Serializable {}
+
+// MARK: CaseIterable
+
+extension EnglishPronunciation: CaseIterable {
+    public static let allCases: [EnglishPronunciation] = [.us, .uk]
+}
+
+// MARK: CustomLocalizedStringResourceConvertible
+
+extension EnglishPronunciation: CustomLocalizedStringResourceConvertible {
+    public var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .uk:
+            "pronunciation_uk"
+        case .us:
+            "pronunciation_us"
+        }
+    }
 }
 
 // MARK: - MyConfiguration
@@ -35,7 +71,6 @@ class MyConfiguration {
     // MARK: Lifecycle
 
     private init() {
-        migrateAutoShowQueryIconExcludedLanguage()
         QueryRecordManager.migrateQueryRecordsPreferenceIfNeeded()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -47,14 +82,16 @@ class MyConfiguration {
 
     private(set) static var shared = MyConfiguration()
 
-    @DefaultsWrapper(.firstLanguage) var firstLanguage: Language
-    @DefaultsWrapper(.secondLanguage) var secondLanguage: Language
-    @DefaultsWrapper(.queryFromLanguage) var fromLanguage: Language
-    @DefaultsWrapper(.queryToLanguage) var toLanguage: Language
+    @DefaultsWrapper(.firstLanguage) var firstLanguage: TranslationLanguage
+    @DefaultsWrapper(.secondLanguage) var secondLanguage: TranslationLanguage
+    @DefaultsWrapper(.queryFromLanguage) var fromLanguage: TranslationLanguage
+    @DefaultsWrapper(.queryToLanguage) var toLanguage: TranslationLanguage
     @DefaultsWrapper(.languageDetectOptimize) var languageDetectOptimize: LanguageDetectOptimize
 
     @DefaultsWrapper(.autoShowQueryIcon) var autoSelectText: Bool
-    @DefaultsWrapper(.autoShowQueryIconExcludedLanguages) var autoShowQueryIconExcludedLanguages: Set<Language>
+    @DefaultsWrapper(.autoShowQueryIconExcludedLanguages) var autoShowQueryIconExcludedLanguages: Set<
+        TranslationLanguage
+    >
     @DefaultsWrapper(.autoShowQueryIconMinTextLength) var autoShowQueryIconMinTextLength: Int
     @DefaultsWrapper(.enableForceGetSelectedText) var enableForceGetSelectedText: Bool
     @DefaultsWrapper(.clickQuery) var clickQuery: Bool
@@ -457,18 +494,6 @@ extension MyConfiguration {
     fileprivate func didSetAutoShowQueryIconExcludedLanguages() {
         let languages = autoShowQueryIconExcludedLanguages.sorted { $0.rawValue < $1.rawValue }
         logSettings(["auto_show_query_icon_excluded_languages": languages.formattedDescription])
-    }
-
-    /// Only migrate an explicit selection. The old registered default was the first language.
-    private func migrateAutoShowQueryIconExcludedLanguage() {
-        let legacyKey = Defaults.Key<Language?>("EZConfiguration_kAutoShowQueryIconExcludedLanguageKey")
-        guard let language = Defaults[legacyKey],
-              let bundleID = Bundle.main.bundleIdentifier,
-              let saved = UserDefaults.standard.persistentDomain(forName: bundleID),
-              saved[Defaults.Keys.autoShowQueryIconExcludedLanguages.name] == nil,
-              Language.allAvailableOptions.contains(language) else { return }
-
-        autoShowQueryIconExcludedLanguages = [language]
     }
 
     fileprivate func didSetAutoShowQueryIconMinTextLength() {

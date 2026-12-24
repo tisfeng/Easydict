@@ -21,7 +21,7 @@ class NiuTransService: QueryService {
 
     /// Returns configuration items for the NiuTrans service settings view.
     open override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(service: self, observeKeys: [.niuTransAPIKey]) {
+        ServiceCredentialsSection(service: self, observeKeys: [.niuTransAPIKey]) {
             SecureInputCell(
                 textFieldTitleKey: "service.configuration.niutrans.api_key.title",
                 key: .niuTransAPIKey
@@ -34,7 +34,7 @@ class NiuTransService: QueryService {
     // MARK: - Supported Languages
 
     /// Niutrans translate supported languages: https://niutrans.com/documents/contents/trans_text#languageList
-    override var languageCodes: [Language: String] { Self.providerCodes }
+    override var languageCodes: [TranslationLanguage: String] { Self.providerCodes }
 
     // MARK: - Service Type & Configuration
 
@@ -65,8 +65,8 @@ class NiuTransService: QueryService {
     /// Translate text using NiuTrans API.
     override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         try await withCheckedThrowingContinuation { continuation in
@@ -82,7 +82,7 @@ class NiuTransService: QueryService {
 
     // MARK: Private
 
-    private static let providerCodes: [Language: String] = [
+    private static let providerCodes: [TranslationLanguage: String] = [
         .auto: "auto",
         .simplifiedChinese: "zh",
         .traditionalChinese: "cht",
@@ -155,8 +155,8 @@ extension NiuTransService {
 
     private func niuTransTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         completion: @escaping (QueryResult, (any Error)?) -> ()
     ) {
         let sourceLangCode = languageCode(forLanguage: from) ?? "auto"
@@ -248,4 +248,50 @@ extension NiuTransService {
             completion(result, QueryError(type: .api, message: "Failed to decode response"))
         }
     }
+}
+
+// MARK: - NiuTransTranslateResponse
+
+/// NiuTrans Translate Response
+///
+/// Docs: https://niutrans.com/documents/contents/trans_text#languageList
+///
+/// Success response:
+/// ```json
+/// {
+///     "from": "zh",
+///     "to": "en",
+///     "tgt_text": "Hello"
+/// }
+/// ```
+///
+/// Failure response:
+/// ```json
+/// {
+///     "apikey": "",
+///     "error_code": "13002",
+///     "error_msg": "apikey is empty",
+///     "from": "en",
+///     "src_text": "good",
+///     "to": "zh"
+/// }
+/// ```
+struct NiuTransTranslateResponse: Codable {
+    enum CodingKeys: String, CodingKey {
+        case from
+        case to
+        case tgtText = "tgt_text"
+        case srcText = "src_text"
+        case errorMsg = "error_msg"
+        case errorCode = "error_code"
+        case apikey
+    }
+
+    let from: String?
+    let to: String?
+    let tgtText: String?
+    let srcText: String?
+    let errorMsg: String?
+    let errorCode: String?
+    let apikey: String?
 }

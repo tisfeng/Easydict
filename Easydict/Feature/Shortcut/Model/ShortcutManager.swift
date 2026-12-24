@@ -15,7 +15,7 @@ import Magnet
 class ShortcutManager {
     static let shared = ShortcutManager()
 
-    var confictShortcutTitle = ""
+    var conflictingShortcutTitle = ""
 
     func setupShortcut() {
         // Set default shortcuts for first launch
@@ -34,12 +34,10 @@ class ShortcutManager {
 extension ShortcutManager {
     /// Update shortcut menu
     func updateMenu(_ action: ShortcutAction) {
-        let shortcutTitle = String(
-            localized: LocalizedStringResource(stringLiteral: action.localizedStringKey())
-        )
-        let menuTitle = String(localized: LocalizedStringResource(stringLiteral: "shortcut"))
+        let shortcutTitle = I18nHelper.localizedString(action.title)
+        let menuTitle = I18nHelper.localizedString("shortcut")
         let shortcutMenu = NSApp.mainMenu?.items.first(where: { $0.title == menuTitle })
-        let clearInput = shortcutMenu?.submenu?.items.first(where: { $0.title == shortcutTitle })
-        clearInput?.keyEquivalent = ""
+        let menuItem = shortcutMenu?.submenu?.items.first(where: { $0.title == shortcutTitle })
+        menuItem?.keyEquivalent = ""
     }
 }

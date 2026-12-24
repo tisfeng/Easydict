@@ -18,7 +18,9 @@ import sqlite3
 import subprocess
 import sys
 import time
-from urllib.parse import quote
+import zlib
+from urllib.parse import quote, urlsplit
+from urllib.request import getproxies, proxy_bypass
 from zoneinfo import ZoneInfo
 REPO = "tisfeng/Easydict"
 ROOT = Path.home() / "Library/Application Support/Easydict-Maintainer"
@@ -29,18 +31,20 @@ FIELDS = {
     "comments": COMMENT_FIELDS + " createdAt",
     "files": "path",
     "closingIssuesReferences": "number url repository{nameWithOwner}",
-    "reviews": COMMENT_FIELDS + " state",
-    "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}",
+    "reviews": COMMENT_FIELDS + " state commit{oid}",
+    "reviewThreads": f"id isResolved comments(first:50){{{PAGE} nodes{{{COMMENT_FIELDS} path replyTo{{id}} originalCommit{{oid}}}}}}",
 }
 COMMON = "number title body url state author{login __typename} authorAssociation createdAt updatedAt"
 ISSUE_SEL = "stateReason closedAt"
-CI_SEL = "commits(last:1){nodes{commit{statusCheckRollup{state}}}}"
+CI_SEL = "commits(last:1){totalCount nodes{commit{statusCheckRollup{state}}}}"
 PR_SEL = "headRefOid baseRefOid baseRefName isDraft reviewDecision mergedAt mergeCommit{oid} " + CI_SEL
 STATES = {"needs decision", "in progress"}
 ISSUE = STATES | {"need more info", "pending closure", "awaiting implementation", "investigating", "needs triage", "fixed in next release"}
 PRIORITY = {"P0", "P1", "P2"}
 CONFLICT = "has conflicts"
-PR = STATES | {"needs triage", "needs author", "needs review", "needs redesign"}
+ADMITTED = "PR admitted"
+INVITED = "PR invited"
+PR = STATES | {"needs triage", "needs author", "needs maintainer", "needs review", "needs redesign"}
 UI_LABEL = "awaiting UI verification"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
 DECISION_STATES = ("shown", "author", "test", "deferred", "release", "done")
@@ -101,6 +105,44 @@ def _github_token():
     _TOKEN_CACHE = res.stdout.strip()
     return _TOKEN_CACHE
 
+def _local_proxy(url):
+    try:
+        proxy = urlsplit(url)
+        if (proxy.scheme == "http" and proxy.hostname in ("127.0.0.1", "::1", "localhost")
+                and proxy.username is None and proxy.port):
+            return proxy.hostname, proxy.port
+    except ValueError:
+        pass
+    return None
+
+def _github_connection():
+    host = "api.github.com"
+    proxy = _local_proxy(getproxies().get("https", ""))
+    if proxy and not proxy_bypass(host):
+        # CONNECT before TLS so certificate verification and credentials stay with GitHub.
+        conn = http.client.HTTPSConnection(*proxy, timeout=60)
+        conn.set_tunnel(host, 443)
+        return conn
+    return http.client.HTTPSConnection(host, timeout=60)
+
+def _disconnect():
+    global _HTTP_CONN
+    try:
+        _HTTP_CONN.close()
+    except OSError:
+        pass
+    _HTTP_CONN = None
+
+def _read_only(method, path, payload):
+    if path != "/graphql":
+        return method == "GET"
+    query = payload.get("query") if isinstance(payload, dict) else None
+    return (method == "POST" and isinstance(query, str)
+            and query.lstrip().startswith(("query", "{")) and not re.search(r"\bmutation\b", query))
+
+def _retry_response(status, parsed):
+    return status in (502, 503, 504) or (200 <= status < 300 and parsed is None)
+
 def api(path, payload=None, method=None, *, bearer=None):
     global _HTTP_CONN
     req_path = "/graphql" if path.lstrip("/") == "graphql" else f"/{path.lstrip('/')}"
@@ -113,36 +155,33 @@ def api(path, payload=None, method=None, *, bearer=None):
     if payload is not None:
         headers["Content-Type"] = "application/json"
         body_bytes = encode(payload).encode("utf-8")
-    resp_status, raw_body = None, ""
-    is_idempotent = http_method == "GET" or (
-        req_path == "/graphql" and (payload or {}).get("query", "").lstrip().startswith(("query", "{")))
-    attempts = 2 if is_idempotent else 1
+    attempts = 3 if _read_only(http_method, req_path, payload) else 1
     for attempt in range(attempts):
         if _HTTP_CONN is None:
-            _HTTP_CONN = http.client.HTTPSConnection("api.github.com", timeout=60)
+            _HTTP_CONN = _github_connection()
+        status = None
         try:
             _HTTP_CONN.request(http_method, req_path, body=body_bytes, headers=headers)
             resp = _HTTP_CONN.getresponse()
-            resp_status, data = resp.status, resp.read()
+            status = resp.status
+            data = resp.read()
             if getattr(resp, "headers", {}).get("Content-Encoding") == "gzip":
                 data = gzip.decompress(data)
-            raw_body = data.decode("utf-8", errors="replace")
-            break
-        except (http.client.HTTPException, OSError, EOFError) as exc:
+            raw = data.decode("utf-8")
             try:
-                _HTTP_CONN.close()
-            except OSError:
-                pass
-            _HTTP_CONN = None
-            if attempt + 1 >= attempts:
-                raise ApiError(f"GitHub request failed for {path}: {exc}") from exc
-    parsed = None
-    if raw_body:
-        try:
-            parsed = json.loads(raw_body)
-        except ValueError:
-            parsed = None
-    if resp_status is None or not (200 <= resp_status < 300):
+                parsed = json.loads(raw)
+            except ValueError:
+                parsed = None
+            if not _retry_response(status, parsed) or attempt + 1 == attempts:
+                break
+        except (http.client.HTTPException, OSError, EOFError, zlib.error, UnicodeDecodeError) as exc:
+            _disconnect()
+            if attempt + 1 == attempts or (status is not None and not _retry_response(status, None)):
+                raise ApiError(f"GitHub request failed for {path}: {exc}", status=status) from exc
+        else:
+            _disconnect()
+        time.sleep(2 ** attempt)
+    if status is None or not (200 <= status < 300):
         gql_errs = parsed.get("errors") if isinstance(parsed, dict) else None
         detail = None
         if isinstance(parsed, dict):
@@ -150,9 +189,9 @@ def api(path, payload=None, method=None, *, bearer=None):
                 detail = "; ".join(str(e.get("message") or e) for e in gql_errs if isinstance(e, dict))
             elif parsed.get("message"):
                 detail = str(parsed["message"])
-        raise ApiError(detail or f"GitHub API {path} returned HTTP {resp_status}", status=resp_status, stdout=raw_body, graphql_errors=gql_errs, data=parsed)
+        raise ApiError(detail or f"GitHub API {path} returned HTTP {status}", status=status, stdout=raw, graphql_errors=gql_errs, data=parsed)
     if parsed is None:
-        raise ApiError(f"Invalid JSON response from GitHub API {path}", status=resp_status, stdout=raw_body)
+        raise ApiError(f"Invalid JSON response from GitHub API {path}", status=status, stdout=raw)
     return parsed
 
 def graphql(request_query):
@@ -192,7 +231,7 @@ def _hydrate_item(item, kind):
         part = thread["comments"]
         comments = part["nodes"]
         while part["pageInfo"]["hasNextPage"]:
-            req = f'query{{node(id:{encode(thread["id"])}){{... on PullRequestReviewThread{{comments(first:50,after:{encode(part["pageInfo"]["endCursor"])}){{{PAGE} nodes{{{COMMENT_FIELDS}}}}}}}}}}}'
+            req = f'query{{node(id:{encode(thread["id"])}){{... on PullRequestReviewThread{{comments(first:50,after:{encode(part["pageInfo"]["endCursor"])}){{{PAGE} nodes{{{COMMENT_FIELDS} path replyTo{{id}} originalCommit{{oid}}}}}}}}}}}}'
             node = graphql(req)["data"].get("node")
             if not node:
                 raise ApiError(f"Review thread {thread['id']} not accessible", status=404)
@@ -250,8 +289,9 @@ def fetch_many(numbers, kinds=None):
     issue_sel = COMMON + " " + ISSUE_SEL + " " + " ".join(map(connection, ["labels", "comments"]))
     pr_sel = COMMON + " " + PR_SEL + " " + " ".join(map(connection, list(FIELDS)))
     found, not_found = {}, set()
-    for start in range(0, len(ordered), 8):
-        chunk = ordered[start : start + 8]
+    batch_size = 4  # Each alias includes review threads and their nested comments.
+    for start in range(0, len(ordered), batch_size):
+        chunk = ordered[start : start + batch_size]
         sel = " ".join(f"n{i}: issueOrPullRequest(number:{n}){{__typename ... on Issue{{{issue_sel}}} ... on PullRequest{{{pr_sel}}}}}" for i, n in enumerate(chunk))
         try:
             repo_data, errors = query(sel), []
@@ -407,6 +447,17 @@ def kv_get(db, key, default=None):
 def kv_put(db, key, value):
     db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (str(key), encode(value)))
 
+def request_full(db, slot):
+    """Under the shared file lock, coalesce outstanding slots until a verified scan."""
+    if slot <= kv_get(db, "coveredSlot", 0):
+        return False
+    if slot > kv_get(db, "pendingSlot", 0):
+        kv_put(db, "pendingSlot", slot)
+        kv_put(db, "slotRetry", 0)
+        kv_put(db, "slotCooldown", 0)
+    return True
+
+
 def branch_check_due(db, now):
     retry = kv_get(db, "branchRetry", {})
     cooldown = kv_get(db, "branchCooldown")
@@ -438,9 +489,58 @@ def _invalidate_pending_actions(db, number, reason):
         rec["status"], rec["error"] = "invalidated", reason
         db.execute("UPDATE actions SET status='invalidated', record_json=? WHERE token=?", (encode(rec), token))
 
-def protected(db, item):
+def hard_hold(db, item):
     return (any(label["name"].casefold() == "no bot" for label in item.get("labels", []))
             or kv_get(db, f"manualHold:{item['number']}", False))
+
+
+def manual_label(item):
+    return any(l["name"].casefold() == coord.MANUAL for l in item.get("labels", []))
+
+
+def manual_review(db, item):
+    """Also gate a freshly fetched PR before the next durable sync."""
+    if not item or item.get("kind") != "pullRequest":
+        return None
+    n = item["number"]
+    state = kv_get(db, f"manualReview:{n}", {})
+    if state.get("active"):
+        return state
+    reason = None
+    if manual_label(item):
+        reason = "label"
+    elif kv_get(db, f"direction:{n}", {}).get("action") == "taken-over":
+        reason = "taken-over"
+    elif item["state"] == "OPEN":
+        counts = coord.review_counts(item)
+        reason = next((k for k, limit in coord.LIMITS.items()
+                       if counts[k] >= limit > state.get("releasedCounts", {}).get(k, 0)), None)
+    if reason:
+        return dict(state, active=True, reason=reason, since=now_iso())
+    return None
+
+
+def protect_review(db, item):
+    state = manual_review(db, item)
+    if not state:
+        return
+    n = item["number"]
+    if manual_label(item):
+        state["labeled"] = True
+    for note in item["comments"]:
+        if _sender(note) == comment_bot.SLUG and note["body"].strip() == coord.HANDOFF:
+            state.pop("pending", None)
+            state["receipt"] = note["url"]
+            break
+    kv_put(db, f"manualReview:{n}", state)
+    db.execute("UPDATE items SET evidence_json=NULL WHERE number=?", (n,))
+    _invalidate_pending_actions(db, n, "Manual review")
+    for prefix in ("follow", "notice", "codex", "uiPending", "conflictFollowup"):
+        db.execute("DELETE FROM kv WHERE key=?", (f"{prefix}:{n}",))
+
+
+def protected(db, item):
+    return bool(hard_hold(db, item) or manual_review(db, item))
 
 
 def codex_label_needed(db, item):
@@ -483,6 +583,16 @@ def attention(db, item):
     return prior.get("action")
 
 
+def manual_pause(db, item):
+    # New human restrictions still matter even while review and CI are muted.
+    if kv_get(db, "settling", {}).get(str(item["number"]), 0) > time.time():
+        return "settling"
+    status = attention(db, item)
+    if status in ("owner-review", "human-review", "human-hold", "paused"):
+        return status
+    return None
+
+
 def author_blocked(db, item):
     wait = kv_get(db, f"waiting:{item['number']}", {})
     return (wait.get("state") == "author" and wait.get("authorBlocker")
@@ -500,7 +610,7 @@ def pause_reason(db, item):
     return None
 
 
-def verification_candidates(db):
+def verification_candidates(db, *, include_blocked=False):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
     for n, raw, state, until, wake in db.execute("""
@@ -517,6 +627,8 @@ def verification_candidates(db):
             continue
         decision = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (n,)).fetchone()
         if decision and json.loads(decision[0]).get("progress") == "pending":
+            continue
+        if not include_blocked and kv_get(db, f"uiPending:{n}").get("retryAfter", 0) > time.time():
             continue
         if not protected(db, item) and not pause_reason(db, item):
             yield n
@@ -543,12 +655,41 @@ def needs_quality_check(db, item):
     return not passed or (quality.evidence(item)["bug"] and not passed.get("logsVerified"))
 
 
+def _require_label_receipt(db, item, action):
+    op = action["op"]
+    if op == "intake":
+        labels = set(action.get("labels", [])) - PRIORITY - {"needs triage"}
+    elif op in ("label", "unlabel"):
+        label = action["value"].strip().casefold()
+        labels = {label} if label == CONFLICT or (op == "label" and label == "needs decision") else set()
+    else:
+        return
+    if labels:
+        require_explanation(item, action.get("explanation"))
+    if "needs decision" in labels:
+        row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1",
+                         (item["number"],)).fetchone()
+        entry = json.loads(row[0]) if row else {}
+        if (entry.get("version") != fingerprint(item, True) or not decision_basis(entry)
+                or entry.get("progress") != "public" or entry.get("explanation") != action["explanation"]):
+            raise ValueError("Record the current owner decision and its public explanation first")
+
+
+def decision_basis(entry):
+    return (entry.get("expectedState") == "needs decision"
+            and entry.get("state") == "shown" and entry.get("pending_manual") is True
+            and all(isinstance(entry.get(k), str) and entry[k].strip()
+                    for k in ("question", "options", "recommendation", "ownerOnly")))
+
+
 def guard(db, item, action, *, matched=False):
+    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in (ADMITTED.casefold(), INVITED.casefold()):
+        raise ValueError("Use the PR admission workflow")
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == quality.LABEL:
         raise ValueError("Use the verified quality workflow")
     if protected(db, item) or (action.get("op") in ("label", "unlabel")
-                               and action["value"].strip().casefold() == "no bot"):
-        raise ValueError("Manual-only no bot protection")
+                               and action["value"].strip().casefold() in ("no bot", coord.MANUAL)):
+        raise ValueError("Manual-only no bot protection or manual review")
     if not matched and action.get("op"):
         if action.get("quality"):
             require_quality_deadline(db, item, action.get("warningToken"))
@@ -563,6 +704,7 @@ def guard(db, item, action, *, matched=False):
                 or (action["op"] == "intake" and action.get("state") == "needs author")):
             if not author_blocked(db, item):
                 raise ValueError("Record current author-only blocker and attempted work first")
+        _require_label_receipt(db, item, action)
         reason = pause_reason(db, item)
         if reason == "settling":
             raise ValueError("Waiting for recent activity")
@@ -586,30 +728,43 @@ def guard(db, item, action, *, matched=False):
         require_explanation(item, action.get("explanation"))
 
 
-def check_release(db, item):
-    """Never clear a hold on absence alone. Verify latest label event and actor."""
-    n = item["number"]
-    key = f"manualHold:{n}"
-    if not kv_get(db, key) or any(l["name"].casefold() == "no bot" for l in item["labels"]):
-        return False
+def latest_label_event(n, label):
     last = None
     page = 1
     while True:
         events = api(f"repos/{REPO}/issues/{n}/events?per_page=100&page={page}")
         for event in events:
             if (event["event"] in ("labeled", "unlabeled")
-                    and (event.get("label") or {}).get("name", "").casefold() == "no bot"):
+                    and (event.get("label") or {}).get("name", "").casefold() == label):
                 last = event
         if len(events) < 100:
             break
         page += 1
+    return last
+
+
+def maintainer_removal(n, label):
+    last = latest_label_event(n, label)
     actor = (last or {}).get("actor") or {}
     if (not last or last["event"] != "unlabeled" or actor.get("type") != "User"
             or last.get("performed_via_github_app") or not actor.get("login")):
-        return False
+        return None
     permission = api(f"repos/{REPO}/collaborators/{quote(actor['login'], safe='')}/permission")
     if permission["permission"] not in ("admin", "maintain", "write"):
+        return None
+    return last
+
+
+def check_release(db, item):
+    """Never clear a hold on absence alone. Verify latest label event and actor."""
+    n = item["number"]
+    key = f"manualHold:{n}"
+    if not kv_get(db, key) or any(l["name"].casefold() == "no bot" for l in item["labels"]):
         return False
+    last = maintainer_removal(n, "no bot")
+    if not last:
+        return False
+    actor = last["actor"]
     live = next(fetch(item["kind"], n))
     if fingerprint(live, True) != fingerprint(item, True):
         return False
@@ -648,6 +803,27 @@ def conflict_change(item, branch):
     if present != (branch["mergeable"] == "CONFLICTING"):
         return "unlabel" if present else "label"
     return None
+
+
+def verify_review_transition(item, action):
+    if item["kind"] != "pullRequest":
+        return
+    op = action["op"]
+    label = action.get("value", "").casefold() if op in ("label", "unlabel") else None
+    # A two-step status change may finish after the base has moved.
+    keeps_review = (op == "unlabel" and label in PR
+                    and classification(item)[0] - {label} == {"needs review"})
+    if not (keeps_review or (op == "label" and label == "needs review")
+            or (op == "intake" and action["state"] == "needs review")):
+        return
+    if CONFLICT in action.get("labels", []) or any(l["name"] == CONFLICT for l in item["labels"]):
+        raise ValueError("Remove the conflict marker before needs review")
+    n = _parse_positive_number(item["number"])
+    branch = query(f"pullRequest(number:{n}){{number state headRefOid baseRefName mergeable}}")["pullRequest"]
+    if (not branch or branch["number"] != n or branch["state"] != "OPEN"
+            or branch["headRefOid"] != item["headRefOid"] or branch["baseRefName"] != item["baseRefName"]
+            or branch["mergeable"] != "MERGEABLE"):
+        raise ValueError("Confirm a conflict-free PR before needs review")
 
 
 def verify_conflict(item, op):
@@ -694,6 +870,10 @@ def _upsert_item(db, item, fetched=False):
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
         kv_put(db, f"manualHold:{number}", "label")
     if fetched and item["kind"] == "pullRequest":
+        if (old and item["state"] == "OPEN" and any(l["name"] == CONFLICT for l in old["labels"])
+                and not any(l["name"] == CONFLICT for l in item["labels"])):
+            kv_put(db, f"conflictFollowup:{number}", dict(at=now_iso(), head=item.get("headRefOid")))
+        protect_review(db, item)
         key = f"codex:{number}"
         clock = coord.clock_for(item, kv_get(db, key), time.time())
         if clock and not protected(db, item):
@@ -745,13 +925,14 @@ def _collect_changed_open_numbers(db, kind, force_full, branch_rows=None):
         data = json.loads(raw)
         cached[num] = (upd, len(data.get("comments", [])), data.get("headRefOid"), len(data.get("reviews", [])), len(data.get("reviewThreads", [])), data.get("commits"))
     plural = kind + "s"
+    page_size = 25 if kind == "pullRequest" else 100
     extra = "headRefOid reviews{totalCount} reviewThreads{totalCount} " + CI_SEL if kind == "pullRequest" else ""
     if branch_rows is not None:
         import branch_update
         extra += " " + branch_update.FIELDS
     cursor, open_nums, to_fetch = None, set(), []
     while True:
-        page = query(f"{plural}(states:OPEN,first:100,after:{encode(cursor)}){{{PAGE} nodes{{number updatedAt comments{{totalCount}} {extra}}}}}")[plural]
+        page = query(f"{plural}(states:OPEN,first:{page_size},after:{encode(cursor)}){{{PAGE} nodes{{number updatedAt comments{{totalCount}} {extra}}}}}")[plural]
         if branch_rows is not None:
             branch_rows.extend(page["nodes"])
         for row in page["nodes"]:
@@ -1029,6 +1210,8 @@ def record(db, command, entries):
         info, reason = summary(db, num), entry.get("reason")
         if entry.get("version") != info["version"] or not isinstance(reason, str) or not reason.strip():
             raise ValueError("Stale version or missing reason")
+        if manual_review(db, get_item(db, num)):
+            raise ValueError("Manual review")
         entry = dict(entry, number=num, date=today())
         if command == "group":
             name = entry.get("name")
@@ -1054,6 +1237,13 @@ def record(db, command, entries):
             progress = entry.get("progress")
             if progress not in ("public", "private", "unchanged", "pending"):
                 raise ValueError("Missing or unknown progress classification")
+            if progress == "private" and not (isinstance(entry.get("privateReason"), str) and entry["privateReason"].strip()):
+                raise ValueError("Explain why even a redacted update cannot be shared")
+            if entry.get("expectedState") == "needs decision" and not decision_basis(entry):
+                raise ValueError("Specify question, options, recommendation and ownerOnly")
+            previous = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (num,)).fetchone()
+            if previous and json.loads(previous[0]).get("progress") == "pending" and progress == "unchanged":
+                raise ValueError("Outstanding explanation cannot be cleared as unchanged")
             if progress == "public":
                 require_explanation(get_item(db, num), entry.get("explanation"))
             if entry.get("public_owner_question") and progress != "pending":
@@ -1074,6 +1264,9 @@ def record(db, command, entries):
                         raise ValueError("Explain why the author is required")
                 kv_put(db, f"waiting:{num}", dict(signal=pr_signal(get_item(db, num)), at=now_iso(), authorBlocker=blocker,
                                                    state=state, reason=reason, progress=progress))
+            if (kv_get(db, f"conflictFollowup:{num}") and progress == "public"
+                    and entry.get("expectedState") in classification(get_item(db, num))[0]):
+                kv_put(db, f"conflictFollowup:{num}", None)
             db.execute("INSERT INTO decisions(number, entry_json) VALUES (?,?)", (num, encode(entry)))
             db.execute("UPDATE items SET decision_state=?, decision_until=?, pending_manual=?, wake=? WHERE number=?",
                        (state, entry.get("until"), 1 if entry.get("pending_manual") else 0, int(progress == "pending"), num))
@@ -1177,6 +1370,8 @@ def _check_status_explanation(item, action):
         if not any(l["name"] in states - {label} for l in item["labels"]):
             raise ValueError("Add replacement state first")
     # Pending closure has its own notice and 24-hour receipt check.
+    if action["op"] == "label" and label in {"p0", "p1", "p2"} and classification(item)[1] - {label.upper()}:
+        require_explanation(item, action.get("explanation"))
     if label not in ISSUE | PR or (label == "pending closure" and action["op"] == "label"):
         return
     if action["op"] == "unlabel" and any(
@@ -1186,11 +1381,14 @@ def _check_status_explanation(item, action):
     require_explanation(item, action.get("explanation"))
 
 
+def explanation_urls(item):
+    return {c["url"] for c in item["comments"] if c.get("url") and _sender(c)
+            and re.sub(r"<!--.*?-->", "", c.get("body") or "", flags=re.S).strip()}
+
+
 def require_explanation(item, url):
     """Check the receipt here; the maintainer reviews its relevance to this change."""
-    if not url or not any(c.get("url") == url and _sender(c)
-                          and re.sub(r"<!--.*?-->", "", c.get("body") or "", flags=re.S).strip()
-                          for c in item["comments"]):
+    if not isinstance(url, str) or url not in explanation_urls(item):
         raise ValueError("Status change requires a verified maintainer explanation on this item")
 
 
@@ -1350,6 +1548,8 @@ def preview(db, entries):
                 action["comment_token"] = prior
             op = action["op"]
         elif op == "intake":
+            if entry.get("explanation"):
+                action["explanation"] = entry["explanation"]
             action["labels"] = intake_labels(item, entry["priority"], entry.get("state"))
             if item["kind"] == "pullRequest":
                 if not entry.get("reason", "").strip():
@@ -1410,6 +1610,7 @@ def preview(db, entries):
             if not action.get("comment_token"):
                 action[field] = discussion_body(db, item, action[field])
         guard(db, item, action)
+        verify_review_transition(item, action)
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
         existing = json.loads(row[0]) if row else None
@@ -1486,6 +1687,7 @@ def apply_one(db, token):
                 expected.append(CONFLICT)
             if not expected or expected != action["labels"]:
                 raise ValueError("PR intake changed")
+        verify_review_transition(item, action)
         if op == "close" and not (action.get("comment") or action.get("comment_token")):
             raise ValueError("Missing close explanation")
         if op == "close" and kind == "issue":

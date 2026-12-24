@@ -18,7 +18,10 @@ public final class ClaudeService: StreamService {
     // MARK: Public
 
     public override func cancelStream() {
-        currentTask?.cancel()
+        taskLock.withLock {
+            currentTask?.cancel()
+            currentTask = nil
+        }
     }
 
     public override func serviceType() -> ServiceType {
@@ -59,15 +62,11 @@ public final class ClaudeService: StreamService {
 
     override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
-            if let currentTask, !currentTask.isCancelled {
-                currentTask.cancel()
-            }
-
             let queryType = queryType(text: text, from: from, to: to)
 
             let task = Task {
@@ -106,7 +105,12 @@ public final class ClaudeService: StreamService {
                 }
             }
 
-            currentTask = task
+            taskLock.withLock {
+                if let currentTask, !currentTask.isCancelled {
+                    currentTask.cancel()
+                }
+                currentTask = task
+            }
             continuation.onTermination = { @Sendable _ in
                 task.cancel()
             }
@@ -120,17 +124,19 @@ public final class ClaudeService: StreamService {
     }
 
     override func fetchRemoteModelIDs() async throws -> [String] {
-        guard !apiKey.trim().isEmpty else {
+        let trimmedAPIKey = apiKey.trim()
+        guard !trimmedAPIKey.isEmpty else {
             throw QueryError(type: .missingSecretKey, message: "Claude API key is empty.")
         }
 
         var ids: [String] = []
         var afterID: String?
+        var seenAfterIDs = Set<String>()
         repeat {
             let data = try await fetchRemoteModelData(
                 url: try remoteModelsURL(afterID: afterID),
                 headers: HTTPHeaders([
-                    HTTPHeader(name: "x-api-key", value: apiKey),
+                    HTTPHeader(name: "x-api-key", value: trimmedAPIKey),
                     HTTPHeader(name: "anthropic-version", value: anthropicVersion),
                     .accept("application/json"),
                 ])
@@ -140,8 +146,13 @@ public final class ClaudeService: StreamService {
                 throw QueryError(type: .api, message: "Invalid models response")
             }
             ids.append(contentsOf: modelList.data.map(\.id))
-            afterID = modelList.hasMore ? modelList.lastID : nil
-        } while afterID?.isEmpty == false
+            if modelList.hasMore, let nextID = modelList.lastID, !nextID.isEmpty,
+               seenAfterIDs.insert(nextID).inserted {
+                afterID = nextID
+            } else {
+                afterID = nil
+            }
+        } while afterID != nil
 
         return normalizedRemoteModelIDs(ids)
     }
@@ -155,6 +166,7 @@ public final class ClaudeService: StreamService {
     /// This gives long translations room to complete while allowing shorter responses to end naturally.
     private let maxTokens = 32_000
 
+    private let taskLock = NSLock()
     private var currentTask: Task<(), Never>?
 
     // MARK: - Message Construction

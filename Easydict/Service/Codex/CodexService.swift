@@ -28,29 +28,29 @@ enum CodexError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .notInstalled:
-            return String(localized: "service.codex_cli.not_installed")
+            return I18nHelper.localizedString("service.codex_cli.not_installed")
         case .notLoggedIn:
-            return String(localized: "service.codex_cli.not_logged_in")
+            return I18nHelper.localizedString("service.codex_cli.not_logged_in")
         case .authenticationFailed:
-            return String(localized: "service.codex_cli.authentication_failed")
+            return I18nHelper.localizedString("service.codex_cli.authentication_failed")
         case .keychainUnavailable:
-            return String(localized: "service.codex_cli.keychain_unavailable")
+            return I18nHelper.localizedString("service.codex_cli.keychain_unavailable")
         case .isolationFailed:
-            return String(localized: "service.codex_cli.isolation_failed")
+            return I18nHelper.localizedString("service.codex_cli.isolation_failed")
         case .timeout:
-            return String(localized: "service.codex_cli.timeout")
+            return I18nHelper.localizedString("service.codex_cli.timeout")
         case .invalidResponse:
-            return String(localized: "service.codex_cli.invalid_response")
+            return I18nHelper.localizedString("service.codex_cli.invalid_response")
         case .unavailableImageModel:
-            return String(localized: "service.codex_cli.image_model_unavailable")
+            return I18nHelper.localizedString("service.codex_cli.image_model_unavailable")
         case let .quotaExceeded(message):
-            let base = String(localized: "service.codex_cli.quota_exceeded")
+            let base = I18nHelper.localizedString("service.codex_cli.quota_exceeded")
             if let message, !message.isEmpty {
                 return "\(base)\n\(message)"
             }
             return base
         case let .cliError(message):
-            return String(format: String(localized: "service.codex_cli.cli_error %@"), message)
+            return String(format: I18nHelper.localizedString("service.codex_cli.cli_error %@"), message)
         }
     }
 }
@@ -76,7 +76,7 @@ final class CodexService: CLIService {
     }
 
     public override func name() -> String {
-        String(localized: "service.codex_cli.name")
+        I18nHelper.localizedString("service.codex_cli.name")
     }
 
     public override func cancelStream() {
@@ -85,8 +85,8 @@ final class CodexService: CLIService {
 
     public override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         let queryType = queryType(text: text, from: from, to: to)
@@ -145,17 +145,8 @@ final class CodexService: CLIService {
         fetcher: {
             try await CodexAppServer.shared.fetchModelCatalog()
         },
-        isEnabled: { isEnabledInAnyWindow }
+        isEnabled: { CLIService.enabledServiceTypes().contains(.codexCLI) }
     )
-
-    /// The process is shared across all windows and service identifiers.
-    static var isEnabledInAnyWindow: Bool {
-        [QueryWindowType.fixed, .mini, .main].contains { window in
-            LocalStorage.shared().enabledServiceTypeIDs(window).contains {
-                ServiceIdentifier($0).serviceType == .codexCLI
-            }
-        }
-    }
 
     override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .codexIdleLifetime }
 
@@ -163,11 +154,7 @@ final class CodexService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliEffortDefaultsKey: Defaults.Key<String> {
-        serviceDefaultsKey(.reasoningEffort, defaultValue: "")
-    }
-
-    override var cliNotInstalledKey: String { "service.codex_cli.not_installed" }
+    override var cliNotInstalledKey: LocalizedStringResource { "service.codex_cli.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {
         CodexCLIInstallation.detectBinaryPath()
@@ -202,10 +189,10 @@ final class CodexService: CLIService {
     }
 
     @MainActor
-    static func updateRuntime() {
-        let model = isEnabledInAnyWindow ? CodexService().model : nil
+    static func updateRuntime(enabled: Bool, revision: Int) {
+        let model = enabled ? CodexService().model : nil
         let lifetime = Defaults[.codexIdleLifetime]
-        Task { await CodexAppServer.shared.configure(model: model, lifetime: lifetime) }
+        Task { await CodexAppServer.shared.configure(model: model, lifetime: lifetime, revision: revision) }
     }
 
     // MARK: Private

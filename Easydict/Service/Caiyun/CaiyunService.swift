@@ -34,7 +34,7 @@ public final class CaiyunService: QueryService {
 
     /// Returns configuration items for the Caiyun service settings view.
     public override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(service: self, observeKeys: [.caiyunToken]) {
+        ServiceCredentialsSection(service: self, observeKeys: [.caiyunToken]) {
             SecureInputCell(
                 textFieldTitleKey: "service.configuration.caiyun.token.title",
                 key: .caiyunToken
@@ -45,8 +45,8 @@ public final class CaiyunService: QueryService {
     /// Translate text using the Caiyun API.
     public override func translate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     ) async throws
         -> QueryResult {
         let transType = CaiyunTranslateType.transType(from: from, to: to)
@@ -112,7 +112,7 @@ public final class CaiyunService: QueryService {
 
     // MARK: Internal
 
-    override var languageCodes: [Language: String] { CaiyunTranslateType.supportLanguagesDictionary }
+    override var languageCodes: [TranslationLanguage: String] { CaiyunTranslateType.supportLanguagesDictionary }
 
     // MARK: Private
 
@@ -128,8 +128,10 @@ public final class CaiyunService: QueryService {
     }
 }
 
-// MARK: - QueryServiceError
+// MARK: - CaiyunResponse
 
-enum QueryServiceError: Error {
-    case notSupported
+struct CaiyunResponse: Codable {
+    var confidence: Double
+    var rc: Int
+    var target: [String]
 }

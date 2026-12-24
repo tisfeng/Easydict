@@ -74,8 +74,8 @@ extension GoogleService {
     /// This API can get word info, like pronunciation, but transaltion may be inaccurate, compare to web transaltion.
     func webAppTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         completion: @escaping (QueryResult, (any Error)?) -> ()
     ) {
         guard !text.isEmpty else {
@@ -124,10 +124,9 @@ extension GoogleService {
                     if googleFrom == .english {
                         let accent = googleFromAccent ?? englishTTSAccent()
                         phonetic.accent = accent
-                        phonetic.name = NSLocalizedString(
-                            accent == "uk" ? "uk_phonetic" : "us_phonetic",
-                            comment: ""
-                        )
+                        phonetic.name = accent == "uk"
+                            ? String(localized: "uk_phonetic", bundle: I18nHelper.shared.localizedBundle)
+                            : String(localized: "us_phonetic", bundle: I18nHelper.shared.localizedBundle)
                     } else {
                         phonetic.name = NSLocalizedString("chinese_phonetic", comment: "")
                     }
@@ -207,7 +206,7 @@ extension GoogleService {
     /// Applies the translated text and its audio URL from a WebApp response.
     private func applyTranslation(
         from responseArray: [Any],
-        to language: Language,
+        to language: TranslationLanguage,
         result: QueryResult
     ) {
         guard let normalArray = responseArray[0] as? [[Any]] else { return }
@@ -237,8 +236,8 @@ extension GoogleService {
 
     func sendWebAppTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         completion: @escaping (Any?, String?, NSMutableDictionary?, Error?) -> ()
     ) {
         let sign = signFunction.call(withArguments: [text])?.toString() ?? ""
@@ -403,8 +402,8 @@ extension GoogleService {
     /// GTX can only get translation and src language.
     func sendGTXTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         completion: @escaping (Any?, String?, NSMutableDictionary?, Error?) -> ()
     ) {
         let sign = signFunction.call(withArguments: [text])?.toString() ?? ""
@@ -467,8 +466,8 @@ extension GoogleService {
 
     func gtxTranslate(
         _ text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         completion: @escaping (QueryResult, (any Error)?) -> ()
     ) {
         guard !text.isEmpty else {
@@ -538,40 +537,9 @@ extension GoogleService {
 
     // MARK: - Language Detection
 
-    func gtxDetect(
-        _ text: String,
-        completion: @escaping (Language, Error?) -> ()
-    ) {
-        guard !text.isEmpty else {
-            completion(.auto, QueryError(type: .parameter, message: "识别语言的文本为空"))
-            return
-        }
-
-        // 截取一部分识别语言就行
-        let queryString = text.trimToMaxLength(73)
-
-        sendGTXTranslate(queryString, from: .auto, to: .auto) { responseObject, _, _, error in
-            if let error = error {
-                completion(.auto, error)
-                return
-            }
-
-            if let responseDict = responseObject as? [String: Any],
-               let googleFromString = responseDict["src"] as? String {
-                let googleFrom = self.languageEnum(fromCode: googleFromString)
-
-                if googleFrom != .auto {
-                    completion(googleFrom, nil)
-                    return
-                }
-            }
-            completion(.auto, QueryError(type: .api, message: "识别语言失败"))
-        }
-    }
-
     func webAppDetect(
         _ text: String,
-        completion: @escaping (Language, Error?) -> ()
+        completion: @escaping (TranslationLanguage, Error?) -> ()
     ) {
         guard !text.isEmpty else {
             completion(.auto, QueryError(type: .parameter, message: "识别语言的文本为空"))

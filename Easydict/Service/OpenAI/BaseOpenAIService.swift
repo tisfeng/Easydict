@@ -48,8 +48,8 @@ public class BaseOpenAIService: StreamService {
 
     override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, any Error> {
         let queryType = queryType(text: text, from: from, to: to)
@@ -111,9 +111,8 @@ public class BaseOpenAIService: StreamService {
         // Non-streaming succeeded — `supportsStreamingToggle` was required to enter the retry path.
         enableStreaming = false
         logInfo("Non-streaming validation succeeded, streaming auto-disabled.")
-        retryResult.validationMessage = String(
-            localized: "service.configuration.validation_success.streaming_disabled"
-        )
+        retryResult.validationMessage = I18nHelper
+            .localizedString("service.configuration.validation_success.streaming_disabled")
         return retryResult
     }
 
@@ -129,15 +128,16 @@ public class BaseOpenAIService: StreamService {
     }
 
     override func fetchRemoteModelIDs() async throws -> [String] {
-        guard !apiKey.trim().isEmpty else {
+        let trimmedAPIKey = apiKey.trim()
+        guard !trimmedAPIKey.isEmpty else {
             throw QueryError(type: .missingSecretKey, message: "API key is empty")
         }
 
         let data = try await fetchRemoteModelData(
             url: try remoteModelsURL(),
             headers: [
-                .authorization(bearerToken: apiKey),
-                HTTPHeader(name: "api-key", value: apiKey),
+                .authorization(bearerToken: trimmedAPIKey),
+                HTTPHeader(name: "api-key", value: trimmedAPIKey),
                 .accept("application/json"),
             ]
         )

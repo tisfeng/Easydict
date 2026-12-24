@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         logInfo("程序启动")
+        // Shortcut setup consumes the first-launch flag.
+        LocalStorage.shared().recordLaunch()
         ShortcutManager.shared.setupShortcut()
         QueryWindowManager.shared.showMainWindowIfNeeded()
         NSAppleEventManager.shared().setEventHandler(
@@ -32,9 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let directory = notification.userInfo?[UserInfoKey.vocabularyNotebookDirectory] as? String
                 let alert = NSAlert()
                 alert.alertStyle = .warning
-                alert.messageText = String(localized: "vocabulary_notebook.write_failed_message")
+                alert.messageText = I18nHelper.localizedString("vocabulary_notebook.write_failed_message")
                 alert.informativeText = directory ?? ""
-                alert.addButton(withTitle: String(localized: "ok"))
+                alert.addButton(withTitle: I18nHelper.localizedString("ok"))
                 alert.runModal()
             }
             .store(in: &subscriptions)

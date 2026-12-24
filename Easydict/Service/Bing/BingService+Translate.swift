@@ -14,8 +14,8 @@ extension BingService {
     func bingTranslate(
         _ text: String,
         useDictQuery: Bool,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         retryOnInvalidToken: Bool = true,
         queryGeneration: UInt? = nil,
         completion: @escaping (QueryResult, (any Error)?) -> ()
@@ -138,8 +138,8 @@ extension BingService {
     private func processTranslateResult(
         _ translateData: Data?,
         text: String,
-        from: Language,
-        to: Language,
+        from: TranslationLanguage,
+        to: TranslationLanguage,
         needRetry: inout Bool
     )
         -> Error? {
@@ -182,7 +182,9 @@ extension BingService {
             if fromLanguage.isShortWord(text) {
                 let phonetic = WordPhonetic(
                     word: text, language: fromLanguage, value: inputTransliteration,
-                    name: NSLocalizedString(fromLanguage == .english ? "us_phonetic" : "chinese_phonetic", comment: "")
+                    name: fromLanguage == .english
+                        ? String(localized: "us_phonetic", bundle: I18nHelper.shared.localizedBundle)
+                        : String(localized: "chinese_phonetic", bundle: I18nHelper.shared.localizedBundle)
                 )
                 if result.dictionaryEntry == nil {
                     result.dictionaryEntry = DictionaryEntry()
@@ -356,7 +358,10 @@ extension BingService {
         return WordPhonetic(
             word: word, language: .english, value: fragments?.first?["text"] as? String,
             speakURL: name == "US" ? contentUrl : contentUrl?.replacingOccurrences(of: "tom", with: "george"),
-            accent: name, name: NSLocalizedString(name == "US" ? "us_phonetic" : "uk_phonetic", comment: "")
+            accent: name,
+            name: name == "US"
+                ? String(localized: "us_phonetic", bundle: I18nHelper.shared.localizedBundle)
+                : String(localized: "uk_phonetic", bundle: I18nHelper.shared.localizedBundle)
         )
     }
 

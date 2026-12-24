@@ -22,17 +22,17 @@ enum ClaudeCodeError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .notInstalled:
-            return String(localized: "service.claude_code.not_installed")
+            return I18nHelper.localizedString("service.claude_code.not_installed")
         case .notLoggedIn:
-            return String(localized: "service.claude_code.not_logged_in")
+            return I18nHelper.localizedString("service.claude_code.not_logged_in")
         case let .quotaExceeded(message):
-            let base = String(localized: "service.claude_code.quota_exceeded")
+            let base = I18nHelper.localizedString("service.claude_code.quota_exceeded")
             if let message, !message.isEmpty {
                 return "\(base)\n\(message)"
             }
             return base
         case let .cliError(message):
-            return String(format: String(localized: "service.claude_code.cli_error %@"), message)
+            return String(format: I18nHelper.localizedString("service.claude_code.cli_error %@"), message)
         }
     }
 }
@@ -56,7 +56,7 @@ final class ClaudeCodeService: CLIService {
     }
 
     public override func name() -> String {
-        String(localized: "service.claude_code.name")
+        I18nHelper.localizedString("service.claude_code.name")
     }
 
     public override func cancelStream() {
@@ -65,8 +65,8 @@ final class ClaudeCodeService: CLIService {
 
     public override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         let queryType = queryType(text: text, from: from, to: to)
@@ -132,11 +132,7 @@ final class ClaudeCodeService: CLIService {
         fetcher: {
             try await ClaudeCodeRunner.fetchModelCatalog()
         },
-        isEnabled: {
-            [QueryWindowType.main, .mini, .fixed].contains {
-                LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.claudeCode.rawValue)
-            }
-        }
+        isEnabled: { CLIService.enabledServiceTypes().contains(.claudeCode) }
     )
 
     override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .claudeIdleLifetime }
@@ -145,7 +141,7 @@ final class ClaudeCodeService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliNotInstalledKey: String { "service.claude_code.not_installed" }
+    override var cliNotInstalledKey: LocalizedStringResource { "service.claude_code.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {
         ClaudeCodeRunner.detectBinaryPath()

@@ -11,21 +11,22 @@ import Defaults
 
 // MARK: - AppearanceType
 
-enum AppearanceType: Int, CaseIterable, Defaults.Serializable, CustomStringConvertible {
+enum AppearanceType: Int, CaseIterable, Defaults.Serializable, CustomStringConvertible,
+    CustomLocalizedStringResourceConvertible {
     case followSystem = 0
     case light
     case dark
 
     // MARK: Internal
 
-    var title: String {
+    var localizedStringResource: LocalizedStringResource {
         switch self {
         case .followSystem:
-            NSLocalizedString("appearanceType_followSystem", comment: "")
+            "appearanceType_followSystem"
         case .light:
-            NSLocalizedString("appearanceType_light", comment: "")
+            "appearanceType_light"
         case .dark:
-            NSLocalizedString("appearanceType_dark", comment: "")
+            "appearanceType_dark"
         }
     }
 
@@ -43,6 +44,6 @@ enum AppearanceType: Int, CaseIterable, Defaults.Serializable, CustomStringConve
     // MARK: CustomStringConvertible
 
     var description: String {
-        title
+        I18nHelper.localizedString(localizedStringResource)
     }
 }

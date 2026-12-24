@@ -42,7 +42,7 @@ public class AppleOCREngine {
     /// - Returns: An `OCRResult` containing the recognized and processed text.
     func recognizeText(
         image: NSImage,
-        language: Language = .auto,
+        language: TranslationLanguage = .auto,
         requiresAccurateRecognition: Bool = false
     ) async throws
         -> OCRResult {
@@ -67,7 +67,7 @@ public class AppleOCREngine {
         }
     }
 
-    func showOCRWindow(image: NSImage, language: Language = .auto) async throws {
+    func showOCRWindow(image: NSImage, language: TranslationLanguage = .auto) async throws {
         let result = try await recognizeText(image: image, language: language)
         let mergedText = result.mergedText
 
@@ -83,7 +83,7 @@ public class AppleOCREngine {
     /// Callback-based text recognition api
     func recognizeText(
         image: NSImage,
-        language: Language = .auto,
+        language: TranslationLanguage = .auto,
         completion: @escaping (OCRResult?, Error?) -> ()
     ) {
         Task {
@@ -143,7 +143,7 @@ public class AppleOCREngine {
     /// Runs OCR while allowing internal retries to skip duplicate QR code detection.
     private func recognizeText(
         image: NSImage,
-        language: Language,
+        language: TranslationLanguage,
         requiresAccurateRecognition: Bool,
         detectsQRCodes: Bool
     ) async throws
@@ -264,7 +264,7 @@ public class AppleOCREngine {
     /// - Returns: Array of `VNRecognizedTextObservation` objects containing recognition results.
     ///
     /// - Warning: Call this function on macOS 15.0+ will crash https://github.com/tisfeng/Easydict/issues/915
-    private func performLegacyVisionOCR(on cgImage: CGImage, language: Language = .auto)
+    private func performLegacyVisionOCR(on cgImage: CGImage, language: TranslationLanguage = .auto)
         async throws
         -> [VNRecognizedTextObservation] {
         // Try primary OCR first
@@ -290,7 +290,7 @@ public class AppleOCREngine {
     }
 
     /// Performs a single Vision OCR request without retry logic
-    private func performSingleLegacyVisionOCR(on cgImage: CGImage, language: Language) async throws
+    private func performSingleLegacyVisionOCR(on cgImage: CGImage, language: TranslationLanguage) async throws
         -> [VNRecognizedTextObservation] {
         try await withCheckedThrowingContinuation { continuation in
             // Guard against double-resume: Vision may invoke the completion handler
@@ -317,7 +317,7 @@ public class AppleOCREngine {
                         return
                     } else {
                         // For specific language, throw error
-                        let message = String(localized: "ocr_result_is_empty")
+                        let message = I18nHelper.localizedString("ocr_result_is_empty")
                         let error = QueryError.error(type: .noResult, message: message)
                         continuationGate.resume(throwing: error)
                         return
@@ -355,7 +355,7 @@ public class AppleOCREngine {
     }
 
     /// Checks if a given language is a valid and supported language for Vision's OCR.
-    private func hasValidOCRLanguage(_ language: Language, isModernOCR: Bool = false) -> Bool {
+    private func hasValidOCRLanguage(_ language: TranslationLanguage, isModernOCR: Bool = false) -> Bool {
         languageMapper.isSupportedOCRLanguage(language, isModernOCR: isModernOCR)
     }
 
@@ -420,7 +420,7 @@ public class AppleOCREngine {
 
         guard !results.isEmpty else {
             throw QueryError.error(
-                type: .noResult, message: String(localized: "ocr_result_is_empty")
+                type: .noResult, message: I18nHelper.localizedString("ocr_result_is_empty")
             )
         }
 
@@ -500,7 +500,7 @@ public class AppleOCREngine {
     ///   - cgImage: The `CGImage` to perform OCR on.
     ///   - language: The preferred `Language` for recognition. Defaults to `.auto`.
     /// - Returns: Array of `OCRTextObservation` objects containing unified recognition results.
-    private func performVisionOCR(on cgImage: CGImage, language: Language = .auto) async throws
+    private func performVisionOCR(on cgImage: CGImage, language: TranslationLanguage = .auto) async throws
         -> [OCRTextObservation] {
         // `performModernVisionOCR` is supported on macOS 15.0+, but it seems not working in actual tests.
         // So we only use it on macOS 26.0+ for now.
@@ -527,7 +527,7 @@ public class AppleOCREngine {
     @available(macOS 26.0, *)
     private func performModernVisionOCRWithFallback(
         on cgImage: CGImage,
-        language: Language
+        language: TranslationLanguage
     ) async throws
         -> [RecognizedTextObservation] {
         do {
@@ -595,7 +595,7 @@ public class AppleOCREngine {
     @available(macOS 15.0, *)
     private func performModernVisionOCR(
         on cgImage: CGImage,
-        language: Language = .auto,
+        language: TranslationLanguage = .auto,
         recognitionLevel: RecognizeTextRequest.RecognitionLevel
     )
         async throws
@@ -612,7 +612,7 @@ public class AppleOCREngine {
             // rather than a reason to issue a second fast request with another language.
             guard recognitionLevel == .accurate else {
                 throw QueryError.error(
-                    type: .noResult, message: String(localized: "ocr_result_is_empty")
+                    type: .noResult, message: I18nHelper.localizedString("ocr_result_is_empty")
                 )
             }
             logInfo("No text recognized with auto language, retrying with Japanese.")
@@ -630,7 +630,7 @@ public class AppleOCREngine {
     @available(macOS 15.0, *)
     private func performSingleModernVisionOCR(
         on cgImage: CGImage,
-        language: Language = .auto,
+        language: TranslationLanguage = .auto,
         recognitionLevel: RecognizeTextRequest.RecognitionLevel
     )
         async throws
@@ -684,7 +684,7 @@ public class AppleOCREngine {
                     return []
                 } else {
                     // For specific language, throw error
-                    let message = String(localized: "ocr_result_is_empty")
+                    let message = I18nHelper.localizedString("ocr_result_is_empty")
                     throw QueryError.error(type: .noResult, message: message)
                 }
             }

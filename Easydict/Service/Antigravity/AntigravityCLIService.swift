@@ -25,21 +25,21 @@ enum AntigravityCLIError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .notInstalled:
-            return String(localized: "service.antigravity_cli.not_installed")
+            return I18nHelper.localizedString("service.antigravity_cli.not_installed")
         case .acpUnsupported:
-            return String(localized: "service.antigravity_cli.acp_unsupported")
+            return I18nHelper.localizedString("service.antigravity_cli.acp_unsupported")
         case .notLoggedIn:
-            return String(localized: "service.antigravity_cli.not_logged_in")
+            return I18nHelper.localizedString("service.antigravity_cli.not_logged_in")
         case let .quotaExceeded(message):
-            let base = String(localized: "service.antigravity_cli.quota_exceeded")
+            let base = I18nHelper.localizedString("service.antigravity_cli.quota_exceeded")
             if let message, !message.isEmpty {
                 return "\(base)\n\(message)"
             }
             return base
         case .unexpectedToolUse:
-            return String(localized: "service.antigravity_cli.unexpected_tool_use")
+            return I18nHelper.localizedString("service.antigravity_cli.unexpected_tool_use")
         case let .modelUnavailable(message):
-            return String(format: String(localized: "service.antigravity_cli.model_unavailable %@"), message)
+            return String(format: I18nHelper.localizedString("service.antigravity_cli.model_unavailable %@"), message)
         case let .cliError(message):
             return message
         }
@@ -65,7 +65,7 @@ final class AntigravityCLIService: CLIService {
     }
 
     public override func name() -> String {
-        String(localized: "service.antigravity_cli.name")
+        I18nHelper.localizedString("service.antigravity_cli.name")
     }
 
     public override func cancelStream() {
@@ -74,8 +74,8 @@ final class AntigravityCLIService: CLIService {
 
     public override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         let queryType = queryType(text: text, from: from, to: to)
@@ -141,11 +141,7 @@ final class AntigravityCLIService: CLIService {
         fetcher: {
             try await AntigravityCLI.fetchModelCatalog()
         },
-        isEnabled: {
-            [QueryWindowType.main, .mini, .fixed].contains {
-                LocalStorage.shared().enabledServiceTypeIDs($0).contains(ServiceType.antigravityCLI.rawValue)
-            }
-        }
+        isEnabled: { CLIService.enabledServiceTypes().contains(.antigravityCLI) }
     )
 
     override var idleLifetimeKey: Defaults.Key<CLIIdleLifetime> { .agyIdleLifetime }
@@ -154,7 +150,7 @@ final class AntigravityCLIService: CLIService {
 
     override var cliCatalogStore: CLIModelCatalogStore { Self.catalogStore }
 
-    override var cliNotInstalledKey: String { "service.antigravity_cli.not_installed" }
+    override var cliNotInstalledKey: LocalizedStringResource { "service.antigravity_cli.not_installed" }
 
     override func detectCLIBinaryPath() -> String? {
         AntigravityCLI.detectBinaryPath()

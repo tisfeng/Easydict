@@ -10,9 +10,9 @@ import Defaults
 import Foundation
 import SwiftUI
 
-// MARK: - EnumLocalizedStringConvertible
+// MARK: - LocalizedTitleProviding
 
-protocol EnumLocalizedStringConvertible {
+protocol LocalizedTitleProviding {
     var title: LocalizedStringKey { get }
 }
 
@@ -24,9 +24,9 @@ public enum ServiceUsageStatus: String, CaseIterable {
     case alwaysOn = "2"
 }
 
-// MARK: EnumLocalizedStringConvertible
+// MARK: LocalizedTitleProviding
 
-extension ServiceUsageStatus: EnumLocalizedStringConvertible {
+extension ServiceUsageStatus: LocalizedTitleProviding {
     var title: LocalizedStringKey {
         switch self {
         case .default:
@@ -39,9 +39,9 @@ extension ServiceUsageStatus: EnumLocalizedStringConvertible {
     }
 }
 
-// MARK: - String + EnumLocalizedStringConvertible
+// MARK: - String + LocalizedTitleProviding
 
-extension String: EnumLocalizedStringConvertible {
+extension String: LocalizedTitleProviding {
     var title: LocalizedStringKey {
         LocalizedStringKey(self)
     }

@@ -10,6 +10,8 @@ import Defaults
 import Foundation
 import SwiftUI
 
+// MARK: - DoubaoService
+
 /**
  The specifically designed Doubao AI Model for translation.
  Documentation: https://www.volcengine.com/docs/82379/1820188
@@ -53,7 +55,7 @@ public final class DoubaoService: StreamService {
 
     /// Returns configuration items for the Doubao service settings view.
     public override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(service: self, observeKeys: [.doubaoAPIKey, .doubaoModel]) {
+        ServiceCredentialsSection(service: self, observeKeys: [.doubaoAPIKey, .doubaoModel]) {
             SecureInputCell(
                 textFieldTitleKey: "service.configuration.doubao.api_key.title",
                 key: .doubaoAPIKey
@@ -62,7 +64,7 @@ public final class DoubaoService: StreamService {
             InputCell(
                 textFieldTitleKey: "service.configuration.doubao.model.title",
                 key: .doubaoModel,
-                placeholder: LocalizedStringKey(DoubaoService.defaultModelIdentifier),
+                placeholder: DoubaoService.defaultModelIdentifier,
                 limitLength: 100
             )
         }
@@ -70,7 +72,7 @@ public final class DoubaoService: StreamService {
 
     // MARK: Internal
 
-    override var languageCodes: [Language: String] { DoubaoTranslateType.supportLanguagesDictionary }
+    override var languageCodes: [TranslationLanguage: String] { DoubaoTranslateType.supportLanguagesDictionary }
 
     override var defaultModels: [String] {
         [Self.defaultModelIdentifier]
@@ -82,8 +84,8 @@ public final class DoubaoService: StreamService {
 
     override func contentStreamTranslate(
         _ text: String,
-        from: Language,
-        to: Language
+        from: TranslationLanguage,
+        to: TranslationLanguage
     )
         -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
@@ -145,7 +147,7 @@ public final class DoubaoService: StreamService {
     ///   - from: The source language
     ///   - to: The target language
     /// - Returns: A QueryError with unsupported language message
-    private func createUnsupportedLanguageError(from: Language, to: Language) -> QueryError {
+    private func createUnsupportedLanguageError(from: TranslationLanguage, to: TranslationLanguage) -> QueryError {
         let showingFrom = from.localizedName
         let showingTo = to.localizedName
         return QueryError(type: .unsupportedLanguage, message: "\(showingFrom) --> \(showingTo)")
@@ -339,4 +341,13 @@ public final class DoubaoService: StreamService {
 
         return streamEvent.delta
     }
+}
+
+// MARK: - DoubaoStreamEvent
+
+/// Represents a Doubao streaming event for SSE (Server-Sent Events) parsing
+/// Only the delta field is used for extracting incremental translation text
+struct DoubaoStreamEvent: Codable {
+    /// The incremental translation text chunk
+    let delta: String?
 }
