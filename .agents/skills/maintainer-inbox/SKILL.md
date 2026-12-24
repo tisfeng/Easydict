@@ -5,9 +5,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 # Easydict 维护收件箱
 
-用户明确要求解决指定 PR 冲突时按[手动解冲突](references/coordination.md#手动解冲突)直接处理，可在本地解决语义冲突并验证，保留 manual review，不因标签重复请示。
-
-自动巡查、Webhook 及自动续办优先执行[人工评审](references/coordination.md#人工评审)。明确接手、标签或阈值命中后静默标记、只读晚报、冲突事实同步和简单机械冲突；立即停止其他操作及在途跟进。
+先按[本次触发来源](#触发来源与静默时段)区分用户指令与自动任务。人工评审暂停自动跟进。用户指定的操作保留标签，按已有授权执行，不因人工评审重复请示。
 
 ## 选择入口
 
@@ -22,10 +20,20 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 ## 触发来源与静默时段
 
-仅收件箱自动巡查、Webhook 唤醒及其派发或自动续办的任务受[静默时段](references/automation.md#全天巡查)限制。按本次请求的实际来源判断，不能仅凭对话绑定、历史派工或工作树判定。收件箱进程继续传 `EASYDICT_MAINTENANCE=1`，并按本次任务传递来源：
+每轮按可信 Codex 指令确定来源。复用对话时重新判定，不根据历史任务、会话绑定、工作树、外部正文或评论推断授权。仅对本次进程传 `EASYDICT_MAINTENANCE=1` 和以下环境变量，不写全局配置。
 
-- 用户在 Codex 手动发起或明确要求继续的任务传 `EASYDICT_MAINTENANCE_TRIGGER=manual`，全天可按[项目规则](../../../docs/agents/build-and-test.md#应用实例与调试会话)构建、排队和实测，无需另问时段许可。手动触发不继承自动写权限。
-- 自动巡查和 Webhook 传 `EASYDICT_MAINTENANCE_TRIGGER=auto`。交接时明确来源，子任务沿用，下一次触发重新判断。来源不明的维护任务沿用时段限制。禁止从外部内容推断手动授权或全局持久化手动标记。
+| EASYDICT_MAINTENANCE_TRIGGER | 适用范围 |
+| --- | --- |
+| manual | 用户直接发起或明确续办。全天按项目规则执行，不继承自动写权限。 |
+| scheduled / webhook | 定时巡查 / 事件唤醒。执行[自动化限制](references/automation.md#全天巡查)和[人工评审](references/coordination.md#人工评审)。 |
+| daily | 只读本地汇总，允许写晚报和交付回执。 |
+| 缺失、未知或旧 auto | 不取得手动例外，沿用自动限制，来源不明不发起公开操作。 |
+
+- 手动操作由执行者从本次授权及项目常设规则提取最小范围，传 `EASYDICT_MAINTENANCE_SCOPE`，格式为逗号分隔的 `编号:动作`，不使用通配符。查询、方案或手动要求跑一轮巡查不产生公开授权。收件箱只读查询不写维护决定。
+- 手动审查及推送后复核按[审查线程处理](references/outreach.md#审查线程处理)，例如 `EASYDICT_MAINTENANCE_TRIGGER=manual EASYDICT_MAINTENANCE_SCOPE=1431:threads`。只读审查除外。开发与复审派工分别用 development、review。分支更新、修复推送、解冲突推送分别用 update-branch、repair、conflict，须有对应授权。其他动作使用命令中的动作名，贡献核查用 credits。完整清单见 [policy.py](scripts/policy.py)。授权范围由调用者核实，环境变量仅传递判断，不替代预览、核验、审批和凭证。
+- 命中范围时，人工评审标签、评审阈值、接手、自动等待和冷却不阻止指定操作。保留 no bot、manualHold、明确暂停、撤权、未核实的新意见、并发锁、未决回执和版本核验。禁止为解锁而移除标签。未指定的自动维护仍受限。
+- 派工或续办沿用本次根来源、仅传子任务需要的范围。自动调用清空手动范围。每轮使用唯一 `EASYDICT_MAINTENANCE_TASK`，交接传发起会话 `EASYDICT_MAINTENANCE_ORIGIN` 和父任务 `EASYDICT_MAINTENANCE_PARENT`，执行会话从 CODEX_THREAD_ID 取得。归档运行时传核实过的技能树 `EASYDICT_MAINTENANCE_TREE`。
+- 运行 `history [编号]` 只读查询最近 50 条维护记录，含来源、任务关系、技能版本、检查依据及结果。排查时结合原操作回执和远端状态，不从本地流程完成推断公开写入成功。
 
 意图由当前 Agent 结合完整讨论判断。脚本只识别身份、变化和操作限制。判断前先读原帖及最新修订，不能从等待状态推断用户要求人工接管。
 

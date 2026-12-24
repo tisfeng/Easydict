@@ -7,6 +7,7 @@ import sys
 import comment_bot
 import inbox
 import outreach
+import policy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "review-pr/scripts"))
 import pr_review_api as review
@@ -108,7 +109,7 @@ def apply(db, number, head, decision):
         raise ValueError("Missing Bot resolution token")
     posted = None
     if action == "reply":
-        outreach.checked(db, "pullRequest", number)
+        outreach.checked(db, "pullRequest", number, "threads")
         if evaluate(snapshot(number, tid, head, token), decision) != "reply":
             raise ValueError("Review thread changed before reply")
         outreach.checkpoint(db, key, number, "pending")
@@ -119,7 +120,7 @@ def apply(db, number, head, decision):
             }
           }""", id=tid, body=body)
         posted = result["addPullRequestReviewThreadReply"]["comment"]["id"]
-    outreach.checked(db, "pullRequest", number)
+    outreach.checked(db, "pullRequest", number, "threads")
     current = snapshot(number, tid, head, token)
     comments = current["comments"]["nodes"]
     last = comments[reply_index(comments)]
@@ -154,9 +155,12 @@ def main():
     review.validate_plan(plan)
     number = inbox._parse_positive_number(plan["number"])
     for decision in plan["decisions"]:
-        with outreach.locked() as db:
-            outreach.checked(db, "pullRequest", number)
-            print(inbox.encode(apply(db, number, plan["headRefOid"], decision)), flush=True)
+        with outreach.locked() as db, policy.audit(db, "threads", number=number, head=plan["headRefOid"],
+                                                   reviewThread=decision["thread_id"]) as log:
+            outreach.checked(db, "pullRequest", number, "threads")
+            result = apply(db, number, plan["headRefOid"], decision)
+            log.update(result=result["status"], receipt=result.get("reply"))
+            print(inbox.encode(result), flush=True)
 
 
 if __name__ == "__main__":

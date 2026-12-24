@@ -15,6 +15,7 @@ import issue_quality as quality
 import coordination as coord
 from maintenance_time import manual_trigger, patrol_slot, task_mode as mode
 import contribution
+import policy
 import branch_update
 import reviewer_invites
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
@@ -838,7 +839,9 @@ def check_binding(db, active, number, candidate):
 def manual_conflict(db, item, req):
     """A specific manual request permits local integration only, never publication."""
     if (not manual_trigger() or req.get("role") != "development" or req.get("mechanicalOnly")
-            or not core.manual_review(db, item) or core.hard_hold(db, item) or core.manual_pause(db, item)
+            or not core.manual_review(db, item)
+            or (core.restriction(db, item, "development") if policy.scope()
+                else core.hard_hold(db, item) or core.manual_pause(db, item))
             or item["state"] != "OPEN" or item.get("baseRefName") != "dev"
             or req.get("head") != item["headRefOid"] or not req.get("base")):
         raise ValueError("Expected a current user-requested local conflict task")
@@ -874,13 +877,17 @@ def task(db, req, number):
     key = f"prDevelopment:{number}" if developing else f"task:{number}"
     old, counterpart = (dev, review) if developing else (review, dev)
     active = active_tasks(db)
+    operation = "development" if developing or item["kind"] == "issue" else "review"
+    directed = policy.directed(number, operation)
+    if req["op"] != "reserve" and old.get("manualTask") and not directed:
+        raise ValueError("Do not take over a user-directed task")
     local = None
     if req["op"] in ("reserve", "bind") and req.get("purpose") == "manual-conflict":
         local = manual_conflict(db, item, req)
     if req["op"] != "reserve" and old.get("localConflict") and not manual_trigger():
         raise ValueError("Do not take over a manual conflict task")
     if req["op"] == "reserve":
-        reason = core.pause_reason(db, item)
+        reason = core.restriction(db, item, operation) if directed else core.pause_reason(db, item)
         if reason and not local and not (developing and req.get("mechanicalOnly") is True and core.mechanical_only(db, item)):
             raise ValueError("Task paused: " + reason)
         if old.get("pr") and kv_get(db, f"follow:{old['pr']}", {}).get("stage") != "fix":
@@ -898,10 +905,12 @@ def task(db, req, number):
         check_binding(db, active, number, old)
         if item["kind"] == "issue":
             old["reproductionOnly"] = req.get("purpose") == "reproduction"
+        old["manualTask"] = directed
+        old["trigger"] = policy.trigger()
         old.pop("localConflict", None)
         if local:
             old["localConflict"] = local
-        old["mechanicalOnly"] = bool(developing and not local and core.mechanical_only(db, item))
+        old["mechanicalOnly"] = bool(developing and not local and not directed and core.mechanical_only(db, item))
         patrol_record = kv_get(db, "patrol")
         if patrol_record and mode() == "normal" and kv_get(db, f"uiPending:{number}"):
             if audit(db)["verifyFirst"][:1] == [number]:
@@ -937,7 +946,7 @@ def task(db, req, number):
     else:
         if local != old.get("localConflict"):
             raise ValueError("Conflict scope or revision changed since reservation")
-        if not local and core.mechanical_only(db, item) and not old.get("mechanicalOnly"):
+        if not local and not old.get("manualTask") and core.mechanical_only(db, item) and not old.get("mechanicalOnly"):
             raise ValueError("Stop the prior task before mechanical conflict work")
         if not isinstance(req.get("thread"), str) or not req["thread"].strip() or (old.get("thread") and old["thread"] != req["thread"]):
             raise ValueError("Missing or conflicting thread")
@@ -1147,7 +1156,7 @@ def run(db, req):
         return dict(version=fingerprint(item, True), prior=kv_get(db, f"direction:{n}"),
                     signals=core.human_inputs(db, item), action=core.attention(db, item))
     if op in ("prepare-credits", "check-credits"):
-        core.guard(db, item, {})
+        core.guard(db, item, {}, operation="credits")
         if not core.members_current(db, req) or not core.members_current(db, req, live=True):
             raise ValueError("Contribution source changed, refresh before verifying")
         if op == "prepare-credits":
@@ -1167,7 +1176,7 @@ def run(db, req):
                 or (op == "bind" and branch["headRefName"] != req.get("branch"))):
             raise ValueError("Refresh conflict revisions before local integration")
         return task(db, req, n)
-    if (op in ("reserve", "bind") and req.get("role") == "development"
+    if (not policy.scope() and op in ("reserve", "bind") and req.get("role") == "development"
             and req.get("mechanicalOnly") is True and core.mechanical_only(db, item)):
         branch = core.query(f"pullRequest(number:{n}){{{branch_update.FIELDS}}}")["pullRequest"]
         if (not branch or branch["headRefOid"] != item["headRefOid"]
@@ -1175,7 +1184,10 @@ def run(db, req):
             raise ValueError("No eligible mechanical conflict")
         return task(db, req, n)
     if not control and op not in ("finish", "cancel-reservation", "cancel"):
-        core.guard(db, item, {})
+        operation = op
+        if op in ("reserve", "bind"):
+            operation = "development" if req.get("role") == "development" or item["kind"] == "issue" else "review"
+        core.guard(db, item, {}, operation=operation)
     if op in ("quality-pass", "quality-incomplete"):
         core.guard(db, item, req)
         notice = kv_get(db, f"qualityWarning:{n}")
