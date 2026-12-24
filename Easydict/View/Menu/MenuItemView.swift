@@ -61,7 +61,10 @@ struct MenuItemView: View {
             quitItem.keyboardShortcut(.init("q"))
         }
         .task(id: includeBetaUpdates) {
-            latestVersion = await GitHubReleaseFetcher.latestVersion(includePrerelease: includeBetaUpdates)
+            latestVersion = await GitHubReleaseFetcher.newerVersion(
+                than: currentVersion,
+                includePrerelease: includeBetaUpdates
+            )
         }
     }
 
@@ -89,7 +92,7 @@ struct MenuItemView: View {
 
     private var versionString: String {
         let defaultLabel = "Easydict  \(currentVersion)"
-        if let latestVersion, GitHubReleaseFetcher.isNewer(latestVersion, than: currentVersion) {
+        if let latestVersion {
             return defaultLabel + "  (✨\(latestVersion) )"
         } else {
             return defaultLabel

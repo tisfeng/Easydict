@@ -31,6 +31,12 @@ enum GitHubReleaseFetcher {
         return release?.tagName
     }
 
+    static func newerVersion(than current: String, includePrerelease: Bool) async -> String? {
+        guard let version = await latestVersion(includePrerelease: includePrerelease),
+              isNewer(version, than: current) else { return nil }
+        return version
+    }
+
     /// Whether `candidate` is a newer version than `current`, eg. 2.10.0 is newer than 2.9.1.
     static func isNewer(_ candidate: String, than current: String) -> Bool {
         current.compare(candidate, options: .numeric) == .orderedAscending

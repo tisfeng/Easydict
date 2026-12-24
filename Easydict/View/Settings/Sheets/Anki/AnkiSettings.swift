@@ -149,9 +149,7 @@ extension AnkiSettings {
     private var mappingRow: some View {
         LabeledContent {
             VStack(alignment: .trailing, spacing: 8) {
-                ForEach($mappings) { mapping in
-                    mappingControl(mapping)
-                }
+                AnkiFieldMappingView(mappings: $mappings, mappingConfig: mappingConfig)
 
                 HStack(spacing: 8) {
                     Button {
@@ -228,7 +226,7 @@ extension AnkiSettings {
                         .frame(width: 430, alignment: .leading)
                 }
 
-                previewContent
+                if let preview { AnkiPreviewView(preview: preview) }
             }
         } label: {
             SettingRowLabel(
@@ -241,153 +239,6 @@ extension AnkiSettings {
         }
         .onChange(of: previewServiceID) { _ in
             clearPreview()
-        }
-    }
-
-    @ViewBuilder
-    private var previewContent: some View {
-        if let preview {
-            VStack(alignment: .leading, spacing: 12) {
-                previewVariablesSection(preview.values)
-
-                if !preview.fields.isEmpty {
-                    Divider()
-                    previewRenderedFieldsSection(preview.fields)
-                }
-            }
-            .frame(width: 430, alignment: .leading)
-            .padding(10)
-            .background(Color(NSColor.controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color(NSColor.separatorColor), lineWidth: 1)
-            )
-        }
-    }
-
-    private func previewVariablesSection(_ values: [AnkiVariablePreview]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("setting.advance.anki_preview_variables")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            ForEach(values) { value in
-                previewVariableRow(value)
-            }
-        }
-    }
-
-    private func previewRenderedFieldsSection(_ fields: [AnkiFieldPreview]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("setting.advance.anki_preview_rendered_fields")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            ForEach(fields) { field in
-                previewRenderedFieldRow(field)
-            }
-        }
-    }
-
-    private func mappingControl(_ mapping: Binding<AnkiFieldMapping>) -> some View {
-        let mappingID = mapping.wrappedValue.id
-        return HStack(alignment: .top, spacing: 8) {
-            Picker(selection: mapping.ankiField) {
-                ForEach(mappingConfig.options(including: mapping.wrappedValue.ankiField), id: \.self) { field in
-                    Text(verbatim: field)
-                        .tag(field)
-                }
-            } label: {
-                EmptyView()
-            }
-            .labelsHidden()
-            .frame(width: 140)
-
-            Image(systemSymbol: .arrowRight)
-                .foregroundStyle(.secondary)
-                .padding(.top, 8)
-
-            TextEditorWithPlaceholder(
-                text: mapping.template,
-                placeholder: "setting.advance.anki_template_placeholder",
-                font: .body,
-                lineSpacing: 3
-            )
-            .frame(width: 260)
-            .frame(minHeight: 48, maxHeight: 88)
-            .padding(.horizontal, 3)
-            .padding(.vertical, 4)
-            .overlay(
-                RoundedRectangle(cornerRadius: 5)
-                    .stroke(Color(NSColor.separatorColor), lineWidth: 1)
-            )
-
-            Menu {
-                ForEach(AnkiVariable.allCases) { field in
-                    Button {
-                        guard let index = mappings.firstIndex(where: { $0.id == mappingID }) else { return }
-                        mappings[index].insertToken(field)
-                    } label: {
-                        HStack {
-                            Text(verbatim: field.templateToken)
-                            Text(field.localizedTitle)
-                        }
-                    }
-                }
-            } label: {
-                Image(systemSymbol: .plus)
-            }
-            .buttonStyle(.borderless)
-            .help(Text("setting.advance.anki_insert_variable"))
-            .padding(.top, 6)
-
-            Button {
-                removeMapping(id: mappingID)
-            } label: {
-                Image(systemSymbol: .minusCircle)
-            }
-            .buttonStyle(.borderless)
-            .disabled(mappings.count <= 1)
-            .help(Text("setting.advance.anki_remove_mapping"))
-            .padding(.top, 6)
-        }
-    }
-
-    private func previewVariableRow(_ value: AnkiVariablePreview) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: value.field.templateToken)
-                    .font(.caption)
-                Text(value.field.localizedTitle)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(width: 106, alignment: .leading)
-
-            Text(verbatim: displayPreviewText(value.value))
-                .font(.caption)
-                .lineLimit(4)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func previewRenderedFieldRow(_ field: AnkiFieldPreview) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: field.ankiField)
-                    .font(.caption)
-                Text(verbatim: field.template)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            .frame(width: 106, alignment: .leading)
-
-            Text(verbatim: displayPreviewText(field.value))
-                .font(.caption)
-                .lineLimit(4)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -438,11 +289,6 @@ extension AnkiSettings {
         mappings.append(next)
     }
 
-    private func removeMapping(id: UUID) {
-        guard mappings.count > 1 else { return }
-        mappings.removeAll { $0.id == id }
-    }
-
     private func loadPreview() async {
         let text = previewTextInput.trim()
         guard !text.isEmpty else {
@@ -488,11 +334,6 @@ extension AnkiSettings {
 
     private func previewServiceName(_ serviceType: ServiceType) -> String {
         QueryServiceFactory.shared.service(withTypeId: serviceType.rawValue)?.name() ?? serviceType.rawValue
-    }
-
-    private func displayPreviewText(_ text: String) -> String {
-        let value = text.trim()
-        return value.isEmpty ? I18nHelper.localizedString("setting.advance.anki_preview_empty") : value
     }
 
     private func clearPreview() {

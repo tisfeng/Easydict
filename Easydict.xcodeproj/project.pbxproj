@@ -557,6 +557,13 @@
 		9953F212609C49BF98028067 /* Defaults+ServiceKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = B61C38C15D594912A59C4A54 /* Defaults+ServiceKeys.swift */; };
 		8C394F8B142D495E8E7B82D3 /* Defaults+ShortcutKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56B8E0C8EBBC492FA0DB98B9 /* Defaults+ShortcutKeys.swift */; };
 		4491D685D9064AB6BE088E4B /* DefaultsWrappers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 481C04E842304132BD55C5CA /* DefaultsWrappers.swift */; };
+		3B9EC7A175064C0781A555DE /* QueryRecordCSV.swift in Sources */ = {isa = PBXBuildFile; fileRef = 190107BFC91443E29E081A3A /* QueryRecordCSV.swift */; };
+		C0AEB498608B44F389687687 /* AddServiceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC10499479604888891F1778 /* AddServiceSheet.swift */; };
+		C137392B1F0742A4B1C1C09D /* AnkiFieldMappingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB517B9775940B0B1DD7D24 /* AnkiFieldMappingView.swift */; };
+		5DE0149F7D8C497EB4FF65EB /* AnkiPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64451A4BFB5A4CAA8BB060E5 /* AnkiPreviewView.swift */; };
+		AC209CB346294F3DAA3C2998 /* IntegrationsSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EB94AC91C9B4CB597E3AC67 /* IntegrationsSettingsSheet.swift */; };
+		85C0BA4858934FF194D324E5 /* MenuBarSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE87CECEE784A9FAFCA1BFC /* MenuBarSettingsSheet.swift */; };
+		1C674CFC32D346E9A42B34EB /* UpdatesSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D75590EC6E484F5EBAE78D5C /* UpdatesSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1123,6 +1130,13 @@
 		B61C38C15D594912A59C4A54 /* Defaults+ServiceKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Defaults+ServiceKeys.swift"; sourceTree = "<group>"; };
 		56B8E0C8EBBC492FA0DB98B9 /* Defaults+ShortcutKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Defaults+ShortcutKeys.swift"; sourceTree = "<group>"; };
 		481C04E842304132BD55C5CA /* DefaultsWrappers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DefaultsWrappers.swift"; sourceTree = "<group>"; };
+		190107BFC91443E29E081A3A /* QueryRecordCSV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QueryRecordCSV.swift"; sourceTree = "<group>"; };
+		DC10499479604888891F1778 /* AddServiceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AddServiceSheet.swift"; sourceTree = "<group>"; };
+		5EB517B9775940B0B1DD7D24 /* AnkiFieldMappingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnkiFieldMappingView.swift"; sourceTree = "<group>"; };
+		64451A4BFB5A4CAA8BB060E5 /* AnkiPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnkiPreviewView.swift"; sourceTree = "<group>"; };
+		2EB94AC91C9B4CB597E3AC67 /* IntegrationsSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "IntegrationsSettingsSheet.swift"; sourceTree = "<group>"; };
+		0FE87CECEE784A9FAFCA1BFC /* MenuBarSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MenuBarSettingsSheet.swift"; sourceTree = "<group>"; };
+		D75590EC6E484F5EBAE78D5C /* UpdatesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UpdatesSheet.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -2095,6 +2109,7 @@
 			children = (
 				AA0000022E00000000000001 /* QueryRecord.swift */,
 				0377C0D92F13F97100302A2C /* QueryRecordManager.swift */,
+				190107BFC91443E29E081A3A /* QueryRecordCSV.swift */,
 			);
 			path = QueryRecords;
 			sourceTree = "<group>";
@@ -2458,7 +2473,11 @@
 				276742042B3DC230002A2C75 /* PrivacySettingsSheet.swift */,
 				76B6036879A44A3F8580B7E9 /* RemoteModelsSheet.swift */,
 				0377C0F22F13FA4B00302A2C /* QueryRecordsSheet.swift */,
-				71E61BD21DF447CDB6B01D74 /* AnkiSettings.swift */,
+				858D66E94E96450E8137EAF4 /* Anki */,
+				DC10499479604888891F1778 /* AddServiceSheet.swift */,
+				2EB94AC91C9B4CB597E3AC67 /* IntegrationsSettingsSheet.swift */,
+				0FE87CECEE784A9FAFCA1BFC /* MenuBarSettingsSheet.swift */,
+				D75590EC6E484F5EBAE78D5C /* UpdatesSheet.swift */,
 			);
 			path = Sheets;
 			sourceTree = "<group>";
@@ -3015,6 +3034,16 @@
 				481C04E842304132BD55C5CA /* DefaultsWrappers.swift */,
 			);
 			path = Defaults;
+			sourceTree = "<group>";
+		};
+		858D66E94E96450E8137EAF4 /* Anki */ = {
+			isa = PBXGroup;
+			children = (
+				71E61BD21DF447CDB6B01D74 /* AnkiSettings.swift */,
+				5EB517B9775940B0B1DD7D24 /* AnkiFieldMappingView.swift */,
+				64451A4BFB5A4CAA8BB060E5 /* AnkiPreviewView.swift */,
+			);
+			path = Anki;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -3590,6 +3619,13 @@
 				03916D712E68154F007E50D7 /* Task+Sleep.swift in Sources */,
 				03A8846C2F12000100D5C0DE /* Task+Timeout.swift in Sources */,
 				0A057D6D2B499A000025C51D /* ServiceTab.swift in Sources */,
+				1C674CFC32D346E9A42B34EB /* UpdatesSheet.swift in Sources */,
+				85C0BA4858934FF194D324E5 /* MenuBarSettingsSheet.swift in Sources */,
+				AC209CB346294F3DAA3C2998 /* IntegrationsSettingsSheet.swift in Sources */,
+				5DE0149F7D8C497EB4FF65EB /* AnkiPreviewView.swift in Sources */,
+				C137392B1F0742A4B1C1C09D /* AnkiFieldMappingView.swift in Sources */,
+				C0AEB498608B44F389687687 /* AddServiceSheet.swift in Sources */,
+				3B9EC7A175064C0781A555DE /* QueryRecordCSV.swift in Sources */,
 				4491D685D9064AB6BE088E4B /* DefaultsWrappers.swift in Sources */,
 				8C394F8B142D495E8E7B82D3 /* Defaults+ShortcutKeys.swift in Sources */,
 				9953F212609C49BF98028067 /* Defaults+ServiceKeys.swift in Sources */,
