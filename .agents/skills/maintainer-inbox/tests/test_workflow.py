@@ -273,7 +273,8 @@ class MaintenanceWorkflow(unittest.TestCase):
         run("reserve")
         run("bind", thread="review", worktree="/review/")
         run("finish", thread="review", head="abc123", base="def456", result="needs fix", stage="manual")
-        run("reserve", role="development")
+        first = run("reserve", role="development")
+        self.assertEqual((first["dispatch"], first["taskRole"]), ("lookup", "development"))
         with self.assertRaises(ValueError):
             run("reserve")
         for thread, tree in [("review", "/fix"), ("fix", "/review")]:
@@ -292,7 +293,11 @@ class MaintenanceWorkflow(unittest.TestCase):
             run("finish", thread="review", head="abc123", base="def456", result="pass", stage="merge")
         run("finish", role="development", thread="fix", result="candidate ready")
         self.assertNotIn(2, inbox.active_tasks(self.db))
-        self.assertEqual(run("reserve")["thread"], "review")
+        resumed = run("reserve", role="development")
+        self.assertEqual((resumed["dispatch"], resumed["thread"]), ("resume", "fix"))
+        run("cancel-reservation", role="development", confirmed_not_started=True)
+        review = run("reserve")
+        self.assertEqual((review["dispatch"], review["taskRole"], review["thread"]), ("resume", "review", "review"))
         run("bind", thread="review", worktree="/review/")
 
     def test_heavy_task_binding_and_capacity(self):

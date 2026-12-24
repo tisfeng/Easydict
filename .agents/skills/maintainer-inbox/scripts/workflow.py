@@ -924,6 +924,9 @@ def task(db, req, number):
     if req["op"] in ("finish", "cancel-reservation"):
         release(db, number, old)
     kv_put(db, key, old)
+    if req["op"] == "reserve":
+        role = "development" if developing or item["kind"] == "issue" else "review"
+        return dict(old, dispatch="resume" if old.get("thread") else "lookup", taskRole=role)
     return old
 
 
