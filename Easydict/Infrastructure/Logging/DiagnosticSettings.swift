@@ -290,7 +290,7 @@ extension DiagnosticSettings {
         // MARK: Lifecycle
 
         init(names: inout [String: String]) {
-            let storage = ServiceStore.shared()
+            let storage = ServiceStore.shared
             var instances: [String: Int] = [:]
             func entries(_ window: QueryWindowType) -> [Entry] {
                 storage.allServiceTypes(window).compactMap { id in

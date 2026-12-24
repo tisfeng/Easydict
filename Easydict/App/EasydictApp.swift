@@ -104,6 +104,8 @@ struct EasydictApp: App {
 
     // MARK: Private
 
+    private static let configurationObserver = ConfigurationObserver()
+
     /// Register once per process, independently of view visibility or App reconstruction.
     /// AppKit posts these notifications on the main thread; keep termination delivery synchronous.
     private static let applicationLifecycleSubscriptions: [AnyCancellable] = [
@@ -142,6 +144,9 @@ struct EasydictApp: App {
 
     @MainActor
     private static func performPostLaunchTasks() {
+        _ = AppUpdater.shared
+        StreamSubscriptions.shared.reload()
+        _ = configurationObserver
         ClaudeCodeService.catalogStore.startAutomaticRefresh()
         GitHubCopilotService.catalogStore.startAutomaticRefresh()
         CodexService.catalogStore.startAutomaticRefresh()

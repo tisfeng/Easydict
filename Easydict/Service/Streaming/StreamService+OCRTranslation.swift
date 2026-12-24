@@ -226,3 +226,31 @@ extension StreamService {
         )
     }
 }
+
+// MARK: - OCRImageInput
+
+/// Split the app-generated data URL for transports requiring separate MIME and base64 fields.
+struct OCRImageInput: Sendable {
+    // MARK: Lifecycle
+
+    init(_ url: String) throws {
+        guard let comma = url.firstIndex(of: ","),
+              ["data:image/png;base64", "data:image/jpeg;base64"].contains(String(url[..<comma])) else {
+            throw QueryError(type: .parameter, message: "Invalid OCR image")
+        }
+        self.mimeType = String(url[..<comma].dropFirst(5).dropLast(7))
+        self.data = String(url[url.index(after: comma)...])
+    }
+
+    // MARK: Internal
+
+    let mimeType: String
+    let data: String
+
+    func anthropicContent(prompt: String) -> [[String: Any]] {
+        [
+            ["type": "image", "source": ["type": "base64", "media_type": mimeType, "data": data]],
+            ["type": "text", "text": prompt],
+        ]
+    }
+}

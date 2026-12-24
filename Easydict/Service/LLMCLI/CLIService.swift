@@ -147,7 +147,7 @@ class CLIService: StreamService {
 
     static func enabledServiceTypes() -> Set<ServiceType> {
         Set([QueryWindowType.fixed, .mini, .main].flatMap { window in
-            ServiceStore.shared().enabledServiceTypeIDs(window).map { ServiceIdentifier($0).serviceType }
+            ServiceStore.shared.enabledServiceTypeIDs(window).map { ServiceIdentifier($0).serviceType }
         })
     }
 

@@ -72,7 +72,7 @@ open class QueryService {
         get { storedEnabledQuery }
         set {
             storedEnabledQuery = newValue
-            ServiceStore.shared().setEnabledQuery(
+            ServiceStore.shared.setEnabledQuery(
                 newValue,
                 serviceType: serviceType(),
                 serviceId: uuid,

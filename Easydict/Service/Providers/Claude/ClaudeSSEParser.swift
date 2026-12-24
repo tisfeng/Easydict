@@ -8,46 +8,9 @@
 
 import Foundation
 
-/// Parser utilities for Claude SSE event normalization and payload extraction.
+/// Parser utilities for Claude SSE payload extraction.
 enum ClaudeSSEParser {
     // MARK: Internal
-
-    /// Extracts complete Claude SSE events from a text buffer while preserving a trailing carriage return.
-    ///
-    /// SSE frames may use either LF or CRLF line endings. A trailing standalone `\r` cannot be normalized
-    /// immediately because it may pair with the next chunk's leading `\n` to form a single CRLF sequence.
-    ///
-    /// - Parameter textBuffer: The accumulated text buffer from the SSE stream.
-    /// - Returns: Complete normalized events and the remaining incomplete buffer.
-    static func extractCompleteEvents(
-        from textBuffer: String
-    )
-        -> (events: [String], remainingBuffer: String) {
-        var normalizedBuffer = textBuffer
-        let hasTrailingCarriageReturn = normalizedBuffer.last == "\r"
-
-        if hasTrailingCarriageReturn {
-            normalizedBuffer.removeLast()
-        }
-
-        normalizedBuffer = normalizedBuffer.replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-
-        if hasTrailingCarriageReturn {
-            normalizedBuffer.append("\r")
-        }
-
-        let eventSeparator = "\n\n"
-        guard normalizedBuffer.contains(eventSeparator) else {
-            return ([], normalizedBuffer)
-        }
-
-        let parts = normalizedBuffer.split(separator: eventSeparator, omittingEmptySubsequences: false)
-        let events = parts.dropLast().filter { !$0.isEmpty }.map(String.init)
-        let remainingBuffer = String(parts.last ?? "")
-
-        return (events, remainingBuffer)
-    }
 
     /// Parses a single Claude SSE event and extracts delta text content.
     ///

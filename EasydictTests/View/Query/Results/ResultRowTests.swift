@@ -47,12 +47,12 @@ struct ResultRowTests {
         #expect(row.result.isLoading && !row.showsContent)
 
         for prefix in [" \n", "<think>one", "<think>one</think>"] {
-            service.updateResultText(prefix, queryType: .translation, error: nil) { _ in }
+            service.updateResultText(prefix, queryType: .translation, result: row.result)
             session.results.receive(row, error: nil, text: "hello", record: false, growth: .incremental)
             #expect(row.result.isLoading && !row.showsContent)
         }
 
-        service.updateResultText("<think>one</think>你好", queryType: .translation, error: nil) { _ in }
+        service.updateResultText("<think>one</think>你好", queryType: .translation, result: row.result)
         session.results.receive(row, error: nil, text: "hello", record: false, growth: .incremental)
         #expect(!row.result.isLoading && row.showsContent)
 

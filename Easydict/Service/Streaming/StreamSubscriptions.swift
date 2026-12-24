@@ -27,7 +27,7 @@ final class StreamSubscriptions {
         for service in services {
             service.cancelSubscribers()
         }
-        let storage = ServiceStore.shared()
+        let storage = ServiceStore.shared
         let serviceEntries = [QueryWindowType.main, .fixed, .mini]
             .flatMap { windowType in
                 storage.allServiceTypes(windowType).map {

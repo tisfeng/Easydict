@@ -147,7 +147,7 @@ enum AnkiTemplateRenderer {
             wordResultText(from: result.dictionaryEntry),
             result.translatedText,
             result.copiedText,
-            dictionaryContentForBack(from: result),
+            dictionaryText(from: result),
         ]
 
         return uniqueText(candidates).joined(separator: "\n\n")
@@ -163,14 +163,6 @@ enum AnkiTemplateRenderer {
         let renderedHTML = result.htmlString
 
         return firstNonEmpty([innerText, entryHTML, renderedHTML])
-    }
-
-    private static func dictionaryContentForBack(from result: QueryResult) -> String? {
-        if prefersRenderedDictionaryHTML(result) {
-            return dictionaryHTML(from: result)
-        }
-
-        return dictionaryText(from: result)
     }
 
     private static func dictionaryHTML(from result: QueryResult) -> String? {

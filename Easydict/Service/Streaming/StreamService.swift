@@ -183,15 +183,13 @@ public class StreamService: QueryService {
             if result == nil { result = activeResult }
             return (activeResult, resultGeneration)
         }
-        let queryResultStream = streamTranslate(
+        return streamTranslate(
             text: text,
             from: from,
             to: to,
             targetResult: activeResult,
             targetGeneration: activeGeneration
         )
-        let textStream = queryResultStreamToTextStream(queryResultStream)
-        return throttledResults(from: textStream, activeResult: activeResult, activeGeneration: activeGeneration)
     }
 
     public override func apiKeyRequirement() -> ServiceAPIKeyRequirement {

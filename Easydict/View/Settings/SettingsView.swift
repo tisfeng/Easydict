@@ -6,6 +6,7 @@
 //  Copyright © 2023 izual. All rights reserved.
 //
 
+import AppKit
 import Defaults
 import SFSafeSymbols
 import SwiftUI
@@ -61,6 +62,46 @@ enum SettingsTab: String, CaseIterable, Identifiable {
             .infoBubble
         }
     }
+
+    @MainActor @ViewBuilder
+    var content: some View {
+        switch self {
+        case .general:
+            GeneralTab()
+        case .service:
+            ServiceTab()
+        case .translation:
+            TranslationTab()
+        case .selection:
+            SelectionTab()
+        case .screenshot:
+            ScreenshotTab()
+        case .about:
+            AboutTab()
+        }
+    }
+
+    @MainActor var tabItemLabel: some View {
+        Label {
+            Text(titleKey)
+        } icon: {
+            Image(nsImage: toolbarIcon)
+        }
+    }
+
+    // MARK: Private
+
+    /// Reuses one `NSImage` instance per tab so `NSToolbarItem` image equality skips redundant
+    /// toolbar button updates when switching tabs on 1x external displays (FB26073397).
+    @MainActor private static let toolbarIcons: [SettingsTab: NSImage] = Dictionary(
+        uniqueKeysWithValues: allCases.map { tab in
+            (tab, NSImage(systemSymbol: tab.icon))
+        }
+    )
+
+    @MainActor private var toolbarIcon: NSImage {
+        Self.toolbarIcons[self] ?? NSImage(systemSymbol: icon)
+    }
 }
 
 // MARK: - SettingsView
@@ -69,98 +110,29 @@ struct SettingsView: View {
     // MARK: Internal
 
     var body: some View {
-        TabView(selection: $selection) {
-            GeneralTab()
-                .tabItem { Label(SettingsTab.general.titleKey, systemSymbol: SettingsTab.general.icon) }
-                .tag(SettingsTab.general)
-
-            ServiceTab()
-                .tabItem { Label(SettingsTab.service.titleKey, systemSymbol: SettingsTab.service.icon) }
-                .tag(SettingsTab.service)
-
-            TranslationTab()
-                .tabItem {
-                    Label(SettingsTab.translation.titleKey, systemSymbol: SettingsTab.translation.icon)
-                }
-                .tag(SettingsTab.translation)
-
-            SelectionTab()
-                .tabItem {
-                    Label(SettingsTab.selection.titleKey, systemSymbol: SettingsTab.selection.icon)
-                }
-                .tag(SettingsTab.selection)
-
-            ScreenshotTab()
-                .tabItem {
-                    Label(SettingsTab.screenshot.titleKey, systemSymbol: SettingsTab.screenshot.icon)
-                }
-                .tag(SettingsTab.screenshot)
-
-            AboutTab()
-                .tabItem { Label(SettingsTab.about.titleKey, systemSymbol: SettingsTab.about.icon) }
-                .tag(SettingsTab.about)
-        }
-        .background(
-            WindowAccessor(window: $window.didSet(execute: { newWindow in
-                configureWindowFrame(for: newWindow)
-                DispatchQueue.main.async {
-                    configureWindowFrame(for: newWindow)
-                }
-            }))
-        )
-        .onAppear {
-            let savedTab = SettingsTab(rawValue: settingsSelectedTab) ?? .general
-            if selection != savedTab {
-                selection = savedTab
+        TabView(selection: selection) {
+            ForEach(SettingsTab.allCases) { tab in
+                tab.content
+                    .tabItem { tab.tabItemLabel }
+                    .tag(tab)
             }
+        }
+        .background(WindowAccessor(window: $window))
+        .onAppear {
             configureWindowFrame()
         }
-        .onChange(of: selection) { newValue in
-            if settingsSelectedTab != newValue.rawValue {
-                settingsSelectedTab = newValue.rawValue
-            }
+        .onChange(of: window) { _ in
+            configureWindowFrame()
         }
         .onReceive(
-            NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)
-        ) { notification in
-            guard let changedWindow = notification.object as? NSWindow, changedWindow === window else {
-                return
-            }
-            configureWindowFrame(for: changedWindow)
+            NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification, object: window)
+        ) { _ in
+            configureWindowFrame()
         }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
         ) { _ in
             configureWindowFrame()
-        }
-    }
-
-    func configureWindowFrame(for targetWindow: NSWindow? = nil) {
-        guard let window = targetWindow ?? window else { return }
-
-        // Apply style mask changes before computing/applying the outer frame so removing
-        // `.fullSizeContentView` on macOS 27 does not grow the window height afterwards.
-        window.standardWindowButton(.zoomButton)?.isEnabled = false
-        if #available(macOS 27.0, *) {
-            window.styleMask.remove(.fullSizeContentView)
-        }
-        window.styleMask.remove(.resizable)
-
-        let visibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-        let newRect = Self.targetFrame(from: window.frame, visibleFrame: visibleFrame)
-
-        if window.frame != newRect {
-            window.minSize = .zero
-            window.maxSize = NSSize(
-                width: CGFloat.greatestFiniteMagnitude,
-                height: CGFloat.greatestFiniteMagnitude
-            )
-            window.setFrame(newRect, display: true, animate: false)
-        }
-
-        if window.minSize != newRect.size || window.maxSize != newRect.size {
-            window.minSize = newRect.size
-            window.maxSize = newRect.size
         }
     }
 
@@ -171,10 +143,16 @@ struct SettingsView: View {
     private static let screenEdgeInset: CGFloat = 20
     private static let maxHeightScreenRatio: CGFloat = 0.88
 
-    @State private var selection = SettingsTab(rawValue: Defaults[.settingsSelectedTab]) ?? .general
     @State private var window: NSWindow?
 
     @Default(.settingsSelectedTab) private var settingsSelectedTab
+
+    private var selection: Binding<SettingsTab> {
+        Binding(
+            get: { SettingsTab(rawValue: settingsSelectedTab) ?? .general },
+            set: { settingsSelectedTab = $0.rawValue }
+        )
+    }
 
     /// Computes a clamped settings window outer frame anchored to the current top-left corner.
     private static func targetFrame(from currentFrame: NSRect, visibleFrame: NSRect?) -> NSRect {
@@ -203,6 +181,35 @@ struct SettingsView: View {
         let targetY = min(max(currentFrame.maxY - targetHeight, effectiveBounds.minY), maxY)
 
         return NSRect(x: targetX, y: targetY, width: targetWidth, height: targetHeight)
+    }
+
+    private func configureWindowFrame() {
+        guard let window else { return }
+
+        // Apply style mask changes before computing/applying the outer frame so removing
+        // `.fullSizeContentView` on macOS 27 does not grow the window height afterwards.
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        if #available(macOS 27.0, *) {
+            window.styleMask.remove(.fullSizeContentView)
+        }
+        window.styleMask.remove(.resizable)
+
+        let visibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+        let newRect = Self.targetFrame(from: window.frame, visibleFrame: visibleFrame)
+
+        if window.frame != newRect {
+            window.minSize = .zero
+            window.maxSize = NSSize(
+                width: CGFloat.greatestFiniteMagnitude,
+                height: CGFloat.greatestFiniteMagnitude
+            )
+            window.setFrame(newRect, display: true, animate: false)
+        }
+
+        if window.minSize != newRect.size || window.maxSize != newRect.size {
+            window.minSize = newRect.size
+            window.maxSize = newRect.size
+        }
     }
 }
 

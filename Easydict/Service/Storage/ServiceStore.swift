@@ -20,22 +20,7 @@ final class ServiceStore {
 
     // MARK: Internal
 
-    // MARK: Singleton
-
-    /// Shared storage for the current configuration.
-    static func shared() -> ServiceStore {
-        if let instance = sharedInstance {
-            return instance
-        }
-        let instance = ServiceStore()
-        sharedInstance = instance
-        return instance
-    }
-
-    /// Destroys the shared storage instance (used for testing or hard resets).
-    static func destroySharedInstance() {
-        sharedInstance = nil
-    }
+    static let shared = ServiceStore()
 
     /// Returns added service type identifiers for the given window.
     /// - Parameter windowType: Window type to query.
@@ -93,10 +78,8 @@ final class ServiceStore {
 
     @MainActor
     @discardableResult
-    func addServiceType(_ serviceTypeId: String, windowType: QueryWindowType) async -> Bool {
-        guard !Task.isCancelled,
-              let metadata = QueryServiceFactory.shared.metadata(withTypeId: serviceTypeId)
-        else { return false }
+    func addServiceType(_ serviceTypeId: String, windowType: QueryWindowType) -> Bool {
+        guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: serviceTypeId) else { return false }
 
         var serviceTypeIds = allServiceTypes(windowType)
         guard !containsServiceType(serviceTypeId, in: serviceTypeIds, metadata: metadata) else {
@@ -106,44 +89,6 @@ final class ServiceStore {
         setAllServiceTypes(serviceTypeIds, windowType: windowType)
         ensureServiceInfoForAddition(metadata: metadata, windowType: windowType)
         return true
-    }
-
-    @discardableResult
-    func removeServiceType(_ serviceTypeId: String, windowType: QueryWindowType) -> Bool {
-        removeServiceType(serviceTypeId, windowType: windowType, allowRemovingLast: false)
-    }
-
-    @discardableResult
-    func removeServiceType(
-        _ serviceTypeId: String,
-        windowType: QueryWindowType,
-        allowRemovingLast: Bool
-    )
-        -> Bool {
-        let serviceTypeIds = allServiceTypes(windowType)
-        guard allowRemovingLast || serviceTypeIds.count > 1 else {
-            return false
-        }
-
-        let updatedServiceTypeIds = serviceTypeIds.filter { $0 != serviceTypeId }
-        guard updatedServiceTypeIds.count != serviceTypeIds.count else {
-            return false
-        }
-        guard allowRemovingLast || !updatedServiceTypeIds.isEmpty else {
-            return false
-        }
-
-        setAllServiceTypes(updatedServiceTypeIds, windowType: windowType)
-        return true
-    }
-
-    /// Returns configured services for the given window with persisted flags applied.
-    /// - Parameter windowType: Target window type.
-    /// - Returns: Service instances with persisted state applied.
-    func allServices(_ windowType: QueryWindowType) -> [QueryService] {
-        let services = QueryServiceFactory.shared.services(fromTypes: allServiceTypes(windowType))
-        services.forEach { updateServiceInfo($0, windowType: windowType) }
-        return services
     }
 
     func enabledServices(_ windowType: QueryWindowType) -> [QueryService] {
@@ -282,8 +227,6 @@ final class ServiceStore {
     }
 
     // MARK: Private
-
-    private static var sharedInstance: ServiceStore?
 
     private let userDefaults: UserDefaults
     private let encoder = JSONEncoder()

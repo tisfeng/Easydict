@@ -55,11 +55,10 @@ struct OpenAIStreamTransport: Sendable {
         try validate(response: response)
 
         var text = ""
-        var eventBuffer = Data()
+        var parser = SSEEventParser()
         for try await byte in bytes {
             try Task.checkCancellation()
-            eventBuffer.append(byte)
-            if let eventData = completedEvent(from: &eventBuffer) {
+            if let eventData = parser.append(byte) {
                 let event = try decodeSSEEvent(eventData)
                 if event.done { return text }
                 if let result = event.result {
@@ -69,7 +68,7 @@ struct OpenAIStreamTransport: Sendable {
             }
         }
 
-        if !eventBuffer.isEmpty {
+        if let eventBuffer = parser.takePendingEvent() {
             if let result = try decodeSSEEvent(eventBuffer).result {
                 text += result.choices.first?.delta.content ?? ""
                 onResult(result)
@@ -143,22 +142,6 @@ struct OpenAIStreamTransport: Sendable {
     private static let maximumErrorBodySize = 64 * 1024
 
     private let session: URLSession
-
-    private func completedEvent(from buffer: inout Data) -> Data? {
-        let delimiterLength: Int
-        if buffer.suffix(4).elementsEqual([13, 10, 13, 10]) {
-            delimiterLength = 4
-        } else if buffer.suffix(2).elementsEqual([10, 10])
-            || buffer.suffix(2).elementsEqual([13, 13]) {
-            delimiterLength = 2
-        } else {
-            return nil
-        }
-
-        let event = buffer.dropLast(delimiterLength)
-        buffer.removeAll(keepingCapacity: true)
-        return Data(event)
-    }
 
     private func eventData(from line: String) -> String? {
         guard line.hasPrefix("data:") else {

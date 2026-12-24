@@ -58,7 +58,7 @@ final class GitHubCopilotService: CLIService {
 
     // MARK: Public
 
-    public private(set) var tokenUsage: GitHubCopilotUsage?
+    public private(set) var tokenUsage: CLIACPUsage?
 
     public override func serviceType() -> ServiceType {
         .gitHubCopilot
