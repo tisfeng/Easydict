@@ -127,4 +127,52 @@ struct QueryPlanTests {
         #expect(records.count == 1)
         #expect(records.first?.translatedResult == "こんにちは")
     }
+
+    @Test("Append mode combines text cleanly and hides Replace only for appended selections")
+    func appendModeCombineAndReplaceEligibility() throws {
+        #expect(QuerySession.combinePreviousText("", with: "Hello") == "Hello")
+        #expect(QuerySession.combinePreviousText("Hello", with: "") == "Hello")
+        #expect(QuerySession.combinePreviousText("  Hello  \n", with: " \n World ") == "Hello\nWorld")
+        #expect(QuerySession.combinePreviousText("Hello", with: "   \n  ") == "Hello")
+
+        let monitor = EventMonitor.shared
+        let previousEditable = monitor.isSelectedTextEditable
+        monitor.isSelectedTextEditable = true
+        defer { monitor.isSelectedTextEditable = previousEditable }
+
+        let session = QuerySession(windowType: .none, services: [AppleService()])
+        let row = try #require(session.results.rows.first)
+
+        session.model.actionType = .shortcutQuery
+        session.model.isAppendedQuery = false
+        session.results.reset()
+        #expect(row.showReplacement)
+
+        session.model.isAppendedQuery = true
+        session.results.reset()
+        #expect(!row.showReplacement)
+
+        // Standalone in-app invoke query clears the append marker.
+        session.start("standalone", action: .invokeQuery)
+        #expect(!session.model.isAppendedQuery)
+        #expect(row.showReplacement)
+    }
+
+    @Test("Streaming OCR preview skips cached manual language overrides")
+    func streamingOCRPreviewSkipsCachedManualLanguageOverride() {
+        let model = QueryModel()
+        model.userSourceLanguage = .auto
+        model.inputText = "Hello"
+        model.rememberSourceLanguage(.english)
+        model.detectedLanguage = .english
+
+        model.resetDetectedLanguage()
+        #expect(model.detectedLanguage == .auto)
+        #expect(model.needDetectLanguage)
+
+        model.updateStreamingOCRPreviewText("Hello")
+        #expect(model.detectedLanguage == .auto)
+        model.updateStreamingOCRPreviewText("Hello world")
+        #expect(model.detectedLanguage == .auto)
+    }
 }

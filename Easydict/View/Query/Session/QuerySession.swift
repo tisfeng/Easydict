@@ -178,6 +178,8 @@ final class QuerySession {
             ocrRestoreSnapshot = makeOCRRestoreSnapshot()
         }
         let restoreSnapshot = ocrRestoreSnapshot ?? makeOCRRestoreSnapshot()
+        ocrRequestToken &+= 1
+        let requestToken = ocrRequestToken
         if isNewImage {
             ocrPrefixText = config.enableAppendMode ? committedInputText : nil
             if wasOCRInProgress, config.enableAppendMode {
@@ -208,8 +210,6 @@ final class QuerySession {
         onInput?(.none)
         onLoading?(true)
         isOCRStreamingInProgress = true
-        ocrRequestToken &+= 1
-        let requestToken = ocrRequestToken
         var streamed = false
         let mode: ResultGrowth = combined?.deliversIncrementalOCRTranslation == false ? .batch : .incremental
         let progress: (String) -> () = { [weak self] text in
