@@ -359,6 +359,8 @@ private let EZDeepLTranslationAPIKey = "EZDeepLTranslationAPIKey"
 
 // Service Configuration
 extension Defaults.Keys {
+    static let customOpenAINameNumbers = Key<[String: Int]>("EZCustomOpenAINameNumbers", default: [:])
+
     // DeepL
     static let deepLAuth = Key<String>("EZDeepLAuthKey", default: "")
     static let deepLWebAppVersionCache = Key<String>(

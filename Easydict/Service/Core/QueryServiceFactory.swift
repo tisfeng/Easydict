@@ -6,7 +6,6 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
-import Defaults
 import Foundation
 
 // MARK: - ServiceIdentifier
@@ -176,16 +175,7 @@ final class QueryServiceFactory {
 
     private func title(for serviceType: ServiceType, uuid: String, fallbackKey: String) -> String {
         if serviceType == .customOpenAI {
-            let nameKey = serivceConfigurationKey(
-                .name,
-                serviceType: serviceType,
-                id: uuid,
-                defaultValue: ""
-            )
-            let customName = Defaults[nameKey]
-            if !customName.isEmpty {
-                return customName
-            }
+            return CustomOpenAIService.displayName(for: uuid)
         }
         return I18nHelper.shared.localizedBundle.localizedString(forKey: fallbackKey, value: nil, table: nil)
     }

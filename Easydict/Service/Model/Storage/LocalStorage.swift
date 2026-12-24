@@ -96,6 +96,12 @@ final class LocalStorage {
     func setAllServiceTypes(_ allServiceTypes: [String], windowType: QueryWindowType) {
         let allServiceTypesKey = serviceTypesKey(of: windowType)
         userDefaults.set(allServiceTypes, forKey: allServiceTypesKey)
+        refreshCustomOpenAINames()
+    }
+
+    func refreshCustomOpenAINames() {
+        let ids = [QueryWindowType.main, .fixed, .mini].flatMap { allServiceTypes($0) }
+        CustomOpenAIService.updateNameNumbers(for: ids)
     }
 
     func availableServiceTypeIDs(windowType: QueryWindowType) -> [String] {
@@ -367,6 +373,7 @@ final class LocalStorage {
 
     /// Ensures all known services have stored defaults for each window type.
     private func setup() {
+        refreshCustomOpenAINames()
         let allWindowTypes: [QueryWindowType] = [.mini, .fixed, .main]
 
         for windowType in allWindowTypes {

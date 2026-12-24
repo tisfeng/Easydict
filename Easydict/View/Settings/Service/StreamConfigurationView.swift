@@ -88,7 +88,7 @@ struct StreamConfigurationView: View {
                 InputCell(
                     textFieldTitleKey: "service.configuration.custom_openai.name.title",
                     key: service.nameKey,
-                    placeholder: I18nHelper.localizedString("custom_openai"),
+                    placeholder: CustomOpenAIService.defaultName(for: service.uuid),
                     limitLength: 20
                 )
             }

@@ -6,6 +6,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Defaults
 @testable import Easydict
 import Foundation
 import Testing
@@ -16,6 +17,37 @@ import Testing
 @MainActor
 struct ServiceTabAdditionTests {
     // MARK: Internal
+
+    @Test("Number unnamed OpenAI instances across windows and preserve surviving numbers")
+    func customOpenAINames() async {
+        let snapshot = StorageSnapshot.captureAndReset()
+        let uuid = UUID().uuidString
+        let manual = serivceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: "")
+        defer {
+            Defaults.reset(manual)
+            snapshot.restore()
+        }
+
+        let storage = LocalStorage.shared()
+        let base = I18nHelper.localizedString("custom_openai")
+        let first = "CustomOpenAI#\(UUID().uuidString)"
+        let second = "CustomOpenAI#\(UUID().uuidString)"
+        let third = "CustomOpenAI#\(UUID().uuidString)"
+        let named = "CustomOpenAI#\(uuid)"
+        Defaults[manual] = "\(base) 3"
+        storage.setAllServiceTypes([first, second, named], windowType: .fixed)
+        let factory = QueryServiceFactory.shared
+        #expect(factory.metadata(withTypeId: first)?.title == base)
+        #expect(factory.metadata(withTypeId: second)?.title == "\(base) 2")
+        let reused = await storage.addServiceType(second, windowType: .main)
+        #expect(reused)
+        #expect(storage.removeServiceType(first, windowType: .fixed))
+        let added = await storage.addServiceType(third, windowType: .fixed)
+        #expect(added)
+        #expect(factory.service(withTypeId: second)?.name() == "\(base) 2")
+        #expect(factory.service(withTypeId: named)?.name() == "\(base) 3")
+        #expect(factory.metadata(withTypeId: third)?.title == "\(base) 4")
+    }
 
     @Test("Adding non-CLI services enables them by default")
     func addingNonCLIServicesEnablesByDefault() async {
@@ -199,12 +231,14 @@ struct ServiceTabAdditionTests {
     }
 
     private struct StorageSnapshot {
+        // MARK: Internal
+
         let entries: [String: Any]
 
         static func captureAndReset() -> StorageSnapshot {
             let defaults = UserDefaults.standard
             let allEntries = defaults.dictionaryRepresentation().filter { key, _ in
-                key.hasPrefix("kAllServiceTypesKey") || key.hasPrefix("kServiceInfoStorageKey")
+                isServiceKey(key)
             }
             for key in allEntries.keys {
                 defaults.removeObject(forKey: key)
@@ -216,7 +250,7 @@ struct ServiceTabAdditionTests {
         func restore() {
             let defaults = UserDefaults.standard
             for key in defaults.dictionaryRepresentation().keys
-                where key.hasPrefix("kAllServiceTypesKey") || key.hasPrefix("kServiceInfoStorageKey") {
+                where Self.isServiceKey(key) {
                 defaults.removeObject(forKey: key)
             }
             for (key, value) in entries {
@@ -224,6 +258,13 @@ struct ServiceTabAdditionTests {
             }
             LocalStorage.destroySharedInstance()
             GlobalContext.shared.reloadLLMServicesSubscribers()
+        }
+
+        // MARK: Private
+
+        private static func isServiceKey(_ key: String) -> Bool {
+            key.hasPrefix("kAllServiceTypesKey") || key.hasPrefix("kServiceInfoStorageKey")
+                || key == Defaults.Keys.customOpenAINameNumbers.name
         }
     }
 

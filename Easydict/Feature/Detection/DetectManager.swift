@@ -211,7 +211,15 @@ public final class DetectManager {
         let apple = OCRServiceOption(
             id: ServiceType.apple.rawValue, title: AppleService.shared.name(), enabled: true, sendsImages: false
         )
-        return [apple] + configuredServiceIDs.sorted().compactMap { identifier in
+        let ids = configuredServiceIDs
+        let numbers = Defaults[.customOpenAINameNumbers]
+        let orderedIDs = ids.sorted { lhs, rhs in
+            let left = ServiceIdentifier(lhs)
+            let right = ServiceIdentifier(rhs)
+            guard left.serviceType == .customOpenAI, right.serviceType == .customOpenAI else { return lhs < rhs }
+            return (numbers[left.uuid] ?? Int.max, lhs) < (numbers[right.uuid] ?? Int.max, rhs)
+        }
+        return [apple] + orderedIDs.compactMap { identifier in
             guard let service = makeOCRService(identifier) else { return nil }
             let stream = service as? StreamService
             let host = stream.flatMap { URL(string: $0.endpoint)?.host?.lowercased() }
