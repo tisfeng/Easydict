@@ -213,15 +213,60 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.seed(live)
         return live
 
+    def test_old_bug_reproduction_before_quality_pass(self):
+        import workflow
+        item = make_item(3)
+        item["author"]["__typename"] = "User"
+        item["labels"] = [{"name": "bug"}]
+        self.seed(item)
+        inbox.kv_put(self.db, "qualitySince", "2026-12-20T00:00:00+00:00")
+        inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, item)), action="assessed"))
+        entry = dict(number=3, version=inbox.fingerprint(item, True))
+        self.assertTrue(inbox.needs_quality_check(self.db, item))
+        self.assertFalse(inbox.needs_quality_check(self.db, dict(item, labels=[])))
+        with self.assertRaisesRegex(ValueError, "verify Bug logs"):
+            workflow.run(self.db, dict(entry, op="reserve"))
+        workflow.run(self.db, dict(entry, op="ui-defer", reason="冷启动后截图"))
+        task = workflow.run(self.db, dict(entry, op="reserve", purpose="reproduction"))
+        self.assertTrue(task["reproductionOnly"])
+        workflow.run(self.db, dict(entry, op="finish", result="未能复现"))
+        warning = dict(entry, op="quality-warn", reviewed=True, reason="缺少日志", problem="logs",
+                       logsVerified=False, attempt="not-reproduced", evidence="冷启动后截图未重现")
+        with self.assertRaisesRegex(ValueError, "UI queue"):
+            inbox.preview(self.db, [warning])
+        workflow.run(self.db, dict(entry, op="ui-done", outcome="cancelled", reason="结束本轮复现"))
+        for change in (dict(attempt="blocked"), dict(logsVerified=True), dict(evidence=""), dict(confirmation="source")):
+            with self.assertRaisesRegex(ValueError, "inconclusive"):
+                inbox.preview(self.db, [dict(warning, **change)])
+        for op, field in [("comment", "warning"), ("close", "quality")]:
+            old = {"op": op, field: {"bug": True}}
+            with self.assertRaisesRegex(ValueError, "Preview again"):
+                inbox.guard(self.db, item, old)
+            inbox.guard(self.db, item, old, matched=True)
+        live = self.warn(item, warning)
+        edited = dict(live, labels=[{"name": "need more info"}])
+        self.assertTrue(inbox.needs_quality_check(self.db, edited))
+        with self.assertRaisesRegex(ValueError, "verify Bug logs"):
+            inbox.guard(self.db, edited, dict(op="ui-defer"))
+        entry.update(version=inbox.fingerprint(live, True))
+        with self.assertRaisesRegex(ValueError, "verify Bug logs"):
+            workflow.run(self.db, dict(entry, op="reserve", purpose="reproduction"))
+        workflow.run(self.db, dict(entry, op="quality-pass", confirmation="reproduced", evidence="第二次冷启动截图后确认闪退"))
+        self.assertFalse(inbox.needs_quality_check(self.db, live))
+        self.assertFalse(inbox.quality.status(self.db)["warnings"])
+        with self.assertRaisesRegex(ValueError, "reproduction task"):
+            workflow.run(self.db, dict(entry, op="handoff"))
+        self.assertFalse(workflow.run(self.db, dict(entry, op="reserve"))["reproductionOnly"])
+
     def test_quality_warning_deadline_and_early_completion(self):
         import workflow
         item = make_item(3)
         item["author"]["__typename"] = "User"
         item["labels"] = [{"name": "bug"}]
         self.seed(item)
-        inbox.kv_put(self.db, "qualitySince", "2026-11-30T00:00:00+00:00")
         inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, item)), action="assessed"))
-        entry = dict(number=3, version=inbox.fingerprint(item, True), problem="logs", reviewed=True, reason="缺少日志。")
+        entry = dict(number=3, version=inbox.fingerprint(item, True), problem="logs", reviewed=True, logsVerified=False, attempt="not-reproduced",
+                     evidence="按原步骤验证未复现", reason="缺少日志。")
         with self.assertRaisesRegex(ValueError, "24-hour"):
             inbox.preview(self.db, [dict(entry, op="quality-close")])
         live = self.warn(item, entry, recover=True)
@@ -264,10 +309,10 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.seed(item)
         inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, item)), action="assessed"))
         entry = dict(op="quality-close", number=3, version=inbox.fingerprint(item, True),
-                     problem="logs", reviewed=True, reason="缺少运行日志。")
+                     problem="logs", reviewed=True, logsVerified=False, attempt="not-reproduced",
+                     evidence="按原步骤验证未复现", reason="缺少运行日志。")
         with self.assertRaises(ValueError):
             inbox.preview(self.db, [entry])
-        inbox.kv_put(self.db, "qualitySince", "2026-11-30T00:00:00+00:00")
         self.assertFalse(workflow.issue_progress(self.db)[3]["quality"]["zipCandidate"])
         with self.assertRaisesRegex(ValueError, "verify Bug logs"):
             workflow.run(self.db, dict(entry, op="quality-pass", evidence="截图"))
@@ -328,6 +373,11 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertTrue(inbox.quality.status(self.db)["reassess"]["3"]["zipCandidate"])
         self.seed(dict(closed, body="new", closedAt="2026-12-07T00:00:00Z"))
         self.assertFalse(inbox.quality.status(self.db)["reassess"])
+        with patch.object(inbox, "api", return_value=dict(user=user, closed_at=stamp, state_reason="not_planned")):
+            self.seed(closed)
+            source = dict(number=3, op="quality-reopen", version=inbox.fingerprint(closed, True),
+                          complete=True, confirmation="source", evidence="已定位关闭路径与触发条件")
+            self.assertEqual(inbox.preview(self.db, [source])[0]["action"]["confirmation"], "source")
         fixed = dict(closed, body=item["body"] + "\n[log.zip](https://example.org/log.zip)")
         self.seed(fixed)
         inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, fixed)), action="assessed"))

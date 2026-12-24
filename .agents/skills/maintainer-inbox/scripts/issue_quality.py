@@ -1,4 +1,4 @@
-"""Quality checks on new reports. Only confirmed, reversible closures count."""
+"""Quality checks on open reports. Only confirmed, reversible closures count."""
 from datetime import datetime
 import re
 import time
@@ -15,19 +15,37 @@ def submitted(item):
     ]
 
 
+def is_bug(item):
+    return (any(l["name"].lower() == "bug" for l in item["labels"])
+            or bool(re.search(r"(?im)^### (?:运行日志|Runtime log)", item.get("body") or "")))
+
+
 def evidence(item):
     # A link is a candidate, never proof of the contents of a ZIP.
     text = "\n".join(submitted(item))
-    return dict(bug=any(l["name"].lower() == "bug" for l in item["labels"])
-                or bool(re.search(r"(?im)^### (?:运行日志|Runtime log)", item.get("body") or "")),
+    return dict(bug=is_bug(item),
                 zipCandidate=bool(re.search(r"(?i)https://[^\s)<>]+\.zip(?:[?#\s)<>]|$)", text)))
 
 
-def new_report(item, since):
+def eligible(item, since, *, warned=False):
     author = item.get("author") or {}
-    return (since and item["kind"] == "issue" and item["state"] == "OPEN"
+    return (item["kind"] == "issue" and item["state"] == "OPEN"
             and author.get("__typename") == "User" and author.get("login") != "tisfeng"
-            and datetime.fromisoformat(item["createdAt"].replace("Z", "+00:00")) >= datetime.fromisoformat(since))
+            and (warned or is_bug(item) or (since and datetime.fromisoformat(item["createdAt"].replace("Z", "+00:00"))
+                                  >= datetime.fromisoformat(since))))
+
+
+def confirmed(entry):
+    return entry.get("confirmation") in ("reproduced", "source") and bool((entry.get("evidence") or "").strip())
+
+
+def sufficient(entry):
+    return entry.get("logsVerified") is True or confirmed(entry)
+
+
+def assessment(entry):
+    return dict(logsVerified=entry.get("logsVerified") is True, confirmation=entry.get("confirmation"),
+                evidence=entry["evidence"])
 
 
 def explanation(item, reason, logs_missing, warning):

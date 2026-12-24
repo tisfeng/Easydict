@@ -86,7 +86,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 远程 dev 推送后，合并连续事件并核对全部开放 PR，按[分支更新与冲突修复](references/pr-triage.md#更新分支)自动同步获准的来源分支。分支更新不授权合并 PR。
 
-专用定时任务、[本地事件唤醒](references/webhook.md)或明确要求的手动运行按[自动化流程](references/automation.md)执行。先核实授权、在途任务和事件等待，再按[新帖质量检查](references/triage.md#新-issue-的质量检查)处理新报告、关闭后补充和私下累计提醒。
+专用定时任务、[本地事件唤醒](references/webhook.md)或明确要求的手动运行按[自动化流程](references/automation.md)执行。先核实授权、在途任务和事件等待，再按[反馈质量检查](references/triage.md#issue-的质量检查)处理开放报告、关闭后补充和私下累计提醒。
 
 - [邮件同步](references/mail.md) · [状态和优先级](references/labels.md) · [Issue 分诊](references/triage.md)
 - [独立开发](references/development.md) · [PR 分支更新、低风险与中风险冲突修复与复查](references/pr-triage.md) · [合并条件](references/auto-merge.md)
