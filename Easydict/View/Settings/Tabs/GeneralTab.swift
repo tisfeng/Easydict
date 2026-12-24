@@ -148,3 +148,7 @@ struct GeneralTab: View {
         AnalyticsService.logEvent(withName: "settings", parameters: parameters)
     }
 }
+
+#Preview {
+    GeneralTab()
+}

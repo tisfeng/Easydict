@@ -105,5 +105,5 @@ private final class CheckUpdaterViewModel: ObservableObject {
 }
 
 #Preview {
-    GeneralTab()
+    UpdatesSheet(version: "2.30.0")
 }
