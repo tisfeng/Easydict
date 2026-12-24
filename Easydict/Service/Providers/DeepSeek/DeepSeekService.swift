@@ -173,7 +173,9 @@ class DeepSeekService: OpenAIService {
 
                     let (asyncBytes, response) = try await URLSession.shared.bytes(for: request)
                     try validateHTTPResponse(response)
-                    try await processStreamBytes(asyncBytes, continuation: continuation)
+                    try await SSEEventParser.consume(asyncBytes) { event in
+                        if let content = self.parseSSEEvent(event) { continuation.yield(content) }
+                    }
                     continuation.finish()
                 } catch is CancellationError {
                     logInfo("DeepSeek task was cancelled.")
@@ -240,51 +242,6 @@ class DeepSeekService: OpenAIService {
 
         guard (200 ... 299).contains(httpResponse.statusCode) else {
             throw QueryError(type: .api, message: "HTTP \(httpResponse.statusCode)")
-        }
-    }
-
-    private func processStreamBytes(
-        _ asyncBytes: URLSession.AsyncBytes,
-        continuation: AsyncThrowingStream<String, Error>.Continuation
-    ) async throws {
-        var dataBuffer = Data()
-        var textBuffer = ""
-
-        for try await byte in asyncBytes {
-            try Task.checkCancellation()
-            dataBuffer.append(byte)
-
-            guard byte == 0x0A else {
-                continue
-            }
-
-            if let text = String(data: dataBuffer, encoding: .utf8) {
-                textBuffer.append(text)
-                dataBuffer.removeAll()
-                processCompleteEvents(from: &textBuffer, continuation: continuation)
-            }
-        }
-
-        if !dataBuffer.isEmpty, let text = String(data: dataBuffer, encoding: .utf8) {
-            textBuffer.append(text)
-        }
-        processCompleteEvents(from: &textBuffer, continuation: continuation)
-    }
-
-    private func processCompleteEvents(
-        from textBuffer: inout String,
-        continuation: AsyncThrowingStream<String, Error>.Continuation
-    ) {
-        textBuffer = textBuffer.replacingOccurrences(of: "\r\n", with: "\n")
-        let eventSeparator = "\n\n"
-        guard textBuffer.contains(eventSeparator) else { return }
-
-        let parts = textBuffer.split(separator: eventSeparator, omittingEmptySubsequences: false)
-        textBuffer = String(parts.last ?? "")
-
-        for event in parts.dropLast() where !event.isEmpty {
-            guard let content = parseSSEEvent(String(event)) else { continue }
-            continuation.yield(content)
         }
     }
 

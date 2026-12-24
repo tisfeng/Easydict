@@ -109,7 +109,9 @@ public final class DoubaoService: StreamService {
                     let (asyncBytes, response) = try await URLSession.shared.bytes(for: urlRequest)
                     try validateHTTPResponse(response)
 
-                    try await processStreamBytes(asyncBytes, continuation: continuation)
+                    try await SSEEventParser.consume(asyncBytes) { event in
+                        if let content = self.parseSSEEvent(event) { continuation.yield(content) }
+                    }
                     continuation.finish()
                 } catch is CancellationError {
                     logInfo("Doubao task was cancelled.")
@@ -229,73 +231,6 @@ public final class DoubaoService: StreamService {
                 httpResponse.statusCode
             )
             throw QueryError(type: .api, message: errorMessage)
-        }
-    }
-
-    /// Processes stream bytes and yields translation content
-    /// - Parameters:
-    ///   - asyncBytes: The async byte stream from URLSession
-    ///   - continuation: The continuation to yield translated content chunks
-    /// - Throws: CancellationError if task is cancelled, or other errors during processing
-    private func processStreamBytes(
-        _ asyncBytes: URLSession.AsyncBytes,
-        continuation: AsyncThrowingStream<String, Error>.Continuation
-    ) async throws {
-        var dataBuffer = Data()
-        var textBuffer = ""
-        let bufferThreshold = 1024 // Process in 1KB chunks for better performance
-
-        for try await byte in asyncBytes {
-            // Check for cancellation
-            try Task.checkCancellation()
-
-            dataBuffer.append(byte)
-
-            // Process bytes in larger chunks to improve performance
-            // Only attempt decoding when we have enough bytes or detect event boundary
-            guard dataBuffer.count >= bufferThreshold || byte == 0x0A else { // 0x0A is '\n'
-                continue
-            }
-
-            // Try to decode accumulated bytes as UTF-8
-            if let text = String(data: dataBuffer, encoding: .utf8) {
-                textBuffer.append(text)
-                dataBuffer.removeAll()
-
-                // Process complete SSE events
-                processCompleteEvents(from: &textBuffer, continuation: continuation)
-            }
-            // If decoding fails, continue accumulating bytes (incomplete UTF-8 sequence)
-        }
-
-        // Process any remaining data in the buffer
-        if !dataBuffer.isEmpty, let text = String(data: dataBuffer, encoding: .utf8) {
-            textBuffer.append(text)
-        }
-
-        // Process any remaining complete events
-        processCompleteEvents(from: &textBuffer, continuation: continuation)
-    }
-
-    /// Processes complete SSE events from the accumulated text buffer.
-    ///
-    /// - Parameters:
-    ///   - textBuffer: The text buffer containing SSE events. It will be updated in place to keep any incomplete event data.
-    ///   - continuation: The async stream continuation used to yield parsed translation content.
-    private func processCompleteEvents(
-        from textBuffer: inout String,
-        continuation: AsyncThrowingStream<String, Error>.Continuation
-    ) {
-        let eventSeparator = "\n\n"
-        guard textBuffer.contains(eventSeparator) else { return }
-
-        // Split into complete events and retain remaining incomplete data
-        let parts = textBuffer.split(separator: eventSeparator, omittingEmptySubsequences: false)
-        textBuffer = String(parts.last ?? "")
-
-        for event in parts.dropLast() where !event.isEmpty {
-            guard let content = parseSSEEvent(String(event)) else { continue }
-            continuation.yield(content)
         }
     }
 
