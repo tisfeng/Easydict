@@ -2,38 +2,60 @@
 
 from __future__ import annotations
 
-import hashlib, json, os, platform, subprocess, tempfile, time
+import fcntl, hashlib, json, os, platform, plistlib, re, subprocess, tempfile, time
+from contextlib import contextmanager
 from pathlib import Path
 
 import xcode_packages as packages
+
+
+# Keep unknown environment variables in the key. Ignore only session/UI state.
+IGNORED_ENV = {
+    "PWD", "OLDPWD", "_", "SHLVL", "EASYDICT_AGENT_DERIVED_DATA_PATH",
+    "EASYDICT_MAINTENANCE", "EASYDICT_MAINTENANCE_TRIGGER", "EASYDICT_AGENT_DISABLE_PRUNE",
+    "EASYDICT_AGENT_PRUNE_DAYS", "TERM", "COLORTERM", "TERM_SESSION_ID", "LS_COLORS",
+    "LSCOLORS", "SSH_AUTH_SOCK", "GIT_PAGER", "PAGER", "MANPAGER", "MANPATH", "ZSH_TMUX_AUTOSTARTED",
+}
+IGNORED_PREFIXES = ("CODEX_", "BROWSER_USE_", "ATUIN_", "GIT_CONFIG_")
+LOCAL_CONFIG = "Easydict-debug.local.xcconfig"
+
+
+def signing_only(path: Path) -> bool:
+    """Unsigned verify pins all three values on the command line."""
+    return not path.is_symlink() and all(
+        re.fullmatch(r"(DEVELOPMENT_TEAM|CODE_SIGN_IDENTITY|CODE_SIGN_STYLE)\s*=\s*[A-Za-z0-9 .()_-]*", line.strip())
+        for line in path.read_text().splitlines() if line.strip()
+    )
 
 
 def fingerprint(root: Path, options: list[str]) -> str | None:
     """Hash actual inputs (including untracked sources), independent of checkout location."""
     digest = hashlib.sha256()
     try:
-        local = root / "Easydict-debug.local.xcconfig"
+        local = root / LOCAL_CONFIG
         if local.exists() and "#" in local.read_text():
             return None
         for command in (["xcodebuild", "-version"], ["xcrun", "--sdk", "macosx", "--show-sdk-path"]):
             digest.update(subprocess.check_output(command))
-        environment = {k: v for k, v in os.environ.items() if not k.startswith(("CODEX_", "BROWSER_USE_", "ATUIN_", "GIT_CONFIG_")) and k not in {
-            "PWD", "OLDPWD", "_", "SHLVL", "EASYDICT_AGENT_DERIVED_DATA_PATH",
-            "EASYDICT_MAINTENANCE", "EASYDICT_MAINTENANCE_TRIGGER",
-        }}
+        environment = {k: v for k, v in os.environ.items()
+                       if k not in IGNORED_ENV and not k.startswith(IGNORED_PREFIXES)}
         digest.update(json.dumps([platform.machine(), platform.release(), options, environment],
                                  sort_keys=True).encode())
         inputs = [root / name for name in (".swift-version", ".swiftformat", ".swiftlint.yml")]
-        inputs.extend(root.glob("*.xcconfig"))
+        inputs.extend(path for path in root.glob("*.xcconfig")
+                      if path != local or not signing_only(path))
         inputs.extend((root / ".agents/scripts").glob("xcode*"))
         for name in ("Easydict", "EasydictTests", "Easydict.xcodeproj", "BuildTools"):
             for directory, children, files in os.walk(root / name, onerror=_raise):
                 base = Path(directory)
                 if base == root / "BuildTools" and ".build" in children:
                     children.remove(".build")
+                if name == "Easydict.xcodeproj" and "xcuserdata" in children:
+                    children.remove("xcuserdata")
                 if base.is_symlink() or any((base / child).is_symlink() for child in children):
                     return None
-                inputs.extend(base / file for file in files)
+                inputs.extend(base / file for file in files if file != ".DS_Store"
+                              and base / file != root / "Easydict/.cache_ggshield")
         for path in sorted(inputs):
             if path.is_symlink() or not path.is_file():
                 return None
@@ -57,7 +79,7 @@ def products_stamp(dd: Path) -> str | None:
         if not (products / "Debug/Easydict-debug.app/Contents/MacOS/Easydict-debug").is_file():
             return None
         tests = products / "Debug/Easydict-debug.app/Contents/PlugIns/EasydictTests.xctest"
-        if not list(products.glob("*.xctestrun")) or not (tests / "Contents/MacOS/EasydictTests").is_file():
+        if not (tests / "Contents/MacOS/EasydictTests").is_file():
             return None
         for directory, children, files in os.walk(products, onerror=_raise):
             for name in sorted(children + files):
@@ -71,11 +93,61 @@ def products_stamp(dd: Path) -> str | None:
         return None
 
 
-def receipt_path(root: Path) -> Path:
+def receipt_path(root: Path, key: str) -> Path:
     """Linked worktrees may share evidence, never executable products."""
     repo = packages.git_common_dir(root) or str(root)
     namespace = hashlib.sha256(os.fsencode(repo)).hexdigest()
-    return Path.home() / "Library/Caches/Easydict/Verification" / namespace
+    return Path.home() / "Library/Caches/Easydict/Verification" / "v2" / namespace / key
+
+
+@contextmanager
+def reserve(path: Path):
+    """Wait only for a matching compile. Kernel releases the byte range on exit."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (path.parent / ".lock").open("a+b") as handle:
+        offset = int(path.name[:15], 16)
+        try:
+            fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, offset)
+        except BlockingIOError:
+            fcntl.lockf(handle, fcntl.LOCK_EX, 1, offset)
+            yield True
+        else:
+            yield False
+
+
+def record_build(path: Path) -> None:
+    publish(path, path.name)
+    now = time.time()
+    entries = []
+    for entry in path.parent.iterdir():
+        if re.fullmatch("[0-9a-f]{64}", entry.name):
+            try:
+                entries.append((entry.stat().st_mtime, entry))
+            except FileNotFoundError:
+                continue
+    for index, (modified, entry) in enumerate(sorted(entries, reverse=True)):
+        if index >= 100 or now - modified >= 86400:
+            entry.unlink(missing_ok=True)
+
+
+def run_spec(dd: Path, plan: str) -> Path | None:
+    """Only use an unambiguous plan for this Mac and the verified host."""
+    candidates = list((dd / "Build/Products").glob(f"Easydict_{plan}_macosx*-{platform.machine()}.xctestrun"))
+    if len(candidates) != 1 or candidates[0].is_symlink():
+        return None
+    try:
+        spec = plistlib.loads(candidates[0].read_bytes())
+        if spec["TestPlan"]["Name"] != plan:
+            return None
+        config, = spec["TestConfigurations"]
+        target, = config["TestTargets"]
+        if (target["BlueprintName"] == "EasydictTests"
+                and target["TestHostPath"] == "__TESTROOT__/Debug/Easydict-debug.app"
+                and target["TestBundlePath"] == "__TESTHOST__/Contents/PlugIns/EasydictTests.xctest"):
+            return candidates[0]
+    except (OSError, KeyError, TypeError, ValueError, plistlib.InvalidFileException):
+        pass
+    return None
 
 
 def matches(path: Path, key: str | None) -> bool:

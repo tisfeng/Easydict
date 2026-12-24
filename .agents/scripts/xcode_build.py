@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math, os, re, subprocess, sys, time
+from contextlib import ExitStack
 from pathlib import Path
 
 import xcode_packages as packages
@@ -84,16 +85,17 @@ def main(argv: list[str] | None = None) -> int:
         rest = ["CODE_SIGNING_ALLOWED=NO", "ONLY_ACTIVE_ARCH=YES", "SENTRY_DISABLE_AUTO_UPLOAD=true", "-onlyUsePackageVersionsFromResolvedFile"]
     if verify:
         if rest[:2] in (["-testPlan", "Default"], ["-testPlan", "LocalEnvironment"]):
-            plan, rest = rest[:2], rest[2:]
+            plan, rest = rest[1], rest[2:]
         else:
-            plan = []
+            plan = "Default"
         if any(not re.fullmatch(r"-only-testing:EasydictTests/[^\s]+", item) for item in rest):
             return _fail("verify accepts [-testPlan Default|LocalEnvironment] and -only-testing:EasydictTests/…")
         if os.getenv("EASYDICT_RELEASE_PACKAGING") == "YES":
             return _fail("Verification requires Format and Lint.")
         filters = rest
         action = "test" if filters else "build-for-testing"
-        settings = ["CODE_SIGNING_ALLOWED=NO", "-onlyUsePackageVersionsFromResolvedFile", *plan]
+        settings = ["CODE_SIGNING_ALLOWED=NO", "CODE_SIGN_IDENTITY=-", "DEVELOPMENT_TEAM=",
+                    "CODE_SIGN_STYLE=Manual", "-onlyUsePackageVersionsFromResolvedFile", "-testPlan", plan]
         rest = settings + filters
 
     script_dir = Path(__file__).resolve().parent
@@ -155,25 +157,36 @@ def main(argv: list[str] | None = None) -> int:
 
     options = ["-project", "Easydict.xcodeproj", "-scheme", "Easydict", "-configuration", "Release" if release else "Debug", "-derivedDataPath", str(derived_data)]
     builds_products, cache_summary, started = action != "test-without-building", "reusing test products", time.monotonic()
-    derived_data.mkdir(parents=True, exist_ok=True)
     try:
-        with packages.checkout_lock(derived_data) as lock:
+        with ExitStack() as stack:
+            key = verification.fingerprint(worktree, settings) if verify else None
+            if key:
+                shared = verification.receipt_path(worktree, key)
+                if not filters:
+                    waited = stack.enter_context(verification.reserve(shared))
+                    if waited and key != verification.fingerprint(worktree, settings):
+                        return _fail("Build inputs changed while waiting. Rerun verify.")
+                    if verification.matches(shared, key):
+                        print(f"Reused Debug build evidence {key[:12]} (no build or tests run).\n"
+                              f"Project warnings: 0\nVerification: {time.monotonic() - started:.2f}s", file=sys.stderr)
+                        return 0
+
+            derived_data.mkdir(parents=True, exist_ok=True)
+            lock = stack.enter_context(packages.checkout_lock(derived_data))
             packages.record_checkout_metadata(derived_data, worktree)
             local = derived_data / ".verified-products"
-            key = None
-            if verify:
-                shared = verification.receipt_path(worktree)
-                key = verification.fingerprint(worktree, settings)
-                if key and not filters and verification.matches(shared, key):
-                    print(f"Reused Debug build evidence {key[:12]} (no build or tests run).\n"
-                          f"Project warnings: 0\nVerification: {time.monotonic() - started:.2f}s", file=sys.stderr)
-                    return 0
-                if key and filters and local.is_file():
-                    stamp = verification.products_stamp(derived_data)
-                    if stamp and verification.matches(local, key + str(worktree) + stamp):
-                        action, builds_products = "test-without-building", False
-                        cache_summary = "reusing verified test products"
-                        print(f"Reused Debug build evidence {key[:12]}. Project warnings: 0", file=sys.stderr)
+            spec = None
+            if key and filters and local.is_file():
+                stamp = verification.products_stamp(derived_data)
+                receipt = key + str(worktree) + (stamp or "")
+                # Plain test may leave an older xctestrun behind. Only build-for-testing owns it.
+                direct = stamp and verification.matches(local, "direct:" + receipt)
+                if direct or (stamp and verification.matches(local, receipt)):
+                    action, builds_products = "test-without-building", False
+                    cache_summary = "reusing verified test products"
+                    if direct:
+                        spec = verification.run_spec(derived_data, plan)
+                    print(f"Reused Debug build evidence {key[:12]}. Project warnings: 0", file=sys.stderr)
             checked = time.monotonic()
             if builds_products:
                 local.unlink(missing_ok=True)
@@ -203,6 +216,13 @@ def main(argv: list[str] | None = None) -> int:
             if filters:
                 results = derived_data / "Logs/Test"
                 previous = set(results.glob("*.xcresult"))
+                if spec:
+                    results.mkdir(parents=True, exist_ok=True)
+                    result_bundle = results / f"verify-{time.time_ns()}.xcresult"
+                    options = ["-xctestrun", str(spec), "-destination", "platform=macOS,arch=" + os.uname().machine,
+                               "-resultBundlePath", str(result_bundle)]
+                    rest = filters
+                    print(f"Running verified test plan directly: {spec.name}", file=sys.stderr)
             prepared = time.monotonic()
             with subprocess.Popen(["xcodebuild", action, *options, *rest], cwd=worktree, pass_fds=(lock.fileno(),), stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
                 for line in process.stdout:
@@ -232,10 +252,11 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             if key and builds_products and status == 0 and not project_warnings:
                 try:
-                    verification.publish(shared, key)
+                    verification.record_build(shared)
                     stamp = verification.products_stamp(derived_data)
                     if stamp:
-                        verification.publish(local, key + str(worktree) + stamp)
+                        prefix = "direct:" if action == "build-for-testing" else ""
+                        verification.publish(local, prefix + key + str(worktree) + stamp)
                     print(f"Recorded Debug build evidence {key[:12]}.", file=sys.stderr)
                 except OSError as error:
                     print(f"Could not cache verification: {error}", file=sys.stderr)

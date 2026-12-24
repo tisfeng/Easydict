@@ -61,9 +61,9 @@
 
 ## 验证复用
 
-- `verify` 仅供同一可信本地仓库使用，固定 Debug、无签名、锁定依赖。无用例时只判断编译门禁，未命中执行 `build-for-testing`。同仓工作树可复用最近 24 小时内最后一份成功且零项目警告的记录。命中不保证本地有产物。
-- 可先传 `-testPlan Default` 或 `-testPlan LocalEnvironment`，再传一个或多个 `-only-testing:EasydictTests/…`。每次都运行测试。仅同工作树、同配置、同计划且产物清单和文件状态未变时走 `test-without-building`，否则走 `test`。脚本从本次新增的 xcresult 核对通过数，无法确认或零通过时失败。多个筛选项仍须逐项核对，跳过项不算通过。
-- 记录位于 `~/Library/Caches/Easydict/Verification`，按源码与资源、测试、工程、依赖锁、配置、脚本、Xcode、SDK 和环境计算指纹。两个固定入口均拒绝 `XCODE_XCCONFIG_FILE`。输入在执行期间变化须重跑。需要新产物或独立验证、修改依赖检出或本机工具、使用额外参数时直接用原始 `build-for-testing` / `test`。外部 PR 禁用 `verify`，在无凭证的独立环境隔离缓存与产物。
+- `verify` 仅供同一可信本地仓库使用，固定 Debug、无签名、锁定依赖。无用例时只判断编译门禁，未命中执行 `build-for-testing`。同仓工作树按输入指纹保留最近 24 小时最多 100 份零项目警告的成功记录。相同输入的纯编译请求只构建一次，等待者重新核对指纹，前次失败可重建。命中不保证本地有产物。
+- 可先传 `-testPlan Default` 或 `-testPlan LocalEnvironment`，再传一个或多个 `-only-testing:EasydictTests/…`。省略计划等同于显式 `Default`。每次都运行测试。同工作树、同配置、同计划且产物清单和文件状态未变时走 `test-without-building`，否则走 `test`。仅在 `build-for-testing` 后找到唯一匹配计划、架构、宿主与测试包的 `.xctestrun` 时直接使用该文件，其余复用走工程与 Scheme。脚本从本次新增的 xcresult 核对通过数，无法确认或零通过时失败。多个筛选项仍须逐项核对，跳过项不算通过。
+- 记录位于 `~/Library/Caches/Easydict/Verification`，按源码与资源、测试、工程、依赖锁、配置、脚本、Xcode、SDK 和环境计算指纹。忽略 Finder 和 Xcode 用户界面状态、终端显示等非构建信息。`verify` 固定无签名设置，本地配置仅包含被覆盖的三项签名值时不影响复用。两个固定入口均拒绝 `XCODE_XCCONFIG_FILE`。输入在执行期间变化须重跑。需要新产物或独立验证、修改依赖检出或本机工具、使用额外参数时直接用原始 `build-for-testing` / `test`。外部 PR 禁用 `verify`，在无凭证的独立环境隔离缓存与产物。
 - `release-build` 仅执行本机架构无签名 Release 构建，锁定依赖，关闭 Sentry 自动上传。使用带 `release-` 前缀的同级 DerivedData，复用依赖预热与 CAS，不读写 Debug 验证记录，不用于发布。
 - 输出分别报告指纹核对、依赖预热与清理、Xcode 命令和记录耗时。分析具体构建阶段时对原始构建命令追加 `-showBuildTimingSummary`。
 
