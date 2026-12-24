@@ -52,9 +52,9 @@ enum OpenAIReasoningEffort: String, CaseIterable, Defaults.Serializable {
     }
 }
 
-// MARK: EnumLocalizedStringConvertible
+// MARK: LocalizedTitleProviding
 
-extension OpenAIReasoningEffort: EnumLocalizedStringConvertible {
+extension OpenAIReasoningEffort: LocalizedTitleProviding {
     var title: LocalizedStringKey {
         switch self {
         case .default:

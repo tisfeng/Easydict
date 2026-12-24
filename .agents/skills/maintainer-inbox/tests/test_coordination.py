@@ -87,7 +87,7 @@ class CoordinationTests(unittest.TestCase):
             inbox._upsert_item(self.db, item)
         inbox.kv_put(self.db, "manualHold:1", "label")
         self.assertEqual(workflow.audit(self.db)["backlogBatch"], [8, 2, 3, 4, 5])
-        inbox.record(self.db, "decide", [dict(number=8, state="test", progress="private", reason="pending test",
+        inbox.record(self.db, "decide", [dict(number=8, state="test", progress="unchanged", reason="pending test",
                                               triageEvidence="reviewed logs", version=inbox.summary(self.db, 8)["version"])])
         self.assertEqual(workflow.audit(self.db)["backlogBatch"], [2, 3, 4, 5, 6])
         self.assertEqual(workflow.digest(self.db)["outcomes"]["triaged"], [8])
