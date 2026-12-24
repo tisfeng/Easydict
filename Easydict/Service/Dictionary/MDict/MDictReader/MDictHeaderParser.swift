@@ -34,9 +34,16 @@ extension MDictReader {
         let description = extractAttribute("Description", from: headerText) ?? ""
         let formatStr = extractAttribute("Format", from: headerText) ?? "Html"
         let caseSensitive = extractAttribute("KeyCaseSensitive", from: headerText) ?? "No"
-        let encodingStr = extractAttribute("Encoding", from: headerText) ?? "utf-8"
+        let encodingStr = extractAttribute("Encoding", from: headerText) ?? ""
         let encryptedStr = extractAttribute("Encrypted", from: headerText) ?? "0"
         let encrypted = parseEncryptedValue(encryptedStr)
+        let compactStr = extractAttribute("Compact", from: headerText)
+            ?? extractAttribute("Compat", from: headerText)
+            ?? "No"
+        let isCompact = compactStr.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "yes"
+        let styleSheet = parseStyleSheet(
+            extractAttribute("StyleSheet", from: headerText)
+        )
 
         let encoding: String.Encoding
         let normalizedEncoding = encodingStr.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -66,8 +73,63 @@ extension MDictReader {
             encoding: encoding,
             format: formatStr,
             keyCaseSensitive: caseSensitive.lowercased() == "yes",
-            encrypted: encrypted
+            encrypted: encrypted,
+            isCompact: isCompact,
+            styleSheet: styleSheet
         )
+    }
+
+    /// Parses the `StyleSheet` attribute into number-to-tag-pair entries.
+    ///
+    /// The attribute holds one entry per three lines: the style number, the opening tag,
+    /// and the closing tag. Both tags may be empty, which is meaningful: the style
+    /// number then expands to nothing. Header attribute values are XML-escaped, so the
+    /// tags are unescaped before use. Blank lines are preserved because they represent
+    /// empty tags, so the line split must not collapse consecutive newlines.
+    static func parseStyleSheet(_ rawValue: String?) -> [String: MDictStyleTagPair] {
+        guard let rawValue, !rawValue.isEmpty else { return [:] }
+
+        let normalized = unescapeXMLAttribute(rawValue)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+
+        var styleSheet: [String: MDictStyleTagPair] = [:]
+        var index = 0
+        while index + 2 < lines.count {
+            let number = lines[index].trimmingCharacters(in: .whitespacesAndNewlines)
+            let open = lines[index + 1]
+            let close = lines[index + 2]
+            if !number.isEmpty {
+                styleSheet[number] = MDictStyleTagPair(open: open, close: close)
+            }
+            index += 3
+        }
+        return styleSheet
+    }
+
+    /// Reverses the XML escaping applied to MDict header attribute values.
+    static func unescapeXMLAttribute(_ value: String) -> String {
+        guard value.contains("&") else { return value }
+        // Match the original input once so an escaped ampersand cannot start another reference.
+        let reference = try! Regex(#"&(?:lt|gt|quot|apos|amp|#[0-9]+|#x[0-9a-fA-F]+);"#)
+        return value.replacing(reference) { match in
+            let token = value[match.range]
+            switch token {
+            case "&lt;": return "<"
+            case "&gt;": return ">"
+            case "&quot;": return "\""
+            case "&apos;": return "'"
+            case "&amp;": return "&"
+            default:
+                let hex = token.hasPrefix("&#x")
+                let digits = token.dropFirst(hex ? 3 : 2).dropLast()
+                guard let number = UInt32(digits, radix: hex ? 16 : 10),
+                      let scalar = Unicode.Scalar(number)
+                else { return String(token) }
+                return String(scalar)
+            }
+        }
     }
 
     static func extractAttribute(_ name: String, from text: String) -> String? {

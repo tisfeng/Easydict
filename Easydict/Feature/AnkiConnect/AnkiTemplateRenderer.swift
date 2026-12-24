@@ -85,14 +85,15 @@ enum AnkiTemplateRenderer {
     private static let tokenRegex = try! NSRegularExpression(pattern: "\\{([^{}]+)\\}")
 
     private static func fieldValues(from result: QueryResult) -> [AnkiVariable: String] {
-        [
+        let html = dictionaryHTML(from: result)
+        return [
             .word: frontText(from: result),
-            .fullResult: backText(from: result),
+            .fullResult: backText(from: result, html: html),
             .phonetic: phoneticText(from: result.dictionaryEntry) ?? "",
             .definition: definitionText(from: result.dictionaryEntry) ?? "",
             .translation: result.translatedText?.trim() ?? "",
             .dictionaryText: dictionaryText(from: result) ?? "",
-            .dictionaryHTML: dictionaryHTML(from: result) ?? "",
+            .dictionaryHTML: html ?? "",
             .exchange: exchangeText(from: result.dictionaryEntry) ?? "",
             .related: relatedText(from: result.dictionaryEntry) ?? "",
             .etymology: result.dictionaryEntry?.etymology?.trim() ?? "",
@@ -134,11 +135,11 @@ enum AnkiTemplateRenderer {
         result.queryText.trim().isEmpty ? result.queryModel.queryText : result.queryText.trim()
     }
 
-    private static func backText(from result: QueryResult) -> String {
+    private static func backText(from result: QueryResult, html: String?) -> String {
         if prefersRenderedDictionaryHTML(result) {
             let textContent = wordResultText(from: result.dictionaryEntry)
                 .map(escapeHTML)
-            return ([textContent, dictionaryHTML(from: result)]
+            return ([textContent, html]
                 .compactMap { $0?.trim().nonEmpty })
                 .joined(separator: "<br><br>")
         }
@@ -167,10 +168,12 @@ enum AnkiTemplateRenderer {
 
     private static func dictionaryHTML(from result: QueryResult) -> String? {
         if prefersRenderedDictionaryHTML(result) {
-            return firstNonEmpty([
+            let html = firstNonEmpty([
                 result.htmlString,
                 result.htmlStrings?.joined(separator: "\n\n"),
             ])
+            guard result.serviceTypeWithUniqueIdentifier == ServiceType.mDict.rawValue else { return html }
+            return html.map(MDictMarkup.exportFragment)?.nonEmpty
         }
 
         return firstNonEmpty([

@@ -18,6 +18,89 @@ import zlib
 struct MDictReaderTests {
     // MARK: Internal
 
+    static func withDictionary(
+        _ records: [(String, String)],
+        attributes: String = "",
+        utf16: Bool = false,
+        files: [String: String] = [:],
+        archive: [String: String] = [:],
+        check: (URL, [URL]) throws -> ()
+    ) throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        for (key, value) in files {
+            let url = root.appendingPathComponent(key)
+            try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(value.utf8).write(to: url)
+        }
+
+        let mdx = root.appendingPathComponent("Fixture.mdx")
+        try dictionaryData(records, attributes: attributes, utf16: utf16).write(to: mdx)
+        let mdd = root.appendingPathComponent("Fixture.mdd")
+        if !archive.isEmpty {
+            try dictionaryData(archive.map { ($0.key, $0.value) }, isArchive: true).write(to: mdd)
+        }
+        try check(mdx, archive.isEmpty ? [] : [mdd])
+    }
+
+    static func dictionaryData(
+        _ records: [(String, String)],
+        attributes: String = "",
+        utf16: Bool = false,
+        isArchive: Bool = false
+    )
+        -> Data {
+        let ordered = records.enumerated()
+            .sorted { $0.element.0 == $1.element.0 ? $0.offset < $1.offset : $0.element.0 < $1.element.0 }
+            .map { (key: $0.element.0, value: $0.element.1) }
+        let element = isArchive ? "Library_Data" : "Dictionary"
+        // MDD keys default to UTF-16LE without an Encoding attribute. Resource bytes stay opaque.
+        let utf16Keys = isArchive || utf16
+        let encoding = isArchive ? "" : #"Encoding="\#(utf16 ? "utf-16" : "utf-8")""#
+        var data = headerPrefix(
+            header: #"<\#(element) GeneratedByEngineVersion="2.0" Format="Html" "#
+                + #"KeyCaseSensitive="No" \#(encoding) Title="Test Dict" \#(attributes) />"#
+        )
+
+        var keyBlock = Data(), recordBlock = Data()
+        for record in ordered {
+            keyBlock.appendUInt64BE(UInt64(recordBlock.count))
+            keyBlock.appendKey(record.key, utf16: utf16Keys)
+            recordBlock.append(utf16 ? Data(record.value.utf16LittleEndianBytes) : Data(record.value.utf8))
+        }
+
+        let keyBlockBytes = uncompressedBlock(keyBlock)
+        var keyInfo = Data()
+        keyInfo.appendUInt64BE(UInt64(ordered.count))
+        keyInfo.appendKey(ordered[0].key, utf16: utf16Keys, boundary: true)
+        keyInfo.appendKey(ordered[ordered.count - 1].key, utf16: utf16Keys, boundary: true)
+        keyInfo.appendUInt64BE(UInt64(keyBlockBytes.count))
+        keyInfo.appendUInt64BE(UInt64(keyBlock.count))
+        let keyInfoBytes = uncompressedBlock(keyInfo)
+
+        data.appendUInt64BE(1)
+        data.appendUInt64BE(UInt64(ordered.count))
+        data.appendUInt64BE(UInt64(keyInfo.count))
+        data.appendUInt64BE(UInt64(keyInfoBytes.count))
+        data.appendUInt64BE(UInt64(keyBlockBytes.count))
+        data.append(Data([0, 0, 0, 0]))
+        data.append(keyInfoBytes)
+        data.append(keyBlockBytes)
+
+        let recordBlockBytes = uncompressedBlock(recordBlock)
+        data.appendUInt64BE(1)
+        data.appendUInt64BE(UInt64(ordered.count))
+        data.appendUInt64BE(16)
+        data.appendUInt64BE(UInt64(recordBlockBytes.count))
+        data.appendUInt64BE(UInt64(recordBlockBytes.count))
+        data.appendUInt64BE(UInt64(recordBlock.count))
+        data.append(recordBlockBytes)
+
+        return data
+    }
+
     // MARK: - Header, Encoding & Keyword Links
 
     @Test("Extracts XML header attributes, encrypted flags, and decodes preferred encoding")
@@ -50,17 +133,14 @@ struct MDictReaderTests {
     )
     func testExternalMDictLookupFlow() throws {
         let (mdxURL, mddURL) = try #require(Self.externalDictionaryURLs)
-        let reader = try MDictReader(url: mdxURL)
-        let definitions = try ["hello", "apple", "good", "test", "dictionary"].compactMap { try reader.lookup($0) }
-
-        #expect(!definitions.isEmpty)
-        #expect(definitions.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-        guard let resourceKey = definitions.compactMap(Self.firstResourceKey(in:)).first else {
-            Issue.record("Expected at least one local resource reference")
-            return
+        let standalone = try MDictDictionary(mdxURL: mdxURL)
+        let dictionary = try MDictDictionary(mdxURL: mdxURL, mddURLs: [mddURL])
+        let words = ["hello", "apple", "good", "test", "dictionary"]
+        let usedArchive = try words.contains { word in
+            guard let html = try dictionary.lookup(word), !html.isEmpty else { return false }
+            return try standalone.lookup(word) != html
         }
-        let resource = try MDictDictionary(mdxURL: mdxURL, mddURLs: [mddURL]).lookupResource(resourceKey)
-        #expect(resource?.isEmpty == false)
+        #expect(usedArchive, "At least one sample entry should load a resource from the MDD.")
     }
 
     @Test("Resolves keyword link records, duplicate keys, and skips fuzzy fallback on link targets")
@@ -82,9 +162,10 @@ struct MDictReaderTests {
             ),
             ([("alias", "@@@LINK=boook"), ("book", "<div>book definition</div>")], "alias", "@@@LINK=boook"),
         ] {
-            let mdxURL = try Self.makeTemporaryMDX(records: records)
-            defer { try? FileManager.default.removeItem(at: mdxURL) }
-            #expect(try MDictDictionary(mdxURL: mdxURL).lookup(query) == expected)
+            try Self.withDictionary(records) { mdx, _ in
+                let actual = try MDictDictionary(mdxURL: mdx).lookup(query)
+                #expect(actual == expected)
+            }
         }
 
         #expect(MDictDictionary.linkedKeyword(in: "\n@@@LINK=heads-up\n") == "heads-up")
@@ -188,24 +269,6 @@ struct MDictReaderTests {
         return (URL(fileURLWithPath: mdx), URL(fileURLWithPath: mdd))
     }
 
-    private static func firstResourceKey(in html: String) -> String? {
-        let patterns = [
-            #"(?i)(?:src|href|poster)\s*=\s*["']([^"']+\.(?:css|js|png|jpg|jpeg|gif|svg|webp|mp3|wav|ogg))["']"#,
-            #"(?i)sound://([^"'\s)<>]+)"#,
-        ]
-        for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern),
-                  let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
-                  let range = Range(match.range(at: 1), in: html) else { continue }
-            let key = String(html[range]), lower = key.lowercased()
-            if !lower.hasPrefix("http://"), !lower.hasPrefix("https://"), !lower.hasPrefix("data:"),
-               !lower.hasPrefix("#") {
-                return key
-            }
-        }
-        return nil
-    }
-
     private static func headerPrefix(header: String) -> Data {
         let headerData = Data(header.utf16LittleEndianBytes)
         var data = Data()
@@ -218,55 +281,6 @@ struct MDictReaderTests {
     private static func temporaryMDXURL() -> URL {
         URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("mdx")
-    }
-
-    private static func makeTemporaryMDX(records: [(String, String)]) throws -> URL {
-        let ordered = records.enumerated()
-            .sorted { $0.element.0 == $1.element.0 ? $0.offset < $1.offset : $0.element.0 < $1.element.0 }
-            .map { (key: $0.element.0, value: $0.element.1) }
-        var data = headerPrefix(
-            header: #"<Dictionary GeneratedByEngineVersion="2.0" Format="Html" "#
-                + #"KeyCaseSensitive="No" Encoding="utf-8" Title="Test Dict" />"#
-        )
-
-        var keyBlock = Data(), recordBlock = Data()
-        for record in ordered {
-            keyBlock.appendUInt64BE(UInt64(recordBlock.count))
-            keyBlock.append(Data(record.key.utf8))
-            keyBlock.append(0)
-            recordBlock.append(Data(record.value.utf8))
-        }
-
-        let keyBlockBytes = uncompressedBlock(keyBlock)
-        var keyInfo = Data()
-        keyInfo.appendUInt64BE(UInt64(ordered.count))
-        keyInfo.appendBoundary(ordered[0].key)
-        keyInfo.appendBoundary(ordered[ordered.count - 1].key)
-        keyInfo.appendUInt64BE(UInt64(keyBlockBytes.count))
-        keyInfo.appendUInt64BE(UInt64(keyBlock.count))
-        let keyInfoBytes = uncompressedBlock(keyInfo)
-
-        data.appendUInt64BE(1)
-        data.appendUInt64BE(UInt64(ordered.count))
-        data.appendUInt64BE(UInt64(keyInfo.count))
-        data.appendUInt64BE(UInt64(keyInfoBytes.count))
-        data.appendUInt64BE(UInt64(keyBlockBytes.count))
-        data.append(Data([0, 0, 0, 0]))
-        data.append(keyInfoBytes)
-        data.append(keyBlockBytes)
-
-        let recordBlockBytes = uncompressedBlock(recordBlock)
-        data.appendUInt64BE(1)
-        data.appendUInt64BE(UInt64(ordered.count))
-        data.appendUInt64BE(16)
-        data.appendUInt64BE(UInt64(recordBlockBytes.count))
-        data.appendUInt64BE(UInt64(recordBlockBytes.count))
-        data.appendUInt64BE(UInt64(recordBlock.count))
-        data.append(recordBlockBytes)
-
-        let url = temporaryMDXURL()
-        try data.write(to: url)
-        return url
     }
 
     private static func uncompressedBlock(_ payload: Data) -> Data { Data([0, 0, 0, 0, 0, 0, 0, 0]) + payload }
@@ -313,9 +327,13 @@ extension Data {
         for shift in stride(from: 56, through: 0, by: -8) { append(UInt8((value >> UInt64(shift)) & 0xFF)) }
     }
 
-    fileprivate mutating func appendBoundary(_ key: String) {
-        append(contentsOf: [UInt8((key.utf8.count >> 8) & 0xFF), UInt8(key.utf8.count & 0xFF)])
-        append(Data(key.utf8))
+    fileprivate mutating func appendKey(_ key: String, utf16: Bool, boundary: Bool = false) {
+        if boundary {
+            let length = utf16 ? key.utf16.count : key.utf8.count
+            append(contentsOf: [UInt8(length >> 8), UInt8(length & 0xFF)])
+        }
+        append(utf16 ? Data(key.utf16LittleEndianBytes) : Data(key.utf8))
         append(0)
+        if utf16 { append(0) }
     }
 }
