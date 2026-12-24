@@ -309,6 +309,31 @@ def port_delta(auto, head, base, tree, conflicts, manifest):
     return dict(tree=tree, conflicts=conflicts, portPaths=paths, contextual=paths, migrations=[])
 
 
+def moved_edit(ancestor, head, base, tree):
+    """Prove that the entire PR is one edit carried intact to a unique new path."""
+    def edit(before, after):
+        raw = git("diff-tree", "-r", "--no-renames", "-z", "--no-abbrev", before, after).split(b"\0")
+        if len(raw) != 3 or not raw[0].startswith(b":100644 100644 ") or not raw[0].endswith(b" M"):
+            return None
+        return raw[1].decode(), raw[0].split()[2:4]
+
+    old, new = edit(ancestor, head), edit(base, tree)
+    if not old or not new or old[1] != new[1] or old[0] == new[0]:
+        return None
+    source, target = old[0], new[0]
+    if (not source.startswith(("Easydict/", "EasydictTests/"))
+            or source.split("/")[0] != target.split("/")[0]
+            or Path(source).suffix not in (".swift", ".m", ".h")
+            or Path(source).suffix != Path(target).suffix):
+        return None
+    for ref, expected, absent in ((ancestor, source, target), (base, target, source)):
+        rows = git("ls-tree", "-r", "-z", ref).split(b"\0")[:-1]
+        names = [row.split(b"\t", 1)[1].decode() for row in rows if row.split(b"\t", 1)[0].endswith(old[1][0])]
+        if names != [expected] or git("--literal-pathspecs", "ls-tree", ref, "--", absent):
+            return None
+    return dict(tree=tree, conflicts=[source, target], contextual=[], migrations=[], movedFrom=source)
+
+
 def validate(head, base, tree, manual=None, *, port_paths=None, mechanical=False):
     if mechanical and (manual is not None or port_paths is not None):
         raise ValueError("Manual review forbids ports and custom resolutions")
@@ -321,6 +346,8 @@ def validate(head, base, tree, manual=None, *, port_paths=None, mechanical=False
         if port_paths is not None:
             raise ValueError("Choose one resolution method")
         return manual_tree(head, base, tree, ancestor, manual)
+    if port_paths is None and (move := moved_edit(ancestor, head, base, tree)):
+        return move
     try:
         git("-c", "merge.conflictStyle=diff3", "merge-tree", "--write-tree",
             "--name-only", "--no-messages", "-z", head, base)

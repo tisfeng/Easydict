@@ -296,7 +296,7 @@ def digest(db):
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
     return dict(date=day, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 codexReviews=coordination_status(db)["codexReviews"], mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
-                schedule=patrol_status(db),
+                schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
                 branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
                 read=sum(v["status"] == "read" and v["at"][:10] == day for _, v in entries(db, "gmail:")),
@@ -326,6 +326,9 @@ def next_action(db, pr, branch=None, *, unknown=False):
             or any(v.get("status") in ("pending", "failed") or ("reminder" in v and not v["reminder"].get("receipt"))
                    for v in (invite, backup))):
         return "reconcile", "bot"
+    if (branch and branch.get("mergeable") == "CONFLICTING" and core.mechanical_only(db, pr)
+            and branch_update.eligibility(db, branch) == "conflict"):
+        return ("inflight" if n in active_tasks(db) else "conflict"), "bot"
     if reason := core.pause_reason(db, pr):
         return reason, "bot"
     if n in active_tasks(db) or short.get("stage") == "fix":
@@ -479,8 +482,7 @@ def audit(db):
             gaps["conflictFollowup"].append(n)
         if "needs decision" in states and not core.decision_basis(decision):
             gaps["decisionReview"].append(n)
-        substantive = states - {"needs triage"} or core.ui_labeled(item) or any(
-            label["name"] == core.CONFLICT for label in item["labels"])
+        substantive = states - {"needs triage"}
         if (decision.get("progress") == "pending" or
                 (substantive and not core.explanation_urls(item)
                  and not (decision.get("progress") == "private" and decision.get("privateReason")))):
@@ -603,6 +605,41 @@ def record_refactor(db, n, req):
     return dict(number=n, remaining=len(state["pending"]))
 
 
+def conflict_backlog(db):
+    now = time.time()
+    result = {}
+    for key, state in entries(db, "conflictAge:"):
+        n = int(key)
+        item = core.get_item(db, n)
+        if not item or item["state"] != "OPEN" or core.hard_hold(db, item):
+            continue
+        age = max(0, int(now - state["since"]))
+        result[n] = dict(state, hours=age // 3600, recheck=age >= 21600, report=age >= 86400)
+    return result
+
+
+def track_conflicts(db, snapshot, groups):
+    now = int(time.time())
+    routes = {x["number"] if isinstance(x, dict) else x: k for k, values in groups.items() for x in values}
+    for key, _ in list(entries(db, "conflictAge:")):
+        item = core.get_item(db, int(key))
+        if not item or item["state"] != "OPEN" or core.hard_hold(db, item):
+            db.execute("DELETE FROM kv WHERE key=?", (f"conflictAge:{key}",))
+    for number, row in snapshot.items():
+        n = int(number)
+        key = f"conflictAge:{n}"
+        if row["mergeable"] == "MERGEABLE":
+            db.execute("DELETE FROM kv WHERE key=?", (key,))
+        elif not core.hard_hold(db, core.get_item(db, n)):
+            old = kv_get(db, key, {})
+            kv_put(db, key, dict(since=old.get("since", now), checked=now, head=row["head"],
+                                 route=routes.get(n), reason=core.pause_reason(db, core.get_item(db, n))))
+    backlog = conflict_backlog(db)
+    deadlines = [v["since"] + (v["hours"] // 6 + 1) * 21600 for v in backlog.values()]
+    kv_put(db, "conflictDue", min(deadlines, default=None))
+    return backlog
+
+
 def branch_report(db, rows):
     groups = branch_update.plan(db, rows)
     retry = branch_update.schedule_retry(db, groups)
@@ -629,11 +666,12 @@ def branch_report(db, rows):
         # that value separately to invalidate the observation after local sync.
         snapshot[str(n)] = dict(head=row["headRefOid"], base=branch_update.base_tip(row),
                                 observedBase=item.get("baseRefOid"), target=row["baseRefName"], mergeable=row["mergeable"])
-        if not core.protected(db, item) and not core.pause_reason(db, item) and (op := core.conflict_change(item, row)):
+        if core.conflict_allowed(db, item) and (op := core.conflict_change(item, row)):
             changes[item["number"]] = dict(op=op, value=core.CONFLICT, number=item["number"],
                                            version=fingerprint(item, True))
     kv_put(db, "branchSnapshot", dict(at=now_iso(), rows=snapshot))
-    return dict(refactor=refactor_report(db, rows, groups), branches=groups, progress=actions, branchRetry=retry, conflictLabelChanges=changes)
+    backlog = track_conflicts(db, snapshot, groups)
+    return dict(conflictBacklog=backlog, refactor=refactor_report(db, rows, groups), branches=groups, progress=actions, branchRetry=retry, conflictLabelChanges=changes)
 
 
 def progress(db, branches=None, *, unknown=()):
@@ -686,7 +724,7 @@ def status(db):
     summary = audit(db)
     changes = summary["uiLabelChanges"]
     manual = manual_queue(db)
-    return dict(schedule=patrol_status(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
+    return dict(schedule=patrol_status(db), conflictBacklog=conflict_backlog(db), **summary, **coordination_status(db), manualReviews=manual, creditPending=dict(entries(db, "creditPending:")),
                 quality=quality.status(db), outreachPending=[v for _, v in entries(db, "outreach:")
                                                            if v["status"] == "pending"],
                 uiResults={n: kv_get(db, f"uiResult:{n}") for n in changes if changes[n]["op"] != "label"},
@@ -803,7 +841,7 @@ def task(db, req, number):
     review = kv_get(db, f"task:{number}", {})
     dev = kv_get(db, f"prDevelopment:{number}", {})
     item = core.get_item(db, number)
-    if developing and (item["kind"] != "pullRequest" or (review.get("issue") and not core.manual_review(db, item))):
+    if developing and (item["kind"] != "pullRequest" or (review.get("issue") and not core.mechanical_only(db, item))):
         raise ValueError("Use the original issue development task")
     if req["op"] != "reserve" and developing != core.development_active(dev):
         raise ValueError("Task role mismatch")
@@ -812,7 +850,7 @@ def task(db, req, number):
     active = active_tasks(db)
     if req["op"] == "reserve":
         reason = core.pause_reason(db, item)
-        if reason and not (developing and req.get("mechanicalOnly") and core.manual_review(db, item)):
+        if reason and not (developing and req.get("mechanicalOnly") is True and core.mechanical_only(db, item)):
             raise ValueError("Task paused: " + reason)
         if old.get("pr") and kv_get(db, f"follow:{old['pr']}", {}).get("stage") != "fix":
             raise ValueError("No repair requested for delivered issue")
@@ -822,7 +860,7 @@ def task(db, req, number):
         if len(active) >= 3 or related.intersection(active):
             raise ValueError("Task already active or capacity reached")
         check_binding(db, active, number, old)
-        old["mechanicalOnly"] = bool(developing and core.manual_review(db, item))
+        old["mechanicalOnly"] = bool(developing and core.mechanical_only(db, item))
         patrol_record = kv_get(db, "patrol")
         if patrol_record and mode() == "normal" and kv_get(db, f"uiPending:{number}"):
             if audit(db)["verifyFirst"][:1] == [number]:
@@ -856,7 +894,7 @@ def task(db, req, number):
             if not core.manual_review(db, core.get_item(db, old["pr"])):
                 follow(db, old["pr"], "manual")
     else:
-        if core.manual_review(db, item) and not old.get("mechanicalOnly"):
+        if core.mechanical_only(db, item) and not old.get("mechanicalOnly"):
             raise ValueError("Stop the prior task before mechanical conflict work")
         if not isinstance(req.get("thread"), str) or not req["thread"].strip() or (old.get("thread") and old["thread"] != req["thread"]):
             raise ValueError("Missing or conflicting thread")
@@ -1071,7 +1109,7 @@ def run(db, req):
     if op == "check-release":
         return core.check_release(db, item)
     if (op in ("reserve", "bind") and req.get("role") == "development"
-            and req.get("mechanicalOnly") is True and core.manual_review(db, item)):
+            and req.get("mechanicalOnly") is True and core.mechanical_only(db, item)):
         branch = core.query(f"pullRequest(number:{n}){{{branch_update.FIELDS}}}")["pullRequest"]
         if (not branch or branch["headRefOid"] != item["headRefOid"]
                 or branch_update.eligibility(db, branch) != "conflict"):
@@ -1191,13 +1229,17 @@ def run(db, req):
         if action in ("accepted", "taken-over") and source["kind"] not in ("owner", "maintainer"):
             raise ValueError("Only maintainers can accept a request")
         prior = kv_get(db, key, {})
+        if action == "taken-over" and req.get("explicitTakeover") is not True:
+            raise ValueError("Record explicit takeover, not an acknowledgement")
         if action == "taken-over" and item["kind"] == "pullRequest":
             state = kv_get(db, f"manualReview:{n}", {})
             if not state.get("active") and core.digest(source) in state.get("takeovers", []):
                 raise ValueError("Already released takeover")
             state["takeovers"] = sorted(set(state.get("takeovers", [])) | {core.digest(source)})
             kv_put(db, f"manualReview:{n}", state)
-        if (prior.get("action") in ("paused", "taken-over", "human-hold") and action != prior["action"]
+        easing = (action == prior.get("action") == "human-hold" and req.get("decisionOnly") is True
+                  and not prior.get("decisionOnly"))
+        if (prior.get("action") in ("paused", "taken-over", "human-hold") and (action != prior["action"] or easing)
                 and not (control and prior["action"] == "taken-over")):
             if (not source or source["kind"] not in ("owner", "maintainer")
                     or source in prior.get("inputs", [])
@@ -1211,6 +1253,7 @@ def run(db, req):
         if not intent or responsible not in ("bot", "author", "maintainer"):
             raise ValueError("Record the Agent assessment and next responsible party")
         record = dict(action=action, intent=intent, responsible=responsible, version=req["version"],
+                      decisionOnly=action == "human-hold" and req.get("decisionOnly") is True,
                       source=source, inputs=notes, releaseReason=req.get("releaseReason"),
                       releaseVersion=req.get("releaseVersion"), snapshot=core.digest(notes), at=now_iso(),
                       reason=req["reason"], next=req["next"])
@@ -1286,13 +1329,11 @@ def manual_handoff(db, n, req):
 
     if core.manual_pause(db, item):
         raise ValueError("Handoff paused pending human assessment")
-    if core.manual_label(item) and state.get("receipt"):
+    if core.manual_label(item):
         return state
     preview = dict(number=n, version=fingerprint(item, True), sender=core.comment_bot.SLUG,
                    label=None if core.manual_label(item) else coord.MANUAL,
-                   comment=None if state.get("receipt") else coord.HANDOFF)
-    if state.get("pending") and not state.get("receipt"):
-        raise ValueError("Uncertain handoff comment, reconcile before retrying")
+                   comment=None)
     if "approved" not in req:
         return dict(preview, token=core.digest(preview))
     if req["approved"] != core.digest(preview) or core.api("user")["login"] != "tisfeng":
@@ -1313,24 +1354,4 @@ def manual_handoff(db, n, req):
     item, state = refresh()
     if not core.manual_label(item) or core.manual_pause(db, item):
         raise ValueError("Manual review label missing or handoff paused")
-    if not state.get("receipt"):
-        state["pending"] = now_iso()
-        kv_put(db, key, state)
-        db.commit()
-        try:
-            url = core.comment_bot.post(core.api, path, coord.HANDOFF, token)
-        except core.ApiError as exc:
-            if core._is_definite_rejection(exc):
-                state.pop("pending")
-                kv_put(db, key, state)
-                db.commit()
-            raise
-        state["receipt"] = url
-        state.pop("pending")
-        kv_put(db, key, state)
-        db.commit()
-        item, state = refresh()
-        if not any(core._sender(c) == core.comment_bot.SLUG and c["url"] == url
-                   and c["body"].strip() == coord.HANDOFF for c in item["comments"]):
-            raise ValueError("Check handoff receipt")
     return state

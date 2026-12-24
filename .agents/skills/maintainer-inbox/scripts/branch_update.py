@@ -38,7 +38,7 @@ def eligibility(db, pr, *, repairing=False):
         return "no_bot"
     manual = core.manual_review(db, item)
     if manual and (repairing or pr["mergeable"] != "CONFLICTING" or not core.manual_label(item)
-                   or not manual.get("receipt")):
+                   or not manual.get("labeled")):
         return "manual_review"
     if pr["state"] != "OPEN" or pr["baseRefName"] != "dev":
         return "out_of_scope"
@@ -71,8 +71,8 @@ def eligibility(db, pr, *, repairing=False):
     if (not repairing and pr["mergeable"] != "CONFLICTING" and pr["viewerCanUpdateBranch"] is not True) or (
             pr["isCrossRepository"] is not False and pr["maintainerCanModify"] is not True):
         return "no_permission"
-    if manual:
-        if core.manual_pause(db, item):
+    if pr["mergeable"] == "CONFLICTING" and not repairing:
+        if not core.conflict_allowed(db, item):
             return "paused"
     elif item and core.pause_reason(db, item):
         return "paused"
@@ -104,7 +104,7 @@ def plan(db, rows):
             if not item or item.get("headRefOid") != pr["headRefOid"]:
                 state = "changed"
         flags = {}
-        if state == "conflict" and core.manual_review(db, item):
+        if state == "conflict" and core.mechanical_only(db, item):
             flags["mechanicalOnly"] = True
         result.setdefault(state, []).append(
             dict(number=number, head=pr["headRefOid"], base=base_tip(pr), version=core.summary(db, number)["version"], **flags)
@@ -224,7 +224,7 @@ def run(db, n, req):
     pr = data["pullRequest"]
     if not pr or pr["number"] != n:
         raise ValueError("Missing pull request")
-    mechanical = bool(core.manual_review(db, core.get_item(db, n)))
+    mechanical = core.mechanical_only(db, core.get_item(db, n))
     if not mechanical or req["op"] not in ("preview-conflict", "resolve-conflict"):
         core.guard(db, core.get_item(db, n), {})
     state = eligibility(db, pr, repairing=repairing)
@@ -296,7 +296,7 @@ def run(db, n, req):
         live = next(core.fetch("pullRequest", n))
         source = core.query(selection)["pullRequest"]
         if (not source or source != pr or core.fingerprint(live, True) != req["version"] or core.hard_hold(db, live)
-                or bool(core.manual_review(db, live)) != mechanical):
+                or core.mechanical_only(db, live) != mechanical):
             raise ValueError("PR changed before push")
     save(db, record)
     try:

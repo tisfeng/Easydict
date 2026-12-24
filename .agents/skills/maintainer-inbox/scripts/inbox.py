@@ -461,7 +461,8 @@ def request_full(db, slot):
 def branch_check_due(db, now):
     retry = kv_get(db, "branchRetry", {})
     cooldown = kv_get(db, "branchCooldown")
-    return bool((retry and retry["due"] <= now) or (cooldown and cooldown <= now))
+    due = kv_get(db, "conflictDue")
+    return bool((due and due <= now) or (retry and retry["due"] <= now) or (cooldown and cooldown <= now))
 
 
 def active_tasks(db):
@@ -638,6 +639,23 @@ def ui_labeled(item):
     return any(label["name"].casefold() == UI_LABEL.casefold() for label in item["labels"])
 
 
+def conflict_allowed(db, item):
+    """Only factual conflict labels and mechanical repairs may cross a decision wait."""
+    if item["kind"] != "pullRequest" or hard_hold(db, item):
+        return False
+    manual = manual_review(db, item)
+    if manual and not (manual_label(item) and manual.get("labeled")):
+        return False
+    reason = pause_reason(db, item)
+    if reason == "human-hold":
+        return kv_get(db, f"direction:{item['number']}", {}).get("decisionOnly") is True
+    return not reason or (reason == "taken-over" and bool(manual))
+
+
+def mechanical_only(db, item):
+    return bool(manual_review(db, item) or attention(db, item) == "human-hold")
+
+
 def ui_blocked(db, item):
     return ui_labeled(item) or bool(kv_get(db, f"uiPending:{item['number']}"))
 
@@ -658,10 +676,10 @@ def needs_quality_check(db, item):
 def _require_label_receipt(db, item, action):
     op = action["op"]
     if op == "intake":
-        labels = set(action.get("labels", [])) - PRIORITY - {"needs triage"}
+        labels = set(action.get("labels", [])) - PRIORITY - {"needs triage", CONFLICT}
     elif op in ("label", "unlabel"):
         label = action["value"].strip().casefold()
-        labels = {label} if label == CONFLICT or (op == "label" and label == "needs decision") else set()
+        labels = {label} if op == "label" and label == "needs decision" else set()
     else:
         return
     if labels:
@@ -687,6 +705,9 @@ def guard(db, item, action, *, matched=False):
         raise ValueError("Use the PR admission workflow")
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == quality.LABEL:
         raise ValueError("Use the verified quality workflow")
+    if (action.get("op") in ("label", "unlabel") and action.get("value") == CONFLICT
+            and conflict_allowed(db, item)):
+        return  # preview and apply both verify the live head and mergeability
     if protected(db, item) or (action.get("op") in ("label", "unlabel")
                                and action["value"].strip().casefold() in ("no bot", coord.MANUAL)):
         raise ValueError("Manual-only no bot protection or manual review")
@@ -716,6 +737,9 @@ def guard(db, item, action, *, matched=False):
                      and action.get("value", "").strip().casefold() == coord.LABEL.casefold())
         if reason and not (auxiliary and reason == "await-codex"):
             raise ValueError("Maintenance paused: " + reason)
+        if (action["op"] == "comment" and not action.get("warning")
+                and action.get("purpose") not in ("answer", "request", "decision", "result", "notice")):
+            raise ValueError("Skip routine acknowledgements; specify public comment purpose")
         if auxiliary:
             if item["kind"] != "pullRequest" or codex_label_needed(db, item) != (action["op"] == "label"):
                 raise ValueError("Codex review state changed")
@@ -725,7 +749,6 @@ def guard(db, item, action, *, matched=False):
             raise ValueError("UI queue changed")
         if action["op"] == "unlabel" and not ui_result_current(db, item):
             raise ValueError("Missing current UI result")
-        require_explanation(item, action.get("explanation"))
 
 
 def latest_label_event(n, label):
@@ -1264,7 +1287,7 @@ def record(db, command, entries):
                         raise ValueError("Explain why the author is required")
                 kv_put(db, f"waiting:{num}", dict(signal=pr_signal(get_item(db, num)), at=now_iso(), authorBlocker=blocker,
                                                    state=state, reason=reason, progress=progress))
-            if (kv_get(db, f"conflictFollowup:{num}") and progress == "public"
+            if (kv_get(db, f"conflictFollowup:{num}") and progress in ("public", "unchanged")
                     and entry.get("expectedState") in classification(get_item(db, num))[0]):
                 kv_put(db, f"conflictFollowup:{num}", None)
             db.execute("INSERT INTO decisions(number, entry_json) VALUES (?,?)", (num, encode(entry)))
@@ -1370,8 +1393,8 @@ def _check_status_explanation(item, action):
         if not any(l["name"] in states - {label} for l in item["labels"]):
             raise ValueError("Add replacement state first")
     # Pending closure has its own notice and 24-hour receipt check.
-    if action["op"] == "label" and label in {"p0", "p1", "p2"} and classification(item)[1] - {label.upper()}:
-        require_explanation(item, action.get("explanation"))
+    if label == "needs triage":
+        return
     if label not in ISSUE | PR or (label == "pending closure" and action["op"] == "label"):
         return
     if action["op"] == "unlabel" and any(
@@ -1540,6 +1563,8 @@ def preview(db, entries):
             raise ValueError("Closed item or stale preview")
         op = entry.get("op")
         action = dict(number=num, version=entry["version"], op=op, url=item["url"])
+        if op == "comment":
+            action["purpose"] = entry.get("purpose")
         if op in ("quality-warn", "quality-close", "quality-reopen"):
             action.update(quality_action(db, item, entry))
             if action.get("quality") and (prior := _prior_close_comment(db, action)):
