@@ -31,6 +31,7 @@
 		031760F32E07FB2800CE8FD7 /* AppleSpeechService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 031760F12E07FB2800CE8FD7 /* AppleSpeechService.swift */; };
 		031760F42E07FB2800CE8FD7 /* AppleLanguageDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 031760EF2E07FB2800CE8FD7 /* AppleLanguageDetector.swift */; };
 		031C66CC2ED9EB290025D190 /* BingClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 031C66C72ED9EB290025D190 /* BingClient.swift */; };
+		06D930A02E25451084637801 /* BingRequestTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD6E80EB531140E9AEBCAFB0 /* BingRequestTracker.swift */; };
 		923E7B6D6F104829A1BDECB8 /* BingSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0BA82C0A65D4929ACA266A0 /* BingSpeech.swift */; };
 		D4486778BDB1490BA1CFAE84 /* BingConfigParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6C16DFE1661495C996FBA88 /* BingConfigParser.swift */; };
 		031C66CD2ED9EB290025D190 /* BingService+Translate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 031C66C92ED9EB290025D190 /* BingService+Translate.swift */; };
@@ -94,6 +95,7 @@
 		033897B82E38D07F00CCFF99 /* ocr-zh-classical-poetry-2.png in Resources */ = {isa = PBXBuildFile; fileRef = 033897B42E38D07F00CCFF99 /* ocr-zh-classical-poetry-2.png */; };
 		033A8EAE2BDFE09B00030C08 /* String+Trimming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033A8EAD2BDFE09B00030C08 /* String+Trimming.swift */; };
 		033C6DBE2ED9C4F000AC39FC /* GoogleService+Translate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033C6DBD2ED9C4F000AC39FC /* GoogleService+Translate.swift */; };
+		BF256C5AA9BC4C438199941A /* GoogleService+Requests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC7A00AA00F64C0992C56066 /* GoogleService+Requests.swift */; };
 		033C6DBF2ED9C4F000AC39FC /* GoogleService+Language.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033C6DBC2ED9C4F000AC39FC /* GoogleService+Language.swift */; };
 		033C6DC42ED9D6D700AC39FC /* DeepLService+Translate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033C6DC12ED9D6D700AC39FC /* DeepLService+Translate.swift */; };
 		033C6DC52ED9D6D700AC39FC /* DeepLService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033C6DC02ED9D6D700AC39FC /* DeepLService.swift */; };
@@ -606,6 +608,7 @@
 		031C66C42ED9EB290025D190 /* BingConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BingConfig.swift; sourceTree = "<group>"; };
 		031C66C52ED9EB290025D190 /* BingLanguageVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BingLanguageVoice.swift; sourceTree = "<group>"; };
 		031C66C72ED9EB290025D190 /* BingClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BingClient.swift; sourceTree = "<group>"; };
+		FD6E80EB531140E9AEBCAFB0 /* BingRequestTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BingRequestTracker.swift"; sourceTree = "<group>"; };
 		A0BA82C0A65D4929ACA266A0 /* BingSpeech.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BingSpeech.swift; sourceTree = "<group>"; };
 		E6C16DFE1661495C996FBA88 /* BingConfigParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BingConfigParser.swift; sourceTree = "<group>"; };
 		031C66C82ED9EB290025D190 /* BingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BingService.swift; sourceTree = "<group>"; };
@@ -668,6 +671,7 @@
 		033A8EAD2BDFE09B00030C08 /* String+Trimming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+Trimming.swift"; sourceTree = "<group>"; };
 		033C6DBC2ED9C4F000AC39FC /* GoogleService+Language.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GoogleService+Language.swift"; sourceTree = "<group>"; };
 		033C6DBD2ED9C4F000AC39FC /* GoogleService+Translate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GoogleService+Translate.swift"; sourceTree = "<group>"; };
+		AC7A00AA00F64C0992C56066 /* GoogleService+Requests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GoogleService+Requests.swift"; sourceTree = "<group>"; };
 		033C6DC02ED9D6D700AC39FC /* DeepLService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLService.swift; sourceTree = "<group>"; };
 		033C6DC12ED9D6D700AC39FC /* DeepLService+Translate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DeepLService+Translate.swift"; sourceTree = "<group>"; };
 		033C6DC22ED9D6D700AC39FC /* DeepLTranslateResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLTranslateResponse.swift; sourceTree = "<group>"; };
@@ -1276,6 +1280,7 @@
 			isa = PBXGroup;
 			children = (
 				031C66C72ED9EB290025D190 /* BingClient.swift */,
+				FD6E80EB531140E9AEBCAFB0 /* BingRequestTracker.swift */,
 				031C66C42ED9EB290025D190 /* BingConfig.swift */,
 				E6C16DFE1661495C996FBA88 /* BingConfigParser.swift */,
 				031C66C52ED9EB290025D190 /* BingLanguageVoice.swift */,
@@ -1838,6 +1843,7 @@
 				03CE80252ED89AD600FB4EAB /* GoogleService.swift */,
 				033C6DBC2ED9C4F000AC39FC /* GoogleService+Language.swift */,
 				033C6DBD2ED9C4F000AC39FC /* GoogleService+Translate.swift */,
+				AC7A00AA00F64C0992C56066 /* GoogleService+Requests.swift */,
 				03B0223529231FA6001C7E63 /* google-translate-sign.js */,
 			);
 			path = Google;
@@ -3362,6 +3368,7 @@
 				03E759FE2ED75F5600E1741E /* NSPasteboard+Content.swift in Sources */,
 				033E8A132E502E2D008A7110 /* OCRMergedTextView.swift in Sources */,
 				033C6DBE2ED9C4F000AC39FC /* GoogleService+Translate.swift in Sources */,
+				BF256C5AA9BC4C438199941A /* GoogleService+Requests.swift in Sources */,
 				033C6DBF2ED9C4F000AC39FC /* GoogleService+Language.swift in Sources */,
 				033C6DCA2ED9E2E500AC39FC /* NiuTransService.swift in Sources */,
 				6A8C988F2BAC88B500DB835A /* I18nHelper.swift in Sources */,
@@ -3394,6 +3401,7 @@
 				FBA62739BEA249C9BC0DFBA3 /* ClaudeService.swift in Sources */,
 				6BF322BF19CC4C61816B34F9 /* ClaudeResponse.swift in Sources */,
 				031C66CC2ED9EB290025D190 /* BingClient.swift in Sources */,
+				06D930A02E25451084637801 /* BingRequestTracker.swift in Sources */,
 				923E7B6D6F104829A1BDECB8 /* BingSpeech.swift in Sources */,
 				D4486778BDB1490BA1CFAE84 /* BingConfigParser.swift in Sources */,
 				031C66CD2ED9EB290025D190 /* BingService+Translate.swift in Sources */,

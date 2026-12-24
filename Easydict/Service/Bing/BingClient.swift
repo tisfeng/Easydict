@@ -27,7 +27,7 @@ class BingClient {
     // MARK: Lifecycle
 
     init(session: Session = .default) {
-        self.session = session
+        self.requests = BingRequestTracker(session: session)
         self.bingConfig = BingConfig.loadFromUserDefaults()
     }
 
@@ -46,7 +46,7 @@ class BingClient {
         completionHandler completion: @escaping BingTranslateCompletion
     ) {
         let context = TranslationContext(completion: completion)
-        beginRequest(context.id)
+        requests.begin(context.id)
 
         startTranslation(text: text, from: from, to: to, context: context, canRetryFetchHost: true)
     }
@@ -59,7 +59,7 @@ class BingClient {
         completion: @escaping (Data?, Error?) -> ()
     ) {
         let isNewRequest = requestID == nil
-        let requestID = requestID ?? beginRequest()
+        let requestID = requestID ?? requests.begin()
         if isNewRequest {
             // Translation may have refreshed the persisted host or token since the last speech request.
             bingConfig = BingConfig.loadFromUserDefaults()
@@ -83,9 +83,11 @@ class BingClient {
                     "key": bingConfig.key ?? "",
                 ]
 
-                guard let request = makeTTSRequest(
+                guard let request = requests.request(
                     url: bingConfig.tfetttsURLString,
+                    method: .post,
                     parameters: parameters,
+                    headers: requestHeaders(includeCookie: true),
                     requestID: requestID
                 ) else {
                     completion(nil, CancellationError())
@@ -96,8 +98,8 @@ class BingClient {
                         completion(nil, CancellationError())
                         return
                     }
-                    untrackRequest(request)
-                    guard isCurrentTranslation(requestID) else {
+                    requests.untrack(request)
+                    guard requests.isCurrent(requestID) else {
                         completion(nil, CancellationError())
                         return
                     }
@@ -143,16 +145,18 @@ class BingClient {
         text: String,
         completion: @escaping ([String: Any]?, Error?) -> ()
     ) {
-        let requestID = beginRequest()
+        let requestID = requests.begin()
         fetchBingHost(requestID: requestID, callback: { [weak self] in
             guard let self = self else {
                 completion(nil, CancellationError())
                 return
             }
 
-            guard let request = makeDictTranslateRequest(
+            guard let request = requests.request(
                 url: bingConfig.dictTranslateURLString,
+                method: .get,
                 parameters: ["q": text],
+                headers: requestHeaders(includeCookie: true),
                 requestID: requestID
             ) else {
                 completion(nil, CancellationError())
@@ -163,8 +167,8 @@ class BingClient {
                     completion(nil, CancellationError())
                     return
                 }
-                untrackRequest(request)
-                guard isCurrentTranslation(requestID) else {
+                requests.untrack(request)
+                guard requests.isCurrent(requestID) else {
                     completion(nil, CancellationError())
                     return
                 }
@@ -198,25 +202,12 @@ class BingClient {
     }
 
     func cancelActiveRequests() {
-        activeRequestLock.lock()
-        let requests = activeRequests
-        activeRequests.removeAll()
-        translationID = nil
-        activeRequestLock.unlock()
-
-        for request in requests {
-            request.cancel()
-        }
+        requests.cancelAll()
     }
 
     // MARK: Private
 
-    // MARK: - Private Properties
-
-    private var translationID: UUID?
-    private let session: Session
-    private let activeRequestLock = NSLock()
-    private var activeRequests: [Request] = []
+    private let requests: BingRequestTracker
 }
 
 // MARK: - BingClient Translation
@@ -270,7 +261,7 @@ extension BingClient {
     ) {
         let completion: BingTranslateCompletion =
             { [weak self] translateData, lookupData, translateError, lookupError in
-                guard let self, isCurrentTranslation(context.id) else {
+                guard let self, requests.isCurrent(context.id) else {
                     context.finish(nil, nil, CancellationError(), nil)
                     return
                 }
@@ -283,7 +274,7 @@ extension BingClient {
             }
             context.responseCount += 1
             guard context.responseCount == 2 else { return }
-            guard isCurrentTranslation(context.id) else {
+            guard requests.isCurrent(context.id) else {
                 completion(nil, nil, CancellationError(), nil)
                 return
             }
@@ -309,7 +300,7 @@ extension BingClient {
                 return
             }
 
-            guard isCurrentTranslation(context.id) else {
+            guard requests.isCurrent(context.id) else {
                 completion(nil, nil, CancellationError(), nil)
                 return
             }
@@ -320,7 +311,7 @@ extension BingClient {
                     return
                 }
 
-                guard isCurrentTranslation(context.id) else {
+                guard requests.isCurrent(context.id) else {
                     completion(nil, nil, CancellationError(), nil)
                     return
                 }
@@ -367,9 +358,11 @@ extension BingClient {
         didRespond: @escaping () -> ()
     )
         -> Bool {
-        guard let translateRequest = makeTranslateRequest(
+        guard let translateRequest = requests.request(
             url: bingConfig.ttranslatev3URLString,
+            method: .post,
             parameters: parameters,
+            headers: requestHeaders(includeCookie: true),
             requestID: context.id
         ) else {
             completion(nil, nil, CancellationError(), nil)
@@ -380,7 +373,7 @@ extension BingClient {
                 completion(nil, nil, CancellationError(), nil)
                 return
             }
-            untrackRequest(translateRequest)
+            requests.untrack(translateRequest)
 
             if let error = response.error {
                 if isCancelledError(error) {
@@ -425,9 +418,11 @@ extension BingClient {
         completion: @escaping BingTranslateCompletion,
         didRespond: @escaping () -> ()
     ) {
-        guard let lookupRequest = makeTranslateRequest(
+        guard let lookupRequest = requests.request(
             url: bingConfig.tlookupv3URLString,
+            method: .post,
             parameters: parameters,
+            headers: requestHeaders(includeCookie: true),
             requestID: context.id
         ) else {
             completion(nil, nil, CancellationError(), nil)
@@ -438,7 +433,7 @@ extension BingClient {
                 completion(nil, nil, CancellationError(), nil)
                 return
             }
-            untrackRequest(lookupRequest)
+            requests.untrack(lookupRequest)
 
             if let error = response.error {
                 if isCancelledError(error) {
@@ -469,7 +464,7 @@ extension BingClient {
 
 extension BingClient {
     private func fetchBingHost(requestID: UUID, callback: @escaping () -> (), failure: @escaping (Error) -> ()) {
-        guard isCurrentTranslation(requestID) else {
+        guard requests.isCurrent(requestID) else {
             failure(CancellationError())
             return
         }
@@ -481,7 +476,9 @@ extension BingClient {
         // For www.bing.com, sometimes it won't return redirect URL, so we use cn.bing.com
         let webBingURLString = "http://\(BingConfig.chinaHost)"
 
-        guard let request = makeTranslateRequest(url: webBingURLString, requestID: requestID) else {
+        guard let request = requests.request(
+            url: webBingURLString, method: .get, headers: requestHeaders(includeCookie: true), requestID: requestID
+        ) else {
             failure(CancellationError())
             return
         }
@@ -490,8 +487,8 @@ extension BingClient {
                 failure(CancellationError())
                 return
             }
-            untrackRequest(request)
-            guard isCurrentTranslation(requestID) else {
+            requests.untrack(request)
+            guard requests.isCurrent(requestID) else {
                 failure(CancellationError())
                 return
             }
@@ -517,7 +514,7 @@ extension BingClient {
     }
 
     private func fetchBingConfig(requestID: UUID, callback: @escaping () -> (), failure: @escaping (Error) -> ()) {
-        guard isCurrentTranslation(requestID) else {
+        guard requests.isCurrent(requestID) else {
             failure(CancellationError())
             return
         }
@@ -527,7 +524,8 @@ extension BingClient {
         }
 
         let url = bingConfig.translatorURLString
-        guard let request = makeHTMLRequest(url: url, requestID: requestID) else {
+        guard let request = requests.request(url: url, method: .get, headers: requestHeaders(), requestID: requestID)
+        else {
             failure(CancellationError())
             return
         }
@@ -536,8 +534,8 @@ extension BingClient {
                 failure(CancellationError())
                 return
             }
-            untrackRequest(request)
-            guard isCurrentTranslation(requestID) else {
+            requests.untrack(request)
+            guard requests.isCurrent(requestID) else {
                 failure(CancellationError())
                 return
             }
@@ -616,116 +614,6 @@ extension BingClient {
 // MARK: - BingClient Request Management
 
 extension BingClient {
-    @discardableResult
-    private func beginRequest(_ id: UUID = UUID()) -> UUID {
-        activeRequestLock.lock()
-        let requests = activeRequests
-        activeRequests.removeAll()
-        translationID = id
-        activeRequestLock.unlock()
-        requests.forEach { $0.cancel() }
-        return id
-    }
-
-    private func isCurrentTranslation(_ id: UUID) -> Bool {
-        activeRequestLock.lock()
-        defer { activeRequestLock.unlock() }
-        return translationID == id
-    }
-
-    @discardableResult
-    private func makeHTMLRequest(
-        url: String,
-        parameters: Parameters? = nil,
-        requestID: UUID
-    )
-        -> DataRequest? {
-        makeRequest(
-            url: url,
-            method: .get,
-            parameters: parameters,
-            headers: requestHeaders(),
-            requestID: requestID
-        )
-    }
-
-    @discardableResult
-    private func makeTranslateRequest(
-        url: String,
-        parameters: Parameters? = nil,
-        requestID: UUID
-    )
-        -> DataRequest? {
-        makeRequest(
-            url: url,
-            method: parameters == nil ? .get : .post,
-            parameters: parameters,
-            headers: requestHeaders(includeCookie: true),
-            requestID: requestID
-        )
-    }
-
-    @discardableResult
-    private func makeTTSRequest(
-        url: String,
-        parameters: Parameters,
-        requestID: UUID
-    )
-        -> DataRequest? {
-        makeRequest(
-            url: url,
-            method: .post,
-            parameters: parameters,
-            headers: requestHeaders(includeCookie: true),
-            requestID: requestID
-        )
-    }
-
-    @discardableResult
-    private func makeDictTranslateRequest(
-        url: String,
-        parameters: Parameters,
-        requestID: UUID
-    )
-        -> DataRequest? {
-        makeRequest(
-            url: url,
-            method: .get,
-            parameters: parameters,
-            headers: requestHeaders(includeCookie: true),
-            requestID: requestID
-        )
-    }
-
-    @discardableResult
-    private func makeRequest(
-        url: String,
-        method: HTTPMethod,
-        parameters: Parameters? = nil,
-        headers: HTTPHeaders,
-        requestID: UUID
-    )
-        -> DataRequest? {
-        activeRequestLock.lock()
-        defer { activeRequestLock.unlock() }
-        guard translationID == requestID else { return nil }
-        let encoding: ParameterEncoding = method == .get ? URLEncoding.default : URLEncoding.httpBody
-        let request = session.request(
-            url,
-            method: method,
-            parameters: parameters,
-            encoding: encoding,
-            headers: headers,
-            requestModifier: { request in
-                request.timeoutInterval = AppConstants.networkTimeoutInterval
-            }
-        )
-        .validate(statusCode: 200 ..< 300)
-
-        activeRequests.append(request)
-        return request
-    }
-
     private func requestHeaders(includeCookie: Bool = false) -> HTTPHeaders {
         var headers = HTTPHeaders([
             "User-Agent": AppConstants.userAgent,
@@ -743,13 +631,5 @@ extension BingClient {
             return error.isExplicitlyCancelledError || error.underlyingError.map(isCancelledError) == true
         }
         return error is CancellationError || (error as? URLError)?.code == .cancelled
-    }
-
-    private func untrackRequest(_ request: Request) {
-        activeRequestLock.lock()
-        activeRequests.removeAll { trackedRequest in
-            trackedRequest.id == request.id
-        }
-        activeRequestLock.unlock()
     }
 }

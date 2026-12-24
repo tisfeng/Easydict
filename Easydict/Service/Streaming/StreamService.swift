@@ -191,57 +191,7 @@ public class StreamService: QueryService {
             targetGeneration: activeGeneration
         )
         let textStream = queryResultStreamToTextStream(queryResultStream)
-
-        return AsyncThrowingStream { [weak self] continuation in
-            let task = Task {
-                guard let self else {
-                    continuation.finish()
-                    return
-                }
-
-                var didYieldError = false
-
-                do {
-                    try await self.throttleUpdateResultText(
-                        textStream,
-                        queryType: self.supportedQueryType(),
-                        error: nil,
-                        targetResult: activeResult,
-                        targetGeneration: activeGeneration
-                    ) { result in
-                        if result.error != nil {
-                            didYieldError = true
-                        }
-                        continuation.yield(result)
-                    }
-                    continuation.finish()
-                } catch is CancellationError {
-                    self.updateResultLock.withLock {
-                        guard self.resultGeneration == activeGeneration else { return }
-                        activeResult.isStreamFinished = true
-                        activeResult.isLoading = false
-                        activeResult.error = nil
-                        continuation.yield(activeResult)
-                    }
-                    continuation.finish()
-                } catch {
-                    self.updateResultLock.withLock {
-                        guard self.resultGeneration == activeGeneration else {
-                            continuation.finish()
-                            return
-                        }
-                        if !didYieldError {
-                            if activeResult.error == nil {
-                                activeResult.error = QueryError.queryError(from: error)
-                            }
-                            continuation.yield(activeResult)
-                        }
-                        continuation.finish(throwing: error)
-                    }
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+        return throttledResults(from: textStream, activeResult: activeResult, activeGeneration: activeGeneration)
     }
 
     public override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
