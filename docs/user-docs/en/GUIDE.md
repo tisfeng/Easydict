@@ -26,13 +26,13 @@ Use the default combinations in the table above and in [In-app shortcuts](#in-ap
 restore a shortcut you changed. Click its shortcut field and press the default combination.
 Return to query and Shift + Return to insert a new line are built into the query input.
 
-- **Settings → Translation** has **Input Translate**, **Select Translate**, and **Pasteboard Translate**.
+- **Settings → Translation** has **Type to Translate**, **Translate Selection**, and **Translate Clipboard Contents**.
   Open **More Shortcuts** on that page for the other translation shortcuts and the in-app shortcuts.
 - **Settings → Screenshot** has the screenshot translation and silent screenshot OCR shortcuts.
-  Open **More Shortcuts** on that page for **Screenshot OCR**, **Pasteboard OCR**, and **Show OCR Window**.
+  Open **More Shortcuts** on that page for **Screenshot OCR**, **Clipboard OCR**, and **Show OCR Window**.
 
-Seven global actions have no default shortcut: **Pasteboard Translate**, **Toggle Select Translate**,
-**Translate and Replace**, **Polish and Replace**, **Screenshot OCR**, **Pasteboard OCR**, and
+Seven global actions have no default shortcut: **Translate Clipboard Contents**, **Toggle Selection Translation**,
+**Translate and Replace**, **Polish and Replace**, **Screenshot OCR**, **Clipboard OCR**, and
 **Show OCR Window**. The in-app action **Replace newline with space** also has no default shortcut.
 
 To restore any of these eight actions, click the clear button at the right end of its shortcut field.
