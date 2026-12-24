@@ -139,7 +139,7 @@ public class StreamService: QueryService {
     }
 
     public override func configurationListItems() -> Any? {
-        StreamConfigurationView(service: self)
+        StreamSettings(service: self)
     }
 
     /// Translate text and return the final streaming result.

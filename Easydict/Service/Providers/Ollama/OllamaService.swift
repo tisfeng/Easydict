@@ -58,10 +58,7 @@ class OllamaService: BaseOpenAIService {
     }
 
     override func configurationListItems() -> Any {
-        StreamConfigurationView(
-            service: self,
-            showAPIKeySection: false
-        )
+        StreamSettings(service: self, credentials: .endpoint)
     }
 
     override func fetchRemoteModelIDs() async throws -> [String] {

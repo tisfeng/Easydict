@@ -37,11 +37,7 @@ class BuiltInAIService: BaseOpenAIService {
     }
 
     public override func configurationListItems() -> Any {
-        StreamConfigurationView(
-            service: self,
-            showAPIKeySection: false,
-            showEndpointSection: false
-        )
+        StreamSettings(service: self, credentials: .none)
     }
 
     // MARK: Internal

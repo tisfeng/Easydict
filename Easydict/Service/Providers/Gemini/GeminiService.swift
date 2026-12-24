@@ -27,10 +27,7 @@ final class GeminiService: OpenAIService {
     }
 
     public override func configurationListItems() -> Any {
-        StreamConfigurationView(
-            service: self,
-            showEndpointSection: false
-        )
+        StreamSettings(service: self, credentials: .apiKey)
     }
 
     // MARK: Internal

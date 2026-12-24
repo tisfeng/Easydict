@@ -43,14 +43,6 @@ class CustomOpenAIService: BaseOpenAIService {
         !uuid.isEmpty
     }
 
-    override func configurationListItems() -> Any {
-        StreamConfigurationView(
-            service: self,
-            showCustomNameSection: true,
-            showStreamingToggle: true
-        )
-    }
-
     static func displayName(for uuid: String) -> String {
         let manual = customName(for: uuid)
         return manual.isEmpty ? defaultName(for: uuid) : manual

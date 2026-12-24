@@ -60,7 +60,6 @@
 		0322D7482EDB6092005E67D8 /* StringDetectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0322D7452EDB6092005E67D8 /* StringDetectionTests.swift */; };
 		0322D7492EDB6092005E67D8 /* StringTextCleaningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0322D7462EDB6092005E67D8 /* StringTextCleaningTests.swift */; };
 		0327A5A62CCA7ACF002BA81B /* AppConfiguration+Query.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0327A5A52CCA7ACF002BA81B /* AppConfiguration+Query.swift */; };
-		03280B812C23FE4A00E75A24 /* StreamConfigurationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03280B802C23FE4A00E75A24 /* StreamConfigurationView.swift */; };
 		032864DA2E532AF800CB85BF /* OCRDebugViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032864D92E532AF800CB85BF /* OCRDebugViewModel.swift */; };
 		032864DC2E53313F00CB85BF /* ocr-zh-text-two-columns-2.png in Resources */ = {isa = PBXBuildFile; fileRef = 032864DB2E53313F00CB85BF /* ocr-zh-text-two-columns-2.png */; };
 		032AAA5B2C456F04007996A1 /* Routes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032AAA572C456F03007996A1 /* Routes.swift */; };
@@ -567,6 +566,10 @@
 		D77CA2F32EFF4DB0B258384D /* StreamSubscriptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70243EC23EE444E6A9D8D63A /* StreamSubscriptions.swift */; };
 		4445731748904BD6ADDB5553 /* AppTriggerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24111434C25E495288F5417A /* AppTriggerStore.swift */; };
 		E6F7B99378414D60A4C41647 /* ServiceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2590622186447C2889C357A /* ServiceStore.swift */; };
+		7CBE2DB4B4564DBD8124E12C /* ModelSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0836B8B0CB4406AB4183F2A /* ModelSettings.swift */; };
+		D09B69D1BFAE4AA3A6B3BBAA /* PromptSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 996DC35CD68A4B88B428B246 /* PromptSettings.swift */; };
+		07DD5228AC654E768E806281 /* StreamOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C59B9AF1924D40C5B810FC55 /* StreamOptions.swift */; };
+		21B20CD79F20494FA3EE5DFF /* StreamSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3ECE6C919064AFD9C6D2EF2 /* StreamSettings.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -651,7 +654,6 @@
 		0322D7452EDB6092005E67D8 /* StringDetectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringDetectionTests.swift; sourceTree = "<group>"; };
 		0322D7462EDB6092005E67D8 /* StringTextCleaningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringTextCleaningTests.swift; sourceTree = "<group>"; };
 		0327A5A52CCA7ACF002BA81B /* AppConfiguration+Query.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppConfiguration+Query.swift"; sourceTree = "<group>"; };
-		03280B802C23FE4A00E75A24 /* StreamConfigurationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamConfigurationView.swift; sourceTree = "<group>"; };
 		032864D92E532AF800CB85BF /* OCRDebugViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRDebugViewModel.swift; sourceTree = "<group>"; };
 		032864DB2E53313F00CB85BF /* ocr-zh-text-two-columns-2.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-zh-text-two-columns-2.png"; sourceTree = "<group>"; };
 		032AAA572C456F03007996A1 /* Routes.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Routes.swift; sourceTree = "<group>"; };
@@ -1143,6 +1145,10 @@
 		70243EC23EE444E6A9D8D63A /* StreamSubscriptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StreamSubscriptions.swift"; sourceTree = "<group>"; };
 		24111434C25E495288F5417A /* AppTriggerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppTriggerStore.swift"; sourceTree = "<group>"; };
 		C2590622186447C2889C357A /* ServiceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ServiceStore.swift"; sourceTree = "<group>"; };
+		A0836B8B0CB4406AB4183F2A /* ModelSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModelSettings.swift"; sourceTree = "<group>"; };
+		996DC35CD68A4B88B428B246 /* PromptSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PromptSettings.swift"; sourceTree = "<group>"; };
+		C59B9AF1924D40C5B810FC55 /* StreamOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StreamOptions.swift"; sourceTree = "<group>"; };
+		D3ECE6C919064AFD9C6D2EF2 /* StreamSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StreamSettings.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1979,12 +1985,15 @@
 				0A1189A12F700001005C51D /* ServiceTabListViews.swift */,
 				B10E1302D9D1404183971038 /* ServiceDetailView.swift */,
 				03D90F8E2CCA451200EE4E84 /* WindowConfigurationView.swift */,
-				03280B802C23FE4A00E75A24 /* StreamConfigurationView.swift */,
+				D3ECE6C919064AFD9C6D2EF2 /* StreamSettings.swift */,
+				A0836B8B0CB4406AB4183F2A /* ModelSettings.swift */,
+				996DC35CD68A4B88B428B246 /* PromptSettings.swift */,
 				0AC8A8462B6A4E3F006DA5CC /* ServiceCredentialsSection.swift */,
 				0AC8A8442B6A4D97006DA5CC /* ServiceCells.swift */,
 				E2026C120000000000000109 /* CLIServiceSettings.swift */,
 				0AC8A83C2B6685EE006DA5CC /* SecureTextField.swift */,
 				0357B9592C04387D00A48CB0 /* TextEditorCell.swift */,
+				C59B9AF1924D40C5B810FC55 /* StreamOptions.swift */,
 			);
 			path = Service;
 			sourceTree = "<group>";
@@ -3628,6 +3637,10 @@
 				03916D712E68154F007E50D7 /* Task+Sleep.swift in Sources */,
 				03A8846C2F12000100D5C0DE /* Task+Timeout.swift in Sources */,
 				0A057D6D2B499A000025C51D /* ServiceTab.swift in Sources */,
+				21B20CD79F20494FA3EE5DFF /* StreamSettings.swift in Sources */,
+				07DD5228AC654E768E806281 /* StreamOptions.swift in Sources */,
+				D09B69D1BFAE4AA3A6B3BBAA /* PromptSettings.swift in Sources */,
+				7CBE2DB4B4564DBD8124E12C /* ModelSettings.swift in Sources */,
 				E6F7B99378414D60A4C41647 /* ServiceStore.swift in Sources */,
 				4445731748904BD6ADDB5553 /* AppTriggerStore.swift in Sources */,
 				D77CA2F32EFF4DB0B258384D /* StreamSubscriptions.swift in Sources */,
@@ -3656,7 +3669,6 @@
 				A20908010000000000000001 /* OpenAIStreamTransport.swift in Sources */,
 				03CA1CF12EDE089E001908D0 /* Appearance.swift in Sources */,
 				035F9CCF2C529A04005D1C9A /* ServiceAPIType.swift in Sources */,
-				03280B812C23FE4A00E75A24 /* StreamConfigurationView.swift in Sources */,
 				8049F3682F0376B000DD454F /* NSImage+Color.swift in Sources */,
 				8049F3692F0376B000DD454F /* NSImage+Extension.swift in Sources */,
 				8049F36A2F0376B000DD454F /* NSImage+ImageFormat.swift in Sources */,
