@@ -31,10 +31,11 @@ Return to query and Shift + Return to insert a new line are built into the query
 - **Settings → Screenshot** has the screenshot translation and silent screenshot OCR shortcuts.
   Open **More Shortcuts** on that page for **Screenshot OCR**, **Pasteboard OCR**, and **Show OCR Window**.
 
-Some actions start with an empty shortcut field: **Pasteboard Translate**, **Toggle Select Translate**,
+Seven global actions have no default shortcut: **Pasteboard Translate**, **Toggle Select Translate**,
 **Translate and Replace**, **Polish and Replace**, **Screenshot OCR**, **Pasteboard OCR**, and
-**Show OCR Window**. To return one of these to its initial state, use the clear button at the
-right end of its shortcut field.
+**Show OCR Window**. The in-app action **Replace newline with space** also has no default shortcut.
+
+To restore any of these eight actions, click the clear button at the right end of its shortcut field.
 
 If another Easydict action already uses the combination you want, clear or reassign that action
 first. Then record the combination for the action you are restoring.
