@@ -49,7 +49,9 @@
 # 取消尚未获得的排队请求用 cancel
 ```
 
-先用 `status` 核对归属。默认 `launch` 先通过 Xcode 停止调试，按 PID 退出残留实例，确认退出后再启动。
+可信本地 UI 验证先从主工作树复制被忽略的 `Easydict-debug.local.xcconfig`（已有配置时保留），在排队前运行无额外参数的 `.agents/scripts/xcode-build.sh build`。无签名验证可能覆盖同目录下的应用。默认 `launch` 拒绝 `XCODE_XCCONFIG_FILE` 外部覆盖，核对当前工作树、输入、本机签名配置和应用状态，缺少有效记录时自动补建。停止旧实例前再次核验产物和签名。涉及系统权限时传 `launch --require-team "$TEAM_ID"`，并核实目标进程的实际权限。显式指定其他 `--app-path` 时须自行确认隔离产物来源和身份。
+
+先用 `status` 核对归属。默认 `launch` 通过 Xcode 停止调试，按 PID 退出残留实例，确认退出后再启动。
 仅在用户明确要求多实例时使用 `--allow-multiple`。同一工作区有多个旧实例时，`cleanup` 只恢复一次调试。
 
 同一台 Mac 同一用户下所有接入该队列的仓库与工作树（如 Easydict、Scoco）共用跨仓桌面级持久 FIFO（`~/Library/Application Support/Agent-UI/debug-queue.json`，票据记录 `app`、`root`、`session`、`since`）。默认身份为工作树和对话 ID（依次读取 `CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID`）；两者均未设置或同对话并行多任务时，所有命令在子命令前传相同的 `--session <唯一任务ID>`。等待时释放命令锁，按原身份非阻塞定时重试 `acquire`，只有队首可操作（取得队首前禁止改共享偏好、启停实例、调用 `cua_repl` 或截屏）。退出等待前检查队首，已经轮到自己时用 `release`。不得绕过队列或借用其他任务身份。
@@ -62,7 +64,8 @@
 ## 验证复用
 
 - `verify` 仅供同一可信本地仓库使用，固定 Debug、无签名、锁定依赖。无用例时只判断编译门禁，未命中执行 `build-for-testing`。同仓工作树按输入指纹保留最近 24 小时最多 100 份零项目警告的成功记录。相同输入的纯编译请求只构建一次，等待者重新核对指纹，前次失败可重建。命中不保证本地有产物。
-- 可先传 `-testPlan Default` 或 `-testPlan LocalEnvironment`，再传一个或多个 `-only-testing:EasydictTests/…`。省略计划等同于显式 `Default`。每次都运行测试。同工作树、同配置、同计划且产物清单和文件状态未变时走 `test-without-building`，否则走 `test`。仅在 `build-for-testing` 后找到唯一匹配计划、架构、宿主与测试包的 `.xctestrun` 时直接使用该文件，其余复用走工程与 Scheme。脚本从本次新增的 xcresult 核对通过数，无法确认或零通过时失败。多个筛选项仍须逐项核对，跳过项不算通过。
+- `verify --force` 跳过成功记录与免编译复测，仍允许 Xcode 增量构建。Debug 构建失败或出现项目警告时撤销对应记录，单纯测试断言失败仍须处理。共享编译锁最多等待 600 秒（`EASYDICT_VERIFY_WAIT_SECONDS` 可设为非负秒数），超时返回 75，稍后重试。记录目录不可用时保留工作树锁并正常构建。
+- 可先传 `-testPlan Default` 或 `-testPlan LocalEnvironment`，再传一个或多个 `-only-testing:EasydictTests/…`。省略计划等同于显式 `Default`。每次都运行测试。同工作树、同配置、同计划且产物清单和文件状态未变时走 `test-without-building`，否则走 `test`。仅在 `build-for-testing` 后找到唯一匹配计划、架构、宿主与测试包的 `.xctestrun` 时直接使用该文件，其余复用走工程与 Scheme。脚本从本次新增的 xcresult 逐项匹配套件或方法。任一项未命中、跳过、失败或无法确认时返回非零，参数化用例检查各组结果。
 - 记录位于 `~/Library/Caches/Easydict/Verification`，按源码与资源、测试、工程、依赖锁、配置、脚本、Xcode、SDK 和环境计算指纹。忽略 Finder 和 Xcode 用户界面状态、终端显示等非构建信息。`verify` 固定无签名设置，本地配置仅包含被覆盖的三项签名值时不影响复用。两个固定入口均拒绝 `XCODE_XCCONFIG_FILE`。输入在执行期间变化须重跑。需要新产物或独立验证、修改依赖检出或本机工具、使用额外参数时直接用原始 `build-for-testing` / `test`。外部 PR 禁用 `verify`，在无凭证的独立环境隔离缓存与产物。
 - `release-build` 仅执行本机架构无签名 Release 构建，锁定依赖，关闭 Sentry 自动上传。使用带 `release-` 前缀的同级 DerivedData，复用依赖预热与 CAS，不读写 Debug 验证记录，不用于发布。
 - 输出分别报告指纹核对、依赖预热与清理、Xcode 命令和记录耗时。分析具体构建阶段时对原始构建命令追加 `-showBuildTimingSummary`。
