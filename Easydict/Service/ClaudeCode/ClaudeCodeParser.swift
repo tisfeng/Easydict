@@ -204,3 +204,68 @@ private struct CLITextDelta: Decodable {
     let type: String
     let text: String?
 }
+
+// MARK: - Model catalog
+
+extension ClaudeCodeRunner {
+    /// Parses models, resolved aliases, and default ID from a Claude `initialize` payload.
+    static func parseInitializeCatalog(
+        from root: [String: Any],
+        configuredDefaultModel: String? = nil
+    )
+        -> (models: [CLIModel], defaultModelID: String?) {
+        let outer = (root["response"] as? [String: Any]) ?? root
+        if outer["subtype"] as? String == "error" { return ([], nil) }
+        let inner = (outer["response"] as? [String: Any]) ?? outer
+        guard let entries = inner["models"] as? [[String: Any]] else { return ([], nil) }
+
+        var seen = Set<String>()
+        var defaultResolvedModel: String?
+        var parsedEntries: [(id: String, aliases: [String], efforts: [String], fast: Bool)] = []
+
+        for entry in entries {
+            let rawID = (entry["value"] as? String ?? entry["id"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !rawID.isEmpty else { continue }
+
+            let resolvedID = (entry["resolvedModel"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if rawID == "default" {
+                if let resolvedID, !resolvedID.isEmpty { defaultResolvedModel = resolvedID }
+                continue
+            }
+            guard seen.insert(rawID).inserted else { continue }
+
+            let rawEfforts = entry["supportedEffortLevels"] as? [String] ?? []
+            let supportsEffort = (entry["supportsEffort"] as? Bool == true) || !rawEfforts.isEmpty
+            let efforts = supportsEffort
+                ? (rawEfforts.isEmpty ? CLIReasoningEffort.fallbackEfforts : rawEfforts)
+                : []
+            let aliases = (resolvedID != nil && !resolvedID!.isEmpty && resolvedID != rawID) ? [resolvedID!] : []
+            parsedEntries.append((rawID, aliases, efforts, entry["supportsFastMode"] as? Bool == true))
+        }
+
+        let trimmedConfigured = configuredDefaultModel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedDefaultID: String? = if !trimmedConfigured.isEmpty, trimmedConfigured != "default" {
+            parsedEntries.first { $0.id == trimmedConfigured || $0.aliases.contains(trimmedConfigured) }?.id
+                ?? trimmedConfigured
+        } else if let defaultResolvedModel, !defaultResolvedModel.isEmpty {
+            parsedEntries.first { $0.id == defaultResolvedModel || $0.aliases.contains(defaultResolvedModel) }?.id
+                ?? defaultResolvedModel
+        } else {
+            parsedEntries.first(where: { $0.id == defaultModel })?.id ?? parsedEntries.first?.id
+        }
+
+        let models = parsedEntries.map { entry in
+            CLIModel(
+                id: entry.id,
+                aliases: entry.aliases,
+                supportedReasoningEfforts: entry.efforts,
+                isDefault: entry.id == resolvedDefaultID,
+                supportsFastMode: entry.fast,
+                supportsImages: true
+            )
+        }
+        return (models, resolvedDefaultID)
+    }
+}
