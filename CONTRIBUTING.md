@@ -4,34 +4,17 @@
 
 ## 如何参与
 
-欢迎用母语或你最熟悉的语言提交 Issue 和参与讨论。翻译 Bot 会协助沟通。
-
-## PR 邀请制
-
-目前待审查的 PR 较多，外部 PR 暂时实行邀请制。反馈问题、提出建议、参与讨论和审查始终向所有人开放。
-
-1. 开发前先搜索或新建 Issue，说明使用场景、解决思路和你愿意承担的工作。可以在别人的 Issue 下认领。
-2. 等维护者明确邀请你后再动手。确认需求、指派 Issue 或点赞都不代表发出邀请。
-3. 收到 Bot 确认后，请在邀请发出后的 30 天内提交一个 PR，在模板的「关联 Issue 与 PR」中填写该 Issue 编号。沿用同一 PR 更新即可。邀请只适用于该项工作，合并前仍须审查。
-
-此规则适用于所有外部改动，包括文档、翻译和草稿。已有 PR 不受影响。仓库写入者及获准直接提交的长期贡献者和 Bot 免邀。
-Bot 会说明原因并关闭未获邀请的 PR。遗漏关联时请直接补全原 PR 描述，核验通过后 Bot 会重新打开。遇到误判请在原帖留言，无需重复提交。
-
-**External PRs, including drafts, are temporarily by invitation only.** Discuss your plan in an issue and wait for a maintainer’s invitation before coding. Submit one PR within 30 days and include the issue number under “Related Issues & PRs”. If the bot closed your PR because the link was missing, edit the original description. The bot will reopen it after verification. Existing PRs are unaffected.
+欢迎用母语或你最熟悉的语言提交 Issue、参与讨论和审查 PR。翻译 Bot 会协助沟通。想提交 PR，请先了解 [PR 邀请制](#pr-邀请制)。
 
 ## 反馈问题
 
-请先搜索已有 Issue，反馈缺陷时提供版本、复现步骤和日志，提出建议时描述实际场景和期望结果。
+请先搜索已有 Issue。反馈缺陷时，请提供版本、复现步骤和相关日志，上传前移除隐私信息。提出建议时，请描述实际场景和期望结果。
 
-## 成为项目维护者
+## 参与项目维护
 
-欢迎开发者、产品经理、UI/UX 设计师和热心用户长期参与 Easydict 的维护。我们尤其需要大家一起跟进 Issue、试用 PR 中的新功能，讨论需求优先级和改动是否适合合并。这些工作不要求会写代码。
+你可以从感兴趣的 Issue 或 PR 开始，帮助用户解决问题、复现 Bug、讨论功能需求、审查代码或验证改动。这些工作不一定需要会写代码，也无需提前报名或等待分配任务。
 
-我们在分析 Issue、审查 PR 和验证改动时经常使用 AI Agent，希望你对相关工作流程有一定了解。
-
-你可以先在感兴趣的 Issue 或 PR 下发表意见、帮助其他用户，或者在收到邀请后提交 PR。等彼此有了一定了解，如果你希望成为维护者，欢迎在[维护者招募帖](https://github.com/tisfeng/Easydict/issues/1475)下直接 @tisfeng。
-
-参与维护可以积累成熟开源项目的运营和维护经验，活跃维护者还有机会获得 GitHub Copilot Pro、ChatGPT Pro（含 Codex）等开源项目权益。
+正式维护者由项目团队根据持续的实际贡献和协作情况邀请，目前不接受直接申请。详情请参阅[欢迎参与 Easydict 项目维护](https://github.com/tisfeng/Easydict/issues/1475)。
 
 ## 贡献与署名
 
@@ -45,6 +28,16 @@ Bot 会说明原因并关闭未获邀请的 PR。遗漏关联时请直接补全�
 
 署名完全自愿。如果你不希望署名，或希望使用特定的公开名字，请在讨论中告诉我们。我们可以使用 GitHub 提供的 `noreply` 邮箱，无需公开私人邮箱。
 
+## PR 邀请制
+
+目前待审查的 PR 较多，外部 PR [暂时实行邀请制](https://github.com/tisfeng/Easydict/issues/1493)，包括文档、翻译和草稿。已有 PR 不受影响。仓库写入者以及获准直接提交的长期贡献者和 Bot 免邀。
+
+1. 先搜索或新建 Issue，说明使用场景、解决思路和你愿意承担的工作。也可以在别人的 Issue 下认领。
+2. 等维护者明确邀请并收到 Bot 确认后再动手。确认需求、指派 Issue 或点赞都不代表发出邀请。
+3. 在邀请发出后的 30 天内提交一个 PR，在模板的「关联 Issue 与 PR」中填写对应的 Issue 编号。邀请仅适用于该项工作，后续更新沿用同一个 PR，合并前仍须审查。
+
+Bot 会说明原因并关闭未获邀请的 PR。如果已获邀请但漏填了 Issue，请直接补全原 PR 描述，核验通过后 Bot 会重新打开。遇到误判请在原帖留言，无需重复提交。
+
 ## 新功能的取舍
 
 开发前请先在 Issue 里讨论谁会受益、使用频率和现有功能的不足。一个真实场景就很有帮助，无需估算用户人数。
@@ -53,7 +46,7 @@ Bot 会说明原因并关闭未获邀请的 PR。遗漏关联时请直接补全�
 
 ## 代码贡献要求
 
-我们欢迎高质量的 PR。如果你还不熟悉项目或代码、缺少相关开发经验，或者还在摸索怎么用 AI Agent 辅助开发，提个详细的 Issue 就好。维护者会和自动化 Agent 一起跟进，修复已确认的问题，实现符合项目方向的需求。
+如果你还不熟悉项目或缺少相关开发经验，提交详细的 Issue 就好。受邀提交 PR 时，请遵循以下要求。
 
 - 开发前请先沟通目标和实现方向，阅读 [AGENTS.md](AGENTS.md) 和相关模块的现有设计。
 - 确保能解释每项改动、独立排查问题、验证实际效果并跟进审查意见。
@@ -62,15 +55,11 @@ Bot 会说明原因并关闭未获邀请的 PR。遗漏关联时请直接补全�
 
 ## 使用编程 Agent
 
-使用 Agent 不会转移贡献者的责任。提交者应理解最终代码，确认改动符合项目架构、代码
-规范和实际需求，并排除无关修改、虚构实现或未经验证的假设。
+使用 Agent 不会转移贡献者的责任。提交者应理解最终代码，确认改动符合项目架构、代码规范和实际需求，并排除无关修改、虚构实现或未经验证的假设。
 
 ### Skill
 
-常用 Skill，包括 `review`、`review-pr`、`submit-pr`、`git-commit` 和
-`worktree-rebase-merge` 等，由 [`tisfeng/skills`](https://github.com/tisfeng/skills) 统一
-维护。具体能力、安装和使用方式以上游文档为准；Easydict 的项目专属规则仍以
-[`AGENTS.md`](AGENTS.md) 为准。
+常用 Skill，包括 `review`、`review-pr`、`submit-pr`、`git-commit` 和 `worktree-rebase-merge` 等，由 [`tisfeng/skills`](https://github.com/tisfeng/skills) 统一维护。具体能力、安装和使用方式以上游文档为准；Easydict 的项目专属规则仍以 [`AGENTS.md`](AGENTS.md) 为准。
 
 ## 开始开发
 
@@ -86,51 +75,41 @@ Bot 会说明原因并关闭未获邀请的 PR。遗漏关联时请直接补全�
 
 - 使用 Agent 提交 PR 时，须先按[提交前确认](docs/agents/submit-pr.md)检查贡献者身份并完成必要确认。
 - PR 默认以 `dev` 为目标分支；维护者指定其他目标时以其为准。
-- 提交 PR 时使用独立任务分支作为来源分支，不直接使用 `dev` 或 `main`。
-  这项要求仅适用于 PR 来源分支，不限制日常本地提交。
+- 提交 PR 时使用独立任务分支作为来源分支，不直接使用 `dev` 或 `main`。这项要求仅适用于 PR 来源分支，不限制日常本地提交。
 - 分支命名统一遵循 [`git-commit` 分支命名规范](.agents/skills/git-commit/references/branch-naming.md)。
 - 提交使用 Angular-style 格式，并保持单个提交语义聚焦。
-- 请在 PR 模板的“关联 Issue”区域填写相关 Issue；请勿使用 GitHub 自动关闭关键字或
-  Development 侧栏的自动关闭关联。
+- 请在 PR 模板的“关联 Issue 与 PR”区域填写相关 Issue；请勿使用 GitHub 自动关闭关键字或 Development 侧栏的自动关闭关联。
 - PR 应说明目的、主要变化、影响范围和验证结果。UI 变化请附截图或录屏；行为变化请同步必要测试和用户文档。
 
-## 提交前的 review 与验证
+## 提交前的审查与验证
 
-对于 Agent 参与的改动，提交 PR 前必须仔细 review 最终 diff，并在实际使用场景中运行
-验证。至少覆盖原问题或目标场景、正常流程和受影响的关键边界；Agent review、自动测试和
-CI 都不能替代实际场景验证。
+对于 Agent 参与的改动，提交 PR 前必须仔细审查最终 diff，并在实际使用场景中验证。至少覆盖原问题或目标场景、正常流程和受影响的关键边界；Agent 审查、自动测试和 CI 都不能替代实际场景验证。
 
-请在 PR 中写明验证环境、步骤、结果和未验证项。纯文档或其他静态修改按实际范围完成
-链接、格式或配置检查即可；不要把未运行的构建或测试写成已通过。
+请在 PR 中写明验证环境、步骤、结果和未验证项。纯文档或其他静态修改按实际范围完成链接、格式或配置检查即可；不要把未运行的构建或测试写成已通过。
 
-## 提交后的 review 流程
+## 提交后的审查流程
 
-本项目会为 GitHub Pull Request 启用 Codex Automatic reviews。PR 进入 review 后，
-Codex 会按照适用的 [`AGENTS.md`](AGENTS.md) 规则提供额外审查；也可以通过
-[`@codex review`](https://learn.chatgpt.com/docs/third-party/github)
-请求审查。
+本项目会为 GitHub Pull Request 启用 Codex Automatic reviews。PR 进入审查阶段后，Codex 会按照适用的 [`AGENTS.md`](AGENTS.md) 规则提供额外审查；也可以通过 [`@codex review`](https://learn.chatgpt.com/docs/third-party/github) 请求审查。
 
-请先逐条甄别并处理 Codex 和其他 reviewer 的意见：
+请先逐条甄别并处理 Codex 和其他审查者的意见：
 
 - 有效问题应修复并重新验证。
 - 不准确或不适用的评论不必盲从，但应回复原因，并提供代码、测试或运行证据。
-- 有分歧时继续讨论，不要只为清空状态而直接 resolve thread。
-- 更新代码后检查 CI、冲突和剩余评论，确认没有无人回应或尚未处理的有效 review 问题。
+- 有分歧时继续讨论，不要只为清空状态而直接将讨论标记为已解决。
+- 更新代码后检查 CI、冲突和剩余评论，确认没有无人回应或尚未处理的有效问题。
 
-自动 review 是额外的质量检查，不能替代贡献者 review、测试、分支保护或维护者的最终判断。
+自动审查是额外的质量检查，不能替代贡献者自查、测试、分支保护或维护者的最终判断。
 
-## Review 周期与处理优先级
+## 审查周期与处理优先级
 
-当前活跃维护者数量有限，待 review 的贡献 PR 较多，因此人工 review 周期可能较长，
-也无法承诺固定处理时间。等待期间请主动推进 review 流程：自查 diff、处理 CI 和冲突、
-回复 review 评论、补齐验证证据；准备完成后可以简要说明进展并请求复审。
+当前活跃维护者数量有限，待审查的 PR 较多，因此人工审查周期可能较长，也无法承诺固定处理时间。等待期间请主动自查 diff、处理 CI 和冲突、回复审查意见、补齐验证证据；准备完成后可以简要说明进展并请求复审。
 
 范围明确、证据充分的高质量 PR 通常会被优先处理，例如：
 
 - 明确修复可复现的 bug，或解决具体且已充分说明的问题。
 - 改动聚焦，代码清晰，并符合现有架构与代码规范。
 - 提供自动测试或可靠的实际场景验证结果，且 CI 通过。
-- review 意见已充分处理，没有无人回应或尚未处理的有效开放问题。
+- 审查意见已充分处理，没有无人回应或尚未处理的有效开放问题。
 
 优先处理不代表必然合并；维护者仍会根据正确性、产品方向、兼容性和维护成本作出最终判断。
 

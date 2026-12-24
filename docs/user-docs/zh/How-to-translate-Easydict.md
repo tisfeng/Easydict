@@ -17,7 +17,7 @@ Easydict 使用 Xcode 的 String Catalog 管理界面文案。请先按照[贡�
 
 ## 提交翻译
 
-请在受邀后 30 天内向 `dev` 分支[发起拉取请求](https://docs.github.com/zh/pull-requests)，在模板的「关联 Issue」中填写对应编号。
+请在受邀后 30 天内向 `dev` 分支[发起拉取请求](https://docs.github.com/zh/pull-requests)，在模板的「关联 Issue 与 PR」中填写对应编号。
 
 ## 其他资源
 
