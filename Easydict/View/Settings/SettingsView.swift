@@ -6,6 +6,7 @@
 //  Copyright © 2023 izual. All rights reserved.
 //
 
+import AppKit
 import Defaults
 import SFSafeSymbols
 import SwiftUI
@@ -61,6 +62,28 @@ enum SettingsTab: String, CaseIterable, Identifiable {
             .infoBubble
         }
     }
+
+    @MainActor var tabItemLabel: some View {
+        Label {
+            Text(titleKey)
+        } icon: {
+            Image(nsImage: toolbarIcon)
+        }
+    }
+
+    // MARK: Private
+
+    /// Reuses one `NSImage` instance per tab so `NSToolbarItem` image equality skips redundant
+    /// toolbar button updates when switching tabs on 1x external displays (FB26073397).
+    @MainActor private static let toolbarIcons: [SettingsTab: NSImage] = Dictionary(
+        uniqueKeysWithValues: allCases.map { tab in
+            (tab, NSImage(systemSymbol: tab.icon))
+        }
+    )
+
+    @MainActor private var toolbarIcon: NSImage {
+        Self.toolbarIcons[self] ?? NSImage(systemSymbol: icon)
+    }
 }
 
 // MARK: - SettingsView
@@ -71,33 +94,27 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $selection) {
             GeneralTab()
-                .tabItem { Label(SettingsTab.general.titleKey, systemSymbol: SettingsTab.general.icon) }
+                .tabItem { SettingsTab.general.tabItemLabel }
                 .tag(SettingsTab.general)
 
             ServiceTab()
-                .tabItem { Label(SettingsTab.service.titleKey, systemSymbol: SettingsTab.service.icon) }
+                .tabItem { SettingsTab.service.tabItemLabel }
                 .tag(SettingsTab.service)
 
             TranslationTab()
-                .tabItem {
-                    Label(SettingsTab.translation.titleKey, systemSymbol: SettingsTab.translation.icon)
-                }
+                .tabItem { SettingsTab.translation.tabItemLabel }
                 .tag(SettingsTab.translation)
 
             SelectionTab()
-                .tabItem {
-                    Label(SettingsTab.selection.titleKey, systemSymbol: SettingsTab.selection.icon)
-                }
+                .tabItem { SettingsTab.selection.tabItemLabel }
                 .tag(SettingsTab.selection)
 
             ScreenshotTab()
-                .tabItem {
-                    Label(SettingsTab.screenshot.titleKey, systemSymbol: SettingsTab.screenshot.icon)
-                }
+                .tabItem { SettingsTab.screenshot.tabItemLabel }
                 .tag(SettingsTab.screenshot)
 
             AboutTab()
-                .tabItem { Label(SettingsTab.about.titleKey, systemSymbol: SettingsTab.about.icon) }
+                .tabItem { SettingsTab.about.tabItemLabel }
                 .tag(SettingsTab.about)
         }
         .background(
