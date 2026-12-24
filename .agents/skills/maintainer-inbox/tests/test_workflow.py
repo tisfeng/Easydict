@@ -2,6 +2,8 @@ import io
 import json
 import os
 import sqlite3
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -299,6 +301,43 @@ class MaintenanceWorkflow(unittest.TestCase):
         review = run("reserve")
         self.assertEqual((review["dispatch"], review["taskRole"], review["thread"]), ("resume", "review", "review"))
         run("bind", thread="review", worktree="/review/")
+
+    @patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="manual", CODEX_THREAD_ID="here")
+    def test_direct_pr_uses_current_workspace_without_redirecting_patrol(self):
+        inbox._upsert_item(self.db, make_item(2, kind="pullRequest"))
+        repo = tempfile.TemporaryDirectory()
+        self.addCleanup(repo.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(repo.name)
+        subprocess.run(["git", "init", "-q", "-b", "feature"], check=True)
+        prior = dict(thread="worker", worktree="/worker", branch="old", step="finish")
+        inbox.kv_put(self.db, "prDevelopment:2", prior)
+
+        def run(op, **fields):
+            return flow.run(self.db, dict(op=op, number=2, role="development", **fields))
+
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="auto"):
+            with self.assertRaises(ValueError):
+                run("reserve", current=True)
+        run("reserve", current=True)
+        run("cancel-reservation", confirmed_not_started=True)
+        self.assertEqual(inbox.kv_get(self.db, "prDevelopment:2"), prior)
+        state = run("reserve", current=True)
+        self.assertEqual((state["dispatch"], state["thread"], state["worktree"]), ("current", "here", os.getcwd()))
+        with self.assertRaises(ValueError):
+            run("bind", thread="here", worktree="/worker", branch="feature")
+        with self.assertRaises(ValueError):
+            run("bind", thread="here", worktree=os.getcwd(), branch="other")
+        run("bind", thread="here", worktree=os.getcwd(), branch="feature")
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="auto"):
+            self.assertEqual(flow.run(self.db, dict(op="update-branch", number=2))["status"], "busy")
+            with self.assertRaises(ValueError):
+                run("finish", thread="here", result="done")
+            with self.assertRaises(ValueError):
+                run("reserve")
+        run("finish", thread="here", result="verified")
+        self.assertEqual(inbox.kv_get(self.db, "prDevelopment:2"), prior)
+        self.assertEqual(run("reserve")["dispatch"], "resume")
 
     def test_heavy_task_binding_and_capacity(self):
         self.invoke("reserve")

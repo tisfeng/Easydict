@@ -10,9 +10,18 @@ def mode(now=None):
     return "normal" if 3 <= now.hour < end_hour else "quiet"
 
 
+def trigger():
+    source = os.getenv("EASYDICT_MAINTENANCE_TRIGGER")
+    return source if source in ("manual", "scheduled", "webhook", "daily", "auto") else "unknown"
+
+
+def manual_trigger():
+    return trigger() == "manual"
+
+
 def task_mode(now=None):
     # A user may take over a previously automated thread for a single manual task.
-    if os.getenv("EASYDICT_MAINTENANCE_TRIGGER") == "manual":
+    if manual_trigger():
         return "normal"
     return mode(now)
 

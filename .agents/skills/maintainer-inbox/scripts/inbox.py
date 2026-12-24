@@ -2,6 +2,7 @@
 """Local Easydict maintenance queue. JSON input/output is data, never shell code."""
 from __future__ import annotations
 import argparse
+import policy
 import comment_bot
 import issue_quality as quality
 import coordination as coord
@@ -487,6 +488,8 @@ def get_item(db, number):
 def _invalidate_pending_actions(db, number, reason):
     for token, raw in db.execute("SELECT token, record_json FROM actions WHERE number=? AND status='pending'", (number,)):
         rec = json.loads(raw)
+        if reason == "Manual review" and rec["action"].get("manualScope"):
+            continue
         rec["status"], rec["error"] = "invalidated", reason
         db.execute("UPDATE actions SET status='invalidated', record_json=? WHERE token=?", (encode(rec), token))
 
@@ -533,14 +536,21 @@ def protect_review(db, item):
             state.pop("pending", None)
             state["receipt"] = note["url"]
             break
+    if not kv_get(db, f"manualReview:{n}", {}).get("active"):
+        db.execute("UPDATE items SET evidence_json=NULL WHERE number=?", (n,))
     kv_put(db, f"manualReview:{n}", state)
-    db.execute("UPDATE items SET evidence_json=NULL WHERE number=?", (n,))
     _invalidate_pending_actions(db, n, "Manual review")
     for prefix in ("follow", "notice", "codex", "uiPending", "conflictFollowup"):
         db.execute("DELETE FROM kv WHERE key=?", (f"{prefix}:{n}",))
 
 
+def restriction(db, item, operation, *, check_pause=True):
+    return policy.decide(item["number"], operation, hard_hold(db, item), manual_review(db, item),
+                         pause_reason(db, item, directed=policy.directed(item["number"], operation)) if check_pause else None)
+
+
 def protected(db, item):
+    """Automation discovery only. Explicit actions go through restriction()."""
     return bool(hard_hold(db, item) or manual_review(db, item))
 
 
@@ -600,8 +610,8 @@ def author_blocked(db, item):
             and wait.get("signal") == pr_signal(item))
 
 
-def pause_reason(db, item):
-    if kv_get(db, "settling", {}).get(str(item["number"]), 0) > time.time():
+def pause_reason(db, item, *, directed=False):
+    if not directed and kv_get(db, "settling", {}).get(str(item["number"]), 0) > time.time():
         return "settling"
     status = attention(db, item)
     if status in ("owner-review", "human-review", "human-hold", "paused", "taken-over"):
@@ -702,17 +712,24 @@ def decision_basis(entry):
                     for k in ("question", "options", "recommendation", "ownerOnly")))
 
 
-def guard(db, item, action, *, matched=False):
+def guard(db, item, action, *, matched=False, operation=None):
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in (ADMITTED.casefold(), INVITED.casefold()):
         raise ValueError("Use the PR admission workflow")
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in quality.LABELS:
         raise ValueError("Use the verified quality workflow")
-    if (action.get("op") in ("label", "unlabel") and action.get("value") == CONFLICT
+    if (not policy.scope() and action.get("op") in ("label", "unlabel") and action.get("value") == CONFLICT
             and conflict_allowed(db, item)):
         return  # preview and apply both verify the live head and mergeability
-    if protected(db, item) or (action.get("op") in ("label", "unlabel")
-                               and action["value"].strip().casefold() in ("no bot", coord.MANUAL)):
-        raise ValueError("Manual-only no bot protection or manual review")
+    op = operation or action.get("op")
+    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in ("no bot", coord.MANUAL):
+        raise ValueError("Manual-only label")
+    reason = restriction(db, item, op, check_pause=bool(action.get("op") and not matched)
+                         or policy.directed(item["number"], op))
+    if reason in ("no bot/manualHold", "manual review"):
+        raise ValueError("Manual-only: " + reason)
+    if reason and not (reason == "await-codex" and action.get("op") in ("label", "unlabel")
+                       and action["value"].strip().casefold() == coord.LABEL.casefold()):
+        raise ValueError("Maintenance paused: " + reason)
     if not matched and action.get("op"):
         if (action.get("warning") or action.get("quality")) and (ui_blocked(db, item) or item["number"] in active_tasks(db)):
             raise ValueError("Finish verification and reconcile the UI queue first")
@@ -735,9 +752,6 @@ def guard(db, item, action, *, matched=False):
             if not author_blocked(db, item):
                 raise ValueError("Record current author-only blocker and attempted work first")
         _require_label_receipt(db, item, action)
-        reason = pause_reason(db, item)
-        if reason == "settling":
-            raise ValueError("Waiting for recent activity")
         if (action["op"] in ("handoff", "ui-defer", "reserve")
                 or (action["op"] == "label" and action["value"].strip().casefold() in ("investigating", "in progress", "awaiting implementation"))):
             if needs_quality_check(db, item):
@@ -747,8 +761,6 @@ def guard(db, item, action, *, matched=False):
                     raise ValueError("Review evidence and verify Bug logs or confirm the problem first")
         auxiliary = (action["op"] in ("label", "unlabel")
                      and action.get("value", "").strip().casefold() == coord.LABEL.casefold())
-        if reason and not (auxiliary and reason == "await-codex"):
-            raise ValueError("Maintenance paused: " + reason)
         if (action["op"] == "comment" and not action.get("warning")
                 and action.get("purpose") not in ("answer", "request", "decision", "result", "notice")):
             raise ValueError("Skip routine acknowledgements; specify public comment purpose")
@@ -1245,8 +1257,8 @@ def record(db, command, entries):
         info, reason = summary(db, num), entry.get("reason")
         if entry.get("version") != info["version"] or not isinstance(reason, str) or not reason.strip():
             raise ValueError("Stale version or missing reason")
-        if manual_review(db, get_item(db, num)):
-            raise ValueError("Manual review")
+        if reason_blocked := restriction(db, get_item(db, num), command, check_pause=command == "evidence"):
+            raise ValueError("Maintenance paused: " + reason_blocked)
         entry = dict(entry, number=num, date=today())
         if command == "group":
             name = entry.get("name")
@@ -1652,6 +1664,8 @@ def preview(db, entries):
                 action[field] = discussion_body(db, item, action[field])
         guard(db, item, action)
         verify_review_transition(item, action)
+        if policy.directed(num, op):
+            action["manualScope"] = op
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
         existing = json.loads(row[0]) if row else None
@@ -1677,6 +1691,8 @@ def apply_one(db, token):
         raise ValueError(f"Unknown item {num}")
     if cached.get("state") == "GONE" or rec["status"] == "invalidated":
         raise ValueError(f"Action invalidated because item #{num} was marked GONE; re-sync and re-approve.")
+    if action.get("manualScope") and not policy.directed(num, action["op"]):
+        raise ValueError("Manual preview requires fresh matching authority")
     kind = cached["kind"]
     try:
         item = next(fetch(kind, num))
@@ -1776,7 +1792,7 @@ def apply_one(db, token):
                     _save_action(db, rec)
                     db.commit()
                     latest = dict(next(fetch(kind, num)))
-                    guard(db, latest, {})
+                    guard(db, latest, {}, operation=action["op"])
                     if _observed_comment(latest, token, action) != rec["receipt"]:
                         raise ValueError("Cannot confirm published explanation")
                     latest["comments"] = [c for c in latest["comments"] if c.get("url") != rec["receipt"]]
@@ -1861,9 +1877,15 @@ def _show_item(db, number):
 
 def run(db, args):
     cmd = args.command
+    if policy.trigger() == "daily" and cmd not in ("flow", "list", "search", "show", "mail-status", "mail-window"):
+        raise ValueError("Report only")
     if cmd == "flow":
         import workflow
-        return workflow.run(db, json.load(sys.stdin))
+        req = json.load(sys.stdin)
+        policy.note(operation=req["op"], number=req.get("number"), wake=req.get("wake"), dispatch=req.get("thread"))
+        if policy.trigger() == "daily" and req["op"] not in ("digest", "status", "reported", "issue-progress"):
+            raise ValueError("Report only")
+        return workflow.run(db, req)
     if cmd == "search":
         return search(db, args.term)
     if cmd == "mail-window":
@@ -1881,6 +1903,7 @@ def run(db, args):
         result["outstanding"] = {state: mail[state] for state in ("new", "processed") if state in mail}
         return result
     if cmd == "sync":
+        policy.note(numbers=args.numbers)
         return sync_numbers(db, args.numbers) if args.numbers else sync(db, force_full=args.full)
     if cmd == "list":
         return _list_rows(db, args)
@@ -1928,6 +1951,8 @@ def run(db, args):
                 results.append(dict(token=token, error=str(err)))
         return results
     entries = json.load(sys.stdin)
+    if isinstance(entries, list):
+        policy.note(numbers=[e.get("number") for e in entries if isinstance(e, dict)])
     return preview(db, entries) if cmd == "preview" else record(db, cmd, entries)
 
 def _needs_init(db_path: Path) -> bool:
@@ -1942,6 +1967,7 @@ def _needs_init(db_path: Path) -> bool:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     cmds = parser.add_subparsers(dest="command", required=True)
+    cmds.add_parser("history", help="Recent local maintenance decisions").add_argument("number", nargs="?", type=int)
     cmds.add_parser("flow", help="Maintenance workflow operation (JSON object on stdin)")
     cmds.add_parser("search", help="Search local snapshots").add_argument("term", nargs="?", default="")
     cmds.add_parser("mail-window", help="Get the Gmail search and checkpoint").add_argument("--full", action="store_true")
@@ -1964,11 +1990,30 @@ def main():
     os.umask(0o077)
     ROOT.mkdir(parents=True, exist_ok=True)
     db_path = ROOT / "inbox.sqlite3"
-    read_only = args.command in ("search", "list", "show", "mail-status", "mail-window")
+    read_only = args.command in ("history", "search", "list", "show", "mail-status", "mail-window")
     def _exec():
         with sqlite3.connect(db_path, timeout=10.0) as db:
+            if args.command == "history":
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE name='maintenance_log'").fetchone():
+                    return []
+                return [json.loads(raw) for raw, in db.execute("""
+                    SELECT entry_json FROM maintenance_log WHERE ? IS NULL OR json_extract(entry_json,'$.number')=?
+                    OR EXISTS(SELECT 1 FROM json_each(entry_json,'$.checks') WHERE json_extract(value,'$.number')=?)
+                    OR EXISTS(SELECT 1 FROM json_each(entry_json,'$.numbers') WHERE value=?)
+                    ORDER BY rowid DESC LIMIT 50""", (args.number,) * 4)]
             init_db(db)
-            return run(db, args)
+            if read_only:
+                return run(db, args)
+            with policy.audit(db, args.command) as log:
+                result = run(db, args)
+                if isinstance(result, dict):
+                    log["result"] = result.get("status", "completed")
+                    log["receipt"] = result.get("id")
+                elif isinstance(result, list):
+                    log["results"] = [dict(number=r.get("number") or r.get("action", {}).get("number"),
+                                           status="failed" if "error" in r else r.get("status"))
+                                      for r in result if isinstance(r, dict)]
+                return result
     if read_only and not _needs_init(db_path):
         result = _exec()
     else:
