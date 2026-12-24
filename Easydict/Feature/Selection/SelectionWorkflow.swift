@@ -8,6 +8,7 @@
 
 import AppKit
 import Foundation
+import os
 
 // MARK: - SelectionWorkflow
 
@@ -21,6 +22,29 @@ final class SelectionWorkflow {
     var isSelectedTextEditable: Bool = false
 
     var onStartMonitoringKeyboard: (@MainActor () -> ())?
+
+    /// Cancels any in-flight selection task so stale async reads never proceed into force-copy.
+    func cancelActiveSelection(causedByUserCopy: Bool = false) {
+        if causedByUserCopy {
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    PasteboardSelectionCapture.shared.notifyUserCopyObserved()
+                }
+            } else {
+                Task { @MainActor in
+                    PasteboardSelectionCapture.shared.notifyUserCopyObserved()
+                }
+            }
+        }
+
+        let previousTask: Task<(), Never>? = activeState.withLock { state in
+            state.generation &+= 1
+            let task = state.task
+            state.task = nil
+            return task
+        }
+        previousTask?.cancel()
+    }
 
     func getSelectedTextSnapshot(
         isCurrent: @escaping () -> Bool = { true },
@@ -43,69 +67,39 @@ final class SelectionWorkflow {
         let isFocusedTextField = systemUtility.isFocusedTextField()
         logInfo("Is focused text field: \(isFocusedTextField ? "YES" : "NO")")
 
-        Task {
-            do {
-                let text = try await systemUtility.getSelectedText(strategy: .accessibility)?.trim() ?? ""
-                guard isCurrent() else { return completion(nil) }
-                let editable = systemUtility.isFocusedTextField()
-                isSelectedTextEditable = editable
-                let isBrowser = AppleScriptTask.isBrowserSupportingAppleScript(frontmostBundleID)
-                let preferAppleScript = AppConfiguration.shared.preferAppleScriptAPI
+        let (generation, previousTask): (UInt64, Task<(), Never>?) = activeState.withLock { state in
+            state.generation &+= 1
+            let prior = state.task
+            state.task = nil
+            return (state.generation, prior)
+        }
+        previousTask?.cancel()
 
-                if !text.isEmpty {
-                    if AppConfiguration.shared.autoSelectText {
-                        let startMonitoring = onStartMonitoringKeyboard ?? self.onStartMonitoringKeyboard
-                        await startMonitoring?()
-                    }
-                    if !isBrowser || !preferAppleScript {
-                        if isBrowser {
-                            requestBrowserURL(bundleID: frontmostBundleID, requestID: urlRequestID)
-                        }
-                        completion(
-                            .init(
-                                text: text,
-                                selectTextType: .accessibility,
-                                isEditable: editable
-                            )
-                        )
-                        return
-                    }
-                }
-
-                if contextProvider?.useAccessibilityForFirstTime() == true {
-                    if AXIsProcessTrustedWithOptions([
-                        kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true,
-                    ] as CFDictionary) == false {
-                        completion(nil)
-                        return
-                    }
-                }
-
-                if isBrowser {
-                    await getSelectedTextFromBrowser(
-                        bundleID: frontmostBundleID,
-                        isCurrent: isCurrent,
-                        accessibilityFallback: text,
-                        urlRequestID: urlRequestID,
-                        completion: completion
-                    )
-                    return
-                }
-
-                if text.isEmpty {
-                    handleForceGetSelectedTextOnAXError(isCurrent: isCurrent, axError: .success, completion: completion)
-                    return
-                }
-
-                completion(.init(text: text, selectTextType: .accessibility, isEditable: editable))
-            } catch let error as NSError {
-                guard isCurrent() else { return completion(nil) }
-                if AppleScriptTask.isBrowserSupportingAppleScript(frontmostBundleID) {
-                    requestBrowserURL(bundleID: frontmostBundleID, requestID: urlRequestID)
-                }
-                let axError = AXError(rawValue: Int32(error.code)) ?? .failure
-                handleForceGetSelectedTextOnAXError(isCurrent: isCurrent, axError: axError, completion: completion)
+        let task = Task { [weak self] in
+            defer {
+                self?.clearActiveTaskIfCurrent(generation: generation)
             }
+            guard let self else {
+                completion(nil)
+                return
+            }
+            let snapshot = await resolveSelectedTextSnapshot(
+                systemUtility: systemUtility,
+                frontmostBundleID: frontmostBundleID,
+                urlRequestID: urlRequestID,
+                isCurrent: isCurrent,
+                onStartMonitoringKeyboard: onStartMonitoringKeyboard
+            )
+            completion(Task.isCancelled || !isCurrent() ? nil : snapshot)
+        }
+
+        let superseded = activeState.withLock { state -> Bool in
+            guard state.generation == generation else { return true }
+            state.task = task
+            return false
+        }
+        if superseded {
+            task.cancel()
         }
     }
 
@@ -124,6 +118,89 @@ final class SelectionWorkflow {
     }
 
     // MARK: Private
+
+    private struct ActiveSelectionState {
+        var generation: UInt64 = 0
+        var task: Task<(), Never>?
+    }
+
+    private let activeState = OSAllocatedUnfairLock(initialState: ActiveSelectionState())
+
+    private func clearActiveTaskIfCurrent(generation: UInt64) {
+        activeState.withLock { state in
+            if state.generation == generation {
+                state.task = nil
+            }
+        }
+    }
+
+    private func resolveSelectedTextSnapshot(
+        systemUtility: SystemUtility,
+        frontmostBundleID: String,
+        urlRequestID: UInt64?,
+        isCurrent: @escaping () -> Bool,
+        onStartMonitoringKeyboard: (@MainActor () -> ())?
+    ) async
+        -> SelectedTextSnapshot? {
+        do {
+            let text = try await systemUtility.getSelectedText(strategy: .accessibility)?.trim() ?? ""
+            guard isCurrent(), !Task.isCancelled else { return nil }
+            let editable = systemUtility.isFocusedTextField()
+            isSelectedTextEditable = editable
+            let isBrowser = AppleScriptTask.isBrowserSupportingAppleScript(frontmostBundleID)
+            let preferAppleScript = AppConfiguration.shared.preferAppleScriptAPI
+
+            if !text.isEmpty {
+                if AppConfiguration.shared.autoSelectText {
+                    let startMonitoring = onStartMonitoringKeyboard ?? self.onStartMonitoringKeyboard
+                    await startMonitoring?()
+                }
+                guard isCurrent(), !Task.isCancelled else { return nil }
+                if !isBrowser || !preferAppleScript {
+                    if isBrowser {
+                        requestBrowserURL(bundleID: frontmostBundleID, requestID: urlRequestID)
+                    }
+                    return .init(
+                        text: text,
+                        selectTextType: .accessibility,
+                        isEditable: editable
+                    )
+                }
+            }
+
+            if contextProvider?.useAccessibilityForFirstTime() == true {
+                if AXIsProcessTrustedWithOptions([
+                    kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true,
+                ] as CFDictionary) == false {
+                    return nil
+                }
+            }
+
+            guard isCurrent(), !Task.isCancelled else { return nil }
+
+            if isBrowser {
+                return await getSelectedTextFromBrowser(
+                    bundleID: frontmostBundleID,
+                    isCurrent: isCurrent,
+                    accessibilityFallback: text,
+                    urlRequestID: urlRequestID
+                )
+            }
+
+            if text.isEmpty {
+                return await handleForceGetSelectedTextOnAXError(isCurrent: isCurrent, axError: .success)
+            }
+
+            return .init(text: text, selectTextType: .accessibility, isEditable: editable)
+        } catch let error as NSError {
+            guard isCurrent(), !Task.isCancelled else { return nil }
+            if AppleScriptTask.isBrowserSupportingAppleScript(frontmostBundleID) {
+                requestBrowserURL(bundleID: frontmostBundleID, requestID: urlRequestID)
+            }
+            let axError = AXError(rawValue: Int32(error.code)) ?? .failure
+            return await handleForceGetSelectedTextOnAXError(isCurrent: isCurrent, axError: axError)
+        }
+    }
 
     private func requestBrowserURL(bundleID: String, requestID: UInt64?) {
         guard let contextProvider, let requestID else { return }
@@ -146,65 +223,60 @@ final class SelectionWorkflow {
         bundleID: String,
         isCurrent: @escaping () -> Bool,
         accessibilityFallback: String,
-        urlRequestID: UInt64?,
-        completion: @escaping (SelectedTextSnapshot?) -> ()
-    ) async {
+        urlRequestID: UInt64?
+    ) async
+        -> SelectedTextSnapshot? {
         // Defer browser tab URL analytics until after selection finishes so it cannot block
         // the 200ms selection script on the shared serial AppleScript queue.
         defer {
-            requestBrowserURL(bundleID: bundleID, requestID: urlRequestID)
+            if isCurrent(), !Task.isCancelled {
+                requestBrowserURL(bundleID: bundleID, requestID: urlRequestID)
+            }
         }
         do {
             let selectedText = try await AppleScriptTask.getSelectedTextFromBrowser(bundleID)
-            guard isCurrent() else { return completion(nil) }
+            guard isCurrent(), !Task.isCancelled else { return nil }
             let trimmed = selectedText?.trim() ?? ""
             if !trimmed.isEmpty {
                 let isEditable = systemUtility?.isFocusedTextField() ?? false
                 isSelectedTextEditable = isEditable
-                completion(.init(text: trimmed, selectTextType: .appleScript, isEditable: isEditable))
-                return
+                return .init(text: trimmed, selectTextType: .appleScript, isEditable: isEditable)
             }
             logInfo("AppleScript get selected text is empty, try to use force get selected text for browser")
-            tryForceGetSelectedText(isCurrent: isCurrent, completion)
+            return await tryForceGetSelectedText(isCurrent: isCurrent)
         } catch {
-            guard isCurrent() else { return completion(nil) }
+            guard isCurrent(), !Task.isCancelled else { return nil }
             logError("Browser selection failed: \((error as NSError).code)")
             if !accessibilityFallback.isEmpty {
                 logInfo("Falling back to accessibility selection")
                 let isEditable = systemUtility?.isFocusedTextField() ?? false
                 isSelectedTextEditable = isEditable
-                completion(.init(
+                return .init(
                     text: accessibilityFallback,
                     selectTextType: .accessibility,
                     isEditable: isEditable
-                ))
-                return
+                )
             }
-            tryForceGetSelectedText(isCurrent: isCurrent, completion)
+            return await tryForceGetSelectedText(isCurrent: isCurrent)
         }
     }
 
     private func handleForceGetSelectedTextOnAXError(
         isCurrent: @escaping () -> Bool,
-        axError: AXError,
-        completion: @escaping (SelectedTextSnapshot?) -> ()
-    ) {
-        if shouldForceGetSelectedText(axError: axError) {
-            tryForceGetSelectedText(isCurrent: isCurrent, completion)
-        } else {
-            completion(nil)
+        axError: AXError
+    ) async
+        -> SelectedTextSnapshot? {
+        guard isCurrent(), !Task.isCancelled, shouldForceGetSelectedText(axError: axError) else {
+            return nil
         }
+        return await tryForceGetSelectedText(isCurrent: isCurrent)
     }
 
-    private func tryForceGetSelectedText(
-        isCurrent: @escaping () -> Bool,
-        _ completion: @escaping (SelectedTextSnapshot?) -> ()
-    ) {
-        guard isCurrent() else { return completion(nil) }
+    private func tryForceGetSelectedText(isCurrent: @escaping () -> Bool) async -> SelectedTextSnapshot? {
+        guard isCurrent(), !Task.isCancelled else { return nil }
         if isFrontmostAppSelf() {
             logInfo("Frontmost app is Easydict, skip force get selected text")
-            completion(nil)
-            return
+            return nil
         }
 
         // 显式快捷键查询是用户主动动作，不受强制取词开关限制
@@ -214,21 +286,18 @@ final class SelectionWorkflow {
             || isZenBrowser
         logInfo("Allow force get selected text: \(allowForce ? "YES" : "NO")")
         guard allowForce else {
-            completion(nil)
-            return
+            return nil
         }
 
         guard let contextProvider, let systemUtility else {
-            completion(nil)
-            return
+            return nil
         }
 
         let copy = SelectionCopy(context: contextProvider, utility: systemUtility, isCurrent: isCurrent)
-        copy.read(preference: AppConfiguration.shared.forceGetSelectedTextType) { [weak self] snapshot in
-            guard isCurrent() else { return completion(nil) }
-            if let editable = copy.isEditable { self?.isSelectedTextEditable = editable }
-            completion(snapshot)
-        }
+        let snapshot = await copy.read(preference: AppConfiguration.shared.forceGetSelectedTextType)
+        guard isCurrent(), !Task.isCancelled else { return nil }
+        if let editable = copy.isEditable { isSelectedTextEditable = editable }
+        return snapshot
     }
 
     private func shouldForceGetSelectedText(axError: AXError) -> Bool {
