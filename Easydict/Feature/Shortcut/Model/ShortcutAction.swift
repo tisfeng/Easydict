@@ -163,12 +163,9 @@ extension ShortcutAction {
                 action: {
                     let isOn = !Defaults[.enableAppendMode]
                     Defaults[.enableAppendMode] = isOn
-                    let message = NSLocalizedString(
-                        isOn
-                            ? "shortcut.append_mode.toast.on"
-                            : "shortcut.append_mode.toast.off",
-                        comment: ""
-                    )
+                    let message = isOn
+                        ? String(localized: "shortcut.append_mode.toast.on", bundle: I18nHelper.shared.localizedBundle)
+                        : String(localized: "shortcut.append_mode.toast.off", bundle: I18nHelper.shared.localizedBundle)
                     AppToast.banner(message, kind: .info)
                 }
             ),

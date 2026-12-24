@@ -174,7 +174,7 @@ final class QuerySession {
     func recognize(_ image: NSImage, action: ActionType, autoQuery: Bool) {
         let isNewImage = image !== model.ocrImage
         let wasOCRInProgress = isOCRStreamingInProgress
-        if isNewImage, !wasOCRInProgress, ocrRestoreSnapshot == nil {
+        if config.enableAppendMode, isNewImage, !wasOCRInProgress, ocrRestoreSnapshot == nil {
             ocrRestoreSnapshot = makeOCRRestoreSnapshot()
         }
         let restoreSnapshot = ocrRestoreSnapshot ?? makeOCRRestoreSnapshot()
