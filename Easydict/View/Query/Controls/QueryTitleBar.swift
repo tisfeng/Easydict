@@ -65,11 +65,20 @@ final class QueryTitleBar: NSView {
     }
 
     func updateShortcutButtonsToolTip() {
-        let config = MyConfiguration.shared
-        google.toolTip = tooltip("open_in_google", shortcut: config.googleShortcutString)
-        dictionary.toolTip = tooltip("open_in_apple_dictionary", shortcut: config.appleDictShortcutString)
-        eudic.toolTip = tooltip("open_in_eudic", shortcut: config.eudicDictShortcutString)
-        quickAction.toolTip = NSLocalizedString("quick_action", comment: "")
+        let config = AppConfiguration.shared
+        google.toolTip = tooltip(
+            NSLocalizedString("query.open_in_google", comment: ""),
+            shortcut: config.googleShortcutString
+        )
+        dictionary.toolTip = tooltip(
+            NSLocalizedString("query.open_in_apple_dictionary", comment: ""),
+            shortcut: config.appleDictShortcutString
+        )
+        eudic.toolTip = tooltip(
+            NSLocalizedString("query.open_in_eudic", comment: ""),
+            shortcut: config.eudicDictShortcutString
+        )
+        quickAction.toolTip = NSLocalizedString("query.quick_action", comment: "")
         refreshPin()
     }
 
@@ -114,11 +123,14 @@ final class QueryTitleBar: NSView {
         let name = pin ? "new_pin_selected" : "new_pin_normal"
         let image = NSImage(named: name)?.queryImage(size: NSSize(width: 18, height: 18))
         pinButton.image = pin ? image : image?.imageWithTintColor(iconTint)
-        pinButton.toolTip = tooltip(pin ? "unpin" : "pin", shortcut: MyConfiguration.shared.pinShortcutString)
+        pinButton.toolTip = tooltip(
+            pin ? NSLocalizedString("query.unpin", comment: "") : NSLocalizedString("query.pin", comment: ""),
+            shortcut: AppConfiguration.shared.pinShortcutString
+        )
     }
 
     private func refreshButtons() {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         shortcuts.forEach { $0.removeFromSuperview() }
         shortcuts.removeAll(keepingCapacity: true)
         if config.showQuickActionButton { shortcuts.append(quickAction) }
@@ -143,23 +155,22 @@ final class QueryTitleBar: NSView {
         refreshPin()
     }
 
-    private func tooltip(_ key: String, shortcut: String) -> String {
-        let hint = NSLocalizedString(key, comment: "")
-        return shortcut.isEmpty ? hint : "\(hint), \(shortcut)"
+    private func tooltip(_ hint: String, shortcut: String) -> String {
+        shortcut.isEmpty ? hint : "\(hint), \(shortcut)"
     }
 
     private func showQuickActions() {
         let menu = NSMenu()
         let actions: [(String, TitlebarQuickAction)] = [
-            ("add_to_favorites", .addFavorite),
-            ("replace_newline_with_space", .replaceNewlineWithSpace),
-            ("remove_code_comment_symbols", .removeCommentBlockSymbols),
-            ("split_words", .wordsSegmentation),
+            (NSLocalizedString("query.add_to_favorites", comment: ""), .addFavorite),
+            (NSLocalizedString("query.replace_newline_with_space", comment: ""), .replaceNewlineWithSpace),
+            (NSLocalizedString("query.remove_code_comment_symbols", comment: ""), .removeCommentBlockSymbols),
+            (NSLocalizedString("query.split_words", comment: ""), .wordsSegmentation),
         ]
-        for (key, action) in actions {
-            if action == .addFavorite, !MyConfiguration.shared.enableQueryRecords { continue }
+        for (title, action) in actions {
+            if action == .addFavorite, !AppConfiguration.shared.enableQueryRecords { continue }
             let item = menu.addItem(
-                withTitle: NSLocalizedString(key, comment: ""),
+                withTitle: title,
                 action: #selector(selectAction(_:)),
                 keyEquivalent: ""
             )
@@ -168,7 +179,7 @@ final class QueryTitleBar: NSView {
         }
         menu.addItem(.separator())
         let settings = menu.addItem(
-            withTitle: NSLocalizedString("open_app_settings", comment: ""),
+            withTitle: NSLocalizedString("common.open_app_settings", comment: ""),
             action: #selector(openSettings), keyEquivalent: ""
         )
         settings.target = self

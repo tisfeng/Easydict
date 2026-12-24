@@ -14,7 +14,7 @@ class PolishingService: AIToolService {
     // MARK: Public
 
     public override func name() -> String {
-        NSLocalizedString("polishing_service", comment: "")
+        NSLocalizedString("service.polishing.name", comment: "")
     }
 
     public override func serviceType() -> ServiceType {
@@ -63,7 +63,7 @@ class PolishingService: AIToolService {
     You are a text polishing expert skilled in refining and enhancing written content. Your task is to improve the clarity, coherence, grammar, and overall quality of the text while maintaining the original meaning and intent. Focus on correcting grammatical errors, improving sentence structure, and enhancing readability. Ensure the polished text is natural and fluent. Only return the polished text, without including redundant quotes or additional notes.
     """
 
-    private func polishingPrompt(text: String, in sourceLanguage: Language) -> String {
+    private func polishingPrompt(text: String, in sourceLanguage: TranslationLanguage) -> String {
         "Polish the following \(sourceLanguage.queryLanguageName) text to improve its clarity, coherence, grammar, and overall quality while maintaining the original meaning and intent: \"\"\"\(text)\"\"\""
     }
 }

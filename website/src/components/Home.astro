@@ -1,0 +1,110 @@
+---
+import { copy, dmg, guideFor, pathFor, repo, type Locale } from '../content';
+import { demos } from '../demos';
+import BrewCommand from './BrewCommand.astro';
+import Shell from './Shell.astro';
+import Icon from './Icon.astro';
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const t = copy[locale];
+const services = locale === 'zh' ? [
+  ['book', '词典', '有道词典、Apple Dictionary、MDict', '词典'],
+  ['globe', '通用翻译', 'DeepL、Google 翻译、Apple 翻译', '通用翻译'],
+  ['spark', 'AI 翻译', '内置 AI、OpenAI、DeepSeek', 'ai-翻译'],
+  ['terminal', '本地模型', 'Ollama、Codex、Claude Code', 'ai-翻译'],
+] : [
+  ['book', 'Dictionaries', 'Youdao, Apple Dictionary, MDict', 'dictionaries'],
+  ['globe', 'General translation', 'DeepL, Google, Apple Translate', 'general-translation'],
+  ['spark', 'AI translation', 'Built-in AI, OpenAI, DeepSeek', 'ai-translation'],
+  ['terminal', 'Local models', 'Ollama, Codex, Claude Code', 'ai-translation'],
+];
+const guideLinks = [
+  ...['', 'services', 'apple-dictionary', 'mdict', 'apple-translate'].map(slug => guideFor(locale, slug)),
+  `${guideFor(locale, 'services')}#cli`,
+];
+---
+<Shell locale={locale}>
+  <section class="hero wrap" aria-labelledby="home-title">
+    <div class="hero-copy">
+      <h1 id="home-title"><span>{t.hero[0]}</span>{' '}<span>{t.hero[1]}</span></h1>
+      <p class="hero-description">{t.intro}</p>
+      <div class="hero-actions">
+        <a class="button primary" href={dmg}><Icon name="download" size={17} />{t.downloadMac}</a>
+        <a class="text-link" href="#homebrew">{t.installWithBrew}<Icon name="arrow" size={15} /></a>
+      </div>
+      <p class="requirements">{t.requirements}</p>
+    </div>
+    <figure class="hero-stage">
+      <picture class="hero-picture">
+        <source id="hero-dark-source" media="(prefers-color-scheme: dark)" srcset="/images/query-window-dark.png" />
+        <img id="hero-screenshot" class="hero-window" src="/images/query-window-light.png" width="812" height="1138" alt={t.heroImage} fetchpriority="high" />
+      </picture>
+      <figcaption>{t.heroCaption}</figcaption>
+    </figure>
+  </section>
+  <section class="wrap home-section highlights" aria-labelledby="features-title">
+    <h2 id="features-title">{locale === 'zh' ? '功能特性' : 'Features'}</h2>
+    <ul>{t.highlights.map(feature => <li>{feature}</li>)}</ul>
+  </section>
+  <section class="wrap services" aria-labelledby="services-title">
+    <div class="services-heading">
+      <h2 id="services-title">{locale === 'zh' ? '支持的服务' : 'Supported services'}</h2>
+      <a class="text-link" href={guideFor(locale, 'services')}>
+        {locale === 'zh' ? '查看全部服务' : 'View all services'}<Icon name="arrow" size={15} />
+      </a>
+    </div>
+    <ul>
+      {services.map(([icon, name, examples, anchor]) => (
+        <li>
+          <div class="service-links">
+            <Icon name={icon} size={18} />
+            <a href={`${guideFor(locale, 'services')}#${anchor}`}>{name}</a>
+            {icon === 'terminal' && (
+              <>{locale === 'zh' ? '与' : '&'}<a href={`${guideFor(locale, 'services')}#cli`}>CLI</a></>
+            )}
+          </div>
+          <p>{examples}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+  <section class="wrap home-section home-install" id="homebrew" aria-labelledby="install-title">
+    <h2 id="install-title">{locale === 'zh' ? '安装' : 'Installation'}</h2>
+    <p>{t.downloadIntro} {t.legacy} <a class="text-link" href={`${repo}/releases/tag/2.7.2`}>{t.legacyLink}</a></p>
+    <div class="install-methods">
+      <div>
+        <h3>{locale === 'zh' ? 'Homebrew 安装（推荐）' : 'Homebrew installation (recommended)'}</h3>
+        <BrewCommand locale={locale} />
+      </div>
+      <div>
+        <h3>{locale === 'zh' ? '手动下载安装' : 'Manual installation'}</h3>
+        <a class="text-link" href={dmg}>{t.dmg}<Icon name="download" size={15} /></a>
+        <a class="text-link" href={pathFor(locale, 'download')}>{t.firstRun}<Icon name="arrow" size={15} /></a>
+      </div>
+    </div>
+  </section>
+  <section class="wrap home-section usage" id="how-it-works" aria-labelledby="usage-title">
+    <h2 id="usage-title">{t.features}</h2>
+    {demos.map(({ id, height, shortcut, [locale]: item }) => (
+      <article id={`usage-${id}`}>
+        <div>
+          <h3>{item.label}</h3>
+          <p>{item.before}{shortcut && <kbd>{shortcut}</kbd>}{item.after}</p>
+        </div>
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset={`/demos/${id}.webp`} />
+          <img src={`/demos/${id}.gif`} width="896" height={height} alt={item.label} loading="lazy" decoding="async" />
+        </picture>
+      </article>
+    ))}
+  </section>
+  <section class="wrap home-section home-guide" aria-labelledby="home-guide-title">
+    <h2 id="home-guide-title">{t.docs}</h2>
+    <ul>
+      {t.guideQuickLinks.map((label, index) => (
+        <li><a class="text-link" href={guideLinks[index]}>{label}<Icon name="arrow" size={15} /></a></li>
+      ))}
+    </ul>
+  </section>
+</Shell>

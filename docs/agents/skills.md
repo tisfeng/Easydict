@@ -11,16 +11,22 @@
 
 ## 来源基线：`tisfeng/skills`
 
-- **核对日期**：2026-12-21
-- **版本与引用**：`v0.19.4`（tag `d1ad3eea1f35ea91587e32a81dcb22930886f7d4`，peeled commit `5e55ab1f912af5d982fb6874b59a9be0533d0346`）
+- **核对日期**：2026-12-25
+- **版本与引用**：`v0.20.3`（tag `788e6acd2dd00c8bd4fa8ebf9f267a55ed772510`，peeled commit `47aa56dc3543df9f1576ca1863679f3ae334880b`）
 - **安装命令**（仓库根目录执行；若默认 npm cache 权限异常，传独立 `npm_config_cache`）：
 
 ```bash
 npx -y skills@1.5.25 add \
-  https://github.com/tisfeng/skills/tree/v0.19.4 \
+  https://github.com/tisfeng/skills/tree/v0.20.3 \
   --skill code-maintenance git-commit review review-pr submit-pr worktree-rebase-merge \
   --agent codex --yes --copy --full-depth
 ```
 
 - 统一分支命名规范只在 [branch-naming.md](../../.agents/skills/git-commit/references/branch-naming.md) 维护。
 - `code-maintenance` 默认只读检查近 7 天最多 50 个提交，指定每日巡检时可从上次成功的提交继续。
+
+## PR 模板同步
+
+升级 `submit-pr`、调整其正文规范或修改 [GitHub 默认 PR 模板](../../.github/pull_request_template.md)时，以受管的 [Skill 模板](../../.agents/skills/submit-pr/assets/pull_request_template.md)和[写作规则](../../.agents/skills/submit-pr/references/workflow.md#标题正文与关联证据)为准，在同次变更中同步默认模板及[贡献指南](../../CONTRIBUTING.md)的相关说明。
+
+预检比对二级标题及顺序。人工核对内容要求，保留邀请制、贡献说明和 Issue 关联规则，允许未使用 Agent 的贡献者省略 Agent 验证。关联章节改名时，验证邀请制 Bot 对新旧标题的识别。

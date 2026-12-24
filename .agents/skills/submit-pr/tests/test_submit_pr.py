@@ -113,6 +113,85 @@ class SubmitPRTests(unittest.TestCase):
         with self.assertRaisesRegex(sp.SubmitPRError, "auto-closing"):
             sp.render_pr_body(sp.prepare_content(args))
 
+    def test_ui_compare_table_folding_attachments_and_warnings(self) -> None:
+        # 4 compare groups: first 3 stay visible as intact tables, 4th folds as a whole group.
+        cli = [
+            "plan", "--title", "fix(ui): align settings", "--context", "Misaligned rows",
+            "--changes", "- **Layout** align dark mode labels", "--verification", "- ✅ Verified in Debug build",
+            "--manual-verification", "- [ ] Check dark mode settings alignment", "--ui-change",
+            "--compare", "Settings | Dark [macOS]", "https://example.com/b1.png", "https://example.com/a1.png",
+            "--compare", "Popup", "https://example.com/b2.png", "https://example.com/a2.png",
+            "--compare", "Toolbar", "https://example.com/b3.png", "https://example.com/a3.png",
+            "--compare", "Popover", "https://example.com/b4.png", "https://example.com/a4.png",
+        ]
+        body = sp.render_pr_body(sp.prepare_content(sp.build_parser().parse_args(cli)))
+        media_text = sp.parse_pr_body(body).by_key()["media"].content
+        self.assertIn("**Settings | Dark \\[macOS\\]**", media_text)
+        self.assertIn(
+            "| ![Settings \\| Dark \\[macOS\\] - Before](<https://example.com/b1.png>) | "
+            "![Settings \\| Dark \\[macOS\\] - After](<https://example.com/a1.png>) |",
+            media_text,
+        )
+        before_details, details = media_text.split("<details>", 1)
+        self.assertIn("a3.png", before_details)
+        self.assertNotIn("b4.png", before_details)
+        self.assertIn("b4.png", details)
+        self.assertIn("a4.png", details)
+        self.assertFalse(any("Before/After" in w for w in sp.quality_warnings(body, ui_change=True)))
+
+        # Protected media check on comparison table in update mode.
+        self.assertEqual(sp._preserve_media(body, body.replace("Misaligned rows", "Fixed rows")), body.replace("Misaligned rows", "Fixed rows"))
+        with self.assertRaisesRegex(sp.SubmitPRError, "media"):
+            sp._preserve_media(body, body.replace("https://example.com/b1.png", "https://example.com/other.png"))
+
+        # Identical before/after URLs, pipe character in URL, and update-existing rejection.
+        dup_url = make_args(media=[sp.MediaAttachment("compare", "Same", "https://example.com/x.png", "https://example.com/x.png")])
+        with self.assertRaisesRegex(sp.SubmitPRError, "differ"):
+            sp.render_pr_body(sp.prepare_content(dup_url))
+        pipe_url = make_args(media=[sp.MediaAttachment("compare", "Pipe", "https://example.com/x.png?s=1|2", "https://example.com/y.png")])
+        with self.assertRaisesRegex(sp.SubmitPRError, "HTTPS URL"):
+            sp.render_pr_body(sp.prepare_content(pipe_url))
+        with self.assertRaisesRegex(sp.SubmitPRError, "--compare"):
+            sp.validate_update_flags(make_args(True, media=[sp.MediaAttachment("compare", "C", "https://example.com/b.png", "https://example.com/a.png")]))
+
+        # Quality warning: single GitHub asset screenshot still warns; standalone video & --media-incomplete exempt.
+        single_img = sp.render_pr_body(sp.prepare_content(make_args(
+            ui_change=True,
+            media=[sp.MediaAttachment("screenshot", "Settings", "https://github.com/user-attachments/assets/abc-123")],
+        )))
+        self.assertTrue(any("Before/After" in w for w in sp.quality_warnings(single_img, ui_change=True)))
+        video_only = sp.render_pr_body(sp.prepare_content(make_args(
+            ui_change=True,
+            media=[sp.MediaAttachment("video", "Animation", "https://github.com/user-attachments/assets/abc-123")],
+        )))
+        self.assertFalse(any("Before/After" in w for w in sp.quality_warnings(video_only, ui_change=True)))
+        incomplete = sp.render_pr_body(sp.prepare_content(make_args(ui_change=True, media_incomplete=True)))
+        self.assertFalse(any("Before/After" in w for w in sp.quality_warnings(incomplete, ui_change=True)))
+
+        # --compare-file expands to 2 attachments and stages both with gh pr create --attach.
+        with tempfile.TemporaryDirectory() as tmp:
+            before_f = Path(tmp) / "before.png"
+            after_f = Path(tmp) / "after.jpg"
+            before_f.write_bytes(b"png")
+            after_f.write_bytes(b"jpg")
+            file_args = sp.build_parser().parse_args([
+                "plan", "--title", "fix(ui): contrast", "--context", "Low contrast",
+                "--changes", "- **Theme** boost contrast", "--verification", "- ✅ Verified",
+                "--ui-change", "--compare-file", "Query Window", str(before_f), str(after_f),
+            ])
+            file_body = sp.render_pr_body(sp.prepare_content(file_args))
+            self.assertIn("![Query Window - Before](attachments/attachment-1.png)", file_body)
+            self.assertIn("![Query Window - After](attachments/attachment-2.jpg)", file_body)
+            expanded = sp.expand_attachment_files(sp.prepare_content(file_args).media_files)
+            self.assertEqual([f.label for f in expanded], ["Query Window - Before", "Query Window - After"])
+            sp.validate_attachments(expanded, "WRITE")
+            # Identical before/after path is rejected at prepare_content (plan) time and validate_attachments.
+            with self.assertRaisesRegex(sp.SubmitPRError, "differ"):
+                sp.prepare_content(make_args(media_files=[sp.MediaAttachment("compare", "Dup", str(before_f), str(before_f))]))
+            same_file = sp.expand_attachment_files([sp.MediaAttachment("compare", "Dup", str(before_f), str(before_f))])
+            with self.assertRaisesRegex(sp.SubmitPRError, "twice"):
+                sp.validate_attachments(same_file, "WRITE")
+
     def test_body_media_forbid_and_branch_guards(self) -> None:
         # Render + issue_policy=forbid in body and title.
         body = sp.render_pr_body(sp.prepare_content(make_args(

@@ -64,7 +64,7 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
     }
 
     func reload(_ rows: [ResultRowState], model: QueryModel) {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         entries = []
         if config.showInputTextField(key: .inputFieldCellVisible, windowType: windowType) {
             entries.append(.input)
@@ -75,8 +75,8 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
         entries += rows.map(Entry.result)
         let active = Set(rows.map(ObjectIdentifier.init))
         cards = cards.filter { active.contains($0.key) }
-        input.placeholderText = LocalStorage.shared().queryCount > 100 ? "" : NSLocalizedString(
-            "placeholder",
+        input.placeholderText = QueryUsageStore.shared.queryCount > 100 ? "" : NSLocalizedString(
+            "query.input.placeholder",
             comment: ""
         )
         input.queryModel = model

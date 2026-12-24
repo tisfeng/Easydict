@@ -64,7 +64,7 @@ struct SystemDictionary {
         return dictionaries
     }()
 
-    static let languageNames: [(language: Language, name: String)] = [
+    static let languageNames: [(language: TranslationLanguage, name: String)] = [
         (.simplifiedChinese, "现代汉语规范词典"),
         (.traditionalChinese, "五南國語活用辭典"),
         (.english, "New Oxford American Dictionary"),

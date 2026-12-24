@@ -55,7 +55,13 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
         start(request, audioURL: phonetic.speakURL, service: service, isPhonetic: true)
     }
 
-    func play(_ text: String, language: Language, accent: String?, audioURL: String? = nil, service: QueryService?) {
+    func play(
+        _ text: String,
+        language: TranslationLanguage,
+        accent: String?,
+        audioURL: String? = nil,
+        service: QueryService?
+    ) {
         let request = Pronunciation(text: text, language: language, accent: accent)
         start(request, audioURL: audioURL, service: service, isPhonetic: false)
     }
@@ -114,8 +120,8 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
         guard !request.text.isEmpty else { return }
         stop()
         isPlaying = true
-        let defaultType = MyConfiguration.shared.defaultTTSServiceType
-        let preferYoudao = MyConfiguration.shared.preferYoudaoTTSForEnglishWord
+        let defaultType = AppConfiguration.shared.defaultTTSServiceType
+        let preferYoudao = AppConfiguration.shared.preferYoudaoTTSForEnglishWord
         task = Task { [weak self] in
             let primary = service ?? QueryServiceFactory.shared.service(withTypeId: defaultType.rawValue)
             if let primary, primary.serviceType() != .apple || audioURL?.isEmpty == false {
@@ -150,7 +156,7 @@ final class PronunciationPlayer: NSObject, NSSpeechSynthesizerDelegate {
         }
     }
 
-    private func speak(_ text: String, language: Language) {
+    private func speak(_ text: String, language: TranslationLanguage) {
         let speech = AppleService.shared.playTextAudio(text, textLanguage: language)
         speech?.delegate = self
         synthesizer = speech

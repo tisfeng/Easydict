@@ -15,32 +15,34 @@
 </p>
 
 <div align="center">
-<a href="./README_ZH.md">中文</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="./README.md">English</a>
+<a href="./README_ZH.md">中文</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="./README.md">English</a> &nbsp;&nbsp;|&nbsp;&nbsp; <a href="https://easydict.app/zh/">官网</a>
 </div>
 
 ## Easydict
 
-Easydict 是一款 macOS 词典和翻译应用。输入文字、选中一段文本或截取屏幕区域，即可查词或翻译。
+Easydict 是一款简洁优雅、免费开源的 macOS 词典与翻译应用，让查词和翻译变得轻松自然。
 
-你可以同时查看多个服务的结果，对比 Apple 词典的释义、DeepL 的译文和 AI 的解释。[查看全部服务](./docs/user-docs/zh/SERVICES.md)
+开箱即用，自动识别输入语言，支持输入翻译、划词翻译和 OCR 截图翻译。你可以在同一个窗口里对比词典释义、不同服务的译文和 AI 的详细解释。
 
-> [!NOTE]
-> **🙋 招募项目维护者**
->
-> Easydict 的 Issue 和 PR 越来越多，目前活跃维护者比较少，有些忙不过来了。欢迎开发者、产品经理、UI/UX 设计师和热心用户一起跟进反馈，讨论哪些功能值得做、哪些改动适合合并。
->
-> 项目的日常维护中广泛使用 AI Agent，熟悉相关工作流程会很有帮助。积极参与维护还有机会获得 GitHub Copilot Pro、ChatGPT Pro（含 Codex）等开源项目权益。
->
-> [了解详情，加入我们](https://github.com/tisfeng/Easydict/issues/1475)
+Easydict 支持 **20 多种词典与翻译服务**，包括 Apple 系统词典、MDict、有道词典、Apple 翻译、DeepL、Google、Bing，以及 OpenAI、Gemini、Claude、DeepSeek 等 AI 服务。你还可以通过 Ollama 使用本地模型，或接入 Codex、Claude Code 等命令行工具。
+
+[查看全部服务](./docs/user-docs/zh/SERVICES.md) · [使用指南](./docs/user-docs/zh/GUIDE.md) · [官方网站](https://easydict.app/zh/)
 
 ![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
+
+> [!NOTE]
+> **🙋 欢迎参与 Easydict 项目维护**
+>
+> 随着 Easydict 的用户越来越多，我们也收到了越来越多的 Issue 和 PR。欢迎大家一起跟进用户反馈、复现问题、讨论功能需求、审查 PR 和验证改动。
+>
+> 参与维护不一定需要会写代码。无论你是开发者、产品经理、UI/UX 设计师，还是热心用户，都欢迎参与。
+>
+> [了解如何参与项目维护](https://github.com/tisfeng/Easydict/issues/1475)
 
 <table>
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.18-1685262784.png">
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.26-1685262803.png">
 </table>
-
-![immerse-1686534718.gif](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/immerse-1686534718.gif)
 
 ## 功能特性
 
@@ -90,7 +92,13 @@ brew install --cask easydict
 
 ## 问题反馈与参与贡献
 
+**外部 PR 暂时实行邀请制。** 动手前请先在 [Issue](https://github.com/tisfeng/Easydict/issues) 里讨论，等维护者明确邀请并收到 Bot 确认后再开发，提交时关联该 Issue。Bot 会关闭未经邀请的 PR，包括草稿。详见[贡献指南](./CONTRIBUTING.md#pr-邀请制)。
+
+欢迎所有人用熟悉的语言提交 Issue、参与讨论和审查。翻译 Bot 会协助沟通。
+
 请先搜索[已有 Issue](https://github.com/tisfeng/Easydict/issues)。反馈问题时请附上复现步骤和运行日志，上传前请检查并移除隐私信息。提出建议时请描述使用场景和期望效果。
+
+即使 Issue 或 PR 是别人提交的，只要你的建议被采纳，你也可以成为相关提交的共同作者。
 
 [贡献指南与署名规则](./CONTRIBUTING.md) · [从源码构建](./CONTRIBUTING.md#开始开发) · [参与本地化](./docs/user-docs/zh/How-to-translate-Easydict.md)
 

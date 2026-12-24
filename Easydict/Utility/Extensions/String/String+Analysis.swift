@@ -8,14 +8,13 @@
 
 import AppKit
 import Foundation
-import NaturalLanguage
 
 // MARK: - Query Type Analysis
 
 extension String {
     /// Determine query type based on language and word count constraints
 
-    func queryType(language: Language, maxWordCount: Int) -> QueryTextType {
+    func queryType(language: TranslationLanguage, maxWordCount: Int) -> QueryTextType {
         if shouldQueryDictionary(withLanguage: language, maxWordCount: maxWordCount) {
             return .dictionary
         }
@@ -29,9 +28,9 @@ extension String {
 
     /// Check if text should be queried as dictionary entry
 
-    func shouldQueryDictionary(withLanguage language: Language, maxWordCount: Int) -> Bool {
+    func shouldQueryDictionary(withLanguage language: TranslationLanguage, maxWordCount: Int) -> Bool {
         // Check if language is Chinese based
-        let chineseLanguages: Set<Language> = [
+        let chineseLanguages: Set<TranslationLanguage> = [
             .simplifiedChinese, .traditionalChinese, .classicalChinese,
         ]
 
@@ -54,7 +53,7 @@ extension String {
 
     /// Check if text should be queried as sentence
 
-    func shouldQuerySentence(withLanguage language: Language) -> Bool {
+    func shouldQuerySentence(withLanguage language: TranslationLanguage) -> Bool {
         // Single words should never query sentence
         guard wordCount > 1 || hasEndPunctuationSuffix else { return false }
         // Don't query dictionary for this text
@@ -66,15 +65,13 @@ extension String {
 // MARK: - Spelling Check
 
 extension String {
-    /// Check if word is spelled correctly
-
-    var isSpelledCorrectly: Bool {
-        isSpelledCorrectly(language: nil)
-    }
-
-    /// Check if word is spelled correctly with specified language
+    // Concurrent checks with different languages can return the other dictionary's verdict.
+    private static let spellingLock = NSLock()
 
     func isSpelledCorrectly(language: String?) -> Bool {
+        Self.spellingLock.lock()
+        defer { Self.spellingLock.unlock() }
+
         let spellChecker = NSSpellChecker.shared
         let checkLanguage = language ?? spellChecker.language()
 
@@ -113,21 +110,5 @@ extension String {
             language: checkLanguage,
             inSpellDocumentWithTag: 0
         )
-    }
-}
-
-// MARK: - Advanced Text Analysis
-
-extension String {
-    /// Get lexical tags for words in text
-    var taggedWordsInText: [NLTag] {
-        let tagger = NLTagger(tagSchemes: [.lexicalClass])
-        tagger.string = self
-
-        let range = startIndex ..< endIndex
-        let options: NLTagger.Options = [.omitPunctuation, .omitWhitespace]
-
-        return tagger.tags(in: range, unit: .word, scheme: .lexicalClass, options: options)
-            .compactMap { $0.0 }
     }
 }

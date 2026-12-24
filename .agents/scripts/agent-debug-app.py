@@ -1,10 +1,13 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -B
 """Manage Easydict Debug app instances and Xcode debugging sessions safely."""
 
 from __future__ import annotations
 
-import argparse, fcntl, hashlib, json, os, plistlib, re, signal, subprocess, sys, time
+import argparse, fcntl, json, os, plistlib, re, signal, subprocess, sys, time
 from pathlib import Path
+
+import xcode_packages as packages
+import xcode_verification as verification
 
 DEBUG_BUNDLE_ID = "com.izual.Easydict-debug"
 DEBUG_EXEC_SUFFIX = "/Easydict-debug.app/Contents/MacOS/Easydict-debug"
@@ -30,11 +33,18 @@ def _err(msg: str) -> int:
 def default_app_path(repo_root: Path) -> Path:
     if override := os.environ.get("EASYDICT_AGENT_DERIVED_DATA_PATH"):
         return Path(override) / "Build/Products/Debug/Easydict-debug.app"
-    resolved = str(repo_root.resolve())
-    home = (os.environ.get("HOME") or str(Path.home())).rstrip("/") + "/"
-    slug = (resolved[len(home):] if resolved.startswith(home) else resolved.lstrip("/")).lstrip(".")
-    dd_name = f"{re.sub(r'[^A-Za-z0-9._-]', '_', slug)[:64]}-{hashlib.sha256(os.fsencode(resolved)).hexdigest()[:12]}"
+    dd_name = packages.checkout_dir_name(repo_root)
     return Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent" / dd_name / "Build/Products/Debug/Easydict-debug.app"
+
+
+def check_signature(app: Path, team: str | None) -> bool:
+    if subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(app)]).returncode:
+        return False
+    if not team:
+        return True
+    details = subprocess.run(["/usr/bin/codesign", "-dv", str(app)], capture_output=True, text=True)
+    return details.returncode == 0 and f"TeamIdentifier={team}" in details.stderr.splitlines()
+
 
 def list_processes() -> list[tuple[int, int, str]]:
     res = subprocess.run(["ps", "-axo", "pid=,ppid=,args="], text=True, capture_output=True, check=True)
@@ -363,7 +373,18 @@ def cmd_cleanup(repo_root: Path, no_restore: bool, timeout_seconds: float) -> in
     return 0
 
 
-def ui_queue(path: Path, root: Path, session: str, command: str) -> int:
+UI_QUEUE_PATH = Path.home() / "Library/Application Support/Agent-UI/debug-queue.json"
+UI_QUEUE_LOCK_PATH = UI_QUEUE_PATH.with_suffix(".lock")
+
+
+def default_session() -> str | None:
+    for key in ("CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+        if value := (os.getenv(key) or "").strip():
+            return value
+    return None
+
+
+def ui_queue(path: Path, root: Path, session: str | None, command: str) -> int:
     """Called under the shared command lock. A ticket survives individual CLI calls."""
     tickets = json.loads(path.read_text()) if path.exists() else []
     if command == "queue":
@@ -376,7 +397,7 @@ def ui_queue(path: Path, root: Path, session: str, command: str) -> int:
     if command == "acquire":
         if index is None:
             index = len(tickets)
-            tickets.append(dict(root=str(root), session=session, since=int(time.time())))
+            tickets.append(dict(app=DEBUG_BUNDLE_ID, root=str(root), session=session, since=int(time.time())))
         else:
             print(json.dumps(dict(acquired=index == 0, ahead=index)))
             return 75 if index else 0
@@ -403,35 +424,39 @@ def ui_queue(path: Path, root: Path, session: str, command: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manage Easydict-debug app instances and Xcode sessions.")
-    parser.add_argument("--session", default=os.getenv("CODEX_THREAD_ID"))
+    parser.add_argument("--session", default=default_session())
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status").add_argument("--json", action="store_true")
     for name in ("queue", "acquire", "cancel", "release", "stop"):
         sub.add_parser(name)
     lp = sub.add_parser("launch")
     lp.add_argument("--app-path")
+    lp.add_argument("--require-team", help="Require the local development Team ID for permission-sensitive checks.")
     lp.add_argument("--allow-multiple", action="store_true")
     cp = sub.add_parser("cleanup")
     cp.add_argument("--no-restore", action="store_true")
     cp.add_argument("--timeout", type=float, default=90.0)
     args, repo_root = parser.parse_args(argv), Path(__file__).resolve().parents[2]
-    queue = Path.home() / "Library/Application Support/Easydict-Maintainer/debug-queue.json"
+    maintainer_dir = Path.home() / "Library/Application Support/Easydict-Maintainer"
+    queue = UI_QUEUE_PATH
     def quiet():
         if args.command in ("cancel", "release"):
             return False
         import runpy
         import sqlite3
         maintenance = os.getenv("EASYDICT_MAINTENANCE") == "1"
-        relay = queue.with_name("relay.json")
-        sessions = {args.session, os.getenv("CODEX_THREAD_ID")} - {None}
+        relay = maintainer_dir / "relay.json"
+        sessions = {args.session, os.getenv("CODEX_THREAD_ID"), os.getenv("ANTIGRAVITY_CONVERSATION_ID")} - {None}
         if relay.exists() and sessions and not maintenance:
-            maintenance = json.loads(relay.read_text())["thread"] in sessions
-            if not maintenance and queue.with_name("inbox.sqlite3").exists():
-                with sqlite3.connect(queue.with_name("inbox.sqlite3").as_uri() + "?mode=ro", uri=True) as db:
+            config = json.loads(relay.read_text())
+            maintenance = bool(sessions.intersection((config["thread"], config.get("scheduledThread"))))
+            inbox = maintainer_dir / "inbox.sqlite3"
+            if not maintenance and inbox.exists():
+                with sqlite3.connect(inbox.as_uri() + "?mode=ro", uri=True) as db:
                     maintenance = any(thread in sessions for thread, in db.execute(
                         "SELECT json_extract(value,'$.thread') FROM kv WHERE key GLOB 'task:*'"))
         policy = repo_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
-        return maintenance and runpy.run_path(str(policy))["mode"]() != "normal"
+        return maintenance and runpy.run_path(str(policy))["task_mode"]() != "normal"
 
     if args.command == "status":
         if quiet():
@@ -439,7 +464,7 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_status(repo_root, args.json)
     queue.parent.mkdir(parents=True, exist_ok=True)
     # Keep the existing process lock short; the ticket covers the entire UI session.
-    lock = Path.home() / "Library/Caches" / f"{DEBUG_BUNDLE_ID}.lock"
+    lock = UI_QUEUE_LOCK_PATH
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
@@ -451,7 +476,37 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "stop":
             return cmd_stop(repo_root)
         if args.command == "launch":
-            return cmd_launch(repo_root, args.app_path, args.allow_multiple)
+            default = default_app_path(repo_root).resolve()
+            app = Path(args.app_path).expanduser().resolve() if args.app_path else default
+            if args.require_team is not None and not re.fullmatch("[A-Z0-9]{10}", args.require_team):
+                return _err("Expected a ten-character Team ID.")
+            if app != default:
+                # Explicit isolated builds (e.g. Release with Debug identity) are checked by the caller.
+                if args.require_team and not check_signature(app, args.require_team):
+                    return _err("Unexpected signing team for the explicit application.")
+                return cmd_launch(repo_root, str(app), args.allow_multiple)
+            if os.getenv("XCODE_XCCONFIG_FILE"):
+                return _err("Unset XCODE_XCCONFIG_FILE before launching the default Debug app.")
+            dd = app.parents[3]
+            if not verification.ui_current(repo_root, dd):
+                # Keep the FIFO ticket, but let other sessions inspect and join the queue.
+                fcntl.flock(handle, fcntl.LOCK_UN)
+                print("No current local Debug product. Building before launch.", flush=True)
+                result = subprocess.run([str(repo_root / ".agents/scripts/xcode-build.sh"), "build"], cwd=repo_root)
+                if result.returncode:
+                    return result.returncode
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                if quiet() or ui_queue(queue, repo_root, args.session, "launch"):
+                    return _err("UI session no longer available. Debug app left unchanged.")
+            try:
+                with packages.checkout_lock(dd, create=False):
+                    if not verification.ui_current(repo_root, dd):
+                        return _err("Debug inputs or product changed. Retry launch.")
+                    if not check_signature(app, args.require_team):
+                        return _err("Invalid Debug signature or unexpected signing team. Check the local signing setup.")
+                    return cmd_launch(repo_root, str(app), args.allow_multiple)
+            except OSError as error:
+                return _err(f"Cannot safely launch the Debug app: {error}")
         return cmd_cleanup(repo_root, args.no_restore, args.timeout)
 
 

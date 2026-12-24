@@ -21,40 +21,18 @@ struct ShortcutRows: View {
     // MARK: Internal
 
     var body: some View {
-        let showAlert = Binding<Bool>(
-            get: { !conflictAlertMessage.message.isEmpty },
-            set: { newValue in
-                if !newValue {
-                    conflictAlertMessage = ShortcutConfictAlertMessage(title: "", message: "")
-                }
-            }
-        )
-
-        Group {
-            ForEach(actions) { action in
-                KeyHolderRowView(
-                    title: action.localizedStringKey(),
-                    action: action,
-                    confictAlterMessage: $conflictAlertMessage
-                )
-            }
+        ForEach(actions) { action in
+            KeyHolderRowView(
+                action: action,
+                shortcutConflict: $shortcutConflict
+            )
         }
-        .alert(
-            String(localized: "shortcut_confict \(conflictAlertMessage.title)"),
-            isPresented: showAlert,
-            presenting: conflictAlertMessage
-        ) { _ in
-            Button(String(localized: "shortcut_confict_confirm")) {
-                conflictAlertMessage = ShortcutConfictAlertMessage(title: "", message: "")
-            }
-        } message: { message in
-            Text(message.message)
-        }
+        .shortcutConflictAlert($shortcutConflict)
     }
 
     // MARK: Private
 
-    @State private var conflictAlertMessage = ShortcutConfictAlertMessage(title: "", message: "")
+    @State private var shortcutConflict: ShortcutConflict?
 
     private let actions: [ShortcutAction]
 }
@@ -89,4 +67,22 @@ struct ShortcutListSection: View {
 
     private let headerKey: LocalizedStringKey?
     private let actions: [ShortcutAction]
+}
+
+// MARK: - KeyHolderRowView
+
+struct KeyHolderRowView: View {
+    let action: ShortcutAction
+
+    @Binding var shortcutConflict: ShortcutConflict?
+
+    var body: some View {
+        HStack {
+            Text(action.title)
+            Spacer()
+            KeyHolderWrapper(shortcutType: action, shortcutConflict: $shortcutConflict)
+                .frame(width: 150, height: 28)
+                .borderedCard()
+        }
+    }
 }
