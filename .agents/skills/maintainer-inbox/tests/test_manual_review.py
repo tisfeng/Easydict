@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import unittest
 
@@ -69,6 +70,47 @@ class ManualReviewTests(unittest.TestCase):
         self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, mergeable="MERGEABLE")), "manual_review")
         inbox.kv_put(self.db, "manualHold:1", True)
         self.assertEqual(branch_update.eligibility(self.db, self.pr), "no_bot")
+
+    def test_manual_local_conflict_keeps_automation_and_publication_protected(self):
+        self.pr.update(labels=[dict(name=coord.MANUAL)])
+        self.sync()
+        key = "EASYDICT_MAINTENANCE_TRIGGER"
+        before = os.environ.get(key)
+        if before is None:
+            self.addCleanup(os.environ.pop, key, None)
+        else:
+            self.addCleanup(os.environ.__setitem__, key, before)
+        request = dict(number=1, role="development", purpose="manual-conflict", head="abc123", base="base")
+        bind = dict(request, op="bind", thread="original", branch="feature", worktree="/isolated")
+        reserve = dict(request, op="reserve")
+        for source in ("auto", ""):
+            os.environ[key] = source
+            with self.assertRaisesRegex(ValueError, "Manual request"):
+                workflow.run(self.db, reserve)
+        os.environ[key] = "manual"
+        inbox.kv_put(self.db, "manualHold:1", True)
+        with self.assertRaises(ValueError):
+            workflow.task(self.db, reserve, 1)
+        inbox.kv_put(self.db, "manualHold:1", False)
+        state = workflow.task(self.db, reserve, 1)
+        self.assertFalse(state["mechanicalOnly"])
+        self.assertEqual(state["localConflict"], dict(head="abc123", base="base"))
+        with self.assertRaisesRegex(ValueError, "scope or revision"):
+            workflow.task(self.db, dict(bind, base="moved"), 1)
+        workflow.task(self.db, bind, 1)
+        self.assertTrue(inbox.protected(self.db, self.pr))
+        self.assertEqual(branch_update.run(self.db, 1, dict(op="resolve-conflict", approved=True))["status"], "busy")
+        end = dict(op="finish", number=1, role="development", thread="original", result="local only")
+        os.environ[key] = "auto"
+        with self.assertRaises(ValueError):
+            workflow.run(self.db, end)
+        os.environ[key] = "manual"
+        workflow.run(self.db, end)
+        os.environ[key] = "auto"
+        again = workflow.task(self.db, dict(op="reserve", number=1, role="development", mechanicalOnly=True), 1)
+        self.assertTrue(again["mechanicalOnly"])
+        self.assertNotIn("localConflict", again)
+        self.assertEqual(again["thread"], "original")
 
     def test_mechanical_conflict_excludes_api_migration_and_executable_additions(self):
         self.assertIn(b"import A\nimport B\n", conflict.combine(
