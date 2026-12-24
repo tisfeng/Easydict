@@ -18,6 +18,12 @@ import Testing
 struct ServiceTabAdditionTests {
     // MARK: Internal
 
+    @Test("Mini window services are available independently of selection preferences")
+    func miniWindowServices() {
+        #expect(ServiceTabViewModel.visibleWindowTypes(hideMainWindow: true) == [.fixed, .mini])
+        #expect(ServiceTabViewModel.visibleWindowTypes(hideMainWindow: false) == [.fixed, .mini, .main])
+    }
+
     @Test("Number unnamed OpenAI instances across windows and preserve surviving numbers")
     func customOpenAINames() {
         let snapshot = StorageSnapshot.captureAndReset()

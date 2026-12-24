@@ -20,12 +20,10 @@ struct ServiceTab: View {
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(spacing: 12) {
-                if visibleWindowTypes.count > 1 {
-                    WindowTypePicker(
-                        windowType: $viewModel.windowType,
-                        windowTypes: visibleWindowTypes
-                    )
-                }
+                WindowTypePicker(
+                    windowType: $viewModel.windowType,
+                    windowTypes: visibleWindowTypes
+                )
 
                 VStack(alignment: .leading, spacing: 8) {
                     VStack(spacing: 0) {
@@ -90,8 +88,6 @@ struct ServiceTab: View {
     @StateObject private var viewModel: ServiceTabViewModel = .init()
 
     @Default(.hideMainWindow) private var hideMainWindow
-    @Default(.mouseSelectTranslateWindowType) private var mouseSelectTranslateWindowType
-    @Default(.shortcutSelectTranslateWindowType) private var shortcutSelectTranslateWindowType
 
     private let serviceHasUpdatedNotification = NotificationCenter.default
         .publisher(for: .serviceHasUpdated)
@@ -105,11 +101,7 @@ struct ServiceTab: View {
     }
 
     private var visibleWindowTypes: [QueryWindowType] {
-        ServiceTabViewModel.visibleWindowTypes(
-            hideMainWindow: hideMainWindow,
-            mouseWindowType: mouseSelectTranslateWindowType,
-            shortcutWindowType: shortcutSelectTranslateWindowType
-        )
+        ServiceTabViewModel.visibleWindowTypes(hideMainWindow: hideMainWindow)
     }
 }
 

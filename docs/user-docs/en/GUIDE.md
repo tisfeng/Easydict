@@ -96,7 +96,7 @@ By default, Easydict uses the **Window for Keyboard Shortcuts** setting under Se
 easydict://query?windowType=mini&text=hello%20world
 ```
 
-If both selection settings use **Floating window**, the mini window is hidden in Settings → Services. To configure its services, temporarily set **Window for Mouse Selection** to the mini window under Settings → Selection → Selection Window. After you configure the services, restore your previous setting.
+To configure translators for the mini window, select it in Settings → Services.
 
 [PopClip](https://www.popclip.app/) AppleScript extension:
 

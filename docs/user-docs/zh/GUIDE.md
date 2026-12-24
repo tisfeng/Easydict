@@ -96,7 +96,7 @@ easydict://query?text=hello%20world
 easydict://query?windowType=mini&text=hello%20world
 ```
 
-如果鼠标和快捷键划词都使用侧悬浮窗口，“设置 → 服务”中就不会显示迷你窗口。要配置迷你窗口的服务，请先在“设置 → 划词 → 划词窗口”中将“鼠标划词窗口类型”临时改为迷你窗口。配置好服务后，再把鼠标划词窗口改回侧悬浮窗口。
+可在“设置 → 服务”中单独配置迷你窗口的翻译服务。
 
 配合 [PopClip](https://www.popclip.app/) 使用时，可安装以下 AppleScript 扩展：
 
