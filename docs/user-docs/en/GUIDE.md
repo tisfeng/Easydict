@@ -90,11 +90,13 @@ Trigger a query from another app (`text` must be URL-encoded):
 easydict://query?text=hello%20world
 ```
 
-This uses the **Shortcut Window Type** under Settings → Selection → Selection Window. To choose a window for one query, put `windowType=mini` or `windowType=fixed` before `text`:
+By default, Easydict uses the **Window for Keyboard Shortcuts** setting under Settings → Selection → Selection Window. To choose a window for one query, put `windowType=mini` or `windowType=fixed` before `text`:
 
 ```text
 easydict://query?windowType=mini&text=hello%20world
 ```
+
+If both selection settings use **Floating window**, the mini window is hidden in Settings → Services. To configure its services, temporarily set **Window for Mouse Selection** to the mini window under Settings → Selection → Selection Window. After you configure the services, restore your previous setting.
 
 [PopClip](https://www.popclip.app/) AppleScript extension:
 
