@@ -299,44 +299,7 @@ public final class ClaudeService: StreamService {
         _ asyncBytes: URLSession.AsyncBytes,
         onDelta: (String) -> ()
     ) async throws {
-        var dataBuffer = Data()
-        var textBuffer = ""
-        let bufferThreshold = 1024
-
-        for try await byte in asyncBytes {
-            try Task.checkCancellation()
-
-            dataBuffer.append(byte)
-
-            guard dataBuffer.count >= bufferThreshold || byte == 0x0A else {
-                continue
-            }
-
-            if let text = String(data: dataBuffer, encoding: .utf8) {
-                textBuffer.append(text)
-                dataBuffer.removeAll()
-                try processCompleteEvents(from: &textBuffer, onDelta: onDelta)
-            }
-        }
-
-        if !dataBuffer.isEmpty, let text = String(data: dataBuffer, encoding: .utf8) {
-            textBuffer.append(text)
-        }
-        try processCompleteEvents(from: &textBuffer, onDelta: onDelta)
-    }
-
-    /// Splits the text buffer on double-newlines and processes complete SSE events.
-    /// Normalizes CRLF to LF before splitting to handle proxies that use CRLF framing.
-    private func processCompleteEvents(
-        from textBuffer: inout String,
-        onDelta: (String) -> ()
-    ) throws {
-        // A trailing standalone `\r` may still pair with the next chunk's leading `\n`,
-        // so only normalize completed line endings before splitting SSE events.
-        let extractedEvents = ClaudeSSEParser.extractCompleteEvents(from: textBuffer)
-        textBuffer = extractedEvents.remainingBuffer
-
-        for event in extractedEvents.events {
+        try await SSEEventParser.consume(asyncBytes) { event in
             if let content = try ClaudeSSEParser.parseEvent(event) {
                 onDelta(content)
             }
@@ -408,32 +371,4 @@ enum ClaudeModel: String, CaseIterable {
     case claude_sonnet_5_5 = "claude-sonnet-5-5"
     case claude_haiku_5_5 = "claude-haiku-5-5"
     case claude_opus_5_5 = "claude-opus-5-5"
-}
-
-// MARK: - OCRImageInput
-
-/// Split the app-generated data URL for transports requiring separate MIME and base64 fields.
-struct OCRImageInput: Sendable {
-    // MARK: Lifecycle
-
-    init(_ url: String) throws {
-        guard let comma = url.firstIndex(of: ","),
-              ["data:image/png;base64", "data:image/jpeg;base64"].contains(String(url[..<comma])) else {
-            throw QueryError(type: .parameter, message: "Invalid OCR image")
-        }
-        self.mimeType = String(url[..<comma].dropFirst(5).dropLast(7))
-        self.data = String(url[url.index(after: comma)...])
-    }
-
-    // MARK: Internal
-
-    let mimeType: String
-    let data: String
-
-    func anthropicContent(prompt: String) -> [[String: Any]] {
-        [
-            ["type": "image", "source": ["type": "base64", "media_type": mimeType, "data": data]],
-            ["type": "text", "text": prompt],
-        ]
-    }
 }
