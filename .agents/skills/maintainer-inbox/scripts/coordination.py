@@ -11,9 +11,11 @@ REVIEW_TIMEOUT = 1800
 LABEL_DELAY = 600
 _GREETING = "> [!NOTE]\n> 🤖 你好，我是 Easydict 的 [AI 维护助手](https://github.com/tisfeng/Easydict/issues/1470)，"
 INTRO = (_GREETING + "会协助维护者跟进这个问题。  \n"
+         "> ⚠️ AI 助手的判断可能有误，请自行斟酌。如有疑问，请直接评论指出，必要时可 @ 维护者介入。\n\n")
+PREVIOUS_INTRO = (_GREETING + "会协助维护者跟进这个问题。  \n"
          "> 我的判断可能有误，请自行斟酌。如有疑问，欢迎直接指出，必要时可 @ 维护者介入。\n\n")
 LEGACY_INTRO = _GREETING + "会和维护者一起跟进这个问题。如果我理解错了，欢迎直接指出，也可以随时 @ 维护者。\n\n"
-INTRODUCTIONS = (INTRO, LEGACY_INTRO)
+INTRODUCTIONS = (INTRO, PREVIOUS_INTRO, LEGACY_INTRO)
 
 
 def bot(comment, *names):

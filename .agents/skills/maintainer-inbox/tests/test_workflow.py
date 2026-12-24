@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -710,6 +711,19 @@ class MaintenancePolicy(unittest.TestCase):
             commit["message"] = "Thanks Bob"
             with self.assertRaisesRegex(ValueError, "trailer"):
                 flow.run(self.db, dict(op="verify-credits", commit=sha, credits=[credit]))
+
+    def test_manual_request_in_automated_thread_does_not_change_patrol_hours(self):
+        from datetime import datetime
+        from maintenance_time import mode
+        night = datetime(2026, 12, 18, 21)
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE="1"):
+            os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER", None)
+            self.assertEqual(flow.mode(night), "quiet")
+            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+            self.assertEqual(flow.mode(night), "normal")
+            self.assertEqual(mode(night), "quiet")
+            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "auto"
+            self.assertEqual(flow.mode(night), "quiet")
 
     def test_shanghai_boundaries(self):
         from datetime import datetime
