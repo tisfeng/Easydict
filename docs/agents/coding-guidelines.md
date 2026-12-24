@@ -30,6 +30,11 @@
 ## 本地化
 
 - 应用自身的 UI 文案与面向用户的固定提示使用 `Localizable.xcstrings` 本地化；新增 key 或调整语义时同步更新受影响 locale，优先使用静态 key 完整句并传入运行时参数。
+- `Localizable.xcstrings` 的 key 按业务模块和功能语义分层，至少两层，用点号分隔，每层使用小写
+  `snake_case`，如 `setting.general.appearance.light_dark_appearance`。禁止扁平命名（如
+  `launch_at_startup`）、驼峰命名和直接使用显示文案。保留插值所需的占位符，如 `setting.about.version_with_build %@ %@`。
+- 优先复用已有命名空间，跨模块且语义一致的文案使用 `common.*`。标题、说明和占位提示优先使用
+  `.title`、`.description` 和 `.placeholder` 后缀。重命名时保留同名的统计参数、持久化键及协议字段。
 - 先核对操作对象、状态和占位符对应的实际值，使用目标语言自然、统一的表达。共用文案要检查所有使用场景，
   仅在上下文明确时省略重复信息，保留操作后果、限制和隐私说明。
 - Tab、分段控件、按钮和菜单优先使用简明标签。按实际字体比较各语言的显示宽度和同组控件的视觉平衡，
