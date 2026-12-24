@@ -7,6 +7,8 @@
 
 import Foundation
 
+// MARK: - QueryServiceConfiguration
+
 /// Stores persisted metadata for a query service, such as enablement and target window type.
 final class QueryServiceConfiguration: Codable {
     // MARK: Lifecycle
@@ -94,5 +96,38 @@ final class QueryServiceConfiguration: Codable {
         case enabled
         case enabledQuery
         case windowType
+    }
+}
+
+// MARK: - Stored service records
+
+extension QueryServiceConfiguration {
+    /// MJExtension records can contain values that the typed decoder rejects.
+    static func decodeLegacy(
+        from data: Data,
+        fallbackType: ServiceType,
+        serviceId: String,
+        windowType: QueryWindowType
+    )
+        -> QueryServiceConfiguration? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return QueryServiceConfiguration(
+            uuid: json["uuid"] as? String ?? serviceId,
+            type: ServiceType(rawValue: json["type"] as? String ?? fallbackType.rawValue),
+            enabled: json["enabled"] as? Bool ?? true,
+            enabledQuery: json["enabledQuery"] as? Bool ?? true,
+            windowType: windowType
+        )
+    }
+
+    /// Window scope comes from the storage key, including for legacy records.
+    func normalized(serviceId: String, windowType: QueryWindowType) -> QueryServiceConfiguration {
+        QueryServiceConfiguration(
+            uuid: uuid.isEmpty ? serviceId : uuid,
+            type: ServiceIdentifier(type.rawValue).serviceType,
+            enabled: enabled,
+            enabledQuery: enabledQuery,
+            windowType: windowType
+        )
     }
 }

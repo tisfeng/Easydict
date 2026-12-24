@@ -496,6 +496,7 @@
 		CDA80C110000000000000001 /* OCRFormulaImageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA80C110000000000000002 /* OCRFormulaImageTests.swift */; };
 		CDA80C120000000000000001 /* DiagnosticScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA80C120000000000000002 /* DiagnosticScreenshotTests.swift */; };
 		CF6AEE1BE2AE4C2C91811949 /* MDictDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30215FF66EE44A0F932E70CF /* MDictDictionary.swift */; };
+		A953114F03C24E46A52532F3 /* MDictResourceCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7258BB140C8D4C248DF3F6A0 /* MDictResourceCache.swift */; };
 		D02FCB2BA390109A61D5550A /* DictionaryDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0051B36178ED71DA1F63765F /* DictionaryDocument.swift */; };
 		D10A57012026121000000003 /* Toast.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10A57012026121000000002 /* Toast.swift */; };
 		D10A57012026121000000012 /* MacToast in Frameworks */ = {isa = PBXBuildFile; productRef = D10A57012026121000000011 /* MacToast */; };
@@ -909,6 +910,7 @@
 		27FE98082B3DD536000AD654 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		27FE980A2B3DD5D1000AD654 /* MenuItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuItemView.swift; sourceTree = "<group>"; };
 		30215FF66EE44A0F932E70CF /* MDictDictionary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictDictionary.swift; sourceTree = "<group>"; };
+		7258BB140C8D4C248DF3F6A0 /* MDictResourceCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MDictResourceCache.swift"; sourceTree = "<group>"; };
 		318A23C5D9C5C299EC8256D0 /* LaunchArguments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchArguments.swift; sourceTree = "<group>"; };
 		327D5CC4C93B08538F929B78 /* AppLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLog.swift; sourceTree = "<group>"; };
 		3332E8F28CD48779025F550A /* QueryWindowType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryWindowType.swift; sourceTree = "<group>"; };
@@ -2067,6 +2069,7 @@
 				4D4D6D6F0000000000000012 /* MDictEntryScript.js */,
 				4D4D6D6F0000000000000013 /* MDictStyleScript.js */,
 				30215FF66EE44A0F932E70CF /* MDictDictionary.swift */,
+				7258BB140C8D4C248DF3F6A0 /* MDictResourceCache.swift */,
 				5F8B9C002F1D4E5A9C730401 /* MDictSearchIndex.swift */,
 				26FFFD863EBF442CB4FCE765 /* MDictManager.swift */,
 				C9AB6CC6A83844F992CD49D6 /* MDictConfigurationView.swift */,
@@ -3161,6 +3164,7 @@
 				A9F10005B3C24D5E8A000005 /* MDictRIPEMD128.swift in Sources */,
 				A9F10006B3C24D5E8A000006 /* MDictKeyIndex.swift in Sources */,
 				CF6AEE1BE2AE4C2C91811949 /* MDictDictionary.swift in Sources */,
+				A953114F03C24E46A52532F3 /* MDictResourceCache.swift in Sources */,
 				5F8B9C012F1D4E5A9C730401 /* MDictSearchIndex.swift in Sources */,
 				5DA8E7A2234D4AFDBC264218 /* MDictManager.swift in Sources */,
 				F24D63E3FB144383A9B80386 /* MDictService.swift in Sources */,

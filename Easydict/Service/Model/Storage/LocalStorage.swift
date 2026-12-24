@@ -259,20 +259,11 @@ final class LocalStorage {
             return nil
         }
 
-        if let info = try? decoder.decode(QueryServiceConfiguration.self, from: data) {
-            return normalized(info, fallbackType: type, serviceId: serviceId, windowType: windowType)
-        }
-
-        if let legacyInfo = decodeLegacyServiceInfo(
-            from: data,
-            fallbackType: type,
-            serviceId: serviceId,
-            windowType: windowType
-        ) {
-            return legacyInfo
-        }
-
-        return nil
+        let info = (try? decoder.decode(QueryServiceConfiguration.self, from: data))
+            ?? QueryServiceConfiguration.decodeLegacy(
+                from: data, fallbackType: type, serviceId: serviceId, windowType: windowType
+            )
+        return info?.normalized(serviceId: serviceId, windowType: windowType)
     }
 
     /// Persists a service info record.
@@ -280,12 +271,7 @@ final class LocalStorage {
     ///   - serviceInfo: Service info to persist.
     ///   - windowType: Target window type.
     func setServiceInfo(_ serviceInfo: QueryServiceConfiguration, windowType: QueryWindowType) {
-        let normalizedInfo = normalized(
-            serviceInfo,
-            fallbackType: serviceInfo.type,
-            serviceId: serviceInfo.uuid,
-            windowType: windowType
-        )
+        let normalizedInfo = serviceInfo.normalized(serviceId: serviceInfo.uuid, windowType: windowType)
 
         guard let data = try? encoder.encode(normalizedInfo) else {
             return
@@ -499,69 +485,6 @@ final class LocalStorage {
     private func storedServiceInfoData(type: ServiceType, serviceId: String, windowType: QueryWindowType) -> Data? {
         let baseKey = key(forServiceType: type, serviceId: serviceId, windowType: windowType)
         return userDefaults.data(forKey: baseKey)
-    }
-
-    /// Attempts to decode legacy JSON payloads saved by MJExtension.
-    /// - Parameters:
-    ///   - data: Raw JSON data.
-    ///   - fallbackType: Service type to use when missing.
-    ///   - serviceId: Service UUID.
-    ///   - windowType: Window scope.
-    /// - Returns: Normalized service info when decoding succeeds.
-    private func decodeLegacyServiceInfo(
-        from data: Data,
-        fallbackType: ServiceType,
-        serviceId: String,
-        windowType: QueryWindowType
-    )
-        -> QueryServiceConfiguration? {
-        guard let jsonObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-
-        let typeRaw = jsonObject["type"] as? String ?? fallbackType.rawValue
-        let legacyUUID = jsonObject["uuid"] as? String ?? serviceId
-        let enabled = jsonObject["enabled"] as? Bool ?? true
-        let enabledQuery = jsonObject["enabledQuery"] as? Bool ?? true
-        let windowValue = jsonObject["windowType"] as? Int ?? windowType.rawValue
-
-        let info = QueryServiceConfiguration(
-            uuid: legacyUUID,
-            type: ServiceType(rawValue: typeRaw),
-            enabled: enabled,
-            enabledQuery: enabledQuery,
-            windowType: QueryWindowType(rawValue: windowValue) ?? windowType
-        )
-
-        return normalized(info, fallbackType: fallbackType, serviceId: serviceId, windowType: windowType)
-    }
-
-    /// Normalizes service info to ensure base type, window type, and UUID are present.
-    /// - Parameters:
-    ///   - info: Raw service info object.
-    ///   - fallbackType: Service type to apply when missing.
-    ///   - serviceId: Service UUID to apply when missing.
-    ///   - windowType: Window scope to apply.
-    /// - Returns: Normalized service info.
-    private func normalized(
-        _ info: QueryServiceConfiguration,
-        fallbackType: ServiceType,
-        serviceId: String,
-        windowType: QueryWindowType
-    )
-        -> QueryServiceConfiguration {
-        let baseType = ServiceIdentifier(info.type.rawValue).serviceType
-        let normalizedUUID = info.uuid.isEmpty ? serviceId : info.uuid
-
-        let normalizedInfo = QueryServiceConfiguration(
-            uuid: normalizedUUID,
-            type: baseType,
-            enabled: info.enabled,
-            enabledQuery: info.enabledQuery,
-            windowType: windowType
-        )
-
-        return normalizedInfo
     }
 }
 

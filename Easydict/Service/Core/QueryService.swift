@@ -124,14 +124,7 @@ open class QueryService {
         // Standalone service calls supply their own input. A window stream already has a
         // model and must never replace its original text with a processed query.
         if queryModel.queryText != text { queryModel.inputText = text }
-        let outcome = prehandleQueryTextOutcome(text, from: from, to: to)
-        if outcome.handled {
-            if let error = outcome.error {
-                throw error
-            }
-            return (true, outcome.result)
-        }
-        return (false, outcome.result)
+        return try prepareQuery(text, from: from, to: to)
     }
 
     /// Get TTS language code.
@@ -542,8 +535,7 @@ extension QueryService {
                         try Task.checkCancellation()
                         guard self.resultGeneration == generation else { throw CancellationError() }
                         self.queryModel = queryModel
-                        let outcome = self.prehandleQueryTextOutcome(queryText, from: fromLanguage, to: targetLanguage)
-                        if let error = outcome.error { throw error }
+                        let outcome = try self.prepareQuery(queryText, from: fromLanguage, to: targetLanguage)
                         if outcome.handled {
                             continuation.yield(outcome.result)
                             return nil
@@ -584,12 +576,12 @@ extension QueryService {
     }
 
     /// Builds and returns a consistent query result for prehandle checks.
-    private func prehandleQueryTextOutcome(
+    private func prepareQuery(
         _ text: String,
         from: TranslationLanguage,
         to: TranslationLanguage
-    )
-        -> (handled: Bool, result: QueryResult, error: Error?) {
+    ) throws
+        -> (handled: Bool, result: QueryResult) {
         if result == nil {
             result = QueryResult()
         }
@@ -615,20 +607,16 @@ extension QueryService {
 
             if let translatedText {
                 currentResult.translatedResults = [translatedText]
-                return (true, currentResult, nil)
+                return (true, currentResult)
             }
         }
 
-        guard let fromLanguage = languageCode(forLanguage: from),
-              let toLanguage = languageCode(forLanguage: to)
+        guard languageCode(forLanguage: from) != nil, languageCode(forLanguage: to) != nil
         else {
             let error = QueryError.unsupportedLanguageError(service: self)
             currentResult.error = error
-            return (true, currentResult, error)
+            throw error
         }
-
-        _ = fromLanguage
-        _ = toLanguage
 
         // Free quota check for services requiring private API key.
         if apiKeyRequirement().needsUserProvidedKey,
@@ -641,10 +629,10 @@ extension QueryService {
             )
             currentResult.promptURL = link()
             currentResult.error = error
-            return (true, currentResult, error)
+            throw error
         }
 
-        return (false, currentResult, nil)
+        return (false, currentResult)
     }
 
     /// Ensure that `result` is non-nil and return it.
