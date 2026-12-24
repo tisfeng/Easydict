@@ -2,6 +2,8 @@
 
 每次同步后先按[人工评审](coordination.md#人工评审)处理接手和 manualReviews，核对在途任务再继续。以下一般维护、完整扫描、催办与跟进全部排除人工评审项。
 
+在途 prDevelopment 含 `previousBinding` 时，当前任务由用户在[手动单个 PR](development.md#手动单个-pr) 对话中处理。保留名额，跳过该项，不唤醒、接管、终止或代为推送。
+
 先按[事件协调](coordination.md)核对等待时间、维护者意见、人工介入和当前提交的 Codex 审查。
 
 每次同步后按 [PR 邀请制](pr-admission.md) 先核验新投稿、处理维护者指令、记录自动关闭项和初评。未放行项暂缓常规维护。

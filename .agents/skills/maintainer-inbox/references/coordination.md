@@ -37,7 +37,7 @@ responsible 限 bot、author、maintainer。以原帖或原评论 URL 为 source
 
 用户在可信 Codex 对话明确要求解决指定 PR 的冲突，或明确续办这项工作时，manual review、接手记录及评审阈值不限制本次本地解冲突。适用于直接发起和经收件箱派工的任务。手动运行一次巡查、只读审查、外部评论或来源不明均不适用。保留 no bot、manualHold、显式暂停、撤权和待核实的人类反馈限制。
 
-- 按[开发交接](development.md#开发交接)复用专属开发对话和隔离工作树。人工评审项只有当前对话和工作树已绑定有效的 localConflict 且双亲一致时才直接续办。否则先对账在途任务，无占用时即使是直接发起也先 reserve、bind，再修改代码。两步均带 PR 编号、role=development、purpose=manual-conflict、最新远端 head 和 base 完整 SHA，触发来源 manual。核对返回的 localConflict 和双亲，交回用 finish，不续排自动审查。
+- 直接发起按[手动单个 PR](development.md#手动单个-pr)绑定当前对话及工作树，收件箱派工按[开发交接](development.md#开发交接)复用专属开发对话和隔离工作树。人工评审项只有当前对话和工作树已绑定有效的 localConflict 且双亲一致时才直接续办。否则先对账在途任务，无占用时即使是直接发起也先 reserve、bind，再修改代码。两步均带 PR 编号、role=development、purpose=manual-conflict、最新远端 head 和 base 完整 SHA，触发来源 manual。核对返回的 localConflict 和双亲，交回用 finish，不续排自动审查。
 - 从远端 head 合入核实过的 dev SHA。允许分析重叠实现、移植和必要兼容改写。核对双方行为、测试、调用链与工程引用，按项目规则独立复审。能按已有需求和证据确定的技术选择自行处理。仅当存在实质性产品取舍且缺少依据时询问具体选择。
 - 保留人工评审状态，不继承自动推送、评论、标签、合并和其他公开写权限。手动任务有明确推送指令时按该指令和项目授权另行核验，不用本地任务冒充机械修复。其他自动任务不得接管或终止该本地任务。
 

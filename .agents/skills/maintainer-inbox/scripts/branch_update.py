@@ -1,6 +1,7 @@
 """GitHub's merge-style Update branch. Never merge a PR into its base."""
 from datetime import datetime
 from pathlib import Path
+import os
 import re
 import time
 import subprocess
@@ -10,6 +11,7 @@ import contribution
 import repair
 
 import inbox as core
+from maintenance_time import manual_trigger
 
 FIELDS = ("number state isDraft baseRefName baseRef{target{oid}} headRefName headRefOid headRepository{nameWithOwner defaultBranchRef{name}} "
           "mergeStateStatus mergeable isCrossRepository maintainerCanModify "
@@ -201,18 +203,32 @@ def verify_credits(db, record):
     return result
 
 
+def owns_direct_task(dev):
+    return (manual_trigger() and dev["thread"] == os.getenv("CODEX_THREAD_ID")
+            and dev["step"] == "bind" and Path(dev["worktree"]) == Path.cwd())
+
+
+def conflict_task(db, n, mechanical):
+    dev = core.kv_get(db, f"prDevelopment:{n}", {})
+    if "previousBinding" in dev:
+        if not owns_direct_task(dev):
+            raise ValueError("Manual PR task belongs to another workspace")
+        return None, dev
+    issue = None if mechanical else core.kv_get(db, f"task:{n}", {}).get("issue")
+    return issue, core.kv_get(db, f"task:{issue}", {}) if issue else dev
+
+
 def finish_local(db, record, thread):
     # Remote success was committed first. Local recovery must never retry the push.
     if not record or record.get("status") != "updated" or "conflicts" not in record:
         return record
     n = record["number"]
-    issue = None if record.get("mechanicalOnly") else core.kv_get(db, f"task:{n}", {}).get("issue")
-    task = core.kv_get(db, f"task:{issue}" if issue else f"prDevelopment:{n}", {})
+    issue, task = conflict_task(db, n, record.get("mechanicalOnly"))
     if (not thread or record.get("thread") != thread or task.get("thread") != thread
             or task.get("step") not in ("bind", "finish") or task.get("branch") != record["branch"]
             or (issue and task.get("pr") != n) or not task.get("worktree")
             or Path(task["worktree"]).resolve() != Path.cwd().resolve()
-            or Path.cwd().resolve() == Path(__file__).resolve().parents[4]):
+            or ("previousBinding" not in task and Path.cwd().resolve() == Path(__file__).resolve().parents[4])):
         raise ValueError("Run in the original bound conflict worktree")
     try:
         if (record.get("workspace") or {}).get("worktree") != str(Path.cwd().resolve()):
@@ -241,6 +257,8 @@ def run(db, n, req):
             return finish_local(db, prior, req.get("thread"))
         return prior
     dev = core.kv_get(db, f"prDevelopment:{n}", {})
+    if "previousBinding" in dev and not owns_direct_task(dev):
+        return dict(number=n, status="busy", reason="Manual PR task in progress")
     if dev.get("localConflict") and core.development_active(dev):
         return dict(number=n, status="busy", reason="Manual conflict task is local only")
     repairing = req["op"] in ("preview-repair", "apply-repair")
@@ -282,8 +300,7 @@ def run(db, n, req):
         target = conflict.destination(pr)
         method = req.get("manualResolution")
         if resolving:
-            issue = None if mechanical else core.kv_get(db, f"task:{n}", {}).get("issue")
-            task = core.kv_get(db, f"task:{issue}" if issue else f"prDevelopment:{n}", {})
+            issue, task = conflict_task(db, n, mechanical)
         if planning:
             if (issue or n) in core.active_tasks(db) and (not task.get("thread") or task["thread"] != req.get("thread")):
                 return dict(number=n, status="busy")

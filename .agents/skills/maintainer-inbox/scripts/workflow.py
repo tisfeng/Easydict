@@ -1,6 +1,7 @@
 """Persistent maintenance operations. Called under the inbox file lock."""
 from datetime import date, datetime, timedelta, timezone
 import json
+import os
 import re
 import time
 import subprocess
@@ -857,7 +858,16 @@ def task(db, req, number):
     review = kv_get(db, f"task:{number}", {})
     dev = kv_get(db, f"prDevelopment:{number}", {})
     item = core.get_item(db, number)
-    if developing and (item["kind"] != "pullRequest" or (review.get("issue") and not core.mechanical_only(db, item))):
+    direct = req.get("current") is True if req["op"] == "reserve" else "previousBinding" in dev
+    if direct:
+        thread = os.getenv("CODEX_THREAD_ID")
+        if (not developing or not manual_trigger() or not thread or item["kind"] != "pullRequest"
+                or (req["op"] == "reserve" and item["state"] != "OPEN") or req.get("mechanicalOnly")):
+            raise ValueError("Current workspace requires a manual PR development task")
+        if req["op"] != "reserve" and (thread != dev["thread"] or Path.cwd() != Path(dev["worktree"])):
+            raise ValueError("Continue in the current manual PR workspace")
+    if developing and (item["kind"] != "pullRequest"
+                       or (review.get("issue") and not direct and not core.mechanical_only(db, item))):
         raise ValueError("Use the original issue development task")
     if req["op"] != "reserve" and developing != core.development_active(dev):
         raise ValueError("Task role mismatch")
@@ -875,7 +885,12 @@ def task(db, req, number):
             raise ValueError("Task paused: " + reason)
         if old.get("pr") and kv_get(db, f"follow:{old['pr']}", {}).get("stage") != "fix":
             raise ValueError("No repair requested for delivered issue")
-        related = {number, old.get("issue"), old.get("pr")}
+        if direct:
+            # Keep the inbox's inactive dispatch intact for the next patrol.
+            old = dict(previousBinding=dev, thread=thread, worktree=str(Path.cwd()))
+            if shares_workspace(review, old):
+                raise ValueError("Independent reviewer required")
+        related = {number, review.get("issue"), old.get("pr")}
         if old.get("issue") and kv_get(db, f"follow:{number}", {}).get("stage") == "fix":
             raise ValueError("Awaiting repair by the development task")
         if len(active) >= 3 or related.intersection(active):
@@ -934,11 +949,16 @@ def task(db, req, number):
             tree = req.get("worktree", old.get("worktree"))
             branch = req.get("branch", old.get("branch"))
             if (not isinstance(tree, str) or not Path(tree).is_absolute()
-                    or Path(tree).resolve() == Path(__file__).resolve().parents[4]
+                    or (not direct and Path(tree).resolve() == Path(__file__).resolve().parents[4])
                     or not isinstance(branch, str) or not branch.strip()
                     or branch in ("dev", "main", "master") or (developing and branch == "HEAD")):
                 raise ValueError("Independent development worktree and task branch required")
             req = dict(req, worktree=str(Path(tree).resolve()))
+        if direct:
+            root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
+            current = subprocess.check_output(["git", "branch", "--show-current"], text=True).strip()
+            if req["worktree"] != old["worktree"] or Path(root).resolve() != Path.cwd() or current != branch:
+                raise ValueError("Bind the current worktree and branch")
         if shares_workspace(counterpart, {**old, **req}):
             raise ValueError("Development and review must use separate threads and worktrees")
         old.update({k: req[k] for k in ("thread", "worktree", "branch") if k in req})
@@ -948,11 +968,15 @@ def task(db, req, number):
             kv_put(db, "patrol", dict(patrol_record, uiDispatched=number))
     old.update(at=now_iso(), step=req["op"], result=req.get("result"))
     if req["op"] in ("finish", "cancel-reservation"):
+        previous = old.pop("previousBinding", old)
         release(db, number, old)
+        kv_put(db, key, previous)
+        return old
     kv_put(db, key, old)
     if req["op"] == "reserve":
         role = "development" if developing or item["kind"] == "issue" else "review"
-        return dict(old, dispatch="resume" if old.get("thread") else "lookup", taskRole=role)
+        dispatch = "resume" if old.get("thread") else "lookup"
+        return dict(old, dispatch="current" if direct else dispatch, taskRole=role)
     return old
 
 
