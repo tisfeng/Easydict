@@ -33,16 +33,6 @@ extension String {
         }
         return nil
     }
-
-    /// Add spaces around dot, 《集灵台·其一》 --> 《集灵台 · 其一》
-    func addSpacesAroundDot() -> String {
-        let regex = Regex {
-            ZeroOrMore(.whitespace)
-            "·"
-            ZeroOrMore(.whitespace)
-        }
-        return replacing(regex, with: " · ")
-    }
 }
 
 extension String {

@@ -36,6 +36,13 @@ class BranchUpdateTests(unittest.TestCase):
         self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, mergeable="CONFLICTING")), "conflict")
         self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, headRefOid=self.new)), "eligible")
 
+    def test_credit_lookup_does_not_change_sync_cooldown(self):
+        record = dict(number=1, verifiedAt=inbox.now_iso())
+        inbox.kv_put(self.db, "creditPending:" + self.head, record)
+        self.assertEqual(branch_update.eligibility(self.db, self.pr), "cooldown")
+        inbox.kv_put(self.db, "creditPending:" + self.head, dict(record, repair=True))
+        self.assertEqual(branch_update.eligibility(self.db, self.pr), "eligible")
+
     def test_repair_checks_fork_consent_independently_of_update_button(self):
         pr = dict(self.pr, mergeStateStatus="CLEAN", viewerCanUpdateBranch=False, isCrossRepository=True)
         self.assertEqual(branch_update.eligibility(self.db, pr, repairing=True), "no_permission")
@@ -88,18 +95,25 @@ class BranchUpdateTests(unittest.TestCase):
     def test_conflict_audit_tracks_readback_and_rejects_stale_heads(self):
         pr = dict(self.pr, baseRefOid=self.base, mergeable="CONFLICTING", mergeStateStatus="DIRTY")
         inbox._upsert_item(self.db, pr)
+        pr["labels"] = [dict(name="needs review")]
         drift = dict(pr, baseRef=dict(target=dict(oid=self.new)))
         self.assertIn(1, workflow.branch_report(self.db, [drift])["conflictLabelChanges"])
-        inbox._upsert_item(self.db, dict(pr, baseRefOid=self.new))
+        pr["baseRefOid"] = self.new
+        inbox._upsert_item(self.db, pr)
         self.assertEqual(workflow.audit(self.db)["classification"]["conflictUnknown"], [1])
         self.assertIn(1, workflow.branch_report(self.db, [pr])["conflictLabelChanges"])
         self.assertEqual(workflow.audit(self.db)["classification"]["conflictMismatch"], [1])
-        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.CONFLICT)]))
+        self.assertEqual(workflow.audit(self.db)["classification"]["conflictReview"], [1])
+        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.CONFLICT), dict(name="needs review")]))
+        self.assertEqual(workflow.audit(self.db)["classification"]["conflictReview"], [1])
+        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.CONFLICT), dict(name="needs maintainer")]))
+        self.assertFalse(workflow.audit(self.db)["classification"]["conflictReview"])
         self.assertFalse(workflow.audit(self.db)["classification"]["conflictMismatch"])
         inbox._upsert_item(self.db, dict(pr, headRefOid=self.new))
         gaps = workflow.audit(self.db)["classification"]
         self.assertEqual(gaps["conflictUnknown"], [1])
         self.assertFalse(gaps["conflictMismatch"])
+        self.assertFalse(gaps["conflictReview"])
 
     def test_eligibility(self):
         for change, expected in [
@@ -196,6 +210,16 @@ class ConflictTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_additions(rename.replace(b"(1)", b"(1).run()").replace(b"(2)", b"(1).stop()"),
                             b"x.new(1).stop()\n", "A.swift")
+
+    def test_localized_case_preserves_both_keys(self):
+        from conflict import combine
+        old = b'    String(localized: "previous")\n'
+        new = b'    I18nHelper.localizedString("previous")\n'
+        case = b'case .truncated:\n'
+        pr = old + case + old.replace(b"previous", b"truncated")
+        expected = new + case + new.replace(b"previous", b"truncated")
+        self.assertIn(expected, combine(pr, old, new, "Error.swift"))
+        self.assertNotIn(expected, combine(pr, old, new.replace(b"previous", b"other"), "Error.swift"))
 
     def test_conflict_cannot_bypass_holds_or_native_update(self):
         with sqlite3.connect(":memory:") as db:

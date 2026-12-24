@@ -29,11 +29,18 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 - 文档使用相对仓库路径，不提交机器本地绝对路径。
 - 历史记录与设计文档仅在被当前任务明确采用时构成约束。
 
+## Review guidelines
+
+- 提出、实现或审查新功能时，按[新功能的取舍](CONTRIBUTING.md#新功能的取舍)评估受益用户和对其他人的影响。新增常驻入口、设置项或改变默认行为时，检查必要性及更简洁的替代方案。
+- 仅影响旁白（VoiceOver）的变化暂不列为缺陷。
+
 ## GitHub 评论身份
 
 Easydict 自动回复统一通过 [maintainer-inbox](.agents/skills/maintainer-inbox/references/outreach.md) 使用 easydict-bot。发布通知和 submit-pr 关联回帖沿用项目入口。更新已有 PR 推送后、手动审查和定时复审时，按[审查线程处理](.agents/skills/maintainer-inbox/references/outreach.md#审查线程处理)检查全部开放线程。仅由 easydict-bot 回复并解决已确认修复或不再适用且无追问的线程。禁止通用个人账号写入，Bot 不可用时保留待办。其他授权边界和人工发言不变。
 
 ## 任务路由
+
+- 官网与发布工作流：[官网维护](website/AGENTS.md)。仅官网变动按官网指南验证，客户端与官网混合变动分别验证。
 
 - 构建、测试、工程文件与界面验证：[`build-and-test.md`](docs/agents/build-and-test.md)
 - 代码质量、Swift、API 与本地化：[`coding-guidelines.md`](docs/agents/coding-guidelines.md)
@@ -41,6 +48,7 @@ Easydict 自动回复统一通过 [maintainer-inbox](.agents/skills/maintainer-i
 - 外部 Skills 与同步边界：[`skills.md`](docs/agents/skills.md)
 - 产品与技术设计：[`design-docs/README.md`](docs/design-docs/README.md)
 - 通用 UI 设计与交互规范（含设置界面与功能显隐）：[`ui-design.md`](docs/design-docs/ui-design.md)（改动用户界面或用户可见选项时默认采用）
+- 修改或集成 maintainer-inbox 时，执行[技能部署与生效核验](.agents/skills/maintainer-inbox/SKILL.md#修改技能后的自动部署)，合入本地 dev 后自动收尾。
 - GitHub Issue/PR 维护、单项状态变更与已授权的合并：[`maintainer-inbox`](.agents/skills/maintainer-inbox/SKILL.md)
 - 基于社区反馈提交、创建或更新 PR、接手重写及合并时，配合 git-commit 和 submit-pr 执行[贡献署名](.agents/skills/maintainer-inbox/references/credits.md)。
 - Git 分支命名：[`branch-naming.md`](.agents/skills/git-commit/references/branch-naming.md)

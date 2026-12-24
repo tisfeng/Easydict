@@ -21,7 +21,8 @@ struct ResultPresentation {
         self.canPlay = translation?.isEmpty == false
         self.canCopy = canPlay || result.copiedText?.isEmpty == false
         self.hasMarkdownToggle = streaming || (math && canPlay)
-        self.hasAnki = MyConfiguration.shared.enableAnkiConnect && (result.dictionaryEntry != nil || row.usesDictionary)
+        self.hasAnki = AppConfiguration.shared
+            .enableAnkiConnect && (result.dictionaryEntry != nil || row.usesDictionary)
             && AnkiTemplateRenderer.hasNoteContent(result)
         if row.showingDictionary {
             self.body = .dictionary
@@ -32,7 +33,11 @@ struct ResultPresentation {
         let partial = result.isCombinedOCRFailure && canPlay
         let failure = partial ? nil : error
         let showTranslation = result.translatedResults?.isEmpty == false || error != nil
-        let text = showTranslation ? failure ?? translation ?? NSLocalizedString("no_results_found", comment: "") : nil
+        let text = showTranslation ? failure ?? translation ?? NSLocalizedString(
+            "query.no_results_found",
+            comment: ""
+        ) :
+            nil
         var prompt: (String, String)?
         if showTranslation, let url = result.promptURL, !url.isEmpty {
             prompt = (result.promptTitle.flatMap { $0.isEmpty ? nil : $0 } ?? url, url)

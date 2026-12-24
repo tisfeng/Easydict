@@ -67,11 +67,10 @@ struct EasydictApp: App {
     var body: some Scene {
         MenuBarExtra(isInserted: $hideMenuBar.toggledValue) {
             MenuItemView()
-                .environmentObject(languageState)
-                .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
+                .appLanguage()
         } label: {
             Label {
-                Text("Easydict")
+                Text("app.name")
                     .openSettingsAccess() // trick way for open setting
                     .onReceive(
                         NotificationCenter.default.publisher(
@@ -90,7 +89,7 @@ struct EasydictApp: App {
                     .renderingMode(BuildConfig.isDebug ? .original : .template)
                     .scaledToFit()
             }
-            .help("Easydict 🍃")
+            .help("menubar.tooltip")
         }
         .menuBarExtraStyle(.menu)
         .commands {
@@ -98,13 +97,14 @@ struct EasydictApp: App {
         }
 
         Settings {
-            SettingView()
-                .environmentObject(languageState)
-                .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
+            SettingsView()
+                .appLanguage()
         }
     }
 
     // MARK: Private
+
+    private static let configurationObserver = ConfigurationObserver()
 
     /// Register once per process, independently of view visibility or App reconstruction.
     /// AppKit posts these notifications on the main thread; keep termination delivery synchronous.
@@ -140,12 +140,13 @@ struct EasydictApp: App {
     @AppStorage(Defaults.Key<Bool>.hideMenuBarIcon.name)
     private var hideMenuBar = Defaults.Key<Bool>.hideMenuBarIcon.defaultValue
 
-    @StateObject private var languageState = LanguageState()
-
     @Default(.selectedMenuBarIcon) private var menuBarIcon
 
     @MainActor
     private static func performPostLaunchTasks() {
+        _ = AppUpdater.shared
+        StreamSubscriptions.shared.reload()
+        _ = configurationObserver
         ClaudeCodeService.catalogStore.startAutomaticRefresh()
         GitHubCopilotService.catalogStore.startAutomaticRefresh()
         CodexService.catalogStore.startAutomaticRefresh()
@@ -165,7 +166,7 @@ struct EasydictApp: App {
         GitHubCopilotService.catalogStore.stopAutomaticRefresh()
         CodexService.catalogStore.stopAutomaticRefresh()
         AntigravityCLIService.catalogStore.stopAutomaticRefresh()
-        ClaudeCodeRunner.configure(enabled: false)
+        ClaudeCodeRunner.shutdownSync()
         CodexAppServer.shared.shutdownSync()
         GitHubCopilotACPClient.shared.shutdownSync()
         AntigravityCLI.shutdownSync()
