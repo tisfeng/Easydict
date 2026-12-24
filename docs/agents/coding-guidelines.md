@@ -16,6 +16,19 @@
   - 设置页、调试窗口、静态信息展示与常规独立面板优先使用 SwiftUI。
   - 核心查词窗口、悬浮/弹窗、窗口定位与尺寸约束、焦点/快捷键响应、复杂文本编辑及高频滚动列表优先使用 Swift + AppKit；避免通过依赖 SwiftUI 底层私有视图或零散命中补丁维持窗口行为。
 
+## 源码目录与 Xcode 导航
+
+- 从应用入口和查询主流程开始阅读。顶层依次为 `App`、`Query`、`Service`、`Feature`、`View`、
+  `Configuration`、`Infrastructure`、`Utility`、`Resources`。测试按被测职责对应放置。
+- 查询输入、结果、语言和词典数据归 `Query`。依赖窗口、结果行或控件的会话留在 `View/Query`。
+  服务公共契约归 `Service/Core`，具体服务商放在 `Service/Providers`，服务配置存储归 `Service/Storage`。
+- 模型和扩展跟随所属业务。划词触发策略归 `Feature/Selection`，底层事件监听归 `Infrastructure/Event`。
+  只有跨业务复用的工具和扩展放在 `Utility`。私有辅助类型通常与使用方同文件。
+- Xcode 分组优先显示入口和核心类型，再放配套实现与辅助文件。同类服务商按名称排序，
+  设置 Tab 与界面顺序一致。通过分组的 children 顺序维护，避免对整个工程重新按名称排序。
+- 默认保持目录与分组一致。构建和发布工具依赖的配置文件及字符串目录文件保留在 `App` 的原路径，
+  在导航器中分别归入 `App/Build` 和 `Resources`。移动前检查脚本、资源打包和工程引用。
+
 ## Swift 组织与实践
 
 - 按职责组织 Swift 文件与协议实现，结构较长时用 `// MARK:` 分组；文档注释使用简洁英文。

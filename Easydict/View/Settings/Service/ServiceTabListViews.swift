@@ -11,6 +11,18 @@ import Defaults
 import SFSafeSymbols
 import SwiftUI
 
+// MARK: - ServiceListItem
+
+struct ServiceListItem: Identifiable {
+    let id: String
+    let type: ServiceType
+    let name: String
+    let enabled: Bool
+    let requirement: ServiceAPIKeyRequirement
+    let isStream: Bool
+    let createsNewInstance: Bool
+}
+
 // MARK: - ServiceItems
 
 struct ServiceItems: View {
