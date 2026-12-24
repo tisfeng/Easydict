@@ -74,7 +74,7 @@ struct DiagnosticSettings: Encodable {
         let enableBetaFeature = Defaults[.enableBetaFeature]
         let interfaceLanguage = AppLanguage.current.rawValue
         let launchAtLogin = LaunchAtLogin.isEnabled
-        let automaticallyChecksForUpdates = AppConfiguration.shared.automaticallyChecksForUpdates
+        let automaticallyChecksForUpdates = AppUpdater.shared.updater.automaticallyChecksForUpdates
     }
 
     struct Windows: Encodable {

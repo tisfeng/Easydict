@@ -29,7 +29,7 @@ struct UpdatesSheet: View {
                     }
                     Spacer()
                     Button("setting.general.startup_and_update.check_now") {
-                        AppConfiguration.shared.updater.checkForUpdates()
+                        AppUpdater.shared.updater.checkForUpdates()
                     }
                 }
 
@@ -44,7 +44,7 @@ struct UpdatesSheet: View {
                             parameters: ["include_beta_updates": state]
                         )
                         if state {
-                            AppConfiguration.shared.updater.checkForUpdates()
+                            AppUpdater.shared.updater.checkForUpdates()
                         }
                     })
                 ) {
@@ -101,7 +101,7 @@ private final class CheckUpdaterViewModel: ObservableObject {
 
     // MARK: Private
 
-    private let updater = AppConfiguration.shared.updater
+    private let updater = AppUpdater.shared.updater
 }
 
 #Preview {

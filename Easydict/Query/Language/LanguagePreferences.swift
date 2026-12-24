@@ -6,6 +6,7 @@
 //  Copyright © 2022 izual. All rights reserved.
 //
 
+import Defaults
 import Foundation
 import NaturalLanguage
 
@@ -63,5 +64,56 @@ enum LanguagePreferences {
 
     private static func fallback(for source: TranslationLanguage) -> TranslationLanguage {
         source == .english ? .simplifiedChinese : .english
+    }
+}
+
+// MARK: - LanguageDetectOptimize
+
+enum LanguageDetectOptimize: Int, CaseIterable, Defaults.Serializable, CustomLocalizedStringResourceConvertible {
+    case none = 0
+    case baidu = 1
+    case google = 2
+
+    // MARK: Internal
+
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .none:
+            "setting.general.language.language_detect_optimize.none"
+        case .google:
+            "setting.general.language.language_detect_optimize.google"
+        case .baidu:
+            "setting.general.language.language_detect_optimize.baidu"
+        }
+    }
+}
+
+// MARK: - EnglishPronunciation
+
+enum EnglishPronunciation: Int {
+    case uk = 1
+    case us
+}
+
+// MARK: Defaults.Serializable
+
+extension EnglishPronunciation: Defaults.Serializable {}
+
+// MARK: CaseIterable
+
+extension EnglishPronunciation: CaseIterable {
+    public static let allCases: [EnglishPronunciation] = [.us, .uk]
+}
+
+// MARK: CustomLocalizedStringResourceConvertible
+
+extension EnglishPronunciation: CustomLocalizedStringResourceConvertible {
+    public var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .uk:
+            "setting.general.voice.english_pronunciation.uk"
+        case .us:
+            "setting.general.voice.english_pronunciation.us"
+        }
     }
 }

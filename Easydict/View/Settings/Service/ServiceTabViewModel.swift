@@ -322,6 +322,6 @@ class ServiceTabViewModel: ObservableObject {
         // Stream configuration observers cover all window memberships, so any
         // window can add or remove a service that changes the observed union.
         guard items.contains(where: { $0.isStream }) else { return }
-        GlobalContext.shared.reloadLLMServicesSubscribers()
+        StreamSubscriptions.shared.reload()
     }
 }

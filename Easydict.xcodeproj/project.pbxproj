@@ -532,7 +532,6 @@
 		EA1013442B5DBDB1005E43F9 /* KeyCombo+Defaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA1013432B5DBDB1005E43F9 /* KeyCombo+Defaults.swift */; };
 		EA3B81F92B5254AA004C0E8B /* Defaults+Keys.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA3B81F82B5254AA004C0E8B /* Defaults+Keys.swift */; };
 		EA3B81FC2B52555C004C0E8B /* Defaults in Frameworks */ = {isa = PBXBuildFile; productRef = EA3B81FB2B52555C004C0E8B /* Defaults */; };
-		EAE3D3502B62E9DE001EE3E3 /* GlobalContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAE3D34F2B62E9DE001EE3E3 /* GlobalContext.swift */; };
 		ED2FEC3EF6596D037DE6DD87 /* ResultTextLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EB5D97E08B32F5D6D076474 /* ResultTextLabel.swift */; };
 		EF4E5189B50B8CBB8DF7CE4F /* QueryWindowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F34C82ACFF61B3BA554F9586 /* QueryWindowLayout.swift */; };
 		F02EB0F1EC964084A816E36F /* ClaudeCodeRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 223DDDB5B2984382B5744C3C /* ClaudeCodeRunner.swift */; };
@@ -564,6 +563,9 @@
 		AC209CB346294F3DAA3C2998 /* IntegrationsSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EB94AC91C9B4CB597E3AC67 /* IntegrationsSettingsSheet.swift */; };
 		85C0BA4858934FF194D324E5 /* MenuBarSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE87CECEE784A9FAFCA1BFC /* MenuBarSettingsSheet.swift */; };
 		1C674CFC32D346E9A42B34EB /* UpdatesSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D75590EC6E484F5EBAE78D5C /* UpdatesSheet.swift */; };
+		D6330462419A42E498E6D0A2 /* ConfigurationObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ACC7A80EB714DB79952F579 /* ConfigurationObserver.swift */; };
+		46F40DCD8A1D4CEF8B4A8F57 /* AppUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = C19EF695493F41B08C59A8DD /* AppUpdater.swift */; };
+		D77CA2F32EFF4DB0B258384D /* StreamSubscriptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70243EC23EE444E6A9D8D63A /* StreamSubscriptions.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1109,7 +1111,6 @@
 		E8D9128F82A308F32BC8EC1D /* AnkiTemplateRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnkiTemplateRenderer.swift; sourceTree = "<group>"; };
 		EA1013432B5DBDB1005E43F9 /* KeyCombo+Defaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KeyCombo+Defaults.swift"; sourceTree = "<group>"; };
 		EA3B81F82B5254AA004C0E8B /* Defaults+Keys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Defaults+Keys.swift"; sourceTree = "<group>"; };
-		EAE3D34F2B62E9DE001EE3E3 /* GlobalContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalContext.swift; sourceTree = "<group>"; };
 		F1B224DEF832F48C2DD45953 /* DictionaryEntryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryEntryTests.swift; sourceTree = "<group>"; };
 		EA60FD8761FA40CC8A200062 /* QueryUsageStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryUsageStoreTests.swift; sourceTree = "<group>"; };
 		F2AFFCCA7063E329D2940C6A /* LanguagePreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguagePreferencesTests.swift; sourceTree = "<group>"; };
@@ -1137,6 +1138,9 @@
 		2EB94AC91C9B4CB597E3AC67 /* IntegrationsSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "IntegrationsSettingsSheet.swift"; sourceTree = "<group>"; };
 		0FE87CECEE784A9FAFCA1BFC /* MenuBarSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MenuBarSettingsSheet.swift"; sourceTree = "<group>"; };
 		D75590EC6E484F5EBAE78D5C /* UpdatesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UpdatesSheet.swift"; sourceTree = "<group>"; };
+		8ACC7A80EB714DB79952F579 /* ConfigurationObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ConfigurationObserver.swift"; sourceTree = "<group>"; };
+		C19EF695493F41B08C59A8DD /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppUpdater.swift"; sourceTree = "<group>"; };
+		70243EC23EE444E6A9D8D63A /* StreamSubscriptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StreamSubscriptions.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1479,7 +1483,6 @@
 			children = (
 				27FE95262B3DC55F000AD654 /* EasydictApp.swift */,
 				0606A7EF1C2AE9FC815D9882 /* AppDelegate.swift */,
-				EAE3D34F2B62E9DE001EE3E3 /* GlobalContext.swift */,
 				03714B8E2C17FCAD00BB4459 /* Constants */,
 				0A50C82B804E4DF584CD3C44 /* Build */,
 			);
@@ -1898,6 +1901,7 @@
 			children = (
 				03A5E0912D3C020200FF7D95 /* StreamService.swift */,
 				03FA677D2C2EFB10000FEA64 /* StreamService+Configuration.swift */,
+				70243EC23EE444E6A9D8D63A /* StreamSubscriptions.swift */,
 				0365B0682D3BFBDF00865F46 /* StreamService+AsyncStream.swift */,
 				0365B0662D3BE26000865F46 /* StreamService+UpdateResult.swift */,
 				FDA48718FC17AD76132B1F8F /* StreamService+OCRTranslation.swift */,
@@ -2487,6 +2491,7 @@
 			children = (
 				DC46DF7F2B4417B900DEAE3E /* AppConfiguration.swift */,
 				0327A5A52CCA7ACF002BA81B /* AppConfiguration+Query.swift */,
+				8ACC7A80EB714DB79952F579 /* ConfigurationObserver.swift */,
 				6EC45CA5745D40B483B6C13F /* Defaults */,
 				03926A722CCD3A8500511C01 /* ServiceConfigurationKey.swift */,
 				036BCD492BDE8A96009C893F /* WindowConfigurationKey.swift */,
@@ -2707,6 +2712,7 @@
 		5F65B3B7F53B40B797D81C2F /* AppUpdate */ = {
 			isa = PBXGroup;
 			children = (
+				C19EF695493F41B08C59A8DD /* AppUpdater.swift */,
 				96B2F1C42C07782400AD3126 /* GitHubReleaseFetcher.swift */,
 			);
 			path = AppUpdate;
@@ -3619,6 +3625,9 @@
 				03916D712E68154F007E50D7 /* Task+Sleep.swift in Sources */,
 				03A8846C2F12000100D5C0DE /* Task+Timeout.swift in Sources */,
 				0A057D6D2B499A000025C51D /* ServiceTab.swift in Sources */,
+				D77CA2F32EFF4DB0B258384D /* StreamSubscriptions.swift in Sources */,
+				46F40DCD8A1D4CEF8B4A8F57 /* AppUpdater.swift in Sources */,
+				D6330462419A42E498E6D0A2 /* ConfigurationObserver.swift in Sources */,
 				1C674CFC32D346E9A42B34EB /* UpdatesSheet.swift in Sources */,
 				85C0BA4858934FF194D324E5 /* MenuBarSettingsSheet.swift in Sources */,
 				AC209CB346294F3DAA3C2998 /* IntegrationsSettingsSheet.swift in Sources */,
@@ -3723,7 +3732,6 @@
 				FA0D2894537C47E1AF63D495 /* QueryServiceFactory.swift in Sources */,
 				031760F32E07FB2800CE8FD7 /* AppleSpeechService.swift in Sources */,
 				031760F42E07FB2800CE8FD7 /* AppleLanguageDetector.swift in Sources */,
-				EAE3D3502B62E9DE001EE3E3 /* GlobalContext.swift in Sources */,
 				03715A292E6D25170067259C /* ActionManager.swift in Sources */,
 				96B2F1C52C07782400AD3126 /* GitHubReleaseFetcher.swift in Sources */,
 				9627F9392B59956800B1E999 /* KeyHolderWrapper.swift in Sources */,

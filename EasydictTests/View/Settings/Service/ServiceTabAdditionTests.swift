@@ -293,7 +293,7 @@ struct ServiceTabAdditionTests {
                 defaults.set(value, forKey: key)
             }
             LocalStorage.destroySharedInstance()
-            GlobalContext.shared.reloadLLMServicesSubscribers()
+            StreamSubscriptions.shared.reload()
         }
 
         // MARK: Private

@@ -36,7 +36,7 @@ struct EasydictMainMenu: Commands {
         // Check for updates
         CommandGroup(after: .appInfo, addition: {
             Button {
-                AppConfiguration.shared.updater.checkForUpdates()
+                AppUpdater.shared.updater.checkForUpdates()
             } label: {
                 Text(verbatim: I18nHelper.localizedString("app.check_updates", language: language))
             }
