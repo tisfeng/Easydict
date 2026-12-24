@@ -12,12 +12,12 @@
 
 1. 开发前先搜索或新建 Issue，说明使用场景、解决思路和你愿意承担的工作。可以在别人的 Issue 下认领。
 2. 等维护者明确邀请你后再动手。确认需求、指派 Issue 或点赞都不代表发出邀请。
-3. 收到 Bot 确认后，请在邀请发出后的 30 天内提交一个 PR，在模板的「关联 Issue」中填写该 Issue 编号。沿用同一 PR 更新即可。邀请只适用于该项工作，合并前仍须审查。
+3. 收到 Bot 确认后，请在邀请发出后的 30 天内提交一个 PR，在模板的「关联 Issue 与 PR」中填写该 Issue 编号。沿用同一 PR 更新即可。邀请只适用于该项工作，合并前仍须审查。
 
 此规则适用于所有外部改动，包括文档、翻译和草稿。已有 PR 不受影响。仓库写入者及获准直接提交的长期贡献者和 Bot 免邀。
 Bot 会说明原因并关闭未获邀请的 PR。遗漏关联时请直接补全原 PR 描述，核验通过后 Bot 会重新打开。遇到误判请在原帖留言，无需重复提交。
 
-**External PRs, including drafts, are temporarily by invitation only.** Discuss your plan in an issue and wait for a maintainer’s invitation before coding. Submit one PR within 30 days and include the issue number under “Linked Issues”. If the bot closed your PR because the link was missing, edit the original description. The bot will reopen it after verification. Existing PRs are unaffected.
+**External PRs, including drafts, are temporarily by invitation only.** Discuss your plan in an issue and wait for a maintainer’s invitation before coding. Submit one PR within 30 days and include the issue number under “Related Issues & PRs”. If the bot closed your PR because the link was missing, edit the original description. The bot will reopen it after verification. Existing PRs are unaffected.
 
 ## 反馈问题
 
