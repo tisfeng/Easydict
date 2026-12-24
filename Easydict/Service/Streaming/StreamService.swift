@@ -6,7 +6,6 @@
 //  Copyright © 2024 izual. All rights reserved.
 //
 
-import Alamofire
 import AppKit
 import Combine
 import Defaults
@@ -41,7 +40,7 @@ public class StreamService: QueryService {
     // MARK: Public
 
     public override func supportsOCRAndTranslation() -> Bool {
-        supportsOCR() && !enableCustomPrompt
+        supportsOCR() && acceptsOCRImages && !enableCustomPrompt
             && (queryType.isEmpty || queryType == .translation)
     }
 
@@ -83,6 +82,7 @@ public class StreamService: QueryService {
         -> OCRResult? {
         guard supportsOCR() else { throw QueryError(type: .parameter, message: "OCR is not supported") }
         try Task.checkCancellation()
+        try validateOCRModel()
         let languageHint = from == .auto ? "" : " The source language is \(from.queryLanguageName)."
         let prompt = #"""
         Transcribe the attached image in its original language. Preserve headings, paragraphs,
@@ -111,7 +111,7 @@ public class StreamService: QueryService {
     }
 
     public override func intelligentQueryTextType() -> QueryTextType {
-        MyConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
+        AppConfiguration.shared.intelligentQueryTextTypeForServiceType(serviceType())
     }
 
     public override func supportedQueryType() -> QueryTextType {
@@ -139,7 +139,7 @@ public class StreamService: QueryService {
     }
 
     public override func configurationListItems() -> Any? {
-        StreamConfigurationView(service: self)
+        StreamSettings(service: self)
     }
 
     /// Translate text and return the final streaming result.
@@ -191,57 +191,7 @@ public class StreamService: QueryService {
             targetGeneration: activeGeneration
         )
         let textStream = queryResultStreamToTextStream(queryResultStream)
-
-        return AsyncThrowingStream { [weak self] continuation in
-            let task = Task {
-                guard let self else {
-                    continuation.finish()
-                    return
-                }
-
-                var didYieldError = false
-
-                do {
-                    try await self.throttleUpdateResultText(
-                        textStream,
-                        queryType: self.supportedQueryType(),
-                        error: nil,
-                        targetResult: activeResult,
-                        targetGeneration: activeGeneration
-                    ) { result in
-                        if result.error != nil {
-                            didYieldError = true
-                        }
-                        continuation.yield(result)
-                    }
-                    continuation.finish()
-                } catch is CancellationError {
-                    self.updateResultLock.withLock {
-                        guard self.resultGeneration == activeGeneration else { return }
-                        activeResult.isStreamFinished = true
-                        activeResult.isLoading = false
-                        activeResult.error = nil
-                        continuation.yield(activeResult)
-                    }
-                    continuation.finish()
-                } catch {
-                    self.updateResultLock.withLock {
-                        guard self.resultGeneration == activeGeneration else {
-                            continuation.finish()
-                            return
-                        }
-                        if !didYieldError {
-                            if activeResult.error == nil {
-                                activeResult.error = QueryError.queryError(from: error)
-                            }
-                            continuation.yield(activeResult)
-                        }
-                        continuation.finish(throwing: error)
-                    }
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+        return throttledResults(from: textStream, activeResult: activeResult, activeGeneration: activeGeneration)
     }
 
     public override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
@@ -265,6 +215,9 @@ public class StreamService: QueryService {
     var cancellables: Set<AnyCancellable> = []
 
     var hideThinkTagContent: Bool = true
+
+    /// Service availability is independent of the currently selected model.
+    var acceptsOCRImages: Bool { true }
 
     var streamUpdateInterval: TimeInterval { 0.3 }
 
@@ -318,13 +271,10 @@ public class StreamService: QueryService {
 
     var model: String {
         get {
-            var model = Defaults[modelKey]
-            let currentValidModels = validModels
-            if !currentValidModels.contains(model) || model.isEmpty {
-                model = currentValidModels.first ?? ""
-                Defaults[modelKey] = model
-            }
-            return model
+            let saved = Defaults[modelKey]
+            let resolved = resolvedModel(saved)
+            if saved != resolved { Defaults[modelKey] = resolved }
+            return resolved
         }
         set {
             Defaults[modelKey] = newValue
@@ -515,7 +465,7 @@ public class StreamService: QueryService {
     }
 
     func recognizeImage(_ imageURL: String, prompt: String) async throws -> String {
-        throw QueryError(type: .parameter, message: "OCR is not supported")
+        try await recognizeImage(imageURL, prompt: prompt, onDelta: { _ in })
     }
 
     /// The callback contains transcription deltas only, never reasoning content.
@@ -523,7 +473,7 @@ public class StreamService: QueryService {
         _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> String {
-        try await recognizeImage(imageURL, prompt: prompt)
+        throw QueryError(type: .parameter, message: "OCR is not supported")
     }
 
     @MainActor
@@ -532,15 +482,6 @@ public class StreamService: QueryService {
     @MainActor
     func selectModel(_ identifier: String) {
         if model != identifier { model = identifier }
-    }
-
-    func validModels(from supportedModels: String) -> [String] {
-        supportedModels.components(separatedBy: ",")
-            .map { $0.trim() }.filter { !$0.isEmpty }
-    }
-
-    func supportedModels(from validModels: [String]) -> String {
-        validModels.joined(separator: ", ")
     }
 
     func fetchRemoteModelIDs() async throws -> [String] {
@@ -561,23 +502,6 @@ public class StreamService: QueryService {
 
     func remoteModelGroupName(_ modelID: String) -> String? {
         nil
-    }
-
-    func fetchRemoteModelData(url: URL, headers: HTTPHeaders = []) async throws -> Data {
-        let response = await AF.request(
-            url,
-            method: .get,
-            headers: headers,
-            requestModifier: { $0.timeoutInterval = AppConstants.networkTimeoutInterval }
-        )
-        .serializingData(automaticallyCancelling: true)
-        .response
-
-        if let statusCode = response.response?.statusCode,
-           !(200 ... 299).contains(statusCode) {
-            throw remoteModelError(statusCode: statusCode, data: response.data)
-        }
-        return try response.result.get()
     }
 
     /// Base on chat query, convert prompt dict to LLM service prompt model.
@@ -626,68 +550,5 @@ public class StreamService: QueryService {
                 )
             )
         }
-    }
-
-    // MARK: Private
-
-    private func remoteModelError(statusCode: Int, data: Data?) -> QueryError {
-        let message = data.flatMap(remoteModelErrorMessage)?.trim()
-        if let message, !message.isEmpty {
-            return QueryError(type: .api, message: message)
-        }
-        return QueryError(type: .api, message: "HTTP \(statusCode)")
-    }
-
-    private func remoteModelErrorMessage(from data: Data) -> String? {
-        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let error = json["error"] as? String {
-                return error
-            }
-            if let error = json["error"] as? [String: Any],
-               let message = error["message"] as? String {
-                return message
-            }
-            if let message = json["message"] as? String {
-                return message
-            }
-        }
-
-        guard let text = String(data: data, encoding: .utf8)?.trim(), !text.isEmpty else {
-            return nil
-        }
-        return String(text.prefix(300))
-    }
-}
-
-// MARK: - OCR image encoding
-
-extension StreamService {
-    func ocrImageDataURL(_ image: NSImage) throws -> String {
-        guard let cgImage = image.toCGImage() else {
-            throw QueryError(
-                type: .parameter,
-                message: I18nHelper.localizedString("service.codex_cli.screenshot.encoding_failed")
-            )
-        }
-        let bitmap = NSBitmapImageRep(cgImage: cgImage)
-        let maximumBytes = 10 * 1024 * 1024
-        let png = bitmap.representation(using: .png, properties: [:])
-        if let png, png.count <= maximumBytes {
-            return "data:image/png;base64," + png.base64EncodedString()
-        }
-        let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.94])
-        if let jpeg, jpeg.count <= maximumBytes {
-            return "data:image/jpeg;base64," + jpeg.base64EncodedString()
-        }
-        if png == nil, jpeg == nil {
-            throw QueryError(
-                type: .parameter,
-                message: I18nHelper.localizedString("service.codex_cli.screenshot.encoding_failed")
-            )
-        }
-        throw QueryError(
-            type: .parameter,
-            message: I18nHelper.localizedString("service.codex_cli.screenshot.too_large")
-        )
     }
 }

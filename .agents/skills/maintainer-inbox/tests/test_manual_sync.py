@@ -29,9 +29,11 @@ class ManualSyncTests(unittest.TestCase):
                 git = conflict.git
                 git("init", "--bare", "-q")
 
-                def commit(name, parent=None):
-                    blob = git("hash-object", "-w", "--stdin", input=name.encode()).strip()
-                    tree = git("mktree", input=b"100644 blob " + blob + b"\t" + name.encode() + b"\n").decode().strip()
+                def commit(name, parent=None, content=None):
+                    blob = git("hash-object", "-w", "--stdin", input=content or name.encode()).strip()
+                    entries = git("ls-tree", parent) if parent else b""
+                    filename = b"README-" + name.encode() + b".md"
+                    tree = git("mktree", input=entries + b"100644 blob " + blob + b"\t" + filename + b"\n").decode().strip()
                     parents = ["-p", parent] if parent else []
                     return git("-c", "user.name=Test", "-c", "user.email=test@example.org",
                                "-c", "commit.gpgSign=false", "commit-tree", tree, *parents, "-m", name).decode().strip()
@@ -39,9 +41,13 @@ class ManualSyncTests(unittest.TestCase):
                 ancestor = commit("original")
                 head, base = commit("feature", ancestor), commit("dev", ancestor)
                 tree = git("merge-tree", "--write-tree", head, base).decode().strip()
+                dirty = commit("dirty", ancestor, b"bad whitespace  \n")
+                with self.assertRaisesRegex(ValueError, "README-dirty"):
+                    conflict.validate(dirty, base, conflict.automatic_merge(dirty, base)[0])
                 self.assertEqual(conflict.validate(head, base, tree, "automatic")["tree"], tree)
+                self.assertEqual(conflict.validate(head, base, tree, mechanical=True)["resolution"], "automatic")
                 with self.assertRaises(ValueError):
-                    conflict.validate(head, base, tree)
+                    conflict.validate(head, base, tree, port_paths=["README-feature.md"])
                 with self.assertRaises(ValueError):
                     conflict.validate(head, base, git("rev-parse", base + "^{tree}").decode().strip(), "automatic")
             finally:

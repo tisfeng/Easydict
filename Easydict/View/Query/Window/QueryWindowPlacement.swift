@@ -91,7 +91,7 @@ final class QueryWindowPlacement {
 
     // MARK: Private
 
-    private let config = MyConfiguration.shared
+    private let config = AppConfiguration.shared
 
     private var screen: NSScreen? { QueryWindowGeometry.screen(at: lastPoint) }
 }

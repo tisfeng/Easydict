@@ -162,35 +162,58 @@ def catalog_merge(original, proposed, current):
     return encode(target)
 
 
-def manual_tree(head, base, tree, ancestor, method):
-    """Explicit manual sync only. Never accept arbitrary edits to an auto-merge."""
+def automatic_merge(head, base):
+    """Reproduce directory renames without touching the checkout or its index."""
+    try:
+        result = git("-c", "merge.directoryRenames=true", "merge-tree", "--write-tree",
+                     "--name-only", "--no-messages", "-z", head, base)
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode != 1 or not exc.stdout.endswith(b"\0"):
+            raise
+        _, *paths = exc.stdout[:-1].decode().split("\0")
+        if not paths:
+            raise ValueError("Missing conflict paths")
+        return None, paths
+    if not re.fullmatch(rb"[0-9a-f]{40}\x00", result):
+        raise ValueError("Unexpected automatic merge output")
+    return result[:40].decode(), []
+
+
+def check_scope(before, after):
+    """Never authorize a build setting, executable, deletion or hidden file by tree equality."""
+    rows = git("diff-tree", "-r", "--no-renames", "-z", before, after).split(b"\0")
+    if len(rows) < 3:
+        raise ValueError("Empty automatic merge delta")
+    for meta, name in zip(rows[::2], rows[1::2]):
+        path = name.decode()
+        if not (re.fullmatch(rb":(?:000000|100644) 100644 [0-9a-f]+ [0-9a-f]+ [AM]", meta)
+                and "/." not in path and (
+                    (path.startswith(("Easydict/", "EasydictTests/"))
+                     and path.endswith((".swift", ".m", ".h", ".strings", ".xcstrings")))
+                    or (path.startswith(("docs/user-docs/", "README")) and path.endswith(".md")))):
+            raise ValueError(f"Unsupported automatic merge: {path}")
+
+
+def catalog_tree(head, base, tree, ancestor):
     args = ("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", head, base)
-    if method == "automatic":
-        result = git("-c", "merge.directoryRenames=true", *args)
-        if result != tree.encode() + b"\0":
-            raise ValueError("Expected exact automatic merge")
-        paths = []
-    elif method == "catalog":
-        path = "Easydict/App/Localizable.xcstrings"
-        try:
-            git(*args)
-        except subprocess.CalledProcessError as exc:
-            if exc.returncode != 1 or not re.fullmatch(rb"[0-9a-f]{40}\x00" + re.escape(path.encode()) + rb"\x00", exc.stdout):
-                raise ValueError("Expected a single catalog conflict") from exc
-            auto = exc.stdout[:40].decode()
-        else:
-            raise ValueError("No catalog conflict")
-        delta = git("diff-tree", "--no-renames", "-r", "-z", auto, tree)
-        if not re.fullmatch(rb":100644 100644 [a-f0-9]{40} [a-f0-9]{40} M\x00" + re.escape(path.encode()) + rb"\x00", delta):
-            raise ValueError("Unexpected catalog merge delta")
-        expected = catalog_merge(*(git("cat-file", "blob", f"{rev}:{path}") for rev in (ancestor, head, base)))
-        if git("cat-file", "blob", f"{tree}:{path}") != expected:
-            raise ValueError("Catalog differs from reviewed overlay")
-        paths = [path]
+    path = "Easydict/App/Localizable.xcstrings"
+    try:
+        git(*args)
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode != 1 or not re.fullmatch(rb"[0-9a-f]{40}\x00" + re.escape(path.encode()) + rb"\x00", exc.stdout):
+            raise ValueError("Expected a single catalog conflict") from exc
+        auto = exc.stdout[:40].decode()
     else:
-        raise ValueError("Unknown manual resolution")
+        raise ValueError("No catalog conflict")
+    delta = git("diff-tree", "--no-renames", "-r", "-z", auto, tree)
+    if not re.fullmatch(rb":100644 100644 [a-f0-9]{40} [a-f0-9]{40} M\x00" + re.escape(path.encode()) + rb"\x00", delta):
+        raise ValueError("Unexpected catalog merge delta")
+    expected = catalog_merge(*(git("cat-file", "blob", f"{rev}:{path}") for rev in (ancestor, head, base)))
+    if git("cat-file", "blob", f"{tree}:{path}") != expected:
+        raise ValueError("Catalog differs from reviewed overlay")
+    paths = [path]
     git("diff", "--check", "--no-ext-diff", base, tree)
-    return dict(tree=tree, conflicts=paths, migrations=[], contextual=[], manualResolution=method)
+    return dict(tree=tree, conflicts=paths, migrations=[], contextual=[], manualResolution="catalog")
 
 
 def project_sources(blob):
@@ -309,18 +332,62 @@ def port_delta(auto, head, base, tree, conflicts, manifest):
     return dict(tree=tree, conflicts=conflicts, portPaths=paths, contextual=paths, migrations=[])
 
 
+def moved_edit(ancestor, head, base, tree):
+    """Prove that the entire PR is one edit carried intact to a unique new path."""
+    def edit(before, after):
+        raw = git("diff-tree", "-r", "--no-renames", "-z", "--no-abbrev", before, after).split(b"\0")
+        if len(raw) != 3 or not raw[0].startswith(b":100644 100644 ") or not raw[0].endswith(b" M"):
+            return None
+        return raw[1].decode(), raw[0].split()[2:4]
+
+    old, new = edit(ancestor, head), edit(base, tree)
+    if not old or not new or old[1] != new[1] or old[0] == new[0]:
+        return None
+    source, target = old[0], new[0]
+    if (not source.startswith(("Easydict/", "EasydictTests/"))
+            or source.split("/")[0] != target.split("/")[0]
+            or Path(source).suffix not in (".swift", ".m", ".h")
+            or Path(source).suffix != Path(target).suffix):
+        return None
+    for ref, expected, absent in ((ancestor, source, target), (base, target, source)):
+        rows = git("ls-tree", "-r", "-z", ref).split(b"\0")[:-1]
+        names = [row.split(b"\t", 1)[1].decode() for row in rows if row.split(b"\t", 1)[0].endswith(old[1][0])]
+        if names != [expected] or git("--literal-pathspecs", "ls-tree", ref, "--", absent):
+            return None
+    return dict(tree=tree, conflicts=[source, target], contextual=[], migrations=[], movedFrom=source)
+
+
 def validate(head, base, tree, manual=None, *, port_paths=None, mechanical=False):
-    if mechanical and (manual is not None or port_paths is not None):
+    if manual not in (None, "automatic", "catalog"):
+        raise ValueError("Unknown manual resolution")
+    if manual is not None and port_paths is not None:
+        raise ValueError("Choose one resolution method")
+    if mechanical and (manual == "catalog" or port_paths is not None):
         raise ValueError("Manual review forbids ports and custom resolutions")
     if not re.fullmatch("[a-f0-9]{40}", tree) or git("cat-file", "-t", tree) != b"tree\n":
         raise ValueError("Expected the reviewed tree SHA")
     ancestor = git("merge-base", "--all", head, base).decode().strip()
     if not re.fullmatch("[a-f0-9]{40}", ancestor):
         raise ValueError("Ambiguous merge base")
-    if manual is not None:
-        if port_paths is not None:
-            raise ValueError("Choose one resolution method")
-        return manual_tree(head, base, tree, ancestor, manual)
+    if manual == "catalog":
+        return catalog_tree(head, base, tree, ancestor)
+    exact, _ = automatic_merge(head, base)
+    if exact:
+        if tree != exact or port_paths is not None:
+            raise ValueError("Expected exact automatic merge")
+        check_scope(ancestor, head)
+        check_scope(base, tree)
+        try:
+            git("diff", "--check", "--no-ext-diff", base, tree)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 2 or not exc.stdout:
+                raise
+            raise ValueError("Automatic diff check failed: " + exc.stdout.decode(errors="replace").splitlines()[0][:240]) from exc
+        return dict(tree=tree, conflicts=[], migrations=[], contextual=[], resolution="automatic")
+    if manual == "automatic":
+        raise ValueError("Local merge requires conflict resolution")
+    if port_paths is None and (move := moved_edit(ancestor, head, base, tree)):
+        return move
     try:
         git("-c", "merge.conflictStyle=diff3", "merge-tree", "--write-tree",
             "--name-only", "--no-messages", "-z", head, base)
@@ -329,7 +396,7 @@ def validate(head, base, tree, manual=None, *, port_paths=None, mechanical=False
             raise
         auto, *paths = exc.stdout[:-1].decode().split("\0")
     else:
-        raise ValueError("No conflict; use native Update branch")
+        raise ValueError("Inconsistent local merge; refresh and inspect directory renames")
     if not paths or not re.fullmatch("[a-f0-9]{40}", auto):
         raise ValueError("Missing conflict paths")
     if port_paths is not None:

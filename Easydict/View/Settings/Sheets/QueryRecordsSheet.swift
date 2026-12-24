@@ -120,13 +120,6 @@ struct QueryRecordsSheet: View {
         return formatter
     }()
 
-    /// Formats export timestamps in a stable format.
-    private static let exportTimestampFormatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter
-    }()
-
     @State private var selectedSection: FavoritesSection = .favorites
     @State private var favorites: [QueryRecord] = []
     @State private var history: [QueryRecord] = []
@@ -160,13 +153,13 @@ struct QueryRecordsSheet: View {
     /// Clears all records from the currently selected section.
     private func clearAllRecords() {
         let alert = NSAlert()
-        alert.messageText = NSLocalizedString("clear_all", comment: "")
+        alert.messageText = NSLocalizedString("common.clear_all", comment: "")
         alert.informativeText = selectedSection == .favorites
             ? NSLocalizedString("favorites.clear_confirm", comment: "")
             : NSLocalizedString("history.clear_confirm", comment: "")
         alert.alertStyle = .warning
-        alert.addButton(withTitle: NSLocalizedString("ok", comment: ""))
-        alert.addButton(withTitle: NSLocalizedString("cancel", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("common.ok", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("common.cancel", comment: ""))
 
         let response = alert.runModal()
         if response == .alertFirstButtonReturn {
@@ -198,7 +191,7 @@ struct QueryRecordsSheet: View {
                 return
             }
             let records = QueryRecordManager.shared.getAllRecords(for: type)
-            let csv = makeCSV(for: records)
+            let csv = QueryRecordCSV.encode(records)
             do {
                 try csv.write(to: url, atomically: true, encoding: .utf8)
                 NSWorkspace.shared.selectFile(url.path, inFileViewerRootedAtPath: "")
@@ -213,40 +206,6 @@ struct QueryRecordsSheet: View {
         let typeName: String = type == .favorites ? "Favorites" : "History"
         let dateString = Self.exportFileNameFormatter.string(from: Date())
         return "Easydict \(typeName) \(dateString).csv"
-    }
-
-    /// Converts records to a CSV string.
-    private func makeCSV(for records: [QueryRecord]) -> String {
-        func languageName(_ id: String) -> String {
-            TranslationLanguage(rawValue: id)?.localizedName ?? id
-        }
-
-        var rows = ["queryText,queryFromLanguage,queryToLanguage,translatedResult,timestamp"]
-        rows.reserveCapacity(records.count + 1)
-        for record in records {
-            let timestamp = Self.exportTimestampFormatter.string(from: record.timestamp)
-            let values = [
-                record.queryText,
-                languageName(record.queryFromLanguage),
-                languageName(record.queryToLanguage),
-                record.translatedResult ?? "",
-                timestamp,
-            ]
-            rows.append(values.map(csvEscaped).joined(separator: ","))
-        }
-        return rows.joined(separator: "\n")
-    }
-
-    /// Escapes a value for CSV output.
-    private func csvEscaped(_ value: String) -> String {
-        let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
-        if value.contains("\"")
-            || value.contains(",")
-            || value.contains("\n")
-            || value.contains("\r") {
-            return "\"\(escaped)\""
-        }
-        return escaped
     }
 }
 

@@ -239,7 +239,7 @@ class MaintenanceWorkflow(unittest.TestCase):
     def test_notice(self):
         self.item["labels"] = [{"name": "pending closure"}]
         self.seed()
-        rec = inbox.preview(self.db, [dict(op="comment", value="一天后关闭", version=self.version, number=1)])[0]
+        rec = inbox.preview(self.db, [dict(op="comment", purpose="request", value="一天后关闭", version=self.version, number=1)])[0]
         tok = rec["action"]["token"]
         body = f"{inbox.coord.INTRO}一天后关闭\n\n<!-- maintainer-inbox:{tok} -->"
         response = dict(html_url="url", user=dict(login="easydict-bot[bot]", type="Bot"), body=body)
@@ -556,7 +556,7 @@ class MaintenancePolicy(unittest.TestCase):
             inbox._upsert_item(self.db, item)
             self.assertNotIn(99, flow.issue_progress(self.db))
             with self.assertRaisesRegex(ValueError, "Manual-only"):
-                inbox.preview(self.db, [dict(self.entry, version=inbox.fingerprint(item, True), op="comment", value="test")])
+                inbox.preview(self.db, [dict(self.entry, version=inbox.fingerprint(item, True), op="comment", purpose="request", value="test")])
 
     def test_pr_intake_preserves_existing_classification_and_detects_drift(self):
         pr = make_item(98, kind="pullRequest")
@@ -733,8 +733,7 @@ class MaintenancePolicy(unittest.TestCase):
         flow.run(self.db, dict(self.entry, op="ui-defer", reason="check menu"))
         change = flow.status(self.db)["uiLabelChanges"][99]
         self.assertEqual(change["op"], "label")
-        with self.assertRaisesRegex(ValueError, "explanation"):
-            inbox.guard(self.db, self.item, change)
+        inbox.guard(self.db, self.item, change)
         labeled = dict(self.item, labels=[dict(name=inbox.UI_LABEL), dict(name="investigating")])
         inbox._upsert_item(self.db, labeled, fetched=True)
         self.assertFalse(flow.audit(self.db)["uiLabelChanges"])

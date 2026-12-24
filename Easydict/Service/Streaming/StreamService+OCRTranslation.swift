@@ -184,3 +184,45 @@ private final class OCRTranslationStreamBuffer: @unchecked Sendable {
     private var sourceComplete = false
     private var lastUpdate = Date.distantPast
 }
+
+// MARK: - OCR image encoding
+
+extension StreamService {
+    func validateOCRModel() throws {
+        guard acceptsOCRImages else {
+            throw QueryError(
+                type: .parameter,
+                message: I18nHelper.localizedString("setting.advance.ocr_service.model_required")
+            )
+        }
+    }
+
+    func ocrImageDataURL(_ image: NSImage) throws -> String {
+        guard let cgImage = image.toCGImage() else {
+            throw QueryError(
+                type: .parameter,
+                message: I18nHelper.localizedString("service.codex_cli.screenshot.encoding_failed")
+            )
+        }
+        let bitmap = NSBitmapImageRep(cgImage: cgImage)
+        let maximumBytes = 10 * 1024 * 1024
+        let png = bitmap.representation(using: .png, properties: [:])
+        if let png, png.count <= maximumBytes {
+            return "data:image/png;base64," + png.base64EncodedString()
+        }
+        let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.94])
+        if let jpeg, jpeg.count <= maximumBytes {
+            return "data:image/jpeg;base64," + jpeg.base64EncodedString()
+        }
+        if png == nil, jpeg == nil {
+            throw QueryError(
+                type: .parameter,
+                message: I18nHelper.localizedString("service.codex_cli.screenshot.encoding_failed")
+            )
+        }
+        throw QueryError(
+            type: .parameter,
+            message: I18nHelper.localizedString("service.codex_cli.screenshot.too_large")
+        )
+    }
+}

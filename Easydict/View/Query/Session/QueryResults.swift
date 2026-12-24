@@ -80,9 +80,9 @@ final class QueryResults {
         ) : nil
         let plan = QueryPlan(rows: rows, reusing: combined)
         first = plan.first
-        if let reused = plan.reused { storage.increaseQueryService(reused.service) }
+        if let reused = plan.reused { QueryUsageStore.shared.increaseQueryService(reused.service) }
         for row in plan.requests { start(row) }
-        storage.increaseQueryCount(model.inputText)
+        QueryUsageStore.shared.increaseQueryCount(model.inputText)
     }
 
     func retry(_ row: ResultRowState) {
@@ -118,7 +118,7 @@ final class QueryResults {
             guard let self, let row, row.result === result else { return }
             receive(row, error: error, text: query, record: record, growth: growth)
         }
-        storage.increaseQueryService(service)
+        QueryUsageStore.shared.increaseQueryService(service)
     }
 
     func combinedStateChanged(_ row: ResultRowState) {
@@ -164,8 +164,8 @@ final class QueryResults {
     private var historyID: UUID?
     private let model: QueryModel
     private let windowType: QueryWindowType
-    private let storage = LocalStorage.shared()
-    private let config = MyConfiguration.shared
+    private let storage = ServiceStore.shared()
+    private let config = AppConfiguration.shared
 
     private func makeRow(_ service: QueryService, onlyService: Bool) -> ResultRowState {
         service.windowType = windowType
