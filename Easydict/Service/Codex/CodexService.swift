@@ -53,6 +53,63 @@ enum CodexError: Error, LocalizedError, Equatable {
             return String(format: I18nHelper.localizedString("service.codex_cli.cli_error %@"), message)
         }
     }
+
+    static func translationError(_ message: String?) -> CodexError {
+        guard let message = message?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !message.isEmpty
+        else { return .invalidResponse }
+        let lowercased = message.lowercased()
+        if lowercased.contains("keyring") || lowercased.contains("keychain") {
+            return .keychainUnavailable
+        }
+        if lowercased.contains("not signed in") || lowercased.contains("not logged in")
+            || lowercased.contains("please run `codex login`") || lowercased.contains("please run codex login") {
+            return .notLoggedIn
+        }
+        if lowercased.contains("authentication_failed") || lowercased.contains("authentication failed")
+            || lowercased.contains("unauthorized") || lowercased.contains("not authenticated")
+            || lowercased.contains("openai_api_key") || lowercased.contains("invalid api key")
+            || lowercased.contains("401") {
+            return .authenticationFailed
+        }
+        if lowercased.contains("rate limit") || lowercased.contains("quota")
+            || lowercased.contains("usage limit") || lowercased.contains("insufficient_quota")
+            || lowercased.contains("insufficient quota") || lowercased.contains("credit")
+            || lowercased.contains("429") {
+            return .quotaExceeded(message: message)
+        }
+        if lowercased.contains("image") || lowercased.contains("multimodal"),
+           lowercased.contains("not support") || lowercased.contains("unsupported") {
+            return .unavailableImageModel
+        }
+        return .cliError(message: message)
+    }
+}
+
+// MARK: - CodexTokenUsage
+
+/// Token usage and elapsed time for a Codex request.
+struct CodexTokenUsage {
+    let inputTokens: Int
+    let cachedInputTokens: Int
+    let outputTokens: Int
+    let reasoningOutputTokens: Int
+    let durationMs: Int
+}
+
+extension CodexTokenUsage {
+    init?(appServerNotification params: [String: Any], durationMs: Int) {
+        guard let tokenUsage = params["tokenUsage"] as? [String: Any],
+              let last = tokenUsage["last"] as? [String: Any]
+        else { return nil }
+        self.init(
+            inputTokens: (last["inputTokens"] as? NSNumber)?.intValue ?? 0,
+            cachedInputTokens: (last["cachedInputTokens"] as? NSNumber)?.intValue ?? 0,
+            outputTokens: (last["outputTokens"] as? NSNumber)?.intValue ?? 0,
+            reasoningOutputTokens: (last["reasoningOutputTokens"] as? NSNumber)?.intValue ?? 0,
+            durationMs: durationMs
+        )
+    }
 }
 
 // MARK: - CodexService

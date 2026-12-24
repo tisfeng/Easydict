@@ -7,32 +7,6 @@
 
 import Foundation
 
-// MARK: - CodexTokenUsage
-
-/// Token usage and elapsed time for a Codex request.
-struct CodexTokenUsage {
-    let inputTokens: Int
-    let cachedInputTokens: Int
-    let outputTokens: Int
-    let reasoningOutputTokens: Int
-    let durationMs: Int
-}
-
-extension CodexTokenUsage {
-    init?(appServerNotification params: [String: Any], durationMs: Int) {
-        guard let tokenUsage = params["tokenUsage"] as? [String: Any],
-              let last = tokenUsage["last"] as? [String: Any]
-        else { return nil }
-        self.init(
-            inputTokens: (last["inputTokens"] as? NSNumber)?.intValue ?? 0,
-            cachedInputTokens: (last["cachedInputTokens"] as? NSNumber)?.intValue ?? 0,
-            outputTokens: (last["outputTokens"] as? NSNumber)?.intValue ?? 0,
-            reasoningOutputTokens: (last["reasoningOutputTokens"] as? NSNumber)?.intValue ?? 0,
-            durationMs: durationMs
-        )
-    }
-}
-
 // MARK: - CodexAppServer
 
 /// Persistent Codex App Server client running isolated, ephemeral translation threads.
@@ -95,37 +69,6 @@ actor CodexAppServer {
             }
         }
         return models
-    }
-
-    static func translationError(_ message: String?) -> Error {
-        guard let message = message?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !message.isEmpty
-        else { return CodexError.invalidResponse }
-        let lowercased = message.lowercased()
-        if lowercased.contains("keyring") || lowercased.contains("keychain") {
-            return CodexError.keychainUnavailable
-        }
-        if lowercased.contains("not signed in") || lowercased.contains("not logged in")
-            || lowercased.contains("please run `codex login`") || lowercased.contains("please run codex login") {
-            return CodexError.notLoggedIn
-        }
-        if lowercased.contains("authentication_failed") || lowercased.contains("authentication failed")
-            || lowercased.contains("unauthorized") || lowercased.contains("not authenticated")
-            || lowercased.contains("openai_api_key") || lowercased.contains("invalid api key")
-            || lowercased.contains("401") {
-            return CodexError.authenticationFailed
-        }
-        if lowercased.contains("rate limit") || lowercased.contains("quota")
-            || lowercased.contains("usage limit") || lowercased.contains("insufficient_quota")
-            || lowercased.contains("insufficient quota") || lowercased.contains("credit")
-            || lowercased.contains("429") {
-            return CodexError.quotaExceeded(message: message)
-        }
-        if lowercased.contains("image") || lowercased.contains("multimodal"),
-           lowercased.contains("not support") || lowercased.contains("unsupported") {
-            return CodexError.unavailableImageModel
-        }
-        return CodexError.cliError(message: message)
     }
 
     func translate(_ translation: TranslationRequest) async throws -> Response {
@@ -430,7 +373,7 @@ extension CodexAppServer {
                 closeOnTimeout: closeOnTimeout
             )
         } catch let CLIJSONRPCError.remoteError(_, message) {
-            throw Self.translationError(message)
+            throw CodexError.translationError(message)
         } catch CLIJSONRPCError.timeout {
             throw CodexError.timeout
         } catch CLIJSONRPCError.notConnected, CLIJSONRPCError.invalidResponse {
@@ -504,7 +447,7 @@ extension CodexAppServer {
         }
         if status == "failed" {
             let message = (turn["error"] as? [String: Any])?["message"] as? String
-            fail(state, error: Self.translationError(message), session: session)
+            fail(state, error: CodexError.translationError(message), session: session)
             return
         }
         guard status == "completed",
