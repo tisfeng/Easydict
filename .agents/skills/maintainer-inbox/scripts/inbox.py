@@ -713,6 +713,11 @@ def decision_basis(entry):
 
 
 def guard(db, item, action, *, matched=False, operation=None):
+    # Release follow-up has its own verified close path (outreach.close_released).
+    if (item["kind"] == "issue" and action.get("op") == "close" and not matched
+            and (any(label["name"].casefold() == "fixed in next release" for label in item["labels"])
+                 or summary(db, item["number"])["awaiting_release"])):
+        raise ValueError("Awaiting release: use verified release follow-up")
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in (ADMITTED.casefold(), INVITED.casefold()):
         raise ValueError("Use the PR admission workflow")
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in quality.LABELS:

@@ -568,7 +568,12 @@ class MaintenanceWorkflow(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unresolved"):
                     self.invoke("gate")
                 inbox.kv_put(self.db, key, {})
-            self.assertEqual(self.invoke("gate")["head"], "abc123")
+            with patch.object(flow.merge_issues, "before", side_effect=ValueError("Closure blocked")):
+                with self.assertRaisesRegex(ValueError, "Closure blocked"):
+                    self.invoke("gate")
+            with patch.object(flow.merge_issues, "before", return_value={"head": "abc123"}) as check:
+                self.assertEqual(self.invoke("gate")["head"], "abc123")
+                check.assert_called_once_with(self.db, 1, "def456", "abc123", message=None)
             with patch.object(inbox, "fetch", return_value=iter([dict(self.item, comments=[])])):
                 with self.assertRaisesRegex(ValueError, "activity changed"):
                     self.invoke("gate")

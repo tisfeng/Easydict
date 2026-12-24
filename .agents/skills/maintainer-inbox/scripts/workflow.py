@@ -18,6 +18,7 @@ import contribution
 import policy
 import branch_update
 import reviewer_invites
+import merge_issues
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
 
 is_task_name = runpy.run_path(str(Path(__file__).resolve().parents[2] / "git-commit/scripts/branch_name.py"))["is_task_name"]
@@ -525,7 +526,8 @@ def audit(db):
                 gaps["conflictMismatch"].append(n)
             if conflicting and "needs review" in states:
                 gaps["conflictReview"].append(n)
-    return dict(classification=gaps, uiLabelChanges=changes, classificationComplete=not any(gaps.values()),
+    pending = [int(n) for n, v in entries(db, "mergeIssues:") if not v.get("verifiedAt")]
+    return dict(pendingMergeChecks=pending, classification=gaps, uiLabelChanges=changes, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
                 branchesAsOf=snapshot.get("at"), **verification_plan(db, ui_priorities, datetime.fromisoformat(now_iso())))
 
@@ -1046,7 +1048,7 @@ def merge_gate(db, item, message):
             or fingerprint(next(core.fetch("pullRequest", n)), True) != ev["version"]
             or core.api(f"repos/{core.REPO}/branches/dev")["commit"]["sha"] != ev["base"]):
         raise ValueError("Checks incomplete or activity changed")
-    return dict(head=ev["head"], base=ev["base"], number=n)
+    return merge_issues.before(db, n, ev["base"], ev["head"], message=message)
 
 
 def safe_path(path):
@@ -1125,6 +1127,11 @@ def run(db, req):
         kv_put(db, "report", core.today())
         return core.today()
     n = core._parse_positive_number(req["number"])
+    if op == "merge-before":
+        return merge_issues.before(db, n, req["base"], req["head"],
+                                   local=req.get("local"), message=req.get("message"))
+    if op == "merge-after":
+        return merge_issues.after(db, n, req.get("fixed"))
     if op == "owner-takeover":
         item = core.get_item(db, n)
         if (not item or item["kind"] != "pullRequest" or item["state"] != "OPEN"
