@@ -571,6 +571,9 @@
 		6D5C53FE191945D29C3ABA81 /* SSEEventParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9361873633A4424BA93EC2CD /* SSEEventParserTests.swift */; };
 		E66A3347F52840CA9062C091 /* OCRTextObservation+Vision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6CF4A3477C4481B2608394 /* OCRTextObservation+Vision.swift */; };
 		1D7141D597854A269CE3579D /* SSEEventParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA60EAF1EBD54D93919B28ED /* SSEEventParser.swift */; };
+		3471CFFE08AE44E58050C849 /* OCRController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95F545E604F45C58954F863 /* OCRController.swift */; };
+		CD259EBC21CC4697823AEAB6 /* AutoSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 358A07981B7F4F3E8907F90C /* AutoSelection.swift */; };
+		0603F1E4F1484AAEAF28075E /* SelectionCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2107242D2044E77BEBC9D84 /* SelectionCopy.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1151,6 +1154,9 @@
 		9361873633A4424BA93EC2CD /* SSEEventParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SSEEventParserTests.swift"; sourceTree = "<group>"; };
 		2B6CF4A3477C4481B2608394 /* OCRTextObservation+Vision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OCRTextObservation+Vision.swift"; sourceTree = "<group>"; };
 		AA60EAF1EBD54D93919B28ED /* SSEEventParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SSEEventParser.swift"; sourceTree = "<group>"; };
+		C95F545E604F45C58954F863 /* OCRController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OCRController.swift"; sourceTree = "<group>"; };
+		358A07981B7F4F3E8907F90C /* AutoSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoSelection.swift"; sourceTree = "<group>"; };
+		E2107242D2044E77BEBC9D84 /* SelectionCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SelectionCopy.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1572,9 +1578,9 @@
 		0396D612292CBDFD006A11D9 /* Storage */ = {
 			isa = PBXGroup;
 			children = (
+				C2590622186447C2889C357A /* ServiceStore.swift */,
 				03F60B4F2F4C123400123456 /* QueryServiceConfiguration.swift */,
 				E42C7E80B650424CB13CBF01 /* QueryUsageStore.swift */,
-				C2590622186447C2889C357A /* ServiceStore.swift */,
 			);
 			path = Storage;
 			sourceTree = "<group>";
@@ -2450,6 +2456,7 @@
 		D37E7EC090ED1E4A5EC603F9 /* OCR */ = {
 			isa = PBXGroup;
 			children = (
+				C95F545E604F45C58954F863 /* OCRController.swift */,
 				94BBDF2B0875C54021B5DC7D /* OCRResult.swift */,
 				8D6CB84852652FDFD473DA84 /* OCRTranslationRequest.swift */,
 				81E9B3BF330134DA0D74AAA9 /* OCRTranslationResponse.swift */,
@@ -2624,7 +2631,9 @@
 			isa = PBXGroup;
 			children = (
 				03F2D0202F0FE6D600A99FC0 /* EventMonitor.swift */,
+				358A07981B7F4F3E8907F90C /* AutoSelection.swift */,
 				03F2D02C2F0FE6D600A99FC0 /* SelectionWorkflow.swift */,
+				E2107242D2044E77BEBC9D84 /* SelectionCopy.swift */,
 				AAD3311FC6324D51AF9C5CD0 /* SelectionTrigger.swift */,
 				03F2D02D2F0FE6D600A99FC0 /* TriggerEvaluator.swift */,
 				03F2D01F2F0FE6D600A99FC0 /* AppContextProvider.swift */,
@@ -3648,6 +3657,9 @@
 				03916D712E68154F007E50D7 /* Task+Sleep.swift in Sources */,
 				03A8846C2F12000100D5C0DE /* Task+Timeout.swift in Sources */,
 				0A057D6D2B499A000025C51D /* ServiceTab.swift in Sources */,
+				0603F1E4F1484AAEAF28075E /* SelectionCopy.swift in Sources */,
+				CD259EBC21CC4697823AEAB6 /* AutoSelection.swift in Sources */,
+				3471CFFE08AE44E58050C849 /* OCRController.swift in Sources */,
 				1D7141D597854A269CE3579D /* SSEEventParser.swift in Sources */,
 				E66A3347F52840CA9062C091 /* OCRTextObservation+Vision.swift in Sources */,
 				21B20CD79F20494FA3EE5DFF /* StreamSettings.swift in Sources */,

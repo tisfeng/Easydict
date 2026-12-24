@@ -76,7 +76,7 @@ final class EventMonitor {
     /// Fetches selected text using the active strategy pipeline.
     /// - Important: Completion is not guaranteed to be called on main thread.
     func getSelectedTextWithCompletion(_ completion: @escaping (String?) -> ()) {
-        invalidateAutoSelection()
+        autoSelection.invalidate()
         selectionWorkflow.getSelectedTextSnapshot { [weak self] snapshot in
             guard let self else {
                 completion(snapshot?.text)
@@ -108,7 +108,7 @@ final class EventMonitor {
         selectionEventScope = nil
         isAutoSelectTextMonitoringEnabled = isAutoSelectTextEnabled
         if isAutoSelectTextEnabled {
-            invalidateAutoSelection()
+            autoSelection.invalidate()
         } else {
             forceDismissPopButton()
         }
@@ -176,7 +176,6 @@ final class EventMonitor {
     // MARK: Private
 
     private enum Constants {
-        static let delayGetSelectedText: TimeInterval = 0.1
         static let highFrequencyEventMask: NSEvent.EventTypeMask = [.scrollWheel, .mouseMoved]
     }
 
@@ -192,11 +191,10 @@ final class EventMonitor {
     private var currentModifierFlags: NSEvent.ModifierFlags = []
     private var escapeKeyMonitor: Any?
     private var isAutoSelectTextMonitoringEnabled = false
-    private var autoSelectionGeneration: UInt = 0
+    private let autoSelection = AutoSelection()
     private var selectionEventScope: EventScope?
     private var dragStartWindowOwnerPID: pid_t?
     private var applicationActivationObserver: NSObjectProtocol?
-    private var pendingSelectionWorkItem: DispatchWorkItem?
 }
 
 // MARK: - Private Implementation
@@ -252,7 +250,7 @@ extension EventMonitor {
         case .leftMouseUp:
             handleLeftMouseUp(at: mouseLocation)
         case .leftMouseDown:
-            invalidateAutoSelection()
+            autoSelection.invalidate()
             selectionEventScope = scope
             dragStartWindowOwnerPID = scope == .global && isAutoSelectTextMonitoringEnabled
                 ? windowOwnerPID(at: mouseLocation)
@@ -263,7 +261,7 @@ extension EventMonitor {
             triggerEvaluator.updateRecordedEvents(event)
             endPoint = mouseLocation
         case .rightMouseDown:
-            invalidateAutoSelection()
+            autoSelection.invalidate()
             selectionEventScope = nil
             onPointerLocation?(mouseLocation)
         case .keyDown:
@@ -313,7 +311,7 @@ extension EventMonitor {
 
         // Simulated Cmd+C must not cancel the selection request that sent it.
         if !popButtonController.shouldIgnoreDismiss() {
-            invalidateAutoSelection()
+            autoSelection.invalidate()
             selectionEventScope = nil
         }
 
@@ -377,9 +375,9 @@ extension EventMonitor {
         // Wait until the frontmost app applies Cmd+A; reading immediately can
         // capture the previous, empty, or partial selection.
         popButtonController.cancelDismissal()
-        invalidateAutoSelection()
+        autoSelection.invalidate()
         selectionEventScope = scope
-        delayGetSelectedText()
+        scheduleSelection()
 
         return true
     }
@@ -422,18 +420,17 @@ extension EventMonitor {
         if event.clickCount == 2 {
             triggerType = .doubleClick
             if frontmostTriggerType.contains(triggerType) {
-                delayGetSelectedText(0.2)
+                scheduleSelection(0.2)
             }
         } else if event.clickCount == 3 {
             triggerType = .tripleClick
             if frontmostTriggerType.contains(triggerType) {
-                cancelDelayGetSelectedText()
-                delayGetSelectedText()
+                scheduleSelection()
             }
         } else if event.modifierFlags.contains(.shift) {
             triggerType = .shift
             if frontmostTriggerType.contains(triggerType) {
-                delayGetSelectedText()
+                scheduleSelection()
             }
         } else {
             dismissPopButton()
@@ -490,33 +487,22 @@ extension EventMonitor {
 
         popButtonController.resetScrollState()
         actionType = .autoSelectQuery
-        autoSelectionGeneration &+= 1
-        let selectionGeneration = autoSelectionGeneration
-
-        selectionWorkflow.getSelectedTextSnapshot(onStartMonitoringKeyboard: { [weak self] in
-            guard let self,
-                  autoSelectionGeneration == selectionGeneration,
-                  AppConfiguration.shared.autoSelectText
-            else {
-                return
-            }
-            eventTapMonitor.start()
+        autoSelection.read(using: selectionWorkflow, onStartMonitoringKeyboard: { [weak self] in
+            guard AppConfiguration.shared.autoSelectText else { return }
+            self?.eventTapMonitor.start()
         }) { [weak self] snapshot in
             guard let self else { return }
-            DispatchQueue.main.async {
-                guard self.autoSelectionGeneration == selectionGeneration else { return }
-                guard self.enabledAutoSelectText() else {
-                    self.forceDismissPopButton()
-                    return
-                }
-                if let snapshot {
-                    self.selectTextType = snapshot.selectTextType
-                    self.isSelectedTextEditable = snapshot.isEditable
-                } else {
-                    self.isSelectedTextEditable = self.selectionWorkflow.isSelectedTextEditable
-                }
-                self.handleSelectedText(snapshot?.text)
+            guard enabledAutoSelectText() else {
+                forceDismissPopButton()
+                return
             }
+            if let snapshot {
+                selectTextType = snapshot.selectTextType
+                isSelectedTextEditable = snapshot.isEditable
+            } else {
+                isSelectedTextEditable = selectionWorkflow.isSelectedTextEditable
+            }
+            handleSelectedText(snapshot?.text)
         }
     }
 
@@ -538,11 +524,6 @@ extension EventMonitor {
             return false
         }
         return true
-    }
-
-    private func invalidateAutoSelection() {
-        cancelDelayGetSelectedText()
-        autoSelectionGeneration &+= 1
     }
 
     private func handleSelectedText(_ text: String?) {
@@ -596,26 +577,17 @@ extension EventMonitor {
     }
 
     private func resetPopButtonState() {
-        invalidateAutoSelection()
+        autoSelection.invalidate()
         popButtonController.cancelDismissal()
         popButtonController.isPopButtonVisible = false
         stopHighFrequencyEventMonitor()
         eventTapMonitor.stop()
     }
 
-    private func delayGetSelectedText(_ delay: TimeInterval = Constants.delayGetSelectedText) {
-        cancelDelayGetSelectedText()
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.pendingSelectionWorkItem = nil
+    private func scheduleSelection(_ delay: TimeInterval = 0.1) {
+        autoSelection.schedule(after: delay) { [weak self] in
             self?.autoGetSelectedText()
         }
-        pendingSelectionWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
-    }
-
-    private func cancelDelayGetSelectedText() {
-        pendingSelectionWorkItem?.cancel()
-        pendingSelectionWorkItem = nil
     }
 
     /// Starts monitoring mouse-moved and scroll-wheel events only while the pop button is visible.

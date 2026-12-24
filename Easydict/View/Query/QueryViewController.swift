@@ -102,7 +102,7 @@ final class QueryViewController: NSViewController {
 
     func updateQueryTextAndParagraphStyle(_ text: String, actionType: ActionType) {
         if actionType != .ocrQuery, actionType != .pasteboardOCR, actionType != .screenshotOCR {
-            session.detector.cancelOCR()
+            session.ocr.cancelOCR()
             table.input.startLoadingAnimation(false)
             table.input.resetFormulaPreview()
             model.ocrImage = nil
@@ -236,7 +236,7 @@ final class QueryViewController: NSViewController {
             let updated = services.map { $0.serviceTypeWithUniqueIdentifier() }
             guard current != updated else { return }
             // Standalone OCR owns no result row. Reordering translators must not cancel it.
-            if session.detector.isPerformingStandaloneOCR, Set(current) == Set(updated) {
+            if session.ocr.isPerformingStandaloneOCR, Set(current) == Set(updated) {
                 session.results.install(services)
                 return
             }

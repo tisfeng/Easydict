@@ -206,139 +206,15 @@ final class SelectionWorkflow {
             return
         }
 
-        logInfo("Use force get selected text")
-
-        if AppConfiguration.shared.forceGetSelectedTextType == .menuBarActionCopy {
-            getSelectedTextByMenuBarActionCopyFirst(completion)
-        } else {
-            getSelectedTextBySimulatedKeyFirst(completion)
-        }
-    }
-
-    private func getSelectedTextBySimulatedKey(_ completion: @escaping (SelectedTextSnapshot?) -> ()) {
-        logInfo("Get selected text by simulated key.")
-
-        guard let contextProvider else {
+        guard let contextProvider, let systemUtility else {
             completion(nil)
             return
         }
 
-        let frontmostTriggerType = contextProvider.frontmostAppTriggerType(
-            forceGetSelectedTextType: .simulatedShortcutCopy
-        )
-
-        if !frontmostTriggerType.contains(EventMonitor.shared.triggerType) {
-            logInfo(
-                "Frontmost app trigger type does not contain current trigger type: \(EventMonitor.shared.triggerType)"
-            )
-            completion(nil)
-            return
-        }
-
-        Task {
-            do {
-                let selectedText = try await systemUtility?.getSelectedText(strategy: .shortcut)
-                logInfo("Get selected text by simulated key success: \(selectedText ?? "")")
-                let isEditable = systemUtility?.isFocusedTextField() ?? false
-                isSelectedTextEditable = isEditable
-                completion(.init(
-                    text: selectedText,
-                    selectTextType: .simulatedKey,
-                    isEditable: isEditable
-                ))
-            } catch {
-                completion(nil)
-            }
-        }
-    }
-
-    private func getSelectedTextByMenuBarActionCopy(
-        _ completion: @escaping (String?, Error?) -> ()
-    ) {
-        logInfo("Get selected text by menu bar action copy")
-        Task {
-            do {
-                let selectedText = try await systemUtility?.getSelectedText(strategy: .menuAction)
-                completion(selectedText ?? nil, nil)
-            } catch {
-                completion(nil, error)
-            }
-        }
-    }
-
-    private func getSelectedTextBySimulatedKeyFirst(_ completion: @escaping (SelectedTextSnapshot?) -> ()) {
-        logInfo("Get selected text by simulated key first")
-        getSelectedTextBySimulatedKey { [weak self] snapshot in
-            guard let self else { return }
-            if let text = snapshot?.text, !text.isEmpty {
-                completion(snapshot)
-                return
-            }
-            logError("Get selected text by simulated key is empty, try to use menu bar action copy")
-            getSelectedTextByMenuBarActionCopy { text, _ in
-                guard let text, !text.isEmpty else {
-                    completion(nil)
-                    return
-                }
-                let isEditable = self.systemUtility?.isFocusedTextField() ?? false
-                self.isSelectedTextEditable = isEditable
-                completion(.init(
-                    text: text,
-                    selectTextType: .menuBarActionCopy,
-                    isEditable: isEditable
-                ))
-            }
-        }
-    }
-
-    private func getSelectedTextByMenuBarActionCopyFirst(_ completion: @escaping (SelectedTextSnapshot?) -> ()) {
-        logInfo("Get selected text by menu bar action copy first")
-
-        guard let contextProvider else {
-            completion(nil)
-            return
-        }
-
-        let frontmostTriggerType = contextProvider.frontmostAppTriggerType(
-            forceGetSelectedTextType: .menuBarActionCopy
-        )
-
-        if !frontmostTriggerType.contains(EventMonitor.shared.triggerType) {
-            logInfo(
-                "Frontmost app trigger type does not contain current trigger type: \(EventMonitor.shared.triggerType)"
-            )
-            completion(nil)
-            return
-        }
-
-        getSelectedTextByMenuBarActionCopy { [weak self] text, error in
-            guard let self else { return }
-            let trimmed = text?.trim() ?? ""
-            if !trimmed.isEmpty {
-                logInfo("Get selected text by menu bar action copy success: \(trimmed)")
-                let isEditable = systemUtility?.isFocusedTextField() ?? false
-                isSelectedTextEditable = isEditable
-                completion(.init(
-                    text: trimmed,
-                    selectTextType: .menuBarActionCopy,
-                    isEditable: isEditable
-                ))
-                return
-            }
-
-            if let error {
-                logError("Failed to get selected text by menu bar action copy: \(error)")
-            }
-
-            if systemUtility?.hasEnabledCopyMenuItem() == false {
-                logError("Has no enabled copy menu item, try to use simulated key to get selected text")
-                getSelectedTextBySimulatedKey(completion)
-            } else {
-                logError(
-                    "Get selected text by menu bar action copy is empty, and app has copy menu item, return empty text"
-                )
-                completion(nil)
-            }
+        let copy = SelectionCopy(context: contextProvider, utility: systemUtility)
+        copy.read(preference: AppConfiguration.shared.forceGetSelectedTextType) { [weak self] snapshot in
+            if let editable = copy.isEditable { self?.isSelectedTextEditable = editable }
+            completion(snapshot)
         }
     }
 

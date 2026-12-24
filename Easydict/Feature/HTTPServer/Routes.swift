@@ -134,8 +134,8 @@ func routes(_ app: Application) throws {
         }
         queryModel.userSourceLanguage = from
 
-        let detector = LanguageDetector(model: queryModel)
-        let result = try await detector.ocr()
+        let recognition = OCRController(model: queryModel)
+        let result = try await recognition.ocr()
 
         return OCRResponse(
             ocrText: result.mergedText,

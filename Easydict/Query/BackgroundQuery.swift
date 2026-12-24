@@ -23,17 +23,17 @@ final class BackgroundQuery {
     }
 
     func recognize(_ image: NSImage, screen: NSScreen?, point: CGPoint) {
-        screenshotDetector?.cancelOCR()
+        recognition?.cancelOCR()
         let model = QueryModel()
         model.userSourceLanguage = AppConfiguration.shared.fromLanguage
         model.userTargetLanguage = AppConfiguration.shared.toLanguage
         model.actionType = .screenshotOCR
         model.ocrImage = image
-        let detector = LanguageDetector(model: model)
-        screenshotDetector = detector
+        let detector = OCRController(model: model)
+        recognition = detector
         detector.ocrAndDetectText { [weak self, weak detector] current, error in
-            guard let self, let detector, detector === screenshotDetector else { return }
-            screenshotDetector = nil
+            guard let self, let detector, detector === recognition else { return }
+            recognition = nil
             if (error as? CocoaError)?.code == .userCancelled { return }
             AnalyticsService.logEvent(withName: "ocr", parameters: [
                 "detectedLanguage": current.detectedLanguage.rawValue, "actionType": current.actionType.rawValue,
@@ -50,5 +50,5 @@ final class BackgroundQuery {
     // MARK: Private
 
     private let languageDetector = LanguageDetector()
-    private var screenshotDetector: LanguageDetector?
+    private var recognition: OCRController?
 }
