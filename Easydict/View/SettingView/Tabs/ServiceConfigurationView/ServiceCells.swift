@@ -19,27 +19,28 @@ struct SecureInputCell: View {
         textFieldTitleKey: LocalizedStringKey,
         key: Defaults.Key<String>,
         placeholder: String = String(localized: "service.configuration.input.placeholder"),
-        showText: Bool = false
+        isSecret: Bool = true
     ) {
         self.textFieldTitleKey = textFieldTitleKey
         self.placeholder = placeholder
         _value = .init(key)
-        self.showText = showText
+        self.isSecret = isSecret
     }
 
     // MARK: Internal
 
-    @State var showText: Bool
-
+    let isSecret: Bool
     @Default var value: String
     let textFieldTitleKey: LocalizedStringKey
     let placeholder: String
 
     var body: some View {
-        SecureTextField(title: textFieldTitleKey, placeholder: placeholder, text: $value, showText: showText)
+        SecureTextField(title: textFieldTitleKey, placeholder: placeholder, text: $value, isSecret: isSecret)
             // Reset the reveal button when switching away from a retained service pane.
             .id(resetID)
-            .onReceive(servicePaneDidHide) { resetID = UUID() }
+            .onReceive(servicePaneDidHide) {
+                if isSecret { resetID = UUID() }
+            }
     }
 
     // MARK: Private
@@ -142,39 +143,15 @@ struct PickerCell<T: Hashable & Defaults.Serializable & EnumLocalizedStringConve
     }
 }
 
-// MARK: - ToggleViewModel
-
-class ToggleViewModel: ObservableObject {
-    // MARK: Lifecycle
-
-    init(key: Defaults.Key<String>) {
-        self.key = key
-        self._value = .init(key)
-        self.isOn = Defaults[key] == "1"
-    }
-
-    // MARK: Internal
-
-    let key: Defaults.Key<String>
-    @Default var value: String
-
-    @Published var isOn: Bool {
-        didSet {
-            value = isOn ? "1" : "0"
-        }
-    }
-}
-
 // MARK: - StringToggleCell
 
-/// Since we previously used String for the toggle value, we have to connect String <--> Bool with a viewModel.
-/// For new feature, we should use ToggleCell instead of StringToggleCell.
+/// Keep legacy string preferences in sync across retained service panes.
 struct StringToggleCell: View {
     // MARK: Lifecycle
 
     init(titleKey: LocalizedStringKey, key: Defaults.Key<String>) {
         self.titleKey = titleKey
-        self.viewModel = ToggleViewModel(key: key)
+        self._value = .init(key)
     }
 
     // MARK: Internal
@@ -182,12 +159,15 @@ struct StringToggleCell: View {
     let titleKey: LocalizedStringKey
 
     var body: some View {
-        Toggle(titleKey, isOn: $viewModel.isOn)
+        Toggle(titleKey, isOn: Binding(
+            get: { value == "1" },
+            set: { value = $0 ? "1" : "0" }
+        ))
     }
 
     // MARK: Private
 
-    @ObservedObject private var viewModel: ToggleViewModel
+    @Default private var value: String
 }
 
 // MARK: - ToggleCell

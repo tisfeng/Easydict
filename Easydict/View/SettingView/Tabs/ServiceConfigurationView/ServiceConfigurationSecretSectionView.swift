@@ -24,7 +24,6 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
         self.service = service
         self.content = content()
         self.viewModel = ServiceValidationViewModel(
-            service: service,
             observing: observeKeys,
             requiredKeys: requiredKeys ?? observeKeys
         )
@@ -39,6 +38,10 @@ struct ServiceConfigurationSecretSectionView<Content: View>: View {
         HStack(alignment: .lastTextBaseline) {
             if service is CLIService {
                 Text("service.cli.translation_settings")
+            } else if service is CustomOpenAIService {
+                CustomServiceName(uuid: service.uuid) { name in
+                    Text(verbatim: name)
+                }
             } else {
                 Text(service.name())
             }
@@ -147,16 +150,13 @@ private class ServiceValidationViewModel: ObservableObject {
 
     /// Observed fields can be optional; only required fields prevent validation when empty.
     init(
-        service: QueryService,
         observing keys: [Defaults.Key<String>],
         requiredKeys: [Defaults.Key<String>]
     ) {
-        self.service = service
-        self.name = service.name()
         self.isValidateBtnDisabled = requiredKeys.contains(where: { Defaults[$0].isEmpty })
 
         // Include required fields even if the caller does not explicitly observe them.
-        Defaults.publisher(keys: Array(Set(keys + requiredKeys)))
+        self.validationSubscription = Defaults.publisher(keys: Array(Set(keys + requiredKeys)))
             .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -165,13 +165,6 @@ private class ServiceValidationViewModel: ObservableObject {
                 guard isValidateBtnDisabled != hasEmptyInput else { return }
                 self.isValidateBtnDisabled = hasEmptyInput
             }
-            .store(in: &cancellables)
-
-        serviceUpdatePublisher
-            .sink { [weak self] notification in
-                self?.didReceive(notification)
-            }
-            .store(in: &cancellables)
     }
 
     // MARK: Internal
@@ -182,15 +175,8 @@ private class ServiceValidationViewModel: ObservableObject {
     @Published var errorMessage = ""
     @Published var isValidateBtnDisabled = false
 
-    var cancellables: Set<AnyCancellable> = []
-
-    let service: QueryService
-
-    @Published var name = ""
-
     func invalidate() {
-        cancellables.forEach { $0.cancel() }
-        cancellables.removeAll()
+        validationSubscription = nil
     }
 
     func reset() {
@@ -202,18 +188,7 @@ private class ServiceValidationViewModel: ObservableObject {
 
     // MARK: Private
 
-    private var serviceUpdatePublisher: AnyPublisher<Notification, Never> {
-        NotificationCenter.default
-            .publisher(for: .serviceHasUpdated)
-            .eraseToAnyPublisher()
-    }
-
-    private func didReceive(_ notification: Notification) {
-        guard let info = notification.userInfo as? [String: Any] else { return }
-        guard let serviceType = info[UserInfoKey.serviceType] as? String else { return }
-        guard serviceType == service.serviceType().rawValue else { return }
-        name = service.name()
-    }
+    private var validationSubscription: AnyCancellable?
 }
 
 #Preview {

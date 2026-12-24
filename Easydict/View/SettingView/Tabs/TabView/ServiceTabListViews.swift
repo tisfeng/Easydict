@@ -44,13 +44,31 @@ struct ServiceItemView: View {
     let toggleEnabled: () -> ()
 
     var body: some View {
-        HStack(spacing: 4) {
+        if item.type == .customOpenAI {
+            let identifier = ServiceIdentifier(item.id)
+            CustomServiceName(uuid: identifier.uuid) { name in
+                row(name: name, shortID: identifier.shortID)
+            }
+        } else {
+            row(name: item.name, shortID: "")
+        }
+    }
+
+    // MARK: Private
+
+    private var toggleLabel: LocalizedStringKey {
+        isHTTP ? "setting.http.allow" : "setting.service.window_only"
+    }
+
+    private func row(name: String, shortID: String) -> some View {
+        let toggleName = shortID.isEmpty ? name : name + " " + shortID
+        return HStack(spacing: 4) {
             HStack {
                 ServiceIcon(type: item.type, iconSize: 18, containerSize: 22)
                 if isHTTP, item.type == .customOpenAI {
-                    CustomServiceInstanceName(id: item.id)
+                    CustomServiceInstanceName(id: item.id, name: name, shortID: shortID)
                 } else {
-                    Text(verbatim: item.name).lineLimit(1)
+                    Text(verbatim: name).lineLimit(1)
                 }
             }
             .layoutPriority(1)
@@ -65,7 +83,7 @@ struct ServiceItemView: View {
             Button {
                 toggleEnabled()
             } label: {
-                Toggle(item.name, isOn: .constant(item.enabled))
+                Toggle(toggleName, isOn: .constant(item.enabled))
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .controlSize(.mini)
@@ -74,7 +92,7 @@ struct ServiceItemView: View {
             .buttonStyle(.borderless)
             .frame(width: 40, alignment: .center)
             .help(toggleLabel)
-            .accessibilityLabel(Text(toggleLabel) + Text(verbatim: " " + item.name))
+            .accessibilityLabel(Text(toggleLabel) + Text(verbatim: " " + toggleName))
             .accessibilityValue(Text(item.enabled ? "setting.sheet.enabled" : "setting.sheet.disabled"))
         }
         .listRowSeparator(.hidden)
@@ -82,46 +100,54 @@ struct ServiceItemView: View {
         .padding(.vertical, 8)
         .contentShape(Rectangle())
     }
-
-    // MARK: Private
-
-    private var toggleLabel: LocalizedStringKey {
-        isHTTP ? "setting.http.allow" : "setting.service.window_only"
-    }
 }
 
-// MARK: - CustomServiceInstanceName
+// MARK: - CustomServiceName
 
-/// Keep names live even for the base instance with no window configuration subscribers.
-struct CustomServiceInstanceName: View {
+/// Observe just this instance, including HTTP-only services with no window subscribers.
+struct CustomServiceName<Content: View>: View {
     // MARK: Lifecycle
 
-    init(id: String) {
-        self.id = id
-        self.uuid = ServiceIdentifier(id).uuid
+    init(uuid: String, @ViewBuilder content: @escaping (String) -> Content) {
         self._name = .init(serivceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: ""))
+        self.content = content
     }
 
     // MARK: Internal
 
     var body: some View {
+        let currentName = name
+        return content(currentName.isEmpty ? NSLocalizedString("custom_openai", comment: "") : currentName)
+    }
+
+    // MARK: Private
+
+    @Default private var name: String
+    private let content: (String) -> Content
+}
+
+extension ServiceIdentifier {
+    fileprivate var shortID: String { uuid.isEmpty ? "" : "#" + uuid.suffix(8) }
+}
+
+// MARK: - CustomServiceInstanceName
+
+private struct CustomServiceInstanceName: View {
+    let id: String
+    let name: String
+    let shortID: String
+
+    var body: some View {
         HStack(spacing: 4) {
-            Text(verbatim: name.isEmpty ? NSLocalizedString("custom_openai", comment: "") : name)
-                .lineLimit(1)
-            if !uuid.isEmpty {
-                Text(verbatim: "#" + uuid.suffix(8))
+            Text(verbatim: name).lineLimit(1)
+            if !shortID.isEmpty {
+                Text(verbatim: shortID)
                     .font(.caption.monospaced())
                     .fixedSize()
             }
         }
         .help(id)
     }
-
-    // MARK: Private
-
-    @Default private var name: String
-    private let id: String
-    private let uuid: String
 }
 
 // MARK: - ServiceListControls
@@ -345,7 +371,11 @@ private struct AddServiceTile: View {
 
                 Group {
                     if item.type == .customOpenAI, item.id.contains("#") {
-                        CustomServiceInstanceName(id: item.id)
+                        CustomServiceInstanceName(
+                            id: item.id,
+                            name: item.name,
+                            shortID: ServiceIdentifier(item.id).shortID
+                        )
                     } else {
                         Text(verbatim: item.name).lineLimit(1)
                     }

@@ -285,6 +285,9 @@ class ServiceTabViewModel: ObservableObject {
         self.windowType = windowType
         self.serviceItems = Self.loadServiceItems(windowType)
         self.availableServiceItems = Self.loadAvailableServiceItems(windowType)
+        self.languageObserver = NotificationCenter.default.publisher(for: .languagePreferenceChanged)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.reloadServiceItems() }
     }
 
     // MARK: Internal
@@ -335,14 +338,12 @@ class ServiceTabViewModel: ObservableObject {
     func selectWindow(_ type: QueryWindowType) {
         guard windowType != type else { return }
         windowType = type
-        serviceItems = Self.loadServiceItems(type)
-        availableServiceItems = Self.loadAvailableServiceItems(type)
+        reloadServiceItems()
         setSelection([.windowConfiguration])
     }
 
     func updateServices() {
-        serviceItems = Self.loadServiceItems(windowType)
-        availableServiceItems = Self.loadAvailableServiceItems(windowType)
+        reloadServiceItems()
 
         let availableSelections = Set(
             serviceItems.map { ServiceTabSelection.service($0.id) }
@@ -473,6 +474,7 @@ class ServiceTabViewModel: ObservableObject {
 
     // MARK: Private
 
+    private var languageObserver: AnyCancellable?
     private var selectedItem: ServiceTabSelection? = .windowConfiguration
     private var selectionUpdateGeneration = 0
 
@@ -524,6 +526,12 @@ class ServiceTabViewModel: ObservableObject {
                 createsNewInstance: createsNewInstance
             )
         }
+    }
+
+    /// Refresh localized snapshots without replacing the selected service or its editor.
+    private func reloadServiceItems() {
+        serviceItems = Self.loadServiceItems(windowType)
+        availableServiceItems = Self.loadAvailableServiceItems(windowType)
     }
 
     private func updateSelectedService() {
