@@ -133,12 +133,12 @@ final class MDictDictionary: @unchecked Sendable {
     private let mddURLs: [URL]
     private let lookupLock = NSRecursiveLock()
     private var cachedMDDReaders: [MDictReader]?
-    private var cachedDataURIs: [String: String] = [:]
-    private var dataURICacheOrder: [String] = []
-    private var dataURICacheBytes = 0
-    private var cachedStylesheets: [String: String] = [:]
-    private var stylesheetCacheOrder: [String] = []
-    private var stylesheetCacheBytes = 0
+    private var dataURIs = MDictResourceCache(
+        byteLimit: maxMDictCachedDataURIBytes, entryLimit: maxMDictCachedSingleDataURIBytes
+    )
+    private var stylesheets = MDictResourceCache(
+        byteLimit: maxMDictCachedCSSBytes, entryLimit: maxMDictCachedCSSEntryBytes
+    )
     private var missingResourceKeys = Set<String>()
     private var missingResourceOrder: [String] = []
     private var searchIndex: MDictSearchIndex?
@@ -304,12 +304,12 @@ final class MDictDictionary: @unchecked Sendable {
 
     private func dataURI(for key: String) -> String? {
         let cacheKey = resourceCacheKey(for: key)
-        if let cached = cachedDataURIs[cacheKey] {
+        if let cached = dataURIs[cacheKey] {
             guard reserveDataURIBudget(bytes: cached.utf8.count) else {
                 dataURIBudgetMissCount += 1
                 return nil
             }
-            markDataURICacheHit(cacheKey)
+            dataURIs.touch(cacheKey)
             return cached
         }
         guard !missingResourceKeys.contains(cacheKey),
@@ -328,7 +328,7 @@ final class MDictDictionary: @unchecked Sendable {
         }
 
         let dataURI = "data:\(mimeType);base64,\(data.base64EncodedString())"
-        cacheDataURI(dataURI, for: cacheKey)
+        dataURIs.insert(dataURI, for: cacheKey)
         return dataURI
     }
 
@@ -350,8 +350,8 @@ final class MDictDictionary: @unchecked Sendable {
 
     private func stylesheetText(for key: String) -> String? {
         let cacheKey = resourceCacheKey(for: key)
-        if let cached = cachedStylesheets[cacheKey] {
-            markStylesheetCacheHit(cacheKey)
+        if let cached = stylesheets[cacheKey] {
+            stylesheets.touch(cacheKey)
             return cached
         }
         guard !missingResourceKeys.contains(cacheKey),
@@ -366,7 +366,7 @@ final class MDictDictionary: @unchecked Sendable {
         let budgetMissCount = dataURIBudgetMissCount
         let resolvedCSS = replaceCSSResources(in: css)
         if budgetMissCount == dataURIBudgetMissCount {
-            cacheStylesheet(resolvedCSS, for: cacheKey)
+            stylesheets.insert(resolvedCSS, for: cacheKey)
         }
         return resolvedCSS
     }
@@ -441,55 +441,6 @@ final class MDictDictionary: @unchecked Sendable {
             .components(separatedBy: CharacterSet(charactersIn: "?#"))
             .first?
             .replacingOccurrences(of: "/", with: "\\") ?? key
-    }
-
-    private func cacheDataURI(_ dataURI: String, for key: String) {
-        let bytes = dataURI.utf8.count
-        guard bytes <= maxMDictCachedSingleDataURIBytes else { return }
-
-        if let oldValue = cachedDataURIs[key] {
-            dataURICacheBytes -= oldValue.utf8.count
-        }
-        cachedDataURIs[key] = dataURI
-        dataURICacheBytes += bytes
-        markDataURICacheHit(key)
-
-        while dataURICacheBytes > maxMDictCachedDataURIBytes,
-              let evictedKey = dataURICacheOrder.first {
-            dataURICacheOrder.removeFirst()
-            if let evicted = cachedDataURIs.removeValue(forKey: evictedKey) {
-                dataURICacheBytes -= evicted.utf8.count
-            }
-        }
-    }
-
-    private func cacheStylesheet(_ css: String, for key: String) {
-        let bytes = css.utf8.count
-        guard bytes <= maxMDictCachedCSSEntryBytes else { return }
-        if let oldValue = cachedStylesheets[key] {
-            stylesheetCacheBytes -= oldValue.utf8.count
-        }
-        cachedStylesheets[key] = css
-        stylesheetCacheBytes += bytes
-        markStylesheetCacheHit(key)
-
-        while stylesheetCacheBytes > maxMDictCachedCSSBytes,
-              let evictedKey = stylesheetCacheOrder.first {
-            stylesheetCacheOrder.removeFirst()
-            if let evicted = cachedStylesheets.removeValue(forKey: evictedKey) {
-                stylesheetCacheBytes -= evicted.utf8.count
-            }
-        }
-    }
-
-    private func markDataURICacheHit(_ key: String) {
-        dataURICacheOrder.removeAll { $0 == key }
-        dataURICacheOrder.append(key)
-    }
-
-    private func markStylesheetCacheHit(_ key: String) {
-        stylesheetCacheOrder.removeAll { $0 == key }
-        stylesheetCacheOrder.append(key)
     }
 
     private func markMissingResource(_ key: String) {
