@@ -1,5 +1,5 @@
 {
-  "originHash" : "f80534e9c15ddaf8807baed01de9bf96d7190d45d366abf899262c23514713cf",
+  "originHash" : "0c60aea5791c352a888b0fc36a9df4854e674c189565d141636bf8f423b9fbfd",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -154,15 +154,6 @@
       }
     },
     {
-      "identity" : "hue",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/zenangst/Hue",
-      "state" : {
-        "revision" : "b9d920cee4ba795fefb828d130744eee1e3d2feb",
-        "version" : "5.0.1"
-      }
-    },
-    {
       "identity" : "interop-ios-for-google-sdks",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/google/interop-ios-for-google-sdks.git",
@@ -244,15 +235,6 @@
       }
     },
     {
-      "identity" : "omentextfield",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Renset/OmenTextField",
-      "state" : {
-        "branch" : "main",
-        "revision" : "4e077092b140241d7b3448352ade33a839478892"
-      }
-    },
-    {
       "identity" : "openai",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/MacPaw/OpenAI",
@@ -322,15 +304,6 @@
       "state" : {
         "revision" : "e2e28f4e56e1769c2ec3c61c9355fc64eb7a535a",
         "version" : "5.3.0"
-      }
-    },
-    {
-      "identity" : "snapkit",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/SnapKit/SnapKit",
-      "state" : {
-        "revision" : "f222cbdf325885926566172f6f5f06af95473158",
-        "version" : "5.6.0"
       }
     },
     {

@@ -157,7 +157,7 @@ public final class VolcanoService: QueryService {
     }
 
     public override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(
+        ServiceCredentialsSection(
             service: self,
             observeKeys: [.volcanoAccessKeyID, .volcanoSecretAccessKey]
         ) {

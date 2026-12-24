@@ -109,7 +109,7 @@ def gate(db, item):
     return (item["state"] == "OPEN" and not item["isDraft"] and item["baseRefName"] == "dev"
             and item.get("reviewDecision") != "CHANGES_REQUESTED"
             and not any(t for t in item["reviewThreads"] if not t["isResolved"])
-            and not {"needs triage", "needs author", "needs redesign", core.CONFLICT}.intersection(l["name"] for l in item["labels"])
+            and not {"needs triage", "needs author", "needs maintainer", "needs redesign", core.CONFLICT}.intersection(l["name"] for l in item["labels"])
             and held[0] and not held[1] and held[2] == "shown"
             and waiting is not None and waiting.get("progress") in ("public", "unchanged")
             and waiting["signal"] == core.pr_signal(item)
