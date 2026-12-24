@@ -50,7 +50,13 @@ enum MDictMarkup {
                 guard let value = match.2 ?? match.3 ?? match.4,
                       let replacement = transform(match.1.lowercased(), String(value)),
                       replacement != value else { return String(match.0) }
-                let quoted = match.4 == nil ? replacement : "\"" + replacement + "\""
+                let quoted: String
+                if match.3 != nil {
+                    quoted = replacement.replacingOccurrences(of: "'", with: "&#39;")
+                } else {
+                    let safe = replacement.replacingOccurrences(of: "\"", with: "&quot;")
+                    quoted = match.4 == nil ? safe : "\"" + safe + "\""
+                }
                 return match.0[..<value.startIndex] + quoted + match.0[value.endIndex...]
             }
             return String(original[..<attributes.startIndex]) + updated + original[attributes.endIndex...]

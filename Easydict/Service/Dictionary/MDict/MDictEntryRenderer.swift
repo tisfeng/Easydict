@@ -52,10 +52,7 @@ final class MDictEntryRenderer {
         if element.isActiveStylesheet, let href = element["href"], shouldResolveResource(href) {
             return renderStylesheet(href, media: element["media"])
         }
-        let media = Self.mediaElements.contains(element.name)
-        return element.rewritingAttributes { name, value in
-            rewriteAttribute(name, value: value, media: media)
-        }
+        return rewriteAttributes(element, allowScript: true)
     }
 
     private func renderStylesheet(_ href: String, media: String?) -> String {
@@ -82,50 +79,47 @@ final class MDictEntryRenderer {
         return "<script\(attrs) nonce=\"easydict-mdict\">\(code)</script>"
     }
 
-    private func rewriteAttribute(_ name: String, value: String, media: Bool) -> String? {
-        let lower = value.prefix(32).lowercased()
-        if name.hasPrefix("on") || (name == "href" && lower.trimmedForMDict.hasPrefix("javascript:")) {
-            return rewriteScript(value)
+    private func rewriteAttributes(_ element: MDictMarkup.Element, allowScript: Bool) -> String {
+        let media = Self.mediaElements.contains(element.name)
+        return element.rewritingAttributes { name, value in
+            let lower = value.prefix(32).lowercased()
+            if name.hasPrefix("on") || (name == "href" && lower.trimmedForMDict.hasPrefix("javascript:")) {
+                guard allowScript else { return nil }
+                let script = MDictReader.unescapeXMLAttribute(value)
+                let result = rewriteScript(script)
+                return result == script ? nil : result.replacingOccurrences(of: "&", with: "&amp;")
+            }
+            if name == "style" { return rewriteCSS(value) }
+            if name == "href", lower.hasPrefix("entry://") {
+                return "mdict-entry://" + value.dropFirst("entry://".count)
+            }
+            if lower.hasPrefix("sound://") || lower.hasPrefix("mdict-sound://") { return rewriteSound(value) }
+            if name == "data-srcset" || (media && name == "srcset") { return replaceSourceSets(in: value) }
+            guard name == "data-src" || name == "data-poster" || (media && ["src", "poster"].contains(name))
+            else { return nil }
+            return dataURI(for: value)
         }
-        if name == "style" { return rewriteCSS(value) }
-        if name == "href", lower.hasPrefix("entry://") {
-            return "mdict-entry://" + value.dropFirst("entry://".count)
-        }
-        if lower.hasPrefix("sound://") || lower.hasPrefix("mdict-sound://") { return rewriteSound(value) }
-        if name == "data-srcset" || (media && name == "srcset") { return replaceSourceSets(in: value) }
-        guard name == "data-src" || name == "data-poster" || (media && ["src", "poster"].contains(name))
-        else { return nil }
-        return dataURI(for: value)
     }
 
-    /// Visit literal bindings in source order so all forms share the same resource allowance.
     private func rewriteScript(_ script: String) -> String {
-        let bindings = #/
-            //[^\r\n]* | /\*(?:[^*]|\*(?!/))*\*/ |
-            (?:
-                (?:
-                    (\b(?:src|poster)\s*=|(?i:\bnew\s+Audio\s*\()) |
-                    (\bstyle(?:\s*\.\s*\w+)?\s*= |
-                     \bsetAttribute\(\s*["']style["']\s*, |
-                     \bstyle\.setProperty\(\s*["'][^"']+["']\s*,)
-                ) \s*
-            )?
-            (?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|&quot;(.*?)&quot;|`((?:\\.|[^`\\])*)`)
-        /#
-        return script.replacing(bindings.wordBoundaryKind(.simple)) { match -> String in
-            guard let value = match.3 ?? match.4 ?? match.5 ?? match.6 else { return String(match.0) }
-            let text = String(value)
-            let replacement: String
-            if match.2 != nil {
-                replacement = rewriteCSS(text)
-            } else if match.1 != nil {
-                let prefix = text.prefixMatch(of: #/(?i)(?:mdict-)?sound:///#)
-                let path = prefix.map { String(text[$0.range.upperBound...]) } ?? text
-                replacement = dataURI(for: path) ?? text
-            } else {
-                replacement = rewriteSound(text)
+        MDictScript.rewrite(script) { binding, value in
+            switch binding {
+            case .media:
+                let prefix = value.prefixMatch(of: #/(?i)(?:mdict-)?sound:///#)
+                let path = prefix.map { String(value[$0.range.upperBound...]) } ?? value
+                return dataURI(for: path)
+            case .style:
+                return rewriteCSS(value)
+            case .markup:
+                // Reuse ordinary attributes and the same budget, without recursively evaluating scripts
+                // or allowing generated links to suppress the page's base stylesheet.
+                return MDictMarkup.rewrite(value) { element in
+                    guard !element.closing, element.body == nil, !element.attributes.isEmpty else { return nil }
+                    return rewriteAttributes(element, allowScript: false)
+                }
+            case .text:
+                return rewriteSound(value)
             }
-            return match.0[..<value.startIndex] + replacement + match.0[value.endIndex...]
         }
     }
 

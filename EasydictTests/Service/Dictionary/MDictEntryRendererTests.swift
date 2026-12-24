@@ -159,6 +159,54 @@ struct MDictEntryRendererTests {
         }
     }
 
+    @Test("Regular expressions, division and comments preserve subsequent literal bindings")
+    func scriptTokenBoundaries() throws {
+        let prefix = #"""
+        <script>var slash=/\//g; if (ok()) /\//.test(path); var pattern=/["'/]src='ignore.png'/;
+        var ratio=width() / height / 2; // img.src='ignore.png'
+        function check(){return /[//]/.test('/')} /* audio.src='ignore.png' */
+        """#
+        let active = #"var slash=/\//g; image.src /* icon */ = 'icon.png';"#
+            + #"if (ok()) {} /\//.test(path); new Audio('clip.mp3');</script>"#
+        let archive = ["icon.png": "a", "clip.mp3": "b", "ignore.png": "c"]
+        try MDictReaderTests.withDictionary([("word", prefix + active)], archive: archive) { url, mdd in
+            let dict = try MDictDictionary(mdxURL: url, mddURLs: mdd)
+            let expected = active.replacingOccurrences(of: "icon.png", with: "data:image/png;base64,YQ==")
+                .replacingOccurrences(of: "clip.mp3", with: "data:audio/mpeg;base64,Yg==")
+            #expect(try dict.lookup("word") == prefix + expected)
+        }
+    }
+
+    @Test("Only HTML bindings resolve generated media and share the entry budget in source order")
+    func generatedMarkup() throws {
+        let inert = #"<script>const example = '<img src="icon.png">';"#
+            + #"document.write('<template><img src="icon.png"></template>');"#
+        let write = #"document.write(format('<img src="example.png">'), '<img alt="a > b" src="icon.png">');"#
+        let rest = #"box.innerHTML='<br>'+"<img src=\"icon.png\">";</script><img src="icon.png">"#
+        let uri = "data:image/png;base64,YQ=="
+        let archive = ["icon.png": "a", "example.png": "b"]
+        try MDictReaderTests.withDictionary([("word", inert + write + rest)], archive: archive) { url, mdd in
+            let dict = try MDictDictionary(mdxURL: url, mddURLs: mdd)
+            let first = inert + write.replacingOccurrences(of: "icon.png", with: uri)
+            for _ in 0 ..< 2 {
+                #expect(try dict.lookup("word", resourceLimit: uri.utf8.count) == first + rest)
+                #expect(try dict.lookup("word") == first + rest.replacingOccurrences(of: "icon.png", with: uri))
+            }
+        }
+    }
+
+    @Test("HTML inside an event handler retains both layers of quoting and file permissions")
+    func generatedEventMarkup() throws {
+        let html = #"<button onclick="box.innerHTML='&lt;img src=&quot;local.png&quot;&gt;'">Show</button>"#
+        try MDictReaderTests.withDictionary([("word", html)], files: ["local.png": "a"]) { url, mdd in
+            #expect(try MDictDictionary(mdxURL: url).lookup("word") == html)
+            let access = try #require(MDictResourceAccess(mdxURL: url, selection: [url.deletingLastPathComponent()]))
+            let dict = try MDictDictionary(mdxURL: url, mddURLs: mdd, resourceAccess: access)
+            let expected = #"<button onclick="box.innerHTML='<img src=&quot;data:image/png;base64,YQ==&quot;>'">Show</button>"#
+            #expect(try dict.lookup("word") == expected)
+        }
+    }
+
     @Test(
         "Mixed script references consume the media allowance in source order",
         arguments: ["", "sound://", "mdict-sound://"]
