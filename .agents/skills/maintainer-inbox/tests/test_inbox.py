@@ -51,7 +51,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         item = make_item(42, kind="pullRequest")
         self.seed(item)
         question = "这个选项需要默认开启吗？"
-        entry = dict(number=42, version=inbox.fingerprint(item, True), op="comment", value="@tisfeng " + question)
+        entry = dict(number=42, version=inbox.fingerprint(item, True), op="comment", purpose="request", value="@tisfeng " + question)
         decision = dict(progress="pending", number=42, version=entry["version"], state="shown", pending_manual=True, reason="待判断")
         inbox.record(self.db, "decide", [decision])
         with self.assertRaisesRegex(ValueError, "public decision"):
@@ -106,7 +106,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         legacy_db.execute("CREATE TABLE records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         item = make_item(42)
         ver = inbox.fingerprint(item, True)
-        tok = inbox.digest({"number": 42, "version": ver, "op": "comment", "value": "hi"})
+        tok = inbox.digest({"number": 42, "version": ver, "op": "comment", "purpose": "answer", "value": "hi"})
         rows = {
             "42": item,
             "open": [42],
@@ -114,7 +114,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             "log42": [{"number": 42, "state": "shown", "reason": "triage", "version": ver}],
             "wake42": False,
             "actions42": [tok],
-            tok: {"action": {"number": 42, "op": "comment", "value": "hi", "token": tok}, "status": "done", "receipt": "url"},
+            tok: {"action": {"number": 42, "op": "comment", "purpose": "answer", "value": "hi", "token": tok}, "status": "done", "receipt": "url"},
             "mailThrough": 1700000000,
         }
         for k, v in rows.items():
@@ -165,7 +165,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
     def test_sync_not_found_gone_and_rollback_on_other_errors(self):
         i100, i101 = make_item(100), make_item(101)
         self.seed(i100, i101)
-        tok = inbox.preview(self.db, [{"number": 101, "version": inbox.fingerprint(i101, True), "op": "comment", "value": "hi"}])[0]["action"]["token"]
+        tok = inbox.preview(self.db, [{"number": 101, "version": inbox.fingerprint(i101, True), "op": "comment", "purpose": "answer", "value": "hi"}])[0]["action"]["token"]
         self.db.commit()
         err502 = inbox.ApiError("Bad Gateway", status=502, graphql_errors=[{"type": "NOT_FOUND", "path": ["repository", "issue"]}])
         with patch.object(inbox, "fetch", side_effect=lambda k, n=None: iter([i100]) if n is None else (_ for _ in ()).throw(err502)):
@@ -381,7 +381,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         # Definite 422 unlocks inflight and marks failed; MERGED PR refuses close.
         i3 = make_item(3)
         self.seed(i3)
-        t3 = inbox.preview(self.db, [{"number": 3, "version": inbox.fingerprint(i3, True), "op": "comment", "value": "x"}])[0]["action"]["token"]
+        t3 = inbox.preview(self.db, [{"number": 3, "version": inbox.fingerprint(i3, True), "op": "comment", "purpose": "answer", "value": "x"}])[0]["action"]["token"]
         with patch.object(inbox, "fetch", return_value=iter([i3])), patch.object(inbox, "api", side_effect=inbox.ApiError("Validation Failed", status=422)):
             with self.assertRaises(ValueError):
                 inbox.apply_one(self.db, t3)
@@ -535,7 +535,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             self.assertEqual(inbox.apply_one(self.db, t5b)["status"], "done")
         i6 = make_item(6)
         self.seed(i6)
-        t6 = inbox.preview(self.db, [{"number": 6, "version": inbox.fingerprint(i6, True), "op": "comment", "value": "hi"}])[0]["action"]["token"]
+        t6 = inbox.preview(self.db, [{"number": 6, "version": inbox.fingerprint(i6, True), "op": "comment", "purpose": "answer", "value": "hi"}])[0]["action"]["token"]
         self.db.execute("UPDATE items SET inflight_token=? WHERE number=6", (t6,))
         with patch.object(inbox, "fetch", return_value=iter([i6])):
             rec = inbox.run(self.db, inbox.argparse.Namespace(command="reconcile", confirmed_unsent=t6))

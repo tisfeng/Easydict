@@ -63,8 +63,8 @@ final class ResultToolbarView: NSView {
         copyButton.isEnabled = presentation.canCopy
         let apple = row.service.serviceType() == .appleDictionary
         link.toolTip = apple
-            ? NSLocalizedString("open_in_apple_dictionary", comment: "")
-            : NSLocalizedString("open_web_link", comment: "")
+            ? NSLocalizedString("query.open_in_apple_dictionary", comment: "")
+            : NSLocalizedString("common.open_web_link", comment: "")
         link.link = row.service.wordLink(row.result.queryModel)
         if row.usesDictionary, row.result.htmlString?.isEmpty != false { link.isEnabled = false }
         replace.isHidden = !row.showReplacement

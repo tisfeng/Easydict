@@ -9,7 +9,8 @@ from pathlib import Path
 from urllib.parse import unquote
 
 _PH = r"%(?:\d+\$)?(?:@|lld|ld|d|u|f|\.\d+f)"
-NEW_KEY_RE = re.compile(rf"^[a-z0-9_]+(?:\.[a-z0-9_]+)*(?: +{_PH}(?: *{_PH})*)?$")
+_KEY_SEGMENT = r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*"
+LOCALIZATION_KEY_RE = re.compile(rf"{_KEY_SEGMENT}(?:\.{_KEY_SEGMENT})+(?: {_PH}(?: ?{_PH})*)?")
 AGENT_AUTHOR_RE = re.compile(r"^//\s*Created by .*\b(Claude|Codex|ChatGPT|Copilot|Gemini|Antigravity|OpenAI|Anthropic|AI Agent)\b", re.IGNORECASE)
 UPPER_CAMEL_RE = re.compile(r"^[A-Z][A-Za-z0-9+]*$")
 CONFLICT_MARKER_RE = re.compile(r"^(<{7}(?: |$)|={7}$|>{7}(?: |$))")
@@ -128,27 +129,25 @@ def check_python_syntax(repo_root: Path, paths: list[Path]) -> tuple[str, list[s
     return ("FAIL" if errors else "PASS"), errors
 
 
-def check_json_and_xcstrings(repo_root: Path, paths: list[Path], base_ref: str | None) -> tuple[str, list[str]]:
+def check_json_and_xcstrings(repo_root: Path, paths: list[Path]) -> tuple[str, list[str]]:
     if not (targets := [p for p in paths if p.suffix in {".json", ".xcstrings"}]):
         return "SKIP", []
-    errors, parsed_cache = [], {}
+    errors = []
     for rel in targets:
         try:
-            if not isinstance(parsed := json.loads((repo_root / rel).read_text(encoding="utf-8")), (dict, list)):
-                errors.append(f"{rel}: expected JSON object or array")
-            elif isinstance(parsed, dict):
-                parsed_cache[rel] = parsed
+            parsed = json.loads((repo_root / rel).read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             errors.append(f"{rel}: invalid JSON ({exc})")
-    xcstrings_rel = Path("Easydict/App/Localizable.xcstrings")
-    if xcstrings_rel in parsed_cache:
-        base_res = git_output(repo_root, "show", f"{base_ref or 'HEAD'}:{xcstrings_rel.as_posix()}", check=False)
-        try:
-            bd = json.loads(base_res.stdout) if base_res.returncode == 0 and base_res.stdout else {}
-            base_keys = set(bd.get("strings", {}).keys()) if isinstance(bd, dict) else set()
-        except json.JSONDecodeError:
-            base_keys = set()
-        errors.extend(f"{xcstrings_rel}: new key {k!r} violates lowercase.snake_case format" for k in sorted(set(parsed_cache[xcstrings_rel].get("strings", {}).keys()) - base_keys) if not NEW_KEY_RE.fullmatch(k))
+            continue
+        if rel == Path("Easydict/App/Localizable.xcstrings"):
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("strings"), dict):
+                errors.append(f"{rel}: expected a strings object")
+                continue
+            for key in parsed["strings"]:
+                if not LOCALIZATION_KEY_RE.fullmatch(key):
+                    errors.append(f"{rel}: {key!r} must use dot-separated lower_snake_case, e.g. common.cancel")
+        elif not isinstance(parsed, (dict, list)):
+            errors.append(f"{rel}: expected JSON object or array")
     return ("FAIL" if errors else "PASS"), errors
 
 
@@ -524,7 +523,7 @@ def main(argv: list[str] | None = None) -> int:
             ("whitespace_conflicts", check_whitespace_and_conflicts, (repo_root, args.base), {"untracked": untracked, "has_working": has_working, "has_staged": has_staged}),
             ("shell_syntax", check_shell_syntax, (repo_root, changed), {}),
             ("python_syntax", check_python_syntax, (repo_root, changed), {}),
-            ("json_xcstrings", check_json_and_xcstrings, (repo_root, changed, args.base), {}),
+            ("json_xcstrings", check_json_and_xcstrings, (repo_root, changed), {}),
             ("added_source_files", check_added_source_files, (repo_root, added), {}),
             ("markdown_links", check_markdown_links, (repo_root, changed), {}),
             ("debug_signing", check_debug_signing, (repo_root,), {}),

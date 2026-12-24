@@ -38,7 +38,7 @@ def eligibility(db, pr, *, repairing=False):
         return "no_bot"
     manual = core.manual_review(db, item)
     if manual and (repairing or pr["mergeable"] != "CONFLICTING" or not core.manual_label(item)
-                   or not manual.get("receipt")):
+                   or not manual.get("labeled")):
         return "manual_review"
     if pr["state"] != "OPEN" or pr["baseRefName"] != "dev":
         return "out_of_scope"
@@ -71,8 +71,8 @@ def eligibility(db, pr, *, repairing=False):
     if (not repairing and pr["mergeable"] != "CONFLICTING" and pr["viewerCanUpdateBranch"] is not True) or (
             pr["isCrossRepository"] is not False and pr["maintainerCanModify"] is not True):
         return "no_permission"
-    if manual:
-        if core.manual_pause(db, item):
+    if pr["mergeable"] == "CONFLICTING" and not repairing:
+        if not core.conflict_allowed(db, item):
             return "paused"
     elif item and core.pause_reason(db, item):
         return "paused"
@@ -104,7 +104,7 @@ def plan(db, rows):
             if not item or item.get("headRefOid") != pr["headRefOid"]:
                 state = "changed"
         flags = {}
-        if state == "conflict" and core.manual_review(db, item):
+        if state == "conflict" and core.mechanical_only(db, item):
             flags["mechanicalOnly"] = True
         result.setdefault(state, []).append(
             dict(number=number, head=pr["headRefOid"], base=base_tip(pr), version=core.summary(db, number)["version"], **flags)
@@ -170,7 +170,7 @@ def verify(db, record):
     parents = [p["sha"] for p in commit["parents"]]
     expected = [record["head"]] if record.get("repair") else [record["head"], record["base"]]
     exact = parents == expected and new == record.get("commit", new)
-    if exact and record.get("conflicts"):
+    if exact and "conflicts" in record:
         live = core.query(f"pullRequest(number:{n}){{{FIELDS}}}")["pullRequest"]
         if not live or live["headRefOid"] != new or base_tip(live) != record["base"]:
             return save(db, dict(record, status="changed", newHead=new, parents=parents))
@@ -208,24 +208,27 @@ def run(db, n, req):
     if req["op"] == "check-branch" or (prior and prior["status"] == "pending"):
         return verify(db, prior) if prior and prior["status"] == "pending" else prior
     repairing = req["op"] in ("preview-repair", "apply-repair")
-    preview = req["op"] in ("preview-conflict", "preview-repair")
+    planning = req["op"] == "conflict-plan"
+    preview = planning or req["op"] in ("preview-conflict", "preview-repair")
     if (not preview and req.get("approved") is not True) or core.api("user")["login"] != "tisfeng":
         raise ValueError("Branch update requires maintainer authorization")
     core.sync_numbers(db, [n])
     if core.summary(db, n)["version"] != req.get("version"):
         # Commit the new snapshot for triage, not an update based on stale consent.
         db.commit()
+        if planning:
+            return dict(number=n, status="stale")
         raise ValueError("PR activity changed, check for holds and rescan")
     selection = f"pullRequest(number:{n}){{{FIELDS}}}"
-    resolving = req["op"] in ("preview-conflict", "resolve-conflict")
+    resolving = planning or req["op"] in ("preview-conflict", "resolve-conflict")
     data = core.query(("viewerPermission " if repairing or resolving else "") + selection)
     if (repairing or resolving) and data.get("viewerPermission") not in ("ADMIN", "MAINTAIN", "WRITE"):
         return dict(number=n, status="no_permission")
     pr = data["pullRequest"]
     if not pr or pr["number"] != n:
         raise ValueError("Missing pull request")
-    mechanical = bool(core.manual_review(db, core.get_item(db, n)))
-    if not mechanical or req["op"] not in ("preview-conflict", "resolve-conflict"):
+    mechanical = core.mechanical_only(db, core.get_item(db, n))
+    if not mechanical or not resolving:
         core.guard(db, core.get_item(db, n), {})
     state = eligibility(db, pr, repairing=repairing)
     if state != ("conflict" if resolving else "eligible"):
@@ -233,6 +236,8 @@ def run(db, n, req):
     head, base = pr["headRefOid"], base_tip(pr)
     if (not all(re.fullmatch("[0-9a-f]{40}", sha or "") for sha in (head, base))
             or (head, base) != (req.get("head"), req.get("base"))):
+        if planning:
+            return dict(number=n, status="stale")
         raise ValueError("Stale branch update, rescan")
     if not repairing and prior and prior["status"] == "updated" and prior["newHead"] == head and prior["base"] == base:
         return prior
@@ -240,7 +245,24 @@ def run(db, n, req):
     if resolving or repairing:
         target = conflict.destination(pr)
         method = req.get("manualResolution")
-        if method is not None and core.kv_get(db, "patrol"):
+        if resolving:
+            issue = None if mechanical else core.kv_get(db, f"task:{n}", {}).get("issue")
+            task = core.kv_get(db, f"task:{issue}" if issue else f"prDevelopment:{n}", {})
+        if planning:
+            if (issue or n) in core.active_tasks(db) and (not task.get("thread") or task["thread"] != req.get("thread")):
+                return dict(number=n, status="busy")
+            tree, paths = conflict.automatic_merge(head, base)
+            if tree:
+                try:
+                    conflict.validate(head, base, tree, mechanical=mechanical)
+                except ValueError as exc:
+                    return dict(number=n, status="blocked", reason=str(exc))
+            elif any(path.endswith(".pbxproj") or not conflict.git("--literal-pathspecs", "ls-tree", base, "--", path)
+                     for path in paths):
+                return dict(number=n, status="needs_decision" if mechanical else "port_required", paths=paths)
+            return dict(number=n, status="automatic" if tree else "mechanical", tree=tree,
+                        paths=paths, mechanicalOnly=mechanical)
+        if method == "catalog" and core.kv_get(db, "patrol"):
             raise ValueError("Manual resolution cannot run during patrol")
         if repairing:
             if core.get_item(db, n)["headRefOid"] != head:
@@ -248,23 +270,19 @@ def run(db, n, req):
             details = repair.candidate(head, base, req.get("tree", ""))
         else:
             port = req.get("portPaths")
-            if port is not None or mechanical:
-                issue = None if mechanical else core.kv_get(db, f"task:{n}", {}).get("issue")
-                task = core.kv_get(db, f"task:{issue}" if issue else f"prDevelopment:{n}", {})
-                if ((mechanical and not task.get("mechanicalOnly"))
-                        or (issue or n) not in core.active_tasks(db) or task.get("step") != "bind"
-                        or not task.get("thread") or task["thread"] != req.get("thread")
-                        or task.get("branch") != target["branch"]
-                        or Path(task["worktree"]).resolve() != Path(conflict.git("rev-parse", "--show-toplevel").decode().strip()).resolve()
-                        or conflict.git("write-tree").decode().strip() != req.get("tree")
-                        or conflict.git("rev-parse", "HEAD").decode().strip() != head):
-                    raise ValueError("Expected the bound conflict development task at the PR head")
+            if ((mechanical and not task.get("mechanicalOnly"))
+                    or (issue or n) not in core.active_tasks(db) or task.get("step") != "bind"
+                    or not task.get("thread") or task["thread"] != req.get("thread")
+                    or task.get("branch") != target["branch"]
+                    or Path(task["worktree"]).resolve() != Path(conflict.git("rev-parse", "--show-toplevel").decode().strip()).resolve()
+                    or conflict.git("write-tree").decode().strip() != req.get("tree")
+                    or conflict.git("rev-parse", "HEAD").decode().strip() != head):
+                raise ValueError("Expected the bound conflict development task at the PR head")
             details = conflict.validate(head, base, req.get("tree", ""), method, port_paths=port,
                                         mechanical=mechanical)
             if mechanical:
                 details["mechanicalOnly"] = True
-            if port is not None or mechanical:
-                details["thread"] = task["thread"]
+            details["thread"] = task["thread"]
         credits = contribution.prepare(db, req)
         if credits and (not core.members_current(db, req) or not core.members_current(db, req, live=True)):
             raise ValueError("Contribution source changed, refresh before publishing")
@@ -296,7 +314,7 @@ def run(db, n, req):
         live = next(core.fetch("pullRequest", n))
         source = core.query(selection)["pullRequest"]
         if (not source or source != pr or core.fingerprint(live, True) != req["version"] or core.hard_hold(db, live)
-                or bool(core.manual_review(db, live)) != mechanical):
+                or core.mechanical_only(db, live) != mechanical):
             raise ValueError("PR changed before push")
     save(db, record)
     try:

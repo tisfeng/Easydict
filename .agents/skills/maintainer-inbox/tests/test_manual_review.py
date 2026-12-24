@@ -59,8 +59,9 @@ class ManualReviewTests(unittest.TestCase):
                        autoMergeRequest=None, mergeQueueEntry=None, isCrossRepository=True,
                        maintainerCanModify=False, viewerCanUpdateBranch=False)
         state = self.sync()
-        self.assertEqual(branch_update.eligibility(self.db, self.pr), "manual_review")
-        inbox.kv_put(self.db, "manualReview:1", dict(state, receipt="link"))
+        self.assertFalse(inbox.conflict_allowed(self.db, dict(self.pr, labels=[])))
+        self.assertTrue(state["labeled"])
+        self.assertNotIn("receipt", state)
         self.assertEqual(branch_update.eligibility(self.db, self.pr), "no_permission")
         self.pr["maintainerCanModify"] = True
         self.assertTrue(branch_update.plan(self.db, [self.pr])["conflict"][0]["mechanicalOnly"])
@@ -89,3 +90,35 @@ class ManualReviewTests(unittest.TestCase):
                                    reason="owner request", next="wait"))
         self.assertEqual(inbox.manual_pause(self.db, self.pr), "paused")
         self.assertTrue(inbox.protected(self.db, self.pr))
+
+    def test_decision_wait_preserves_only_conflict_maintenance(self):
+        self.sync()
+        self.assertRaises(ValueError, inbox.guard, self.db, self.pr, dict(op="comment", value="收到"))
+        key = "direction:1"
+        wait = dict(action="human-hold", snapshot=inbox.digest(inbox.human_inputs(self.db, self.pr)))
+        inbox.kv_put(self.db, key, wait)
+        marker = dict(op="label", value=inbox.CONFLICT)
+        with self.assertRaises(ValueError):
+            inbox.guard(self.db, self.pr, marker)
+        inbox.kv_put(self.db, key, dict(wait, decisionOnly=True))
+        inbox.guard(self.db, self.pr, marker)
+        self.assertTrue(inbox.mechanical_only(self.db, self.pr))
+        with self.assertRaisesRegex(ValueError, "human-hold"):
+            inbox.guard(self.db, self.pr, dict(op="label", value="in progress"))
+        inbox.kv_put(self.db, "manualHold:1", True)
+        with self.assertRaises(ValueError):
+            inbox.guard(self.db, self.pr, marker)
+
+    def test_age_survives_rechecks_and_unknown_until_clean(self):
+        self.sync()
+        row = dict(head="head", mergeable="CONFLICTING")
+        first = workflow.track_conflicts(self.db, {"1": row}, {})[1]
+        self.assertFalse(first["report"])
+        inbox.kv_put(self.db, "conflictAge:1", dict(first, since=first["since"] - 86401))
+        self.assertTrue(workflow.track_conflicts(self.db, {}, {})[1]["recheck"])
+        self.assertTrue(workflow.track_conflicts(self.db, {"1": row}, {})[1]["report"])
+        self.assertFalse(workflow.track_conflicts(self.db, {"1": dict(row, mergeable="MERGEABLE")}, {}))
+        workflow.track_conflicts(self.db, {"1": row}, {})
+        inbox.kv_put(self.db, "manualHold:1", True)
+        workflow.track_conflicts(self.db, {}, {})
+        self.assertIsNone(inbox.kv_get(self.db, "conflictAge:1"))

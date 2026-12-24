@@ -16,6 +16,19 @@
   - 设置页、调试窗口、静态信息展示与常规独立面板优先使用 SwiftUI。
   - 核心查词窗口、悬浮/弹窗、窗口定位与尺寸约束、焦点/快捷键响应、复杂文本编辑及高频滚动列表优先使用 Swift + AppKit；避免通过依赖 SwiftUI 底层私有视图或零散命中补丁维持窗口行为。
 
+## 源码目录与 Xcode 导航
+
+- 从应用入口和查询主流程开始阅读。顶层依次为 `App`、`Query`、`Service`、`Feature`、`View`、
+  `Configuration`、`Infrastructure`、`Utility`、`Resources`。测试按被测职责对应放置。
+- 查询输入、结果、语言和词典数据归 `Query`。依赖窗口、结果行或控件的会话留在 `View/Query`。
+  服务公共契约归 `Service/Core`，具体服务商放在 `Service/Providers`，服务配置存储归 `Service/Storage`。
+- 模型和扩展跟随所属业务。划词触发策略归 `Feature/Selection`，底层事件监听归 `Infrastructure/Event`。
+  只有跨业务复用的工具和扩展放在 `Utility`。私有辅助类型通常与使用方同文件。
+- Xcode 分组优先显示入口和核心类型，再放配套实现与辅助文件。同类服务商按名称排序，
+  设置 Tab 与界面顺序一致。通过分组的 children 顺序维护，避免对整个工程重新按名称排序。
+- 默认保持目录与分组一致。构建和发布工具依赖的配置文件及字符串目录文件保留在 `App` 的原路径，
+  在导航器中分别归入 `App/Build` 和 `Resources`。移动前检查脚本、资源打包和工程引用。
+
 ## Swift 组织与实践
 
 - 按职责组织 Swift 文件与协议实现，结构较长时用 `// MARK:` 分组；文档注释使用简洁英文。
@@ -30,6 +43,11 @@
 ## 本地化
 
 - 应用自身的 UI 文案与面向用户的固定提示使用 `Localizable.xcstrings` 本地化；新增 key 或调整语义时同步更新受影响 locale，优先使用静态 key 完整句并传入运行时参数。
+- `Localizable.xcstrings` 的 key 按业务模块和功能语义分层，至少两层，用点号分隔，每层使用小写
+  `snake_case`，如 `setting.general.appearance.light_dark_appearance`。禁止扁平命名（如
+  `launch_at_startup`）、驼峰命名和直接使用显示文案。保留插值所需的占位符，如 `setting.about.version_with_build %@ %@`。
+- 优先复用已有命名空间，跨模块且语义一致的文案使用 `common.*`。标题、说明和占位提示优先使用
+  `.title`、`.description` 和 `.placeholder` 后缀。重命名时保留同名的统计参数、持久化键及协议字段。
 - 先核对操作对象、状态和占位符对应的实际值，使用目标语言自然、统一的表达。共用文案要检查所有使用场景，
   仅在上下文明确时省略重复信息，保留操作后果、限制和隐私说明。
 - Tab、分段控件、按钮和菜单优先使用简明标签。按实际字体比较各语言的显示宽度和同组控件的视觉平衡，

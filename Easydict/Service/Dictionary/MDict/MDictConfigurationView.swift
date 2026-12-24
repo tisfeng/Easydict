@@ -60,7 +60,7 @@ struct MDictConfigurationView: View {
             I18nHelper.localizedString("service.mdict.error.import_failed"),
             isPresented: $showError
         ) {
-            Button(I18nHelper.localizedString("ok")) { showError = false }
+            Button(I18nHelper.localizedString("common.ok")) { showError = false }
         } message: {
             Text(importError ?? "")
         }
