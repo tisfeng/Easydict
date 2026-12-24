@@ -46,6 +46,33 @@ def commands(item, since):
             yield c, verb or accept, name
 
 
+def has_invitation_label(item):
+    return item["kind"] == "issue" and any(label["name"] == core.INVITED for label in item["labels"])
+
+
+def label_invitation(event, since):
+    # Only the owner's direct action grants access. A label name alone proves nothing.
+    actor = (event or {}).get("actor") or {}
+    if (not event or event["event"] != "labeled" or event.get("performed_via_github_app")
+            or (event.get("label") or {}).get("name") != core.INVITED
+            or actor.get("type") != "User" or actor.get("id") != 25194972
+            or actor.get("login") != "tisfeng" or event["created_at"] < since):
+        return None
+    return dict(id=f"label:{event['id']}", createdAt=event["created_at"], author=actor)
+
+
+def issue_commands(issue, since):
+    sources = list(commands(issue, since))
+    if has_invitation_label(issue):
+        event = core.latest_label_event(issue["number"], core.INVITED.casefold())
+        if not event or event["event"] != "labeled":
+            raise ValueError("Invitation label and timeline disagree. Refresh before deciding")
+        invitation = label_invitation(event, since)
+        if invitation:
+            sources.append((invitation, "invite", None))
+    return sorted(sources, key=lambda source: (source[0]["createdAt"], source[1] == "revoke"))
+
+
 def writer(login):
     role = api(f"{ROOT}/collaborators/{quote(login, safe='')}/permission")
     return role["permission"] in ("admin", "write", "maintain")
@@ -78,9 +105,12 @@ def current_command(at, now, closed):
     return 0 <= age.days < 30 and (not closed or closed < at)
 
 
-def last_close(issue):
-    timeline = core.query("issue(number:%d){timelineItems(last:1,itemTypes:[CLOSED_EVENT])"
-                          "{nodes{... on ClosedEvent{createdAt}}}}" % issue["number"])["issue"]
+def last_boundary(issue, command):
+    # Label invitations must originate in the current open interval.
+    types = "CLOSED_EVENT,REOPENED_EVENT" if command.startswith("label:") else "CLOSED_EVENT"
+    timeline = core.query("issue(number:%d){timelineItems(last:1,itemTypes:[%s])"
+                          "{nodes{... on ClosedEvent{createdAt} ... on ReopenedEvent{createdAt}}}}"
+                          % (issue["number"], types))["issue"]
     events = timeline["timelineItems"]["nodes"]
     return events[0]["createdAt"] if events else None
 
@@ -88,12 +118,12 @@ def last_close(issue):
 def issue_plan(db, issue, p):
     if issue["state"] != "OPEN" or p["mode"] != "invite-only":
         return
-    for c, verb, name in commands(issue, p["since"]):
+    for c, verb, name in issue_commands(issue, p["since"]):
         key = "prCommand:" + c["id"]
         if kv_get(db, key):
             continue
         if (not writer(c["author"]["login"]) or
-                not current_command(c["createdAt"], datetime.now(timezone.utc), last_close(issue))):
+                not current_command(c["createdAt"], datetime.now(timezone.utc), last_boundary(issue, c["id"]))):
             kv_put(db, key, "inactive")
             continue
         user = api("users/" + name) if name else api(f"{ROOT}/issues/{issue['number']}")["user"]
@@ -107,11 +137,11 @@ def grant(db, issue, uid, now):
     if not record or record["op"] != "invite" or issue["state"] != "OPEN":
         return
     if not any(c["id"] == record["command"] and verb == "invite"
-               for c, verb, _ in commands(issue, record["at"])):
+               for c, verb, _ in issue_commands(issue, record["at"])):
         return
     if kv_get(db, "prUsed:" + record["command"]) or not current_command(record["at"], now, None):
         return
-    if current_command(record["at"], now, last_close(issue)):
+    if current_command(record["at"], now, last_boundary(issue, record["command"])):
         return record
 
 
@@ -174,6 +204,10 @@ def decide(db, item, p):
 def message(plan):
     op = plan["op"]
     if op == "invite":
+        if plan["command"].startswith("label:"):
+            return (f"@{plan['login']} 欢迎提交 PR！请在 30 天内为这个 Issue 提交一个 PR，"
+                    "在「关联 Issue」中填写本帖编号。提交前请阅读[贡献指南]"
+                    "(https://github.com/tisfeng/Easydict/blob/dev/CONTRIBUTING.md)，并验证改动。")
         return f"已邀请 @{plan['login']} 在 30 天内为这个 Issue 提交一个 PR。请在「关联 Issue」中填写本帖编号，提交前完成验证。"
     if op == "revoke":
         return f"已撤销 @{plan['login']} 在这个 Issue 下尚未使用的邀请。"
@@ -205,8 +239,11 @@ def queue(db, p):
         item = json.loads(raw)
         n = item["number"]
         if item["kind"] == "issue":
-            if (p["mode"] == "invite-only" and item["state"] == "OPEN"
-                    and any(not kv_get(db, "prCommand:" + c["id"]) for c, _, _ in commands(item, p["since"]))):
+            if p["mode"] != "invite-only" or item["state"] != "OPEN":
+                continue
+            check_label = (has_invitation_label(item)
+                           and kv_get(db, f"prLabelChecked:{n}") != item["updatedAt"])
+            if check_label or any(not kv_get(db, "prCommand:" + c["id"]) for c, _, _ in commands(item, p["since"])):
                 pending.append((0, n))
         elif n >= p["from"] and not any(l["name"] == LABEL for l in item["labels"]) and (
                 item["state"] == "OPEN" or revisit(db, item)):
@@ -281,6 +318,8 @@ def run(db, req):
         return reconcile(db, item, pending)
     plan = decide(db, item, p)
     if not plan:
+        if p["mode"] == "invite-only" and item["state"] == "OPEN" and has_invitation_label(item):
+            kv_put(db, f"prLabelChecked:{n}", item["updatedAt"])
         return dict(skipped=n)
     body = core.discussion_body(db, item, message(plan))
     token = core.digest([p, plan, core.fingerprint(item, True), body])
@@ -330,10 +369,17 @@ def reconcile(db, live, pending):
     receipt = comment["url"]
     op = plan["op"]
     if op in ("invite", "revoke"):
-        if not any(c["id"] == plan["command"] for c, _, _ in commands(live, plan["at"])):
+        current = any(c["id"] == plan["command"] for c, _, _ in issue_commands(live, plan["at"]))
+        if not current and not plan["command"].startswith("label:"):
             raise ValueError("Source command changed")
         kv_put(db, "prCommand:" + plan["command"], receipt)
-        kv_put(db, f"prGrant:{n}:{plan['uid']}", plan)
+        if current:
+            if plan["command"].startswith("label:"):
+                kv_put(db, f"prLabelChecked:{n}", live["updatedAt"])
+            kv_put(db, f"prGrant:{n}:{plan['uid']}", plan)
+        else:
+            # The notification landed, but the owner has since removed/replaced the label.
+            op = "superseded"
     else:
         if op == "admit" and not any(l["name"] == LABEL for l in live["labels"]):
             raise ValueError("Unconfirmed admission label")

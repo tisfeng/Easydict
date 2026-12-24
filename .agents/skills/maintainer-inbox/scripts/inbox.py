@@ -43,6 +43,7 @@ ISSUE = STATES | {"need more info", "pending closure", "awaiting implementation"
 PRIORITY = {"P0", "P1", "P2"}
 CONFLICT = "has conflicts"
 ADMITTED = "PR admitted"
+INVITED = "PR invited"
 PR = STATES | {"needs triage", "needs author", "needs maintainer", "needs review", "needs redesign"}
 UI_LABEL = "awaiting UI verification"
 ISSUE_CLOSE_REASONS = ("completed", "duplicate", "not_planned")
@@ -682,7 +683,7 @@ def decision_basis(entry):
 
 
 def guard(db, item, action, *, matched=False):
-    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == ADMITTED.casefold():
+    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in (ADMITTED.casefold(), INVITED.casefold()):
         raise ValueError("Use the PR admission workflow")
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == quality.LABEL:
         raise ValueError("Use the verified quality workflow")
@@ -727,7 +728,7 @@ def guard(db, item, action, *, matched=False):
         require_explanation(item, action.get("explanation"))
 
 
-def maintainer_removal(n, label):
+def latest_label_event(n, label):
     last = None
     page = 1
     while True:
@@ -739,6 +740,11 @@ def maintainer_removal(n, label):
         if len(events) < 100:
             break
         page += 1
+    return last
+
+
+def maintainer_removal(n, label):
+    last = latest_label_event(n, label)
     actor = (last or {}).get("actor") or {}
     if (not last or last["event"] != "unlabeled" or actor.get("type") != "User"
             or last.get("performed_via_github_app") or not actor.get("login")):
