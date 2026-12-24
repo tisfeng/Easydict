@@ -39,7 +39,7 @@ def prepare(db, evidence):
         n = core._parse_positive_number(credit["source"])
         source = core.get_item(db, n)
         if (not source or not members or members.get(n) != core.fingerprint(source, True)
-                or core.protected(db, source) or not credit.get("reason", "").strip()):
+                or core.restriction(db, source, "credits", check_pause=False) or not credit.get("reason", "").strip()):
             raise ValueError("Missing or stale contribution source")
         login = contributor(source, credit)
         if not re.fullmatch(r"[a-zA-Z0-9-]+", login):
