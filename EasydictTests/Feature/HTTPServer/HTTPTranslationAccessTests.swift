@@ -5,6 +5,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import Combine
 @testable import Easydict
 import Foundation
 import Testing
@@ -14,6 +15,35 @@ import Vapor
 @MainActor
 struct HTTPTranslationAccessTests {
     // MARK: Internal
+
+    @Test("Only granted CLI services on a listening server keep their runtimes active")
+    func activeCLIServices() throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
+        let types: Set<ServiceType> = [.codexCLI, .claudeCode, .gitHubCopilot, .antigravityCLI]
+        let listening = CurrentValueSubject<Bool, Never>(false)
+        var updates: [Set<ServiceType>] = []
+        let observation = access.activeCLIServiceTypes(listening: listening).sink { updates.append($0) }
+        defer { observation.cancel() }
+
+        access.addServices(types.map(\.rawValue) + ["Google"])
+        for type in types {
+            access.setAllowed(true, for: type.rawValue)
+        }
+        #expect(updates == [[]])
+        listening.send(true)
+        access.setAllowed(true, for: "Google")
+        #expect(updates == [[], types])
+        access.setAllowed(false, for: "CodexCLI")
+        #expect(updates.last == types.subtracting([.codexCLI]))
+        access.removeService("ClaudeCode")
+        listening.send(false)
+        listening.send(true)
+        let remaining: Set<ServiceType> = [.gitHubCopilot, .antigravityCLI]
+        #expect(updates.suffix(3) == [remaining, [], remaining])
+    }
 
     @Test("The server switch never adds or authorizes services", arguments: [nil, false, true] as [Bool?])
     func migration(enabled: Bool?) throws {

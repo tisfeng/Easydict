@@ -56,6 +56,19 @@ final class HTTPTranslationAccess: ObservableObject {
     @Published private(set) var allowedServiceIDs = Set<String>()
     @Published private(set) var needsReset = false
 
+    /// A saved grant can keep a CLI running only while the local server is listening.
+    func activeCLIServiceTypes(listening: some Publisher<Bool, Never>) -> some Publisher<Set<ServiceType>, Never> {
+        $allowedServiceIDs.combineLatest(listening)
+            .map { ids, listening -> Set<ServiceType> in
+                guard listening else { return [] }
+                return Set(ids.compactMap { id in
+                    let metadata = QueryServiceFactory.shared.metadata(withTypeId: id)
+                    return metadata?.apiKeyRequirement == .agentCLI ? metadata?.serviceType : nil
+                })
+            }
+            .removeDuplicates()
+    }
+
     func refresh(savedIDs: [String]) {
         let catalog = Self.catalog(savedIDs)
         guard serviceIDs != catalog else { return }

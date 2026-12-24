@@ -105,6 +105,7 @@ struct EasydictApp: App {
     // MARK: Private
 
     private static let configurationObserver = ConfigurationObserver()
+    @MainActor private static let httpCLIObservation = CLIService.observeHTTPServices()
 
     /// Register once per process, independently of view visibility or App reconstruction.
     /// AppKit posts these notifications on the main thread; keep termination delivery synchronous.
@@ -146,12 +147,11 @@ struct EasydictApp: App {
     private static func performPostLaunchTasks() {
         _ = AppUpdater.shared
         StreamSubscriptions.shared.reload()
-        _ = HTTPTranslationAccess.shared // Migrate grants even when the server is off.
+        _ = httpCLIObservation // Initial emission also configures window services.
         _ = configurationObserver
         ClaudeCodeService.catalogStore.startAutomaticRefresh()
         GitHubCopilotService.catalogStore.startAutomaticRefresh()
         CodexService.catalogStore.startAutomaticRefresh()
-        CLIService.updateRuntimes()
         AntigravityCLIService.catalogStore.startAutomaticRefresh()
         Task.detached(priority: .utility) {
             CrashReportArchiver.shared.archiveSystemCrashReports()
