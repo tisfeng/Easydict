@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import inbox as core
 import issue_quality as quality
 import coordination as coord
-from maintenance_time import mode, patrol_slot
+from maintenance_time import patrol_slot, task_mode as mode
 import contribution
 import branch_update
 import reviewer_invites
@@ -860,6 +860,8 @@ def task(db, req, number):
         if len(active) >= 3 or related.intersection(active):
             raise ValueError("Task already active or capacity reached")
         check_binding(db, active, number, old)
+        if item["kind"] == "issue":
+            old["reproductionOnly"] = req.get("purpose") == "reproduction"
         old["mechanicalOnly"] = bool(developing and core.mechanical_only(db, item))
         patrol_record = kv_get(db, "patrol")
         if patrol_record and mode() == "normal" and kv_get(db, f"uiPending:{number}"):
@@ -1026,13 +1028,6 @@ def run(db, req):
     if op in ("pr-admission", "pr-assess"):
         import pr_admission
         return pr_admission.run(db, req)
-    if op == "quality-notified":
-        uid = str(req["userId"])
-        alert = quality.status(db)["alerts"].get(uid)
-        if not alert or req["numbers"] != alert["numbers"]:
-            raise ValueError("Stale quality notification")
-        kv_put(db, "qualityAlert:" + uid, alert["numbers"])
-        return dict(notified=uid)
     if op == "issue-progress":
         return issue_progress(db)
     if op == "digest":
@@ -1129,11 +1124,14 @@ def run(db, req):
             notice["submission"] = core.digest(quality.submitted(item))
             kv_put(db, f"qualityWarning:{n}", notice)
             return n
-        if (quality.evidence(item)["bug"] or (notice and notice["bug"])) and req.get("logsVerified") is not True:
-            raise ValueError("Review current evidence and verify Bug logs first")
+        corrected = notice and not quality.is_bug(item) and req.get("reclassified") is True
+        if not corrected and (quality.is_bug(item) or (notice and notice["bug"])) and not quality.sufficient(req):
+            raise ValueError("Review current evidence and verify Bug logs or confirm the problem first")
         db.execute("DELETE FROM kv WHERE key=?", (f"qualityWarning:{n}",))
-        kv_put(db, f"qualityPass:{n}", dict(logsVerified=req.get("logsVerified") is True, evidence=req["evidence"]))
+        kv_put(db, f"qualityPass:{n}", quality.assessment(req))
         return n
+    if op == "handoff" and item["kind"] == "issue" and kv_get(db, f"task:{n}", {}).get("reproductionOnly"):
+        raise ValueError("A reproduction task cannot deliver a PR")
     if op in ("handoff", "ui-defer", "reserve") and item["kind"] == "issue":
         core.guard(db, item, req)
     if op in ("ui-defer", "ui-done", "ui-blocked", "ui-progress", "ui-reviewed", "ui-notified"):

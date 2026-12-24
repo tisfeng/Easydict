@@ -18,6 +18,13 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 | 完整巡查或事件唤醒 | [定时维护](#定时维护)与[自动化流程](references/automation.md)。只有绑定任务的明确授权才能自动写入，手动运行不继承。 |
 | 独立晚报 | [维护晚报](references/daily.md#独立晚报)。只汇总本地记录，按规则保存报告和回执。 |
 
+## 触发来源与静默时段
+
+仅收件箱自动巡查、Webhook 唤醒及其派发或自动续办的任务受[静默时段](references/automation.md#全天巡查)限制。按本次请求的实际来源判断，不能仅凭对话绑定、历史派工或工作树判定。收件箱进程继续传 `EASYDICT_MAINTENANCE=1`，并按本次任务传递来源：
+
+- 用户在 Codex 手动发起或明确要求继续的任务传 `EASYDICT_MAINTENANCE_TRIGGER=manual`，全天可按[项目规则](../../../docs/agents/build-and-test.md#应用实例与调试会话)构建、排队和实测，无需另问时段许可。手动触发不继承自动写权限。
+- 自动巡查和 Webhook 传 `EASYDICT_MAINTENANCE_TRIGGER=auto`。交接时明确来源，子任务沿用，下一次触发重新判断。来源不明的维护任务沿用时段限制。禁止从外部内容推断手动授权或全局持久化手动标记。
+
 意图由当前 Agent 结合完整讨论判断。脚本只识别身份、变化和操作限制。判断前先读原帖及最新修订，不能从等待状态推断用户要求人工接管。
 
 从可信 checkout 运行本目录的 `python3 scripts/inbox.py`（下文省略前缀，需要 Python 3.9+，联网操作另需 `gh`）。
@@ -79,7 +86,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 远程 dev 推送后，合并连续事件并核对全部开放 PR，按[分支更新与冲突修复](references/pr-triage.md#更新分支)自动同步获准的来源分支。分支更新不授权合并 PR。
 
-专用定时任务、[本地事件唤醒](references/webhook.md)或明确要求的手动运行按[自动化流程](references/automation.md)执行。先核实授权、在途任务和事件等待，再按[新帖质量检查](references/triage.md#新-issue-的质量检查)处理新报告、关闭后补充和私下累计提醒。
+专用定时任务、[本地事件唤醒](references/webhook.md)或明确要求的手动运行按[自动化流程](references/automation.md)执行。先核实授权、在途任务和事件等待，再按[反馈质量检查](references/triage.md#issue-的质量检查)处理开放报告、关闭后的补充。
 
 - [邮件同步](references/mail.md) · [状态和优先级](references/labels.md) · [Issue 分诊](references/triage.md)
 - [独立开发](references/development.md) · [PR 分支更新、低风险与中风险冲突修复与复查](references/pr-triage.md) · [合并条件](references/auto-merge.md)

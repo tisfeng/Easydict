@@ -624,7 +624,7 @@ def verification_candidates(db, *, include_blocked=False):
         if item["kind"] == "pullRequest":
             if item.get("isDraft") or item.get("baseRefName") != "dev" or author_blocked(db, item):
                 continue
-        elif state == "author" and not wake:
+        elif kv_get(db, f"qualityWarning:{n}") or (state == "author" and not wake):
             continue
         decision = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (n,)).fetchone()
         if decision and json.loads(decision[0]).get("progress") == "pending":
@@ -667,10 +667,12 @@ def ui_result_current(db, item):
 
 
 def needs_quality_check(db, item):
-    if not quality.new_report(item, kv_get(db, "qualitySince")):
+    if kv_get(db, f"qualityWarning:{item['number']}"):
+        return quality.eligible(item, None, warned=True)
+    if not quality.eligible(item, kv_get(db, "qualitySince")):
         return False
     passed = kv_get(db, f"qualityPass:{item['number']}", {})
-    return not passed or (quality.evidence(item)["bug"] and not passed.get("logsVerified"))
+    return not passed or (quality.is_bug(item) and not quality.sufficient(passed))
 
 
 def _require_label_receipt(db, item, action):
@@ -703,7 +705,7 @@ def decision_basis(entry):
 def guard(db, item, action, *, matched=False):
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in (ADMITTED.casefold(), INVITED.casefold()):
         raise ValueError("Use the PR admission workflow")
-    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == quality.LABEL:
+    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in quality.LABELS:
         raise ValueError("Use the verified quality workflow")
     if (action.get("op") in ("label", "unlabel") and action.get("value") == CONFLICT
             and conflict_allowed(db, item)):
@@ -712,6 +714,13 @@ def guard(db, item, action, *, matched=False):
                                and action["value"].strip().casefold() in ("no bot", coord.MANUAL)):
         raise ValueError("Manual-only no bot protection or manual review")
     if not matched and action.get("op"):
+        if (action.get("warning") or action.get("quality")) and (ui_blocked(db, item) or item["number"] in active_tasks(db)):
+            raise ValueError("Finish verification and reconcile the UI queue first")
+        assessment = action.get("warning") or action.get("quality")
+        if assessment and (assessment.get("bug") or quality.is_bug(item)) and (
+                assessment.get("attempt") not in ("not-reproduced", "insufficient-context")
+                or not (assessment.get("evidence") or "").strip()):
+            raise ValueError("Preview again with the current Bug investigation")
         if action.get("quality"):
             require_quality_deadline(db, item, action.get("warningToken"))
         elif (action["op"] == "close" and action.get("state_reason") == "not_planned"
@@ -732,7 +741,10 @@ def guard(db, item, action, *, matched=False):
         if (action["op"] in ("handoff", "ui-defer", "reserve")
                 or (action["op"] == "label" and action["value"].strip().casefold() in ("investigating", "in progress", "awaiting implementation"))):
             if needs_quality_check(db, item):
-                raise ValueError("Review report quality and verify Bug logs first")
+                checking = action["op"] == "ui-defer" or (
+                    action["op"] == "reserve" and action.get("purpose") == "reproduction")
+                if not checking or not quality.is_bug(item) or kv_get(db, f"qualityWarning:{item['number']}"):
+                    raise ValueError("Review evidence and verify Bug logs or confirm the problem first")
         auxiliary = (action["op"] in ("label", "unlabel")
                      and action.get("value", "").strip().casefold() == coord.LABEL.casefold())
         if reason and not (auxiliary and reason == "await-codex"):
@@ -1347,7 +1359,7 @@ def _observed_comment(item, token, action=None):
 def observed(item, action):
     op = action["op"]
     if op == "quality-reopen":
-        matched = item["state"] == "OPEN" and all(l["name"].lower() != quality.LABEL for l in item["labels"])
+        matched = item["state"] == "OPEN" and all(l["name"].lower() not in quality.LABELS for l in item["labels"])
         return dict(matched=matched, receipt=item["url"] if matched else None, merged=False)
     if op in ("title", "intake"):
         matched = (item["title"] == action["value"] if op == "title" else
@@ -1515,33 +1527,37 @@ def quality_action(db, item, entry):
     if entry["op"] == "quality-reopen":
         if (not record or not quality.active(item) or entry.get("complete") is not True
                 or not (entry.get("evidence") or "").strip()
-                or digest(quality.submitted(item)) == record["submission"]
-                or ((record["bug"] or quality.evidence(item)["bug"]) and entry.get("logsVerified") is not True)):
+                or (digest(quality.submitted(item)) == record["submission"] and not quality.confirmed(entry))
+                or ((record["bug"] or quality.is_bug(item)) and not quality.sufficient(entry))):
             raise ValueError("Reopening requires verified new evidence for this quality closure")
         check_quality_closure(item, record)
-        return dict(evidence=entry["evidence"], closure=record, logsVerified=entry.get("logsVerified") is True)
+        return dict(closure=record, **quality.assessment(entry))
     if (not needs_quality_check(db, item) or record
             or entry.get("reviewed") is not True or entry.get("problem") not in ("logs", "missing", "description")):
-        raise ValueError("Review the new report and its attachments before closing")
+        raise ValueError("Review the report and its attachments first")
     reason = entry.get("reason", "")
-    bug = quality.evidence(item)["bug"] or entry["problem"] == "logs"
-    warning = entry["op"] == "quality-warn"
-    comment = quality.explanation(item, reason, entry["problem"] == "logs", warning)
     notice = kv_get(db, f"qualityWarning:{n}")
+    bug = quality.is_bug(item) or entry["problem"] == "logs" or bool(notice and notice["bug"])
+    if bug and (entry["problem"] != "logs" or entry.get("logsVerified") is not False
+                or entry.get("attempt") not in ("not-reproduced", "insufficient-context")
+                or not (entry.get("evidence") or "").strip() or quality.confirmed(entry)):
+        raise ValueError("Review context and confirm missing logs and an inconclusive investigation")
+    warning = entry["op"] == "quality-warn"
+    comment = quality.explanation(item, entry, warning)
     if warning:
         if notice:
             raise ValueError("Already warned; reassess without resetting the deadline")
-        return dict(op="comment", value=comment, warning=dict(reason=reason, bug=bug,
+        return dict(op="comment", value=comment, warning=dict(reason=reason, bug=bug, attempt=entry.get("attempt"),
+                    evidence=entry.get("evidence"),
                     submission=digest(quality.submitted(item))))
     token = notice and notice["token"]
     require_quality_deadline(db, item, token)
-    bug = bug or notice["bug"]
     remote = api(f"repos/{REPO}/issues/{n}")
     if remote["user"]["login"] != item["author"]["login"] or remote["state"] != "open":
         raise ValueError("Issue author or state changed")
     return dict(op="close", state_reason="not_planned", comment=comment, warningToken=token,
                 quality=dict(userId=remote["user"]["id"], reason=reason, submission=digest(quality.submitted(item)),
-                             bug=bug))
+                             bug=bug, attempt=entry.get("attempt"), evidence=entry.get("evidence")))
 
 
 def check_quality_closure(item, record):
@@ -1718,7 +1734,7 @@ def apply_one(db, token):
         if op == "close" and kind == "issue":
             close_payload = {"state": "closed", "state_reason": action["state_reason"]}
             if action.get("quality"):
-                close_payload["labels"] = [l["name"] for l in item["labels"] if l["name"].lower() not in (quality.LABEL, quality.WAITING)] + [quality.LABEL]
+                close_payload["labels"] = [l["name"] for l in item["labels"] if l["name"].lower() not in quality.LABELS | {quality.WAITING}] + [quality.LABEL]
             if action["state_reason"] == "duplicate":
                 primary = api(f"repos/{REPO}/issues/{action['duplicate_of']}")
                 if primary["state"] != "open" or "pull_request" in primary:
@@ -1740,11 +1756,11 @@ def apply_one(db, token):
                 except ApiError as err:
                     if err.status != 404:
                         raise
-                    api(f"repos/{REPO}/labels", {"name": quality.LABEL, "color": "e4e669"})
+                    api(f"repos/{REPO}/labels", {"name": quality.LABEL, "color": "CFD3D7", "description": quality.DESCRIPTION})
             if op == "comment":
                 rec["receipt"] = comment_bot.post(api, path, f"{action['value']}\n\n<!-- maintainer-inbox:{token} -->", credential)
             elif op == "quality-reopen":
-                labels = [l["name"] for l in item["labels"] if l["name"].lower() != quality.LABEL]
+                labels = [l["name"] for l in item["labels"] if l["name"].lower() not in quality.LABELS]
                 api(path, {"state": "open", "state_reason": "reopened", "labels": labels}, "PATCH")
             elif op == "title":
                 api(path, {"title": action["value"]}, "PATCH", bearer=comment_bot.installation_token(api, ROOT, kind))
@@ -1826,7 +1842,7 @@ def _record_quality_transition(db, rec, live):
             db.execute("DELETE FROM kv WHERE key=?", (f"qualityWarning:{num}",))
             kv_put(db, f"quality:{num}", dict(action["quality"], closedAt=rec["closedAt"]))
         else:
-            kv_put(db, f"qualityPass:{num}", dict(logsVerified=action["logsVerified"], evidence=action["evidence"]))
+            kv_put(db, f"qualityPass:{num}", quality.assessment(action))
             db.execute("DELETE FROM kv WHERE key=?", (f"quality:{num}",))
         _upsert_item(db, live, fetched=True)
 
