@@ -5,20 +5,19 @@
 - 受管 Skill 清单、版本与 hash 见 `skills-lock.json`，完整快照保存在 `.agents/skills/`，供离线审查与执行。
 - 普通任务禁止手工修改受管快照或 `skills-lock.json` 中的 hash；仅在用户明确要求升级时通过安装器同步。
 - `release-easydict`、`maintainer-inbox` 与 `submit-issue` 是项目专属 Skill，不进入 `skills-lock.json`。
-- `.claude/skills` 指向 `.agents/skills`，不是独立副本。
-- 同步或升级后须核对目录 hash、`skills-lock.json`、项目专属 Skill 与符号链接，并运行 `.agents/scripts/agent-preflight.py` 及受影响 Skill 测试。
+- 同步或升级后须核对目录 hash、`skills-lock.json` 与项目专属 Skill，并运行 `.agents/scripts/agent-preflight.py` 及受影响 Skill 测试。
 
 精简或重构项目专属 Skill 前，逐项核对原有内容选择、输出格式、授权边界、失败恢复和验收规则。保留对应入口与可执行检查，关键行为补回归测试。删除或放宽规则须说明理由和影响。
 
 ## 来源基线：`tisfeng/skills`
 
-- **核对日期**：2026-12-17
-- **版本与引用**：`v0.17.0`（tag `019e56e9035eedec531f0ff13bb5044f35f1c2c4`，peeled commit `38850a34cc8e4e5ce2a603cd3631fbee01e17f5c`）
+- **核对日期**：2026-12-21
+- **版本与引用**：`v0.20.0`（tag `6cc8c08702a579507e6590179b4bf6923a35f5e5`，peeled commit `07d7ae59c9596e81c5c34123746a7bf6556dc6f6`）
 - **安装命令**（仓库根目录执行；若默认 npm cache 权限异常，传独立 `npm_config_cache`）：
 
 ```bash
 npx -y skills@1.5.25 add \
-  https://github.com/tisfeng/skills/tree/v0.17.0 \
+  https://github.com/tisfeng/skills/tree/v0.20.0 \
   --skill code-maintenance git-commit review review-pr submit-pr worktree-rebase-merge \
   --agent codex --yes --copy --full-depth
 ```

@@ -28,6 +28,7 @@ DEFAULT_REPOSITORY = "tisfeng/Easydict"
 DEFAULT_TEAM_ID = "45Z6V4YD5U"
 DEFAULT_SIGN_IDENTITY = "Developer ID Application: Canglong Dai (45Z6V4YD5U)"
 SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+CHANGELOG_DIR = "docs/changelog"
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 POS_INT_RE = re.compile(r"^[1-9][0-9]*$")
@@ -457,7 +458,7 @@ class ReleaseContext:
     @property
     def log_dir(self) -> Path: return (self.release_dir / "logs") if self.version else (self.release_root / "logs")
     @property
-    def notes_file(self) -> Path: return self.worktree / f"changelog/{self.version}.md"
+    def notes_file(self) -> Path: return self.worktree / f"{CHANGELOG_DIR}/{self.version}.md"
     @property
     def publish_integration_worktree(self) -> Path: return self.release_dir / "publish-integration"
     @property
@@ -520,6 +521,8 @@ class ReleaseContext:
         check: bool = True, input_text: str | None = None, timeout: float | None = None,
     ) -> subprocess.CompletedProcess[str]:
         kwargs: dict[str, Any] = {"cwd": cwd, "env": self.env if env is None else env, "input": input_text, "capture_output": True, "text": True, "check": False}
+        if timeout is None and command[0] in ("git", "gh", "curl"):
+            timeout = 600 if "upload" in command or "download" in command else 180
         if timeout is not None:
             kwargs["timeout"] = timeout
         try:
@@ -627,7 +630,7 @@ class ReleaseContext:
         return self.worktree
     def verify_notes_snapshot(self) -> dict[str, Any]:
         from . import notes
-        rel = f"changelog/{self.version}.md"
+        rel = f"{CHANGELOG_DIR}/{self.version}.md"
         self.require_worktree()
         if not self.notes_file.is_file():
             raise ReleaseError(f"release notes are not tracked: {rel}")

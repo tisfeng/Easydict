@@ -6,12 +6,13 @@ import json
 import plistlib
 from pathlib import Path
 import secrets
+import shutil
 import tempfile
 import time
 import zipfile
 
 from . import git_appcast as feed, github, notes
-from .core import (VERSION_RE, ReleaseContext, ReleaseError, atomic_write_json, file_lock, now_iso8601,
+from .core import (CHANGELOG_DIR, VERSION_RE, ReleaseContext, ReleaseError, atomic_write_json, file_lock, now_iso8601,
                    read_json_object, require_idle_publication, resolve_lock_root, version_is_greater)
 
 
@@ -88,6 +89,34 @@ def _verify_public(ctx: ReleaseContext, expected: bytes, *, wait: bool) -> None:
         time.sleep(10)
 
 
+def _assets(ctx: ReleaseContext, snap: dict, folder: Path) -> None:
+    identity = _identity(ctx, snap)
+    key = hashlib.sha256(json.dumps([identity["databaseId"], identity["assets"]]).encode()).hexdigest()
+    cache = ctx.release_dir / "promotion-assets" / key
+    names = [name for name, _ in github.EXPECTED_ASSETS]
+    if cache.is_symlink() or cache.parent.is_symlink():
+        raise ReleaseError("invalid promotion cache path")
+    if cache.is_dir():
+        try:
+            for name in names:
+                if (cache / name).is_symlink() or not (cache / name).is_file():
+                    raise ReleaseError("invalid promotion cache")
+                shutil.copyfile(cache / name, folder / name)
+            github.validate_release_assets(snap, folder)
+            return
+        except (OSError, ReleaseError):
+            for name in names:
+                (folder / name).unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        ctx.run(["gh", "release", "download", ctx.version, "--repo", ctx.repository, "--dir", tmp])
+        github.validate_release_assets(snap, Path(tmp))
+        cache.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            asset = Path(tmp) / name
+            shutil.copyfile(asset, folder / name)
+            asset.replace(cache / name)
+
+
 def _prepare(ctx: ReleaseContext, refs: dict, snap: dict, folder: Path, *, previous: bool = False) -> tuple[bytes, bytes, str]:
     tag = f"refs/tags/{ctx.version}"
     heads = [oid for ref, oid in refs.items() if ref.startswith("refs/heads/")]
@@ -103,7 +132,7 @@ def _prepare(ctx: ReleaseContext, refs: dict, snap: dict, folder: Path, *, previ
         ctx.verify_appcast_file_mode(oid)
         if not ctx.is_ancestor(refs[tag + "^{}"], oid):
             raise ReleaseError("release tag not in branch history")
-        changelog.write_text(ctx.git("show", f"{oid}:changelog/{ctx.version}.md").stdout, encoding="utf-8")
+        changelog.write_text(ctx.git("show", f"{oid}:{CHANGELOG_DIR}/{ctx.version}.md").stdout, encoding="utf-8")
         notes.verify_release(changelog, ctx.version, snap)
         raw = ctx.git("show", f"{oid}:appcast.xml").stdout.encode()
         if original.exists() and raw != original.read_bytes():
@@ -117,8 +146,7 @@ def _prepare(ctx: ReleaseContext, refs: dict, snap: dict, folder: Path, *, previ
         build = matches[0]
     else:
         build = stable_feed(candidate, ctx.version)
-    ctx.run(["gh", "release", "download", ctx.version, "--repo", ctx.repository, "--dir", str(folder)])
-    github.validate_release_assets(snap, folder)
+    _assets(ctx, snap, folder)
     expected = {f"{hashlib.sha256((folder / name).read_bytes()).hexdigest()}  {name}"
                 for name in ("Easydict.zip", "Easydict.dmg")}
     if set((folder / "SHA256SUMS.txt").read_text().splitlines()) != expected:

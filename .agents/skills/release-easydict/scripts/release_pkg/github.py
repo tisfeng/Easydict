@@ -1,7 +1,6 @@
 """Preflight, GitHub Draft/Publish/Verify, in-process workflow runner with resume, and safe cleanup."""
 from __future__ import annotations
 import argparse
-from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
@@ -18,6 +17,7 @@ from typing import Any, Callable
 import xml.etree.ElementTree as ET
 from . import build, git_appcast, issues, notes
 from .core import (
+    CHANGELOG_DIR,
     VERSION_RE, ReleaseContext, ReleaseError,
     atomic_write_json, check_active_publication, clear_active_publication,
     configure_release_auth_env, configure_sparkle_signing_env, file_sha256,
@@ -130,8 +130,8 @@ def step_preflight_environment(ctx: ReleaseContext) -> None:
         raise ReleaseError(f"RELEASE_SOURCE_ROOT must be the Git repository root: {ctx.source_root}")
     for req in (ctx.export_options_path, ctx.source_root / "appcast.xml"):
         ctx.require_file(req)
-    for req_dir in (ctx.source_root / "Easydict.xcodeproj", ctx.source_root / "Easydict.xcworkspace"):
-        ctx.require_dir(req_dir)
+    ctx.require_dir(ctx.source_root / "Easydict.xcodeproj")
+    ctx.require_file(ctx.source_root / build.PACKAGE_LOCK)
     with ctx.export_options_path.open("rb") as pf:
         if str(plistlib.load(pf).get("teamID") or "") != ctx.team_id:
             raise ReleaseError("export team ID differs from RELEASE_TEAM_ID")
@@ -213,7 +213,7 @@ def step_preflight_release(ctx: ReleaseContext) -> None:
     ctx.require_file(ctx.worktree / "appcast.xml")
     ctx.require_file(ctx.notes_file)
     src_commit = ctx.state.section("source")["commit"]
-    for rel_path in (".agents/skills/release-easydict", "changelog"):
+    for rel_path in (".agents/skills/release-easydict", CHANGELOG_DIR):
         if ctx.git("rev-parse", f"{src_commit}:{rel_path}").stdout.strip() != ctx.git("rev-parse", f"HEAD:{rel_path}", repo=ctx.worktree).stdout.strip():
             raise ReleaseError(f"{rel_path} differs between synced source and release worktree")
     ctx.verify_notes_snapshot()
@@ -648,6 +648,7 @@ _PUBLISH_STEPS: list[tuple[str, Callable[[ReleaseContext], None]]] = [
     ("publish_github_release", step_publish_github_release),
     ("push_published_refs", git_appcast.step_push_published_refs),
     ("verify_remote_release", step_verify_remote_release),
+    ("sentry_upload", build.step_upload_symbols),
 ]
 WORKFLOW_STEPS = {
     "prepare": _PREPARE_STEPS,
@@ -714,6 +715,10 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
                 if (previous.get("workflow") in ("draft", "release") and (ctx.state.data.get("preview_started") or ctx.state.data.get("preview_id"))
                         and "create_github_draft" not in ctx.state.data.get("completed_steps", [])):
                     raise ReleaseError(f"Draft artifacts pending; resume {previous['run_id']}")
+                if (action != "publish" and not (action == "draft" and ctx.is_replacement)
+                        and ("create_github_draft" in ctx.state.data.get("completed_steps", [])
+                             or ctx.state.data.get("draft_refs", {}).get("appcast_commit"))):
+                    raise ReleaseError("existing Draft protected; use publish, resume or draft --replace-draft")
                 if previous.get("workflow") in ("publish", "release"):
                     require_idle_publication(lock_root)
                 ctx.ensure_layout()
@@ -730,18 +735,11 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
                     ctx.state.data.pop("publish", None)
                 ctx.state.data["completed_steps"] = []
                 ctx.state.save()
-            with ctx.timed(action), ExitStack() as background:
-                symbols = None
+            with ctx.timed(action):
                 for name, fn in steps:
                     if ctx.run_mode == "resume" and name in completed and name != "preflight_environment":
                         continue
                     ctx.step = name
-                    if name in ("export_application", "notarize_application", "package_and_appcast") and symbols is None:
-                        if ctx.state.section("build").get("symbols_pending"):
-                            background.enter_context(file_lock(lock_root, "build-cache", {"version": ctx.version, "action": "symbols"}))
-                            pool = background.enter_context(ThreadPoolExecutor(max_workers=1))
-                            symbols = pool.submit(build.upload_symbols, ctx)
-                            background.callback(build.finish_symbols, ctx, symbols)
                     if name == "push_draft_refs" and ctx.state.data.get("preview_id"):
                         preview = fetch_release_snapshot(ctx)
                         _validate_metadata(ctx, preview, expected_draft=True)
@@ -749,9 +747,6 @@ def run_workflow(ctx: ReleaseContext, action: str, *, run_id: str | None = None,
                             raise ReleaseError("unexpected assets on preview before ref push")
                     with ctx.timed(name):
                         fn(ctx)
-                    if symbols and (symbols.done() or name == "notarize_application"):
-                        background.close()
-                        symbols = None
                     if name not in completed:
                         completed.append(name)
                         ctx.state.data["completed_steps"] = completed
@@ -830,23 +825,30 @@ def cli_main(argv: list[str], script_dir: Path) -> int:
                 raise ReleaseError(f"invalid version format: {a.version!r}")
             ctx = ReleaseContext.from_env({**os.environ, "RELEASE_SOURCE_ROOT": str(root), "VERSION": a.version})
             sdir = ctx.state_dir / "issue-followup"
-            sdir.mkdir(parents=True, exist_ok=True)
-            cp, ca, dp, pp, sp, ap = sdir / "release-content.json", sdir / "candidates.json", sdir / "decisions.json", sdir / "plan.json", sdir / "summary.md", sdir / "actions.json"
-            cands = _collect_followup_candidates(ctx, ca, cp, input_json=a.input_json)
-            if a.subaction == "plan":
-                print(json.dumps({"version": a.version, "candidates": len(cands["candidates"]), "source_sha256": cands["source_sha256"], "candidates_path": str(ca)}, ensure_ascii=False, indent=2))
-                return 0
-            if a.decisions_json is not None and a.decisions_json.resolve() != dp.resolve():
-                dp.write_bytes(a.decisions_json.read_bytes())
-            decs = issues.read_json(dp)
-            dec_map = issues.validate_decisions(cands, decs)
-            rel_info = issues.load_published_release(ctx.repository, a.version, a.input_json if a.dry_run else None)
-            issues.validate_source(cands, ctx.repository, a.version, rel_info)
-            plan = issues.build_plan(cands, decs, rel_info, initial_channel=rel_info["channel"])
-            if a.dry_run:
-                print(issues.render_summary(plan))
-                return 0
             with file_lock(resolve_lock_root(root), a.version, {"version": a.version, "action": "issue-followup"}):
+                sdir.mkdir(parents=True, exist_ok=True)
+                cp, ca, dp, pp, sp, ap = sdir / "release-content.json", sdir / "candidates.json", sdir / "decisions.json", sdir / "plan.json", sdir / "summary.md", sdir / "actions.json"
+                cands = _collect_followup_candidates(ctx, ca, cp, input_json=a.input_json)
+                if a.subaction == "plan" and not (a.decisions_json or dp.exists()):
+                    print(json.dumps({"version": a.version, "candidates": len(cands["candidates"]), "source_sha256": cands["source_sha256"], "candidates_path": str(ca)}, ensure_ascii=False, indent=2))
+                    return 0
+                decs = issues.read_json(a.decisions_json or dp)
+                dec_map = issues.validate_decisions(cands, decs)
+                rel_info = issues.load_published_release(ctx.repository, a.version, a.input_json if a.dry_run or a.subaction == "plan" else None)
+                issues.validate_source(cands, ctx.repository, a.version, rel_info)
+                plan = issues.build_plan(cands, decs, rel_info, initial_channel=rel_info["channel"])
+                if a.subaction == "plan":
+                    if pp.exists() and issues.read_json(pp).get("executed"):
+                        raise ReleaseError("existing plan already executed")
+                    atomic_write_json(pp, plan)
+                    issues.atomic_write_text(sp, issues.render_summary(plan))
+                    print(json.dumps({"plan": str(pp), "summary": str(sp), "counts": issues.plan_counts(plan)}))
+                    return 0
+                if a.decisions_json is not None and a.decisions_json.resolve() != dp.resolve():
+                    atomic_write_json(dp, decs)
+                if a.dry_run:
+                    print(issues.render_summary(plan))
+                    return 0
                 issues.execute_plan(ctx.repository, a.version, plan, dec_map, cands, decs, ap, pp, sp)
             print(sp.read_text(encoding="utf-8"))
             return 0

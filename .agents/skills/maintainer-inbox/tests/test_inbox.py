@@ -52,7 +52,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.seed(item)
         question = "这个选项需要默认开启吗？"
         entry = dict(number=42, version=inbox.fingerprint(item, True), op="comment", value="@tisfeng " + question)
-        decision = dict(number=42, version=entry["version"], state="shown", pending_manual=True, reason="待判断")
+        decision = dict(progress="pending", number=42, version=entry["version"], state="shown", pending_manual=True, reason="待判断")
         inbox.record(self.db, "decide", [decision])
         with self.assertRaisesRegex(ValueError, "public decision"):
             inbox.preview(self.db, [entry])
@@ -64,6 +64,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
                 inbox.apply_one(self.db, rec["action"]["token"])
         item["headRefOid"] = "new"
         self.seed(item)
+        inbox.kv_put(self.db, "codex:42", dict(head="new", deadline=0))
         entry.update(version=inbox.fingerprint(item, True), value="@tisfeng 需要默认开启吗？")
         inbox.record(self.db, "decide", [dict(decision, version=entry["version"], public_owner_question="需要默认开启吗？")])
         for status in ("uncertain", "done"):
@@ -92,14 +93,14 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         i2 = dict(make_item(2), labels=[{"name": "fixed in next release"}])
         i3 = make_item(3, state="CLOSED")
         self.seed(i1, i2, i3, make_item(4))
-        inbox.record(self.db, "decide", [{"number": 4, "version": inbox.fingerprint(make_item(4), True), "state": "release", "reason": "fixed"}])
+        inbox.record(self.db, "decide", [{"number": 4, "version": inbox.fingerprint(make_item(4), True), "state": "release", "progress": "unchanged", "reason": "fixed"}])
         with patch.object(inbox, "api", side_effect=AssertionError):
             self.assertEqual(inbox.search(self.db, "ocr")[0]["description"], "OCR 识别中文乱码")
             self.assertEqual(inbox.search(self.db, "乱码")[0]["number"], 1)
             self.assertEqual(inbox.search(self.db, "#3")[0]["state"], "CLOSED")
             self.assertEqual(inbox.search(self.db, "99999999999999999999"), [])
             daily = inbox._list_rows(self.db, inbox.argparse.Namespace(daily=True))
-            self.assertEqual([r["number"] for r in daily], [1])
+            self.assertEqual([r["number"] for r in daily], [])
     def test_legacy_records_migration_preserves_state(self):
         legacy_db = sqlite3.connect(":memory:")
         legacy_db.execute("CREATE TABLE records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
@@ -180,6 +181,169 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         with patch.object(inbox, "fetch", return_value=iter([i101])):
             with self.assertRaises(ValueError):
                 inbox.apply_one(self.db, tok)
+    def warn(self, item, entry, *, recover=False):
+        action = inbox.preview(self.db, [dict(entry, op="quality-warn")])[0]["action"]
+        self.assertIn("24 小时", action["value"])
+        url = item["url"] + "#issuecomment-10"
+        note = dict(url=url, createdAt="2026-12-03T00:00:00Z", updatedAt="2026-12-03T00:02:00Z",
+                    author=dict(login="easydict-bot", __typename="Bot"),
+                    body=action["value"] + "\n\n<!-- maintainer-inbox:" + action["token"] + " -->")
+        live = dict(item, comments=[note])
+        reads = [iter([item]), iter([live])]
+        if recover:
+            reads.insert(1, inbox.ApiError("timeout"))
+        with patch.object(inbox, "fetch", side_effect=reads), \
+             patch.object(inbox.comment_bot, "post", return_value=url) as post:
+            if recover:
+                from types import SimpleNamespace
+                with self.assertRaises(inbox.ApiError):
+                    inbox.apply_one(self.db, action["token"])
+                self.db.rollback()
+                self.assertFalse(inbox.quality.status(self.db)["warnings"])
+                inbox.run(self.db, SimpleNamespace(command="reconcile", confirmed_unsent=action["token"]))
+            inbox.apply_one(self.db, action["token"])
+            post.assert_called_once()
+        self.assertEqual(inbox.quality.status(self.db)["warnings"]["3"]["state"], "checkLabel")
+        import workflow
+        with patch.object(inbox, "_resolve_label_name", side_effect=lambda label: label):
+            step = workflow.run(self.db, dict(op="labels", number=3, version=inbox.fingerprint(live, True),
+                                              state="need more info", explanation=url))[0]["action"]
+        self.assertEqual(step["value"], "need more info")
+        live = dict(live, labels=item["labels"] + [{"name": step["value"]}])
+        self.seed(live)
+        return live
+
+    def test_quality_warning_deadline_and_early_completion(self):
+        import workflow
+        item = make_item(3)
+        item["author"]["__typename"] = "User"
+        item["labels"] = [{"name": "bug"}]
+        self.seed(item)
+        inbox.kv_put(self.db, "qualitySince", "2026-11-30T00:00:00+00:00")
+        inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, item)), action="assessed"))
+        entry = dict(number=3, version=inbox.fingerprint(item, True), problem="logs", reviewed=True, reason="缺少日志。")
+        with self.assertRaisesRegex(ValueError, "24-hour"):
+            inbox.preview(self.db, [dict(entry, op="quality-close")])
+        live = self.warn(item, entry, recover=True)
+        entry.update(version=inbox.fingerprint(live, True))
+        due = inbox.datetime.fromisoformat("2026-12-04T00:00:00+00:00").timestamp()
+        with patch("time.time", return_value=due - 1):
+            self.assertEqual(inbox.quality.status(self.db)["warnings"]["3"]["state"], "waiting")
+            with self.assertRaisesRegex(ValueError, "24-hour"):
+                inbox.preview(self.db, [dict(entry, op="quality-close")])
+            with self.assertRaisesRegex(ValueError, "Use quality-close"):
+                inbox.preview(self.db, [dict(entry, op="close", state_reason="not_planned", comment="缺少日志")])
+            with self.assertRaisesRegex(ValueError, "Already warned"):
+                inbox.preview(self.db, [dict(entry, op="quality-warn")])
+        with patch("time.time", return_value=due):
+            self.assertEqual(inbox.quality.status(self.db)["warnings"]["3"]["state"], "due")
+            self.assertEqual(workflow.run(self.db, dict(op="begin", fullAfter=3600))["qualityDue"], [3])
+        self.assertFalse(inbox.quality.status(self.db)["alerts"])
+        for body, op in [("still missing", "quality-incomplete"), ("https://example.org/log.zip", "quality-pass")]:
+            changed = dict(live, body=body)
+            self.seed(changed)
+            inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, changed)), action="assessed"))
+            entry.update(version=inbox.fingerprint(changed, True))
+            self.assertEqual(inbox.quality.status(self.db)["warnings"]["3"]["state"], "reassess")
+            with self.assertRaisesRegex(ValueError, "24-hour"):
+                inbox.preview(self.db, [dict(entry, op="quality-close")])
+            with patch("time.time", return_value=due - 1):
+                workflow.run(self.db, dict(entry, op=op, evidence=body, logsVerified=op == "quality-pass"))
+            if op == "quality-incomplete":
+                self.assertEqual(inbox.quality.status(self.db)["warnings"]["3"]["deadline"], due)
+        self.assertFalse(inbox.quality.status(self.db)["warnings"])
+        self.assertFalse(inbox.needs_quality_check(self.db, changed))
+
+    @patch("time.time", lambda: inbox.datetime.fromisoformat("2026-12-05T00:00:00+00:00").timestamp())
+    def test_quality_closure_notice_author_count_and_recovery(self):
+        import workflow
+        item = make_item(3)
+        item["author"]["__typename"] = "User"
+        item["labels"] = [{"name": "bug"}]
+        item["body"] = "### Runtime log(zip file)\n\nMenu icon does not hide"
+        self.seed(item)
+        inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, item)), action="assessed"))
+        entry = dict(op="quality-close", number=3, version=inbox.fingerprint(item, True),
+                     problem="logs", reviewed=True, reason="缺少运行日志。")
+        with self.assertRaises(ValueError):
+            inbox.preview(self.db, [entry])
+        inbox.kv_put(self.db, "qualitySince", "2026-11-30T00:00:00+00:00")
+        self.assertFalse(workflow.issue_progress(self.db)[3]["quality"]["zipCandidate"])
+        with self.assertRaisesRegex(ValueError, "verify Bug logs"):
+            workflow.run(self.db, dict(entry, op="quality-pass", evidence="截图"))
+        with self.assertRaisesRegex(ValueError, "verify Bug logs"):
+            inbox.guard(self.db, item, dict(op="label", value="investigating"))
+        item = self.warn(item, entry)
+        entry.update(version=inbox.fingerprint(item, True))
+        user = dict(id=101, login="alice")
+        stamp = "2026-12-05T00:00:00Z"
+        with patch.object(inbox, "api", return_value=dict(user=user, state="open")):
+            action = inbox.preview(self.db, [entry])[0]["action"]
+        self.assertIn("@alice", action["comment"])
+        self.assertIn("ZIP", action["comment"])
+        self.assertIn("重新打开", action["comment"])
+        url = item["url"] + "#issuecomment-1"
+        published = dict(item, comments=item["comments"] + [dict(url=url, author=dict(login="easydict-bot", __typename="Bot"),
+                                              body=action["comment"] + "\n\n<!-- maintainer-inbox:" + action["token"] + " -->")])
+        closed = dict(published, state="CLOSED", stateReason="NOT_PLANNED", closedAt=stamp,
+                      labels=[{"name": "bug"}, {"name": "low quality"}])
+        partial = dict(closed, labels=closed["labels"] + [{"name": "need more info"}])
+        self.assertFalse(inbox.observed(partial, action)["matched"])
+        from types import SimpleNamespace
+        reads = [iter([item]), iter([published]), iter([published]), iter([published]),
+                 iter([published]), inbox.ApiError("timeout"), iter([closed])]
+        calls = [{"name": "low quality"}, inbox.ApiError("rejected", status=422), dict(user=user, state="open"),
+                 {"name": "low quality"}, inbox.ApiError("lost"), dict(user=user, state="open"),
+                 {"name": "low quality"}, {"closed_at": stamp}]
+        with patch.object(inbox, "fetch", side_effect=reads), \
+             patch.object(inbox.comment_bot, "post", return_value=url) as post, \
+             patch.object(inbox, "api", side_effect=calls) as api:
+            with self.assertRaisesRegex(ValueError, "422"):
+                inbox.apply_one(self.db, action["token"])
+            self.seed(published)
+            retry = dict(entry, version=inbox.fingerprint(published, True))
+            token = inbox.preview(self.db, [retry])[0]["action"]["token"]
+            with self.assertRaisesRegex(inbox.ApiError, "lost"):
+                inbox.apply_one(self.db, token)
+            inbox.run(self.db, SimpleNamespace(command="reconcile", confirmed_unsent=token))
+            token = inbox.preview(self.db, [retry])[0]["action"]["token"]
+            with self.assertRaisesRegex(inbox.ApiError, "timeout"):
+                inbox.apply_one(self.db, token)
+            inbox.run(self.db, SimpleNamespace(command="reconcile", confirmed_unsent=token))
+            inbox.apply_one(self.db, token)
+            post.assert_called_once()
+            self.assertEqual(api.call_args.args[1]["labels"], ["bug", "low quality"])
+        record = inbox.kv_get(self.db, "quality:3")
+        for n in (1, 2):
+            self.seed(dict(closed, number=n))
+            inbox.kv_put(self.db, f"quality:{n}", record)
+        status = inbox.quality.status(self.db)
+        self.assertEqual(status["alerts"]["101"]["numbers"], [1, 2, 3])
+        self.assertFalse(status["reassess"])
+        workflow.run(self.db, dict(op="quality-notified", userId=101, numbers=[1, 2, 3]))
+        self.assertFalse(inbox.quality.status(self.db)["alerts"])
+        reply = dict(author=dict(login="other"), body="https://example.org/unrelated.zip")
+        self.assertFalse(inbox.quality.evidence(dict(closed, comments=[reply]))["zipCandidate"])
+        self.seed(dict(closed, comments=[dict(reply, author=item["author"])]))
+        self.assertTrue(inbox.quality.status(self.db)["reassess"]["3"]["zipCandidate"])
+        self.seed(dict(closed, body="new", closedAt="2026-12-07T00:00:00Z"))
+        self.assertFalse(inbox.quality.status(self.db)["reassess"])
+        fixed = dict(closed, body=item["body"] + "\n[log.zip](https://example.org/log.zip)")
+        self.seed(fixed)
+        inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, fixed)), action="assessed"))
+        self.assertTrue(inbox.quality.status(self.db)["reassess"]["3"]["zipCandidate"])
+        reopen = dict(number=3, op="quality-reopen", version=inbox.fingerprint(fixed, True),
+                      complete=True, evidence="已读日志")
+        with self.assertRaises(ValueError):
+            inbox.preview(self.db, [reopen])
+        remote = dict(user=user, closed_at=stamp, state_reason="not_planned")
+        with patch.object(inbox, "api", return_value=remote) as api, \
+             patch.object(inbox, "fetch", side_effect=[iter([fixed]), iter([dict(item, labels=[{"name": "bug"}], body=fixed["body"])])]):
+            token = inbox.preview(self.db, [dict(reopen, logsVerified=True)])[0]["action"]["token"]
+            inbox.apply_one(self.db, token)
+            self.assertEqual(api.call_args.args[1]["labels"], ["bug"])
+        self.assertIsNone(inbox.kv_get(self.db, "quality:3"))
+
     def test_compound_close_and_write_safety_recovery(self):
         item = make_item(1)
         pr = make_item(2, state="MERGED", kind="pullRequest")
@@ -200,7 +364,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
                 raise inbox.ApiError("timeout", status=502)
             return {"state": "closed"}
         published = dict(item, comments=[dict(url="https://github.com/tisfeng/Easydict/issues/1#issuecomment-1", author={"login":"easydict-bot","__typename":"Bot"},
-                                             body=f"统一在 #99 跟进。\n\n<!-- maintainer-inbox:{tok} -->")])
+                                             body=f"{inbox.coord.INTRO}统一在 #99 跟进。\n\n<!-- maintainer-inbox:{tok} -->")])
         with patch.object(inbox, "fetch", side_effect=[iter([item]), iter([published]), iter([published]), iter([item])]), patch.object(inbox, "api", side_effect=fake_api):
             with self.assertRaises(inbox.ApiError):
                 inbox.apply_one(self.db, tok)
@@ -237,7 +401,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.seed(pr)
         close = dict(number=7, version=inbox.fingerprint(pr, True), op="close")
         tok = inbox.preview(self.db, [dict(close, comment="已在 #3 实现。")])[0]["action"]["token"]
-        comment = dict(url="c7", author={"login":"easydict-bot","__typename":"Bot"}, body=f"已在 #3 实现。\n\n<!-- maintainer-inbox:{tok} -->")
+        comment = dict(url="c7", author={"login":"easydict-bot","__typename":"Bot"}, body=f"{inbox.coord.INTRO}已在 #3 实现。\n\n<!-- maintainer-inbox:{tok} -->")
         posted = dict(pr, comments=[comment])
         with patch.object(inbox, "fetch", side_effect=[iter([pr]), iter([posted])]), patch.object(
                 inbox, "api", side_effect=[dict(html_url="c7", user=dict(login="easydict-bot[bot]", type="Bot"), body=comment["body"]), inbox.ApiError("unprocessable", status=422)]) as api:
@@ -258,13 +422,31 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox.apply_one(self.db, retry[0]["action"]["token"])
             api.assert_called_once_with("repos/tisfeng/Easydict/pulls/7", {"state":"closed"}, "PATCH")
 
+    def test_new_activity_releases_only_unsent_close(self):
+        pr = make_item(8, kind="pullRequest")
+        self.seed(pr)
+        close = dict(number=8, version=inbox.fingerprint(pr, True), op="close", comment="已有实现。")
+        tok = inbox.preview(self.db, [close])[0]["action"]["token"]
+        body = f"{inbox.coord.INTRO}已有实现。\n\n<!-- maintainer-inbox:{tok} -->"
+        posted = dict(pr, headRefOid="changed", comments=[dict(url="c8", body=body,
+                      author={"login": "easydict-bot", "__typename": "Bot"})])
+        receipt = dict(html_url="c8", user=dict(login="easydict-bot[bot]", type="Bot"), body=body)
+        with patch.object(inbox, "fetch", side_effect=[iter([pr]), iter([posted])]), \
+                patch.object(inbox, "api", return_value=receipt) as api:
+            with self.assertRaisesRegex(ValueError, "New activity"):
+                inbox.apply_one(self.db, tok)
+            api.assert_called_once()
+        self.assertIsNone(inbox.summary(self.db, 8)["inflight"])
+        row = self.db.execute("SELECT record_json FROM actions WHERE token=?", (tok,)).fetchone()
+        self.assertEqual(inbox.json.loads(row[0])["resolution"], "comment_only")
+
     def test_reconcile_after_pr_close_timeout(self):
         pr = make_item(8, kind="pullRequest")
         self.seed(pr)
         close = dict(number=8, version=inbox.fingerprint(pr, True), op="close", comment="已有实现。")
         tok = inbox.preview(self.db, [close])[0]["action"]["token"]
         posted = dict(pr, comments=[dict(url="c8", author={"login":"easydict-bot","__typename":"Bot"},
-                                         body=f"已有实现。\n\n<!-- maintainer-inbox:{tok} -->")])
+                                         body=f"{inbox.coord.INTRO}已有实现。\n\n<!-- maintainer-inbox:{tok} -->")])
         with patch.object(inbox, "fetch", side_effect=[iter([pr]), iter([posted]), iter([posted])]), patch.object(
                 inbox, "api", side_effect=[dict(html_url="c8", user=dict(login="easydict-bot[bot]", type="Bot"), body=posted["comments"][0]["body"]), inbox.ApiError("timeout", status=502)]):
             with self.assertRaises(inbox.ApiError):
@@ -278,11 +460,32 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox.apply_one(self.db, retry[0]["action"]["token"])
             api.assert_called_once_with("repos/tisfeng/Easydict/pulls/8", {"state":"closed"}, "PATCH")
 
+    def test_local_connect_proxy(self):
+        self.assertEqual(inbox._local_proxy("http://127.0.0.1:6152"), ("127.0.0.1", 6152))
+        for url in ("", "http://external.test:80", "http://127.0.0.1:99999",
+                    "http://user@localhost:8080", "https://localhost:443"):
+            self.assertIsNone(inbox._local_proxy(url))
+
+    def test_retry_boundary_for_graphql_and_rest(self):
+        self.assertTrue(inbox._read_only("GET", "/repos/example", None))
+        self.assertTrue(inbox._read_only("POST", "/graphql", {"query": " query { viewer { login } }"}))
+        for method in ("POST", "PATCH", "DELETE"):
+            self.assertFalse(inbox._read_only(method, "/repos/example", {}))
+        for document in ("mutation { closeIssue }", "query A { viewer { login } } mutation B { closeIssue }", None):
+            self.assertFalse(inbox._read_only("POST", "/graphql", {"query": document}))
+        for status in (502, 503, 504, 200):
+            self.assertTrue(inbox._retry_response(status, None))
+        for status in (301, 401, 403, 404, 422, 429):
+            self.assertFalse(inbox._retry_response(status, None))
+        self.assertFalse(inbox._retry_response(200, {"errors": [{"type": "NOT_FOUND"}]}))
+
     def test_api_retry_3xx_reconcile_failed_close_and_atomic_init(self):
         # POST mutation must NOT retry on socket drop; GET may retry; 301 rejected
         class Conn:
             def __init__(self, responses):
                 self.responses, self.calls = list(responses), 0
+            def set_tunnel(self, host, port):
+                assert (host, port) == ("api.github.com", 443)
             def request(self, m, p, body=None, headers=None):
                 self.calls += 1
             def getresponse(self):
@@ -297,6 +500,10 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             Conn([TimeoutError("drop")]),
             Conn([(200, b'{"ok":true}')]),
             Conn([(301, b'{"message":"Moved"}')]),
+            Conn([(403, bytes([255]))]),
+            Conn([(502, b"Bad Gateway")]),
+            Conn([inbox.http.client.IncompleteRead(b"partial")]),
+            Conn([(200, b'{"data":{}}')]),
         ]
         with patch.object(inbox, "_github_token", return_value="tok"), patch.object(inbox.http.client, "HTTPSConnection", side_effect=lambda *a, **kw: fake_conns.pop(0)):
             inbox._HTTP_CONN = None
@@ -308,11 +515,17 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             with self.assertRaises(inbox.ApiError):
                 inbox.api("repos/tisfeng/Easydict/issues/1")
             inbox._HTTP_CONN = None
+            with self.assertRaises(inbox.ApiError) as rejected:
+                inbox.api("graphql", {"query": "mutation { closeIssue }"})
+            self.assertEqual(rejected.exception.status, 403)
+            self.assertEqual(inbox.graphql("query { viewer { login } }"), {"data": {}})
+            self.assertFalse(fake_conns)
+            inbox._HTTP_CONN = None
         # Failed compound close comment_token + reconcile recovery + atomic _needs_init
         i5 = make_item(5)
         self.seed(i5)
         t5 = inbox.preview(self.db, [{"number": 5, "version": inbox.fingerprint(i5, True), "op": "close", "state_reason": "completed", "comment": "Fixed in 2.28.0", "release": "2.28.0"}])[0]["action"]["token"]
-        i5_with_c = make_item(5, comments=[{"author": {"login":"easydict-bot","__typename":"Bot"}, "body": f"Fixed in 2.28.0\n\n<!-- maintainer-inbox:{t5} -->", "url": "c5"}])
+        i5_with_c = make_item(5, comments=[{"author": {"login":"easydict-bot","__typename":"Bot"}, "body": f"{inbox.coord.INTRO}Fixed in 2.28.0\n\n<!-- maintainer-inbox:{t5} -->", "url": "c5"}])
         with patch.object(inbox, "fetch", side_effect=[iter([i5]), iter([i5_with_c])]), patch.object(inbox, "api", side_effect=[dict(html_url="c5", user=dict(login="easydict-bot[bot]", type="Bot"), body=i5_with_c["comments"][0]["body"]), inbox.ApiError("unprocessable", status=422)]):
             with self.assertRaises(ValueError):
                 inbox.apply_one(self.db, t5)

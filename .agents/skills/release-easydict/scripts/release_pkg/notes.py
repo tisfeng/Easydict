@@ -16,6 +16,7 @@ import sys
 import tempfile
 from typing import Any
 from .core import (
+    CHANGELOG_DIR,
     DEFAULT_REPOSITORY, VERSION_RE, ReleaseError,
     atomic_write_json, file_lock, read_json_object, require_idle_publication,
     resolve_lock_root, sha256_text, validate_remote_url_matches_repository,
@@ -314,7 +315,7 @@ def notes_metadata(path: Path, version: str, *, repo: str = DEFAULT_REPOSITORY, 
     notes = read_notes(path, version)
     descs = render_appcast_descriptions(notes, f"https://github.com/{repo}/releases/tag/{version}", require_bilingual=require_bilingual)
     meta: dict[str, Any] = {
-        "schema_version": 1, "version": version, "path": f"changelog/{version}.md",
+        "schema_version": 1, "version": version, "path": f"{CHANGELOG_DIR}/{version}.md",
         "markdown_sha256": notes_sha256(notes), "renderer": renderer_identity(), "html_sha256": descriptions_sha256(descs),
     }
     if len(descs) > 1 or descs[0][0] is not None:
@@ -349,7 +350,7 @@ def classify_release_pr(pr: dict[str, Any]) -> dict[str, str]:
     return {"decision": "included", "reason": "human-authored release change"}
 
 def _gh_json(cmd: list[str]) -> dict[str, Any]:
-    res = subprocess.run(cmd, check=False, capture_output=True, text=True)
+    res = subprocess.run(cmd, timeout=180, check=False, capture_output=True, text=True)
     if res.returncode != 0:
         raise ReleaseContentError(f"command failed: {' '.join(cmd)}\n{res.stderr.strip() or res.stdout.strip()}")
     payload = json.loads(res.stdout)
@@ -514,7 +515,7 @@ def capture_payload(
 
 # MARK: - Idempotent Post-Release Notes Sync (Zero-Worktree Git Plumbing)
 def _git_out(repo: Path, *args: str) -> str:
-    res = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
+    res = subprocess.run(["git", "-C", str(repo), *args], timeout=180, capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise NotesSyncError(f"git {' '.join(args)} failed: {res.stderr.strip() or res.stdout.strip()}")
     return res.stdout
@@ -546,7 +547,7 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
     if not VERSION_RE.fullmatch(version):
         raise NotesSyncError("invalid version")
     root = (source_root or Path.cwd()).resolve()
-    nfile = notes_file or (root / f"changelog/{version}.md")
+    nfile = notes_file or (root / f"{CHANGELOG_DIR}/{version}.md")
     notes_text = read_notes(nfile, version)
     sections = parse_notes_sections(notes_text)
     if sections["mode"] == "bilingual":
@@ -645,7 +646,7 @@ def sync_notes(version: str, *, repo: str = DEFAULT_REPOSITORY, notes_file: Path
                     summary["branches"][br]["local_update"] = "update-ref"
         if verify_snapshot(expected, {before, target}) != target:
             rid = rel["databaseId"]
-            subprocess.run(["gh", "api", "--method", "PATCH", f"repos/{repo}/releases/{rid}", "-f", f"body={notes_text}"], check=True, capture_output=True, text=True)
+            subprocess.run(["gh", "api", "--method", "PATCH", f"repos/{repo}/releases/{rid}", "-f", f"body={notes_text}"], timeout=120, check=True, capture_output=True, text=True)
             verify_snapshot(expected, {target})
         journal.unlink()
         return summary

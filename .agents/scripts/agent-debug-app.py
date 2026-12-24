@@ -102,7 +102,7 @@ def inspect_xcode_workspaces(xcode_running: bool | None = None) -> list[dict]:
 
 def find_easydict_xcode_workspace(workspaces: list[dict] | None = None, *, xcode_running: bool | None = None) -> tuple[dict | None, str | None]:
     workspaces = inspect_xcode_workspaces(xcode_running=xcode_running) if workspaces is None else workspaces
-    ws_list = [w for w in workspaces if Path(w["workspace_path"]).name in {"Easydict.xcworkspace", "Easydict.xcodeproj"} or w.get("scheme") == DEFAULT_SCHEME]
+    ws_list = [w for w in workspaces if Path(w["workspace_path"]).name == "Easydict.xcodeproj" or w.get("scheme") == DEFAULT_SCHEME]
     if not ws_list:
         return None, None
     running = [w for w in ws_list if w.get("scheme_running")]
@@ -363,7 +363,18 @@ def cmd_cleanup(repo_root: Path, no_restore: bool, timeout_seconds: float) -> in
     return 0
 
 
-def ui_queue(path: Path, root: Path, session: str, command: str) -> int:
+UI_QUEUE_PATH = Path.home() / "Library/Application Support/Agent-UI/debug-queue.json"
+UI_QUEUE_LOCK_PATH = UI_QUEUE_PATH.with_suffix(".lock")
+
+
+def default_session() -> str | None:
+    for key in ("CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+        if value := (os.getenv(key) or "").strip():
+            return value
+    return None
+
+
+def ui_queue(path: Path, root: Path, session: str | None, command: str) -> int:
     """Called under the shared command lock. A ticket survives individual CLI calls."""
     tickets = json.loads(path.read_text()) if path.exists() else []
     if command == "queue":
@@ -376,7 +387,7 @@ def ui_queue(path: Path, root: Path, session: str, command: str) -> int:
     if command == "acquire":
         if index is None:
             index = len(tickets)
-            tickets.append(dict(root=str(root), session=session, since=int(time.time())))
+            tickets.append(dict(app=DEBUG_BUNDLE_ID, root=str(root), session=session, since=int(time.time())))
         else:
             print(json.dumps(dict(acquired=index == 0, ahead=index)))
             return 75 if index else 0
@@ -403,7 +414,7 @@ def ui_queue(path: Path, root: Path, session: str, command: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manage Easydict-debug app instances and Xcode sessions.")
-    parser.add_argument("--session", default=os.getenv("CODEX_THREAD_ID"))
+    parser.add_argument("--session", default=default_session())
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status").add_argument("--json", action="store_true")
     for name in ("queue", "acquire", "cancel", "release", "stop"):
@@ -415,15 +426,38 @@ def main(argv: list[str] | None = None) -> int:
     cp.add_argument("--no-restore", action="store_true")
     cp.add_argument("--timeout", type=float, default=90.0)
     args, repo_root = parser.parse_args(argv), Path(__file__).resolve().parents[2]
+    maintainer_dir = Path.home() / "Library/Application Support/Easydict-Maintainer"
+    queue = UI_QUEUE_PATH
+    def quiet():
+        if args.command in ("cancel", "release"):
+            return False
+        import runpy
+        import sqlite3
+        maintenance = os.getenv("EASYDICT_MAINTENANCE") == "1"
+        relay = maintainer_dir / "relay.json"
+        sessions = {args.session, os.getenv("CODEX_THREAD_ID"), os.getenv("ANTIGRAVITY_CONVERSATION_ID")} - {None}
+        if relay.exists() and sessions and not maintenance:
+            maintenance = json.loads(relay.read_text())["thread"] in sessions
+            inbox = maintainer_dir / "inbox.sqlite3"
+            if not maintenance and inbox.exists():
+                with sqlite3.connect(inbox.as_uri() + "?mode=ro", uri=True) as db:
+                    maintenance = any(thread in sessions for thread, in db.execute(
+                        "SELECT json_extract(value,'$.thread') FROM kv WHERE key GLOB 'task:*'"))
+        policy = repo_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
+        return maintenance and runpy.run_path(str(policy))["mode"]() != "normal"
+
     if args.command == "status":
+        if quiet():
+            return _err("Quiet hours: defer Xcode inspection.")
         return cmd_status(repo_root, args.json)
-    queue = Path.home() / "Library/Application Support/Easydict-Maintainer/debug-queue.json"
     queue.parent.mkdir(parents=True, exist_ok=True)
     # Keep the existing process lock short; the ticket covers the entire UI session.
-    lock = Path.home() / "Library/Caches" / f"{DEBUG_BUNDLE_ID}.lock"
+    lock = UI_QUEUE_LOCK_PATH
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
+        if quiet():
+            return _err("Quiet hours: defer UI work and preserve session for later cleanup.")
         result = ui_queue(queue, repo_root, args.session, args.command)
         if result or args.command in ("queue", "acquire", "cancel", "release"):
             return result

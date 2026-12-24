@@ -40,8 +40,16 @@ def branch_policy() -> Any:
     return namespace
 
 
-def run(cmd: list[str], *, cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
-    res = subprocess.run(cmd, cwd=cwd, check=False, capture_output=True, text=True)
+COMMAND_TIMEOUT_SECONDS = 120
+
+
+def run(
+    cmd: list[str], *, cwd: Path | None = None, check: bool = True, timeout: int = COMMAND_TIMEOUT_SECONDS,
+) -> subprocess.CompletedProcess[str]:
+    try:
+        res = subprocess.run(cmd, cwd=cwd, check=False, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        raise PrepareError(f"{' '.join(cmd[:3])} failed: {err}") from err
     if check and res.returncode != 0:
         detail = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
         raise PrepareError(f"{' '.join(cmd[:3])} failed: {detail}")
@@ -188,7 +196,10 @@ def is_ancestor(repo_dir: Path, ancestor: str, descendant: str) -> bool:
 def current_user_owns_pr(pr_author: str) -> bool:
     if not pr_author:
         return False
-    res = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, check=False)
+    try:
+        res = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
     return res.returncode == 0 and res.stdout.strip().casefold() == pr_author.casefold()
 
 
@@ -254,8 +265,14 @@ def prepare_worktree_checkout(
         else:
             if existing_info["upstream"]:
                 raise PrepareError(f"Merged review branch '{review_branch}' must remain local-only.")
-            if not (is_ancestor(wt_path, head_oid, actual_head) and is_ancestor(wt_path, base_oid, actual_head)):
-                raise PrepareError(f"Review worktree '{wt_path}' is not a valid head/base merge.")
+            parents = git_out(wt_path, "show", "-s", "--format=%P", actual_head).split()
+            valid_merge = (
+                (actual_head == head_oid and is_ancestor(wt_path, base_oid, head_oid))
+                or (actual_head == base_oid and is_ancestor(wt_path, head_oid, base_oid))
+                or set(parents) == {head_oid, base_oid}
+            )
+            if not valid_merge:
+                raise PrepareError(f"Review worktree '{wt_path}' is not an exact head/base merge (extra local commits or mismatched parents).")
     else:
         if wt_path.exists():
             raise PrepareError(f"Worktree path '{wt_path}' already exists without branch '{review_branch}'.")
@@ -389,7 +406,12 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
             if review_mode == "checkout" and git_out(target_dir, "rev-parse", "HEAD") != head_oid:
                 git(target_dir, "merge", "--ff-only", head_oid)
             selected_branch = rb
-            selection_reason = "existing_worktree" if reused_worktree else "self_authored_branch" if self_authored else "linked_pr_branch"
+            selection_reason = (
+                "collision_fallback" if rb == fallback
+                else "existing_worktree" if reused_worktree
+                else "self_authored_branch" if self_authored
+                else "linked_pr_branch"
+            )
         else:
             if head_branch == base_branch or head_branch in PROTECTED_BRANCHES:
                 collision_reason = f"PR head branch '{head_branch}' is protected or matches base '{base_branch}'"
@@ -488,22 +510,21 @@ def main() -> int:
     parser.add_argument("pr_ref", help="PR URL, owner/repo#N, or N")
     args = parser.parse_args()
 
-    if args.worktree and args.reuse_branch:
-        print("error: --reuse-branch cannot be combined with --worktree.", file=sys.stderr)
-        return 1
-
     try:
+        if args.worktree and args.reuse_branch:
+            raise PrepareError("--reuse-branch cannot be combined with --worktree.")
         receipt = prepare(args)
         if args.json:
             print(json.dumps(receipt, ensure_ascii=False))
         else:
             print(f"Prepared PR #{receipt['number']} on {receipt['checkout']['branch']} ({receipt['checkout']['path']})")
         return 0
-    except PrepareError as err:
+    except (PrepareError, OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+        exit_code = err.exit_code if isinstance(err, PrepareError) else 1
         print(f"error: {err}", file=sys.stderr)
         if args.json:
-            print(json.dumps({"schema_version": 3, "status": "failed", "exit_code": err.exit_code, "error": str(err)}, ensure_ascii=False))
-        return err.exit_code
+            print(json.dumps({"schema_version": 3, "status": "failed", "exit_code": exit_code, "error": str(err)}, ensure_ascii=False))
+        return exit_code
 
 
 if __name__ == "__main__":

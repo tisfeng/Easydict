@@ -4,7 +4,7 @@
 
 ## 仓库解析与模板字段
 
-- **目标仓库**：未传 `--repo` / `GH_REPO` 时，从当前 Git remote 解析唯一根仓库（在 Easydict 工作树中即 `tisfeng/Easydict`）；`plan` / `apply` 实时校验 `isArchived == false` 与 `hasIssuesEnabled == true`。
+- **目标仓库**：plan 和 apply 固定使用 github.com 的 tisfeng/Easydict，忽略 GH_REPO、GH_HOST 和本地 remote，拒绝其他 --repo。实时检查归档和 Issues 开关。apply 分页核对全部开放 Issue 的精确标题后再创建或复用。
 - **模板与类型**：仅支持 `bug` 与 `feature`（不支持 `dev`），按 `--kind` + `--lang`（`zh` / `en`，默认 `zh`）选择单语模板；脚本拒绝跨类型混传参数：
 
 | 类型 (`--kind`) | 模板 | 默认标签 | 必填参数 | 选填参数 |
@@ -14,6 +14,7 @@
 
 ## 字段校验与规范
 
+- **`--use-case`（`feature` 必填）**：说明谁在什么场景遇到什么困难，以及对其他用户的影响。影响不明可直说，无需估算人数。
 - **`--app-version`（`bug` 必填）**：须为非空单行，且包含具体版本号（如 `2.28.1`、`2.28.1-beta.1`）。拒绝 `latest`、`最新`、`最新版本`、`n/a`、`unknown` 等模糊值；请用户确认实际运行版本（菜单栏下拉第一行或「设置 -> 关于」查看），或仅在当前源码/Debug 实例实测时取已核实版本号。
 - **`--reproducible`（`bug` 必填）**：规范化为 `可重现` / `不可重现`（`zh`）或 `Reproducible` / `Non-reproducible`（`en`），允许在此前缀后附带括号或冒号说明（如 `可重现（撤销权限后 100% 复现）`）。
 - **`--device`（`bug` 必填）**：设备型号与 macOS 版本（如 `Apple M1 Pro, macOS 14.0`）。
@@ -33,4 +34,4 @@
 
 - **标签**：显式 `--label` 按仓库标签大小写不敏感匹配并规范化，未知标签报错停止；未传 `--label` 且未传 `--no-default-label` 时应用默认标签（`bug` / `enhancement`）。
 - **查重与幂等**：`plan` 只读查询 `potential_duplicates`（含 `open` 与 `closed`，可用 `--search-query` 覆盖）；`apply` 仅在恰有 1 条精确同标题开放 Issue 且 `title`/`labels`/`body` 与计划一致时幂等复用（`reused`），多条或不匹配时停止。
-- **写后验证**：新建后立即读回校验 `OPEN`、标题、标签与正文（附本地图片/视频时跳过正文逐字比对，但仍核验状态、标题、标签和 Bug 日志区块中的附件链接）。
+- **写后验证**：新建后立即读回校验 `OPEN`、标题、标签与正文（仅允许本地图片地址改写和末尾追加 GitHub 视频，核对其余正文及日志链接）。

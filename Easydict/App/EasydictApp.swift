@@ -13,13 +13,15 @@ import SettingsAccess
 import Sparkle
 import SwiftUI
 
-// MARK: - EasydictCmpatibilityEntry
+// MARK: - EasydictEntry
 
 @main
-enum EasydictCmpatibilityEntry {
+enum EasydictEntry {
+    @MainActor
     static func main() {
+        LocalizedBundle.install()
         AppPathMigration.prepareForLaunch()
-        parseArmguments()
+        LaunchArguments.handleLaunch()
 
         // Ignore SIGPIPE before starting crash services so broken pipes/sockets return EPIPE
         // instead of terminating the process, and Sentry preserves SIG_IGN.
@@ -32,7 +34,7 @@ enum EasydictCmpatibilityEntry {
         // compositor to re-render every frame. Must run before any window is created.
         // See https://github.com/electron/electron/issues/48311
         if #available(macOS 26, *) {
-            EZPatchWindowServerCornerMask()
+            WindowServerPatch.restoreCornerMask()
         }
 
         // Workaround for macOS 26 Tahoe: AppKit's AutoFill heuristics launch
@@ -65,8 +67,7 @@ struct EasydictApp: App {
     var body: some Scene {
         MenuBarExtra(isInserted: $hideMenuBar.toggledValue) {
             MenuItemView()
-                .environmentObject(languageState)
-                .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
+                .appLanguage()
         } label: {
             Label {
                 Text("Easydict")
@@ -97,8 +98,7 @@ struct EasydictApp: App {
 
         Settings {
             SettingView()
-                .environmentObject(languageState)
-                .environment(\.locale, .init(identifier: I18nHelper.shared.localizeCode))
+                .appLanguage()
         }
     }
 
@@ -138,8 +138,6 @@ struct EasydictApp: App {
     @AppStorage(Defaults.Key<Bool>.hideMenuBarIcon.name)
     private var hideMenuBar = Defaults.Key<Bool>.hideMenuBarIcon.defaultValue
 
-    @StateObject private var languageState = LanguageState()
-
     @Default(.selectedMenuBarIcon) private var menuBarIcon
 
     @MainActor
@@ -163,7 +161,7 @@ struct EasydictApp: App {
         GitHubCopilotService.catalogStore.stopAutomaticRefresh()
         CodexService.catalogStore.stopAutomaticRefresh()
         AntigravityCLIService.catalogStore.stopAutomaticRefresh()
-        ClaudeCodeRunner.configure(enabled: false)
+        ClaudeCodeRunner.shutdownSync()
         CodexAppServer.shared.shutdownSync()
         GitHubCopilotACPClient.shared.shutdownSync()
         AntigravityCLI.shutdownSync()
