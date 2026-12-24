@@ -50,15 +50,8 @@ extension StreamService {
     }
 
     private func shouldIgnoreCompletionError(_ error: Error, resultText: String) -> Bool {
-        let contentLength = resultText.count
         let minContentLengthToSuppressError = 8
-        guard contentLength >= minContentLengthToSuppressError else {
-            logInfo(
-                "Do not ignore stream completion error due to insufficient content. " +
-                    "Content length: \(contentLength), error: \(error)"
-            )
-            return false
-        }
+        guard resultText.count >= minContentLengthToSuppressError else { return false }
 
         // This error can be wrapped by different layers, so we collect a compact context string
         // from the error itself, NSError metadata, and nested underlying errors.
@@ -67,16 +60,7 @@ extension StreamService {
         let isContentTypeError = isContentTypeMismatchContext(lowercasedErrorContext)
         let isKnownMIME = lowercasedErrorContext.contains("text/plain")
             || lowercasedErrorContext.contains("application/json")
-        let shouldSuppress = isContentTypeError && isKnownMIME
-
-        if shouldSuppress {
-            logInfo(
-                "Ignore stream completion error with existing content due to content-type mismatch. " +
-                    "Content length: \(contentLength), error: \(error)"
-            )
-        }
-
-        return shouldSuppress
+        return isContentTypeError && isKnownMIME
     }
 
     /// Build a user-friendly QueryError by classifying the Content-Type of the response.
