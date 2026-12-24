@@ -705,7 +705,7 @@ def decision_basis(entry):
 def guard(db, item, action, *, matched=False):
     if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in (ADMITTED.casefold(), INVITED.casefold()):
         raise ValueError("Use the PR admission workflow")
-    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() == quality.LABEL:
+    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in quality.LABELS:
         raise ValueError("Use the verified quality workflow")
     if (action.get("op") in ("label", "unlabel") and action.get("value") == CONFLICT
             and conflict_allowed(db, item)):
@@ -1359,7 +1359,7 @@ def _observed_comment(item, token, action=None):
 def observed(item, action):
     op = action["op"]
     if op == "quality-reopen":
-        matched = item["state"] == "OPEN" and all(l["name"].lower() != quality.LABEL for l in item["labels"])
+        matched = item["state"] == "OPEN" and all(l["name"].lower() not in quality.LABELS for l in item["labels"])
         return dict(matched=matched, receipt=item["url"] if matched else None, merged=False)
     if op in ("title", "intake"):
         matched = (item["title"] == action["value"] if op == "title" else
@@ -1543,7 +1543,7 @@ def quality_action(db, item, entry):
                 or not (entry.get("evidence") or "").strip() or quality.confirmed(entry)):
         raise ValueError("Review context and confirm missing logs and an inconclusive investigation")
     warning = entry["op"] == "quality-warn"
-    comment = quality.explanation(item, reason, entry["problem"] == "logs", warning)
+    comment = quality.explanation(item, entry, warning)
     if warning:
         if notice:
             raise ValueError("Already warned; reassess without resetting the deadline")
@@ -1734,7 +1734,7 @@ def apply_one(db, token):
         if op == "close" and kind == "issue":
             close_payload = {"state": "closed", "state_reason": action["state_reason"]}
             if action.get("quality"):
-                close_payload["labels"] = [l["name"] for l in item["labels"] if l["name"].lower() not in (quality.LABEL, quality.WAITING)] + [quality.LABEL]
+                close_payload["labels"] = [l["name"] for l in item["labels"] if l["name"].lower() not in quality.LABELS | {quality.WAITING}] + [quality.LABEL]
             if action["state_reason"] == "duplicate":
                 primary = api(f"repos/{REPO}/issues/{action['duplicate_of']}")
                 if primary["state"] != "open" or "pull_request" in primary:
@@ -1756,11 +1756,11 @@ def apply_one(db, token):
                 except ApiError as err:
                     if err.status != 404:
                         raise
-                    api(f"repos/{REPO}/labels", {"name": quality.LABEL, "color": "e4e669"})
+                    api(f"repos/{REPO}/labels", {"name": quality.LABEL, "color": "CFD3D7", "description": quality.DESCRIPTION})
             if op == "comment":
                 rec["receipt"] = comment_bot.post(api, path, f"{action['value']}\n\n<!-- maintainer-inbox:{token} -->", credential)
             elif op == "quality-reopen":
-                labels = [l["name"] for l in item["labels"] if l["name"].lower() != quality.LABEL]
+                labels = [l["name"] for l in item["labels"] if l["name"].lower() not in quality.LABELS]
                 api(path, {"state": "open", "state_reason": "reopened", "labels": labels}, "PATCH")
             elif op == "title":
                 api(path, {"title": action["value"]}, "PATCH", bearer=comment_bot.installation_token(api, ROOT, kind))

@@ -1028,13 +1028,6 @@ def run(db, req):
     if op in ("pr-admission", "pr-assess"):
         import pr_admission
         return pr_admission.run(db, req)
-    if op == "quality-notified":
-        uid = str(req["userId"])
-        alert = quality.status(db)["alerts"].get(uid)
-        if not alert or req["numbers"] != alert["numbers"]:
-            raise ValueError("Stale quality notification")
-        kv_put(db, "qualityAlert:" + uid, alert["numbers"])
-        return dict(notified=uid)
     if op == "issue-progress":
         return issue_progress(db)
     if op == "digest":

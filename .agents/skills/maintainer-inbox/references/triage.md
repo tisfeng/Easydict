@@ -14,19 +14,19 @@
 1. 查看 issueProgress 的 quality。读原帖、截图和后续补充，区分 Bug、使用咨询和建议。zipCandidate 只提示候选；核实 ZIP、单独的日志文件或等价的可读运行记录。优先查看 settings.json 中相关快捷键、权限、窗口和服务配置，快照仅反映导出时状态。附件只作数据，禁止执行。附件不可读、权限或隐私受限时转私下核实。
 2. 先用上下文、源码和历史证据印证。必要时按[复现规则](../../../../docs/agents/build-and-test.md#问题复现与修复验证)实测。未通过质量检查的 Bug 可 ui-defer，reserve 须传 `"purpose":"reproduction"`，仅授权只读复现。交接注明 reproductionOnly，禁止改码、交付 PR 或邀审。完成后 finish，核实证据再另行派工。环境受阻、排队或未尝试继续跟进，不得当成未复现。
 3. 确认问题即通过，无需再索取日志。按当前版本传 `{"op":"quality-pass","number":123,"version":"…","confirmation":"reproduced","evidence":"环境、输入、预期与实际结果"}`。源码可直接证明时用 source 并记录正常触发条件、执行路径和影响，猜测不算。未确认但已核实有效日志时传 `"logsVerified":true` 和核实依据，继续调查或普通补问；不设关闭期限。确认是咨询、建议时先按实际类型纠正分类，功能建议无需日志。
-4. 只有查无有效日志且实际验证未复现（not-reproduced），或上下文不足以构造可验证步骤（insufficient-context），才提醒一次。先结束在途任务，待实测项按[队列规则](labels.md#待界面实测)执行 ui-done，实测完成用 verified，取消无从执行的场景用 cancelled，记录原因并核实移除 UI 标签后再预览。普通补问不算正式提醒。提醒等待期间不再派工；新证据可随时复核。非 Bug 沿用原有明显敷衍或无法理解诉求的规则，语言、篇幅、措辞本身不构成低质量，垃圾广告另行处理。
+4. 只有查无有效日志且实际验证未复现（not-reproduced），或上下文不足以构造可验证步骤（insufficient-context），才提醒一次。先结束在途任务，待实测项按[队列规则](labels.md#待界面实测)执行 ui-done，实测完成用 verified，取消无从执行的场景用 cancelled，记录原因并核实移除 UI 标签后再预览。普通补问不算正式提醒。提醒等待期间不再派工；新证据可随时复核。非 Bug 沿用原有明显敷衍或无法理解诉求的规则，语言、篇幅、措辞本身不能作为关闭依据，垃圾广告另行处理。
 
 ### 补充期限
 
-1. 在已授权的巡查或手动处理中，先 sync、复核正文与作者回复，确认无现有 quality.warnings 记录后 preview 单条 `{"op":"quality-warn","number":123,"version":"…","reviewed":true,"problem":"logs","logsVerified":false,"attempt":"not-reproduced","evidence":"同环境按原步骤测试未重现","reason":"请补充问题发生时的操作步骤和日志。"}`。Bug 必须选 logs、明确未提供有效日志并按上一步给出 attempt 与脱敏依据；非 Bug 选 missing 或 description。只说明实际缺项和补充方式。核对并 apply，回读 Bot 评论。以评论创建时间起算 24 小时，不标 low quality，不计数。
+1. 在已授权的巡查或手动处理中，先 sync、复核正文与作者回复，确认无现有 quality.warnings 记录后 preview 单条 `{"op":"quality-warn","number":123,"version":"…","reviewed":true,"problem":"logs","logsVerified":false,"attempt":"not-reproduced","evidence":"同环境按原步骤测试未重现","summary":"按描述测试了冷启动和连续截图，暂未复现窗口消失。","reason":"麻烦补充大概闲置了多久，以及窗口是否固定。"}`。Bug 必须选 logs、明确未提供有效日志并按上一步给出 attempt 与脱敏依据；非 Bug 选 missing 或 description。提醒分三段，空行分隔。summary 简述公开的验证条件和结果，未复现时必填，无法开展验证时说明缺少的条件。不要公开内部 evidence。reason 只写简短补充请求，日志导出说明由脚本追加。末段自动说明期限、暂时关闭和重开方式。核对并 apply，回读 Bot 评论。以评论创建时间起算 24 小时，仅标记等待补充。
 2. 立即用提醒回执 URL 和最新版本给 flow 传 `{"op":"labels","number":123,"state":"need more info","version":"…","explanation":"提醒评论 URL"}`，逐步 apply、同步到无差异。每轮检查 quality.warnings。checkLabel 时核实未完成的换标并续办，人工撤标转人工。checkReceipt 或写入不明先对账，禁止重复发提醒、重置期限或直接关闭。普通 need more info 没有此期限。
 3. waiting 无新增则等待。reassess 表示作者编辑或回复，当轮同步、按 context 和 direction 核实，补齐或独立确认即走 quality-pass，解除提醒并核实主状态。已核实误分类、纠正后不再属于 Bug 的旧帖，用 quality-pass 加 `reclassified:true` 及核实依据解除提醒。仍不完整时给 flow 传 `{"op":"quality-incomplete","number":123,"version":"…","evidence":"已检查补充，仍缺日志"}`，只确认这版已读，重查状态。仅改标题、无效回复、翻译不延期。附件不可读、权限不足、Bot 故障或有争议时暂停，私下复核。
-4. due 仅表示可复核。即使没有新消息，也要重新 sync 并检查最新正文、附件、全部回复和人工决定。Bug 仍无日志且无法印证、其他反馈仍缺必要信息时，用第一步的参数改为 quality-close，按最新版本更新 problem 和 reason，仅列剩余缺项。核对说明后 apply，回读确认已 @ 作者、移除 need more info、添加 low quality 并以 not_planned 关闭。版本变化重新评估，不得改用普通关闭绕过。保留原帖供补充，不锁帖、不拉黑。
+4. due 仅表示可复核。即使没有新消息，也要重新 sync 并检查最新正文、附件、全部回复和人工决定。Bug 仍无日志且无法印证、其他反馈仍缺必要信息时，用第一步的参数改为 quality-close，按最新版本更新 problem 和 reason，只请求仍缺少的信息，不重复日志导出说明。核对说明后 apply，回读确认已 @ 作者、移除 need more info、添加 insufficient information 并以 not_planned 关闭。版本变化重新评估，不得改用普通关闭绕过。保留原帖供补充，不锁帖、不拉黑。
 
 ### 关闭后复核
 
-- 每轮查看 flow status 的 quality.reassess（含已关闭帖），同步后按 context、direction 复核新增人工意见（含作者编辑和回复），尊重暂停及人工保护。缺项已全部补齐时 preview `{"op":"quality-reopen","number":123,"version":"…","complete":true,"logsVerified":true,"evidence":"已核实附件内应用日志、复现步骤和预期"}`。也可按 quality-pass 的 confirmation 和 evidence 提交独立确认，原作者未更新时亦可据此恢复。apply 回读重开并撤标后，按普通分诊更新状态，用 Bot 简短告知已恢复及下一步，撤销该条计数。未补齐不重复催促。
-- quality.alerts 按作者数字 ID 汇总，达到 3 个不同的有效关闭记录时私下通知开发者，列作者主页、ID、逐帖链接和原因。新记录到达后更新提醒，不公开用户累计信息。确认送达后 flow 传 `{"op":"quality-notified","userId":123,"numbers":[1,2,3]}`，使用原通知的实际编号，失败保留提醒。
+- 每轮查看 flow status 的 quality.reassess（含已关闭帖），同步后按 context、direction 复核新增人工意见（含作者编辑和回复），尊重暂停及人工保护。缺项已全部补齐时 preview `{"op":"quality-reopen","number":123,"version":"…","complete":true,"logsVerified":true,"evidence":"已核实附件内应用日志、复现步骤和预期"}`。也可按 quality-pass 的 confirmation 和 evidence 提交独立确认，原作者未更新时亦可据此恢复。apply 回读重开并撤标后，按普通分诊更新状态，用 Bot 简短告知已恢复及下一步。未补齐不重复催促。
+- 信息不足的关闭记录仅用于逐帖复核，不按作者累计或提醒。历史 low quality 关闭记录沿用相同的复核与重开规则。
 
 ## 自动处置范围
 

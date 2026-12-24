@@ -28,9 +28,9 @@
 - 冲突解除后当轮核对最新 head、CI、审查线程、主状态和责任人。静默撤标，按授权处理能推进的工作或交接。刷新后按实有主状态 decide，传 expectedState，无对外变化用 progress=unchanged，有实质结果用 public 及已核实的说明，消除 conflictFollowup。不能只同步标签就结束。
 - 先区分受限操作、敏感内容与可公开进展。附件中的私人配置不引用，私有 API、工程签名和隔离测试要求本身不禁止说明。能脱敏就正常说明并同步 UI 等标签。仅连脱敏进展都不能公开时用 private，填写不含秘密的 privateReason 并私下报告。unchanged 不能清除未解释的进展。自动审查等待标记仍按协调规则处理。
 
-## 低质量反馈
+## 信息不足关闭
 
-`low quality` 仅标记[核实后关闭的 Issue](triage.md#issue-的质量检查)，不是开放帖的处理状态。仅通过质量流程添加和撤销。首次提醒使用 need more info，满 24 小时复核后仍缺关键内容才关闭并替换此标签，保留其余标签。
+`insufficient information` 仅标记[核实后关闭的 Issue](triage.md#issue-的质量检查)，不是开放帖的处理状态。仅通过质量流程添加和撤销。首次提醒使用 need more info，满 24 小时复核后仍缺关键内容才关闭并替换此标签，保留其余标签。
 
 ## 待界面实测
 
