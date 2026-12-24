@@ -101,7 +101,7 @@ public final class DoubaoService: StreamService {
                 return
             }
 
-            currentTask = Task {
+            let task = Task {
                 do {
                     let requestBody = buildRequestBody(text: text, transType: transType)
                     let urlRequest = try createURLRequest(body: requestBody)
@@ -120,6 +120,10 @@ public final class DoubaoService: StreamService {
                     continuation.finish(throwing: error)
                 }
             }
+
+            currentTask = task
+            // A newer request may already own currentTask when this stream terminates.
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
