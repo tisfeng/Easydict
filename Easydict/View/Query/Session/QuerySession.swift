@@ -307,7 +307,7 @@ final class QuerySession {
         let useYoudao = config.preferYoudaoTTSForEnglishWord && model.queryText.isEnglishWord(withLanguage: language)
         let type = useYoudao ? ServiceType.youdao : config.defaultTTSServiceType
         let service = results.services.last { $0.serviceType() == type }
-            ?? ServiceStore.shared().service(type.rawValue, windowType: windowType)
+            ?? ServiceStore.shared.service(type.rawValue, windowType: windowType)
             ?? QueryServiceFactory.shared.service(withTypeId: type.rawValue)
         player.play(
             model.queryText,

@@ -19,7 +19,7 @@ struct ServiceTabAdditionTests {
     // MARK: Internal
 
     @Test("Number unnamed OpenAI instances across windows and preserve surviving numbers")
-    func customOpenAINames() async {
+    func customOpenAINames() {
         let snapshot = StorageSnapshot.captureAndReset()
         let uuid = UUID().uuidString
         let manual = serviceConfigurationKey(.name, serviceType: .customOpenAI, id: uuid, defaultValue: "")
@@ -28,7 +28,7 @@ struct ServiceTabAdditionTests {
             snapshot.restore()
         }
 
-        let storage = ServiceStore.shared()
+        let storage = ServiceStore.shared
         let base = I18nHelper.localizedString("service.custom_openai.name")
         let first = "CustomOpenAI#\(UUID().uuidString)"
         let second = "CustomOpenAI#\(UUID().uuidString)"
@@ -39,10 +39,10 @@ struct ServiceTabAdditionTests {
         let factory = QueryServiceFactory.shared
         #expect(factory.metadata(withTypeId: first)?.title == base)
         #expect(factory.metadata(withTypeId: second)?.title == "\(base) 2")
-        let reused = await storage.addServiceType(second, windowType: .main)
+        let reused = storage.addServiceType(second, windowType: .main)
         #expect(reused)
-        #expect(storage.removeServiceType(first, windowType: .fixed))
-        let added = await storage.addServiceType(third, windowType: .fixed)
+        storage.setAllServiceTypes([second, named], windowType: .fixed)
+        let added = storage.addServiceType(third, windowType: .fixed)
         #expect(added)
         #expect(factory.service(withTypeId: second)?.name() == "\(base) 2")
         #expect(factory.service(withTypeId: named)?.name() == "\(base) 3")
@@ -59,7 +59,7 @@ struct ServiceTabAdditionTests {
             snapshot.restore()
         }
 
-        let storage = ServiceStore.shared()
+        let storage = ServiceStore.shared
         let base = I18nHelper.localizedString("service.custom_openai.name")
         let first = "CustomOpenAI#\(uuid)"
         let second = "CustomOpenAI#\(UUID().uuidString)"
@@ -86,16 +86,16 @@ struct ServiceTabAdditionTests {
     }
 
     @Test("Adding non-CLI services enables them by default")
-    func addingNonCLIServicesEnablesByDefault() async {
+    func addingNonCLIServicesEnablesByDefault() {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = ServiceStore.shared()
+        let storage = ServiceStore.shared
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
 
         for serviceType in [ServiceType.bing, .niuTrans, .baidu] {
-            let added = await storage.addServiceType(serviceType.rawValue, windowType: windowType)
+            let added = storage.addServiceType(serviceType.rawValue, windowType: windowType)
             #expect(added)
 
             let info = storage.serviceInfo(
@@ -109,11 +109,11 @@ struct ServiceTabAdditionTests {
     }
 
     @Test("Re-adding a previously disabled non-CLI service enables it while keeping enabledQuery")
-    func readdingPreviouslyDisabledNonCLIServiceEnablesItAndKeepsEnabledQuery() async {
+    func readdingPreviouslyDisabledNonCLIServiceEnablesItAndKeepsEnabledQuery() {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = ServiceStore.shared()
+        let storage = ServiceStore.shared
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         let priorConfig = QueryServiceConfiguration(
@@ -125,7 +125,7 @@ struct ServiceTabAdditionTests {
         )
         storage.setServiceInfo(priorConfig, windowType: windowType)
 
-        let added = await storage.addServiceType(ServiceType.bing.rawValue, windowType: windowType)
+        let added = storage.addServiceType(ServiceType.bing.rawValue, windowType: windowType)
         #expect(added)
 
         let updatedInfo = storage.serviceInfo(
@@ -138,16 +138,16 @@ struct ServiceTabAdditionTests {
     }
 
     @Test("Adding CLI services keeps them disabled by default")
-    func addingCLIServiceKeepsDisabled() async {
+    func addingCLIServiceKeepsDisabled() {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = ServiceStore.shared()
+        let storage = ServiceStore.shared
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
 
         for serviceType in [ServiceType.claudeCode, .gitHubCopilot, .antigravityCLI] {
-            let added = await storage.addServiceType(serviceType.rawValue, windowType: windowType)
+            let added = storage.addServiceType(serviceType.rawValue, windowType: windowType)
             #expect(added)
 
             let info = storage.serviceInfo(
@@ -161,11 +161,11 @@ struct ServiceTabAdditionTests {
     }
 
     @Test("ServiceTabViewModel suppresses serviceHasUpdated when adding disabled CLI service")
-    func addDisabledServiceDoesNotPostUpdateNotification() async {
+    func addDisabledServiceDoesNotPostUpdateNotification() {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = ServiceStore.shared()
+        let storage = ServiceStore.shared
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         storage.setServiceEnabled(true, serviceTypeId: ServiceType.youdao.rawValue, windowType: windowType)
@@ -177,18 +177,18 @@ struct ServiceTabAdditionTests {
         let observer = recorder.startObserving()
         defer { NotificationCenter.default.removeObserver(observer) }
 
-        await viewModel.addServices([claudeItem])
+        viewModel.addServices([claudeItem])
 
         #expect(recorder.windowTypes.isEmpty)
         #expect(viewModel.serviceItems.contains { $0.id == ServiceType.claudeCode.rawValue && !$0.enabled })
     }
 
     @Test("ServiceTabViewModel posts serviceHasUpdated when adding default-enabled non-CLI service")
-    func addEnabledServicePostsUpdateNotification() async {
+    func addEnabledServicePostsUpdateNotification() {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = ServiceStore.shared()
+        let storage = ServiceStore.shared
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         storage.setServiceEnabled(true, serviceTypeId: ServiceType.youdao.rawValue, windowType: windowType)
@@ -200,7 +200,7 @@ struct ServiceTabAdditionTests {
         let observer = recorder.startObserving()
         defer { NotificationCenter.default.removeObserver(observer) }
 
-        await viewModel.addServices([bingItem])
+        viewModel.addServices([bingItem])
 
         #expect(recorder.windowTypes == [windowType.rawValue])
         #expect(viewModel.serviceItems.contains { $0.id == ServiceType.bing.rawValue && $0.enabled })
@@ -211,7 +211,7 @@ struct ServiceTabAdditionTests {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = ServiceStore.shared()
+        let storage = ServiceStore.shared
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes(
             [ServiceType.youdao.rawValue, ServiceType.bing.rawValue, ServiceType.deepL.rawValue],
@@ -279,7 +279,6 @@ struct ServiceTabAdditionTests {
             for key in allEntries.keys {
                 defaults.removeObject(forKey: key)
             }
-            ServiceStore.destroySharedInstance()
             return StorageSnapshot(entries: allEntries)
         }
 
@@ -292,7 +291,6 @@ struct ServiceTabAdditionTests {
             for (key, value) in entries {
                 defaults.set(value, forKey: key)
             }
-            ServiceStore.destroySharedInstance()
             StreamSubscriptions.shared.reload()
         }
 

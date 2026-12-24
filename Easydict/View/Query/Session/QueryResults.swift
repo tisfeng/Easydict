@@ -164,7 +164,7 @@ final class QueryResults {
     private var historyID: UUID?
     private let model: QueryModel
     private let windowType: QueryWindowType
-    private let storage = ServiceStore.shared()
+    private let storage = ServiceStore.shared
     private let config = AppConfiguration.shared
 
     private func makeRow(_ service: QueryService, onlyService: Bool) -> ResultRowState {

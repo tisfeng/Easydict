@@ -49,40 +49,34 @@ struct AddServiceSheet: View {
                     }
                     .padding(.trailing, 2)
                 }
-                .disabled(additionTask != nil)
             }
 
             Divider()
 
             HStack {
                 Spacer()
-                if additionTask != nil {
-                    ProgressView().controlSize(.small)
-                }
                 Button("common.cancel") {
-                    additionTask?.cancel()
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
                 .frame(width: 76)
 
                 Button("common.ok") {
-                    addSelectedServices()
+                    viewModel.addServices(selectedServiceItems)
+                    dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(selectedServiceItems.isEmpty || additionTask != nil)
+                .disabled(selectedServiceItems.isEmpty)
                 .frame(width: 76)
             }
         }
         .padding(20)
         .frame(width: 720, height: 600)
-        .onDisappear { additionTask?.cancel() }
     }
 
     // MARK: Private
 
     @State private var selectedTypeIds: Set<String> = []
-    @State private var additionTask: Task<(), Never>?
 
     @Environment(\.dismiss) private var dismiss
 
@@ -113,17 +107,6 @@ struct AddServiceSheet: View {
     private func toggleSelection(_ item: ServiceListItem) {
         if !selectedTypeIds.insert(item.id).inserted {
             selectedTypeIds.remove(item.id)
-        }
-    }
-
-    private func addSelectedServices() {
-        guard additionTask == nil else { return }
-        let items = selectedServiceItems
-        additionTask = Task { @MainActor in
-            await viewModel.addServices(items)
-            guard !Task.isCancelled else { return }
-            additionTask = nil
-            dismiss()
         }
     }
 }
