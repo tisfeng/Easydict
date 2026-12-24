@@ -25,17 +25,16 @@ final class OCRTextProcessorTests {
         #expect(input.merge(language: input.language) == input.mergedLines.joined(separator: "\n"))
     }
 
-    @Test("Line-break hyphens follow the OCR language", arguments: [TranslationLanguage.english, .german])
-    func hyphenation(_ language: TranslationLanguage) throws {
-        let cases = try Self.cases.get()
-        let input = try #require(cases[OCRTestSample.enPaper3.imageName])
-        // The same recorded lines end in “serial-” and continue with “ization”.
-        // Query each dictionary directly without changing the shared spell checker's language.
-        let available = NSSpellChecker.shared.availableLanguages
-        let code = available.first { $0 == language.code }
-            ?? available.first { Locale.Language(identifier: $0).languageCode == language.localeLanguage.languageCode }
-        let expected = "serialization".isSpelledCorrectly(language: code) ? "serialization" : "serial-ization"
-        #expect(input.merge(language: language).contains(expected))
+    @Test("English joins serial- and ization", .enabled(if: hasDictionary("en"), "Missing English dictionary"))
+    func englishHyphenation() throws {
+        let input = try #require(Self.cases.get()[OCRTestSample.enPaper3.imageName])
+        #expect(input.merge(language: .english).contains("serialization"))
+    }
+
+    @Test("German keeps the hyphen", .enabled(if: hasDictionary("de"), "Missing German dictionary"))
+    func germanHyphenation() throws {
+        let input = try #require(Self.cases.get()[OCRTestSample.enPaper3.imageName])
+        #expect(input.merge(language: .german).contains("serial-ization"))
     }
 
     // MARK: Private
@@ -65,5 +64,11 @@ final class OCRTextProcessorTests {
         let bundle = Bundle(for: OCRTextProcessorTests.self)
         let url = try #require(bundle.url(forResource: "OCRMergeCases", withExtension: "json"))
         return try JSONDecoder().decode([String: MergeCase].self, from: Data(contentsOf: url))
+    }
+
+    private static func hasDictionary(_ code: String) -> Bool {
+        NSSpellChecker.shared.availableLanguages.contains {
+            Locale.Language(identifier: $0).languageCode?.identifier == code
+        }
     }
 }
