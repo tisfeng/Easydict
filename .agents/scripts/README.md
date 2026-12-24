@@ -7,6 +7,9 @@
 从仓库根目录运行（其他目录调用时使用绝对路径）：
 
 ```bash
+.agents/scripts/xcode-build.sh verify
+.agents/scripts/xcode-build.sh verify -only-testing:EasydictTests/UtilityFunctionsTests
+.agents/scripts/xcode-build.sh release-build
 .agents/scripts/xcode-build.sh build
 .agents/scripts/xcode-build.sh test -only-testing:EasydictTests/UtilityFunctionsTests
 .agents/scripts/xcode-build.sh test -testPlan LocalEnvironment '-only-testing:EasydictTests/QianfanServiceTests/validatesQianfanTranslation()'
@@ -15,7 +18,7 @@
 .agents/scripts/xcode-build.sh prune   # 手动清理孤儿 worktree 或闲置超 3 天的 DerivedData
 ```
 
-- 固定使用 `Easydict.xcodeproj`、`Easydict` scheme 和 Debug 配置；其他 `xcodebuild` 参数直接追加（锁定依赖加 `-onlyUsePackageVersionsFromResolvedFile`，无本机签名配置加 `CODE_SIGNING_ALLOWED=NO`）；`test-without-building` 须复用同一工作树、同一配置与同一测试计划的最终构建产物。
+- `verify` 和 `release-build` 见[验证复用](#验证复用)。其余构建与测试固定使用 `Easydict.xcodeproj`、`Easydict` scheme 和 Debug 配置；其他 `xcodebuild` 参数直接追加（锁定依赖加 `-onlyUsePackageVersionsFromResolvedFile`，无本机签名配置加 `CODE_SIGNING_ALLOWED=NO`）；`test-without-building` 须复用同一工作树、同一配置与同一测试计划的最终构建产物。
 - 每个 DerivedData 目录通过 `.easydict-build.lock` 串行隔离；接入 `xcbeautify` 等管道前先设 `set -o pipefail`。
 - `build` / `build-for-testing` / `test` 会汇总 `Project warnings` 并在存在项目自身编译器或 SwiftLint 警告时返回非零退出码；第三方依赖或工具链提示另记为 `Other warnings`。
 
@@ -55,6 +58,14 @@
 `stop` 和默认 `launch` 按 PID 与应用路径核对其他工作树的记录，无法据此保护未记录的实例。
 遇到其他工作树占用时，等原工作树清理后重试，包括推迟恢复的 `cleanup`。
 归属不明或启停、恢复失败时保留现场并报告，不用 `open` 绕过脚本。
+
+## 验证复用
+
+- `verify` 仅供同一可信本地仓库使用，固定 Debug、无签名、锁定依赖。无用例时只判断编译门禁，未命中执行 `build-for-testing`。同仓工作树可复用最近 24 小时内最后一份成功且零项目警告的记录。命中不保证本地有产物。
+- 可先传 `-testPlan Default` 或 `-testPlan LocalEnvironment`，再传一个或多个 `-only-testing:EasydictTests/…`。每次都运行测试。仅同工作树、同配置、同计划且产物清单和文件状态未变时走 `test-without-building`，否则走 `test`。脚本从本次新增的 xcresult 核对通过数，无法确认或零通过时失败。多个筛选项仍须逐项核对，跳过项不算通过。
+- 记录位于 `~/Library/Caches/Easydict/Verification`，按源码与资源、测试、工程、依赖锁、配置、脚本、Xcode、SDK 和环境计算指纹。两个固定入口均拒绝 `XCODE_XCCONFIG_FILE`。输入在执行期间变化须重跑。需要新产物或独立验证、修改依赖检出或本机工具、使用额外参数时直接用原始 `build-for-testing` / `test`。外部 PR 禁用 `verify`，在无凭证的独立环境隔离缓存与产物。
+- `release-build` 仅执行本机架构无签名 Release 构建，锁定依赖，关闭 Sentry 自动上传。使用带 `release-` 前缀的同级 DerivedData，复用依赖预热与 CAS，不读写 Debug 验证记录，不用于发布。
+- 输出分别报告指纹核对、依赖预热与清理、Xcode 命令和记录耗时。分析具体构建阶段时对原始构建命令追加 `-showBuildTimingSummary`。
 
 ## 环境变量与缓存
 

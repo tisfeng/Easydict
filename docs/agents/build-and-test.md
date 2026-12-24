@@ -7,9 +7,11 @@
 ### 必跑交付门禁
 
 - **源码、测试、工程配置、依赖或运行时资源变更（以及 rebase/merge 合入后）**：交付前须基于最终代码树通过以下两项：
-  1. **Xcode 零项目警告构建**：运行 `.agents/scripts/xcode-build.sh build-for-testing`（覆盖同一最终代码的 `test` 可替代；无本机签名配置时传 `CODE_SIGNING_ALLOWED=NO`），退出码须为 `0` 且 `Project warnings: 0`（涵盖项目编译警告与内嵌 SwiftLint 警告；禁止传 `EASYDICT_RELEASE_PACKAGING=YES` 绕过）。第三方依赖或工具链提示记为 `Other warnings`，可归属我方配置的新增问题一并处理。
+  1. **Xcode 零项目警告构建**：可信本地代码优先运行 `.agents/scripts/xcode-build.sh verify`（[复用条件](../../.agents/scripts/README.md#验证复用)）。需生成新产物、强制重验或隔离外部代码时运行 `.agents/scripts/xcode-build.sh build-for-testing`（覆盖同一最终代码的 `test` 可替代；无本机签名配置时传 `CODE_SIGNING_ALLOWED=NO`），退出码须为 `0` 且 `Project warnings: 0`（涵盖项目编译警告与内嵌 SwiftLint 警告；禁止传 `EASYDICT_RELEASE_PACKAGING=YES` 绕过）。第三方依赖或工具链提示记为 `Other warnings`，可归属我方配置的新增问题一并处理。
   2. **静态预检**：运行 `.agents/scripts/agent-preflight.py`（包含已提交范围时传 `--base <ref>`），`debug_signing` 与脚本适用范围内的检查须全部通过。
 - **仅修改文档或构建图外脚本**：免除 `xcodebuild` 与 `swiftlint`，只须通过 `.agents/scripts/agent-preflight.py`；脚本路径、参数或行为有变时额外运行受影响脚本入口或单元测试。
+
+同一最终代码需定向测试时，优先一次 `verify -only-testing:…` 或 `test` 覆盖编译和测试，合并同一计划的用例。交付、复审和合入后重新核对最终输入，命中时注明复用。编译记录不能代替静态预检、用例执行、真实服务、UI 或最新 PR 验收。
 
 ### 风险匹配附加验证
 
@@ -29,7 +31,7 @@
 3. **修复后复测**。在相同配置、输入和操作下重复验证，对照修复前后的现象与关键证据，再检查相关回归。例如第三方请求异常时，对比相同 Release 配置下的实际请求头名称、响应状态和译文，隐去凭据及用户内容。
 4. **如实报告**。区分代码推断、他人提供的结果、本机复现、根因确认与修复验收。未复现或无法实测时，写明已验证范围、缺口和下一步。
 
-使用隔离构建或独立测试环境，不覆盖、停用或修改日常正式版。涉及界面或共享状态时遵守[界面队列](#应用实例与调试会话)。
+可信代码仅需本机架构的无签名 Release 复现时可用 `.agents/scripts/xcode-build.sh release-build`，修复前后保留同一工作树及独立 Release 目录。涉及正式身份、签名或权限时按相应场景另验。使用隔离构建或独立测试环境，不覆盖、停用或修改日常正式版。涉及界面或共享状态时遵守[界面队列](#应用实例与调试会话)。
 
 #### Release 复用 Debug 权限
 
