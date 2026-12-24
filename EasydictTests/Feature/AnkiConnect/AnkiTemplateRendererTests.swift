@@ -40,4 +40,26 @@ struct AnkiTemplateRendererTests {
             #expect(fields[field.ankiField] == field.value)
         }
     }
+
+    @Test("MDict previews and submitted fields contain formatted text without page resources")
+    func dictionaryExport() {
+        let result = QueryResult()
+        result.serviceTypeWithUniqueIdentifier = ServiceType.mDict.rawValue
+        result.htmlString = """
+        <!doctype html><html><head><script>helper()</script></head><body>\
+        <details class="mdict-section" open><summary>Book</summary><div onclick="play()">\
+        <html><head><title>Hidden</title><template><b>Hidden</b></template><body>\
+        <b>word</b><img src="data:image/png;base64,YQ=="><style>p{color:red}</style>\
+        <script>external()</script><a href="javascript:play()">sound</a></div></details></body></html>
+        """
+        let mappings = [
+            AnkiFieldMapping(ankiField: "Back", variable: .fullResult),
+            AnkiFieldMapping(ankiField: "HTML", variable: .dictionaryHTML),
+        ]
+        let fields = AnkiTemplateRenderer.renderedFields(from: result, mappings: mappings)
+        let preview = AnkiTemplateRenderer.preview(from: result, mappings: mappings)
+        let expected = "<div><strong>Book</strong><br><div><b>word</b>sound</div></div>"
+        #expect(fields == ["Back": expected, "HTML": expected])
+        #expect(preview.fields.map(\.value) == [expected, expected])
+    }
 }
