@@ -16,7 +16,7 @@ class ZhipuService: OpenAIService {
     // MARK: Public
 
     public override func name() -> String {
-        NSLocalizedString("zhipu_translate", comment: "")
+        NSLocalizedString("service.zhipu.name", comment: "")
     }
 
     public override func serviceType() -> ServiceType {

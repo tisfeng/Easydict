@@ -36,7 +36,7 @@ class BaiduApiTranslate {
             let message =
                 I18nHelper
                     .localizedString(
-                        "service.configuration.api_missing.tips \(I18nHelper.localizedString("baidu_translate"))"
+                        "service.configuration.api_missing.tips \(I18nHelper.localizedString("service.baidu.name"))"
                     )
             completion(result, QueryError(type: .missingSecretKey, message: message))
             return

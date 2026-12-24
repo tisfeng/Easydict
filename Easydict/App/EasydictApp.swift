@@ -70,7 +70,7 @@ struct EasydictApp: App {
                 .appLanguage()
         } label: {
             Label {
-                Text("Easydict")
+                Text("app.name")
                     .openSettingsAccess() // trick way for open setting
                     .onReceive(
                         NotificationCenter.default.publisher(
@@ -89,7 +89,7 @@ struct EasydictApp: App {
                     .renderingMode(BuildConfig.isDebug ? .original : .template)
                     .scaledToFit()
             }
-            .help("Easydict 🍃")
+            .help("menubar.tooltip")
         }
         .menuBarExtraStyle(.menu)
         .commands {

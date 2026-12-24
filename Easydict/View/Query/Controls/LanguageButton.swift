@@ -88,7 +88,7 @@ final class DetectedLanguageButton: LanguageButton {
             selected = detectedLanguage
             setFaded(detectedLanguage == .auto && !showAutoLanguage)
             let label = NSMutableAttributedString(
-                string: NSLocalizedString("detected", comment: "") + " ",
+                string: NSLocalizedString("language.detected", comment: "") + " ",
                 attributes: [.foregroundColor: NSColor.gray, .font: NSFont.systemFont(ofSize: 10)]
             )
             label.append(NSAttributedString(

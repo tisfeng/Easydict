@@ -183,8 +183,11 @@ extension BingService {
                 let phonetic = WordPhonetic(
                     word: text, language: fromLanguage, value: inputTransliteration,
                     name: fromLanguage == .english
-                        ? String(localized: "us_phonetic", bundle: I18nHelper.shared.localizedBundle)
-                        : String(localized: "chinese_phonetic", bundle: I18nHelper.shared.localizedBundle)
+                        ? String(localized: "query.dictionary.us_phonetic", bundle: I18nHelper.shared.localizedBundle)
+                        : String(
+                            localized: "query.dictionary.chinese_phonetic",
+                            bundle: I18nHelper.shared.localizedBundle
+                        )
                 )
                 if result.dictionaryEntry == nil {
                     result.dictionaryEntry = DictionaryEntry()
@@ -360,8 +363,8 @@ extension BingService {
             speakURL: name == "US" ? contentUrl : contentUrl?.replacingOccurrences(of: "tom", with: "george"),
             accent: name,
             name: name == "US"
-                ? String(localized: "us_phonetic", bundle: I18nHelper.shared.localizedBundle)
-                : String(localized: "uk_phonetic", bundle: I18nHelper.shared.localizedBundle)
+                ? String(localized: "query.dictionary.us_phonetic", bundle: I18nHelper.shared.localizedBundle)
+                : String(localized: "query.dictionary.uk_phonetic", bundle: I18nHelper.shared.localizedBundle)
         )
     }
 

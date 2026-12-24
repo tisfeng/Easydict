@@ -95,5 +95,5 @@ extension String {
     static let acknowledgementsWindowId = "setting.about.acknowledgements"
 
     // About window id.
-    static let aboutWindowId = "setting.about"
+    static let aboutWindowId = "setting.tab.about"
 }

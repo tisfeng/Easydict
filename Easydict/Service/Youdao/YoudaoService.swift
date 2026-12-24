@@ -74,7 +74,7 @@ class YoudaoService: QueryService {
     }
 
     override func name() -> String {
-        NSLocalizedString("youdao_dict", comment: "")
+        NSLocalizedString("service.youdao.name", comment: "")
     }
 
     override func intelligentQueryTextType() -> QueryTextType {

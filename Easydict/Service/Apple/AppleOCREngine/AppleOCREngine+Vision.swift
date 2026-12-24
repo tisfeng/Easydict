@@ -164,7 +164,7 @@ extension AppleOCREngine {
             // rather than a reason to issue a second fast request with another language.
             guard recognitionLevel == .accurate else {
                 throw QueryError.error(
-                    type: .noResult, message: I18nHelper.localizedString("ocr_result_is_empty")
+                    type: .noResult, message: I18nHelper.localizedString("ocr.empty_result")
                 )
             }
             logInfo("No text recognized with auto language, retrying with Japanese.")
@@ -236,7 +236,7 @@ extension AppleOCREngine {
                     return []
                 } else {
                     // For specific language, throw error
-                    let message = I18nHelper.localizedString("ocr_result_is_empty")
+                    let message = I18nHelper.localizedString("ocr.empty_result")
                     throw QueryError.error(type: .noResult, message: message)
                 }
             }
@@ -319,7 +319,7 @@ extension AppleOCREngine {
                         return
                     } else {
                         // For specific language, throw error
-                        let message = I18nHelper.localizedString("ocr_result_is_empty")
+                        let message = I18nHelper.localizedString("ocr.empty_result")
                         let error = QueryError.error(type: .noResult, message: message)
                         continuationGate.resume(throwing: error)
                         return

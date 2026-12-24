@@ -25,7 +25,7 @@ public final class CaiyunService: QueryService {
     }
 
     public override func name() -> String {
-        NSLocalizedString("caiyun_translate", comment: "The name of Caiyun Translate")
+        NSLocalizedString("service.caiyun.name", comment: "The name of Caiyun Translate")
     }
 
     public override func apiKeyRequirement() -> ServiceAPIKeyRequirement {

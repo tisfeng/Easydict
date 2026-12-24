@@ -22,11 +22,11 @@ enum AppearanceType: Int, CaseIterable, Defaults.Serializable, CustomStringConve
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .followSystem:
-            "appearanceType_followSystem"
+            "setting.general.appearance.follow_system"
         case .light:
-            "appearanceType_light"
+            "setting.general.appearance.light"
         case .dark:
-            "appearanceType_dark"
+            "setting.general.appearance.dark"
         }
     }
 

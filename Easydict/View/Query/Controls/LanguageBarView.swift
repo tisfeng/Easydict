@@ -81,7 +81,7 @@ final class LanguageBarView: NSView {
 
     private func update() {
         guard let model = queryModel else { return }
-        swap.toolTip = NSLocalizedString("toggle_languages", comment: "") + ", ⌘+T"
+        swap.toolTip = NSLocalizedString("query.toggle_languages", comment: "") + ", ⌘+T"
         source.display(model.userSourceLanguage, automatic: model.queryFromLanguage)
         target.display(model.userTargetLanguage, automatic: model.queryTargetLanguage)
         needsLayout = true

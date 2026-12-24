@@ -22,7 +22,7 @@ class OpenAIService: BaseOpenAIService {
     }
 
     public override func name() -> String {
-        NSLocalizedString("openai_translate", comment: "")
+        NSLocalizedString("service.openai.name", comment: "")
     }
 
     public override func link() -> String? {

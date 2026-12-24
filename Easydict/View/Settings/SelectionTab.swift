@@ -19,7 +19,7 @@ struct SelectionTab: View {
         Form {
             Section {
                 Toggle("setting.advance.auto_show_query_icon", isOn: $autoShowQueryIcon)
-                Toggle("auto_query_selected_text", isOn: $autoQuerySelectedText)
+                Toggle("setting.selection.auto_query_selected_text", isOn: $autoQuerySelectedText)
                 Toggle("setting.advance.click_icon_query_info", isOn: $clickQuery)
 
                 if autoShowQueryIcon {
@@ -64,14 +64,14 @@ struct SelectionTab: View {
                 }
 
                 SheetChevronRow(
-                    "disabled_app_list",
+                    "setting.selection.disabled_apps",
                     width: 540,
                     height: 460
                 ) {
                     DisabledAppSettingsSheet()
                 }
             } header: {
-                Text("advanced")
+                Text("setting.advanced")
             }
         }
         .formStyle(.grouped)
@@ -117,7 +117,7 @@ private struct IconTriggerConditionSheet: View {
                     }
                 }
             } footer: {
-                Text("setting.advance.auto_show_query_icon.condition.desc")
+                Text("setting.advance.auto_show_query_icon.condition.description")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -196,7 +196,7 @@ private struct SelectionAndReplacementSheet: View {
                 Toggle(isOn: $enableForceGetSelectedText) {
                     SettingRowLabel(
                         titleKey: "setting.advance.enable_force_get_selected_text",
-                        subtitleKey: "setting.advance.enable_force_get_selected_text_desc"
+                        subtitleKey: "setting.advance.enable_force_get_selected_text.description"
                     )
                 }
 
@@ -213,25 +213,25 @@ private struct SelectionAndReplacementSheet: View {
                 Toggle(isOn: $preferAppleScriptAPI) {
                     SettingRowLabel(
                         titleKey: "setting.advance.prefer_applescript_api",
-                        subtitleKey: "setting.advance.prefer_applescript_api_desc"
+                        subtitleKey: "setting.advance.prefer_applescript_api.description"
                     )
                 }
 
                 Toggle(isOn: $enableCompatibilityReplace) {
                     SettingRowLabel(
                         titleKey: "setting.advance.enable_compatibility_replace",
-                        subtitleKey: "setting.advance.enable_compatibility_replace_desc"
+                        subtitleKey: "setting.advance.enable_compatibility_replace.description"
                     )
                 }
 
                 Toggle(isOn: $autoSelectAllTextFieldText) {
                     SettingRowLabel(
                         titleKey: "setting.advance.auto_select_all_text_field_text",
-                        subtitleKey: "setting.advance.auto_select_all_text_field_text_desc"
+                        subtitleKey: "setting.advance.auto_select_all_text_field_text.description"
                     )
                 }
 
-                Toggle("auto_copy_selected_text", isOn: $autoCopySelectedText)
+                Toggle("setting.selection.auto_copy_selected_text", isOn: $autoCopySelectedText)
 
                 Toggle(
                     "setting.advance.enable_remove_books_excerpt_info",

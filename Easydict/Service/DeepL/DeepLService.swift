@@ -66,7 +66,7 @@ class DeepLService: QueryService {
     }
 
     override func name() -> String {
-        NSLocalizedString("deepL_translate", comment: "")
+        NSLocalizedString("service.deepl.name", comment: "")
     }
 
     override func link() -> String {

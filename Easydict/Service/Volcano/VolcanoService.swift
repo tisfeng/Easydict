@@ -36,7 +36,7 @@ public final class VolcanoService: QueryService {
     }
 
     override public func name() -> String {
-        NSLocalizedString("volcano_translate", comment: "The name of Volcano Translate")
+        NSLocalizedString("service.volcano.name", comment: "The name of Volcano Translate")
     }
 
     public override func hasPrivateAPIKey() -> Bool {

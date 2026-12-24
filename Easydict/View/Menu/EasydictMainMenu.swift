@@ -19,7 +19,7 @@ struct EasydictMainMenu: Commands {
 
         // Override Help
         CommandGroup(replacing: .help) {
-            Button(I18nHelper.localizedString("menu_feedback", language: language)) {
+            Button(I18nHelper.localizedString("menubar.feedback", language: language)) {
                 openURL(AppConstants.issuesURL)
             }
         }
@@ -38,7 +38,7 @@ struct EasydictMainMenu: Commands {
             Button {
                 AppConfiguration.shared.updater.checkForUpdates()
             } label: {
-                Text(verbatim: I18nHelper.localizedString("check_updates", language: language))
+                Text(verbatim: I18nHelper.localizedString("app.check_updates", language: language))
             }
         })
     }
@@ -59,7 +59,7 @@ extension EasydictMainMenu {
 
         var body: some Commands {
             // shortcut Commands
-            CommandMenu(I18nHelper.localizedString("shortcut", language: language)) {
+            CommandMenu(I18nHelper.localizedString("shortcut.title", language: language)) {
                 ForEach(actions) { action in
                     ShortcutMenuItem(action: action, language: language)
                 }

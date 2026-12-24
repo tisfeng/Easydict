@@ -96,7 +96,7 @@ class GoogleService: QueryService {
     }
 
     override func name() -> String {
-        NSLocalizedString("google_translate", comment: "")
+        NSLocalizedString("service.google.name", comment: "")
     }
 
     override func link() -> String {

@@ -32,7 +32,7 @@ struct TranslationTab: View {
                     TranslationShortcutsSheet()
                 }
             } header: {
-                Text("shortcut")
+                Text("shortcut.title")
             }
 
             Section {
@@ -57,7 +57,7 @@ struct TranslationTab: View {
                     TranslationBehaviorSheet()
                 }
             } header: {
-                Text("advanced")
+                Text("setting.advanced")
             }
         }
         .formStyle(.grouped)
@@ -107,7 +107,7 @@ private struct PreferredLanguagesView: View {
             isPresented: showLanguageDuplicatedAlert,
             presenting: languageDuplicatedAlert
         ) { _ in
-            Button(I18nHelper.localizedString("ok")) {}
+            Button(I18nHelper.localizedString("common.ok")) {}
         } message: { alert in
             Text(alert.message(in: locale))
         }

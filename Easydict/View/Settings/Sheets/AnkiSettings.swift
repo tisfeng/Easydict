@@ -117,7 +117,7 @@ extension AnkiSettings {
         } label: {
             SettingRowLabel(
                 titleKey: "setting.advance.anki_endpoint",
-                subtitleKey: "setting.advance.anki_endpoint_desc"
+                subtitleKey: "setting.advance.anki_endpoint.description"
             )
         }
     }
@@ -178,7 +178,7 @@ extension AnkiSettings {
         } label: {
             SettingRowLabel(
                 titleKey: "setting.advance.anki_field_mapping",
-                subtitleKey: "setting.advance.anki_field_mapping_desc"
+                subtitleKey: "setting.advance.anki_field_mapping.description"
             )
         }
     }
@@ -233,7 +233,7 @@ extension AnkiSettings {
         } label: {
             SettingRowLabel(
                 titleKey: "setting.advance.anki_preview",
-                subtitleKey: "setting.advance.anki_preview_desc"
+                subtitleKey: "setting.advance.anki_preview.description"
             )
         }
         .onChange(of: previewTextInput) { _ in

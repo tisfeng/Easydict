@@ -15,7 +15,7 @@ class MiniMaxService: OpenAIService {
     // MARK: Public
 
     public override func name() -> String {
-        NSLocalizedString("minimax_translate", comment: "")
+        NSLocalizedString("service.minimax.name", comment: "")
     }
 
     public override func serviceType() -> ServiceType {

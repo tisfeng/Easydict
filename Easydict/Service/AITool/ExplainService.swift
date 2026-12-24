@@ -15,7 +15,7 @@ class ExplainService: AIToolService {
     // MARK: Public
 
     public override func name() -> String {
-        NSLocalizedString("explain_service", comment: "")
+        NSLocalizedString("service.explain.name", comment: "")
     }
 
     public override func serviceType() -> ServiceType {

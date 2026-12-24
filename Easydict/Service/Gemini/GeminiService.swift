@@ -23,7 +23,7 @@ final class GeminiService: OpenAIService {
     }
 
     public override func name() -> String {
-        NSLocalizedString("gemini_translate", comment: "The name of Gemini Translate")
+        NSLocalizedString("service.gemini.name", comment: "The name of Gemini Translate")
     }
 
     public override func configurationListItems() -> Any {

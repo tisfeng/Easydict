@@ -24,7 +24,7 @@ class AliService: QueryService {
     }
 
     public override func name() -> String {
-        NSLocalizedString("ali_translate", comment: "The name of Ali Translate")
+        NSLocalizedString("service.ali.name", comment: "The name of Ali Translate")
     }
 
     public override func hasPrivateAPIKey() -> Bool {

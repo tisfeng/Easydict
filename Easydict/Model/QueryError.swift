@@ -56,27 +56,27 @@ public class QueryError: NSError, LocalizedError, AbortError, @unchecked Sendabl
         public var errorDescription: String? {
             switch self {
             case .unknown:
-                I18nHelper.localizedString("unknown_error")
+                I18nHelper.localizedString("error.unknown")
             case .api:
-                I18nHelper.localizedString("api_error")
+                I18nHelper.localizedString("error.api")
             case .parameter:
-                I18nHelper.localizedString("parameter_error")
+                I18nHelper.localizedString("error.parameter")
             case .appleScript:
-                I18nHelper.localizedString("apple_script_error")
+                I18nHelper.localizedString("error.apple_script")
             case .unsupportedLanguage:
-                I18nHelper.localizedString("unsupported_language_error")
+                I18nHelper.localizedString("error.unsupported_language")
             case .missingSecretKey:
-                I18nHelper.localizedString("missing_secret_key_error")
+                I18nHelper.localizedString("error.missing_secret_key")
             case .noResult:
-                I18nHelper.localizedString("no_result_error")
+                I18nHelper.localizedString("error.no_result")
             case .timeout:
-                I18nHelper.localizedString("timeout_error")
+                I18nHelper.localizedString("error.timeout")
             case .unsupportedQueryType:
-                I18nHelper.localizedString("unsupported_query_type_error")
+                I18nHelper.localizedString("error.unsupported_query_type")
             case .unsupportedServiceType:
-                I18nHelper.localizedString("unsupported_service_type_error")
+                I18nHelper.localizedString("error.unsupported_service_type")
             case .contentTypeMismatch:
-                I18nHelper.localizedString("content_type_mismatch_error")
+                I18nHelper.localizedString("error.content_type_mismatch")
             }
         }
     }
@@ -102,7 +102,7 @@ public class QueryError: NSError, LocalizedError, AbortError, @unchecked Sendabl
         var errorString = ""
 
         // Add zero-width space to fix emoji rendering issue
-        let queryFailed = "\u{200B}" + I18nHelper.localizedString("query_failed")
+        let queryFailed = "\u{200B}" + I18nHelper.localizedString("error.query_failed")
         errorString += "\(queryFailed), "
 
         errorString += "\(type.localizedDescription)"

@@ -17,7 +17,7 @@ class QueryMenuTextView: NSTextView {
         let menu = super.menu(for: event)
         guard let menu, let text = selectedText()?.trim(), !text.isEmpty else { return menu }
         let item = NSMenuItem(
-            title: NSLocalizedString("query_in_app", comment: "") + " \"" + text + "\"",
+            title: NSLocalizedString("query.in_app", comment: "") + " \"" + text + "\"",
             action: #selector(queryInApp(_:)),
             keyEquivalent: ""
         )

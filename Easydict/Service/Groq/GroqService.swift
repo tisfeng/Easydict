@@ -16,7 +16,7 @@ class GroqService: OpenAIService {
     // MARK: Public
 
     public override func name() -> String {
-        NSLocalizedString("groq_translate", comment: "")
+        NSLocalizedString("service.groq.name", comment: "")
     }
 
     public override func serviceType() -> ServiceType {

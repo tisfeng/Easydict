@@ -214,14 +214,14 @@ private struct AddServiceSheet: View {
                 if additionTask != nil {
                     ProgressView().controlSize(.small)
                 }
-                Button("cancel") {
+                Button("common.cancel") {
                     additionTask?.cancel()
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
                 .frame(width: 76)
 
-                Button("ok") {
+                Button("common.ok") {
                     addSelectedServices()
                 }
                 .keyboardShortcut(.defaultAction)

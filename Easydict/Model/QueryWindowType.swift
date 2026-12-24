@@ -23,13 +23,13 @@ public enum QueryWindowType: Int, Defaults.Serializable, CustomLocalizedStringRe
     public var localizedStringResource: LocalizedStringResource {
         switch self {
         case .fixed:
-            "fixed_window"
+            "query.window.fixed"
         case .main:
-            "main_window"
+            "query.window.main"
         case .mini:
-            "mini_window"
+            "query.window.mini"
         case .none:
-            "none_window"
+            "query.window.none"
         }
     }
 

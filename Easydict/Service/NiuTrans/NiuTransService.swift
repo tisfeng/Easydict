@@ -43,7 +43,7 @@ class NiuTransService: QueryService {
     }
 
     override func name() -> String {
-        NSLocalizedString("niuTrans_translate", comment: "")
+        NSLocalizedString("service.niutrans.name", comment: "")
     }
 
     override func link() -> String {

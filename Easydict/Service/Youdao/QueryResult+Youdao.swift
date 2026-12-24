@@ -34,7 +34,7 @@ extension QueryResult {
                 entry.phonetics = [
                     WordPhonetic(
                         word: queryText, language: from,
-                        value: phone, name: NSLocalizedString("chinese_phonetic", comment: "")
+                        value: phone, name: NSLocalizedString("query.dictionary.chinese_phonetic", comment: "")
                     ),
                 ]
             }
@@ -71,14 +71,14 @@ extension QueryResult {
             items.append(WordPhonetic(
                 word: queryText, language: language, value: value,
                 speakURL: word.usspeech.map { voiceURL + $0 }, accent: "us",
-                name: NSLocalizedString("us_phonetic", comment: "")
+                name: NSLocalizedString("query.dictionary.us_phonetic", comment: "")
             ))
         }
         if let value = word.ukphone {
             items.append(WordPhonetic(
                 word: queryText, language: language, value: value,
                 speakURL: word.ukspeech.map { voiceURL + $0 }, accent: "uk",
-                name: NSLocalizedString("uk_phonetic", comment: "")
+                name: NSLocalizedString("query.dictionary.uk_phonetic", comment: "")
             ))
         }
 
@@ -86,7 +86,7 @@ extension QueryResult {
         if items.isEmpty, let url = fallbackVoiceURL() {
             items.append(WordPhonetic(
                 word: queryText, language: language, speakURL: url, accent: "us",
-                name: NSLocalizedString("us_phonetic", comment: "")
+                name: NSLocalizedString("query.dictionary.us_phonetic", comment: "")
             ))
         }
         if let url = items.first(where: { $0.accent == "us" })?.speakURL {

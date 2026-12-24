@@ -43,7 +43,7 @@ struct GeneralTab: View {
                 fontSizeSlider
 
                 LaunchAtLogin.Toggle {
-                    Text("launch_at_startup")
+                    Text("setting.general.startup_and_update.launch_at_startup")
                 }
                 .onChange(of: LaunchAtLogin.isEnabled) { newValue in
                     logSettings(["launch_at_startup": newValue])
@@ -77,7 +77,7 @@ struct GeneralTab: View {
                     MenuBarSettingsSheet()
                 }
 
-                SheetChevronRow("privacy", width: 560, height: 340) {
+                SheetChevronRow("setting.general.privacy", width: 560, height: 340) {
                     PrivacySettingsSheet()
                 }
 
@@ -95,7 +95,7 @@ struct GeneralTab: View {
                 }
 
                 SheetChevronRow(
-                    "check_updates",
+                    "app.check_updates",
                     trailingText: "v\(version)",
                     width: 560
                 ) {
@@ -131,14 +131,14 @@ struct GeneralTab: View {
             Slider(value: bindingFontSize, in: 0.0 ... 4.0, step: 1) {
                 Text("setting.general.font.font_size.label")
             } minimumValueLabel: {
-                Text("small")
+                Text("setting.general.font.small")
                     .font(.system(size: 10))
             } maximumValueLabel: {
-                Text("large")
+                Text("setting.general.font.large")
                     .font(.system(size: 14))
             }
 
-            Text("hints_keyboard_shortcuts_font_size")
+            Text("setting.general.font.shortcut_hint")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -169,10 +169,10 @@ private struct MenuBarSettingsSheet: View {
                         }
                     })
                 ) {
-                    Text("hide_menu_bar_icon")
+                    Text("setting.general.menu_bar.hide_icon")
                 }
 
-                Picker("modify_menubar_icon", selection: $selectedMenuBarIcon) {
+                Picker("setting.general.menu_bar.change_icon", selection: $selectedMenuBarIcon) {
                     ForEach(MenuBarIconType.allCases) { option in
                         Label {
                             EmptyView()
@@ -186,24 +186,27 @@ private struct MenuBarSettingsSheet: View {
             }
         }
         .formStyle(.grouped)
-        .alert(I18nHelper.localizedString("hide_menu_bar_icon"), isPresented: $showRefuseAlert) {
-            Button(I18nHelper.localizedString("ok")) {
+        .alert(I18nHelper.localizedString("setting.general.menu_bar.hide_icon"), isPresented: $showRefuseAlert) {
+            Button(I18nHelper.localizedString("common.ok")) {
                 showRefuseAlert = false
             }
         } message: {
-            Text(verbatim: I18nHelper.localizedString("refuse_hide_menu_bar_icon_msg"))
+            Text(verbatim: I18nHelper.localizedString("setting.general.menu_bar.hide_icon.refused"))
         }
-        .alert(I18nHelper.localizedString("hide_menu_bar_icon"), isPresented: $showHideMenuBarIconAlert) {
+        .alert(
+            I18nHelper.localizedString("setting.general.menu_bar.hide_icon"),
+            isPresented: $showHideMenuBarIconAlert
+        ) {
             HStack {
-                Button(I18nHelper.localizedString("ok")) {
+                Button(I18nHelper.localizedString("common.ok")) {
                     showHideMenuBarIconAlert = false
                 }
-                Button(I18nHelper.localizedString("cancel")) {
+                Button(I18nHelper.localizedString("common.cancel")) {
                     Defaults[.hideMenuBarIcon] = false
                 }
             }
         } message: {
-            Text(verbatim: I18nHelper.localizedString("hide_menu_bar_icon_msg"))
+            Text(verbatim: I18nHelper.localizedString("setting.general.menu_bar.hide_icon.message"))
         }
     }
 
@@ -242,7 +245,7 @@ private struct IntegrationsSettingsSheet: View {
                 } label: {
                     SettingRowLabel(
                         titleKey: "setting.advance.http_port",
-                        subtitleKey: "setting.advance.http_port_desc"
+                        subtitleKey: "setting.advance.http_port.description"
                     )
                 }
             } header: {
@@ -253,7 +256,7 @@ private struct IntegrationsSettingsSheet: View {
                 Toggle(isOn: $enableVocabularyNotebook) {
                     SettingRowLabel(
                         titleKey: "setting.advance.vocabulary_notebook",
-                        subtitleKey: "setting.advance.vocabulary_notebook_desc"
+                        subtitleKey: "setting.advance.vocabulary_notebook.description"
                     )
                 }
 
@@ -310,7 +313,7 @@ private struct IntegrationsSettingsSheet: View {
         guard FileManager.default.isWritableFile(atPath: directory) else {
             let alert = NSAlert()
             alert.messageText = I18nHelper.localizedString("setting.advance.vocabulary_notebook_directory_not_writable")
-            alert.addButton(withTitle: I18nHelper.localizedString("ok"))
+            alert.addButton(withTitle: I18nHelper.localizedString("common.ok"))
             alert.runModal()
             return
         }
@@ -331,19 +334,19 @@ private struct UpdatesSheet: View {
             Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("check_for_updates")
-                        Text("lastest_version \(displayedLatestVersion)")
+                        Text("setting.general.startup_and_update.check_for_updates")
+                        Text("setting.general.startup_and_update.latest_version \(displayedLatestVersion)")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("check_now") {
+                    Button("setting.general.startup_and_update.check_now") {
                         AppConfiguration.shared.updater.checkForUpdates()
                     }
                 }
 
                 Toggle(isOn: $checkUpdaterViewModel.autoChecksForUpdates) {
-                    Text("auto_check_update ")
+                    Text("setting.general.startup_and_update.auto_check")
                 }
 
                 Toggle(

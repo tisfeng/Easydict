@@ -16,7 +16,7 @@ class TokenHubService: OpenAIService {
     public override func supportsOCR() -> Bool { false }
 
     public override func name() -> String {
-        NSLocalizedString("tokenhub_translate", comment: "")
+        NSLocalizedString("service.tokenhub.name", comment: "")
     }
 
     public override func serviceType() -> ServiceType {

@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 alert.alertStyle = .warning
                 alert.messageText = I18nHelper.localizedString("vocabulary_notebook.write_failed_message")
                 alert.informativeText = directory ?? ""
-                alert.addButton(withTitle: I18nHelper.localizedString("ok"))
+                alert.addButton(withTitle: I18nHelper.localizedString("common.ok"))
                 alert.runModal()
             }
             .store(in: &subscriptions)

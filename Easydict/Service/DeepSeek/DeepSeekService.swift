@@ -25,7 +25,7 @@ class DeepSeekService: OpenAIService {
     }
 
     public override func name() -> String {
-        NSLocalizedString("deepseek_translate", comment: "")
+        NSLocalizedString("service.deepseek.name", comment: "")
     }
 
     public override func serviceType() -> ServiceType {

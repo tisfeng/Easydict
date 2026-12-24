@@ -100,7 +100,7 @@ struct DisabledAppSettingsSheet: View {
                 Alert(
                     title: Text(verbatim: ""),
                     message: Text(verbatim: I18nHelper.localizedString("setting.disabled.import_app_error.message")),
-                    dismissButton: .default(Text(verbatim: I18nHelper.localizedString("ok")))
+                    dismissButton: .default(Text(verbatim: I18nHelper.localizedString("common.ok")))
                 )
             }
     }
@@ -133,7 +133,7 @@ struct DisabledAppSettingsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("disabled_title")
+            Text("setting.selection.disabled_apps.description")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 20)

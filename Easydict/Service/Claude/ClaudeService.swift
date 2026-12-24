@@ -35,7 +35,7 @@ public final class ClaudeService: StreamService {
     }
 
     public override func name() -> String {
-        NSLocalizedString("claude_translate", comment: "The name of Claude Translate")
+        NSLocalizedString("service.claude.name", comment: "The name of Claude Translate")
     }
 
     // MARK: Internal

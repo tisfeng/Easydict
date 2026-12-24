@@ -287,7 +287,7 @@ public class AppleOCREngine {
 
         guard !results.isEmpty else {
             throw QueryError.error(
-                type: .noResult, message: I18nHelper.localizedString("ocr_result_is_empty")
+                type: .noResult, message: I18nHelper.localizedString("ocr.empty_result")
             )
         }
 

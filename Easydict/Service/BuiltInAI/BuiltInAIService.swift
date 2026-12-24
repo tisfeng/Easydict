@@ -25,7 +25,7 @@ class BuiltInAIService: BaseOpenAIService {
     // MARK: Public
 
     public override func name() -> String {
-        NSLocalizedString("built_in_ai", comment: "")
+        NSLocalizedString("service.built_in_ai.name", comment: "")
     }
 
     public override func serviceType() -> ServiceType {

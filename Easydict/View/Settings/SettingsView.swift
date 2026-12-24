@@ -27,9 +27,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var titleKey: LocalizedStringKey {
         switch self {
         case .general:
-            "setting_general"
+            "setting.tab.general"
         case .service:
-            "service"
+            "setting.tab.service"
         case .translation:
             "setting.tab.translation"
         case .selection:
@@ -37,7 +37,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .screenshot:
             "setting.tab.screenshot"
         case .about:
-            "setting.about"
+            "setting.tab.about"
         }
     }
 

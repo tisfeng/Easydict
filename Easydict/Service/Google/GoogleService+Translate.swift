@@ -125,10 +125,16 @@ extension GoogleService {
                         let accent = googleFromAccent ?? englishTTSAccent()
                         phonetic.accent = accent
                         phonetic.name = accent == "uk"
-                            ? String(localized: "uk_phonetic", bundle: I18nHelper.shared.localizedBundle)
-                            : String(localized: "us_phonetic", bundle: I18nHelper.shared.localizedBundle)
+                            ? String(
+                                localized: "query.dictionary.uk_phonetic",
+                                bundle: I18nHelper.shared.localizedBundle
+                            )
+                            : String(
+                                localized: "query.dictionary.us_phonetic",
+                                bundle: I18nHelper.shared.localizedBundle
+                            )
                     } else {
-                        phonetic.name = NSLocalizedString("chinese_phonetic", comment: "")
+                        phonetic.name = NSLocalizedString("query.dictionary.chinese_phonetic", comment: "")
                     }
 
                     phonetic.value = phoneticText

@@ -110,7 +110,7 @@ class CustomOpenAIService: BaseOpenAIService {
     }
 
     private static func numberedName(_ number: Int) -> String {
-        let base = I18nHelper.localizedString("custom_openai")
+        let base = I18nHelper.localizedString("service.custom_openai.name")
         return number > 1 ? "\(base) \(number)" : base
     }
 }

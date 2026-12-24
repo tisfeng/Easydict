@@ -21,7 +21,7 @@ final class ResultContentView: NSView, NSTextViewDelegate {
         hint.isBordered = false
         hint.isEditable = false
         hint.backgroundColor = .clear
-        hint.stringValue = NSLocalizedString("please_look", comment: "")
+        hint.stringValue = NSLocalizedString("query.result.see_also", comment: "")
     }
 
     @available(*, unavailable)

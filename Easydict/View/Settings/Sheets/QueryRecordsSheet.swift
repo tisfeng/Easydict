@@ -160,13 +160,13 @@ struct QueryRecordsSheet: View {
     /// Clears all records from the currently selected section.
     private func clearAllRecords() {
         let alert = NSAlert()
-        alert.messageText = NSLocalizedString("clear_all", comment: "")
+        alert.messageText = NSLocalizedString("common.clear_all", comment: "")
         alert.informativeText = selectedSection == .favorites
             ? NSLocalizedString("favorites.clear_confirm", comment: "")
             : NSLocalizedString("history.clear_confirm", comment: "")
         alert.alertStyle = .warning
-        alert.addButton(withTitle: NSLocalizedString("ok", comment: ""))
-        alert.addButton(withTitle: NSLocalizedString("cancel", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("common.ok", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("common.cancel", comment: ""))
 
         let response = alert.runModal()
         if response == .alertFirstButtonReturn {

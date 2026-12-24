@@ -637,7 +637,7 @@ extension QueryService {
             let error = QueryError.error(
                 type: .api,
                 message: nil,
-                errorDataMessage: NSLocalizedString("insufficient_quota_prompt", comment: "")
+                errorDataMessage: NSLocalizedString("error.insufficient_quota", comment: "")
             )
             currentResult.promptURL = link()
             currentResult.error = error

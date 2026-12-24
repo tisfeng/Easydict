@@ -147,7 +147,7 @@ struct MenuItemView: View {
 
     /// Settings item
     @ViewBuilder private var settingItem: some View {
-        let titleKey: LocalizedStringKey = "Settings..."
+        let titleKey: LocalizedStringKey = "menubar.settings"
         if #available(macOS 14.0, *) {
             SettingsLink {
                 Text(titleKey)
@@ -172,7 +172,7 @@ struct MenuItemView: View {
 
     /// Check Updates item
     @ViewBuilder private var checkUpdateItem: some View {
-        Button("check_updates") {
+        Button("app.check_updates") {
             logInfo("Check Updates")
             NSApp.activateApp()
             AppConfiguration.shared.updater.checkForUpdates()
@@ -182,7 +182,7 @@ struct MenuItemView: View {
 
     /// Quit item
     @ViewBuilder private var quitItem: some View {
-        Button("quit") {
+        Button("menubar.quit") {
             logInfo("Quit Application")
             NSApplication.shared.terminate(nil)
         }
@@ -190,15 +190,15 @@ struct MenuItemView: View {
 
     /// Help item
     @ViewBuilder private var helpItem: some View {
-        Menu("Help") {
-            Button("Feedback") {
+        Menu("menubar.help") {
+            Button("common.feedback") {
                 logInfo("Open Feedback")
                 openURL(AppConstants.issuesURL)
             }
-            Button("Export Log") {
+            Button("menubar.export_log") {
                 exportLogAction()
             }
-            Button("Log Directory") {
+            Button("menubar.log_directory") {
                 logInfo("Open Log Directory")
                 openLogDirectoryAction()
             }

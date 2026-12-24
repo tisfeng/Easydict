@@ -43,7 +43,7 @@ class BingService: QueryService {
     }
 
     override func name() -> String {
-        NSLocalizedString("bing_translate", comment: "")
+        NSLocalizedString("service.bing.name", comment: "")
     }
 
     override func apiKeyRequirement() -> ServiceAPIKeyRequirement {

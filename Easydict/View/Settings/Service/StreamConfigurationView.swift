@@ -271,10 +271,10 @@ struct StreamConfigurationView: View {
             return "service.configuration.fetch_models.title"
         }
         if service.apiKeyRequirement().needsUserProvidedKey, apiKey.trim().isEmpty {
-            return "missing_secret_key_error"
+            return "error.missing_secret_key"
         }
         if shouldValidateFetchEndpoint, !isValidEndpoint(service.endpoint) {
-            return "parameter_error"
+            return "error.parameter"
         }
         return fetchModelsTitle
     }
@@ -349,10 +349,10 @@ private struct RemoteModelsSheet: View {
 
             HStack {
                 Spacer()
-                Button("cancel", role: .cancel) {
+                Button("common.cancel", role: .cancel) {
                     dismiss()
                 }
-                Button("ok") {
+                Button("common.ok") {
                     let remoteModelIDs = models.map(\.id)
                     let selectedModelIDs = remoteModelIDs.filter(selectedIDs.contains)
                     dismiss()
@@ -449,13 +449,13 @@ private struct RemoteModelsSheet: View {
 
     private var errorView: some View {
         VStack(spacing: 12) {
-            Text("api_error")
+            Text("error.api")
                 .font(.headline)
             Text(errorMessage)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
-            Button("retry") {
+            Button("common.retry") {
                 Task { await loadModels() }
             }
         }

@@ -23,11 +23,11 @@ enum LanguageDetectOptimize: Int, CaseIterable, Defaults.Serializable, CustomLoc
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .none:
-            "language_detect_optimize_none"
+            "setting.general.language.language_detect_optimize.none"
         case .google:
-            "language_detect_optimize_google"
+            "setting.general.language.language_detect_optimize.google"
         case .baidu:
-            "language_detect_optimize_baidu"
+            "setting.general.language.language_detect_optimize.baidu"
         }
     }
 }
@@ -55,9 +55,9 @@ extension EnglishPronunciation: CustomLocalizedStringResourceConvertible {
     public var localizedStringResource: LocalizedStringResource {
         switch self {
         case .uk:
-            "pronunciation_uk"
+            "setting.general.voice.english_pronunciation.uk"
         case .us:
-            "pronunciation_us"
+            "setting.general.voice.english_pronunciation.us"
         }
     }
 }

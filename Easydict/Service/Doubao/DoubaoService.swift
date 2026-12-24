@@ -37,7 +37,7 @@ public final class DoubaoService: StreamService {
     }
 
     public override func name() -> String {
-        NSLocalizedString("doubao_translate", comment: "The name of Doubao Translate")
+        NSLocalizedString("service.doubao.name", comment: "The name of Doubao Translate")
     }
 
     public override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
@@ -134,7 +134,7 @@ public final class DoubaoService: StreamService {
             return QueryError(
                 type: .missingSecretKey,
                 message: NSLocalizedString(
-                    "doubao.error.missing_api_key",
+                    "service.doubao.error.missing_api_key",
                     comment: ""
                 )
             )
@@ -214,7 +214,7 @@ public final class DoubaoService: StreamService {
             throw QueryError(
                 type: .api,
                 message: NSLocalizedString(
-                    "doubao.error.invalid_response",
+                    "service.doubao.error.invalid_response",
                     comment: ""
                 )
             )
@@ -223,7 +223,7 @@ public final class DoubaoService: StreamService {
         guard (200 ... 299).contains(httpResponse.statusCode) else {
             let errorMessage = String(
                 format: NSLocalizedString(
-                    "doubao.error.http_error",
+                    "service.doubao.error.http_error",
                     comment: ""
                 ),
                 httpResponse.statusCode

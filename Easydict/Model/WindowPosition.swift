@@ -21,13 +21,13 @@ public enum WindowPosition: UInt, CaseIterable, Defaults.Serializable, CustomLoc
     public var localizedStringResource: LocalizedStringResource {
         switch self {
         case .right:
-            "fixed_window_position_right"
+            "setting.advance.window.fixed_window_position.right"
         case .mouse:
-            "fixed_window_position_mouse"
+            "setting.advance.window.fixed_window_position.mouse"
         case .former:
-            "fixed_window_position_former"
+            "setting.advance.window.fixed_window_position.former"
         case .center:
-            "fixed_window_position_center"
+            "setting.advance.window.fixed_window_position.center"
         }
     }
 }

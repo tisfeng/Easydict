@@ -32,7 +32,7 @@ class OllamaService: BaseOpenAIService {
     // MARK: Public
 
     public override func name() -> String {
-        NSLocalizedString("ollama_translate", comment: "")
+        NSLocalizedString("service.ollama.name", comment: "")
     }
 
     public override func serviceType() -> ServiceType {

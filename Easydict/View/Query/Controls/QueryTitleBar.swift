@@ -67,18 +67,18 @@ final class QueryTitleBar: NSView {
     func updateShortcutButtonsToolTip() {
         let config = AppConfiguration.shared
         google.toolTip = tooltip(
-            NSLocalizedString("open_in_google", comment: ""),
+            NSLocalizedString("query.open_in_google", comment: ""),
             shortcut: config.googleShortcutString
         )
         dictionary.toolTip = tooltip(
-            NSLocalizedString("open_in_apple_dictionary", comment: ""),
+            NSLocalizedString("query.open_in_apple_dictionary", comment: ""),
             shortcut: config.appleDictShortcutString
         )
         eudic.toolTip = tooltip(
-            NSLocalizedString("open_in_eudic", comment: ""),
+            NSLocalizedString("query.open_in_eudic", comment: ""),
             shortcut: config.eudicDictShortcutString
         )
-        quickAction.toolTip = NSLocalizedString("quick_action", comment: "")
+        quickAction.toolTip = NSLocalizedString("query.quick_action", comment: "")
         refreshPin()
     }
 
@@ -124,7 +124,7 @@ final class QueryTitleBar: NSView {
         let image = NSImage(named: name)?.queryImage(size: NSSize(width: 18, height: 18))
         pinButton.image = pin ? image : image?.imageWithTintColor(iconTint)
         pinButton.toolTip = tooltip(
-            pin ? NSLocalizedString("unpin", comment: "") : NSLocalizedString("pin", comment: ""),
+            pin ? NSLocalizedString("query.unpin", comment: "") : NSLocalizedString("query.pin", comment: ""),
             shortcut: AppConfiguration.shared.pinShortcutString
         )
     }
@@ -162,10 +162,10 @@ final class QueryTitleBar: NSView {
     private func showQuickActions() {
         let menu = NSMenu()
         let actions: [(String, TitlebarQuickAction)] = [
-            (NSLocalizedString("add_to_favorites", comment: ""), .addFavorite),
-            (NSLocalizedString("replace_newline_with_space", comment: ""), .replaceNewlineWithSpace),
-            (NSLocalizedString("remove_code_comment_symbols", comment: ""), .removeCommentBlockSymbols),
-            (NSLocalizedString("split_words", comment: ""), .wordsSegmentation),
+            (NSLocalizedString("query.add_to_favorites", comment: ""), .addFavorite),
+            (NSLocalizedString("query.replace_newline_with_space", comment: ""), .replaceNewlineWithSpace),
+            (NSLocalizedString("query.remove_code_comment_symbols", comment: ""), .removeCommentBlockSymbols),
+            (NSLocalizedString("query.split_words", comment: ""), .wordsSegmentation),
         ]
         for (title, action) in actions {
             if action == .addFavorite, !AppConfiguration.shared.enableQueryRecords { continue }
@@ -179,7 +179,7 @@ final class QueryTitleBar: NSView {
         }
         menu.addItem(.separator())
         let settings = menu.addItem(
-            withTitle: NSLocalizedString("open_app_settings", comment: ""),
+            withTitle: NSLocalizedString("common.open_app_settings", comment: ""),
             action: #selector(openSettings), keyEquivalent: ""
         )
         settings.target = self

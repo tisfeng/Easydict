@@ -56,8 +56,8 @@ final class AudioButton: QueryButton {
         let playing = audioPlayer?.isPlaying == true
         let icon = playing ? NSImage.querySymbol(.pauseCircle) : NSImage(named: "audio")
         image = icon?.imageWithTintColor(queryColors.tint)
-        toolTip = playing ? NSLocalizedString("stop_play_audio", comment: "") : NSLocalizedString(
-            "play_audio",
+        toolTip = playing ? NSLocalizedString("query.stop_play_audio", comment: "") : NSLocalizedString(
+            "query.play_audio",
             comment: ""
         )
         playStatus?(playing, self)
@@ -71,7 +71,7 @@ final class CopyButton: QueryButton {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        toolTip = NSLocalizedString("copy_text", comment: "")
+        toolTip = NSLocalizedString("query.copy_text", comment: "")
     }
 
     // MARK: Internal
@@ -165,7 +165,7 @@ final class ReplaceTextButton: QueryButton {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        toolTip = NSLocalizedString("replace_text", comment: "")
+        toolTip = NSLocalizedString("query.replace_text", comment: "")
     }
 
     // MARK: Internal

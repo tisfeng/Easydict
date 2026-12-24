@@ -60,7 +60,7 @@ final class BaiduService: QueryService {
     }
 
     override func name() -> String {
-        NSLocalizedString("baidu_translate", comment: "")
+        NSLocalizedString("service.baidu.name", comment: "")
     }
 
     override func link() -> String {

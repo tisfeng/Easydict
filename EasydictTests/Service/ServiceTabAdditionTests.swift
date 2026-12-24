@@ -29,7 +29,7 @@ struct ServiceTabAdditionTests {
         }
 
         let storage = LocalStorage.shared()
-        let base = I18nHelper.localizedString("custom_openai")
+        let base = I18nHelper.localizedString("service.custom_openai.name")
         let first = "CustomOpenAI#\(UUID().uuidString)"
         let second = "CustomOpenAI#\(UUID().uuidString)"
         let third = "CustomOpenAI#\(UUID().uuidString)"
@@ -60,7 +60,7 @@ struct ServiceTabAdditionTests {
         }
 
         let storage = LocalStorage.shared()
-        let base = I18nHelper.localizedString("custom_openai")
+        let base = I18nHelper.localizedString("service.custom_openai.name")
         let first = "CustomOpenAI#\(uuid)"
         let second = "CustomOpenAI#\(UUID().uuidString)"
         let third = "CustomOpenAI#\(UUID().uuidString)"

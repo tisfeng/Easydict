@@ -25,7 +25,7 @@ struct ScreenshotTab: View {
                     OCRShortcutsSheet()
                 }
             } header: {
-                Text("shortcut")
+                Text("shortcut.title")
             }
 
             Section {
@@ -62,8 +62,8 @@ struct ScreenshotTab: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Toggle("auto_query_ocr_text", isOn: $autoQueryOCRText)
-                Toggle("auto_copy_ocr_text", isOn: $autoCopyOCRText)
+                Toggle("setting.screenshot.auto_query_ocr_text", isOn: $autoQueryOCRText)
+                Toggle("setting.screenshot.auto_copy_ocr_text", isOn: $autoCopyOCRText)
             } header: {
                 Text("setting.advance.header.ocr_settings")
             }
@@ -73,7 +73,7 @@ struct ScreenshotTab: View {
                     OCROptionsSheet()
                 }
             } header: {
-                Text("advanced")
+                Text("setting.advanced")
             }
         }
         .formStyle(.grouped)
@@ -128,21 +128,21 @@ private struct OCROptionsSheet: View {
                 Toggle(isOn: $enableYoudaoOCR) {
                     SettingRowLabel(
                         titleKey: "setting.advance.enable_youdao_ocr",
-                        subtitleKey: "setting.advance.enable_youdao_ocr_desc"
+                        subtitleKey: "setting.advance.enable_youdao_ocr.description"
                     )
                 }
 
                 Toggle(isOn: $showOCRMenuItems) {
                     SettingRowLabel(
                         titleKey: "setting.advance.show_ocr_menu_items",
-                        subtitleKey: "setting.advance.show_ocr_menu_items_desc"
+                        subtitleKey: "setting.advance.show_ocr_menu_items.description"
                     )
                 }
 
                 Toggle(isOn: $isScreenshotTipLayerHidden) {
                     SettingRowLabel(
                         titleKey: "setting.advance.hide_screenshot_tip_layer",
-                        subtitleKey: "setting.advance.hide_screenshot_tip_layer_desc"
+                        subtitleKey: "setting.advance.hide_screenshot_tip_layer.description"
                     )
                 }
             }

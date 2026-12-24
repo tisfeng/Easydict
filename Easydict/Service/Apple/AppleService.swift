@@ -26,7 +26,7 @@ public class AppleService: QueryService {
     }
 
     public override func name() -> String {
-        NSLocalizedString("apple_translate", comment: "")
+        NSLocalizedString("service.apple.name", comment: "")
     }
 
     public override func apiKeyRequirement() -> ServiceAPIKeyRequirement {
@@ -211,7 +211,7 @@ private struct AppleTranslationSettings: View {
                 isOn: $enableOfflineTranslation
             )
         } header: {
-            Text("apple_translate")
+            Text("service.apple.name")
         } footer: {
             Text("service.configuration.apple.offline_translation.description")
         }

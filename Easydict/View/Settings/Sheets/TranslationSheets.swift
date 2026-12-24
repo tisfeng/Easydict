@@ -18,8 +18,8 @@ struct TranslationShortcutsSheet: View {
 
     var body: some View {
         Form {
-            ShortcutListSection("global_shortcut_setting", actions: additionalGlobalActions)
-            ShortcutListSection("app_shortcut_setting", actions: ShortcutAction.appActions)
+            ShortcutListSection("setting.shortcuts.global", actions: additionalGlobalActions)
+            ShortcutListSection("setting.shortcuts.app", actions: ShortcutAction.appActions)
         }
         .formStyle(.grouped)
     }
@@ -106,10 +106,10 @@ struct WindowDisplaySheet: View {
             }
 
             Section {
-                Toggle("show_google_quick_link", isOn: $showGoogleQuickLink)
-                Toggle("show_eudic_quick_link", isOn: $showEudicQuickLink)
-                Toggle("show_apple_dictionary_quick_link", isOn: $showAppleDictionaryQuickLink)
-                Toggle("show_setting_quick_link", isOn: $showQuickActionButton)
+                Toggle("setting.general.quick_link.show_google", isOn: $showGoogleQuickLink)
+                Toggle("setting.general.quick_link.show_eudic", isOn: $showEudicQuickLink)
+                Toggle("setting.general.quick_link.show_apple_dictionary", isOn: $showAppleDictionaryQuickLink)
+                Toggle("setting.general.quick_link.show_quick_action", isOn: $showQuickActionButton)
             } header: {
                 Text("setting.general.quick_link.header")
             }
@@ -185,7 +185,7 @@ struct LanguageAndSpeechSheet: View {
                 Toggle(isOn: $preferYoudaoTTSForEnglishWord) {
                     SettingRowLabel(
                         titleKey: "setting.advance.prefer_youdao_tts_for_english_word",
-                        subtitleKey: "setting.advance.prefer_youdao_tts_for_english_word_desc"
+                        subtitleKey: "setting.advance.prefer_youdao_tts_for_english_word.description"
                     )
                 }
 
@@ -225,13 +225,13 @@ struct TranslationBehaviorSheet: View {
     var body: some View {
         Form {
             Section {
-                Toggle("clear_input_when_translating", isOn: $clearInput)
+                Toggle("setting.translation.clear_input_when_translating", isOn: $clearInput)
                 Toggle(
-                    "keep_prev_result_when_selected_text_is_empty",
+                    "setting.translation.keep_prev_result_when_selected_text_is_empty",
                     isOn: $keepPrevResultWhenEmpty
                 )
                 Toggle(
-                    "select_query_text_when_window_activate",
+                    "setting.translation.select_query_text_when_window_activate",
                     isOn: $selectQueryTextWhenWindowActivate
                 )
             } header: {
@@ -239,9 +239,9 @@ struct TranslationBehaviorSheet: View {
             }
 
             Section {
-                Toggle("auto_query_pasted_text", isOn: $autoQueryPastedText)
-                Toggle("auto_query_when_text_changed", isOn: $autoQueryWhenTextChanged)
-                Toggle("auto_copy_first_translated_text", isOn: $autoCopyFirstTranslatedText)
+                Toggle("setting.translation.auto_query_pasted_text", isOn: $autoQueryPastedText)
+                Toggle("setting.translation.auto_query_when_text_changed", isOn: $autoQueryWhenTextChanged)
+                Toggle("setting.translation.auto_copy_first_translated_text", isOn: $autoCopyFirstTranslatedText)
             } header: {
                 Text("setting.general.auto_query.header")
             }
@@ -262,7 +262,7 @@ struct TranslationBehaviorSheet: View {
             } header: {
                 Text("setting.advance.header.query_text_processing")
             } footer: {
-                Text("setting.advance.footer.query_text_processing_desc")
+                Text("setting.advance.footer.query_text_processing.description")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

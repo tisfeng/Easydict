@@ -37,7 +37,7 @@ private enum AboutInfo {
         if !build.isEmpty {
             return "setting.about.version_with_build \(version) \(build)"
         }
-        return "current_version \(version)"
+        return "setting.about.current_version \(version)"
     }
 
     static var copyableVersionText: String {
@@ -102,7 +102,7 @@ struct AboutTab: View {
                 }
 
                 AboutActionRow(
-                    titleKey: "Feedback",
+                    titleKey: "common.feedback",
                     symbol: .arrowUpRight
                 ) {
                     NSWorkspace.shared.open(AppConstants.issuesURL)
@@ -208,7 +208,7 @@ struct AboutPanelView: View {
                         .font(.system(size: 35, weight: .medium))
                         .padding(.bottom, 3)
 
-                    Text("current_version \(AboutInfo.version)")
+                    Text("setting.about.current_version \(AboutInfo.version)")
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .padding(.bottom, 29)
