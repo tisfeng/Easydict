@@ -110,74 +110,29 @@ struct SettingsView: View {
     // MARK: Internal
 
     var body: some View {
-        TabView(selection: $selection) {
+        TabView(selection: selection) {
             ForEach(SettingsTab.allCases) { tab in
                 tab.content
                     .tabItem { tab.tabItemLabel }
                     .tag(tab)
             }
         }
-        .background(
-            WindowAccessor(window: $window.didSet(execute: { newWindow in
-                configureWindowFrame(for: newWindow)
-                DispatchQueue.main.async {
-                    configureWindowFrame(for: newWindow)
-                }
-            }))
-        )
+        .background(WindowAccessor(window: $window))
         .onAppear {
-            let savedTab = SettingsTab(rawValue: settingsSelectedTab) ?? .general
-            if selection != savedTab {
-                selection = savedTab
-            }
             configureWindowFrame()
         }
-        .onChange(of: selection) { newValue in
-            if settingsSelectedTab != newValue.rawValue {
-                settingsSelectedTab = newValue.rawValue
-            }
+        .onChange(of: window) { _ in
+            configureWindowFrame()
         }
         .onReceive(
-            NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)
-        ) { notification in
-            guard let changedWindow = notification.object as? NSWindow, changedWindow === window else {
-                return
-            }
-            configureWindowFrame(for: changedWindow)
+            NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification, object: window)
+        ) { _ in
+            configureWindowFrame()
         }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
         ) { _ in
             configureWindowFrame()
-        }
-    }
-
-    func configureWindowFrame(for targetWindow: NSWindow? = nil) {
-        guard let window = targetWindow ?? window else { return }
-
-        // Apply style mask changes before computing/applying the outer frame so removing
-        // `.fullSizeContentView` on macOS 27 does not grow the window height afterwards.
-        window.standardWindowButton(.zoomButton)?.isEnabled = false
-        if #available(macOS 27.0, *) {
-            window.styleMask.remove(.fullSizeContentView)
-        }
-        window.styleMask.remove(.resizable)
-
-        let visibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-        let newRect = Self.targetFrame(from: window.frame, visibleFrame: visibleFrame)
-
-        if window.frame != newRect {
-            window.minSize = .zero
-            window.maxSize = NSSize(
-                width: CGFloat.greatestFiniteMagnitude,
-                height: CGFloat.greatestFiniteMagnitude
-            )
-            window.setFrame(newRect, display: true, animate: false)
-        }
-
-        if window.minSize != newRect.size || window.maxSize != newRect.size {
-            window.minSize = newRect.size
-            window.maxSize = newRect.size
         }
     }
 
@@ -188,10 +143,16 @@ struct SettingsView: View {
     private static let screenEdgeInset: CGFloat = 20
     private static let maxHeightScreenRatio: CGFloat = 0.88
 
-    @State private var selection = SettingsTab(rawValue: Defaults[.settingsSelectedTab]) ?? .general
     @State private var window: NSWindow?
 
     @Default(.settingsSelectedTab) private var settingsSelectedTab
+
+    private var selection: Binding<SettingsTab> {
+        Binding(
+            get: { SettingsTab(rawValue: settingsSelectedTab) ?? .general },
+            set: { settingsSelectedTab = $0.rawValue }
+        )
+    }
 
     /// Computes a clamped settings window outer frame anchored to the current top-left corner.
     private static func targetFrame(from currentFrame: NSRect, visibleFrame: NSRect?) -> NSRect {
@@ -220,6 +181,35 @@ struct SettingsView: View {
         let targetY = min(max(currentFrame.maxY - targetHeight, effectiveBounds.minY), maxY)
 
         return NSRect(x: targetX, y: targetY, width: targetWidth, height: targetHeight)
+    }
+
+    private func configureWindowFrame() {
+        guard let window else { return }
+
+        // Apply style mask changes before computing/applying the outer frame so removing
+        // `.fullSizeContentView` on macOS 27 does not grow the window height afterwards.
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        if #available(macOS 27.0, *) {
+            window.styleMask.remove(.fullSizeContentView)
+        }
+        window.styleMask.remove(.resizable)
+
+        let visibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+        let newRect = Self.targetFrame(from: window.frame, visibleFrame: visibleFrame)
+
+        if window.frame != newRect {
+            window.minSize = .zero
+            window.maxSize = NSSize(
+                width: CGFloat.greatestFiniteMagnitude,
+                height: CGFloat.greatestFiniteMagnitude
+            )
+            window.setFrame(newRect, display: true, animate: false)
+        }
+
+        if window.minSize != newRect.size || window.maxSize != newRect.size {
+            window.minSize = newRect.size
+            window.maxSize = newRect.size
+        }
     }
 }
 
