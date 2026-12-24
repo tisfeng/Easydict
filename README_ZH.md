@@ -31,13 +31,13 @@ Easydict 支持 **20 多种词典与翻译服务**，包括 Apple 系统词典�
 ![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
 
 > [!NOTE]
-> **🙋 招募项目维护者**
+> **🙋 欢迎参与 Easydict 项目维护**
 >
-> Easydict 的 Issue 和 PR 越来越多，目前活跃维护者比较少，有些忙不过来了。欢迎开发者、产品经理、UI/UX 设计师和热心用户一起跟进反馈，讨论哪些功能值得做、哪些改动适合合并。
+> 随着 Easydict 的用户越来越多，我们也收到了越来越多的 Issue 和 PR。欢迎大家一起跟进用户反馈、复现问题、讨论功能需求、审查 PR 和验证改动。
 >
-> 项目的日常维护中广泛使用 AI Agent，熟悉相关工作流程会很有帮助。积极参与维护还有机会获得 GitHub Copilot Pro、ChatGPT Pro（含 Codex）等开源项目权益。
+> 参与维护不一定需要会写代码。无论你是开发者、产品经理、UI/UX 设计师，还是热心用户，都欢迎参与。
 >
-> [了解详情，加入我们](https://github.com/tisfeng/Easydict/issues/1475)
+> [了解如何参与项目维护](https://github.com/tisfeng/Easydict/issues/1475)
 
 <table>
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.18-1685262784.png">
@@ -92,7 +92,7 @@ brew install --cask easydict
 
 ## 问题反馈与参与贡献
 
-**外部 PR 暂时实行邀请制。** 动手前请先在 [Issue](https://github.com/tisfeng/Easydict/issues) 里讨论，收到维护者邀请后再开发，提交时关联该 Issue。Bot 会关闭未经邀请的 PR，包括草稿。详见[贡献指南](./CONTRIBUTING.md#pr-邀请制)。
+**外部 PR 暂时实行邀请制。** 动手前请先在 [Issue](https://github.com/tisfeng/Easydict/issues) 里讨论，等维护者明确邀请并收到 Bot 确认后再开发，提交时关联该 Issue。Bot 会关闭未经邀请的 PR，包括草稿。详见[贡献指南](./CONTRIBUTING.md#pr-邀请制)。
 
 欢迎所有人用熟悉的语言提交 Issue、参与讨论和审查。翻译 Bot 会协助沟通。
 

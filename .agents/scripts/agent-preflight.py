@@ -178,6 +178,24 @@ def _iter_markdown_lines(md_path: Path):
             yield lineno, line
 
 
+def check_pr_templates(repo_root: Path) -> tuple[str, list[str]]:
+    def headings(path: Path) -> list[str]:
+        text = "\n".join(line for _, line in _iter_markdown_lines(path))
+        visible = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
+        return [m[2].strip() for line in visible.splitlines()
+                if (m := HEADING_RE.match(line)) and m[1] == "##"]
+
+    try:
+        expected = headings(repo_root / ".agents/skills/submit-pr/assets/pull_request_template.md")
+        actual = headings(repo_root / ".github/pull_request_template.md")
+    except OSError as error:
+        return "FAIL", [str(error)]
+    if not expected or actual != expected:
+        return "FAIL", ["请同步 .github/pull_request_template.md 的二级标题及顺序。",
+                        f"submit-pr: {expected}", f"GitHub: {actual}"]
+    return "PASS", []
+
+
 def github_slug(heading_text: str) -> str:
     text = re.sub(r"<[^>]+>", "", re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", re.sub(r"`([^`]*)`", r"\1", heading_text))).strip().lower()
     return "".join("-" if ch == " " else ch for ch in text if ch in {" ", "-", "_"} or unicodedata.category(ch)[0] in {"L", "N"})
@@ -526,6 +544,7 @@ def main(argv: list[str] | None = None) -> int:
             ("json_xcstrings", check_json_and_xcstrings, (repo_root, changed), {}),
             ("added_source_files", check_added_source_files, (repo_root, added), {}),
             ("markdown_links", check_markdown_links, (repo_root, changed), {}),
+            ("pr_templates", check_pr_templates, (repo_root,), {}),
             ("debug_signing", check_debug_signing, (repo_root,), {}),
             ("test_policy", check_test_policy, (repo_root, args.base, added, touched, untracked, has_staged), {}),
             ("skill_tests", check_project_skill_tests, (repo_root, touched, args.skip_skill_tests), {}),
