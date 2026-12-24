@@ -302,7 +302,7 @@
       "Index Terms-5G security, HTTP/2, Service Based Architec-",
       "ture, Application programming interface, OAuth 2.0",
       "I. INTRODUCTION",
-      "THE emergence of new vertical industries (e.g., automo",
+      "THE emergence of new vertical industries (e.g., aatomo",
       "tive. manufacturing, etc.) demanding stringent Ouality of",
       "Service (QoS) requirements (e.g., ultra-low latency, high reli-",
       "ability, etc.) pushed mobile network operators to revolutionize",
@@ -334,7 +334,7 @@
       "authorization, as well as the protection of the Service-Based",
       "Interfaces (SBI) [4]. They are enforced using the harmonized",
       "HTTP/2 protocol, employed for signalling between the 5G",
-      "NFS. The HTTP/2 protocol ollers new security opportunities",
+      "NFs. The HTTP/2 protocol ollers new security opportunities",
       "through the introduced 3r Generation Partnership Project",
       "(GPP) custom HTTP headers as well as through its features",
       "ranging from server push capability, stream multiplexing and",
@@ -375,8 +375,7 @@
       "registration, authorization and discovery [9]. The 5G CP is",
       "defined by a SBA. The interactions between the CP NFs are",
       "enabled by a service-based representation in which the SBIs",
-      "can be easily extended without the need to introduce new",
-      "reference points."
+      "can be easily extended without the need to introduce new"
     ],
     "mergedLines": [
       "A Security Assessment of HTTP/2 Usage in 5G Service Based Architecture",
@@ -389,7 +388,7 @@
       "",
       "I. INTRODUCTION",
       "",
-      "THE emergence of new vertical industries (e.g., automo",
+      "THE emergence of new vertical industries (e.g., aatomo",
       "",
       "tive. manufacturing, etc.) demanding stringent Ouality of Service (QoS) requirements (e.g., ultra-low latency, high reliability, etc.) pushed mobile network operators to revolutionize their telecommunication networks to support these new use cases [1], [2]. As a result, Fifth Generation (5G) networks have emerged, mainly adding a new radio access technology and moving from legacy hardware equipment to a complete virtualized new Service Based Architecture (SBA).",
       "",
@@ -399,7 +398,7 @@
       "",
       "Nathalie Wehbe and Chadi Assi are with the Concordia University, Hyame Assem Alameddine and Makan Pourzandi are with Ericsson Research, and Elias Bou-Harb is with the University of Texas at San Antonio",
       "",
-      "features include network function registration, discovery and authorization, as well as the protection of the Service-Based Interfaces (SBI) [4]. They are enforced using the harmonized HTTP/2 protocol, employed for signalling between the 5G NFS. The HTTP/2 protocol ollers new security opportunities through the introduced 3r Generation Partnership Project (GPP) custom HTTP headers as well as through its features ranging from server push capability, stream multiplexing and header compression among others [3], [5], [6].",
+      "features include network function registration, discovery and authorization, as well as the protection of the Service-Based Interfaces (SBI) [4]. They are enforced using the harmonized HTTP/2 protocol, employed for signalling between the 5G NFs. The HTTP/2 protocol ollers new security opportunities through the introduced 3r Generation Partnership Project (GPP) custom HTTP headers as well as through its features ranging from server push capability, stream multiplexing and header compression among others [3], [5], [6].",
       "",
       "Although 5G SBA was designed with security in mind, it is of utmost importance to discuss and explore the new security challenges that are introduced in this architecture and its enabling technologies and protocols. Cybersercurity implications of web-based technologies on 5G SBA needs more attention. In fact, [3] presents some HTTP/2 attacks exploiting its features without a thorough discussion on their implications on 5G SBA; while other works [1], [7], [8] only focus on the vulnerabilities brought by virtualization technologies.",
       "",
@@ -409,7 +408,7 @@
       "",
       "A. Overview",
       "",
-      "5G networks revolutionized the telecommunication architecture by adopting a cloud-native, service-driven deployment promoting enhanced network operational efficiencies. The SG SBA (Figure 1) enables a granular design and delivery of 5G network functionality through a decoupling of User Plane (UP) and Control Plane (CP), hence, providing independent scalability and flexible deployments [2], [9]. The UP and CP consist of multiple interconnected NFs, each providing a set of \"services\". Examples of such services include service registration, authorization and discovery [9]. The 5G CP is defined by a SBA. The interactions between the CP NFs are enabled by a service-based representation in which the SBIs can be easily extended without the need to introduce new reference points."
+      "5G networks revolutionized the telecommunication architecture by adopting a cloud-native, service-driven deployment promoting enhanced network operational efficiencies. The SG SBA (Figure 1) enables a granular design and delivery of 5G network functionality through a decoupling of User Plane (UP) and Control Plane (CP), hence, providing independent scalability and flexible deployments [2], [9]. The UP and CP consist of multiple interconnected NFs, each providing a set of \"services\". Examples of such services include service registration, authorization and discovery [9]. The 5G CP is defined by a SBA. The interactions between the CP NFs are enabled by a service-based representation in which the SBIs can be easily extended without the need to introduce new"
     ]
   },
   "ocr-en-text-two-columns-2.png": {
@@ -570,7 +569,7 @@
       "Index Terms-5G security, HTTP/2, Service Based Architec-",
       "ture, Application programming interface, OAuth 2.0",
       "I. INTRODUCTION",
-      "THE emergence of new vertical industries (e.g., automo-",
+      "THE emergence of new vertical industries (e.g., aatomo-",
       "tive, manufacturing, etc.) demanding stringent Quality of",
       "Service (QoS) requirements (e.g., ultra-low latency, high reli-",
       "ability, etc.) pushed mobile network operators to revolutionize",
@@ -606,7 +605,7 @@
       "",
       "I. INTRODUCTION",
       "",
-      "THE emergence of new vertical industries (e.g., automotive, manufacturing, etc.) demanding stringent Quality of Service (QoS) requirements (e.g., ultra-low latency, high reliability, etc.) pushed mobile network operators to revolutionize their telecommunication networks to support these new use cases [1], [2]. As a result, Fifth Generation (5G) networks have emerged, mainly adding a new radio access technology and moving from legacy hardware equipment to a complete virtualized new Service Based Architecture (SBA).",
+      "THE emergence of new vertical industries (e.g., aatomo-tive, manufacturing, etc.) demanding stringent Quality of Service (QoS) requirements (e.g., ultra-low latency, high reliability, etc.) pushed mobile network operators to revolutionize their telecommunication networks to support these new use cases [1], [2]. As a result, Fifth Generation (5G) networks have emerged, mainly adding a new radio access technology and moving from legacy hardware equipment to a complete virtualized new Service Based Architecture (SBA).",
       "The 5G SBA follows a cloud-native deployment and leverages virtualization technologies for the implementation of its Network Functions (NFs), thus enabling better scalability, flexibility and service management [2]. 5G relies on a standardized set of REpresentational State Transfer (RESTful) Application Programming Interfaces (APIs) combined with web-based technologies including the Transport Control Protocol (TCP) /Transport Layer Security (TLS) /Hypertext Transfer Protocol version 2 (HTTP/2) /JavaScript Object Notation (JSON) protocol suit for the communication between its NFs [3]. The use of virtualization technologies for the provisioning and automated management of NFs in the cloud-native deployment adopted for 5G networks, along with APIs and HTTP/2 serves the security-by-design principle that 5G SBA follows [2].",
       "",
       "In fact, the 5G SBA introduces new security features to enable resilient and reliable experience for 5G users. These",
