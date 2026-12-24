@@ -270,3 +270,23 @@ private enum Constants {
     static let queryServiceRecordKey = "kQueryServiceRecordKey"
     static let totalUserCount = 1000
 }
+
+// MARK: - QueryServiceRecord
+
+public class QueryServiceRecord {
+    // MARK: Lifecycle
+
+    public init() {}
+
+    init(serviceType: ServiceType = .apple, queryCount: Int = 0, queryCharacterCount: Int = 0) {
+        self.serviceType = serviceType
+        self.queryCount = queryCount
+        self.queryCharacterCount = queryCharacterCount
+    }
+
+    // MARK: Internal
+
+    var serviceType: ServiceType = .apple
+    var queryCount = 0
+    var queryCharacterCount = 0
+}

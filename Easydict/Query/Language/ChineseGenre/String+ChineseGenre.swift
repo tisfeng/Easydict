@@ -139,3 +139,22 @@ extension String {
         return Double(matchCount) / Double(maxCount)
     }
 }
+
+// MARK: - Classical Chinese Detection
+
+extension NSString {
+    /// Detect if the text is classical Chinese
+    public func isClassicalChinese() -> Bool {
+        (self as String).isClassicalChinese
+    }
+}
+
+extension String {
+    /// Analyze if the string is classical Chinese based on linguistic features.
+    /// This includes detecting classical poetry (格律诗), ci (词), and classical prose.
+    /// - Returns: True if text is classical Chinese, false otherwise.
+    var isClassicalChinese: Bool {
+        let genreAnalyzer = ChineseGenreAnalyzer(text: self)
+        return genreAnalyzer.detect().genre.isClassical
+    }
+}

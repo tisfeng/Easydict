@@ -211,7 +211,7 @@ final class QueryViewController: NSViewController {
         for name in [Notification.Name.didChangeFontSize, .languagePreferenceChanged, .didChangeWindowConfiguration] {
             center.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] note in
                 guard let self else { return }
-                if let info = note.object as? UpdateNotificationInfo, info.windowType != session.windowType { return }
+                if let window = note.object as? QueryWindowType, window != session.windowType { return }
                 reload()
             }.store(in: &subscriptions)
         }
