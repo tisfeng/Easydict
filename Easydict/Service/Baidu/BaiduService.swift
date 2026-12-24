@@ -19,7 +19,7 @@ final class BaiduService: QueryService {
 
     /// Returns configuration items for the Baidu service settings view.
     public override func configurationListItems() -> Any {
-        ServiceConfigurationSecretSectionView(
+        ServiceCredentialsSection(
             service: self,
             observeKeys: [.baiduAppId, .baiduSecretKey]
         ) {

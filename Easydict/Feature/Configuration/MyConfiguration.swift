@@ -13,10 +13,23 @@ import Foundation
 
 // MARK: - LanguageDetectOptimize
 
-enum LanguageDetectOptimize: Int {
+enum LanguageDetectOptimize: Int, CaseIterable, Defaults.Serializable, CustomLocalizedStringResourceConvertible {
     case none = 0
     case baidu = 1
     case google = 2
+
+    // MARK: Internal
+
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .none:
+            "language_detect_optimize_none"
+        case .google:
+            "language_detect_optimize_google"
+        case .baidu:
+            "language_detect_optimize_baidu"
+        }
+    }
 }
 
 // MARK: - EnglishPronunciation
@@ -24,6 +37,29 @@ enum LanguageDetectOptimize: Int {
 enum EnglishPronunciation: Int {
     case uk = 1
     case us
+}
+
+// MARK: Defaults.Serializable
+
+extension EnglishPronunciation: Defaults.Serializable {}
+
+// MARK: CaseIterable
+
+extension EnglishPronunciation: CaseIterable {
+    public static let allCases: [EnglishPronunciation] = [.us, .uk]
+}
+
+// MARK: CustomLocalizedStringResourceConvertible
+
+extension EnglishPronunciation: CustomLocalizedStringResourceConvertible {
+    public var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .uk:
+            "pronunciation_uk"
+        case .us:
+            "pronunciation_us"
+        }
+    }
 }
 
 // MARK: - MyConfiguration

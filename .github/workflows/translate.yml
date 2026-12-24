@@ -2,43 +2,64 @@ name: issue-translator
 
 on:
   issue_comment:
-    types: [ created ]
+    types: [created]
   issues:
-    types: [ opened ]
+    types: [opened]
+  pull_request_target:
+    types: [opened, edited]
+  pull_request_review:
+    types: [submitted, edited]
   pull_request_review_comment:
-    types: [ created ]
+    types: [created]
+
+permissions: {}
 
 jobs:
   translate:
-    if: >-
-      github.event_name != 'pull_request_review_comment' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'issues' || github.event_name == 'issue_comment'
     runs-on: ubuntu-latest
     permissions:
       issues: write
       pull-requests: write
     steps:
-      - uses: tisfeng/issues-translate-action@v2.10.1
-        with:
+      - uses: tisfeng/issues-translate-action@8daa5661da522d8c147e583ba5d29fc90e41ede3 # v2.11.0
+        with: &translation
           IS_MODIFY_TITLE: false
           PRIMARY_LANGUAGE: zh-CN
           SECONDARY_LANGUAGE: en
           CUSTOM_BOT_NOTE: Bot automatically translated this content.
 
-  collect-fork-review-comment:
+  # Never check out PR code or execute PR-controlled content in this job.
+  translate-pr:
     if: >-
-      github.event_name == 'pull_request_review_comment' &&
-      github.event.pull_request.head.repo.full_name != github.repository &&
-      github.event.comment.user.login != 'github-actions[bot]'
+      (github.event_name == 'pull_request_target' &&
+       (github.event.action == 'opened' || github.event.changes.body)) ||
+      ((github.event_name == 'pull_request_review' || github.event_name == 'pull_request_review_comment') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: translate-${{ github.event_name }}-${{ github.event.review.id || github.event.comment.id || github.event.pull_request.number }}
+      cancel-in-progress: false
     steps:
-      - name: Create review comment marker
-        run: touch "$RUNNER_TEMP/fork-review-comment"
+      - uses: tisfeng/issues-translate-action@8daa5661da522d8c147e583ba5d29fc90e41ede3 # v2.11.0
+        with: *translation
+
+  collect-fork-review:
+    if: >-
+      (github.event_name == 'pull_request_review' || github.event_name == 'pull_request_review_comment') &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      github.event.comment.user.login != 'github-actions[bot]' &&
+      github.event.review.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create review marker
+        run: touch "$RUNNER_TEMP/fork-review"
       # The publishing workflow reads only the artifact name from the API.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fork-review-comment-${{ github.run_attempt }}-${{ github.event.pull_request.number }}-${{ github.event.comment.id }}
-          path: ${{ runner.temp }}/fork-review-comment
+          name: fork-review-${{ github.event_name == 'pull_request_review' && 'summary' || 'comment' }}-${{ github.run_attempt }}-${{ github.event.pull_request.number }}-${{ github.event.review.id || github.event.comment.id }}
+          path: ${{ runner.temp }}/fork-review
           if-no-files-found: error
           retention-days: 1
