@@ -4,6 +4,7 @@ import os
 import platform
 import plistlib
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,6 +35,9 @@ class VerificationTests(unittest.TestCase):
             local = root / verification.LOCAL_CONFIG
             local.write_text("CODE_SIGN_STYLE = Automatic")
             self.assertEqual(key, verification.fingerprint(root, []))
+            signed = verification.ui_key(root)
+            local.write_text("CODE_SIGN_STYLE = Manual")
+            self.assertNotEqual(signed, verification.ui_key(root))
             local.write_text("OTHER_SWIFT_FLAGS = -D OTHER")
             self.assertNotEqual(key, verification.fingerprint(root, []))
             local.unlink()
@@ -52,10 +56,13 @@ class VerificationTests(unittest.TestCase):
             for path in (binary, tests, products / "Default.xctestrun"):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
+            ui = verification.products_stamp(dd, app_only=True)
+            self.assertTrue(ui)
             original = verification.products_stamp(dd)
             self.assertTrue(original)
             tests.write_bytes(b"new")
             self.assertNotEqual(original, verification.products_stamp(dd))
+            self.assertNotEqual(ui, verification.products_stamp(dd, app_only=True))
             binary.unlink()
             self.assertIsNone(verification.products_stamp(dd))
 
@@ -86,3 +93,36 @@ class VerificationTests(unittest.TestCase):
                 self.assertEqual(expected, verification.run_spec(dd, "Default"))
             (products / name.replace("27.3", "27.2")).touch()
             self.assertIsNone(verification.run_spec(dd, "Default"))
+
+    def test_each_filter_requires_a_matching_successful_case(self):
+        nodes = [dict(nodeType="Test Suite", children=[
+            dict(nodeType="Test Case", nodeIdentifier="Example/pass()", result="Passed"),
+            dict(nodeType="Test Case", nodeIdentifier="Example/check(input:)", result="Passed",
+                 children=[dict(nodeType="Arguments", result="Passed"),
+                           dict(nodeType="Arguments", result="Skipped")]),
+        ])]
+        cases = list(verification.test_cases(nodes))
+        prefix = "-only-testing:EasydictTests/"
+        self.assertEqual([], verification.check_filters(cases, [prefix + "Example/pass"]))
+        self.assertEqual(["No tests matched Exam", "Example/check(input:): Skipped"],
+                         verification.check_filters(cases, [prefix + "Example/pass()", prefix + "Exam",
+                                                             prefix + "Example"]))
+
+    def test_busy_reservation_times_out_then_recovers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / ("a" * 64)
+            probe = """from pathlib import Path
+import sys, xcode_verification
+try:
+    with xcode_verification.reserve(Path(sys.argv[1]), 0):
+        pass
+except TimeoutError:
+    sys.exit(75)
+"""
+            def attempt():
+                return subprocess.run([sys.executable, "-B", "-c", probe, str(path)],
+                                      cwd=Path(verification.__file__).parent, timeout=5).returncode
+
+            with verification.reserve(path, 0):
+                self.assertEqual(attempt(), 75)
+            self.assertEqual(attempt(), 0)

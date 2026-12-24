@@ -61,6 +61,11 @@ def validate_cas_limit(raw: str, *, allow_empty: bool = False) -> str:
     raise ValueError(f"Invalid COMPILATION_CACHE_LIMIT_SIZE: {raw!r}.")
 
 
+def verify_settings(plan: str) -> list[str]:
+    return ["CODE_SIGNING_ALLOWED=NO", "CODE_SIGN_IDENTITY=-", "DEVELOPMENT_TEAM=",
+            "CODE_SIGN_STYLE=Manual", "-onlyUsePackageVersionsFromResolvedFile", "-testPlan", plan]
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     usage = "Usage: .agents/scripts/xcode-build.sh {verify|release-build|build|test|build-for-testing|test-without-building|prune} [xcodebuild options]"
@@ -78,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
     if (release or verify) and os.getenv("XCODE_XCCONFIG_FILE"):
         return _fail("Unset XCODE_XCCONFIG_FILE for fixed verification and Release settings.")
     filters = []
+    force = verify and rest[:1] == ["--force"]
+    if force:
+        rest = rest[1:]
     if release:
         if rest:
             return _fail("release-build only supports an isolated unsigned build.")
@@ -88,14 +96,19 @@ def main(argv: list[str] | None = None) -> int:
             plan, rest = rest[1], rest[2:]
         else:
             plan = "Default"
-        if any(not re.fullmatch(r"-only-testing:EasydictTests/[^\s]+", item) for item in rest):
-            return _fail("verify accepts [-testPlan Default|LocalEnvironment] and -only-testing:EasydictTests/…")
+        try:
+            timeout = float(os.getenv("EASYDICT_VERIFY_WAIT_SECONDS", "600"))
+            if not math.isfinite(timeout) or timeout < 0:
+                raise ValueError
+        except ValueError:
+            return _fail("EASYDICT_VERIFY_WAIT_SECONDS must be finite and non-negative.")
+        if any(not re.fullmatch(r"-only-testing:EasydictTests/[^\s/]+(?:/[^\s/]+)*", item) for item in rest):
+            return _fail("verify accepts [--force] [-testPlan Default|LocalEnvironment] and -only-testing:EasydictTests/…")
         if os.getenv("EASYDICT_RELEASE_PACKAGING") == "YES":
             return _fail("Verification requires Format and Lint.")
         filters = rest
         action = "test" if filters else "build-for-testing"
-        settings = ["CODE_SIGNING_ALLOWED=NO", "CODE_SIGN_IDENTITY=-", "DEVELOPMENT_TEAM=",
-                    "CODE_SIGN_STYLE=Manual", "-onlyUsePackageVersionsFromResolvedFile", "-testPlan", plan]
+        settings = verify_settings(plan)
         rest = settings + filters
 
     script_dir = Path(__file__).resolve().parent
@@ -160,23 +173,33 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with ExitStack() as stack:
             key = verification.fingerprint(worktree, settings) if verify else None
+            shared = None
             if key:
-                shared = verification.receipt_path(worktree, key)
-                if not filters:
-                    waited = stack.enter_context(verification.reserve(shared))
-                    if waited and key != verification.fingerprint(worktree, settings):
-                        return _fail("Build inputs changed while waiting. Rerun verify.")
-                    if verification.matches(shared, key):
-                        print(f"Reused Debug build evidence {key[:12]} (no build or tests run).\n"
-                              f"Project warnings: 0\nVerification: {time.monotonic() - started:.2f}s", file=sys.stderr)
-                        return 0
+                try:
+                    shared = verification.receipt_path(worktree, key)
+                    if not filters or force:
+                        waited = stack.enter_context(verification.reserve(shared, timeout))
+                        if waited and key != verification.fingerprint(worktree, settings):
+                            return _fail("Build inputs changed while waiting. Rerun verify.")
+                        if not force and verification.matches(shared, key):
+                            print(f"Reused Debug build evidence {key[:12]} (no build or tests run).\n"
+                                  f"Project warnings: 0\nVerification: {time.monotonic() - started:.2f}s", file=sys.stderr)
+                            return 0
+                except TimeoutError as error:
+                    print(error, file=sys.stderr)
+                    return 75
+                except OSError as error:
+                    print(f"Verification cache unavailable, building locally: {error}", file=sys.stderr)
+                    shared = None
 
             derived_data.mkdir(parents=True, exist_ok=True)
             lock = stack.enter_context(packages.checkout_lock(derived_data))
             packages.record_checkout_metadata(derived_data, worktree)
+            ui = derived_data / ".verified-ui"
+            ui_key = verification.ui_key(worktree) if action == "build" and not rest else None
             local = derived_data / ".verified-products"
             spec = None
-            if key and filters and local.is_file():
+            if key and shared and not force and filters and local.is_file() and verification.matches(shared, key):
                 stamp = verification.products_stamp(derived_data)
                 receipt = key + str(worktree) + (stamp or "")
                 # Plain test may leave an older xctestrun behind. Only build-for-testing owns it.
@@ -189,7 +212,10 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Reused Debug build evidence {key[:12]}. Project warnings: 0", file=sys.stderr)
             checked = time.monotonic()
             if builds_products:
-                local.unlink(missing_ok=True)
+                verification.discard(local)
+                verification.discard(ui)
+                if force and shared:
+                    verification.discard(shared)
                 packages.prewarm(derived_data.resolve(), agent_root, lockfile)
             if not derived_override and prune_days > 0:
                 packages.prune_derived_data(agent_root, worktree, current_directory=derived_data, max_age_days=prune_days, lockfile=lockfile, throttle_seconds=3600.0)
@@ -213,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
 
             metrics, project_warnings, seen_project, other_warnings, seen_other = None, [], set(), [], set()
             is_tty, out_buf = sys.stdout.isatty(), sys.stdout.buffer
-            if filters:
+            if action in ("test", "test-without-building"):
                 results = derived_data / "Logs/Test"
                 previous = set(results.glob("*.xcresult"))
                 if spec:
@@ -237,20 +263,44 @@ def main(argv: list[str] | None = None) -> int:
                 status = process.wait()
 
             finished = time.monotonic()
-            if filters and status == 0:
+            # A failed test assertion does not contradict a successful compile.
+            test_failure = False
+            if filters or (action == "test" and status):
                 try:
-                    passed, skipped = verification.test_counts(set(results.glob("*.xcresult")) - previous)
-                    print(f"Tests passed: {passed}, skipped: {skipped}", file=sys.stderr)
-                    if not passed:
-                        print("No passing tests. Check the plan and test filters.", file=sys.stderr)
-                        status = 1
+                    nodes = verification.read_tests(set(results.glob("*.xcresult")) - previous)
+                    cases = list(verification.test_cases(nodes))
+                    test_failure = any(result == "Failed" for _, result in cases)
+                    if filters:
+                        print(f"Tests passed: {sum(r == 'Passed' for _, r in cases)}, "
+                              f"skipped: {sum(r == 'Skipped' for _, r in cases)}", file=sys.stderr)
+                        problems = verification.check_filters(cases, filters)
+                        if problems:
+                            print("\n".join(problems), file=sys.stderr)
+                            status = status or 1
                 except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as error:
                     print(f"Could not confirm test execution: {error}", file=sys.stderr)
-                    status = 1
+                    status = status or 1
+            if builds_products and not release and (project_warnings or (process.returncode and not test_failure)):
+                if verify and key:
+                    verification.discard(verification.receipt_path(worktree, key))
+                elif not verify:
+                    for failed_plan in ("Default", "LocalEnvironment"):
+                        failed_key = verification.fingerprint(worktree, verify_settings(failed_plan))
+                        if failed_key:
+                            verification.discard(verification.receipt_path(worktree, failed_key))
             if key and status == 0 and key != verification.fingerprint(worktree, settings):
                 print("Build inputs changed during verification. Rerun verify.", file=sys.stderr)
                 return 1
-            if key and builds_products and status == 0 and not project_warnings:
+            if ui_key and status == 0 and not project_warnings:
+                stamp = verification.products_stamp(derived_data, app_only=True)
+                if ui_key != verification.ui_key(worktree):
+                    return _fail("Debug inputs changed during build. Rerun build.")
+                if stamp:
+                    try:
+                        verification.publish(ui, ui_key + stamp)
+                    except OSError as error:
+                        print(f"Cannot record UI build: {error}", file=sys.stderr)
+            if key and shared and builds_products and status == 0 and not project_warnings:
                 try:
                     verification.record_build(shared)
                     stamp = verification.products_stamp(derived_data)
