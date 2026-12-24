@@ -450,6 +450,43 @@ def destination(pr):
     return dict(repository=repo, branch=branch)
 
 
+def merge_workspace():
+    return dict(worktree=str(Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve()),
+                gitDir=str(Path(git("rev-parse", "--absolute-git-dir").decode().strip()).resolve()))
+
+
+def finalize_merge(record):
+    """Advance only the reviewed local ref. Never replace files or discard the index."""
+    if record.get("workspace") != merge_workspace():
+        raise ValueError("Original merge workspace required")
+    branch = "refs/heads/" + record["branch"]
+    old, base, new = record["head"], record["base"], record["commit"]
+    if (record["status"] != "updated" or record.get("newHead") != new
+            or record.get("mergeable") != "MERGEABLE" or record.get("parents") != [old, base]
+            or git("show", "-s", "--format=%T %P", new).decode().split() != [record["tree"], old, base]):
+        raise ValueError("Unverified merge commit")
+    if git("symbolic-ref", "HEAD").decode().strip() != branch:
+        raise ValueError("Branch changed")
+    head = git("rev-parse", "HEAD").decode().strip()
+    directory = Path(record["workspace"]["gitDir"])
+    merge = directory / "MERGE_HEAD"
+    if (head not in (old, new) or any((directory / name).exists() for name in (
+            "MERGE_AUTOSTASH", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer"))
+            or (merge.exists() and merge.read_text().split() != [base])):
+        raise ValueError("Unexpected checkout or operation")
+    if (git("write-tree").decode().strip() != record["tree"]
+            or git("diff-files", "--name-only", "-z")
+            or git("ls-files", "--others", "--exclude-standard", "-z")):
+        raise ValueError("Local work changed")
+    if head != new:
+        git("-c", "core.hooksPath=/dev/null", "update-ref", branch, new, old)
+    if merge.exists():
+        git("-c", "core.hooksPath=/dev/null", "merge", "--quit")
+    if (git("rev-parse", "HEAD").decode().strip() != new or merge.exists()
+            or git("status", "--porcelain", "--untracked-files=all")):
+        raise ValueError("Check local merge state")
+
+
 class Rejected(Exception):
     """The push was definitely not applied."""
 

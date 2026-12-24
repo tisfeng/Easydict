@@ -201,12 +201,45 @@ def verify_credits(db, record):
     return result
 
 
+def finish_local(db, record, thread):
+    # Remote success was committed first. Local recovery must never retry the push.
+    if not record or record.get("status") != "updated" or "conflicts" not in record:
+        return record
+    n = record["number"]
+    issue = None if record.get("mechanicalOnly") else core.kv_get(db, f"task:{n}", {}).get("issue")
+    task = core.kv_get(db, f"task:{issue}" if issue else f"prDevelopment:{n}", {})
+    if (not thread or record.get("thread") != thread or task.get("thread") != thread
+            or task.get("step") not in ("bind", "finish") or task.get("branch") != record["branch"]
+            or (issue and task.get("pr") != n) or not task.get("worktree")
+            or Path(task["worktree"]).resolve() != Path.cwd().resolve()
+            or Path.cwd().resolve() == Path(__file__).resolve().parents[4]):
+        raise ValueError("Run in the original bound conflict worktree")
+    try:
+        if (record.get("workspace") or {}).get("worktree") != str(Path.cwd().resolve()):
+            raise ValueError("Original worktree required")
+        conflict.finalize_merge(record)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return save(db, dict(record, localCleanup="pending", cleanupError=str(exc)[:240]))
+    record.pop("cleanupError", None)
+    return save(db, dict(record, localCleanup="clean"))
+
+
 def run(db, n, req):
     prior = core.kv_get(db, f"branch:{n}")
-    if req["op"] == "check-branch" and prior and prior["status"] == "credit-unverified":
-        return verify_credits(db, prior)
     if req["op"] == "check-branch" or (prior and prior["status"] == "pending"):
-        return verify(db, prior) if prior and prior["status"] == "pending" else prior
+        if prior and prior["status"] == "pending":
+            prior = verify(db, prior)
+        elif prior and prior["status"] == "credit-unverified":
+            prior = verify_credits(db, prior)
+        if req["op"] == "check-branch" and req.get("finishLocal") is True:
+            if not prior or prior.get("commit") != req.get("commit") or not prior.get("commit"):
+                raise ValueError("Expected exact published commit")
+            live = core.query(f"pullRequest(number:{n}){{{FIELDS}}}")["pullRequest"]
+            if (not live or live["headRefOid"] != prior["commit"] or live["headRefName"] != prior["branch"]
+                    or (live.get("headRepository") or {}).get("nameWithOwner") != prior["repository"]):
+                raise ValueError("Remote branch changed")
+            return finish_local(db, prior, req.get("thread"))
+        return prior
     repairing = req["op"] in ("preview-repair", "apply-repair")
     planning = req["op"] == "conflict-plan"
     preview = planning or req["op"] in ("preview-conflict", "preview-repair")
@@ -274,6 +307,7 @@ def run(db, n, req):
                     or (issue or n) not in core.active_tasks(db) or task.get("step") != "bind"
                     or not task.get("thread") or task["thread"] != req.get("thread")
                     or task.get("branch") != target["branch"]
+                    or Path(task["worktree"]).resolve() != Path.cwd().resolve()
                     or Path(task["worktree"]).resolve() != Path(conflict.git("rev-parse", "--show-toplevel").decode().strip()).resolve()
                     or conflict.git("write-tree").decode().strip() != req.get("tree")
                     or conflict.git("rev-parse", "HEAD").decode().strip() != head):
@@ -283,6 +317,7 @@ def run(db, n, req):
             if mechanical:
                 details["mechanicalOnly"] = True
             details["thread"] = task["thread"]
+            details["workspace"] = conflict.merge_workspace()
         credits = contribution.prepare(db, req)
         if credits and (not core.members_current(db, req) or not core.members_current(db, req, live=True)):
             raise ValueError("Contribution source changed, refresh before publishing")
@@ -337,4 +372,4 @@ def run(db, n, req):
         record = verify(db, record)
         if record["status"] != "pending":
             break
-    return record
+    return finish_local(db, record, req["thread"]) if resolving else record
