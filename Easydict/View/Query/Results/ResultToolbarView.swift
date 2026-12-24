@@ -77,9 +77,9 @@ final class ResultToolbarView: NSView {
             let active = presentation.showsSentencePairs
             pairs.image = NSImage.querySymbol(active ? .characterBubbleFill : .characterBubble)
             pairs.image?.isTemplate = true
-            pairs
-                .toolTip = active ? String(localized: "query.translation_only") :
-                String(localized: "query.sentence_pairs")
+            pairs.toolTip = active
+                ? NSLocalizedString("query.translation_only", comment: "")
+                : NSLocalizedString("query.sentence_pairs", comment: "")
             pairs.setAccessibilityLabel(pairs.toolTip)
         }
         markdown.isHidden = !presentation.hasMarkdownToggle
