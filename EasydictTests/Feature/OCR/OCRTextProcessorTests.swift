@@ -22,16 +22,20 @@ final class OCRTextProcessorTests {
     func merge(_ sample: OCRTestSample) throws {
         let cases = try Self.cases.get()
         let input = try #require(cases[sample.imageName], "Missing merge case for \(sample.imageName)")
-        let result = OCRResult()
-        result.from = input.language
-        OCRTextProcessor().setupOCRResult(
-            result,
-            observations: input.observations,
-            ocrImage: NSImage(size: input.imageSize),
-            smartMerging: true,
-            textAnalysis: input.textAnalysis
-        )
-        #expect(result.mergedText == input.mergedLines.joined(separator: "\n"))
+        #expect(input.merge(language: input.language) == input.mergedLines.joined(separator: "\n"))
+    }
+
+    @Test("Line-break hyphens follow the OCR language", arguments: [TranslationLanguage.english, .german])
+    func hyphenation(_ language: TranslationLanguage) throws {
+        let cases = try Self.cases.get()
+        let input = try #require(cases[OCRTestSample.enPaper3.imageName])
+        // The same recorded lines end in “serial-” and continue with “ization”.
+        // Query each dictionary directly without changing the shared spell checker's language.
+        let available = NSSpellChecker.shared.availableLanguages
+        let code = available.first { $0 == language.code }
+            ?? available.first { Locale.Language(identifier: $0).languageCode == language.localeLanguage.languageCode }
+        let expected = "serialization".isSpelledCorrectly(language: code) ? "serialization" : "serial-ization"
+        #expect(input.merge(language: language).contains(expected))
     }
 
     // MARK: Private
@@ -42,6 +46,19 @@ final class OCRTextProcessorTests {
         let language: TranslationLanguage
         let textAnalysis: TextAnalysis?
         let mergedLines: [String]
+
+        func merge(language: TranslationLanguage) -> String {
+            let result = OCRResult()
+            result.from = language
+            OCRTextProcessor().setupOCRResult(
+                result,
+                observations: observations,
+                ocrImage: NSImage(size: imageSize),
+                smartMerging: true,
+                textAnalysis: textAnalysis
+            )
+            return result.mergedText
+        }
     }
 
     private static let cases = Result {

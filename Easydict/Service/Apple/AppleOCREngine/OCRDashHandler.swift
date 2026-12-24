@@ -6,8 +6,7 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
-import Foundation
-import Vision
+import AppKit
 
 // MARK: - OCRDashHandler
 
@@ -53,6 +52,21 @@ class OCRDashHandler {
 
     /// Characters that can be used for word continuation.
     private let dashCharacters = ["-", "–", "—"]
+
+    /// Prefer the section's dictionary. A nil result keeps the system spelling fallback.
+    private var spellingLanguage: String? {
+        let language = metrics.language
+        guard language != .auto else { return nil }
+
+        let available = NSSpellChecker.shared.availableLanguages
+        let code = language == .portuguese ? "pt-PT" : language.code
+        if let exact = available.first(where: { $0.replacingOccurrences(of: "_", with: "-") == code }) {
+            return exact
+        }
+
+        let base = language.localeLanguage.languageCode
+        return available.first { Locale.Language(identifier: $0).languageCode == base }
+    }
 
     /// Analyzes dash handling and determines the appropriate merge strategy.
     ///
@@ -108,7 +122,7 @@ class OCRDashHandler {
             let wordBeforeDash = getWordBeforeDash(from: previousText)
             if !wordBeforeDash.isEmpty {
                 let joinedWord = createJoinedWord(from: pair)
-                if isSpelledCorrectly(joinedWord) {
+                if joinedWord.isSpelledCorrectly(language: spellingLanguage) {
                     return .joinRemovingDash
                 }
             }
@@ -147,12 +161,5 @@ class OCRDashHandler {
         let wordBeforeDash = getWordBeforeDash(from: pair.previous.firstText)
         let firstWordOfCurrent = pair.current.firstText.firstWord
         return wordBeforeDash + firstWordOfCurrent
-    }
-
-    /// Checks if a word is spelled correctly.
-    /// - Parameter word: The word to check.
-    /// - Returns: `true` if the word is spelled correctly, `false` otherwise.
-    private func isSpelledCorrectly(_ word: String) -> Bool {
-        word.isSpelledCorrectly
     }
 }
