@@ -92,25 +92,26 @@ struct ServiceListControls: View {
         HStack(spacing: 0) {
             ServiceListControlButton(
                 symbol: .plus,
-                label: "setting.service.add"
+                label: "setting.service.button.add"
             ) {
                 isShowingAddServiceSheet = true
             }
 
             Divider()
-                .frame(height: 14)
+                .frame(height: 18)
 
             ServiceListControlButton(
                 symbol: .minus,
-                label: "setting.service.remove"
+                label: "setting.service.button.remove"
             ) {
                 viewModel.removeSelectedServices()
             }
             .disabled(!viewModel.canRemoveSelectedServices)
         }
-        .frame(width: 112, height: 24)
+        .frame(maxWidth: .infinity)
+        .frame(height: 30)
         .background(
-            Color(nsColor: .controlBackgroundColor),
+            Color.primary.opacity(0.055),
             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
         )
         .overlay {
@@ -143,15 +144,18 @@ private struct ServiceListControlButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemSymbol: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(isEnabled ? Color(nsColor: .labelColor) : Color(nsColor: .disabledControlTextColor))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(isHovered && isEnabled ? Color.primary.opacity(0.06) : Color.clear)
-                .contentShape(Rectangle())
+            HStack(spacing: 5) {
+                Image(systemSymbol: symbol)
+                Text(label)
+            }
+            .font(.body.weight(.medium))
+            .foregroundStyle(foregroundColor)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(isHovered && isEnabled ? Color.primary.opacity(0.06) : Color.clear)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(Text(label))
+        .help(symbol == .plus ? Text("setting.service.add") : Text("setting.service.remove"))
         .onHover { hovering in
             isHovered = hovering
         }
@@ -161,6 +165,11 @@ private struct ServiceListControlButton: View {
 
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
+
+    private var foregroundColor: Color {
+        guard isEnabled else { return .secondary }
+        return symbol == .plus ? .accentColor : .primary
+    }
 }
 
 // MARK: - AddServiceSheet
@@ -182,14 +191,14 @@ private struct AddServiceSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: 20) {
                         ForEach(requirementGroups) { group in
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(verbatim: group.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(group.title)
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(.primary)
 
-                                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 8) {
+                                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 10) {
                                     ForEach(group.items) { item in
                                         AddServiceTile(
                                             item: item,
@@ -229,8 +238,8 @@ private struct AddServiceSheet: View {
                 .frame(width: 76)
             }
         }
-        .padding(16)
-        .frame(width: 780, height: 580)
+        .padding(20)
+        .frame(width: 720, height: 600)
         .onDisappear { additionTask?.cancel() }
     }
 
@@ -244,7 +253,7 @@ private struct AddServiceSheet: View {
     @EnvironmentObject private var viewModel: ServiceTabViewModel
 
     private var gridColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
     }
 
     private var selectedServiceItems: [ServiceListItem] {
@@ -261,7 +270,7 @@ private struct AddServiceSheet: View {
             guard !items.isEmpty else {
                 return nil
             }
-            return ServiceGroup(title: ServiceRequirementBadge.title(for: requirement), items: items)
+            return ServiceGroup(id: requirement, items: items)
         }
     }
 
@@ -294,7 +303,7 @@ private struct AddServiceTile: View {
 
     var body: some View {
         Button(action: addAction) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if item.createsNewInstance {
                     Image(systemSymbol: .plusCircle)
                         .font(.title2)
@@ -306,10 +315,10 @@ private struct AddServiceTile: View {
 
                 Text(verbatim: item.name)
                     .font(.callout)
-                    .lineLimit(item.createsNewInstance ? 2 : 1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                     .truncationMode(.tail)
-
-                Spacer(minLength: 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isSelected {
                     Image(systemSymbol: .checkmarkCircleFill)
@@ -318,7 +327,7 @@ private struct AddServiceTile: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
@@ -460,10 +469,17 @@ private struct ServiceRequirementBadge: View {
 // MARK: - ServiceGroup
 
 private struct ServiceGroup: Identifiable {
-    let title: String
+    let id: ServiceAPIKeyRequirement
     let items: [ServiceListItem]
 
-    var id: String { title }
+    var title: LocalizedStringKey {
+        switch id {
+        case .builtIn: "setting.service.group.built_in"
+        case .none: "setting.service.group.no_key"
+        case .agentCLI: "setting.service.group.cli"
+        case .userProvided: "setting.service.group.key"
+        }
+    }
 }
 
 extension ServiceAPIKeyRequirement {
