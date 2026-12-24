@@ -21,9 +21,11 @@ from maintenance_time import mode, patrol_slot
 
 WAKE_RESERVATION = 1800
 QUEUE_TIMEOUT = 60
-LISTENER_FILES = tuple(name + ".py" for name in (
-    "branch_update check_bot comment_bot conflict coordination inbox issue_quality maintenance_time "
-    "repair reviewer_invites webhook_listener webhook_relay workflow").split())
+# Only the standalone listener runs from the deployed copy. CLI commands run from dev.
+LISTENER_FILES = (
+    "comment_bot.py", "coordination.py", "inbox.py", "issue_quality.py",
+    "maintenance_time.py", "webhook_listener.py", "webhook_relay.py",
+)
 
 
 def listener_version(directory):
