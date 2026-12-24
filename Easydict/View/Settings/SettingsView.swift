@@ -63,6 +63,24 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         }
     }
 
+    @MainActor @ViewBuilder
+    var content: some View {
+        switch self {
+        case .general:
+            GeneralTab()
+        case .service:
+            ServiceTab()
+        case .translation:
+            TranslationTab()
+        case .selection:
+            SelectionTab()
+        case .screenshot:
+            ScreenshotTab()
+        case .about:
+            AboutTab()
+        }
+    }
+
     @MainActor var tabItemLabel: some View {
         Label {
             Text(titleKey)
@@ -93,29 +111,11 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            GeneralTab()
-                .tabItem { SettingsTab.general.tabItemLabel }
-                .tag(SettingsTab.general)
-
-            ServiceTab()
-                .tabItem { SettingsTab.service.tabItemLabel }
-                .tag(SettingsTab.service)
-
-            TranslationTab()
-                .tabItem { SettingsTab.translation.tabItemLabel }
-                .tag(SettingsTab.translation)
-
-            SelectionTab()
-                .tabItem { SettingsTab.selection.tabItemLabel }
-                .tag(SettingsTab.selection)
-
-            ScreenshotTab()
-                .tabItem { SettingsTab.screenshot.tabItemLabel }
-                .tag(SettingsTab.screenshot)
-
-            AboutTab()
-                .tabItem { SettingsTab.about.tabItemLabel }
-                .tag(SettingsTab.about)
+            ForEach(SettingsTab.allCases) { tab in
+                tab.content
+                    .tabItem { tab.tabItemLabel }
+                    .tag(tab)
+            }
         }
         .background(
             WindowAccessor(window: $window.didSet(execute: { newWindow in
