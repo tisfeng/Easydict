@@ -33,7 +33,7 @@ private class DisabledAppViewModel: ObservableObject {
     }
 
     func fetchDisabledApps() {
-        let allAppModelList = LocalStorage.shared().selectTextTypeAppModelList
+        let allAppModelList = AppTriggerStore.rules
 
         appModelList = allAppModelList.compactMap { appModel in
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appModel.appBundleID)
@@ -42,7 +42,7 @@ private class DisabledAppViewModel: ObservableObject {
     }
 
     func saveDisabledApps() {
-        LocalStorage.shared().selectTextTypeAppModelList = appModelList
+        AppTriggerStore.rules = appModelList
     }
 
     func removeDisabledApp() {

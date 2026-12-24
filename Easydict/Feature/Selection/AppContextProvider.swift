@@ -30,7 +30,7 @@ final class AppContextProvider {
 
     func frontmostAppTriggerType(forceGetSelectedTextType: ForceGetSelectedTextType) -> SelectionTrigger {
         let defaultAppModelList = defaultAppTriggerList(forceGetSelectedTextType: forceGetSelectedTextType)
-        let userAppModelList = LocalStorage.shared().selectTextTypeAppModelList
+        let userAppModelList = AppTriggerStore.rules
 
         let appBundleID = frontmostApplication?.bundleIdentifier ?? ""
         // Cmd+A follows the same default auto-selection policy as mouse and

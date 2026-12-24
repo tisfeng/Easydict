@@ -75,7 +75,7 @@ final class QueryTable: NSScrollView, NSTableViewDataSource, NSTableViewDelegate
         entries += rows.map(Entry.result)
         let active = Set(rows.map(ObjectIdentifier.init))
         cards = cards.filter { active.contains($0.key) }
-        input.placeholderText = LocalStorage.shared().queryCount > 100 ? "" : NSLocalizedString(
+        input.placeholderText = QueryUsageStore.shared.queryCount > 100 ? "" : NSLocalizedString(
             "query.input.placeholder",
             comment: ""
         )

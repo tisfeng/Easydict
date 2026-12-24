@@ -1,71 +1,33 @@
 //
-//  LocalStorage.swift
+//  ServiceStore.swift
 //  Easydict
 //
 //  Created by tisfeng on 2022/11/22.
 //
 
-import Defaults
 import Foundation
 
-// MARK: - LocalStorage
+// MARK: - ServiceStore
 
-/// Local persistence layer for service metadata and usage stats.
-final class LocalStorage {
+/// Persists per-window service order, membership and configuration.
+final class ServiceStore {
     // MARK: Lifecycle
 
     private init() {
-        let userDefaults = UserDefaults.standard
-        self.userDefaults = userDefaults
-        self.queryUsageStore = QueryUsageStore(userDefaults: userDefaults)
+        self.userDefaults = .standard
         setup()
     }
 
     // MARK: Internal
 
-    // MARK: Public API
-
-    /// Disabled app trigger configurations for select-text.
-    var selectTextTypeAppModelList: [AppTriggerConfig] {
-        get {
-            let storedArray = userDefaults.array(forKey: Constants.appModelTriggerListKey) as? [NSDictionary]
-            let appModels = AppTriggerConfig.appModels(from: storedArray ?? [])
-
-            if storedArray == nil {
-                let keychainApp = AppTriggerConfig(appBundleID: "com.apple.keychainaccess", triggerType: [])
-                return [keychainApp]
-            }
-
-            return appModels
-        }
-        set {
-            let dictArray = AppTriggerConfig.dictionaryArray(from: newValue)
-            userDefaults.set(dictArray, forKey: Constants.appModelTriggerListKey)
-        }
-    }
-
-    var queryCharacterCount: Int {
-        get { queryUsageStore.queryCharacterCount }
-        set { queryUsageStore.queryCharacterCount = newValue }
-    }
-
-    var queryCount: Int {
-        get { queryUsageStore.queryCount }
-        set { queryUsageStore.queryCount = newValue }
-    }
-
-    var usageSnapshot: QueryUsageStore.Snapshot {
-        queryUsageStore.snapshot()
-    }
-
     // MARK: Singleton
 
     /// Shared storage for the current configuration.
-    static func shared() -> LocalStorage {
+    static func shared() -> ServiceStore {
         if let instance = sharedInstance {
             return instance
         }
-        let instance = LocalStorage()
+        let instance = ServiceStore()
         sharedInstance = instance
         return instance
     }
@@ -221,7 +183,7 @@ final class LocalStorage {
                 uuid: identifier.uuid,
                 type: identifier.serviceType,
                 enabled: enabled,
-                enabledQuery: queryCount == 0,
+                enabledQuery: QueryUsageStore.shared.queryCount == 0,
                 windowType: windowType
             )
         info.enabled = enabled
@@ -319,35 +281,11 @@ final class LocalStorage {
         setServiceInfo(info, windowType: windowType)
     }
 
-    func recordLaunch() {
-        queryUsageStore.recordLaunch(
-            isFirstLaunch: Defaults[.firstLaunch],
-            version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        )
-    }
-
-    func increaseQueryCount(_ queryText: String) {
-        queryUsageStore.increaseQueryCount(queryText)
-    }
-
-    func increaseQueryService(_ service: QueryService) {
-        queryUsageStore.increaseQueryService(service)
-    }
-
-    func hasFreeQuotaLeft(_ service: QueryService) -> Bool {
-        queryUsageStore.hasFreeQuotaLeft(service)
-    }
-
-    func isNewUser() -> Bool {
-        queryUsageStore.isNewUser()
-    }
-
     // MARK: Private
 
-    private static var sharedInstance: LocalStorage?
+    private static var sharedInstance: ServiceStore?
 
     private let userDefaults: UserDefaults
-    private let queryUsageStore: QueryUsageStore
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
@@ -377,7 +315,7 @@ final class LocalStorage {
                         uuid: identifier.uuid,
                         type: identifier.serviceType,
                         enabled: true,
-                        enabledQuery: queryCount == 0,
+                        enabledQuery: QueryUsageStore.shared.queryCount == 0,
                         windowType: windowType
                     )
 
@@ -394,11 +332,7 @@ final class LocalStorage {
     ///   - windowType: Window the service belongs to.
     private func updateServiceInfo(_ service: QueryService, windowType: QueryWindowType) {
         let info = serviceInfo(withType: service.serviceType(), serviceId: service.uuid, windowType: windowType)
-        service.windowType = windowType
-        service.uuid = info?.uuid ?? service.uuid
-        service.enabled = info?.enabled ?? true
-        // The enabledQuery setter persists the value using the service's window and UUID.
-        service.enabledQuery = info?.enabledQuery ?? true
+        service.restoreConfiguration(info, windowType: windowType)
     }
 
     /// Builds the UserDefaults key for a service instance.
@@ -493,5 +427,4 @@ final class LocalStorage {
 private enum Constants {
     static let serviceInfoStorageKey = "kServiceInfoStorageKey"
     static let allServiceTypesKey = "kAllServiceTypesKey"
-    static let appModelTriggerListKey = "kAppModelTriggerListKey"
 }

@@ -139,7 +139,7 @@ struct DiagnosticSettings: Encodable {
         let preferAppleScriptAPI = Defaults[.preferAppleScriptAPI]
         let enableCompatibilityReplace = Defaults[.enableCompatibilityReplace]
         let excludedLanguages = Defaults[.autoShowQueryIconExcludedLanguages].compactMap(languageCode).sorted()
-        let appRules = LocalStorage.shared().selectTextTypeAppModelList.map(AppRule.init)
+        let appRules = AppTriggerStore.rules.map(AppRule.init)
     }
 
     struct AppRule: Encodable {
@@ -263,7 +263,7 @@ struct DiagnosticSettings: Encodable {
     }
 
     // Keep plaintext out of the encoded settings even when encryption fails.
-    private let usage = EncryptedUsage(LocalStorage.shared().usageSnapshot)
+    private let usage = EncryptedUsage(QueryUsageStore.shared.snapshot())
 
     /// Keep unassigned actions as JSON null, including actions added in future releases.
     private static func bindings(_ actions: [ShortcutAction]) -> [String: String?] {
@@ -290,7 +290,7 @@ extension DiagnosticSettings {
         // MARK: Lifecycle
 
         init(names: inout [String: String]) {
-            let storage = LocalStorage.shared()
+            let storage = ServiceStore.shared()
             var instances: [String: Int] = [:]
             func entries(_ window: QueryWindowType) -> [Entry] {
                 storage.allServiceTypes(window).compactMap { id in

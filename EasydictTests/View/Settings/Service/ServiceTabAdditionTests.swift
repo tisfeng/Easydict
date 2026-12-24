@@ -28,7 +28,7 @@ struct ServiceTabAdditionTests {
             snapshot.restore()
         }
 
-        let storage = LocalStorage.shared()
+        let storage = ServiceStore.shared()
         let base = I18nHelper.localizedString("service.custom_openai.name")
         let first = "CustomOpenAI#\(UUID().uuidString)"
         let second = "CustomOpenAI#\(UUID().uuidString)"
@@ -59,7 +59,7 @@ struct ServiceTabAdditionTests {
             snapshot.restore()
         }
 
-        let storage = LocalStorage.shared()
+        let storage = ServiceStore.shared()
         let base = I18nHelper.localizedString("service.custom_openai.name")
         let first = "CustomOpenAI#\(uuid)"
         let second = "CustomOpenAI#\(UUID().uuidString)"
@@ -90,7 +90,7 @@ struct ServiceTabAdditionTests {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = LocalStorage.shared()
+        let storage = ServiceStore.shared()
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
 
@@ -113,7 +113,7 @@ struct ServiceTabAdditionTests {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = LocalStorage.shared()
+        let storage = ServiceStore.shared()
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         let priorConfig = QueryServiceConfiguration(
@@ -142,7 +142,7 @@ struct ServiceTabAdditionTests {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = LocalStorage.shared()
+        let storage = ServiceStore.shared()
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
 
@@ -165,7 +165,7 @@ struct ServiceTabAdditionTests {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = LocalStorage.shared()
+        let storage = ServiceStore.shared()
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         storage.setServiceEnabled(true, serviceTypeId: ServiceType.youdao.rawValue, windowType: windowType)
@@ -188,7 +188,7 @@ struct ServiceTabAdditionTests {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = LocalStorage.shared()
+        let storage = ServiceStore.shared()
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes([ServiceType.youdao.rawValue], windowType: windowType)
         storage.setServiceEnabled(true, serviceTypeId: ServiceType.youdao.rawValue, windowType: windowType)
@@ -211,7 +211,7 @@ struct ServiceTabAdditionTests {
         let snapshot = StorageSnapshot.captureAndReset()
         defer { snapshot.restore() }
 
-        let storage = LocalStorage.shared()
+        let storage = ServiceStore.shared()
         let windowType = QueryWindowType.fixed
         storage.setAllServiceTypes(
             [ServiceType.youdao.rawValue, ServiceType.bing.rawValue, ServiceType.deepL.rawValue],
@@ -279,7 +279,7 @@ struct ServiceTabAdditionTests {
             for key in allEntries.keys {
                 defaults.removeObject(forKey: key)
             }
-            LocalStorage.destroySharedInstance()
+            ServiceStore.destroySharedInstance()
             return StorageSnapshot(entries: allEntries)
         }
 
@@ -292,7 +292,7 @@ struct ServiceTabAdditionTests {
             for (key, value) in entries {
                 defaults.set(value, forKey: key)
             }
-            LocalStorage.destroySharedInstance()
+            ServiceStore.destroySharedInstance()
             StreamSubscriptions.shared.reload()
         }
 

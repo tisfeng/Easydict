@@ -8,6 +8,7 @@
 
 import AppKit
 import Combine
+import Defaults
 
 // MARK: - AppDelegate
 
@@ -18,7 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         logInfo("程序启动")
         // Shortcut setup consumes the first-launch flag.
-        LocalStorage.shared().recordLaunch()
+        QueryUsageStore.shared.recordLaunch(
+            isFirstLaunch: Defaults[.firstLaunch],
+            version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        )
         ShortcutManager.shared.setupShortcut()
         QueryWindowManager.shared.showMainWindowIfNeeded()
         NSAppleEventManager.shared().setEventHandler(

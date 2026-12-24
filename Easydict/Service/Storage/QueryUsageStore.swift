@@ -17,6 +17,8 @@ final class QueryUsageStore {
 
     // MARK: Internal
 
+    static let shared = QueryUsageStore(userDefaults: .standard)
+
     /// Total query character count.
     var queryCharacterCount: Int {
         get { userDefaults.integer(forKey: Constants.queryCharacterCountKey) }

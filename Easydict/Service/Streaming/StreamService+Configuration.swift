@@ -30,7 +30,7 @@ extension StreamService {
             .sink { [weak self] _ in
                 guard let self else { return }
                 if serviceType() == .customOpenAI {
-                    LocalStorage.shared().refreshCustomOpenAINames()
+                    ServiceStore.shared().refreshCustomOpenAINames()
                 }
                 notifyServiceConfigurationChanged()
             }

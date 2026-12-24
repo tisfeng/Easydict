@@ -14,7 +14,7 @@ final class QueryViewController: NSViewController {
     // MARK: Lifecycle
 
     convenience init(windowType: QueryWindowType) {
-        let services = LocalStorage.shared().enabledServices(windowType)
+        let services = ServiceStore.shared().enabledServices(windowType)
         self.init(session: QuerySession(windowType: windowType, services: services))
     }
 
@@ -230,7 +230,7 @@ final class QueryViewController: NSViewController {
         }
         let type = QueryWindowType(rawValue: info?[UserInfoKey.windowType] as? Int ?? QueryWindowType.none.rawValue)
         guard type == session.windowType || type == QueryWindowType.none else { return }
-        let services = LocalStorage.shared().enabledServices(session.windowType)
+        let services = ServiceStore.shared().enabledServices(session.windowType)
         if type == session.windowType, !autoQuery {
             let current = session.results.services.map { $0.serviceTypeWithUniqueIdentifier() }
             let updated = services.map { $0.serviceTypeWithUniqueIdentifier() }

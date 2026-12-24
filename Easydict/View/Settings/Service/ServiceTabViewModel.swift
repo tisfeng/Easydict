@@ -98,12 +98,12 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     func moveServices(fromOffsets: IndexSet, toOffset: Int) {
-        let previousEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
+        let previousEnabledTypeIds = ServiceStore.shared().enabledServiceTypeIDs(windowType)
         var serviceItems = serviceItems
         serviceItems.move(fromOffsets: fromOffsets, toOffset: toOffset)
 
         let serviceTypes = serviceItems.map(\.id)
-        LocalStorage.shared().setAllServiceTypes(serviceTypes, windowType: windowType)
+        ServiceStore.shared().setAllServiceTypes(serviceTypes, windowType: windowType)
 
         postServiceUpdateNotificationIfEnabledServicesChanged(
             from: previousEnabledTypeIds,
@@ -122,7 +122,7 @@ class ServiceTabViewModel: ObservableObject {
             let serviceTypeId = item.createsNewInstance
                 ? "\(item.type.rawValue)#\(UUID().uuidString)"
                 : item.id
-            guard await LocalStorage.shared().addServiceType(
+            guard await ServiceStore.shared().addServiceType(
                 serviceTypeId,
                 windowType: targetWindow
             ) else {
@@ -136,7 +136,7 @@ class ServiceTabViewModel: ObservableObject {
         if windowType == targetWindow {
             setSelection([.service(selectedTypeId)])
         }
-        let enabledTypeIds = Set(LocalStorage.shared().enabledServiceTypeIDs(targetWindow))
+        let enabledTypeIds = Set(ServiceStore.shared().enabledServiceTypeIDs(targetWindow))
         if addedTypeIds.contains(where: { enabledTypeIds.contains($0) }) {
             NotificationCenter.default.postServiceUpdateNotification(windowType: targetWindow)
         }
@@ -148,12 +148,12 @@ class ServiceTabViewModel: ObservableObject {
         let selectedItems = selectedServiceItems
         guard !selectedItems.isEmpty, selectedItems.count < serviceItems.count else { return }
 
-        let previousEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
+        let previousEnabledTypeIds = ServiceStore.shared().enabledServiceTypeIDs(windowType)
         let selectedTypeIds = Set(selectedItems.map(\.id))
         let remainingTypeIds = serviceItems
             .map(\.id)
             .filter { !selectedTypeIds.contains($0) }
-        LocalStorage.shared().setAllServiceTypes(
+        ServiceStore.shared().setAllServiceTypes(
             remainingTypeIds,
             windowType: windowType
         )
@@ -193,14 +193,14 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     func setServiceEnabled(_ enabled: Bool, for item: ServiceListItem) {
-        let previousEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
+        let previousEnabledTypeIds = ServiceStore.shared().enabledServiceTypeIDs(windowType)
         if selectedService?.serviceTypeWithUniqueIdentifier() == item.id {
             selectedService?.enabled = enabled
             if let selectedService {
-                LocalStorage.shared().setService(selectedService, windowType: windowType)
+                ServiceStore.shared().setService(selectedService, windowType: windowType)
             }
         } else {
-            LocalStorage.shared().setServiceEnabled(
+            ServiceStore.shared().setServiceEnabled(
                 enabled,
                 serviceTypeId: item.id,
                 windowType: windowType
@@ -227,12 +227,12 @@ class ServiceTabViewModel: ObservableObject {
     }
 
     private static func loadServiceItems(_ windowType: QueryWindowType) -> [ServiceListItem] {
-        serviceItems(from: LocalStorage.shared().allServiceTypes(windowType), windowType: windowType)
+        serviceItems(from: ServiceStore.shared().allServiceTypes(windowType), windowType: windowType)
     }
 
     private static func loadAvailableServiceItems(_ windowType: QueryWindowType) -> [ServiceListItem] {
         serviceItems(
-            from: LocalStorage.shared().availableServiceTypeIDs(windowType: windowType),
+            from: ServiceStore.shared().availableServiceTypeIDs(windowType: windowType),
             windowType: windowType,
             forAddition: true
         )
@@ -251,7 +251,7 @@ class ServiceTabViewModel: ObservableObject {
             let createsNewInstance = forAddition
                 && metadata.allowsMultipleInstances
                 && metadata.uuid.isEmpty
-            let info = LocalStorage.shared().serviceInfo(
+            let info = ServiceStore.shared().serviceInfo(
                 withType: metadata.serviceType,
                 serviceId: metadata.uuid,
                 windowType: windowType
@@ -279,7 +279,7 @@ class ServiceTabViewModel: ObservableObject {
             selectedService = nil
             return
         }
-        selectedService = LocalStorage.shared().service(serviceID, windowType: windowType)
+        selectedService = ServiceStore.shared().service(serviceID, windowType: windowType)
     }
 
     private func orderedSelection(
@@ -313,7 +313,7 @@ class ServiceTabViewModel: ObservableObject {
         from previousEnabledTypeIds: [String],
         windowType: QueryWindowType
     ) {
-        let currentEnabledTypeIds = LocalStorage.shared().enabledServiceTypeIDs(windowType)
+        let currentEnabledTypeIds = ServiceStore.shared().enabledServiceTypeIDs(windowType)
         guard currentEnabledTypeIds != previousEnabledTypeIds else { return }
         NotificationCenter.default.postServiceUpdateNotification(windowType: windowType)
     }

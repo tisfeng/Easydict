@@ -72,7 +72,7 @@ open class QueryService {
         get { storedEnabledQuery }
         set {
             storedEnabledQuery = newValue
-            LocalStorage.shared().setEnabledQuery(
+            ServiceStore.shared().setEnabledQuery(
                 newValue,
                 serviceType: serviceType(),
                 serviceId: uuid,
@@ -480,6 +480,14 @@ open class QueryService {
     /// Providers with their own wire format supply a typed lookup table.
     var languageCodes: [TranslationLanguage: String] { Self.defaultLanguageCodes }
 
+    /// Loading a service must not persist defaults or rewrite a legacy record.
+    func restoreConfiguration(_ info: QueryServiceConfiguration?, windowType: QueryWindowType) {
+        self.windowType = windowType
+        uuid = info?.uuid ?? uuid
+        enabled = info?.enabled ?? true
+        storedEnabledQuery = info?.enabledQuery ?? true
+    }
+
     /// Keep the validation request short and avoid triggering dictionary mode.
     func validate() async -> QueryResult {
         resetServiceResult()
@@ -621,7 +629,7 @@ extension QueryService {
         // Free quota check for services requiring private API key.
         if apiKeyRequirement().needsUserProvidedKey,
            !hasPrivateAPIKey(),
-           !LocalStorage.shared().hasFreeQuotaLeft(self) {
+           !QueryUsageStore.shared.hasFreeQuotaLeft(self) {
             let error = QueryError.error(
                 type: .api,
                 message: nil,
