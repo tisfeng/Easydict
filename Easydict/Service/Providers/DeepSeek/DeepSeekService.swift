@@ -38,6 +38,9 @@ class DeepSeekService: OpenAIService {
 
     // MARK: Internal
 
+    // Fast Flash responses can finish within a single default refresh interval.
+    override var streamUpdateInterval: TimeInterval { 0.08 }
+
     override var acceptsOCRImages: Bool {
         ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]
             .contains(resolvedModel(Defaults[modelKey]))
@@ -74,58 +77,21 @@ class DeepSeekService: OpenAIService {
     }
 
     override func recognizeImage(_ imageURL: String, prompt: String) async throws -> String {
-        try Task.checkCancellation()
-        let request = try imageRecognitionRequest(imageURL, prompt: prompt)
-        let response = await AF.request(request).serializingData().response
-        try Task.checkCancellation()
-        let data = try response.result.get()
-        guard let httpResponse = response.response else {
-            throw QueryError(type: .api, message: "Invalid DeepSeek response")
-        }
-        if !(200 ... 299).contains(httpResponse.statusCode),
-           let apiError = try? JSONDecoder().decode(APIErrorResponse.self, from: data) {
-            throw apiError
-        }
-        try validateHTTPResponse(httpResponse)
-        let result = try JSONDecoder().decode(ChatResult.self, from: data)
-        guard let text = result.choices.first?.message.content, !text.isEmpty else {
-            throw QueryError(type: .noResult)
-        }
-        return text
+        try await requestImage(imageURL, prompt: prompt, json: false, onDelta: nil)
     }
 
     override func recognizeImage(
         _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> String {
-        let request = try imageRecognitionRequest(imageURL, prompt: prompt, stream: true)
-        return try await OpenAIStreamTransport().stream(request: request) { result in
-            if let delta = result.choices.first?.delta.content { onDelta(delta) }
-        }
+        try await requestImage(imageURL, prompt: prompt, json: false, onDelta: onDelta)
     }
 
     override func recognizeJSONImage(
         _ imageURL: String, prompt: String, onDelta: @escaping @Sendable (String) -> ()
     ) async throws
         -> String {
-        var request = try imageRecognitionRequest(imageURL, prompt: prompt, stream: enableStreaming)
-        guard var body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
-        else { throw QueryError(type: .parameter) }
-        body["response_format"] = ["type": "json_object"]
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let transport = OpenAIStreamTransport()
-        if enableStreaming {
-            return try await transport.stream(request: request) { result in
-                if let delta = result.choices.first?.delta.content { onDelta(delta) }
-            }
-        }
-        let response = await AF.request(request).serializingData().response
-        let data = try response.result.get()
-        guard let http = response.response else { throw QueryError(type: .api) }
-        try validateHTTPResponse(http)
-        let result = try JSONDecoder().decode(ChatResult.self, from: data)
-        guard let text = result.choices.first?.message.content else { throw QueryError(type: .noResult) }
-        return text
+        try await requestImage(imageURL, prompt: prompt, json: true, onDelta: onDelta)
     }
 
     override func contentStreamTranslate(
@@ -192,8 +158,16 @@ class DeepSeekService: OpenAIService {
         }
     }
 
+    // MARK: Private
+
+    private var currentTask: Task<(), Never>?
+
     /// Builds image requests with the same credentials and reasoning policy as text translation.
-    func imageRecognitionRequest(_ imageURL: String, prompt: String, stream: Bool = false) throws -> URLRequest {
+    private func requestImage(
+        _ imageURL: String, prompt: String, json: Bool, onDelta: (@Sendable (String) -> ())?
+    ) async throws
+        -> String {
+        try Task.checkCancellation()
         let endpoint = try validateChatStreamRequest()
         guard acceptsOCRImages else {
             throw QueryError(
@@ -201,19 +175,39 @@ class DeepSeekService: OpenAIService {
                 message: I18nHelper.localizedString("service.deepseek.ocr.image_model_required")
             )
         }
-        return try makeChatRequest(
+        let stream = onDelta != nil && usesStreamingTransport
+        let request = try makeChatRequest(
             url: endpoint,
             messages: [.init(imageURL: imageURL, prompt: prompt)],
-            stream: stream
+            stream: stream,
+            json: json
         )
+        if stream, let onDelta {
+            return try await OpenAIStreamTransport().stream(request: request) { result in
+                if let delta = result.choices.first?.delta.content { onDelta(delta) }
+            }
+        }
+
+        let response = await AF.request(request).serializingData().response
+        try Task.checkCancellation()
+        let data = try response.result.get()
+        guard let httpResponse = response.response else {
+            throw QueryError(type: .api, message: "Invalid DeepSeek response")
+        }
+        if !(200 ... 299).contains(httpResponse.statusCode),
+           let apiError = try? JSONDecoder().decode(APIErrorResponse.self, from: data) {
+            throw apiError
+        }
+        try validateHTTPResponse(httpResponse)
+        let result = try JSONDecoder().decode(ChatResult.self, from: data)
+        guard let text = result.choices.first?.message.content, !text.isEmpty else {
+            throw QueryError(type: .noResult)
+        }
+        return text
     }
 
-    // MARK: Private
-
-    private var currentTask: Task<(), Never>?
-
     private func makeChatRequest(
-        url: URL, messages: [DeepSeekChatMessage], stream: Bool = true
+        url: URL, messages: [DeepSeekChatMessage], stream: Bool = true, json: Bool = false
     ) throws
         -> URLRequest {
         let effort = configuredReasoningEffort
@@ -222,6 +216,7 @@ class DeepSeekService: OpenAIService {
             model: model,
             stream: stream,
             thinking: .init(type: effort.isEnabled ? "enabled" : "disabled"),
+            responseFormat: json ? ["type": "json_object"] : nil,
             reasoningEffort: effort.requestValue
         )
 
@@ -292,6 +287,7 @@ private struct DeepSeekChatRequest: Encodable {
     let model: String
     let stream: Bool
     let thinking: DeepSeekThinking
+    let responseFormat: [String: String]?
     let reasoningEffort: String?
 
     // MARK: Private
@@ -301,6 +297,7 @@ private struct DeepSeekChatRequest: Encodable {
         case model
         case stream
         case thinking
+        case responseFormat = "response_format"
         case reasoningEffort = "reasoning_effort"
     }
 }
