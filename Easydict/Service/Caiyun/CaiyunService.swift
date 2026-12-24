@@ -34,7 +34,7 @@ public final class CaiyunService: QueryService {
 
     /// Returns configuration items for the Caiyun service settings view.
     public override func configurationListItems() -> Any? {
-        ServiceConfigurationSecretSectionView(service: self, observeKeys: [.caiyunToken]) {
+        ServiceCredentialsSection(service: self, observeKeys: [.caiyunToken]) {
             SecureInputCell(
                 textFieldTitleKey: "service.configuration.caiyun.token.title",
                 key: .caiyunToken
@@ -128,8 +128,10 @@ public final class CaiyunService: QueryService {
     }
 }
 
-// MARK: - QueryServiceError
+// MARK: - CaiyunResponse
 
-enum QueryServiceError: Error {
-    case notSupported
+struct CaiyunResponse: Codable {
+    var confidence: Double
+    var rc: Int
+    var target: [String]
 }

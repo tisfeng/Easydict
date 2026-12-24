@@ -17,26 +17,6 @@ struct GitHubCopilotUsage {
     let outputTokens: Int?
 }
 
-// MARK: - GitHubCopilotACPParser
-
-/// Copilot-specific ACP notification and completion parser (requires `messageId` on text chunks).
-enum GitHubCopilotACPParser {
-    typealias SessionUpdate = CLIACPParser.SessionUpdate
-
-    static func parseNotification(method: String, params: [String: Any]) -> SessionUpdate {
-        CLIACPParser.parseNotification(method: method, params: params, requireMessageID: true)
-    }
-
-    static func validatePromptCompletion(stopReason: String?, didYieldText: Bool) -> Error? {
-        CLIACPParser.validatePromptCompletion(
-            stopReason: stopReason,
-            didYieldText: didYieldText,
-            serviceName: "GitHub Copilot",
-            makeError: { GitHubCopilotError.cliError(message: $0) }
-        )
-    }
-}
-
 // MARK: - GitHubCopilotACPClient
 
 /// Discovery, auth isolation, and ACP transport wrapper for `copilot --acp --stdio`.
@@ -143,7 +123,7 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
     }
 
     static func makeSandboxDirectory() throws -> Sandbox {
-        try Sandbox(base: CLIACPSandbox.make(prefix: "easydict-copilot", subdirectories: ["home", "logs"]))
+        try Sandbox(base: makeSandbox())
     }
 
     static func removeSandbox(_ sandbox: Sandbox) {
@@ -152,9 +132,7 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
 
     static func prepareAuthentication(in directory: URL, environment: [String: String]) throws {
         guard let data = try encodedAuthenticationData(environment: environment) else { return }
-        let destination = directory.appendingPathComponent("config.json")
-        try data.write(to: destination, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+        try writeAuthentication(data, to: directory)
     }
 
     static func classifyError(message: String) -> GitHubCopilotError {
@@ -324,6 +302,16 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
         makeCLIError: { GitHubCopilotError.cliError(message: $0) }
     ))
 
+    private static func makeSandbox() throws -> CLIACPSandbox {
+        try CLIACPSandbox.make(prefix: "easydict-copilot", subdirectories: ["home", "logs"])
+    }
+
+    private static func writeAuthentication(_ data: Data, to directory: URL) throws {
+        let destination = directory.appendingPathComponent("config.json")
+        try data.write(to: destination, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+    }
+
     private static func copilotHomeURL(environment: [String: String]) -> URL {
         let userHome = environment["HOME"] ?? NSHomeDirectory()
         let configuredHome = environment["COPILOT_HOME"].flatMap { $0.isEmpty ? nil : $0 }
@@ -382,12 +370,10 @@ final class GitHubCopilotACPClient: @unchecked Sendable {
         )
         return CLIACPClient.LaunchConfig(
             fingerprint: fingerprint,
-            makeSandbox: { try CLIACPSandbox.make(prefix: "easydict-copilot", subdirectories: ["home", "logs"]) },
+            makeSandbox: { try Self.makeSandbox() },
             prepareSandbox: { sandbox in
                 guard let authData, let home = sandbox.directories["home"] else { return }
-                let destination = home.appendingPathComponent("config.json")
-                try authData.write(to: destination, options: .atomic)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+                try Self.writeAuthentication(authData, to: home)
             },
             configureProcess: { child, sandbox in
                 var processEnv = environment

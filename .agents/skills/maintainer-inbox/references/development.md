@@ -1,5 +1,7 @@
 # 独立任务
 
+派发及续办均传达[人工评审](coordination.md#人工评审)限制。开始、返修、推送前同步最新 PR、核对授权及 manualReviews，命中立即停旧任务。收件箱及其独立开发对话常设获准按[冲突规则](pr-triage.md#低风险与中风险冲突修复)在项目验证和独立复审通过后直接普通推送原来源非默认分支（含允许维护者修改的 fork），无需再问。人工评审仅机械冲突。禁止强推和合入 dev，回读远端与冲突状态。
+
 ## 开发交接
 
 1. 主会话先查共享队列、在途对话、关联 PR 和已有分支。每个独立修复单独开 Easydict 项目对话和工作树，后续只续办已核实的同一开发任务。批量任务逐项交接，不能共用开发现场。切目录、只建分支、只开工作树或临时子 Agent 均不能替代两项隔离。
@@ -25,7 +27,7 @@
 
 ## PR 开发与复审
 
-- 已由 Issue 交付并绑定的 PR 走原 Issue 开发对话。其他 PR（含外部贡献）用 PR 编号，开发的 reserve、bind、finish 和 cancel-reservation 均加 `"role":"development"`。先查 `flow status` 的 prDevelopment 续办开发，tasks 保留原审查绑定。两者共用 active 名额，同一编号串行，禁止借用对方的对话或工作树。
+- 已由 Issue 交付并绑定的 PR 走原 Issue 开发对话。冲突返修时先核实原绑定，向 flow 传 PR 编号、当前 version、op=follow、stage=fix，再用 Issue 编号 reserve、bind。推送成功同步双方，以最新 head/base 按上节 handoff 重新排队复审；只有确实阻塞且开发已停止才 finish，保留续办条件。工作树已清理时先在原对话恢复独立工作树并核实起点，不混入本地 dev。其他 PR（含外部贡献）用 PR 编号，开发的 reserve、bind、finish 和 cancel-reservation 均加 `"role":"development"`。先查 `flow status` 的 prDevelopment 续办开发，tasks 保留原审查绑定。两者共用 active 名额，同一编号串行，禁止借用对方的对话或工作树。
 - 开发 bind 必须传独立对话、工作树和真实任务分支。只读审查仍按[交回审查结果](pr-triage.md#交回审查结果)操作。开发结束后由主会话核实工作已停止，传 `{"op":"finish","role":"development","number":456,"thread":"开发会话 ID","result":"候选位置、head/base 和验证结果"}`，不得传审查 stage。开发交回不能替代审查通过。
 - 外部 PR 的 preview-repair 拒绝在途任务。先在开发对话完成候选、测试和交回，保留隔离现场，再在同一开发对话按授权预览和推送。重核队列、候选树及远端版本，有变化重新排队。不得提前释放名额规避检查。
 

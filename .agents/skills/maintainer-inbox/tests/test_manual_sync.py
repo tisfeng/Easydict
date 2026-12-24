@@ -46,3 +46,42 @@ class ManualSyncTests(unittest.TestCase):
                     conflict.validate(head, base, git("rev-parse", base + "^{tree}").decode().strip(), "automatic")
             finally:
                 os.chdir(original)
+
+    def test_port_requires_exact_manifest_and_preserves_feature(self):
+        from pathlib import Path
+        original = os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            os.chdir(folder)
+            try:
+                git = conflict.git
+                git("init", "-q")
+                git("config", "user.name", "Test")
+                git("config", "user.email", "test@example.org")
+                git("config", "commit.gpgSign", "false")
+                old, new = Path("Easydict/Old.m"), Path("Easydict/New.swift")
+                old.parent.mkdir()
+                old.write_text("old")
+                git("add", ".")
+                git("commit", "-qm", "original")
+                old.write_text("feature")
+                git("commit", "-qam", "feature")
+                head = git("rev-parse", "HEAD").decode().strip()
+                git("switch", "--detach", "HEAD~1")
+                old.unlink()
+                new.write_text("current")
+                git("add", "-A")
+                git("commit", "-qm", "move")
+                base = git("rev-parse", "HEAD").decode().strip()
+                new.write_text("current + feature")
+                git("add", ".")
+                tree = git("write-tree").decode().strip()
+                paths = [str(old), str(new)]
+                self.assertCountEqual(conflict.validate(head, base, tree, port_paths=paths)["portPaths"], paths)
+                with self.assertRaises(ValueError):
+                    conflict.validate(head, base, tree, port_paths=[str(old)])
+                with self.assertRaises(ValueError):
+                    conflict.validate(head, base, git("rev-parse", "HEAD^{tree}").decode().strip(), port_paths=[str(old)])
+                with self.assertRaises(ValueError):
+                    conflict.validate(head, base, tree)
+            finally:
+                os.chdir(original)
