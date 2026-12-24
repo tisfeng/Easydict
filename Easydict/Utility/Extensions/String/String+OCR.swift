@@ -25,41 +25,6 @@ extension String {
         return firstChar.isLowercase && firstChar.isLetter
     }
 
-    /// Check if text contains end punctuation marks in the middle (not at the end)
-    var hasEndPunctuationInMiddle: Bool {
-        guard count > 1 else { return false }
-
-        // Check all characters except the last one
-        let middleText = String(dropLast())
-
-        for char in middleText where String(char).isEndPunctuation {
-            return true
-        }
-
-        return false
-    }
-
-    var isEndPunctuation: Bool {
-        guard count == 1, let scalar = unicodeScalars.first else { return false }
-        return CharacterSet.endPunctuationMarks.contains(scalar)
-    }
-
-    /// Check if a single character string is a punctuation mark
-    var isPunctuationCharacter: Bool {
-        guard count == 1, let scalar = unicodeScalars.first else { return false }
-        return CharacterSet.punctuationCharacters.contains(scalar)
-    }
-
-    var hasPunctuationSuffix: Bool {
-        guard let lastChar = last else { return false }
-        return String(lastChar).isPunctuationCharacter
-    }
-
-    var hasPunctuationPrefix: Bool {
-        guard let firstChar = first else { return false }
-        return String(firstChar).isPunctuationCharacter
-    }
-
     /// Count the number of English words in the text string.
     var englishWordCount: Int {
         let englishWords = wordComponents.filter { $0.removingNonLetters().isEnglishText }
@@ -133,20 +98,5 @@ extension String {
         }
 
         return components
-    }
-
-    /// Count punctuation marks in text, excluding poetry-specific characters
-    func countPunctuationMarks(excludingPoetryCharacters: Bool = true) -> Int {
-        let allowedCharacters = excludingPoetryCharacters ? ["《", "》", "〔", "〕"] : [] // Poetry-specific characters
-        var count = 0
-
-        for char in self {
-            let charString = String(char)
-            if !allowedCharacters.contains(charString), charString.isPunctuationCharacter {
-                count += 1
-            }
-        }
-
-        return count
     }
 }

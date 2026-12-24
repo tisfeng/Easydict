@@ -36,7 +36,7 @@ public class AppleService: QueryService {
     /// Returns configuration items for the Apple translation service settings view.
     public override func configurationListItems() -> Any? {
         if #available(macOS 15.0, *) {
-            return AppleTranslationConfigurationView()
+            return AppleTranslationSettings()
         }
         return nil
     }
@@ -198,10 +198,10 @@ public class AppleService: QueryService {
     }
 }
 
-// MARK: - AppleTranslationConfigurationView
+// MARK: - AppleTranslationSettings
 
 @available(macOS 15.0, *)
-private struct AppleTranslationConfigurationView: View {
+private struct AppleTranslationSettings: View {
     // MARK: Internal
 
     var body: some View {

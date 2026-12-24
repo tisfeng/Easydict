@@ -92,6 +92,10 @@ brew install --cask easydict
 
 ## Feedback and contributions
 
+**External pull requests are temporarily by invitation only.** Before writing code, discuss your idea in an [issue](https://github.com/tisfeng/Easydict/issues) and wait for a maintainer to invite you. Link that issue in your PR. The bot closes uninvited PRs, including drafts. See the [contribution guide](./CONTRIBUTING.md#pr-邀请制).
+
+Issues, discussion, and reviews remain open to everyone in any language. Our translation bot helps us understand each other.
+
 Search [existing issues](https://github.com/tisfeng/Easydict/issues) first. For bugs, include steps to reproduce the problem and remove private information from logs before sharing them. For suggestions, describe your use case and the outcome you want.
 
 If we use a suggestion you make on someone else’s issue or pull request, we can credit you as a co-author of the commit.

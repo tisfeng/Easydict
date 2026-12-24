@@ -4,6 +4,23 @@
 
 ## 如何参与
 
+欢迎用母语或你最熟悉的语言提交 Issue 和参与讨论。翻译 Bot 会协助沟通。
+
+## PR 邀请制
+
+目前待审查的 PR 较多，外部 PR 暂时实行邀请制。反馈问题、提出建议、参与讨论和审查始终向所有人开放。
+
+1. 开发前先搜索或新建 Issue，说明使用场景、解决思路和你愿意承担的工作。可以在别人的 Issue 下认领。
+2. 等维护者明确邀请你后再动手。确认需求、指派 Issue 或点赞都不代表发出邀请。
+3. 收到 Bot 确认后，请在邀请发出后的 30 天内提交一个 PR，在模板的「关联 Issue」中填写该 Issue 编号。沿用同一 PR 更新即可。邀请只适用于该项工作，合并前仍须审查。
+
+此规则适用于所有外部改动，包括文档、翻译和草稿。已有 PR 不受影响。仓库写入者及获准直接提交的长期贡献者和 Bot 免邀。
+Bot 会说明原因并关闭未获邀请的 PR。遗漏关联时请直接补全原 PR 描述，核验通过后 Bot 会重新打开。遇到误判请在原帖留言，无需重复提交。
+
+**External PRs, including drafts, are temporarily by invitation only.** Discuss your plan in an issue and wait for a maintainer’s invitation before coding. Submit one PR within 30 days and include the issue number under “Linked Issues”. If the bot closed your PR because the link was missing, edit the original description. The bot will reopen it after verification. Existing PRs are unaffected.
+
+## 反馈问题
+
 请先搜索已有 Issue，反馈缺陷时提供版本、复现步骤和日志，提出建议时描述实际场景和期望结果。
 
 ## 成为项目维护者
@@ -12,7 +29,7 @@
 
 我们在分析 Issue、审查 PR 和验证改动时经常使用 AI Agent，希望你对相关工作流程有一定了解。
 
-你可以先在感兴趣的 Issue 或 PR 下发表意见、帮助其他用户，或者提交 PR。等彼此有了一定了解，如果你希望成为维护者，欢迎在[维护者招募帖](https://github.com/tisfeng/Easydict/issues/1475)下直接 @tisfeng。
+你可以先在感兴趣的 Issue 或 PR 下发表意见、帮助其他用户，或者在收到邀请后提交 PR。等彼此有了一定了解，如果你希望成为维护者，欢迎在[维护者招募帖](https://github.com/tisfeng/Easydict/issues/1475)下直接 @tisfeng。
 
 参与维护可以积累成熟开源项目的运营和维护经验，活跃维护者还有机会获得 GitHub Copilot Pro、ChatGPT Pro（含 Codex）等开源项目权益。
 
@@ -27,6 +44,12 @@
 有时 PR 的思路很好，但结合项目现有设计，重新实现会更合适。我们会说明原因和后续安排。即使原 PR 没有合并，只要采用了你的实质贡献，同样会邀请你署名。
 
 署名完全自愿。如果你不希望署名，或希望使用特定的公开名字，请在讨论中告诉我们。我们可以使用 GitHub 提供的 `noreply` 邮箱，无需公开私人邮箱。
+
+## 新功能的取舍
+
+开发前请先在 Issue 里讨论谁会受益、使用频率和现有功能的不足。一个真实场景就很有帮助，无需估算用户人数。
+
+我们优先考虑有共性的需求。对于受益用户极少的功能，即使实现简单，也要权衡实际收益、对其他用户的影响和长期维护成本。收益有限时，通常不予添加。优先复用现有交互，或只在相关场景显示入口，让不需要它的人可以照常使用。新增设置开关也会增加选择负担。
 
 ## 代码贡献要求
 

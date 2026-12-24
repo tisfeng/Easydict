@@ -33,10 +33,74 @@ class MaintenanceWorkflow(unittest.TestCase):
             inbox.kv_put(self.db, f"uiPending:{n}", dict(reason="verify"))
         inbox.kv_put(self.db, "manualHold:15", "label")
         inbox.record(self.db, "decide", [dict(number=16, version=inbox.summary(self.db, 16)["version"],
-                                             state="deferred", until="2099-01-01", progress="private", reason="wait")])
+                                             state="deferred", until="2099-01-01", progress="unchanged", reason="wait")])
         self.assertEqual(list(inbox.verification_candidates(self.db)), [17])
         with patch.object(flow, "mode", return_value="normal"):
             self.assertEqual(flow.audit(self.db)["verifyFirst"], [17])
+
+    @patch.object(flow, "mode", return_value="normal")
+    def test_ui_dispatch_ages_without_displacing_emergencies_and_requires_binding(self, _mode):
+        for n, priority, days in [(2, "P1", 0), (3, "P2", 2), (4, "P2", 1), (5, "P0", 0)]:
+            item = make_item(n)
+            item["labels"] = [dict(name=priority)]
+            inbox._upsert_item(self.db, item)
+            since = flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(days=days)
+            inbox.kv_put(self.db, f"uiPending:{n}", dict(reason="focus", since=since.isoformat()))
+        inbox.kv_put(self.db, "direction:4", dict(action="accepted", responsible="bot", source=dict(kind="maintainer"),
+                     snapshot=inbox.digest(inbox.human_inputs(self.db, inbox.get_item(self.db, 4))), at=flow.now_iso()))
+        patrol = self.invoke("begin", fullAfter=60)
+        self.assertEqual(flow.audit(self.db)["verifyFirst"], [5, 4, 3, 2])
+        with self.assertRaisesRegex(ValueError, "ui-blocked"):
+            self.invoke("end", id=patrol["id"], completed=True)
+        flow.run(self.db, dict(op="ui-blocked", number=5, version=inbox.summary(self.db, 5)["version"],
+                               reason="hardware unavailable, retry in an hour"))
+        self.assertNotIn(5, inbox.verification_candidates(self.db))
+        flow.run(self.db, dict(op="reserve", number=4))
+        with self.assertRaisesRegex(ValueError, "Dispatch UI"):
+            self.invoke("end", id=patrol["id"], completed=True)
+        flow.run(self.db, dict(op="bind", number=4, thread="dev", worktree="/four", branch="fix/focus"))
+        self.assertEqual(self.invoke("end", id=patrol["id"], completed=True)["verifyFirst"], [3, 2])
+
+    @patch.object(flow, "mode", return_value="normal")
+    def test_last_ui_reservation_cannot_complete_patrol_without_dispatch(self, _mode):
+        self.invoke("ui-defer", reason="focus")
+        patrol = self.invoke("begin", fullAfter=60)
+        self.invoke("reserve")
+        with self.assertRaisesRegex(ValueError, "bind or cancel"):
+            self.invoke("end", id=patrol["id"], completed=True)
+        self.invoke("cancel-reservation", confirmed_not_started=True)
+        self.invoke("ui-blocked", reason="no isolated host, retry later")
+        self.invoke("end", id=patrol["id"], completed=True)
+
+    def test_unchanged_reassessment_keeps_public_verification_commitment(self):
+        old = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(hours=49)).isoformat()
+        inbox.kv_put(self.db, "uiPending:1", dict(reason="focus", since=old))
+        for progress in ("public", "unchanged"):
+            self.db.execute("INSERT INTO decisions(number,entry_json) VALUES (1,?)",
+                            (json.dumps(dict(state="test", progress=progress)),))
+        self.assertEqual(flow.audit(self.db)["uiAlerts"], [1])
+
+    @patch.object(flow, "mode", return_value="quiet")
+    def test_legacy_ui_watch_survives_requeue_and_review_until_real_progress(self, _mode):
+        old = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(hours=49)).isoformat()
+        inbox.kv_put(self.db, "uiPending:1", dict(reason="focus"))
+        inbox.kv_put(self.db, "waiting:1", dict(at=old))
+        inbox.kv_put(self.db, "direction:1", dict(action="accepted", responsible="bot", source=dict(kind="owner"),
+                     snapshot=inbox.digest(inbox.human_inputs(self.db, self.item)), at=old))
+        self.invoke("ui-defer", reason="still need focus")
+        summary = flow.audit(self.db)
+        self.assertEqual((summary["verifyFirst"], summary["uiReviewDue"], summary["uiAlerts"]), ([], [1], [1]))
+        self.invoke("ui-reviewed", reason="still waiting for hardware")
+        self.assertEqual(flow.audit(self.db)["uiReviewDue"], [])
+        self.invoke("ui-notified")
+        self.assertEqual(flow.audit(self.db)["uiAlerts"], [])
+        with self.assertRaises(ValueError):
+            self.invoke("ui-notified")
+        self.invoke("ui-progress", reason="ported candidate, syntax check passed")
+        pending = inbox.kv_get(self.db, "uiPending:1")
+        self.assertEqual(pending["since"], old)
+        self.assertNotIn("notifiedAt", pending)
+        self.assertEqual(flow.audit(self.db)["uiReviewDue"], [])
 
     def test_review_handoff_requires_current_pass_and_manual_decision(self):
         pr = make_item(2, kind="pullRequest")
@@ -496,14 +560,35 @@ class MaintenancePolicy(unittest.TestCase):
 
     def test_pr_intake_preserves_existing_classification_and_detects_drift(self):
         pr = make_item(98, kind="pullRequest")
+        url = pr["url"] + "#issuecomment-10"
+        pr["comments"] = [dict(author=dict(login="tisfeng"), body="修订待复核", url=url, id="10", updatedAt=pr["updatedAt"])]
         pr["labels"] = [dict(name="P1"), dict(name="awaiting UI verification")]
         inbox._upsert_item(self.db, pr)
         entry = dict(number=98, version=inbox.fingerprint(pr, True), op="intake",
                      state="needs review", priority="P1", reason="作者已修订，待复核")
         with self.assertRaises(ValueError):
             inbox.preview(self.db, [dict(entry, priority="P2")])
-        action = inbox.preview(self.db, [entry])[0]["action"]
+        with self.assertRaisesRegex(ValueError, "explanation"):
+            inbox.preview(self.db, [entry])
+        inbox.record(self.db, "decide", [dict(number=98, version=entry["version"], reason="review",
+                                               state="shown", pending_manual=True, question="Which path?",
+                                               options="A or B", recommendation="A", ownerOnly="policy",
+                                               expectedState="needs review", progress="public", explanation=url)])
+        with self.assertRaisesRegex(ValueError, "owner decision"):
+            inbox.preview(self.db, [dict(entry, state="needs decision", explanation=url)])
+        with patch.object(inbox, "query", return_value=dict(pullRequest=dict(pr, mergeable="MERGEABLE"))):
+            action = inbox.preview(self.db, [dict(entry, explanation=url)])[0]["action"]
         self.assertEqual(action["labels"], ["needs review"])
+        for status in ("UNKNOWN", "CONFLICTING"):
+            with patch.object(inbox, "query", return_value=dict(pullRequest=dict(pr, mergeable=status))):
+                with self.assertRaisesRegex(ValueError, "conflict-free"):
+                    inbox.preview(self.db, [dict(entry, explanation=url)])
+                with self.assertRaisesRegex(ValueError, "conflict-free"):
+                    inbox.verify_review_transition(pr, dict(op="label", value="needs review"))
+        with patch.object(inbox, "fetch", return_value=iter([pr])), patch.object(
+                inbox, "query", return_value=dict(pullRequest=dict(pr, mergeable="CONFLICTING"))):
+            with self.assertRaisesRegex(ValueError, "conflict-free"):
+                inbox.apply_one(self.db, action["token"])
         self.assertIn(98, flow.audit(self.db)["classification"]["missingStatus"])
         pr["labels"].append(dict(name="needs review"))
         self.assertTrue(inbox.observed(pr, action)["matched"])
@@ -525,6 +610,10 @@ class MaintenancePolicy(unittest.TestCase):
         result = flow.run(self.db, dict(op="end", id=patrol["id"], completed=True))
         self.assertFalse(result["classificationComplete"])
         self.assertEqual(result["classification"]["pendingExplanation"], [97])
+        for progress in ("private", "unchanged"):
+            with self.assertRaises(ValueError):
+                inbox.record(self.db, "decide", [dict(number=97, version=inbox.fingerprint(pr, True),
+                                                      state="test", reason="still pending", progress=progress)])
         self.assertEqual(result["classification"]["statusMismatch"], [97])
         self.assertIsNone(inbox.kv_get(self.db, "patrol"))
 
@@ -534,6 +623,11 @@ class MaintenancePolicy(unittest.TestCase):
         self.assertEqual(inbox.conflict_change(pr, branch), "label")
         pr["labels"] = [dict(name="has conflicts")]
         self.assertIsNone(inbox.conflict_change(pr, dict(branch, mergeable="UNKNOWN")))
+        inbox._upsert_item(self.db, pr, fetched=True)
+        cleared = dict(pr, labels=[dict(name="needs review")])
+        inbox._upsert_item(self.db, cleared, fetched=True)
+        self.assertEqual(flow.audit(self.db)["classification"]["conflictFollowup"], [97])
+        self.assertEqual(flow.audit(self.db)["classification"]["pendingExplanation"], [97])
         branch["mergeable"] = "MERGEABLE"
         self.assertIsNone(inbox.conflict_change(pr, dict(branch, headRefOid="old")))
         self.assertEqual(inbox.conflict_change(pr, branch), "unlabel")
