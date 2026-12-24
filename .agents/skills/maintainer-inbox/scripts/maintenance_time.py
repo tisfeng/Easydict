@@ -1,4 +1,5 @@
 """Time policy shared by the listener, patrol and maintenance UI entry."""
+import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -7,6 +8,13 @@ def mode(now=None):
     now = now or datetime.now(ZoneInfo("Asia/Shanghai"))
     end_hour = 19 if now.weekday() < 5 else 9
     return "normal" if 3 <= now.hour < end_hour else "quiet"
+
+
+def task_mode(now=None):
+    # A user may take over a previously automated thread for a single manual task.
+    if os.getenv("EASYDICT_MAINTENANCE_TRIGGER") == "manual":
+        return "normal"
+    return mode(now)
 
 
 def patrol_slot(now):

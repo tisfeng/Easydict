@@ -111,6 +111,10 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(inbox.attention(self.db, issue), "human-review")
         workflow.run(self.db, dict(op="direction", number=9, version=inbox.fingerprint(issue, True),
                                    action="human-hold", intent="请求人工", responsible="maintainer", reason="请求人工", next="等待回应", source=issue["url"]))
+        with self.assertRaisesRegex(ValueError, "Keep hold"):
+            workflow.run(self.db, dict(op="direction", number=9, version=inbox.fingerprint(issue, True),
+                                       action="human-hold", decisionOnly=True, source=issue["url"],
+                                       reason="still waiting", next="wait", intent="wait", responsible="maintainer"))
         for op in ("comment", "title", "label", "close"):
             with self.assertRaisesRegex(ValueError, "human-hold"):
                 inbox.guard(self.db, issue, dict(op=op, value="investigating"))

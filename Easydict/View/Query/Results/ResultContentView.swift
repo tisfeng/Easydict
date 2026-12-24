@@ -21,7 +21,7 @@ final class ResultContentView: NSView, NSTextViewDelegate {
         hint.isBordered = false
         hint.isEditable = false
         hint.backgroundColor = .clear
-        hint.stringValue = NSLocalizedString("please_look", comment: "")
+        hint.stringValue = NSLocalizedString("query.result.see_also", comment: "")
     }
 
     @available(*, unavailable)
@@ -79,7 +79,7 @@ final class ResultContentView: NSView, NSTextViewDelegate {
         width: CGFloat
     )
         -> CGFloat {
-        let scale = MyConfiguration.shared.fontSizeRatio
+        let scale = AppConfiguration.shared.fontSizeRatio
         let available = max(1, width - 16)
         var y: CGFloat = 0
         headword.isHidden = content.headword == nil

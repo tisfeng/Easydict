@@ -15,20 +15,20 @@ struct PrivacySettingsSheet: View {
     var body: some View {
         Form {
             Section {
-                Text("privacy_statement_content")
+                Text("setting.general.privacy.statement.description")
                     .font(.body)
                     .multilineTextAlignment(.leading)
             } header: {
-                Text("privacy_statement")
+                Text("setting.general.privacy.statement")
             }
             Section {
                 HStack {
-                    Text("crash_log")
-                    Toggle("allow_collect_crash_log", isOn: $allowCollectCrashLog)
+                    Text("setting.general.privacy.crash_log")
+                    Toggle("setting.general.privacy.allow_collect_crash_log", isOn: $allowCollectCrashLog)
                 }
                 HStack {
-                    Text("analytics")
-                    Toggle("allow_collect_analytics", isOn: $allowCollectAnalytics)
+                    Text("setting.general.privacy.analytics")
+                    Toggle("setting.general.privacy.allow_collect_analytics", isOn: $allowCollectAnalytics)
                 }
             }
         }

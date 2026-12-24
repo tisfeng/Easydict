@@ -142,11 +142,12 @@ private struct ResourceCache<Value> {
 
     // MARK: Internal
 
-    mutating func value(for key: ResourcePath) -> Value? {
-        guard let entry = entries[key] else { return nil }
+    // A budget rejection must not promote an unused entry.
+    subscript(key: ResourcePath) -> Value? { entries[key]?.value }
+
+    mutating func touch(_ key: ResourcePath) {
         order.removeAll { $0 == key }
         order.append(key)
-        return entry.value
     }
 
     mutating func insert(_ value: Value, for key: ResourcePath, cost: Int) {
@@ -204,8 +205,10 @@ final class MDictResources {
     func dataURI(for key: String, relativeTo directory: String?, budget: inout MDictResourceBudget) -> String? {
         guard let path = ResourcePath(key, relativeTo: directory) else { return nil }
         let mime = Self.mimeTypes[path.fileExtension] ?? "application/octet-stream"
-        if let cached = dataURIs.value(for: path) {
-            return budget.reserve(cached.utf8.count, for: mime) ? cached : nil
+        if let cached = dataURIs[path] {
+            guard budget.reserve(cached.utf8.count, for: mime) else { return nil }
+            dataURIs.touch(path)
+            return cached
         }
         let prefix = "data:\(mime);base64,"
         let limit = budget.rawLimit(for: mime, prefix: prefix.utf8.count)
@@ -226,8 +229,10 @@ final class MDictResources {
 
     func stylesheet(for key: String, limit: Int) -> Stylesheet? {
         guard let path = ResourcePath(key) else { return nil }
-        if let cached = stylesheets.value(for: path) {
-            return cached.sourceBytes <= limit ? cached : nil
+        if let cached = stylesheets[path] {
+            guard cached.sourceBytes <= limit, cached.text.utf8.count <= limit else { return nil }
+            stylesheets.touch(path)
+            return cached
         }
         guard let source = resource(for: path, textExtension: "css", limit: limit),
               let text = decode(source) else { return nil }
@@ -279,7 +284,10 @@ final class MDictResources {
     }
 
     private func archiveData(for path: ResourcePath, limit: Int) throws -> Data? {
-        guard archiveMisses.value(for: path) == nil else { return nil }
+        if archiveMisses[path] != nil {
+            archiveMisses.touch(path)
+            return nil
+        }
         for keys in [path.archiveKeys, path.rootKeys] where !keys.isEmpty {
             for reader in readers {
                 for key in keys {

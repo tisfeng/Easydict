@@ -252,9 +252,9 @@ enum AnkiTemplateRenderer {
     private static func relatedText(from wordResult: DictionaryEntry?) -> String? {
         guard let wordResult else { return nil }
 
-        let lines = partLines(from: wordResult.synonyms, title: String(localized: "synonyms"))
-            + partLines(from: wordResult.antonyms, title: String(localized: "antonyms"))
-            + partLines(from: wordResult.collocation, title: String(localized: "collocation"))
+        let lines = partLines(from: wordResult.synonyms, title: String(localized: "query.dictionary.synonyms"))
+            + partLines(from: wordResult.antonyms, title: String(localized: "query.dictionary.antonyms"))
+            + partLines(from: wordResult.collocation, title: String(localized: "query.dictionary.collocation"))
         return joinedText(lines)
     }
 

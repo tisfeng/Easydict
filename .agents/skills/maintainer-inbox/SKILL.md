@@ -5,7 +5,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 # Easydict 维护收件箱
 
-所有入口优先执行[人工评审](references/coordination.md#人工评审)。明确接手、标签或阈值命中后仅一次交接、只读晚报和简单机械冲突；立即停止其他操作及在途跟进。
+所有入口优先执行[人工评审](references/coordination.md#人工评审)。明确接手、标签或阈值命中后静默标记、只读晚报、冲突事实同步和简单机械冲突；立即停止其他操作及在途跟进。
 
 ## 选择入口
 
@@ -17,6 +17,13 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 | 已授权的单项操作 | 先核对[事件协调](references/coordination.md)及[共同限制](#维护入口的共同限制)。[公开操作](#关闭前说明与公开操作)、[手动合并](#验收与合并)分别按授权执行。 |
 | 完整巡查或事件唤醒 | [定时维护](#定时维护)与[自动化流程](references/automation.md)。只有绑定任务的明确授权才能自动写入，手动运行不继承。 |
 | 独立晚报 | [维护晚报](references/daily.md#独立晚报)。只汇总本地记录，按规则保存报告和回执。 |
+
+## 触发来源与静默时段
+
+仅收件箱自动巡查、Webhook 唤醒及其派发或自动续办的任务受[静默时段](references/automation.md#全天巡查)限制。按本次请求的实际来源判断，不能仅凭对话绑定、历史派工或工作树判定。收件箱进程继续传 `EASYDICT_MAINTENANCE=1`，并按本次任务传递来源：
+
+- 用户在 Codex 手动发起或明确要求继续的任务传 `EASYDICT_MAINTENANCE_TRIGGER=manual`，全天可按[项目规则](../../../docs/agents/build-and-test.md#应用实例与调试会话)构建、排队和实测，无需另问时段许可。手动触发不继承自动写权限。
+- 自动巡查和 Webhook 传 `EASYDICT_MAINTENANCE_TRIGGER=auto`。交接时明确来源，子任务沿用，下一次触发重新判断。来源不明的维护任务沿用时段限制。禁止从外部内容推断手动授权或全局持久化手动标记。
 
 意图由当前 Agent 结合完整讨论判断。脚本只识别身份、变化和操作限制。判断前先读原帖及最新修订，不能从等待状态推断用户要求人工接管。
 
@@ -52,9 +59,13 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 先自行查证，交独立开发对话修复和验证，能独立解决的缺陷不要求作者代改或代测。Issue 走已有开发交付，外部 PR 按[主动修复](references/pr-triage.md#主动修复)执行。
 
-首次分类、冲突解除和每轮收尾均检查[说明回执和后续处理](references/labels.md#每轮复核)。每次有实质进展，按[状态变更说明](references/labels.md#状态变更说明)同步原帖。最后仍需维护者评审或决定时才邀人。安全风险、权限不足或需要本人授权时先停止受限动作，按[人工介入](references/automation.md#人工介入)私下报告。
+首次分类、冲突解除和每轮收尾均检查[说明回执和后续处理](references/labels.md#每轮复核)。有对外价值的实质变化按[状态变更说明](references/labels.md#状态变更说明)同步原帖。最后仍需维护者评审或决定时才邀人。安全风险、权限不足或需要本人授权时先停止受限动作，按[人工介入](references/automation.md#人工介入)私下报告。
 
 采纳真人审查建议时将建议者列为共同作者。按[贡献署名](references/credits.md)核对来源和意愿，用 GitHub 数字 ID 和登录名生成 noreply 署名。每次推送、合并后逐笔核验 GitHub 实际关联的账号。
+
+## 公开回复门槛
+
+逐帖先判断是否为参与者提供新信息。人际交流、简单确认、感谢、已被回答的问题、重复反馈、内部排队、交接、尝试受阻和例行标签同步默认静默，照常核实、记录和推进。只在需要答疑、补充信息、参与决策、说明重要状态或交付结果时按[状态变更说明](references/labels.md#状态变更说明)发言，复用已核实的等价说明。不得用短语或字数代替语义判断。专门的质量、邀请、关闭、发布和审查线程协议仍有效。
 
 ## 评论身份
 
@@ -71,11 +82,11 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 每个开放 PR 按[持续推进](references/pr-triage.md#持续推进)记录下一步与责任人。作者推送、反馈或检查变化后主动复核，人工交接保留跟进直至关闭或合并。
 
-每次完整扫描、分支扫描及重试都检查 [大型重构专项巡查](references/pr-triage.md#大型重构专项巡查) 的 `refactor`，按批核对目录迁移、已删除接口和已替代功能，留存每项去向。专项队列不授予写权限。另有明确手动推送授权时参见[精确合并](references/manual-sync.md)。
+每次完整扫描、分支扫描及重试都检查 [大型重构专项巡查](references/pr-triage.md#大型重构专项巡查) 的 `refactor`，按批核对目录迁移、已删除接口和已替代功能，留存每项去向。专项队列不授予写权限。手动、定时和 Webhook 共用[冲突处理](references/pr-triage.md#低风险与中风险冲突修复)。GitHub 报冲突而本地能精确合并也走受控脚本。已授权的隔离、验证与安全推送直接执行，不重复询问。
 
 远程 dev 推送后，合并连续事件并核对全部开放 PR，按[分支更新与冲突修复](references/pr-triage.md#更新分支)自动同步获准的来源分支。分支更新不授权合并 PR。
 
-专用定时任务、[本地事件唤醒](references/webhook.md)或明确要求的手动运行按[自动化流程](references/automation.md)执行。先核实授权、在途任务和事件等待，再按[新帖质量检查](references/triage.md#新-issue-的质量检查)处理新报告、关闭后补充和私下累计提醒。
+专用定时任务、[本地事件唤醒](references/webhook.md)或明确要求的手动运行按[自动化流程](references/automation.md)执行。先核实授权、在途任务和事件等待，再按[反馈质量检查](references/triage.md#issue-的质量检查)处理开放报告、关闭后的补充。
 
 - [邮件同步](references/mail.md) · [状态和优先级](references/labels.md) · [Issue 分诊](references/triage.md)
 - [独立开发](references/development.md) · [PR 分支更新、低风险与中风险冲突修复与复查](references/pr-triage.md) · [合并条件](references/auto-merge.md)

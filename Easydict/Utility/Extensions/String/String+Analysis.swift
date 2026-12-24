@@ -65,15 +65,13 @@ extension String {
 // MARK: - Spelling Check
 
 extension String {
-    /// Check if word is spelled correctly
-
-    var isSpelledCorrectly: Bool {
-        isSpelledCorrectly(language: nil)
-    }
-
-    /// Check if word is spelled correctly with specified language
+    // Concurrent checks with different languages can return the other dictionary's verdict.
+    private static let spellingLock = NSLock()
 
     func isSpelledCorrectly(language: String?) -> Bool {
+        Self.spellingLock.lock()
+        defer { Self.spellingLock.unlock() }
+
         let spellChecker = NSSpellChecker.shared
         let checkLanguage = language ?? spellChecker.language()
 

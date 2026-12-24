@@ -2,6 +2,8 @@
 title: "Help translate Easydict"
 ---
 
+Translations follow the [PR invitation policy](/docs/contributing/#pr-invitations). Describe the language and scope in an issue, then wait for a maintainer’s invitation and confirmation from the bot before you start.
+
 Easydict uses Xcode string catalogs for its interface text. Follow the [build instructions](/docs/contributing/#build-the-app) to set up Xcode and run the project from the `dev` branch.
 
 ## Add a language
@@ -17,7 +19,7 @@ Easydict uses Xcode string catalogs for its interface text. Follow the [build in
 
 ## Submit your translations
 
-Push your changes to GitHub and [open a pull request](https://docs.github.com/en/pull-requests) targeting `dev`.
+Within 30 days of the invitation, [open a pull request](https://docs.github.com/en/pull-requests) targeting `dev`. Include the issue number under “Related Issues & PRs” in the template.
 
 ## Additional Resources
 

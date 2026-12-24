@@ -7,45 +7,6 @@
 
 import Foundation
 
-// MARK: - CLIACPSandbox
-
-/// Isolated temporary directory tree owned by one ACP daemon lifetime.
-struct CLIACPSandbox: Sendable {
-    let root: URL
-    let workingDirectory: URL
-    let directories: [String: URL]
-
-    static func make(prefix: String, subdirectories: [String] = []) throws -> CLIACPSandbox {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
-        let working = root.appendingPathComponent("work", isDirectory: true)
-        var extra: [String: URL] = [:]
-        var toCreate = [root, working]
-        for name in subdirectories {
-            let dir = root.appendingPathComponent(name, isDirectory: true)
-            extra[name] = dir
-            toCreate.append(dir)
-        }
-        do {
-            for directory in toCreate {
-                try FileManager.default.createDirectory(
-                    at: directory,
-                    withIntermediateDirectories: true,
-                    attributes: [.posixPermissions: 0o700]
-                )
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: root)
-            throw error
-        }
-        return CLIACPSandbox(root: root, workingDirectory: working, directories: extra)
-    }
-
-    func remove() {
-        try? FileManager.default.removeItem(at: root)
-    }
-}
-
 // MARK: - CLIACPClient
 
 /// Shared persistent ACP (`--stdio`) daemon manager with isolated per-query sessions.
@@ -62,85 +23,10 @@ actor CLIACPClient {
 
     // MARK: Internal
 
-    enum ServerRequestReply {
-        case result([String: Any])
-        case error(code: Int, message: String)
-    }
-
-    struct Policy: Sendable {
-        let queueLabel: String
-        let serviceName: String
-        let requireMessageID: Bool
-        let strictProtocolVersion1: Bool
-        let respondToServerRequest: @Sendable (String, [String: Any]) -> ServerRequestReply
-        let mapRemoteError: @Sendable (Int?, String) -> Error
-        let mapTerminationError: @Sendable (String) -> Error
-        let makeUnexpectedToolUseError: @Sendable () -> Error
-        let makeCLIError: @Sendable (String) -> Error
-    }
-
-    struct LaunchFingerprint: Equatable, Sendable {
-        let binaryPath: String
-        let modified: Date?
-        let size: Int?
-        let extraKey: [String]
-        let authData: Data?
-        let environment: [String: String]
-
-        static func make(
-            binaryPath: String,
-            environment: [String: String],
-            allowedKeys: [String],
-            extraKey: [String] = [],
-            authData: Data? = nil
-        )
-            -> LaunchFingerprint {
-            let resolved = URL(fileURLWithPath: binaryPath).resolvingSymlinksInPath()
-            let meta = try? resolved.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-            var filtered: [String: String] = [:]
-            for key in allowedKeys {
-                if let value = environment[key] { filtered[key] = value }
-            }
-            return LaunchFingerprint(
-                binaryPath: resolved.path,
-                modified: meta?.contentModificationDate,
-                size: meta?.fileSize,
-                extraKey: extraKey,
-                authData: authData,
-                environment: filtered
-            )
-        }
-    }
-
-    struct LaunchConfig: Sendable {
-        // MARK: Lifecycle
-
-        init(
-            fingerprint: LaunchFingerprint,
-            makeSandbox: @escaping @Sendable () throws -> CLIACPSandbox,
-            prepareSandbox: @escaping @Sendable (CLIACPSandbox) throws -> () = { _ in },
-            configureProcess: @escaping @Sendable (Process, CLIACPSandbox) -> (),
-            sessionNewMeta: @escaping @Sendable () -> [String: Any]? = { nil }
-        ) {
-            self.fingerprint = fingerprint
-            self.makeSandbox = makeSandbox
-            self.prepareSandbox = prepareSandbox
-            self.configureProcess = configureProcess
-            self.sessionNewMeta = sessionNewMeta
-        }
-
-        // MARK: Internal
-
-        let fingerprint: LaunchFingerprint
-        let makeSandbox: @Sendable () throws -> CLIACPSandbox
-        let prepareSandbox: @Sendable (CLIACPSandbox) throws -> ()
-        let configureProcess: @Sendable (Process, CLIACPSandbox) -> ()
-        let sessionNewMeta: @Sendable () -> [String: Any]?
-    }
-
     struct SessionContext {
         let sessionID: String
         let initialConfigOptions: Any?
+        let supportsImages: Bool
         let sendRequest: (String, [String: Any]) async throws -> [String: Any]
     }
 
@@ -173,6 +59,7 @@ actor CLIACPClient {
     func translate(
         launch: LaunchConfig,
         prompt: String,
+        image: OCRImageInput? = nil,
         debugCommand: String? = nil,
         debugLogDirectory: (@Sendable () -> URL)? = nil,
         configureSession: (SessionContext) async throws -> (),
@@ -222,7 +109,14 @@ actor CLIACPClient {
         try await configureSession(context)
         try Task.checkCancellation()
 
-        let promptResult = try await executePrompt(prompt, sessionID: sessionID, on: daemon, state: state)
+        var blocks = [["type": "text", "text": prompt]]
+        if let image {
+            guard daemon.supportsImages else {
+                throw policy.makeCLIError(I18nHelper.localizedString("setting.advance.ocr_service.model_required"))
+            }
+            blocks.append(["type": "image", "data": image.data, "mimeType": image.mimeType])
+        }
+        let promptResult = try await executePrompt(blocks, sessionID: sessionID, on: daemon, state: state)
         let elapsedMs = max(0, Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1000))
         let usage = CLIACPUsage(result: promptResult, durationMs: elapsedMs)
         #if AGENT_CLI_DEBUG
@@ -298,6 +192,7 @@ actor CLIACPClient {
         let sandbox: CLIACPSandbox
         var initialized = false
         var supportsSessionClose = true
+        var supportsImages = false
         var retired = false
         var preparing = false
         var prepared: (sessionID: String, configOptions: Any?)?
@@ -328,6 +223,7 @@ extension CLIACPClient {
         SessionContext(
             sessionID: sessionID,
             initialConfigOptions: configOptions,
+            supportsImages: daemon.supportsImages,
             sendRequest: { [self] method, params in
                 try await sendMappedRequest(
                     sessionID: daemon.sessionID,
@@ -477,6 +373,8 @@ extension CLIACPClient {
         let agentCaps = initResult["agentCapabilities"] as? [String: Any]
         let sessionCaps = (agentCaps?["sessionCapabilities"] as? [String: Any])
             ?? (agentCaps?["session_capabilities"] as? [String: Any])
+        let promptCaps = agentCaps?["promptCapabilities"] as? [String: Any]
+        target.supportsImages = promptCaps?["image"] as? Bool == true
         target.supportsSessionClose = sessionCaps?["close"] != nil
         target.initialized = true
         return target
@@ -506,7 +404,7 @@ extension CLIACPClient {
     }
 
     private func executePrompt(
-        _ prompt: String,
+        _ prompt: [[String: String]],
         sessionID acpSessionID: String,
         on target: DaemonState,
         state: ActiveSession
@@ -523,7 +421,7 @@ extension CLIACPClient {
                     method: "session/prompt",
                     params: [
                         "sessionId": acpSessionID,
-                        "prompt": [["type": "text", "text": prompt]],
+                        "prompt": prompt,
                     ],
                     tag: state.promptTag,
                     timeout: Self.promptTimeout,
