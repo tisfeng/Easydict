@@ -73,7 +73,7 @@ def scan(db):
     numbers.update(n for n, raw in db.execute("SELECT number,labels_json FROM items WHERE kind='pullRequest' AND state='OPEN'")
                    if {"needs triage", "needs review", "needs maintainer", "needs author", "in progress"}.intersection(json.loads(raw)) or n not in open_prs)
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
-    result = core.sync_numbers(db, sorted(numbers))
+    result = core.sync_numbers(db, sorted(numbers), all_holds=True)
     result.update(branch_report(db, branches))
     report = core.Report(db)
     result["issueProgress"] = issue_progress(report)
@@ -1059,13 +1059,16 @@ def run(db, req):
     if op == "merge-after":
         return merge_issues.after(db, n, req.get("fixed"))
     if op == "owner-takeover":
+        if not manual_trigger():
+            policy.note(automationOnly=True)
+            raise policy.Blocked("Manual takeover required")
         item = core.get_item(db, n)
         if (not item or item["kind"] != "pullRequest" or item["state"] != "OPEN"
                 or core.hard_hold(db, item) or not core.version_matches(item, req.get("version"))
                 or not req.get("reason", "").strip() or core.api("user")["login"] != "tisfeng"):
             raise ValueError("Missing current owner instruction")
         state = kv_get(db, f"manualReview:{n}", {})
-        if state.get("instruction") == req["reason"]:
+        if state.get("active") and state.get("instruction") == req["reason"]:
             return state
         state.update(active=True, since=now_iso(), reason="taken-over", instruction=req["reason"])
         kv_put(db, f"manualReview:{n}", state)
@@ -1232,23 +1235,9 @@ def manual_handoff(db, n, req):
     if not state:
         return dict(active=False)
     if not core.manual_label(item) and state.get("labeled"):
-        event = core.maintainer_removal(n, coord.MANUAL)
-        if not event or event["id"] == state.get("releaseEvent"):
-            raise ValueError("Unverified manual review removal")
-        latest, state = refresh()
-        if core.discussion_version(latest) != core.discussion_version(item):
-            raise ValueError("Refresh manual review removal")
-        counts = coord.review_counts(item)
-        for k, value in state.get("releasedCounts", {}).items():
-            counts[k] = max(counts[k], value)
-        state.update(active=False, labeled=False, releasedCounts=counts,
-                     releaseEvent=event["id"], releasedBy=event["actor"]["login"], releasedAt=now_iso())
-        kv_put(db, key, state)
-        prior = kv_get(db, f"direction:{n}", {})
-        if prior.get("action") == "taken-over":
-            kv_put(db, f"direction:{n}", dict(prior, action="assessed", releaseEvent=event["id"]))
-        db.execute("UPDATE items SET wake=1 WHERE number=?", (n,))
-        return state
+        if not core.check_release(db, item, coord.MANUAL):
+            raise policy.Blocked("Unverified manual review removal")
+        return kv_get(db, key)
 
     if core.manual_pause(db, item):
         raise ValueError("Handoff paused pending human assessment")

@@ -691,7 +691,7 @@ def conflict_allowed(db, item):
 
 
 def mechanical_only(db, item):
-    return bool(manual_review(db, item) or attention(db, item) == "human-hold")
+    return bool(manual_review(db, item) or kv_get(db, f"direction:{item['number']}", {}).get("action") == "human-hold")
 
 
 def ui_blocked(db, item):
@@ -799,22 +799,47 @@ def maintainer_removal(n, label):
     return last
 
 
-def check_release(db, item):
-    """Never clear a hold on absence alone. Verify latest label event and actor."""
+def release_local_review(db, item):
+    """Only an explicit manual release can undo an unlabelled local takeover."""
+    key = f"manualReview:{item['number']}"
+    state = kv_get(db, key, {})
+    if state.get("reason") == "taken-over" and not state.get("labeled") and not manual_label(item):
+        kv_put(db, key, dict(state, active=False, releasedAt=now_iso()))
+
+
+def check_release(db, item, label="no bot"):
+    """A missing label is only a hint. Verify the last event and reread the live item."""
     n = item["number"]
-    key = f"manualHold:{n}"
-    if not kv_get(db, key) or any(l["name"].casefold() == "no bot" for l in item["labels"]):
+    review = label == coord.MANUAL
+    key = f"manualReview:{n}" if review else f"manualHold:{n}"
+    state = kv_get(db, key)
+    if not state or any(l["name"].casefold() == label for l in item["labels"]):
         return False
-    last = maintainer_removal(n, "no bot")
-    if not last:
+    if review and (not state.get("active") or not state.get("labeled")):
         return False
-    actor = last["actor"]
+    event = maintainer_removal(n, label)
+    last = state.get("releaseEvent") if review else kv_get(db, f"releaseHold:{n}", {}).get("event")
+    if not event or event["id"] == last:
+        return False
     live = next(fetch(item["kind"], n))
-    if discussion_version(live) != discussion_version(item):
+    if (discussion_version(live) != discussion_version(item)
+            or any(l["name"].casefold() == label for l in live["labels"])):
         return False
-    db.execute("DELETE FROM kv WHERE key=?", (key,))
+    actor = event["actor"]["login"]
+    if review:
+        counts = coord.review_counts(live)
+        for k, value in state.get("releasedCounts", {}).items():
+            counts[k] = max(counts[k], value)
+        state.update(active=False, labeled=False, releasedCounts=counts,
+                     releaseEvent=event["id"], releasedBy=actor, releasedAt=now_iso())
+        kv_put(db, key, state)
+        prior = kv_get(db, f"direction:{n}", {})
+        if prior.get("action") == "taken-over":
+            kv_put(db, f"direction:{n}", dict(prior, action="assessed", releaseEvent=event["id"]))
+    else:
+        db.execute("DELETE FROM kv WHERE key=?", (key,))
+        kv_put(db, f"releaseHold:{n}", dict(actor=actor, event=event["id"]))
     db.execute("UPDATE items SET wake=1 WHERE number=?", (n,))
-    kv_put(db, f"releaseHold:{n}", dict(actor=actor["login"], event=last["id"]))
     return True
 
 
@@ -992,15 +1017,36 @@ def refresh_items(db, numbers, changed, gone, *, require_existing=False):
             gone.append(n)
 
 
-def sync_result(db, changed, gone):
+def sync_result(db, changed, gone, targets=None):
+    pending = []
+    # Retry missing-label checks even when a prior sync already stored the new version.
+    for n, raw, key in db.execute("""
+            SELECT number, item_json, key FROM items JOIN kv
+            ON key='manualHold:' || number OR key='manualReview:' || number
+            WHERE state='OPEN' AND (key LIKE 'manualHold:%' OR
+                (json_extract(value,'$.active') AND json_extract(value,'$.labeled')))"""):
+        if targets is not None and n not in targets:
+            continue
+        label = coord.MANUAL if key.startswith("manualReview:") else "no bot"
+        item = json.loads(raw)
+        if any(l["name"].casefold() == label for l in item["labels"]):
+            continue
+        try:
+            if check_release(db, item, label):
+                changed.append(n)
+                continue
+        except (ApiError, OSError, StopIteration):
+            pass  # Retain protection until a subsequent sync can verify removal.
+        pending.append(dict(number=n, label=label))
     count = db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0]
-    return dict(open=count, changed=sorted(changed), gone=sorted(gone))
+    return dict(open=count, changed=sorted(set(changed)), gone=sorted(gone), releasePending=pending)
 
 
-def sync_numbers(db, numbers):
+def sync_numbers(db, numbers, *, all_holds=False):
+    numbers = list(numbers)
     changed, gone = [], []
     refresh_items(db, numbers, changed, gone)
-    return sync_result(db, changed, gone)
+    return sync_result(db, changed, gone, None if all_holds else set(numbers))
 
 
 def evidence_members(evidence):

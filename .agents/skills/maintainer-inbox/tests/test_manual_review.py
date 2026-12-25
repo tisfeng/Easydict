@@ -124,6 +124,7 @@ class ManualReviewTests(unittest.TestCase):
         self.sync()
         self.assertEqual(inbox.attention(self.db, self.pr), "owner-review")
         context = workflow.run(self.db, dict(op="context", number=1))
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
         workflow.run(self.db, dict(op="direction", number=1, version=context["version"], action="paused",
                                    source="owner", intent="pause", responsible="maintainer",
                                    reason="owner request", next="wait"))
@@ -141,6 +142,9 @@ class ManualReviewTests(unittest.TestCase):
             inbox.guard(self.db, self.pr, marker)
         inbox.kv_put(self.db, key, dict(wait, decisionOnly=True))
         inbox.guard(self.db, self.pr, marker)
+        self.pr["comments"].append(dict(author=dict(login="tisfeng", __typename="User"),
+                                        body="确认", url="owner", updatedAt=inbox.now_iso()))
+        self.assertEqual(inbox.attention(self.db, self.pr), "owner-review")
         self.assertTrue(inbox.mechanical_only(self.db, self.pr))
         with self.assertRaisesRegex(ValueError, "human-hold"):
             inbox.guard(self.db, self.pr, dict(op="label", value="in progress"))

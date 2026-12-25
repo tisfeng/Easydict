@@ -128,7 +128,7 @@ def close_released(repo, number, receipt, transition, require_label, verify, ver
 def linked(db, req):
     issue = checked(db, "issue", req["issue"])
     pr = next(inbox.fetch("pullRequest", inbox._parse_positive_number(req["pr"])))
-    if inbox.attention(db, pr) not in (None, "accepted", "assessed"):
+    if inbox.pause_reason(db, pr, manual=True):
         raise ValueError("Review human feedback on the source PR first")
     if (pr["state"] != "OPEN" or inbox.protected(db, pr) or pr["headRefOid"] != req["head"]
             or not re.search(re.escape(pr["url"]) + r"(?![\w/])", req["body"])

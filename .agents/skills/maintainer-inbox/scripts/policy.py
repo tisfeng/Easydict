@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import uuid
 
-from maintenance_time import trigger
+from maintenance_time import manual_trigger, trigger
 
 _record = ContextVar("maintenance_record", default=None)
 
