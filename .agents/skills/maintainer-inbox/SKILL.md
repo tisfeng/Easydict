@@ -136,11 +136,15 @@ Issue、批量、巡查、Webhook 和收件箱派发的任务需要改文件（�
 - 按 [PR 取证流程](../review-pr/references/evidence-workflow.md) 用 `pr_review_api.py collect` 只读收集线程与 CI，另行核对同一 PR 快照的准确 diff，配合同级 `review` 审查。手动收件箱查询禁止写线程。推送更新、授权审查及巡查复审按[审查线程处理](references/outreach.md#审查线程处理)逐条复核并回读。
 - 复杂或交互改动先独立选择验收场景；外部 PR 仅在无个人钥匙串、签名和 GitHub 写凭证的隔离环境运行，遵循宿主 `docs/agents/build-and-test.md`。
 - 手动合并需明确批准。完成审查、本地验证和[合并说明](references/labels.md#状态变更说明)后，若仅涉及简单文档更正，或维护者已明确同意合并当前版本，无需等待排队或运行中的 CI。明确要求等待、检查失败或缺失、存在其他阻塞时不适用。head 或 base 变化后重新核实。
+- 新 PR、编辑和推送后按[提前检查关单风险](references/automation.md#提前检查关单风险)核对标题、正文、全部提交说明和 GitHub 关闭关联。手动审查读 `review-pr` 的 `summary.issue_closure`，只读或未授权时仅报告。合并前仍须独立验证。
+- 所有合并（含手动、本地推送和管理员例外）必须执行[防止提前关单](references/auto-merge.md#防止提前关单)。合并前检查正文和完整提交历史，合并后逐项核对状态。修复尚未发布时 Issue 保持开放，只有确认完整修复才标 `fixed in next release`。
 - 手动合并前复核最新 head、目标分支和仓库策略。按授权用 `gh pr merge --match-head-commit` 锁定已审查的 head，
   或在获准推送时本地合并已核实的提交并推送。报告未完成的检查、实际使用的管理员权限及绕过项，仅在明确授权内使用管理员权限。合并后核实 PR 为 `MERGED` 且合并提交已进入目标分支，再按[发布跟进](references/daily.md#发布跟进)处理关联 Issue。
 - 合并外部 PR 时按[贡献者反馈](references/pr-triage.md#贡献者反馈)致谢。定时任务仍须满足[低风险合并条件](references/auto-merge.md)，所有必需检查通过后才能合并，不适用手动例外。
 
 ## 关闭前说明与公开操作
+
+区分[信息不足与实测未复现](references/triage.md#实测未复现)。两类关闭、补标和重开遵循专用流程，手动补标仅用 `编号:quality-tag`。
 
 - Issue 和 PR 改状态时按[标签规则](references/labels.md)在对应帖说明，关闭必须先发说明再关闭，支持一次原子预览：`preview` 传入 `[{"number":1120,"version":"<sha256>","op":"close","comment":"也是重启后 PopClip 图标消失的问题，统一在 #1228 跟进。","state_reason":"duplicate","duplicate_of":1228}]`（或 `state_reason:"completed","release":"2.23.0"` / `not_planned`），PR 关闭也须传 `comment` 或已核实的 `comment_token`，不传 `state_reason`。
 - `preview`（`comment`/`label`/`unlabel`/`close`）生成确定性 `token`，仅对用户明确批准或定时任务持续授权内的动作执行 `apply --approved TOKEN ...`。
