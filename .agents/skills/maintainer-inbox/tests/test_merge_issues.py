@@ -26,6 +26,15 @@ class MergeChecks(unittest.TestCase):
         self.assertEqual(guard.inspect({"pr_body": "Refs #1, [#2](https://github.com/tisfeng/Easydict/issues/2)",
                                         "commit": "fix(mdict): fix parsing\n\nRelated other/repo#9"}), {1, 2})
 
+    def test_markdown_examples_do_not_mask_live_instructions_or_commit_messages(self):
+        self.assertEqual(guard.inspect({"pr_body": "Fixes `parse()` #12 and ``Fixes #13 `example` ``"}), {12})
+        body = "Example: `Fixes #99`\n> Closes #98\n~~~\nFixes #97\n~~~\nRefs #12"
+        self.assertEqual(guard.inspect({"pr_body": body}), {12})
+        for sources in ({"commit": body}, {"candidate": body}, {"pr_body": body + "\nFixes #8"},
+                        {"pr_body": "unmatched `Fixes #9"}):
+            with self.assertRaisesRegex(ValueError, "Automatic issue closure"):
+                guard.inspect(sources)
+
     def test_history_and_recovery(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(guard, "ROOT", Path(tmp)):
             def git(*args):
@@ -89,8 +98,10 @@ class MergeChecks(unittest.TestCase):
                 pr["body"] = "Closes #9"
                 with self.assertRaisesRegex(ValueError, "pr_body"):
                     workflow.run(self.db, dict(post, fixed=[]))
-                pr["body"] = "Related #1423"
-                self.assertNotIn("verifiedAt", workflow.run(self.db, post))
+                pr["body"] = "Related #1423 (typo corrected)"
+                checked = workflow.run(self.db, post)
+                self.assertNotEqual(checked["description"], checked["finalDescription"])
+                self.assertNotIn("verifiedAt", checked)
                 issue = dict(html_url=url, state="open", labels=[dict(name="in progress")])
                 with patch.object(inbox, "api", return_value=issue):
                     with self.assertRaisesRegex(ValueError, "awaiting release"):

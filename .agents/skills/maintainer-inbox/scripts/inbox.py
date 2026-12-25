@@ -347,6 +347,14 @@ def fingerprint(item, strict=False):
         data["comments"] = [c for c in data.get("comments", []) if not _is_noise_bot_comment(c)]
     return digest(data)
 
+def discussion_version(item):
+    """Ordinary discussion actions tolerate only project translation noise, including after a sync."""
+    comments = [c for c in item["comments"] if not (
+        coord.bot(c, "github-actions", "issues-translate-bot")
+        and (c.get("body") or "").startswith("<!-- issues-translate-action:"))]
+    return fingerprint(dict(item, comments=comments, updatedAt=None), True)
+
+
 def _extract_refs(text):
     refs = set()
     for match in REF_PATTERN.findall(text or ""):
@@ -919,6 +927,11 @@ def review_label_echo(db, old, item, fields):
 
 def _upsert_item(db, item, fetched=False):
     number, old = item["number"], get_item(db, item["number"])
+    if old and fetched and (pending := kv_get(db, f"uiPending:{number}")) and pending.get("retryAfter"):
+        if old.get("headRefOid") != item.get("headRefOid") or coord.signals(old) != coord.signals(item):
+            pending.pop("retryAfter")
+            pending.pop("blocker", None)
+            kv_put(db, f"uiPending:{number}", pending)
     if fetched and (item["state"] != "OPEN" or protected(db, item)):
         db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{number}",))
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
@@ -1736,6 +1749,8 @@ def preview(db, entries):
         verify_review_transition(item, action)
         if policy.directed(num, op):
             action["manualScope"] = op
+        if (op in ("label", "unlabel") or (op == "comment" and action.get("purpose") in ("answer", "request", "result"))):
+            action["discussionVersion"] = discussion_version(item)
         base_token = digest(action)
         row = db.execute("SELECT record_json FROM actions WHERE token=?", (base_token,)).fetchone()
         existing = json.loads(row[0]) if row else None
@@ -1789,7 +1804,8 @@ def apply_one(db, token):
             raise ValueError("Unknown outcome. Check GitHub manually before retrying.")
         if rec["status"] == "uncertain":
             raise ValueError("No confirmed result. Reconcile before retrying.")
-        if fingerprint(item, True) != action["version"]:
+        if (fingerprint(item, True) != action["version"]
+                and action.get("discussionVersion") != discussion_version(item)):
             raise ValueError(f"Item #{num} changed. Run `sync --numbers {num}` and request fresh approval.")
         if (cur := db.execute("SELECT inflight_token FROM items WHERE number=?", (num,)).fetchone()[0]) and cur != token:
             raise ValueError("Reconcile outstanding action " + cur)
@@ -1947,6 +1963,7 @@ def _show_item(db, number):
         summary=info,
         updates=[json.loads(r[0]) for r in db.execute("SELECT entry_json FROM updates WHERE number=? ORDER BY id", (num,))],
         mail_failure=json.loads(mf) if mf else None, item=json.loads(raw),
+        direction=kv_get(db, f"direction:{num}"),
         history=[json.loads(r[0]) for r in db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id", (num,))],
         actions=[json.loads(r[0]) for r in db.execute("SELECT record_json FROM actions WHERE number=? ORDER BY rowid", (num,))],
         evidence=json.loads(ev) if ev else None, inflight=inf,

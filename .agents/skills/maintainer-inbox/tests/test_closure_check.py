@@ -86,7 +86,7 @@ class ClosureChecks(unittest.TestCase):
         self.assertEqual(self.status(), "check")
         self.assertEqual(self.check(None)["action"], "incomplete")
         self.sync(body="Example: `Closes #8`")
-        self.assertEqual(self.check()["action"], "review")
+        self.assertEqual(self.check()["action"], "clear")
         self.sync(closingIssuesReferences=[dict(id="id", number=8, repository=dict(nameWithOwner=inbox.REPO),
                                                url="https://github.com/tisfeng/Easydict/issues/8")])
         self.assertEqual(self.check()["action"], "notice")

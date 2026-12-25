@@ -203,11 +203,6 @@ def patrol(db, req):
             n in active_tasks(db) and core.current_task(db, n).get("step") == "reserve"
             for n in current.get("uiReserved", [])):
         raise ValueError("Dispatch UI verification: bind or cancel the outstanding reservation")
-    if (req.get("completed") is True and current["mode"] == mode() == "normal"
-            and not current.get("uiDispatched") and len(active_tasks(db)) < 3):
-        ready = audit(db)["verifyFirst"]
-        if ready:
-            raise ValueError(f"Dispatch UI verification or record ui-blocked for {ready[0]} before completion")
     pending = kv_get(db, "pendingSlot", 0)
     if current.get("scanned") and req.get("completed") is True:
         kv_put(db, "lastFullStart", current["started"])
@@ -918,9 +913,8 @@ def task(db, req, number):
             old["localConflict"] = local
         old["mechanicalOnly"] = bool(developing and not local and not directed and core.mechanical_only(db, item))
         patrol_record = kv_get(db, "patrol")
-        if patrol_record and mode() == "normal" and kv_get(db, f"uiPending:{number}"):
-            if audit(db)["verifyFirst"][:1] == [number]:
-                kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
+        if patrol_record and kv_get(db, f"uiPending:{number}"):
+            kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
         kv_put(db, "heavy", active + [number])
     elif number not in active:
         raise ValueError("Not the active task")
@@ -978,9 +972,6 @@ def task(db, req, number):
             raise ValueError("Development and review must use separate threads and worktrees")
         old.update({k: req[k] for k in ("thread", "worktree", "branch") if k in req})
         check_binding(db, active, number, old)
-        patrol_record = kv_get(db, "patrol")
-        if patrol_record and number in patrol_record.get("uiReserved", []) and mode() == "normal":
-            kv_put(db, "patrol", dict(patrol_record, uiDispatched=number))
     old.update(at=now_iso(), step=req["op"], result=req.get("result"))
     if req["op"] in ("finish", "cancel-reservation"):
         previous = old.pop("previousBinding", old)
@@ -1254,9 +1245,11 @@ def run(db, req):
                 for field in ("notifiedAt", "retryAfter", "blocker", "reviewAfter", "review"):
                     pending.pop(field, None)
             else:
-                if n not in audit(db)["verifyFirst"]:
+                if mode() != "normal" or n not in core.verification_candidates(db):
                     raise ValueError("No verification due")
-                pending.update(blocker=req["reason"], retryAfter=int(time.time()) + 3600)
+                # Missing devices or credentials change rarely. A fresh report or head wakes the task early.
+                delay = 3600 if req.get("temporary") is True else 86400
+                pending.update(blocker=req["reason"], retryAfter=int(time.time()) + delay)
             kv_put(db, f"uiPending:{n}", pending)
         else:
             if req.get("outcome") not in ("verified", "cancelled") or not req.get("reason", "").strip():
@@ -1314,6 +1307,11 @@ def run(db, req):
         notes = core.human_inputs(db, item)
         key = f"direction:{n}"
         action = req.get("action")
+        prior = kv_get(db, key, {})
+        if action == "assessed" and "source" not in req and not control and prior.get("action") in (None, "assessed"):
+            # Acknowledge all ordinary input against the exact version, never release a hold.
+            req = {"intent": req.get("reason", ""), "responsible": "bot", "next": "继续分诊",
+                   "source": notes[-1]["url"] if notes else None, **req}
         if (action not in ("accepted", "human-hold", "paused", "taken-over", "assessed")
                 or not req.get("reason", "").strip() or not req.get("next", "").strip()):
             raise ValueError("Missing direction assessment")
@@ -1322,7 +1320,6 @@ def run(db, req):
             raise ValueError("Unknown decision source")
         if action in ("accepted", "taken-over") and source["kind"] not in ("owner", "maintainer"):
             raise ValueError("Only maintainers can accept a request")
-        prior = kv_get(db, key, {})
         if action == "taken-over" and req.get("explicitTakeover") is not True:
             raise ValueError("Record explicit takeover, not an acknowledgement")
         if action == "taken-over" and item["kind"] == "pullRequest":

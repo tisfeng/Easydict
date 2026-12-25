@@ -53,8 +53,8 @@ class MaintenanceWorkflow(unittest.TestCase):
                      snapshot=inbox.digest(inbox.human_inputs(self.db, inbox.get_item(self.db, 4))), at=flow.now_iso()))
         patrol = self.invoke("begin", fullAfter=60)
         self.assertEqual(flow.audit(self.db)["verifyFirst"], [5, 4, 3, 2])
-        with self.assertRaisesRegex(ValueError, "ui-blocked"):
-            self.invoke("end", id=patrol["id"], completed=True)
+        self.assertEqual(self.invoke("end", id=patrol["id"], completed=True)["verifyFirst"], [5, 4, 3, 2])
+        patrol = self.invoke("begin", fullAfter=60)
         flow.run(self.db, dict(op="ui-blocked", number=5, version=inbox.summary(self.db, 5)["version"],
                                reason="hardware unavailable, retry in an hour"))
         self.assertNotIn(5, inbox.verification_candidates(self.db))
@@ -74,6 +74,19 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("cancel-reservation", confirmed_not_started=True)
         self.invoke("ui-blocked", reason="no isolated host, retry later")
         self.invoke("end", id=patrol["id"], completed=True)
+
+    @patch.object(flow, "mode", return_value="normal")
+    def test_environment_block_survives_polling_but_new_evidence_wakes_it(self, _mode):
+        self.invoke("ui-defer", reason="verify input")
+        self.invoke("ui-blocked", reason="device unavailable")
+        with patch("time.time", return_value=flow.time.time() + 7200):
+            self.assertEqual(list(inbox.verification_candidates(self.db)), [])
+        inbox._upsert_item(self.db, dict(self.item, updatedAt="new"), fetched=True)
+        self.assertEqual(list(inbox.verification_candidates(self.db)), [])
+        self.item["comments"].append(dict(url="reply", author={"__typename": "User", "login": "alice"}, body="steps"))
+        inbox._upsert_item(self.db, self.item, fetched=True)
+        self.assertIsNone(inbox.kv_get(self.db, "uiPending:1").get("retryAfter"))
+        self.assertEqual(inbox.pause_reason(self.db, self.item), "human-review")
 
     def test_unchanged_reassessment_keeps_public_verification_commitment(self):
         old = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(hours=49)).isoformat()

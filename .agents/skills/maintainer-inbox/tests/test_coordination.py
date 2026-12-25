@@ -153,11 +153,23 @@ class CoordinationTests(unittest.TestCase):
         inbox._upsert_item(self.db, item, True)
         self.assertEqual(coord.signals(item)[0]["kind"], "participant")
         workflow.run(self.db, dict(op="direction", number=7, version=inbox.fingerprint(item, True),
-                                   action="assessed", intent="技术讨论", responsible="bot",
-                                   reason="未请求接管", next="复核", source="c"))
+                                   action="assessed", reason="技术讨论，未请求接管"))
         self.assertIsNone(inbox.pause_reason(self.db, item))
         item["comments"][0]["body"] = "新版本还是会崩溃"
         self.assertEqual(inbox.pause_reason(self.db, item), "human-review")
+
+    def test_translation_does_not_invalidate_ordinary_reply_or_hide_human_activity(self):
+        pr = make_item(7, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        action = inbox.preview(self.db, [dict(number=7, version=inbox.fingerprint(pr, True), op="comment",
+                                               purpose="answer", value="答复")])[0]["action"]
+        note = dict(author={"__typename":"Bot", "login":"github-actions"}, body="<!-- issues-translate-action:issue:7 -->")
+        live = dict(pr, comments=[note], updatedAt="later")
+        self.assertEqual(action["discussionVersion"], inbox.discussion_version(live))
+        self.assertNotEqual(action["version"], inbox.fingerprint(live, True))
+        for changed in (dict(live, baseRefOid="new"), dict(live, labels=[dict(name="no bot")]),
+                        dict(live, comments=[dict(note, author={"__typename":"User","login":"alice"})])):
+            self.assertNotEqual(action["discussionVersion"], inbox.discussion_version(changed))
 
     def test_translation_candidate_excludes_human_quote(self):
         msg = dict(id="1", from_="github-actions[bot] <notifications@github.com>",

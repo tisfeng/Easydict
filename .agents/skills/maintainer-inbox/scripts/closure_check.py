@@ -1,5 +1,6 @@
 """Early PR feedback. No GitHub writes: reminders use the normal inbox preview/apply path."""
 from pathlib import Path
+import re
 import sys
 from uuid import uuid4
 
@@ -10,8 +11,21 @@ import pr_review_api as review
 sys.path.pop(0)
 
 
+# Ignore bounded examples only in Markdown descriptions. Titles and Git messages
+# can become plain commit text. GitHub's explicit closing links always win.
+EXAMPLES = re.compile(
+    r"^ {0,3}(?P<fence>`{3,}|~{3,})(?![`~])[^\n]*\n.*?^ {0,3}(?P=fence)[ \t]*\r?$"
+    r"|^ {0,3}>[^\n]*|(?<![\\`])(?P<ticks>`+)(?!`)[^\n]+?(?<!`)(?P=ticks)(?!`)",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def description(text):
+    return EXAMPLES.sub(lambda m: re.sub(r"[^\n]", "|", m[0]), text) if text else text
+
+
 def signal(item):
-    return inbox.digest([item[k] for k in ("title", "body", "headRefOid", "baseRefOid")]
+    return inbox.digest(["markdown-v2"] + [item[k] for k in ("title", "body", "headRefOid", "baseRefOid")]
                         + [item.get("commits", {}).get("totalCount"),
                            sorted(node["url"] for node in item.get("closingIssuesReferences", []))])
 
@@ -31,7 +45,7 @@ def collect(item):
                                             pr["closingIssuesReferences"], page_size=50)
     if pr["state"] != "OPEN" or signal(dict(pr, closingIssuesReferences=closing)) != signal(item):
         raise ValueError("PR changed, sync and check again")
-    return review.closure_evidence(inbox.REPO, pr, [c["commit"] for c in commits], closing)
+    return review.closure_evidence(inbox.REPO, dict(pr, body=description(pr["body"])), [c["commit"] for c in commits], closing)
 
 
 def pending(db, item):
@@ -41,7 +55,7 @@ def pending(db, item):
     if record["coverage"] != "complete":
         return "incomplete"
     if not record["markers"]:
-        return "review" if record["matches"] else None
+        return None
     return "notice" if outstanding(item, record) else "notified"
 
 
@@ -56,8 +70,7 @@ def targets(evidence):
     # Keep an ongoing problem stable across force pushes and changes in line numbers.
     result = {}
     for hit in evidence["matches"]:
-        if not hit["example"]:
-            result.setdefault((hit["repo"].lower(), hit["number"]), []).append(hit)
+        result.setdefault((hit["repo"].lower(), hit["number"]), []).append(hit)
     for link in evidence["closingIssuesReferences"]:
         result.setdefault((link["repo"].lower(), link["number"]), [])
     return {f"{repo}#{number}": hits for (repo, number), hits in result.items()}

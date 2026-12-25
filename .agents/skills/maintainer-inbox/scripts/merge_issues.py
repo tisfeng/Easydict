@@ -4,7 +4,7 @@ import re
 import subprocess
 
 import inbox
-from closure_check import review
+from closure_check import description, review
 from issue_refs import extract_text_references
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -30,8 +30,9 @@ def messages(base, tip):
 def inspect(sources):
     issues, blocked = set(), []
     for source, text in sources.items():
+        if source == "pr_body":
+            text = description(text)
         for hit in review.scan_closures(text, inbox.REPO):
-            # Example classification is advisory. Keep the final gate conservative.
             blocked.append(f"{source} line {hit['line']}: {hit['match']}")
         issues.update(r["issue_number"] for r in extract_text_references(text, inbox.REPO, source))
     if blocked:
@@ -126,10 +127,10 @@ def after(db, number, fixed=None):
     # A PR edit does not move head. GitHub can also generate its own squash message.
     actual = messages(snapshot["base"], merged)
     refs = inspect(dict(actual, pr_body=pr["body"], title=pr["title"]))
-    if (snapshot["description"] != inbox.digest([pr["title"], pr["body"]])
-            or pr["closingIssuesReferences"]["totalCount"] or states(refs - numbers)):
-        raise ValueError("Merge text or references changed: check issue events")
-    snapshot.update(merged=merged, current=latest)
+    if pr["closingIssuesReferences"]["totalCount"] or states(refs - numbers):
+        raise ValueError("Merge references changed: check issue events")
+    # Literal edits alone need not strand a verified merge. Preserve both digests.
+    snapshot.update(merged=merged, current=latest, finalDescription=inbox.digest([pr["title"], pr["body"]]))
     # Check immediately, then finalize only after semantic assessment and label readback.
     if fixed is not None:
         if not isinstance(fixed, list):
