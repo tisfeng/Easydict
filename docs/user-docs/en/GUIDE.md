@@ -111,7 +111,7 @@ Try these commands in Terminal. Replace `example.png` with the path to your imag
 
 ```sh
 easydict --version
-easydict translate "Hello, world!" --to zh-Hans
+easydict translate 'Hello, world!' --to zh-Hans
 easydict detect "Bonjour tout le monde"
 easydict ocr example.png
 easydict query "hello"

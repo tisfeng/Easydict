@@ -106,7 +106,7 @@ macOS 可能会要求管理员授权。关闭开关只会移除终端中的命�
 
 ```sh
 easydict --version
-easydict translate "Hello, world!" --to zh-Hans
+easydict translate 'Hello, world!' --to zh-Hans
 easydict detect "Bonjour tout le monde"
 easydict ocr example.png
 easydict query "hello"
