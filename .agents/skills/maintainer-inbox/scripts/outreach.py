@@ -45,7 +45,7 @@ def checked(db, kind, number, operation="comment", *, decision=None):
             db.commit()
         raise Protected("Manual-only thread: " + reason)
     if reason:
-        if operation == "threads" and reason == ui and policy.trigger() == "manual":
+        if operation == "threads" and reason == ui and policy.manual_trigger():
             raise ThreadNeedsUI(reason)
         raise ValueError(f"{item['url']} paused: {reason}")
     return item

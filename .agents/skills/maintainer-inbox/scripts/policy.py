@@ -14,20 +14,6 @@ from maintenance_time import manual_trigger, trigger
 _record = ContextVar("maintenance_record", default=None)
 
 
-def scope():
-    """Deprecated per-operation scope; kept as an empty compatibility shim."""
-    return set()
-
-
-def set_scope(value):
-    """Deprecated CLI --scope option; accepted as a no-op for caller compatibility."""
-    return None
-
-
-def directed(number, operation):
-    return trigger() == "manual"
-
-
 @lru_cache(maxsize=1)
 def revision():
     root = Path(__file__).resolve().parent.parent
@@ -50,8 +36,8 @@ class Blocked(ValueError):
 
 def automation_delay(reason):
     """Record the scheduler rule even when a manual request can proceed."""
-    automatic = trigger() != "manual"
-    note(schedulingRule=reason, schedulingEffect="block" if automatic else "warn")
+    automatic = not manual_trigger()
+    note(schedulingRule=reason, schedulingEffect="block" if automatic else "warn", automationOnly=automatic)
     return automatic
 
 
@@ -62,7 +48,7 @@ def ui_reason(operation, pending, evidence):
         return "UI verification" if pending else None
     if pending:
         note(uiPending=True, uiRequired=required if isinstance(required, bool) else None)
-        if trigger() != "manual":
+        if not manual_trigger():
             if operation == "threads":
                 return "UI verification"
             if required is not True:
@@ -77,7 +63,7 @@ def ui_reason(operation, pending, evidence):
 
 
 def decide(number, operation, hard, review, pause=None, *, ui=None, inflight=False):
-    manual = trigger() == "manual"
+    manual = manual_trigger()
     reason = None
     if trigger() == "daily":
         reason = "report only"
@@ -114,7 +100,7 @@ def audit(db, operation, **fields):
                  task=os.getenv("EASYDICT_MAINTENANCE_TASK") or invocation,
                  parent=os.getenv("EASYDICT_MAINTENANCE_PARENT"), thread=thread,
                  origin=os.getenv("EASYDICT_MAINTENANCE_ORIGIN") or thread,
-                 operation=operation, scope=sorted(scope()), tree=revision(), checks=[], **fields)
+                 operation=operation, tree=revision(), checks=[], **fields)
     token = _record.set(entry)
     try:
         with db:

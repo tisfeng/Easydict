@@ -3,7 +3,7 @@ from datetime import datetime
 import re
 import time
 
-import policy
+from maintenance_time import manual_trigger
 
 LABEL = "insufficient information"
 UNREPRODUCED = "cannot reproduce"
@@ -143,11 +143,11 @@ def check_unreproduced(db, item, action):
             or any(l["name"].casefold() in LABELS | {"fixed in next release"} for l in item["labels"])):
         raise ValueError("Conflicting closure or changed report")
     if action["op"] == "quality-tag":
-        if not policy.directed(n, "quality-tag") or item["state"] != "CLOSED":
+        if not manual_trigger() or item["state"] != "CLOSED":
             raise ValueError("Backfill requires a directed manual request")
         core.require_explanation(item, action["explanation"])
         return
-    if policy.directed(n, "close"):
+    if manual_trigger():
         return
     if passed.get("logsVerified") is not True:
         raise ValueError("Verify Bug logs before automatic closure")
@@ -178,7 +178,7 @@ def unreproduced_action(db, item, entry):
     import inbox as core
     n = item["number"]
     test = core.kv_get(db, f"uiResult:{n}") or {}
-    if entry["op"] == "quality-close" and not policy.directed(n, "close"):
+    if entry["op"] == "quality-close" and not manual_trigger():
         # Reuse the exact verified test, never infer success from an empty queue.
         entry = dict(entry)
         entry.setdefault("attempt", test.get("attempt"))
@@ -188,7 +188,7 @@ def unreproduced_action(db, item, entry):
             or not entry.get("evidence", "").strip() or confirmed(entry)):
         raise ValueError("Review the Bug and provide actual reproduction evidence")
     tag = entry["op"] == "quality-tag"
-    if tag and (not policy.directed(n, "quality-tag") or item.get("stateReason") != "NOT_PLANNED"
+    if tag and (not manual_trigger() or item.get("stateReason") != "NOT_PLANNED"
                 or not item.get("closedAt") or any(l["name"].casefold() == WAITING for l in item["labels"])):
         raise ValueError("Only explicitly requested not-planned closures can be tagged")
     user = verified_author(item)

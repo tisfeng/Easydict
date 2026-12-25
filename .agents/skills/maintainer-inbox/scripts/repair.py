@@ -41,9 +41,7 @@ def require_evidence(req, ui_pending):
     if req["uiRequired"] and mode() != "normal":
         raise ValueError("Defer application verification until normal mode")
     keys = ["riskReason", "validation", "independentReview", "reproduction", "build"]
-    if req["uiRequired"]:
-        keys.append("uiVerification")
     for key in keys:
         if not isinstance(req.get(key), str) or not req[key].strip():
             raise ValueError(f"Missing {key}")
-    return {k: req[k] for k in keys + ["risk", "uiRequired"]}
+    return {k: req[k] for k in keys + ["risk", "uiRequired"] + (["uiVerification"] if req["uiRequired"] else [])}

@@ -394,8 +394,10 @@ class MaintenanceWorkflow(unittest.TestCase):
             review("reserve")
             review("finish", **result, result="pass", stage="manual")
             self.assertFalse(self.invoke("status")["followups"])
-            with self.assertRaises(ValueError):
-                self.invoke("reserve")
+            with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
+                with self.assertRaisesRegex(ValueError, "No repair"):
+                    self.invoke("reserve")
+            self.assertEqual(self.invoke("reserve")["thread"], "developer")
 
     def test_mail(self):
         rows = [dict(id=k, from_="github-actions[bot] <notifications@github.com>",
@@ -465,13 +467,6 @@ class MaintenanceWorkflow(unittest.TestCase):
             remaining, = flow.run(self.db, req)
             self.assertEqual(remaining["action"]["add"], [])
             self.assertEqual(remaining["action"]["remove"], ["P1"])
-
-    def test_manual_scope_can_only_narrow(self):
-        # P1: per-op --scope micro-grants were replaced by coarse trigger gating.
-        for source in ("scheduled", "daily", "webhook", "unknown", "manual"):
-            with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER=source):
-                self.assertIsNone(inbox.policy.set_scope("1:labels"))
-                self.assertEqual(inbox.policy.directed(2, "comment"), source == "manual")
 
     def test_transition_and_cutoff(self):
         self.item["labels"] = [{"name": k} for k in ("bug","need more info","P1","custom")]

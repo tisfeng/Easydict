@@ -18,7 +18,8 @@
 1. 先核查在途任务、远端 `head`/`base` 与当前工作树，在任务分支作业（不直接提交到 `dev`）。
 2. 修改正文、普通开发、验证及处理线程直接走项目流程，无需派工或占用自动名额。复用原分支与工作树，写前复核同项及关联任务、工作树占用、远端版本和未决回执；写后用 `sync --numbers` 同步并回读。明确授权后按 `submit-pr` 更新，不因自动等待要求重复授权。
 3. 使用收件箱冲突发布链或需要跨会话交接时，在当前工作树调用 `flow` `{"op":"reserve","number":123,"role":"development","current":true}`，再 `bind` 当前会话、工作树与分支；完成后以 `finish` 交回（尚未启动可用 `cancel-reservation`），不将手动对话留给自动巡查。
-4. 授权更新外部 PR 时：冲突流程保持绑定，从当前工作树执行 `conflict-plan` / `preview-conflict` / `resolve-conflict` 后再 `finish`；普通主动修复完成验证后仅对已预占任务执行 `finish`，再执行 `preview-repair` / `apply-repair`。
+4. 人工更新外部 PR 按上方信任矩阵验证；核对原仓库、分支、写权限、贡献者允许编辑、最新 head/base、CI 和署名后按授权普通推送原分支。不要强推或把自动修复的路径、文件类型与风险白名单套到手动开发。使用冲突发布链时保持绑定，执行 `conflict-plan` / `preview-conflict` / `resolve-conflict` 后再 `finish`。
+5. 人工续办已交付 Issue 时优先复用原开发会话、工作树和 PR，先确认原关联仍适用，明确指令无需等待自动修复阶段。真正的同项或关联任务并发、未决写入和独立复审要求仍有效。
 
 ## 独立任务交接与调度
 

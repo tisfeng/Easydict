@@ -5,6 +5,7 @@ import argparse
 from contextlib import ExitStack
 from functools import wraps
 import policy
+from maintenance_time import manual_trigger
 import comment_bot
 import issue_quality as quality
 import coordination as coord
@@ -562,7 +563,7 @@ def protect_review(db, item):
 
 def restriction(db, item, operation, *, check_pause=True, ui=None, inflight=False):
     return policy.decide(item["number"], operation, hard_hold(db, item), manual_review(db, item),
-                         pause_reason(db, item, directed=policy.directed(item["number"], operation)) if check_pause else None,
+                         pause_reason(db, item, directed=manual_trigger()) if check_pause else None,
                          ui=ui, inflight=inflight)
 
 
@@ -737,7 +738,7 @@ def guard(db, item, action, *, matched=False, operation=None):
     auxiliary = label == coord.LABEL.casefold()
     operation = operation or op
     reason = restriction(db, item, operation, check_pause=bool(op and not matched)
-                         or policy.directed(item["number"], operation))
+                         or manual_trigger())
     if reason in ("no bot/manualHold", "manual review"):
         raise ValueError("Manual-only: " + reason)
     if reason and not (reason == "await-codex" and auxiliary):
@@ -769,7 +770,7 @@ def guard(db, item, action, *, matched=False, operation=None):
         if needs_quality_check(db, item):
             checking = op in ("ui-pending", "ui-defer") or (op == "reserve" and action.get("purpose") == "reproduction")
             if not checking or not quality.is_bug(item) or kv_get(db, f"qualityWarning:{item['number']}"):
-                raise ValueError("Review evidence and verify Bug logs or confirm the problem first")
+                raise policy.Blocked("Review evidence and verify Bug logs or confirm the problem first")
 
 
 def latest_label_event(n, label):
@@ -1640,7 +1641,7 @@ def preview(db, entries):
                 action[field] = discussion_body(db, item, action[field])
         guard(db, item, action)
         verify_review_transition(item, action)
-        if policy.directed(num, op):
+        if manual_trigger():
             action["manualScope"] = op
         if (op in ("label", "unlabel", "labels") or (op == "comment" and action.get("purpose") in ("answer", "request", "result"))):
             action["discussionVersion"] = discussion_version(item)
@@ -1665,7 +1666,7 @@ def apply_one(db, token):
         raise ValueError(f"Unknown item {num}")
     if cached.get("state") == "GONE" or rec["status"] == "invalidated":
         raise ValueError(f"Action invalidated because item #{num} was marked GONE; re-sync and re-approve.")
-    if action.get("manualScope") and not policy.directed(num, action["op"]):
+    if action.get("manualScope") and not manual_trigger():
         raise ValueError("Manual preview requires fresh matching authority")
     kind = cached["kind"]
     try:
@@ -1942,8 +1943,6 @@ def main():
     cmds.add_parser("apply").add_argument("--approved", nargs="+", required=True)
     cmds.add_parser("reconcile").add_argument("--confirmed-unsent", required=True)
     args = parser.parse_args()
-    if args.scope is not None:
-        policy.set_scope(args.scope)
     os.umask(0o077)
     ROOT.mkdir(parents=True, exist_ok=True)
     db_path = ROOT / "inbox.sqlite3"

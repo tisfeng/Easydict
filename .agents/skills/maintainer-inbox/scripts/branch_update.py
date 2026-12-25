@@ -39,7 +39,7 @@ def eligibility(db, pr, *, repairing=False, operation=None):
     item = core.get_item(db, pr["number"]) or pr
     if core.hard_hold(db, item):
         return "no_bot"
-    directed = policy.directed(pr["number"], operation)
+    directed = manual_trigger()
     if directed and core.restriction(db, item, operation):
         return "paused"
     manual = not directed and core.manual_review(db, item)
@@ -281,7 +281,7 @@ def run(db, n, req):
     if "previousBinding" in dev and not owns_direct_task(dev):
         return dict(number=n, status="busy", reason="Manual PR task in progress")
     if core.development_active(dev) and (dev.get("localConflict") or dev.get("manualTask")) and not (
-            policy.directed(n, "conflict")
+            manual_trigger()
             and (not _current_thread() or not dev.get("thread") or dev.get("thread") == _current_thread())
             and req["op"] in ("conflict-plan", "preview-conflict", "resolve-conflict")):
         return dict(number=n, status="busy", reason="Manual conflict task is local only")
@@ -306,7 +306,7 @@ def run(db, n, req):
     if not pr or pr["number"] != n:
         raise ValueError("Missing pull request")
     operation = "conflict" if resolving else "repair" if repairing else "update-branch"
-    directed = policy.directed(n, operation)
+    directed = manual_trigger()
     mechanical = not directed and core.mechanical_only(db, core.get_item(db, n))
     if not mechanical or not resolving:
         core.guard(db, core.get_item(db, n), {}, operation=operation)
