@@ -329,9 +329,11 @@ def run(db, n, req):
                     conflict.validate(head, base, tree, mechanical=mechanical)
                 except ValueError as exc:
                     return dict(number=n, status="blocked", reason=str(exc))
+            elif mechanical:
+                return dict(number=n, status="needs_decision", paths=paths)
             elif any(path.endswith(".pbxproj") or not conflict.git("--literal-pathspecs", "ls-tree", base, "--", path)
                      for path in paths):
-                return dict(number=n, status="needs_decision" if mechanical else "port_required", paths=paths)
+                return dict(number=n, status="port_required", paths=paths)
             return dict(number=n, status="automatic" if tree else "mechanical", tree=tree,
                         paths=paths, mechanicalOnly=mechanical)
         if repairing:

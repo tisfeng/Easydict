@@ -235,3 +235,28 @@ class ConflictTests(unittest.TestCase):
             # Stale version still rejected
             with self.assertRaisesRegex(ValueError, "Missing or stale"):
                 contribution.prepare(db, dict(evidence, members={"5": "stale"}))
+
+    def test_mechanical_conflict_plan_returns_needs_decision_when_no_auto_tree(self):
+        import conflict
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"), \
+                sqlite3.connect(":memory:") as db:
+            inbox.init_db(db)
+            head, base = "1" * 40, "2" * 40
+            pr = dict(make_item(7, kind="pullRequest"), headRefOid=head, headRefName="feature",
+                      baseRef=dict(target=dict(oid=base)), mergeStateStatus="DIRTY",
+                      mergeable="CONFLICTING", isDraft=False, autoMergeRequest=None,
+                      mergeQueueEntry=None, isCrossRepository=True, maintainerCanModify=True,
+                      viewerCanUpdateBranch=True, headRepository=dict(nameWithOwner="alice/Easydict",
+                                                                      defaultBranchRef=dict(name="dev")),
+                      labels=[dict(name="manual review")])
+            inbox._upsert_item(db, pr)
+            inbox.kv_put(db, "manualReview:7", dict(reason="needs owner", labeled=True))
+            req = dict(op="conflict-plan", number=7, head=head, base=base,
+                       version=inbox.discussion_version(pr))
+            with patch.object(inbox, "api", return_value=dict(login="tisfeng")), \
+                    patch.object(inbox, "sync_numbers"), \
+                    patch.object(inbox, "query", return_value=dict(viewerPermission="ADMIN", pullRequest=pr)), \
+                    patch.object(conflict, "automatic_merge", return_value=(None, ["Easydict/App.swift"])):
+                result = branch_update.run(db, 7, req)
+            self.assertEqual(result["status"], "needs_decision")
+            self.assertEqual(result["paths"], ["Easydict/App.swift"])

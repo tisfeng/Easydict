@@ -11,9 +11,9 @@ from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from test_inbox import inbox
+from test_inbox import inbox, make_item
 import webhook_relay as relay
-from webhook_listener import LISTENER_FILES, authorized_event_thread, daily_full_due, due, patrol_active
+from webhook_listener import LISTENER_FILES, authorized_event_thread, daily_full_due, due, follow_due, patrol_active
 import workflow
 
 
@@ -45,6 +45,8 @@ with sqlite3.connect(":memory:") as db:
         self.addCleanup(db.close)
         inbox.init_db(db)
         now = datetime(2026, 6, 1, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+        pr = make_item(42, kind="pullRequest")
+        inbox._upsert_item(db, pr)
         # follow:* without nextCheck or at must NOT wake
         inbox.kv_put(db, "follow:42", dict(stage="ci"))
         self.assertFalse(due(db, now))
@@ -61,6 +63,10 @@ with sqlite3.connect(":memory:") as db:
         # follow:* with due nextCheck DOES wake
         inbox.kv_put(db, "follow:42", dict(stage="review", nextCheck=now - 1))
         self.assertTrue(due(db, now))
+        # no bot / closed / paused PR with overdue follow:* must NOT wake
+        inbox._upsert_item(db, dict(pr, labels=[dict(name="no bot")]))
+        self.assertFalse(follow_due(db, now))
+        self.assertFalse(due(db, now))
         db.execute("DELETE FROM kv WHERE key='follow:42'")
         # Fresh active task (<3600s) must NOT wake
         inbox.kv_put(db, "heavy", [99])

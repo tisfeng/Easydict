@@ -14,7 +14,8 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from inbox import ROOT, active_tasks, branch_check_due, current_task, init_db, kv_get, kv_put, verification_candidates
+from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
+                   hard_hold, init_db, kv_get, kv_put, pause_reason, verification_candidates)
 from webhook_relay import EVENTS
 from maintenance_time import mode, shanghai_day
 
@@ -117,7 +118,14 @@ def mail_pending_due(db, now):
 
 
 def follow_due(db, now, fallback=1800):
-    for raw, in db.execute("SELECT value FROM kv WHERE key GLOB 'follow:*'"):
+    for key, raw in db.execute("SELECT key, value FROM kv WHERE key GLOB 'follow:*'"):
+        try:
+            number = int(key.split(":", 1)[1])
+        except ValueError:
+            continue
+        item = get_item(db, number)
+        if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
+            continue
         record = json.loads(raw)
         next_check = record.get("nextCheck")
         if next_check is not None:
