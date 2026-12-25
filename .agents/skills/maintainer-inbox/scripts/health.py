@@ -80,10 +80,8 @@ def ledger(db):
         age = int(now - datetime.fromisoformat(task["at"]).timestamp()) if task.get("at") else None
         tasks[n] = dict(step=task.get("step"), seconds=age)
     db = inbox.Report(db)
-    intro, review = [], []
+    review = []
     for n, item in workflow.open_items(db):
-        if inbox.missing_intro(item):
-            intro.append(n)
         if inbox.attention(db, item) in ("human-review", "owner-review"):
             review.append(n)
     uncertain = [n for n, in db.execute("SELECT number FROM items WHERE inflight_token IS NOT NULL "
@@ -102,7 +100,7 @@ def ledger(db):
     return dict(schedule=workflow.patrol_status(db), patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
                 webhookCount=len(pending.get("ids", [])), retryDue=pending.get("after", now+1) <= now,
                 lastAck=verified.get("at"), uncertain=sorted(set(uncertain)), lastBotReceipt=max(replies, default=None),
-                **workflow.audit(db)["classification"], missingIntro=intro, needsAssessment=len(review))
+                **workflow.audit(db)["classification"], needsAssessment=len(review))
 
 
 def read_ledger(root):

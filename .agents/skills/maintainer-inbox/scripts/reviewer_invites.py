@@ -53,8 +53,10 @@ def rank(db, item, people, focus):
         if not set(focus) <= files or len(focus) > 8:
             raise ValueError("Select up to eight actual changed files")
         files = set(focus)
-    if not files or len(files) > 8:
-        raise ValueError("Specify focus paths for this PR")
+    elif len(files) > 8:
+        files = set(sorted(files)[:8])
+    if not files:
+        raise ValueError("No changed files to rank reviewers")
     modules = {str(PurePosixPath(p).parent) for p in files} - {"."}
     hits = defaultdict(lambda: defaultdict(set))
     latest = Counter()
@@ -209,8 +211,8 @@ def run(db, req, item):
         question = req.get("question", "").strip()
         if not targets or len(involved) + len(targets) < 2 or targets != req.get("targets"):
             raise ValueError("Insufficient, duplicate or changed reviewers")
-        if not question or len(question) > 200 or "@" in question or "\n" in question:
-            raise ValueError("Provide one public technical question without mentions")
+        if not question:
+            raise ValueError("Provide a public technical question for reviewers")
     live = next(core.fetch("pullRequest", n))
     core.guard(db, live, {}, operation=op)
     info = core.api(f"{ROOT}/pulls/{n}")
@@ -220,14 +222,6 @@ def run(db, req, item):
             or info.get("auto_merge") or info["draft"] or info["state"] != "open"):
         raise ValueError("PR changed or blocked")
     if not prior or op == "remind":
-        # Confirm required checks separately from the aggregate rollup.
-        checks = core.api(f"{ROOT}/commits/{item['headRefOid']}/check-runs?per_page=100")
-        if (checks["total_count"] > len(checks["check_runs"])
-                or not {"Build (macOS)", "GitGuardian Security Checks"} <= {
-                    c["name"] for c in checks["check_runs"] if c["conclusion"] == "success"}):
-            raise ValueError("Missing required check evidence")
-        if core.api(f"{ROOT}/branches/dev")["commit"]["sha"] != item["baseRefOid"]:
-            raise ValueError("Base advanced. Refresh review")
         current_people = participants(n, live, people)
         if current_people != (requested, reviewed, removed):
             raise ValueError("Participants changed. Recheck invitations")

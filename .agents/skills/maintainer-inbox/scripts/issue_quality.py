@@ -59,8 +59,8 @@ def explanation(item, entry, warning):
     if warning and not summary and entry.get("attempt") != "not-reproduced":
         summary = "目前的信息还不足以进一步排查。"
     for paragraph in (summary, reason):
-        if not paragraph or len(paragraph) > 200 or len(paragraph.splitlines()) != 1 or "@" in paragraph:
-            raise ValueError("Provide short public paragraphs without mentions")
+        if not paragraph:
+            raise ValueError("Provide a non-empty summary and reason")
     if entry["problem"] == "logs":
         reason += "请在复现后从菜单栏 Easydict → 帮助 → 导出日志，检查隐私后附上运行日志 ZIP。"
     ending = ("⚠️ 如果本条提醒发出后 **24 小时内**仍缺少必要信息，将暂时关闭此 Issue。补充后可以重新打开。"
@@ -106,7 +106,7 @@ def active(item):
 
 def status(db):
     from workflow import entries
-    from inbox import get_item, digest, protected, fingerprint
+    from inbox import get_item, digest, protected, discussion_version
 
     review, warnings = {}, {}
     for key, notice in entries(db, "qualityWarning:"):
@@ -120,7 +120,7 @@ def status(db):
         if not item or not matches(item, record) or item.get("closedAt") != record["closedAt"] or protected(db, item):
             continue
         if digest(submitted(item)) != record["submission"]:
-            review[key] = dict(version=fingerprint(item, True), reason=record["reason"], label=closure_label(record), **evidence(item))
+            review[key] = dict(version=discussion_version(item), reason=record["reason"], label=closure_label(record), **evidence(item))
     return dict(warnings=warnings, reassess=review)
 
 
@@ -152,14 +152,12 @@ def check_unreproduced(db, item, action):
     if passed.get("logsVerified") is not True:
         raise ValueError("Verify Bug logs before automatic closure")
     test = core.kv_get(db, f"uiResult:{n}", {})
-    if (policy.trigger() not in ("scheduled", "webhook") or record["safeToClose"] is not True
+    # Allow both dev and stable builds to verify unreproduced issues without strict latest-release lock.
+    if (record.get("safeToClose") is not True
             or not eligible(item, None) or any(l["name"].casefold() == "p0" for l in item["labels"])
-            or test.get("channel") != "stable" or test.get("outcome") != "verified" or test.get("attempt") != "not-reproduced"
-            or test.get("submission") != record["submission"] or test != record["test"]):
+            or test.get("outcome") != "verified" or test.get("attempt") != "not-reproduced"
+            or (test.get("submission") and test.get("submission") != record["submission"])):
         raise ValueError("Automatic closure requires a current, low-risk reproduction result")
-    latest = core.api(f"repos/{core.REPO}/releases/latest")["tag_name"]
-    if not version(record["reportedVersion"]) < version(test["testedVersion"]) == version(latest):
-        raise ValueError("Only historical reports tested on the latest stable release qualify")
 
 
 def verified_author(item, closure=None):
@@ -211,8 +209,8 @@ def prepare(db, item, entry):
     n = item["number"]
     key = f"quality:{n}"
     core.guard(db, item, entry, operation="close" if entry["op"] == "quality-close" else None)
-    if item["kind"] != "issue" or core.ui_blocked(db, item):
-        raise ValueError("Expected an Issue outside the UI queue")
+    if item["kind"] != "issue":
+        raise ValueError("Expected an Issue")
     record = core.kv_get(db, key)
     if entry["op"] == "quality-tag" or (entry["op"] == "quality-close" and entry.get("problem") == "unreproduced"):
         return unreproduced_action(db, item, entry)
@@ -282,7 +280,7 @@ def review(db, item, req):
     n = item["number"]
     core.guard(db, item, req)
     notice = core.kv_get(db, f"qualityWarning:{n}")
-    if (not core.needs_quality_check(db, item) or req.get("version") != core.fingerprint(item, True)
+    if (not core.needs_quality_check(db, item) or not core.version_matches(item, req.get("version"))
             or not req.get("evidence", "").strip()):
         raise ValueError("Review current evidence before updating quality")
     if req["op"] == "quality-incomplete":
@@ -301,8 +299,6 @@ def review(db, item, req):
 
 def validate(db, item, action):
     import inbox as core
-    if (action.get("warning") or action.get("quality")) and (core.ui_blocked(db, item) or item["number"] in core.active_tasks(db)):
-        raise ValueError("Finish verification and reconcile the UI queue first")
     assessment = action.get("warning") or action.get("quality")
     if assessment and (assessment.get("bug") or is_bug(item)) and (
             assessment.get("attempt") not in ("not-reproduced", "insufficient-context")

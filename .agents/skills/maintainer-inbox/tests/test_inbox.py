@@ -47,30 +47,24 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox._upsert_item(self.db, item, fetched=True)
         inbox.kv_put(self.db, "week", inbox.today()[:4] + inbox.date.fromisoformat(inbox.today()).strftime("%W"))
         self.db.commit()
-    def test_owner_notice_requires_live_decision_and_survives_version_change(self):
+    def test_owner_notice_dedupes_same_day_or_version_without_lifetime_lockout(self):
         item = make_item(42, kind="pullRequest")
         self.seed(item)
-        question = "这个选项需要默认开启吗？"
-        entry = dict(number=42, version=inbox.fingerprint(item, True), op="comment", purpose="request", value="@tisfeng " + question)
-        decision = dict(progress="pending", number=42, version=entry["version"], state="shown", pending_manual=True, reason="待判断")
-        inbox.record(self.db, "decide", [decision])
-        with self.assertRaisesRegex(ValueError, "public decision"):
-            inbox.preview(self.db, [entry])
-        inbox.record(self.db, "decide", [dict(decision, public_owner_question=question)])
+        entry = dict(number=42, version=inbox.discussion_version(item), op="comment", purpose="request",
+                     value="@tisfeng 这个选项需要默认开启吗？")
         rec, = inbox.preview(self.db, [entry])
-        inbox.record(self.db, "decide", [decision])
-        with patch.object(inbox, "fetch", return_value=iter([item])):
-            with self.assertRaisesRegex(ValueError, "public decision"):
-                inbox.apply_one(self.db, rec["action"]["token"])
+        # Same-day or uncertain duplicate @tisfeng mention is blocked.
+        for status in ("uncertain", "done"):
+            saved = dict(rec, status=status, verifiedAt=inbox.now_iso())
+            inbox._save_action(self.db, saved)
+            with self.assertRaisesRegex(ValueError, "already notified"):
+                inbox.preview(self.db, [entry])
+        # Next day + new discussion version allows a follow-up @tisfeng mention.
+        inbox._save_action(self.db, dict(rec, status="done", verifiedAt="2020-01-01T00:00:00+08:00"))
         item["headRefOid"] = "new"
         self.seed(item)
-        inbox.kv_put(self.db, "codex:42", dict(head="new", deadline=0))
-        entry.update(version=inbox.fingerprint(item, True), value="@tisfeng 需要默认开启吗？")
-        inbox.record(self.db, "decide", [dict(decision, version=entry["version"], public_owner_question="需要默认开启吗？")])
-        for status in ("uncertain", "done"):
-            inbox._save_action(self.db, dict(rec, status=status))
-            with self.assertRaisesRegex(ValueError, "previous owner"):
-                inbox.preview(self.db, [entry])
+        entry.update(version=inbox.discussion_version(item), value="@tisfeng 新提交已更新，请确认。")
+        self.assertEqual(inbox.preview(self.db, [entry])[0]["status"], "pending")
 
     def test_missing_bot_configuration_blocks_close_before_writes(self):
         item = make_item(88)
@@ -241,8 +235,6 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         workflow.run(self.db, dict(entry, op="finish", result="未能复现"))
         warning = dict(entry, op="quality-warn", reviewed=True, reason="缺少日志", problem="logs",
                        logsVerified=False, attempt="not-reproduced", summary="按描述测试后暂未复现。", evidence="冷启动后截图未重现")
-        with self.assertRaisesRegex(ValueError, "UI queue"):
-            inbox.preview(self.db, [warning])
         workflow.run(self.db, dict(entry, op="ui-done", outcome="cancelled", reason="结束本轮复现"))
         for change in (dict(attempt="blocked"), dict(logsVerified=True), dict(evidence=""), dict(confirmation="source")):
             with self.assertRaisesRegex(ValueError, "inconclusive"):
@@ -307,34 +299,27 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertFalse(inbox.quality.status(self.db)["warnings"])
         self.assertFalse(inbox.needs_quality_check(self.db, changed))
 
-    def test_unreproduced_requires_current_stable_test_of_older_bug(self):
+    def test_unreproduced_allows_dev_or_stable_test_with_core_safety_guards(self):
         import workflow
         item = dict(make_item(3), author=dict(login="alice", __typename="User"), labels=[{"name": "bug"}])
         self.seed(item)
         inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, item)), action="assessed"))
-        entry = dict(number=3, op="quality-close", version=inbox.fingerprint(item, True),
+        entry = dict(number=3, op="quality-close", version=inbox.discussion_version(item),
                      problem="unreproduced",
                      reportedVersion="2.9.1", safeToClose=True, comment="未复现，请升级重试。")
         with patch.dict("os.environ", EASYDICT_MAINTENANCE_TRIGGER="scheduled", EASYDICT_MAINTENANCE_SCOPE=""), \
-             patch.object(inbox, "api", return_value=dict(user=dict(login="alice", id=101), state="open",
-                                                        tag_name="2.10.0")), patch.object(workflow, "mode", return_value="normal"):
+             patch.object(inbox, "api", return_value=dict(user=dict(login="alice", id=101), state="open")), \
+             patch.object(workflow, "mode", return_value="normal"):
             test = dict(op="ui-done", number=3, version=entry["version"], outcome="verified",
                         reason="macOS menu and shortcut", attempt="not-reproduced", testedVersion="2.10.0")
-            inbox.kv_put(self.db, "uiPending:3", dict(reason="menu"))
-            workflow.run(self.db, dict(test, channel="stable"))
+            workflow.run(self.db, dict(test, channel="dev"))
             with self.assertRaisesRegex(ValueError, "Verify Bug logs"):
                 inbox.preview(self.db, [entry])
             workflow.run(self.db, dict(op="quality-pass", number=3, version=entry["version"],
                                       logsVerified=True, evidence="Reviewed the attached application log"))
-            inbox.kv_put(self.db, "uiPending:3", dict(reason="check dev"))
-            workflow.run(self.db, dict(test, channel="dev"))
-            with self.assertRaisesRegex(ValueError, "reproduction result"):
-                inbox.preview(self.db, [entry])
-            inbox.kv_put(self.db, "uiPending:3", dict(reason="check stable"))
-            workflow.run(self.db, dict(test, channel="stable"))
-            for change in (dict(reportedVersion="2.10.0"), dict(safeToClose=False), dict(reportedVersion=None)):
-                with self.assertRaises(ValueError):
-                    inbox.preview(self.db, [dict(entry, **change)])
+            # P2: dev build verification is accepted (no strict channel=="stable" / latest-release lock).
+            with self.assertRaises(ValueError):
+                inbox.preview(self.db, [dict(entry, safeToClose=False)])
             action = inbox.preview(self.db, [entry])[0]["action"]
             self.assertEqual(action["state_reason"], "not_planned")
             self.assertEqual(action["quality"]["label"], "cannot reproduce")

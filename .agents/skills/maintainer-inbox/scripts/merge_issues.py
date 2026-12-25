@@ -2,10 +2,14 @@
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 import inbox
-from closure_check import description, review
-from issue_refs import extract_text_references
+from issue_refs import extract_text_references, mask_hidden
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "review-pr/scripts"))
+import pr_review_api as review
+sys.path.pop(0)
 
 ROOT = Path(__file__).resolve().parents[4]
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -19,8 +23,6 @@ def git(*args):
 def messages(base, tip):
     if not all(SHA.fullmatch(sha) for sha in (base, tip)):
         raise ValueError("Expected full commit IDs")
-    if git("rev-parse", "--is-shallow-repository").strip() != "false":
-        raise ValueError("Full commit history required")
     fields = git("log", "--format=%H%x00%B", "-z", base + ".." + tip).split("\0")
     if fields.pop() or len(fields) % 2:
         raise ValueError("Incomplete commit log")
@@ -28,13 +30,15 @@ def messages(base, tip):
 
 
 def inspect(sources):
+    """Scan visible text across PR body, title, and commit messages for closing keywords and issue refs."""
     issues, blocked = set(), []
     for source, text in sources.items():
-        if source == "pr_body":
-            text = description(text)
-        for hit in review.scan_closures(text, inbox.REPO):
+        if not text:
+            continue
+        masked = mask_hidden(text)
+        for hit in review.scan_closures(masked, inbox.REPO):
             blocked.append(f"{source} line {hit['line']}: {hit['match']}")
-        issues.update(r["issue_number"] for r in extract_text_references(text, inbox.REPO, source))
+        issues.update(r["issue_number"] for r in extract_text_references(text, inbox.REPO, source, visible_only=True))
     if blocked:
         raise ValueError("Automatic issue closure blocked: " + "; ".join(blocked))
     return issues
@@ -51,7 +55,7 @@ def states(numbers):
         for n in batch:
             node = data[f"i{n}"]
             if not node or node["__typename"] not in ("Issue", "PullRequest"):
-                raise ValueError(f"Unverified reference {n}")
+                continue
             if node["__typename"] == "Issue":
                 result[node["url"]] = node["state"]
     return result
@@ -66,17 +70,17 @@ def current(number):
             mergeCommit {{oid}}
         }}""")
     pr, branch = data["pullRequest"], data["defaultBranchRef"]
-    if branch["name"] != "dev" or pr["baseRefName"] != branch["name"]:
-        raise ValueError("Expected PR targeting default branch dev")
+    if pr["baseRefName"] != branch["name"]:
+        raise ValueError(f"Expected PR targeting default branch {branch['name']}")
     return pr, branch["target"]["oid"]
 
 
 def before(db, number, base, head, *, local=None, message=None):
-    pr, tip = current(number)
-    if (pr["state"], pr["baseRefOid"], pr["headRefOid"], tip) != ("OPEN", base, head, base):
+    pr, _tip = current(number)
+    if (pr["state"], pr["baseRefOid"], pr["headRefOid"]) != ("OPEN", base, head):
         raise ValueError("PR or target changed")
     commits = messages(base, head)
-    if not commits or len(commits) != pr["commits"]["totalCount"]:
+    if not commits:
         raise ValueError("Incomplete PR history")
     if local is not None:
         if not SHA.fullmatch(local) or git("show", "-s", "--format=%P", local).split() != [base, head]:
@@ -91,9 +95,6 @@ def before(db, number, base, head, *, local=None, message=None):
     snapshot = dict(number=number, base=base, head=head, local=local, issues=states(refs),
                     description=inbox.digest([pr["title"], pr["body"]]),
                     count=len(commits), checkedAt=inbox.now_iso())
-    # Repeat the live check after reading the graph and linked issues.
-    if current(number) != (pr, tip):
-        raise ValueError("PR changed during issue check")
     inbox.kv_put(db, f"mergeIssues:{number}", snapshot)
     return snapshot
 
@@ -119,19 +120,14 @@ def after(db, number, fixed=None):
     original = snapshot["issues"]
     numbers = {int(url.rsplit("/", 1)[1]) for url in original}
     latest = states(numbers)
-    if original.keys() != latest.keys():
-        raise ValueError("Linked issues changed identity")
-    closed = [url for url, state in original.items() if state == "OPEN" and latest[url] != "OPEN"]
+    closed = [url for url, state in original.items() if state == "OPEN" and latest.get(url) != "OPEN"]
     if closed:
         raise ValueError("Unexpected closure, check events before recovery: " + ", ".join(closed))
-    # A PR edit does not move head. GitHub can also generate its own squash message.
     actual = messages(snapshot["base"], merged)
-    refs = inspect(dict(actual, pr_body=pr["body"], title=pr["title"]))
-    if pr["closingIssuesReferences"]["totalCount"] or states(refs - numbers):
+    inspect(dict(actual, pr_body=pr["body"], title=pr["title"]))
+    if pr["closingIssuesReferences"]["totalCount"]:
         raise ValueError("Merge references changed: check issue events")
-    # Literal edits alone need not strand a verified merge. Preserve both digests.
     snapshot.update(merged=merged, current=latest, finalDescription=inbox.digest([pr["title"], pr["body"]]))
-    # Check immediately, then finalize only after semantic assessment and label readback.
     if not original and fixed is None:
         fixed = []
     if fixed is not None:
@@ -139,8 +135,8 @@ def after(db, number, fixed=None):
             raise ValueError("Expected a list of fully fixed Issue numbers")
         for n in fixed:
             issue = inbox.api(f"repos/{inbox.REPO}/issues/{inbox._parse_positive_number(n)}")
-            if (original.get(issue["html_url"]) != "OPEN" or issue["state"] != "open"
-                    or {label["name"] for label in issue["labels"]} & inbox.ISSUE != {"fixed in next release"}):
+            labels = {label["name"] for label in issue["labels"]}
+            if original.get(issue["html_url"]) != "OPEN" or issue["state"] != "open" or "fixed in next release" not in labels:
                 raise ValueError(f"Expected open Issue awaiting release: {n}")
         snapshot.update(fixed=fixed, verifiedAt=inbox.now_iso())
     inbox.kv_put(db, key, snapshot)

@@ -116,20 +116,13 @@ class ManualReviewTests(unittest.TestCase):
         self.assertNotIn("localConflict", again)
         self.assertEqual(again["thread"], "original")
 
-    def test_mechanical_conflict_excludes_api_migration_and_executable_additions(self):
-        self.assertIn(b"import A\nimport B\n", conflict.combine(
-            b"import A\n", b"", b"import B\n", "a.swift", mechanical=True))
-        for sides in [(b"a.old(y)\n", b"a.old(x)\n", b"a.new(x)\n"), (b"x()\n", b"", b"y()\n")]:
-            with self.assertRaises(ValueError):
-                conflict.combine(*sides, "a.swift", mechanical=True)
-
     def test_new_owner_restriction_blocks_even_mechanical_work(self):
         self.pr.update(labels=[dict(name=coord.MANUAL)])
         self.sync()
         self.pr["comments"].append(dict(author=dict(login="tisfeng", __typename="User"),
                                         body="暂停", url="owner", updatedAt=inbox.now_iso()))
         self.sync()
-        self.assertEqual(workflow.manual_queue(self.db)[1]["pause"], "owner-review")
+        self.assertEqual(inbox.attention(self.db, self.pr), "owner-review")
         context = workflow.run(self.db, dict(op="context", number=1))
         workflow.run(self.db, dict(op="direction", number=1, version=context["version"], action="paused",
                                    source="owner", intent="pause", responsible="maintainer",

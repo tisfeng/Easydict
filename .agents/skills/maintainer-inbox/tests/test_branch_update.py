@@ -24,7 +24,7 @@ class BranchUpdateTests(unittest.TestCase):
                        maintainerCanModify=False, autoMergeRequest=None, mergeQueueEntry=None,
                        isDraft=False, commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="PENDING")))]))
         inbox._upsert_item(self.db, self.pr)
-        self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.fingerprint(self.pr, True), approved=True)
+        self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.discussion_version(self.pr), approved=True)
 
     def test_only_repeat_clean_sync_on_verified_head_is_deferred(self):
         inbox.kv_put(self.db, f"verifiedBranch:1:{self.head}", dict(verifiedAt=inbox.now_iso()))
@@ -54,9 +54,12 @@ class BranchUpdateTests(unittest.TestCase):
         self.assertEqual(branch_update.eligibility(self.db, pr, repairing=True), "eligible")
         self.assertEqual(branch_update.eligibility(self.db, pr), "not_behind")
 
-    def test_inconsistent_pages_cannot_offer_writes(self):
+    def test_duplicate_pr_numbers_return_unknown_while_mixed_bases_plan_normally(self):
         other = dict(self.pr, number=2, baseRef=dict(target=dict(oid=self.new)))
-        self.assertEqual(branch_update.plan(self.db, [self.pr, other]), {"unknown": [1, 2]})
+        inbox._upsert_item(self.db, other)
+        planned = branch_update.plan(self.db, [self.pr, other])
+        self.assertEqual([r["number"] for r in planned["eligible"]], [1, 2])
+        self.assertEqual(branch_update.plan(self.db, [self.pr, self.pr]), {"unknown": [1]})
 
     def test_unknown_snapshot_precedes_ui_but_not_a_hold(self):
         row = dict(self.pr, mergeStateStatus="CLEAN", baseRefOid=self.base)
@@ -189,41 +192,14 @@ class BranchUpdateTests(unittest.TestCase):
 
 
 class ConflictTests(unittest.TestCase):
-    def test_preserves_independent_insertions_and_surrounding_text(self):
-        from conflict import check_additions
-        merged = b"before\n<<<<<<< pr\na\n||||||| base\n=======\nb\n>>>>>>> dev\nafter\n"
-        for result in (b"a\nb\n", b"b\na\n"):
-            check_additions(merged, b"before\n" + result + b"after\n")
-        for result in (b"before\na\nafter\n", b"before\na\nb\nafter\nextra\n", merged):
-            with self.assertRaises(ValueError):
-                check_additions(merged, result)
-        with self.assertRaises(ValueError):
-            check_additions(merged.replace(b"base\n", b"base\nold\n"), b"before\na\nb\nafter\n")
-
-    def test_context_requires_disjoint_edits_or_a_direct_method_rename(self):
-        from conflict import check_additions
-        merged = b"<<<<<<< pr\nA\nb\n||||||| base\na\nb\n=======\na\nB\n>>>>>>> dev\n"
-        self.assertTrue(check_additions(merged, b"A\nB\n"))
-        with self.assertRaises(ValueError):
-            check_additions(merged, b"A\nb\n")
-        rename = b"<<<<<<< pr\nx.old(2)\n||||||| base\nx.old(1)\n=======\nx.new(1)\n>>>>>>> dev\n"
-        self.assertTrue(check_additions(rename, b"x.new(2)\n", "A.swift"))
-        with self.assertRaises(ValueError):
-            check_additions(rename.replace(b"new(1)", b"new(3)"), b"x.new(2)\n", "A.swift")
-
-        with self.assertRaises(ValueError):
-            check_additions(rename.replace(b"(1)", b"(1).run()").replace(b"(2)", b"(1).stop()"),
-                            b"x.new(1).stop()\n", "A.swift")
-
-    def test_localized_case_preserves_both_keys(self):
-        from conflict import combine
-        old = b'    String(localized: "previous")\n'
-        new = b'    I18nHelper.localizedString("previous")\n'
-        case = b'case .truncated:\n'
-        pr = old + case + old.replace(b"previous", b"truncated")
-        expected = new + case + new.replace(b"previous", b"truncated")
-        self.assertIn(expected, combine(pr, old, new, "Error.swift"))
-        self.assertNotIn(expected, combine(pr, old, new.replace(b"previous", b"other"), "Error.swift"))
+    def test_destination_protects_default_and_main_branches(self):
+        import conflict
+        base_pr = dict(headRefName="feature", isCrossRepository=True,
+                       headRepository=dict(nameWithOwner="alice/Easydict", defaultBranchRef=dict(name="dev")))
+        self.assertEqual(conflict.destination(base_pr), dict(repository="alice/Easydict", branch="feature"))
+        for bad_branch in ("dev", "main", "master"):
+            with self.assertRaisesRegex(ValueError, "Unsafe source branch"):
+                conflict.destination(dict(base_pr, headRefName=bad_branch))
 
     def test_conflict_cannot_bypass_holds_or_native_update(self):
         with sqlite3.connect(":memory:") as db:

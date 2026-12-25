@@ -113,11 +113,11 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(inbox.attention(self.db, issue), "human-review")
         workflow.run(self.db, dict(op="direction", number=9, version=inbox.fingerprint(issue, True),
                                    action="human-hold", intent="请求人工", responsible="maintainer", reason="请求人工", next="等待回应", source=issue["url"]))
-        with self.assertRaisesRegex(ValueError, "Keep hold"):
-            workflow.run(self.db, dict(op="direction", number=9, version=inbox.fingerprint(issue, True),
-                                       action="human-hold", decisionOnly=True, source=issue["url"],
-                                       reason="still waiting", next="wait", intent="wait", responsible="maintainer"))
         with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
+            with self.assertRaisesRegex(ValueError, "Keep hold"):
+                workflow.run(self.db, dict(op="direction", number=9, version=inbox.discussion_version(issue),
+                                           action="human-hold", decisionOnly=True, source=issue["url"],
+                                           reason="still waiting", next="wait", intent="wait", responsible="maintainer"))
             for op in ("comment", "title", "label", "close"):
                 with self.assertRaisesRegex(ValueError, "human-hold"):
                     inbox.guard(self.db, issue, dict(op=op, value="investigating"))
@@ -125,10 +125,16 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(inbox.attention(self.db, issue), "human-review")
 
         inbox._upsert_item(self.db, issue, True)
-        with self.assertRaisesRegex(ValueError, "Keep hold"):
-            workflow.run(self.db, dict(op="direction", number=9, version=inbox.fingerprint(issue, True),
-                                       action="assessed", intent="补充", responsible="bot", reason="补充",
-                                       next="复核", source=issue["url"]))
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
+            with self.assertRaisesRegex(ValueError, "Keep hold"):
+                workflow.run(self.db, dict(op="direction", number=9, version=inbox.discussion_version(issue),
+                                           action="assessed", intent="补充", responsible="bot", reason="补充",
+                                           next="复核", source=issue["url"]))
+        # Manual runs can release holds locally and preserve releaseVersion.
+        released = workflow.run(self.db, dict(op="direction", number=9, version=inbox.discussion_version(issue),
+                                              action="release", releaseVersion="2.10.0"))
+        self.assertEqual(released["action"], "assessed")
+        self.assertEqual(released["releaseVersion"], "2.10.0")
 
     def test_old_owner_comment_cannot_clear_legacy_pause(self):
         item = make_item(8)
@@ -138,10 +144,11 @@ class CoordinationTests(unittest.TestCase):
         inbox._upsert_item(self.db, item, True)
         inbox.kv_put(self.db, "direction:8", dict(action="paused", at="2026-12-01T10:00:00+08:00",
                                                  source={"url": "c", "kind": "owner"}))
-        req = dict(op="direction", number=8, version=inbox.fingerprint(item, True), action="accepted",
+        req = dict(op="direction", number=8, version=inbox.discussion_version(item), action="accepted",
                    intent="继续", responsible="bot", reason="可做", releaseReason="同意", next="复核", source="c")
-        with self.assertRaisesRegex(ValueError, "Keep hold"):
-            workflow.run(self.db, req)
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
+            with self.assertRaisesRegex(ValueError, "Keep hold"):
+                workflow.run(self.db, req)
         note.update(updatedAt="2026-12-01T03:00:00Z", body="可以继续")
         inbox._upsert_item(self.db, item, True)
         req["version"] = workflow.run(self.db, dict(op="context", number=8))["version"]
@@ -155,11 +162,13 @@ class CoordinationTests(unittest.TestCase):
                                  body="请求路径。如果维护者有其他建议", updatedAt="1")]
         inbox._upsert_item(self.db, item, True)
         self.assertEqual(coord.signals(item)[0]["kind"], "participant")
-        workflow.run(self.db, dict(op="direction", number=7, version=inbox.fingerprint(item, True),
-                                   action="assessed", reason="技术讨论，未请求接管"))
+        workflow.run(self.db, dict(op="direction", number=7, version=inbox.discussion_version(item),
+                                   action="ack", reason="技术讨论，未请求接管"))
         self.assertIsNone(inbox.pause_reason(self.db, item))
+        # New human comment surfaces as advisory attention, not a global freeze.
         item["comments"][0]["body"] = "新版本还是会崩溃"
-        self.assertEqual(inbox.pause_reason(self.db, item), "human-review")
+        self.assertEqual(inbox.attention(self.db, item), "human-review")
+        self.assertIsNone(inbox.pause_reason(self.db, item))
 
     def test_translation_does_not_invalidate_ordinary_reply_or_hide_human_activity(self):
         pr = make_item(7, kind="pullRequest")

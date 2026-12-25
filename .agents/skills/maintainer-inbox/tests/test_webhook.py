@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from test_inbox import inbox
 import webhook_relay as relay
-from webhook_listener import LISTENER_FILES, authorized_event_thread, daily_full_due, due
+from webhook_listener import LISTENER_FILES, authorized_event_thread, daily_full_due, due, patrol_active
 import workflow
 
 
@@ -80,6 +80,20 @@ with sqlite3.connect(":memory:") as db:
         self.assertFalse(daily_full_due(db, normal_ts))
         next_day = datetime(2026, 6, 2, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
         self.assertTrue(daily_full_due(db, next_day))
+
+    def test_expired_patrol_lock_does_not_block_listener(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        now = datetime(2026, 6, 1, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+        # Fresh patrol (< 7200s) is active and blocks daily_full_due
+        inbox.kv_put(db, "patrol", dict(id="fresh", started=now - 600))
+        self.assertTrue(patrol_active(db, now))
+        self.assertFalse(daily_full_due(db, now))
+        # Expired patrol (>= 7200s) is treated as inactive and does not block listener
+        inbox.kv_put(db, "patrol", dict(id="stale", started=now - 7200))
+        self.assertFalse(patrol_active(db, now))
+        self.assertTrue(daily_full_due(db, now))
 
     def test_signed_delivery_replay_and_filter(self):
         db = relay.connect(":memory:")

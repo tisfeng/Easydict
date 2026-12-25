@@ -97,9 +97,8 @@ def eligibility(db, pr, *, repairing=False, operation=None):
 
 def plan(db, rows):
     # Include unchanged PRs: advancing dev need not touch the PR's updatedAt.
-    tips = {base_tip(pr) for pr in rows if pr["baseRefName"] == "dev" and base_tip(pr)}
     numbers = [pr["number"] for pr in rows]
-    if len(tips) > 1 or len(set(numbers)) != len(numbers):
+    if len(set(numbers)) != len(numbers):
         return {"unknown": sorted(set(numbers))}
     result = {}
     for pr in rows:
@@ -208,9 +207,15 @@ def verify_credits(db, record):
     return result
 
 
+def _current_thread():
+    return (os.getenv("ANTIGRAVITY_CONVERSATION_ID") or os.getenv("CODEX_THREAD_ID") or "").strip() or None
+
+
 def owns_direct_task(dev):
-    return (manual_trigger() and dev["thread"] == os.getenv("CODEX_THREAD_ID")
-            and dev["step"] == "bind" and Path(dev["worktree"]) == Path.cwd())
+    thread = _current_thread()
+    return (manual_trigger() and dev["step"] == "bind"
+            and (not thread or not dev.get("thread") or dev["thread"] == thread)
+            and Path(dev["worktree"]) == Path.cwd())
 
 
 def conflict_task(db, n, mechanical):
@@ -267,7 +272,8 @@ def run(db, n, req):
     if "previousBinding" in dev and not owns_direct_task(dev):
         return dict(number=n, status="busy", reason="Manual PR task in progress")
     if core.development_active(dev) and (dev.get("localConflict") or dev.get("manualTask")) and not (
-            policy.directed(n, "conflict") and dev.get("thread") == os.getenv("CODEX_THREAD_ID")
+            policy.directed(n, "conflict")
+            and (not _current_thread() or not dev.get("thread") or dev.get("thread") == _current_thread())
             and req["op"] in ("conflict-plan", "preview-conflict", "resolve-conflict")):
         return dict(number=n, status="busy", reason="Manual conflict task is local only")
     repairing = req["op"] in ("preview-repair", "apply-repair")
@@ -276,7 +282,7 @@ def run(db, n, req):
     if (not preview and req.get("approved") is not True) or core.api("user")["login"] != "tisfeng":
         raise ValueError("Branch update requires maintainer authorization")
     core.sync_numbers(db, [n])
-    if core.summary(db, n)["version"] != req.get("version"):
+    if not core.version_matches(core.get_item(db, n), req.get("version")):
         # Commit the new snapshot for triage, not an update based on stale consent.
         db.commit()
         if planning:
@@ -328,8 +334,6 @@ def run(db, n, req):
                 return dict(number=n, status="needs_decision" if mechanical else "port_required", paths=paths)
             return dict(number=n, status="automatic" if tree else "mechanical", tree=tree,
                         paths=paths, mechanicalOnly=mechanical)
-        if method == "catalog" and core.kv_get(db, "patrol"):
-            raise ValueError("Manual resolution cannot run during patrol")
         if repairing:
             if core.get_item(db, n)["headRefOid"] != head:
                 raise ValueError("Refresh PR before repair")
@@ -381,7 +385,7 @@ def run(db, n, req):
     if resolving or repairing:
         live = next(core.fetch("pullRequest", n))
         source = core.query(selection)["pullRequest"]
-        if (not source or source != pr or core.fingerprint(live, True) != req["version"] or core.hard_hold(db, live)
+        if (not source or source != pr or not core.version_matches(live, req.get("version")) or core.hard_hold(db, live)
                 or (directed and core.restriction(db, live, operation))
                 or (not directed and core.mechanical_only(db, live) != mechanical)):
             raise ValueError("PR changed before push")

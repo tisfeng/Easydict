@@ -15,10 +15,15 @@ COMMAND = re.compile(r"/(?:(invite|revoke)(?: @([A-Za-z0-9][A-Za-z0-9-]{0,38}))?
 
 
 def policy():
-    data = api(ROOT + "/actions/variables?per_page=100")
-    if data["total_count"] != len(data["variables"]):
-        raise ValueError("Incomplete repository variable list")
-    raw = next((v["value"] for v in data["variables"] if v["name"] == "PR_INVITATIONS"), None)
+    raw = None
+    page = 1
+    while True:
+        data = api(f"{ROOT}/actions/variables?per_page=100&page={page}")
+        variables = data.get("variables", [])
+        raw = next((v["value"] for v in variables if v["name"] == "PR_INVITATIONS"), None)
+        if raw is not None or len(variables) < 100:
+            break
+        page += 1
     if raw is None:
         return {"mode": "open"}
     p = json.loads(raw)
@@ -35,9 +40,9 @@ def policy():
 
 def commands(item, since):
     for c in item["comments"]:
-        # A whole, unedited comment only. Quotes, Markdown and translated echoes aren't commands.
+        # A whole comment only. Quotes, Markdown and translated echoes aren't commands.
         match = COMMAND.fullmatch((c["body"] or "").rstrip())
-        if (not match or c.get("createdAt", "") < since or c["createdAt"] != c["updatedAt"]
+        if (not match or c.get("createdAt", "") < since
                 or (c.get("author") or {}).get("__typename") != "User"
                 or c.get("authorAssociation") not in ("OWNER", "COLLABORATOR", "MEMBER")):
             continue

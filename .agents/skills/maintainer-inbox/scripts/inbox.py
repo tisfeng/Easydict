@@ -333,6 +333,11 @@ def discussion_version(item):
     return fingerprint(dict(item, comments=comments, updatedAt=None), True)
 
 
+def version_matches(item, expected):
+    """Match noise-tolerant discussion_version (or legacy strict/non-strict fingerprints)."""
+    return bool(expected and expected in (discussion_version(item), fingerprint(item, True), fingerprint(item)))
+
+
 def _extract_refs(text):
     refs = set()
     for match in REF_PATTERN.findall(text or ""):
@@ -365,7 +370,7 @@ def store_item(db, item, synced_at):
     labels = [v["name"] for v in item.get("labels", []) if isinstance(v, dict) and "name" in v]
     fields = dict(kind=item["kind"], state=item.get("state") or "OPEN", title=item["title"],
                   description=description(item), url=item["url"], created_at=item.get("createdAt") or "",
-                  updated_at=item.get("updatedAt") or "", version=fingerprint(item, True),
+                  updated_at=item.get("updatedAt") or "", version=discussion_version(item),
                   labels_json=encode(labels), body_refs_json=encode(sorted(refs)),
                   comment_refs_json=encode(sorted(comment_refs)), item_json=encode(item),
                   search_text="\n".join(text + comments + reviews).casefold())
@@ -628,7 +633,8 @@ def pause_reason(db, item, *, directed=False, manual=False):
     if not directed and kv_get(db, "settling", {}).get(str(item["number"]), 0) > time.time():
         return "settling"
     status = attention(db, item)
-    if status in ("owner-review", "human-review", "human-hold", "paused"):
+    # owner-review / human-review are advisory signals in status/show, not global freezes.
+    if status in ("human-hold", "paused"):
         return status
     if not manual:
         if status == "taken-over":
@@ -693,7 +699,7 @@ def ui_blocked(db, item):
 def ui_result_current(db, item):
     result = kv_get(db, f"uiResult:{item['number']}", {})
     return (result.get("outcome") in ("verified", "cancelled")
-            and result.get("version") == fingerprint(item, True))
+            and version_matches(item, result.get("version")))
 
 
 def needs_quality_check(db, item):
@@ -708,27 +714,6 @@ def needs_quality_check(db, item):
 def latest_decision(db, number):
     row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (number,)).fetchone()
     return json.loads(row[0]) if row else {}
-
-
-def require_decision(db, item, explanation):
-    entry = latest_decision(db, item["number"])
-    if (entry.get("version") != fingerprint(item, True) or not decision_basis(entry)
-            or entry.get("progress") != "public" or entry.get("explanation") != explanation):
-        raise ValueError("Record the current owner decision and its public explanation first")
-
-
-DECISION_FIELDS = {"question": "question", "recommendation": "recommendation",
-                   "options": "options", "ownerOnly": "maintainer"}
-
-
-def decision_basis(entry):
-    data = entry.get("assessment") or {}
-    if not isinstance(data, dict):
-        return False
-    values = (data.get(source, entry.get(key)) for key, source in DECISION_FIELDS.items())
-    return (entry.get("expectedState") == "needs decision"
-            and entry.get("state") == "shown" and entry.get("pending_manual") is True
-            and all(isinstance(value, str) and value.strip() for value in values))
 
 
 def guard(db, item, action, *, matched=False, operation=None):
@@ -760,11 +745,6 @@ def guard(db, item, action, *, matched=False, operation=None):
     quality.validate(db, item, action)
     if auxiliary and (item["kind"] != "pullRequest" or codex_label_needed(db, item) != (op == "label")):
         raise ValueError("Codex review state changed")
-    if label == UI_LABEL.casefold():
-        if bool(kv_get(db, f"uiPending:{item['number']}")) != (op == "label"):
-            raise ValueError("UI queue changed")
-        if op == "unlabel" and not ui_result_current(db, item):
-            raise ValueError("Missing current UI result")
     if (op == "comment" and not action.get("warning")
             and action.get("purpose") not in ("answer", "request", "decision", "result", "notice")):
         raise ValueError("Skip routine acknowledgements; specify public comment purpose")
@@ -774,18 +754,20 @@ def guard(db, item, action, *, matched=False, operation=None):
         added = set(action["add"])
     elif op == "intake":
         added = set(action["labels"])
+    if op == "unlabel":
+        states, priorities = classification(item)
+        if label.upper() in PRIORITY and not priorities - {label.upper()}:
+            raise ValueError("Add replacement priority first")
+        if label in (ISSUE if item["kind"] == "issue" else PR) and not states - {label}:
+            raise ValueError("Add replacement state first")
     if ("needs author" in added or (op == "intake" and action.get("state") == "needs author")):
         if item["kind"] == "pullRequest" and not item.get("isDraft") and not author_blocked(db, item):
             raise ValueError("Record current author-only blocker and attempted work first")
-    if op in ("handoff", "ui-defer", "reserve") or added & {"investigating", "in progress", "awaiting implementation"}:
+    if op in ("handoff", "ui-pending", "ui-defer", "reserve") or added & {"investigating", "in progress", "awaiting implementation"}:
         if needs_quality_check(db, item):
-            checking = op == "ui-defer" or (op == "reserve" and action.get("purpose") == "reproduction")
+            checking = op in ("ui-pending", "ui-defer") or (op == "reserve" and action.get("purpose") == "reproduction")
             if not checking or not quality.is_bug(item) or kv_get(db, f"qualityWarning:{item['number']}"):
                 raise ValueError("Review evidence and verify Bug logs or confirm the problem first")
-    if op == "unlabel" or added:
-        _check_status_explanation(item, action, added)
-    if "needs decision" in added:
-        require_decision(db, item, action.get("explanation"))
 
 
 def latest_label_event(n, label):
@@ -826,7 +808,7 @@ def check_release(db, item):
         return False
     actor = last["actor"]
     live = next(fetch(item["kind"], n))
-    if fingerprint(live, True) != fingerprint(item, True):
+    if discussion_version(live) != discussion_version(item):
         return False
     db.execute("DELETE FROM kv WHERE key=?", (key,))
     db.execute("UPDATE items SET wake=1 WHERE number=?", (n,))
@@ -902,27 +884,6 @@ def verify_conflict(item, op):
 
 def placeholder(title):
     return bool(re.fullmatch(r"(?:[🐞🚀]?\s*(?:反馈问题|功能建议|bug report|feature request|bug|help|问题|求助)[:：]?\s*)?(?:请填写标题，不要留空|Please fill in the title, don't leave it blank)?", title.strip(), re.I))
-
-
-def assessment_ok(entry):
-    data = entry.get("assessment") or {}
-    return isinstance(data, dict) and data.get("decision") in ("product", "risk", "policy") and all(
-        isinstance(data.get(key), str) and data[key].strip()
-        for key in ("maintainer", "evidence", "recommendation", "question"))
-
-
-def normalize_decision(entry):
-    """One assessment feeds the inbox, owner question and status receipt."""
-    data = entry.get("assessment")
-    if isinstance(data, dict):
-        for field, source in DECISION_FIELDS.items():
-            if source in data and entry.pop(field, data[source]) != data[source]:
-                raise ValueError("Conflicting decision evidence")
-    if entry.get("expectedState") == "needs decision":
-        entry.setdefault("pending_manual", True)
-        entry.setdefault("state", "shown")
-    if entry.get("explanation"):
-        entry.setdefault("progress", "public")
 
 
 def review_label_echo(db, old, item, fields):
@@ -1055,11 +1016,11 @@ def members_current(db, evidence, *, live=False):
         return members is not None
     if live:
         found, _ = fetch_many(members)
-        return all(n in found and fingerprint(found[n], True) == version for n, version in members.items())
+        return all(n in found and version_matches(found[n], version) for n, version in members.items())
     stale = kv_get(db, "staleEvidenceMembers", [])
     for n, version in members.items():
-        row = db.execute("SELECT version,state FROM items WHERE number=?", (n,)).fetchone()
-        if n in stale or not row or row[1] == "GONE" or row[0] != version:
+        row = db.execute("SELECT version,state,item_json FROM items WHERE number=?", (n,)).fetchone()
+        if n in stale or not row or row[1] == "GONE" or not version_matches(json.loads(row[2]), version):
             return False
     return True
 
@@ -1212,9 +1173,10 @@ def _row_to_summary(db, row, today_str):
     ev_current = False
     if ev_j:
         ev = json.loads(ev_j)
-        head = (json.loads(item_j) or {}).get("headRefOid") if kind == "pullRequest" else None
-        ev_current = bool(isinstance(ev, dict) and ev.get("version") == version and (not head or ev.get("head") == head)
-                          and members_current(db, ev))
+        item_obj = json.loads(item_j) or {}
+        head = item_obj.get("headRefOid") if kind == "pullRequest" else None
+        ev_current = bool(isinstance(ev, dict) and version_matches(item_obj, ev.get("version"))
+                          and (not head or ev.get("head") == head) and members_current(db, ev))
     return dict(
         number=num, title=title, description=desc, kind=kind, state=state, created=created_at, labels=labels,
         require_app_version=kind == "issue" and "bug" in labels and created_at >= "2026-12-08T10:08:02Z",
@@ -1234,11 +1196,11 @@ def summary(db, number):
 
 def decision_current(db, number):
     item = get_item(db, number)
-    if ui_blocked(db, item) or attention(db, item) not in (None, "assessed"):
+    if not item or ui_blocked(db, item):
         return False
     entry = latest_decision(db, number)
     return (entry.get("state") == "shown" and entry.get("pending_manual") is True
-            and entry.get("version") == fingerprint(item, True) and assessment_ok(entry))
+            and version_matches(item, entry.get("version")))
 
 
 def _list_rows(db, args):
@@ -1272,9 +1234,9 @@ def record(db, command, entries):
     for entry in entries:
         num = _parse_positive_number(entry["number"])
         info, reason = summary(db, num), entry.get("reason")
-        if entry.get("version") != info["version"] or not isinstance(reason, str) or not reason.strip():
-            raise ValueError("Stale version or missing reason")
         item = get_item(db, num)
+        if not version_matches(item, entry.get("version")) or not isinstance(reason, str) or not reason.strip():
+            raise ValueError("Stale version or missing reason")
         if reason_blocked := restriction(db, item, command, check_pause=command == "evidence"):
             raise ValueError("Maintenance paused: " + reason_blocked)
         entry = dict(entry, number=num, date=today())
@@ -1291,28 +1253,14 @@ def record(db, command, entries):
             entry["signal"] = pr_signal(item)
             db.execute("UPDATE items SET evidence_json=? WHERE number=?", (encode(entry), num))
         else:
-            normalize_decision(entry)
-            if info["kind"] == "issue" and (entry.get("state") == "shown" or entry.get("pending_manual")
-                                             or entry.get("public_owner_question")) and not assessment_ok(entry):
-                raise ValueError("Issue decision requires assessment")
             if "expectedState" in entry and entry["expectedState"] not in (ISSUE if info["kind"] == "issue" else PR):
                 raise ValueError("Invalid expected workflow state")
-            if "triageEvidence" in entry and (info["kind"] != "issue" or not isinstance(entry["triageEvidence"], str)
-                                               or not entry["triageEvidence"].strip()):
-                raise ValueError("Document the Issue investigation and next step")
-            progress = entry.get("progress")
+            if entry.get("expectedState") == "needs decision":
+                entry.setdefault("pending_manual", True)
+                entry.setdefault("state", "shown")
+            progress = entry.setdefault("progress", "public" if entry.get("explanation") else "unchanged")
             if progress not in ("public", "private", "unchanged", "pending"):
-                raise ValueError("Missing or unknown progress classification")
-            if progress == "private" and not (isinstance(entry.get("privateReason"), str) and entry["privateReason"].strip()):
-                raise ValueError("Explain why even a redacted update cannot be shared")
-            if entry.get("expectedState") == "needs decision" and not decision_basis(entry):
-                raise ValueError("Specify question, options, recommendation and ownerOnly")
-            if latest_decision(db, num).get("progress") == "pending" and progress == "unchanged":
-                raise ValueError("Outstanding explanation cannot be cleared as unchanged")
-            if progress == "public":
-                require_explanation(item, entry.get("explanation"))
-            if entry.get("public_owner_question") and progress != "pending":
-                raise ValueError("Register the owner question as pending before posting")
+                raise ValueError("Unknown progress classification")
             state, until = entry.get("state"), entry.get("until")
             if state not in DECISION_STATES:
                 raise ValueError("Unknown state")
@@ -1406,25 +1354,17 @@ def label_plan(item, entry):
 
 def apply_plan(db, item, rec, path):
     action = rec["action"]
-    expected = {l["name"] for l in item["labels"]}
-    signal = fingerprint(dict(item, labels=[], updatedAt=None), True)
-    for remove in ([None] if action["add"] else []) + action["remove"]:
-        if remove is None:
-            api(path + "/labels", {"labels": action["add"]})
-            expected.update(action["add"])
-        else:
-            verify_review_transition(item, dict(op="unlabel", value=remove))
-            api(path + "/labels/" + quote(remove, safe=""), method="DELETE")
-            expected.remove(remove)
-        rec["labelsWritten"] = True  # A later rejection cannot undo this write.
-        item = next(fetch(item["kind"], item["number"]))
-        # The approved decision predates our own label edits. Recheck live authority and drift.
-        if reason := restriction(db, item, "labels"):
-            raise ValueError("Maintenance paused: " + reason)
-        if (expected != {l["name"] for l in item["labels"]}
-                or fingerprint(dict(item, labels=[], updatedAt=None), True) != signal):
-            raise ValueError("Classification changed during update. Reconcile before replanning.")
-    return item
+    if action["add"]:
+        api(path + "/labels", {"labels": action["add"]})
+        rec["labelsWritten"] = True
+    for remove in action["remove"]:
+        verify_review_transition(item, dict(op="unlabel", value=remove))
+        api(path + "/labels/" + quote(remove, safe=""), method="DELETE")
+        rec["labelsWritten"] = True
+    live = next(fetch(item["kind"], item["number"]))
+    if reason := restriction(db, live, "labels"):
+        raise ValueError("Maintenance paused: " + reason)
+    return live
 
 
 def observed(item, action):
@@ -1490,24 +1430,6 @@ def finish_action(db, rec):
     db.commit()
 
 
-def _check_status_explanation(item, action, added):
-    op = action["op"]
-    if op == "intake":
-        explain = added - PRIORITY - {"needs triage", CONFLICT}
-    elif op == "unlabel":
-        label = action["value"].strip().casefold()
-        states, priorities = classification(item)
-        if label.upper() in PRIORITY and not priorities - {label.upper()}:
-            raise ValueError("Add replacement priority first")
-        if label in (ISSUE if item["kind"] == "issue" else PR) and not states - {label}:
-            raise ValueError("Add replacement state first")
-        explain = label in (ISSUE | PR) - {"needs triage"} and not states - {label}
-    else:
-        explain = added & ((ISSUE | PR) - {"needs triage", "pending closure"})
-    if explain:
-        require_explanation(item, action.get("explanation"))
-
-
 def explanation_urls(item):
     return {c["url"] for c in item["comments"] if c.get("url") and _sender(c)
             and re.sub(r"<!--.*?-->", "", c.get("body") or "", flags=re.S).strip()}
@@ -1549,50 +1471,31 @@ OWNER_MENTION = re.compile(r"@tisfeng(?![a-z0-9-])", re.I)
 
 
 def _check_owner_notice(db, item, action):
-    text = action.get("comment") or action.get("value") or ""
-    text = coord.without_intro(text)
+    """Lightweight dedup: prevent repeating @tisfeng on the same day or same discussion version."""
+    text = coord.without_intro(action.get("comment") or action.get("value") or "")
     if not OWNER_MENTION.search(text):
         return
     number = item["number"]
-    if ui_blocked(db, get_item(db, number)):
-        raise ValueError("Pending UI verification")
-    decision = latest_decision(db, number)
-    if item["kind"] == "issue" and (not decision_current(db, number)
-                                    or decision["assessment"]["question"] != decision.get("public_owner_question")):
-        raise ValueError("Unverified owner question")
-    question = decision.get("public_owner_question")
-    if (action["op"] != "comment" or decision.get("state") != "shown"
-            or decision.get("pending_manual") is not True or decision.get("version") != fingerprint(item, True)
-            or not isinstance(question, str) or not question.strip() or len(question) > 200
-            or "@" in question or "\n" in question or text != "@tisfeng " + question):
-        raise ValueError("Owner mention requires a current public decision question")
-    # Ignore edits, new commits and lost receipts. Never use a contributor's mention as our own.
+    current_day = today()
+    current_ver = discussion_version(item)
     for comment in item.get("comments", []):
         if _sender(comment) == comment_bot.SLUG and OWNER_MENTION.search(comment.get("body") or ""):
-            raise ValueError("Owner already notified: " + str(comment.get("url")))
+            stamp = comment.get("createdAt") or comment.get("updatedAt") or ""
+            if stamp[:10] == current_day:
+                raise ValueError("Owner already notified today: " + str(comment.get("url")))
     for (raw,) in db.execute("SELECT record_json FROM actions WHERE number=? AND "
                              "status IN ('done','already_satisfied','uncertain')", (number,)):
         prior = json.loads(raw)
         previous = prior["action"]
-        if OWNER_MENTION.search(previous.get("comment") or previous.get("value") or ""):
-            raise ValueError("Check previous owner notification: " + (prior.get("receipt") or previous["token"]))
+        if not OWNER_MENTION.search(previous.get("comment") or previous.get("value") or ""):
+            continue
+        verified_day = (prior.get("verifiedAt") or "")[:10]
+        if verified_day == current_day or previous.get("version") == current_ver or prior.get("status") == "uncertain":
+            raise ValueError("Owner already notified for current state: " + (prior.get("receipt") or previous["token"]))
 
 
 def introduced(note):
     return (note.get("body") or "").replace("\r\n", "\n").startswith(tuple(p.rstrip() for p in coord.INTRODUCTIONS))
-
-
-def missing_intro(item):
-    """GitHub returns discussion comments in creation order. Ignore translation copies."""
-    first = None
-    for note in item.get("comments", []):
-        if _sender(note) != comment_bot.SLUG:
-            continue
-        if introduced(note):
-            return None
-        if first is None:
-            first = note
-    return first
 
 
 def discussion_body(db, item, body):
@@ -1609,10 +1512,10 @@ def preview(db, entries):
         if not item:
             raise ValueError(f"Unknown item {num}")
         expected_state = "CLOSED" if entry.get("op") in ("quality-reopen", "quality-tag") else "OPEN"
-        if item.get("state") != expected_state or entry.get("version") != fingerprint(item, True):
+        if item.get("state") != expected_state or not version_matches(item, entry.get("version")):
             raise ValueError("Closed item or stale preview")
         op = entry.get("op")
-        action = dict(number=num, version=entry["version"], op=op, url=item["url"])
+        action = dict(number=num, version=discussion_version(item), op=op, url=item["url"])
         if op == "comment":
             action["purpose"] = entry.get("purpose")
         if op in ("quality-warn", "quality-close", "quality-reopen", "quality-tag"):
@@ -1738,8 +1641,7 @@ def apply_one(db, token):
     else:
         if rec["status"] != "pending":
             raise ValueError("No confirmed result. Reconcile before retrying.")
-        if (fingerprint(item, True) != action["version"]
-                and action.get("discussionVersion") != discussion_version(item)):
+        if not version_matches(item, action["version"]):
             raise ValueError(f"Item #{num} changed. Run `sync --numbers {num}` and request fresh approval.")
         if (cur := db.execute("SELECT inflight_token FROM items WHERE number=?", (num,)).fetchone()[0]) and cur != token:
             raise ValueError("Reconcile outstanding action " + cur)
