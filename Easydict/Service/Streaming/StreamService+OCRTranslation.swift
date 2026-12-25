@@ -184,3 +184,73 @@ private final class OCRTranslationStreamBuffer: @unchecked Sendable {
     private var sourceComplete = false
     private var lastUpdate = Date.distantPast
 }
+
+// MARK: - OCR image encoding
+
+extension StreamService {
+    func validateOCRModel() throws {
+        guard acceptsOCRImages else {
+            throw QueryError(
+                type: .parameter,
+                message: I18nHelper.localizedString("setting.advance.ocr_service.model_required")
+            )
+        }
+    }
+
+    func ocrImageDataURL(_ image: NSImage) throws -> String {
+        guard let cgImage = image.toCGImage() else {
+            throw QueryError(
+                type: .parameter,
+                message: I18nHelper.localizedString("service.codex_cli.screenshot.encoding_failed")
+            )
+        }
+        let bitmap = NSBitmapImageRep(cgImage: cgImage)
+        let maximumBytes = 10 * 1024 * 1024
+        let png = bitmap.representation(using: .png, properties: [:])
+        if let png, png.count <= maximumBytes {
+            return "data:image/png;base64," + png.base64EncodedString()
+        }
+        let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.94])
+        if let jpeg, jpeg.count <= maximumBytes {
+            return "data:image/jpeg;base64," + jpeg.base64EncodedString()
+        }
+        if png == nil, jpeg == nil {
+            throw QueryError(
+                type: .parameter,
+                message: I18nHelper.localizedString("service.codex_cli.screenshot.encoding_failed")
+            )
+        }
+        throw QueryError(
+            type: .parameter,
+            message: I18nHelper.localizedString("service.codex_cli.screenshot.too_large")
+        )
+    }
+}
+
+// MARK: - OCRImageInput
+
+/// Split the app-generated data URL for transports requiring separate MIME and base64 fields.
+struct OCRImageInput: Sendable {
+    // MARK: Lifecycle
+
+    init(_ url: String) throws {
+        guard let comma = url.firstIndex(of: ","),
+              ["data:image/png;base64", "data:image/jpeg;base64"].contains(String(url[..<comma])) else {
+            throw QueryError(type: .parameter, message: "Invalid OCR image")
+        }
+        self.mimeType = String(url[..<comma].dropFirst(5).dropLast(7))
+        self.data = String(url[url.index(after: comma)...])
+    }
+
+    // MARK: Internal
+
+    let mimeType: String
+    let data: String
+
+    func anthropicContent(prompt: String) -> [[String: Any]] {
+        [
+            ["type": "image", "source": ["type": "base64", "media_type": mimeType, "data": data]],
+            ["type": "text", "text": prompt],
+        ]
+    }
+}

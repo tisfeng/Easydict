@@ -45,14 +45,9 @@ struct CLIServiceSettings: View {
                 .foregroundStyle(.secondary)
         }
 
-        StreamConfigurationView(
-            service: service,
-            showAPIKeySection: false,
-            showEndpointSection: false,
-            showSupportedModelsSection: false,
-            showUsedModelSection: false,
-            showThinkTagContent: false
-        )
+        ServiceCredentialsSection(service: service, observeKeys: service.observeKeys) {
+            StreamOptions(service: service)
+        }
     }
 
     // MARK: Private

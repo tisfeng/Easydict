@@ -30,8 +30,8 @@ final class ResultHeaderView: NSView {
         stop.clickBlock = { [weak self] _ in self?.row?.stop() }
         retry.clickBlock = { [weak self] _ in self?.row?.onRetry?() }
         stop.image = NSImage.querySymbol(.stopCircle)?.imageWithTintColor(.color(withHexString: "#707070"))
-        stop.toolTip = NSLocalizedString("stop", comment: "")
-        retry.toolTip = NSLocalizedString("retry", comment: "")
+        stop.toolTip = NSLocalizedString("common.stop", comment: "")
+        retry.toolTip = NSLocalizedString("common.retry", comment: "")
         self.modelSubscription = NotificationCenter.default.publisher(for: .cliModelsDidChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] notification in self?.modelsChanged(notification) }
@@ -109,8 +109,8 @@ final class ResultHeaderView: NSView {
             !(streaming && (result.isCombinedOCRInProgress || result.hasTranslatedResult && !result.isStreamFinished))
         retry.isHidden = !stop.isHidden || (!row.dictionaryFailed && (result.error == nil || result.isWarningErrorType))
         let expanded = row.showsContent
-        arrow.toolTip = expanded ? NSLocalizedString("hide", comment: "") : NSLocalizedString(
-            "show",
+        arrow.toolTip = expanded ? NSLocalizedString("common.hide", comment: "") : NSLocalizedString(
+            "common.show",
             comment: ""
         )
         updateArrow(expanded: expanded, rowID: ObjectIdentifier(row))

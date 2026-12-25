@@ -75,6 +75,7 @@ node_modules/
 
 # macOS Finder custom icon file (contains carriage return in filename, invalid on Windows)
 Icon?
+!Easydict/Resources/Icons/
 
 .sentryclirc
 

@@ -29,9 +29,11 @@ class ManualSyncTests(unittest.TestCase):
                 git = conflict.git
                 git("init", "--bare", "-q")
 
-                def commit(name, parent=None):
-                    blob = git("hash-object", "-w", "--stdin", input=name.encode()).strip()
-                    tree = git("mktree", input=b"100644 blob " + blob + b"\t" + name.encode() + b"\n").decode().strip()
+                def commit(name, parent=None, content=None):
+                    blob = git("hash-object", "-w", "--stdin", input=content or name.encode()).strip()
+                    entries = git("ls-tree", parent) if parent else b""
+                    filename = b"README-" + name.encode() + b".md"
+                    tree = git("mktree", input=entries + b"100644 blob " + blob + b"\t" + filename + b"\n").decode().strip()
                     parents = ["-p", parent] if parent else []
                     return git("-c", "user.name=Test", "-c", "user.email=test@example.org",
                                "-c", "commit.gpgSign=false", "commit-tree", tree, *parents, "-m", name).decode().strip()
@@ -39,9 +41,13 @@ class ManualSyncTests(unittest.TestCase):
                 ancestor = commit("original")
                 head, base = commit("feature", ancestor), commit("dev", ancestor)
                 tree = git("merge-tree", "--write-tree", head, base).decode().strip()
+                dirty = commit("dirty", ancestor, b"bad whitespace  \n")
+                with self.assertRaisesRegex(ValueError, "README-dirty"):
+                    conflict.validate(dirty, base, conflict.automatic_merge(dirty, base)[0])
                 self.assertEqual(conflict.validate(head, base, tree, "automatic")["tree"], tree)
+                self.assertEqual(conflict.validate(head, base, tree, mechanical=True)["resolution"], "automatic")
                 with self.assertRaises(ValueError):
-                    conflict.validate(head, base, tree)
+                    conflict.validate(head, base, tree, port_paths=["README-feature.md"])
                 with self.assertRaises(ValueError):
                     conflict.validate(head, base, git("rev-parse", base + "^{tree}").decode().strip(), "automatic")
             finally:
@@ -83,5 +89,56 @@ class ManualSyncTests(unittest.TestCase):
                     conflict.validate(head, base, git("rev-parse", "HEAD^{tree}").decode().strip(), port_paths=[str(old)])
                 with self.assertRaises(ValueError):
                     conflict.validate(head, base, tree)
+            finally:
+                os.chdir(original)
+
+    def test_verified_merge_finishes_only_unchanged_checkout(self):
+        from pathlib import Path
+
+        original = os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            try:
+                os.chdir(folder)
+                git = conflict.git
+                git("init", "-q", "-b", "feature")
+                git("config", "user.name", "Test")
+                git("config", "user.email", "test@example.org")
+                git("config", "commit.gpgSign", "false")
+                file = Path("README.md")
+                file.write_text("initial\n")
+                git("add", ".")
+                git("commit", "-qm", "start")
+                git("switch", "-c", "dev")
+                file.write_text("base\n")
+                git("commit", "-qam", "base")
+                base = git("rev-parse", "HEAD").decode().strip()
+                git("switch", "feature")
+                Path("feature.md").write_text("feature\n")
+                git("add", ".")
+                git("commit", "-qm", "feature")
+                head = git("rev-parse", "HEAD").decode().strip()
+                git("merge", "--no-commit", "--no-ff", base)
+                tree = git("write-tree").decode().strip()
+                new = git("commit-tree", tree, "-p", head, "-p", base, "-m", "merge").decode().strip()
+                record = dict(branch="feature", status="updated", head=head, base=base, parents=[head, base],
+                              mergeable="MERGEABLE", commit=new, newHead=new, tree=tree,
+                              workspace=conflict.merge_workspace())
+                for key in ("worktree", "gitDir"):
+                    rebound = dict(record["workspace"], **{key: "/other"})
+                    with self.assertRaisesRegex(ValueError, "Original merge workspace"):
+                        conflict.finalize_merge(dict(record, workspace=rebound))
+                with self.assertRaises(ValueError):
+                    conflict.finalize_merge(dict(record, status="pending"))
+                file.write_text("local\n")
+                with self.assertRaises(ValueError):
+                    conflict.finalize_merge(record)
+                self.assertEqual(file.read_text(), "local\n")
+                self.assertEqual(git("rev-parse", "HEAD").decode().strip(), head)
+                git("restore", "README.md")
+                conflict.finalize_merge(record)
+                conflict.finalize_merge(record)
+                self.assertEqual(git("rev-parse", "HEAD").decode().strip(), new)
+                self.assertFalse(Path(".git/MERGE_HEAD").exists())
+                self.assertEqual(git("status", "--porcelain"), b"")
             finally:
                 os.chdir(original)

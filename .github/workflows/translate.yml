@@ -2,15 +2,15 @@ name: issue-translator
 
 on:
   issue_comment:
-    types: [created]
+    types: [created, edited]
   issues:
-    types: [opened]
+    types: [opened, edited]
   pull_request_target:
     types: [opened, edited]
   pull_request_review:
     types: [submitted, edited]
   pull_request_review_comment:
-    types: [created]
+    types: [created, edited]
 
 permissions: {}
 
@@ -21,8 +21,11 @@ jobs:
     permissions:
       issues: write
       pull-requests: write
+    concurrency:
+      group: translate-${{ github.event_name }}-${{ github.event.comment.id || github.event.issue.number }}
+      cancel-in-progress: false
     steps:
-      - uses: tisfeng/issues-translate-action@8daa5661da522d8c147e583ba5d29fc90e41ede3 # v2.11.0
+      - uses: tisfeng/issues-translate-action@ecf82add5cb65830be132c179f8bb5884d19eee9 # v2.12.0
         with: &translation
           IS_MODIFY_TITLE: false
           PRIMARY_LANGUAGE: zh-CN
@@ -43,7 +46,7 @@ jobs:
       group: translate-${{ github.event_name }}-${{ github.event.review.id || github.event.comment.id || github.event.pull_request.number }}
       cancel-in-progress: false
     steps:
-      - uses: tisfeng/issues-translate-action@8daa5661da522d8c147e583ba5d29fc90e41ede3 # v2.11.0
+      - uses: tisfeng/issues-translate-action@ecf82add5cb65830be132c179f8bb5884d19eee9 # v2.12.0
         with: *translation
 
   collect-fork-review:
@@ -59,7 +62,7 @@ jobs:
       # The publishing workflow reads only the artifact name from the API.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fork-review-${{ github.event_name == 'pull_request_review' && 'summary' || 'comment' }}-${{ github.run_attempt }}-${{ github.event.pull_request.number }}-${{ github.event.review.id || github.event.comment.id }}
+          name: fork-review-${{ github.event_name == 'pull_request_review' && 'summary' || 'comment' }}-${{ github.run_attempt }}-${{ github.event.pull_request.number }}-${{ github.event.review.id || github.event.comment.id }}${{ github.event_name == 'pull_request_review_comment' && github.event.action == 'edited' && '-edited' || '' }}
           path: ${{ runner.temp }}/fork-review
           if-no-files-found: error
           retention-days: 1

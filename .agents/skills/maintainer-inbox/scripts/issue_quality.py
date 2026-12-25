@@ -1,9 +1,11 @@
-"""Quality checks on new reports. Only confirmed, reversible closures count."""
+"""Review missing information and track reversible closures per Issue."""
 from datetime import datetime
 import re
 import time
 
-LABEL = "low quality"
+LABEL = "insufficient information"
+LABELS = {LABEL, "low quality"}  # Historical closures may still carry the previous label.
+DESCRIPTION = "Closed because there wasn't enough information to investigate. Can be reopened with more details."
 WAITING = "need more info"
 
 
@@ -15,33 +17,52 @@ def submitted(item):
     ]
 
 
+def is_bug(item):
+    return (any(l["name"].lower() == "bug" for l in item["labels"])
+            or bool(re.search(r"(?im)^### (?:运行日志|Runtime log)", item.get("body") or "")))
+
+
 def evidence(item):
     # A link is a candidate, never proof of the contents of a ZIP.
     text = "\n".join(submitted(item))
-    return dict(bug=any(l["name"].lower() == "bug" for l in item["labels"])
-                or bool(re.search(r"(?im)^### (?:运行日志|Runtime log)", item.get("body") or "")),
+    return dict(bug=is_bug(item),
                 zipCandidate=bool(re.search(r"(?i)https://[^\s)<>]+\.zip(?:[?#\s)<>]|$)", text)))
 
 
-def new_report(item, since):
+def eligible(item, since, *, warned=False):
     author = item.get("author") or {}
-    return (since and item["kind"] == "issue" and item["state"] == "OPEN"
+    return (item["kind"] == "issue" and item["state"] == "OPEN"
             and author.get("__typename") == "User" and author.get("login") != "tisfeng"
-            and datetime.fromisoformat(item["createdAt"].replace("Z", "+00:00")) >= datetime.fromisoformat(since))
+            and (warned or is_bug(item) or (since and datetime.fromisoformat(item["createdAt"].replace("Z", "+00:00"))
+                                  >= datetime.fromisoformat(since))))
 
 
-def explanation(item, reason, logs_missing, warning):
-    reason = reason.strip()
-    if not reason or len(reason) > 200 or "\n" in reason or "@" in reason:
-        raise ValueError("Provide one short, concrete explanation without mentions")
-    logs = ("请复现后从菜单栏 Easydict 图标 → 帮助 → 导出日志，检查隐私后附上运行日志 ZIP。"
-            if logs_missing else "")
-    intro = f"@{item['author']['login']} {reason} {logs}"
-    if warning:
-        return (intro + "请在本条提醒发出后 24 小时内编辑原帖或回复补充。"
-                "届时如仍缺少必要信息，将标记为低质量反馈并暂时关闭此帖。")
-    return (intro + "提醒已满 24 小时，仍缺少必要信息，将标记为低质量反馈并暂时关闭此帖。"
-            "可直接在原帖补充，核实补齐后会重新打开此帖、移除标签并撤销本次记录。")
+def confirmed(entry):
+    return entry.get("confirmation") in ("reproduced", "source") and bool((entry.get("evidence") or "").strip())
+
+
+def sufficient(entry):
+    return entry.get("logsVerified") is True or confirmed(entry)
+
+
+def assessment(entry):
+    return dict(logsVerified=entry.get("logsVerified") is True, confirmation=entry.get("confirmation"),
+                evidence=entry["evidence"])
+
+
+def explanation(item, entry, warning):
+    reason = entry.get("reason", "").strip()
+    summary = entry.get("summary", "").strip() if warning else "提醒已满 24 小时，仍缺少排查所需的信息，先暂时关闭此 Issue。"
+    if warning and not summary and entry.get("attempt") != "not-reproduced":
+        summary = "目前的信息还不足以进一步排查。"
+    for paragraph in (summary, reason):
+        if not paragraph or len(paragraph) > 200 or len(paragraph.splitlines()) != 1 or "@" in paragraph:
+            raise ValueError("Provide short public paragraphs without mentions")
+    if entry["problem"] == "logs":
+        reason += "请在复现后从菜单栏 Easydict → 帮助 → 导出日志，检查隐私后附上运行日志 ZIP。"
+    ending = ("⚠️ 如果本条提醒发出后 **24 小时内**仍缺少必要信息，将暂时关闭此 Issue。补充后可以重新打开。"
+              if warning else "欢迎在原帖补充信息，核实后会重新打开并继续排查。")
+    return f"@{item['author']['login']} {summary}\n\n{reason}\n\n{ending}"
 
 
 def warning_state(db, item, notice):
@@ -57,14 +78,14 @@ def warning_state(db, item, notice):
 
 def active(item):
     return (item["state"] == "CLOSED" and item.get("stateReason") == "NOT_PLANNED"
-            and any(l["name"].lower() == LABEL for l in item["labels"]))
+            and any(l["name"].lower() in LABELS for l in item["labels"]))
 
 
 def status(db):
     from workflow import entries
-    from inbox import get_item, kv_get, digest, protected, fingerprint
+    from inbox import get_item, digest, protected, fingerprint
 
-    review, authors, alerts, warnings = {}, {}, {}, {}
+    review, warnings = {}, {}
     for key, notice in entries(db, "qualityWarning:"):
         item = get_item(db, int(key))
         if item and item["state"] == "OPEN" and not protected(db, item):
@@ -75,13 +96,6 @@ def status(db):
         item = get_item(db, int(key))
         if not item or not active(item) or item.get("closedAt") != record["closedAt"] or protected(db, item):
             continue
-        uid = str(record["userId"])
-        authors.setdefault(uid, []).append(dict(number=int(key), url=item["url"], reason=record["reason"],
-                                               login=(item.get("author") or {}).get("login")))
         if digest(submitted(item)) != record["submission"]:
             review[key] = dict(version=fingerprint(item, True), reason=record["reason"], **evidence(item))
-    for uid, reports in authors.items():
-        ids = sorted(r["number"] for r in reports)
-        if len(ids) >= 3 and set(ids).difference(kv_get(db, "qualityAlert:" + uid, [])):
-            alerts[uid] = dict(numbers=ids, reports=reports)
-    return dict(warnings=warnings, reassess=review, alerts=alerts)
+    return dict(warnings=warnings, reassess=review)

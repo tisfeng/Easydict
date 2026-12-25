@@ -28,12 +28,12 @@ private class DisabledAppViewModel: ObservableObject {
     @Published var isImporting = false {
         didSet {
             // https://github.com/tisfeng/Easydict/issues/346
-            MyConfiguration.shared.disabledAutoSelect = isImporting
+            AppConfiguration.shared.disabledAutoSelect = isImporting
         }
     }
 
     func fetchDisabledApps() {
-        let allAppModelList = LocalStorage.shared().selectTextTypeAppModelList
+        let allAppModelList = AppTriggerStore.rules
 
         appModelList = allAppModelList.compactMap { appModel in
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appModel.appBundleID)
@@ -42,7 +42,7 @@ private class DisabledAppViewModel: ObservableObject {
     }
 
     func saveDisabledApps() {
-        LocalStorage.shared().selectTextTypeAppModelList = appModelList
+        AppTriggerStore.rules = appModelList
     }
 
     func removeDisabledApp() {
@@ -100,7 +100,7 @@ struct DisabledAppSettingsSheet: View {
                 Alert(
                     title: Text(verbatim: ""),
                     message: Text(verbatim: I18nHelper.localizedString("setting.disabled.import_app_error.message")),
-                    dismissButton: .default(Text(verbatim: I18nHelper.localizedString("ok")))
+                    dismissButton: .default(Text(verbatim: I18nHelper.localizedString("common.ok")))
                 )
             }
     }
@@ -133,7 +133,7 @@ struct DisabledAppSettingsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("disabled_title")
+            Text("setting.selection.disabled_apps.description")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 20)

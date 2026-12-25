@@ -39,7 +39,12 @@ final class WordEntryView: NSView {
                 if let part { addHeading(part, spacing: 6) }
                 addPhrase(word, meaning: meaning, spacing: part == nil ? spacing : 2)
             case let .etymology(text):
-                addDefinition(NSLocalizedString("etymology", comment: ""), text: text, gap: 0, spacing: 12)
+                addDefinition(
+                    NSLocalizedString("query.dictionary.etymology", comment: ""),
+                    text: text,
+                    gap: 0,
+                    spacing: 12
+                )
             }
             previous = line
         }
