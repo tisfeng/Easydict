@@ -35604,6 +35604,12 @@
             "value" : "Bundled easydict CLI binary was not found inside the application bundle."
           }
         },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama paketinde easydict komut satırı aracının çalıştırılabilir dosyası bulunamadı."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -35624,6 +35630,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A non-symlink file already exists at %@. Remove or move it first before installing the Easydict CLI."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ konumunda sembolik bağlantı olmayan bir dosya zaten var. Easydict komut satırı aracını kurmadan önce bu dosyayı kaldırın veya başka bir konuma taşıyın."
           }
         },
         "zh-Hans" : {

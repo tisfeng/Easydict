@@ -5,7 +5,7 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
-import AppKit
+import Combine
 import Foundation
 
 // MARK: - CLIInstallStatus
@@ -23,7 +23,7 @@ enum CLIInstallStatus: Equatable {
 enum CLIInstallError: LocalizedError {
     case binaryMissing
     case regularFileExists(String)
-    case privilegedOperationFailed(String)
+    case operationFailed(String)
 
     // MARK: Internal
 
@@ -33,7 +33,7 @@ enum CLIInstallError: LocalizedError {
             String(localized: "setting.cli.error.binary_missing")
         case let .regularFileExists(path):
             String(format: String(localized: "setting.cli.error.regular_file_exists"), path)
-        case let .privilegedOperationFailed(message):
+        case let .operationFailed(message):
             message
         }
     }
@@ -89,6 +89,17 @@ final class CLIInstaller: ObservableObject {
     // MARK: Private
 
     private static let linkPath = "/usr/local/bin/easydict"
+
+    private static let authorizationScript = """
+    on run argv
+        try
+            do shell script (item 1 of argv) with administrator privileges
+        on error messageText number errorNumber
+            if errorNumber is -128 or errorNumber is -60006 then return "cancelled"
+            error messageText number errorNumber
+        end try
+    end run
+    """
 
     private static var bundledCLIURL: URL {
         Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/easydict-cli")
@@ -160,42 +171,32 @@ final class CLIInstaller: ObservableObject {
     }
 
     private static func run(_ command: String, in directory: String) throws {
-        guard FileManager.default.isWritableFile(atPath: directory) else {
-            try runPrivilegedShellScript(command)
-            return
-        }
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", command]
+        if FileManager.default.isWritableFile(atPath: directory) {
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", command]
+        } else {
+            // Keep authorization outside the app and pass the command as data, not AppleScript source.
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", authorizationScript, command]
+        }
+
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
         try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+
+        let message = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard process.terminationStatus == 0 else {
+            if message.isEmpty { throw CocoaError(.fileWriteUnknown) }
+            throw CLIInstallError.operationFailed(message)
+        }
+        if message == "cancelled" { throw CocoaError(.userCancelled) }
     }
 
     private static func shellQuoted(_ value: String) -> String {
         "'\(value.replacingOccurrences(of: "'", with: "'\\''"))'"
-    }
-
-    private static func runPrivilegedShellScript(_ shellCommand: String) throws {
-        let escaped = shellCommand
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        let source = "do shell script \"\(escaped)\" with administrator privileges"
-
-        guard let script = NSAppleScript(source: source) else {
-            throw CLIInstallError.privilegedOperationFailed("Failed to initialize AppleScript")
-        }
-
-        var errorInfo: NSDictionary?
-        script.executeAndReturnError(&errorInfo)
-        if let errorInfo {
-            if let code = errorInfo[NSAppleScript.errorNumber] as? Int,
-               code == Int(userCanceledErr) || code == Int(errAuthorizationCanceled) {
-                throw CocoaError(.userCancelled)
-            }
-            let message = errorInfo[NSAppleScript.errorMessage] as? String
-                ?? "Administrator authorization failed"
-            throw CLIInstallError.privilegedOperationFailed(message)
-        }
     }
 }
