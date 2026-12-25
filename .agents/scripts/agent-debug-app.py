@@ -437,30 +437,21 @@ def main(argv: list[str] | None = None) -> int:
     cp.add_argument("--no-restore", action="store_true")
     cp.add_argument("--timeout", type=float, default=90.0)
     args, repo_root = parser.parse_args(argv), Path(__file__).resolve().parents[2]
-    maintainer_dir = Path.home() / "Library/Application Support/Easydict-Maintainer"
     queue = UI_QUEUE_PATH
-    def quiet():
-        if args.command in ("cancel", "release"):
+
+    def quiet() -> bool:
+        if args.command in ("status", "queue", "cleanup", "cancel", "release"):
             return False
-        import runpy
-        import sqlite3
-        maintenance = os.getenv("EASYDICT_MAINTENANCE") == "1"
-        relay = maintainer_dir / "relay.json"
-        sessions = {args.session, os.getenv("CODEX_THREAD_ID"), os.getenv("ANTIGRAVITY_CONVERSATION_ID")} - {None}
-        if relay.exists() and sessions and not maintenance:
-            config = json.loads(relay.read_text())
-            maintenance = bool(sessions.intersection((config["thread"], config.get("scheduledThread"))))
-            inbox = maintainer_dir / "inbox.sqlite3"
-            if not maintenance and inbox.exists():
-                with sqlite3.connect(inbox.as_uri() + "?mode=ro", uri=True) as db:
-                    maintenance = any(thread in sessions for thread, in db.execute(
-                        "SELECT json_extract(value,'$.thread') FROM kv WHERE key GLOB 'task:*'"))
-        policy = repo_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
-        return maintenance and runpy.run_path(str(policy))["task_mode"]() != "normal"
+        if os.getenv("EASYDICT_QUIET_HOURS") == "1":
+            return True
+        if os.getenv("EASYDICT_MAINTENANCE") == "1":
+            policy = repo_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
+            if policy.is_file():
+                import runpy
+                return runpy.run_path(str(policy))["task_mode"]() == "quiet"
+        return False
 
     if args.command == "status":
-        if quiet():
-            return _err("Quiet hours: defer Xcode inspection.")
         return cmd_status(repo_root, args.json)
     queue.parent.mkdir(parents=True, exist_ok=True)
     # Keep the existing process lock short; the ticket covers the entire UI session.

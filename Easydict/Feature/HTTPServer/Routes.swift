@@ -8,7 +8,6 @@
 
 import AppKit
 import OpenAI
-import SelectedTextKit
 import Vapor
 
 func routes(_ app: Application) throws {
@@ -19,62 +18,24 @@ func routes(_ app: Application) throws {
     /// Translate text
     app.post("translate") { req async throws -> TranslationResponse in
         let request = try req.content.decode(TranslationRequest.self)
-        let appleDictionaryNames = request.appleDictionaryNames
-
-        guard let service = QueryServiceFactory.shared.service(withTypeId: request.serviceType) else {
-            throw QueryError(
-                type: .unsupportedServiceType, message: "\(request.serviceType)"
-            )
-        }
-
-        if let appleDictionary = service as? AppleDictionary, let appleDictionaryNames {
-            appleDictionary.appleDictionaryNames = appleDictionaryNames
-        }
-
-        // Reject `/translate` only when the current transport is actually streaming.
-        // A stream-capable service may still route this request through a non-streaming
-        // transport, so capability and transport must not be conflated here.
-        if let streamService = service as? StreamService,
-           streamService.usesStreamingTransport {
-            let message =
-                "\(request.serviceType) is stream service, which does not support 'translate'. Please use 'streamTranslate instead."
-            throw QueryError(type: .api, message: message)
-        }
-
-        let result = try await service.translate(request: request)
-
-        var response = TranslationResponse(
-            translatedText: result.translatedText ?? "",
-            sourceLanguage: result.from.code
+        let output = try await LocalAPIService.shared.translate(
+            request: request,
+            recordVocabulary: true,
+            allowStreamAggregation: false
         )
 
-        response.dictionaryEntry = result.dictionaryEntry
-
-        if service is AppleDictionary {
-            response.HTMLStrings = result.htmlStrings
-        }
-
-        recordVocabularyEntry(service: service, result: result)
-
-        return response
+        return TranslationResponse(
+            translatedText: output.translatedText,
+            sourceLanguage: output.sourceLanguage.code,
+            HTMLStrings: output.htmlStrings,
+            dictionaryEntry: output.dictionaryEntry
+        )
     }
 
     // Currently, streamTranslate only supports base OpenAI services.
     app.post("streamTranslate") { req async throws -> Response in
         let request = try req.content.decode(TranslationRequest.self)
-
-        guard let service = QueryServiceFactory.shared.service(withTypeId: request.serviceType)
-        else {
-            throw QueryError(
-                type: .unsupportedServiceType, message: "\(request.serviceType)"
-            )
-        }
-
-        guard let streamService = service as? StreamService else {
-            let message =
-                "\(request.serviceType) is not stream service, which does not support 'streamTranslate'. Please use 'translate' instead."
-            throw QueryError(type: .api, message: message)
-        }
+        let streamTranslation = try await LocalAPIService.shared.startStreamTranslate(request: request)
 
         let headers = HTTPHeaders([
             ("Content-Type", "text/event-stream"),
@@ -82,14 +43,11 @@ func routes(_ app: Application) throws {
             ("Connection", "keep-alive"),
         ])
 
-        let chatStream = try await streamService.streamTranslate(request: request)
-        let fallbackModel = streamService.model
-
         let asyncBodyStream: @Sendable (AsyncBodyStreamWriter) async throws -> () = { writer in
             var accumulatedText = ""
             var streamError: Error?
             do {
-                for try await chatResult in chatStream {
+                for try await chatResult in streamTranslation.chatStream {
                     if let content = chatResult.content {
                         accumulatedText += content
                     }
@@ -101,15 +59,18 @@ func routes(_ app: Application) throws {
                 }
             } catch {
                 streamError = error
-                if let errorJson = makeJSONErrorMessage(error, fallbackModel: fallbackModel) {
+                if let errorJson = makeJSONErrorMessage(error, fallbackModel: streamTranslation.fallbackModel) {
                     let data = "data: \(errorJson)\n\n"
                     try await writer.write(.buffer(.init(string: data)))
                 }
             }
 
             // `streamError == nil` after the loop proves normal completion.
-            if streamError == nil, let result = streamService.result {
-                recordStreamedVocabularyEntry(result: result, accumulatedText: accumulatedText)
+            if streamError == nil, let result = streamTranslation.streamService.result {
+                LocalAPIService.shared.recordStreamedVocabularyEntry(
+                    result: result,
+                    accumulatedText: accumulatedText
+                )
             }
 
             try await writer.write(.end)
@@ -124,71 +85,29 @@ func routes(_ app: Application) throws {
     /// OCR image data up to 10MB. https://docs.vapor.codes/basics/routing/
     app.on(.POST, "ocr", body: .collect(maxSize: "10mb")) { req async throws -> OCRResponse in
         let request = try req.content.decode(OCRRequest.self)
-
-        let queryModel = QueryModel()
-        queryModel.ocrImage = NSImage(data: request.imageData)
-
-        var from = TranslationLanguage.auto
-        if let sourceLanguage = request.sourceLanguage {
-            from = TranslationLanguage.language(fromCode: sourceLanguage)
-        }
-        queryModel.userSourceLanguage = from
-
-        let recognition = OCRController(model: queryModel)
-        let result = try await recognition.ocr()
+        let result = try await LocalAPIService.shared.ocr(
+            imageData: request.imageData,
+            sourceLanguage: request.sourceLanguage
+        )
 
         return OCRResponse(
-            ocrText: result.mergedText,
-            sourceLanguage: result.from.code
+            ocrText: result.ocrText,
+            sourceLanguage: result.sourceLanguage
         )
     }
 
     /// Detect language
     app.post("detect") { req async throws -> DetectResponse in
         let request = try req.content.decode(DetectRequest.self)
-        let queryModel = try await LanguageDetector().detectText(request.text)
-
-        return DetectResponse(sourceLanguage: queryModel.detectedLanguage.code)
+        let result = try await LocalAPIService.shared.detect(text: request.text)
+        return DetectResponse(sourceLanguage: result.sourceLanguage)
     }
 
     /// Get selected text
     app.get("selectedText") { _ async throws -> GetSelectedTextResponse in
-        let selectedText = try await SelectedTextManager.shared.getSelectedText(strategy: .auto)
-        return GetSelectedTextResponse(selectedText: selectedText)
+        let result = try await LocalAPIService.shared.selectedText()
+        return GetSelectedTextResponse(selectedText: result.selectedText)
     }
-}
-
-/// Appends a completed non-streaming query to the vocabulary notebook when it has
-/// content. HTML-only dictionary results (Apple Dictionary, MDict) carry neither a word
-/// result nor translated text, so a non-empty `htmlString` counts as content too.
-private func recordVocabularyEntry(service: QueryService, result: QueryResult) {
-    guard result.error == nil else {
-        return
-    }
-    let text = result.queryText
-    let shouldRecord = !service.isStream() || result.isStreamFinished
-    let hasContent = !text.isEmpty
-        && (result.dictionaryEntry != nil
-            || !(result.translatedText ?? "").isEmpty
-            || !(result.htmlString ?? "").isEmpty)
-    guard shouldRecord, hasContent else {
-        return
-    }
-    VocabularyNotebookService.shared.append(queryModel: result.queryModel, result: result)
-}
-
-/// Appends a completed HTTP stream to the vocabulary notebook. The SSE route consumes
-/// `ChatStreamResult` directly, so it never restores `result.isStreamFinished` (left
-/// false by the raw `contentStream`) nor fills `result.translatedResults`; the caller
-/// supplies the accumulated text after proving normal completion.
-private func recordStreamedVocabularyEntry(result: QueryResult, accumulatedText: String) {
-    guard result.error == nil, !accumulatedText.isEmpty else {
-        return
-    }
-    result.translatedResults = accumulatedText
-        .split(separator: "\n", omittingEmptySubsequences: false)
-        .map(String.init)
-    VocabularyNotebookService.shared.append(queryModel: result.queryModel, result: result)
 }
 
 private func makeJSONErrorMessage(_ error: Error, fallbackModel: String) -> String? {
