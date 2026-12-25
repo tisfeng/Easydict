@@ -3,6 +3,8 @@ import os
 import tempfile
 import unittest
 
+from unittest import mock
+
 from test_inbox import inbox, make_item
 import conflict
 import repair
@@ -10,7 +12,7 @@ import workflow
 
 
 class RepairTests(unittest.TestCase):
-    def test_repair_stays_in_pr_and_requires_synchronized_parent(self):
+    def test_repair_allows_source_edits_and_new_tests_and_blocks_unsafe_paths(self):
         with tempfile.TemporaryDirectory() as repo:
             original = os.getcwd()
             os.chdir(repo)
@@ -18,32 +20,56 @@ class RepairTests(unittest.TestCase):
                 git = conflict.git
                 git("init", "-q")
                 os.mkdir("Easydict")
+                os.mkdir("EasydictTests")
+                os.mkdir(".github")
 
-                def change(path, text):
-                    with open("Easydict/" + path, "w") as stream:
+                def change(relpath, text):
+                    with open(relpath, "w") as stream:
                         stream.write(text)
-                    git("add", "Easydict")
+                    git("add", relpath)
                     return git("write-tree").decode().strip()
 
                 def commit(tree, *args):
                     return git("-c", "user.name=Test", "-c", "user.email=test@example.org",
                                "commit-tree", tree, *args, "-m", "test").decode().strip()
 
-                change("Other.swift", "original")
-                base = commit(change("View.swift", "before"))
-                head = commit(change("View.swift", "after"), "-p", base)
-                tree = change("View.swift", "fixed")
+                change("Easydict/Other.swift", "original")
+                base = commit(change("Easydict/View.swift", "before"))
+                head = commit(change("Easydict/View.swift", "after"), "-p", base)
+                tree = change("Easydict/View.swift", "fixed")
                 self.assertEqual(repair.candidate(head, base, tree)["paths"], ["Easydict/View.swift"])
+                # Unsynchronized parent still blocked
                 with self.assertRaises(ValueError):
                     repair.candidate(head, commit(tree, "-p", base), tree)
+                # Companion source file and new test file are now allowed
+                tree_companion = change("Easydict/Other.swift", "updated")
+                self.assertIn("Easydict/Other.swift", repair.candidate(head, base, tree_companion)["paths"])
+                tree_test = change("EasydictTests/NewRepairTests.swift", "import XCTest\n")
+                self.assertIn("EasydictTests/NewRepairTests.swift", repair.candidate(head, base, tree_test)["paths"])
+                # Security / workflow paths remain blocked
                 with self.assertRaises(ValueError):
-                    repair.candidate(head, base, change("Other.swift", "unrelated"))
+                    repair.candidate(head, base, change(".github/ci.yml", "evil: true\n"))
             finally:
                 os.chdir(original)
 
     def test_pending_ui_cannot_be_waived_by_request(self):
         with self.assertRaisesRegex(ValueError, "Pending UI"):
             repair.require_evidence({"uiRequired": False}, True)
+
+    def test_quiet_hours_allows_non_ui_repair_and_blocks_ui_repair(self):
+        base_req = dict(
+            risk="low",
+            riskReason="small fix",
+            validation="unit tests pass",
+            independentReview="reviewed",
+            reproduction="reproduced",
+            build="xcodebuild ok",
+        )
+        with mock.patch.object(repair, "mode", return_value="quiet"):
+            res = repair.require_evidence(dict(base_req, uiRequired=False), False)
+            self.assertFalse(res["uiRequired"])
+            with self.assertRaisesRegex(ValueError, "normal mode"):
+                repair.require_evidence(dict(base_req, uiRequired=True, uiVerification="checked"), False)
 
     def test_old_author_label_requires_reassessment(self):
         db = sqlite3.connect(":memory:")

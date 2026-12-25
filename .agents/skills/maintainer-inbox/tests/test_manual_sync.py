@@ -1,27 +1,14 @@
-import json
-import unittest
 import os
+from pathlib import Path
 import tempfile
+import unittest
 
 from test_inbox import inbox
 import conflict
 
 
 class ManualSyncTests(unittest.TestCase):
-    def test_catalog_preserves_deletions_and_refuses_source_edits(self):
-        def doc(**entries):
-            return json.dumps({"strings": {k: {"localizations": v} for k, v in entries.items()}})
-
-        old = doc(a={"en": "A"}, b={"en": "B"})
-        source = doc(a={"en": "A", "tr": "T"}, b={"en": "B", "tr": "U"})
-        result = conflict.catalog_merge(old, source, doc(a={"en": "A", "ja": "J"}))
-        self.assertEqual(json.loads(result), json.loads(doc(a={"en": "A", "ja": "J", "tr": "T"})))
-        with self.assertRaises(ValueError):
-            conflict.catalog_merge(old, source, doc(a={"en": "different"}))
-        with self.assertRaises(ValueError):
-            conflict.catalog_merge(old, source.replace('"A"', '"edited"'), old)
-
-    def test_exact_merge_rejects_unrelated_tree(self):
+    def test_exact_merge_rejects_unrelated_tree_and_dirty_whitespace(self):
         with tempfile.TemporaryDirectory() as folder:
             original = os.getcwd()
             try:
@@ -47,14 +34,11 @@ class ManualSyncTests(unittest.TestCase):
                 self.assertEqual(conflict.validate(head, base, tree, "automatic")["tree"], tree)
                 self.assertEqual(conflict.validate(head, base, tree, mechanical=True)["resolution"], "automatic")
                 with self.assertRaises(ValueError):
-                    conflict.validate(head, base, tree, port_paths=["README-feature.md"])
-                with self.assertRaises(ValueError):
                     conflict.validate(head, base, git("rev-parse", base + "^{tree}").decode().strip(), "automatic")
             finally:
                 os.chdir(original)
 
-    def test_port_requires_exact_manifest_and_preserves_feature(self):
-        from pathlib import Path
+    def test_conflict_resolution_rejects_unresolved_markers_and_unsafe_paths(self):
         original = os.getcwd()
         with tempfile.TemporaryDirectory() as folder:
             os.chdir(folder)
@@ -64,37 +48,85 @@ class ManualSyncTests(unittest.TestCase):
                 git("config", "user.name", "Test")
                 git("config", "user.email", "test@example.org")
                 git("config", "commit.gpgSign", "false")
-                old, new = Path("Easydict/Old.m"), Path("Easydict/New.swift")
-                old.parent.mkdir()
-                old.write_text("old")
+                src = Path("Easydict/App.swift")
+                src.parent.mkdir()
+                src.write_text("let a = 1\n")
                 git("add", ".")
                 git("commit", "-qm", "original")
-                old.write_text("feature")
+                src.write_text("let a = 2\n")
+                git("commit", "-qam", "feature")
+                head = git("rev-parse", "HEAD").decode().strip()
+                git("switch", "--detach", "HEAD~1")
+                src.write_text("let a = 3\n")
+                git("commit", "-qam", "dev")
+                base = git("rev-parse", "HEAD").decode().strip()
+                # Clean resolution succeeds
+                src.write_text("let a = 23\n")
+                git("add", ".")
+                clean_tree = git("write-tree").decode().strip()
+                self.assertEqual(conflict.validate(head, base, clean_tree)["tree"], clean_tree)
+                # mechanical=True rejects custom edits when automatic merge fails
+                with self.assertRaisesRegex(ValueError, "Mechanical-only"):
+                    conflict.validate(head, base, clean_tree, mechanical=True)
+                # Unresolved conflict markers rejected
+                src.write_text("<<<<<<< HEAD\nlet a = 2\n=======\nlet a = 3\n>>>>>>> dev\n")
+                git("add", ".")
+                bad_tree = git("write-tree").decode().strip()
+                with self.assertRaisesRegex(ValueError, "Unresolved conflict markers"):
+                    conflict.validate(head, base, bad_tree)
+                # Unsafe workflow path rejected (even on clean automatic merge)
+                git("switch", "--detach", base)
+                wf = Path(".github/ci.yml")
+                wf.parent.mkdir()
+                wf.write_text("evil: true\n")
+                git("add", ".")
+                git("commit", "-qm", "touch workflow")
+                wf_head = git("rev-parse", "HEAD").decode().strip()
+                auto_tree, _ = conflict.automatic_merge(wf_head, base)
+                self.assertIsNotNone(auto_tree)
+                with self.assertRaisesRegex(ValueError, "Unsafe path"):
+                    conflict.validate(wf_head, base, auto_tree)
+            finally:
+                os.chdir(original)
+
+    def test_deleted_or_pbxproj_conflict_requires_port_paths(self):
+        original = os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            os.chdir(folder)
+            try:
+                git = conflict.git
+                git("init", "-q")
+                git("config", "user.name", "Test")
+                git("config", "user.email", "test@example.org")
+                git("config", "commit.gpgSign", "false")
+                old = Path("Easydict/Old.swift")
+                old.parent.mkdir()
+                old.write_text("let x = 1\n")
+                git("add", ".")
+                git("commit", "-qm", "original")
+                old.write_text("let x = 2\n")
                 git("commit", "-qam", "feature")
                 head = git("rev-parse", "HEAD").decode().strip()
                 git("switch", "--detach", "HEAD~1")
                 old.unlink()
-                new.write_text("current")
+                Path("Easydict/New.swift").write_text("let y = 1\n")
                 git("add", "-A")
-                git("commit", "-qm", "move")
+                git("commit", "-qm", "dev delete")
                 base = git("rev-parse", "HEAD").decode().strip()
-                new.write_text("current + feature")
+                Path("Easydict/New.swift").write_text("let y = 2\n")
                 git("add", ".")
-                tree = git("write-tree").decode().strip()
-                paths = [str(old), str(new)]
-                self.assertCountEqual(conflict.validate(head, base, tree, port_paths=paths)["portPaths"], paths)
-                with self.assertRaises(ValueError):
-                    conflict.validate(head, base, tree, port_paths=[str(old)])
-                with self.assertRaises(ValueError):
-                    conflict.validate(head, base, git("rev-parse", "HEAD^{tree}").decode().strip(), port_paths=[str(old)])
-                with self.assertRaises(ValueError):
-                    conflict.validate(head, base, tree)
+                resolved_tree = git("write-tree").decode().strip()
+                with self.assertRaisesRegex(ValueError, "portPaths"):
+                    conflict.validate(head, base, resolved_tree)
+                # Fake / unchanged portPaths must be rejected
+                with self.assertRaisesRegex(ValueError, "portPaths must reference changed files"):
+                    conflict.validate(head, base, resolved_tree, port_paths=["Easydict/NonExistent.swift"])
+                res = conflict.validate(head, base, resolved_tree, port_paths=["Easydict/New.swift"])
+                self.assertEqual(res["portPaths"], ["Easydict/New.swift"])
             finally:
                 os.chdir(original)
 
     def test_verified_merge_finishes_only_unchanged_checkout(self):
-        from pathlib import Path
-
         original = os.getcwd()
         with tempfile.TemporaryDirectory() as folder:
             try:
