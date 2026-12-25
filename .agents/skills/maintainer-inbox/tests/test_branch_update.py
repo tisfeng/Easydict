@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -10,6 +11,9 @@ import workflow
 
 class BranchUpdateTests(unittest.TestCase):
     def setUp(self):
+        env = patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook")
+        env.start()
+        self.addCleanup(env.stop)
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
         self.addCleanup(self.db.close)
@@ -20,7 +24,7 @@ class BranchUpdateTests(unittest.TestCase):
                        maintainerCanModify=False, autoMergeRequest=None, mergeQueueEntry=None,
                        isDraft=False, commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="PENDING")))]))
         inbox._upsert_item(self.db, self.pr)
-        self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.fingerprint(self.pr, True), approved=True)
+        self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.discussion_version(self.pr), approved=True)
 
     def test_only_repeat_clean_sync_on_verified_head_is_deferred(self):
         inbox.kv_put(self.db, f"verifiedBranch:1:{self.head}", dict(verifiedAt=inbox.now_iso()))
@@ -50,9 +54,12 @@ class BranchUpdateTests(unittest.TestCase):
         self.assertEqual(branch_update.eligibility(self.db, pr, repairing=True), "eligible")
         self.assertEqual(branch_update.eligibility(self.db, pr), "not_behind")
 
-    def test_inconsistent_pages_cannot_offer_writes(self):
+    def test_duplicate_pr_numbers_return_unknown_while_mixed_bases_plan_normally(self):
         other = dict(self.pr, number=2, baseRef=dict(target=dict(oid=self.new)))
-        self.assertEqual(branch_update.plan(self.db, [self.pr, other]), {"unknown": [1, 2]})
+        inbox._upsert_item(self.db, other)
+        planned = branch_update.plan(self.db, [self.pr, other])
+        self.assertEqual([r["number"] for r in planned["eligible"]], [1, 2])
+        self.assertEqual(branch_update.plan(self.db, [self.pr, self.pr]), {"unknown": [1]})
 
     def test_unknown_snapshot_precedes_ui_but_not_a_hold(self):
         row = dict(self.pr, mergeStateStatus="CLEAN", baseRefOid=self.base)
@@ -185,41 +192,14 @@ class BranchUpdateTests(unittest.TestCase):
 
 
 class ConflictTests(unittest.TestCase):
-    def test_preserves_independent_insertions_and_surrounding_text(self):
-        from conflict import check_additions
-        merged = b"before\n<<<<<<< pr\na\n||||||| base\n=======\nb\n>>>>>>> dev\nafter\n"
-        for result in (b"a\nb\n", b"b\na\n"):
-            check_additions(merged, b"before\n" + result + b"after\n")
-        for result in (b"before\na\nafter\n", b"before\na\nb\nafter\nextra\n", merged):
-            with self.assertRaises(ValueError):
-                check_additions(merged, result)
-        with self.assertRaises(ValueError):
-            check_additions(merged.replace(b"base\n", b"base\nold\n"), b"before\na\nb\nafter\n")
-
-    def test_context_requires_disjoint_edits_or_a_direct_method_rename(self):
-        from conflict import check_additions
-        merged = b"<<<<<<< pr\nA\nb\n||||||| base\na\nb\n=======\na\nB\n>>>>>>> dev\n"
-        self.assertTrue(check_additions(merged, b"A\nB\n"))
-        with self.assertRaises(ValueError):
-            check_additions(merged, b"A\nb\n")
-        rename = b"<<<<<<< pr\nx.old(2)\n||||||| base\nx.old(1)\n=======\nx.new(1)\n>>>>>>> dev\n"
-        self.assertTrue(check_additions(rename, b"x.new(2)\n", "A.swift"))
-        with self.assertRaises(ValueError):
-            check_additions(rename.replace(b"new(1)", b"new(3)"), b"x.new(2)\n", "A.swift")
-
-        with self.assertRaises(ValueError):
-            check_additions(rename.replace(b"(1)", b"(1).run()").replace(b"(2)", b"(1).stop()"),
-                            b"x.new(1).stop()\n", "A.swift")
-
-    def test_localized_case_preserves_both_keys(self):
-        from conflict import combine
-        old = b'    String(localized: "previous")\n'
-        new = b'    I18nHelper.localizedString("previous")\n'
-        case = b'case .truncated:\n'
-        pr = old + case + old.replace(b"previous", b"truncated")
-        expected = new + case + new.replace(b"previous", b"truncated")
-        self.assertIn(expected, combine(pr, old, new, "Error.swift"))
-        self.assertNotIn(expected, combine(pr, old, new.replace(b"previous", b"other"), "Error.swift"))
+    def test_destination_protects_default_and_main_branches(self):
+        import conflict
+        base_pr = dict(headRefName="feature", isCrossRepository=True,
+                       headRepository=dict(nameWithOwner="alice/Easydict", defaultBranchRef=dict(name="dev")))
+        self.assertEqual(conflict.destination(base_pr), dict(repository="alice/Easydict", branch="feature"))
+        for bad_branch in ("dev", "main", "master"):
+            with self.assertRaisesRegex(ValueError, "Unsafe source branch"):
+                conflict.destination(dict(base_pr, headRefName=bad_branch))
 
     def test_conflict_cannot_bypass_holds_or_native_update(self):
         with sqlite3.connect(":memory:") as db:
@@ -234,3 +214,49 @@ class ConflictTests(unittest.TestCase):
             self.assertEqual(branch_update.plan(db, [pr])["conflict"][0]["base"], "2" * 40)
             db.execute("UPDATE items SET decision_state='deferred' WHERE number=1")
             self.assertEqual(branch_update.eligibility(db, pr), "paused")
+
+    def test_contribution_prepare_accepts_discussion_version_with_updated_at(self):
+        import contribution
+        with sqlite3.connect(":memory:") as db:
+            inbox.init_db(db)
+            review_url = "https://github.com/tisfeng/Easydict/pull/5#pullrequestreview-1"
+            pr = dict(make_item(5, kind="pullRequest"), updatedAt="2026-12-25T10:00:00Z",
+                      reviews=[dict(url=review_url, state="COMMENTED", body="Good fix",
+                                    author=dict(login="alice", __typename="User"))])
+            inbox._upsert_item(db, pr)
+            evidence = dict(
+                members={"5": inbox.discussion_version(pr)},
+                credits=[dict(source=5, review=review_url, reason="Adopted suggestion")],
+            )
+            with patch.object(inbox, "api", return_value=dict(id=42, login="alice", type="User", name="Alice")):
+                prepared = contribution.prepare(db, evidence)
+            self.assertEqual(prepared[0]["login"], "alice")
+            self.assertEqual(prepared[0]["userId"], 42)
+            # Stale version still rejected
+            with self.assertRaisesRegex(ValueError, "Missing or stale"):
+                contribution.prepare(db, dict(evidence, members={"5": "stale"}))
+
+    def test_mechanical_conflict_plan_returns_needs_decision_when_no_auto_tree(self):
+        import conflict
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"), \
+                sqlite3.connect(":memory:") as db:
+            inbox.init_db(db)
+            head, base = "1" * 40, "2" * 40
+            pr = dict(make_item(7, kind="pullRequest"), headRefOid=head, headRefName="feature",
+                      baseRef=dict(target=dict(oid=base)), mergeStateStatus="DIRTY",
+                      mergeable="CONFLICTING", isDraft=False, autoMergeRequest=None,
+                      mergeQueueEntry=None, isCrossRepository=True, maintainerCanModify=True,
+                      viewerCanUpdateBranch=True, headRepository=dict(nameWithOwner="alice/Easydict",
+                                                                      defaultBranchRef=dict(name="dev")),
+                      labels=[dict(name="manual review")])
+            inbox._upsert_item(db, pr)
+            inbox.kv_put(db, "manualReview:7", dict(reason="needs owner", labeled=True))
+            req = dict(op="conflict-plan", number=7, head=head, base=base,
+                       version=inbox.discussion_version(pr))
+            with patch.object(inbox, "api", return_value=dict(login="tisfeng")), \
+                    patch.object(inbox, "sync_numbers"), \
+                    patch.object(inbox, "query", return_value=dict(viewerPermission="ADMIN", pullRequest=pr)), \
+                    patch.object(conflict, "automatic_merge", return_value=(None, ["Easydict/App.swift"])):
+                result = branch_update.run(db, 7, req)
+            self.assertEqual(result["status"], "needs_decision")
+            self.assertEqual(result["paths"], ["Easydict/App.swift"])
