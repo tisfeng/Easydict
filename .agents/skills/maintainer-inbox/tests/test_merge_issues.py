@@ -26,6 +26,23 @@ class MergeChecks(unittest.TestCase):
         self.assertEqual(guard.inspect({"pr_body": "Refs #1, [#2](https://github.com/tisfeng/Easydict/issues/2)",
                                         "commit": "fix(mdict): fix parsing\n\nRelated other/repo#9"}), {1, 2})
 
+    def test_markdown_examples_masked_only_for_closed_pr_body_blocks(self):
+        self.assertEqual(guard.inspect({"pr_body": "Fixes `parse()` #12 and ``Fixes #13 `example` ``"}), {12})
+        body = "Example: `Fixes #99`\n> Closes #98\n~~~\nFixes #97\n~~~\n<!-- Closes #96 -->\n<details>Fixes #95</details>\nRefs #12"
+        self.assertEqual(guard.inspect({"pr_body": body}), {12})
+        # Commit messages, candidate messages, and unclosed blocks in pr_body are NOT masked
+        for sources in (
+            {"commit": body},
+            {"candidate": body},
+            {"pr_body": body + "\nFixes #8"},
+            {"pr_body": "unmatched `Fixes #9"},
+            {"pr_body": "<!-- unclosed comment\nFixes #90"},
+            {"pr_body": "<details>unclosed details\nFixes #91"},
+            {"pr_body": "```\nunclosed fence\nFixes #92"},
+        ):
+            with self.assertRaisesRegex(ValueError, "Automatic issue closure"):
+                guard.inspect(sources)
+
     def test_history_and_recovery(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(guard, "ROOT", Path(tmp)):
             def git(*args):
@@ -68,6 +85,10 @@ class MergeChecks(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Incomplete PR history"):
                     workflow.run(self.db, request)
                 pr["commits"]["totalCount"] = 1
+                # Shallow clone is rejected
+                with patch.object(guard, "git", return_value="true\n"):
+                    with self.assertRaisesRegex(ValueError, "Full git history required"):
+                        guard.messages(base, head)
                 # A GitHub squash may have a different message from the approved one.
                 workflow.run(self.db, dict(request, local=None, message="styles"))
             squash = git("commit-tree", "HEAD^{tree}", "-p", base, "-m", "Fixes #1424")
@@ -89,8 +110,16 @@ class MergeChecks(unittest.TestCase):
                 pr["body"] = "Closes #9"
                 with self.assertRaisesRegex(ValueError, "pr_body"):
                     workflow.run(self.db, dict(post, fixed=[]))
-                pr["body"] = "Related #1423"
-                self.assertNotIn("verifiedAt", workflow.run(self.db, post))
+                # Post-merge extra newly introduced ref that is CLOSED is caught
+                pr["body"] = "Related #1423, Refs #1425"
+                extra_issues = dict(issues, i1425=dict(__typename="Issue", url=url[:-1] + "5", state="CLOSED"))
+                with patch.object(inbox, "query", return_value=extra_issues):
+                    with self.assertRaisesRegex(ValueError, "Merge references changed"):
+                        workflow.run(self.db, post)
+                pr["body"] = "Related #1423 (typo corrected)"
+                checked = workflow.run(self.db, post)
+                self.assertNotEqual(checked["description"], checked["finalDescription"])
+                self.assertNotIn("verifiedAt", checked)
                 issue = dict(html_url=url, state="open", labels=[dict(name="in progress")])
                 with patch.object(inbox, "api", return_value=issue):
                     with self.assertRaisesRegex(ValueError, "awaiting release"):
@@ -98,6 +127,16 @@ class MergeChecks(unittest.TestCase):
                     issue["labels"] = [dict(name="fixed in next release"), dict(name="P2")]
                     workflow.run(self.db, dict(post, fixed=[1424]))
                 self.assertFalse(workflow.audit(self.db)["pendingMergeChecks"])
+
+                # Replaying unchanged references keeps the receipt. A new one needs review.
+                self.assertEqual(workflow.run(self.db, post)["fixed"], [1424])
+                pr["body"] += ", Refs #1425"
+                issues["i1425"] = dict(__typename="Issue", url=url[:-1] + "5", state="OPEN")
+                extra_checked = workflow.run(self.db, post)
+                self.assertIn(url[:-1] + "5", extra_checked["issues"])
+                self.assertNotIn("verifiedAt", extra_checked)
+                self.assertNotIn("fixed", extra_checked)
+                self.assertEqual(workflow.audit(self.db)["pendingMergeChecks"], [1])
 
     def test_abandoned_merge_is_retired_only_after_confirmed_closure(self):
         inbox.kv_put(self.db, "mergeIssues:1", {"number": 1})

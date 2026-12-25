@@ -128,3 +128,66 @@ def review_counts(pr):
             findings.add((root.get("path"), " ".join(body.split())))
     return dict(commits=(pr.get("commits") or {}).get("totalCount", 0),
                 versions=len(versions), findings=len(findings))
+
+
+def record_direction(db, item, req, control):
+    """Record simplified direction state: ack / hold / release (with legacy aliases).
+
+    Preserves releaseVersion in direction:{number} KV for outreach.close_released.
+    """
+    import inbox as core
+    import policy
+    n = item["number"]
+    action = req.get("action")
+    aliases = {"ack": "assessed", "hold": "human-hold", "release": "assessed"}
+    releasing = action == "release"
+    canonical = aliases.get(action, action)
+    if canonical not in ("accepted", "human-hold", "paused", "taken-over", "assessed"):
+        raise ValueError("Unknown direction action")
+    if control and canonical not in ("paused", "human-hold", "assessed", "taken-over"):
+        raise ValueError("Only record human restrictions during manual review")
+    context = core.direction_context(db, item)
+    notes = context["signals"]
+    prior = context["prior"] or {}
+    source = next((v for v in notes if v["url"] == req.get("source")), None) if req.get("source") else (notes[-1] if notes else None)
+    if action == "taken-over" and item["kind"] == "pullRequest":
+        state = core.kv_get(db, f"manualReview:{n}", {})
+        if source and not state.get("active") and core.digest(source) in state.get("takeovers", []):
+            raise ValueError("Already released takeover")
+        if source:
+            state["takeovers"] = sorted(set(state.get("takeovers", [])) | {core.digest(source)})
+        core.kv_put(db, f"manualReview:{n}", state)
+    easing = (canonical == prior.get("action") == "human-hold" and req.get("decisionOnly") is True
+              and not prior.get("decisionOnly"))
+    # Automated runs still require a newer maintainer comment to release an active hold;
+    # manual runs may clear or override holds locally.
+    if (policy.trigger() != "manual"
+            and prior.get("action") in ("paused", "taken-over", "human-hold")
+            and (canonical != prior["action"] or easing or releasing)
+            and not (control and prior["action"] == "taken-over")):
+        if (not source or source["kind"] not in ("owner", "maintainer")
+                or source in prior.get("inputs", [])
+                or not source.get("updated") or not prior.get("at")
+                or datetime.fromisoformat(source["updated"].replace("Z", "+00:00"))
+                <= datetime.fromisoformat(prior["at"].replace("Z", "+00:00"))):
+            raise ValueError("Keep hold until new maintainer confirmation")
+    reason = (req.get("reason") or ("Released hold" if releasing else "Acknowledged")).strip()
+    record = dict(
+        action=canonical,
+        intent=(req.get("intent") or reason).strip(),
+        responsible=req.get("responsible") if req.get("responsible") in ("bot", "author", "maintainer") else "bot",
+        version=req.get("version") or core.discussion_version(item),
+        decisionOnly=canonical == "human-hold" and req.get("decisionOnly") is True,
+        source=source,
+        inputs=notes,
+        releaseReason=req.get("releaseReason"),
+        releaseVersion=req.get("releaseVersion"),
+        snapshot=core.digest(notes),
+        at=core.now_iso(),
+        reason=reason,
+        next=(req.get("next") or "继续跟进").strip(),
+    )
+    core.kv_put(db, f"direction:{n}", record)
+    if canonical == "taken-over" and item["kind"] == "pullRequest":
+        core.protect_review(db, item)
+    return record
