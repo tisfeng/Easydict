@@ -2,18 +2,20 @@
 title: "Command Line Tool (CLI)"
 ---
 
-Easydict ships with a native `easydict` command-line interface that talks directly to the running app over a local Unix domain socket (no HTTP server required). It exposes translation, text polishing, OCR, text-to-speech, selected-text reading, query windows, history/favorites, and AnkiConnect export for terminal workflows, shell pipelines, Raycast/Alfred, and scripts.
+Easydict ships with a native `easydict` command-line interface (with a short alias **`edict`**) that talks directly to the running app over a local Unix domain socket (no HTTP server required). It exposes translation, text polishing, OCR, text-to-speech, selected-text reading, query windows, history/favorites, and AnkiConnect export for terminal workflows, file processing, shell pipelines, Raycast/Alfred, and scripts.
 
 ## Setup
 
-In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool**. macOS may ask for administrator authorization to create a symbolic link at `/usr/local/bin/easydict`. Turning the switch off removes the command entry without uninstalling Easydict.
+In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool**. macOS may ask for administrator authorization to create symbolic links at `/usr/local/bin/easydict` and `/usr/local/bin/edict` (if `/usr/local/bin/edict` is already occupied by another tool, it is left untouched and `easydict` is still installed). Turning the switch off removes the command entries without uninstalling Easydict.
 
 For manual setup (assuming Easydict is in `/Applications`):
 
 ```sh
 cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
-link="/usr/local/bin/easydict"
-[ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+for name in easydict edict; do
+  link="/usr/local/bin/$name"
+  [ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+done
 ```
 
 If Terminal reports `command not found`, check that the switch is enabled and `/usr/local/bin` is in your `PATH`.
@@ -30,14 +32,20 @@ Available on every subcommand:
 | `--version` | Show the version |
 | `-h, --help` | Show help (`easydict help <subcommand>` or `easydict <subcommand> -h` for details) |
 
-## Common text input sources
+## Common text input and output options
 
-`translate`, `polish`, `detect`, `speak`, `query`, and `anki add` all accept one of:
+`translate`, `polish`, `detect`, `speak`, `query`, and `anki add` all accept one text input source:
 
-- Positional arguments: `easydict translate "Hello, world!"`
-- Standard input (pipe or `-`): `echo "Bonjour" | easydict translate --to en`
+- Positional arguments: `edict translate "Hello, world!"`
+- UTF-8 text file: `-i, --input <path>`
+- Standard input (pipe or `-`): `echo "Bonjour" | edict translate --to en`
 - Clipboard: `--clipboard`
 - Selected text in the frontmost app: `--selected`
+
+Output format and file saving:
+
+- `--format <text|json|jsonl>`: choose output format (`text` default; shorthands: `--json`, `--jsonl`)
+- `-o, --output <path>`: write text or JSON output to a file path
 
 ## Subcommands
 
@@ -55,19 +63,21 @@ Prints translations directly to stdout, with incremental streaming for single-se
 | `--stream` / `--no-stream` | Stream output incrementally for single-service streaming queries (default: on) |
 | `--type <auto\|translate\|dictionary\|sentence>` | Query mode (default: `auto`) |
 | `--dict <name>` | Apple Dictionary name to query (repeatable) |
+| `-i, --input <path>` | Read input text from a UTF-8 file |
 | `--clipboard` / `--selected` | Read input from clipboard or current selection |
+| `-o, --output <path>` | Write text or JSON output to a file path |
+| `--format <text\|json\|jsonl>` | Output format (`text` default; shorthands: `--json`, `--jsonl`) |
 | `--copy` | Copy the translated output to the macOS clipboard |
 | `--record` | Record the translation into the vocabulary notebook |
 | `--anki` | Add the translation result to Anki via AnkiConnect (single-service mode) |
-| `--json` / `--jsonl` | Output structured JSON or streaming NDJSON events |
 
 ```sh
-easydict translate "Hello, world!" --to zh-Hans
-easydict t "hello" -s deepl
-easydict t "hello" -s deepl -s google
-easydict t "hello" --all --window mini
-easydict t --clipboard --copy
-easydict t "serendipity" -s apple --type dictionary --anki
+edict translate "Hello, world!" --to zh-Hans
+edict t "hello" -s deepl -s google
+edict t -i article.txt --to zh-Hans -o article_zh.txt
+edict t -i article.txt -s deepl --format json -o result.json
+edict t "hello" --all --window mini
+edict t --clipboard --copy
 ```
 
 ### `polish` (alias `p`) — Silent text polishing

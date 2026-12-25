@@ -84,12 +84,13 @@ Active when an Easydict window is focused:
 
 ### Command line tool
 
-In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool** to use `easydict` from Terminal for translation, polishing, OCR, TTS, history/favorites, and Anki export. See the [Command Line Tool (CLI)](/docs/cli/) guide for all subcommands and options.
+In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool** to use `easydict` (or short alias **`edict`**) from Terminal for translation, file input/output, polishing, OCR, TTS, history/favorites, and Anki export. See the [Command Line Tool (CLI)](/docs/cli/) guide for all subcommands and options.
 
 ```sh
-easydict translate 'Hello, world!' --to zh-Hans
-easydict t "hello" -s deepl -s google
-easydict ocr example.png --translate --to zh-Hans
+edict translate 'Hello, world!' --to zh-Hans
+edict t "hello" -s deepl -s google
+edict t -i article.txt --to zh-Hans --format json -o result.json
+edict ocr example.png --translate --to zh-Hans
 ```
 
 ### URL scheme and PopClip

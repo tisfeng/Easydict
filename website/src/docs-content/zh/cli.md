@@ -2,18 +2,20 @@
 title: "命令行工具（CLI）"
 ---
 
-Easydict 内置原生命令行工具 `easydict`，无需开启 HTTP 服务器即可通过本地 Unix Socket 直接调用 Easydict 的翻译、润色、OCR、朗读、取词、查词窗口、历史收藏与 Anki 制卡等能力，适合终端查词、Shell 管道、Raycast / Alfred 与自动化脚本。
+Easydict 内置原生命令行工具 `easydict`（同时提供简短命令别名 **`edict`**），无需开启 HTTP 服务器即可通过本地 Unix Socket 直接调用 Easydict 的翻译、润色、OCR、朗读、取词、查词窗口、历史收藏与 Anki 制卡等能力，适合终端查词、Shell 管道、文件批处理、Raycast / Alfred 与自动化脚本。
 
 ## 启用与安装
 
-在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」。macOS 可能会提示管理员授权以在 `/usr/local/bin/easydict` 创建软链接。关闭开关会移除命令入口，不会卸载 Easydict。
+在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」。macOS 可能会提示管理员授权，以在 `/usr/local/bin/easydict` 和 `/usr/local/bin/edict` 创建软链接（若 `/usr/local/bin/edict` 已被其他程序占用，会自动保留原文件并仅安装 `easydict`）。关闭开关会移除命令入口，不会卸载 Easydict。
 
 也可以手动创建软链接（假设 Easydict 位于「应用程序」目录）：
 
 ```sh
 cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
-link="/usr/local/bin/easydict"
-[ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+for name in easydict edict; do
+  link="/usr/local/bin/$name"
+  [ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+done
 ```
 
 如果终端提示 `command not found`，请确认开关已开启且 `PATH` 包含 `/usr/local/bin`。
@@ -30,14 +32,20 @@ link="/usr/local/bin/easydict"
 | `--version` | 查看版本信息 |
 | `-h, --help` | 查看帮助信息（子命令可用 `easydict help <subcommand>` 或 `easydict <subcommand> -h`） |
 
-## 常用文本输入源
+## 常用文本输入源与输出控制
 
-`translate`、`polish`、`detect`、`speak`、`query`、`anki add` 均支持多种输入方式（每次指定一种）：
+`translate`、`polish`、`detect`、`speak`、`query`、`anki add` 均支持多种文本输入方式（每次指定一种）：
 
-- 位置参数：`easydict translate "Hello, world!"`
-- 标准输入（管道或 `-`）：`echo "Bonjour" | easydict translate --to en`
+- 位置参数：`edict translate "Hello, world!"`
+- 文本文件（UTF-8）：`-i, --input <path>`
+- 标准输入（管道或 `-`）：`echo "Bonjour" | edict translate --to en`
 - 剪贴板：`--clipboard`
 - 前台应用选中文本：`--selected`
+
+输出格式与文件保存：
+
+- `--format <text|json|jsonl>`：指定输出格式（默认 `text`，保留 `--json` / `--jsonl` 简写）
+- `-o, --output <path>`：将纯文本或 JSON 结果保存到指定文件
 
 ## 子命令参考
 
@@ -55,19 +63,21 @@ link="/usr/local/bin/easydict"
 | `--stream` / `--no-stream` | 单服务流式输出开关（默认开启） |
 | `--type <auto\|translate\|dictionary\|sentence>` | 查询模式（默认 `auto`） |
 | `--dict <name>` | 指定要查询的 Apple 系统词典名称（可重复） |
+| `-i, --input <path>` | 从 UTF-8 文本文件读取输入 |
 | `--clipboard` / `--selected` | 从剪贴板或当前选中文本读取输入 |
+| `-o, --output <path>` | 将译文或 JSON 结果保存到指定文件 |
+| `--format <text\|json\|jsonl>` | 输出格式（默认 `text`，等价简写 `--json` / `--jsonl`） |
 | `--copy` | 将译文同步复制到剪贴板 |
 | `--record` | 将本次翻译记入生词本 |
 | `--anki` | 单服务翻译后通过 AnkiConnect 添加卡片到 Anki |
-| `--json` / `--jsonl` | 输出结构化 JSON 或流式 NDJSON 事件 |
 
 ```sh
-easydict translate "Hello, world!" --to zh-Hans
-easydict t "hello" -s deepl
-easydict t "hello" -s deepl -s google
-easydict t "hello" --all --window mini
-easydict t --clipboard --copy
-easydict t "serendipity" -s apple --type dictionary --anki
+edict translate "Hello, world!" --to zh-Hans
+edict t "hello" -s deepl -s google
+edict t -i article.txt --to zh-Hans -o article_zh.txt
+edict t -i article.txt -s deepl --format json -o result.json
+edict t "hello" --all --window mini
+edict t --clipboard --copy
 ```
 
 ### `polish`（别名 `p`）— 静默文本润色
