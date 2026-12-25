@@ -96,6 +96,35 @@ AI 结果支持 Markdown。你可以复制结果、重试查询或折叠结果�
 
 ## 进阶使用
 
+### 命令行工具
+
+在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」。无需开启 HTTP 服务器。
+macOS 可能会要求管理员授权。关闭开关只会移除终端中的命令入口，不会卸载 Easydict。
+只要应用位置和链接目标不变，更新后仍可直接使用。
+
+打开终端，试试以下命令。识别图片时，请把 `example.png` 换成自己的图片路径。
+
+```sh
+easydict --version
+easydict translate 'Hello, world!' --to zh-Hans
+easydict detect "Bonjour tout le monde"
+easydict ocr example.png
+easydict query "hello"
+```
+
+`translate` 在终端输出译文，`query` 打开查词窗口。运行 `easydict --help` 查看所有命令。
+如果终端提示 `command not found`，请检查开关是否已打开，且 `PATH` 包含 `/usr/local/bin`。
+
+开关会在 `/usr/local/bin/easydict` 创建指向内置工具的软链接。如果你更喜欢手动配置，
+且 Easydict 位于「应用程序」文件夹、当前用户可写入 `/usr/local/bin`，也可以在终端执行以下命令。
+如果路径已被占用，命令会保留原有文件。
+
+```sh
+cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
+link="/usr/local/bin/easydict"
+[ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+```
+
 ### URL Scheme 与 PopClip
 
 可从其他应用通过 URL 发起查询（`text` 需 URL 编码）：
