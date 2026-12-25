@@ -118,20 +118,13 @@ private struct OCRShortcutsSheet: View {
 
 // MARK: - OCROptionsSheet
 
-/// Displays OCR fallback and screenshot UI options.
+/// Controls OCR menu items and screenshot tips.
 private struct OCROptionsSheet: View {
     // MARK: Internal
 
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: $enableYoudaoOCR) {
-                    SettingRowLabel(
-                        titleKey: "setting.advance.enable_youdao_ocr",
-                        subtitleKey: "setting.advance.enable_youdao_ocr.description"
-                    )
-                }
-
                 Toggle(isOn: $showOCRMenuItems) {
                     SettingRowLabel(
                         titleKey: "setting.advance.show_ocr_menu_items",
@@ -152,7 +145,6 @@ private struct OCROptionsSheet: View {
 
     // MARK: Private
 
-    @Default(.enableYoudaoOCR) private var enableYoudaoOCR
     @Default(.showOCRMenuItems) private var showOCRMenuItems
     @Default(.isScreenshotTipLayerHidden) private var isScreenshotTipLayerHidden
 }
