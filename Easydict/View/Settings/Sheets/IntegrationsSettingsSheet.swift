@@ -189,7 +189,7 @@ struct IntegrationsSettingsSheet: View {
         alert.alertStyle = .warning
         alert.messageText = String(localized: "setting.cli.header")
         alert.informativeText = error.localizedDescription
-        alert.addButton(withTitle: String(localized: "ok"))
+        alert.addButton(withTitle: I18nHelper.localizedString("common.ok"))
         alert.runModal()
     }
 
