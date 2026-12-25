@@ -2,7 +2,7 @@
 //  String+Quotes.swift
 //  Easydict
 //
-//  Created on 2025/1/30.
+//  Created by tisfeng on 2025/1/30.
 //  Copyright © 2025 izual. All rights reserved.
 //
 

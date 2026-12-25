@@ -2,6 +2,7 @@
 //  CLIProtocol.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/25.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
