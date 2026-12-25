@@ -387,7 +387,16 @@ struct OCRStreamingTests {
         #expect(session.model.inputText == appendedAB)
         #expect(session.model.ocrImage === firstCaptureImage)
 
-        // 4. Titlebar edit cancels in-flight OCR and keeps edited text.
+        // 4. Reloading services mid-stream cancels OCR and restores committed A+B (discarding partial preview).
+        session.recognize(englishImage, action: .ocrQuery, autoQuery: false)
+        session.model.updateStreamingOCRPreviewText("\(appendedAB)\nPartial preview")
+        session.reload([AppleService()], autoQuery: false)
+        #expect(session.model.inputText == appendedAB)
+        #expect(session.model.ocrImage === firstCaptureImage)
+        await settle()
+        #expect(session.model.inputText == appendedAB)
+
+        // 5. Titlebar edit cancels in-flight OCR and keeps edited text.
         session.recognize(englishImage, action: .ocrQuery, autoQuery: false)
         controller.receiveTitlebarAction(.replaceNewlineWithSpace)
         let editedText = appendedAB.replacingNewlinesWithWhitespace()

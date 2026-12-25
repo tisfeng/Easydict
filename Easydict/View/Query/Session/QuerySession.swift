@@ -280,10 +280,15 @@ final class QuerySession {
 
     func reload(_ services: [QueryService], autoQuery: Bool) {
         cancelDetection()
+        let pendingAppendSnapshot = isOCRStreamingInProgress ? ocrRestoreSnapshot : nil
         isOCRStreamingInProgress = false
         ocrRestoreSnapshot = nil
+        ocrRequestToken &+= 1
         ocr.cancelOCR()
         onLoading?(false)
+        if let pendingAppendSnapshot {
+            restoreOCRAppendState(from: pendingAppendSnapshot)
+        }
         results.install(services)
         if autoQuery, model.canQueryText {
             onReset?(false)
