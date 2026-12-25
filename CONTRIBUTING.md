@@ -78,8 +78,13 @@ Bot 会说明原因并关闭未获邀请的 PR。如果已获邀请但漏填了 
 - 提交 PR 时使用独立任务分支作为来源分支，不直接使用 `dev` 或 `main`。这项要求仅适用于 PR 来源分支，不限制日常本地提交。
 - 分支命名统一遵循 [`git-commit` 分支命名规范](.agents/skills/git-commit/references/branch-naming.md)。
 - 提交使用 Angular-style 格式，并保持单个提交语义聚焦。
-- 请在 PR 模板的“关联 Issue 与 PR”区域填写相关 Issue；请勿使用 GitHub 自动关闭关键字或 Development 侧栏的自动关闭关联。
 - PR 应说明目的、主要变化、影响范围和验证结果。UI 变化请附截图或录屏；行为变化请同步必要测试和用户文档。
+
+### 关联与关闭 Issue
+
+在 PR 模板的「关联 Issue 与 PR」中填写 `Refs #123` 或 Issue 链接。请勿在 PR 标题、正文或任何提交信息中使用 `Closes`、`Fixes`、`Resolves` 等自动关闭关键词，也不要在 Development 侧栏设置自动关闭。
+
+**PR 合并后，请保持 Issue 开放。** 已解决的问题会标记为 `fixed in next release`。包含该改动的正式版发布后，我们会自动通知并关闭相应的 Issue。
 
 ## 提交前的审查与验证
 
