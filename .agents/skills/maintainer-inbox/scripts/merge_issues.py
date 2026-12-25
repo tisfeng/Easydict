@@ -129,11 +129,16 @@ def after(db, number, fixed=None):
         raise ValueError("Unexpected closure, check events before recovery: " + ", ".join(closed))
     actual = messages(snapshot["base"], merged)
     after_refs = inspect(dict(actual, pr_body=pr["body"], title=pr["title"]))
-    extra_closed = [url for url, st in states(after_refs - numbers).items() if st != "OPEN"]
+    extra_states = states(after_refs - numbers)
+    extra_closed = [url for url, st in extra_states.items() if st != "OPEN"]
     if pr["closingIssuesReferences"]["totalCount"] or extra_closed:
         raise ValueError("Merge references changed: check issue events" + (": " + ", ".join(extra_closed) if extra_closed else ""))
-    snapshot.update(merged=merged, current=latest, finalDescription=inbox.digest([pr["title"], pr["body"]]))
-    if not original and fixed is None:
+    extra_open = {url: st for url, st in extra_states.items() if st == "OPEN"}
+    all_issues = {**original, **extra_open}
+    latest.update(extra_open)
+    snapshot.update(merged=merged, issues=all_issues, current=latest,
+                    finalDescription=inbox.digest([pr["title"], pr["body"]]))
+    if not all_issues and fixed is None:
         fixed = []
     if fixed is not None:
         if not isinstance(fixed, list):
@@ -141,7 +146,7 @@ def after(db, number, fixed=None):
         for n in fixed:
             issue = inbox.api(f"repos/{inbox.REPO}/issues/{inbox._parse_positive_number(n)}")
             labels = {label["name"] for label in issue["labels"]}
-            if original.get(issue["html_url"]) != "OPEN" or issue["state"] != "open" or "fixed in next release" not in labels:
+            if all_issues.get(issue["html_url"]) != "OPEN" or issue["state"] != "open" or "fixed in next release" not in labels:
                 raise ValueError(f"Expected open Issue awaiting release: {n}")
         snapshot.update(fixed=fixed, verifiedAt=inbox.now_iso())
     inbox.kv_put(db, key, snapshot)

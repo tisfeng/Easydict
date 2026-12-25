@@ -118,6 +118,9 @@ class ManualSyncTests(unittest.TestCase):
                 resolved_tree = git("write-tree").decode().strip()
                 with self.assertRaisesRegex(ValueError, "portPaths"):
                     conflict.validate(head, base, resolved_tree)
+                # Fake / unchanged portPaths must be rejected
+                with self.assertRaisesRegex(ValueError, "portPaths must reference changed files"):
+                    conflict.validate(head, base, resolved_tree, port_paths=["Easydict/NonExistent.swift"])
                 res = conflict.validate(head, base, resolved_tree, port_paths=["Easydict/New.swift"])
                 self.assertEqual(res["portPaths"], ["Easydict/New.swift"])
             finally:

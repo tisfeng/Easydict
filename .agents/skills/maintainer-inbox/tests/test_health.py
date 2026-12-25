@@ -61,6 +61,12 @@ class HealthTests(unittest.TestCase):
             (daily_dir / "automation.toml").write_text(
                 f'status = "ACTIVE"\nrrule = "FREQ=DAILY;BYHOUR=22"\ntarget_thread_id = "{daily_tid}"\nprompt = "maintainer-inbox dev tree = current"\n'
             )
+            # Unrelated project's BYHOUR=3,15 automation must NOT be flagged
+            unrelated_dir = home / ".codex/automations" / str(uuid4())
+            unrelated_dir.mkdir(parents=True)
+            (unrelated_dir / "automation.toml").write_text(
+                f'status = "ACTIVE"\nrrule = "FREQ=DAILY;BYHOUR=3,15;BYMINUTE=0;BYSECOND=0"\ntarget_thread_id = "{uuid4()}"\nprompt = "other project sync"\ncwds = ["/tmp/other-repo"]\n'
+            )
             original_root = inbox.ROOT
             inbox.ROOT = root
             try:

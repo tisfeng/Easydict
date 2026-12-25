@@ -74,6 +74,11 @@ def validate(head, base, tree, manual=None, *, port_paths=None, mechanical=False
     )
     if needs_port and (not isinstance(port_paths, (list, tuple)) or not port_paths):
         raise ValueError("Conflict requires porting evidence (portPaths)")
+    if port_paths is not None:
+        changed_paths = {name.decode() for name in changed[1::2]}
+        if (not isinstance(port_paths, (list, tuple)) or not port_paths
+                or not all(isinstance(p, str) and p and p in changed_paths for p in port_paths)):
+            raise ValueError("portPaths must reference changed files in the merge candidate")
     for meta, name in zip(changed[::2], changed[1::2]):
         path = name.decode()
         if not meta.endswith(b" D"):

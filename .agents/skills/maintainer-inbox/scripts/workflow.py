@@ -137,8 +137,29 @@ def schedule(db, item, token):
     return notice
 
 
+def _last_activity_ts(record):
+    """Return the latest valid Unix timestamp across started, at, and lastActiveAt."""
+    if not isinstance(record, dict):
+        return None
+    timestamps = []
+    started = record.get("started")
+    if isinstance(started, (int, float)):
+        timestamps.append(float(started))
+    for field in ("at", "lastActiveAt"):
+        raw = record.get(field)
+        if isinstance(raw, str) and raw:
+            try:
+                timestamps.append(datetime.fromisoformat(raw).timestamp())
+            except ValueError:
+                pass
+    return max(timestamps) if timestamps else None
+
+
 def _patrol_expired(current, now):
-    return bool(current and now - current.get("started", 0) >= PATROL_TTL)
+    if not current:
+        return False
+    last_ts = _last_activity_ts(current)
+    return last_ts is None or now - last_ts >= PATROL_TTL
 
 
 def _active_patrol(db, now=None):
@@ -156,6 +177,7 @@ def patrol_status(db, now=None):
     now = time.time() if now is None else now
     current = kv_get(db, "patrol")
     expired = _patrol_expired(current, now)
+    last_ts = _last_activity_ts(current)
     today_sh = shanghai_day(now)
     last_full_day = kv_get(db, "lastFullDay")
     return dict(
@@ -163,7 +185,7 @@ def patrol_status(db, now=None):
         dailyFullDue=last_full_day != today_sh,
         activePatrol=None if (not current or expired) else current["id"],
         patrolExpired=expired,
-        checkOwner=current["id"] if current and not expired and now - current["started"] >= 3600 else None,
+        checkOwner=current["id"] if current and not expired and last_ts is not None and now - last_ts >= 3600 else None,
         lastFailure=kv_get(db, "slotFailure"),
     )
 
@@ -179,7 +201,7 @@ def patrol(db, req):
     if req["op"] == "touch":
         if not current or (req.get("id") and current["id"] != req.get("id")):
             raise ValueError("Patrol ownership changed")
-        current.update(lastActiveAt=now_iso(), started=int(now))
+        current["lastActiveAt"] = now_iso()
         kv_put(db, "patrol", current)
         return current
     if req["op"] == "begin":
@@ -725,13 +747,8 @@ def prune_active_tasks(db, now=None):
     kept = []
     for n in active:
         rec = core.current_task(db, n)
-        stamp = rec.get("lastActiveAt") or rec.get("at")
-        expired = True
-        if stamp:
-            try:
-                expired = now - datetime.fromisoformat(stamp).timestamp() >= TASK_TTL
-            except ValueError:
-                expired = True
+        last_ts = _last_activity_ts(rec)
+        expired = last_ts is None or now - last_ts >= TASK_TTL
         if not expired:
             kept.append(n)
             continue
@@ -894,7 +911,10 @@ def task(db, req, number):
             raise ValueError("Development and review must use separate threads and worktrees")
         old.update({k: req[k] for k in ("thread", "worktree", "branch") if k in req})
         check_binding(db, active, number, old)
-    old.update(at=now_iso(), step=req["op"], result=req.get("result"))
+    now_stamp = now_iso()
+    old.update(at=now_stamp, step=req["op"], result=req.get("result"))
+    if req["op"] in ("reserve", "bind"):
+        old["lastActiveAt"] = now_stamp
     if req["op"] in ("finish", "cancel-reservation"):
         previous = old.pop("previousBinding", old)
         release(db, number, old)

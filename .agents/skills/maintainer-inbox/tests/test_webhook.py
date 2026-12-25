@@ -13,7 +13,8 @@ from zoneinfo import ZoneInfo
 
 from test_inbox import inbox, make_item
 import webhook_relay as relay
-from webhook_listener import LISTENER_FILES, authorized_event_thread, daily_full_due, due, follow_due, gmail_due, patrol_active
+from webhook_listener import (LISTENER_FILES, authorized_event_thread, daily_full_due, due,
+                              follow_due, gmail_due, overdue_active_task, patrol_active)
 import workflow
 
 
@@ -107,6 +108,16 @@ with sqlite3.connect(":memory:") as db:
         inbox.kv_put(db, "patrol", dict(id="stale", started=now - 7200))
         self.assertFalse(patrol_active(db, now))
         self.assertTrue(daily_full_due(db, now))
+        # Heartbeated patrol (> 2h old started, fresh lastActiveAt) stays active
+        fresh_hb = datetime.fromtimestamp(now - 300, timezone.utc).isoformat()
+        inbox.kv_put(db, "patrol", dict(id="hb", started=now - 9000, lastActiveAt=fresh_hb))
+        self.assertTrue(patrol_active(db, now))
+        # Heartbeated active task (> 80m old at, fresh lastActiveAt) is NOT overdue
+        old_at = datetime.fromtimestamp(now - 5000, timezone.utc).isoformat()
+        inbox.kv_put(db, "heavy", [77])
+        inbox.kv_put(db, "task:77", dict(step="bind", at=old_at, lastActiveAt=fresh_hb))
+        self.assertFalse(overdue_active_task(db, now))
+        self.assertFalse(due(db, now))
 
     def test_gmail_due_requires_explicit_next_check_and_respects_holds(self):
         db = relay.connect(":memory:")

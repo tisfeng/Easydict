@@ -116,6 +116,14 @@ class MergeChecks(unittest.TestCase):
                 with patch.object(inbox, "query", return_value=extra_issues):
                     with self.assertRaisesRegex(ValueError, "Merge references changed"):
                         workflow.run(self.db, post)
+                # Post-merge extra newly introduced OPEN ref is tracked (not silently fixed=[])
+                saved_before = inbox.kv_get(self.db, "mergeIssues:1")
+                open_extra = dict(issues, i1425=dict(__typename="Issue", url=url[:-1] + "5", state="OPEN"))
+                with patch.object(inbox, "query", return_value=open_extra):
+                    extra_checked = workflow.run(self.db, post)
+                    self.assertIn(url[:-1] + "5", extra_checked["issues"])
+                    self.assertNotIn("verifiedAt", extra_checked)
+                inbox.kv_put(self.db, "mergeIssues:1", saved_before)
                 pr["body"] = "Related #1423 (typo corrected)"
                 checked = workflow.run(self.db, post)
                 self.assertNotEqual(checked["description"], checked["finalDescription"])

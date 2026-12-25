@@ -60,15 +60,22 @@ def deployment():
                     trees=[line.split(" = ", 1)[1] for line in task.get("prompt", "").splitlines()
                            if line.startswith("maintainer-inbox dev tree = ")],
                 ))
-            elif task.get("status") == "ACTIVE" and (
-                (legacy_id and path.parent.name == legacy_id)
-                or "BYHOUR=3,15" in (task.get("rrule") or "")
-            ):
-                legacy_active.append(dict(
-                    id=path.parent.name,
-                    rrule=task.get("rrule"),
-                    thread=task.get("target_thread_id"),
-                ))
+            elif task.get("status") == "ACTIVE":
+                rrule = task.get("rrule") or ""
+                prompt = task.get("prompt") or ""
+                cwds = " ".join(str(c) for c in (task.get("cwds") or []))
+                is_easydict = ("maintainer-inbox" in prompt or "Easydict" in prompt
+                               or "Easydict" in cwds)
+                if (
+                    (legacy_id and path.parent.name == legacy_id)
+                    or (config.get("scheduledThread") and task.get("target_thread_id") == config.get("scheduledThread"))
+                    or ("BYHOUR=3,15" in rrule and is_easydict)
+                ):
+                    legacy_active.append(dict(
+                        id=path.parent.name,
+                        rrule=task.get("rrule"),
+                        thread=task.get("target_thread_id"),
+                    ))
     event_bound = False
     try:
         event_bound = bool(authorized_event_thread(config))

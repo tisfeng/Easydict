@@ -93,17 +93,20 @@ def allowed(config, now):
     return now.weekday() in days and start <= now.hour < stop
 
 
+def _parse_iso_ts(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 def overdue_active_task(db, now, threshold=3600):
     for n in active_tasks(db):
         task = current_task(db, n)
-        started = task.get("at")
-        if not started:
-            return True
-        try:
-            ts = datetime.fromisoformat(started.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            return True
-        if now - ts >= threshold:
+        timestamps = [ts for ts in (_parse_iso_ts(task.get("at")), _parse_iso_ts(task.get("lastActiveAt"))) if ts is not None]
+        if not timestamps or now - max(timestamps) >= threshold:
             return True
     return False
 
@@ -209,7 +212,11 @@ def patrol_active(db, now=None, ttl=PATROL_TTL):
     if not patrol:
         return False
     now = time.time() if now is None else now
-    return now - patrol.get("started", 0) < ttl
+    activity = patrol.get("started", 0)
+    last_active = _parse_iso_ts(patrol.get("lastActiveAt"))
+    if last_active is not None:
+        activity = max(activity, last_active)
+    return now - activity < ttl
 
 
 def daily_full_due(db, now):

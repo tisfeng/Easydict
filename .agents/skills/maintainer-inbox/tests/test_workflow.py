@@ -818,6 +818,7 @@ class MaintenancePolicy(unittest.TestCase):
         old_ts = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(seconds=flow.TASK_TTL + 60)).isoformat(timespec="seconds")
         dev = inbox.kv_get(self.db, "prDevelopment:102")
         dev["at"] = old_ts
+        dev["lastActiveAt"] = old_ts
         inbox.kv_put(self.db, "prDevelopment:102", dev)
         # Re-reserving as review auto-prunes and expires the stale prDevelopment binding.
         res = flow.run(self.db, dict(op="reserve", number=102))
@@ -870,9 +871,35 @@ class MaintenancePolicy(unittest.TestCase):
         touched["at"] = old_ts
         inbox.kv_put(self.db, "prDevelopment:104", touched)
         self.assertEqual(flow.prune_active_tasks(self.db), [104])
-        # Patrol touch refreshes started and lastActiveAt.
+        # Patrol touch preserves started unchanged while lastActiveAt keeps patrol active past PATROL_TTL.
         patrol = flow.run(self.db, dict(op="begin"))
-        inbox.kv_put(self.db, "patrol", dict(patrol, started=int(flow.time.time()) - 1000))
+        original_started = int(flow.time.time()) - 1000
+        inbox.kv_put(self.db, "patrol", dict(patrol, started=original_started))
         refreshed = flow.run(self.db, dict(op="touch", id=patrol["id"]))
+        self.assertEqual(refreshed["started"], original_started)
         self.assertIn("lastActiveAt", refreshed)
-        self.assertGreaterEqual(refreshed["started"], int(flow.time.time()) - 5)
+        # Backdate started beyond PATROL_TTL while keeping fresh lastActiveAt -> patrol stays active.
+        aged_started = int(flow.time.time()) - flow.PATROL_TTL - 600
+        inbox.kv_put(self.db, "patrol", dict(refreshed, started=aged_started))
+        status = flow.patrol_status(self.db)
+        self.assertFalse(status["patrolExpired"])
+        self.assertEqual(status["activePatrol"], patrol["id"])
+        self.assertIsNone(status["checkOwner"])
+
+    def test_re_reserve_reused_task_with_stale_last_active_at_does_not_expire_on_bind(self):
+        pr = make_item(105, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        flow.run(self.db, dict(op="reserve", number=105, role="development"))
+        flow.run(self.db, dict(op="bind", number=105, role="development", thread="dev-105",
+                               worktree="/dev-105", branch="fix/105"))
+        flow.run(self.db, dict(op="finish", number=105, role="development", thread="dev-105", result="done"))
+        stale_ts = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(hours=5)).isoformat(timespec="seconds")
+        dev = inbox.kv_get(self.db, "prDevelopment:105")
+        dev["lastActiveAt"] = stale_ts
+        inbox.kv_put(self.db, "prDevelopment:105", dev)
+        res = flow.run(self.db, dict(op="reserve", number=105, role="development"))
+        self.assertEqual(res["dispatch"], "resume")
+        self.assertNotEqual(res["lastActiveAt"], stale_ts)
+        bound = flow.run(self.db, dict(op="bind", number=105, role="development", thread="dev-105",
+                                       worktree="/dev-105", branch="fix/105"))
+        self.assertEqual(bound["step"], "bind")
