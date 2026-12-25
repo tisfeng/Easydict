@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -10,6 +11,9 @@ import workflow
 
 class BranchUpdateTests(unittest.TestCase):
     def setUp(self):
+        env = patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook")
+        env.start()
+        self.addCleanup(env.stop)
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
         self.addCleanup(self.db.close)

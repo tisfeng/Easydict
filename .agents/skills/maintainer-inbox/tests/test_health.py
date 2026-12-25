@@ -11,15 +11,30 @@ import deploy
 
 
 class HealthTests(unittest.TestCase):
-    def test_both_schedules_must_confirm_the_same_reviewed_tree(self):
-        state = dict(enabled=True, eventBound=True, missing=[], schedules={
-            role: [dict(active=True, bound=True, rule="daily", trees=["current"])] for role in ("main", "daily")
+    def test_daily_schedule_must_confirm_the_reviewed_tree_without_main(self):
+        state = dict(configured=True, enabled=True, eventBound=True, missing=[], schedules={
+            "daily": [dict(active=True, bound=True, rule="daily", trees=["current"])]
         })
         deploy.check_tasks(state, "current")
+        # Also works when no daily schedule is configured
+        deploy.check_tasks(dict(configured=True, enabled=True, eventBound=True, missing=[], schedules={}), "current")
         for receipts in ([], ["old"], ["current", "current"]):
             state["schedules"]["daily"][0]["trees"] = receipts
             with self.assertRaises(SystemExit):
                 deploy.check_tasks(state, "current")
+
+    def test_deployment_handles_missing_relay_json_gracefully(self):
+        with tempfile.TemporaryDirectory() as directory:
+            original_root = inbox.ROOT
+            inbox.ROOT = Path(directory)
+            try:
+                state = health.deployment()
+                self.assertFalse(state["configured"])
+                self.assertFalse(state["enabled"])
+                self.assertFalse(state["eventBound"])
+                self.assertEqual(state["missing"], [])
+            finally:
+                inbox.ROOT = original_root
 
     def test_restart_waits_for_queue_handoff_and_pending_ack(self):
         with closing(sqlite3.connect(":memory:")) as db:

@@ -19,31 +19,7 @@ from maintenance_time import mode
 
 def deployment():
     root = inbox.ROOT
-    config = json.loads((root / "relay.json").read_text())
-    schedules = {}
-    rules = {}
-    for path in (Path.home() / ".codex/automations").glob("*/automation.toml"):
-        with path.open("rb") as handle:
-            task = tomllib.load(handle)
-        if path.parent.name == config["automation"]:
-            role = "main"
-        elif path.parent.name == config.get("dailyAutomation"):
-            role = "daily"
-        else:
-            continue
-        rules[role] = task
-        expected = config.get("scheduledThread" if role == "main" else "dailyThread")
-        schedules.setdefault(role, []).append(dict(active=task.get("status") == "ACTIVE",
-                                                   bound=bool(expected) and task.get("target_thread_id") == expected,
-                                                   rule=task.get("rrule"),
-                                                   trees=[line.split(" = ", 1)[1] for line in task.get("prompt", "").splitlines()
-                                                          if line.startswith("maintainer-inbox dev tree = ")]))
-    event_bound = False
-    if "main" in rules and "daily" in rules:
-        try:
-            event_bound = bool(authorized_event_thread(config, rules["main"], rules["daily"]))
-        except (KeyError, ValueError, TypeError, AttributeError):
-            pass
+    relay_path = root / "relay.json"
     launch = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.easydict.inbox.webhook"],
                             capture_output=True, text=True, timeout=5)
     directory = Path(__file__).resolve().parent
@@ -61,7 +37,35 @@ def deployment():
     running = launch.returncode == 0 and "state = running" in launch.stdout
     loaded = bool(running and pid and not drift and isinstance(receipt, dict)
                   and receipt.get("pid") == pid and receipt.get("version") == listener_version(directory))
-    return dict(enabled=config["enabled"], eventBound=event_bound, schedules=schedules, missing=sorted({"main", "daily"} - schedules.keys()),
+    if not relay_path.is_file():
+        return dict(configured=False, enabled=False, eventBound=False, schedules={}, missing=[],
+                    running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
+    config = json.loads(relay_path.read_text())
+    schedules = {}
+    daily_id = config.get("dailyAutomation")
+    automations_dir = Path.home() / ".codex/automations"
+    if daily_id and automations_dir.is_dir():
+        for path in automations_dir.glob("*/automation.toml"):
+            if path.parent.name != daily_id:
+                continue
+            with path.open("rb") as handle:
+                task = tomllib.load(handle)
+            expected = config.get("dailyThread")
+            schedules.setdefault("daily", []).append(dict(
+                active=task.get("status") == "ACTIVE",
+                bound=bool(expected) and task.get("target_thread_id") == expected,
+                rule=task.get("rrule"),
+                trees=[line.split(" = ", 1)[1] for line in task.get("prompt", "").splitlines()
+                       if line.startswith("maintainer-inbox dev tree = ")],
+            ))
+    event_bound = False
+    try:
+        event_bound = bool(authorized_event_thread(config))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        pass
+    expected_roles = {"daily"} if daily_id else set()
+    return dict(configured=True, enabled=config.get("enabled", True), eventBound=event_bound, schedules=schedules,
+                missing=sorted(expected_roles - schedules.keys()),
                 running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
 
 

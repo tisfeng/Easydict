@@ -466,16 +466,6 @@ def kv_get(db, key, default=None):
 def kv_put(db, key, value):
     db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (str(key), encode(value)))
 
-def request_full(db, slot):
-    """Under the shared file lock, coalesce outstanding slots until a verified scan."""
-    if slot <= kv_get(db, "coveredSlot", 0):
-        return False
-    if slot > kv_get(db, "pendingSlot", 0):
-        kv_put(db, "pendingSlot", slot)
-        kv_put(db, "slotRetry", 0)
-        kv_put(db, "slotCooldown", 0)
-    return True
-
 
 def branch_check_due(db, now):
     retry = kv_get(db, "branchRetry", {})

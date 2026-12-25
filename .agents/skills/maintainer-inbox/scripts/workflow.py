@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import inbox as core
 import issue_quality as quality
 import coordination as coord
-from maintenance_time import manual_trigger, patrol_slot, task_mode as mode
+from maintenance_time import manual_trigger, shanghai_day, task_mode as mode
 import contribution
 import policy
 import branch_update
@@ -25,6 +25,9 @@ from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
 is_task_name = runpy.run_path(str(Path(__file__).resolve().parents[2] / "git-commit/scripts/branch_name.py"))["is_task_name"]
 
 PRIORITY = core.PRIORITY
+PATROL_TTL = 7200
+TASK_TTL = 14400
+DEFAULT_WAKE_AFTER = 1800
 
 
 
@@ -135,38 +138,59 @@ def schedule(db, item, token):
     return notice
 
 
-def patrol_status(db):
+def _patrol_expired(current, now):
+    return bool(current and now - current.get("started", 0) >= PATROL_TTL)
+
+
+def _active_patrol(db, now=None):
     current = kv_get(db, "patrol")
-    pending = kv_get(db, "pendingSlot", 0)
-    now = time.time()
-    return dict(pending=pending, covered=kv_get(db, "coveredSlot", 0),
-                overdue=bool(pending and now - pending >= 3600),
-                checkOwner=current["id"] if current and now - current["started"] >= 3600 else None,
-                lastFailure=kv_get(db, "slotFailure"))
+    if not current:
+        return None
+    now = time.time() if now is None else now
+    if _patrol_expired(current, now):
+        kv_put(db, "patrol", None)
+        return None
+    return current
+
+
+def patrol_status(db, now=None):
+    now = time.time() if now is None else now
+    current = kv_get(db, "patrol")
+    expired = _patrol_expired(current, now)
+    today_sh = shanghai_day(now)
+    last_full_day = kv_get(db, "lastFullDay")
+    return dict(
+        lastFullDay=last_full_day,
+        dailyFullDue=last_full_day != today_sh,
+        activePatrol=None if (not current or expired) else current["id"],
+        patrolExpired=expired,
+        checkOwner=current["id"] if current and not expired and now - current["started"] >= 3600 else None,
+        lastFailure=kv_get(db, "slotFailure"),
+    )
 
 
 def patrol(db, req):
-    """Serialize whole patrols across CLI calls, never steal an unfinished run."""
-    current = kv_get(db, "patrol")
+    """Serialize whole patrols across CLI calls with TTL auto-expiry and explicit reset."""
+    now = time.time()
+    if req["op"] == "reset":
+        previous = kv_get(db, "patrol")
+        kv_put(db, "patrol", None)
+        return dict(reset=previous["id"] if previous else None, schedule=patrol_status(db, now))
+    current = _active_patrol(db, now)
     if req["op"] == "begin":
-        interval = core._parse_positive_number(req["fullAfter"])
-        now = time.time()
+        interval = core._parse_positive_number(req.get("fullAfter", 86400))
+        daily_due = kv_get(db, "lastFullDay") != shanghai_day(now)
         if req.get("scheduled") is True:
-            if "wake" in req or "retrySlot" in req:
+            if "wake" in req:
                 raise ValueError("Scheduled patrol cannot claim an event")
-            if not core.request_full(db, patrol_slot(now)):
-                return dict(skipped="covered", schedule=patrol_status(db))
-        pending = kv_get(db, "pendingSlot", 0)
-        if "retrySlot" in req and (not pending or req["retrySlot"] != pending or "wake" in req):
-            return dict(skipped="stale")
+            if not daily_due:
+                return dict(skipped="covered", schedule=patrol_status(db, now))
         if current:
-            return dict(busy=current, schedule=patrol_status(db))
-        cooling = pending and now < kv_get(db, "slotCooldown", 0)
-        if cooling and (req.get("scheduled") is True or "retrySlot" in req):
-            return dict(skipped="cooldown", schedule=patrol_status(db))
-        full = req.get("full") is True or (not cooling and (
-            bool(pending) or now - kv_get(db, "lastFullStart", 0) >= interval))
-        current = dict(mode=mode(), id=uuid4().hex, at=now_iso(), started=int(time.time()), full=full)
+            return dict(busy=current, schedule=patrol_status(db, now))
+        full = (req.get("full") is True or req.get("dailyFull") is True
+                or req.get("scheduled") is True or daily_due
+                or now - kv_get(db, "lastFullStart", 0) >= interval)
+        current = dict(mode=mode(), id=uuid4().hex, at=now_iso(), started=int(now), full=full)
         event = kv_get(db, "webhook")
         if "wake" in req:
             if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
@@ -190,22 +214,18 @@ def patrol(db, req):
                 kv_put(db, f"uiPending:{n}", dict(pending, since=ui_since(db, n, pending)))
         kv_put(db, "patrol", current)
         return current
+    if req.get("force") is True:
+        previous = kv_get(db, "patrol")
+        kv_put(db, "patrol", None)
+        return dict(ended=previous["id"] if previous else None, forced=True,
+                    schedule=patrol_status(db, now), **audit(db))
     if not current or current["id"] != req.get("id"):
         raise ValueError("Patrol ownership changed")
-    if req.get("completed") is True and any(
-            n in active_tasks(db) and core.current_task(db, n).get("step") == "reserve"
-            for n in current.get("uiReserved", [])):
-        raise ValueError("Dispatch UI verification: bind or cancel the outstanding reservation")
-    pending = kv_get(db, "pendingSlot", 0)
     if current.get("scanned") and req.get("completed") is True:
         kv_put(db, "lastFullStart", current["started"])
-        # Cover a simultaneous heartbeat even if its begin arrives just after end.
-        kv_put(db, "coveredSlot", max(pending, patrol_slot(current["started"]), kv_get(db, "coveredSlot", 0)))
-        kv_put(db, "pendingSlot", 0)
-    elif pending and current["full"]:
-        kv_put(db, "slotRetry", 0)
-        kv_put(db, "slotCooldown", time.time() + 600)
-        kv_put(db, "slotFailure", dict(slot=pending, id=current["id"], at=now_iso()))
+        kv_put(db, "lastFullDay", shanghai_day(current["started"]))
+    elif current["full"] and req.get("completed") is not True:
+        kv_put(db, "slotFailure", dict(day=shanghai_day(current["started"]), id=current["id"], at=now_iso()))
     if current.get("deliveries"):
         event = kv_get(db, "webhook")
         if event and current["deliveries"] == event["ids"]:
@@ -214,7 +234,7 @@ def patrol(db, req):
                 kv_put(db, "webhook", dict(event, completed=True))
             else:
                 kv_put(db, "webhook", dict(event, after=time.time() + 600))
-    kv_put(db, "wakeAfter", time.time() + 600)
+    kv_put(db, "wakeAfter", time.time() + DEFAULT_WAKE_AFTER)
     kv_put(db, "patrol", None)
     return dict(ended=current["id"], schedule=patrol_status(db), **audit(db))
 
@@ -845,6 +865,27 @@ def manual_conflict(db, item, req):
     return dict(head=req["head"], base=req["base"])
 
 
+def prune_active_tasks(db, now=None):
+    """Drop heavy task slots whose last activity exceeded TASK_TTL."""
+    now = time.time() if now is None else now
+    active = active_tasks(db)
+    kept = []
+    for n in active:
+        rec = core.current_task(db, n)
+        stamp = rec.get("at")
+        expired = True
+        if stamp:
+            try:
+                expired = now - datetime.fromisoformat(stamp).timestamp() >= TASK_TTL
+            except ValueError:
+                expired = True
+        if not expired:
+            kept.append(n)
+    if kept != active:
+        kv_put(db, "heavy", kept)
+    return kept
+
+
 def task(db, req, number):
     if req.get("role") not in (None, "development"):
         raise ValueError("Unknown task role")
@@ -852,24 +893,34 @@ def task(db, req, number):
     review = kv_get(db, f"task:{number}", {})
     dev = kv_get(db, f"prDevelopment:{number}", {})
     item = core.get_item(db, number)
+    key = f"prDevelopment:{number}" if developing else f"task:{number}"
+    old, counterpart = (dev, review) if developing else (review, dev)
+    active = prune_active_tasks(db)
+    operation = "development" if developing or item["kind"] == "issue" else "review"
+    directed = policy.directed(number, operation)
+    if req["op"] == "force-release":
+        if old.get("manualTask") and not manual_trigger():
+            raise ValueError("Do not take over a user-directed task")
+        old.update(at=now_iso(), step="force-release", result=req.get("result") or "released")
+        previous = old.pop("previousBinding", old)
+        release(db, number, old)
+        kv_put(db, key, previous)
+        return old
     direct = req.get("current") is True if req["op"] == "reserve" else "previousBinding" in dev
     if direct:
-        thread = os.getenv("CODEX_THREAD_ID")
-        if (not developing or not manual_trigger() or not thread or item["kind"] != "pullRequest"
+        thread = (os.getenv("CODEX_THREAD_ID") or os.getenv("ANTIGRAVITY_CONVERSATION_ID")
+                  or req.get("thread") or f"manual:{Path.cwd().resolve()}")
+        if (not developing or not manual_trigger() or item["kind"] != "pullRequest"
                 or (req["op"] == "reserve" and item["state"] != "OPEN") or req.get("mechanicalOnly")):
             raise ValueError("Current workspace requires a manual PR development task")
-        if req["op"] != "reserve" and (thread != dev["thread"] or Path.cwd() != Path(dev["worktree"])):
+        if (req["op"] not in ("reserve", "cancel-reservation")
+                and Path.cwd().resolve() != Path(dev["worktree"]).resolve()):
             raise ValueError("Continue in the current manual PR workspace")
     if developing and (item["kind"] != "pullRequest"
                        or (review.get("issue") and not direct and not core.mechanical_only(db, item))):
         raise ValueError("Use the original issue development task")
     if req["op"] != "reserve" and developing != core.development_active(dev):
         raise ValueError("Task role mismatch")
-    key = f"prDevelopment:{number}" if developing else f"task:{number}"
-    old, counterpart = (dev, review) if developing else (review, dev)
-    active = active_tasks(db)
-    operation = "development" if developing or item["kind"] == "issue" else "review"
-    directed = policy.directed(number, operation)
     if req["op"] != "reserve" and old.get("manualTask") and not directed:
         raise ValueError("Do not take over a user-directed task")
     local = None
@@ -887,7 +938,7 @@ def task(db, req, number):
             raise ValueError("No repair requested for delivered issue")
         if direct:
             # Keep the inbox's inactive dispatch intact for the next patrol.
-            old = dict(previousBinding=dev, thread=thread, worktree=str(Path.cwd()))
+            old = dict(previousBinding=dev, thread=thread, worktree=str(Path.cwd().resolve()))
             if shares_workspace(review, old):
                 raise ValueError("Independent reviewer required")
         related = {number, review.get("issue"), old.get("pr")}
@@ -914,8 +965,8 @@ def task(db, req, number):
     elif number not in active:
         raise ValueError("Not the active task")
     elif req["op"] == "cancel-reservation":
-        if old.get("step") != "reserve" or req.get("confirmed_not_started") is not True:
-            raise ValueError("Only a verified unstarted reservation can be released")
+        if old.get("step") not in ("reserve", "bind"):
+            raise ValueError("Only a reserved or bound task can be cancelled")
     elif req["op"] == "finish":
         if not req.get("result"):
             raise ValueError("Missing outcome")
@@ -928,12 +979,17 @@ def task(db, req, number):
         elif item["kind"] == "pullRequest":
             if not old.get("thread") or req.get("thread") != old["thread"]:
                 raise ValueError("Review thread mismatch")
-            if (req.get("head"), req.get("base")) != (item["headRefOid"], item["baseRefOid"]):
-                raise ValueError("Review revision changed")
-            if req.get("stage") == "merge" and req["result"] != "pass":
+            stage = req.get("stage")
+            revision_changed = (req.get("head"), req.get("base")) != (item["headRefOid"], item["baseRefOid"])
+            if revision_changed:
+                old["revisionChanged"] = True
+                if stage == "merge":
+                    stage = "review"
+            elif stage == "merge" and req["result"] != "pass":
                 raise ValueError("Merge requires review pass")
-            old.update(head=req["head"], base=req["base"], stage=req.get("stage"))
-            follow(db, number, req.get("stage"))
+            old.update(head=req.get("head") or item["headRefOid"],
+                       base=req.get("base") or item["baseRefOid"], stage=stage)
+            follow(db, number, stage)
         elif old.get("pr"):
             if not core.manual_review(db, core.get_item(db, old["pr"])):
                 follow(db, old["pr"], "manual")
@@ -960,7 +1016,7 @@ def task(db, req, number):
         if direct:
             root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
             current = subprocess.check_output(["git", "branch", "--show-current"], text=True).strip()
-            if req["worktree"] != old["worktree"] or Path(root).resolve() != Path.cwd() or current != branch:
+            if req["worktree"] != old["worktree"] or Path(root).resolve() != Path.cwd().resolve() or current != branch:
                 raise ValueError("Bind the current worktree and branch")
         if shares_workspace(counterpart, {**old, **req}):
             raise ValueError("Development and review must use separate threads and worktrees")
@@ -1065,7 +1121,7 @@ def safe_files(item, evidence):
 
 def run(db, req):
     op = req["op"]
-    if op in ("begin", "end"):
+    if op in ("begin", "end", "reset"):
         return patrol(db, req)
     if op in ("pr-admission", "pr-assess"):
         import pr_admission
@@ -1075,11 +1131,11 @@ def run(db, req):
     if op == "digest":
         return digest(db)
     if op == "branches":
-        if kv_get(db, "patrol"):
+        if _active_patrol(db):
             raise ValueError("Patrol in progress")
         return refresh_branches(db)
     if op == "scan":
-        current = kv_get(db, "patrol")
+        current = _active_patrol(db)
         if current and (current["id"] != req.get("id") or not current["full"]):
             raise ValueError("Not the active full patrol")
         result = scan(db)
@@ -1165,7 +1221,7 @@ def run(db, req):
                 or branch_update.eligibility(db, branch) != "conflict"):
             raise ValueError("No eligible mechanical conflict")
         return task(db, req, n)
-    if not control and op not in ("finish", "cancel-reservation", "cancel"):
+    if not control and op not in ("finish", "cancel-reservation", "force-release", "cancel"):
         operation = op
         if op in ("reserve", "bind"):
             operation = "development" if req.get("role") == "development" or item["kind"] == "issue" else "review"
@@ -1246,7 +1302,7 @@ def run(db, req):
             task_info["stage"] = "manual"
             kv_put(db, f"task:{n}", task_info)
         return follow(db, n, req["stage"])
-    if op in ("reserve", "bind", "finish", "cancel-reservation"):
+    if op in ("reserve", "bind", "finish", "cancel-reservation", "force-release"):
         return task(db, req, n)
     key = f"notice:{n}"
     if op == "cancel":

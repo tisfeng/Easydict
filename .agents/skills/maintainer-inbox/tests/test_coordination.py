@@ -1,7 +1,9 @@
 import json
+import os
 import sqlite3
 import time
 import unittest
+from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import coordination as coord
@@ -115,9 +117,10 @@ class CoordinationTests(unittest.TestCase):
             workflow.run(self.db, dict(op="direction", number=9, version=inbox.fingerprint(issue, True),
                                        action="human-hold", decisionOnly=True, source=issue["url"],
                                        reason="still waiting", next="wait", intent="wait", responsible="maintainer"))
-        for op in ("comment", "title", "label", "close"):
-            with self.assertRaisesRegex(ValueError, "human-hold"):
-                inbox.guard(self.db, issue, dict(op=op, value="investigating"))
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook"):
+            for op in ("comment", "title", "label", "close"):
+                with self.assertRaisesRegex(ValueError, "human-hold"):
+                    inbox.guard(self.db, issue, dict(op=op, value="investigating"))
         issue["body"] += "，请复核"
         self.assertEqual(inbox.attention(self.db, issue), "human-review")
 

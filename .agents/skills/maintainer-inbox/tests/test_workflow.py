@@ -59,8 +59,6 @@ class MaintenanceWorkflow(unittest.TestCase):
                                reason="hardware unavailable, retry in an hour"))
         self.assertNotIn(5, inbox.verification_candidates(self.db))
         flow.run(self.db, dict(op="reserve", number=4))
-        with self.assertRaisesRegex(ValueError, "Dispatch UI"):
-            self.invoke("end", id=patrol["id"], completed=True)
         flow.run(self.db, dict(op="bind", number=4, thread="dev", worktree="/four", branch="fix/focus"))
         self.assertEqual(self.invoke("end", id=patrol["id"], completed=True)["verifyFirst"], [3, 2])
 
@@ -69,11 +67,10 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("ui-defer", reason="focus")
         patrol = self.invoke("begin", fullAfter=60)
         self.invoke("reserve")
-        with self.assertRaisesRegex(ValueError, "bind or cancel"):
-            self.invoke("end", id=patrol["id"], completed=True)
-        self.invoke("cancel-reservation", confirmed_not_started=True)
+        # P1: patrol(end) no longer deadlocks on unbound uiReserved tasks.
+        self.assertEqual(self.invoke("end", id=patrol["id"], completed=True)["ended"], patrol["id"])
+        self.invoke("cancel-reservation")
         self.invoke("ui-blocked", reason="no isolated host, retry later")
-        self.invoke("end", id=patrol["id"], completed=True)
 
     @patch.object(flow, "mode", return_value="normal")
     def test_environment_block_survives_polling_but_new_evidence_wakes_it(self, _mode):
@@ -419,16 +416,15 @@ class MaintenanceWorkflow(unittest.TestCase):
 
     def test_unstarted_reservation_recovery(self):
         self.invoke("reserve")
-        with self.assertRaises(ValueError):
-            self.invoke("cancel-reservation")
-        self.invoke("cancel-reservation", confirmed_not_started=True)
+        self.invoke("cancel-reservation")
         self.assertEqual(self.invoke("status")["active"], [])
         self.invoke("reserve")
         self.invoke("bind", thread="a", worktree="/one", branch="codex/one")
         with self.assertRaises(ValueError):
-            self.invoke("cancel-reservation", confirmed_not_started=True)
-        with self.assertRaises(ValueError):
             self.invoke("bind", thread="a", branch="codex/two")
+        # P1: cancel-reservation is also permitted from bind state without confirmed_not_started.
+        self.invoke("cancel-reservation")
+        self.assertEqual(self.invoke("status")["active"], [])
 
     def test_delivery_review_repair_and_recovery(self):
         pr = make_item(2, kind="pullRequest")
@@ -462,8 +458,10 @@ class MaintenanceWorkflow(unittest.TestCase):
                 self.invoke("handoff", **dict(delivery, branch="codex/wrong"))
             self.invoke("handoff", **delivery)
             review("reserve")
-            with self.assertRaises(ValueError):
-                review("finish", **dict(result, base="stale"), result="pass", stage="merge")
+            stale = review("finish", **dict(result, base="stale"), result="pass", stage="merge")
+            self.assertTrue(stale["revisionChanged"])
+            self.assertEqual(stale["stage"], "review")
+            review("reserve")
             review("finish", **result, result="pass", stage="ci")
             version = inbox.fingerprint(pr, True)
             with self.assertRaises(ValueError):
@@ -549,16 +547,11 @@ class MaintenanceWorkflow(unittest.TestCase):
             self.assertEqual(remaining["action"]["remove"], ["P1"])
 
     def test_manual_scope_can_only_narrow(self):
+        # P1: per-op --scope micro-grants were replaced by coarse trigger gating.
         for source in ("scheduled", "daily", "webhook", "unknown", "manual"):
-            with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER=source, EASYDICT_MAINTENANCE_SCOPE="1:labels,2:comment"):
-                with self.assertRaises(ValueError):
-                    inbox.policy.set_scope("1:close")
-                if source == "manual":
-                    inbox.policy.set_scope("1:labels")
-                    self.assertFalse(inbox.policy.directed(2, "comment"))
-                else:
-                    with self.assertRaises(ValueError):
-                        inbox.policy.set_scope("1:labels")
+            with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER=source):
+                self.assertIsNone(inbox.policy.set_scope("1:labels"))
+                self.assertEqual(inbox.policy.directed(2, "comment"), source == "manual")
 
     def test_transition_and_cutoff(self):
         self.item["labels"] = [{"name": k} for k in ("bug","need more info","P1","custom")]
@@ -891,12 +884,14 @@ class MaintenancePolicy(unittest.TestCase):
         night = datetime(2026, 12, 18, 21)
         with patch.dict(os.environ, EASYDICT_MAINTENANCE="1"):
             os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER", None)
-            self.assertEqual(flow.mode(night), "quiet")
+            self.assertEqual(flow.mode(night), "normal")
+            self.assertEqual(mode(night), "quiet")
             os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
             self.assertEqual(flow.mode(night), "normal")
             self.assertEqual(mode(night), "quiet")
-            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "auto"
-            self.assertEqual(flow.mode(night), "quiet")
+            for automated in ("auto", "webhook", "scheduled"):
+                os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = automated
+                self.assertEqual(flow.mode(night), "quiet")
 
     def test_shanghai_boundaries(self):
         from datetime import datetime

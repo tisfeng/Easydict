@@ -7,7 +7,6 @@ import os
 import sqlite3
 import subprocess
 import time
-import tomllib
 from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime
@@ -15,9 +14,9 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from inbox import ROOT, active_tasks, branch_check_due, init_db, kv_get, kv_put, request_full, verification_candidates
+from inbox import ROOT, active_tasks, branch_check_due, current_task, init_db, kv_get, kv_put, verification_candidates
 from webhook_relay import EVENTS
-from maintenance_time import mode, patrol_slot
+from maintenance_time import mode, shanghai_day
 
 WAKE_RESERVATION = 1800
 QUEUE_TIMEOUT = 60
@@ -88,96 +87,125 @@ def batch(rows):
 
 
 def allowed(config, now):
-    return now.weekday() in config["days"] and config["start"] <= now.hour < config["stop"]
+    days = config.get("days", list(range(7)))
+    start = config.get("start", 0)
+    stop = config.get("stop", 24)
+    return now.weekday() in days and start <= now.hour < stop
+
+
+def overdue_active_task(db, now, threshold=3600):
+    for n in active_tasks(db):
+        task = current_task(db, n)
+        started = task.get("at")
+        if not started:
+            return True
+        try:
+            ts = datetime.fromisoformat(started.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return True
+        if now - ts >= threshold:
+            return True
+    return False
+
+
+def mail_pending_due(db, now):
+    pending = kv_get(db, "mailPending")
+    if not pending:
+        return False
+    if isinstance(pending, dict):
+        return now >= pending.get("retryAfter", pending.get("nextCheck", 0))
+    return True
 
 
 def due(db, now):
-    if mode() == "normal" and any(verification_candidates(db)):
+    local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
+    if mode(local) == "normal" and any(verification_candidates(db)):
         return True
-    if active_tasks(db) or kv_get(db, "mailPending") or branch_check_due(db, now):
+    if overdue_active_task(db, now) or mail_pending_due(db, now) or branch_check_due(db, now):
         return True
     return bool(db.execute("""
-        SELECT 1 FROM kv WHERE key GLOB 'follow:*'
+        SELECT 1 FROM kv WHERE
+           (key GLOB 'follow:*' AND json_extract(value,'$.nextCheck') IS NOT NULL
+            AND json_extract(value,'$.nextCheck') <= ?)
         OR (key GLOB 'codex:*' AND json_extract(value,'$.waiting')=1
             AND coalesce(json_extract(value,'$.nextCheck'), json_extract(value,'$.deadline')) <= ?)
         OR (key GLOB 'notice:*' AND json_extract(value,'$.deadline') <= ?)
-        OR (key GLOB 'branch:*' AND json_extract(value,'$.status')='pending')
-        OR (key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed'))
-        LIMIT 1""", (now, now)).fetchone())
+        OR (key GLOB 'branch:*' AND json_extract(value,'$.status')='pending'
+            AND coalesce(json_extract(value,'$.nextCheck'), 0) <= ?)
+        OR (key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed')
+            AND coalesce(json_extract(value,'$.nextCheck'), 0) <= ?)
+        LIMIT 1""", (now, now, now, now, now)).fetchone())
 
 
 def enabled(config):
-    return config["enabled"] is True and json.loads((ROOT / "relay.json").read_text()) == config
+    if config.get("enabled", True) is not True:
+        return False
+    path = ROOT / "relay.json"
+    return path.is_file() and json.loads(path.read_text()) == config
 
 
-def authorized_event_thread(config, rule, report):
-    """Only the designated event thread may be resumed by the CLI daemon."""
-    event = str(UUID(config["thread"]))
-    scheduled = str(UUID(config["scheduledThread"]))
-    daily = str(UUID(config["dailyThread"]))
-    bindings = [line for line in rule.get("prompt", "").splitlines() if line.startswith("Webhook 事件对话 ID = ")]
-    if (len({event, scheduled, daily}) == 3 and rule.get("status") == "ACTIVE"
-            and rule.get("id") == config["automation"] and rule.get("kind") == "heartbeat"
-            and rule.get("target_thread_id") == scheduled
-            and report.get("id") == config["dailyAutomation"] and report.get("kind") == "heartbeat"
-            and report.get("target_thread_id") == daily
-            and bindings == [f"Webhook 事件对话 ID = {event}"]):
-        return event
-    return None
+def authorized_event_thread(config):
+    """Authorize event dispatch directly from local relay.json (2-conversation model)."""
+    if config.get("enabled", True) is not True:
+        return None
+    raw_thread = config.get("thread")
+    if not raw_thread:
+        return None
+    event = str(UUID(raw_thread))
+    daily = config.get("dailyThread")
+    if daily and str(UUID(daily)) == event:
+        return None
+    return event
 
 
-def retry_slot(db, rule, now):
-    """Backstop a missed heartbeat only for the authorized schedule after activation."""
-    if rule.get("rrule") == "FREQ=DAILY;BYHOUR=3,15;BYMINUTE=0;BYSECOND=0":
-        armed = kv_get(db, "scheduleArmed")
-        slot = patrol_slot(now)
-        if armed is None:
-            kv_put(db, "scheduleArmed", now)
-        elif armed <= slot <= now - 600:
-            request_full(db, slot)
-    else:
-        return 0
-    if not kv_get(db, "patrol") and now >= max(kv_get(db, "slotRetry", 0), kv_get(db, "slotCooldown", 0)):
-        return kv_get(db, "pendingSlot", 0)
-    return 0
+def daily_full_due(db, now):
+    """Trigger at most one daily full scan per Shanghai day in normal mode."""
+    local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
+    if mode(local) != "normal":
+        return False
+    if kv_get(db, "lastFullDay") == shanghai_day(now):
+        return False
+    if kv_get(db, "patrol"):
+        return False
+    return now >= kv_get(db, "dailyFullRetry", 0)
 
 
 def dispatch(config):
     with locked() as db:
-        if not enabled(config) or not allowed(config, datetime.now(ZoneInfo("Asia/Shanghai"))):
-            return
-        task = Path.home() / ".codex/automations" / str(UUID(config["automation"])) / "automation.toml"
-        with task.open("rb") as handle:
-            rule = tomllib.load(handle)
-        daily = task.parent.parent / str(UUID(config["dailyAutomation"])) / "automation.toml"
-        with daily.open("rb") as handle:
-            report = tomllib.load(handle)
-        thread = authorized_event_thread(config, rule, report)
+        if not enabled(config):
+            print("Event dispatch skipped: disabled or relay.json changed", flush=True)
+            return False
+        if not allowed(config, datetime.now(ZoneInfo("Asia/Shanghai"))):
+            print("Event dispatch skipped: outside allowed schedule window", flush=True)
+            return None
+        thread = authorized_event_thread(config)
         if not thread:
-            print("Event dispatch suspended: check schedule status, thread bindings and event authorization", flush=True)
+            print("Event dispatch suspended: invalid thread binding in relay.json", flush=True)
             return False
         message = MESSAGE + " 当前模式=" + mode() + "。执行前复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
         now = time.time()
-        slot = retry_slot(db, rule, now)
+        daily_full = daily_full_due(db, now)
         if kv_get(db, "patrol"):
-            return
+            print("Event dispatch deferred: patrol already active", flush=True)
+            return None
         pending = kv_get(db, "webhook")
         if pending and not pending.get("completed") and pending.get("batched") and now >= pending["after"]:
             wake = uuid4().hex
             kv_put(db, "webhook", dict(pending, wake=wake, after=now + WAKE_RESERVATION))
             message += " 本轮 flow begin 须传 wake=" + wake + "，按 webhook.md 核验回执。"
-        elif slot and kv_get(db, "webhookVerified"):
-            message += f" 本轮 flow begin 须传数字 retrySlot={slot}，不传 wake。返回 skipped 或 busy 时退出。"
+        elif daily_full and kv_get(db, "webhookVerified"):
+            message += " 本轮为每日例行完整扫描，flow begin 须传 full=true，不传 wake。"
+            kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
         elif pending and not pending.get("completed"):
-            return
+            print("Event dispatch waiting: webhook batch settling", flush=True)
+            return None
         elif not kv_get(db, "webhookVerified") or now < kv_get(db, "wakeAfter", 0) or not due(db, now):
-            return
-        if slot:
-            kv_put(db, "slotRetry", now + WAKE_RESERVATION)
+            return None
         # Only a completed patrol clears the reservation before its retry deadline.
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
+    env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
     result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
-                            timeout=QUEUE_TIMEOUT, capture_output=True)
+                            env=env, timeout=QUEUE_TIMEOUT, capture_output=True)
     print("queue attempted", result.returncode, "warning", bool(result.stderr), flush=True)
     return result.returncode == 0
 
@@ -257,7 +285,7 @@ def main():
                     confirmed = True
             except (OSError, ValueError, AttributeError, TypeError, KeyError, RuntimeError,
                     http.client.HTTPException, sqlite3.Error, subprocess.TimeoutExpired) as exc:
-                print("retry", type(exc).__name__, flush=True)
+                print(f"retry {type(exc).__name__}: {exc}", flush=True)
                 time.sleep(60)
 
 

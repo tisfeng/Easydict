@@ -18,24 +18,17 @@ OPERATIONS = {"threads", "comment", "quality-tag", "labels", "label", "unlabel",
 
 
 def scope():
-    if trigger() != "manual":
-        return set()
-    return set(filter(None, os.getenv("EASYDICT_MAINTENANCE_SCOPE", "").split(",")))
+    """Deprecated per-operation scope; kept as an empty compatibility shim."""
+    return set()
 
 
 def set_scope(value):
-    grants = set(value.split(","))
-    if trigger() != "manual" or (scope() and not grants <= scope()):
-        raise ValueError("Only narrow an existing manual authorization")
-    for grant in grants:
-        number, _, op = grant.partition(":")
-        if not number.isascii() or not number.isdecimal() or number.startswith("0") or op not in OPERATIONS:
-            raise ValueError("Expected number:operation")
-    os.environ["EASYDICT_MAINTENANCE_SCOPE"] = value
+    """Deprecated CLI --scope option; accepted as a no-op for caller compatibility."""
+    return None
 
 
 def directed(number, operation):
-    return operation in OPERATIONS and f"{number}:{operation}" in scope()
+    return trigger() == "manual"
 
 
 @lru_cache(maxsize=1)
@@ -55,18 +48,17 @@ def note(**fields):
 
 
 def decide(number, operation, hard, review, pause=None):
-    manual = directed(number, operation)
+    manual = trigger() == "manual"
     reason = None
     if trigger() == "daily":
         reason = "report only"
     elif hard:
         reason = "no bot/manualHold"
-    elif scope() and operation in OPERATIONS and not manual:
-        reason = "outside manual scope"
-    elif review and not manual:
-        reason = "manual review"
-    elif pause and not (manual and pause in ("taken-over", "await-codex")):
-        reason = pause
+    elif not manual:
+        if review:
+            reason = "manual review"
+        elif pause:
+            reason = pause
     decision = dict(number=number, operation=operation, directed=manual,
                     review=(review or {}).get("reason"), since=(review or {}).get("since"),
                     allowed=not reason, reason=reason)

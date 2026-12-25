@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import unittest
+from unittest.mock import patch
 
 from test_inbox import inbox, make_item
 import branch_update
@@ -11,6 +12,9 @@ import workflow
 
 class ManualReviewTests(unittest.TestCase):
     def setUp(self):
+        env = patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="webhook")
+        env.start()
+        self.addCleanup(env.stop)
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
         self.addCleanup(self.db.close)
@@ -83,7 +87,7 @@ class ManualReviewTests(unittest.TestCase):
         request = dict(number=1, role="development", purpose="manual-conflict", head="abc123", base="base")
         bind = dict(request, op="bind", thread="original", branch="feature", worktree="/isolated")
         reserve = dict(request, op="reserve")
-        for source in ("auto", ""):
+        for source in ("auto", "webhook", "scheduled"):
             os.environ[key] = source
             with self.assertRaisesRegex(ValueError, "Manual request"):
                 workflow.run(self.db, reserve)
