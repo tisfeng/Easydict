@@ -1,16 +1,35 @@
 import hashlib
 import hmac
 import json
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from uuid import uuid4
 
 from test_inbox import inbox
 import webhook_relay as relay
-from webhook_listener import authorized_event_thread, retry_slot
+from webhook_listener import LISTENER_FILES, authorized_event_thread, retry_slot
 import workflow
 
 
 class WebhookTests(unittest.TestCase):
+    def test_listener_starts_from_deployed_files_only(self):
+        scripts = Path(inbox.__file__).parent
+        with tempfile.TemporaryDirectory() as directory:
+            for name in LISTENER_FILES:
+                shutil.copyfile(scripts / name, Path(directory) / name)
+            subprocess.run([sys.executable, "-I", "-B", "-c", """
+import sqlite3, sys
+sys.path.insert(0, ".")
+import webhook_listener as listener
+with sqlite3.connect(":memory:") as db:
+    listener.init_db(db)
+    assert not listener.due(db, 0)
+"""], cwd=directory, check=True)
+
     def test_event_dispatch_requires_separate_explicitly_authorized_thread(self):
         event, scheduled, daily, task_id = (str(uuid4()) for _ in range(4))
         config = dict(thread=event, scheduledThread=scheduled, dailyThread=daily, automation=task_id, dailyAutomation=str(uuid4()))

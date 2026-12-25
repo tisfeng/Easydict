@@ -15,7 +15,7 @@ class ScreenshotState: ObservableObject {
 
     init(screen: NSScreen) {
         self.screen = screen
-        self.isTipVisible = !MyConfiguration.shared.isScreenshotTipLayerHidden
+        self.isTipVisible = !AppConfiguration.shared.isScreenshotTipLayerHidden
             && !Screenshot.shared.lastScreenshotRect.isEmpty
 
         updateHideDarkOverlay()
@@ -92,7 +92,7 @@ class ScreenshotState: ObservableObject {
         guard !hasFinishedSelection else { return }
         isMouseMoved = true
         updateHideDarkOverlay()
-        guard isKeyboardAvailable, !MyConfiguration.shared.isScreenshotTipLayerHidden else { return }
+        guard isKeyboardAvailable, !AppConfiguration.shared.isScreenshotTipLayerHidden else { return }
         let expandedValue = 20.0
         let expandedTipFrame = CGRect(
             origin: tipFrame.origin,

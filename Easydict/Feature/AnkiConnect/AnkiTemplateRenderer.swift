@@ -85,14 +85,15 @@ enum AnkiTemplateRenderer {
     private static let tokenRegex = try! NSRegularExpression(pattern: "\\{([^{}]+)\\}")
 
     private static func fieldValues(from result: QueryResult) -> [AnkiVariable: String] {
-        [
+        let html = dictionaryHTML(from: result)
+        return [
             .word: frontText(from: result),
-            .fullResult: backText(from: result),
+            .fullResult: backText(from: result, html: html),
             .phonetic: phoneticText(from: result.dictionaryEntry) ?? "",
             .definition: definitionText(from: result.dictionaryEntry) ?? "",
             .translation: result.translatedText?.trim() ?? "",
             .dictionaryText: dictionaryText(from: result) ?? "",
-            .dictionaryHTML: dictionaryHTML(from: result) ?? "",
+            .dictionaryHTML: html ?? "",
             .exchange: exchangeText(from: result.dictionaryEntry) ?? "",
             .related: relatedText(from: result.dictionaryEntry) ?? "",
             .etymology: result.dictionaryEntry?.etymology?.trim() ?? "",
@@ -134,11 +135,11 @@ enum AnkiTemplateRenderer {
         result.queryText.trim().isEmpty ? result.queryModel.queryText : result.queryText.trim()
     }
 
-    private static func backText(from result: QueryResult) -> String {
+    private static func backText(from result: QueryResult, html: String?) -> String {
         if prefersRenderedDictionaryHTML(result) {
             let textContent = wordResultText(from: result.dictionaryEntry)
                 .map(escapeHTML)
-            return ([textContent, dictionaryHTML(from: result)]
+            return ([textContent, html]
                 .compactMap { $0?.trim().nonEmpty })
                 .joined(separator: "<br><br>")
         }
@@ -147,7 +148,7 @@ enum AnkiTemplateRenderer {
             wordResultText(from: result.dictionaryEntry),
             result.translatedText,
             result.copiedText,
-            dictionaryContentForBack(from: result),
+            dictionaryText(from: result),
         ]
 
         return uniqueText(candidates).joined(separator: "\n\n")
@@ -165,20 +166,14 @@ enum AnkiTemplateRenderer {
         return firstNonEmpty([innerText, entryHTML, renderedHTML])
     }
 
-    private static func dictionaryContentForBack(from result: QueryResult) -> String? {
-        if prefersRenderedDictionaryHTML(result) {
-            return dictionaryHTML(from: result)
-        }
-
-        return dictionaryText(from: result)
-    }
-
     private static func dictionaryHTML(from result: QueryResult) -> String? {
         if prefersRenderedDictionaryHTML(result) {
-            return firstNonEmpty([
+            let html = firstNonEmpty([
                 result.htmlString,
                 result.htmlStrings?.joined(separator: "\n\n"),
             ])
+            guard result.serviceTypeWithUniqueIdentifier == ServiceType.mDict.rawValue else { return html }
+            return html.map(MDictMarkup.exportFragment)?.nonEmpty
         }
 
         return firstNonEmpty([
@@ -257,9 +252,9 @@ enum AnkiTemplateRenderer {
     private static func relatedText(from wordResult: DictionaryEntry?) -> String? {
         guard let wordResult else { return nil }
 
-        let lines = partLines(from: wordResult.synonyms, title: String(localized: "synonyms"))
-            + partLines(from: wordResult.antonyms, title: String(localized: "antonyms"))
-            + partLines(from: wordResult.collocation, title: String(localized: "collocation"))
+        let lines = partLines(from: wordResult.synonyms, title: String(localized: "query.dictionary.synonyms"))
+            + partLines(from: wordResult.antonyms, title: String(localized: "query.dictionary.antonyms"))
+            + partLines(from: wordResult.collocation, title: String(localized: "query.dictionary.collocation"))
         return joinedText(lines)
     }
 

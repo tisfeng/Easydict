@@ -2,7 +2,7 @@
 import re
 
 import conflict
-from maintenance_time import mode
+from maintenance_time import task_mode as mode
 
 
 def candidate(head, base, tree):

@@ -78,7 +78,7 @@ struct SecureInput_Previews: PreviewProvider {
     static var previews: some View {
         Group {
             SecureTextField(
-                title: "caiyun_translate",
+                title: "service.caiyun.name",
                 placeholder: I18nHelper.localizedString("service.configuration.input.placeholder"),
                 text: .constant("1234567")
             )
@@ -86,7 +86,7 @@ struct SecureInput_Previews: PreviewProvider {
             .previewLayout(.fixed(width: 400, height: 100))
 
             SecureTextField(
-                title: "caiyun_translate",
+                title: "service.caiyun.name",
                 placeholder: I18nHelper.localizedString("service.configuration.input.placeholder"),
                 text: .constant("")
             )

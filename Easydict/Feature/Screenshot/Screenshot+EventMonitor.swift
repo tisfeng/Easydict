@@ -123,14 +123,14 @@ extension Screenshot {
     /// Show an alert to guide the user to enable screen capture permission
     func showScreenCapturePermissionAlert() {
         let alert = NSAlert()
-        alert.messageText = NSLocalizedString("need_screen_capture_permission", comment: "")
+        alert.messageText = NSLocalizedString("screenshot.need_screen_capture_permission", comment: "")
         alert.informativeText = NSLocalizedString(
-            "request_screen_capture_access_description", comment: ""
+            "screenshot.screen_capture_access.description", comment: ""
         )
         alert.alertStyle = .warning
 
-        alert.addButton(withTitle: NSLocalizedString("open_system_settings", comment: ""))
-        alert.addButton(withTitle: NSLocalizedString("cancel", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("common.open_system_settings", comment: ""))
+        alert.addButton(withTitle: NSLocalizedString("common.cancel", comment: ""))
 
         if alert.runModal() == .alertFirstButtonReturn {
             if let url = URL(

@@ -98,8 +98,8 @@ def verified(db, item, review):
                     for k in ("input", "expected", "actual")) for s in ev["scenarios"]))
 
 
-def gate(db, item):
-    if core.protected(db, item) or core.ui_blocked(db, item) or core.pause_reason(db, item):
+def gate(db, item, operation=None):
+    if core.restriction(db, item, operation) or core.ui_blocked(db, item):
         return False
     n = item["number"]
     review = core.kv_get(db, f"task:{n}", {})
@@ -166,7 +166,7 @@ def run(db, req, item):
         key, prior = f"backup:{n}", backup
     if op in ("invite", "backup") and prior and prior["status"] in ("done", "failed"):
         return prior
-    if not gate(db, item):
+    if not gate(db, item, op):
         if op != "reviewers":
             raise ValueError("Complete independent review and validation before inviting")
         return dict(number=n, version=core.fingerprint(item, True), sender=core.comment_bot.SLUG,
@@ -210,7 +210,7 @@ def run(db, req, item):
         if not question or len(question) > 200 or "@" in question or "\n" in question:
             raise ValueError("Provide one public technical question without mentions")
     live = next(core.fetch("pullRequest", n))
-    core.guard(db, live, {})
+    core.guard(db, live, {}, operation=op)
     info = core.api(f"{ROOT}/pulls/{n}")
     if (core.fingerprint(live, True) != plan["version"] or info["mergeable"] is not True
             or info["mergeable_state"] not in ("clean", "blocked")
@@ -231,7 +231,7 @@ def run(db, req, item):
             raise ValueError("Participants changed. Recheck invitations")
         if op == "remind":
             body = " ".join("@" + u for u in remind) + " 有空时麻烦帮忙看一下上面的评审请求，谢谢。"
-            action = core.preview(db, [dict(number=n, op="comment", value=body, version=plan["version"])])[0]["action"]
+            action = core.preview(db, [dict(number=n, op="comment", purpose="request", value=body, version=plan["version"])])[0]["action"]
             prior["reminder"] = dict(token=action["token"], at=int(time.time()))
             core.kv_put(db, key, prior)
             db.commit()
@@ -264,11 +264,11 @@ def run(db, req, item):
         if (current["headRefOid"], current["baseRefOid"]) != (prior["head"], prior["base"]):
             raise ValueError("Review changed before comment")
         if "comment" not in prior:
-            if not gate(db, current):
+            if not gate(db, current, op):
                 raise ValueError("Recheck PR before mentioning reviewers")
             core._upsert_item(db, current)
             body = " ".join("@" + name for name in mentions) + " 麻烦有空帮忙看一下。" + prior["question"]
-            action = core.preview(db, [dict(number=n, op="comment", value=body,
+            action = core.preview(db, [dict(number=n, op="comment", purpose="request", value=body,
                                             version=core.fingerprint(current, True))])[0]["action"]
             prior.update(comment=action["token"], mentions=mentions)
             core.kv_put(db, key, prior)

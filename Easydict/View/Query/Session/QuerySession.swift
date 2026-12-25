@@ -14,7 +14,8 @@ final class QuerySession {
 
     init(windowType: QueryWindowType, services: [QueryService]) {
         self.windowType = windowType
-        self.detector = DetectManager(model: model)
+        self.detector = LanguageDetector(model: model)
+        self.ocr = OCRController(model: model)
         self.results = QueryResults(model: model, windowType: windowType)
         // A new window can start OCR before the initial Defaults events reach the main queue.
         model.userSourceLanguage = config.fromLanguage
@@ -25,7 +26,7 @@ final class QuerySession {
 
     deinit {
         pendingDetection?.cancel()
-        detector.cancelOCR()
+        ocr.cancelOCR()
         model.stopAllService()
     }
 
@@ -33,7 +34,7 @@ final class QuerySession {
 
     let windowType: QueryWindowType
     let model = QueryModel()
-    let detector: DetectManager
+    let ocr: OCRController
     let results: QueryResults
     let player = PronunciationPlayer()
     var onInput: ((ResultGrowth) -> ())?
@@ -46,7 +47,7 @@ final class QuerySession {
     func edit(_ text: String) {
         guard model.inputText != text else { return }
         let previous = model.inputText.trim()
-        if model.actionType == .inputQuery { detector.cancelOCR() }
+        if model.actionType == .inputQuery { ocr.cancelOCR() }
         model.inputText = text
         onInput?(.none)
         if previous != text.trim() {
@@ -61,7 +62,7 @@ final class QuerySession {
 
     func clearInput() {
         cancelDetection()
-        detector.cancelOCR()
+        ocr.cancelOCR()
         onLoading?(false)
         player.stop()
         model.ocrImage = nil
@@ -78,7 +79,7 @@ final class QuerySession {
     func start(_ text: String, action: ActionType, continuingOCR: Bool = false) {
         guard !text.trim().isEmpty, !QueryURL.isAppURL(text) else { return }
         cancelDetection()
-        detector.cancelOCR()
+        ocr.cancelOCR()
         onLoading?(false)
         if !continuingOCR { onReset?(text != model.inputText) }
         model.inputText = text
@@ -107,7 +108,7 @@ final class QuerySession {
     func retry(language: TranslationLanguage) {
         player.stop()
         cancelDetection()
-        detector.cancelOCR()
+        ocr.cancelOCR()
         if model.ocrImage != nil { model.inputText = "" }
         model.detectedLanguage = language
         model.needDetectLanguage = language == .auto
@@ -123,10 +124,10 @@ final class QuerySession {
 
     func recognize(_ image: NSImage, action: ActionType, autoQuery: Bool) {
         cancelDetection()
-        detector.cancelOCR()
+        ocr.cancelOCR()
         onReset?(true)
         model.actionType = action
-        let combined = autoQuery ? detector.combinedOCRService(in: results.services) : nil
+        let combined = autoQuery ? ocr.combinedOCRService(in: results.services) : nil
         let source = model.queryFromLanguage
         let detect = model.needDetectLanguage
         results.reset()
@@ -149,11 +150,11 @@ final class QuerySession {
             finishRecognition(error, growth: growth, autoQuery: autoQuery, combined: combined)
         }
         guard let combined, let row = results.rows.first(where: { $0.service === combined }) else {
-            detector.ocrAndDetectText(progress: progress, completion: completion)
+            ocr.ocrAndDetectText(progress: progress, completion: completion)
             return
         }
         let record = config.enableQueryRecords
-        detector.ocrAndTranslate(
+        ocr.ocrAndTranslate(
             using: combined, progress: progress, ocrCompletion: completion
         ) { [weak self, weak row] _ in
             if let row { self?.results.combinedStateChanged(row) }
@@ -195,7 +196,7 @@ final class QuerySession {
 
     func reload(_ services: [QueryService], autoQuery: Bool) {
         cancelDetection()
-        detector.cancelOCR()
+        ocr.cancelOCR()
         onLoading?(false)
         results.install(services)
         if autoQuery, model.canQueryText {
@@ -206,7 +207,9 @@ final class QuerySession {
 
     // MARK: Private
 
-    private let config = MyConfiguration.shared
+    private let detector: LanguageDetector
+
+    private let config = AppConfiguration.shared
     private var pendingDetection: Task<(), Never>?
     private var revision: UInt = 0
 
@@ -284,7 +287,7 @@ final class QuerySession {
     private func toggle(_ row: ResultRowState) {
         guard results.contains(row) else { return }
         row.service.enabledQuery = row.isExpanded
-        let needsQuery = row.isExpanded && !detector.isAwaitingCombinedOCRSource
+        let needsQuery = row.isExpanded && !ocr.isAwaitingCombinedOCRSource
             && !row.result.isCombinedOCRInProgress && results.prepareExpansion(row)
         results.onRefresh?(row, .none)
         onToggle?()
@@ -292,7 +295,7 @@ final class QuerySession {
         let generation = row.result.revision
         afterDetection { [weak self, weak row] in
             guard let self, let row, row.isExpanded, results.contains(row), row.result.revision == generation,
-                  !detector.isAwaitingCombinedOCRSource, !row.result.isCombinedOCRInProgress,
+                  !ocr.isAwaitingCombinedOCRSource, !row.result.isCombinedOCRInProgress,
                   !row.result.hasShowingResult, !row.result.isLoading else { return }
             results.start(row)
         }
@@ -304,7 +307,7 @@ final class QuerySession {
         let useYoudao = config.preferYoudaoTTSForEnglishWord && model.queryText.isEnglishWord(withLanguage: language)
         let type = useYoudao ? ServiceType.youdao : config.defaultTTSServiceType
         let service = results.services.last { $0.serviceType() == type }
-            ?? LocalStorage.shared().service(type.rawValue, windowType: windowType)
+            ?? ServiceStore.shared.service(type.rawValue, windowType: windowType)
             ?? QueryServiceFactory.shared.service(withTypeId: type.rawValue)
         player.play(
             model.queryText,

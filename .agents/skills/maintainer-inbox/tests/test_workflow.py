@@ -1,6 +1,9 @@
 import io
 import json
+import os
 import sqlite3
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -239,7 +242,7 @@ class MaintenanceWorkflow(unittest.TestCase):
     def test_notice(self):
         self.item["labels"] = [{"name": "pending closure"}]
         self.seed()
-        rec = inbox.preview(self.db, [dict(op="comment", value="一天后关闭", version=self.version, number=1)])[0]
+        rec = inbox.preview(self.db, [dict(op="comment", purpose="request", value="一天后关闭", version=self.version, number=1)])[0]
         tok = rec["action"]["token"]
         body = f"{inbox.coord.INTRO}一天后关闭\n\n<!-- maintainer-inbox:{tok} -->"
         response = dict(html_url="url", user=dict(login="easydict-bot[bot]", type="Bot"), body=body)
@@ -272,7 +275,8 @@ class MaintenanceWorkflow(unittest.TestCase):
         run("reserve")
         run("bind", thread="review", worktree="/review/")
         run("finish", thread="review", head="abc123", base="def456", result="needs fix", stage="manual")
-        run("reserve", role="development")
+        first = run("reserve", role="development")
+        self.assertEqual((first["dispatch"], first["taskRole"]), ("lookup", "development"))
         with self.assertRaises(ValueError):
             run("reserve")
         for thread, tree in [("review", "/fix"), ("fix", "/review")]:
@@ -291,8 +295,49 @@ class MaintenanceWorkflow(unittest.TestCase):
             run("finish", thread="review", head="abc123", base="def456", result="pass", stage="merge")
         run("finish", role="development", thread="fix", result="candidate ready")
         self.assertNotIn(2, inbox.active_tasks(self.db))
-        self.assertEqual(run("reserve")["thread"], "review")
+        resumed = run("reserve", role="development")
+        self.assertEqual((resumed["dispatch"], resumed["thread"]), ("resume", "fix"))
+        run("cancel-reservation", role="development", confirmed_not_started=True)
+        review = run("reserve")
+        self.assertEqual((review["dispatch"], review["taskRole"], review["thread"]), ("resume", "review", "review"))
         run("bind", thread="review", worktree="/review/")
+
+    @patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="manual", CODEX_THREAD_ID="here")
+    def test_direct_pr_uses_current_workspace_without_redirecting_patrol(self):
+        inbox._upsert_item(self.db, make_item(2, kind="pullRequest"))
+        repo = tempfile.TemporaryDirectory()
+        self.addCleanup(repo.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(repo.name)
+        subprocess.run(["git", "init", "-q", "-b", "feature"], check=True)
+        prior = dict(thread="worker", worktree="/worker", branch="old", step="finish")
+        inbox.kv_put(self.db, "prDevelopment:2", prior)
+
+        def run(op, **fields):
+            return flow.run(self.db, dict(op=op, number=2, role="development", **fields))
+
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="auto"):
+            with self.assertRaises(ValueError):
+                run("reserve", current=True)
+        run("reserve", current=True)
+        run("cancel-reservation", confirmed_not_started=True)
+        self.assertEqual(inbox.kv_get(self.db, "prDevelopment:2"), prior)
+        state = run("reserve", current=True)
+        self.assertEqual((state["dispatch"], state["thread"], state["worktree"]), ("current", "here", os.getcwd()))
+        with self.assertRaises(ValueError):
+            run("bind", thread="here", worktree="/worker", branch="feature")
+        with self.assertRaises(ValueError):
+            run("bind", thread="here", worktree=os.getcwd(), branch="other")
+        run("bind", thread="here", worktree=os.getcwd(), branch="feature")
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="auto"):
+            self.assertEqual(flow.run(self.db, dict(op="update-branch", number=2))["status"], "busy")
+            with self.assertRaises(ValueError):
+                run("finish", thread="here", result="done")
+            with self.assertRaises(ValueError):
+                run("reserve")
+        run("finish", thread="here", result="verified")
+        self.assertEqual(inbox.kv_get(self.db, "prDevelopment:2"), prior)
+        self.assertEqual(run("reserve")["dispatch"], "resume")
 
     def test_heavy_task_binding_and_capacity(self):
         self.invoke("reserve")
@@ -556,7 +601,7 @@ class MaintenancePolicy(unittest.TestCase):
             inbox._upsert_item(self.db, item)
             self.assertNotIn(99, flow.issue_progress(self.db))
             with self.assertRaisesRegex(ValueError, "Manual-only"):
-                inbox.preview(self.db, [dict(self.entry, version=inbox.fingerprint(item, True), op="comment", value="test")])
+                inbox.preview(self.db, [dict(self.entry, version=inbox.fingerprint(item, True), op="comment", purpose="request", value="test")])
 
     def test_pr_intake_preserves_existing_classification_and_detects_drift(self):
         pr = make_item(98, kind="pullRequest")
@@ -711,6 +756,19 @@ class MaintenancePolicy(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "trailer"):
                 flow.run(self.db, dict(op="verify-credits", commit=sha, credits=[credit]))
 
+    def test_manual_request_in_automated_thread_does_not_change_patrol_hours(self):
+        from datetime import datetime
+        from maintenance_time import mode
+        night = datetime(2026, 12, 18, 21)
+        with patch.dict(os.environ, EASYDICT_MAINTENANCE="1"):
+            os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER", None)
+            self.assertEqual(flow.mode(night), "quiet")
+            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+            self.assertEqual(flow.mode(night), "normal")
+            self.assertEqual(mode(night), "quiet")
+            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "auto"
+            self.assertEqual(flow.mode(night), "quiet")
+
     def test_shanghai_boundaries(self):
         from datetime import datetime
         from maintenance_time import mode
@@ -733,8 +791,7 @@ class MaintenancePolicy(unittest.TestCase):
         flow.run(self.db, dict(self.entry, op="ui-defer", reason="check menu"))
         change = flow.status(self.db)["uiLabelChanges"][99]
         self.assertEqual(change["op"], "label")
-        with self.assertRaisesRegex(ValueError, "explanation"):
-            inbox.guard(self.db, self.item, change)
+        inbox.guard(self.db, self.item, change)
         labeled = dict(self.item, labels=[dict(name=inbox.UI_LABEL), dict(name="investigating")])
         inbox._upsert_item(self.db, labeled, fetched=True)
         self.assertFalse(flow.audit(self.db)["uiLabelChanges"])
