@@ -40,10 +40,10 @@ struct IntegrationsSettingsSheet: View {
             }
 
             Section {
-                Toggle(isOn: Binding(get: { cliStatus == .installed }, set: setCLIEnabled)) {
+                Toggle(isOn: Binding(get: { cliInstaller.status == .installed }, set: setCLIEnabled)) {
                     SettingRowLabel(titleKey: "setting.cli.enable", subtitleKey: cliDescription)
                 }
-                .disabled(cliStatus == .binaryMissing || cliStatus == .conflictWithFile)
+                .disabled(!cliInstaller.canChange)
             } header: {
                 Text("setting.cli.header")
             }
@@ -77,16 +77,16 @@ struct IntegrationsSettingsSheet: View {
         }
         .formStyle(.grouped)
         .onAppear {
-            cliStatus = CLIInstaller.currentStatus()
+            cliInstaller.refresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            cliStatus = CLIInstaller.currentStatus()
+            cliInstaller.refresh()
         }
     }
 
     // MARK: Private
 
-    @State private var cliStatus: CLIInstallStatus = CLIInstaller.currentStatus()
+    @ObservedObject private var cliInstaller = CLIInstaller.shared
 
     @Default(.enableHTTPServer) private var enableHTTPServer
     @Default(.httpPort) private var httpPort
@@ -94,7 +94,7 @@ struct IntegrationsSettingsSheet: View {
     @Default(.vocabularyNotebookDirectory) private var vocabularyNotebookDirectory
 
     private var cliDescription: LocalizedStringKey {
-        switch cliStatus {
+        switch cliInstaller.status {
         case .installed, .notInstalled:
             "setting.cli.enable.description"
         case .installedElsewhere:
@@ -114,17 +114,14 @@ struct IntegrationsSettingsSheet: View {
     }
 
     private func setCLIEnabled(_ enabled: Bool) {
-        defer { cliStatus = CLIInstaller.currentStatus() }
-        do {
-            if enabled {
-                try CLIInstaller.install()
-            } else {
-                try CLIInstaller.uninstall()
+        Task { @MainActor in
+            do {
+                try await cliInstaller.setEnabled(enabled)
+            } catch CocoaError.userCancelled {
+                return
+            } catch {
+                showCLIErrorAlert(error)
             }
-        } catch CocoaError.userCancelled {
-            return
-        } catch {
-            showCLIErrorAlert(error)
         }
     }
 

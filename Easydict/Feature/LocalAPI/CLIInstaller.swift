@@ -42,16 +42,61 @@ enum CLIInstallError: LocalizedError {
 // MARK: - CLIInstaller
 
 /// Manages symlinking the bundled `easydict` CLI binary into `/usr/local/bin/easydict`.
-enum CLIInstaller {
+final class CLIInstaller: ObservableObject {
+    // MARK: Lifecycle
+
+    private init() {}
+
     // MARK: Internal
 
-    static let defaultLinkPath = "/usr/local/bin/easydict"
+    @MainActor static let shared = CLIInstaller()
 
-    static var bundledCLIURL: URL {
+    @MainActor @Published private(set) var status = CLIInstaller.currentStatus()
+
+    @MainActor
+    var canChange: Bool {
+        !isUpdating && status != .binaryMissing && status != .conflictWithFile
+    }
+
+    @MainActor
+    func refresh() {
+        status = Self.currentStatus()
+    }
+
+    @MainActor
+    func setEnabled(_ enabled: Bool) async throws {
+        guard canChange else { return }
+        isUpdating = true
+        defer {
+            refresh()
+            isUpdating = false
+        }
+
+        // Keep both the authorization dialog and synchronous process wait off the main thread.
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(), Error>) in
+            DispatchQueue.global().async(qos: .default, flags: .enforceQoS) {
+                continuation.resume(with: Result {
+                    if enabled {
+                        try Self.install()
+                    } else {
+                        try Self.uninstall()
+                    }
+                })
+            }
+        }
+    }
+
+    // MARK: Private
+
+    private static let linkPath = "/usr/local/bin/easydict"
+
+    private static var bundledCLIURL: URL {
         Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/EasydictCLI")
     }
 
-    static func currentStatus(linkPath: String = defaultLinkPath) -> CLIInstallStatus {
+    @MainActor @Published private var isUpdating = false
+
+    private static func currentStatus() -> CLIInstallStatus {
         let fm = FileManager.default
         guard fm.isExecutableFile(atPath: bundledCLIURL.path) else {
             return .binaryMissing
@@ -70,7 +115,7 @@ enum CLIInstaller {
     /// Creates or updates the `/usr/local/bin/easydict` symlink pointing to the bundled binary.
     /// Refuses to overwrite a non-symlink file or directory, and falls back to administrator
     /// authorization when `/usr/local/bin` is not writable.
-    static func install(linkPath: String = defaultLinkPath) throws {
+    private static func install() throws {
         let fm = FileManager.default
         guard fm.isExecutableFile(atPath: bundledCLIURL.path) else {
             throw CLIInstallError.binaryMissing
@@ -92,7 +137,7 @@ enum CLIInstaller {
         try run(command, in: parentDir)
     }
 
-    static func uninstall(linkPath: String = defaultLinkPath) throws {
+    private static func uninstall() throws {
         guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: linkPath),
               destination == bundledCLIURL.path else { return }
 
@@ -101,8 +146,6 @@ enum CLIInstaller {
             in: (linkPath as NSString).deletingLastPathComponent
         )
     }
-
-    // MARK: Private
 
     private static func isCLIPath(_ path: String) -> Bool {
         path.hasSuffix(".app/Contents/MacOS/EasydictCLI") || path.hasSuffix(".app/Contents/MacOS/easydict")
