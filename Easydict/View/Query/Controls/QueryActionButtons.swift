@@ -200,7 +200,7 @@ final class ServiceModelButton: QueryButton {
         super.init(frame: frameRect)
         style = .model
         cornerRadius = 3
-        lineBreakMode = .byClipping
+        lineBreakMode = .byTruncatingMiddle
     }
 
     // MARK: Internal
@@ -209,8 +209,8 @@ final class ServiceModelButton: QueryButton {
         get { attributedTitle.string }
         set {
             attributedTitle = NSAttributedString(string: newValue, attributes: [
-                .font: NSFont.systemFont(ofSize: 10),
-                .foregroundColor: NSColor.color(withHexString: queryColors.isDark ? "#6D6D6D" : "#666666"),
+                .font: NSFont.systemFont(ofSize: 11),
+                .foregroundColor: queryColors.text.withAlphaComponent(0.7),
             ])
         }
     }
