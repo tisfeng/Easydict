@@ -211,12 +211,14 @@ final class LocalAPIService: @unchecked Sendable {
             if payload.recordVocabulary {
                 recordVocabularyEntry(service: service, result: result)
             }
+            let html = service is MDictService ? result.htmlString : nil
+            let text = html.map(Self.dictionaryText) ?? result.translatedText ?? ""
             output = LocalTranslationOutput(
-                translatedText: result.translatedText ?? "",
+                translatedText: text,
                 sourceLanguage: result.from,
                 targetLanguage: resolvedTo,
                 serviceType: resolvedType,
-                htmlStrings: service is AppleDictionary ? result.htmlStrings : nil,
+                htmlStrings: html.map { [$0] } ?? result.htmlStrings,
                 dictionaryEntry: result.dictionaryEntry
             )
         }
@@ -475,6 +477,24 @@ extension LocalAPIService {
         return canonicalType
     }
 
+    /// Extract readable entries without loading resources or running dictionary scripts.
+    fileprivate static func dictionaryText(_ html: String) -> String {
+        guard let document = try? XMLDocument(
+                  xmlString: html,
+                  options: [.documentTidyHTML, .nodeLoadExternalEntitiesNever]
+              ),
+              let body = try? document.nodes(forXPath: "//body").first else { return html }
+        for node in (try? body.nodes(forXPath: ".//script | .//style")) ?? [] {
+            node.detach()
+        }
+        let text = (try? body.nodes(forXPath: ".//text()"))?
+            .compactMap { $0.stringValue?.trim() }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard let text, !text.isEmpty else { return html }
+        return text
+    }
+
     fileprivate func streamTranslateAggregated(
         streamService: StreamService,
         request: TranslationRequest,
@@ -530,6 +550,7 @@ extension LocalAPIService {
         final class CaptureState {
             nonisolated init() {}
             var isCancelled = false
+            var sessionID: UUID?
         }
 
         let state = CaptureState()
@@ -550,6 +571,7 @@ extension LocalAPIService {
                         return
                     }
                     Screenshot.shared.startCapture { image, _, _ in
+                        state.sessionID = nil
                         if let image {
                             continuation.resume(returning: image)
                         } else {
@@ -561,12 +583,13 @@ extension LocalAPIService {
                             )
                         }
                     }
+                    state.sessionID = Screenshot.shared.captureSessionID
                 }
             }
         } onCancel: {
             Task { @MainActor in
                 state.isCancelled = true
-                if Screenshot.shared.isTakingScreenshot {
+                if let sessionID = state.sessionID, Screenshot.shared.captureSessionID == sessionID {
                     Screenshot.shared.finishCapture(nil)
                 }
             }
