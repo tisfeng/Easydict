@@ -14,7 +14,6 @@ final class ResultToolbarView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
         for button in buttons { addSubview(button) }
         audio.playAudioBlock = { [weak self] in self?.row?.playTranslation() }
         copyButton.clickBlock = { [weak self] _ in self?.row?.result.copiedText?.copyAndShowToast(true) }
@@ -37,7 +36,7 @@ final class ResultToolbarView: NSView {
 
     // MARK: Internal
 
-    static let height = ResultCardView.headerHeight
+    static let height: CGFloat = 30
 
     var onToggleMarkdown: (() -> ())?
 
@@ -91,7 +90,6 @@ final class ResultToolbarView: NSView {
     private var buttons: [NSButton] { [audio, copyButton, link, replace, anki, markdown] }
 
     private func updateColors() {
-        layer?.backgroundColor = queryColors.header.cgColor
         link.image = NSImage.querySymbol(.link)?
             .imageWithTintColor(queryColors.tint)
     }
