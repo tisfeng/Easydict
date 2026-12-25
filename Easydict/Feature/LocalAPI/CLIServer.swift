@@ -64,6 +64,7 @@ final class CLIServer: @unchecked Sendable {
         attributes: .concurrent
     )
 
+    private var boundSocket: stat?
     private var listenFD: Int32 = -1
     private var acceptSource: DispatchSourceRead?
     private var activeConnections: [UUID: ActiveConnection] = [:]
@@ -87,12 +88,10 @@ final class CLIServer: @unchecked Sendable {
             return false
         }
 
-        if FileManager.default.fileExists(atPath: socketPath) {
-            if isSocketAlive(at: socketPath) {
-                logInfo("CLI socket already served by an active process: \(socketPath)")
-                return false
-            }
-            unlink(socketPath)
+        var existing = stat()
+        if lstat(socketPath, &existing) == 0 {
+            guard isOwnedSocket(existing), isStaleSocket(at: socketPath),
+                  removeSocket(matching: existing) else { return false }
         }
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -129,12 +128,16 @@ final class CLIServer: @unchecked Sendable {
             return false
         }
 
-        chmod(socketPath, 0o600)
+        var bound = stat()
+        guard lstat(socketPath, &bound) == 0, isOwnedSocket(bound) else {
+            close(fd)
+            return false
+        }
 
-        guard listen(fd, 64) == 0 else {
+        guard chmod(socketPath, 0o600) == 0, listen(fd, 64) == 0 else {
             let err = errno
             close(fd)
-            unlink(socketPath)
+            removeSocket(matching: bound)
             logError("Failed to listen on CLI socket \(socketPath): errno=\(err)")
             return false
         }
@@ -147,6 +150,7 @@ final class CLIServer: @unchecked Sendable {
             close(fd)
         }
 
+        boundSocket = bound
         listenFD = fd
         acceptSource = source
         source.resume()
@@ -166,7 +170,8 @@ final class CLIServer: @unchecked Sendable {
         acceptSource?.cancel()
         acceptSource = nil
         listenFD = -1
-        unlink(socketPath)
+        if let boundSocket { removeSocket(matching: boundSocket) }
+        boundSocket = nil
         logInfo("CLI server stopped")
     }
 
@@ -239,9 +244,16 @@ final class CLIServer: @unchecked Sendable {
             socklen_t(MemoryLayout<timeval>.size)
         )
 
+        setsockopt(connection.fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+
         let requestLine: Data
         do {
             requestLine = try readLine(fd: connection.fd, maxBytes: CLIProtocol.maxRequestLineBytes)
+        } catch is CancellationError {
+            _ = connection.sendFrame(.error(code: .cancelled, message: "Request cancelled"))
+            connection.close()
+            removeConnection(id: id)
+            return
         } catch {
             _ = connection.sendFrame(.error(code: .invalidRequest, message: error.localizedDescription))
             connection.close()
@@ -273,22 +285,18 @@ final class CLIServer: @unchecked Sendable {
             return
         }
 
-        // Clear receive timeout and watch for peer disconnect (Ctrl+C) to cancel in-flight work.
-        var noTimeout = timeval(tv_sec: 0, tv_usec: 0)
-        setsockopt(
-            connection.fd,
-            SOL_SOCKET,
-            SO_RCVTIMEO,
-            &noTimeout,
-            socklen_t(MemoryLayout<timeval>.size)
-        )
+        guard !connection.peerDisconnected else {
+            connection.close()
+            removeConnection(id: id)
+            return
+        }
 
         let task = Task { [weak self] in
             defer {
                 connection.close()
                 self?.removeConnection(id: id)
             }
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             await handleRequest(request, on: connection)
         }
 
@@ -372,7 +380,19 @@ final class CLIServer: @unchecked Sendable {
         }
     }
 
-    private func isSocketAlive(at path: String) -> Bool {
+    private func isOwnedSocket(_ info: stat) -> Bool {
+        info.st_mode & S_IFMT == S_IFSOCK && info.st_uid == geteuid()
+    }
+
+    @discardableResult
+    private func removeSocket(matching original: stat) -> Bool {
+        var current = stat()
+        guard lstat(socketPath, &current) == 0, isOwnedSocket(current),
+              current.st_dev == original.st_dev, current.st_ino == original.st_ino else { return false }
+        return unlink(socketPath) == 0
+    }
+
+    private func isStaleSocket(at path: String) -> Bool {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
         defer { Darwin.close(fd) }
@@ -394,7 +414,7 @@ final class CLIServer: @unchecked Sendable {
                 connect(fd, sockPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        return result == 0
+        return result < 0 && errno == ECONNREFUSED
     }
 
     private func readLine(fd: Int32, maxBytes: Int) throws -> Data {
@@ -405,6 +425,12 @@ final class CLIServer: @unchecked Sendable {
             let count = Darwin.read(fd, &chunk, chunk.count)
             if count > 0 {
                 if let newlineIndex = chunk[0 ..< count].firstIndex(of: UInt8(ascii: "\n")) {
+                    guard buffer.count + newlineIndex <= maxBytes else {
+                        throw LocalAPIError(code: .invalidRequest, message: "Request exceeds maximum size")
+                    }
+                    // One request per connection. Any following bytes signal cancellation,
+                    // just as they do in the disconnect monitor.
+                    guard newlineIndex + 1 == count else { throw CancellationError() }
                     buffer.append(contentsOf: chunk[0 ..< newlineIndex])
                     return buffer
                 }
@@ -439,6 +465,12 @@ private final class ActiveConnection: @unchecked Sendable {
 
     let fd: Int32
 
+    /// Darwin reports POLLHUP for a write poll only once the peer stops reading too.
+    var peerDisconnected: Bool {
+        var descriptor = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+        return poll(&descriptor, 1, 0) > 0 && descriptor.revents & Int16(POLLHUP | POLLERR | POLLNVAL) != 0
+    }
+
     func attach(task: Task<(), Never>, monitorQueue: DispatchQueue) {
         lock.lock()
         guard !isClosed, !isCancelled else {
@@ -456,10 +488,10 @@ private final class ActiveConnection: @unchecked Sendable {
             if readCount == 0 {
                 // Peer half-closed its write side (e.g. `shutdown(SHUT_WR)`). Keep serving the
                 // response and stop monitoring reads to avoid a level-triggered EOF busy-loop.
-                suspendReadMonitor()
+                monitorHalfClose(on: monitorQueue)
             } else if readCount > 0 || (readCount < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
                 // Peer either sent an explicit cancel frame or reset the connection.
-                handlePeerCancel()
+                cancel()
             }
         }
         // Own `close(fd)` in the cancel handler so `recv(fd, ...)` can never observe a reused fd.
@@ -467,7 +499,6 @@ private final class ActiveConnection: @unchecked Sendable {
             Darwin.close(fd)
         }
         disconnectSource = source
-        ownsFDViaSource = true
         lock.unlock()
         source.resume()
     }
@@ -477,10 +508,8 @@ private final class ActiveConnection: @unchecked Sendable {
         guard var data = try? JSONEncoder().encode(frame) else { return false }
         data.append(UInt8(ascii: "\n"))
 
-        lock.lock()
-        defer { lock.unlock() }
-        guard !isClosed, !isCancelled else { return false }
-
+        // The sole writer closes the descriptor after the request. Cancellation
+        // can therefore call shutdown while a slow peer blocks write.
         return data.withUnsafeBytes { rawBuffer in
             guard let base = rawBuffer.baseAddress else { return false }
             var offset = 0
@@ -503,7 +532,11 @@ private final class ActiveConnection: @unchecked Sendable {
         lock.lock()
         isCancelled = true
         let currentTask = task
-        // Unblock any thread currently waiting in `readLine` before `attach(task:)`.
+        if let source = disconnectSource, !isReadMonitorSuspended {
+            isReadMonitorSuspended = true
+            source.suspend()
+        }
+        // Interrupt a pending initial read or a blocked response write.
         if !isClosed {
             Darwin.shutdown(fd, SHUT_RDWR)
         }
@@ -523,7 +556,6 @@ private final class ActiveConnection: @unchecked Sendable {
         disconnectSource = nil
         let wasSuspended = isReadMonitorSuspended
         isReadMonitorSuspended = false
-        let closeDirectly = !ownsFDViaSource
         task = nil
         lock.unlock()
 
@@ -532,7 +564,7 @@ private final class ActiveConnection: @unchecked Sendable {
                 source.resume()
             }
             source.cancel()
-        } else if closeDirectly {
+        } else {
             Darwin.close(fd)
         }
     }
@@ -543,39 +575,29 @@ private final class ActiveConnection: @unchecked Sendable {
     private var isClosed = false
     private var isCancelled = false
     private var isReadMonitorSuspended = false
-    private var ownsFDViaSource = false
     private var task: Task<(), Never>?
     private var disconnectSource: DispatchSourceRead?
 
-    private func suspendReadMonitor() {
+    private func monitorHalfClose(on queue: DispatchQueue) {
         lock.lock()
-        guard !isClosed, !isReadMonitorSuspended, let source = disconnectSource else {
+        guard !isClosed, !isCancelled, let source = disconnectSource else {
             lock.unlock()
             return
         }
-        isReadMonitorSuspended = true
-        source.suspend()
-        lock.unlock()
-    }
-
-    private func handlePeerCancel() {
-        lock.lock()
-        isCancelled = true
-        let currentTask = task
-        let source = disconnectSource
-        disconnectSource = nil
-        let wasSuspended = isReadMonitorSuspended
-        isReadMonitorSuspended = false
-        isClosed = true
-        task = nil
+        if !isReadMonitorSuspended {
+            isReadMonitorSuspended = true
+            source.suspend()
+        }
+        let disconnected = peerDisconnected
         lock.unlock()
 
-        currentTask?.cancel()
-        if let source {
-            if wasSuspended {
-                source.resume()
+        if disconnected {
+            cancel()
+        } else {
+            // EOF stays readable after SHUT_WR. Only half-closed clients need a recheck.
+            queue.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+                self?.monitorHalfClose(on: queue)
             }
-            source.cancel()
         }
     }
 }

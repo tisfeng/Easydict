@@ -105,21 +105,59 @@ struct CLIServerTests {
         #expect(!FileManager.default.fileExists(atPath: socketPath))
     }
 
-    @Test("CLIServer cleans up stale socket file before binding")
+    @Test("Server preserves files and symlinks at startup and replacement files at shutdown")
+    func preserveNonSockets() throws {
+        let path = "/tmp/ed-file-\(UUID().uuidString).sock"
+        let server = CLIServer(socketPath: path)
+        defer {
+            server.stop()
+            unlink(path)
+        }
+        let data = Data("keep".utf8)
+        let url = URL(fileURLWithPath: path)
+        try data.write(to: url)
+        #expect(!server.start())
+        #expect(try Data(contentsOf: url) == data)
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createSymbolicLink(atPath: path, withDestinationPath: path + ".missing")
+        #expect(!server.start())
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: path) == path + ".missing")
+        try FileManager.default.removeItem(at: url)
+        try #require(server.start())
+        try data.write(to: url, options: .atomic)
+        server.stop()
+        #expect(try Data(contentsOf: url) == data)
+    }
+
+    @Test("A stale socket can be reclaimed, but a live listener cannot be displaced")
     func staleSocketCleanup() throws {
-        let socketPath = "/tmp/ed-stale-\(UUID().uuidString.prefix(8)).sock"
-        defer { unlink(socketPath) }
-
-        // Create a stale regular file at the socket path.
-        FileManager.default.createFile(atPath: socketPath, contents: Data())
-        #expect(FileManager.default.fileExists(atPath: socketPath))
-
-        let server = CLIServer(socketPath: socketPath)
+        let path = "/tmp/ed-stale-\(UUID().uuidString).sock"
+        defer { unlink(path) }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        try #require(fd >= 0)
+        var address = socketAddress(path)
+        let result = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        close(fd)
+        try #require(result == 0)
+        let server = CLIServer(socketPath: path)
         defer { server.stop() }
+        try #require(server.start())
+        #expect(!CLIServer(socketPath: path).start())
+        #expect(try sendRequest(CLIRequest(cmd: .status), to: path).type == .result)
+    }
 
-        #expect(server.start())
-        let response = try sendRequest(CLIRequest(cmd: .status), to: socketPath)
-        #expect(response.type == .result)
+    @Test("A cancellation coalesced with the request prevents dispatch")
+    func coalescedCancellation() throws {
+        let path = "/tmp/ed-cancel-\(UUID().uuidString).sock"
+        let server = CLIServer(socketPath: path)
+        defer { server.stop() }
+        try #require(server.start())
+        let response = try sendRequest(CLIRequest(cmd: .status), to: path, cancelImmediately: true)
+        #expect(response.error?.code == .cancelled)
     }
 
     @Test("Service type resolution accepts case-insensitive CLI names and preserves instance UUID")
@@ -151,19 +189,7 @@ struct CLIServerTests {
 
     // MARK: Private
 
-    private func sendRequest(
-        _ request: CLIRequest,
-        to socketPath: String,
-        halfCloseAfterWrite: Bool = false
-    ) throws
-        -> CLIResponseFrame {
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        #expect(fd >= 0)
-        defer { close(fd) }
-
-        var timeout = timeval(tv_sec: 5, tv_usec: 0)
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-
+    private func socketAddress(_ socketPath: String) -> sockaddr_un {
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(socketPath.utf8)
@@ -175,6 +201,24 @@ struct CLIServerTests {
             }
         }
 
+        return addr
+    }
+
+    private func sendRequest(
+        _ request: CLIRequest,
+        to socketPath: String,
+        halfCloseAfterWrite: Bool = false,
+        cancelImmediately: Bool = false
+    ) throws
+        -> CLIResponseFrame {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        #expect(fd >= 0)
+        defer { close(fd) }
+
+        var timeout = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+
+        var addr = socketAddress(socketPath)
         let connectResult = withUnsafePointer(to: &addr) { ptr in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
                 connect(fd, sockPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
@@ -184,6 +228,10 @@ struct CLIServerTests {
 
         var data = try JSONEncoder().encode(request)
         data.append(UInt8(ascii: "\n"))
+        if cancelImmediately {
+            data.append(try JSONEncoder().encode(CLIRequest(cmd: .cancel)))
+            data.append(UInt8(ascii: "\n"))
+        }
         data.withUnsafeBytes { rawBuffer in
             guard let base = rawBuffer.baseAddress else { return }
             _ = write(fd, base, rawBuffer.count)
