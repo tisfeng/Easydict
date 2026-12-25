@@ -212,10 +212,6 @@
 		03B3B8B22925D5B200168E8D /* PopButtonWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B3B8B12925D5B200168E8D /* PopButtonWindow.swift */; };
 		03B73F7D2D9C51700051CB74 /* ChineseGenreAnalyzer+Classification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B73F7C2D9C51700051CB74 /* ChineseGenreAnalyzer+Classification.swift */; };
 		03B877562EF9A51F00B5ED68 /* QueryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03B877552EF9A51F00B5ED68 /* QueryModel.swift */; };
-		03BFBB7229239E9F00C48725 /* blue-white-icon@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = 03BFBB7029239E9F00C48725 /* blue-white-icon@3x.png */; };
-		03BFBB7329239E9F00C48725 /* blue-white-icon@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 03BFBB7129239E9F00C48725 /* blue-white-icon@2x.png */; };
-		03BFBB802923A2FA00C48725 /* white-black-icon@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 03BFBB7E2923A2FA00C48725 /* white-black-icon@2x.png */; };
-		03BFBB812923A2FA00C48725 /* white-black-icon@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = 03BFBB7F2923A2FA00C48725 /* white-black-icon@3x.png */; };
 		03C3A5B62E1BFE4900B59152 /* ocr-en-paper-9.png in Resources */ = {isa = PBXBuildFile; fileRef = 03C3A5A62E1BFE4900B59152 /* ocr-en-paper-9.png */; };
 		03C3A5B72E1BFE4900B59152 /* ocr-en-paper-2.png in Resources */ = {isa = PBXBuildFile; fileRef = 03C3A59F2E1BFE4900B59152 /* ocr-en-paper-2.png */; };
 		03C3A5B92E1BFE4900B59152 /* ocr-en-paper-7.png in Resources */ = {isa = PBXBuildFile; fileRef = 03C3A5A42E1BFE4900B59152 /* ocr-en-paper-7.png */; };
@@ -838,10 +834,6 @@
 		03B73F7C2D9C51700051CB74 /* ChineseGenreAnalyzer+Classification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChineseGenreAnalyzer+Classification.swift"; sourceTree = "<group>"; };
 		03B877552EF9A51F00B5ED68 /* QueryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueryModel.swift; sourceTree = "<group>"; };
 		03BBC8152E62062100CFC582 /* SystemUtility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemUtility.swift; sourceTree = "<group>"; };
-		03BFBB7029239E9F00C48725 /* blue-white-icon@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "blue-white-icon@3x.png"; sourceTree = "<group>"; };
-		03BFBB7129239E9F00C48725 /* blue-white-icon@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "blue-white-icon@2x.png"; sourceTree = "<group>"; };
-		03BFBB7E2923A2FA00C48725 /* white-black-icon@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "white-black-icon@2x.png"; sourceTree = "<group>"; };
-		03BFBB7F2923A2FA00C48725 /* white-black-icon@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "white-black-icon@3x.png"; sourceTree = "<group>"; };
 		03C3A59B2E1BFE4900B59152 /* ocr-en-text-letter-338.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-en-text-letter-338.png"; sourceTree = "<group>"; };
 		03C3A59C2E1BFE4900B59152 /* ocr-en-text-list-1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-en-text-list-1.png"; sourceTree = "<group>"; };
 		03C3A59D2E1BFE4900B59152 /* ocr-en-text-two-columns-1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-en-text-two-columns-1.png"; sourceTree = "<group>"; };
@@ -1109,11 +1101,11 @@
 		C43B566D2C693F8B00EF26FD /* VolcanoTranslateType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolcanoTranslateType.swift; sourceTree = "<group>"; };
 		C43B566F2C693FE000EF26FD /* VolcanoResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolcanoResponse.swift; sourceTree = "<group>"; };
 		C43B56712C693FFB00EF26FD /* VolcanoSigning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolcanoSigning.swift; sourceTree = "<group>"; };
-		C477BF902C0E2C61006A3F27 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = InfoPlist.xcstrings; path = Easydict/App/InfoPlist.xcstrings; sourceTree = SOURCE_ROOT; };
+		C477BF902C0E2C61006A3F27 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		C4A512BD2C414A2400F00F33 /* AIToolService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIToolService.swift; sourceTree = "<group>"; };
 		C4CCDAA22C407A0D00AC88BA /* SummaryService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SummaryService.swift; sourceTree = "<group>"; };
 		C4CCDAA42C407A4100AC88BA /* PolishingService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PolishingService.swift; sourceTree = "<group>"; };
-		C4DE3D6C2AC00EB500C2B85D /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = Localizable.xcstrings; path = Easydict/App/Localizable.xcstrings; sourceTree = SOURCE_ROOT; };
+		C4DE3D6C2AC00EB500C2B85D /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		C59C7EA362DF42E3A968F294 /* ClaudeCodeServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeServiceTests.swift; sourceTree = "<group>"; };
 		C7EE132F5EED692C33A0AD28 /* WordEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordEntry.swift; sourceTree = "<group>"; };
 		C99EEB182385796700FEE666 /* Easydict-debug.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Easydict-debug.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1559,8 +1551,16 @@
 			children = (
 				27FE95262B3DC55F000AD654 /* EasydictApp.swift */,
 				0606A7EF1C2AE9FC815D9882 /* AppDelegate.swift */,
-				03714B8E2C17FCAD00BB4459 /* Constants */,
-				0A50C82B804E4DF584CD3C44 /* Build */,
+				03B0221D29231FA6001C7E63 /* Assets.xcassets */,
+				E35441A93032BEB2002DB5A6 /* Easydict-27.icon */,
+				C4DE3D6C2AC00EB500C2B85D /* Localizable.xcstrings */,
+				C477BF902C0E2C61006A3F27 /* InfoPlist.xcstrings */,
+				03B022E429231FA6001C7E63 /* Info.plist */,
+				03CC6C092B21B0DC0049ED29 /* Info-debug.plist */,
+				03B0221E29231FA6001C7E63 /* Easydict.entitlements */,
+				27B791A02AEC3A5C006E07C6 /* Easydict-debug.entitlements */,
+				03D1C8772952B1CD00F2C7BD /* GoogleService-Info.plist */,
+				030D612D2CD9BBC3000DF298 /* Package.resolved */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -1692,7 +1692,6 @@
 				EA3B81F72B52549B004C0E8B /* Configuration */,
 				6AB6D57EBCB14C2B81ADFFD1 /* Infrastructure */,
 				EA9943DD2B534BAE00EE7B97 /* Utility */,
-				8B205A64D02146F4860B1845 /* Resources */,
 			);
 			path = Easydict;
 			sourceTree = "<group>";
@@ -1724,34 +1723,6 @@
 				5C74F56BE2B29632FB0C3EF8 /* WindowServerPatch.swift */,
 			);
 			path = SystemUtility;
-			sourceTree = "<group>";
-		};
-		03BFBB5429235C9400C48725 /* Icons */ = {
-			isa = PBXGroup;
-			children = (
-				03BFBB6B29239C4100C48725 /* blue-white-icon */,
-				03BFBB5529235CB900C48725 /* white-black-icon */,
-				E35441A93032BEB2002DB5A6 /* Easydict-27.icon */,
-			);
-			path = Icons;
-			sourceTree = "<group>";
-		};
-		03BFBB5529235CB900C48725 /* white-black-icon */ = {
-			isa = PBXGroup;
-			children = (
-				03BFBB7E2923A2FA00C48725 /* white-black-icon@2x.png */,
-				03BFBB7F2923A2FA00C48725 /* white-black-icon@3x.png */,
-			);
-			path = "white-black-icon";
-			sourceTree = "<group>";
-		};
-		03BFBB6B29239C4100C48725 /* blue-white-icon */ = {
-			isa = PBXGroup;
-			children = (
-				03BFBB7129239E9F00C48725 /* blue-white-icon@2x.png */,
-				03BFBB7029239E9F00C48725 /* blue-white-icon@3x.png */,
-			);
-			path = "blue-white-icon";
 			sourceTree = "<group>";
 		};
 		03C3A5622E1BC78600B59152 /* OCRImages */ = {
@@ -2093,6 +2064,7 @@
 				26FFFD863EBF442CB4FCE765 /* MDictManager.swift */,
 				C9AB6CC6A83844F992CD49D6 /* MDictConfigurationView.swift */,
 				031C66EC2EDB02000025D190 /* MDictReader */,
+				4D4D6D6F0000000000000024 /* DarkReader */,
 			);
 			path = MDict;
 			sourceTree = "<group>";
@@ -2582,6 +2554,7 @@
 				DC46DF7F2B4417B900DEAE3E /* AppConfiguration.swift */,
 				0327A5A52CCA7ACF002BA81B /* AppConfiguration+Query.swift */,
 				8ACC7A80EB714DB79952F579 /* ConfigurationObserver.swift */,
+				03714B8E2C17FCAD00BB4459 /* Constants */,
 				6EC45CA5745D40B483B6C13F /* Defaults */,
 				03926A722CCD3A8500511C01 /* ServiceConfigurationKey.swift */,
 				036BCD492BDE8A96009C893F /* WindowConfigurationKey.swift */,
@@ -2931,19 +2904,6 @@
 			path = Concurrency;
 			sourceTree = "<group>";
 		};
-		0A50C82B804E4DF584CD3C44 /* Build */ = {
-			isa = PBXGroup;
-			children = (
-				03B022E429231FA6001C7E63 /* Info.plist */,
-				03CC6C092B21B0DC0049ED29 /* Info-debug.plist */,
-				03B0221E29231FA6001C7E63 /* Easydict.entitlements */,
-				27B791A02AEC3A5C006E07C6 /* Easydict-debug.entitlements */,
-				03D1C8772952B1CD00F2C7BD /* GoogleService-Info.plist */,
-				030D612D2CD9BBC3000DF298 /* Package.resolved */,
-			);
-			name = Build;
-			sourceTree = "<group>";
-		};
 		12CBC316AD824D7B9B645F48 /* Bing */ = {
 			isa = PBXGroup;
 			children = (
@@ -3054,18 +3014,6 @@
 				5D54AA1538DFD56676C7DB0E /* Youdao */,
 			);
 			path = Providers;
-			sourceTree = "<group>";
-		};
-		8B205A64D02146F4860B1845 /* Resources */ = {
-			isa = PBXGroup;
-			children = (
-				03B0221D29231FA6001C7E63 /* Assets.xcassets */,
-				03BFBB5429235C9400C48725 /* Icons */,
-				C4DE3D6C2AC00EB500C2B85D /* Localizable.xcstrings */,
-				C477BF902C0E2C61006A3F27 /* InfoPlist.xcstrings */,
-				4D4D6D6F0000000000000024 /* DarkReader */,
-			);
-			path = Resources;
 			sourceTree = "<group>";
 		};
 		8DB0C4F0387A427298D64373 /* Environment */ = {
@@ -3437,8 +3385,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				03BFBB802923A2FA00C48725 /* white-black-icon@2x.png in Resources */,
-				03BFBB7329239E9F00C48725 /* blue-white-icon@2x.png in Resources */,
 				C477BF912C0E2C61006A3F27 /* InfoPlist.xcstrings in Resources */,
 				030D612E2CD9BBC3000DF298 /* Package.resolved in Resources */,
 				03B022F029231FA6001C7E63 /* google-translate-sign.js in Resources */,
@@ -3448,13 +3394,11 @@
 				4D4D6D6F0000000000000005 /* DarkReader-LICENSE.txt in Resources */,
 				43D9DD6610A34B56B85C8813 /* GitHubCopilot-LICENSE.txt in Resources */,
 				03779F142BB256B5008D3C42 /* EncryptedSecretKeys.plist in Resources */,
-				03BFBB7229239E9F00C48725 /* blue-white-icon@3x.png in Resources */,
 				E35441AA3032BEB2002DB5A6 /* Easydict-27.icon in Resources */,
 				03B022E629231FA6001C7E63 /* Assets.xcassets in Resources */,
 				03D1C8782952B1CD00F2C7BD /* GoogleService-Info.plist in Resources */,
 				C4DE3D6D2AC00EB500C2B85D /* Localizable.xcstrings in Resources */,
 				031C66D62ED9F9E40025D190 /* dictionary-result.html in Resources */,
-				03BFBB812923A2FA00C48725 /* white-black-icon@3x.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
