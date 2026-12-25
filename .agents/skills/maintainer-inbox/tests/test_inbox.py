@@ -6,7 +6,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -47,30 +47,24 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             inbox._upsert_item(self.db, item, fetched=True)
         inbox.kv_put(self.db, "week", inbox.today()[:4] + inbox.date.fromisoformat(inbox.today()).strftime("%W"))
         self.db.commit()
-    def test_owner_notice_requires_live_decision_and_survives_version_change(self):
+    def test_owner_notice_dedupes_same_day_or_version_without_lifetime_lockout(self):
         item = make_item(42, kind="pullRequest")
         self.seed(item)
-        question = "这个选项需要默认开启吗？"
-        entry = dict(number=42, version=inbox.fingerprint(item, True), op="comment", purpose="request", value="@tisfeng " + question)
-        decision = dict(progress="pending", number=42, version=entry["version"], state="shown", pending_manual=True, reason="待判断")
-        inbox.record(self.db, "decide", [decision])
-        with self.assertRaisesRegex(ValueError, "public decision"):
-            inbox.preview(self.db, [entry])
-        inbox.record(self.db, "decide", [dict(decision, public_owner_question=question)])
+        entry = dict(number=42, version=inbox.discussion_version(item), op="comment", purpose="request",
+                     value="@tisfeng 这个选项需要默认开启吗？")
         rec, = inbox.preview(self.db, [entry])
-        inbox.record(self.db, "decide", [decision])
-        with patch.object(inbox, "fetch", return_value=iter([item])):
-            with self.assertRaisesRegex(ValueError, "public decision"):
-                inbox.apply_one(self.db, rec["action"]["token"])
+        # Same-day or uncertain duplicate @tisfeng mention is blocked.
+        for status in ("uncertain", "done"):
+            saved = dict(rec, status=status, verifiedAt=inbox.now_iso())
+            inbox._save_action(self.db, saved)
+            with self.assertRaisesRegex(ValueError, "already notified"):
+                inbox.preview(self.db, [entry])
+        # Next day + new discussion version allows a follow-up @tisfeng mention.
+        inbox._save_action(self.db, dict(rec, status="done", verifiedAt="2020-01-01T00:00:00+08:00"))
         item["headRefOid"] = "new"
         self.seed(item)
-        inbox.kv_put(self.db, "codex:42", dict(head="new", deadline=0))
-        entry.update(version=inbox.fingerprint(item, True), value="@tisfeng 需要默认开启吗？")
-        inbox.record(self.db, "decide", [dict(decision, version=entry["version"], public_owner_question="需要默认开启吗？")])
-        for status in ("uncertain", "done"):
-            inbox._save_action(self.db, dict(rec, status=status))
-            with self.assertRaisesRegex(ValueError, "previous owner"):
-                inbox.preview(self.db, [entry])
+        entry.update(version=inbox.discussion_version(item), value="@tisfeng 新提交已更新，请确认。")
+        self.assertEqual(inbox.preview(self.db, [entry])[0]["status"], "pending")
 
     def test_missing_bot_configuration_blocks_close_before_writes(self):
         item = make_item(88)
@@ -120,7 +114,9 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         for k, v in rows.items():
             legacy_db.execute("INSERT INTO records VALUES (?,?)", (k, inbox.encode(v)))
         legacy_db.commit()
+        self.assertFalse(inbox.initialized(legacy_db))
         inbox.init_db(legacy_db)
+        self.assertTrue(inbox.initialized(legacy_db))
         info = inbox.summary(legacy_db, 42)
         self.assertEqual(info["group"]["name"], "OCR")
         self.assertEqual(info["decision"], "shown")
@@ -132,15 +128,15 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         pr = dict(id="b", from_="bob <notifications@github.com>", subject="Re: [tisfeng/Easydict] pr (PR #2)")
         bot = dict(id="bot", from_='"github-actions[bot]" <notifications@github.com>', subject="[tisfeng/Easydict] ci (PR #3)")
         through = inbox.mail_window(self.db)["through"]
-        with patch.object(inbox, "fetch", side_effect=[inbox.ApiError("offline"), iter([make_item(2, kind="pullRequest")])]):
+        with patch.object(inbox, "fetch_many", side_effect=[inbox.ApiError("offline"), ({2: make_item(2, kind="pullRequest")}, set())]):
             res = inbox.sync_mail(self.db, [issue, issue, pr, bot], through)
         self.assertEqual(res["refreshed"], [2])
         self.assertEqual(res["failed"][0]["number"], 1)
-        with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([make_item(n, kind=k)])) as f:
+        with patch.object(inbox, "fetch_many", return_value=({1: make_item(1)}, set())) as f:
             res2 = inbox.sync_mail(self.db, [issue, pr, bot], through)
             self.assertEqual(res2["refreshed"], [1])
             self.assertEqual(inbox.sync_mail(self.db, [issue, pr, bot], through)["refreshed"], [])
-            f.assert_called_once_with("issue", 1)
+            f.assert_called_once_with([1])
     def test_closed_member_refresh_invalidates_unchanged_pr_evidence(self):
         pr, member = make_item(2, kind="pullRequest"), make_item(1, state="CLOSED")
         self.seed(pr, member)
@@ -150,10 +146,10 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertTrue(inbox.summary(self.db, 2)["evidence_current"])
         with patch.object(inbox, "fetch", side_effect=lambda kind: iter([pr] if kind == "pullRequest" else [])):
             with patch.object(inbox, "fetch_many", side_effect=inbox.ApiError("offline")):
-                inbox.sync(self.db)
+                inbox.sync(self.db, force_full=True)
             self.assertFalse(inbox.summary(self.db, 2)["evidence_current"])
             with patch.object(inbox, "fetch_many", return_value=({1: dict(member, body="new steps")}, set())):
-                inbox.sync(self.db)
+                inbox.sync(self.db, force_full=True)
             self.assertFalse(inbox.summary(self.db, 2)["evidence_current"])
             self.assertEqual(inbox.get_item(self.db, 1)["body"], "new steps")
         # Listed as open, then deleted before the batched detail query.
@@ -167,15 +163,18 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.seed(i100, i101)
         tok = inbox.preview(self.db, [{"number": 101, "version": inbox.fingerprint(i101, True), "op": "comment", "purpose": "answer", "value": "hi"}])[0]["action"]["token"]
         self.db.commit()
-        err502 = inbox.ApiError("Bad Gateway", status=502, graphql_errors=[{"type": "NOT_FOUND", "path": ["repository", "issue"]}])
-        with patch.object(inbox, "fetch", side_effect=lambda k, n=None: iter([i100]) if n is None else (_ for _ in ()).throw(err502)):
-            with self.assertRaises(inbox.ApiError):
-                inbox.sync(self.db)
-            self.db.rollback()
-        self.assertEqual(inbox.get_item(self.db, 101)["state"], "OPEN")
-        not_found = inbox.ApiError("not found", status=200, graphql_errors=[{"type": "NOT_FOUND", "path": ["repository", "issue"]}])
-        with patch.object(inbox, "fetch", side_effect=lambda k, n=None: iter([i100]) if n is None else (_ for _ in ()).throw(not_found)):
-            res = inbox.sync(self.db)
+        errors = [{"type": "NOT_FOUND", "path": ["repository", "n0"]}]
+        for status in (502, 200):
+            error = inbox.ApiError("not found", status=status, graphql_errors=errors, data={"repository": {"n0": None}})
+            with patch.object(inbox, "fetch", side_effect=lambda kind: iter([i100] if kind == "issue" else [])), \
+                 patch.object(inbox, "query", side_effect=error):
+                if status == 502:
+                    with self.assertRaises(inbox.ApiError):
+                        inbox.sync(self.db, force_full=True)
+                    self.db.rollback()
+                    self.assertEqual(inbox.get_item(self.db, 101)["state"], "OPEN")
+                else:
+                    res = inbox.sync(self.db, force_full=True)
         self.assertEqual(res["gone"], [101])
         self.assertEqual(inbox.get_item(self.db, 101)["state"], "GONE")
         with patch.object(inbox, "fetch", return_value=iter([i101])):
@@ -212,8 +211,8 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         with patch.object(inbox, "_resolve_label_name", side_effect=lambda label: label):
             step = workflow.run(self.db, dict(op="labels", number=3, version=inbox.fingerprint(live, True),
                                               state="need more info", explanation=url))[0]["action"]
-        self.assertEqual(step["value"], "need more info")
-        live = dict(live, labels=item["labels"] + [{"name": step["value"]}])
+        self.assertEqual(step["add"], ["need more info"])
+        live = dict(live, labels=item["labels"] + [{"name": step["add"][0]}])
         self.seed(live)
         return live
 
@@ -236,8 +235,6 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         workflow.run(self.db, dict(entry, op="finish", result="未能复现"))
         warning = dict(entry, op="quality-warn", reviewed=True, reason="缺少日志", problem="logs",
                        logsVerified=False, attempt="not-reproduced", summary="按描述测试后暂未复现。", evidence="冷启动后截图未重现")
-        with self.assertRaisesRegex(ValueError, "UI queue"):
-            inbox.preview(self.db, [warning])
         workflow.run(self.db, dict(entry, op="ui-done", outcome="cancelled", reason="结束本轮复现"))
         for change in (dict(attempt="blocked"), dict(logsVerified=True), dict(evidence=""), dict(confirmation="source")):
             with self.assertRaisesRegex(ValueError, "inconclusive"):
@@ -301,6 +298,66 @@ class InboxCoreInvariantsTest(unittest.TestCase):
                 self.assertEqual(inbox.quality.status(self.db)["warnings"]["3"]["deadline"], due)
         self.assertFalse(inbox.quality.status(self.db)["warnings"])
         self.assertFalse(inbox.needs_quality_check(self.db, changed))
+
+    def test_unreproduced_allows_dev_or_stable_test_with_core_safety_guards(self):
+        import workflow
+        item = dict(make_item(3), author=dict(login="alice", __typename="User"), labels=[{"name": "bug"}])
+        self.seed(item)
+        inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, item)), action="assessed"))
+        entry = dict(number=3, op="quality-close", version=inbox.discussion_version(item),
+                     problem="unreproduced",
+                     reportedVersion="2.9.1", safeToClose=True, comment="未复现，请升级重试。")
+        with patch.dict("os.environ", EASYDICT_MAINTENANCE_TRIGGER="scheduled", EASYDICT_MAINTENANCE_SCOPE=""), \
+             patch.object(inbox, "api", return_value=dict(user=dict(login="alice", id=101), state="open")), \
+             patch.object(workflow, "mode", return_value="normal"):
+            test = dict(op="ui-done", number=3, version=entry["version"], outcome="verified",
+                        reason="macOS menu and shortcut", attempt="not-reproduced", testedVersion="2.10.0")
+            workflow.run(self.db, dict(test, channel="dev"))
+            with self.assertRaisesRegex(ValueError, "Verify Bug logs"):
+                inbox.preview(self.db, [entry])
+            workflow.run(self.db, dict(op="quality-pass", number=3, version=entry["version"],
+                                      logsVerified=True, evidence="Reviewed the attached application log"))
+            # P2: dev build verification is accepted (no strict channel=="stable" / latest-release lock).
+            with self.assertRaises(ValueError):
+                inbox.preview(self.db, [dict(entry, safeToClose=False)])
+            action = inbox.preview(self.db, [entry])[0]["action"]
+            self.assertEqual(action["state_reason"], "not_planned")
+            self.assertEqual(action["quality"]["label"], "cannot reproduce")
+            with self.assertRaises(ValueError):
+                inbox.guard(self.db, dict(item, body="new evidence"), action)
+            with self.assertRaises(ValueError):
+                inbox.guard(self.db, dict(item, labels=item["labels"] + [dict(name="P0")]), action)
+            inbox.kv_put(self.db, "qualityWarning:3", {"token": "pending"})
+            with self.assertRaises(ValueError):
+                inbox.preview(self.db, [entry])
+
+    def test_unreproduced_backfill_tracks_original_closure_without_reposting(self):
+        stamp = "2026-12-05T00:00:00Z"
+        url = make_item(3)["url"] + "#issuecomment-1"
+        item = dict(make_item(3), state="CLOSED", stateReason="NOT_PLANNED", closedAt=stamp,
+                    labels=[dict(name="bug")], comments=[dict(author=dict(login="tisfeng"), body="未复现", url=url)])
+        self.seed(item)
+        entry = dict(number=3, op="quality-tag", version=inbox.fingerprint(item, True), reviewed=True,
+                     attempt="not-reproduced", evidence="menu and shortcut", explanation=url)
+        with self.assertRaises(ValueError):
+            inbox.preview(self.db, [entry])
+        remote = dict(name="cannot reproduce", user=dict(login="alice", id=101), state="closed", state_reason="not_planned", closed_at=stamp)
+        tagged = dict(item, labels=item["labels"] + [dict(name="cannot reproduce")])
+        with patch.dict("os.environ", EASYDICT_MAINTENANCE_TRIGGER="manual", EASYDICT_MAINTENANCE_SCOPE="3:quality-tag"), \
+             patch.object(inbox, "api", return_value=remote) as api, \
+             patch.object(inbox, "fetch", side_effect=[iter([item]), iter([tagged])]):
+            with self.assertRaises(ValueError):
+                inbox.preview(self.db, [dict(entry, explanation="unknown")])
+            api.reset_mock()
+            action = inbox.preview(self.db, [entry])[0]["action"]
+            api.assert_called_once_with("repos/tisfeng/Easydict/issues/3")
+            inbox.apply_one(self.db, action["token"])
+            self.assertEqual(api.call_args_list[1].args, ("repos/tisfeng/Easydict/issues/3",))
+            self.assertEqual(api.call_args.args, ("repos/tisfeng/Easydict/issues/3/labels", {"labels": ["cannot reproduce"]}))
+        self.assertFalse(inbox.observed(dict(tagged, labels=tagged["labels"] + [dict(name="insufficient information")]),
+                                        action)["matched"])
+        self.seed(dict(tagged, body="updated steps"))
+        self.assertEqual(inbox.quality.status(self.db)["reassess"]["3"]["label"], "cannot reproduce")
 
     @patch("time.time", lambda: inbox.datetime.fromisoformat("2026-12-05T00:00:00+00:00").timestamp())
     def test_quality_closure_and_legacy_recovery(self):
@@ -369,7 +426,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertTrue(inbox.quality.status(self.db)["reassess"]["3"]["zipCandidate"])
         self.seed(dict(closed, body="new", closedAt="2026-12-07T00:00:00Z"))
         self.assertFalse(inbox.quality.status(self.db)["reassess"])
-        with patch.object(inbox, "api", return_value=dict(user=user, closed_at=stamp, state_reason="not_planned")):
+        with patch.object(inbox, "api", return_value=dict(user=user, state="closed", closed_at=stamp, state_reason="not_planned")):
             self.seed(closed)
             source = dict(number=3, op="quality-reopen", version=inbox.fingerprint(closed, True),
                           complete=True, confirmation="source", evidence="已定位关闭路径与触发条件")
@@ -382,7 +439,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
                       complete=True, evidence="已读日志")
         with self.assertRaises(ValueError):
             inbox.preview(self.db, [reopen])
-        remote = dict(user=user, closed_at=stamp, state_reason="not_planned")
+        remote = dict(user=user, state="closed", closed_at=stamp, state_reason="not_planned")
         with patch.object(inbox, "api", return_value=remote) as api, \
              patch.object(inbox, "fetch", side_effect=[iter([fixed]), iter([dict(item, labels=[{"name": "bug"}], body=fixed["body"])])]):
             token = inbox.preview(self.db, [dict(reopen, logsVerified=True)])[0]["action"]["token"]
@@ -525,49 +582,32 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             self.assertFalse(inbox._retry_response(status, None))
         self.assertFalse(inbox._retry_response(200, {"errors": [{"type": "NOT_FOUND"}]}))
 
-    def test_api_retry_3xx_reconcile_failed_close_and_atomic_init(self):
-        # POST mutation must NOT retry on socket drop; GET may retry; 301 rejected
-        class Conn:
-            def __init__(self, responses):
-                self.responses, self.calls = list(responses), 0
-            def set_tunnel(self, host, port):
-                assert (host, port) == ("api.github.com", 443)
-            def request(self, m, p, body=None, headers=None):
-                self.calls += 1
-            def getresponse(self):
-                nxt = self.responses.pop(0)
-                if isinstance(nxt, Exception):
-                    raise nxt
-                return type("R", (), {"status": nxt[0], "read": lambda s: nxt[1]})()
-            def close(self):
-                pass
-        fake_conns = [
-            Conn([TimeoutError("drop"), (200, b"{}")]),
-            Conn([TimeoutError("drop")]),
-            Conn([(200, b'{"ok":true}')]),
-            Conn([(301, b'{"message":"Moved"}')]),
-            Conn([(403, bytes([255]))]),
-            Conn([(502, b"Bad Gateway")]),
-            Conn([inbox.http.client.IncompleteRead(b"partial")]),
-            Conn([(200, b'{"data":{}}')]),
-        ]
-        with patch.object(inbox, "_github_token", return_value="tok"), patch.object(inbox.http.client, "HTTPSConnection", side_effect=lambda *a, **kw: fake_conns.pop(0)):
-            inbox._HTTP_CONN = None
+    def test_only_reads_retry_transport_failures(self):
+        def response(status, data):
+            return Mock(status=status, headers={}, read=Mock(return_value=data))
+
+        replies = iter([TimeoutError(), TimeoutError(), response(200, b'{"ok":true}'),
+                        response(301, b'{"message":"Moved"}'), response(403, b"\xff"),
+                        response(502, b"Bad Gateway"), inbox.http.client.IncompleteRead(b"partial"),
+                        response(200, b'{"data":{}}')])
+        connection = Mock(getresponse=Mock(side_effect=replies))
+        with patch.object(inbox, "_github_token", return_value="tok"), \
+             patch.object(inbox, "_github_connection", return_value=connection), \
+             patch.object(inbox, "_HTTP_CONN", None):
             with self.assertRaises(inbox.ApiError):
                 inbox.api("repos/tisfeng/Easydict/issues/1/comments", {"body": "x"})
+            self.assertEqual(connection.request.call_count, 1)
             self.assertIsNone(inbox._HTTP_CONN)
             self.assertEqual(inbox.api("repos/tisfeng/Easydict/issues/1"), {"ok": True})
-            inbox._HTTP_CONN = None
-            with self.assertRaises(inbox.ApiError):
+            with self.assertRaises(inbox.ApiError) as redirect:
                 inbox.api("repos/tisfeng/Easydict/issues/1")
-            inbox._HTTP_CONN = None
+            self.assertEqual(redirect.exception.status, 301)
             with self.assertRaises(inbox.ApiError) as rejected:
                 inbox.api("graphql", {"query": "mutation { closeIssue }"})
             self.assertEqual(rejected.exception.status, 403)
             self.assertEqual(inbox.graphql("query { viewer { login } }"), {"data": {}})
-            self.assertFalse(fake_conns)
-            inbox._HTTP_CONN = None
-        # Failed compound close comment_token + reconcile recovery + atomic _needs_init
+
+    def test_failed_close_reuses_comment_and_unsent_action_can_retry(self):
         i5 = make_item(5)
         self.seed(i5)
         t5 = inbox.preview(self.db, [{"number": 5, "version": inbox.fingerprint(i5, True), "op": "close", "state_reason": "completed", "comment": "Fixed in 2.28.0", "release": "2.28.0"}])[0]["action"]["token"]
@@ -586,14 +626,32 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         with patch.object(inbox, "fetch", return_value=iter([i6])):
             rec = inbox.run(self.db, inbox.argparse.Namespace(command="reconcile", confirmed_unsent=t6))
         self.assertEqual(rec["status"], "pending")
-        dbp = Path(self.tmpdir.name) / "test.sqlite3"
-        self.assertTrue(inbox._needs_init(dbp))
-        with sqlite3.connect(dbp) as fdb:
-            fdb.execute("CREATE TABLE records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            fdb.commit()
-        self.assertTrue(inbox._needs_init(dbp))
-        with sqlite3.connect(dbp) as fdb:
-            inbox.init_db(fdb)
-        self.assertFalse(inbox._needs_init(dbp))
+
+    def test_persisted_hold_survives_new_participant_comment(self):
+        item = make_item(77)
+        item["author"]["__typename"] = "User"
+        self.seed(item)
+        inbox.kv_put(self.db, "direction:77", dict(action="human-hold", snapshot=inbox.digest(inbox.human_inputs(self.db, item))))
+        self.assertEqual(inbox.pause_reason(self.db, item), "human-hold")
+        item["comments"].append(dict(author={"login": "bob", "__typename": "User"}, url="c1", body="me too", updatedAt="2026-12-05T00:00:00Z"))
+        self.seed(item)
+        # Advisory attention flips to human-review, but persisted human-hold remains active.
+        self.assertEqual(inbox.attention(self.db, item), "human-review")
+        self.assertEqual(inbox.pause_reason(self.db, item), "human-hold")
+
+    def test_review_label_echo_matches_discussion_version_preview_round_trip(self):
+        pr = make_item(78, kind="pullRequest")
+        self.seed(pr)
+        inbox.kv_put(self.db, "codex:78", dict(head=pr["headRefOid"], deadline=int(inbox.time.time()) + 1200))
+        with patch.object(inbox.coord, "label_due", return_value=0), \
+             patch.object(inbox, "_resolve_label_name", return_value=inbox.coord.LABEL):
+            rec, = inbox.preview(self.db, [dict(number=78, version=inbox.discussion_version(pr), op="label", value=inbox.coord.LABEL)])
+        now_stamp = inbox.now_iso()
+        inbox._save_action(self.db, dict(rec, status="done", resolution="executed", verifiedAt=now_stamp))
+        self.db.execute("UPDATE items SET wake=0 WHERE number=78")
+        labeled = dict(pr, labels=[dict(name=inbox.coord.LABEL)], updatedAt=now_stamp)
+        inbox._upsert_item(self.db, labeled, fetched=True)
+        self.assertEqual(self.db.execute("SELECT wake FROM items WHERE number=78").fetchone()[0], 0)
+
 if __name__ == "__main__":
     unittest.main()

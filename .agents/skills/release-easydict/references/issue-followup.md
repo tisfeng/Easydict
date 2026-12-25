@@ -2,7 +2,7 @@
 
 无论转正、显式运行 `issue-followup plan|apply|resume <version>`，还是 `publish` / `release` 在远程验证成功后自动进入收尾阶段，均通过本契约批量核对、规划并执行已发布版本对关联 Issue 和 PR 的通知与关闭动作。策略细则见 [issue-followup-policy.md](issue-followup-policy.md)。
 
-每个版本和渠道由 release-easydict 唯一编排，交给 [maintainer-inbox](../../maintainer-inbox/references/outreach.md) 实际发送和关闭。按[事件协调](../../maintainer-inbox/references/coordination.md)逐帖同步并记录判断。对计划关闭的 Issue，复核所有反馈后写 direction.releaseVersion，值与本次 version 完全一致。新反馈先重新评估，仍未解决时更新决策、重新规划并保持开放。仅 easydict-bot 发送新评论，兼容旧维护者回执。排除其他机器人和翻译副本。no bot 和人工保护项跳过，其他阻塞保留待办。日常巡查核查遗漏并交回发布流程，
+每个版本和渠道由 release-easydict 唯一编排，交给 [maintainer-inbox](../../maintainer-inbox/references/outreach.md) 实际发送和关闭。按[人工意见与协调](../../maintainer-inbox/references/patrol-and-ops.md#人工意见与协调)逐帖同步并记录判断。对计划关闭的 Issue，复核所有反馈后写 direction.releaseVersion，值与本次 version 完全一致。新反馈先重新评估，仍未解决时更新决策、重新规划并保持开放。仅 easydict-bot 发送新评论，兼容旧维护者回执。排除其他机器人和翻译副本。no bot 和人工保护项跳过，其他阻塞保留待办。日常巡查核查遗漏并交回发布流程，
 不并行补发。按原 run 或对应渠道的跟进入口恢复，核实受信账号与回读作者后才认定通知成功。
 
 ## 执行模式与输入输出
