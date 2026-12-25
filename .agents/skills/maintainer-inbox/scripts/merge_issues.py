@@ -138,6 +138,9 @@ def after(db, number, fixed=None):
     latest.update(extra_open)
     snapshot.update(merged=merged, issues=all_issues, current=latest,
                     finalDescription=inbox.digest([pr["title"], pr["body"]]))
+    if extra_open and fixed is None:
+        snapshot.pop("verifiedAt", None)
+        snapshot.pop("fixed", None)
     if not all_issues and fixed is None:
         fixed = []
     if fixed is not None:
