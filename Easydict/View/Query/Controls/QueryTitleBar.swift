@@ -50,6 +50,12 @@ final class QueryTitleBar: NSView {
         didSet { refreshPin() }
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // Let AppKit handle the window buttons and dragging behind our shortcuts.
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
+    }
+
     override func layout() {
         super.layout()
         let y = bounds.height - 28
