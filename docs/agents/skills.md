@@ -12,14 +12,19 @@
 ## 来源基线：`tisfeng/skills`
 
 - **核对日期**：2026-12-25
-- **版本与引用**：`v0.20.3`（tag `788e6acd2dd00c8bd4fa8ebf9f267a55ed772510`，peeled commit `47aa56dc3543df9f1576ca1863679f3ae334880b`）
+- **其余五项的版本与引用**：`v0.20.3`（tag `788e6acd2dd00c8bd4fa8ebf9f267a55ed772510`，peeled commit `47aa56dc3543df9f1576ca1863679f3ae334880b`）
+- **review-pr**：锁定 `tisfeng/skills` 提交 `9f60908368a4966c1e0134a59da473dbdad4db6f`，包含自动关单证据采集。远端尚无该提交时须从持有该对象的本地来源安装。
 - **安装命令**（仓库根目录执行；若默认 npm cache 权限异常，传独立 `npm_config_cache`）：
 
 ```bash
 npx -y skills@1.5.25 add \
   https://github.com/tisfeng/skills/tree/v0.20.3 \
-  --skill code-maintenance git-commit review review-pr submit-pr worktree-rebase-merge \
+  --skill code-maintenance git-commit review submit-pr worktree-rebase-merge \
   --agent codex --yes --copy --full-depth
+
+npx -y skills@1.5.25 add \
+  https://github.com/tisfeng/skills/tree/9f60908368a4966c1e0134a59da473dbdad4db6f \
+  --skill review-pr --agent codex --yes --copy --full-depth
 ```
 
 - 统一分支命名规范只在 [branch-naming.md](../../.agents/skills/git-commit/references/branch-naming.md) 维护。

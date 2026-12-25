@@ -24,10 +24,10 @@
     },
     "review-pr": {
       "source": "tisfeng/skills",
-      "ref": "v0.20.3",
+      "ref": "9f60908368a4966c1e0134a59da473dbdad4db6f",
       "sourceType": "github",
       "skillPath": "skills/review-pr/SKILL.md",
-      "computedHash": "46f7491570877e5604bc92735ab1c5ff0fdc7543125c832c23434c8c04507b2f"
+      "computedHash": "09666c02321d0dad54c8a1c0a3d6cc87334154a0f02fcefd07a9c6ae6a779192"
     },
     "submit-pr": {
       "source": "tisfeng/skills",
