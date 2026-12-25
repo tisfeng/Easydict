@@ -69,10 +69,11 @@ class OutreachTests(unittest.TestCase):
         self.assertEqual(inbox.discussion_body(None, item, "新回复"), "新回复")
         action = dict(sender="easydict-bot", value="原文")
         self.assertEqual(inbox._observed_comment(item, "old", action), url)
-        first["body"] = coordination.LEGACY_INTRO + body
-        self.assertIsNone(introductions.target(item))
-        self.assertEqual(inbox._observed_comment(item, "old", action), url)
-        self.assertEqual(inbox.discussion_body(None, item, "新回复"), "新回复")
+        for prefix in (coordination.PREVIOUS_INTRO, coordination.LEGACY_INTRO):
+            first["body"] = prefix + body
+            self.assertIsNone(introductions.target(item))
+            self.assertEqual(inbox._observed_comment(item, "old", action), url)
+            self.assertEqual(inbox.discussion_body(None, item, "新回复"), "新回复")
         first["body"] += "改动"
         self.assertIsNone(inbox._observed_comment(item, "old", action))
         first["body"], second["body"] = body, plan["after"]

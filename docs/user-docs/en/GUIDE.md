@@ -20,7 +20,25 @@ Requires macOS 13.0 or later (macOS 11/12 users can use [2.7.2](https://github.c
 | Silent screenshot OCR | `Option + Shift + S` | Recognize text from an area and copy to clipboard |
 | Show mini window | `Option + F` | Open the mini query window |
 
-Customize global shortcuts (including clipboard translation and translate/polish-and-replace) in Settings → Translation → More Shortcuts and Settings → Screenshot → More Shortcuts.
+### Restore a shortcut
+
+Use the default combinations in the table above and in [In-app shortcuts](#in-app-shortcuts) to
+restore a shortcut you changed. Click its shortcut field and press the default combination.
+Return to query and Shift + Return to insert a new line are built into the query input.
+
+- **Settings → Translation** has **Type to Translate**, **Translate Selection**, and **Translate Clipboard Contents**.
+  Open **More Shortcuts** on that page for the other translation shortcuts and the in-app shortcuts.
+- **Settings → Screenshot** has the screenshot translation and silent screenshot OCR shortcuts.
+  Open **More Shortcuts** on that page for **Screenshot OCR**, **Clipboard OCR**, and **Show OCR Window**.
+
+Seven global actions have no default shortcut: **Translate Clipboard Contents**, **Toggle Selection Translation**,
+**Translate and Replace**, **Polish and Replace**, **Screenshot OCR**, **Clipboard OCR**, and
+**Show OCR Window**. The in-app action **Replace newline with space** also has no default shortcut.
+
+To restore any of these eight actions, click the clear button at the right end of its shortcut field.
+
+If another Easydict action already uses the combination you want, clear or reassign that action
+first. Then record the combination for the action you are restoring.
 
 ## Permissions
 
@@ -38,6 +56,8 @@ By default, the lookup icon can appear for any language. To hide it for one or m
 
 - **OCR**: uses Apple Vision OCR by default (including QR codes). In Settings → Screenshot, you can enable Youdao fallback or switch to a vision-capable OpenAI / Codex model (math formulas are kept as editable LaTeX).
 - **TTS**: supports Apple, Baidu, Bing, Google, and Youdao; configure default voice and auto-play in TTS settings.
+
+Silent Screenshot OCR uses the default source language. Changing the source language in the translation window’s language bar updates this default. If OCR misses text, switch the source language back to automatic detection there and capture the same area again.
 
 ## Service settings
 

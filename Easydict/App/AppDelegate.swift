@@ -8,6 +8,7 @@
 
 import AppKit
 import Combine
+import Defaults
 
 // MARK: - AppDelegate
 
@@ -17,6 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         logInfo("程序启动")
+        // Shortcut setup consumes the first-launch flag.
+        QueryUsageStore.shared.recordLaunch(
+            isFirstLaunch: Defaults[.firstLaunch],
+            version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        )
         ShortcutManager.shared.setupShortcut()
         QueryWindowManager.shared.showMainWindowIfNeeded()
         NSAppleEventManager.shared().setEventHandler(
@@ -25,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forEventClass: AEEventClass(kInternetEventClass),
             andEventID: AEEventID(kAEGetURL)
         )
-        NSApp.appearance = MyConfiguration.shared.appearance.appKitAppearance
+        NSApp.appearance = AppConfiguration.shared.appearance.appKitAppearance
         NotificationCenter.default.publisher(for: .vocabularyNotebookWriteFailed)
             .receive(on: DispatchQueue.main)
             .sink { notification in
@@ -34,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 alert.alertStyle = .warning
                 alert.messageText = I18nHelper.localizedString("vocabulary_notebook.write_failed_message")
                 alert.informativeText = directory ?? ""
-                alert.addButton(withTitle: I18nHelper.localizedString("ok"))
+                alert.addButton(withTitle: I18nHelper.localizedString("common.ok"))
                 alert.runModal()
             }
             .store(in: &subscriptions)
@@ -58,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let rawURL = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
               let query = QueryURL.text(from: rawURL) else { return }
         QueryWindowManager.shared.showFloating(
-            MyConfiguration.shared.shortcutSelectTranslateWindowType, queryText: query, autoQuery: true,
+            AppConfiguration.shared.shortcutSelectTranslateWindowType, queryText: query, autoQuery: true,
             actionType: .invokeQuery
         )
     }

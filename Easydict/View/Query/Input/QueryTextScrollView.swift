@@ -46,7 +46,7 @@ final class QueryTextScrollView: NSScrollView {
     }
 
     func updateContent() {
-        canPreview = MyConfiguration.shared.enableMarkdownRendering && MarkdownLabel.containsMarkdown(editor.string)
+        canPreview = AppConfiguration.shared.enableMarkdownRendering && MarkdownLabel.containsMarkdown(editor.string)
         if !canPreview {
             resetPreview()
         } else if isPreviewing {
@@ -78,7 +78,7 @@ final class QueryTextScrollView: NSScrollView {
     private var fontSubscription: AnyCancellable?
 
     private func updateFont() {
-        editor.font = .systemFont(ofSize: 14 * MyConfiguration.shared.fontSizeRatio)
+        editor.font = .systemFont(ofSize: 14 * AppConfiguration.shared.fontSizeRatio)
         preview?.font = editor.font
     }
 

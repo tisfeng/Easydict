@@ -87,7 +87,7 @@ class CoordinationTests(unittest.TestCase):
             inbox._upsert_item(self.db, item)
         inbox.kv_put(self.db, "manualHold:1", "label")
         self.assertEqual(workflow.audit(self.db)["backlogBatch"], [8, 2, 3, 4, 5])
-        inbox.record(self.db, "decide", [dict(number=8, state="test", progress="private", reason="pending test",
+        inbox.record(self.db, "decide", [dict(number=8, state="test", progress="unchanged", reason="pending test",
                                               triageEvidence="reviewed logs", version=inbox.summary(self.db, 8)["version"])])
         self.assertEqual(workflow.audit(self.db)["backlogBatch"], [2, 3, 4, 5, 6])
         self.assertEqual(workflow.digest(self.db)["outcomes"]["triaged"], [8])
@@ -111,6 +111,10 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(inbox.attention(self.db, issue), "human-review")
         workflow.run(self.db, dict(op="direction", number=9, version=inbox.fingerprint(issue, True),
                                    action="human-hold", intent="请求人工", responsible="maintainer", reason="请求人工", next="等待回应", source=issue["url"]))
+        with self.assertRaisesRegex(ValueError, "Keep hold"):
+            workflow.run(self.db, dict(op="direction", number=9, version=inbox.fingerprint(issue, True),
+                                       action="human-hold", decisionOnly=True, source=issue["url"],
+                                       reason="still waiting", next="wait", intent="wait", responsible="maintainer"))
         for op in ("comment", "title", "label", "close"):
             with self.assertRaisesRegex(ValueError, "human-hold"):
                 inbox.guard(self.db, issue, dict(op=op, value="investigating"))

@@ -31,13 +31,13 @@ Choose from **over 20 services**, including Apple Dictionary, MDict, Youdao Dict
 ![Log](https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/Log-1688378715.png)
 
 > [!NOTE]
-> **🙋 We're looking for maintainers**
+> **🙋 Looking for Contributors**
 >
-> Our small team could use a hand keeping up with issues and pull requests. Developers, product managers, UI/UX designers, and enthusiastic users are all welcome to help us decide which features to build and which changes to merge.
+> As Easydict grows, we're getting more issues and pull requests. We'd love your help answering questions, reproducing bugs, discussing feature requests, reviewing PRs, and testing changes.
 >
-> We use AI agents throughout our workflow, so familiarity with them is helpful. Active maintainers may qualify for GitHub Copilot Pro and ChatGPT Pro with Codex.
+> You don't need to write code to contribute. Developers, product managers, UI/UX designers, and enthusiastic users are all welcome.
 >
-> [Find out how to get involved](https://github.com/tisfeng/Easydict/issues/1475)
+> [Learn how to get involved](https://github.com/tisfeng/Easydict/issues/1475)
 
 <table>
     <td> <img src="https://raw.githubusercontent.com/tisfeng/ImageBed/main/uPic/iShot_2023-05-28_16.32.18-1685262784.png">
@@ -92,11 +92,15 @@ brew install --cask easydict
 
 ## Feedback and contributions
 
+**External pull requests are temporarily by invitation only.** Before writing code, discuss your idea in an [issue](https://github.com/tisfeng/Easydict/issues) and wait for a maintainer’s invitation and confirmation from the bot. Link that issue in your PR. The bot closes uninvited PRs, including drafts. See the [contribution guide](./website/src/docs-content/en/contributing.md#pr-invitations).
+
+Issues, discussion, and reviews remain open to everyone in any language. Our translation bot helps us understand each other.
+
 Search [existing issues](https://github.com/tisfeng/Easydict/issues) first. For bugs, include steps to reproduce the problem and remove private information from logs before sharing them. For suggestions, describe your use case and the outcome you want.
 
 If we use a suggestion you make on someone else’s issue or pull request, we can credit you as a co-author of the commit.
 
-[Contributing and attribution](./CONTRIBUTING.md) · [Build from source](./CONTRIBUTING.md#开始开发) · [Help translate Easydict](./docs/user-docs/en/How-to-translate-Easydict.md)
+[Contributing and attribution](https://easydict.app/docs/contributing/) · [Build from source](https://easydict.app/docs/contributing/#build-the-app) · [Help translate Easydict](./docs/user-docs/en/How-to-translate-Easydict.md)
 
 ---
 
