@@ -31,10 +31,81 @@ struct GlobalOptions: ParsableArguments {
 // MARK: - TextSourceOptions
 
 struct TextSourceOptions: ParsableArguments {
+    @Option(name: [.short, .long], help: "Read input text from a UTF-8 text file.") var input: String?
+
     @Flag(name: .long, help: "Read input text from the macOS clipboard.") var clipboard = false
 
     @Flag(name: .long, help: "Read input text from the currently selected text in the frontmost app.")
     var selected = false
+
+    var hasExplicitSource: Bool {
+        input != nil || clipboard || selected
+    }
+}
+
+// MARK: - CLIOutputFormat
+
+enum CLIOutputFormat: String, CaseIterable, ExpressibleByArgument {
+    case text
+    case json
+    case jsonl
+}
+
+// MARK: - CLIStandardOutputFormat
+
+enum CLIStandardOutputFormat: String, CaseIterable, ExpressibleByArgument {
+    case text
+    case json
+}
+
+// MARK: - StreamOutputOptions
+
+struct StreamOutputOptions: ParsableArguments {
+    @Option(name: .long, help: "Output format: text (default), json, or jsonl.") var format: CLIOutputFormat?
+
+    @Flag(name: .long, help: "Output structured JSON (shorthand for --format json).") var json = false
+
+    @Flag(name: .long, help: "Output newline-delimited JSON events (shorthand for --format jsonl).") var jsonl = false
+
+    @Option(name: [.short, .long], help: "Write output to a file path instead of stdout.") var output: String?
+
+    func resolveFormat() throws -> CLIOutputFormat {
+        if json, jsonl {
+            throw ValidationError("Do not combine --json with --jsonl.")
+        }
+        if let format {
+            if json, format != .json {
+                throw ValidationError("Conflicting output format options: --format \(format.rawValue) and --json.")
+            }
+            if jsonl, format != .jsonl {
+                throw ValidationError("Conflicting output format options: --format \(format.rawValue) and --jsonl.")
+            }
+            return format
+        }
+        if jsonl { return .jsonl }
+        if json { return .json }
+        return .text
+    }
+}
+
+// MARK: - StandardOutputOptions
+
+struct StandardOutputOptions: ParsableArguments {
+    @Option(name: .long, help: "Output format: text (default) or json.") var format: CLIStandardOutputFormat?
+
+    @Flag(name: .long, help: "Output structured JSON (shorthand for --format json).") var json = false
+
+    @Option(name: [.short, .long], help: "Write output to a file path instead of stdout.") var output: String?
+
+    func resolveFormat() throws -> CLIStandardOutputFormat {
+        if let format {
+            if json, format != .json {
+                throw ValidationError("Conflicting output format options: --format \(format.rawValue) and --json.")
+            }
+            return format
+        }
+        return json ? .json : .text
+    }
 }
 
 // MARK: - EasydictCLI
@@ -43,23 +114,25 @@ struct TextSourceOptions: ParsableArguments {
 struct EasydictCLI: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "easydict",
-        abstract: "Native command-line interface for Easydict.",
+        abstract: "Native command-line interface for Easydict (short alias: edict).",
         discussion: """
         EXAMPLES:
-          easydict translate "Hello, world!" --to zh-Hans
-          easydict t "hello" -s deepl
-          easydict t "hello" -s deepl -s google
-          easydict t --clipboard --all
-          echo "Bonjour" | easydict translate --to en --copy
-          easydict polish "This sentence need better grammar."
-          easydict ocr screenshot.png --translate --to zh-Hans
-          easydict speak "Hello, world!" --lang en
-          easydict query "ephemeral" --window mini
-          easydict services --enabled
-          easydict history --limit 10
-          easydict favorites add "serendipity"
+          edict translate "Hello, world!" --to zh-Hans
+          edict t "hello" -s deepl -s google
+          edict t -i article.txt --to zh-Hans -o article_zh.txt
+          edict t -i article.txt -s deepl --format json -o result.json
+          edict t --clipboard --all
+          echo "Bonjour" | edict t --to en --copy
+          edict polish -i draft.md -o polished.md
+          edict ocr screenshot.png --translate --to zh-Hans --format json -o ocr.json
+          edict speak "Hello, world!" --lang en
+          edict query "ephemeral" --window mini
+          edict services --enabled
+          edict history --limit 10
+          edict favorites add "serendipity"
 
-        Run 'easydict help <subcommand>' or 'easydict <subcommand> -h' for full options.
+        Both 'easydict' and its short alias 'edict' invoke the same CLI.
+        Run 'easydict help <subcommand>' or 'edict <subcommand> -h' for full options.
         """,
         version: AppTargetResolution.resolve().formattedVersion,
         subcommands: [
@@ -90,13 +163,14 @@ struct TranslateCommand: ParsableCommand {
         abstract: "Translate text silently using one or more Easydict services.",
         discussion: """
         EXAMPLES:
-          easydict translate "Hello, world!" --to zh-Hans
-          easydict t "hello" -s deepl
-          easydict t "hello" -s deepl -s openai
-          easydict t "hello" --all --window mini
-          easydict t --clipboard --copy
-          easydict t "serendipity" -s apple --type dictionary --anki
-          echo "Bonjour" | easydict t --from fr --to en --json
+          edict translate "Hello, world!" --to zh-Hans
+          edict t "hello" -s deepl
+          edict t "hello" -s deepl -s openai
+          edict t -i article.txt --to zh-Hans -o article_zh.txt
+          edict t -i article.txt -s deepl --format json -o result.json
+          edict t "hello" --all --window mini --format json -o compare.json
+          edict t --clipboard --copy
+          edict t "serendipity" -s apple --type dictionary --anki
         """,
         aliases: ["t"]
     )
@@ -104,6 +178,8 @@ struct TranslateCommand: ParsableCommand {
     @OptionGroup var global: GlobalOptions
 
     @OptionGroup var source: TextSourceOptions
+
+    @OptionGroup var output: StreamOutputOptions
 
     @Argument(help: "Text to translate. Reads from stdin when omitted or '-'.") var text: [String] = []
 
@@ -135,10 +211,6 @@ struct TranslateCommand: ParsableCommand {
 
     @Flag(name: .long, help: "Copy the translated text to the macOS clipboard.") var copy = false
 
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
-    @Flag(name: .long, help: "Output newline-delimited JSON events for streaming.") var jsonl = false
-
     func run() throws {
         if all, !service.isEmpty {
             throw ValidationError("Do not combine --all with --service.")
@@ -149,9 +221,15 @@ struct TranslateCommand: ParsableCommand {
             throw ValidationError("--anki is only supported in single-service mode.")
         }
 
+        let resolvedFormat = try output.resolveFormat()
+        if let outputPath = output.output {
+            try CLIOutput.validateOutputPath(outputPath)
+        }
+
         let client = global.makeClient()
         let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
-        let shouldStream = !isBatch && stream && (!json || jsonl)
+        let writingTextToFile = output.output != nil && resolvedFormat == .text
+        let shouldStream = !isBatch && stream && !writingTextToFile && (resolvedFormat != .json)
 
         let payload = CLITranslatePayload(
             text: inputText,
@@ -168,12 +246,23 @@ struct TranslateCommand: ParsableCommand {
             addToAnki: anki ? true : nil
         )
 
+        let jsonlWriter: CLIJSONLFileWriter? = if resolvedFormat == .jsonl, let path = output.output {
+            try CLIJSONLFileWriter(path: path)
+        } else {
+            nil
+        }
+        defer { jsonlWriter?.close() }
+
         var streamedAnyChunk = false
         let response = try runClient {
             try client.send(CLIRequest(cmd: .translate, translate: payload)) { chunk in
                 streamedAnyChunk = true
-                if jsonl {
-                    CLIOutput.writeJSONLine(CLIResponseFrame.chunk(chunk))
+                if resolvedFormat == .jsonl {
+                    if let jsonlWriter {
+                        jsonlWriter.write(CLIResponseFrame.chunk(chunk))
+                    } else {
+                        CLIOutput.writeJSONLine(CLIResponseFrame.chunk(chunk))
+                    }
                 } else {
                     CLIOutput.writeStdout(chunk)
                 }
@@ -185,12 +274,17 @@ struct TranslateCommand: ParsableCommand {
             if copy {
                 CLIOutput.copyToClipboard(formatted)
             }
-            if jsonl {
-                CLIOutput.writeJSONLine(response)
-            } else if json {
-                CLIOutput.writePrettyJSON(batch)
-            } else {
-                CLIOutput.writeStdoutLine(formatted)
+            switch resolvedFormat {
+            case .jsonl:
+                if let jsonlWriter {
+                    jsonlWriter.write(response)
+                } else {
+                    CLIOutput.writeJSONLine(response)
+                }
+            case .json:
+                try CLIOutput.writePrettyJSON(batch, to: output.output)
+            case .text:
+                try CLIOutput.writeText(formatted, to: output.output)
             }
             return
         }
@@ -203,19 +297,26 @@ struct TranslateCommand: ParsableCommand {
             CLIOutput.copyToClipboard(result.translatedText)
         }
 
-        if jsonl {
-            CLIOutput.writeJSONLine(response)
-        } else if json {
-            CLIOutput.writePrettyJSON(result)
-        } else if streamedAnyChunk {
-            if !result.translatedText.hasSuffix("\n") {
-                CLIOutput.writeStdout("\n")
+        switch resolvedFormat {
+        case .jsonl:
+            if let jsonlWriter {
+                jsonlWriter.write(response)
+            } else {
+                CLIOutput.writeJSONLine(response)
             }
-        } else {
-            CLIOutput.writeStdoutLine(result.translatedText)
+        case .json:
+            try CLIOutput.writePrettyJSON(result, to: output.output)
+        case .text:
+            if streamedAnyChunk {
+                if !result.translatedText.hasSuffix("\n") {
+                    CLIOutput.writeStdout("\n")
+                }
+            } else {
+                try CLIOutput.writeText(result.translatedText, to: output.output)
+            }
         }
 
-        if let ankiResult = result.ankiResult, !json, !jsonl {
+        if let ankiResult = result.ankiResult, resolvedFormat == .text {
             let prefix = ankiResult.ok ? "Anki" : "Anki error"
             if let message = ankiResult.message, !message.isEmpty {
                 CLIOutput.writeStderrLine("\(prefix): \(message)")
@@ -244,9 +345,10 @@ struct PolishCommand: ParsableCommand {
         abstract: "Polish text silently using Easydict's Polishing service or another AI service.",
         discussion: """
         EXAMPLES:
-          easydict polish "This sentence need better grammar."
-          easydict p --clipboard --copy
-          echo "We was working on this." | easydict polish --json
+          edict polish "This sentence need better grammar."
+          edict p -i draft.md -o polished.md
+          edict p --clipboard --copy
+          echo "We was working on this." | edict polish --format json -o polished.json
         """,
         aliases: ["p"]
     )
@@ -254,6 +356,8 @@ struct PolishCommand: ParsableCommand {
     @OptionGroup var global: GlobalOptions
 
     @OptionGroup var source: TextSourceOptions
+
+    @OptionGroup var output: StreamOutputOptions
 
     @Argument(help: "Text to polish. Reads from stdin when omitted or '-'.") var text: [String] = []
 
@@ -268,14 +372,16 @@ struct PolishCommand: ParsableCommand {
 
     @Flag(name: .long, help: "Copy the polished text to the macOS clipboard.") var copy = false
 
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
-    @Flag(name: .long, help: "Output newline-delimited JSON events for streaming.") var jsonl = false
-
     func run() throws {
+        let resolvedFormat = try output.resolveFormat()
+        if let outputPath = output.output {
+            try CLIOutput.validateOutputPath(outputPath)
+        }
+
         let client = global.makeClient()
         let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
-        let shouldStream = stream && (!json || jsonl)
+        let writingTextToFile = output.output != nil && resolvedFormat == .text
+        let shouldStream = stream && !writingTextToFile && (resolvedFormat != .json)
 
         let payload = CLIPolishPayload(
             text: inputText,
@@ -284,12 +390,23 @@ struct PolishCommand: ParsableCommand {
             stream: shouldStream
         )
 
+        let jsonlWriter: CLIJSONLFileWriter? = if resolvedFormat == .jsonl, let path = output.output {
+            try CLIJSONLFileWriter(path: path)
+        } else {
+            nil
+        }
+        defer { jsonlWriter?.close() }
+
         var streamedAnyChunk = false
         let response = try runClient {
             try client.send(CLIRequest(cmd: .polish, polish: payload)) { chunk in
                 streamedAnyChunk = true
-                if jsonl {
-                    CLIOutput.writeJSONLine(CLIResponseFrame.chunk(chunk))
+                if resolvedFormat == .jsonl {
+                    if let jsonlWriter {
+                        jsonlWriter.write(CLIResponseFrame.chunk(chunk))
+                    } else {
+                        CLIOutput.writeJSONLine(CLIResponseFrame.chunk(chunk))
+                    }
                 } else {
                     CLIOutput.writeStdout(chunk)
                 }
@@ -304,16 +421,23 @@ struct PolishCommand: ParsableCommand {
             CLIOutput.copyToClipboard(result.polishedText)
         }
 
-        if jsonl {
-            CLIOutput.writeJSONLine(response)
-        } else if json {
-            CLIOutput.writePrettyJSON(result)
-        } else if streamedAnyChunk {
-            if !result.polishedText.hasSuffix("\n") {
-                CLIOutput.writeStdout("\n")
+        switch resolvedFormat {
+        case .jsonl:
+            if let jsonlWriter {
+                jsonlWriter.write(response)
+            } else {
+                CLIOutput.writeJSONLine(response)
             }
-        } else {
-            CLIOutput.writeStdoutLine(result.polishedText)
+        case .json:
+            try CLIOutput.writePrettyJSON(result, to: output.output)
+        case .text:
+            if streamedAnyChunk {
+                if !result.polishedText.hasSuffix("\n") {
+                    CLIOutput.writeStdout("\n")
+                }
+            } else {
+                try CLIOutput.writeText(result.polishedText, to: output.output)
+            }
         }
     }
 }
@@ -328,14 +452,16 @@ struct OCRCommand: ParsableCommand {
         abstract: "Recognize text from an image file, stdin, clipboard, or interactive screenshot.",
         discussion: """
         EXAMPLES:
-          easydict ocr example.png
-          easydict ocr --clipboard --copy
-          easydict ocr --screenshot --translate --to zh-Hans
-          easydict ocr formula.png --engine openai --json
+          edict ocr example.png
+          edict ocr --clipboard --copy
+          edict ocr --screenshot --translate --to zh-Hans -o translated.txt
+          edict ocr formula.png --engine openai --format json -o formula.json
         """
     )
 
     @OptionGroup var global: GlobalOptions
+
+    @OptionGroup var output: StandardOutputOptions
 
     @Argument(help: "Image file path, or '-' to read image bytes from stdin.") var imagePath: String?
 
@@ -358,9 +484,12 @@ struct OCRCommand: ParsableCommand {
 
     @Flag(name: .long, help: "Copy the recognized (or translated) text to the macOS clipboard.") var copy = false
 
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
     func run() throws {
+        let resolvedFormat = try output.resolveFormat()
+        if let outputPath = output.output {
+            try CLIOutput.validateOutputPath(outputPath)
+        }
+
         let payload = try buildPayload()
         let client = global.makeClient()
         let response = try runClient {
@@ -376,10 +505,11 @@ struct OCRCommand: ParsableCommand {
             CLIOutput.copyToClipboard(primaryText)
         }
 
-        if json {
-            CLIOutput.writePrettyJSON(result)
-        } else {
-            CLIOutput.writeStdoutLine(primaryText)
+        switch resolvedFormat {
+        case .json:
+            try CLIOutput.writePrettyJSON(result, to: output.output)
+        case .text:
+            try CLIOutput.writeText(primaryText, to: output.output)
         }
     }
 
@@ -462,201 +592,6 @@ struct OCRCommand: ParsableCommand {
     }
 }
 
-// MARK: - DetectCommand
-
-struct DetectCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "detect",
-        abstract: "Detect the language of text.",
-        discussion: """
-        EXAMPLES:
-          easydict detect "Bonjour tout le monde"
-          easydict detect --clipboard --json
-          echo "こんにちは" | easydict detect
-        """
-    )
-
-    @OptionGroup var global: GlobalOptions
-
-    @OptionGroup var source: TextSourceOptions
-
-    @Argument(help: "Text to detect. Reads from stdin when omitted or '-'.") var text: [String] = []
-
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
-    func run() throws {
-        let client = global.makeClient()
-        let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
-        let response = try runClient {
-            try client.send(CLIRequest(cmd: .detect, detect: CLIDetectPayload(text: inputText)))
-        }
-
-        guard let result = response.detect else {
-            throw ExitCode(CLIExitCode.generalError.rawValue)
-        }
-
-        if json {
-            CLIOutput.writePrettyJSON(result)
-        } else {
-            CLIOutput.writeStdoutLine(result.sourceLanguage)
-        }
-    }
-}
-
-// MARK: - SelectedTextCommand
-
-struct SelectedTextCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "selected-text",
-        abstract: "Read the currently selected text from the frontmost application.",
-        discussion: """
-        EXAMPLES:
-          easydict selected-text
-          easydict selected-text --json
-        """
-    )
-
-    @OptionGroup var global: GlobalOptions
-
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
-    func run() throws {
-        let client = global.makeClient()
-        let response = try runClient {
-            try client.send(CLIRequest(cmd: .selectedText))
-        }
-
-        guard let result = response.selectedText else {
-            throw ExitCode(CLIExitCode.generalError.rawValue)
-        }
-
-        if json {
-            CLIOutput.writePrettyJSON(result)
-        } else if let text = result.selectedText {
-            CLIOutput.writeStdoutLine(text)
-        }
-    }
-}
-
-// MARK: - SpeakCommand
-
-struct SpeakCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "speak",
-        abstract: "Speak text aloud using Easydict's text-to-speech (TTS) engine.",
-        discussion: """
-        EXAMPLES:
-          easydict speak "Hello, world!"
-          easydict speak "ephemeral" --lang en -s youdao --accent us
-          easydict tts --clipboard --no-wait
-        """,
-        aliases: ["tts"]
-    )
-
-    @OptionGroup var global: GlobalOptions
-
-    @OptionGroup var source: TextSourceOptions
-
-    @Argument(help: "Text to speak. Reads from stdin when omitted or '-'.") var text: [String] = []
-
-    @Option(name: [.short, .long], help: "Language BCP-47 code (default: auto-detected).") var lang: String?
-
-    @Option(name: [.short, .long], help: "TTS service ID (e.g. apple, youdao, google, bing, baidu).")
-    var service: String?
-
-    @Option(name: .long, help: "Optional pronunciation accent (for example: us, uk).") var accent: String?
-
-    @Flag(name: .long, help: "Return immediately without waiting for playback to finish.") var noWait = false
-
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
-    func run() throws {
-        let client = global.makeClient()
-        let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
-        let payload = CLISpeakPayload(
-            text: inputText,
-            language: lang,
-            serviceType: service,
-            accent: accent,
-            wait: !noWait
-        )
-
-        let response = try runClient {
-            try client.send(CLIRequest(cmd: .speak, speak: payload))
-        }
-
-        if json, let result = response.action {
-            CLIOutput.writePrettyJSON(result)
-        }
-    }
-}
-
-// MARK: - QueryCommand
-
-struct QueryCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "query",
-        abstract: "Open an Easydict query window with text or an image.",
-        discussion: """
-        EXAMPLES:
-          easydict query "hello"
-          easydict q "bonjour" --from fr --to en --window mini
-          easydict q --clipboard
-          easydict q --image screenshot.png
-        """,
-        aliases: ["q"]
-    )
-
-    @OptionGroup var global: GlobalOptions
-
-    @OptionGroup var source: TextSourceOptions
-
-    @Argument(help: "Text to query. Reads from stdin if piped and omitted.") var text: [String] = []
-
-    @Option(name: .long, help: "Image file path to open and OCR in the query window.") var image: String?
-
-    @Option(name: [.short, .long], help: "Source language BCP-47 code for the query window.") var from: String?
-
-    @Option(name: [.short, .long], help: "Target language BCP-47 code for the query window.") var to: String?
-
-    @Option(name: .long, help: "Target window: fixed, mini, or main.") var window: CLIWindowTarget?
-
-    @Flag(name: .long, help: "Fill the query window without starting translation automatically.")
-    var noAutoQuery = false
-
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
-    func run() throws {
-        let client = global.makeClient()
-        let resolvedText: String?
-        if image != nil {
-            resolvedText = nil
-        } else if source.clipboard || source.selected || !text.isEmpty || isatty(STDIN_FILENO) == 0 {
-            resolvedText = try CLIInput.resolveText(arguments: text, source: source, client: client)
-        } else {
-            resolvedText = nil
-        }
-
-        let resolvedImagePath = image.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
-        let payload = CLIQueryPayload(
-            text: resolvedText,
-            imagePath: resolvedImagePath,
-            window: window,
-            autoQuery: noAutoQuery ? false : nil,
-            sourceLanguage: from,
-            targetLanguage: to
-        )
-
-        let response = try runClient {
-            try client.send(CLIRequest(cmd: .query, query: payload))
-        }
-
-        if json, let result = response.action {
-            CLIOutput.writePrettyJSON(result)
-        }
-    }
-}
-
 // MARK: - CLIQueryMode + ExpressibleByArgument
 
 extension CLIQueryMode: ExpressibleByArgument {}
@@ -690,9 +625,14 @@ enum CLIInput {
         client: UDSClient
     ) throws
         -> String {
-        let activeSources = [source.clipboard, source.selected, !arguments.isEmpty].filter { $0 }.count
+        let activeSources = [source.input != nil, source.clipboard, source.selected, !arguments.isEmpty]
+            .filter { $0 }.count
         if activeSources > 1 {
-            throw ValidationError("Specify only one text source: <text>, --clipboard, or --selected.")
+            throw ValidationError("Specify only one text source: <text>, --input, --clipboard, or --selected.")
+        }
+
+        if let inputPath = source.input {
+            return try readTextFile(at: inputPath)
         }
 
         if source.clipboard {
@@ -729,12 +669,33 @@ enum CLIInput {
 
         let joined = arguments.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !joined.isEmpty else {
-            throw ValidationError("Provide input text as an argument, --clipboard, --selected, or pipe via stdin.")
+            throw ValidationError("Provide input text as an argument, --input, --clipboard, --selected, or stdin.")
         }
         return joined
     }
 
     // MARK: Private
+
+    private static func readTextFile(at path: String) throws -> String {
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw ValidationError("Input file not found: \(path)")
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            throw ValidationError("Failed to read input file '\(path)': \(error.localizedDescription)")
+        }
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw ValidationError("Input file is not valid UTF-8 text: \(path)")
+        }
+        let trimmed = text.trimmingCharacters(in: .newlines)
+        guard !trimmed.isEmpty else {
+            throw ValidationError("Input file is empty: \(path)")
+        }
+        return trimmed
+    }
 
     private static func readClipboard() throws -> String {
         let process = Process()
@@ -751,6 +712,21 @@ enum CLIInput {
 // MARK: - CLIOutput
 
 enum CLIOutput {
+    // MARK: Internal
+
+    static func validateOutputPath(_ path: String) throws {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw ValidationError("Output path cannot be empty.")
+        }
+        let url = URL(fileURLWithPath: trimmed).standardizedFileURL
+        let parentDir = url.deletingLastPathComponent().path
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: parentDir, isDirectory: &isDir), isDir.boolValue else {
+            throw ValidationError("Output directory does not exist: \(parentDir)")
+        }
+    }
+
     static func writeStdout(_ text: String) {
         if let data = text.data(using: .utf8) {
             FileHandle.standardOutput.write(data)
@@ -764,6 +740,41 @@ enum CLIOutput {
     static func writeStderrLine(_ text: String) {
         if let data = (text + "\n").data(using: .utf8) {
             FileHandle.standardError.write(data)
+        }
+    }
+
+    static func writeText(_ text: String, to outputPath: String?) throws {
+        guard let outputPath else {
+            if !text.isEmpty {
+                writeStdoutLine(text)
+            }
+            return
+        }
+        let content = text.isEmpty ? "" : (text.hasSuffix("\n") ? text : text + "\n")
+        try writeFile(content, to: outputPath)
+    }
+
+    static func writePrettyJSON<T: Encodable>(_ value: T, to outputPath: String? = nil) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(value)
+        guard let text = String(data: data, encoding: .utf8) else { return }
+        if let outputPath {
+            try writeFile(text + "\n", to: outputPath)
+        } else {
+            writeStdoutLine(text)
+        }
+    }
+
+    static func writePrettyJSON<T: Encodable>(_ value: T) {
+        try? writePrettyJSON(value, to: nil)
+    }
+
+    static func writeJSONLine<T: Encodable>(_ value: T) {
+        let encoder = JSONEncoder()
+        if let data = try? encoder.encode(value),
+           let text = String(data: data, encoding: .utf8) {
+            writeStdoutLine(text)
         }
     }
 
@@ -784,20 +795,53 @@ enum CLIOutput {
         }
     }
 
-    static func writePrettyJSON<T: Encodable>(_ value: T) {
+    // MARK: Private
+
+    private static func writeFile(_ text: String, to path: String) throws {
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        guard let data = text.data(using: .utf8) else { return }
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            throw ValidationError("Failed to write output file '\(path)': \(error.localizedDescription)")
+        }
+    }
+}
+
+// MARK: - CLIJSONLFileWriter
+
+final class CLIJSONLFileWriter {
+    // MARK: Lifecycle
+
+    init(path: String) throws {
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        guard FileManager.default.createFile(atPath: url.path, contents: Data()) else {
+            throw ValidationError("Failed to create output file: \(path)")
+        }
+        self.handle = try FileHandle(forWritingTo: url)
+    }
+
+    deinit {
+        close()
+    }
+
+    // MARK: Internal
+
+    func write<T: Encodable>(_ value: T) {
+        guard let handle else { return }
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(value),
-           let text = String(data: data, encoding: .utf8) {
-            writeStdoutLine(text)
+        if var data = try? encoder.encode(value) {
+            data.append(UInt8(ascii: "\n"))
+            try? handle.write(contentsOf: data)
         }
     }
 
-    static func writeJSONLine<T: Encodable>(_ value: T) {
-        let encoder = JSONEncoder()
-        if let data = try? encoder.encode(value),
-           let text = String(data: data, encoding: .utf8) {
-            writeStdoutLine(text)
-        }
+    func close() {
+        try? handle?.close()
+        handle = nil
     }
+
+    // MARK: Private
+
+    private var handle: FileHandle?
 }

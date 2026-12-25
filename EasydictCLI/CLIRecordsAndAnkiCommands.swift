@@ -7,7 +7,218 @@
 //
 
 import ArgumentParser
+import Darwin
 import Foundation
+
+// MARK: - DetectCommand
+
+struct DetectCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "detect",
+        abstract: "Detect the language of text.",
+        discussion: """
+        EXAMPLES:
+          edict detect "Bonjour tout le monde"
+          edict detect -i document.txt --format json -o lang.json
+          edict detect --clipboard --json
+        """
+    )
+
+    @OptionGroup var global: GlobalOptions
+
+    @OptionGroup var source: TextSourceOptions
+
+    @OptionGroup var output: StandardOutputOptions
+
+    @Argument(help: "Text to detect. Reads from stdin when omitted or '-'.") var text: [String] = []
+
+    func run() throws {
+        let resolvedFormat = try output.resolveFormat()
+        if let outputPath = output.output {
+            try CLIOutput.validateOutputPath(outputPath)
+        }
+
+        let client = global.makeClient()
+        let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
+        let response = try runClient {
+            try client.send(CLIRequest(cmd: .detect, detect: CLIDetectPayload(text: inputText)))
+        }
+
+        guard let result = response.detect else {
+            throw ExitCode(CLIExitCode.generalError.rawValue)
+        }
+
+        switch resolvedFormat {
+        case .json:
+            try CLIOutput.writePrettyJSON(result, to: output.output)
+        case .text:
+            try CLIOutput.writeText(result.sourceLanguage, to: output.output)
+        }
+    }
+}
+
+// MARK: - SelectedTextCommand
+
+struct SelectedTextCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "selected-text",
+        abstract: "Read the currently selected text from the frontmost application.",
+        discussion: """
+        EXAMPLES:
+          edict selected-text
+          edict selected-text --format json -o selected.json
+        """
+    )
+
+    @OptionGroup var global: GlobalOptions
+
+    @OptionGroup var output: StandardOutputOptions
+
+    func run() throws {
+        let resolvedFormat = try output.resolveFormat()
+        if let outputPath = output.output {
+            try CLIOutput.validateOutputPath(outputPath)
+        }
+
+        let client = global.makeClient()
+        let response = try runClient {
+            try client.send(CLIRequest(cmd: .selectedText))
+        }
+
+        guard let result = response.selectedText else {
+            throw ExitCode(CLIExitCode.generalError.rawValue)
+        }
+
+        switch resolvedFormat {
+        case .json:
+            try CLIOutput.writePrettyJSON(result, to: output.output)
+        case .text:
+            if let text = result.selectedText {
+                try CLIOutput.writeText(text, to: output.output)
+            }
+        }
+    }
+}
+
+// MARK: - SpeakCommand
+
+struct SpeakCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "speak",
+        abstract: "Speak text aloud using Easydict's text-to-speech (TTS) engine.",
+        discussion: """
+        EXAMPLES:
+          edict speak "Hello, world!"
+          edict speak -i speech.txt --lang en
+          edict speak "ephemeral" --lang en -s youdao --accent us
+          edict tts --clipboard --no-wait
+        """,
+        aliases: ["tts"]
+    )
+
+    @OptionGroup var global: GlobalOptions
+
+    @OptionGroup var source: TextSourceOptions
+
+    @Argument(help: "Text to speak. Reads from stdin when omitted or '-'.") var text: [String] = []
+
+    @Option(name: [.short, .long], help: "Language BCP-47 code (default: auto-detected).") var lang: String?
+
+    @Option(name: [.short, .long], help: "TTS service ID (e.g. apple, youdao, google, bing, baidu).")
+    var service: String?
+
+    @Option(name: .long, help: "Optional pronunciation accent (for example: us, uk).") var accent: String?
+
+    @Flag(name: .long, help: "Return immediately without waiting for playback to finish.") var noWait = false
+
+    @Flag(name: .long, help: "Output structured JSON.") var json = false
+
+    func run() throws {
+        let client = global.makeClient()
+        let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
+        let payload = CLISpeakPayload(
+            text: inputText,
+            language: lang,
+            serviceType: service,
+            accent: accent,
+            wait: !noWait
+        )
+
+        let response = try runClient {
+            try client.send(CLIRequest(cmd: .speak, speak: payload))
+        }
+
+        if json, let result = response.action {
+            CLIOutput.writePrettyJSON(result)
+        }
+    }
+}
+
+// MARK: - QueryCommand
+
+struct QueryCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "query",
+        abstract: "Open an Easydict query window with text or an image.",
+        discussion: """
+        EXAMPLES:
+          edict query "hello"
+          edict q -i note.txt --to zh-Hans
+          edict q "bonjour" --from fr --to en --window mini
+          edict q --image screenshot.png
+        """,
+        aliases: ["q"]
+    )
+
+    @OptionGroup var global: GlobalOptions
+
+    @OptionGroup var source: TextSourceOptions
+
+    @Argument(help: "Text to query. Reads from stdin if piped and omitted.") var text: [String] = []
+
+    @Option(name: .long, help: "Image file path to open and OCR in the query window.") var image: String?
+
+    @Option(name: [.short, .long], help: "Source language BCP-47 code for the query window.") var from: String?
+
+    @Option(name: [.short, .long], help: "Target language BCP-47 code for the query window.") var to: String?
+
+    @Option(name: .long, help: "Target window: fixed, mini, or main.") var window: CLIWindowTarget?
+
+    @Flag(name: .long, help: "Fill the query window without starting translation automatically.")
+    var noAutoQuery = false
+
+    @Flag(name: .long, help: "Output structured JSON.") var json = false
+
+    func run() throws {
+        let client = global.makeClient()
+        let resolvedText: String?
+        if image != nil {
+            resolvedText = nil
+        } else if source.hasExplicitSource || !text.isEmpty || isatty(STDIN_FILENO) == 0 {
+            resolvedText = try CLIInput.resolveText(arguments: text, source: source, client: client)
+        } else {
+            resolvedText = nil
+        }
+
+        let resolvedImagePath = image.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
+        let payload = CLIQueryPayload(
+            text: resolvedText,
+            imagePath: resolvedImagePath,
+            window: window,
+            autoQuery: noAutoQuery ? false : nil,
+            sourceLanguage: from,
+            targetLanguage: to
+        )
+
+        let response = try runClient {
+            try client.send(CLIRequest(cmd: .query, query: payload))
+        }
+
+        if json, let result = response.action {
+            CLIOutput.writePrettyJSON(result)
+        }
+    }
+}
 
 // MARK: - ActionCommand
 
@@ -69,14 +280,19 @@ struct ServicesCommand: ParsableCommand {
 
     @OptionGroup var global: GlobalOptions
 
+    @OptionGroup var output: StandardOutputOptions
+
     @Flag(name: .long, help: "Only show services currently enabled in the target window.") var enabled = false
 
     @Option(name: .long, help: "Window profile to inspect: fixed (default), mini, or main.")
     var window: CLIWindowTarget?
 
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
     func run() throws {
+        let resolvedFormat = try output.resolveFormat()
+        if let outputPath = output.output {
+            try CLIOutput.validateOutputPath(outputPath)
+        }
+
         let client = global.makeClient()
         let response = try runClient {
             try client.send(
@@ -91,16 +307,17 @@ struct ServicesCommand: ParsableCommand {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
 
-        if json {
-            CLIOutput.writePrettyJSON(services)
+        if resolvedFormat == .json {
+            try CLIOutput.writePrettyJSON(services, to: output.output)
             return
         }
 
-        for item in services {
+        let lines = services.map { item in
             let state = item.enabled ? "enabled" : "disabled"
             let streamTag = item.isStream ? "stream" : "sync"
-            CLIOutput.writeStdoutLine("\(item.id)\t\(state)\t\(streamTag)\t\(item.name)")
-        }
+            return "\(item.id)\t\(state)\t\(streamTag)\t\(item.name)"
+        }.joined(separator: "\n")
+        try CLIOutput.writeText(lines, to: output.output)
     }
 }
 
@@ -119,9 +336,14 @@ struct StatusCommand: ParsableCommand {
 
     @OptionGroup var global: GlobalOptions
 
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
+    @OptionGroup var output: StandardOutputOptions
 
     func run() throws {
+        let resolvedFormat = try output.resolveFormat()
+        if let outputPath = output.output {
+            try CLIOutput.validateOutputPath(outputPath)
+        }
+
         let client = global.makeClient()
         let response = try runClient {
             try client.send(CLIRequest(cmd: .status))
@@ -131,15 +353,18 @@ struct StatusCommand: ParsableCommand {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
 
-        if json {
-            CLIOutput.writePrettyJSON(status)
+        if resolvedFormat == .json {
+            try CLIOutput.writePrettyJSON(status, to: output.output)
             return
         }
 
-        CLIOutput.writeStdoutLine("App: \(status.bundleIdentifier) \(status.version) (\(status.build))")
-        CLIOutput.writeStdoutLine("Socket: \(status.socketPath)")
         let httpState = status.httpServerEnabled ? "enabled (port \(status.httpPort))" : "disabled"
-        CLIOutput.writeStdoutLine("HTTP Server: \(httpState)")
+        let text = [
+            "App: \(status.bundleIdentifier) \(status.version) (\(status.build))",
+            "Socket: \(status.socketPath)",
+            "HTTP Server: \(httpState)",
+        ].joined(separator: "\n")
+        try CLIOutput.writeText(text, to: output.output)
     }
 }
 
@@ -151,18 +376,22 @@ struct HistoryCommand: ParsableCommand {
 
         @OptionGroup var global: GlobalOptions
 
+        @OptionGroup var output: StandardOutputOptions
+
         @Option(name: [.short, .long], help: "Filter records by substring match.") var search: String?
 
         @Option(name: [.short, .long], help: "Maximum number of records to return.") var limit: Int?
 
-        @Flag(name: .long, help: "Output structured JSON.") var json = false
-
         func run() throws {
+            let resolvedFormat = try output.resolveFormat()
             try RecordsRunner.list(
-                category: .history,
-                search: search,
-                limit: limit,
-                json: json,
+                RecordsQuery(
+                    category: .history,
+                    search: search,
+                    limit: limit,
+                    json: resolvedFormat == .json,
+                    outputPath: output.output
+                ),
                 client: global.makeClient()
             )
         }
@@ -179,12 +408,18 @@ struct HistoryCommand: ParsableCommand {
 
         @Flag(name: .long, help: "Export as JSON instead of CSV.") var json = false
 
+        @Option(name: [.short, .long], help: "Write exported data to a file path instead of stdout.")
+        var output: String?
+
         func run() throws {
             try RecordsRunner.export(
-                category: .history,
-                search: search,
-                limit: limit,
-                json: json,
+                RecordsQuery(
+                    category: .history,
+                    search: search,
+                    limit: limit,
+                    json: json,
+                    outputPath: output
+                ),
                 client: global.makeClient()
             )
         }
@@ -229,18 +464,22 @@ struct FavoritesCommand: ParsableCommand {
 
         @OptionGroup var global: GlobalOptions
 
+        @OptionGroup var output: StandardOutputOptions
+
         @Option(name: [.short, .long], help: "Filter records by substring match.") var search: String?
 
         @Option(name: [.short, .long], help: "Maximum number of records to return.") var limit: Int?
 
-        @Flag(name: .long, help: "Output structured JSON.") var json = false
-
         func run() throws {
+            let resolvedFormat = try output.resolveFormat()
             try RecordsRunner.list(
-                category: .favorites,
-                search: search,
-                limit: limit,
-                json: json,
+                RecordsQuery(
+                    category: .favorites,
+                    search: search,
+                    limit: limit,
+                    json: resolvedFormat == .json,
+                    outputPath: output.output
+                ),
                 client: global.makeClient()
             )
         }
@@ -335,12 +574,18 @@ struct FavoritesCommand: ParsableCommand {
 
         @Flag(name: .long, help: "Export as JSON instead of CSV.") var json = false
 
+        @Option(name: [.short, .long], help: "Write exported data to a file path instead of stdout.")
+        var output: String?
+
         func run() throws {
             try RecordsRunner.export(
-                category: .favorites,
-                search: search,
-                limit: limit,
-                json: json,
+                RecordsQuery(
+                    category: .favorites,
+                    search: search,
+                    limit: limit,
+                    json: json,
+                    outputPath: output
+                ),
                 client: global.makeClient()
             )
         }
@@ -394,6 +639,8 @@ struct AnkiCommand: ParsableCommand {
 
         @OptionGroup var source: TextSourceOptions
 
+        @OptionGroup var output: StandardOutputOptions
+
         @Argument(help: "Text to look up and add to Anki. Reads from stdin when omitted or '-'.")
         var text: [String] = []
 
@@ -405,9 +652,12 @@ struct AnkiCommand: ParsableCommand {
         @Option(name: [.short, .long], help: "Target language BCP-47 code (auto-inferred when omitted).")
         var to: String?
 
-        @Flag(name: .long, help: "Output structured JSON.") var json = false
-
         func run() throws {
+            let resolvedFormat = try output.resolveFormat()
+            if let outputPath = output.output {
+                try CLIOutput.validateOutputPath(outputPath)
+            }
+
             let client = global.makeClient()
             let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
             let payload = CLIAnkiPayload(
@@ -422,10 +672,10 @@ struct AnkiCommand: ParsableCommand {
             guard let result = response.anki else {
                 throw ExitCode(CLIExitCode.generalError.rawValue)
             }
-            if json {
-                CLIOutput.writePrettyJSON(result)
+            if resolvedFormat == .json {
+                try CLIOutput.writePrettyJSON(result, to: output.output)
             } else {
-                CLIOutput.writeStdoutLine(result.message)
+                try CLIOutput.writeText(result.message, to: output.output)
             }
         }
     }
@@ -444,21 +694,28 @@ struct AnkiCommand: ParsableCommand {
     )
 }
 
+// MARK: - RecordsQuery
+
+private struct RecordsQuery {
+    let category: CLIRecordCategory
+    let search: String?
+    let limit: Int?
+    let json: Bool
+    let outputPath: String?
+}
+
 // MARK: - RecordsRunner
 
 private enum RecordsRunner {
-    static func list(
-        category: CLIRecordCategory,
-        search: String?,
-        limit: Int?,
-        json: Bool,
-        client: UDSClient
-    ) throws {
+    static func list(_ query: RecordsQuery, client: UDSClient) throws {
+        if let outputPath = query.outputPath {
+            try CLIOutput.validateOutputPath(outputPath)
+        }
         let payload = CLIRecordsPayload(
-            category: category,
+            category: query.category,
             operation: .list,
-            search: search,
-            limit: limit
+            search: query.search,
+            limit: query.limit
         )
         let response = try runClient {
             try client.send(CLIRequest(cmd: .records, records: payload))
@@ -466,32 +723,30 @@ private enum RecordsRunner {
         guard let result = response.records else {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
-        if json {
-            CLIOutput.writePrettyJSON(result.records ?? [])
+        if query.json {
+            try CLIOutput.writePrettyJSON(result.records ?? [], to: query.outputPath)
             return
         }
-        for item in result.records ?? [] {
+        let lines = (result.records ?? []).map { item in
             let translation = (item.translatedResult ?? "").replacingOccurrences(of: "\n", with: " ")
-            CLIOutput.writeStdoutLine("\(item.timestamp)\t\(item.queryText)\t\(translation)")
-        }
+            return "\(item.timestamp)\t\(item.queryText)\t\(translation)"
+        }.joined(separator: "\n")
+        try CLIOutput.writeText(lines, to: query.outputPath)
     }
 
-    static func export(
-        category: CLIRecordCategory,
-        search: String?,
-        limit: Int?,
-        json: Bool,
-        client: UDSClient
-    ) throws {
-        if json {
-            try list(category: category, search: search, limit: limit, json: true, client: client)
+    static func export(_ query: RecordsQuery, client: UDSClient) throws {
+        if query.json {
+            try list(query, client: client)
             return
         }
+        if let outputPath = query.outputPath {
+            try CLIOutput.validateOutputPath(outputPath)
+        }
         let payload = CLIRecordsPayload(
-            category: category,
+            category: query.category,
             operation: .exportCSV,
-            search: search,
-            limit: limit
+            search: query.search,
+            limit: query.limit
         )
         let response = try runClient {
             try client.send(CLIRequest(cmd: .records, records: payload))
@@ -499,7 +754,7 @@ private enum RecordsRunner {
         guard let csv = response.records?.csv else {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
-        CLIOutput.writeStdoutLine(csv)
+        try CLIOutput.writeText(csv, to: query.outputPath)
     }
 
     static func clear(category: CLIRecordCategory, json: Bool, client: UDSClient) throws {

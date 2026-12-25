@@ -105,27 +105,28 @@ macOS 可能会要求管理员授权。关闭开关只会移除终端中的命�
 打开终端，试试以下命令。识别图片时，请把 `example.png` 换成自己的图片路径。
 
 ```sh
-easydict --version
-easydict translate 'Hello, world!' --to zh-Hans
-easydict t "hello" -s deepl -s google
-easydict polish "This sentence need better grammar."
-easydict ocr example.png --translate --to zh-Hans
-easydict speak "Hello, world!"
-easydict services --enabled
-easydict query "hello"
+edict --version
+edict translate 'Hello, world!' --to zh-Hans
+edict t "hello" -s deepl -s google
+edict t -i article.txt --to zh-Hans --format json -o result.json
+edict polish "This sentence need better grammar."
+edict ocr example.png --translate --to zh-Hans
+edict speak "Hello, world!"
+edict services --enabled
+edict query "hello"
 ```
 
-`translate` 在终端输出译文，`query` 打开查词窗口。运行 `easydict --help` 或 `easydict help <子命令>` 查看全部参数，完整子命令与选项说明见 [命令行工具参考](./CLI.md)。
+开关会在 `/usr/local/bin/easydict` 和短命令 `/usr/local/bin/edict` 创建指向内置工具的软链接（两者等价）。`translate` 在终端输出译文，`query` 打开查词窗口。运行 `edict --help` 或 `edict help <子命令>` 查看全部参数，完整子命令与选项说明见 [命令行工具参考](./CLI.md)。
 如果终端提示 `command not found`，请检查开关是否已打开，且 `PATH` 包含 `/usr/local/bin`。
 
-开关会在 `/usr/local/bin/easydict` 创建指向内置工具的软链接。如果你更喜欢手动配置，
-且 Easydict 位于「应用程序」文件夹、当前用户可写入 `/usr/local/bin`，也可以在终端执行以下命令。
-如果路径已被占用，命令会保留原有文件。
+如果你更喜欢手动配置，且 Easydict 位于「应用程序」文件夹、当前用户可写入 `/usr/local/bin`，也可以在终端执行以下命令。如果路径已被占用，命令会保留原有文件。
 
 ```sh
 cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
-link="/usr/local/bin/easydict"
-[ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+for name in easydict edict; do
+  link="/usr/local/bin/$name"
+  [ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+done
 ```
 
 ### URL Scheme 与 PopClip

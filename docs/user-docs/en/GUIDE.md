@@ -110,27 +110,28 @@ as the app location and link target stay the same.
 Try these commands in Terminal. Replace `example.png` with the path to your image.
 
 ```sh
-easydict --version
-easydict translate 'Hello, world!' --to zh-Hans
-easydict t "hello" -s deepl -s google
-easydict polish "This sentence need better grammar."
-easydict ocr example.png --translate --to zh-Hans
-easydict speak "Hello, world!"
-easydict services --enabled
-easydict query "hello"
+edict --version
+edict translate 'Hello, world!' --to zh-Hans
+edict t "hello" -s deepl -s google
+edict t -i article.txt --to zh-Hans --format json -o result.json
+edict polish "This sentence need better grammar."
+edict ocr example.png --translate --to zh-Hans
+edict speak "Hello, world!"
+edict services --enabled
+edict query "hello"
 ```
 
-`translate` prints the translation in Terminal. `query` opens the lookup window.
-Run `easydict --help` or `easydict help <subcommand>` for details, or see the [Command Line Tool Reference](./CLI.md) for all subcommands and options. If you see `command not found`, check that the switch is on and your `PATH` includes `/usr/local/bin`.
+The switch creates symbolic links at `/usr/local/bin/easydict` and the short alias `/usr/local/bin/edict`. `translate` prints the translation in Terminal. `query` opens the lookup window.
+Run `edict --help` or `edict help <subcommand>` for details, or see the [Command Line Tool Reference](./CLI.md) for all subcommands and options. If you see `command not found`, check that the switch is on and your `PATH` includes `/usr/local/bin`.
 
-The switch creates a symbolic link at `/usr/local/bin/easydict` to the bundled tool.
-For manual setup, run the following command if Easydict is in Applications and you can
-write to `/usr/local/bin`. It leaves any existing file or link in place.
+For manual setup, run the following command if Easydict is in Applications and you can write to `/usr/local/bin`. It leaves any existing file or link in place.
 
 ```sh
 cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
-link="/usr/local/bin/easydict"
-[ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+for name in easydict edict; do
+  link="/usr/local/bin/$name"
+  [ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+done
 ```
 
 ### URL scheme and PopClip
