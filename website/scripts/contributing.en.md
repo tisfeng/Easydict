@@ -74,8 +74,13 @@ Check the current behavior, call sites, and architectural boundaries before edit
 - When submitting through an agent, verify the contributor’s identity and complete the [required confirmations](docs/agents/submit-pr.md).
 - Use `dev` as the default base unless a maintainer specifies another branch. Open the pull request from a dedicated task branch, not directly from `dev` or `main`. This applies to the pull request source branch only; local commits are not restricted.
 - Follow the [branch naming conventions](.agents/skills/git-commit/references/branch-naming.md). Use Angular-style commit messages and keep each commit focused.
-- Link relevant issues in the pull request template. Avoid automatic closing keywords and closing links in the Development sidebar.
 - Describe the purpose, main changes, scope, and verification. Attach screenshots or recordings for UI changes, and update relevant tests and user docs when behavior changes.
+
+### Linking and closing issues
+
+Use `Refs #123` or an issue URL under “Related Issues & PRs”. Avoid closing keywords such as `Closes`, `Fixes`, or `Resolves` in the PR title, description, and all commit messages. Don’t set up automatic closure in the Development sidebar.
+
+**Leave the issue open after the PR merges.** We’ll label resolved issues `fixed in next release`. Once a stable release includes the change, we’ll automatically notify participants and close the issue.
 
 ## Before opening a pull request
 
