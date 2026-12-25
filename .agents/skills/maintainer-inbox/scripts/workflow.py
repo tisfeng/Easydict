@@ -63,9 +63,9 @@ def scan(db):
             page += 1
     # Include review/CI changes on existing PRs even without a notification.
     branches = []
-    open_prs, changed = core._collect_changed_open_numbers(db, "pullRequest", False, branches)
+    open_prs, changed = core._collect_changed_open_numbers(db, "pullRequest", branches)
     numbers.update(changed)
-    opened, dirty = core._collect_changed_open_numbers(db, "issue", False)
+    opened, dirty = core._collect_changed_open_numbers(db, "issue")
     numbers.update(dirty)
     numbers.update(n for n, in db.execute("SELECT number FROM items WHERE kind='issue' AND state='OPEN'") if n not in opened)
     numbers.update(n for n, raw in db.execute("SELECT number,labels_json FROM items WHERE kind='pullRequest' AND state='OPEN'")
@@ -76,9 +76,8 @@ def scan(db):
     report = core.Report(db)
     result["issueProgress"] = issue_progress(report)
     result.update(audit(report))
-    total = db.execute("SELECT COUNT(*) FROM items WHERE state='OPEN'").fetchone()[0]
     rows = kv_get(db, "branchSnapshot")["rows"]
-    current = dict(at=now_iso(), total=total,
+    current = dict(at=now_iso(), total=len(report.items),
                    clean=[n for n, row in rows.items() if row["mergeable"] == "MERGEABLE"],
                    conflicts=[n for n, row in rows.items() if row["mergeable"] == "CONFLICTING"])
     last = kv_get(db, "lastInventory")
@@ -181,10 +180,7 @@ def patrol(db, req):
         current["codexDue"] = [int(n) for n, clock in entries(db, "codex:")
                                if clock.get("waiting") and clock.get("nextCheck", clock["deadline"]) <= current["started"]]
         if not current["full"] and core.branch_check_due(db, current["started"]):
-            rows = []
-            _, changed = core._collect_changed_open_numbers(db, "pullRequest", False, rows)
-            current.update(core.sync_numbers(db, changed))
-            current.update(branch_report(db, rows))
+            current.update(refresh_branches(db))
         if not kv_get(db, "qualitySince"):
             kv_put(db, "qualitySince", current["at"])
         # Persist the fallback once, even for legacy entries with no label history.
@@ -626,14 +622,20 @@ def track_conflicts(db, snapshot, groups):
         key = f"conflictAge:{n}"
         if row["mergeable"] == "MERGEABLE":
             db.execute("DELETE FROM kv WHERE key=?", (key,))
-        elif not core.hard_hold(db, core.get_item(db, n)):
+        elif not core.hard_hold(db, item := core.get_item(db, n)):
             old = kv_get(db, key, {})
             kv_put(db, key, dict(since=old.get("since", now), checked=now, head=row["head"],
-                                 route=routes.get(n), reason=core.pause_reason(db, core.get_item(db, n))))
+                                 route=routes.get(n), reason=core.pause_reason(db, item)))
     backlog = conflict_backlog(db)
     deadlines = [v["since"] + (v["hours"] // 6 + 1) * 21600 for v in backlog.values()]
     kv_put(db, "conflictDue", min(deadlines, default=None))
     return backlog
+
+
+def refresh_branches(db):
+    rows = []
+    _, changed = core._collect_changed_open_numbers(db, "pullRequest", rows)
+    return {**core.sync_numbers(db, changed), **branch_report(db, rows)}
 
 
 def branch_report(db, rows):
@@ -876,8 +878,10 @@ def task(db, req, number):
     if req["op"] != "reserve" and old.get("localConflict") and not manual_trigger():
         raise ValueError("Do not take over a manual conflict task")
     if req["op"] == "reserve":
+        mechanical = developing and not local and not directed and core.mechanical_only(db, item)
+        repair = mechanical and req.get("mechanicalOnly") is True
         reason = core.restriction(db, item, operation) if directed else core.pause_reason(db, item)
-        if reason and not local and not (developing and req.get("mechanicalOnly") is True and core.mechanical_only(db, item)):
+        if reason and not local and not repair:
             raise ValueError("Task paused: " + reason)
         if old.get("pr") and kv_get(db, f"follow:{old['pr']}", {}).get("stage") != "fix":
             raise ValueError("No repair requested for delivered issue")
@@ -899,10 +903,10 @@ def task(db, req, number):
         old.pop("localConflict", None)
         if local:
             old["localConflict"] = local
-        old["mechanicalOnly"] = bool(developing and not local and not directed and core.mechanical_only(db, item))
+        old["mechanicalOnly"] = bool(mechanical)
         patrol_record = kv_get(db, "patrol")
         pending = kv_get(db, f"uiPending:{number}")
-        if pending and not manual_trigger() and not req.get("mechanicalOnly") and not core.retry_due(pending):
+        if pending and not manual_trigger() and not repair and not core.retry_due(pending):
             raise ValueError("Verification retry not due")
         if patrol_record and pending:
             kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
@@ -918,13 +922,12 @@ def task(db, req, number):
         if developing:
             if not old.get("thread") or req.get("thread") != old["thread"] or req.get("stage"):
                 raise ValueError("Development cannot deliver a review")
-        elif core.manual_review(db, core.get_item(db, number)):
+        elif core.manual_review(db, item):
             if req.get("stage") or req.get("thread") != old.get("thread"):
                 raise ValueError("Stop the existing review without scheduling follow-up")
-        elif core.get_item(db, number)["kind"] == "pullRequest":
+        elif item["kind"] == "pullRequest":
             if not old.get("thread") or req.get("thread") != old["thread"]:
                 raise ValueError("Review thread mismatch")
-            item = core.get_item(db, number)
             if (req.get("head"), req.get("base")) != (item["headRefOid"], item["baseRefOid"]):
                 raise ValueError("Review revision changed")
             if req.get("stage") == "merge" and req["result"] != "pass":
@@ -945,7 +948,7 @@ def task(db, req, number):
             raise ValueError("Independent reviewer required")
         if ("branch" in req and old.get("branch") not in (None, "HEAD", req["branch"])):
             raise ValueError("Conflicting task branch")
-        if developing or core.get_item(db, number)["kind"] == "issue":
+        if developing or item["kind"] == "issue":
             tree = req.get("worktree", old.get("worktree"))
             branch = req.get("branch", old.get("branch"))
             if (not isinstance(tree, str) or not Path(tree).is_absolute()
@@ -1074,11 +1077,7 @@ def run(db, req):
     if op == "branches":
         if kv_get(db, "patrol"):
             raise ValueError("Patrol in progress")
-        rows = []
-        _, changed = core._collect_changed_open_numbers(db, "pullRequest", False, rows)
-        result = core.sync_numbers(db, changed)
-        result.update(branch_report(db, rows))
-        return result
+        return refresh_branches(db)
     if op == "scan":
         current = kv_get(db, "patrol")
         if current and (current["id"] != req.get("id") or not current["full"]):

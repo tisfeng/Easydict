@@ -103,3 +103,13 @@ def audit(db, operation, **fields):
         with db:
             db.execute("CREATE TABLE IF NOT EXISTS maintenance_log(id TEXT PRIMARY KEY, entry_json TEXT NOT NULL)")
             db.execute("INSERT INTO maintenance_log VALUES(?,?)", (invocation, json.dumps(entry)))
+
+
+def history(db, number):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='maintenance_log'").fetchone():
+        return []
+    return [json.loads(raw) for raw, in db.execute("""
+        SELECT entry_json FROM maintenance_log WHERE ? IS NULL OR json_extract(entry_json,'$.number')=?
+        OR EXISTS(SELECT 1 FROM json_each(entry_json,'$.checks') WHERE json_extract(value,'$.number')=?)
+        OR EXISTS(SELECT 1 FROM json_each(entry_json,'$.numbers') WHERE value=?)
+        ORDER BY rowid DESC LIMIT 50""", (number,) * 4)]

@@ -97,8 +97,9 @@ class MaintenanceWorkflow(unittest.TestCase):
             inbox._upsert_item(self.db, item)
             for op in ("ui-defer", "ui-blocked"):
                 flow.run(self.db, dict(op=op, number=n, reason="missing device", version=inbox.fingerprint(item, True)))
-            with self.assertRaisesRegex(ValueError, "retry not due"):
-                flow.run(self.db, dict(op="reserve", number=n))
+            for flags in ({}, {"mechanicalOnly": True}):
+                with self.assertRaisesRegex(ValueError, "retry not due"):
+                    flow.run(self.db, dict(op="reserve", number=n, **flags))
         status = flow.status(self.db)
         self.assertEqual(status["verifyFirst"], [])
         self.assertEqual(status["progress"][2]["action"], "defer-ui")
@@ -616,7 +617,7 @@ class MaintenanceWorkflow(unittest.TestCase):
                    commits={"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]})
         page = {"nodes":[row], "pageInfo":{"hasNextPage":False}}
         with patch.object(inbox, "query", return_value={"pullRequests":page}):
-            self.assertEqual(inbox._collect_changed_open_numbers(self.db, "pullRequest", False)[1], [1])
+            self.assertEqual(inbox._collect_changed_open_numbers(self.db, "pullRequest")[1], [1])
 
     def test_scan_and_gate(self):
         self.item = dict(make_item(1, kind="pullRequest"), files=[{"path":"README.md"}], isDraft=False)
@@ -800,6 +801,18 @@ class MaintenancePolicy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Conflicting"):
             inbox.record(self.db, "decide", [dict(decision, question="换一个问题")])
 
+        notice = dict(author=dict(login="tisfeng"), body="需确认默认行为", url="reply")
+        start = dict(self.item, comments=[notice], labels=[dict(name="needs triage")])
+        inbox._upsert_item(self.db, start)
+        decision.update(version=inbox.fingerprint(start, True), progress="public", explanation="reply")
+        inbox.record(self.db, "decide", [decision])
+        partial = dict(start, labels=start["labels"] + item["labels"])
+        reads = [start, partial, dict(item, comments=[notice])]
+        with patch.object(inbox, "_resolve_label_name", side_effect=lambda name: name), \
+             patch.object(inbox, "fetch", side_effect=[iter([x]) for x in reads]), patch.object(inbox, "api"):
+            rec, = inbox.preview(self.db, [dict(decision, op="labels", state="needs decision")])
+            self.assertEqual(inbox.apply_one(self.db, rec["action"]["token"])["status"], "done")
+
     @patch.object(inbox, "api", return_value=dict(type="User", id=123, login="alice"))
     def test_contribution_source_and_squash_trailer(self, api):
         source = dict(self.item, comments=[dict(author=dict(login="alice", __typename="User"),
@@ -945,4 +958,4 @@ class MaintenancePolicy(unittest.TestCase):
 
     def test_last_priority_cannot_be_removed(self):
         with self.assertRaisesRegex(ValueError, "priority"):
-            inbox._check_status_explanation(dict(self.item, labels=[dict(name="P2")]), dict(op="unlabel", value="P2"))
+            inbox.guard(self.db, dict(self.item, labels=[dict(name="P2")]), dict(op="unlabel", value="P2"))

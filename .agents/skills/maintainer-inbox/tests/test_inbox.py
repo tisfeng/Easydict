@@ -6,7 +6,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -120,7 +120,9 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         for k, v in rows.items():
             legacy_db.execute("INSERT INTO records VALUES (?,?)", (k, inbox.encode(v)))
         legacy_db.commit()
+        self.assertFalse(inbox.initialized(legacy_db))
         inbox.init_db(legacy_db)
+        self.assertTrue(inbox.initialized(legacy_db))
         info = inbox.summary(legacy_db, 42)
         self.assertEqual(info["group"]["name"], "OCR")
         self.assertEqual(info["decision"], "shown")
@@ -132,15 +134,15 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         pr = dict(id="b", from_="bob <notifications@github.com>", subject="Re: [tisfeng/Easydict] pr (PR #2)")
         bot = dict(id="bot", from_='"github-actions[bot]" <notifications@github.com>', subject="[tisfeng/Easydict] ci (PR #3)")
         through = inbox.mail_window(self.db)["through"]
-        with patch.object(inbox, "fetch", side_effect=[inbox.ApiError("offline"), iter([make_item(2, kind="pullRequest")])]):
+        with patch.object(inbox, "fetch_many", side_effect=[inbox.ApiError("offline"), ({2: make_item(2, kind="pullRequest")}, set())]):
             res = inbox.sync_mail(self.db, [issue, issue, pr, bot], through)
         self.assertEqual(res["refreshed"], [2])
         self.assertEqual(res["failed"][0]["number"], 1)
-        with patch.object(inbox, "fetch", side_effect=lambda k, n: iter([make_item(n, kind=k)])) as f:
+        with patch.object(inbox, "fetch_many", return_value=({1: make_item(1)}, set())) as f:
             res2 = inbox.sync_mail(self.db, [issue, pr, bot], through)
             self.assertEqual(res2["refreshed"], [1])
             self.assertEqual(inbox.sync_mail(self.db, [issue, pr, bot], through)["refreshed"], [])
-            f.assert_called_once_with("issue", 1)
+            f.assert_called_once_with([1])
     def test_closed_member_refresh_invalidates_unchanged_pr_evidence(self):
         pr, member = make_item(2, kind="pullRequest"), make_item(1, state="CLOSED")
         self.seed(pr, member)
@@ -150,10 +152,10 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertTrue(inbox.summary(self.db, 2)["evidence_current"])
         with patch.object(inbox, "fetch", side_effect=lambda kind: iter([pr] if kind == "pullRequest" else [])):
             with patch.object(inbox, "fetch_many", side_effect=inbox.ApiError("offline")):
-                inbox.sync(self.db)
+                inbox.sync(self.db, force_full=True)
             self.assertFalse(inbox.summary(self.db, 2)["evidence_current"])
             with patch.object(inbox, "fetch_many", return_value=({1: dict(member, body="new steps")}, set())):
-                inbox.sync(self.db)
+                inbox.sync(self.db, force_full=True)
             self.assertFalse(inbox.summary(self.db, 2)["evidence_current"])
             self.assertEqual(inbox.get_item(self.db, 1)["body"], "new steps")
         # Listed as open, then deleted before the batched detail query.
@@ -167,15 +169,18 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.seed(i100, i101)
         tok = inbox.preview(self.db, [{"number": 101, "version": inbox.fingerprint(i101, True), "op": "comment", "purpose": "answer", "value": "hi"}])[0]["action"]["token"]
         self.db.commit()
-        err502 = inbox.ApiError("Bad Gateway", status=502, graphql_errors=[{"type": "NOT_FOUND", "path": ["repository", "issue"]}])
-        with patch.object(inbox, "fetch", side_effect=lambda k, n=None: iter([i100]) if n is None else (_ for _ in ()).throw(err502)):
-            with self.assertRaises(inbox.ApiError):
-                inbox.sync(self.db)
-            self.db.rollback()
-        self.assertEqual(inbox.get_item(self.db, 101)["state"], "OPEN")
-        not_found = inbox.ApiError("not found", status=200, graphql_errors=[{"type": "NOT_FOUND", "path": ["repository", "issue"]}])
-        with patch.object(inbox, "fetch", side_effect=lambda k, n=None: iter([i100]) if n is None else (_ for _ in ()).throw(not_found)):
-            res = inbox.sync(self.db)
+        errors = [{"type": "NOT_FOUND", "path": ["repository", "n0"]}]
+        for status in (502, 200):
+            error = inbox.ApiError("not found", status=status, graphql_errors=errors, data={"repository": {"n0": None}})
+            with patch.object(inbox, "fetch", side_effect=lambda kind: iter([i100] if kind == "issue" else [])), \
+                 patch.object(inbox, "query", side_effect=error):
+                if status == 502:
+                    with self.assertRaises(inbox.ApiError):
+                        inbox.sync(self.db, force_full=True)
+                    self.db.rollback()
+                    self.assertEqual(inbox.get_item(self.db, 101)["state"], "OPEN")
+                else:
+                    res = inbox.sync(self.db, force_full=True)
         self.assertEqual(res["gone"], [101])
         self.assertEqual(inbox.get_item(self.db, 101)["state"], "GONE")
         with patch.object(inbox, "fetch", return_value=iter([i101])):
@@ -592,49 +597,32 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             self.assertFalse(inbox._retry_response(status, None))
         self.assertFalse(inbox._retry_response(200, {"errors": [{"type": "NOT_FOUND"}]}))
 
-    def test_api_retry_3xx_reconcile_failed_close_and_atomic_init(self):
-        # POST mutation must NOT retry on socket drop; GET may retry; 301 rejected
-        class Conn:
-            def __init__(self, responses):
-                self.responses, self.calls = list(responses), 0
-            def set_tunnel(self, host, port):
-                assert (host, port) == ("api.github.com", 443)
-            def request(self, m, p, body=None, headers=None):
-                self.calls += 1
-            def getresponse(self):
-                nxt = self.responses.pop(0)
-                if isinstance(nxt, Exception):
-                    raise nxt
-                return type("R", (), {"status": nxt[0], "read": lambda s: nxt[1]})()
-            def close(self):
-                pass
-        fake_conns = [
-            Conn([TimeoutError("drop"), (200, b"{}")]),
-            Conn([TimeoutError("drop")]),
-            Conn([(200, b'{"ok":true}')]),
-            Conn([(301, b'{"message":"Moved"}')]),
-            Conn([(403, bytes([255]))]),
-            Conn([(502, b"Bad Gateway")]),
-            Conn([inbox.http.client.IncompleteRead(b"partial")]),
-            Conn([(200, b'{"data":{}}')]),
-        ]
-        with patch.object(inbox, "_github_token", return_value="tok"), patch.object(inbox.http.client, "HTTPSConnection", side_effect=lambda *a, **kw: fake_conns.pop(0)):
-            inbox._HTTP_CONN = None
+    def test_only_reads_retry_transport_failures(self):
+        def response(status, data):
+            return Mock(status=status, headers={}, read=Mock(return_value=data))
+
+        replies = iter([TimeoutError(), TimeoutError(), response(200, b'{"ok":true}'),
+                        response(301, b'{"message":"Moved"}'), response(403, b"\xff"),
+                        response(502, b"Bad Gateway"), inbox.http.client.IncompleteRead(b"partial"),
+                        response(200, b'{"data":{}}')])
+        connection = Mock(getresponse=Mock(side_effect=replies))
+        with patch.object(inbox, "_github_token", return_value="tok"), \
+             patch.object(inbox, "_github_connection", return_value=connection), \
+             patch.object(inbox, "_HTTP_CONN", None):
             with self.assertRaises(inbox.ApiError):
                 inbox.api("repos/tisfeng/Easydict/issues/1/comments", {"body": "x"})
+            self.assertEqual(connection.request.call_count, 1)
             self.assertIsNone(inbox._HTTP_CONN)
             self.assertEqual(inbox.api("repos/tisfeng/Easydict/issues/1"), {"ok": True})
-            inbox._HTTP_CONN = None
-            with self.assertRaises(inbox.ApiError):
+            with self.assertRaises(inbox.ApiError) as redirect:
                 inbox.api("repos/tisfeng/Easydict/issues/1")
-            inbox._HTTP_CONN = None
+            self.assertEqual(redirect.exception.status, 301)
             with self.assertRaises(inbox.ApiError) as rejected:
                 inbox.api("graphql", {"query": "mutation { closeIssue }"})
             self.assertEqual(rejected.exception.status, 403)
             self.assertEqual(inbox.graphql("query { viewer { login } }"), {"data": {}})
-            self.assertFalse(fake_conns)
-            inbox._HTTP_CONN = None
-        # Failed compound close comment_token + reconcile recovery + atomic _needs_init
+
+    def test_failed_close_reuses_comment_and_unsent_action_can_retry(self):
         i5 = make_item(5)
         self.seed(i5)
         t5 = inbox.preview(self.db, [{"number": 5, "version": inbox.fingerprint(i5, True), "op": "close", "state_reason": "completed", "comment": "Fixed in 2.28.0", "release": "2.28.0"}])[0]["action"]["token"]
@@ -653,14 +641,6 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         with patch.object(inbox, "fetch", return_value=iter([i6])):
             rec = inbox.run(self.db, inbox.argparse.Namespace(command="reconcile", confirmed_unsent=t6))
         self.assertEqual(rec["status"], "pending")
-        dbp = Path(self.tmpdir.name) / "test.sqlite3"
-        self.assertTrue(inbox._needs_init(dbp))
-        with sqlite3.connect(dbp) as fdb:
-            fdb.execute("CREATE TABLE records(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            fdb.commit()
-        self.assertTrue(inbox._needs_init(dbp))
-        with sqlite3.connect(dbp) as fdb:
-            inbox.init_db(fdb)
-        self.assertFalse(inbox._needs_init(dbp))
+
 if __name__ == "__main__":
     unittest.main()
