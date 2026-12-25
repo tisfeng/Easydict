@@ -104,7 +104,7 @@ final class ResultContentView: NSView, NSTextViewDelegate {
             translation.markdownEnabled = content.markdown
             translation.text = text
             let height = translation.measuredHeight(width: available)
-            y += (content.headword == nil ? 9 : 14) + content.inset
+            y += (content.headword == nil ? 8 : 14) + content.inset
             translation.frame = NSRect(x: 8, y: y, width: available, height: height)
             y += height
         }
@@ -131,6 +131,6 @@ final class ResultContentView: NSView, NSTextViewDelegate {
             entry.frame = NSRect(x: 0, y: y, width: width, height: height)
             y += height
         }
-        return y
+        return y + 6
     }
 }

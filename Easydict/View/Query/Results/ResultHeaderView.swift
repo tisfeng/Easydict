@@ -65,8 +65,9 @@ final class ResultHeaderView: NSView {
         let dotsWidth = loading.intrinsicContentSize.width
         let statusWidth: CGFloat = if !loading.isHidden { dotsWidth + 3 } else { error.isHidden ? 0 : 21 }
         let available = max(0, controlsX - statusWidth - modelX - 4)
-        let width = model.isHidden ? 0 : min(model.intrinsicContentSize.width, available)
-        model.frame = NSRect(x: modelX, y: center - 8, width: width, height: 16)
+        let modelSize = model.intrinsicContentSize
+        let width = model.isHidden ? 0 : min(modelSize.width, available)
+        model.frame = NSRect(x: modelX, y: center - modelSize.height / 2, width: width, height: modelSize.height)
         error.frame = NSRect(x: model.frame.maxX + 5, y: center - 8, width: 16, height: 16)
         loading.frame = NSRect(x: model.frame.maxX + 3, y: 0, width: dotsWidth, height: bounds.height)
         CATransaction.begin()
