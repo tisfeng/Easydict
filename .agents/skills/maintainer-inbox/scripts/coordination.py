@@ -103,31 +103,17 @@ def without_intro(text):
 
 MANUAL = "manual review"
 HANDOFF = "感谢贡献！该 PR 已进入人工评审模式，后续将由维护者审查。机器人暂停自动评审和跟进，仅保留简单的分支冲突处理。"
-AI_REVIEWERS = (CODEX, "copilot-pull-request-reviewer", "coderabbitai", "gemini-code-assist")
-LIMITS = {"commits": 50, "versions": 10, "findings": 30}
 
 
-def review_counts(pr):
-    """Count reviewed revisions once, and only distinct root findings, never summaries."""
-    versions = set()
-    findings = set()
-    for review in pr.get("reviews", []):
-        if bot(review, *AI_REVIEWERS) and review.get("state") != "PENDING":
-            if sha := (review.get("commit") or {}).get("oid"):
-                versions.add(sha)
-    for thread in pr.get("reviewThreads", []):
-        if not thread.get("comments"):
-            continue
-        root = thread["comments"][0]
-        if root.get("replyTo") or not bot(root, *AI_REVIEWERS):
-            continue
-        if sha := (root.get("originalCommit") or {}).get("oid"):
-            versions.add(sha)
-        body = re.sub(r"<!--.*?-->", "", root.get("body") or "", flags=re.S)
-        if body.strip():
-            findings.add((root.get("path"), " ".join(body.split())))
-    return dict(commits=(pr.get("commits") or {}).get("totalCount", 0),
-                versions=len(versions), findings=len(findings))
+def review_risk(pr):
+    """Daily evidence only. Ignore resolved threads and repeated replies."""
+    roots = [t["comments"][0] for t in pr.get("reviewThreads", [])
+             if not t.get("isResolved") and t.get("comments")]
+    revisions = {(root.get("originalCommit") or {}).get("oid") for root in roots}
+    revisions.discard(None)
+    if len(revisions) > 1:
+        return dict(openThreads=len(roots), originalRevisions=len(revisions),
+                    examples=[root["url"] for root in roots if root.get("url")][:3])
 
 
 def record_direction(db, item, req, control):

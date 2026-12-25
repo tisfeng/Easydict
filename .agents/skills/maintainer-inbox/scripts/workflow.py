@@ -329,7 +329,9 @@ def digest(db):
     day = core.today()
     actions = [json.loads(row[0]) for row in db.execute(
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
-    return dict(date=day, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
+    risks = {n: risk for n, item in open_items(db, "pullRequest")
+             if (risk := coord.review_risk(item))}
+    return dict(date=day, reviewRisks=risks, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
                 codexReviews={n: state for n, item in open_items(db, "pullRequest") if (state := core.codex_state(db, item))}, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
@@ -1077,7 +1079,8 @@ def run(db, req):
                 or not req.get("reason", "").strip() or core.api("user")["login"] != "tisfeng"):
             raise ValueError("Missing current owner instruction")
         state = kv_get(db, f"manualReview:{n}", {})
-        if state.get("active") and state.get("instruction") == req["reason"]:
+        if (state.get("active") and state.get("reason") == "taken-over"
+                and state.get("instruction") == req["reason"]):
             return state
         state.update(active=True, since=now_iso(), reason="taken-over", instruction=req["reason"])
         kv_put(db, f"manualReview:{n}", state)
@@ -1220,7 +1223,7 @@ def manual_queue(db):
     result = {}
     for n, item in open_items(db, "pullRequest", include_protected=True):
         if not core.hard_hold(db, item) and (state := core.manual_review(db, item)):
-            result[n] = dict(state, counts=coord.review_counts(item), labelPresent=core.manual_label(item),
+            result[n] = dict(state, labelPresent=core.manual_label(item),
                              pause=core.manual_pause(db, item))
     return result
 

@@ -525,17 +525,14 @@ def manual_review(db, item):
         return None
     n = item["number"]
     state = kv_get(db, f"manualReview:{n}", {})
-    if state.get("active"):
+    # Old, unpublished count-based holds must never create a label on retry.
+    if state.get("active") and (state.get("labeled") or state.get("reason") == "taken-over"):
         return state
     reason = None
     if manual_label(item):
         reason = "label"
     elif kv_get(db, f"direction:{n}", {}).get("action") == "taken-over":
         reason = "taken-over"
-    elif item["state"] == "OPEN":
-        counts = coord.review_counts(item)
-        reason = next((k for k, limit in coord.LIMITS.items()
-                       if counts[k] >= limit > state.get("releasedCounts", {}).get(k, 0)), None)
     if reason:
         return dict(state, active=True, reason=reason, since=now_iso())
     return None
@@ -828,10 +825,7 @@ def check_release(db, item, label="no bot"):
         return False
     actor = event["actor"]["login"]
     if review:
-        counts = coord.review_counts(live)
-        for k, value in state.get("releasedCounts", {}).items():
-            counts[k] = max(counts[k], value)
-        state.update(active=False, labeled=False, releasedCounts=counts,
+        state.update(active=False, labeled=False,
                      releaseEvent=event["id"], releasedBy=actor, releasedAt=now_iso())
         kv_put(db, key, state)
         prior = kv_get(db, f"direction:{n}", {})

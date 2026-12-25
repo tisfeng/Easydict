@@ -24,23 +24,27 @@ class ManualReviewTests(unittest.TestCase):
         inbox._upsert_item(self.db, self.pr, fetched=True)
         return inbox.manual_review(self.db, self.pr)
 
-    def test_versions_and_distinct_roots(self):
+    def test_review_history_is_advisory_even_with_unpublished_legacy_hold(self):
         bot = dict(login=coord.CODEX, __typename="Bot")
-        self.pr["reviews"] = [dict(author=bot, commit=dict(oid=str(i))) for i in range(9)] * 3
-        roots = [dict(author=bot, body=str(i), path="a") for i in range(29)]
-        noise = [dict(roots[0], body=" 0 <!-- copy -->"), dict(roots[0], body="reply", replyTo=dict(id="r")),
-                 dict(roots[0], author=dict(login="github-actions", __typename="Bot"), body="translation")]
-        self.pr["reviewThreads"] = [dict(comments=[r, dict(r, body="reply")]) for r in roots + noise]
+        self.pr["commits"] = dict(totalCount=51)
+        self.pr["reviews"] = [dict(author=bot, commit=dict(oid=str(i))) for i in range(12)]
+        self.pr["reviewThreads"] = [
+            dict(isResolved=i > 1, comments=[dict(author=bot, path="a", body=str(i),
+                                                  originalCommit=dict(oid=str(i)), url=str(i))])
+            for i in range(31)]
         self.assertIsNone(self.sync())
-        self.pr["reviewThreads"].append(dict(comments=[dict(roots[0], path="b")]))
-        self.assertEqual(self.sync()["reason"], "findings")
-        self.pr["reviews"].append(dict(author=bot, commit=dict(oid="9")))
-        self.assertEqual(coord.review_counts(self.pr)["versions"], 10)
+        inbox.kv_put(self.db, "manualReview:1", dict(active=True, reason="versions"))
+        self.assertIsNone(self.sync())
+        self.assertFalse(workflow.manual_queue(self.db))
+        self.assertEqual(workflow.digest(self.db)["reviewRisks"][1]["examples"], ["0", "1"])
+        self.pr["reviewThreads"][1]["isResolved"] = True
+        self.sync()
+        self.assertFalse(workflow.digest(self.db)["reviewRisks"])
 
     def test_persistent_hold_and_receipt_after_reactivation(self):
         inbox.kv_put(self.db, "follow:1", dict(stage="merge"))
-        self.pr["commits"] = dict(totalCount=50)
-        self.assertEqual(self.sync()["reason"], "commits")
+        self.pr["labels"] = [dict(name=coord.MANUAL)]
+        self.assertEqual(self.sync()["reason"], "label")
         self.assertIsNone(inbox.kv_get(self.db, "follow:1"))
         self.pr.update(headRefOid="new", commits=dict(totalCount=1), labels=[dict(name=coord.MANUAL)])
         self.pr["comments"] = [dict(author=dict(login="easydict-bot", __typename="Bot"),
@@ -51,7 +55,7 @@ class ManualReviewTests(unittest.TestCase):
         for op in ("invite", "reserve", "remind", "follow"):
             with self.assertRaises(ValueError):
                 workflow.run(self.db, dict(number=1, op=op))
-        state.update(active=False, labeled=False, releasedCounts=dict(commits=50))
+        state.update(active=False, labeled=False)
         inbox.kv_put(self.db, "manualReview:1", state)
         self.pr.update(commits=dict(totalCount=51))
         self.assertIsNone(self.sync())
