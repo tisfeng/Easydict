@@ -511,6 +511,8 @@ extension LocalAPIService {
                 try await onChunk(content)
             }
         }
+        // Cancellation while awaiting the next chunk can end iteration without throwing.
+        try Task.checkCancellation()
         if recordVocabulary, let result = streamService.result {
             recordStreamedVocabularyEntry(result: result, accumulatedText: accumulatedText)
         }

@@ -1,7 +1,7 @@
 ## 2026-12-22 | 任务：新增原生 easydict CLI 与共享 LocalAPI 架构
 
-- **Links:** Branch `add_native_cli_support`
-- **Context:** `Antigravity / Gemini Neon / macOS / Xcode`
+- **Links:** [PR #1488](https://github.com/tisfeng/Easydict/pull/1488)
+- **Context:** `Antigravity / Gemini Neon / macOS 27.2.1 / Xcode 27.3`（根据同日本机环境补录）
 
 ### 目标
 
