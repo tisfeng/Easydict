@@ -166,6 +166,10 @@ class CoordinationTests(unittest.TestCase):
         note = dict(author={"__typename":"Bot", "login":"github-actions"}, body="<!-- issues-translate-action:issue:7 -->")
         live = dict(pr, comments=[note], updatedAt="later")
         self.assertEqual(action["discussionVersion"], inbox.discussion_version(live))
+        ci = dict(live, comments=[dict(note, body="CI failed")])
+        self.assertEqual(inbox.fingerprint(pr), inbox.fingerprint(live))
+        self.assertNotEqual(inbox.fingerprint(pr), inbox.fingerprint(ci))
+        self.assertNotEqual(action["discussionVersion"], inbox.discussion_version(ci))
         self.assertNotEqual(action["version"], inbox.fingerprint(live, True))
         for changed in (dict(live, baseRefOid="new"), dict(live, labels=[dict(name="no bot")]),
                         dict(live, comments=[dict(note, author={"__typename":"User","login":"alice"})])):

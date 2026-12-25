@@ -24,7 +24,7 @@ def messages(base, tip):
     fields = git("log", "--format=%H%x00%B", "-z", base + ".." + tip).split("\0")
     if fields.pop() or len(fields) % 2:
         raise ValueError("Incomplete commit log")
-    return dict(zip(fields[::2], fields[1::2], strict=True))
+    return dict(zip(fields[::2], fields[1::2]))
 
 
 def inspect(sources):

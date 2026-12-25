@@ -88,6 +88,25 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertIsNone(inbox.kv_get(self.db, "uiPending:1").get("retryAfter"))
         self.assertEqual(inbox.pause_reason(self.db, self.item), "human-review")
 
+    @patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="scheduled")
+    @patch.object(flow, "mode", return_value="normal")
+    def test_blocked_verification_has_one_retry_deadline(self, _mode):
+        for n, kind in enumerate(("issue", "pullRequest"), 1):
+            item = make_item(n, kind=kind)
+            item["labels"] = [dict(name="P2"), dict(name="in progress")]
+            inbox._upsert_item(self.db, item)
+            for op in ("ui-defer", "ui-blocked"):
+                flow.run(self.db, dict(op=op, number=n, reason="missing device", version=inbox.fingerprint(item, True)))
+            with self.assertRaisesRegex(ValueError, "retry not due"):
+                flow.run(self.db, dict(op="reserve", number=n))
+        status = flow.status(self.db)
+        self.assertEqual(status["verifyFirst"], [])
+        self.assertEqual(status["progress"][2]["action"], "defer-ui")
+        self.assertEqual(status["issueProgress"][1]["action"], "defer-ui")
+        with patch("time.time", return_value=flow.time.time() + 86401):
+            self.assertEqual(flow.issue_progress(self.db)[1]["action"], "verify")
+            self.assertEqual(self.invoke("reserve")["step"], "reserve")
+
     def test_unchanged_reassessment_keeps_public_verification_commitment(self):
         old = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(hours=49)).isoformat()
         inbox.kv_put(self.db, "uiPending:1", dict(reason="focus", since=old))

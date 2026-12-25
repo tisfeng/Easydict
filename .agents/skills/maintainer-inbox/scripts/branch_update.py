@@ -362,17 +362,15 @@ def run(db, n, req):
             return dict(snapshot, token=core.digest(snapshot))
         if req.get("token") != core.digest(snapshot) or any(req.get(k) != v for k, v in snapshot.items()):
             raise ValueError("Branch preview changed")
-        if repairing:
+        if repairing or "portPaths" in details:
             record.update(repair.require_evidence(req, core.ui_blocked(db, core.get_item(db, n))))
-            subject = f"fix: address verified findings in PR #{n}"
         else:
-            if "portPaths" in details:
-                record.update(repair.require_evidence(req, core.ui_blocked(db, core.get_item(db, n))))
             for key in ("riskReason", "validation", "independentReview"):
                 if not isinstance(req.get(key), str) or not req[key].strip():
                     raise ValueError(f"Missing {key}")
                 record[key] = req[key]
-            subject = f"Merge dev into PR #{n} and resolve conflicts"
+        subject = (f"fix: address verified findings in PR #{n}" if repairing
+                   else f"Merge dev into PR #{n} and resolve conflicts")
         message = subject
         if credits:
             message += "\n\n" + "\n".join("Co-authored-by: " + c["author"] for c in credits)

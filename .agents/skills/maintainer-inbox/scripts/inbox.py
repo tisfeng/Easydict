@@ -318,9 +318,9 @@ def fetch_many(numbers, kinds=None):
 
 # MARK: - Text, Fingerprinting & Normalized SQLite Storage
 def _is_noise_bot_comment(comment):
-    author = comment.get("author") or {}
-    login = (author.get("login") or "").lower()
-    return login == "issues-translate-bot" or coord.bot(comment, "issues-translate-bot", "github-actions")
+    return (coord.bot(comment, "issues-translate-bot", "github-actions")
+            and (comment.get("body") or "").startswith("<!-- issues-translate-action:"))
+
 
 def pr_signal(pr):
     """Ignore our receipts and translations while retaining human feedback and CI."""
@@ -350,9 +350,7 @@ def fingerprint(item, strict=False):
 
 def discussion_version(item):
     """Ordinary discussion actions tolerate only project translation noise, including after a sync."""
-    comments = [c for c in item["comments"] if not (
-        coord.bot(c, "github-actions", "issues-translate-bot")
-        and (c.get("body") or "").startswith("<!-- issues-translate-action:"))]
+    comments = [c for c in item["comments"] if not _is_noise_bot_comment(c)]
     return fingerprint(dict(item, comments=comments, updatedAt=None), True)
 
 
@@ -637,13 +635,18 @@ def pause_reason(db, item, *, directed=False):
     return None
 
 
-def verification_candidates(db, *, include_blocked=False):
+def retry_due(pending):
+    return pending.get("retryAfter", 0) <= time.time()
+
+
+def verification_candidates(db, *, include_blocked=False, number=None):
     """Open queued items eligible for a foreground recheck, never write authorization."""
     active = set(active_tasks(db))
     for n, raw, state, until, wake in db.execute("""
         SELECT number,item_json,decision_state,decision_until,wake FROM items
         JOIN kv ON kv.key='uiPending:' || items.number
-        WHERE items.state='OPEN' AND inflight_token IS NULL ORDER BY number"""):
+        WHERE items.state='OPEN' AND inflight_token IS NULL
+          AND (? IS NULL OR number=?) ORDER BY number""", (number, number)):
         if n in active or (state == "deferred" and (not until or until > today())):
             continue
         item = json.loads(raw)
@@ -655,7 +658,7 @@ def verification_candidates(db, *, include_blocked=False):
         decision = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (n,)).fetchone()
         if decision and json.loads(decision[0]).get("progress") == "pending":
             continue
-        if not include_blocked and kv_get(db, f"uiPending:{n}").get("retryAfter", 0) > time.time():
+        if not include_blocked and not retry_due(kv_get(db, f"uiPending:{n}")):
             continue
         if not protected(db, item) and not pause_reason(db, item):
             yield n
