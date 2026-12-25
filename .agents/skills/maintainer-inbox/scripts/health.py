@@ -19,31 +19,7 @@ from maintenance_time import mode
 
 def deployment():
     root = inbox.ROOT
-    config = json.loads((root / "relay.json").read_text())
-    schedules = {}
-    rules = {}
-    for path in (Path.home() / ".codex/automations").glob("*/automation.toml"):
-        with path.open("rb") as handle:
-            task = tomllib.load(handle)
-        if path.parent.name == config["automation"]:
-            role = "main"
-        elif path.parent.name == config.get("dailyAutomation"):
-            role = "daily"
-        else:
-            continue
-        rules[role] = task
-        expected = config.get("scheduledThread" if role == "main" else "dailyThread")
-        schedules.setdefault(role, []).append(dict(active=task.get("status") == "ACTIVE",
-                                                   bound=bool(expected) and task.get("target_thread_id") == expected,
-                                                   rule=task.get("rrule"),
-                                                   trees=[line.split(" = ", 1)[1] for line in task.get("prompt", "").splitlines()
-                                                          if line.startswith("maintainer-inbox dev tree = ")]))
-    event_bound = False
-    if "main" in rules and "daily" in rules:
-        try:
-            event_bound = bool(authorized_event_thread(config, rules["main"], rules["daily"]))
-        except (KeyError, ValueError, TypeError, AttributeError):
-            pass
+    relay_path = root / "relay.json"
     launch = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.easydict.inbox.webhook"],
                             capture_output=True, text=True, timeout=5)
     directory = Path(__file__).resolve().parent
@@ -61,7 +37,53 @@ def deployment():
     running = launch.returncode == 0 and "state = running" in launch.stdout
     loaded = bool(running and pid and not drift and isinstance(receipt, dict)
                   and receipt.get("pid") == pid and receipt.get("version") == listener_version(directory))
-    return dict(enabled=config["enabled"], eventBound=event_bound, schedules=schedules, missing=sorted({"main", "daily"} - schedules.keys()),
+    if not relay_path.is_file():
+        return dict(configured=False, enabled=False, eventBound=False, schedules={}, missing=[],
+                    legacyScheduledActive=[],
+                    running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
+    config = json.loads(relay_path.read_text())
+    schedules = {}
+    legacy_active = []
+    daily_id = config.get("dailyAutomation")
+    legacy_id = config.get("automation")
+    automations_dir = Path.home() / ".codex/automations"
+    if automations_dir.is_dir():
+        for path in sorted(automations_dir.glob("*/automation.toml")):
+            with path.open("rb") as handle:
+                task = tomllib.load(handle)
+            if daily_id and path.parent.name == daily_id:
+                expected = config.get("dailyThread")
+                schedules.setdefault("daily", []).append(dict(
+                    active=task.get("status") == "ACTIVE",
+                    bound=bool(expected) and task.get("target_thread_id") == expected,
+                    rule=task.get("rrule"),
+                    trees=[line.split(" = ", 1)[1] for line in task.get("prompt", "").splitlines()
+                           if line.startswith("maintainer-inbox dev tree = ")],
+                ))
+            elif task.get("status") == "ACTIVE":
+                rrule = task.get("rrule") or ""
+                prompt = task.get("prompt") or ""
+                cwds = " ".join(str(c) for c in (task.get("cwds") or []))
+                is_easydict = ("maintainer-inbox" in prompt or "Easydict" in prompt
+                               or "Easydict" in cwds)
+                if (
+                    (legacy_id and path.parent.name == legacy_id)
+                    or (config.get("scheduledThread") and task.get("target_thread_id") == config.get("scheduledThread"))
+                    or ("BYHOUR=3,15" in rrule and is_easydict)
+                ):
+                    legacy_active.append(dict(
+                        id=path.parent.name,
+                        rrule=task.get("rrule"),
+                        thread=task.get("target_thread_id"),
+                    ))
+    event_bound = False
+    try:
+        event_bound = bool(authorized_event_thread(config))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        pass
+    expected_roles = {"daily"} if daily_id else set()
+    return dict(configured=True, enabled=config.get("enabled", True), eventBound=event_bound, schedules=schedules,
+                missing=sorted(expected_roles - schedules.keys()), legacyScheduledActive=legacy_active,
                 running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
 
 
@@ -75,13 +97,9 @@ def ledger(db):
         task = inbox.current_task(db, n)
         age = int(now - datetime.fromisoformat(task["at"]).timestamp()) if task.get("at") else None
         tasks[n] = dict(step=task.get("step"), seconds=age)
-    intro, review = [], []
-    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
-        item = json.loads(raw)
-        if inbox.protected(db, item):
-            continue
-        if inbox.missing_intro(item):
-            intro.append(n)
+    db = inbox.Report(db)
+    review = []
+    for n, item in workflow.open_items(db):
         if inbox.attention(db, item) in ("human-review", "owner-review"):
             review.append(n)
     uncertain = [n for n, in db.execute("SELECT number FROM items WHERE inflight_token IS NOT NULL "
@@ -100,7 +118,7 @@ def ledger(db):
     return dict(schedule=workflow.patrol_status(db), patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
                 webhookCount=len(pending.get("ids", [])), retryDue=pending.get("after", now+1) <= now,
                 lastAck=verified.get("at"), uncertain=sorted(set(uncertain)), lastBotReceipt=max(replies, default=None),
-                **workflow.audit(db)["classification"], missingIntro=intro, needsAssessment=len(review))
+                **workflow.audit(db)["classification"], needsAssessment=len(review))
 
 
 def read_ledger(root):

@@ -6,12 +6,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
-from test_inbox import inbox
+from test_inbox import inbox, make_item
 import webhook_relay as relay
-from webhook_listener import LISTENER_FILES, authorized_event_thread, retry_slot
+from webhook_listener import (LISTENER_FILES, authorized_event_thread, daily_full_due, due,
+                              follow_due, gmail_due, overdue_active_task, patrol_active)
 import workflow
 
 
@@ -30,21 +33,112 @@ with sqlite3.connect(":memory:") as db:
     assert not listener.due(db, 0)
 """], cwd=directory, check=True)
 
-    def test_event_dispatch_requires_separate_explicitly_authorized_thread(self):
-        event, scheduled, daily, task_id = (str(uuid4()) for _ in range(4))
-        config = dict(thread=event, scheduledThread=scheduled, dailyThread=daily, automation=task_id, dailyAutomation=str(uuid4()))
-        report = dict(id=config["dailyAutomation"], kind="heartbeat", target_thread_id=daily)
-        rule = dict(id=task_id, kind="heartbeat", status="ACTIVE", target_thread_id=scheduled,
-                    prompt=f"Webhook 事件对话 ID = {event}")
-        self.assertEqual(authorized_event_thread(config, rule, report), event)
-        for other in (event, scheduled, str(uuid4())):
-            self.assertIsNone(authorized_event_thread(config, rule, dict(report, target_thread_id=other)))
-        for change in (dict(status="PAUSED"), dict(target_thread_id=event), dict(id=str(uuid4())),
-                       dict(prompt=""), dict(prompt=rule["prompt"] + " revoked"),
-                       dict(prompt=rule["prompt"] + f"\nWebhook 事件对话 ID = {daily}")):
-            self.assertIsNone(authorized_event_thread(config, {**rule, **change}, report))
-        for change in (dict(thread=str(uuid4())), dict(dailyThread=event), dict(dailyThread=scheduled)):
-            self.assertIsNone(authorized_event_thread({**config, **change}, rule, report))
+    def test_event_dispatch_authorizes_from_relay_json_without_main_automation(self):
+        event, daily = str(uuid4()), str(uuid4())
+        self.assertEqual(authorized_event_thread(dict(thread=event)), event)
+        self.assertEqual(authorized_event_thread(dict(enabled=True, thread=event, dailyThread=daily)), event)
+        self.assertIsNone(authorized_event_thread(dict(enabled=False, thread=event, dailyThread=daily)))
+        self.assertIsNone(authorized_event_thread(dict(enabled=True, thread=event, dailyThread=event)))
+        self.assertIsNone(authorized_event_thread(dict(enabled=True)))
+
+    def test_due_does_not_spin_on_follow_or_fresh_active_task(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        now = datetime(2026, 6, 1, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+        pr = make_item(42, kind="pullRequest")
+        inbox._upsert_item(db, pr)
+        # follow:* without nextCheck or at must NOT wake
+        inbox.kv_put(db, "follow:42", dict(stage="ci"))
+        self.assertFalse(due(db, now))
+        # Legacy follow:* without nextCheck falls back to at + 1800s
+        recent_follow = datetime.fromtimestamp(now - 600, timezone.utc).isoformat()
+        inbox.kv_put(db, "follow:42", dict(stage="review", at=recent_follow))
+        self.assertFalse(due(db, now))
+        stale_follow = datetime.fromtimestamp(now - 1800, timezone.utc).isoformat()
+        inbox.kv_put(db, "follow:42", dict(stage="review", at=stale_follow))
+        self.assertTrue(due(db, now))
+        # follow:* with future nextCheck must NOT wake (even if at is old)
+        inbox.kv_put(db, "follow:42", dict(stage="review", at=stale_follow, nextCheck=now + 600))
+        self.assertFalse(due(db, now))
+        # follow:* with due nextCheck DOES wake
+        inbox.kv_put(db, "follow:42", dict(stage="review", nextCheck=now - 1))
+        self.assertTrue(due(db, now))
+        # no bot / closed / paused PR with overdue follow:* must NOT wake
+        inbox._upsert_item(db, dict(pr, labels=[dict(name="no bot")]))
+        self.assertFalse(follow_due(db, now))
+        self.assertFalse(due(db, now))
+        db.execute("DELETE FROM kv WHERE key='follow:42'")
+        # Fresh active task (<3600s) must NOT wake
+        inbox.kv_put(db, "heavy", [99])
+        recent = datetime.fromtimestamp(now - 300, timezone.utc).isoformat()
+        inbox.kv_put(db, "task:99", dict(step="bind", at=recent))
+        self.assertFalse(due(db, now))
+        # Overdue active task (>=3600s) DOES wake
+        stale = datetime.fromtimestamp(now - 3700, timezone.utc).isoformat()
+        inbox.kv_put(db, "task:99", dict(step="bind", at=stale))
+        self.assertTrue(due(db, now))
+
+    def test_daily_full_due_triggers_once_per_shanghai_day_in_normal_mode(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        normal_ts = datetime(2026, 6, 1, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+        quiet_ts = datetime(2026, 6, 1, 21, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+        self.assertFalse(daily_full_due(db, quiet_ts))
+        self.assertTrue(daily_full_due(db, normal_ts))
+        inbox.kv_put(db, "dailyFullRetry", normal_ts + 1800)
+        self.assertFalse(daily_full_due(db, normal_ts))
+        inbox.kv_put(db, "dailyFullRetry", 0)
+        inbox.kv_put(db, "lastFullDay", "2026-06-01")
+        self.assertFalse(daily_full_due(db, normal_ts))
+        next_day = datetime(2026, 6, 2, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+        self.assertTrue(daily_full_due(db, next_day))
+
+    def test_expired_patrol_lock_does_not_block_listener(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        now = datetime(2026, 6, 1, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+        # Fresh patrol (< 7200s) is active and blocks daily_full_due
+        inbox.kv_put(db, "patrol", dict(id="fresh", started=now - 600))
+        self.assertTrue(patrol_active(db, now))
+        self.assertFalse(daily_full_due(db, now))
+        # Expired patrol (>= 7200s) is treated as inactive and does not block listener
+        inbox.kv_put(db, "patrol", dict(id="stale", started=now - 7200))
+        self.assertFalse(patrol_active(db, now))
+        self.assertTrue(daily_full_due(db, now))
+        # Heartbeated patrol (> 2h old started, fresh lastActiveAt) stays active
+        fresh_hb = datetime.fromtimestamp(now - 300, timezone.utc).isoformat()
+        inbox.kv_put(db, "patrol", dict(id="hb", started=now - 9000, lastActiveAt=fresh_hb))
+        self.assertTrue(patrol_active(db, now))
+        # Heartbeated active task (> 80m old at, fresh lastActiveAt) is NOT overdue
+        old_at = datetime.fromtimestamp(now - 5000, timezone.utc).isoformat()
+        inbox.kv_put(db, "heavy", [77])
+        inbox.kv_put(db, "task:77", dict(step="bind", at=old_at, lastActiveAt=fresh_hb))
+        self.assertFalse(overdue_active_task(db, now))
+        self.assertFalse(due(db, now))
+
+    def test_gmail_due_requires_explicit_next_check_and_respects_holds(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        now = datetime(2026, 6, 1, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+        pr = make_item(55, kind="pullRequest")
+        inbox._upsert_item(db, pr)
+        # (a) Legacy gmail:* without nextCheck must NOT trigger due()
+        inbox.kv_put(db, "gmail:msg-1", dict(status="new", number=55))
+        self.assertFalse(gmail_due(db, now))
+        self.assertFalse(due(db, now))
+        # (b) Due nextCheck on a `no bot` item must NOT trigger due()
+        inbox._upsert_item(db, dict(pr, labels=[dict(name="no bot")]))
+        inbox.kv_put(db, "gmail:msg-1", dict(status="new", number=55, nextCheck=now - 1))
+        self.assertFalse(gmail_due(db, now))
+        self.assertFalse(due(db, now))
+        # (c) Due nextCheck on an unprotected open item DOES trigger due()
+        inbox._upsert_item(db, pr)
+        self.assertTrue(gmail_due(db, now))
+        self.assertTrue(due(db, now))
 
     def test_signed_delivery_replay_and_filter(self):
         db = relay.connect(":memory:")
@@ -73,6 +167,7 @@ with sqlite3.connect(":memory:") as db:
         event = dict(ids=[str(uuid4())], numbers=[10], scan=False, wake=uuid4().hex)
         inbox.kv_put(db, "webhook", event)
         inbox.kv_put(db, "lastFullStart", int(workflow.time.time()))
+        inbox.kv_put(db, "lastFullDay", workflow.shanghai_day())
         with self.assertRaises(ValueError):
             workflow.run(db, dict(op="begin", fullAfter=7200, wake="stale"))
         scheduled = workflow.run(db, dict(op="begin", fullAfter=7200))
@@ -85,63 +180,7 @@ with sqlite3.connect(":memory:") as db:
             workflow.run(db, dict(op="end", id=run["id"], completed=success, handled=handled))
             self.assertEqual(bool(inbox.kv_get(db, "webhook").get("completed")), success and bool(handled))
 
-    def test_light_patrol_defers_full_until_verified_scan(self):
-        db = relay.connect(":memory:")
-        self.addCleanup(db.close)
-        inbox.init_db(db)
-        now = workflow.time.time()
-        inbox.kv_put(db, "lastFullStart", int(now))
-        begin = dict(op="begin", fullAfter=7200)
-        scheduled = dict(begin, scheduled=True)
-        light = workflow.run(db, begin)
-        self.assertFalse(light["full"])
-        busy = workflow.run(db, scheduled)
-        slot = busy["schedule"]["pending"]
-        rule = dict(rrule="FREQ=DAILY;BYHOUR=3,15;BYMINUTE=0;BYSECOND=0")
-        self.assertEqual(busy["busy"], light)
-        self.assertFalse(retry_slot(db, rule, now))
-        workflow.run(db, dict(op="end", id=light["id"], completed=True))
-        self.assertEqual(retry_slot(db, rule, now + 5), slot)
-        retry = dict(begin, retrySlot=slot)
-        first = workflow.run(db, retry)
-        self.assertTrue(first["full"])
-        self.assertEqual(workflow.run(db, scheduled)["busy"], first)
-        workflow.run(db, dict(op="end", id=first["id"], completed=True))
-        self.assertFalse(retry_slot(db, rule, now + 5))
-        self.assertEqual(retry_slot(db, rule, now + 610), slot)
-        self.assertEqual(workflow.run(db, retry)["skipped"], "cooldown")
-        event = dict(ids=["a"], numbers=[10], scan=False, wake=uuid4().hex)
-        inbox.kv_put(db, "webhook", event)
-        ordinary = workflow.run(db, dict(begin, wake=event["wake"]))
-        self.assertFalse(ordinary["full"])
-        workflow.run(db, dict(op="end", id=ordinary["id"], completed=True, handled=[10]))
-        self.assertFalse(retry_slot(db, rule, now + 5))
-        inbox.kv_put(db, "slotCooldown", 0)
-        second = workflow.run(db, retry)
-        inbox.kv_put(db, "patrol", dict(second, scanned=True))
-        workflow.run(db, dict(op="end", id=second["id"], completed=False))
-        self.assertEqual(workflow.patrol_status(db)["pending"], slot)
-        inbox.kv_put(db, "slotCooldown", 0)
-        final = workflow.run(db, scheduled)
-        inbox.kv_put(db, "patrol", dict(final, scanned=True))
-        workflow.run(db, dict(op="end", id=final["id"], completed=True))
-        self.assertEqual(workflow.run(db, retry)["skipped"], "stale")
-        self.assertEqual(workflow.run(db, scheduled)["skipped"], "covered")
-        self.assertIsNone(inbox.kv_get(db, "patrol"))
-
-    def test_listener_backstop_after_sleep_and_early_heartbeat(self):
-        db = relay.connect(":memory:")
-        self.addCleanup(db.close)
-        inbox.init_db(db)
-        slot = workflow.patrol_slot(workflow.time.time())
-        rule = dict(rrule="FREQ=DAILY;BYHOUR=3,15;BYMINUTE=0;BYSECOND=0")
-        self.assertEqual(workflow.patrol_slot(slot - 300), slot)
-        self.assertFalse(retry_slot(db, rule, slot - 1800))
-        self.assertFalse(retry_slot(db, rule, slot + 599))
-        self.assertEqual(retry_slot(db, rule, slot + 600), slot)
-        self.assertEqual(retry_slot(db, rule, slot + 50000), slot + 43200)
-
-    def test_full_webhook_covers_schedule_without_acknowledging_unhandled_numbers(self):
+    def test_full_webhook_marks_daily_full_day_without_acknowledging_unhandled_numbers(self):
         db = relay.connect(":memory:")
         self.addCleanup(db.close)
         inbox.init_db(db)
@@ -149,8 +188,8 @@ with sqlite3.connect(":memory:") as db:
         inbox.kv_put(db, "webhook", event)
         begin = dict(op="begin", fullAfter=7200)
         run = workflow.run(db, dict(begin, wake=event["wake"]))
-        self.assertEqual(workflow.run(db, dict(begin, scheduled=True))["busy"], run)
+        self.assertTrue(run["full"])
         inbox.kv_put(db, "patrol", dict(run, scanned=True))
         workflow.run(db, dict(op="end", id=run["id"], completed=True, handled=[]))
         self.assertFalse(inbox.kv_get(db, "webhook").get("completed"))
-        self.assertEqual(workflow.run(db, dict(begin, scheduled=True))["skipped"], "covered")
+        self.assertIsNotNone(inbox.kv_get(db, "lastFullDay"))
