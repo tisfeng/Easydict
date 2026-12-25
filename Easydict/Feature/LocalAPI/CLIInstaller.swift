@@ -91,7 +91,7 @@ final class CLIInstaller: ObservableObject {
     private static let linkPath = "/usr/local/bin/easydict"
 
     private static var bundledCLIURL: URL {
-        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/EasydictCLI")
+        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/easydict-cli")
     }
 
     @MainActor @Published private var isUpdating = false
@@ -148,7 +148,10 @@ final class CLIInstaller: ObservableObject {
     }
 
     private static func isCLIPath(_ path: String) -> Bool {
-        path.hasSuffix(".app/Contents/MacOS/EasydictCLI") || path.hasSuffix(".app/Contents/MacOS/easydict")
+        // Also recognize links created by earlier CLI builds.
+        path.hasSuffix(".app/Contents/MacOS/easydict-cli")
+            || path.hasSuffix(".app/Contents/MacOS/EasydictCLI")
+            || path.hasSuffix(".app/Contents/MacOS/easydict")
     }
 
     // Recheck after authorization, in the same process that removes the link.

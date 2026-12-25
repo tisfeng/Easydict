@@ -10,14 +10,14 @@
 ### 关键决策与变更
 
 - **独立 CLI Target**：主程序和工具同处 `Contents/MacOS`。Release 主程序名为 `Easydict`，
-  在不区分大小写的文件系统上与 `easydict` 冲突。内嵌工具使用 `EasydictCLI`，终端命令仍为 `easydict`。
+  在不区分大小写的文件系统上与 `easydict` 冲突。Target 保留 `EasydictCLI`，内嵌文件名为 `easydict-cli`，终端命令仍为 `easydict`。
 - **本地 Unix Domain Socket + NDJSON**：使用每用户临时目录下的 `<bundle-id>.sock`，
   权限为 `0600`，通过 `getpeereid` 校验用户。只清理当前用户持有、连接被拒绝且身份未变的旧 socket。
 - **取消与半关闭**：每条连接一个请求，首行之后的数据表示取消。Darwin 上读到 EOF 也可能只是半关闭，
   此时检查写端的挂断状态，保留响应通道。阻塞写不持有取消锁，允许 `shutdown` 中断写入。
   取消截图时核对会话 ID，避免关闭其他请求的截图。
 - **共享业务门面**：抽取协议无关的 `LocalAPIService` 供 Vapor HTTP 路由与 `CLIServer` 共用，保持现有 HTTP 接口向后兼容，同时为 CLI 提供大小写不敏感服务 ID 匹配、默认服务/目标语言推断及默认不写入生词本（`--record` 可选）。
-- **App 自动定位与设置页安装**：CLI 通过 `_NSGetExecutablePath` 反推所属 `.app` Bundle 与 `CFBundleIdentifier`，未运行时后台静默拉起；在「设置 → 通用 → 集成」中提供一键安装/卸载 `/usr/local/bin/easydict` 软链接与命令复制入口。
+- **App 自动定位与设置页安装**：CLI 通过 `_NSGetExecutablePath` 反推所属 `.app` Bundle 与 `CFBundleIdentifier`，未运行时后台静默拉起；「设置 → 通用 → 应用集成」中的开关管理 `/usr/local/bin/easydict` 软链接，重新启用时可更新旧版链接。
 
 ### 2026-12-25 修复验证
 

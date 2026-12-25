@@ -80,7 +80,7 @@ struct AppTargetResolution {
         return "unknown"
     }
 
-    /// Resolves the enclosing `.app` bundle (if running from `<App>.app/Contents/MacOS/EasydictCLI`
+    /// Resolves the enclosing `.app` bundle (if running from `<App>.app/Contents/MacOS/easydict-cli`
     /// or a symlink pointing to it), its bundle identifier, version metadata, and Unix domain socket path.
     static func resolve(
         executablePath: String? = nil,

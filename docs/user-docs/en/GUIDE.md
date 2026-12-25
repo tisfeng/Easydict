@@ -126,7 +126,7 @@ For manual setup, run the following command if Easydict is in Applications and y
 write to `/usr/local/bin`. It leaves any existing file or link in place.
 
 ```sh
-cli="/Applications/Easydict.app/Contents/MacOS/EasydictCLI"
+cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
 link="/usr/local/bin/easydict"
 [ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
 ```

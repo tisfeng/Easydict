@@ -120,7 +120,7 @@ easydict query "hello"
 如果路径已被占用，命令会保留原有文件。
 
 ```sh
-cli="/Applications/Easydict.app/Contents/MacOS/EasydictCLI"
+cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
 link="/usr/local/bin/easydict"
 [ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
 ```
