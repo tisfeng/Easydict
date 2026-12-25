@@ -134,6 +134,7 @@ struct QueryPlanTests {
         #expect(QuerySession.combinePreviousText("Hello", with: "") == "Hello")
         #expect(QuerySession.combinePreviousText("  Hello  \n", with: " \n World ") == "Hello\nWorld")
         #expect(QuerySession.combinePreviousText("Hello", with: "   \n  ") == "Hello")
+        #expect(QuerySession.combinePreviousText("   \n  ", with: "Hello") == "Hello")
 
         let monitor = EventMonitor.shared
         let previousEditable = monitor.isSelectedTextEditable

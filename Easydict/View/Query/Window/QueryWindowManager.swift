@@ -125,7 +125,7 @@ final class QueryWindowManager {
         let controller = window.controller
         let shouldAutoQuery = autoQuery ?? config.autoQuerySelectedText
         let baseText = controller.session.committedInputText
-        let shouldAppend = config.enableAppendMode && isSelection && !query.isEmpty && !baseText.isEmpty
+        let shouldAppend = config.enableAppendMode && isSelection && !query.isEmpty && !baseText.trim().isEmpty
         let shouldSkipReset = window.isPinned
             || (config.enableAppendMode && isSelection && !query.isEmpty && window.isVisible && shouldAutoQuery)
         let targetText = shouldAppend ? QuerySession.combinePreviousText(baseText, with: query) : query
@@ -279,7 +279,7 @@ final class QueryWindowManager {
             placement.use(target)
         }
         let preserveExistingAppendResults = config.enableAppendMode
-            && !window.controller.session.committedInputText.isEmpty
+            && !window.controller.session.committedInputText.trim().isEmpty
         if !preserveExistingAppendResults {
             window.controller.reset()
         }

@@ -175,7 +175,8 @@ final class QuerySession {
     func recognize(_ image: NSImage, action: ActionType, autoQuery: Bool) {
         let isNewImage = image !== model.ocrImage
         let wasOCRInProgress = isOCRStreamingInProgress
-        if config.enableAppendMode, isNewImage, !wasOCRInProgress, ocrRestoreSnapshot == nil {
+        let hasCommittedPrefix = !committedInputText.trim().isEmpty
+        if config.enableAppendMode, isNewImage, !wasOCRInProgress, ocrRestoreSnapshot == nil, hasCommittedPrefix {
             ocrRestoreSnapshot = makeOCRRestoreSnapshot()
         }
         let restoreSnapshot = ocrRestoreSnapshot ?? makeOCRRestoreSnapshot()
@@ -183,7 +184,7 @@ final class QuerySession {
         let requestToken = ocrRequestToken
         cancelDetection()
         if isNewImage {
-            ocrPrefixText = config.enableAppendMode ? committedInputText : nil
+            ocrPrefixText = (config.enableAppendMode && hasCommittedPrefix) ? committedInputText : nil
             if wasOCRInProgress, config.enableAppendMode {
                 isOCRStreamingInProgress = false
                 ocr.cancelOCR()
@@ -197,7 +198,7 @@ final class QuerySession {
         ocr.cancelOCR()
         onReset?(true)
         model.actionType = action
-        let hasAppendPrefix = config.enableAppendMode && !(ocrPrefixText?.isEmpty ?? true)
+        let hasAppendPrefix = config.enableAppendMode && !(ocrPrefixText?.trim().isEmpty ?? true)
         let combined = (autoQuery && !hasAppendPrefix) ? ocr.combinedOCRService(in: results.services) : nil
         let source = model.queryFromLanguage
         let detect = model.needDetectLanguage
