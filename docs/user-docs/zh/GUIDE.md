@@ -107,12 +107,15 @@ macOS 可能会要求管理员授权。关闭开关只会移除终端中的命�
 ```sh
 easydict --version
 easydict translate 'Hello, world!' --to zh-Hans
-easydict detect "Bonjour tout le monde"
-easydict ocr example.png
+easydict t "hello" -s deepl -s google
+easydict polish "This sentence need better grammar."
+easydict ocr example.png --translate --to zh-Hans
+easydict speak "Hello, world!"
+easydict services --enabled
 easydict query "hello"
 ```
 
-`translate` 在终端输出译文，`query` 打开查词窗口。运行 `easydict --help` 查看所有命令。
+`translate` 在终端输出译文，`query` 打开查词窗口。运行 `easydict --help` 或 `easydict help <子命令>` 查看全部参数，完整子命令与选项说明见 [命令行工具参考](./CLI.md)。
 如果终端提示 `command not found`，请检查开关是否已打开，且 `PATH` 包含 `/usr/local/bin`。
 
 开关会在 `/usr/local/bin/easydict` 创建指向内置工具的软链接。如果你更喜欢手动配置，

@@ -310,13 +310,31 @@ final class CLIServer: @unchecked Sendable {
                 guard let payload = request.translate else {
                     throw LocalAPIError(code: .invalidRequest, message: "Missing translate payload")
                 }
-                let result = try await apiService.translateForCLI(payload: payload) { chunk in
+                let isBatch = payload.allEnabledServices == true || (payload.serviceTypes?.count ?? 0) > 1
+                if isBatch {
+                    let items = try await apiService.translateBatchForCLI(payload: payload)
+                    _ = connection.sendFrame(CLIResponseFrame(type: .result, translateBatch: items))
+                } else {
+                    let result = try await apiService.translateForCLI(payload: payload) { chunk in
+                        try Task.checkCancellation()
+                        if !connection.sendFrame(.chunk(chunk)) {
+                            throw CancellationError()
+                        }
+                    }
+                    _ = connection.sendFrame(CLIResponseFrame(type: .result, translate: result))
+                }
+
+            case .polish:
+                guard let payload = request.polish else {
+                    throw LocalAPIError(code: .invalidRequest, message: "Missing polish payload")
+                }
+                let result = try await apiService.polishForCLI(payload: payload) { chunk in
                     try Task.checkCancellation()
                     if !connection.sendFrame(.chunk(chunk)) {
                         throw CancellationError()
                     }
                 }
-                _ = connection.sendFrame(CLIResponseFrame(type: .result, translate: result))
+                _ = connection.sendFrame(CLIResponseFrame(type: .result, polish: result))
 
             case .ocr:
                 guard let payload = request.ocr else {
@@ -336,6 +354,13 @@ final class CLIServer: @unchecked Sendable {
                 let result = try await apiService.selectedText()
                 _ = connection.sendFrame(CLIResponseFrame(type: .result, selectedText: result))
 
+            case .speak:
+                guard let payload = request.speak else {
+                    throw LocalAPIError(code: .invalidRequest, message: "Missing speak payload")
+                }
+                let result = try await apiService.speak(payload: payload)
+                _ = connection.sendFrame(CLIResponseFrame(type: .result, action: result))
+
             case .query:
                 let payload = request.query ?? CLIQueryPayload()
                 let result = try await MainActor.run {
@@ -354,8 +379,27 @@ final class CLIServer: @unchecked Sendable {
 
             case .services:
                 let enabledOnly = request.services?.enabledOnly ?? false
-                let services = apiService.listServices(enabledOnly: enabledOnly)
+                let services = apiService.listServices(
+                    enabledOnly: enabledOnly,
+                    window: request.services?.window
+                )
                 _ = connection.sendFrame(CLIResponseFrame(type: .result, services: services))
+
+            case .records:
+                guard let payload = request.records else {
+                    throw LocalAPIError(code: .invalidRequest, message: "Missing records payload")
+                }
+                let result = try await MainActor.run {
+                    try apiService.handleRecords(payload: payload)
+                }
+                _ = connection.sendFrame(CLIResponseFrame(type: .result, records: result))
+
+            case .anki:
+                guard let payload = request.anki else {
+                    throw LocalAPIError(code: .invalidRequest, message: "Missing anki payload")
+                }
+                let result = try await apiService.addToAnki(payload: payload)
+                _ = connection.sendFrame(CLIResponseFrame(type: .result, anki: result))
 
             case .status:
                 let status = await MainActor.run {

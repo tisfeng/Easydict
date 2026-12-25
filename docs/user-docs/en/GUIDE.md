@@ -112,14 +112,16 @@ Try these commands in Terminal. Replace `example.png` with the path to your imag
 ```sh
 easydict --version
 easydict translate 'Hello, world!' --to zh-Hans
-easydict detect "Bonjour tout le monde"
-easydict ocr example.png
+easydict t "hello" -s deepl -s google
+easydict polish "This sentence need better grammar."
+easydict ocr example.png --translate --to zh-Hans
+easydict speak "Hello, world!"
+easydict services --enabled
 easydict query "hello"
 ```
 
 `translate` prints the translation in Terminal. `query` opens the lookup window.
-Run `easydict --help` to list all commands. If you see `command not found`, check that the
-switch is on and your `PATH` includes `/usr/local/bin`.
+Run `easydict --help` or `easydict help <subcommand>` for details, or see the [Command Line Tool Reference](./CLI.md) for all subcommands and options. If you see `command not found`, check that the switch is on and your `PATH` includes `/usr/local/bin`.
 
 The switch creates a symbolic link at `/usr/local/bin/easydict` to the bundled tool.
 For manual setup, run the following command if Easydict is in Applications and you can

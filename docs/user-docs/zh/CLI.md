@@ -1,0 +1,245 @@
+# 命令行工具（CLI）
+
+Easydict 内置原生命令行工具 `easydict`，无需开启 HTTP 服务器即可通过本地 Unix Socket 直接调用 Easydict 的翻译、润色、OCR、朗读、取词、查词窗口、历史收藏与 Anki 制卡等能力，适合终端查词、Shell 管道、Raycast / Alfred 与自动化脚本。
+
+## 启用与安装
+
+在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」。macOS 可能会提示管理员授权以在 `/usr/local/bin/easydict` 创建软链接。关闭开关会移除命令入口，不会卸载 Easydict。
+
+也可以手动创建软链接（假设 Easydict 位于「应用程序」目录）：
+
+```sh
+cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
+link="/usr/local/bin/easydict"
+[ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+```
+
+如果终端提示 `command not found`，请确认开关已开启且 `PATH` 包含 `/usr/local/bin`。
+
+## 全局参数
+
+以下参数可用于所有子命令：
+
+| 参数 | 说明 |
+| --- | --- |
+| `--no-launch` | Easydict 未运行时不自动后台拉起 |
+| `--bundle-id <id>` | 指定目标 Easydict 的 Bundle ID（默认自动匹配所属应用） |
+| `--socket <path>` | 手动指定 Unix Domain Socket 路径 |
+| `--version` | 查看版本信息 |
+| `-h, --help` | 查看帮助信息（子命令可用 `easydict help <subcommand>` 或 `easydict <subcommand> -h`） |
+
+## 常用文本输入源
+
+`translate`、`polish`、`detect`、`speak`、`query`、`anki add` 均支持多种输入方式（每次指定一种）：
+
+- 位置参数：`easydict translate "Hello, world!"`
+- 标准输入（管道或 `-`）：`echo "Bonjour" | easydict translate --to en`
+- 剪贴板：`--clipboard`
+- 前台应用选中文本：`--selected`
+
+---
+
+## 子命令参考
+
+### `translate`（别名 `t`）— 静默翻译
+
+在终端直接输出译文，支持单服务流式输出或多服务并发对比。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-s, --service <id\|name>` | 指定服务 ID（大小写不敏感，如 `deepl`、`openai`、`google`、`apple`、`Type#UUID`）或自定义显示名；可重复传入实现多服务对比 |
+| `--all` | 使用目标窗口中所有已启用的服务并发翻译（不可与 `-s` 同用） |
+| `--window <fixed\|mini\|main>` | 指定 `--all` 或默认服务解析所使用的窗口配置（默认 `fixed`） |
+| `-f, --from <code\|auto>` | 源语言 BCP-47 代码（默认 `auto`） |
+| `-t, --to <code>` | 目标语言 BCP-47 代码（省略时按应用语言偏好自动推断） |
+| `--stream` / `--no-stream` | 单服务流式输出开关（默认开启） |
+| `--type <auto\|translate\|dictionary\|sentence>` | 查询模式（默认 `auto`） |
+| `--dict <name>` | 指定要查询的 Apple 系统词典名称（可重复） |
+| `--clipboard` / `--selected` | 从剪贴板或当前选中文本读取输入 |
+| `--copy` | 将译文同步复制到剪贴板 |
+| `--record` | 将本次翻译记入生词本 |
+| `--anki` | 单服务翻译后通过 AnkiConnect 添加卡片到 Anki |
+| `--json` / `--jsonl` | 输出结构化 JSON 或流式 NDJSON 事件 |
+
+示例：
+
+```sh
+easydict translate "Hello, world!" --to zh-Hans
+easydict t "hello" -s deepl
+easydict t "hello" -s deepl -s google
+easydict t "hello" --all --window mini
+easydict t --clipboard --copy
+easydict t "serendipity" -s apple --type dictionary --anki
+echo "Bonjour" | easydict t -f fr -t en --json
+```
+
+### `polish`（别名 `p`）— 静默文本润色
+
+默认调用内置 `Polishing` 服务润色文本，也可用 `-s` 指定其他 AI 服务。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-s, --service <id\|name>` | 指定润色服务（默认 `Polishing`） |
+| `-f, --from <code\|auto>` | 源语言代码（默认自动检测） |
+| `--clipboard` / `--selected` | 从剪贴板或选中文本读取输入 |
+| `--stream` / `--no-stream` | 流式输出开关（默认开启） |
+| `--copy` | 将润色结果复制到剪贴板 |
+| `--json` / `--jsonl` | 输出 JSON 或流式 NDJSON |
+
+示例：
+
+```sh
+easydict polish "This sentence need better grammar."
+easydict p --clipboard --copy
+```
+
+### `ocr` — 图片与截图文字识别
+
+支持本地图片、stdin 字节流、剪贴板图片或交互式框选截图，并支持一键翻译与切换 OCR 引擎。
+
+| 参数 | 说明 |
+| --- | --- |
+| `<imagePath>` | 图片路径，或传 `-` 从 stdin 读取图片字节 |
+| `--clipboard` | 识别当前剪贴板中的图片 |
+| `--screenshot` | 启动交互式框选截图并识别文字 |
+| `-f, --from <code\|auto>` | 源语言代码（默认 `auto`） |
+| `--engine <id\|name>` | 指定 OCR 引擎（如 `apple`、`openai` 等，默认遵循应用内 OCR 设置） |
+| `--translate` | 识别完成后立即翻译 |
+| `-t, --to <code>` | 配合 `--translate` 指定目标语言 |
+| `-s, --service <id\|name>` | 配合 `--translate` 指定翻译服务 |
+| `--copy` | 将识别（或翻译）结果复制到剪贴板 |
+| `--json` | 输出结构化 JSON |
+
+示例：
+
+```sh
+easydict ocr example.png
+easydict ocr --clipboard --copy
+easydict ocr --screenshot --translate --to zh-Hans -s deepl
+easydict ocr formula.png --engine openai --json
+```
+
+### `detect` — 语言检测
+
+检测文本语言并返回 BCP-47 语言代码。支持 `--clipboard`、`--selected`、`--json`。
+
+```sh
+easydict detect "Bonjour tout le monde"
+easydict detect --clipboard --json
+```
+
+### `selected-text` — 获取当前选中文本
+
+读取前台应用当前选中的文本（需授予辅助功能权限）。支持 `--json`。
+
+```sh
+easydict selected-text
+```
+
+### `speak`（别名 `tts`）— 语音朗读
+
+调用 Easydict 的朗读引擎播放语音，支持按 `Ctrl+C` 中断播放。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-l, --lang <code>` | 朗读语言代码（默认自动检测） |
+| `-s, --service <id\|name>` | 指定朗读服务（如 `apple`、`youdao`、`google`、`bing`、`baidu`） |
+| `--accent <accent>` | 可选口音（如 `us`、`uk`） |
+| `--clipboard` / `--selected` | 从剪贴板或选中文本读取 |
+| `--no-wait` | 开始播放后立即返回，不等待播放结束 |
+| `--json` | 输出 JSON |
+
+示例：
+
+```sh
+easydict speak "Hello, world!"
+easydict speak "ephemeral" -l en -s youdao --accent us
+easydict tts --clipboard --no-wait
+```
+
+### `query`（别名 `q`）— 打开查词窗口
+
+唤起 Easydict 查词窗口并填入文本或图片。
+
+| 参数 | 说明 |
+| --- | --- |
+| `--image <path>` | 打开并 OCR 指定图片 |
+| `-f, --from <code\|auto>` | 设置窗口源语言 |
+| `-t, --to <code\|auto>` | 设置窗口目标语言 |
+| `--window <fixed\|mini\|main>` | 指定目标窗口（悬浮窗、迷你窗、主窗口） |
+| `--clipboard` / `--selected` | 从剪贴板或选中文本读取 |
+| `--no-auto-query` | 仅填入文本，不自动发起查询 |
+| `--json` | 输出 JSON |
+
+示例：
+
+```sh
+easydict query "hello"
+easydict q "bonjour" --from fr --to en --window mini
+easydict q --image screenshot.png
+```
+
+### `action` — 触发全局快捷动作
+
+触发 Easydict 已有的全局快捷键动作（支持 `--json`）：
+
+- `input-translate`、`snip-translate`、`select-translate`、`pasteboard-translate`
+- `silent-screenshot-ocr`、`screenshot-ocr`、`pasteboard-ocr`
+- `show-mini-window`、`show-ocr-window`
+- `polish-and-replace`、`translate-and-replace`、`toggle-auto-select-text`
+
+```sh
+easydict action snip-translate
+easydict action silent-screenshot-ocr
+```
+
+### `services` — 查看可用服务
+
+列出所有或已启用的服务 ID、启停状态、是否流式与显示名称。
+
+| 参数 | 说明 |
+| --- | --- |
+| `--enabled` | 仅显示目标窗口已启用的服务 |
+| `--window <fixed\|mini\|main>` | 指定要查看的窗口（默认 `fixed`） |
+| `--json` | 输出 JSON |
+
+```sh
+easydict services --enabled
+easydict services --enabled --window mini --json
+```
+
+### `history` — 查询历史记录
+
+查看、搜索、导出或清空查询历史。
+
+- `easydict history [list] [-s/--search <keyword>] [-l/--limit <n>] [--json]`
+- `easydict history export [-s/--search <keyword>] [-l/--limit <n>] [--json]`（默认导出 CSV）
+- `easydict history clear [--json]`
+
+### `favorites`（别名 `fav`）— 收藏管理
+
+管理已收藏的词条与译文。
+
+- `easydict favorites [list] [-s/--search <keyword>] [-l/--limit <n>] [--json]`
+- `easydict favorites add <text> [-f/--from <code>] [-t/--to <code>] [--translation <text>] [--json]`
+- `easydict favorites remove [<text>] [--id <uuid>] [--json]`
+- `easydict favorites export [-s/--search <keyword>] [-l/--limit <n>] [--json]`（默认导出 CSV）
+- `easydict favorites clear [--json]`
+
+### `anki` — 发送词条到 Anki
+
+复用应用内 AnkiConnect 配置与字段映射，将查词结果写入 Anki。
+
+```sh
+easydict anki add "ephemeral"
+easydict anki add "ephemeral" -s apple --json
+easydict anki add --clipboard
+```
+
+### `status` — 查看应用与连接状态
+
+显示当前连接的 Easydict Bundle ID、版本号、Socket 路径以及 HTTP 服务器状态。
+
+```sh
+easydict status --json
+```

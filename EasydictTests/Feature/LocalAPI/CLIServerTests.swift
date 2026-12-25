@@ -6,6 +6,7 @@
 //
 
 import Darwin
+import Defaults
 @testable import Easydict
 import Foundation
 import Testing
@@ -160,7 +161,7 @@ struct CLIServerTests {
         #expect(response.error?.code == .cancelled)
     }
 
-    @Test("Service type resolution accepts case-insensitive CLI names and preserves instance UUID")
+    @Test("Service type resolution accepts case-insensitive CLI names, display names, and preserves instance UUID")
     func caseInsensitiveServiceResolution() {
         let api = LocalAPIService.shared
         #expect(api.resolveServiceTypeID("google") == ServiceType.google.rawValue)
@@ -170,6 +171,123 @@ struct CLIServerTests {
             api.resolveServiceTypeID("customopenai#ABC-123")
                 == "\(ServiceType.customOpenAI.rawValue)#ABC-123"
         )
+        if let googleMetadata = QueryServiceFactory.shared.metadata(withTypeId: ServiceType.google.rawValue) {
+            #expect(api.resolveServiceTypeID(googleMetadata.title) == ServiceType.google.rawValue)
+        }
+    }
+
+    @Test("CLI protocol NDJSON round-trips batch translate, polish, ocr, records, and anki payloads")
+    func extendedProtocolRoundTrip() throws {
+        let batchFrame = CLIResponseFrame(
+            type: .result,
+            translateBatch: [
+                CLITranslateItem(
+                    serviceType: "DeepL",
+                    serviceName: "DeepL",
+                    translatedText: "你好",
+                    sourceLanguage: "en",
+                    targetLanguage: "zh-Hans",
+                    htmlStrings: nil,
+                    dictionaryEntry: nil,
+                    error: nil
+                ),
+            ]
+        )
+        let decodedBatch = try JSONDecoder().decode(CLIResponseFrame.self, from: JSONEncoder().encode(batchFrame))
+        #expect(decodedBatch.translateBatch?.count == 1)
+        #expect(decodedBatch.translateBatch?.first?.translatedText == "你好")
+
+        let polishFrame = CLIResponseFrame(
+            type: .result,
+            polish: CLIPolishResult(
+                polishedText: "Better sentence.",
+                sourceLanguage: "en",
+                serviceType: "Polishing",
+                serviceName: "Polishing"
+            )
+        )
+        let decodedPolish = try JSONDecoder().decode(CLIResponseFrame.self, from: JSONEncoder().encode(polishFrame))
+        #expect(decodedPolish.polish?.polishedText == "Better sentence.")
+
+        let ankiFrame = CLIResponseFrame(
+            type: .result,
+            anki: CLIAnkiResult(ok: true, message: "Added", serviceType: "Apple", translatedText: "你好")
+        )
+        let decodedAnki = try JSONDecoder().decode(CLIResponseFrame.self, from: JSONEncoder().encode(ankiFrame))
+        #expect(decodedAnki.anki?.ok == true)
+    }
+
+    @Test("CLIServer handles favorites records CRUD and CSV export over UDS")
+    func serverRecordsOverUDS() throws {
+        let originalFavorites = Defaults[.favorites]
+        defer {
+            Defaults[.favorites] = originalFavorites
+        }
+        Defaults[.favorites] = []
+
+        let socketPath = "/tmp/ed-rec-\(UUID().uuidString.prefix(8)).sock"
+        let server = CLIServer(socketPath: socketPath)
+        defer {
+            server.stop()
+            unlink(socketPath)
+        }
+        try #require(server.start())
+
+        let addResp = try sendRequest(
+            CLIRequest(
+                cmd: .records,
+                records: CLIRecordsPayload(
+                    category: .favorites,
+                    operation: .add,
+                    text: "serendipity",
+                    fromLanguage: "en",
+                    toLanguage: "zh-Hans",
+                    translatedResult: "意外发现"
+                )
+            ),
+            to: socketPath
+        )
+        #expect(addResp.type == .result)
+        #expect(addResp.records?.action?.ok == true)
+
+        let listResp = try sendRequest(
+            CLIRequest(
+                cmd: .records,
+                records: CLIRecordsPayload(category: .favorites, operation: .list, search: "seren", limit: 5)
+            ),
+            to: socketPath
+        )
+        #expect(listResp.records?.records?.count == 1)
+        #expect(listResp.records?.records?.first?.queryText == "serendipity")
+
+        let csvResp = try sendRequest(
+            CLIRequest(
+                cmd: .records,
+                records: CLIRecordsPayload(category: .favorites, operation: .exportCSV)
+            ),
+            to: socketPath
+        )
+        #expect(csvResp.records?.csv?.contains("serendipity") == true)
+
+        let invalidRemoveResp = try sendRequest(
+            CLIRequest(
+                cmd: .records,
+                records: CLIRecordsPayload(category: .favorites, operation: .remove, id: "not-a-uuid")
+            ),
+            to: socketPath
+        )
+        #expect(invalidRemoveResp.type == .error)
+        #expect(invalidRemoveResp.error?.code == .invalidInput)
+
+        let removeResp = try sendRequest(
+            CLIRequest(
+                cmd: .records,
+                records: CLIRecordsPayload(category: .favorites, operation: .remove, text: "serendipity")
+            ),
+            to: socketPath
+        )
+        #expect(removeResp.records?.action?.ok == true)
+        #expect(Defaults[.favorites].isEmpty)
     }
 
     @Test("CLIServer still returns response when client half-closes write side with SHUT_WR")

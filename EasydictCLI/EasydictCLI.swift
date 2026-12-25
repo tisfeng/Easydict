@@ -28,6 +28,15 @@ struct GlobalOptions: ParsableArguments {
     }
 }
 
+// MARK: - TextSourceOptions
+
+struct TextSourceOptions: ParsableArguments {
+    @Flag(name: .long, help: "Read input text from the macOS clipboard.") var clipboard = false
+
+    @Flag(name: .long, help: "Read input text from the currently selected text in the frontmost app.")
+    var selected = false
+}
+
 // MARK: - EasydictCLI
 
 @main
@@ -35,15 +44,37 @@ struct EasydictCLI: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "easydict",
         abstract: "Native command-line interface for Easydict.",
+        discussion: """
+        EXAMPLES:
+          easydict translate "Hello, world!" --to zh-Hans
+          easydict t "hello" -s deepl
+          easydict t "hello" -s deepl -s google
+          easydict t --clipboard --all
+          echo "Bonjour" | easydict translate --to en --copy
+          easydict polish "This sentence need better grammar."
+          easydict ocr screenshot.png --translate --to zh-Hans
+          easydict speak "Hello, world!" --lang en
+          easydict query "ephemeral" --window mini
+          easydict services --enabled
+          easydict history --limit 10
+          easydict favorites add "serendipity"
+
+        Run 'easydict help <subcommand>' or 'easydict <subcommand> -h' for full options.
+        """,
         version: AppTargetResolution.resolve().formattedVersion,
         subcommands: [
             TranslateCommand.self,
+            PolishCommand.self,
             OCRCommand.self,
             DetectCommand.self,
             SelectedTextCommand.self,
+            SpeakCommand.self,
             QueryCommand.self,
             ActionCommand.self,
             ServicesCommand.self,
+            HistoryCommand.self,
+            FavoritesCommand.self,
+            AnkiCommand.self,
             StatusCommand.self,
         ]
     )
@@ -52,24 +83,46 @@ struct EasydictCLI: ParsableCommand {
 // MARK: - TranslateCommand
 
 struct TranslateCommand: ParsableCommand {
+    // MARK: Internal
+
     static let configuration = CommandConfiguration(
         commandName: "translate",
-        abstract: "Translate text silently using an Easydict translation service.",
+        abstract: "Translate text silently using one or more Easydict services.",
+        discussion: """
+        EXAMPLES:
+          easydict translate "Hello, world!" --to zh-Hans
+          easydict t "hello" -s deepl
+          easydict t "hello" -s deepl -s openai
+          easydict t "hello" --all --window mini
+          easydict t --clipboard --copy
+          easydict t "serendipity" -s apple --type dictionary --anki
+          echo "Bonjour" | easydict t --from fr --to en --json
+        """,
         aliases: ["t"]
     )
 
     @OptionGroup var global: GlobalOptions
 
+    @OptionGroup var source: TextSourceOptions
+
     @Argument(help: "Text to translate. Reads from stdin when omitted or '-'.") var text: [String] = []
 
-    @Option(name: [.short, .long], help: "Service type ID (for example: openai, deepl, google, apple).")
-    var service: String?
+    @Option(
+        name: [.short, .long],
+        help: "Service ID or display name (e.g. deepl, openai, google, apple, or 'Custom OpenAI 1'). Repeat to compare multiple services."
+    ) var service: [String] = []
+
+    @Flag(name: .long, help: "Translate concurrently with all services enabled in the target window.") var all = false
+
+    @Option(name: .long, help: "Window profile for --all or default service selection: fixed, mini, or main.")
+    var window: CLIWindowTarget?
 
     @Option(name: [.short, .long], help: "Source language BCP-47 code (default: auto).") var from: String?
 
     @Option(name: [.short, .long], help: "Target language BCP-47 code (auto-inferred when omitted).") var to: String?
 
-    @Flag(inversion: .prefixedNo, help: "Stream output incrementally for streaming services.") var stream = true
+    @Flag(inversion: .prefixedNo, help: "Stream output incrementally for single-service streaming queries.")
+    var stream = true
 
     @Option(name: .long, help: "Query mode: auto, translate, dictionary, or sentence.") var type: CLIQueryMode = .auto
 
@@ -77,28 +130,45 @@ struct TranslateCommand: ParsableCommand {
 
     @Flag(name: .long, help: "Record the translation into the vocabulary notebook.") var record = false
 
+    @Flag(name: .long, help: "Add the translation result to Anki via AnkiConnect (single-service mode).")
+    var anki = false
+
+    @Flag(name: .long, help: "Copy the translated text to the macOS clipboard.") var copy = false
+
     @Flag(name: .long, help: "Output structured JSON.") var json = false
 
     @Flag(name: .long, help: "Output newline-delimited JSON events for streaming.") var jsonl = false
 
     func run() throws {
-        let inputText = try CLIInput.resolveText(arguments: text)
-        let shouldStream = stream && (!json || jsonl)
+        if all, !service.isEmpty {
+            throw ValidationError("Do not combine --all with --service.")
+        }
+
+        let isBatch = all || service.count > 1
+        if isBatch, anki {
+            throw ValidationError("--anki is only supported in single-service mode.")
+        }
+
+        let client = global.makeClient()
+        let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
+        let shouldStream = !isBatch && stream && (!json || jsonl)
 
         let payload = CLITranslatePayload(
             text: inputText,
             sourceLanguage: from,
             targetLanguage: to,
-            serviceType: service,
+            serviceType: service.count == 1 ? service[0] : nil,
+            serviceTypes: service.isEmpty ? nil : service,
+            allEnabledServices: all ? true : nil,
+            window: window,
             appleDictionaryNames: dict.isEmpty ? nil : dict,
             queryMode: type,
             stream: shouldStream,
-            recordVocabulary: record
+            recordVocabulary: record,
+            addToAnki: anki ? true : nil
         )
 
-        let client = global.makeClient()
         var streamedAnyChunk = false
-
         let response = try runClient {
             try client.send(CLIRequest(cmd: .translate, translate: payload)) { chunk in
                 streamedAnyChunk = true
@@ -110,8 +180,27 @@ struct TranslateCommand: ParsableCommand {
             }
         }
 
+        if let batch = response.translateBatch {
+            let formatted = formatBatchOutput(batch)
+            if copy {
+                CLIOutput.copyToClipboard(formatted)
+            }
+            if jsonl {
+                CLIOutput.writeJSONLine(response)
+            } else if json {
+                CLIOutput.writePrettyJSON(batch)
+            } else {
+                CLIOutput.writeStdoutLine(formatted)
+            }
+            return
+        }
+
         guard let result = response.translate else {
             throw ExitCode(CLIExitCode.generalError.rawValue)
+        }
+
+        if copy {
+            CLIOutput.copyToClipboard(result.translatedText)
         }
 
         if jsonl {
@@ -125,6 +214,107 @@ struct TranslateCommand: ParsableCommand {
         } else {
             CLIOutput.writeStdoutLine(result.translatedText)
         }
+
+        if let ankiResult = result.ankiResult, !json, !jsonl {
+            let prefix = ankiResult.ok ? "Anki" : "Anki error"
+            if let message = ankiResult.message, !message.isEmpty {
+                CLIOutput.writeStderrLine("\(prefix): \(message)")
+            }
+        }
+    }
+
+    // MARK: Private
+
+    private func formatBatchOutput(_ items: [CLITranslateItem]) -> String {
+        items.map { item in
+            let header = "[\(item.serviceName) (\(item.serviceType))]"
+            if let error = item.error {
+                return "\(header)\nError: \(error)"
+            }
+            return "\(header)\n\(item.translatedText ?? "")"
+        }.joined(separator: "\n\n")
+    }
+}
+
+// MARK: - PolishCommand
+
+struct PolishCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "polish",
+        abstract: "Polish text silently using Easydict's Polishing service or another AI service.",
+        discussion: """
+        EXAMPLES:
+          easydict polish "This sentence need better grammar."
+          easydict p --clipboard --copy
+          echo "We was working on this." | easydict polish --json
+        """,
+        aliases: ["p"]
+    )
+
+    @OptionGroup var global: GlobalOptions
+
+    @OptionGroup var source: TextSourceOptions
+
+    @Argument(help: "Text to polish. Reads from stdin when omitted or '-'.") var text: [String] = []
+
+    @Option(
+        name: [.short, .long],
+        help: "Polishing or custom-prompt AI service ID/name (defaults to Polishing)."
+    ) var service: String?
+
+    @Option(name: [.short, .long], help: "Source language BCP-47 code (default: auto).") var from: String?
+
+    @Flag(inversion: .prefixedNo, help: "Stream output incrementally.") var stream = true
+
+    @Flag(name: .long, help: "Copy the polished text to the macOS clipboard.") var copy = false
+
+    @Flag(name: .long, help: "Output structured JSON.") var json = false
+
+    @Flag(name: .long, help: "Output newline-delimited JSON events for streaming.") var jsonl = false
+
+    func run() throws {
+        let client = global.makeClient()
+        let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
+        let shouldStream = stream && (!json || jsonl)
+
+        let payload = CLIPolishPayload(
+            text: inputText,
+            sourceLanguage: from,
+            serviceType: service,
+            stream: shouldStream
+        )
+
+        var streamedAnyChunk = false
+        let response = try runClient {
+            try client.send(CLIRequest(cmd: .polish, polish: payload)) { chunk in
+                streamedAnyChunk = true
+                if jsonl {
+                    CLIOutput.writeJSONLine(CLIResponseFrame.chunk(chunk))
+                } else {
+                    CLIOutput.writeStdout(chunk)
+                }
+            }
+        }
+
+        guard let result = response.polish else {
+            throw ExitCode(CLIExitCode.generalError.rawValue)
+        }
+
+        if copy {
+            CLIOutput.copyToClipboard(result.polishedText)
+        }
+
+        if jsonl {
+            CLIOutput.writeJSONLine(response)
+        } else if json {
+            CLIOutput.writePrettyJSON(result)
+        } else if streamedAnyChunk {
+            if !result.polishedText.hasSuffix("\n") {
+                CLIOutput.writeStdout("\n")
+            }
+        } else {
+            CLIOutput.writeStdoutLine(result.polishedText)
+        }
     }
 }
 
@@ -135,7 +325,14 @@ struct OCRCommand: ParsableCommand {
 
     static let configuration = CommandConfiguration(
         commandName: "ocr",
-        abstract: "Recognize text from an image file, stdin, clipboard, or interactive screenshot."
+        abstract: "Recognize text from an image file, stdin, clipboard, or interactive screenshot.",
+        discussion: """
+        EXAMPLES:
+          easydict ocr example.png
+          easydict ocr --clipboard --copy
+          easydict ocr --screenshot --translate --to zh-Hans
+          easydict ocr formula.png --engine openai --json
+        """
     )
 
     @OptionGroup var global: GlobalOptions
@@ -148,6 +345,18 @@ struct OCRCommand: ParsableCommand {
     var screenshot = false
 
     @Option(name: [.short, .long], help: "Source language BCP-47 code (default: auto).") var from: String?
+
+    @Option(name: .long, help: "OCR engine ID or display name (e.g. apple, openai). Defaults to app OCR setting.")
+    var engine: String?
+
+    @Flag(name: .long, help: "Translate the recognized text immediately after OCR.") var translate = false
+
+    @Option(name: [.short, .long], help: "Target language BCP-47 code when used with --translate.") var to: String?
+
+    @Option(name: [.short, .long], help: "Translation service ID or display name when used with --translate.")
+    var service: String?
+
+    @Flag(name: .long, help: "Copy the recognized (or translated) text to the macOS clipboard.") var copy = false
 
     @Flag(name: .long, help: "Output structured JSON.") var json = false
 
@@ -162,10 +371,15 @@ struct OCRCommand: ParsableCommand {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
 
+        let primaryText = (translate ? result.translatedText : nil) ?? result.ocrText
+        if copy {
+            CLIOutput.copyToClipboard(primaryText)
+        }
+
         if json {
             CLIOutput.writePrettyJSON(result)
         } else {
-            CLIOutput.writeStdoutLine(result.ocrText)
+            CLIOutput.writeStdoutLine(primaryText)
         }
     }
 
@@ -177,11 +391,27 @@ struct OCRCommand: ParsableCommand {
             throw ValidationError("Specify only one image source: <image-path>, --clipboard, or --screenshot.")
         }
 
+        let shouldTranslate: Bool? = translate ? true : nil
+
         if clipboard {
-            return CLIOCRPayload(source: .clipboard, sourceLanguage: from)
+            return CLIOCRPayload(
+                source: .clipboard,
+                sourceLanguage: from,
+                engine: engine,
+                translate: shouldTranslate,
+                targetLanguage: to,
+                serviceType: service
+            )
         }
         if screenshot {
-            return CLIOCRPayload(source: .screenshot, sourceLanguage: from)
+            return CLIOCRPayload(
+                source: .screenshot,
+                sourceLanguage: from,
+                engine: engine,
+                translate: shouldTranslate,
+                targetLanguage: to,
+                serviceType: service
+            )
         }
 
         if let imagePath {
@@ -193,11 +423,23 @@ struct OCRCommand: ParsableCommand {
                 return CLIOCRPayload(
                     source: .data,
                     imageDataBase64: data.base64EncodedString(),
-                    sourceLanguage: from
+                    sourceLanguage: from,
+                    engine: engine,
+                    translate: shouldTranslate,
+                    targetLanguage: to,
+                    serviceType: service
                 )
             }
             let absolutePath = URL(fileURLWithPath: imagePath).standardizedFileURL.path
-            return CLIOCRPayload(source: .file, imagePath: absolutePath, sourceLanguage: from)
+            return CLIOCRPayload(
+                source: .file,
+                imagePath: absolutePath,
+                sourceLanguage: from,
+                engine: engine,
+                translate: shouldTranslate,
+                targetLanguage: to,
+                serviceType: service
+            )
         }
 
         if isatty(STDIN_FILENO) == 0 {
@@ -208,7 +450,11 @@ struct OCRCommand: ParsableCommand {
             return CLIOCRPayload(
                 source: .data,
                 imageDataBase64: data.base64EncodedString(),
-                sourceLanguage: from
+                sourceLanguage: from,
+                engine: engine,
+                translate: shouldTranslate,
+                targetLanguage: to,
+                serviceType: service
             )
         }
 
@@ -221,18 +467,26 @@ struct OCRCommand: ParsableCommand {
 struct DetectCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "detect",
-        abstract: "Detect the language of text."
+        abstract: "Detect the language of text.",
+        discussion: """
+        EXAMPLES:
+          easydict detect "Bonjour tout le monde"
+          easydict detect --clipboard --json
+          echo "こんにちは" | easydict detect
+        """
     )
 
     @OptionGroup var global: GlobalOptions
+
+    @OptionGroup var source: TextSourceOptions
 
     @Argument(help: "Text to detect. Reads from stdin when omitted or '-'.") var text: [String] = []
 
     @Flag(name: .long, help: "Output structured JSON.") var json = false
 
     func run() throws {
-        let inputText = try CLIInput.resolveText(arguments: text)
         let client = global.makeClient()
+        let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
         let response = try runClient {
             try client.send(CLIRequest(cmd: .detect, detect: CLIDetectPayload(text: inputText)))
         }
@@ -254,7 +508,12 @@ struct DetectCommand: ParsableCommand {
 struct SelectedTextCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "selected-text",
-        abstract: "Read the currently selected text from the frontmost application."
+        abstract: "Read the currently selected text from the frontmost application.",
+        discussion: """
+        EXAMPLES:
+          easydict selected-text
+          easydict selected-text --json
+        """
     )
 
     @OptionGroup var global: GlobalOptions
@@ -279,20 +538,86 @@ struct SelectedTextCommand: ParsableCommand {
     }
 }
 
+// MARK: - SpeakCommand
+
+struct SpeakCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "speak",
+        abstract: "Speak text aloud using Easydict's text-to-speech (TTS) engine.",
+        discussion: """
+        EXAMPLES:
+          easydict speak "Hello, world!"
+          easydict speak "ephemeral" --lang en -s youdao --accent us
+          easydict tts --clipboard --no-wait
+        """,
+        aliases: ["tts"]
+    )
+
+    @OptionGroup var global: GlobalOptions
+
+    @OptionGroup var source: TextSourceOptions
+
+    @Argument(help: "Text to speak. Reads from stdin when omitted or '-'.") var text: [String] = []
+
+    @Option(name: [.short, .long], help: "Language BCP-47 code (default: auto-detected).") var lang: String?
+
+    @Option(name: [.short, .long], help: "TTS service ID (e.g. apple, youdao, google, bing, baidu).")
+    var service: String?
+
+    @Option(name: .long, help: "Optional pronunciation accent (for example: us, uk).") var accent: String?
+
+    @Flag(name: .long, help: "Return immediately without waiting for playback to finish.") var noWait = false
+
+    @Flag(name: .long, help: "Output structured JSON.") var json = false
+
+    func run() throws {
+        let client = global.makeClient()
+        let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
+        let payload = CLISpeakPayload(
+            text: inputText,
+            language: lang,
+            serviceType: service,
+            accent: accent,
+            wait: !noWait
+        )
+
+        let response = try runClient {
+            try client.send(CLIRequest(cmd: .speak, speak: payload))
+        }
+
+        if json, let result = response.action {
+            CLIOutput.writePrettyJSON(result)
+        }
+    }
+}
+
 // MARK: - QueryCommand
 
 struct QueryCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "query",
         abstract: "Open an Easydict query window with text or an image.",
+        discussion: """
+        EXAMPLES:
+          easydict query "hello"
+          easydict q "bonjour" --from fr --to en --window mini
+          easydict q --clipboard
+          easydict q --image screenshot.png
+        """,
         aliases: ["q"]
     )
 
     @OptionGroup var global: GlobalOptions
 
+    @OptionGroup var source: TextSourceOptions
+
     @Argument(help: "Text to query. Reads from stdin if piped and omitted.") var text: [String] = []
 
     @Option(name: .long, help: "Image file path to open and OCR in the query window.") var image: String?
+
+    @Option(name: [.short, .long], help: "Source language BCP-47 code for the query window.") var from: String?
+
+    @Option(name: [.short, .long], help: "Target language BCP-47 code for the query window.") var to: String?
 
     @Option(name: .long, help: "Target window: fixed, mini, or main.") var window: CLIWindowTarget?
 
@@ -302,11 +627,12 @@ struct QueryCommand: ParsableCommand {
     @Flag(name: .long, help: "Output structured JSON.") var json = false
 
     func run() throws {
+        let client = global.makeClient()
         let resolvedText: String?
         if image != nil {
             resolvedText = nil
-        } else if !text.isEmpty || isatty(STDIN_FILENO) == 0 {
-            resolvedText = try? CLIInput.resolveText(arguments: text)
+        } else if source.clipboard || source.selected || !text.isEmpty || isatty(STDIN_FILENO) == 0 {
+            resolvedText = try CLIInput.resolveText(arguments: text, source: source, client: client)
         } else {
             resolvedText = nil
         }
@@ -316,10 +642,11 @@ struct QueryCommand: ParsableCommand {
             text: resolvedText,
             imagePath: resolvedImagePath,
             window: window,
-            autoQuery: noAutoQuery ? false : nil
+            autoQuery: noAutoQuery ? false : nil,
+            sourceLanguage: from,
+            targetLanguage: to
         )
 
-        let client = global.makeClient()
         let response = try runClient {
             try client.send(CLIRequest(cmd: .query, query: payload))
         }
@@ -327,105 +654,6 @@ struct QueryCommand: ParsableCommand {
         if json, let result = response.action {
             CLIOutput.writePrettyJSON(result)
         }
-    }
-}
-
-// MARK: - ActionCommand
-
-struct ActionCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "action",
-        abstract: "Trigger an Easydict global shortcut action (for example: snip-translate, silent-screenshot-ocr)."
-    )
-
-    @OptionGroup var global: GlobalOptions
-
-    @Argument(
-        help: "Action name (input-translate, snip-translate, select-translate, pasteboard-translate, silent-screenshot-ocr, screenshot-ocr, pasteboard-ocr, show-mini-window, show-ocr-window, polish-and-replace, translate-and-replace, toggle-auto-select-text)."
-    ) var name: String
-
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
-    func run() throws {
-        let client = global.makeClient()
-        let response = try runClient {
-            try client.send(CLIRequest(cmd: .action, action: CLIActionPayload(name: name)))
-        }
-
-        if json, let result = response.action {
-            CLIOutput.writePrettyJSON(result)
-        }
-    }
-}
-
-// MARK: - ServicesCommand
-
-struct ServicesCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "services",
-        abstract: "List available Easydict translation and dictionary services."
-    )
-
-    @OptionGroup var global: GlobalOptions
-
-    @Flag(name: .long, help: "Only show services currently enabled in Easydict.") var enabled = false
-
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
-    func run() throws {
-        let client = global.makeClient()
-        let response = try runClient {
-            try client.send(CLIRequest(cmd: .services, services: CLIServicesPayload(enabledOnly: enabled)))
-        }
-
-        guard let services = response.services else {
-            throw ExitCode(CLIExitCode.generalError.rawValue)
-        }
-
-        if json {
-            CLIOutput.writePrettyJSON(services)
-            return
-        }
-
-        for item in services {
-            let state = item.enabled ? "enabled" : "disabled"
-            let streamTag = item.isStream ? "stream" : "sync"
-            CLIOutput.writeStdoutLine("\(item.id)\t\(state)\t\(streamTag)\t\(item.name)")
-        }
-    }
-}
-
-// MARK: - StatusCommand
-
-struct StatusCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "status",
-        abstract: "Show Easydict application and CLI socket status."
-    )
-
-    @OptionGroup var global: GlobalOptions
-
-    @Flag(name: .long, help: "Output structured JSON.") var json = false
-
-    func run() throws {
-        let client = global.makeClient()
-        let response = try runClient {
-            try client.send(CLIRequest(cmd: .status))
-        }
-
-        guard let status = response.status else {
-            throw ExitCode(CLIExitCode.generalError.rawValue)
-        }
-
-        if json {
-            CLIOutput.writePrettyJSON(status)
-            return
-        }
-
-        CLIOutput.writeStdoutLine("App: \(status.bundleIdentifier) \(status.version) (\(status.build))")
-        CLIOutput.writeStdoutLine("Socket: \(status.socketPath)")
-        let httpState = status.httpServerEnabled ? "enabled (port \(status.httpPort))" : "disabled"
-        CLIOutput.writeStdoutLine("HTTP Server: \(httpState)")
     }
 }
 
@@ -437,7 +665,7 @@ extension CLIQueryMode: ExpressibleByArgument {}
 
 extension CLIWindowTarget: ExpressibleByArgument {}
 
-private func runClient<T>(_ body: () throws -> T) throws -> T {
+func runClient<T>(_ body: () throws -> T) throws -> T {
     do {
         return try body()
     } catch let error as UDSClientError {
@@ -453,8 +681,40 @@ private func runClient<T>(_ body: () throws -> T) throws -> T {
 
 // MARK: - CLIInput
 
-private enum CLIInput {
-    static func resolveText(arguments: [String]) throws -> String {
+enum CLIInput {
+    // MARK: Internal
+
+    static func resolveText(
+        arguments: [String],
+        source: TextSourceOptions,
+        client: UDSClient
+    ) throws
+        -> String {
+        let activeSources = [source.clipboard, source.selected, !arguments.isEmpty].filter { $0 }.count
+        if activeSources > 1 {
+            throw ValidationError("Specify only one text source: <text>, --clipboard, or --selected.")
+        }
+
+        if source.clipboard {
+            let text = try readClipboard()
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                throw ValidationError("Clipboard does not contain text.")
+            }
+            return trimmed
+        }
+
+        if source.selected {
+            let response = try runClient {
+                try client.send(CLIRequest(cmd: .selectedText))
+            }
+            let selected = response.selectedText?.selectedText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !selected.isEmpty else {
+                throw ValidationError("No text is currently selected.")
+            }
+            return selected
+        }
+
         if arguments == ["-"] || (arguments.isEmpty && isatty(STDIN_FILENO) == 0) {
             let data = FileHandle.standardInput.readDataToEndOfFile()
             guard let text = String(data: data, encoding: .utf8) else {
@@ -469,15 +729,28 @@ private enum CLIInput {
 
         let joined = arguments.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !joined.isEmpty else {
-            throw ValidationError("Provide input text as an argument or pipe it via stdin.")
+            throw ValidationError("Provide input text as an argument, --clipboard, --selected, or pipe via stdin.")
         }
         return joined
+    }
+
+    // MARK: Private
+
+    private static func readClipboard() throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/pbpaste")
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(data: data, encoding: .utf8) ?? ""
     }
 }
 
 // MARK: - CLIOutput
 
-private enum CLIOutput {
+enum CLIOutput {
     static func writeStdout(_ text: String) {
         if let data = text.data(using: .utf8) {
             FileHandle.standardOutput.write(data)
@@ -491,6 +764,23 @@ private enum CLIOutput {
     static func writeStderrLine(_ text: String) {
         if let data = (text + "\n").data(using: .utf8) {
             FileHandle.standardError.write(data)
+        }
+    }
+
+    static func copyToClipboard(_ text: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/pbcopy")
+        let pipe = Pipe()
+        process.standardInput = pipe
+        do {
+            try process.run()
+            if let data = text.data(using: .utf8) {
+                pipe.fileHandleForWriting.write(data)
+            }
+            pipe.fileHandleForWriting.closeFile()
+            process.waitUntilExit()
+        } catch {
+            writeStderrLine("easydict: Failed to copy to clipboard: \(error.localizedDescription)")
         }
     }
 
