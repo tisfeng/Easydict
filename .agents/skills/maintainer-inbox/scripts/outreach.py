@@ -30,19 +30,24 @@ class Protected(ValueError):
     """A maintainer explicitly excluded this thread from automation."""
 
 
-def checked(db, kind, number, operation="comment"):
+class ThreadNeedsUI(ValueError):
+    """Only this manual thread lacks evidence. Other decisions remain independent."""
+
+
+def checked(db, kind, number, operation="comment", *, decision=None):
     item = next(inbox.fetch(kind, inbox._parse_positive_number(number)))
-    reason = inbox.restriction(db, item, operation)
+    row = db.execute("SELECT inflight_token FROM items WHERE number=?", (number,)).fetchone()
+    ui = policy.ui_reason(operation, inbox.ui_blocked(db, item), decision or {})
+    reason = inbox.restriction(db, item, operation, ui=ui, inflight=bool(row and row[0]))
     if reason in ("manual review", "no bot/manualHold"):
         if any(label["name"].casefold() == "no bot" for label in item["labels"]):
             inbox.kv_put(db, f"manualHold:{number}", "label")
             db.commit()
         raise Protected("Manual-only thread: " + reason)
-    if reason or inbox.ui_blocked(db, item):
-        raise ValueError(f"{item['url']} paused: {reason or 'UI verification'}")
-    row = db.execute("SELECT inflight_token FROM items WHERE number=?", (number,)).fetchone()
-    if row and row[0]:
-        raise ValueError("Reconcile pending inbox action first")
+    if reason:
+        if operation == "threads" and reason == ui and policy.trigger() == "manual":
+            raise ThreadNeedsUI(reason)
+        raise ValueError(f"{item['url']} paused: {reason}")
     return item
 
 

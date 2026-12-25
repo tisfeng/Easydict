@@ -81,6 +81,29 @@ class TriggerPolicyTests(unittest.TestCase):
         inbox.kv_put(self.db, "manualHold:1", True)
         self.assertEqual(inbox.restriction(self.db, self.pr, "threads"), "no bot/manualHold")
 
+    def test_thread_ui_scope_does_not_consume_pr_queue(self):
+        inbox.kv_put(self.db, "uiPending:1", dict(reason="verify on external display"))
+        inbox._upsert_item(self.db, self.pr, fetched=True)
+        self.assertTrue(inbox.kv_get(self.db, "uiPending:1"))
+        self.assertNotIn(1, inbox.verification_candidates(self.db))
+
+        def check(**decision):
+            ui = policy.ui_reason("threads", inbox.ui_blocked(self.db, self.pr), decision)
+            return inbox.restriction(self.db, self.pr, "threads", ui=ui)
+        with policy.audit(self.db, "threads"):
+            self.assertIsNone(check(uiRequired=False))
+        self.assertEqual(policy.history(self.db, 1)[0]["checks"][0]["effect"], "warn")
+        self.assertTrue(check())
+        self.assertTrue(check(uiRequired=True))
+        self.assertIsNone(check(uiRequired=True, uiVerification="verified new head"))
+        self.assertTrue(inbox.ui_blocked(self.db, self.pr))
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+        self.assertEqual(policy.ui_reason("threads", True, dict(uiRequired=False)), "UI verification")
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+        inbox.kv_put(self.db, "manualHold:1", True)
+        self.assertEqual(check(uiRequired=False), "no bot/manualHold")
+        self.assertIsNone(inbox.restriction(self.db, self.pr, "development"))
+
     def test_failed_operation_keeps_decision_but_rolls_back_work(self):
         inbox.kv_put(self.db, "manualHold:1", True)
         self.db.commit()

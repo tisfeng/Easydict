@@ -12,9 +12,6 @@ import uuid
 from maintenance_time import trigger
 
 _record = ContextVar("maintenance_record", default=None)
-# Only named, user-directed operations. No wildcard, auto-merge or patrol grants.
-OPERATIONS = {"threads", "comment", "quality-tag", "labels", "label", "unlabel", "close", "title", "intake",
-              "development", "review", "update-branch", "repair", "conflict", "credits", "evidence", "decide", "group", "invite", "reviewers", "remind", "backup"}
 
 
 def scope():
@@ -47,21 +44,59 @@ def note(**fields):
         record.update(fields)
 
 
-def decide(number, operation, hard, review, pause=None):
+class Blocked(ValueError):
+    """Fixed local reason codes only. Never persist arbitrary exception text."""
+
+
+def automation_delay(reason):
+    """Record the scheduler rule even when a manual request can proceed."""
+    automatic = trigger() != "manual"
+    note(schedulingRule=reason, schedulingEffect="block" if automatic else "warn")
+    return automatic
+
+
+def ui_reason(operation, pending, evidence):
+    """A manual thread or patch has its own UI scope, independent of the PR queue."""
+    required = evidence.get("uiRequired")
+    if operation not in ("threads", "repair", "conflict"):
+        return "UI verification" if pending else None
+    if pending:
+        note(uiPending=True, uiRequired=required if isinstance(required, bool) else None)
+        if trigger() != "manual":
+            if operation == "threads":
+                return "UI verification"
+            if required is not True:
+                return "Pending UI verification requires candidate evidence"
+    if required is True:
+        proof = evidence.get("uiVerification")
+        if not isinstance(proof, str) or not proof.strip():
+            return "Missing uiVerification"
+    elif required is not False and (pending or "uiRequired" in evidence):
+        return "Assess UI impact for this operation"
+    return None
+
+
+def decide(number, operation, hard, review, pause=None, *, ui=None, inflight=False):
     manual = trigger() == "manual"
     reason = None
     if trigger() == "daily":
         reason = "report only"
-    elif hard:
+    elif hard and not (manual and operation in ("development", "credits")):
         reason = "no bot/manualHold"
     elif not manual:
         if review:
             reason = "manual review"
         elif pause:
             reason = pause
+    if not reason:
+        reason = "Reconcile pending inbox action first" if inflight else ui
+    advisory = (review or {}).get("reason") or pause
     decision = dict(number=number, operation=operation, directed=manual,
                     review=(review or {}).get("reason"), since=(review or {}).get("since"),
-                    allowed=not reason, reason=reason)
+                    allowed=not reason, reason=reason,
+                    effect="block" if reason else "warn" if advisory else "allow",
+                    automationOnly=bool(advisory and not hard and not ui and not inflight and trigger() != "daily"),
+                    advisory=advisory)
     record = _record.get()
     if record is not None:
         if decision not in record["checks"]:
@@ -87,8 +122,12 @@ def audit(db, operation, **fields):
         entry.setdefault("result", "completed")
     except Exception as exc:
         entry.update(result="failed", error=type(exc).__name__)
-        if entry["checks"] and entry["checks"][-1]["reason"]:
-            entry.update(result="blocked", reason=entry["checks"][-1]["reason"])
+        if isinstance(exc, Blocked):
+            entry.update(result="blocked", reason=str(exc))
+            entry.setdefault("automationOnly", False)
+        elif entry["checks"] and entry["checks"][-1]["reason"]:
+            entry.update(result="blocked", reason=entry["checks"][-1]["reason"],
+                         automationOnly=entry["checks"][-1]["automationOnly"])
         raise
     finally:
         _record.reset(token)

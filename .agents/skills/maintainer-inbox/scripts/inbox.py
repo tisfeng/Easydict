@@ -556,13 +556,14 @@ def protect_review(db, item):
         db.execute("UPDATE items SET evidence_json=NULL WHERE number=?", (n,))
     kv_put(db, f"manualReview:{n}", state)
     _invalidate_pending_actions(db, n, "Manual review")
-    for prefix in ("follow", "notice", "codex", "uiPending", "conflictFollowup"):
+    for prefix in ("follow", "notice", "codex", "conflictFollowup"):
         db.execute("DELETE FROM kv WHERE key=?", (f"{prefix}:{n}",))
 
 
-def restriction(db, item, operation, *, check_pause=True):
+def restriction(db, item, operation, *, check_pause=True, ui=None, inflight=False):
     return policy.decide(item["number"], operation, hard_hold(db, item), manual_review(db, item),
-                         pause_reason(db, item, directed=policy.directed(item["number"], operation)) if check_pause else None)
+                         pause_reason(db, item, directed=policy.directed(item["number"], operation)) if check_pause else None,
+                         ui=ui, inflight=inflight)
 
 
 def protected(db, item):
@@ -731,7 +732,7 @@ def guard(db, item, action, *, matched=False, operation=None):
         raise ValueError("Use the verified quality workflow")
     if label in ("no bot", coord.MANUAL):
         raise ValueError("Manual-only label")
-    if label and action["value"] == CONFLICT and not policy.scope() and conflict_allowed(db, item):
+    if label and action["value"] == CONFLICT and conflict_allowed(db, item):
         return  # preview and apply both verify the live head and mergeability
     auxiliary = label == coord.LABEL.casefold()
     operation = operation or op
@@ -912,7 +913,7 @@ def _upsert_item(db, item, fetched=False):
             pending.pop("retryAfter")
             pending.pop("blocker", None)
             kv_put(db, f"uiPending:{number}", pending)
-    if fetched and (item["state"] != "OPEN" or protected(db, item)):
+    if fetched and item["state"] != "OPEN":
         db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{number}",))
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
         kv_put(db, f"manualHold:{number}", "label")
@@ -1873,7 +1874,7 @@ def audited_run(db, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scope", help="Manual grants, e.g. 123:labels,123:comment")
+    parser.add_argument("--scope", help="Deprecated, ignored. Use EASYDICT_MAINTENANCE_TRIGGER.")
     cmds = parser.add_subparsers(dest="command", required=True)
     cmds.add_parser("history", help="Recent local maintenance decisions").add_argument("number", nargs="?", type=int)
     cmds.add_parser("flow", help="Maintenance workflow operation (JSON object on stdin)")
