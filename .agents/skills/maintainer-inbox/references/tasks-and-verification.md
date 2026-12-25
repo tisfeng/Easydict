@@ -29,7 +29,7 @@ Issue 开发、批量任务及自动维护派工按任务隔离到**独立任务
    - 自动重任务（开发、完整 PR 审查、UI 实测）最多并行 3 个，手动任务不占配额，同一编号的开发与复审串行。调用 `flow` `{"op":"reserve","number":123}`（PR 开发加 `"role":"development"`；仅前置复现加 `"purpose":"reproduction"`）成功后再启动。
 2. **建分支与绑定**：
    - 新建 Issue 修复从最新可信 `dev` 创建[规范任务分支](../../git-commit/references/branch-naming.md)；已有 PR 从最新远端 `head` 在独立工作树推进原分支。
-   - 立即 `flow bind` 记录会话 ID、工作树绝对路径与分支名，新建或复用自动任务对话时，显式传递根来源和[无人值守无弹窗要求](../SKILL.md#硬性红线)，要求逐级转交。交接时写明原帖、基线、验证目标、授权范围与[署名清单](credits.md)。
+   - 立即 `flow bind` 记录会话 ID、工作树绝对路径与分支名，交接时写明原帖、基线、验证目标、授权范围与[署名清单](credits.md)。
 3. **交付、交回与异常恢复**：
    - Issue 新建 PR（默认 Ready for review，关联 Issue 但不自动关闭）后，主会话核实提交与 PR 一致再执行 `flow handoff`（一次绑定双方、释放开发名额并列入复审）。
    - PR 开发或独立复审结束后核实工作已停，调用 `flow finish` 交回；未建 PR 的 Issue 同样用 `finish` 释放。
