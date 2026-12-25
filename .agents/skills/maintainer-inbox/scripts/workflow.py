@@ -1257,8 +1257,13 @@ def run(db, req):
                 raise ValueError("No UI verification in quiet mode")
             if not kv_get(db, f"uiPending:{n}"):
                 raise ValueError("No pending UI verification")
-            kv_put(db, f"uiResult:{n}", dict(outcome=req["outcome"], reason=req["reason"],
-                                             version=req["version"], at=now_iso()))
+            result = dict(outcome=req["outcome"], reason=req["reason"], version=req["version"], at=now_iso())
+            if req.get("attempt") == "not-reproduced":
+                if req["outcome"] != "verified" or item["kind"] != "issue" or not quality.is_bug(item):
+                    raise ValueError("Expected a completed Bug reproduction attempt")
+                result.update(attempt=req["attempt"], channel=req.get("channel"), testedVersion=req.get("testedVersion"),
+                              submission=core.digest(quality.submitted(item)))
+            kv_put(db, f"uiResult:{n}", result)
             db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{n}",))
         return n
     if op in ("reviewers", "invite", "remind", "backup"):

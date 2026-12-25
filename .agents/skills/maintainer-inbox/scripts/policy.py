@@ -13,7 +13,7 @@ from maintenance_time import trigger
 
 _record = ContextVar("maintenance_record", default=None)
 # Only named, user-directed operations. No wildcard, auto-merge or patrol grants.
-OPERATIONS = {"threads", "comment", "label", "unlabel", "close", "title", "intake",
+OPERATIONS = {"threads", "comment", "quality-tag", "label", "unlabel", "close", "title", "intake",
               "development", "review", "update-branch", "repair", "conflict", "credits", "evidence", "decide", "group", "invite", "reviewers", "remind", "backup"}
 
 
