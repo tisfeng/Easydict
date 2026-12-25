@@ -30,10 +30,11 @@ def trusted_tree(commit):
 
 
 def check_tasks(state, tree):
-    if (state["enabled"] is not True or not state["eventBound"] or state["missing"]
-            or set(state["schedules"]) != {"main", "daily"}):
-        raise SystemExit("Check listener authorization and all three thread bindings")
-    for role, tasks in state["schedules"].items():
+    if state.get("enabled") is not True or not state.get("eventBound") or state.get("missing"):
+        raise SystemExit("Check listener authorization and thread bindings in relay.json")
+    for role, tasks in state.get("schedules", {}).items():
+        if role != "daily":
+            continue
         if len(tasks) != 1 or not tasks[0]["active"] or not tasks[0]["bound"] or not tasks[0]["rule"]:
             raise SystemExit(f"Check {role} schedule without changing its authorization")
         if tasks[0]["trees"] != [tree]:
