@@ -16,8 +16,9 @@
 用户在当前 Easydict 对话直接指定单个 PR 或明确续办时，留在当前对话与工作树处理（优先于下文的跨对话交接）：
 
 1. 先核查在途任务、远端 `head`/`base` 与当前工作树，在任务分支作业（不直接提交到 `dev`）。
-2. 需要开发时在当前工作树调用 `flow` `{"op":"reserve","number":123,"role":"development","current":true}`，再 `bind` 当前会话、工作树与分支；完成后以 `finish` 交回（尚未启动可用 `cancel-reservation`），不将手动对话留给自动巡查。
-3. 授权更新外部 PR 时：冲突流程保持绑定，从当前工作树执行 `conflict-plan` / `preview-conflict` / `resolve-conflict` 后再 `finish`；普通主动修复先完成验证并 `finish`，再执行 `preview-repair` / `apply-repair`。
+2. 修改正文、普通开发、验证及处理线程直接走项目流程，无需派工或占用自动名额。复用原分支与工作树，写前复核同项及关联任务、工作树占用、远端版本和未决回执；写后用 `sync --numbers` 同步并回读。明确授权后按 `submit-pr` 更新，不因自动等待要求重复授权。
+3. 使用收件箱冲突发布链或需要跨会话交接时，在当前工作树调用 `flow` `{"op":"reserve","number":123,"role":"development","current":true}`，再 `bind` 当前会话、工作树与分支；完成后以 `finish` 交回（尚未启动可用 `cancel-reservation`），不将手动对话留给自动巡查。
+4. 授权更新外部 PR 时：冲突流程保持绑定，从当前工作树执行 `conflict-plan` / `preview-conflict` / `resolve-conflict` 后再 `finish`；普通主动修复完成验证后仅对已预占任务执行 `finish`，再执行 `preview-repair` / `apply-repair`。
 
 ## 独立任务交接与调度
 
@@ -25,7 +26,7 @@ Issue 开发、批量任务及自动维护派工按任务隔离到**独立任务
 
 1. **前置核查与预占**：
    - 先查 `flow status` 的 `active`、`tasks`、`prDevelopment` 与 `followups`，复用已有同角色任务对话，避免重复开发。
-   - 重任务（开发、完整 PR 审查、UI 实测）共享并行上限（最多 3 个），同一编号的开发与复审串行。调用 `flow` `{"op":"reserve","number":123}`（PR 开发加 `"role":"development"`；仅前置复现加 `"purpose":"reproduction"`）成功后再启动。
+   - 自动重任务（开发、完整 PR 审查、UI 实测）最多并行 3 个，手动任务不占配额，同一编号的开发与复审串行。调用 `flow` `{"op":"reserve","number":123}`（PR 开发加 `"role":"development"`；仅前置复现加 `"purpose":"reproduction"`）成功后再启动。
 2. **建分支与绑定**：
    - 新建 Issue 修复从最新可信 `dev` 创建[规范任务分支](../../git-commit/references/branch-naming.md)；已有 PR 从最新远端 `head` 在独立工作树推进原分支。
    - 立即 `flow bind` 记录会话 ID、工作树绝对路径与分支名，交接时写明原帖、基线、验证目标、授权范围与[署名清单](credits.md)。

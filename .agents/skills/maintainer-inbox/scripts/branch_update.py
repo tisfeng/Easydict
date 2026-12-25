@@ -59,16 +59,24 @@ def eligibility(db, pr, *, repairing=False, operation=None):
         return "protected"
     hold = db.execute("SELECT inflight_token,decision_state,decision_until FROM items WHERE number=?",
                       (pr["number"],)).fetchone()
-    if hold and (hold[0] or (hold[1] == "deferred" and (not hold[2] or hold[2] > core.today()))):
+    if hold and hold[0]:
+        policy.note(blockingRule="inflight")
+        return "paused"
+    if (hold and hold[1] == "deferred" and (not hold[2] or hold[2] > core.today())
+            and policy.automation_delay("deferred")):
         return "paused"
     if not base_tip(pr) or pr["mergeable"] not in ("MERGEABLE", "CONFLICTING") or pr["mergeStateStatus"] == "UNKNOWN":
         return "unknown"
+    n = pr["number"]
+    issue = core.kv_get(db, f"task:{n}", {}).get("issue")
+    # Conflict publication separately verifies ownership of its active binding.
+    if (repairing or pr["mergeable"] != "CONFLICTING") and {n, issue}.intersection(core.active_tasks(db)):
+        return "busy"
     if repairing:
         if pr["mergeable"] != "MERGEABLE" or pr["mergeStateStatus"] == "BEHIND":
             return "sync_first"
-        n = pr["number"]
-        if (n in core.active_tasks(db) or core.kv_get(db, f"task:{n}", {}).get("issue")
-                or core.kv_get(db, f"waiting:{n}", {}).get("progress") == "pending"):
+        if ((issue or core.kv_get(db, f"waiting:{n}", {}).get("progress") == "pending")
+                and policy.automation_delay("issue-task" if issue else "waiting")):
             return "paused"
     elif pr["mergeable"] == "MERGEABLE" and pr["mergeStateStatus"] != "BEHIND":
         return "not_behind"
@@ -85,7 +93,8 @@ def eligibility(db, pr, *, repairing=False, operation=None):
             return "paused"
     previous = core.kv_get(db, f"branch:{pr['number']}", {})
     if (previous.get("status") == "rejected" and previous["at"][:10] == core.today()
-            and (previous["head"], previous["base"]) == (pr["headRefOid"], base_tip(pr))):
+            and (previous["head"], previous["base"]) == (pr["headRefOid"], base_tip(pr))
+            and policy.automation_delay("rejected")):
         return "rejected"
     if pr["mergeable"] == "CONFLICTING":
         return "conflict"
@@ -110,7 +119,7 @@ def plan(db, rows):
             if not item or item.get("headRefOid") != pr["headRefOid"]:
                 state = "changed"
         flags = {}
-        if state == "conflict" and core.mechanical_only(db, item):
+        if state == "conflict" and not manual_trigger() and core.mechanical_only(db, item):
             flags["mechanicalOnly"] = True
         result.setdefault(state, []).append(
             dict(number=number, head=pr["headRefOid"], base=base_tip(pr), version=core.summary(db, number)["version"], **flags)
@@ -299,10 +308,11 @@ def run(db, n, req):
     operation = "conflict" if resolving else "repair" if repairing else "update-branch"
     directed = policy.directed(n, operation)
     mechanical = not directed and core.mechanical_only(db, core.get_item(db, n))
-    if policy.scope() or not mechanical or not resolving:
+    if not mechanical or not resolving:
         core.guard(db, core.get_item(db, n), {}, operation=operation)
     state = eligibility(db, pr, repairing=repairing, operation=operation)
     if state != ("conflict" if resolving else "eligible"):
+        policy.note(reason=state)
         return dict(number=n, status=state)
     head, base = pr["headRefOid"], base_tip(pr)
     if (not all(re.fullmatch("[0-9a-f]{40}", sha or "") for sha in (head, base))

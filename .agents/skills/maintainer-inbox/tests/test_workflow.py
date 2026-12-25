@@ -290,6 +290,8 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(run("reserve")["dispatch"], "resume")
 
     def test_heavy_task_binding_and_capacity(self):
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+        self.addCleanup(os.environ.pop, "EASYDICT_MAINTENANCE_TRIGGER", None)
         self.invoke("reserve")
         with self.assertRaises(ValueError):
             self.invoke("bind", thread="abc", worktree="/issue", branch="dev")
@@ -309,7 +311,18 @@ class MaintenanceWorkflow(unittest.TestCase):
             flow.run(self.db, dict(op="reserve", number=n))
         with self.assertRaises(ValueError):
             flow.run(self.db, dict(op="reserve", number=4))
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+        flow.run(self.db, dict(op="reserve", number=4))
+        with self.assertRaisesRegex(ValueError, "already active"):
+            flow.run(self.db, dict(op="reserve", number=2))
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
         self.invoke("finish", result="done")
+        inbox._upsert_item(self.db, make_item(5))
+        flow.run(self.db, dict(op="reserve", number=5))
+        flow.run(self.db, dict(op="cancel-reservation", number=5))
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+        flow.run(self.db, dict(op="cancel-reservation", number=4))
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
         self.assertEqual(self.invoke("status")["active"], [2, 3])
         flow.run(self.db, dict(op="bind", number=2, thread="abc", worktree="/second", branch="fix/second"))
         with self.assertRaises(ValueError):

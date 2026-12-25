@@ -726,15 +726,12 @@ def manual_conflict(db, item, req):
     """A specific manual request permits local integration only, never publication."""
     if (not manual_trigger() or req.get("role") != "development" or req.get("mechanicalOnly")
             or not core.manual_review(db, item)
-            or (core.restriction(db, item, "development") if policy.scope()
-                else core.hard_hold(db, item) or core.manual_pause(db, item))
+            or core.hard_hold(db, item)
             or item["state"] != "OPEN" or item.get("baseRefName") != "dev"
             or req.get("head") != item["headRefOid"] or not req.get("base")):
         raise ValueError("Expected a current user-requested local conflict task")
     n = item["number"]
-    state, until, locked = db.execute(
-        "SELECT decision_state,decision_until,inflight_token FROM items WHERE number=?", (n,)).fetchone()
-    if (locked or (state == "deferred" and (not until or until > core.today()))
+    if (core.summary(db, n)["inflight"]
             or kv_get(db, f"branch:{n}", {}).get("status") == "pending"):
         raise ValueError("Resolve the hold or pending update before local integration")
     return dict(head=req["head"], base=req["base"])
@@ -833,8 +830,11 @@ def task(db, req, number):
         related = {number, review.get("issue"), old.get("pr")}
         if old.get("issue") and kv_get(db, f"follow:{number}", {}).get("stage") == "fix":
             raise ValueError("Awaiting repair by the development task")
-        if len(active) >= 3 or related.intersection(active):
-            raise ValueError("Task already active or capacity reached")
+        if related.intersection(active):
+            raise policy.Blocked("Task already active")
+        if not directed and sum(not core.current_task(db, n).get("manualTask") for n in active) >= 3:
+            policy.note(automationOnly=True)
+            raise policy.Blocked("Automatic task capacity reached")
         check_binding(db, active, number, old)
         if item["kind"] == "issue":
             old["reproductionOnly"] = req.get("purpose") == "reproduction"
@@ -848,7 +848,7 @@ def task(db, req, number):
         pending = kv_get(db, f"uiPending:{number}")
         if pending and not manual_trigger() and not repair and not core.retry_due(pending):
             raise ValueError("Verification retry not due")
-        if patrol_record and pending:
+        if patrol_record and pending and not directed:
             kv_put(db, "patrol", dict(patrol_record, uiReserved=patrol_record.get("uiReserved", []) + [number]))
         kv_put(db, "heavy", active + [number])
     elif number not in active:
@@ -1106,7 +1106,7 @@ def run(db, req):
                 or (op == "bind" and branch["headRefName"] != req.get("branch"))):
             raise ValueError("Refresh conflict revisions before local integration")
         return task(db, req, n)
-    if (not policy.scope() and op in ("reserve", "bind") and req.get("role") == "development"
+    if (op in ("reserve", "bind") and req.get("role") == "development"
             and req.get("mechanicalOnly") is True and core.mechanical_only(db, item)):
         branch = core.query(f"pullRequest(number:{n}){{{branch_update.FIELDS}}}")["pullRequest"]
         if (not branch or branch["headRefOid"] != item["headRefOid"]

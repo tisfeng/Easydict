@@ -14,7 +14,7 @@
 
 - **无冲突更新分支**：
   - 扫描发现可更新（`eligible`）的开放非草稿 PR 时，确认无暂停/改写后传 `flow` `{"op":"update-branch","number":123,"head":"…","base":"…","version":"…","approved":true}`，由 GitHub Update branch 合入最新 `dev`（锁定原 head）。
-  - 2 小时内刚同步的非 P0 项进入 `cooldown`；结果不明用 `check-branch` 对账。更新后作废旧验收，复用原审查对话复查新 CI 与线程。
+  - 自动维护中 2 小时内刚同步的非 P0 项进入 `cooldown`；结果不明用 `check-branch` 对账。更新后作废旧验收，复用原审查对话复查新 CI 与线程。
 - **冲突修复（标准 Git Merge + 保护边界 + CAS 推送）**：
   - 收件箱及派发的独立开发对话拥有常设授权，可在验证与独立复审通过后普通推送至原 PR 非默认分支（含允许维护者修改的 fork）。
   - 先在独立隔离仓库拉取最新远端 `head` 与 `dev` tip（`base`），运行 `flow` `conflict-plan` 分流，再用标准 `git merge --no-commit --no-ff "$base"` 解决冲突并核对调用链、工程引用与无冲突标记（自动保护 `.github/` 与 `.agents/` 路径）。
@@ -27,7 +27,7 @@
 
 1. 在隔离工作树基于最新 `head` 修改常规源码、测试、本地化或文档文件（`Easydict/` 或 `EasydictTests/` 下的 `.swift`/`.m`/`.h`/`.xcstrings`/`.strings`/`.md`，允许新增测试文件），保持原设计且不顺手重构。
 2. 完成验证与独立只读复审：纯逻辑/非界面改动（`uiRequired:false`）在静默时段亦可执行；涉及界面（`uiRequired:true`）须在 `normal` 时段完成实测截图并附 `uiVerification`。
-3. 先完成开发任务交回，再用 `git write-tree` 冻结树，运行 `preview-repair` 核对 diff，最后传 `apply-repair`（`approved:true`、`risk`、`riskReason`、`reproduction`、`build`、`validation`、`independentReview`、`uiRequired`）执行普通推送并核实远端 `head`、CI 与线程。
+3. 手动修复按当前改动判定 UI 影响，无关实测继续排队。已绑定的开发任务先交回，再用 `git write-tree` 冻结树，运行 `preview-repair` 核对 diff，最后传 `apply-repair`（`approved:true`、`risk`、`riskReason`、`reproduction`、`build`、`validation`、`independentReview`、`uiRequired`）执行普通推送并核实远端 `head`、CI 与线程。
 
 ## 4. 独立复审与技术邀审
 
