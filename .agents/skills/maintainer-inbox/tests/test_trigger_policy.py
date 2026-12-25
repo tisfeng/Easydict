@@ -18,7 +18,7 @@ class TriggerPolicyTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         inbox.init_db(self.db)
         self.addCleanup(self.db.close)
-        for key in ("EASYDICT_MAINTENANCE_TRIGGER", "EASYDICT_MAINTENANCE_SCOPE",
+        for key in ("EASYDICT_MAINTENANCE", "EASYDICT_MAINTENANCE_TRIGGER", "EASYDICT_MAINTENANCE_SCOPE",
                     "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
             if key in os.environ:
                 self.addCleanup(os.environ.__setitem__, key, os.environ[key])
@@ -28,6 +28,7 @@ class TriggerPolicyTests(unittest.TestCase):
         self.pr.update(labels=[dict(name=coordination.MANUAL)])
         inbox._upsert_item(self.db, self.pr, fetched=True)
         self.db.commit()
+        os.environ.pop("EASYDICT_MAINTENANCE", None)
         os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER", None)
         os.environ.pop("EASYDICT_MAINTENANCE_SCOPE", None)
 
@@ -41,6 +42,17 @@ class TriggerPolicyTests(unittest.TestCase):
         self.assertEqual(maintenance_time.shanghai_day(quiet_time), "2026-12-25")
         utc_near_midnight = datetime(2026, 12, 25, 16, 30, tzinfo=timezone.utc)
         self.assertEqual(maintenance_time.shanghai_day(utc_near_midnight.timestamp()), "2026-12-26")
+        # Automated sub-session (EASYDICT_MAINTENANCE=1) with unset trigger defaults to "auto" (not "manual").
+        os.environ["EASYDICT_MAINTENANCE"] = "1"
+        self.assertEqual(maintenance_time.trigger(), "auto")
+        self.assertFalse(maintenance_time.manual_trigger())
+        self.assertEqual(maintenance_time.task_mode(quiet_time), "quiet")
+        # Explicit trigger always takes precedence over EASYDICT_MAINTENANCE=1.
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+        self.assertEqual(maintenance_time.trigger(), "manual")
+        self.assertEqual(maintenance_time.task_mode(quiet_time), "normal")
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "bogus"
+        self.assertEqual(maintenance_time.trigger(), "unknown")
         for trig in ("webhook", "scheduled"):
             os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = trig
             self.assertEqual(maintenance_time.task_mode(quiet_time), "quiet")

@@ -32,5 +32,5 @@ Issue 开发、批量任务及自动维护派工按任务隔离到**独立任务
 3. **交付、交回与异常恢复**：
    - Issue 新建 PR（默认 Ready for review，关联 Issue 但不自动关闭）后，主会话核实提交与 PR 一致再执行 `flow handoff`（一次绑定双方、释放开发名额并列入复审）。
    - PR 开发或独立复审结束后核实工作已停，调用 `flow finish` 交回；未建 PR 的 Issue 同样用 `finish` 释放。
-   - 任务支持从 `reserve` 或 `bind` 状态通过 `cancel-reservation` 取消；超时或失联槽位带有 TTL，并支持维护者通过 `flow force-release`（或 `patrol` 的 `reset`）显式释放卡死锁定，无需手工改库。
+   - 任务支持从 `reserve` 或 `bind` 状态通过 `cancel-reservation` 取消；超时或失联槽位带有 TTL，长耗时 `task` 或 `patrol` 可周期性调用 `flow` `{"op":"touch", ...}` 刷新 `lastActiveAt` 心跳避免被 TTL 提前过期，卡死锁定时支持维护者通过 `flow force-release`（或 `patrol` 的 `reset`）显式释放，无需手工改库。
    - 验证遇排队、临时失败或环境受阻时按实记录并续办；确无法复现再向报告者一次询问最少必要信息。

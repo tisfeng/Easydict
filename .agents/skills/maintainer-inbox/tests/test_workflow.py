@@ -741,7 +741,7 @@ class MaintenancePolicy(unittest.TestCase):
         night = datetime(2026, 12, 18, 21)
         with patch.dict(os.environ, EASYDICT_MAINTENANCE="1"):
             os.environ.pop("EASYDICT_MAINTENANCE_TRIGGER", None)
-            self.assertEqual(flow.mode(night), "normal")
+            self.assertEqual(flow.mode(night), "quiet")
             self.assertEqual(mode(night), "quiet")
             os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
             self.assertEqual(flow.mode(night), "normal")
@@ -824,3 +824,55 @@ class MaintenancePolicy(unittest.TestCase):
         self.assertEqual(res["taskRole"], "review")
         self.assertEqual(inbox.kv_get(self.db, "prDevelopment:102")["step"], "expired")
         self.assertFalse(inbox.development_active(inbox.kv_get(self.db, "prDevelopment:102")))
+
+    def test_merge_gate_rejects_live_no_bot_or_new_comment_with_same_shas(self):
+        pr = dict(make_item(103, kind="pullRequest"), files=[{"path": "README.md"}], isDraft=False)
+        inbox._upsert_item(self.db, pr)
+        flow.run(self.db, dict(op="reserve", number=103))
+        flow.run(self.db, dict(op="bind", number=103, thread="review"))
+        flow.run(self.db, dict(op="finish", number=103, thread="review", result="pass",
+                               stage="merge", head=pr["headRefOid"], base=pr["baseRefOid"]))
+        ev = dict(number=103, version=inbox.discussion_version(pr), head=pr["headRefOid"], base=pr["baseRefOid"],
+                  scenarios=[dict(status="pass", input="docs", expected="ok", actual="ok")],
+                  independent_review="review", risk="docs", reason="checked", credits=[])
+        inbox.record(self.db, "evidence", [ev])
+        checks = [dict(name=n, state="SUCCESS") for n in ("Build (macOS)", "GitGuardian Security Checks")]
+        info = dict(login="tisfeng", mergeable_state="clean", head=dict(sha=pr["headRefOid"]),
+                    base=dict(sha=pr["baseRefOid"]), commits=1, commit=dict(sha=pr["baseRefOid"]))
+        with patch.object(inbox, "api", return_value=info), \
+             patch.object(flow.subprocess, "check_output", return_value=json.dumps(checks)):
+            live_no_bot = dict(pr, labels=[dict(name="no bot")])
+            with patch.object(inbox, "fetch", return_value=iter([live_no_bot])):
+                with self.assertRaisesRegex(ValueError, "Live PR state"):
+                    flow.merge_gate(self.db, pr, None)
+            live_comment = dict(pr, comments=[dict(author=dict(login="alice", __typename="User"),
+                                                   body="hold on", url="c-live")])
+            with patch.object(inbox, "fetch", return_value=iter([live_comment])):
+                with self.assertRaisesRegex(ValueError, "Live PR state"):
+                    flow.merge_gate(self.db, pr, None)
+
+    def test_touch_heartbeat_prevents_task_and_patrol_ttl_expiry(self):
+        pr = make_item(104, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        flow.run(self.db, dict(op="reserve", number=104, role="development"))
+        flow.run(self.db, dict(op="bind", number=104, role="development", thread="dev-104",
+                               worktree="/dev-104", branch="fix/104"))
+        old_ts = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(seconds=flow.TASK_TTL + 60)).isoformat(timespec="seconds")
+        dev = inbox.kv_get(self.db, "prDevelopment:104")
+        dev["at"] = old_ts
+        inbox.kv_put(self.db, "prDevelopment:104", dev)
+        # Without touching, we would expire; touch refreshes lastActiveAt so prune keeps it.
+        # Set at to fresh first so touch can run on active task, then backdate at while keeping lastActiveAt.
+        dev["at"] = flow.now_iso()
+        inbox.kv_put(self.db, "prDevelopment:104", dev)
+        touched = flow.run(self.db, dict(op="touch", number=104))
+        self.assertIn("lastActiveAt", touched)
+        touched["at"] = old_ts
+        inbox.kv_put(self.db, "prDevelopment:104", touched)
+        self.assertEqual(flow.prune_active_tasks(self.db), [104])
+        # Patrol touch refreshes started and lastActiveAt.
+        patrol = flow.run(self.db, dict(op="begin"))
+        inbox.kv_put(self.db, "patrol", dict(patrol, started=int(flow.time.time()) - 1000))
+        refreshed = flow.run(self.db, dict(op="touch", id=patrol["id"]))
+        self.assertIn("lastActiveAt", refreshed)
+        self.assertGreaterEqual(refreshed["started"], int(flow.time.time()) - 5)

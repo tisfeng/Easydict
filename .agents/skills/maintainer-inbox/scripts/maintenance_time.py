@@ -26,7 +26,7 @@ def mode(now=None):
 def trigger():
     source = (os.getenv("EASYDICT_MAINTENANCE_TRIGGER") or "").strip()
     if not source:
-        return "manual"
+        return "auto" if os.getenv("EASYDICT_MAINTENANCE") == "1" else "manual"
     return source if source in ("manual", "scheduled", "webhook", "daily", "auto") else "unknown"
 
 

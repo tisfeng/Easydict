@@ -9,12 +9,12 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 ## 触发来源与权限
 
-设置 `EASYDICT_MAINTENANCE=1`，按来源设置 `EASYDICT_MAINTENANCE_TRIGGER`（未设置默认 `manual`）：
+按来源设置 `EASYDICT_MAINTENANCE_TRIGGER`（普通开发者命令行未设 `EASYDICT_MAINTENANCE=1` 时默认 `manual`；已设 `EASYDICT_MAINTENANCE=1` 且未显式指定触发来源时默认 `auto`，防止自动子会话越权提升为 `manual`）：
 
 | 来源 | 入口与职责 | 运行时段与权限 |
 | --- | --- | --- |
-| `manual`（默认） | [查询与批处理](#看收件箱)、单个 PR、手动合并与关闭 | 全天 `normal` 模式；按本次用户指令与项目常设授权执行，可本地解除 hold |
-| `webhook` | [自动维护](references/patrol-and-ops.md)（GitHub 事件 + 到期队列 + 每日一次完整扫描） | 遵守[静默时段](references/patrol-and-ops.md#静默时段)；按 `relay.json` 独立授权执行 |
+| `manual`（普通 CLI 默认） | [查询与批处理](#看收件箱)、单个 PR、手动合并与关闭 | 全天 `normal` 模式；按本次用户指令与项目常设授权执行，可本地解除 hold |
+| `webhook` / `auto` | [自动维护](references/patrol-and-ops.md)（GitHub 事件 + 到期队列 + 每日一次完整扫描） | 遵守[静默时段](references/patrol-and-ops.md#静默时段)；按 `relay.json` 独立授权执行 |
 | `daily` | [独立晚报](references/patrol-and-ops.md#独立晚报)（22:00 本地只读汇总） | 严格只读，仅保存日报与 `reported` 回执 |
 
 派工沿用根来源，每轮透传唯一 `EASYDICT_MAINTENANCE_TASK` 及可选父任务/会话标识。
@@ -69,4 +69,4 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 1. **本地合入 `dev`**：在独立任务分支和工作树完成修改、验证、独立审查与本地提交，通过 `worktree-rebase-merge` 快进本地 `dev`（不自动推送）。
 2. **同步部署与回读**：从可信本地 `dev` 的本技能目录执行 `python3 -B scripts/health.py` 与 `python3 -B scripts/deploy.py <完整提交 SHA> --apply`，核对 `relay.json`（`enabled`、事件对话 `thread` 及可选 `dailyAutomation`/`dailyThread`，不再存在独立的定时主巡查任务），仅在配置或监听器版本有差异时更新或重启；用 `automation_update` 同步晚报提示词中的 `maintainer-inbox dev tree = <树 ID>`。
-3. **生效验证**：重跑不带 `--apply` 的 `deploy.py` 与 `health.py`，确认 `eventBound`、`running`、`loaded`、`drift` 为空且晚报绑定与树 ID 一致；交付时如实报告提交 SHA、监听进程、晚报绑定及待观察的自然运行。
+3. **迁移停用旧巡查与生效验证**：确认新双对话监听器稳定运行后，暂停/停用旧版 03:00/15:00 定时主巡查任务（保留其历史对话记录）。重跑不带 `--apply` 的 `deploy.py` 与 `health.py`，确认 `eventBound`、`running`、`loaded`、`drift` 为空、`legacyScheduledActive: []` 且晚报绑定与树 ID 一致；交付时如实报告提交 SHA、监听进程、晚报绑定及待观察的自然运行。

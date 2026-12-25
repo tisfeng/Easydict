@@ -144,12 +144,31 @@ def follow_due(db, now, fallback=1800):
     return False
 
 
+def gmail_due(db, now):
+    for raw, in db.execute(
+            "SELECT value FROM kv WHERE key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed')"):
+        record = json.loads(raw)
+        next_check = record.get("nextCheck")
+        if next_check is None or next_check > now:
+            continue
+        number = record.get("number")
+        if number is not None:
+            try:
+                item = get_item(db, int(number))
+            except (TypeError, ValueError):
+                continue
+            if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
+                continue
+        return True
+    return False
+
+
 def due(db, now):
     local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
     if mode(local) == "normal" and any(verification_candidates(db)):
         return True
     if (overdue_active_task(db, now) or mail_pending_due(db, now)
-            or branch_check_due(db, now) or follow_due(db, now)):
+            or branch_check_due(db, now) or follow_due(db, now) or gmail_due(db, now)):
         return True
     return bool(db.execute("""
         SELECT 1 FROM kv WHERE
@@ -158,9 +177,7 @@ def due(db, now):
         OR (key GLOB 'notice:*' AND json_extract(value,'$.deadline') <= ?)
         OR (key GLOB 'branch:*' AND json_extract(value,'$.status')='pending'
             AND coalesce(json_extract(value,'$.nextCheck'), 0) <= ?)
-        OR (key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed')
-            AND coalesce(json_extract(value,'$.nextCheck'), 0) <= ?)
-        LIMIT 1""", (now, now, now, now)).fetchone())
+        LIMIT 1""", (now, now, now)).fetchone())
 
 
 def enabled(config):

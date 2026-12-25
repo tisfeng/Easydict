@@ -33,6 +33,43 @@ class HealthTests(unittest.TestCase):
                 self.assertFalse(state["enabled"])
                 self.assertFalse(state["eventBound"])
                 self.assertEqual(state["missing"], [])
+                self.assertEqual(state["legacyScheduledActive"], [])
+            finally:
+                inbox.ROOT = original_root
+
+    def test_deployment_surfaces_legacy_scheduled_active_without_blocking_deploy(self):
+        from unittest.mock import patch
+        from uuid import uuid4
+        import json
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "maintainer"
+            root.mkdir()
+            home = Path(directory) / "home"
+            legacy_id, daily_id, event_tid, daily_tid = (str(uuid4()) for _ in range(4))
+            (root / "relay.json").write_text(json.dumps(dict(
+                enabled=True, thread=event_tid, dailyThread=daily_tid,
+                dailyAutomation=daily_id, automation=legacy_id,
+            )))
+            legacy_dir = home / ".codex/automations" / legacy_id
+            legacy_dir.mkdir(parents=True)
+            (legacy_dir / "automation.toml").write_text(
+                f'status = "ACTIVE"\nrrule = "FREQ=DAILY;BYHOUR=3,15;BYMINUTE=0;BYSECOND=0"\ntarget_thread_id = "{uuid4()}"\n'
+            )
+            daily_dir = home / ".codex/automations" / daily_id
+            daily_dir.mkdir(parents=True)
+            (daily_dir / "automation.toml").write_text(
+                f'status = "ACTIVE"\nrrule = "FREQ=DAILY;BYHOUR=22"\ntarget_thread_id = "{daily_tid}"\nprompt = "maintainer-inbox dev tree = current"\n'
+            )
+            original_root = inbox.ROOT
+            inbox.ROOT = root
+            try:
+                with patch.object(health.Path, "home", return_value=home):
+                    state = health.deployment()
+                self.assertEqual(len(state["legacyScheduledActive"]), 1)
+                self.assertEqual(state["legacyScheduledActive"][0]["id"], legacy_id)
+                # Must not block deploy.check_tasks
+                deploy.check_tasks(state, "current")
             finally:
                 inbox.ROOT = original_root
 

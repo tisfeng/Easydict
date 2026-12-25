@@ -176,6 +176,12 @@ def patrol(db, req):
         kv_put(db, "patrol", None)
         return dict(reset=previous["id"] if previous else None, schedule=patrol_status(db, now))
     current = _active_patrol(db, now)
+    if req["op"] == "touch":
+        if not current or (req.get("id") and current["id"] != req.get("id")):
+            raise ValueError("Patrol ownership changed")
+        current.update(lastActiveAt=now_iso(), started=int(now))
+        kv_put(db, "patrol", current)
+        return current
     if req["op"] == "begin":
         daily_due = kv_get(db, "lastFullDay") != shanghai_day(now)
         if req.get("scheduled") is True:
@@ -719,7 +725,7 @@ def prune_active_tasks(db, now=None):
     kept = []
     for n in active:
         rec = core.current_task(db, n)
-        stamp = rec.get("at")
+        stamp = rec.get("lastActiveAt") or rec.get("at")
         expired = True
         if stamp:
             try:
@@ -747,14 +753,23 @@ def task(db, req, number):
     if req.get("role") not in (None, "development"):
         raise ValueError("Unknown task role")
     active = prune_active_tasks(db)
-    developing = req.get("role") == "development"
     review = kv_get(db, f"task:{number}", {})
     dev = kv_get(db, f"prDevelopment:{number}", {})
+    developing = (req.get("role") == "development"
+                  or (req["op"] == "touch" and req.get("role") is None and core.development_active(dev)))
     item = core.get_item(db, number)
     key = f"prDevelopment:{number}" if developing else f"task:{number}"
     old, counterpart = (dev, review) if developing else (review, dev)
     operation = "development" if developing or item["kind"] == "issue" else "review"
     directed = policy.directed(number, operation)
+    if req["op"] == "touch":
+        if number not in active:
+            raise ValueError("Not the active task")
+        if old.get("manualTask") and not manual_trigger():
+            raise ValueError("Do not take over a user-directed task")
+        old["lastActiveAt"] = now_iso()
+        kv_put(db, key, old)
+        return old
     if req["op"] == "force-release":
         if old.get("manualTask") and not manual_trigger():
             raise ValueError("Do not take over a user-directed task")
@@ -937,6 +952,12 @@ def merge_gate(db, item, message):
             or (live["headRefOid"], live["baseRefOid"]) != (ev["head"], ev["base"])
             or core.api(f"repos/{core.REPO}/branches/dev")["commit"]["sha"] != ev["base"]):
         raise ValueError("Checks incomplete or activity changed")
+    if (core.hard_hold(db, live) or core.pause_reason(db, live)
+            or core.codex_state(db, live) == "findings"
+            or not reviewer_invites.reviewable(live)
+            or any(l["name"] == "needs decision" for l in live["labels"])
+            or not core.version_matches(live, core.discussion_version(item))):
+        raise ValueError("Live PR state or activity changed")
     return merge_issues.before(db, n, ev["base"], ev["head"], message=message)
 
 
@@ -976,7 +997,7 @@ def safe_files(item, evidence):
 
 def run(db, req):
     op = req["op"]
-    if op in ("begin", "end", "reset"):
+    if op in ("begin", "end", "reset") or (op == "touch" and "number" not in req):
         return patrol(db, req)
     if op in ("pr-admission", "pr-assess"):
         import pr_admission
@@ -1072,7 +1093,7 @@ def run(db, req):
                 or branch_update.eligibility(db, branch) != "conflict"):
             raise ValueError("No eligible mechanical conflict")
         return task(db, req, n)
-    if not control and op not in ("finish", "cancel-reservation", "force-release", "cancel"):
+    if not control and op not in ("finish", "cancel-reservation", "force-release", "touch", "cancel"):
         operation = op
         if op in ("reserve", "bind"):
             operation = "development" if req.get("role") == "development" or item["kind"] == "issue" else "review"
@@ -1139,7 +1160,7 @@ def run(db, req):
             task_info["stage"] = "manual"
             kv_put(db, f"task:{n}", task_info)
         return follow(db, n, req["stage"])
-    if op in ("reserve", "bind", "finish", "cancel-reservation", "force-release"):
+    if op in ("reserve", "bind", "finish", "cancel-reservation", "force-release", "touch"):
         return task(db, req, n)
     key = f"notice:{n}"
     if op == "cancel":

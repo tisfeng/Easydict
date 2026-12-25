@@ -61,4 +61,4 @@
 
 - **中转与监听**：低权限环境运行 `scripts/webhook_relay.py`（`webhook_relay:application`，独立 `HOOK_SECRET` 与 `PULL_TOKEN`）；Mac 登录代理以 Python 3.11+ 运行已审查的受管副本 `webhook_listener.py`（依赖清单见 `scripts/webhook_listener.py` 的 `LISTENER_FILES`），配置保存在受限的 `relay.json`（含 `endpoint`、`token`、`cli`、`enabled`、事件会话 `thread` 及可选 `dailyAutomation`/`dailyThread`，不再绑定定时主巡查 `automation.toml`）。
 - **只读诊断**：运行 `python3 -B scripts/health.py` 检查任务绑定、监听进程、副本摘要与 SQLite 快照，运行 `python3 -B scripts/check_bot.py` 联网校验 `easydict-bot` App 权限。
-- **合入本地 `dev` 后部署**：在干净的本地 `dev` 技能目录运行 `python3 -B scripts/deploy.py <完整提交 SHA> --apply`（仅在有差异时同步受管文件并重启监听器）；若晚报提示词中的 `maintainer-inbox dev tree = <树 ID>` 有变化，通过 `automation_update` 原位同步并回读；最后重跑不带 `--apply` 的 `deploy.py` 与 `health.py` 确认 `eventBound`、`running`、`loaded` 且 `drift` 为空。
+- **合入本地 `dev` 后部署**：在干净的本地 `dev` 技能目录运行 `python3 -B scripts/deploy.py <完整提交 SHA> --apply`（仅在有差异时同步受管文件并重启监听器）；若晚报提示词中的 `maintainer-inbox dev tree = <树 ID>` 有变化，通过 `automation_update` 原位同步并回读；确认新双对话监听器正常运行后，暂停/停用旧版 03:00/15:00 定时主巡查（保留历史对话）；最后重跑不带 `--apply` 的 `deploy.py` 与 `health.py` 确认 `eventBound`、`running`、`loaded`、`drift` 为空且 `legacyScheduledActive: []`。

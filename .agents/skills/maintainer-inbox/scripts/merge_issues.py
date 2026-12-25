@@ -23,6 +23,8 @@ def git(*args):
 def messages(base, tip):
     if not all(SHA.fullmatch(sha) for sha in (base, tip)):
         raise ValueError("Expected full commit IDs")
+    if git("rev-parse", "--is-shallow-repository").strip() != "false":
+        raise ValueError("Full git history required for merge closure check")
     fields = git("log", "--format=%H%x00%B", "-z", base + ".." + tip).split("\0")
     if fields.pop() or len(fields) % 2:
         raise ValueError("Incomplete commit log")
@@ -30,15 +32,16 @@ def messages(base, tip):
 
 
 def inspect(sources):
-    """Scan visible text across PR body, title, and commit messages for closing keywords and issue refs."""
+    """Scan PR body (masked) and raw title/commit/candidate messages for closing keywords and issue refs."""
     issues, blocked = set(), []
     for source, text in sources.items():
         if not text:
             continue
-        masked = mask_hidden(text)
-        for hit in review.scan_closures(masked, inbox.REPO):
+        is_body = source == "pr_body"
+        scan_text = mask_hidden(text) if is_body else text
+        for hit in review.scan_closures(scan_text, inbox.REPO):
             blocked.append(f"{source} line {hit['line']}: {hit['match']}")
-        issues.update(r["issue_number"] for r in extract_text_references(text, inbox.REPO, source, visible_only=True))
+        issues.update(r["issue_number"] for r in extract_text_references(text, inbox.REPO, source, visible_only=is_body))
     if blocked:
         raise ValueError("Automatic issue closure blocked: " + "; ".join(blocked))
     return issues
@@ -80,7 +83,8 @@ def before(db, number, base, head, *, local=None, message=None):
     if (pr["state"], pr["baseRefOid"], pr["headRefOid"]) != ("OPEN", base, head):
         raise ValueError("PR or target changed")
     commits = messages(base, head)
-    if not commits:
+    total = pr["commits"]["totalCount"]
+    if not commits or (total <= 250 and len(commits) != total):
         raise ValueError("Incomplete PR history")
     if local is not None:
         if not SHA.fullmatch(local) or git("show", "-s", "--format=%P", local).split() != [base, head]:
@@ -124,9 +128,10 @@ def after(db, number, fixed=None):
     if closed:
         raise ValueError("Unexpected closure, check events before recovery: " + ", ".join(closed))
     actual = messages(snapshot["base"], merged)
-    inspect(dict(actual, pr_body=pr["body"], title=pr["title"]))
-    if pr["closingIssuesReferences"]["totalCount"]:
-        raise ValueError("Merge references changed: check issue events")
+    after_refs = inspect(dict(actual, pr_body=pr["body"], title=pr["title"]))
+    extra_closed = [url for url, st in states(after_refs - numbers).items() if st != "OPEN"]
+    if pr["closingIssuesReferences"]["totalCount"] or extra_closed:
+        raise ValueError("Merge references changed: check issue events" + (": " + ", ".join(extra_closed) if extra_closed else ""))
     snapshot.update(merged=merged, current=latest, finalDescription=inbox.digest([pr["title"], pr["body"]]))
     if not original and fixed is None:
         fixed = []

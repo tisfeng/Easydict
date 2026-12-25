@@ -89,6 +89,40 @@ class ManualSyncTests(unittest.TestCase):
             finally:
                 os.chdir(original)
 
+    def test_deleted_or_pbxproj_conflict_requires_port_paths(self):
+        original = os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            os.chdir(folder)
+            try:
+                git = conflict.git
+                git("init", "-q")
+                git("config", "user.name", "Test")
+                git("config", "user.email", "test@example.org")
+                git("config", "commit.gpgSign", "false")
+                old = Path("Easydict/Old.swift")
+                old.parent.mkdir()
+                old.write_text("let x = 1\n")
+                git("add", ".")
+                git("commit", "-qm", "original")
+                old.write_text("let x = 2\n")
+                git("commit", "-qam", "feature")
+                head = git("rev-parse", "HEAD").decode().strip()
+                git("switch", "--detach", "HEAD~1")
+                old.unlink()
+                Path("Easydict/New.swift").write_text("let y = 1\n")
+                git("add", "-A")
+                git("commit", "-qm", "dev delete")
+                base = git("rev-parse", "HEAD").decode().strip()
+                Path("Easydict/New.swift").write_text("let y = 2\n")
+                git("add", ".")
+                resolved_tree = git("write-tree").decode().strip()
+                with self.assertRaisesRegex(ValueError, "portPaths"):
+                    conflict.validate(head, base, resolved_tree)
+                res = conflict.validate(head, base, resolved_tree, port_paths=["Easydict/New.swift"])
+                self.assertEqual(res["portPaths"], ["Easydict/New.swift"])
+            finally:
+                os.chdir(original)
+
     def test_verified_merge_finishes_only_unchanged_checkout(self):
         original = os.getcwd()
         with tempfile.TemporaryDirectory() as folder:

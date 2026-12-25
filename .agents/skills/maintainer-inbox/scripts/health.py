@@ -39,25 +39,36 @@ def deployment():
                   and receipt.get("pid") == pid and receipt.get("version") == listener_version(directory))
     if not relay_path.is_file():
         return dict(configured=False, enabled=False, eventBound=False, schedules={}, missing=[],
+                    legacyScheduledActive=[],
                     running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
     config = json.loads(relay_path.read_text())
     schedules = {}
+    legacy_active = []
     daily_id = config.get("dailyAutomation")
+    legacy_id = config.get("automation")
     automations_dir = Path.home() / ".codex/automations"
-    if daily_id and automations_dir.is_dir():
-        for path in automations_dir.glob("*/automation.toml"):
-            if path.parent.name != daily_id:
-                continue
+    if automations_dir.is_dir():
+        for path in sorted(automations_dir.glob("*/automation.toml")):
             with path.open("rb") as handle:
                 task = tomllib.load(handle)
-            expected = config.get("dailyThread")
-            schedules.setdefault("daily", []).append(dict(
-                active=task.get("status") == "ACTIVE",
-                bound=bool(expected) and task.get("target_thread_id") == expected,
-                rule=task.get("rrule"),
-                trees=[line.split(" = ", 1)[1] for line in task.get("prompt", "").splitlines()
-                       if line.startswith("maintainer-inbox dev tree = ")],
-            ))
+            if daily_id and path.parent.name == daily_id:
+                expected = config.get("dailyThread")
+                schedules.setdefault("daily", []).append(dict(
+                    active=task.get("status") == "ACTIVE",
+                    bound=bool(expected) and task.get("target_thread_id") == expected,
+                    rule=task.get("rrule"),
+                    trees=[line.split(" = ", 1)[1] for line in task.get("prompt", "").splitlines()
+                           if line.startswith("maintainer-inbox dev tree = ")],
+                ))
+            elif task.get("status") == "ACTIVE" and (
+                (legacy_id and path.parent.name == legacy_id)
+                or "BYHOUR=3,15" in (task.get("rrule") or "")
+            ):
+                legacy_active.append(dict(
+                    id=path.parent.name,
+                    rrule=task.get("rrule"),
+                    thread=task.get("target_thread_id"),
+                ))
     event_bound = False
     try:
         event_bound = bool(authorized_event_thread(config))
@@ -65,7 +76,7 @@ def deployment():
         pass
     expected_roles = {"daily"} if daily_id else set()
     return dict(configured=True, enabled=config.get("enabled", True), eventBound=event_bound, schedules=schedules,
-                missing=sorted(expected_roles - schedules.keys()),
+                missing=sorted(expected_roles - schedules.keys()), legacyScheduledActive=legacy_active,
                 running=running, pid=pid, loaded=loaded, confirmedAt=receipt.get("at") if loaded else None, drift=drift)
 
 

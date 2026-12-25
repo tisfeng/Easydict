@@ -68,6 +68,12 @@ def validate(head, base, tree, manual=None, *, port_paths=None, mechanical=False
         raise ValueError("Local merge requires conflict resolution")
     if mechanical:
         raise ValueError("Mechanical-only merge requires an exact automatic merge")
+    needs_port = any(
+        path.endswith(".pbxproj") or not git("--literal-pathspecs", "ls-tree", base, "--", path)
+        for path in paths
+    )
+    if needs_port and (not isinstance(port_paths, (list, tuple)) or not port_paths):
+        raise ValueError("Conflict requires porting evidence (portPaths)")
     for meta, name in zip(changed[::2], changed[1::2]):
         path = name.decode()
         if not meta.endswith(b" D"):

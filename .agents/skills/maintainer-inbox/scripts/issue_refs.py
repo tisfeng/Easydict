@@ -15,8 +15,8 @@ LINKED_ISSUES_HEADING = re.compile(
 H2_PATTERN = re.compile(r"^##(?!#)[ \t]+.*$", re.MULTILINE)
 
 HIDDEN = re.compile(
-    r"<!--.*?(?:-->|\Z)|<details\b[^>]*>.*?(?:</details>|\Z)"
-    r"|^[ \t]*(?P<fence>\x60{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]*(?P=fence)[\x60~]*[ \t]*\r?$|\Z)"
+    r"<!--.*?-->|<details\b[^>]*>.*?</details>"
+    r"|^[ \t]*(?P<fence>\x60{3,}|~{3,})[^\n]*\n.*?^[ \t]*(?P=fence)[\x60~]*[ \t]*\r?$"
     r"|^[ \t]*>[^\n]*|\x60+[^\n\x60]*\x60+",
     re.MULTILINE | re.DOTALL | re.IGNORECASE,
 )

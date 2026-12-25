@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from test_inbox import inbox, make_item
 import webhook_relay as relay
-from webhook_listener import LISTENER_FILES, authorized_event_thread, daily_full_due, due, follow_due, patrol_active
+from webhook_listener import LISTENER_FILES, authorized_event_thread, daily_full_due, due, follow_due, gmail_due, patrol_active
 import workflow
 
 
@@ -107,6 +107,27 @@ with sqlite3.connect(":memory:") as db:
         inbox.kv_put(db, "patrol", dict(id="stale", started=now - 7200))
         self.assertFalse(patrol_active(db, now))
         self.assertTrue(daily_full_due(db, now))
+
+    def test_gmail_due_requires_explicit_next_check_and_respects_holds(self):
+        db = relay.connect(":memory:")
+        self.addCleanup(db.close)
+        inbox.init_db(db)
+        now = datetime(2026, 6, 1, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
+        pr = make_item(55, kind="pullRequest")
+        inbox._upsert_item(db, pr)
+        # (a) Legacy gmail:* without nextCheck must NOT trigger due()
+        inbox.kv_put(db, "gmail:msg-1", dict(status="new", number=55))
+        self.assertFalse(gmail_due(db, now))
+        self.assertFalse(due(db, now))
+        # (b) Due nextCheck on a `no bot` item must NOT trigger due()
+        inbox._upsert_item(db, dict(pr, labels=[dict(name="no bot")]))
+        inbox.kv_put(db, "gmail:msg-1", dict(status="new", number=55, nextCheck=now - 1))
+        self.assertFalse(gmail_due(db, now))
+        self.assertFalse(due(db, now))
+        # (c) Due nextCheck on an unprotected open item DOES trigger due()
+        inbox._upsert_item(db, pr)
+        self.assertTrue(gmail_due(db, now))
+        self.assertTrue(due(db, now))
 
     def test_signed_delivery_replay_and_filter(self):
         db = relay.connect(":memory:")
