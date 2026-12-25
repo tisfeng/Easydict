@@ -82,6 +82,16 @@ Active when an Easydict window is focused:
 
 ## Advanced usage
 
+### Command line tool
+
+In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool** to use `easydict` from Terminal for translation, polishing, OCR, TTS, history/favorites, and Anki export. See the [Command Line Tool (CLI)](/docs/cli/) guide for all subcommands and options.
+
+```sh
+easydict translate 'Hello, world!' --to zh-Hans
+easydict t "hello" -s deepl -s google
+easydict ocr example.png --translate --to zh-Hans
+```
+
 ### URL scheme and PopClip
 
 Trigger a query from another app (`text` must be URL-encoded):
