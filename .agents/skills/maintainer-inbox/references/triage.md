@@ -23,7 +23,18 @@
 3. waiting 无新增则等待。reassess 表示作者编辑或回复，当轮同步、按 context 和 direction 核实，补齐或独立确认即走 quality-pass，解除提醒并核实主状态。已核实误分类、纠正后不再属于 Bug 的旧帖，用 quality-pass 加 `reclassified:true` 及核实依据解除提醒。仍不完整时给 flow 传 `{"op":"quality-incomplete","number":123,"version":"…","evidence":"已检查补充，仍缺日志"}`，只确认这版已读，重查状态。仅改标题、无效回复、翻译不延期。附件不可读、权限不足、Bot 故障或有争议时暂停，私下复核。
 4. due 仅表示可复核。即使没有新消息，也要重新 sync 并检查最新正文、附件、全部回复和人工决定。Bug 仍无日志且无法印证、其他反馈仍缺必要信息时，用第一步的参数改为 quality-close，按最新版本更新 problem 和 reason，只请求仍缺少的信息，不重复日志导出说明。核对说明后 apply，回读确认已 @ 作者、移除 need more info、添加 insufficient information 并以 not_planned 关闭。版本变化重新评估，不得改用普通关闭绕过。保留原帖供补充，不锁帖、不拉黑。
 
+### 实测未复现
+
+资料足够但未复现的 Bug 走本流程。自动关闭前必须通过 quality-pass 核实有效日志。仍缺关键材料时按信息不足流程处理。缺少设备、权限或必要环境、仅静态分析、未实测、测试取消均保留待验证。禁止用普通 close 或信息不足流程替代。
+
+1. 自动关闭仅限已确认报告版本早于最新正式版，且在最新正式版充分覆盖原场景、核对日志及后续讨论后仍未复现的低风险历史 Bug。当前版本、版本不明、仅开发版验证、偶发崩溃仍在反馈、数据丢失、安全隐私、P0、已印证、待发布或有争议时保持开放调查。版本相同的开发构建不能代替正式版。
+2. 实测前按 UI 队列登记，完成后用 ui-done 传 `"outcome":"verified","attempt":"not-reproduced","channel":"stable","testedVersion":"2.30.0"`（按实际渠道和版本填写，开发构建用 dev），reason 记录系统、设置、步骤、次数、结果和差异。结束派工、撤掉 UI 标签并刷新。作者补充、测试结果或正式版变化后重评。
+3. 预览 `{"op":"quality-close","number":123,"version":"…","problem":"unreproduced","reviewed":true,"attempt":"not-reproduced","reportedVersion":"2.4.1","safeToClose":true,"evidence":"脱敏实测依据与风险判断","comment":"说明实测版本、环境、操作和未复现结果，建议升级重试，若仍有问题可在原帖补充并重开。"}`。safeToClose 仅在逐项核实上述条件后填写。无需等待 24 小时。核对说明和标签后 apply，回读 not_planned 与 cannot reproduce，不能声称已修复。
+4. 维护者明确指定逐帖关闭时用 manual 的 close 授权，仍需实测、如实说明差异，可省略自动判断字段 reportedVersion 和 safeToClose。仅明确要求补标已关闭帖时，用 manual 的 `编号:quality-tag` 预览 `{"op":"quality-tag","number":123,"version":"…","reviewed":true,"attempt":"not-reproduced","evidence":"已核实的实测依据","explanation":"同帖原关闭说明 URL"}`。核实原说明、作者、关闭时间及 not_planned，不改状态、不重复发言、不批量回填。
+
 ### 关闭后复核
+
+- cannot reproduce 与信息不足分别复核。作者补充当前版本复现证据时核实新增内容，不能用已看过的旧日志证明问题仍存在。新日志或独立确认支持继续调查时走下述重开流程。
 
 - 每轮查看 flow status 的 quality.reassess（含已关闭帖），同步后按 context、direction 复核新增人工意见（含作者编辑和回复），尊重暂停及人工保护。缺项已全部补齐时 preview `{"op":"quality-reopen","number":123,"version":"…","complete":true,"logsVerified":true,"evidence":"已核实附件内应用日志、复现步骤和预期"}`。也可按 quality-pass 的 confirmation 和 evidence 提交独立确认，原作者未更新时亦可据此恢复。apply 回读重开并撤标后，按普通分诊更新状态，用 Bot 简短告知已恢复及下一步。未补齐不重复催促。
 - 信息不足的关闭记录仅用于逐帖复核，不按作者累计或提醒。历史 low quality 关闭记录沿用相同的复核与重开规则。
@@ -46,7 +57,7 @@
 
 通过质量检查后按真实缺项一次简短补问并标 need more info。例：“请补充一下 Easydict 的具体版本号和出错时的操作步骤。” 不要求用户手工删改日志。信息齐全后先进入 investigating，确认值得做且方案明确才标 awaiting implementation。新补充到达后重新分诊。
 
-明确重复、垃圾广告、作者确认已解决或核实稳定版已修复可说明后直接关闭。用户误解、设置错误、已有功能、预期行为或疑似项目外原因按以下规则，优先于上面的直接关闭建议。
+明确重复、垃圾广告、作者确认现有稳定版已解决可说明后关闭。依赖新版本的修复，即使作者已在开发版验证，也须保持开放并按[发布跟进](daily.md#发布跟进)处理。用户误解、设置错误、已有功能、预期行为或疑似项目外原因按以下规则，优先于上面的直接关闭建议。
 
 1. 先切换 pending closure，再发独立 comment，说明具体原因、如何验证并告知一天后无补充将关闭。刷新后传 `{"op":"notice","number":123,"version":"…","token":"说明评论的 token"}` 给 flow。核对原始回执成功后才计时。
 2. 每轮检查 status.notices。waiting 等待，reassess 或用户有补充、维护者撤标时传 `{"op":"cancel","number":123}`，移除待关闭状态并重新评估。不可因翻译机器人重发或重置计时。手动重开、疑似回归、安全或存在争议的报告转人工。
