@@ -4,7 +4,8 @@ import re
 import time
 
 LABEL = "insufficient information"
-LABELS = {LABEL, "low quality"}  # Historical closures may still carry the previous label.
+UNREPRODUCED = "cannot reproduce"
+LABELS = {LABEL, UNREPRODUCED, "low quality"}  # Historical closures may still carry the previous label.
 DESCRIPTION = "Closed because there wasn't enough information to investigate. Can be reopened with more details."
 WAITING = "need more info"
 
@@ -76,6 +77,24 @@ def warning_state(db, item, notice):
     return "due" if time.time() >= notice["deadline"] else "waiting"
 
 
+def closure_label(record):
+    # Older records used attempt=not-reproduced for reports missing logs.
+    return record.get("label", LABEL)
+
+
+def matches(item, record):
+    labels = {l["name"].casefold() for l in item["labels"]} & LABELS
+    if closure_label(record) == UNREPRODUCED:
+        return labels == {UNREPRODUCED}
+    return labels in ({LABEL}, {"low quality"})
+
+
+def version(value):
+    if not isinstance(value, str) or not re.fullmatch(r"v?[0-9]+[.][0-9]+[.][0-9]+", value):
+        raise ValueError("Expected a stable release version")
+    return tuple(map(int, value.lstrip("v").split(".")))
+
+
 def active(item):
     return (item["state"] == "CLOSED" and item.get("stateReason") == "NOT_PLANNED"
             and any(l["name"].lower() in LABELS for l in item["labels"]))
@@ -94,8 +113,8 @@ def status(db):
 
     for key, record in entries(db, "quality:"):
         item = get_item(db, int(key))
-        if not item or not active(item) or item.get("closedAt") != record["closedAt"] or protected(db, item):
+        if not item or not active(item) or not matches(item, record) or item.get("closedAt") != record["closedAt"] or protected(db, item):
             continue
         if digest(submitted(item)) != record["submission"]:
-            review[key] = dict(version=fingerprint(item, True), reason=record["reason"], **evidence(item))
+            review[key] = dict(version=fingerprint(item, True), reason=record["reason"], label=closure_label(record), **evidence(item))
     return dict(warnings=warnings, reassess=review)

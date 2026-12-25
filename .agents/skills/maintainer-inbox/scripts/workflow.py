@@ -18,6 +18,8 @@ import contribution
 import policy
 import branch_update
 import reviewer_invites
+import merge_issues
+import closure_check
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
 
 is_task_name = runpy.run_path(str(Path(__file__).resolve().parents[2] / "git-commit/scripts/branch_name.py"))["is_task_name"]
@@ -464,6 +466,7 @@ def audit(db):
     queued = {int(n) for n, v in entries(db, "uiPending:") if v}
     changes = {}
     counts = {}
+    closure_checks = {}
     latest = {n: json.loads(raw) for n, raw in db.execute(
         "SELECT number,entry_json FROM decisions WHERE id IN (SELECT MAX(id) FROM decisions GROUP BY number)")}
     today = core.today()
@@ -474,6 +477,8 @@ def audit(db):
         item = json.loads(raw)
         if core.protected(db, item):
             continue
+        if item["kind"] == "pullRequest" and (check := closure_check.pending(db, item)):
+            closure_checks[n] = check
         group = counts.setdefault(item["kind"], dict(total=0, classified=0, decisions=0, ui=0))
         states, priorities = core.classification(item)
         decision = latest.get(n, {})
@@ -525,7 +530,8 @@ def audit(db):
                 gaps["conflictMismatch"].append(n)
             if conflicting and "needs review" in states:
                 gaps["conflictReview"].append(n)
-    return dict(classification=gaps, uiLabelChanges=changes, classificationComplete=not any(gaps.values()),
+    pending = [int(n) for n, v in entries(db, "mergeIssues:") if not v.get("verifiedAt")]
+    return dict(issueClosureChecks=closure_checks, pendingMergeChecks=pending, classification=gaps, uiLabelChanges=changes, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
                 branchesAsOf=snapshot.get("at"), **verification_plan(db, ui_priorities, datetime.fromisoformat(now_iso())))
 
@@ -1046,7 +1052,9 @@ def merge_gate(db, item, message):
             or fingerprint(next(core.fetch("pullRequest", n)), True) != ev["version"]
             or core.api(f"repos/{core.REPO}/branches/dev")["commit"]["sha"] != ev["base"]):
         raise ValueError("Checks incomplete or activity changed")
-    return dict(head=ev["head"], base=ev["base"], number=n)
+    if closure_check.pending(db, item):
+        raise ValueError("Resolve issue closure checks before automatic merge")
+    return merge_issues.before(db, n, ev["base"], ev["head"], message=message)
 
 
 def safe_path(path):
@@ -1125,6 +1133,13 @@ def run(db, req):
         kv_put(db, "report", core.today())
         return core.today()
     n = core._parse_positive_number(req["number"])
+    if op in ("closure-check", "closure-notice"):
+        return closure_check.run(db, core.get_item(db, n), req)
+    if op == "merge-before":
+        return merge_issues.before(db, n, req["base"], req["head"],
+                                   local=req.get("local"), message=req.get("message"))
+    if op == "merge-after":
+        return merge_issues.after(db, n, req.get("fixed"))
     if op == "owner-takeover":
         item = core.get_item(db, n)
         if (not item or item["kind"] != "pullRequest" or item["state"] != "OPEN"
@@ -1250,8 +1265,13 @@ def run(db, req):
                 raise ValueError("No UI verification in quiet mode")
             if not kv_get(db, f"uiPending:{n}"):
                 raise ValueError("No pending UI verification")
-            kv_put(db, f"uiResult:{n}", dict(outcome=req["outcome"], reason=req["reason"],
-                                             version=req["version"], at=now_iso()))
+            result = dict(outcome=req["outcome"], reason=req["reason"], version=req["version"], at=now_iso())
+            if req.get("attempt") == "not-reproduced":
+                if req["outcome"] != "verified" or item["kind"] != "issue" or not quality.is_bug(item):
+                    raise ValueError("Expected a completed Bug reproduction attempt")
+                result.update(attempt=req["attempt"], channel=req.get("channel"), testedVersion=req.get("testedVersion"),
+                              submission=core.digest(quality.submitted(item)))
+            kv_put(db, f"uiResult:{n}", result)
             db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{n}",))
         return n
     if op in ("reviewers", "invite", "remind", "backup"):

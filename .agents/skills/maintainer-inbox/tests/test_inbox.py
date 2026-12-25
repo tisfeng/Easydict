@@ -302,6 +302,70 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertFalse(inbox.quality.status(self.db)["warnings"])
         self.assertFalse(inbox.needs_quality_check(self.db, changed))
 
+    def test_unreproduced_requires_current_stable_test_of_older_bug(self):
+        import workflow
+        item = dict(make_item(3), author=dict(login="alice", __typename="User"), labels=[{"name": "bug"}])
+        self.seed(item)
+        inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, item)), action="assessed"))
+        entry = dict(number=3, op="quality-close", version=inbox.fingerprint(item, True), reviewed=True,
+                     problem="unreproduced", attempt="not-reproduced", evidence="Repeated menu and shortcut",
+                     reportedVersion="2.9.1", safeToClose=True, comment="未复现，请升级重试。")
+        with patch.dict("os.environ", EASYDICT_MAINTENANCE_TRIGGER="scheduled", EASYDICT_MAINTENANCE_SCOPE=""), \
+             patch.object(inbox, "api", return_value=dict(user=dict(login="alice", id=101), state="open",
+                                                        tag_name="2.10.0")), patch.object(workflow, "mode", return_value="normal"):
+            test = dict(op="ui-done", number=3, version=entry["version"], outcome="verified",
+                        reason="macOS menu and shortcut", attempt="not-reproduced", testedVersion="2.10.0")
+            inbox.kv_put(self.db, "uiPending:3", dict(reason="menu"))
+            workflow.run(self.db, dict(test, channel="stable"))
+            with self.assertRaisesRegex(ValueError, "Verify Bug logs"):
+                inbox.preview(self.db, [entry])
+            workflow.run(self.db, dict(op="quality-pass", number=3, version=entry["version"],
+                                      logsVerified=True, evidence="Reviewed the attached application log"))
+            inbox.kv_put(self.db, "uiPending:3", dict(reason="check dev"))
+            workflow.run(self.db, dict(test, channel="dev"))
+            with self.assertRaisesRegex(ValueError, "reproduction result"):
+                inbox.preview(self.db, [entry])
+            inbox.kv_put(self.db, "uiPending:3", dict(reason="check stable"))
+            workflow.run(self.db, dict(test, channel="stable"))
+            for change in (dict(reportedVersion="2.10.0"), dict(safeToClose=False), dict(reportedVersion=None)):
+                with self.assertRaises(ValueError):
+                    inbox.preview(self.db, [dict(entry, **change)])
+            action = inbox.preview(self.db, [entry])[0]["action"]
+            self.assertEqual(action["state_reason"], "not_planned")
+            self.assertEqual(action["quality"]["label"], "cannot reproduce")
+            with self.assertRaises(ValueError):
+                inbox.guard(self.db, dict(item, body="new evidence"), action)
+            with self.assertRaises(ValueError):
+                inbox.guard(self.db, dict(item, labels=item["labels"] + [dict(name="P0")]), action)
+            inbox.kv_put(self.db, "qualityWarning:3", {"token": "pending"})
+            with self.assertRaises(ValueError):
+                inbox.preview(self.db, [entry])
+
+    def test_unreproduced_backfill_tracks_original_closure_without_reposting(self):
+        stamp = "2026-12-05T00:00:00Z"
+        url = make_item(3)["url"] + "#issuecomment-1"
+        item = dict(make_item(3), state="CLOSED", stateReason="NOT_PLANNED", closedAt=stamp,
+                    labels=[dict(name="bug")], comments=[dict(author=dict(login="tisfeng"), body="未复现", url=url)])
+        self.seed(item)
+        entry = dict(number=3, op="quality-tag", version=inbox.fingerprint(item, True), reviewed=True,
+                     attempt="not-reproduced", evidence="menu and shortcut", explanation=url)
+        with self.assertRaises(ValueError):
+            inbox.preview(self.db, [entry])
+        remote = dict(name="cannot reproduce", user=dict(login="alice", id=101), state="closed", state_reason="not_planned", closed_at=stamp)
+        tagged = dict(item, labels=item["labels"] + [dict(name="cannot reproduce")])
+        with patch.dict("os.environ", EASYDICT_MAINTENANCE_TRIGGER="manual", EASYDICT_MAINTENANCE_SCOPE="3:quality-tag"), \
+             patch.object(inbox, "api", return_value=remote) as api, \
+             patch.object(inbox, "fetch", side_effect=[iter([item]), iter([tagged])]):
+            with self.assertRaises(ValueError):
+                inbox.preview(self.db, [dict(entry, explanation="unknown")])
+            action = inbox.preview(self.db, [entry])[0]["action"]
+            inbox.apply_one(self.db, action["token"])
+            self.assertEqual(api.call_args.args, ("repos/tisfeng/Easydict/issues/3/labels", {"labels": ["cannot reproduce"]}))
+        self.assertFalse(inbox.observed(dict(tagged, labels=tagged["labels"] + [dict(name="insufficient information")]),
+                                        action)["matched"])
+        self.seed(dict(tagged, body="updated steps"))
+        self.assertEqual(inbox.quality.status(self.db)["reassess"]["3"]["label"], "cannot reproduce")
+
     @patch("time.time", lambda: inbox.datetime.fromisoformat("2026-12-05T00:00:00+00:00").timestamp())
     def test_quality_closure_and_legacy_recovery(self):
         import workflow

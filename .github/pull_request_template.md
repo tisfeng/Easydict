@@ -44,17 +44,17 @@ Omit this section if there are no visible changes. -->
 ## 关联 Issue 与 PR / Related Issues & PRs
 
 <!--
-请填写邀请对应的 Issue。免邀且无关联时可留空。可附相关 PR 链接，每项简述关联。
-支持 #<issue-number>、完整 Issue URL 和 owner/repo#<issue-number>。
-请勿使用 GitHub 自动关闭关键字，也不要通过 Development 侧栏建立自动关闭关联。
-关联的 Issue 将在包含本 PR 的版本发布后统一检查、通知和关闭。
+填写邀请对应的 Issue，免邀且无关联时可留空。可附相关 PR，简述每项关联。
+可用 Refs #<issue-number>、完整 Issue 链接或 owner/repo#<issue-number>。
+PR 标题、正文和提交信息中请勿使用 Closes、Fixes、Resolves 等关键词，也不要在 Development 侧栏设置自动关闭。
+合并后请勿手动关闭 Issue。包含该改动的正式版发布后，我们会自动关闭。
 
-Include the issue for your invitation. Only exempt authors may leave this blank. Link related PRs
-if relevant and briefly explain each connection. Supported forms include
-#<issue-number>, full issue URLs, and owner/repo#<issue-number>. Do not use
-GitHub auto-closing keywords or the Development sidebar to create an
-auto-closing link. Associated issues will be checked, notified, and closed
-after a release containing this PR is published.
+Include the invitation issue. Leave blank only if exempt and no issue applies.
+Link related PRs if relevant and briefly explain each connection.
+Use Refs #<issue-number>, a full issue URL, or owner/repo#<issue-number>.
+Avoid Closes, Fixes, and Resolves in the PR title, description, and commit messages.
+Don’t set up automatic closure in the Development sidebar. Leave the issue open
+after merge. We’ll close it automatically once the change ships in a stable release.
 -->
 
 -

@@ -14,10 +14,21 @@ python3 "<review-pr-skill-dir>/scripts/pr_review_api.py" collect \
 3. 核对 `mode: collect` 与 PR 身份一致。
    - checks 必须绑定冻结 `headRefOid`（空 checks 集合不视为绿色 CI）。
    - 检查 `summary.context.coverage` 与 `summary.truncated`（远程 `files`/`commits` 被截断时优先以本地 Git 为准，只读模式下明示未完整覆盖且禁止据此给出完整通过结论）。
+   - 检查 `summary.issue_closure`。分别核实文本候选与 GitHub 返回的关联，结合宿主规则、目标分支和合并方式判断实际影响。命中不自动阻止合并，也不授权改写、关单或解除关联。
 4. **手动回退**：仅在 `pr_review_api.py` 不可用时使用。
    1. `gh pr view` 冻结 `number`/`url`/`headRefOid`/`baseRefName`/`baseRefOid`。
    2. GraphQL 全分页读取 `reviewThreads` 及回复与 `gh pr checks --json bucket,link,name,state,workflow`。
-   3. 结束时再次 `gh pr view` 核对上述 5 个身份字段未漂移。
+   3. 核查完整标题、正文、全部提交的完整消息及分页的 `closingIssuesReferences`，报告来源和缺口。
+   4. 结束时再次 `gh pr view` 核对上述 5 个身份字段未漂移。
+
+## 自动关单证据
+
+`collect` 与每次 `refresh`（含 `--out` 摘要）均返回 `summary.issue_closure`。
+
+- `matches` 标明 `source`（`title`、`body`、`commit`）、提交 `sha`（仅提交）、关键词起始行 `line`（从 1 开始）、片段 `match`（最多 512 字符）、`repo`、`number` 与 `example`。同一目标可有多个来源。提交按页读取完整 `message`，仅保留摘要与命中，`commit_count` 为读取条数。
+- 宿主可直接加载 [issue_closure.py](../scripts/issue_closure.py) 调用 `scan(text, repository)`，返回相同命中列表（不含来源和 SHA）。中性提及不计入候选。close、fix、resolve 的词形、链接、GH- 编号及宽松分隔均作为待核查线索。围栏、行内代码、缩进、引用与 HTML 注释中的示例仅作启发式标记，仍需核对原文。
+- `closingIssuesReferences` 独立列出 GitHub 返回的仓库、编号与链接。文本候选不能证明 GitHub 将关单，缺少文本候选也不能排除已有的关联。
+- `coverage: complete` 仅表示已覆盖返回的证据。`partial` 时按 `gaps` 补查，刷新会将 `issue_closure` 列入 `unchecked_fields`。分页失败或 head 漂移时重新采集，禁止把失败当作无命中。
 
 ## 问题背景、主张核查与价值判断
 
@@ -75,6 +86,7 @@ python3 "<review-pr-skill-dir>/scripts/pr_review_api.py" refresh \
 ```
 
 - `--snapshot` 自动复用冻结的 repo/PR/head/base/四项指纹与本轮 `--issue`/`--issue-comments` 范围。
+- 关单证据计入 PR 指纹，旧快照可直接刷新，首次会报告 PR 变化。核查后推进基线。
 - 手工传参时必须同时提供 `--expected-head`、`--expected-base-sha` 与全部四项 `--expected-*-fp`（漏传字段时 `full_check: false` 且不会返回 `unchanged: true`）。
 - `unchanged: true` 时可复用冻结证据。
 - 发现变化时按变更项局部更新：
