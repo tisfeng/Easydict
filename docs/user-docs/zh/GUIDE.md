@@ -96,6 +96,25 @@ AI 结果支持 Markdown。你可以复制结果、重试查询或折叠结果�
 
 ## 进阶使用
 
+### 命令行工具
+
+首次使用时，打开 **Easydict → 设置 → 通用 → 应用集成**，在「命令行工具」中点击「安装」。
+这会在 `/usr/local/bin` 创建指向应用内置工具的软链接。无需开启 HTTP 服务器。
+只要应用位置不变、链接仍然有效，升级后就能继续使用，无需重新安装。
+
+打开终端，试试以下命令。识别图片时，请把 `example.png` 换成自己的图片路径。
+
+```sh
+easydict --version
+easydict translate "Hello, world!" --to zh-Hans
+easydict detect "Bonjour tout le monde"
+easydict ocr example.png
+easydict query "hello"
+```
+
+`translate` 在终端输出译文，`query` 打开查词窗口。运行 `easydict --help` 查看所有命令。
+如果终端提示 `command not found`，请检查安装状态，并确认 `PATH` 包含 `/usr/local/bin`。
+
 ### URL Scheme 与 PopClip
 
 可从其他应用通过 URL 发起查询（`text` 需 URL 编码）：

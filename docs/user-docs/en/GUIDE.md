@@ -100,6 +100,27 @@ Active when an Easydict window is focused:
 
 ## Advanced usage
 
+### Command line tool
+
+Open **Easydict → Settings → General → Integrations** and click **Install** under
+**Command Line Tool**. This creates a symbolic link in `/usr/local/bin` to the tool bundled
+with Easydict. You can leave the HTTP server off. Updates need no extra setup as long as
+the app stays in the same location and the link still works.
+
+Try these commands in Terminal. Replace `example.png` with the path to your image.
+
+```sh
+easydict --version
+easydict translate "Hello, world!" --to zh-Hans
+easydict detect "Bonjour tout le monde"
+easydict ocr example.png
+easydict query "hello"
+```
+
+`translate` prints the translation in Terminal. `query` opens the lookup window.
+Run `easydict --help` to list all commands. If you see `command not found`, check the
+installation status and make sure your `PATH` includes `/usr/local/bin`.
+
 ### URL scheme and PopClip
 
 Trigger a query from another app (`text` must be URL-encoded):
