@@ -214,3 +214,24 @@ class ConflictTests(unittest.TestCase):
             self.assertEqual(branch_update.plan(db, [pr])["conflict"][0]["base"], "2" * 40)
             db.execute("UPDATE items SET decision_state='deferred' WHERE number=1")
             self.assertEqual(branch_update.eligibility(db, pr), "paused")
+
+    def test_contribution_prepare_accepts_discussion_version_with_updated_at(self):
+        import contribution
+        with sqlite3.connect(":memory:") as db:
+            inbox.init_db(db)
+            review_url = "https://github.com/tisfeng/Easydict/pull/5#pullrequestreview-1"
+            pr = dict(make_item(5, kind="pullRequest"), updatedAt="2026-12-25T10:00:00Z",
+                      reviews=[dict(url=review_url, state="COMMENTED", body="Good fix",
+                                    author=dict(login="alice", __typename="User"))])
+            inbox._upsert_item(db, pr)
+            evidence = dict(
+                members={"5": inbox.discussion_version(pr)},
+                credits=[dict(source=5, review=review_url, reason="Adopted suggestion")],
+            )
+            with patch.object(inbox, "api", return_value=dict(id=42, login="alice", type="User", name="Alice")):
+                prepared = contribution.prepare(db, evidence)
+            self.assertEqual(prepared[0]["login"], "alice")
+            self.assertEqual(prepared[0]["userId"], 42)
+            # Stale version still rejected
+            with self.assertRaisesRegex(ValueError, "Missing or stale"):
+                contribution.prepare(db, dict(evidence, members={"5": "stale"}))

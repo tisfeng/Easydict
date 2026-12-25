@@ -177,7 +177,6 @@ def patrol(db, req):
         return dict(reset=previous["id"] if previous else None, schedule=patrol_status(db, now))
     current = _active_patrol(db, now)
     if req["op"] == "begin":
-        interval = core._parse_positive_number(req.get("fullAfter", 86400))
         daily_due = kv_get(db, "lastFullDay") != shanghai_day(now)
         if req.get("scheduled") is True:
             if "wake" in req:
@@ -186,10 +185,10 @@ def patrol(db, req):
                 return dict(skipped="covered", schedule=patrol_status(db, now))
         if current:
             return dict(busy=current, schedule=patrol_status(db, now))
+        current_mode = mode()
         full = (req.get("full") is True or req.get("dailyFull") is True
-                or req.get("scheduled") is True or daily_due
-                or now - kv_get(db, "lastFullStart", 0) >= interval)
-        current = dict(mode=mode(), id=uuid4().hex, at=now_iso(), started=int(now), full=full)
+                or req.get("scheduled") is True or (daily_due and current_mode == "normal"))
+        current = dict(mode=current_mode, id=uuid4().hex, at=now_iso(), started=int(now), full=full)
         event = kv_get(db, "webhook")
         if "wake" in req:
             if not event or event.get("completed") or not req["wake"] or req["wake"] != event.get("wake"):
@@ -667,6 +666,7 @@ def follow(db, pr, stage):
     if stage in ("manual", "done"):
         db.execute("DELETE FROM kv WHERE key=?", (f"follow:{pr}",))
     else:
+        record["nextCheck"] = int(time.time()) + (3600 if stage == "ci" else 1800)
         kv_put(db, f"follow:{pr}", record)
     return record
 
@@ -713,7 +713,7 @@ def manual_conflict(db, item, req):
 
 
 def prune_active_tasks(db, now=None):
-    """Drop heavy task slots whose last activity exceeded TASK_TTL."""
+    """Drop heavy task slots whose last activity exceeded TASK_TTL and expire their bindings."""
     now = time.time() if now is None else now
     active = active_tasks(db)
     kept = []
@@ -728,6 +728,16 @@ def prune_active_tasks(db, now=None):
                 expired = True
         if not expired:
             kept.append(n)
+            continue
+        dev = kv_get(db, f"prDevelopment:{n}", {})
+        if core.development_active(dev):
+            dev.update(step="expired", at=now_iso())
+            previous = dev.pop("previousBinding", dev)
+            kv_put(db, f"prDevelopment:{n}", previous)
+        review = kv_get(db, f"task:{n}", {})
+        if review.get("step") in ("reserve", "bind"):
+            review.update(step="expired", at=now_iso())
+            kv_put(db, f"task:{n}", review)
     if kept != active:
         kv_put(db, "heavy", kept)
     return kept
@@ -736,13 +746,13 @@ def prune_active_tasks(db, now=None):
 def task(db, req, number):
     if req.get("role") not in (None, "development"):
         raise ValueError("Unknown task role")
+    active = prune_active_tasks(db)
     developing = req.get("role") == "development"
     review = kv_get(db, f"task:{number}", {})
     dev = kv_get(db, f"prDevelopment:{number}", {})
     item = core.get_item(db, number)
     key = f"prDevelopment:{number}" if developing else f"task:{number}"
     old, counterpart = (dev, review) if developing else (review, dev)
-    active = prune_active_tasks(db)
     operation = "development" if developing or item["kind"] == "issue" else "review"
     directed = policy.directed(number, operation)
     if req["op"] == "force-release":

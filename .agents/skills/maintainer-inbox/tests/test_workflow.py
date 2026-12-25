@@ -785,3 +785,42 @@ class MaintenancePolicy(unittest.TestCase):
     def test_last_priority_cannot_be_removed(self):
         with self.assertRaisesRegex(ValueError, "priority"):
             inbox.guard(self.db, dict(self.item, labels=[dict(name="P2")]), dict(op="unlabel", value="P2"))
+
+    def test_follow_sets_bounded_next_check(self):
+        pr = make_item(101, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        before = int(flow.time.time())
+        rec_ci = flow.follow(self.db, 101, "ci")
+        self.assertGreaterEqual(rec_ci["nextCheck"], before + 3595)
+        self.assertLessEqual(rec_ci["nextCheck"], before + 3605)
+        rec_review = flow.follow(self.db, 101, "review")
+        self.assertGreaterEqual(rec_review["nextCheck"], before + 1795)
+        self.assertLessEqual(rec_review["nextCheck"], before + 1805)
+
+    def test_patrol_begin_respects_quiet_hours_and_does_not_promote_by_interval(self):
+        with patch.object(flow, "mode", return_value="quiet"):
+            quiet_run = flow.patrol(self.db, dict(op="begin", fullAfter=60))
+            self.assertFalse(quiet_run["full"])
+            flow.patrol(self.db, dict(op="end", id=quiet_run["id"], completed=True))
+        # Once today's full scan is recorded, ordinary begin does not promote even if lastFullStart is old.
+        inbox.kv_put(self.db, "lastFullDay", flow.shanghai_day())
+        inbox.kv_put(self.db, "lastFullStart", 1)
+        with patch.object(flow, "mode", return_value="normal"):
+            normal_run = flow.patrol(self.db, dict(op="begin", fullAfter=60))
+            self.assertFalse(normal_run["full"])
+            flow.patrol(self.db, dict(op="end", id=normal_run["id"], completed=True))
+
+    def test_prune_active_tasks_expires_dev_binding_so_review_can_reserve(self):
+        pr = make_item(102, kind="pullRequest")
+        inbox._upsert_item(self.db, pr)
+        flow.run(self.db, dict(op="reserve", number=102, role="development"))
+        flow.run(self.db, dict(op="bind", number=102, role="development", thread="dev-t", worktree="/dev-102", branch="fix/102"))
+        old_ts = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(seconds=flow.TASK_TTL + 60)).isoformat(timespec="seconds")
+        dev = inbox.kv_get(self.db, "prDevelopment:102")
+        dev["at"] = old_ts
+        inbox.kv_put(self.db, "prDevelopment:102", dev)
+        # Re-reserving as review auto-prunes and expires the stale prDevelopment binding.
+        res = flow.run(self.db, dict(op="reserve", number=102))
+        self.assertEqual(res["taskRole"], "review")
+        self.assertEqual(inbox.kv_get(self.db, "prDevelopment:102")["step"], "expired")
+        self.assertFalse(inbox.development_active(inbox.kv_get(self.db, "prDevelopment:102")))

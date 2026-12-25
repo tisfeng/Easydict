@@ -116,24 +116,43 @@ def mail_pending_due(db, now):
     return True
 
 
+def follow_due(db, now, fallback=1800):
+    for raw, in db.execute("SELECT value FROM kv WHERE key GLOB 'follow:*'"):
+        record = json.loads(raw)
+        next_check = record.get("nextCheck")
+        if next_check is not None:
+            if next_check <= now:
+                return True
+            continue
+        at = record.get("at")
+        if not at:
+            continue
+        try:
+            ts = datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        if ts + fallback <= now:
+            return True
+    return False
+
+
 def due(db, now):
     local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
     if mode(local) == "normal" and any(verification_candidates(db)):
         return True
-    if overdue_active_task(db, now) or mail_pending_due(db, now) or branch_check_due(db, now):
+    if (overdue_active_task(db, now) or mail_pending_due(db, now)
+            or branch_check_due(db, now) or follow_due(db, now)):
         return True
     return bool(db.execute("""
         SELECT 1 FROM kv WHERE
-           (key GLOB 'follow:*' AND json_extract(value,'$.nextCheck') IS NOT NULL
-            AND json_extract(value,'$.nextCheck') <= ?)
-        OR (key GLOB 'codex:*' AND json_extract(value,'$.waiting')=1
+           (key GLOB 'codex:*' AND json_extract(value,'$.waiting')=1
             AND coalesce(json_extract(value,'$.nextCheck'), json_extract(value,'$.deadline')) <= ?)
         OR (key GLOB 'notice:*' AND json_extract(value,'$.deadline') <= ?)
         OR (key GLOB 'branch:*' AND json_extract(value,'$.status')='pending'
             AND coalesce(json_extract(value,'$.nextCheck'), 0) <= ?)
         OR (key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed')
             AND coalesce(json_extract(value,'$.nextCheck'), 0) <= ?)
-        LIMIT 1""", (now, now, now, now, now)).fetchone())
+        LIMIT 1""", (now, now, now, now)).fetchone())
 
 
 def enabled(config):
@@ -192,7 +211,8 @@ def dispatch(config):
         if not thread:
             print("Event dispatch suspended: invalid thread binding in relay.json", flush=True)
             return False
-        message = MESSAGE + " 当前模式=" + mode() + "。执行前复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
+        current_mode = mode()
+        message = MESSAGE + " 当前模式=" + current_mode + "。执行前复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
         now = time.time()
         daily_full = daily_full_due(db, now)
         if patrol_active(db, now):
@@ -214,6 +234,8 @@ def dispatch(config):
         # Only a completed patrol clears the reservation before its retry deadline.
         kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
     env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
+    if current_mode == "quiet":
+        env["EASYDICT_QUIET_HOURS"] = "1"
     result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
                             env=env, timeout=QUEUE_TIMEOUT, capture_output=True)
     print("queue attempted", result.returncode, "warning", bool(result.stderr), flush=True)

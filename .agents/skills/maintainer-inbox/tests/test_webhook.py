@@ -45,11 +45,18 @@ with sqlite3.connect(":memory:") as db:
         self.addCleanup(db.close)
         inbox.init_db(db)
         now = datetime(2026, 6, 1, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp()
-        # follow:* without nextCheck must NOT wake
+        # follow:* without nextCheck or at must NOT wake
         inbox.kv_put(db, "follow:42", dict(stage="ci"))
         self.assertFalse(due(db, now))
-        # follow:* with future nextCheck must NOT wake
-        inbox.kv_put(db, "follow:42", dict(stage="review", nextCheck=now + 600))
+        # Legacy follow:* without nextCheck falls back to at + 1800s
+        recent_follow = datetime.fromtimestamp(now - 600, timezone.utc).isoformat()
+        inbox.kv_put(db, "follow:42", dict(stage="review", at=recent_follow))
+        self.assertFalse(due(db, now))
+        stale_follow = datetime.fromtimestamp(now - 1800, timezone.utc).isoformat()
+        inbox.kv_put(db, "follow:42", dict(stage="review", at=stale_follow))
+        self.assertTrue(due(db, now))
+        # follow:* with future nextCheck must NOT wake (even if at is old)
+        inbox.kv_put(db, "follow:42", dict(stage="review", at=stale_follow, nextCheck=now + 600))
         self.assertFalse(due(db, now))
         # follow:* with due nextCheck DOES wake
         inbox.kv_put(db, "follow:42", dict(stage="review", nextCheck=now - 1))

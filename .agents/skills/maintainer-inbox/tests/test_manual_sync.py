@@ -65,21 +65,27 @@ class ManualSyncTests(unittest.TestCase):
                 git("add", ".")
                 clean_tree = git("write-tree").decode().strip()
                 self.assertEqual(conflict.validate(head, base, clean_tree)["tree"], clean_tree)
+                # mechanical=True rejects custom edits when automatic merge fails
+                with self.assertRaisesRegex(ValueError, "Mechanical-only"):
+                    conflict.validate(head, base, clean_tree, mechanical=True)
                 # Unresolved conflict markers rejected
                 src.write_text("<<<<<<< HEAD\nlet a = 2\n=======\nlet a = 3\n>>>>>>> dev\n")
                 git("add", ".")
                 bad_tree = git("write-tree").decode().strip()
                 with self.assertRaisesRegex(ValueError, "Unresolved conflict markers"):
                     conflict.validate(head, base, bad_tree)
-                # Unsafe workflow path rejected
-                src.write_text("let a = 23\n")
+                # Unsafe workflow path rejected (even on clean automatic merge)
+                git("switch", "--detach", base)
                 wf = Path(".github/ci.yml")
                 wf.parent.mkdir()
                 wf.write_text("evil: true\n")
                 git("add", ".")
-                unsafe_tree = git("write-tree").decode().strip()
+                git("commit", "-qm", "touch workflow")
+                wf_head = git("rev-parse", "HEAD").decode().strip()
+                auto_tree, _ = conflict.automatic_merge(wf_head, base)
+                self.assertIsNotNone(auto_tree)
                 with self.assertRaisesRegex(ValueError, "Unsafe path"):
-                    conflict.validate(head, base, unsafe_tree)
+                    conflict.validate(wf_head, base, auto_tree)
             finally:
                 os.chdir(original)
 

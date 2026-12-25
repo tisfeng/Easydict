@@ -442,7 +442,14 @@ def main(argv: list[str] | None = None) -> int:
     def quiet() -> bool:
         if args.command in ("status", "queue", "cleanup", "cancel", "release"):
             return False
-        return os.getenv("EASYDICT_QUIET_HOURS") == "1"
+        if os.getenv("EASYDICT_QUIET_HOURS") == "1":
+            return True
+        if os.getenv("EASYDICT_MAINTENANCE") == "1":
+            policy = repo_root / ".agents/skills/maintainer-inbox/scripts/maintenance_time.py"
+            if policy.is_file():
+                import runpy
+                return runpy.run_path(str(policy))["task_mode"]() == "quiet"
+        return False
 
     if args.command == "status":
         return cmd_status(repo_root, args.json)

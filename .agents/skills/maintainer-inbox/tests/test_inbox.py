@@ -627,5 +627,31 @@ class InboxCoreInvariantsTest(unittest.TestCase):
             rec = inbox.run(self.db, inbox.argparse.Namespace(command="reconcile", confirmed_unsent=t6))
         self.assertEqual(rec["status"], "pending")
 
+    def test_persisted_hold_survives_new_participant_comment(self):
+        item = make_item(77)
+        item["author"]["__typename"] = "User"
+        self.seed(item)
+        inbox.kv_put(self.db, "direction:77", dict(action="human-hold", snapshot=inbox.digest(inbox.human_inputs(self.db, item))))
+        self.assertEqual(inbox.pause_reason(self.db, item), "human-hold")
+        item["comments"].append(dict(author={"login": "bob", "__typename": "User"}, url="c1", body="me too", updatedAt="2026-12-05T00:00:00Z"))
+        self.seed(item)
+        # Advisory attention flips to human-review, but persisted human-hold remains active.
+        self.assertEqual(inbox.attention(self.db, item), "human-review")
+        self.assertEqual(inbox.pause_reason(self.db, item), "human-hold")
+
+    def test_review_label_echo_matches_discussion_version_preview_round_trip(self):
+        pr = make_item(78, kind="pullRequest")
+        self.seed(pr)
+        inbox.kv_put(self.db, "codex:78", dict(head=pr["headRefOid"], deadline=int(inbox.time.time()) + 1200))
+        with patch.object(inbox.coord, "label_due", return_value=0), \
+             patch.object(inbox, "_resolve_label_name", return_value=inbox.coord.LABEL):
+            rec, = inbox.preview(self.db, [dict(number=78, version=inbox.discussion_version(pr), op="label", value=inbox.coord.LABEL)])
+        now_stamp = inbox.now_iso()
+        inbox._save_action(self.db, dict(rec, status="done", resolution="executed", verifiedAt=now_stamp))
+        self.db.execute("UPDATE items SET wake=0 WHERE number=78")
+        labeled = dict(pr, labels=[dict(name=inbox.coord.LABEL)], updatedAt=now_stamp)
+        inbox._upsert_item(self.db, labeled, fetched=True)
+        self.assertEqual(self.db.execute("SELECT wake FROM items WHERE number=78").fetchone()[0], 0)
+
 if __name__ == "__main__":
     unittest.main()

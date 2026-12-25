@@ -632,13 +632,14 @@ def author_blocked(db, item):
 def pause_reason(db, item, *, directed=False, manual=False):
     if not directed and kv_get(db, "settling", {}).get(str(item["number"]), 0) > time.time():
         return "settling"
-    status = attention(db, item)
-    # owner-review / human-review are advisory signals in status/show, not global freezes.
-    if status in ("human-hold", "paused"):
-        return status
+    # Keep persisted holds active even when new participant/owner comments surface as
+    # advisory human-review/owner-review signals in direction_context().
+    persisted = (kv_get(db, f"direction:{item['number']}") or {}).get("action")
+    if persisted in ("human-hold", "paused"):
+        return persisted
     if not manual:
-        if status == "taken-over":
-            return status
+        if persisted == "taken-over":
+            return persisted
         if codex_state(db, item) == "waiting":
             return "await-codex"
 
@@ -897,11 +898,11 @@ def review_label_echo(db, old, item, fields):
     return bool(db.execute("""
         SELECT 1 FROM actions WHERE number=? AND status='done'
         AND json_extract(record_json,'$.resolution')='executed'
-        AND json_extract(record_json,'$.action.version')=?
+        AND json_extract(record_json,'$.action.version') IN (?,?)
         AND json_extract(record_json,'$.action.op')=?
         AND json_extract(record_json,'$.action.value')=?
         AND abs(julianday(json_extract(record_json,'$.verifiedAt')) - julianday(?)) * 86400 <= 60
-        LIMIT 1""", (item["number"], fingerprint(old, True), op, coord.LABEL, item.get("updatedAt"))).fetchone())
+        LIMIT 1""", (item["number"], discussion_version(old), fingerprint(old, True), op, coord.LABEL, item.get("updatedAt"))).fetchone())
 
 
 def _upsert_item(db, item, fetched=False):

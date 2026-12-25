@@ -32,6 +32,17 @@ def automatic_merge(head, base):
     return result[:40].decode(), []
 
 
+def _check_safe_paths(base, tree):
+    changed = git("diff-tree", "--no-renames", "-r", "-z", base, tree).split(b"\0")
+    if len(changed) < 3:
+        raise ValueError("Merge drops the entire PR")
+    for _meta, name in zip(changed[::2], changed[1::2]):
+        path = name.decode()
+        if path.startswith(UNSAFE_PREFIXES) or "/." in path or path.startswith("."):
+            raise ValueError(f"Unsafe path in merge: {path}")
+    return changed
+
+
 def validate(head, base, tree, manual=None, *, port_paths=None, mechanical=False):
     """Verify a reviewed merge tree is clean, conflict-free, and safe to publish."""
     if manual not in (None, "automatic", "catalog"):
@@ -41,6 +52,7 @@ def validate(head, base, tree, manual=None, *, port_paths=None, mechanical=False
     ancestor = git("merge-base", "--all", head, base).decode().strip()
     if not re.fullmatch("[a-f0-9]{40}", ancestor):
         raise ValueError("Ambiguous merge base")
+    changed = _check_safe_paths(base, tree)
     exact, paths = automatic_merge(head, base)
     if exact:
         if tree != exact:
@@ -54,13 +66,10 @@ def validate(head, base, tree, manual=None, *, port_paths=None, mechanical=False
         return dict(tree=tree, conflicts=[], migrations=[], contextual=[], resolution="automatic")
     if manual == "automatic":
         raise ValueError("Local merge requires conflict resolution")
-    changed = git("diff-tree", "--no-renames", "-r", "-z", base, tree).split(b"\0")
-    if len(changed) < 3:
-        raise ValueError("Merge drops the entire PR")
+    if mechanical:
+        raise ValueError("Mechanical-only merge requires an exact automatic merge")
     for meta, name in zip(changed[::2], changed[1::2]):
         path = name.decode()
-        if path.startswith(UNSAFE_PREFIXES) or "/." in path or path.startswith("."):
-            raise ValueError(f"Unsafe path in merge: {path}")
         if not meta.endswith(b" D"):
             blob = git("cat-file", "blob", f"{tree}:{path}")
             if CONFLICT_MARKER.search(blob):
