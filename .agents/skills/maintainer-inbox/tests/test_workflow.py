@@ -568,6 +568,10 @@ class MaintenanceWorkflow(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unresolved"):
                     self.invoke("gate")
                 inbox.kv_put(self.db, key, {})
+            with self.assertRaisesRegex(ValueError, "issue closure checks"):
+                self.invoke("gate")
+            inbox.kv_put(self.db, "closureCheck:1", dict(signal=flow.closure_check.signal(self.item),
+                                                       coverage="complete", matches=[], markers={}))
             with patch.object(flow.merge_issues, "before", side_effect=ValueError("Closure blocked")):
                 with self.assertRaisesRegex(ValueError, "Closure blocked"):
                     self.invoke("gate")

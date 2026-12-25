@@ -4,16 +4,11 @@ import re
 import subprocess
 
 import inbox
+from closure_check import review
 from issue_refs import extract_text_references
 
 ROOT = Path(__file__).resolve().parents[4]
 SHA = re.compile(r"[0-9a-f]{40}")
-# Be conservative even for quoted examples, foreign repositories and Markdown links.
-CLOSING = re.compile(
-    r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b[\s:：]*[<\[(]*"
-    r"(?:(?:[\w.-]+/[\w.-]+)?#\d+|GH-\d+|https?://github\.com/[\w.-]+/[\w.-]+/issues/\d+)",
-    re.I,
-)
 
 
 def git(*args):
@@ -35,9 +30,9 @@ def messages(base, tip):
 def inspect(sources):
     issues, blocked = set(), []
     for source, text in sources.items():
-        for match in CLOSING.finditer(text):
-            line = text.count("\n", 0, match.start()) + 1
-            blocked.append(f"{source} line {line}: {match[0]}")
+        for hit in review.scan_closures(text, inbox.REPO):
+            # Example classification is advisory. Keep the final gate conservative.
+            blocked.append(f"{source} line {hit['line']}: {hit['match']}")
         issues.update(r["issue_number"] for r in extract_text_references(text, inbox.REPO, source))
     if blocked:
         raise ValueError("Automatic issue closure blocked: " + "; ".join(blocked))

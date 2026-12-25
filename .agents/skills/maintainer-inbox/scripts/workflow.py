@@ -19,6 +19,7 @@ import policy
 import branch_update
 import reviewer_invites
 import merge_issues
+import closure_check
 from inbox import active_tasks, kv_get, kv_put, now_iso, fingerprint
 
 is_task_name = runpy.run_path(str(Path(__file__).resolve().parents[2] / "git-commit/scripts/branch_name.py"))["is_task_name"]
@@ -465,6 +466,7 @@ def audit(db):
     queued = {int(n) for n, v in entries(db, "uiPending:") if v}
     changes = {}
     counts = {}
+    closure_checks = {}
     latest = {n: json.loads(raw) for n, raw in db.execute(
         "SELECT number,entry_json FROM decisions WHERE id IN (SELECT MAX(id) FROM decisions GROUP BY number)")}
     today = core.today()
@@ -475,6 +477,8 @@ def audit(db):
         item = json.loads(raw)
         if core.protected(db, item):
             continue
+        if item["kind"] == "pullRequest" and (check := closure_check.pending(db, item)):
+            closure_checks[n] = check
         group = counts.setdefault(item["kind"], dict(total=0, classified=0, decisions=0, ui=0))
         states, priorities = core.classification(item)
         decision = latest.get(n, {})
@@ -527,7 +531,7 @@ def audit(db):
             if conflicting and "needs review" in states:
                 gaps["conflictReview"].append(n)
     pending = [int(n) for n, v in entries(db, "mergeIssues:") if not v.get("verifiedAt")]
-    return dict(pendingMergeChecks=pending, classification=gaps, uiLabelChanges=changes, classificationComplete=not any(gaps.values()),
+    return dict(issueClosureChecks=closure_checks, pendingMergeChecks=pending, classification=gaps, uiLabelChanges=changes, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
                 branchesAsOf=snapshot.get("at"), **verification_plan(db, ui_priorities, datetime.fromisoformat(now_iso())))
 
@@ -1048,6 +1052,8 @@ def merge_gate(db, item, message):
             or fingerprint(next(core.fetch("pullRequest", n)), True) != ev["version"]
             or core.api(f"repos/{core.REPO}/branches/dev")["commit"]["sha"] != ev["base"]):
         raise ValueError("Checks incomplete or activity changed")
+    if closure_check.pending(db, item):
+        raise ValueError("Resolve issue closure checks before automatic merge")
     return merge_issues.before(db, n, ev["base"], ev["head"], message=message)
 
 
@@ -1127,6 +1133,8 @@ def run(db, req):
         kv_put(db, "report", core.today())
         return core.today()
     n = core._parse_positive_number(req["number"])
+    if op in ("closure-check", "closure-notice"):
+        return closure_check.run(db, core.get_item(db, n), req)
     if op == "merge-before":
         return merge_issues.before(db, n, req["base"], req["head"],
                                    local=req.get("local"), message=req.get("message"))
