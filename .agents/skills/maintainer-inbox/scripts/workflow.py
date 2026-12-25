@@ -91,22 +91,6 @@ def scan(db):
     return result
 
 
-def transition(item, request):
-    states = core.ISSUE if item["kind"] == "issue" else core.PR
-    old = {label["name"] for label in item["labels"]}
-    steps = []
-    for key, allowed in (("state", states), ("priority", PRIORITY)):
-        if key not in request:
-            continue
-        target = request[key]
-        if target not in allowed:
-            raise ValueError("Invalid workflow label")
-        if target and target not in old:
-            steps.append(("label", target))
-        steps.extend(("unlabel", name) for name in sorted((old & allowed) - {target}))
-    return steps
-
-
 def notice_status(item, notice):
     if (item["state"] != "OPEN" or "pending closure" not in {l["name"] for l in item["labels"]}
             or fingerprint(item) != notice["snapshot"]
@@ -1159,8 +1143,7 @@ def run(db, req):
     if op == "context":
         if not control:
             core.guard(db, item, {})
-        return dict(version=fingerprint(item, True), prior=kv_get(db, f"direction:{n}"),
-                    signals=core.human_inputs(db, item), action=core.attention(db, item))
+        return dict(version=fingerprint(item, True), **core.direction_context(db, item))
     if op in ("prepare-credits", "check-credits"):
         core.guard(db, item, {}, operation="credits")
         if not core.members_current(db, req) or not core.members_current(db, req, live=True):
@@ -1195,23 +1178,7 @@ def run(db, req):
             operation = "development" if req.get("role") == "development" or item["kind"] == "issue" else "review"
         core.guard(db, item, {}, operation=operation)
     if op in ("quality-pass", "quality-incomplete"):
-        core.guard(db, item, req)
-        notice = kv_get(db, f"qualityWarning:{n}")
-        if (not core.needs_quality_check(db, item) or req.get("version") != fingerprint(item, True)
-                or not req.get("evidence", "").strip()):
-            raise ValueError("Review current evidence before updating quality")
-        if op == "quality-incomplete":
-            if not notice or quality.warning_state(db, item, notice) != "reassess":
-                raise ValueError("No new submission to reassess")
-            notice["submission"] = core.digest(quality.submitted(item))
-            kv_put(db, f"qualityWarning:{n}", notice)
-            return n
-        corrected = notice and not quality.is_bug(item) and req.get("reclassified") is True
-        if not corrected and (quality.is_bug(item) or (notice and notice["bug"])) and not quality.sufficient(req):
-            raise ValueError("Review current evidence and verify Bug logs or confirm the problem first")
-        db.execute("DELETE FROM kv WHERE key=?", (f"qualityWarning:{n}",))
-        kv_put(db, f"qualityPass:{n}", quality.assessment(req))
-        return n
+        return quality.review(db, item, req)
     if op == "handoff" and item["kind"] == "issue" and kv_get(db, f"task:{n}", {}).get("reproductionOnly"):
         raise ValueError("A reproduction task cannot deliver a PR")
     if op in ("handoff", "ui-defer", "reserve") and item["kind"] == "issue":
@@ -1270,8 +1237,7 @@ def run(db, req):
     if op in ("reviewers", "invite", "remind", "backup"):
         return reviewer_invites.run(db, req, item)
     if op == "handoff" and item["kind"] == "issue" and item["state"] == "OPEN":
-        result = handoff(db, req, n)
-        return result
+        return handoff(db, req, n)
     if op == "follow" and item["kind"] == "pullRequest":
         if req.get("version") != fingerprint(item, True) or not kv_get(db, f"task:{n}"):
             raise ValueError("Stale or unbound follow-up")
@@ -1290,11 +1256,9 @@ def run(db, req):
                 and kv_get(db, f"follow:{n}", {}).get("stage") == "ci"):
             task_info["stage"] = "manual"
             kv_put(db, f"task:{n}", task_info)
-        result = follow(db, n, req["stage"])
-        return result
+        return follow(db, n, req["stage"])
     if op in ("reserve", "bind", "finish", "cancel-reservation"):
-        result = task(db, req, n)
-        return result
+        return task(db, req, n)
     key = f"notice:{n}"
     if op == "cancel":
         kv_put(db, key, None)
@@ -1302,63 +1266,9 @@ def run(db, req):
     if req.get("version") != fingerprint(item, True) or (item["state"] != "OPEN" and op != "direction"):
         raise ValueError("Stale or closed item")
     if op == "direction":
-        if control and req.get("action") not in ("paused", "human-hold", "assessed", "taken-over"):
-            raise ValueError("Only record human restrictions during manual review")
-        notes = core.human_inputs(db, item)
-        key = f"direction:{n}"
-        action = req.get("action")
-        prior = kv_get(db, key, {})
-        if action == "assessed" and "source" not in req and not control and prior.get("action") in (None, "assessed"):
-            # Acknowledge all ordinary input against the exact version, never release a hold.
-            req = {"intent": req.get("reason", ""), "responsible": "bot", "next": "继续分诊",
-                   "source": notes[-1]["url"] if notes else None, **req}
-        if (action not in ("accepted", "human-hold", "paused", "taken-over", "assessed")
-                or not req.get("reason", "").strip() or not req.get("next", "").strip()):
-            raise ValueError("Missing direction assessment")
-        source = next((v for v in notes if v["url"] == req.get("source")), None)
-        if not source and not (not notes and action == "assessed" and (kv_get(db, key) or req.get("releaseVersion"))):
-            raise ValueError("Unknown decision source")
-        if action in ("accepted", "taken-over") and source["kind"] not in ("owner", "maintainer"):
-            raise ValueError("Only maintainers can accept a request")
-        if action == "taken-over" and req.get("explicitTakeover") is not True:
-            raise ValueError("Record explicit takeover, not an acknowledgement")
-        if action == "taken-over" and item["kind"] == "pullRequest":
-            state = kv_get(db, f"manualReview:{n}", {})
-            if not state.get("active") and core.digest(source) in state.get("takeovers", []):
-                raise ValueError("Already released takeover")
-            state["takeovers"] = sorted(set(state.get("takeovers", [])) | {core.digest(source)})
-            kv_put(db, f"manualReview:{n}", state)
-        easing = (action == prior.get("action") == "human-hold" and req.get("decisionOnly") is True
-                  and not prior.get("decisionOnly"))
-        if (prior.get("action") in ("paused", "taken-over", "human-hold") and (action != prior["action"] or easing)
-                and not (control and prior["action"] == "taken-over")):
-            if (not source or source["kind"] not in ("owner", "maintainer")
-                    or source in prior.get("inputs", [])
-                    or not source.get("updated") or not prior.get("at")
-                    or datetime.fromisoformat(source["updated"].replace("Z", "+00:00"))
-                    <= datetime.fromisoformat(prior["at"].replace("Z", "+00:00"))
-                    or not req.get("releaseReason", "").strip()):
-                raise ValueError("Keep hold until new maintainer confirmation")
-        intent = req.get("intent", "").strip()
-        responsible = req.get("responsible")
-        if not intent or responsible not in ("bot", "author", "maintainer"):
-            raise ValueError("Record the Agent assessment and next responsible party")
-        record = dict(action=action, intent=intent, responsible=responsible, version=req["version"],
-                      decisionOnly=action == "human-hold" and req.get("decisionOnly") is True,
-                      source=source, inputs=notes, releaseReason=req.get("releaseReason"),
-                      releaseVersion=req.get("releaseVersion"), snapshot=core.digest(notes), at=now_iso(),
-                      reason=req["reason"], next=req["next"])
-        kv_put(db, key, record)
-        if action == "taken-over" and item["kind"] == "pullRequest":
-            core.protect_review(db, item)
-        return record
+        return coord.record_direction(db, item, req, control)
     if op == "labels":
-        steps = transition(item, req)
-        if not steps:
-            return []
-        action, label = steps[0]
-        return core.preview(db, [dict(number=n, version=req["version"], op=action, value=label,
-                                      explanation=req.get("explanation"))])
+        return core.preview(db, [req])
     if op == "notice":
         return schedule(db, item, req["token"])
     if op == "expire":

@@ -29,8 +29,8 @@
 
 1. 自动关闭仅限已确认报告版本早于最新正式版，且在最新正式版充分覆盖原场景、核对日志及后续讨论后仍未复现的低风险历史 Bug。当前版本、版本不明、仅开发版验证、偶发崩溃仍在反馈、数据丢失、安全隐私、P0、已印证、待发布或有争议时保持开放调查。版本相同的开发构建不能代替正式版。
 2. 实测前按 UI 队列登记，完成后用 ui-done 传 `"outcome":"verified","attempt":"not-reproduced","channel":"stable","testedVersion":"2.30.0"`（按实际渠道和版本填写，开发构建用 dev），reason 记录系统、设置、步骤、次数、结果和差异。结束派工、撤掉 UI 标签并刷新。作者补充、测试结果或正式版变化后重评。
-3. 预览 `{"op":"quality-close","number":123,"version":"…","problem":"unreproduced","reviewed":true,"attempt":"not-reproduced","reportedVersion":"2.4.1","safeToClose":true,"evidence":"脱敏实测依据与风险判断","comment":"说明实测版本、环境、操作和未复现结果，建议升级重试，若仍有问题可在原帖补充并重开。"}`。safeToClose 仅在逐项核实上述条件后填写。无需等待 24 小时。核对说明和标签后 apply，回读 not_planned 与 cannot reproduce，不能声称已修复。
-4. 维护者明确指定逐帖关闭时用 manual 的 close 授权，仍需实测、如实说明差异，可省略自动判断字段 reportedVersion 和 safeToClose。仅明确要求补标已关闭帖时，用 manual 的 `编号:quality-tag` 预览 `{"op":"quality-tag","number":123,"version":"…","reviewed":true,"attempt":"not-reproduced","evidence":"已核实的实测依据","explanation":"同帖原关闭说明 URL"}`。核实原说明、作者、关闭时间及 not_planned，不改状态、不重复发言、不批量回填。
+3. 预览 `{"op":"quality-close","number":123,"version":"…","problem":"unreproduced","reportedVersion":"2.4.1","safeToClose":true,"comment":"说明实测版本、环境、操作和未复现结果，建议升级重试，若仍有问题可在原帖补充并重开。"}`。自动复用 ui-done 的脱敏实测凭据。safeToClose 仅在逐项核实上述条件后填写。无需等待 24 小时。核对说明和标签后 apply，回读 not_planned 与 cannot reproduce，不能声称已修复。
+4. 维护者明确指定逐帖关闭时用 manual 的 close 授权，仍需实测、如实说明差异，传 reviewed=true、attempt=not-reproduced、evidence（脱敏实测依据），可省略自动判断字段 reportedVersion 和 safeToClose。仅明确要求补标已关闭帖时，用 manual 的 `编号:quality-tag` 预览 `{"op":"quality-tag","number":123,"version":"…","reviewed":true,"attempt":"not-reproduced","evidence":"已核实的实测依据","explanation":"同帖原关闭说明 URL"}`。核实原说明、作者、关闭时间及 not_planned，不改状态、不重复发言、不批量回填。
 
 ### 关闭后复核
 
@@ -69,4 +69,4 @@
    每次完整轮从 backlogBatch 开始深入分诊至少 5 个历史 Issue。手动展示的 3 项上限只限制决策卡。按优先级、上次决定日期和创建时间排序，遇保护、在途、等待补充或缺乏新证据的已评估项从 reviewDue 顺延。可处理不足 5 个时列明缺口，不重复计数。有可做的非界面验证、修复或文档更正时按授权继续，不以填写决定结束。完成后在 decide 的 triageEvidence 写明已核实的材料、结论及下一步。仅补标签、排队或待发送不计入。
 2. 历史库存首次登记可用 preview op=intake，带 number、version、priority，仅补缺失的 needs triage 和优先级，核实回读，不批量留言。该状态仍须后续调查。已有结论走 labels.md，实质变化必须有逐帖说明。纯缺项登记不计解决。
 3. 空白、默认、过泛或误导的 Issue 标题，读正文后按主诉概括，保留语言和有用前缀，禁止猜测根因、泄露隐私、改 PR 或覆盖人工修订。证据不足先补问。preview op=title 带 number、version、old、value 和 reason，再 apply、回读。单纯改题不留言。
-4. 仅剩本人必须裁决的产品、风险或规则取舍时，decide 的 assessment 须包含 decision（product、risk 或 policy）、scenario、maintainer、value、approach、implementation、verification、evidence、recommendation、question。写明依据及证据链接、已验证和未验证部分、具体选项及建议。调查不足、静默期延验或等待回复不算人工决定。核验同帖回执后再更新决定。
+4. 仅剩本人必须裁决的产品、风险或规则取舍时，decide 的 assessment 须包含 decision（product、risk 或 policy）、maintainer（本人独有决策理由）、evidence（场景、价值、方案、实现、已验证与缺口及证据链接）、recommendation、question。标 needs decision 时再加 options，以上字段只填一次。调查不足、静默期延验或等待回复不算人工决定。核验同帖回执后再更新决定。

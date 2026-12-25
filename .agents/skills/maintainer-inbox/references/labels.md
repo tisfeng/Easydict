@@ -24,7 +24,7 @@
 ## 每轮复核
 
 - 逐项检查 classification 的 pendingExplanation、decisionReview 和 conflictFollowup。旧评论只证明曾经沟通，必须核实是否解释了当前变化。已暂停或禁止操作的项目保留待办，不能自动撤销保护。
-- 仅确需本人选择时用 needs decision。先发可公开的说明，刷新后用 decide 传 state=shown、pending_manual=true、expectedState=needs decision、progress=public、explanation 和非空文本 question、options、recommendation、ownerOnly（为什么不能自主决定）。保留既有 assessment 要求。再用同一说明改标，刷新后按新版本记录。缺权限、普通缺陷、未实测或技术难度本身均不构成人工取舍。仅私下可说的事项不为改标强行公开。
+- 仅确需本人选择时用 needs decision。先发可公开的说明，刷新后用 decide 传 expectedState=needs decision、explanation 和非空文本 question、options、recommendation、ownerOnly（为什么不能自主决定）。自动补齐 shown、pending_manual 和 public。Issue 直接复用[评估](triage.md#持续分诊)字段。保留既有 assessment 要求。再用同一说明改标，刷新后按新版本记录。缺权限、普通缺陷、未实测或技术难度本身均不构成人工取舍。仅私下可说的事项不为改标强行公开。
 - 冲突解除后当轮核对最新 head、CI、审查线程、主状态和责任人。静默撤标，按授权处理能推进的工作或交接。刷新后按实有主状态 decide，传 expectedState，无对外变化用 progress=unchanged，有实质结果用 public 及已核实的说明，消除 conflictFollowup。不能只同步标签就结束。
 - 先区分受限操作、敏感内容与可公开进展。附件中的私人配置不引用，私有 API、工程签名和隔离测试要求本身不禁止说明。能脱敏就正常说明并同步 UI 等标签。仅连脱敏进展都不能公开时用 private，填写不含秘密的 privateReason 并私下报告。unchanged 不能清除未解释的进展。自动审查等待标记仍按协调规则处理。
 
@@ -55,6 +55,6 @@
 
 需要公开说明时先用 `preview comment`、`apply` 发说明，刷新核对作者、正文和 URL。用 `explanation` 传同帖维护者评论 URL，直接 `preview label/unlabel` 也遵守此规则。回复失败或结果未知先停止，按原 token 对账。标签已在但本次缺说明时只补回复。记录回执到 `decide`。待关闭按[专门流程](triage.md)先标再说明，未核实说明不得计时或关闭。关闭用主入口的原子操作。
 
-传 `{"op":"labels","number":123,"version":"…","state":"awaiting implementation","priority":"P1","explanation":"<同帖说明 URL>"}` 给 flow。省略字段保留原值，状态和优先级均不接受 null。每次只返回一步 preview，apply 后刷新，确认无新证据再按最新版本继续至空数组。保留维护者手改和待发布保护。普通类型标签用 preview label，清理过期标签用 unlabel。停用 PR wanted、help wanted、good first issue 引导。旧 priority、todo、please follow issue template 结合内容迁移，不改历史关闭项。
+传 `{"op":"labels","number":123,"version":"…","state":"awaiting implementation","priority":"P1","explanation":"<同帖说明 URL>"}` 给 flow。省略字段保留原值，状态和优先级均不接受 null。核对同一个预览中的 add、remove 和 final。手动指定整体变更用 编号:labels。一次 apply 先补后删，每步回读，仅操作指定分组。中断可能已完成部分操作，先查 token、远端及保护状态，维护者确认剩余操作未生效后用 reconcile --confirmed-unsent TOKEN 对账，重新同步并仅预览差额。单独授权 label 或 unlabel 时只执行对应单步。保留维护者手改和待发布保护。普通类型标签用 preview label，清理过期标签用 unlabel。停用 PR wanted、help wanted、good first issue 引导。旧 priority、todo、please follow issue template 结合内容迁移，不改历史关闭项。
 
 只有维护者手动管理 no bot。命中后本地保留保护，status.manualHolds 列出保留项。观察到撤标事件，先 sync，再用 flow check-release 传 number 核对最后一次事件、人工身份、仓库权限与版本。未能确认继续保护。只取消本地保护，不代为撤标。状态和优先级均先加新值，后删旧值。

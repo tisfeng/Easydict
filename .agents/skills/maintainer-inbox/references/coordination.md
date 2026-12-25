@@ -6,7 +6,7 @@
 
 先处理 directions 中 owner-review，再处理 human-review，按原文、作者身份、上下文和最新编辑逐条复核，含 review 和行内意见。历史库存分批复核。优先采用 tisfeng 最新有效明确结论，其他维护者意见结合项目职责核实。引用、翻译、建议、反问或关键词不构成授权。遇到请求人工介入，暂停争议操作，在绑定对话私下提醒一次，等待人工回应。撤回、编辑或新意见后重审，未解决的人工请求不可清除。
 
-human-review 表示有待 Agent 判断的输入。同步后用 show 同时读取原帖、最新 version 和 direction。普通反馈确认无暂停、争议或授权变化，且此前未登记方向或为 assessed 时，直接用 `{"op":"direction","number":123,"version":"…","action":"assessed","reason":"核实全部新反馈后的结论"}` 记录即可。涉及决定、接管或限制时，用 flow 的 `{"op":"context","number":123}` 核对来源与历史。区分技术讨论、明确请求人工、反馈未解决、同意、暂缓与接管。逐项核对是否值得做、方案是否合适、实现与验证是否充分。不得用关键词、正则或另一个 API 代判。优先当轮变化，历史按原巡查预算分批处理，单纯补录不对外发言。
+human-review 表示有待 Agent 判断的输入。同步后用 show 同时读取原帖、最新 version 和 context（含上次决定、来源和待核实动作）。普通反馈确认无暂停、争议或授权变化，且此前未登记方向或为 assessed 时，直接用 `{"op":"direction","number":123,"version":"…","action":"assessed","reason":"核实全部新反馈后的结论"}` 记录即可。涉及决定、接管或限制时，核对来源与历史。单独查询可用 flow 的 `{"op":"context","number":123}`。区分技术讨论、明确请求人工、反馈未解决、同意、暂缓与接管。逐项核对是否值得做、方案是否合适、实现与验证是否充分。不得用关键词、正则或另一个 API 代判。优先当轮变化，历史按原巡查预算分批处理，单纯补录不对外发言。
 
 用 flow 记录判断，例如
 ```json
@@ -28,7 +28,7 @@ responsible 限 bot、author、maintainer。以原帖或原评论 URL 为 source
 
 首次实质性评论由 preview 自动附加身份说明与人工介入方式。按真实 Bot 主讨论正文判断，旧回执或曾经发言不能证明已介绍。不要手动拼接、单发欢迎语或在提示里点名维护者。用户要求人工时只提醒相关维护者，保护项不参与。评论、状态和邮件回执仍按原流程核验。
 
-每轮同步后先检查 flow status 的 missingIntroductions。按授权在发送后续回复前，运行
+同步后核对 missingIntroductions。历史补录独立处理，不阻塞实质回复。仍无介绍时下一条实质回复自动附带说明。补录前重新核实仍缺失，按授权运行
 `python3 scripts/introductions.py N`，核实目标是开放帖最早的 easydict-bot 主评论、只在原文前添加固定说明，原文和回执保持不变。
 再运行 `python3 scripts/introductions.py N --approved TOKEN`，逐帖检查 verified 和 URL。跳过暂停、人工接管、保护、等待审查和在途项。身份说明不代表界面验证，不改变状态。
 发生中断时使用同一入口不带 token 核对 status.outreachPending 中的 intro 记录，结果不明不重试。禁止新发介绍或编辑其他账号的评论。

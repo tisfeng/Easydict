@@ -42,8 +42,7 @@ class OutreachTests(unittest.TestCase):
         self.assertTrue(inbox.discussion_body(db, item, "notice").startswith(coordination.INTRO))
         note["author"]["login"] = "easydict-bot"
         self.assertEqual(outreach.send(db, item, marker, marker)["id"], 77)
-        with self.assertRaisesRegex(ValueError, "first Bot introduction"):
-            inbox.discussion_body(db, item, "notice")
+        self.assertEqual(inbox.discussion_body(db, item, "notice"), coordination.INTRO + "notice")
 
     def test_repair_first_bot_comment_preserves_legacy_receipt(self):
         url = "https://github.com/tisfeng/Easydict/pull/3#issuecomment-8"

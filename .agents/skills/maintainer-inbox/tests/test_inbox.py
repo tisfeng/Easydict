@@ -212,8 +212,8 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         with patch.object(inbox, "_resolve_label_name", side_effect=lambda label: label):
             step = workflow.run(self.db, dict(op="labels", number=3, version=inbox.fingerprint(live, True),
                                               state="need more info", explanation=url))[0]["action"]
-        self.assertEqual(step["value"], "need more info")
-        live = dict(live, labels=item["labels"] + [{"name": step["value"]}])
+        self.assertEqual(step["add"], ["need more info"])
+        live = dict(live, labels=item["labels"] + [{"name": step["add"][0]}])
         self.seed(live)
         return live
 
@@ -307,8 +307,8 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         item = dict(make_item(3), author=dict(login="alice", __typename="User"), labels=[{"name": "bug"}])
         self.seed(item)
         inbox.kv_put(self.db, "direction:3", dict(snapshot=inbox.digest(inbox.human_inputs(self.db, item)), action="assessed"))
-        entry = dict(number=3, op="quality-close", version=inbox.fingerprint(item, True), reviewed=True,
-                     problem="unreproduced", attempt="not-reproduced", evidence="Repeated menu and shortcut",
+        entry = dict(number=3, op="quality-close", version=inbox.fingerprint(item, True),
+                     problem="unreproduced",
                      reportedVersion="2.9.1", safeToClose=True, comment="未复现，请升级重试。")
         with patch.dict("os.environ", EASYDICT_MAINTENANCE_TRIGGER="scheduled", EASYDICT_MAINTENANCE_SCOPE=""), \
              patch.object(inbox, "api", return_value=dict(user=dict(login="alice", id=101), state="open",

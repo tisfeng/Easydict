@@ -471,6 +471,66 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.assertEqual(result["outstanding"], {"new": {1: ["d"]}, "processed": {1: ["b"]}})
         self.assertEqual(self.invoke("status")["mail"]["manual"], {1: ["c"]})
 
+    @patch.object(inbox, "_resolve_label_name", side_effect=lambda name: name)
+    def test_one_classification_approval_preserves_other_labels_and_stops_on_drift(self, resolve):
+        self.item["labels"] = [dict(name=name) for name in ("bug", "custom", "need more info", "P1")]
+        self.seed()
+        rec, = self.invoke("labels", state="needs triage", priority="P2")
+        action = rec["action"]
+        self.assertEqual(action["add"], ["needs triage", "P2"])
+        self.assertEqual(action["remove"], ["need more info", "P1"])
+        added = self.item["labels"] + [dict(name=n) for n in action["add"]]
+        snapshots = [self.item, dict(self.item, labels=added),
+                     dict(self.item, labels=[l for l in added if l["name"] != "need more info"]),
+                     dict(self.item, labels=[dict(name=n) for n in action["final"]])]
+        with patch.object(inbox, "fetch", side_effect=[iter([x]) for x in snapshots]), patch.object(inbox, "api") as api:
+            result = inbox.apply_one(self.db, action["token"])
+            self.assertEqual(result["status"], "done")
+            self.assertEqual(api.call_count, 3)
+            self.assertEqual(api.call_args_list[0].args[1], {"labels": action["add"]})
+            self.assertEqual(action["final"], ["P2", "bug", "custom", "needs triage"])
+        self.version = inbox.fingerprint(snapshots[-1], True)
+        rec, = self.invoke("labels", priority="P0")
+        changed = dict(snapshots[-1], labels=snapshots[-1]["labels"] + [dict(name="P0"), dict(name="no bot")])
+        with patch.object(inbox, "fetch", side_effect=[iter([snapshots[-1]]), iter([changed])]), patch.object(inbox, "api") as api:
+            with self.assertRaisesRegex(ValueError, "no bot"):
+                inbox.apply_one(self.db, rec["action"]["token"])
+            api.assert_called_once()
+
+    @patch.object(inbox, "_resolve_label_name", side_effect=lambda name: name)
+    def test_partial_label_write_requires_reconciliation(self, resolve):
+        from argparse import Namespace
+        for status in (403, 404):
+            item = dict(make_item(status), labels=[dict(name="P1")])
+            inbox._upsert_item(self.db, item)
+            req = dict(op="labels", number=status, priority="P2", version=inbox.fingerprint(item, True))
+            rec, = flow.run(self.db, req)
+            token = rec["action"]["token"]
+            partial = dict(item, labels=item["labels"] + [dict(name="P2")])
+            err = inbox.ApiError("rejected", status=status)
+            reads = [iter([item]), err if status == 403 else iter([partial]), iter([partial])]
+            with patch.object(inbox, "fetch", side_effect=reads), patch.object(inbox, "api", side_effect=[{}, err]):
+                with self.assertRaises(inbox.ApiError):
+                    inbox.apply_one(self.db, token)
+                result = inbox.run(self.db, Namespace(command="reconcile", confirmed_unsent=token))
+                self.assertEqual(result["resolution"], "replan")
+            req.update(version=inbox.fingerprint(partial, True))
+            remaining, = flow.run(self.db, req)
+            self.assertEqual(remaining["action"]["add"], [])
+            self.assertEqual(remaining["action"]["remove"], ["P1"])
+
+    def test_manual_scope_can_only_narrow(self):
+        for source in ("scheduled", "daily", "webhook", "unknown", "manual"):
+            with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER=source, EASYDICT_MAINTENANCE_SCOPE="1:labels,2:comment"):
+                with self.assertRaises(ValueError):
+                    inbox.policy.set_scope("1:close")
+                if source == "manual":
+                    inbox.policy.set_scope("1:labels")
+                    self.assertFalse(inbox.policy.directed(2, "comment"))
+                else:
+                    with self.assertRaises(ValueError):
+                        inbox.policy.set_scope("1:labels")
+
     def test_transition_and_cutoff(self):
         self.item["labels"] = [{"name": k} for k in ("bug","need more info","P1","custom")]
         self.seed()
@@ -478,7 +538,6 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.item["createdAt"] = "2026-12-08T10:08:02Z"
         self.seed()
         self.assertTrue(inbox.summary(self.db, 1)["require_app_version"])
-        self.assertEqual(flow.transition(self.item, dict(state="awaiting implementation")), [("label","awaiting implementation"),("unlabel","need more info")])
         with self.assertRaises(ValueError):
             self.invoke("labels", state="needs review")
 
@@ -493,8 +552,8 @@ class MaintenanceWorkflow(unittest.TestCase):
                 self.invoke("labels", state=status, explanation=url)
         with self.assertRaisesRegex(ValueError, "explanation"):
             inbox.preview(self.db, [dict(number=1, version=self.version, op="label", value=status)])
-        self.assertEqual(self.invoke("labels", state=status, explanation="reply")[0]["action"]["value"], status)
-        self.assertEqual(self.invoke("labels", priority="P2")[0]["action"]["value"], "P2")
+        self.assertEqual(self.invoke("labels", state=status, explanation="reply")[0]["action"]["add"], [status])
+        self.assertEqual(self.invoke("labels", priority="P2")[0]["action"]["add"], ["P2"])
         self.item["labels"] = [dict(name=status)]
         self.seed()
         self.assertEqual(self.invoke("labels", state=status), [])
@@ -705,6 +764,13 @@ class MaintenancePolicy(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "assessment"):
             inbox.record(self.db, "decide", [dict(self.entry, state="shown", progress="pending", reason="manual")])
         self.assertFalse(inbox.decision_current(self.db, 99))
+        decision = dict(self.entry, reason="默认行为", progress="pending", expectedState="needs decision",
+                        assessment=dict(decision="product", maintainer="默认值影响全部用户", evidence="已验证两种模式",
+                                        recommendation="按需开启", options="默认开启或按需开启", question="默认开启吗？"))
+        inbox.record(self.db, "decide", [decision])
+        self.assertTrue(inbox.decision_current(self.db, 99))
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            inbox.record(self.db, "decide", [dict(decision, question="换一个问题")])
 
     @patch.object(inbox, "api", return_value=dict(type="User", id=123, login="alice"))
     def test_contribution_source_and_squash_trailer(self, api):

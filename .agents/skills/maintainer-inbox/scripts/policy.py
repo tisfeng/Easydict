@@ -13,7 +13,7 @@ from maintenance_time import trigger
 
 _record = ContextVar("maintenance_record", default=None)
 # Only named, user-directed operations. No wildcard, auto-merge or patrol grants.
-OPERATIONS = {"threads", "comment", "quality-tag", "label", "unlabel", "close", "title", "intake",
+OPERATIONS = {"threads", "comment", "quality-tag", "labels", "label", "unlabel", "close", "title", "intake",
               "development", "review", "update-branch", "repair", "conflict", "credits", "evidence", "decide", "group", "invite", "reviewers", "remind", "backup"}
 
 
@@ -21,6 +21,17 @@ def scope():
     if trigger() != "manual":
         return set()
     return set(filter(None, os.getenv("EASYDICT_MAINTENANCE_SCOPE", "").split(",")))
+
+
+def set_scope(value):
+    grants = set(value.split(","))
+    if trigger() != "manual" or (scope() and not grants <= scope()):
+        raise ValueError("Only narrow an existing manual authorization")
+    for grant in grants:
+        number, _, op = grant.partition(":")
+        if not number.isascii() or not number.isdecimal() or number.startswith("0") or op not in OPERATIONS:
+            raise ValueError("Expected number:operation")
+    os.environ["EASYDICT_MAINTENANCE_SCOPE"] = value
 
 
 def directed(number, operation):

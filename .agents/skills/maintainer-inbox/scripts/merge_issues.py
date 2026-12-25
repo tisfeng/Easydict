@@ -132,6 +132,8 @@ def after(db, number, fixed=None):
     # Literal edits alone need not strand a verified merge. Preserve both digests.
     snapshot.update(merged=merged, current=latest, finalDescription=inbox.digest([pr["title"], pr["body"]]))
     # Check immediately, then finalize only after semantic assessment and label readback.
+    if not original and fixed is None:
+        fixed = []
     if fixed is not None:
         if not isinstance(fixed, list):
             raise ValueError("Expected a list of fully fixed Issue numbers")
