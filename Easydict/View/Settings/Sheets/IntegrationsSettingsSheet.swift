@@ -40,51 +40,10 @@ struct IntegrationsSettingsSheet: View {
             }
 
             Section {
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        Text(cliStatusDescription)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-
-                        switch cliStatus {
-                        case .installed:
-                            Button("setting.cli.uninstall") {
-                                uninstallCLI()
-                            }
-                        case .notInstalled:
-                            Button("setting.cli.install") {
-                                installCLI()
-                            }
-                        case .installedElsewhere:
-                            Button("setting.cli.reinstall") {
-                                installCLI()
-                            }
-                        case .binaryMissing, .conflictWithFile:
-                            EmptyView()
-                        }
-                    }
-                } label: {
-                    SettingRowLabel(
-                        titleKey: "setting.cli.install_title",
-                        subtitleKey: "setting.cli.install_desc"
-                    )
+                Toggle(isOn: Binding(get: { cliStatus == .installed }, set: setCLIEnabled)) {
+                    SettingRowLabel(titleKey: "setting.cli.enable", subtitleKey: cliDescription)
                 }
-
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        Text(CLIInstaller.defaultLinkPath)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-
-                        Button(copiedCLICommand ? "setting.cli.copied" : "setting.cli.copy_command") {
-                            copyCLICommand()
-                        }
-                        .disabled(cliStatus != .notInstalled)
-                    }
-                } label: {
-                    SettingRowLabel(titleKey: "setting.cli.path_title")
-                }
+                .disabled(cliStatus == .binaryMissing || cliStatus == .conflictWithFile)
             } header: {
                 Text("setting.cli.header")
             }
@@ -118,32 +77,32 @@ struct IntegrationsSettingsSheet: View {
         }
         .formStyle(.grouped)
         .onAppear {
-            refreshCLIStatus()
+            cliStatus = CLIInstaller.currentStatus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            cliStatus = CLIInstaller.currentStatus()
         }
     }
 
     // MARK: Private
 
     @State private var cliStatus: CLIInstallStatus = CLIInstaller.currentStatus()
-    @State private var copiedCLICommand = false
 
     @Default(.enableHTTPServer) private var enableHTTPServer
     @Default(.httpPort) private var httpPort
     @Default(.enableVocabularyNotebook) private var enableVocabularyNotebook
     @Default(.vocabularyNotebookDirectory) private var vocabularyNotebookDirectory
 
-    private var cliStatusDescription: String {
+    private var cliDescription: LocalizedStringKey {
         switch cliStatus {
-        case .installed:
-            String(localized: "setting.cli.status.installed")
-        case .notInstalled:
-            String(localized: "setting.cli.status.not_installed")
+        case .installed, .notInstalled:
+            "setting.cli.enable.description"
         case .installedElsewhere:
-            String(localized: "setting.cli.status.other_version")
+            "setting.cli.status.other_version"
         case .conflictWithFile:
-            String(localized: "setting.cli.status.conflict")
+            "setting.cli.status.conflict"
         case .binaryMissing:
-            String(localized: "setting.cli.status.unavailable")
+            "setting.cli.status.unavailable"
         }
     }
 
@@ -154,33 +113,18 @@ struct IntegrationsSettingsSheet: View {
             : vocabularyNotebookDirectory
     }
 
-    private func refreshCLIStatus() {
-        cliStatus = CLIInstaller.currentStatus()
-    }
-
-    private func installCLI() {
+    private func setCLIEnabled(_ enabled: Bool) {
+        defer { cliStatus = CLIInstaller.currentStatus() }
         do {
-            try CLIInstaller.install()
-            refreshCLIStatus()
+            if enabled {
+                try CLIInstaller.install()
+            } else {
+                try CLIInstaller.uninstall()
+            }
+        } catch CocoaError.userCancelled {
+            return
         } catch {
             showCLIErrorAlert(error)
-        }
-    }
-
-    private func uninstallCLI() {
-        do {
-            try CLIInstaller.uninstall()
-            refreshCLIStatus()
-        } catch {
-            showCLIErrorAlert(error)
-        }
-    }
-
-    private func copyCLICommand() {
-        CLIInstaller.manualInstallCommand.copyToPasteboard()
-        copiedCLICommand = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            copiedCLICommand = false
         }
     }
 

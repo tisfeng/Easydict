@@ -13,9 +13,9 @@ import Foundation
 enum CLIInstallStatus: Equatable {
     case binaryMissing
     case notInstalled
-    case installed(linkPath: String)
-    case installedElsewhere(linkPath: String, targetPath: String)
-    case conflictWithFile(linkPath: String)
+    case installed
+    case installedElsewhere
+    case conflictWithFile
 }
 
 // MARK: - CLIInstallError
@@ -51,11 +51,6 @@ enum CLIInstaller {
         Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/EasydictCLI")
     }
 
-    static var manualInstallCommand: String {
-        let link = shellQuoted(defaultLinkPath)
-        return "[ ! -e \(link) ] && [ ! -L \(link) ] && ln -sh \(shellQuoted(bundledCLIURL.path)) \(link)"
-    }
-
     static func currentStatus(linkPath: String = defaultLinkPath) -> CLIInstallStatus {
         let fm = FileManager.default
         guard fm.isExecutableFile(atPath: bundledCLIURL.path) else {
@@ -63,13 +58,13 @@ enum CLIInstaller {
         }
 
         guard let destination = try? fm.destinationOfSymbolicLink(atPath: linkPath) else {
-            return fm.fileExists(atPath: linkPath) ? .conflictWithFile(linkPath: linkPath) : .notInstalled
+            return fm.fileExists(atPath: linkPath) ? .conflictWithFile : .notInstalled
         }
         if destination == bundledCLIURL.path {
-            return .installed(linkPath: linkPath)
+            return .installed
         }
-        guard isCLIPath(destination) else { return .conflictWithFile(linkPath: linkPath) }
-        return .installedElsewhere(linkPath: linkPath, targetPath: destination)
+        guard isCLIPath(destination) else { return .conflictWithFile }
+        return .installedElsewhere
     }
 
     /// Creates or updates the `/usr/local/bin/easydict` symlink pointing to the bundled binary.
@@ -148,6 +143,10 @@ enum CLIInstaller {
         var errorInfo: NSDictionary?
         script.executeAndReturnError(&errorInfo)
         if let errorInfo {
+            if let code = errorInfo[NSAppleScript.errorNumber] as? Int,
+               code == Int(userCanceledErr) || code == Int(errAuthorizationCanceled) {
+                throw CocoaError(.userCancelled)
+            }
             let message = errorInfo[NSAppleScript.errorMessage] as? String
                 ?? "Administrator authorization failed"
             throw CLIInstallError.privilegedOperationFailed(message)

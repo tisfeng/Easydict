@@ -102,10 +102,10 @@ Active when an Easydict window is focused:
 
 ### Command line tool
 
-Open **Easydict → Settings → General → Integrations** and click **Install** under
-**Command Line Tool**. This creates a symbolic link in `/usr/local/bin` to the tool bundled
-with Easydict. You can leave the HTTP server off. Updates need no extra setup as long as
-the app stays in the same location and the link still works.
+In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool**.
+macOS may ask for administrator authorization. The HTTP server can stay off. Turning the
+switch off removes the command and leaves Easydict installed. Updates keep working as long
+as the app location and link target stay the same.
 
 Try these commands in Terminal. Replace `example.png` with the path to your image.
 
@@ -118,8 +118,18 @@ easydict query "hello"
 ```
 
 `translate` prints the translation in Terminal. `query` opens the lookup window.
-Run `easydict --help` to list all commands. If you see `command not found`, check the
-installation status and make sure your `PATH` includes `/usr/local/bin`.
+Run `easydict --help` to list all commands. If you see `command not found`, check that the
+switch is on and your `PATH` includes `/usr/local/bin`.
+
+The switch creates a symbolic link at `/usr/local/bin/easydict` to the bundled tool.
+For manual setup, run the following command if Easydict is in Applications and you can
+write to `/usr/local/bin`. It leaves any existing file or link in place.
+
+```sh
+cli="/Applications/Easydict.app/Contents/MacOS/EasydictCLI"
+link="/usr/local/bin/easydict"
+[ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+```
 
 ### URL scheme and PopClip
 
