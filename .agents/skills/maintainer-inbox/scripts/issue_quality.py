@@ -146,7 +146,6 @@ def check_unreproduced(db, item, action):
         if not policy.directed(n, "quality-tag") or item["state"] != "CLOSED":
             raise ValueError("Backfill requires a directed manual request")
         core.require_explanation(item, action["explanation"])
-        verify_closure(item, record)
         return
     if policy.directed(n, "close"):
         return
@@ -163,11 +162,17 @@ def check_unreproduced(db, item, action):
         raise ValueError("Only historical reports tested on the latest stable release qualify")
 
 
-def verified_author(item):
+def verified_author(item, closure=None):
     import inbox as core
     remote = core.api(f"repos/{core.REPO}/issues/{item['number']}")
     if remote["user"]["login"] != item["author"]["login"] or remote["state"] != item["state"].lower():
         raise ValueError("Issue author or state changed")
+    if item["state"] == "CLOSED" and (not item.get("closedAt") or remote.get("closed_at") != item["closedAt"]
+                                      or remote["state_reason"] != "not_planned"):
+        raise ValueError("Closure changed; review manually")
+    if closure is not None and (remote["user"]["id"] != closure["userId"]
+                                or remote.get("closed_at") != closure["closedAt"]):
+        raise ValueError("Closure receipt changed; review manually")
     return remote["user"]["id"]
 
 
@@ -217,12 +222,11 @@ def prepare(db, item, entry):
                 or (core.digest(submitted(item)) == record["submission"] and not confirmed(entry))
                 or ((record["bug"] or is_bug(item)) and not sufficient(entry))):
             raise ValueError("Reopening requires verified new evidence for this quality closure")
-        verify_closure(item, record)
+        verified_author(item, record)
         return dict(closure=record, **assessment(entry))
     if (not core.needs_quality_check(db, item) or record
             or entry.get("reviewed") is not True or entry.get("problem") not in ("logs", "missing", "description")):
         raise ValueError("Review the report and its attachments first")
-    reason = entry.get("reason", "")
     notice = core.kv_get(db, f"qualityWarning:{n}")
     bug = is_bug(item) or entry["problem"] == "logs" or bool(notice and notice["bug"])
     if bug and (entry["problem"] != "logs" or entry.get("logsVerified") is not False
@@ -231,26 +235,16 @@ def prepare(db, item, entry):
         raise ValueError("Review context and confirm missing logs and an inconclusive investigation")
     warning = entry["op"] == "quality-warn"
     comment = explanation(item, entry, warning)
+    evidence = dict(reason=entry.get("reason", ""), submission=core.digest(submitted(item)),
+                    bug=bug, attempt=entry.get("attempt"), evidence=entry.get("evidence"))
     if warning:
         if notice:
             raise ValueError("Already warned; reassess without resetting the deadline")
-        return dict(op="comment", value=comment, warning=dict(reason=reason, bug=bug, attempt=entry.get("attempt"),
-                    evidence=entry.get("evidence"),
-                    submission=core.digest(submitted(item))))
+        return dict(op="comment", value=comment, warning=evidence)
     token = notice and notice["token"]
     require_deadline(db, item, token)
-    user = verified_author(item)
     return dict(op="close", state_reason="not_planned", comment=comment, warningToken=token,
-                quality=dict(userId=user, reason=reason, submission=core.digest(submitted(item)),
-                             bug=bug, attempt=entry.get("attempt"), evidence=entry.get("evidence")))
-
-
-def verify_closure(item, record):
-    import inbox as core
-    remote = core.api(f"repos/{core.REPO}/issues/{item['number']}")
-    if (remote["user"]["id"] != record["userId"] or not remote.get("closed_at")
-            or remote["closed_at"] != record["closedAt"] or remote["state_reason"] != "not_planned"):
-        raise ValueError("Closure changed; review manually")
+                quality=dict(userId=verified_author(item), **evidence))
 
 
 def record_transition(db, rec, live):

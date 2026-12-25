@@ -19,7 +19,7 @@
 ### 补充期限
 
 1. 在已授权的巡查或手动处理中，先 sync、复核正文与作者回复，确认无现有 quality.warnings 记录后 preview 单条 `{"op":"quality-warn","number":123,"version":"…","reviewed":true,"problem":"logs","logsVerified":false,"attempt":"not-reproduced","evidence":"同环境按原步骤测试未重现","summary":"按描述测试了冷启动和连续截图，暂未复现窗口消失。","reason":"麻烦补充大概闲置了多久，以及窗口是否固定。"}`。Bug 必须选 logs、明确未提供有效日志并按上一步给出 attempt 与脱敏依据；非 Bug 选 missing 或 description。提醒分三段，空行分隔。summary 简述公开的验证条件和结果，未复现时必填，无法开展验证时说明缺少的条件。不要公开内部 evidence。reason 只写简短补充请求，日志导出说明由脚本追加。末段自动说明期限、暂时关闭和重开方式。核对并 apply，回读 Bot 评论。以评论创建时间起算 24 小时，仅标记等待补充。
-2. 立即用提醒回执 URL 和最新版本给 flow 传 `{"op":"labels","number":123,"state":"need more info","version":"…","explanation":"提醒评论 URL"}`，逐步 apply、同步到无差异。每轮检查 quality.warnings。checkLabel 时核实未完成的换标并续办，人工撤标转人工。checkReceipt 或写入不明先对账，禁止重复发提醒、重置期限或直接关闭。普通 need more info 没有此期限。
+2. 立即用提醒回执 URL 和最新版本给 flow 传 `{"op":"labels","number":123,"state":"need more info","version":"…","explanation":"提醒评论 URL"}`，一次 apply 换标，回读确认无差异。每轮检查 quality.warnings。checkLabel 时核实未完成的换标并续办，人工撤标转人工。checkReceipt 或写入不明先对账，禁止重复发提醒、重置期限或直接关闭。普通 need more info 没有此期限。
 3. waiting 无新增则等待。reassess 表示作者编辑或回复，当轮同步、按 context 和 direction 核实，补齐或独立确认即走 quality-pass，解除提醒并核实主状态。已核实误分类、纠正后不再属于 Bug 的旧帖，用 quality-pass 加 `reclassified:true` 及核实依据解除提醒。仍不完整时给 flow 传 `{"op":"quality-incomplete","number":123,"version":"…","evidence":"已检查补充，仍缺日志"}`，只确认这版已读，重查状态。仅改标题、无效回复、翻译不延期。附件不可读、权限不足、Bot 故障或有争议时暂停，私下复核。
 4. due 仅表示可复核。即使没有新消息，也要重新 sync 并检查最新正文、附件、全部回复和人工决定。Bug 仍无日志且无法印证、其他反馈仍缺必要信息时，用第一步的参数改为 quality-close，按最新版本更新 problem 和 reason，只请求仍缺少的信息，不重复日志导出说明。核对说明后 apply，回读确认已 @ 作者、移除 need more info、添加 insufficient information 并以 not_planned 关闭。版本变化重新评估，不得改用普通关闭绕过。保留原帖供补充，不锁帖、不拉黑。
 

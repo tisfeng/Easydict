@@ -683,8 +683,7 @@ def verification_candidates(db, *, include_blocked=False, number=None):
                 continue
         elif kv_get(db, f"qualityWarning:{n}") or (state == "author" and not wake):
             continue
-        decision = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (n,)).fetchone()
-        if decision and json.loads(decision[0]).get("progress") == "pending":
+        if latest_decision(db, n).get("progress") == "pending":
             continue
         if not include_blocked and not retry_due(kv_get(db, f"uiPending:{n}")):
             continue
@@ -732,31 +731,30 @@ def needs_quality_check(db, item):
     return not passed or (quality.is_bug(item) and not quality.sufficient(passed))
 
 
-def _require_label_receipt(db, item, action):
-    op = action["op"]
-    if op == "intake":
-        labels = set(action.get("labels", [])) - PRIORITY - {"needs triage", CONFLICT}
-    elif op in ("label", "unlabel"):
-        label = action["value"].strip().casefold()
-        labels = {label} if op == "label" and label == "needs decision" else set()
-    else:
-        return
-    if labels:
-        require_explanation(item, action.get("explanation"))
-    if "needs decision" in labels:
-        row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1",
-                         (item["number"],)).fetchone()
-        entry = json.loads(row[0]) if row else {}
-        if (entry.get("version") != fingerprint(item, True) or not decision_basis(entry)
-                or entry.get("progress") != "public" or entry.get("explanation") != action["explanation"]):
-            raise ValueError("Record the current owner decision and its public explanation first")
+def latest_decision(db, number):
+    row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (number,)).fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def require_decision(db, item, explanation):
+    entry = latest_decision(db, item["number"])
+    if (entry.get("version") != fingerprint(item, True) or not decision_basis(entry)
+            or entry.get("progress") != "public" or entry.get("explanation") != explanation):
+        raise ValueError("Record the current owner decision and its public explanation first")
+
+
+DECISION_FIELDS = {"question": "question", "recommendation": "recommendation",
+                   "options": "options", "ownerOnly": "maintainer"}
 
 
 def decision_basis(entry):
+    data = entry.get("assessment") or {}
+    if not isinstance(data, dict):
+        return False
+    values = (data.get(source, entry.get(key)) for key, source in DECISION_FIELDS.items())
     return (entry.get("expectedState") == "needs decision"
             and entry.get("state") == "shown" and entry.get("pending_manual") is True
-            and all(isinstance(entry.get(k), str) and entry[k].strip()
-                    for k in ("question", "options", "recommendation", "ownerOnly")))
+            and all(isinstance(value, str) and value.strip() for value in values))
 
 
 def guard(db, item, action, *, matched=False, operation=None):
@@ -765,52 +763,55 @@ def guard(db, item, action, *, matched=False, operation=None):
             and (any(label["name"].casefold() == "fixed in next release" for label in item["labels"])
                  or summary(db, item["number"])["awaiting_release"])):
         raise ValueError("Awaiting release: use verified release follow-up")
-    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in (ADMITTED.casefold(), INVITED.casefold()):
+    op = action.get("op")
+    label = action["value"].strip().casefold() if op in ("label", "unlabel") else None
+    if label in (ADMITTED.casefold(), INVITED.casefold()):
         raise ValueError("Use the PR admission workflow")
-    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in quality.LABELS:
+    if label in quality.LABELS:
         raise ValueError("Use the verified quality workflow")
-    if (not policy.scope() and action.get("op") in ("label", "unlabel") and action.get("value") == CONFLICT
-            and conflict_allowed(db, item)):
-        return  # preview and apply both verify the live head and mergeability
-    op = operation or action.get("op")
-    if action.get("op") in ("label", "unlabel") and action["value"].strip().casefold() in ("no bot", coord.MANUAL):
+    if label in ("no bot", coord.MANUAL):
         raise ValueError("Manual-only label")
-    reason = restriction(db, item, op, check_pause=bool(action.get("op") and not matched)
-                         or policy.directed(item["number"], op))
+    if label and action["value"] == CONFLICT and not policy.scope() and conflict_allowed(db, item):
+        return  # preview and apply both verify the live head and mergeability
+    auxiliary = label == coord.LABEL.casefold()
+    operation = operation or op
+    reason = restriction(db, item, operation, check_pause=bool(op and not matched)
+                         or policy.directed(item["number"], operation))
     if reason in ("no bot/manualHold", "manual review"):
         raise ValueError("Manual-only: " + reason)
-    if reason and not (reason == "await-codex" and action.get("op") in ("label", "unlabel")
-                       and action["value"].strip().casefold() == coord.LABEL.casefold()):
+    if reason and not (reason == "await-codex" and auxiliary):
         raise ValueError("Maintenance paused: " + reason)
-    if not matched and action.get("op"):
-        quality.validate(db, item, action)
-        if item["kind"] == "pullRequest" and not item.get("isDraft") and (
-                (action["op"] == "label" and action["value"].strip().casefold() == "needs author")
-                or (action["op"] == "intake" and action.get("state") == "needs author")):
-            if not author_blocked(db, item):
-                raise ValueError("Record current author-only blocker and attempted work first")
-        _require_label_receipt(db, item, action)
-        if (action["op"] in ("handoff", "ui-defer", "reserve")
-                or (action["op"] == "label" and action["value"].strip().casefold() in ("investigating", "in progress", "awaiting implementation"))):
-            if needs_quality_check(db, item):
-                checking = action["op"] == "ui-defer" or (
-                    action["op"] == "reserve" and action.get("purpose") == "reproduction")
-                if not checking or not quality.is_bug(item) or kv_get(db, f"qualityWarning:{item['number']}"):
-                    raise ValueError("Review evidence and verify Bug logs or confirm the problem first")
-        auxiliary = (action["op"] in ("label", "unlabel")
-                     and action.get("value", "").strip().casefold() == coord.LABEL.casefold())
-        if (action["op"] == "comment" and not action.get("warning")
-                and action.get("purpose") not in ("answer", "request", "decision", "result", "notice")):
-            raise ValueError("Skip routine acknowledgements; specify public comment purpose")
-        if auxiliary:
-            if item["kind"] != "pullRequest" or codex_label_needed(db, item) != (action["op"] == "label"):
-                raise ValueError("Codex review state changed")
-    if (not matched and action.get("op") in ("label", "unlabel")
-            and action["value"].strip().casefold() == UI_LABEL.casefold()):
-        if bool(kv_get(db, f"uiPending:{item['number']}")) != (action["op"] == "label"):
+    if matched or not op:
+        return
+    quality.validate(db, item, action)
+    if auxiliary and (item["kind"] != "pullRequest" or codex_label_needed(db, item) != (op == "label")):
+        raise ValueError("Codex review state changed")
+    if label == UI_LABEL.casefold():
+        if bool(kv_get(db, f"uiPending:{item['number']}")) != (op == "label"):
             raise ValueError("UI queue changed")
-        if action["op"] == "unlabel" and not ui_result_current(db, item):
+        if op == "unlabel" and not ui_result_current(db, item):
             raise ValueError("Missing current UI result")
+    if (op == "comment" and not action.get("warning")
+            and action.get("purpose") not in ("answer", "request", "decision", "result", "notice")):
+        raise ValueError("Skip routine acknowledgements; specify public comment purpose")
+
+    added = {label} if op == "label" else set()
+    if op == "labels":
+        added = set(action["add"])
+    elif op == "intake":
+        added = set(action["labels"])
+    if ("needs author" in added or (op == "intake" and action.get("state") == "needs author")):
+        if item["kind"] == "pullRequest" and not item.get("isDraft") and not author_blocked(db, item):
+            raise ValueError("Record current author-only blocker and attempted work first")
+    if op in ("handoff", "ui-defer", "reserve") or added & {"investigating", "in progress", "awaiting implementation"}:
+        if needs_quality_check(db, item):
+            checking = op == "ui-defer" or (op == "reserve" and action.get("purpose") == "reproduction")
+            if not checking or not quality.is_bug(item) or kv_get(db, f"qualityWarning:{item['number']}"):
+                raise ValueError("Review evidence and verify Bug logs or confirm the problem first")
+    if op == "unlabel" or added:
+        _check_status_explanation(item, action, added)
+    if "needs decision" in added:
+        require_decision(db, item, action.get("explanation"))
 
 
 def latest_label_event(n, label):
@@ -891,14 +892,21 @@ def conflict_change(item, branch):
 
 
 def verify_review_transition(item, action):
+    op = action["op"]
+    if op == "labels":
+        for name in action["add"] + action["remove"]:
+            if _resolve_label_name(name) != name:
+                raise ValueError("Workflow label renamed")
+        if "needs review" not in action["add"] and not (
+                set(action["remove"]) & PR and "needs review" in action["final"]):
+            return
     if item["kind"] != "pullRequest":
         return
-    op = action["op"]
     label = action.get("value", "").casefold() if op in ("label", "unlabel") else None
     # A two-step status change may finish after the base has moved.
     keeps_review = (op == "unlabel" and label in PR
                     and classification(item)[0] - {label} == {"needs review"})
-    if not (keeps_review or (op == "label" and label == "needs review")
+    if not (op == "labels" or keeps_review or (op == "label" and label == "needs review")
             or (op == "intake" and action["state"] == "needs review")):
         return
     if CONFLICT in action.get("labels", []) or any(l["name"] == CONFLICT for l in item["labels"]):
@@ -933,11 +941,9 @@ def normalize_decision(entry):
     """One assessment feeds the inbox, owner question and status receipt."""
     data = entry.get("assessment")
     if isinstance(data, dict):
-        for field, source in (("question", "question"), ("recommendation", "recommendation"),
-                              ("options", "options"), ("ownerOnly", "maintainer")):
-            if source in data:
-                if entry.setdefault(field, data[source]) != data[source]:
-                    raise ValueError("Conflicting decision evidence")
+        for field, source in DECISION_FIELDS.items():
+            if source in data and entry.pop(field, data[source]) != data[source]:
+                raise ValueError("Conflicting decision evidence")
     if entry.get("expectedState") == "needs decision":
         entry.setdefault("pending_manual", True)
         entry.setdefault("state", "shown")
@@ -1272,8 +1278,7 @@ def decision_current(db, number):
     item = get_item(db, number)
     if ui_blocked(db, item) or attention(db, item) not in (None, "assessed"):
         return False
-    row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (number,)).fetchone()
-    entry = json.loads(row[0]) if row else {}
+    entry = latest_decision(db, number)
     return (entry.get("state") == "shown" and entry.get("pending_manual") is True
             and entry.get("version") == fingerprint(item, True) and assessment_ok(entry))
 
@@ -1315,7 +1320,8 @@ def record(db, command, entries):
         info, reason = summary(db, num), entry.get("reason")
         if entry.get("version") != info["version"] or not isinstance(reason, str) or not reason.strip():
             raise ValueError("Stale version or missing reason")
-        if reason_blocked := restriction(db, get_item(db, num), command, check_pause=command == "evidence"):
+        item = get_item(db, num)
+        if reason_blocked := restriction(db, item, command, check_pause=command == "evidence"):
             raise ValueError("Maintenance paused: " + reason_blocked)
         entry = dict(entry, number=num, date=today())
         if command == "group":
@@ -1328,7 +1334,7 @@ def record(db, command, entries):
             scenarios = entry.get("scenarios")
             if info["kind"] != "pullRequest" or not isinstance(scenarios, list) or not scenarios or any(not isinstance(s, dict) for s in scenarios):
                 raise ValueError("Expected PR scenarios list of objects")
-            entry["signal"] = pr_signal(get_item(db, num))
+            entry["signal"] = pr_signal(item)
             db.execute("UPDATE items SET evidence_json=? WHERE number=?", (encode(entry), num))
         else:
             normalize_decision(entry)
@@ -1347,11 +1353,10 @@ def record(db, command, entries):
                 raise ValueError("Explain why even a redacted update cannot be shared")
             if entry.get("expectedState") == "needs decision" and not decision_basis(entry):
                 raise ValueError("Specify question, options, recommendation and ownerOnly")
-            previous = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (num,)).fetchone()
-            if previous and json.loads(previous[0]).get("progress") == "pending" and progress == "unchanged":
+            if latest_decision(db, num).get("progress") == "pending" and progress == "unchanged":
                 raise ValueError("Outstanding explanation cannot be cleared as unchanged")
             if progress == "public":
-                require_explanation(get_item(db, num), entry.get("explanation"))
+                require_explanation(item, entry.get("explanation"))
             if entry.get("public_owner_question") and progress != "pending":
                 raise ValueError("Register the owner question as pending before posting")
             state, until = entry.get("state"), entry.get("until")
@@ -1365,13 +1370,13 @@ def record(db, command, entries):
                 raise ValueError("pending_manual must be boolean")
             if info["kind"] == "pullRequest":
                 blocker = entry.get("authorBlocker")
-                if state == "author" and not get_item(db, num).get("isDraft"):
+                if state == "author" and not item.get("isDraft"):
                     if not isinstance(blocker, str) or not blocker.strip():
                         raise ValueError("Explain why the author is required")
-                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(get_item(db, num)), at=now_iso(), authorBlocker=blocker,
+                kv_put(db, f"waiting:{num}", dict(signal=pr_signal(item), at=now_iso(), authorBlocker=blocker,
                                                    state=state, reason=reason, progress=progress))
             if (kv_get(db, f"conflictFollowup:{num}") and progress in ("public", "unchanged")
-                    and entry.get("expectedState") in classification(get_item(db, num))[0]):
+                    and entry.get("expectedState") in classification(item)[0]):
                 kv_put(db, f"conflictFollowup:{num}", None)
             db.execute("INSERT INTO decisions(number, entry_json) VALUES (?,?)", (num, encode(entry)))
             db.execute("UPDATE items SET decision_state=?, decision_until=?, pending_manual=?, wake=? WHERE number=?",
@@ -1445,22 +1450,6 @@ def label_plan(item, entry):
                 final=sorted((old | set(add)) - set(remove)))
 
 
-def check_plan(db, item, action):
-    planned = dict(item, labels=list(item["labels"]))
-    for op, names in (("label", action["add"]), ("unlabel", action["remove"])):
-        for name in names:
-            step = dict(op=op, value=name, explanation=action["explanation"])
-            guard(db, item, step, operation="labels")
-            _check_status_explanation(planned, step)
-            verify_review_transition(planned, step)
-            if _resolve_label_name(name) != name:
-                raise ValueError("Workflow label renamed")
-            if op == "label":
-                planned["labels"].append(dict(name=name))
-            else:
-                planned["labels"] = [l for l in planned["labels"] if l["name"] != name]
-
-
 def apply_plan(db, item, rec, path):
     action = rec["action"]
     expected = {l["name"] for l in item["labels"]}
@@ -1530,25 +1519,22 @@ def _save_action(db, rec):
     t = rec["action"]["token"]
     db.execute("INSERT OR REPLACE INTO actions(token,number,status,record_json) VALUES (?,?,?,?)", (t, rec["action"]["number"], rec["status"], encode(rec)))
 
-def _check_status_explanation(item, action):
-    label = action["value"].casefold()
-    states = ISSUE if item["kind"] == "issue" else PR
-    if action["op"] == "unlabel" and label in {"p0", "p1", "p2"}:
-        if not any(l["name"].casefold() in {"p0", "p1", "p2"} - {label} for l in item["labels"]):
+def _check_status_explanation(item, action, added=None):
+    op = action["op"]
+    if op == "intake":
+        explain = added - PRIORITY - {"needs triage", CONFLICT}
+    elif op == "unlabel":
+        label = action["value"].strip().casefold()
+        states, priorities = classification(item)
+        if label in {"p0", "p1", "p2"} and not priorities - {label.upper()}:
             raise ValueError("Add replacement priority first")
-    if action["op"] == "unlabel" and label in states:
-        if not any(l["name"] in states - {label} for l in item["labels"]):
+        if label in (ISSUE if item["kind"] == "issue" else PR) and not states - {label}:
             raise ValueError("Add replacement state first")
-    # Pending closure has its own notice and 24-hour receipt check.
-    if label == "needs triage":
-        return
-    if label not in ISSUE | PR or (label == "pending closure" and action["op"] == "label"):
-        return
-    if action["op"] == "unlabel" and any(
-        l["name"] in states - {label} for l in item["labels"]
-    ):
-        return  # Cleanup after adding the new status.
-    require_explanation(item, action.get("explanation"))
+        explain = label in (ISSUE | PR) - {"needs triage"} and not states - {label}
+    else:
+        explain = added & ((ISSUE | PR) - {"needs triage", "pending closure"})
+    if explain:
+        require_explanation(item, action.get("explanation"))
 
 
 def explanation_urls(item):
@@ -1600,9 +1586,7 @@ def _check_owner_notice(db, item, action):
     number = item["number"]
     if ui_blocked(db, get_item(db, number)):
         raise ValueError("Pending UI verification")
-    row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1",
-                     (number,)).fetchone()
-    decision = json.loads(row[0]) if row else {}
+    decision = latest_decision(db, number)
     if item["kind"] == "issue" and (not decision_current(db, number)
                                     or decision["assessment"]["question"] != decision.get("public_owner_question")):
         raise ValueError("Unverified owner question")
@@ -1672,7 +1656,6 @@ def preview(db, entries):
             action.update(label_plan(item, entry))
             if not action["add"] and not action["remove"]:
                 continue
-            check_plan(db, item, action)
         elif op == "intake":
             if entry.get("explanation"):
                 action["explanation"] = entry["explanation"]
@@ -1703,7 +1686,6 @@ def preview(db, entries):
             if op != "comment":
                 if entry.get("explanation"):
                     action["explanation"] = entry["explanation"]
-                _check_status_explanation(item, action)
                 if action["value"] == CONFLICT:
                     verify_conflict(item, op)
         elif op == "close":
@@ -1803,19 +1785,18 @@ def apply_one(db, token):
             if (kv_get(db, f"quality:{num}") != action["closure"]
                     or not quality.matches(item, action["closure"])):
                 raise ValueError("Quality closure changed")
-            quality.verify_closure(item, action["closure"])
-        elif action["op"] != "quality-tag" and item["state"] != "OPEN":
+            quality.verified_author(item, action["closure"])
+        elif action["op"] == "quality-tag":
+            quality.verified_author(item, action["quality"])
+        elif item["state"] != "OPEN":
             raise ValueError("Item no longer open")
         if action.get("comment_token") and not _verified_explanation(db, item, action["comment_token"]):
             raise ValueError("Missing explanation")
         path, op, close_payload = f"repos/{REPO}/issues/{num}", action["op"], None
         if op in ("label", "unlabel"):
-            _check_status_explanation(item, action)
             _resolve_label_name(action["value"])
             if action["value"] == CONFLICT:
                 verify_conflict(item, op)
-        if op == "labels":
-            check_plan(db, item, action)
         if op == "intake" and kind == "pullRequest":
             expected = intake_labels(item, action["priority"], action["state"])
             if CONFLICT in action["labels"]:

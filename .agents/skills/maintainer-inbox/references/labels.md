@@ -24,7 +24,7 @@
 ## 每轮复核
 
 - 逐项检查 classification 的 pendingExplanation、decisionReview 和 conflictFollowup。旧评论只证明曾经沟通，必须核实是否解释了当前变化。已暂停或禁止操作的项目保留待办，不能自动撤销保护。
-- 仅确需本人选择时用 needs decision。先发可公开的说明，刷新后用 decide 传 expectedState=needs decision、explanation 和非空文本 question、options、recommendation、ownerOnly（为什么不能自主决定）。自动补齐 shown、pending_manual 和 public。Issue 直接复用[评估](triage.md#持续分诊)字段。保留既有 assessment 要求。再用同一说明改标，刷新后按新版本记录。缺权限、普通缺陷、未实测或技术难度本身均不构成人工取舍。仅私下可说的事项不为改标强行公开。
+- 仅确需本人选择时用 needs decision。先发可公开的说明，刷新后用 decide 传 expectedState=needs decision、explanation 和非空文本 question、options、recommendation、ownerOnly（为什么不能自主决定）。自动补齐 shown、pending_manual 和 public。Issue 直接复用[评估](triage.md#持续分诊)字段，maintainer 对应 ownerOnly，无需重复填写。再用同一说明改标，刷新后按新版本记录。缺权限、普通缺陷、未实测或技术难度本身均不构成人工取舍。仅私下可说的事项不为改标强行公开。
 - 冲突解除后当轮核对最新 head、CI、审查线程、主状态和责任人。静默撤标，按授权处理能推进的工作或交接。刷新后按实有主状态 decide，传 expectedState，无对外变化用 progress=unchanged，有实质结果用 public 及已核实的说明，消除 conflictFollowup。不能只同步标签就结束。
 - 先区分受限操作、敏感内容与可公开进展。附件中的私人配置不引用，私有 API、工程签名和隔离测试要求本身不禁止说明。能脱敏就正常说明并同步 UI 等标签。仅连脱敏进展都不能公开时用 private，填写不含秘密的 privateReason 并私下报告。unchanged 不能清除未解释的进展。自动审查等待标记仍按协调规则处理。
 

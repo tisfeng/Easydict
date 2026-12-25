@@ -358,8 +358,11 @@ class InboxCoreInvariantsTest(unittest.TestCase):
              patch.object(inbox, "fetch", side_effect=[iter([item]), iter([tagged])]):
             with self.assertRaises(ValueError):
                 inbox.preview(self.db, [dict(entry, explanation="unknown")])
+            api.reset_mock()
             action = inbox.preview(self.db, [entry])[0]["action"]
+            api.assert_called_once_with("repos/tisfeng/Easydict/issues/3")
             inbox.apply_one(self.db, action["token"])
+            self.assertEqual(api.call_args_list[1].args, ("repos/tisfeng/Easydict/issues/3",))
             self.assertEqual(api.call_args.args, ("repos/tisfeng/Easydict/issues/3/labels", {"labels": ["cannot reproduce"]}))
         self.assertFalse(inbox.observed(dict(tagged, labels=tagged["labels"] + [dict(name="insufficient information")]),
                                         action)["matched"])
@@ -433,7 +436,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
         self.assertTrue(inbox.quality.status(self.db)["reassess"]["3"]["zipCandidate"])
         self.seed(dict(closed, body="new", closedAt="2026-12-07T00:00:00Z"))
         self.assertFalse(inbox.quality.status(self.db)["reassess"])
-        with patch.object(inbox, "api", return_value=dict(user=user, closed_at=stamp, state_reason="not_planned")):
+        with patch.object(inbox, "api", return_value=dict(user=user, state="closed", closed_at=stamp, state_reason="not_planned")):
             self.seed(closed)
             source = dict(number=3, op="quality-reopen", version=inbox.fingerprint(closed, True),
                           complete=True, confirmation="source", evidence="已定位关闭路径与触发条件")
@@ -446,7 +449,7 @@ class InboxCoreInvariantsTest(unittest.TestCase):
                       complete=True, evidence="已读日志")
         with self.assertRaises(ValueError):
             inbox.preview(self.db, [reopen])
-        remote = dict(user=user, closed_at=stamp, state_reason="not_planned")
+        remote = dict(user=user, state="closed", closed_at=stamp, state_reason="not_planned")
         with patch.object(inbox, "api", return_value=remote) as api, \
              patch.object(inbox, "fetch", side_effect=[iter([fixed]), iter([dict(item, labels=[{"name": "bug"}], body=fixed["body"])])]):
             token = inbox.preview(self.db, [dict(reopen, logsVerified=True)])[0]["action"]["token"]
