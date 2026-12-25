@@ -17,17 +17,17 @@ import SwiftUI
 struct KeyHolderWrapper: NSViewRepresentable {
     // MARK: Lifecycle
 
-    init(shortcutType: ShortcutAction, confictAlterMessage: Binding<ShortcutConfictAlertMessage?>) {
+    init(shortcutType: ShortcutAction, shortcutConflict: Binding<ShortcutConflict?>) {
         self.type = shortcutType
-        _confictAlterMessage = confictAlterMessage
+        _shortcutConflict = shortcutConflict
     }
 
     // MARK: Internal
 
-    @Binding var confictAlterMessage: ShortcutConfictAlertMessage?
+    @Binding var shortcutConflict: ShortcutConflict?
 
     func makeCoordinator() -> Coordinator {
-        .init(shortcutType: type, confictAlterMessage: $confictAlterMessage)
+        .init(shortcutType: type, shortcutConflict: $shortcutConflict)
     }
 
     func makeNSView(context: Context) -> some NSView {
@@ -55,18 +55,18 @@ extension KeyHolderWrapper {
         // MARK: Lifecycle
 
         init(
-            shortcutType: ShortcutAction, confictAlterMessage: Binding<ShortcutConfictAlertMessage?>
+            shortcutType: ShortcutAction, shortcutConflict: Binding<ShortcutConflict?>
         ) {
             self.action = shortcutType
-            _confictAlterMessage = confictAlterMessage
+            _shortcutConflict = shortcutConflict
         }
 
         // MARK: Internal
 
-        @Binding var confictAlterMessage: ShortcutConfictAlertMessage?
+        @Binding var shortcutConflict: ShortcutConflict?
 
         func recordViewShouldBeginRecording(_: KeyHolder.RecordView) -> Bool {
-            MyConfiguration.shared.isRecordingSelectTextShortcutKey = true
+            AppConfiguration.shared.isRecordingSelectTextShortcutKey = true
             return true
         }
 
@@ -75,16 +75,16 @@ extension KeyHolderWrapper {
         }
 
         func recordViewDidEndRecording(_: RecordView) {
-            MyConfiguration.shared.isRecordingSelectTextShortcutKey = false
+            AppConfiguration.shared.isRecordingSelectTextShortcutKey = false
         }
 
         func recordView(_ recordView: RecordView, didChangeKeyCombo keyCombo: KeyCombo?) {
             if let key = keyCombo {
-                // shortcut validate confict
+                // Check for shortcut conflicts.
                 if ShortcutManager.validateShortcut(key, excluding: action) {
-                    confictAlterMessage = ShortcutConfictAlertMessage(
+                    shortcutConflict = ShortcutConflict(
                         shortcut: key.keyEquivalentModifierMaskString + key.characters,
-                        owner: ShortcutManager.shared.confictShortcutTitle
+                        owner: ShortcutManager.shared.conflictingShortcutTitle
                     )
                     recordView.clear()
                     HotKeyCenter.shared.unregisterHotKey(with: action.rawValue)

@@ -308,7 +308,7 @@ final class LocalAPIService: @unchecked Sendable {
     // MARK: - Detect & Selected Text
 
     func detect(text: String) async throws -> CLIDetectResult {
-        let queryModel = try await DetectManager().detectText(text)
+        let queryModel = try await LanguageDetector().detectText(text)
         return CLIDetectResult(sourceLanguage: queryModel.detectedLanguage.code)
     }
 
@@ -320,19 +320,10 @@ final class LocalAPIService: @unchecked Sendable {
     // MARK: - Services & Status
 
     func listServices(enabledOnly: Bool) -> [CLIServiceInfo] {
-        let storage = LocalStorage.shared()
-        let fixedServices = storage.allServices(.fixed)
-        var enabledByID: [String: Bool] = [:]
-        var orderedIDs: [String] = []
+        let storage = ServiceStore.shared
+        let enabledIDs = Set(storage.enabledServiceTypeIDs(.fixed))
         var seen = Set<String>()
-
-        for service in fixedServices {
-            let id = service.serviceTypeWithUniqueIdentifier()
-            enabledByID[id] = service.enabled
-            if seen.insert(id).inserted {
-                orderedIDs.append(id)
-            }
-        }
+        var orderedIDs = storage.allServiceTypes(.fixed).filter { seen.insert($0).inserted }
 
         if !enabledOnly {
             for typeID in QueryServiceFactory.shared.allServiceTypeIDs where seen.insert(typeID).inserted {
@@ -344,7 +335,7 @@ final class LocalAPIService: @unchecked Sendable {
             guard let metadata = QueryServiceFactory.shared.metadata(withTypeId: id) else {
                 return nil
             }
-            let enabled = enabledByID[id] ?? false
+            let enabled = enabledIDs.contains(id)
             if enabledOnly, !enabled {
                 return nil
             }
@@ -382,7 +373,7 @@ final class LocalAPIService: @unchecked Sendable {
         var windowType = mapWindowType(payload.window)
         let manager = QueryWindowManager.shared
         if windowType == .main {
-            if MyConfiguration.shared.hideMainWindow {
+            if AppConfiguration.shared.hideMainWindow {
                 windowType = .fixed
             } else if manager.window(with: .main) == nil {
                 manager.showMainWindowIfNeeded()
@@ -403,7 +394,7 @@ final class LocalAPIService: @unchecked Sendable {
                 window.controller.startOCRImage(
                     image,
                     actionType: .ocrQuery,
-                    autoQuery: payload.autoQuery ?? MyConfiguration.shared.autoQueryOCRText,
+                    autoQuery: payload.autoQuery ?? AppConfiguration.shared.autoQueryOCRText,
                     captureScreen: nil
                 )
             }
@@ -438,7 +429,7 @@ final class LocalAPIService: @unchecked Sendable {
             return canonicalServiceTypeID(requested) ?? requested
         }
 
-        let enabled = LocalStorage.shared().enabledServices(.fixed)
+        let enabled = ServiceStore.shared.enabledServices(.fixed)
         if let preferred = enabled.first(where: { $0.supportedQueryType().contains(.translation) }) {
             return preferred.serviceTypeWithUniqueIdentifier()
         }
@@ -524,8 +515,8 @@ extension LocalAPIService {
             queryModel.userSourceLanguage = .auto
         }
 
-        let detectManager = DetectManager(model: queryModel)
-        let result = try await detectManager.ocr()
+        let recognition = OCRController(model: queryModel)
+        let result = try await recognition.ocr()
         return CLIOCRResult(
             ocrText: result.mergedText,
             sourceLanguage: result.from.code
@@ -594,7 +585,7 @@ extension LocalAPIService {
         }
 
         if from == .auto {
-            let queryModel = try await DetectManager().detectText(text)
+            let queryModel = try await LanguageDetector().detectText(text)
             from = queryModel.detectedLanguage
         }
 
@@ -630,7 +621,7 @@ extension LocalAPIService {
         case .fixed:
             .fixed
         case nil:
-            MyConfiguration.shared.shortcutSelectTranslateWindowType
+            AppConfiguration.shared.shortcutSelectTranslateWindowType
         }
     }
 

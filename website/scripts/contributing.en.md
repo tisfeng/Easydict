@@ -2,17 +2,17 @@
 
 ## How to contribute
 
-Search existing issues first. For bugs, include your version, steps to reproduce the problem, and logs. For suggestions, describe when you would use the feature and what you expect it to do.
+Everyone can open issues, join discussions, and review pull requests in the language they’re most comfortable with. Our translation bot helps us understand each other. If you want to submit a pull request, read about [PR invitations](#pr-invitations) first.
 
-## Become a maintainer
+## Report a problem
 
-Developers, product managers, UI/UX designers, and regular users are welcome to help maintain Easydict. You can follow up on issues, try features in pull requests, discuss priorities, and help decide which changes to merge. None of these tasks require coding.
+Search existing issues first. For bugs, include your version, steps to reproduce the problem, and relevant logs. Remove personal information before sharing logs. For suggestions, describe when you would use the feature and what you expect it to do.
 
-We often use AI agents to analyze issues, review pull requests, and verify changes. Familiarity with these workflows helps.
+## Help maintain Easydict
 
-Start by joining a discussion on an issue or pull request, helping other users, or submitting a patch. Once we’ve worked together, mention @tisfeng in the [maintainer recruitment thread](https://github.com/tisfeng/Easydict/issues/1475) if you’d like to join.
+Pick an issue or pull request that interests you. You can help users, reproduce bugs, discuss feature requests, review code, or test changes. Many of these tasks require no coding. You can start without signing up or waiting for an assignment.
 
-You’ll gain experience maintaining an established open source project. Active maintainers may also qualify for open source benefits such as GitHub Copilot Pro or ChatGPT Pro with Codex.
+The team invites people to become maintainers based on their ongoing contributions and how we work together. We don’t currently accept applications. [Learn how to get involved](https://github.com/tisfeng/Easydict/issues/1475).
 
 ## Contributions and credit
 
@@ -26,9 +26,25 @@ Sometimes a different implementation fits the existing design better. We’ll ex
 
 Credit is optional. Let us know in the discussion if you’d prefer to opt out or use a particular public name. We can use your GitHub `noreply` address so you can keep your personal email private.
 
+## PR invitations
+
+With many pull requests awaiting review, [external PRs are temporarily by invitation only](https://github.com/tisfeng/Easydict/issues/1493). This includes documentation, translations, and drafts. Existing PRs are unaffected. People with write access and long-term contributors or bots approved for direct submissions are exempt.
+
+1. Find or open an issue. Describe the use case, your proposed approach, and what you’d like to work on. You can offer to help on someone else’s issue.
+2. Wait for a maintainer to invite you and for the bot to confirm before you start. Agreement on a feature, an assignment, or a thumbs-up doesn’t count as an invitation.
+3. Open one PR within 30 days of the invitation and include the issue number under “Related Issues & PRs” in the template. The invitation covers only that work. Keep updates in the same PR. All PRs still require review before merging.
+
+The bot closes uninvited PRs and explains why. If you were invited but forgot the issue number, add it to the original PR description. The bot will reopen the PR after verification. If you think there’s been a mistake, comment on the original PR instead of opening another one.
+
+## How we evaluate features
+
+Before development, describe who would benefit, how often they would use the feature, and where existing options fall short. A real example is enough. You don’t need to estimate user numbers.
+
+We prioritize common needs. Even a simple feature for a small audience can affect other users and add maintenance work. We usually decline changes with limited benefits. Try to reuse existing interactions or show controls only where they’re useful. Each new setting adds another choice for users.
+
 ## Code contributions
 
-We welcome well-tested pull requests. If you’re still learning the project, the technologies involved, or how to develop with AI agents, a detailed issue is enough. Maintainers and automated agents follow up on confirmed bugs and requests that fit the project.
+If you’re new to the project or the technology involved, a detailed issue is enough. When you’re invited to submit a PR, follow these guidelines.
 
 - Discuss the goal and approach before coding. Read [AGENTS.md](AGENTS.md) and the relevant module designs.
 - Be prepared to explain each change, debug independently, verify the behavior, and address feedback.
@@ -58,8 +74,13 @@ Check the current behavior, call sites, and architectural boundaries before edit
 - When submitting through an agent, verify the contributor’s identity and complete the [required confirmations](docs/agents/submit-pr.md).
 - Use `dev` as the default base unless a maintainer specifies another branch. Open the pull request from a dedicated task branch, not directly from `dev` or `main`. This applies to the pull request source branch only; local commits are not restricted.
 - Follow the [branch naming conventions](.agents/skills/git-commit/references/branch-naming.md). Use Angular-style commit messages and keep each commit focused.
-- Link relevant issues in the pull request template. Avoid automatic closing keywords and closing links in the Development sidebar.
 - Describe the purpose, main changes, scope, and verification. Attach screenshots or recordings for UI changes, and update relevant tests and user docs when behavior changes.
+
+### Linking and closing issues
+
+Use `Refs #123` or an issue URL under “Related Issues & PRs”. Avoid closing keywords such as `Closes`, `Fixes`, or `Resolves` in the PR title, description, and all commit messages. Don’t set up automatic closure in the Development sidebar.
+
+**Leave the issue open after the PR merges.** We’ll label resolved issues `fixed in next release`. Once a stable release includes the change, we’ll automatically notify participants and close the issue.
 
 ## Before opening a pull request
 

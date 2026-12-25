@@ -88,7 +88,7 @@ class AppleDictionary: QueryService, @unchecked Sendable {
     }
 
     override func name() -> String {
-        NSLocalizedString("apple_dictionary", comment: "")
+        NSLocalizedString("service.apple_dictionary.name", comment: "")
     }
 
     /// Translate text using Apple Dictionary HTML lookup.
