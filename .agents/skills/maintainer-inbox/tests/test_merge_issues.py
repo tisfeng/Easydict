@@ -1,0 +1,118 @@
+"""Use a real Git graph and a local inbox. No GitHub writes."""
+from pathlib import Path
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from test_inbox import inbox, make_item
+import merge_issues as guard
+import workflow
+
+
+class MergeChecks(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        inbox.init_db(self.db)
+        self.addCleanup(self.db.close)
+
+    def test_closing_keywords_and_neutral_links(self):
+        for keyword in ("close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved"):
+            for target in ("#12", "tisfeng/Easydict#12", "elsewhere/repo#4",
+                           "https://github.com/tisfeng/Easydict/issues/12"):
+                with self.subTest(keyword=keyword, target=target), self.assertRaisesRegex(ValueError, "pr_body line 2"):
+                    guard.inspect({"pr_body": f"Context\n{keyword.upper()}: {target}"})
+        self.assertEqual(guard.inspect({"pr_body": "Refs #1, [#2](https://github.com/tisfeng/Easydict/issues/2)",
+                                        "commit": "fix(mdict): fix parsing\n\nRelated other/repo#9"}), {1, 2})
+
+    def test_history_and_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(guard, "ROOT", Path(tmp)):
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-C", tmp, "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                     "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args], text=True).strip()
+
+            git("init", "-q", "-b", "dev")
+            git("commit", "-qm", "unrelated old fix #99", "--allow-empty")
+            base = git("rev-parse", "HEAD")
+            git("switch", "-qc", "topic")
+            git("commit", "-qm", "styles\n\nCloses #1424", "--allow-empty")
+            bad = git("rev-parse", "HEAD")
+            git("commit", "-qm", "cleanup", "--allow-empty")
+            with self.assertRaisesRegex(ValueError, bad + " line 3"):
+                guard.inspect(guard.messages(base, git("rev-parse", "HEAD")))
+
+            git("switch", "-qc", "safe", base)
+            git("commit", "-qm", "Refs #1424", "--allow-empty")
+            head = git("rev-parse", "HEAD")
+            git("switch", "-q", "dev")
+            git("merge", "--no-ff", "-qm", "merge", head)
+            merged = git("rev-parse", "HEAD")
+            pr = dict(state="OPEN", baseRefOid=base, headRefOid=head, title="styles", body="Related #1423",
+                      commits=dict(totalCount=1), closingIssuesReferences=dict(totalCount=0))
+            request = dict(op="merge-before", number=1, base=base, head=head, local=merged)
+            url = f"https://github.com/{inbox.REPO}/issues/1424"
+            issues = {"i1424": dict(__typename="Issue", url=url, state="OPEN"),
+                      "i1423": dict(__typename="Issue", url=url[:-1]+"3", state="CLOSED")}
+            with patch.object(guard, "current", return_value=(pr, base)), patch.object(inbox, "query", return_value=issues):
+                with self.assertRaisesRegex(ValueError, "candidate"):
+                    workflow.run(self.db, dict(request, message="Resolves #1423"))
+                pr["closingIssuesReferences"] = dict(totalCount=1, nodes=[{"url": url}])
+                with self.assertRaisesRegex(ValueError, "closing links"):
+                    workflow.run(self.db, request)
+                pr["closingIssuesReferences"] = dict(totalCount=0)
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    workflow.run(self.db, dict(request, head=bad))
+                pr["commits"]["totalCount"] = 2
+                with self.assertRaisesRegex(ValueError, "Incomplete PR history"):
+                    workflow.run(self.db, request)
+                pr["commits"]["totalCount"] = 1
+                # A GitHub squash may have a different message from the approved one.
+                workflow.run(self.db, dict(request, local=None, message="styles"))
+            squash = git("commit-tree", "HEAD^{tree}", "-p", base, "-m", "Fixes #1424")
+            changed = dict(pr, state="MERGED", mergeCommit=dict(oid=squash))
+            with patch.object(guard, "current", return_value=(changed, squash)), patch.object(inbox, "query", return_value=issues):
+                with self.assertRaisesRegex(ValueError, squash):
+                    guard.after(self.db, 1, [])
+            with patch.object(guard, "current", return_value=(pr, base)), patch.object(inbox, "query", return_value=issues):
+                self.assertEqual(workflow.run(self.db, request)["count"], 2)
+
+            pr.update(state="MERGED", mergeCommit=dict(oid=merged))
+            post = dict(op="merge-after", number=1)
+            with patch.object(guard, "current", return_value=(pr, merged)), patch.object(inbox, "query", return_value=issues):
+                issues["i1424"]["state"] = "CLOSED"
+                with self.assertRaisesRegex(ValueError, "Unexpected closure.*1424"):
+                    workflow.run(self.db, post)
+                self.assertEqual(workflow.audit(self.db)["pendingMergeChecks"], [1])
+                issues["i1424"]["state"] = "OPEN"
+                pr["body"] = "Closes #9"
+                with self.assertRaisesRegex(ValueError, "pr_body"):
+                    workflow.run(self.db, dict(post, fixed=[]))
+                pr["body"] = "Related #1423"
+                self.assertNotIn("verifiedAt", workflow.run(self.db, post))
+                issue = dict(html_url=url, state="open", labels=[dict(name="in progress")])
+                with patch.object(inbox, "api", return_value=issue):
+                    with self.assertRaisesRegex(ValueError, "awaiting release"):
+                        workflow.run(self.db, dict(post, fixed=[1424]))
+                    issue["labels"] = [dict(name="fixed in next release"), dict(name="P2")]
+                    workflow.run(self.db, dict(post, fixed=[1424]))
+                self.assertFalse(workflow.audit(self.db)["pendingMergeChecks"])
+
+    def test_abandoned_merge_is_retired_only_after_confirmed_closure(self):
+        inbox.kv_put(self.db, "mergeIssues:1", {"number": 1})
+        pr = dict(state="OPEN", mergeCommit=None)
+        with patch.object(guard, "current", return_value=(pr, "dev")):
+            with self.assertRaisesRegex(ValueError, "not confirmed"):
+                guard.after(self.db, 1)
+            pr["state"] = "CLOSED"
+            self.assertEqual(guard.after(self.db, 1)["status"], "closed-without-merge")
+            self.assertFalse(workflow.audit(self.db)["pendingMergeChecks"])
+
+    def test_release_pending_cannot_be_closed_by_ordinary_actions(self):
+        item = dict(make_item(5), labels=[dict(name="fixed in next release")])
+        inbox._upsert_item(self.db, item)
+        with self.assertRaisesRegex(ValueError, "Awaiting release"):
+            inbox.preview(self.db, [dict(op="close", number=5, version=inbox.fingerprint(item, True),
+                                         state_reason="completed", comment="Fixed")])
+        inbox.guard(self.db, item, {}, operation="close")  # Verified release executor.

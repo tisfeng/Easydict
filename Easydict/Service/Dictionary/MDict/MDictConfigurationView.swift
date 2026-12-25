@@ -69,7 +69,7 @@ struct MDictConfigurationView: View {
             Button(I18nHelper.localizedString("service.mdict.resources.allow")) {
                 manager.setResourceAccess(grant.access, for: grant.record)
             }
-            Button(I18nHelper.localizedString("cancel"), role: .cancel) {}
+            Button(I18nHelper.localizedString("common.cancel"), role: .cancel) {}
         } message: { grant in
             Text(verbatim: ([grant.record.mdxURL.lastPathComponent] + grant.access.paths).joined(separator: "\n"))
         }
@@ -161,7 +161,7 @@ private struct DictionaryRow: View {
         }
         .padding(.vertical, 2)
         .alert("service.mdict.resources.invalid", isPresented: $showInvalidSelection) {
-            Button("ok") {}
+            Button("common.ok") {}
         }
     }
 
