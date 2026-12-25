@@ -75,11 +75,9 @@ def ledger(db):
         task = inbox.current_task(db, n)
         age = int(now - datetime.fromisoformat(task["at"]).timestamp()) if task.get("at") else None
         tasks[n] = dict(step=task.get("step"), seconds=age)
+    db = inbox.Report(db)
     intro, review = [], []
-    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
-        item = json.loads(raw)
-        if inbox.protected(db, item):
-            continue
+    for n, item in workflow.open_items(db):
         if inbox.missing_intro(item):
             intro.append(n)
         if inbox.attention(db, item) in ("human-review", "owner-review"):

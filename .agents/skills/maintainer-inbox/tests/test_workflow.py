@@ -107,6 +107,15 @@ class MaintenanceWorkflow(unittest.TestCase):
             self.assertEqual(flow.issue_progress(self.db)[1]["action"], "verify")
             self.assertEqual(self.invoke("reserve")["step"], "reserve")
 
+    def test_report_reloads_holds_and_direction_between_queries(self):
+        self.assertIn(1, flow.status(self.db)["issueProgress"])
+        inbox.kv_put(self.db, "manualHold:1", "label")
+        self.assertNotIn(1, flow.status(self.db)["issueProgress"])
+        self.db.execute("DELETE FROM kv WHERE key='manualHold:1'")
+        self.item["comments"].append(dict(url="owner", author={"__typename": "User", "login": "tisfeng"}, body="wait"))
+        self.seed()
+        self.assertEqual(flow.digest(self.db)["issueProgress"][1]["action"], "owner-review")
+
     def test_unchanged_reassessment_keeps_public_verification_commitment(self):
         old = (flow.datetime.fromisoformat(flow.now_iso()) - flow.timedelta(hours=49)).isoformat()
         inbox.kv_put(self.db, "uiPending:1", dict(reason="focus", since=old))

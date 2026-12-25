@@ -28,6 +28,18 @@ PRIORITY = core.PRIORITY
 
 
 
+def open_items(db, kind=None, *, include_protected=False):
+    if isinstance(db, core.Report):
+        rows = db.items.items()
+    else:
+        rows = ((n, json.loads(raw)) for n, raw in db.execute(
+            "SELECT number,item_json FROM items WHERE state='OPEN' AND (? IS NULL OR kind=?) ORDER BY number",
+            (kind, kind)))
+    for n, item in rows:
+        if (kind is None or item["kind"] == kind) and (include_protected or not core.protected(db, item)):
+            yield n, item
+
+
 def entries(db, prefix):
     for key, value in db.execute("SELECT key,value FROM kv WHERE key GLOB ?", (prefix + "*",)):
         yield key[len(prefix):], json.loads(value)
@@ -60,9 +72,10 @@ def scan(db):
                    if {"needs triage", "needs review", "needs maintainer", "needs author", "in progress"}.intersection(json.loads(raw)) or n not in open_prs)
     numbers.update(int(n) for n, v in entries(db, "notice:") if v)
     result = core.sync_numbers(db, sorted(numbers))
-    result["issueProgress"] = issue_progress(db)
     result.update(branch_report(db, branches))
-    result.update(audit(db))
+    report = core.Report(db)
+    result["issueProgress"] = issue_progress(report)
+    result.update(audit(report))
     total = db.execute("SELECT COUNT(*) FROM items WHERE state='OPEN'").fetchone()[0]
     rows = kv_get(db, "branchSnapshot")["rows"]
     current = dict(at=now_iso(), total=total,
@@ -72,7 +85,7 @@ def scan(db):
     if not last or last["at"][:10] != current["at"][:10]:
         kv_put(db, "inventoryBaseline", last or current)
     kv_put(db, "lastInventory", current)
-    result["manualReviews"] = manual_queue(db)
+    result["manualReviews"] = manual_queue(report)
     result["reviewReady"] = []
     result["openReviewThreads"] = {}
     for n in sorted(open_prs):
@@ -217,15 +230,12 @@ def verification_action(pending):
 def issue_progress(db):
     result = {}
     active = set(active_tasks(db))
-    for n, raw, wake, manual, inflight, state, until in db.execute(
-            "SELECT number,item_json,wake,pending_manual,inflight_token,decision_state,decision_until "
-            "FROM items WHERE kind='issue' AND state='OPEN'"):
-        item = json.loads(raw)
-        if core.protected(db, item):
-            continue
-        labels = {label["name"] for label in item["labels"]}
-        states = sorted(labels & core.ISSUE)
-        priority = sorted(labels & PRIORITY)
+    decisions = {n: fields for n, *fields in db.execute(
+        "SELECT number,wake,pending_manual,inflight_token,decision_state,decision_until "
+        "FROM items WHERE kind='issue' AND state='OPEN'")}
+    for n, item in open_items(db, "issue"):
+        wake, manual, inflight, state, until = decisions[n]
+        states, priority = map(sorted, core.classification(item))
         decision = bool(manual and states == ["needs decision"] and core.decision_current(db, n))
         pending = kv_get(db, f"uiPending:{n}")
         if inflight:
@@ -278,11 +288,12 @@ def outcomes(db, day):
 
 def digest(db):
     import pr_admission
+    db = core.Report(db)
     day = core.today()
     actions = [json.loads(row[0]) for row in db.execute(
         "SELECT record_json FROM actions WHERE status='done' AND substr(json_extract(record_json,'$.verifiedAt'),1,10)=?", (day,))]
     return dict(date=day, autoClosedPRs=pr_admission.pending_report(db), outcomes=outcomes(db, day), **audit(db), outreach=[v for _, v in entries(db, "outreach:") if v["at"][:10] == day],
-                codexReviews=coordination_status(db)["codexReviews"], mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
+                codexReviews={n: state for n, item in open_items(db, "pullRequest") if (state := core.codex_state(db, item))}, mode=mode(), issueProgress=issue_progress(db), progress=progress(db), reported=kv_get(db, "report"), actions=[r for r in actions if r.get("resolution") == "executed"],
                 schedule=patrol_status(db), conflictBacklog=conflict_backlog(db),
                 recovered=[r for r in actions if r.get("resolution") != "executed"],
                 branches=[v for _, v in entries(db, "verifiedBranch:") if v["verifiedAt"][:10] == day],
@@ -374,11 +385,8 @@ def next_action(db, pr, branch=None, *, unknown=False):
         if not reviewer_invites.gate(db, pr):
             return "recheck", "bot"
         age = time.time() - invite["at"]
-        backup = kv_get(db, f"backup:{n}")
         if backup:
             return ("await_reviewer", "reviewer") if backup["status"] == "done" else ("reconcile", "bot")
-        if "reminder" in invite and not invite["reminder"].get("receipt"):
-            return "reconcile", "bot"
         if age >= 72 * 3600:
             return "assess_backup", "bot"
         if age >= 48 * 3600 and not invite.get("reminder"):
@@ -456,10 +464,7 @@ def audit(db):
     active = set(active_tasks(db))
     review_due, backlog, ui_priorities = [], [], {}
     locked = {n for n, in db.execute("SELECT number FROM items WHERE inflight_token IS NOT NULL")}
-    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number"):
-        item = json.loads(raw)
-        if core.protected(db, item):
-            continue
+    for n, item in open_items(db):
         if item["kind"] == "pullRequest" and (check := closure_check.pending(db, item)):
             closure_checks[n] = check
         group = counts.setdefault(item["kind"], dict(total=0, classified=0, decisions=0, ui=0))
@@ -668,11 +673,8 @@ def branch_report(db, rows):
 def progress(db, branches=None, *, unknown=()):
     by_number = {b["number"]: b for b in branches or []}
     result = {}
-    for n, raw in db.execute("SELECT number,item_json FROM items WHERE kind='pullRequest' AND state='OPEN' ORDER BY number"):
+    for n, item in open_items(db, "pullRequest"):
         if branches is not None and n not in by_number:
-            continue
-        item = json.loads(raw)
-        if core.protected(db, item):
             continue
         action, owner = next_action(db, item, by_number.get(n), unknown=n in unknown)
         result[n] = dict(action=action, owner=owner)
@@ -681,10 +683,7 @@ def progress(db, branches=None, *, unknown=()):
 
 def coordination_status(db):
     decisions, reviews, labels, missing = {}, {}, {}, {}
-    for n, raw in db.execute("SELECT number,item_json FROM items WHERE state='OPEN'"):
-        item = json.loads(raw)
-        if core.protected(db, item):
-            continue
+    for n, item in open_items(db):
         note = core.missing_intro(item)
         if note and not core.pause_reason(db, item):
             missing[n] = note["url"]
@@ -707,6 +706,7 @@ def coordination_status(db):
 
 
 def status(db):
+    db = core.Report(db)
     mail = pending_mail(db)
     notices = {n: dict(v, state=notice_status(core.get_item(db, int(n)), v))
                for n, v in entries(db, "notice:") if v}
@@ -984,7 +984,6 @@ def merge_gate(db, item, message):
     if core.ui_blocked(db, item):
         raise ValueError("Pending UI verification")
     core.guard(db, item, {})
-    """Mechanical checks in addition to the maintainer's semantic review."""
     n = item["number"]
     if reason := core.pause_reason(db, item):
         raise ValueError("Merge paused: " + reason)
@@ -994,25 +993,14 @@ def merge_gate(db, item, message):
     if evidence[1] or evidence[2] or next_action(db, item)[0] in ("deferred", "reconcile", "inflight"):
         raise ValueError("Unresolved manual or inflight action")
     ev = json.loads(evidence[0] or "{}")
-    if (item["kind"] != "pullRequest" or item["state"] != "OPEN" or item["isDraft"]
-            or item["baseRefName"] != "dev" or item.get("reviewDecision") == "CHANGES_REQUESTED"
-            or any(not t["isResolved"] for t in item["reviewThreads"])
-            or any(l["name"] in {"needs triage", "needs decision", "needs redesign", "needs author", "needs maintainer", core.CONFLICT} for l in item["labels"])
-            or not item["files"]):
+    if (not reviewer_invites.reviewable(item) or not item["files"]
+            or any(l["name"] == "needs decision" for l in item["labels"])):
         raise ValueError("PR requires manual review")
-    review = kv_get(db, f"task:{n}", {})
-    if (review.get("step") != "finish" or review.get("result") != "pass"
-            or review.get("thread") != ev.get("independent_review")
-            or (review.get("head"), review.get("base")) != (item["headRefOid"], item["baseRefOid"])
-            or kv_get(db, f"follow:{n}", {}).get("stage") != "merge"):
+    if (kv_get(db, f"follow:{n}", {}).get("stage") != "merge"
+            or not reviewer_invites.accepted(item, kv_get(db, f"task:{n}", {}), ev)
+            or ev.get("version") != fingerprint(item, True)
+            or ev.get("risk") not in ("docs", "localization", "cleanup", "isolated-fix")):
         raise ValueError("Current independent review and merge stage required")
-    if (ev.get("head") != item["headRefOid"] or ev.get("base") != item["baseRefOid"]
-            or ev.get("version") != fingerprint(item, True) or not isinstance(ev.get("independent_review"), str) or not ev["independent_review"].strip()
-            or ev.get("risk") not in ("docs", "localization", "cleanup", "isolated-fix")
-            or not ev.get("scenarios") or any(s.get("status") != "pass" or not all(
-                isinstance(s.get(k), str) and s[k].strip() for k in ("input", "expected", "actual")
-            ) for s in ev["scenarios"])):
-        raise ValueError("Missing current independent acceptance evidence")
     if not core.members_current(db, ev, live=True):
         raise ValueError("Associated evidence changed or is unavailable")
     core.require_explanation(item, ev.get("explanation"))
@@ -1286,8 +1274,7 @@ def run(db, req):
 
 def manual_queue(db):
     result = {}
-    for n, raw in db.execute("SELECT number,item_json FROM items WHERE kind='pullRequest' AND state='OPEN'"):
-        item = json.loads(raw)
+    for n, item in open_items(db, "pullRequest", include_protected=True):
         if not core.hard_hold(db, item) and (state := core.manual_review(db, item)):
             result[n] = dict(state, counts=coord.review_counts(item), labelPresent=core.manual_label(item),
                              pause=core.manual_pause(db, item))

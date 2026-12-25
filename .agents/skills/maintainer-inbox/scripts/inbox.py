@@ -2,6 +2,7 @@
 """Local Easydict maintenance queue. JSON input/output is data, never shell code."""
 from __future__ import annotations
 import argparse
+from functools import wraps
 import policy
 import comment_bot
 import issue_quality as quality
@@ -319,7 +320,8 @@ def fetch_many(numbers, kinds=None):
 # MARK: - Text, Fingerprinting & Normalized SQLite Storage
 def _is_noise_bot_comment(comment):
     return (coord.bot(comment, "issues-translate-bot", "github-actions")
-            and (comment.get("body") or "").startswith("<!-- issues-translate-action:"))
+            and (comment.get("body") or "").startswith((
+                "<!-- issues-translate-action:", " \n> Bot automatically translated this content.")))
 
 
 def pr_signal(pr):
@@ -448,7 +450,32 @@ def _migrate_from_records(db):
             db.execute("INSERT OR REPLACE INTO kv VALUES (?,?)", (k, encode(v)))
     db.execute("INSERT OR REPLACE INTO kv VALUES ('schema_version', '\"2\"')")
 
+class Report:
+    """One local read under the maintenance lock. Never shared with writes or live checks."""
+    def __init__(self, db):
+        self.execute = db.execute
+        self.values = dict(db.execute("SELECT key,value FROM kv"))
+        self.items = {n: json.loads(raw) for n, raw in db.execute(
+            "SELECT number,item_json FROM items WHERE state='OPEN' ORDER BY number")}
+        self.results = {}
+
+
+def report_value(fn):
+    @wraps(fn)
+    def read(db, item):
+        if not isinstance(db, Report) or not item:
+            return fn(db, item)
+        key = (fn, item["number"])
+        if key not in db.results:
+            db.results[key] = fn(db, item)
+        return db.results[key]
+    return read
+
+
 def kv_get(db, key, default=None):
+    if isinstance(db, Report):
+        raw = db.values.get(str(key))
+        return default if raw is None else json.loads(raw)
     row = db.execute("SELECT value FROM kv WHERE key=?", (str(key),)).fetchone()
     return json.loads(row[0]) if row else default
 
@@ -489,6 +516,8 @@ def current_task(db, number):
 
 
 def get_item(db, number):
+    if isinstance(db, Report) and int(number) in db.items:
+        return db.items[int(number)]
     row = db.execute("SELECT item_json FROM items WHERE number=?", (int(number),)).fetchone()
     return json.loads(row[0]) if row else None
 
@@ -509,6 +538,7 @@ def manual_label(item):
     return any(l["name"].casefold() == coord.MANUAL for l in item.get("labels", []))
 
 
+@report_value
 def manual_review(db, item):
     """Also gate a freshly fetched PR before the next durable sync."""
     if not item or item.get("kind") != "pullRequest":
@@ -568,6 +598,7 @@ def codex_label_needed(db, item):
         any(v["name"] == coord.LABEL for v in item["labels"]) or time.time() >= coord.label_due(clock))
 
 
+@report_value
 def codex_state(db, item):
     if item["kind"] != "pullRequest":
         return None
@@ -604,18 +635,13 @@ def direction_context(db, item):
     return dict(prior=prior, signals=notes, action=action)
 
 
+@report_value
 def attention(db, item):
     return direction_context(db, item)["action"]
 
 
 def manual_pause(db, item):
-    # New human restrictions still matter even while review and CI are muted.
-    if kv_get(db, "settling", {}).get(str(item["number"]), 0) > time.time():
-        return "settling"
-    status = attention(db, item)
-    if status in ("owner-review", "human-review", "human-hold", "paused"):
-        return status
-    return None
+    return pause_reason(db, item, manual=True)
 
 
 def author_blocked(db, item):
@@ -624,15 +650,17 @@ def author_blocked(db, item):
             and wait.get("signal") == pr_signal(item))
 
 
-def pause_reason(db, item, *, directed=False):
+def pause_reason(db, item, *, directed=False, manual=False):
     if not directed and kv_get(db, "settling", {}).get(str(item["number"]), 0) > time.time():
         return "settling"
     status = attention(db, item)
-    if status in ("owner-review", "human-review", "human-hold", "paused", "taken-over"):
+    if status in ("owner-review", "human-review", "human-hold", "paused"):
         return status
-    if codex_state(db, item) == "waiting":
-        return "await-codex"
-    return None
+    if not manual:
+        if status == "taken-over":
+            return status
+        if codex_state(db, item) == "waiting":
+            return "await-codex"
 
 
 def retry_due(pending):
@@ -1247,7 +1275,7 @@ def decision_current(db, number):
     row = db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id DESC LIMIT 1", (number,)).fetchone()
     entry = json.loads(row[0]) if row else {}
     return (entry.get("state") == "shown" and entry.get("pending_manual") is True
-            and entry.get("version") == fingerprint(get_item(db, number), True) and assessment_ok(entry))
+            and entry.get("version") == fingerprint(item, True) and assessment_ok(entry))
 
 
 def _list_rows(db, args):
