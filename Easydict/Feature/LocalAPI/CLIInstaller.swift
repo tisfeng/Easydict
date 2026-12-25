@@ -32,7 +32,7 @@ enum CLIInstallError: LocalizedError {
         case .binaryMissing:
             String(localized: "setting.cli.error.binary_missing")
         case let .regularFileExists(path):
-            String(localized: "setting.cli.error.regular_file_exists \(path)")
+            String(format: String(localized: "setting.cli.error.regular_file_exists"), path)
         case let .privilegedOperationFailed(message):
             message
         }
@@ -48,11 +48,12 @@ enum CLIInstaller {
     static let defaultLinkPath = "/usr/local/bin/easydict"
 
     static var bundledCLIURL: URL {
-        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/easydict")
+        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/EasydictCLI")
     }
 
     static var manualInstallCommand: String {
-        "ln -sf \(shellQuoted(bundledCLIURL.path)) \(shellQuoted(defaultLinkPath))"
+        let link = shellQuoted(defaultLinkPath)
+        return "[ ! -e \(link) ] && [ ! -L \(link) ] && ln -sh \(shellQuoted(bundledCLIURL.path)) \(link)"
     }
 
     static func currentStatus(linkPath: String = defaultLinkPath) -> CLIInstallStatus {
@@ -61,27 +62,14 @@ enum CLIInstaller {
             return .binaryMissing
         }
 
-        let bundledResolved = bundledCLIURL.resolvingSymlinksInPath().path
-        var isDirectory: ObjCBool = false
-        let exists = fm.fileExists(atPath: linkPath, isDirectory: &isDirectory)
-        let destination = try? fm.destinationOfSymbolicLink(atPath: linkPath)
-
-        guard exists || destination != nil else {
-            return .notInstalled
+        guard let destination = try? fm.destinationOfSymbolicLink(atPath: linkPath) else {
+            return fm.fileExists(atPath: linkPath) ? .conflictWithFile(linkPath: linkPath) : .notInstalled
         }
-
-        if let destination {
-            let resolvedDest = URL(
-                fileURLWithPath: destination,
-                relativeTo: URL(fileURLWithPath: linkPath).deletingLastPathComponent()
-            ).resolvingSymlinksInPath().path
-            if resolvedDest == bundledResolved {
-                return .installed(linkPath: linkPath)
-            }
-            return .installedElsewhere(linkPath: linkPath, targetPath: resolvedDest)
+        if destination == bundledCLIURL.path {
+            return .installed(linkPath: linkPath)
         }
-
-        return .conflictWithFile(linkPath: linkPath)
+        guard isCLIPath(destination) else { return .conflictWithFile(linkPath: linkPath) }
+        return .installedElsewhere(linkPath: linkPath, targetPath: destination)
     }
 
     /// Creates or updates the `/usr/local/bin/easydict` symlink pointing to the bundled binary.
@@ -93,40 +81,55 @@ enum CLIInstaller {
             throw CLIInstallError.binaryMissing
         }
 
-        let isSymlink = (try? fm.destinationOfSymbolicLink(atPath: linkPath)) != nil
-        if fm.fileExists(atPath: linkPath), !isSymlink {
+        let parentDir = (linkPath as NSString).deletingLastPathComponent
+        let link = shellQuoted(linkPath)
+        var command = "/bin/mkdir -p \(shellQuoted(parentDir))"
+        if let previous = try? fm.destinationOfSymbolicLink(atPath: linkPath) {
+            if previous == bundledCLIURL.path { return }
+            guard isCLIPath(previous) else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            command += " && " + removalCommand(link: link, destination: previous)
+        } else if fm.fileExists(atPath: linkPath) {
             throw CLIInstallError.regularFileExists(linkPath)
         }
-
-        let parentDir = (linkPath as NSString).deletingLastPathComponent
-        if fm.isWritableFile(atPath: parentDir) {
-            if isSymlink {
-                try fm.removeItem(atPath: linkPath)
-            }
-            try fm.createSymbolicLink(atPath: linkPath, withDestinationPath: bundledCLIURL.path)
-            return
-        }
-
-        let command = "mkdir -p \(shellQuoted(parentDir)) && ln -sf \(shellQuoted(bundledCLIURL.path)) \(shellQuoted(linkPath))"
-        try runPrivilegedShellScript(command)
+        command += " && [ ! -e \(link) ] && [ ! -L \(link) ] && /bin/ln -sh \(shellQuoted(bundledCLIURL.path)) \(link)"
+        try run(command, in: parentDir)
     }
 
-    /// Removes the `/usr/local/bin/easydict` symlink if it exists.
     static func uninstall(linkPath: String = defaultLinkPath) throws {
-        let fm = FileManager.default
-        let parentDir = (linkPath as NSString).deletingLastPathComponent
-        if fm.isWritableFile(atPath: parentDir) {
-            if fm.fileExists(atPath: linkPath) || (try? fm.destinationOfSymbolicLink(atPath: linkPath)) != nil {
-                try fm.removeItem(atPath: linkPath)
-            }
-            return
-        }
+        guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: linkPath),
+              destination == bundledCLIURL.path else { return }
 
-        let command = "rm -f \(shellQuoted(linkPath))"
-        try runPrivilegedShellScript(command)
+        try run(
+            removalCommand(link: shellQuoted(linkPath), destination: destination),
+            in: (linkPath as NSString).deletingLastPathComponent
+        )
     }
 
     // MARK: Private
+
+    private static func isCLIPath(_ path: String) -> Bool {
+        path.hasSuffix(".app/Contents/MacOS/EasydictCLI") || path.hasSuffix(".app/Contents/MacOS/easydict")
+    }
+
+    // Recheck after authorization, in the same process that removes the link.
+    private static func removalCommand(link: String, destination: String) -> String {
+        "[ -L \(link) ] && [ \"$(/usr/bin/readlink \(link))\" = \(shellQuoted(destination)) ] && /bin/unlink \(link)"
+    }
+
+    private static func run(_ command: String, in directory: String) throws {
+        guard FileManager.default.isWritableFile(atPath: directory) else {
+            try runPrivilegedShellScript(command)
+            return
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", command]
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
 
     private static func shellQuoted(_ value: String) -> String {
         "'\(value.replacingOccurrences(of: "'", with: "'\\''"))'"

@@ -80,6 +80,7 @@ struct IntegrationsSettingsSheet: View {
                         Button(copiedCLICommand ? "setting.cli.copied" : "setting.cli.copy_command") {
                             copyCLICommand()
                         }
+                        .disabled(cliStatus != .notInstalled)
                     }
                 } label: {
                     SettingRowLabel(titleKey: "setting.cli.path_title")

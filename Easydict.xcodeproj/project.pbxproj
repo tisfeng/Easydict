@@ -551,7 +551,7 @@
 		C11026122200000000000013 /* LocalAPIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000003 /* LocalAPIService.swift */; };
 		C11026122200000000000014 /* CLIServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000004 /* CLIServer.swift */; };
 		C11026122200000000000015 /* CLIInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000005 /* CLIInstaller.swift */; };
-		C11026122200000000000016 /* easydict in Copy CLI Binary */ = {isa = PBXBuildFile; fileRef = C11026122200000000000008 /* easydict */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		C11026122200000000000016 /* EasydictCLI in Copy CLI Binary */ = {isa = PBXBuildFile; fileRef = C11026122200000000000008 /* EasydictCLI */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		C11026122200000000000021 /* CLISocketPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000001 /* CLISocketPath.swift */; };
 		C11026122200000000000022 /* CLIProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000002 /* CLIProtocol.swift */; };
 		C11026122200000000000023 /* EasydictCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000006 /* EasydictCLI.swift */; };
@@ -624,7 +624,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 6;
 			files = (
-				C11026122200000000000016 /* easydict in Copy CLI Binary */,
+				C11026122200000000000016 /* EasydictCLI in Copy CLI Binary */,
 			);
 			name = "Copy CLI Binary";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1170,7 +1170,7 @@
 		C11026122200000000000005 /* CLIInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIInstaller.swift; sourceTree = "<group>"; };
 		C11026122200000000000006 /* EasydictCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EasydictCLI.swift; sourceTree = "<group>"; };
 		C11026122200000000000007 /* UDSClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UDSClient.swift; sourceTree = "<group>"; };
-		C11026122200000000000008 /* easydict */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = easydict; sourceTree = BUILT_PRODUCTS_DIR; };
+		C11026122200000000000008 /* EasydictCLI */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = EasydictCLI; sourceTree = BUILT_PRODUCTS_DIR; };
 		C11026122200000000000061 /* CLIServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIServerTests.swift; sourceTree = "<group>"; };
 		A51C46B8244449B28FC8F824 /* ServiceTabViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ServiceTabViewModel.swift"; sourceTree = "<group>"; };
 		B10E1302D9D1404183971038 /* ServiceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ServiceDetailView.swift"; sourceTree = "<group>"; };
@@ -2469,7 +2469,7 @@
 			children = (
 				C99EEB182385796700FEE666 /* Easydict-debug.app */,
 				03022F2E2B370B7100B63209 /* EasydictTests.xctest */,
-				C11026122200000000000008 /* easydict */,
+				C11026122200000000000008 /* EasydictCLI */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -3214,8 +3214,8 @@
 			packageProductDependencies = (
 				C11026122200000000000049 /* ArgumentParser */,
 			);
-			productName = easydict;
-			productReference = C11026122200000000000008 /* easydict */;
+			productName = EasydictCLI;
+			productReference = C11026122200000000000008 /* EasydictCLI */;
 			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
@@ -4232,7 +4232,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				PRODUCT_MODULE_NAME = EasydictCLI;
-				PRODUCT_NAME = easydict;
+				PRODUCT_NAME = EasydictCLI;
 				SKIP_INSTALL = YES;
 				SDKROOT = macosx;
 				SWIFT_VERSION = 5.0;
@@ -4246,7 +4246,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				PRODUCT_MODULE_NAME = EasydictCLI;
-				PRODUCT_NAME = easydict;
+				PRODUCT_NAME = EasydictCLI;
 				SKIP_INSTALL = YES;
 				SDKROOT = macosx;
 				SWIFT_VERSION = 5.0;
