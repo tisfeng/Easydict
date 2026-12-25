@@ -55,7 +55,7 @@ extension ShortcutManager {
     /// Update shortcut menu
     func updateMenu(_ action: ShortcutAction) {
         let shortcutTitle = I18nHelper.localizedString(action.title)
-        let menuTitle = I18nHelper.localizedString("shortcut")
+        let menuTitle = I18nHelper.localizedString("shortcut.title")
         let shortcutMenu = NSApp.mainMenu?.items.first(where: { $0.title == menuTitle })
         let menuItem = shortcutMenu?.submenu?.items.first(where: { $0.title == shortcutTitle })
         menuItem?.keyEquivalent = ""

@@ -1,5 +1,5 @@
 //
-//  ServiceConfigurationCells.swift
+//  ServiceCells.swift
 //  Easydict
 //
 //  Created by phlpsong on 2024/1/31.

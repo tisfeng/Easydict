@@ -20,7 +20,7 @@ struct OCRStreamingTests {
 
     @Test("Original text is available before recognition completes; final text stays authoritative")
     func incrementalSource() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model), service = ControlledOCRService()
+        let model = await makeModel(), manager = OCRController(model: model), service = ControlledOCRService()
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: service, progress: { previews.append($0) }) { _, error in
             #expect(error == nil); finished = true
@@ -41,7 +41,7 @@ struct OCRStreamingTests {
         "typing", "clear", "image", "action", "language", "model",
     ])
     func changedInputWins(change: String) async throws {
-        let model = await makeModel(), manager = DetectManager(model: model), service = ControlledOCRService()
+        let model = await makeModel(), manager = OCRController(model: model), service = ControlledOCRService()
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: service, progress: { previews.append($0) }) { _, _ in finished = true }
         try await waitUntil { service.started }
@@ -64,7 +64,7 @@ struct OCRStreamingTests {
 
     @Test("A newer screenshot keeps its own stream and completion")
     func replacementRequest() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model)
+        let model = await makeModel(), manager = OCRController(model: model)
         let old = ControlledOCRService(), current = ControlledOCRService()
         var previews: [String] = [], oldFinished = false, currentFinished = false
         manager.ocrAndDetectText(using: old, progress: { previews.append($0) }) { _, _ in oldFinished = true }
@@ -81,7 +81,7 @@ struct OCRStreamingTests {
 
     @Test("A stream error preserves visible partial text and reports failure")
     func failedStream() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model), service = ControlledOCRService()
+        let model = await makeModel(), manager = OCRController(model: model), service = ControlledOCRService()
         var finished = false
         manager
             .ocrAndDetectText(using: service, progress: { _ in }) { _, error in #expect(error != nil); finished = true }
@@ -95,7 +95,7 @@ struct OCRStreamingTests {
 
     @Test("Ordinary OCR still completes once without intermediate previews")
     func ordinaryOCR() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model)
+        let model = await makeModel(), manager = OCRController(model: model)
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: SingleResultOCRService(), progress: { previews.append($0) }) { _, error in
             #expect(error == nil); finished = true
@@ -106,7 +106,7 @@ struct OCRStreamingTests {
 
     @Test("Closed original formulas render while later formulas are incomplete, preserving source and manual editing")
     func originalFormulaPreviewDuringStream() async throws {
-        let configuration = MyConfiguration.shared, originalPreference = configuration.enableMarkdownRendering
+        let configuration = AppConfiguration.shared, originalPreference = configuration.enableMarkdownRendering
         configuration.enableMarkdownRendering = true
         defer { configuration.enableMarkdownRendering = originalPreference }
         let view = QueryInputView(frame: NSRect(x: 0, y: 0, width: 600, height: 260))
@@ -145,7 +145,7 @@ struct OCRStreamingTests {
     @Test("Leading whitespace does not replace the original source before content arrives")
     func leadingWhitespace() async throws {
         let model = await makeModel(); model.inputText = "previous text"
-        let manager = DetectManager(model: model), service = ControlledOCRService()
+        let manager = OCRController(model: model), service = ControlledOCRService()
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: service, progress: { previews.append($0) }) { _, _ in finished = true }
         try await waitUntil { service.started }
@@ -169,7 +169,7 @@ struct OCRStreamingTests {
         let model = session.model
         model.ocrImage = NSImage(size: .init(width: 2, height: 2))
         model.actionType = .ocrQuery
-        let manager = session.detector
+        let manager = session.ocr
         let service = ControlledOCRService()
         var completed = false
         manager.ocrAndDetectText(using: service, progress: { _ in }) { _, _ in completed = true }
@@ -231,11 +231,11 @@ struct OCRStreamingTests {
 
         model.ocrImage = NSImage(size: .init(width: 2, height: 2))
         model.resetDetectedLanguage()
-        let manager = DetectManager(model: model)
+        let controller = OCRController(model: model)
         let service = ControlledOCRService()
         var finishedError: Error?
         var finished = false
-        manager.ocrAndDetectText(using: service, progress: { _ in }) { _, error in
+        controller.ocrAndDetectText(using: service, progress: { _ in }) { _, error in
             finishedError = error
             finished = true
         }
@@ -252,16 +252,16 @@ struct OCRStreamingTests {
 
     @Test("Pending text detection callback is cancelled when entering appended OCR")
     func pendingTextDetectionInvalidatedWhenEnteringOCR() async throws {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = config.enableYoudaoOCR
+        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         config.enableAppendMode = true
-        config.enableYoudaoOCR = false
+        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
-            config.enableYoudaoOCR = prevYoudaoOCR
+            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 
@@ -278,21 +278,22 @@ struct OCRStreamingTests {
         session.recognize(makeTextImage(""), action: .ocrQuery, autoQuery: false)
         await settle()
         #expect(!detectCompletionCalled)
-        session.detector.cancelOCR()
+        #expect(session.model.detectedLanguage == .auto)
+        session.ocr.cancelOCR()
     }
 
     @Test("Empty appended OCR preserves prior results and restores full rollback state")
     func appendModeEmptyOCRPreservesResultsAndRestoresFullState() async throws {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = config.enableYoudaoOCR
+        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         config.enableAppendMode = true
-        config.enableYoudaoOCR = false
+        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
-            config.enableYoudaoOCR = prevYoudaoOCR
+            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 
@@ -328,16 +329,16 @@ struct OCRStreamingTests {
 
     @Test("Appended OCR handles language reset, chained empty interrupt, retry interrupt, and titlebar cancel")
     func appendModeChainedInterruptsAndRetryRollback() async throws {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         let prevAppend = config.enableAppendMode
         let prevOCRService = Defaults[.ocrServiceID]
-        let prevYoudaoOCR = config.enableYoudaoOCR
+        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
         config.enableAppendMode = true
-        config.enableYoudaoOCR = false
+        Defaults[.enableYoudaoOCR] = false
         Defaults[.ocrServiceID] = ServiceType.apple.rawValue
         defer {
             config.enableAppendMode = prevAppend
-            config.enableYoudaoOCR = prevYoudaoOCR
+            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
             Defaults[.ocrServiceID] = prevOCRService
         }
 

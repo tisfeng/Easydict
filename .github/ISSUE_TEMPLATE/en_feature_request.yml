@@ -9,6 +9,8 @@ body:
         Write in any language. Our translation bot will help.
 
         We prioritize common needs and weigh long-term maintenance costs carefully when a feature would benefit very few users. If we use your idea, we’ll invite you to be a co-author.
+
+        Please leave this issue open after the PR merges. We’ll automatically notify you and close it once the change ships in a stable release.
   - type: checkboxes
     id: checklist
     attributes:

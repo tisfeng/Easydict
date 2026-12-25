@@ -14,7 +14,7 @@ final class QueryViewController: NSViewController {
     // MARK: Lifecycle
 
     convenience init(windowType: QueryWindowType) {
-        let services = LocalStorage.shared().enabledServices(windowType)
+        let services = ServiceStore.shared.enabledServices(windowType)
         self.init(session: QuerySession(windowType: windowType, services: services))
     }
 
@@ -94,7 +94,7 @@ final class QueryViewController: NSViewController {
             guard let self, let window, table.input.window === window else { return }
             let text = table.input.visibleTextView
             window.makeFirstResponder(text)
-            if MyConfiguration.shared.selectQueryTextWhenWindowActivate, text === table.input.textView {
+            if AppConfiguration.shared.selectQueryTextWhenWindowActivate, text === table.input.textView {
                 text.setSelectedRange(NSRange(location: 0, length: text.string.utf16.count))
             }
         }
@@ -169,7 +169,7 @@ final class QueryViewController: NSViewController {
             startQueryText(text, actionType: model.actionType)
         }
         input.pasteTextBlock = { [weak self] text in
-            guard let self, MyConfiguration.shared.autoQueryPastedText else { return }
+            guard let self, AppConfiguration.shared.autoQueryPastedText else { return }
             startQueryText(text, actionType: model.actionType)
         }
         input.playAudioBlock = { [weak self] _ in self?.togglePlayQueryText() }
@@ -211,7 +211,7 @@ final class QueryViewController: NSViewController {
         for name in [Notification.Name.didChangeFontSize, .languagePreferenceChanged, .didChangeWindowConfiguration] {
             center.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] note in
                 guard let self else { return }
-                if let info = note.object as? UpdateNotificationInfo, info.windowType != session.windowType { return }
+                if let window = note.object as? QueryWindowType, window != session.windowType { return }
                 reload()
             }.store(in: &subscriptions)
         }
@@ -230,13 +230,13 @@ final class QueryViewController: NSViewController {
         }
         let type = QueryWindowType(rawValue: info?[UserInfoKey.windowType] as? Int ?? QueryWindowType.none.rawValue)
         guard type == session.windowType || type == QueryWindowType.none else { return }
-        let services = LocalStorage.shared().enabledServices(session.windowType)
+        let services = ServiceStore.shared.enabledServices(session.windowType)
         if type == session.windowType, !autoQuery {
             let current = session.results.services.map { $0.serviceTypeWithUniqueIdentifier() }
             let updated = services.map { $0.serviceTypeWithUniqueIdentifier() }
             guard current != updated else { return }
             // Standalone OCR owns no result row. Reordering translators must not cancel it.
-            if session.detector.isPerformingStandaloneOCR, Set(current) == Set(updated) {
+            if session.ocr.isPerformingStandaloneOCR, Set(current) == Set(updated) {
                 session.results.install(services)
                 return
             }

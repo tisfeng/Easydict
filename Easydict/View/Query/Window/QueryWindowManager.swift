@@ -245,7 +245,7 @@ final class QueryWindowManager {
 
     // MARK: Private
 
-    private let config = MyConfiguration.shared
+    private let config = AppConfiguration.shared
     private lazy var selection = QuerySelection(placement: placement)
     private var windows: [QueryWindowType: QueryWindow] = [:]
     private var focusOrder: [QueryWindowType] = []

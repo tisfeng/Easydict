@@ -67,9 +67,12 @@ class MDictService: QueryService, @unchecked Sendable {
         }
 
         let html = try await Self.lookupHTML(text, in: dicts)
+        // A dictionary may have been removed or its file access revoked during lookup.
+        let current = await MDictManager.shared.enabledDictionaries
         return try updateResultLock.withLock {
             try Task.checkCancellation()
             guard generation == resultGeneration else { throw CancellationError() }
+            guard dicts.elementsEqual(current, by: { $0 === $1 }) else { throw QueryError(type: .noResult) }
             guard let html else { throw QueryError(type: .noResult) }
             let output = result ?? QueryResult()
             output.htmlString = html
@@ -101,12 +104,24 @@ class MDictService: QueryService, @unchecked Sendable {
 
         return """
         <style>
+        /* Entries share a document. Guard the shell against common global rules such as
+           OALD10's details[open] background and fixed dimensions. */
         :root {
           color-scheme: light dark;
           --mdict-text: \(lightText);
           --mdict-bg: \(lightBG);
           --mdict-border: #D8D8D8;
           --mdict-summary-bg: rgba(0, 0, 0, 0.03);
+        }
+        html:root,
+        html body {
+          margin: 0;
+          padding: 0;
+          color: var(--mdict-text);
+          background-color: var(--mdict-bg);
+          font-family: system-ui;
+          font-size: 14px;
+          line-height: normal;
         }
         @media (prefers-color-scheme: dark) {
           :root {
@@ -116,99 +131,89 @@ class MDictService: QueryService, @unchecked Sendable {
             --mdict-summary-bg: rgba(255, 255, 255, 0.04);
           }
         }
-        html,
-        body {
-          margin: 0;
-          padding: 0;
-          color: var(--mdict-text);
-          background-color: var(--mdict-bg);
-          font-family: system-ui;
-        }
-        .mdict-section {
+        html body .mdict-section {
           display: block;
+          width: auto;
+          height: auto;
           margin: 8px 6px 16px;
+          padding: 0;
           border: 1px solid var(--mdict-border);
           border-radius: 7px;
           overflow: hidden;
+          position: static;
           background-color: var(--mdict-bg);
+          background-image: none;
         }
-        .mdict-section + .mdict-section {
+        html body .mdict-section + .mdict-section {
           margin-top: 18px;
         }
-        .mdict-summary {
+        html body .mdict-summary {
           display: block;
+          width: auto;
+          height: auto;
           margin: 0;
           padding: 7px 10px;
+          border: 0;
           border-bottom: 1px solid var(--mdict-border);
           color: var(--mdict-text);
           background-color: var(--mdict-summary-bg);
+          background-image: none;
           text-align: center;
-          font-size: 18px;
+          font-size: 13px;
           font-weight: 400;
+          line-height: normal;
+          position: static;
+          text-transform: none;
+          letter-spacing: normal;
+          text-shadow: none;
         }
-        .mdict-entry {
+        html body .mdict-entry {
           padding: 8px;
           color: var(--mdict-text);
           background-color: var(--mdict-bg);
           overflow-wrap: anywhere;
         }
-        .mdict-entry img,
-        .mdict-entry svg,
-        .mdict-entry video {
+        html body .mdict-entry :is(img, svg, video) {
           max-width: 100%;
           height: auto;
         }
-        .mdict-entry a[href^="data:audio"],
-        .mdict-entry a[href^="mdict-sound://"],
-        .mdict-entry a[href^="sound://"] {
-          display: inline-flex !important;
+        /* Text links must grow with their labels. Only icons have fixed dimensions. */
+        html body .mdict-entry a:is([href^="data:audio"], [href^="mdict-sound://"], [href^="sound://"]) {
+          display: inline-flex;
           align-items: center;
           justify-content: center;
-          width: 24px !important;
-          height: 24px !important;
-          line-height: 24px !important;
+          min-width: 24px;
+          min-height: 24px;
           vertical-align: middle;
-          overflow: hidden;
         }
-        .mdict-entry [class*="sound" i],
-        .mdict-entry [class*="audio" i],
-        .mdict-entry [class*="speaker" i] {
+        html body .mdict-entry :is([class*="sound" i], [class*="audio" i], [class*="speaker" i]) {
           font-size: 16px;
         }
-        .mdict-entry a[href^="data:audio"] img,
-        .mdict-entry a[href^="data:audio"] svg,
-        .mdict-entry a[href^="mdict-sound://"] img,
-        .mdict-entry a[href^="mdict-sound://"] svg,
-        .mdict-entry a[href^="sound://"] img,
-        .mdict-entry a[href^="sound://"] svg,
-        .mdict-entry input[type="image"][class*="sound" i],
-        .mdict-entry input[type="image"][class*="audio" i],
-        .mdict-entry input[type="image"][class*="speaker" i],
-        .mdict-entry [class*="sound" i] img,
-        .mdict-entry [class*="audio" i] img,
-        .mdict-entry [class*="speaker" i] img,
-        .mdict-entry [class*="sound" i] svg,
-        .mdict-entry [class*="audio" i] svg,
-        .mdict-entry [class*="speaker" i] svg {
+        html body .mdict-entry a:is([href^="data:audio"], [href^="mdict-sound://"], [href^="sound://"]) :is(img, svg),
+        html body .mdict-entry input[type="image"]:is([class*="sound" i], [class*="audio" i], [class*="speaker" i]),
+        html body .mdict-entry :is([class*="sound" i], [class*="audio" i], [class*="speaker" i]) :is(img, svg) {
           width: 24px !important;
           height: 24px !important;
           max-width: 24px !important;
           max-height: 24px !important;
         }
-        .mdict-entry a[href^="mdict-entry://"] {
+        html body .mdict-entry a[href^="mdict-entry://"] {
           cursor: pointer;
         }
+        /* COCA pins the measured width in pixels before the app scales the text. */
+        html body .mdict-entry .coca .pos {
+          width: auto !important;
+          min-width: 3em;
+        }
         @media (prefers-color-scheme: dark) {
-          html,
-          body,
-          .mdict-entry {
+          html:root,
+          html body,
+          html body .mdict-entry {
             color: \(darkText);
             background-color: \(darkBG) !important;
             filter: none !important;
           }
-          .mdict-entry img,
-          .mdict-entry svg,
-          .mdict-entry video {
+          html body .mdict-entry :is(img, svg, video) {
             filter: none !important;
           }
         }
@@ -246,13 +251,16 @@ class MDictService: QueryService, @unchecked Sendable {
         in dictionaries: [MDictDictionary]
     ) async throws
         -> String? {
+        // Large collections may match the same term in many books. Keep later definitions
+        // readable even when earlier sections exhaust the page's inline resource allowance.
+        var remaining = 32 * 1024 * 1024
         var sections: [DictionaryHTMLSection] = []
 
         for dict in dictionaries {
             try Task.checkCancellation()
             let definition: String
             do {
-                guard let lookupResult = try dict.lookup(text),
+                guard let lookupResult = try dict.lookup(text, resourceLimit: remaining),
                       !lookupResult.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 else { continue }
                 definition = lookupResult
@@ -262,25 +270,18 @@ class MDictService: QueryService, @unchecked Sendable {
             }
 
             let content = dict.isHTML ? definition : Self.plainTextToHTML(definition)
+            remaining = max(0, remaining - content.utf8.count)
             sections.append(DictionaryHTMLSection(title: dict.title, html: content))
             await Task.yield()
         }
 
         try Task.checkCancellation()
-        return renderWebViewHTML(word: text, sections: sections)
+        return renderWebViewHTML(sections: sections)
     }
 
-    private static func renderWebViewHTML(
-        word _: String,
-        sections: [DictionaryHTMLSection]
-    )
-        -> String? {
-        let visibleSections = sections.filter {
-            !$0.html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-        guard !visibleSections.isEmpty else { return nil }
-
-        let sectionsHTML = visibleSections.map { section in
+    private static func renderWebViewHTML(sections: [DictionaryHTMLSection]) -> String? {
+        guard !sections.isEmpty else { return nil }
+        let sectionsHTML = sections.map { section in
             let title = section.title.escapedXMLString()
             return """
             <details class="mdict-section" open>\

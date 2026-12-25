@@ -14,7 +14,7 @@ class SummaryService: AIToolService {
     // MARK: Public
 
     public override func name() -> String {
-        NSLocalizedString("summary_service", comment: "")
+        NSLocalizedString("service.summary.name", comment: "")
     }
 
     public override func serviceType() -> ServiceType {
@@ -25,7 +25,7 @@ class SummaryService: AIToolService {
 
     override func chatMessageDicts(_ chatQuery: ChatQueryParam) -> [ChatMessage] {
         let (text, sourceLanguage, _, _, _) = chatQuery.unpack()
-        let answerLanguage = MyConfiguration.shared.firstLanguage
+        let answerLanguage = AppConfiguration.shared.firstLanguage
         let prompt = summaryPrompt(
             text: text, sourceLanguage: sourceLanguage, answerLanguage: answerLanguage
         )
