@@ -16,6 +16,7 @@ import Foundation
 struct AnkiVariablePreview: Identifiable {
     let field: AnkiVariable
     let value: String
+    let isHTML: Bool
 
     var id: String { field.rawValue }
 }
@@ -68,7 +69,7 @@ enum AnkiTemplateRenderer {
         let values = fieldValues(from: result)
         let htmlFields = htmlFields(for: result)
         let variables = AnkiVariable.allCases.map { field in
-            AnkiVariablePreview(field: field, value: values[field] ?? "")
+            AnkiVariablePreview(field: field, value: values[field] ?? "", isHTML: htmlFields.contains(field))
         }
         let fields = mappings.map { mapping in
             AnkiFieldPreview(
@@ -174,7 +175,7 @@ enum AnkiTemplateRenderer {
                 result.htmlStrings?.joined(separator: "\n\n"),
             ])
             guard result.serviceTypeWithUniqueIdentifier == ServiceType.mDict.rawValue else { return html }
-            return html.map(MDictMarkup.exportFragment)?.nonEmpty
+            return html.map(MDictAnkiExporter.fragment)?.nonEmpty
         }
 
         return firstNonEmpty([

@@ -99,6 +99,11 @@ final class QueryEditor: QueryMenuTextView {
         string = text
     }
 
+    func updateFont(_ newFont: NSFont) {
+        font = newFont
+        updateParagraphStyle()
+    }
+
     func updateTextAndParagraphStyle(_ text: String) {
         replaceInput(text)
         updateParagraphStyle()
@@ -114,7 +119,7 @@ final class QueryEditor: QueryMenuTextView {
 
     private func updateParagraphStyle() {
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = 4
+        style.lineSpacing = lineSpacing
         style.lineHeightMultiple = 1
         style.lineBreakMode = .byWordWrapping
         style.paragraphSpacing = customParagraphSpacing
