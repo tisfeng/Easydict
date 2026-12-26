@@ -109,6 +109,7 @@ struct WindowDisplaySheet: View {
                 Toggle("setting.general.quick_link.show_google", isOn: $showGoogleQuickLink)
                 Toggle("setting.general.quick_link.show_eudic", isOn: $showEudicQuickLink)
                 Toggle("setting.general.quick_link.show_apple_dictionary", isOn: $showAppleDictionaryQuickLink)
+                Toggle("setting.general.quick_link.show_screenshot_ocr", isOn: $showScreenshotOCRQuickLink)
                 Toggle("setting.general.quick_link.show_quick_action", isOn: $showQuickActionButton)
             } header: {
                 Text("setting.general.quick_link.header")
@@ -130,6 +131,7 @@ struct WindowDisplaySheet: View {
     @Default(.showGoogleQuickLink) private var showGoogleQuickLink
     @Default(.showEudicQuickLink) private var showEudicQuickLink
     @Default(.showAppleDictionaryQuickLink) private var showAppleDictionaryQuickLink
+    @Default(.showScreenshotOCRQuickLink) private var showScreenshotOCRQuickLink
     @Default(.showQuickActionButton) private var showQuickActionButton
 }
 

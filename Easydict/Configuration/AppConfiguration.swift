@@ -70,6 +70,7 @@ final class AppConfiguration {
     @DefaultsWrapper(.showGoogleQuickLink) var showGoogleQuickLink: Bool
     @DefaultsWrapper(.showEudicQuickLink) var showEudicQuickLink: Bool
     @DefaultsWrapper(.showAppleDictionaryQuickLink) var showAppleDictionaryQuickLink: Bool
+    @DefaultsWrapper(.showScreenshotOCRQuickLink) var showScreenshotOCRQuickLink: Bool
     @DefaultsWrapper(.showQuickActionButton) var showQuickActionButton: Bool
 
     @DefaultsWrapper(.appearanceType) var appearance: AppearanceType
@@ -98,6 +99,7 @@ final class AppConfiguration {
     @ShortcutWrapper(.pinShortcut) var pinShortcutString: String
     @ShortcutWrapper(.googleShortcut) var googleShortcutString: String
     @ShortcutWrapper(.appleDictionaryShortcut) var appleDictShortcutString: String
+    @ShortcutWrapper(.screenshotOCRShortcut) var screenshotOCRShortcutString: String
     @ShortcutWrapper(.eudicShortcut) var eudicDictShortcutString: String
 
     let fontSizes: [CGFloat] = [1, 1.1, 1.2, 1.3, 1.4]
