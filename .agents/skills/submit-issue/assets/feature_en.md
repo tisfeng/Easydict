@@ -1,15 +1,15 @@
 ### Please confirm the following:
 
-- [x] I have carefully read the [README](https://github.com/tisfeng/Easydict#readme)
-- [x] I have searched through the [issues](https://github.com/tisfeng/Easydict/issues) page and didn't find a similar feature request.(Including issue that has been closed)
-- [x] Easydict has been upgraded to the [latest version](https://github.com/tisfeng/Easydict/releases)
-- [x] I understand and agree to the above, and understand that the project maintainer has limited energy, **issues that do not follow the rules may be ignored or closed directly**
+- [x] I’ve read the [README](https://github.com/tisfeng/Easydict#readme).
+- [x] I’ve searched [open and closed issues](https://github.com/tisfeng/Easydict/issues) and found no similar request.
+- [x] I’m using the [latest release](https://github.com/tisfeng/Easydict/releases).
+- [x] I understand that issues that don’t follow the guidelines may be ignored or closed.
 
 ### Feature description
 
 {{description}}
 
-### Use case
+### Use case and impact
 
 {{use_case}}
 
