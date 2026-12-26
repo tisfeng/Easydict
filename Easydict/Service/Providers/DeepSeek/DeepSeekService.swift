@@ -139,8 +139,12 @@ class DeepSeekService: OpenAIService {
 
                     let (asyncBytes, response) = try await URLSession.shared.bytes(for: request)
                     try validateHTTPResponse(response)
-                    try await SSEEventParser.consume(asyncBytes) { event in
-                        if let content = self.parseSSEEvent(event) { continuation.yield(content) }
+                    try await SSEEventParser.consume(asyncBytes, deliverPendingEvent: true) { event in
+                        guard let choice = self.parseSSEEvent(event) else { return }
+                        if let content = choice.delta?.content { continuation.yield(content) }
+                        if choice.finishReason == "length" {
+                            throw QueryError(type: .outputLimitExceeded)
+                        }
                     }
                     continuation.finish()
                 } catch is CancellationError {
@@ -199,7 +203,7 @@ class DeepSeekService: OpenAIService {
             throw apiError
         }
         try validateHTTPResponse(httpResponse)
-        let result = try JSONDecoder().decode(ChatResult.self, from: data)
+        let result = try ChatResult.decodeCompleteResponse(from: data)
         guard let text = result.choices.first?.message.content, !text.isEmpty else {
             throw QueryError(type: .noResult)
         }
@@ -240,7 +244,7 @@ class DeepSeekService: OpenAIService {
         }
     }
 
-    private func parseSSEEvent(_ event: String) -> String? {
+    private func parseSSEEvent(_ event: String) -> DeepSeekStreamChunk.Choice? {
         let dataPrefix = "data:"
         let doneFlag = "[DONE]"
         var dataString = ""
@@ -262,7 +266,7 @@ class DeepSeekService: OpenAIService {
             return nil
         }
 
-        return chunk.choices.first?.delta.content
+        return chunk.choices.first
     }
 }
 
@@ -377,11 +381,16 @@ private struct DeepSeekThinking: Encodable {
 
 // MARK: - DeepSeekStreamChunk
 
-/// Streaming chat-completions chunk returned by DeepSeek. Only the assistant
-/// content delta is needed for Easydict's text output pipeline.
+/// DeepSeek may send a finish reason without any text.
 private struct DeepSeekStreamChunk: Decodable {
     struct Choice: Decodable {
-        let delta: Delta
+        enum CodingKeys: String, CodingKey {
+            case delta
+            case finishReason = "finish_reason"
+        }
+
+        let delta: Delta?
+        let finishReason: String?
     }
 
     struct Delta: Decodable {

@@ -43,10 +43,10 @@ extension StreamService {
         -> AsyncThrowingStream<OCRTranslationEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
+                let buffer = OCRTranslationStreamBuffer(continuation: continuation)
                 do {
                     guard supportsOCRAndTranslation() else { throw QueryError(type: .parameter) }
                     try Task.checkCancellation()
-                    let buffer = OCRTranslationStreamBuffer(continuation: continuation)
                     let response = try await recognizeJSONImage(
                         ocrImageDataURL(image), prompt: ocrTranslationPrompt(from: from, to: to),
                         onDelta: { delta in
@@ -60,7 +60,13 @@ extension StreamService {
                     let pair = ocrTranslationResults(decoded, from: from, to: to)
                     continuation.yield(.finished(pair.0, pair.1))
                     continuation.finish()
-                } catch { continuation.finish(throwing: error) }
+                } catch {
+                    // Publish throttled progress without marking the truncated JSON as complete.
+                    if !Task.isCancelled, (error as? QueryError)?.type == .outputLimitExceeded {
+                        buffer.append("", flush: true)
+                    }
+                    continuation.finish(throwing: error)
+                }
             }
             continuation.onTermination = { _ in task.cancel() }
         }
