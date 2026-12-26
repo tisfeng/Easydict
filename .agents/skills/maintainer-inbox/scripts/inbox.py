@@ -774,6 +774,14 @@ def guard(db, item, action, *, matched=False, operation=None):
         added = set(action["add"])
     elif op == "intake":
         added = set(action["labels"])
+    if item["kind"] == "pullRequest" and "needs maintainer" in added:
+        url = action.get("explanation")
+        require_explanation(item, url)
+        body = next(c["body"] for c in item["comments"] if c.get("url") == url and _sender(c))
+        visible = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+        if not re.search(r"^介入原因[：:][ \t]*\S.*$", visible, re.M) or not re.search(
+                r"^维护者任务[：:][ \t]*\S.*$", visible, re.M):
+            raise ValueError("Explain why and what the maintainer must do on this PR")
     if item["kind"] == "pullRequest" and "needs triage" in added and (
             classification(item)[0] - {"needs triage"} or kv_get(db, f"uiPending:{item['number']}")):
         raise ValueError("Do not return an assessed PR to triage")
