@@ -4,7 +4,7 @@ Easydict ships with a native `easydict` command-line interface (with a short ali
 
 ## Setup
 
-In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool**. macOS may ask for administrator authorization to create symbolic links at `/usr/local/bin/easydict` and `/usr/local/bin/edict` (if `/usr/local/bin/edict` is already occupied by another tool, it is left untouched and `easydict` is still installed). Turning the switch off removes the command entries without uninstalling Easydict.
+In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool**. macOS may ask for administrator authorization to create symbolic links at `/usr/local/bin/easydict` and `/usr/local/bin/edict` (if `/usr/local/bin/edict` is already occupied by another tool, it is left untouched and `easydict` is still installed; if upgrading from an older version where `/usr/local/bin` requires admin privileges, toggle the switch off and on or run the manual command below to add `edict`). Turning the switch off removes the command entries without uninstalling Easydict.
 
 For manual setup (assuming Easydict is in `/Applications`):
 
@@ -91,12 +91,14 @@ Polishes text using the built-in `Polishing` service by default, or another AI s
 
 | Option | Description |
 | --- | --- |
-| `-s, --service <id\|name>` | Polishing service ID or display name (default: `Polishing`) |
+| `-s, --service <id\|name>` | Polishing or custom-prompt AI service ID/name (default: `Polishing`) |
 | `-f, --from <code\|auto>` | Source language code (default: `auto`) |
+| `-i, --input <path>` | Read input text from a UTF-8 file |
 | `--clipboard` / `--selected` | Read input from clipboard or current selection |
+| `-o, --output <path>` | Write polished output to a file path (streams live by default under `--stream`) |
+| `--format <text\|json\|jsonl>` | Output format (`text` default; shorthands: `--json`, `--jsonl`) |
 | `--stream` / `--no-stream` | Stream output incrementally (default: on) |
 | `--copy` | Copy the polished text to the clipboard |
-| `--json` / `--jsonl` | Output structured JSON or streaming NDJSON |
 
 Examples:
 
@@ -120,7 +122,8 @@ Recognizes text from a file, stdin, clipboard image, or interactive screenshot, 
 | `-t, --to <code>` | Target language code when used with `--translate` |
 | `-s, --service <id\|name>` | Translation service when used with `--translate` |
 | `--copy` | Copy recognized (or translated) text to the clipboard |
-| `--json` | Output structured JSON |
+| `-o, --output <path>` | Write recognized/translated text or JSON to a file path |
+| `--format <text\|json>` | Output format (`text` default; shorthand: `--json`) |
 
 Examples:
 
@@ -157,6 +160,7 @@ Speaks text aloud using Easydict's TTS configuration. Press `Ctrl+C` to stop pla
 | `-l, --lang <code>` | Language BCP-47 code (default: auto-detected) |
 | `-s, --service <id\|name>` | TTS service ID (e.g. `apple`, `youdao`, `google`, `bing`, `baidu`) |
 | `--accent <accent>` | Optional accent (for example: `us`, `uk`) |
+| `-i, --input <path>` | Read input text from a UTF-8 file |
 | `--clipboard` / `--selected` | Read input from clipboard or current selection |
 | `--no-wait` | Return immediately without waiting for playback to finish |
 | `--json` | Output structured JSON |
@@ -179,6 +183,7 @@ Opens an Easydict window pre-filled with text or an image.
 | `-f, --from <code\|auto>` | Source language for the query window |
 | `-t, --to <code\|auto>` | Target language for the query window |
 | `--window <fixed\|mini\|main>` | Target window (`fixed`, `mini`, or `main`) |
+| `-i, --input <path>` | Read input text from a UTF-8 file |
 | `--clipboard` / `--selected` | Read input from clipboard or current selection |
 | `--no-auto-query` | Fill the input without starting translation automatically |
 | `--json` | Output structured JSON |
@@ -213,7 +218,8 @@ Lists available or enabled services with their IDs, status, streaming support, a
 | --- | --- |
 | `--enabled` | Only show services enabled in the target window |
 | `--window <fixed\|mini\|main>` | Window profile to inspect (default: `fixed`) |
-| `--json` | Output structured JSON |
+| `-o, --output <path>` | Write list or JSON to a file path |
+| `--format <text\|json>` | Output format (`text` default; shorthand: `--json`) |
 
 ```sh
 easydict services --enabled
@@ -224,33 +230,33 @@ easydict services --enabled --window mini --json
 
 Inspect, search, export, or clear query history:
 
-- `easydict history [list] [-s/--search <keyword>] [-l/--limit <n>] [--json]`
-- `easydict history export [-s/--search <keyword>] [-l/--limit <n>] [--json]` (CSV by default)
-- `easydict history clear [--json]`
+- `edict history [list] [-s/--search <keyword>] [-l/--limit <n>] [--format <text|json>] [--json] [-o/--output <path>]`
+- `edict history export [-s/--search <keyword>] [-l/--limit <n>] [--json] [-o/--output <path>]` (CSV by default)
+- `edict history clear [--json]`
 
 ### `favorites` (alias `fav`) — Favorites management
 
 Manage saved favorite entries:
 
-- `easydict favorites [list] [-s/--search <keyword>] [-l/--limit <n>] [--json]`
-- `easydict favorites add <text> [-f/--from <code>] [-t/--to <code>] [--translation <text>] [--json]`
-- `easydict favorites remove [<text>] [--id <uuid>] [--json]`
-- `easydict favorites export [-s/--search <keyword>] [-l/--limit <n>] [--json]` (CSV by default)
-- `easydict favorites clear [--json]`
+- `edict favorites [list] [-s/--search <keyword>] [-l/--limit <n>] [--format <text|json>] [--json] [-o/--output <path>]`
+- `edict favorites add <text> [-f/--from <code>] [-t/--to <code>] [--translation <text>] [--json]`
+- `edict favorites remove [<text>] [--id <uuid>] [--json]`
+- `edict favorites export [-s/--search <keyword>] [-l/--limit <n>] [--json] [-o/--output <path>]` (CSV by default)
+- `edict favorites clear [--json]`
 
 ### `anki` — Send lookup results to Anki
 
-Uses your configured AnkiConnect endpoint, deck, model, and field mappings:
+Uses your configured AnkiConnect endpoint, deck, model, and field mappings. Supports `-i/--input`, `--clipboard`, `--selected`, `-s/--service`, `-f/--from`, `-t/--to`, `-o/--output`, `--format <text|json>`, and `--json`:
 
 ```sh
-easydict anki add "ephemeral"
-easydict anki add "ephemeral" -s apple --json
-easydict anki add --clipboard
+edict anki add "ephemeral"
+edict anki add "ephemeral" -s apple --format json -o anki.json
+edict anki add --clipboard
 ```
 
 ### `status` — App and socket status
 
-Displays the connected Easydict bundle identifier, version, socket path, and HTTP server status:
+Displays the connected Easydict bundle identifier, version, socket path, and HTTP server status. Supports `-o/--output`, `--format <text|json>`, and `--json`:
 
 ```sh
 easydict status --json

@@ -61,6 +61,9 @@ final class CLIInstaller: ObservableObject {
     @MainActor
     func refresh() {
         status = Self.currentStatus()
+        if status == .installed {
+            ensureAliasIfWritable()
+        }
     }
 
     @MainActor
@@ -107,6 +110,7 @@ final class CLIInstaller: ObservableObject {
     }
 
     @MainActor @Published private var isUpdating = false
+    @MainActor private var isEnsuringAlias = false
 
     private static func currentStatus() -> CLIInstallStatus {
         let fm = FileManager.default
@@ -237,5 +241,23 @@ final class CLIInstaller: ObservableObject {
 
     private static func shellQuoted(_ value: String) -> String {
         "'\(value.replacingOccurrences(of: "'", with: "'\\''"))'"
+    }
+
+    /// Opportunistically installs `/usr/local/bin/edict` for users upgrading from an earlier
+    /// release that only linked `/usr/local/bin/easydict`, without prompting for admin privileges.
+    @MainActor
+    private func ensureAliasIfWritable() {
+        guard !isUpdating, !isEnsuringAlias else { return }
+        let parentDir = (Self.aliasLinkPath as NSString).deletingLastPathComponent
+        guard FileManager.default.isWritableFile(atPath: parentDir) else { return }
+        guard let aliasCommand = Self.optionalAliasInstallCommand(in: FileManager.default) else { return }
+
+        isEnsuringAlias = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            try? Self.run(aliasCommand, in: parentDir)
+            Task { @MainActor [weak self] in
+                self?.isEnsuringAlias = false
+            }
+        }
     }
 }

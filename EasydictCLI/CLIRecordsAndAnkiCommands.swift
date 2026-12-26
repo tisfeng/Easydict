@@ -34,9 +34,7 @@ struct DetectCommand: ParsableCommand {
 
     func run() throws {
         let resolvedFormat = try output.resolveFormat()
-        if let outputPath = output.output {
-            try CLIOutput.validateOutputPath(outputPath)
-        }
+        let outputPath = try output.output.map(CLIOutput.validateOutputPath)
 
         let client = global.makeClient()
         let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
@@ -50,9 +48,9 @@ struct DetectCommand: ParsableCommand {
 
         switch resolvedFormat {
         case .json:
-            try CLIOutput.writePrettyJSON(result, to: output.output)
+            try CLIOutput.writePrettyJSON(result, to: outputPath)
         case .text:
-            try CLIOutput.writeText(result.sourceLanguage, to: output.output)
+            try CLIOutput.writeText(result.sourceLanguage, to: outputPath)
         }
     }
 }
@@ -76,9 +74,7 @@ struct SelectedTextCommand: ParsableCommand {
 
     func run() throws {
         let resolvedFormat = try output.resolveFormat()
-        if let outputPath = output.output {
-            try CLIOutput.validateOutputPath(outputPath)
-        }
+        let outputPath = try output.output.map(CLIOutput.validateOutputPath)
 
         let client = global.makeClient()
         let response = try runClient {
@@ -91,10 +87,10 @@ struct SelectedTextCommand: ParsableCommand {
 
         switch resolvedFormat {
         case .json:
-            try CLIOutput.writePrettyJSON(result, to: output.output)
+            try CLIOutput.writePrettyJSON(result, to: outputPath)
         case .text:
             if let text = result.selectedText {
-                try CLIOutput.writeText(text, to: output.output)
+                try CLIOutput.writeText(text, to: outputPath)
             }
         }
     }
@@ -190,12 +186,27 @@ struct QueryCommand: ParsableCommand {
     @Flag(name: .long, help: "Output structured JSON.") var json = false
 
     func run() throws {
+        if image != nil, source.hasExplicitSource || !text.isEmpty {
+            throw ValidationError("Do not combine --image with text input options.")
+        }
+
         let client = global.makeClient()
         let resolvedText: String?
         if image != nil {
             resolvedText = nil
-        } else if source.hasExplicitSource || !text.isEmpty || isatty(STDIN_FILENO) == 0 {
+        } else if source.hasExplicitSource || !text.isEmpty {
             resolvedText = try CLIInput.resolveText(arguments: text, source: source, client: client)
+        } else if isatty(STDIN_FILENO) == 0 {
+            let data = FileHandle.standardInput.readDataToEndOfFile()
+            if data.isEmpty {
+                resolvedText = nil
+            } else {
+                guard let stdinText = String(data: data, encoding: .utf8) else {
+                    throw ValidationError("Stdin is not valid UTF-8 text.")
+                }
+                let trimmed = stdinText.trimmingCharacters(in: .newlines)
+                resolvedText = trimmed.isEmpty ? nil : trimmed
+            }
         } else {
             resolvedText = nil
         }
@@ -289,9 +300,7 @@ struct ServicesCommand: ParsableCommand {
 
     func run() throws {
         let resolvedFormat = try output.resolveFormat()
-        if let outputPath = output.output {
-            try CLIOutput.validateOutputPath(outputPath)
-        }
+        let outputPath = try output.output.map(CLIOutput.validateOutputPath)
 
         let client = global.makeClient()
         let response = try runClient {
@@ -308,7 +317,7 @@ struct ServicesCommand: ParsableCommand {
         }
 
         if resolvedFormat == .json {
-            try CLIOutput.writePrettyJSON(services, to: output.output)
+            try CLIOutput.writePrettyJSON(services, to: outputPath)
             return
         }
 
@@ -317,7 +326,7 @@ struct ServicesCommand: ParsableCommand {
             let streamTag = item.isStream ? "stream" : "sync"
             return "\(item.id)\t\(state)\t\(streamTag)\t\(item.name)"
         }.joined(separator: "\n")
-        try CLIOutput.writeText(lines, to: output.output)
+        try CLIOutput.writeText(lines, to: outputPath)
     }
 }
 
@@ -340,9 +349,7 @@ struct StatusCommand: ParsableCommand {
 
     func run() throws {
         let resolvedFormat = try output.resolveFormat()
-        if let outputPath = output.output {
-            try CLIOutput.validateOutputPath(outputPath)
-        }
+        let outputPath = try output.output.map(CLIOutput.validateOutputPath)
 
         let client = global.makeClient()
         let response = try runClient {
@@ -354,7 +361,7 @@ struct StatusCommand: ParsableCommand {
         }
 
         if resolvedFormat == .json {
-            try CLIOutput.writePrettyJSON(status, to: output.output)
+            try CLIOutput.writePrettyJSON(status, to: outputPath)
             return
         }
 
@@ -364,7 +371,7 @@ struct StatusCommand: ParsableCommand {
             "Socket: \(status.socketPath)",
             "HTTP Server: \(httpState)",
         ].joined(separator: "\n")
-        try CLIOutput.writeText(text, to: output.output)
+        try CLIOutput.writeText(text, to: outputPath)
     }
 }
 
@@ -654,9 +661,7 @@ struct AnkiCommand: ParsableCommand {
 
         func run() throws {
             let resolvedFormat = try output.resolveFormat()
-            if let outputPath = output.output {
-                try CLIOutput.validateOutputPath(outputPath)
-            }
+            let outputPath = try output.output.map(CLIOutput.validateOutputPath)
 
             let client = global.makeClient()
             let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
@@ -673,9 +678,9 @@ struct AnkiCommand: ParsableCommand {
                 throw ExitCode(CLIExitCode.generalError.rawValue)
             }
             if resolvedFormat == .json {
-                try CLIOutput.writePrettyJSON(result, to: output.output)
+                try CLIOutput.writePrettyJSON(result, to: outputPath)
             } else {
-                try CLIOutput.writeText(result.message, to: output.output)
+                try CLIOutput.writeText(result.message, to: outputPath)
             }
         }
     }
@@ -708,9 +713,7 @@ private struct RecordsQuery {
 
 private enum RecordsRunner {
     static func list(_ query: RecordsQuery, client: UDSClient) throws {
-        if let outputPath = query.outputPath {
-            try CLIOutput.validateOutputPath(outputPath)
-        }
+        let outputPath = try query.outputPath.map(CLIOutput.validateOutputPath)
         let payload = CLIRecordsPayload(
             category: query.category,
             operation: .list,
@@ -724,14 +727,14 @@ private enum RecordsRunner {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
         if query.json {
-            try CLIOutput.writePrettyJSON(result.records ?? [], to: query.outputPath)
+            try CLIOutput.writePrettyJSON(result.records ?? [], to: outputPath)
             return
         }
         let lines = (result.records ?? []).map { item in
             let translation = (item.translatedResult ?? "").replacingOccurrences(of: "\n", with: " ")
             return "\(item.timestamp)\t\(item.queryText)\t\(translation)"
         }.joined(separator: "\n")
-        try CLIOutput.writeText(lines, to: query.outputPath)
+        try CLIOutput.writeText(lines, to: outputPath)
     }
 
     static func export(_ query: RecordsQuery, client: UDSClient) throws {
@@ -739,9 +742,7 @@ private enum RecordsRunner {
             try list(query, client: client)
             return
         }
-        if let outputPath = query.outputPath {
-            try CLIOutput.validateOutputPath(outputPath)
-        }
+        let outputPath = try query.outputPath.map(CLIOutput.validateOutputPath)
         let payload = CLIRecordsPayload(
             category: query.category,
             operation: .exportCSV,
@@ -754,7 +755,7 @@ private enum RecordsRunner {
         guard let csv = response.records?.csv else {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
-        try CLIOutput.writeText(csv, to: query.outputPath)
+        try CLIOutput.writeText(csv, to: outputPath)
     }
 
     static func clear(category: CLIRecordCategory, json: Bool, client: UDSClient) throws {

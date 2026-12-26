@@ -4,7 +4,7 @@ Easydict 内置原生命令行工具 `easydict`（同时提供简短命令别名
 
 ## 启用与安装
 
-在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」。macOS 可能会提示管理员授权，以在 `/usr/local/bin/easydict` 和 `/usr/local/bin/edict` 创建软链接（若 `/usr/local/bin/edict` 已被其他程序占用，会自动保留原文件并仅安装 `easydict`）。关闭开关会移除命令入口，不会卸载 Easydict。
+在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」。macOS 可能会提示管理员授权，以在 `/usr/local/bin/easydict` 和 `/usr/local/bin/edict` 创建软链接（若 `/usr/local/bin/edict` 已被其他程序占用，会自动保留原文件并仅安装 `easydict`；若从仅安装了 `easydict` 的旧版升级且 `/usr/local/bin` 需要管理员权限，重新切换一次开关或运行下方手动命令即可补建 `edict`）。关闭开关会移除命令入口，不会卸载 Easydict。
 
 也可以手动创建软链接（假设 Easydict 位于「应用程序」目录）：
 
@@ -91,12 +91,14 @@ echo "Bonjour" | edict t -f fr -t en --json
 
 | 参数 | 说明 |
 | --- | --- |
-| `-s, --service <id\|name>` | 指定润色服务（默认 `Polishing`） |
+| `-s, --service <id\|name>` | 指定润色服务或配置了润色提示词的 AI 服务（默认 `Polishing`） |
 | `-f, --from <code\|auto>` | 源语言代码（默认自动检测） |
+| `-i, --input <path>` | 从 UTF-8 文本文件读取输入 |
 | `--clipboard` / `--selected` | 从剪贴板或选中文本读取输入 |
+| `-o, --output <path>` | 将润色结果写入指定文件（默认 `--stream` 实时流式写入） |
+| `--format <text\|json\|jsonl>` | 输出格式（默认 `text`，等价简写 `--json` / `--jsonl`） |
 | `--stream` / `--no-stream` | 流式输出开关（默认开启） |
 | `--copy` | 将润色结果复制到剪贴板 |
-| `--json` / `--jsonl` | 输出 JSON 或流式 NDJSON |
 
 示例：
 
@@ -120,7 +122,8 @@ easydict p --clipboard --copy
 | `-t, --to <code>` | 配合 `--translate` 指定目标语言 |
 | `-s, --service <id\|name>` | 配合 `--translate` 指定翻译服务 |
 | `--copy` | 将识别（或翻译）结果复制到剪贴板 |
-| `--json` | 输出结构化 JSON |
+| `-o, --output <path>` | 将识别/翻译文本或 JSON 保存到指定文件 |
+| `--format <text\|json>` | 输出格式（默认 `text`，简写 `--json`） |
 
 示例：
 
@@ -157,6 +160,7 @@ easydict selected-text
 | `-l, --lang <code>` | 朗读语言代码（默认自动检测） |
 | `-s, --service <id\|name>` | 指定朗读服务（如 `apple`、`youdao`、`google`、`bing`、`baidu`） |
 | `--accent <accent>` | 可选口音（如 `us`、`uk`） |
+| `-i, --input <path>` | 从 UTF-8 文本文件读取 |
 | `--clipboard` / `--selected` | 从剪贴板或选中文本读取 |
 | `--no-wait` | 开始播放后立即返回，不等待播放结束 |
 | `--json` | 输出 JSON |
@@ -179,6 +183,7 @@ easydict tts --clipboard --no-wait
 | `-f, --from <code\|auto>` | 设置窗口源语言 |
 | `-t, --to <code\|auto>` | 设置窗口目标语言 |
 | `--window <fixed\|mini\|main>` | 指定目标窗口（悬浮窗、迷你窗、主窗口） |
+| `-i, --input <path>` | 从 UTF-8 文本文件读取 |
 | `--clipboard` / `--selected` | 从剪贴板或选中文本读取 |
 | `--no-auto-query` | 仅填入文本，不自动发起查询 |
 | `--json` | 输出 JSON |
@@ -213,7 +218,8 @@ easydict action silent-screenshot-ocr
 | --- | --- |
 | `--enabled` | 仅显示目标窗口已启用的服务 |
 | `--window <fixed\|mini\|main>` | 指定要查看的窗口（默认 `fixed`） |
-| `--json` | 输出 JSON |
+| `-o, --output <path>` | 将列表或 JSON 保存到指定文件 |
+| `--format <text\|json>` | 输出格式（默认 `text`，简写 `--json`） |
 
 ```sh
 easydict services --enabled
@@ -224,33 +230,33 @@ easydict services --enabled --window mini --json
 
 查看、搜索、导出或清空查询历史。
 
-- `easydict history [list] [-s/--search <keyword>] [-l/--limit <n>] [--json]`
-- `easydict history export [-s/--search <keyword>] [-l/--limit <n>] [--json]`（默认导出 CSV）
-- `easydict history clear [--json]`
+- `edict history [list] [-s/--search <keyword>] [-l/--limit <n>] [--format <text|json>] [--json] [-o/--output <path>]`
+- `edict history export [-s/--search <keyword>] [-l/--limit <n>] [--json] [-o/--output <path>]`（默认导出 CSV）
+- `edict history clear [--json]`
 
 ### `favorites`（别名 `fav`）— 收藏管理
 
 管理已收藏的词条与译文。
 
-- `easydict favorites [list] [-s/--search <keyword>] [-l/--limit <n>] [--json]`
-- `easydict favorites add <text> [-f/--from <code>] [-t/--to <code>] [--translation <text>] [--json]`
-- `easydict favorites remove [<text>] [--id <uuid>] [--json]`
-- `easydict favorites export [-s/--search <keyword>] [-l/--limit <n>] [--json]`（默认导出 CSV）
-- `easydict favorites clear [--json]`
+- `edict favorites [list] [-s/--search <keyword>] [-l/--limit <n>] [--format <text|json>] [--json] [-o/--output <path>]`
+- `edict favorites add <text> [-f/--from <code>] [-t/--to <code>] [--translation <text>] [--json]`
+- `edict favorites remove [<text>] [--id <uuid>] [--json]`
+- `edict favorites export [-s/--search <keyword>] [-l/--limit <n>] [--json] [-o/--output <path>]`（默认导出 CSV）
+- `edict favorites clear [--json]`
 
 ### `anki` — 发送词条到 Anki
 
-复用应用内 AnkiConnect 配置与字段映射，将查词结果写入 Anki。
+复用应用内 AnkiConnect 配置与字段映射，将查词结果写入 Anki。支持 `-i/--input`、`--clipboard`、`--selected`、`-s/--service`、`-f/--from`、`-t/--to`、`-o/--output`、`--format <text|json>`、`--json`。
 
 ```sh
-easydict anki add "ephemeral"
-easydict anki add "ephemeral" -s apple --json
-easydict anki add --clipboard
+edict anki add "ephemeral"
+edict anki add "ephemeral" -s apple --format json -o anki.json
+edict anki add --clipboard
 ```
 
 ### `status` — 查看应用与连接状态
 
-显示当前连接的 Easydict Bundle ID、版本号、Socket 路径以及 HTTP 服务器状态。
+显示当前连接的 Easydict Bundle ID、版本号、Socket 路径以及 HTTP 服务器状态。支持 `-o/--output`、`--format <text|json>`、`--json`。
 
 ```sh
 easydict status --json

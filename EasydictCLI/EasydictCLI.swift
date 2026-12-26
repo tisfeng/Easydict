@@ -222,9 +222,7 @@ struct TranslateCommand: ParsableCommand {
         }
 
         let resolvedFormat = try output.resolveFormat()
-        if let outputPath = output.output {
-            try CLIOutput.validateOutputPath(outputPath)
-        }
+        let outputPath = try output.output.map(CLIOutput.validateOutputPath)
 
         let client = global.makeClient()
         let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
@@ -245,7 +243,7 @@ struct TranslateCommand: ParsableCommand {
             addToAnki: anki ? true : nil
         )
 
-        let streamWriter: CLIStreamFileWriter? = if let path = output.output, shouldStream || resolvedFormat == .jsonl {
+        let streamWriter: CLIStreamFileWriter? = if let path = outputPath, shouldStream || resolvedFormat == .jsonl {
             CLIStreamFileWriter(path: path)
         } else {
             nil
@@ -283,9 +281,9 @@ struct TranslateCommand: ParsableCommand {
                     CLIOutput.writeJSONLine(response)
                 }
             case .json:
-                try CLIOutput.writePrettyJSON(batch, to: output.output)
+                try CLIOutput.writePrettyJSON(batch, to: outputPath)
             case .text:
-                try CLIOutput.writeText(formatted, to: output.output)
+                try CLIOutput.writeText(formatted, to: outputPath)
             }
             if streamWriter?.failed == true {
                 throw ExitCode(CLIExitCode.generalError.rawValue)
@@ -309,7 +307,7 @@ struct TranslateCommand: ParsableCommand {
                 CLIOutput.writeJSONLine(response)
             }
         case .json:
-            try CLIOutput.writePrettyJSON(result, to: output.output)
+            try CLIOutput.writePrettyJSON(result, to: outputPath)
         case .text:
             if streamedAnyChunk {
                 if !result.translatedText.hasSuffix("\n") {
@@ -320,7 +318,7 @@ struct TranslateCommand: ParsableCommand {
                     }
                 }
             } else {
-                try CLIOutput.writeText(result.translatedText, to: output.output)
+                try CLIOutput.writeText(result.translatedText, to: outputPath)
             }
         }
 
@@ -386,9 +384,7 @@ struct PolishCommand: ParsableCommand {
 
     func run() throws {
         let resolvedFormat = try output.resolveFormat()
-        if let outputPath = output.output {
-            try CLIOutput.validateOutputPath(outputPath)
-        }
+        let outputPath = try output.output.map(CLIOutput.validateOutputPath)
 
         let client = global.makeClient()
         let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
@@ -401,7 +397,7 @@ struct PolishCommand: ParsableCommand {
             stream: shouldStream
         )
 
-        let streamWriter: CLIStreamFileWriter? = if let path = output.output, shouldStream || resolvedFormat == .jsonl {
+        let streamWriter: CLIStreamFileWriter? = if let path = outputPath, shouldStream || resolvedFormat == .jsonl {
             CLIStreamFileWriter(path: path)
         } else {
             nil
@@ -442,7 +438,7 @@ struct PolishCommand: ParsableCommand {
                 CLIOutput.writeJSONLine(response)
             }
         case .json:
-            try CLIOutput.writePrettyJSON(result, to: output.output)
+            try CLIOutput.writePrettyJSON(result, to: outputPath)
         case .text:
             if streamedAnyChunk {
                 if !result.polishedText.hasSuffix("\n") {
@@ -453,7 +449,7 @@ struct PolishCommand: ParsableCommand {
                     }
                 }
             } else {
-                try CLIOutput.writeText(result.polishedText, to: output.output)
+                try CLIOutput.writeText(result.polishedText, to: outputPath)
             }
         }
         if streamWriter?.failed == true {
@@ -506,9 +502,7 @@ struct OCRCommand: ParsableCommand {
 
     func run() throws {
         let resolvedFormat = try output.resolveFormat()
-        if let outputPath = output.output {
-            try CLIOutput.validateOutputPath(outputPath)
-        }
+        let outputPath = try output.output.map(CLIOutput.validateOutputPath)
 
         let payload = try buildPayload()
         let client = global.makeClient()
@@ -527,9 +521,9 @@ struct OCRCommand: ParsableCommand {
 
         switch resolvedFormat {
         case .json:
-            try CLIOutput.writePrettyJSON(result, to: output.output)
+            try CLIOutput.writePrettyJSON(result, to: outputPath)
         case .text:
-            try CLIOutput.writeText(primaryText, to: output.output)
+            try CLIOutput.writeText(primaryText, to: outputPath)
         }
     }
 
@@ -734,17 +728,23 @@ enum CLIInput {
 enum CLIOutput {
     // MARK: Internal
 
-    static func validateOutputPath(_ path: String) throws {
+    @discardableResult
+    static func validateOutputPath(_ path: String) throws -> String {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw ValidationError("Output path cannot be empty.")
         }
         let url = URL(fileURLWithPath: trimmed).standardizedFileURL
+        var targetIsDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &targetIsDir), targetIsDir.boolValue {
+            throw ValidationError("Output path is a directory: \(url.path)")
+        }
         let parentDir = url.deletingLastPathComponent().path
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: parentDir, isDirectory: &isDir), isDir.boolValue else {
             throw ValidationError("Output directory does not exist: \(parentDir)")
         }
+        return url.path
     }
 
     static func writeStdout(_ text: String) {
