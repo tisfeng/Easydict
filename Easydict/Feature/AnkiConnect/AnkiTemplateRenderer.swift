@@ -15,6 +15,7 @@ import Foundation
 struct AnkiVariablePreview: Identifiable {
     let field: AnkiVariable
     let value: String
+    let isHTML: Bool
 
     var id: String { field.rawValue }
 }
@@ -25,23 +26,10 @@ struct AnkiVariablePreview: Identifiable {
 /// payload sent to Anki Connect so the settings preview can show the final
 /// field values without creating a card.
 struct AnkiFieldPreview: Identifiable {
-    // MARK: Lifecycle
-
-    init(id: UUID, ankiField: String, template: String, value: String) {
-        self.id = id
-        self.ankiField = ankiField
-        self.template = template
-        self.value = value
-        self.displayText = AnkiPreview.displayText(fromHTML: value)
-    }
-
-    // MARK: Internal
-
     let id: UUID
     let ankiField: String
     let template: String
     let value: String
-    let displayText: String
 }
 
 // MARK: - AnkiTemplateRenderer
@@ -80,11 +68,7 @@ enum AnkiTemplateRenderer {
         let values = fieldValues(from: result)
         let htmlFields = htmlFields(for: result)
         let variables = AnkiVariable.allCases.map { field in
-            let value = values[field] ?? ""
-            return AnkiVariablePreview(
-                field: field,
-                value: htmlFields.contains(field) ? AnkiPreview.displayText(fromHTML: value) : value
-            )
+            AnkiVariablePreview(field: field, value: values[field] ?? "", isHTML: htmlFields.contains(field))
         }
         let fields = mappings.map { mapping in
             AnkiFieldPreview(

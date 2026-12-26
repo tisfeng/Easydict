@@ -23,20 +23,24 @@ struct AnkiTemplateRendererTests {
         #expect(fields["Back"] == "A &amp; B: &lt;one&gt;<br>two / {Unknown} / <b>entry</b>")
     }
 
-    @Test("Preview decodes markup once and preserves literal tags and repeated breaks")
-    func readablePreview() {
+    @Test("Preview keeps plain variables literal and renders the same HTML as submission")
+    func customPreview() {
         let result = QueryResult()
         result.queryText = "A & B <br>"
-        let mapping = AnkiFieldMapping(ankiField: "Front", variable: .word)
+        result.translatedResults = ["first", "second"]
+        var mapping = AnkiFieldMapping(ankiField: "Back", variable: .word)
+        mapping.template = "<b>{Word}</b><hr>{Translation}"
         let preview = AnkiTemplateRenderer.preview(from: result, mappings: [mapping])
-        #expect(preview.values.first { $0.field == .word }?.value == result.queryText)
-        #expect(preview.fields.first?.displayText == result.queryText)
-        #expect(preview.fields.first?.value == "A &amp; B &lt;br&gt;")
-        let html = "<p>one<BR>two<br/>three</p><div>four<br /><br>six &amp;lt; &#39;</div>"
-        #expect(AnkiPreview.displayText(fromHTML: html) == "one\ntwo\nthree\nfour\n\nsix &lt; '")
+        let word = preview.values.first { $0.field == .word }
+        #expect(word?.value == result.queryText)
+        #expect(word?.isHTML == false)
+        #expect(preview.values.first { $0.field == .fullResult }?.isHTML == false)
+        #expect(preview.fields.first?.value == "<b>A &amp; B &lt;br&gt;</b><hr>first<br>second")
+        let fields = AnkiTemplateRenderer.renderedFields(from: result, mappings: [mapping])
+        #expect(preview.fields.first?.value == fields["Back"])
     }
 
-    @Test("Apple Dictionary previews show embedded entries without exposing page markup")
+    @Test("Apple Dictionary previews preserve embedded entries for HTML rendering")
     func embeddedDictionaryPreview() throws {
         let entry = #"<?xml version="1.0"?><b>noun</b><br>A &amp; B<script>hidden()</script>"#
         let page = try #require(DictionaryHTMLRenderer.render(
@@ -50,7 +54,8 @@ struct AnkiTemplateRendererTests {
         let mapping = AnkiFieldMapping(ankiField: "Back", variable: .fullResult)
         let preview = AnkiTemplateRenderer.preview(from: result, mappings: [mapping])
         #expect(preview.fields.first?.value == page.htmlString)
-        #expect(preview.fields.first?.displayText == "book\nTerms\nnoun\nA & B")
+        #expect(preview.values.first { $0.field == .fullResult }?.isHTML == true)
+        #expect(preview.values.first { $0.field == .dictionaryHTML }?.value == page.htmlString)
     }
 
     @Test("Dictionary preview preserves mapping order and submits identical rich text")
@@ -91,7 +96,8 @@ struct AnkiTemplateRendererTests {
         let expected = "<div><strong>Book</strong><br><div><b>word</b>sound</div></div>"
         #expect(fields == ["Back": expected, "HTML": expected])
         #expect(preview.fields.map(\.value) == [expected, expected])
-        #expect(preview.fields.map(\.displayText) == ["Book\nwordsound", "Book\nwordsound"])
-        #expect(preview.values.first { $0.field == .dictionaryHTML }?.value == "Book\nwordsound")
+        let html = preview.values.first { $0.field == .dictionaryHTML }
+        #expect(html?.isHTML == true)
+        #expect(html?.value == expected)
     }
 }
