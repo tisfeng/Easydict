@@ -54,6 +54,56 @@ class MaintenanceWorkflow(unittest.TestCase):
         self.invoke("ui-clear")
         self.assertIsNone(inbox.kv_get(self.db, "uiResult:1"))
 
+    def test_conflict_resumes_after_reassessment_without_reusing_review_thread(self):
+        self.item = make_item(1, kind="pullRequest")
+        self.seed()
+        inbox.kv_put(self.db, "branchSnapshot", dict(rows={"1": dict(
+            head="abc123", base="latest", observedBase="def456", target="dev", mergeable="CONFLICTING")}))
+        inbox.kv_put(self.db, "conflictAge:1", dict(route="conflict", since=1, head="abc123"))
+        inbox.kv_put(self.db, "task:1", dict(thread="review", issue=2))
+        inbox.kv_put(self.db, "task:2", dict(thread="development", pr=1, step="finish"))
+        old = dict(since="original", reason="old", blocker="legacy isolation", retryAfter=9999999999)
+        inbox.kv_put(self.db, "uiPending:1", old)
+        self.assertFalse(flow.audit(self.db)["conflictReady"])
+        self.invoke("ui-pending", reason="verify card locally")
+        pending = inbox.kv_get(self.db, "uiPending:1")
+        self.assertEqual(pending["since"], "original")
+        self.assertNotIn("blocker", pending)
+        self.assertEqual(inbox.kv_get(self.db, "previousVerification:1"), old)
+        with patch.object(flow, "mode", return_value="quiet"):
+            report = flow.audit(self.db)
+            self.assertFalse(report["verifyFirst"])
+            self.assertEqual(report["conflictReady"][0]["developmentThread"], "development")
+        with self.assertRaisesRegex(ValueError, "current blocker"):
+            self.invoke("ui-defer", reason="later", retryAfter=flow.time.time() + 600)
+        self.invoke("ui-defer", reason="device", blocker="missing external display", retryAfter=flow.time.time() + 600)
+        self.assertFalse(flow.audit(self.db)["conflictReady"])
+        blocked = inbox.kv_get(self.db, "uiPending:1")
+        for version in (None, "outdated"):
+            with self.assertRaisesRegex(ValueError, "Stale verification"):
+                flow.run(self.db, dict(op="ui-pending", number=1, reason="old task", version=version))
+            self.assertEqual(inbox.kv_get(self.db, "uiPending:1"), blocked)
+        self.invoke("ui-pending", reason="device ready")
+        self.item["headRefOid"] = "new"
+        self.seed()
+        self.assertFalse(flow.audit(self.db)["conflictReady"])
+
+    def test_maintainer_label_requires_public_reason_and_action(self):
+        note = dict(url="receipt", author={"login": "tisfeng"}, body="等待处理")
+        self.item = make_item(1, kind="pullRequest", comments=[note])
+        self.seed()
+        for action in (dict(op="label", value="needs maintainer"),
+                       dict(op="labels", add=["needs maintainer"]),
+                       dict(op="intake", labels=["needs maintainer"])):
+            action["explanation"] = "receipt"
+            note["body"] = "介入原因：旧视图已移除。\n<!-- 维护者任务：迁移 -->"
+            with self.assertRaisesRegex(ValueError, "why and what"):
+                inbox.guard(self.db, self.item, action)
+            note["body"] = "介入原因：旧视图已移除。\n维护者任务：迁移词条并验证开关。"
+            inbox.guard(self.db, self.item, action)
+            with self.assertRaisesRegex(ValueError, "verified maintainer"):
+                inbox.guard(self.db, self.item, dict(action, explanation="elsewhere"))
+
     def test_report_reloads_holds_and_direction_between_queries(self):
         self.assertIn(1, flow.status(self.db)["issueProgress"])
         inbox.kv_put(self.db, "manualHold:1", "label")
@@ -665,7 +715,7 @@ class MaintenancePolicy(unittest.TestCase):
         pr["labels"] = [dict(name="needs triage"), dict(name="P2")]
         inbox._upsert_item(self.db, pr)
         self.assertNotIn(97, flow.audit(self.db)["classification"]["statusMismatch"])
-        flow.run(self.db, dict(op="ui-pending", number=97, reason="settings toggle"))
+        flow.run(self.db, dict(op="ui-pending", number=97, version=inbox.discussion_version(pr), reason="settings toggle"))
         self.assertIn(97, flow.audit(self.db)["classification"]["statusMismatch"])
         with self.assertRaisesRegex(ValueError, "assessed"):
             inbox.record(self.db, "decide", [dict(number=97, version=inbox.discussion_version(pr),
