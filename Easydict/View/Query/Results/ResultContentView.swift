@@ -131,6 +131,6 @@ final class ResultContentView: NSView, NSTextViewDelegate {
             entry.frame = NSRect(x: 0, y: y, width: width, height: height)
             y += height
         }
-        return y + 6
+        return y
     }
 }
