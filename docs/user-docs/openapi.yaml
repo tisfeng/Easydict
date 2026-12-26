@@ -285,6 +285,7 @@ components:
           description: |
             Exact ID copied from the HTTP settings, such as Google, BuiltInAI or CodexCLI.
             CustomOpenAI and each CustomOpenAI#instanceID require separate grants.
+            MDict is unavailable over HTTP. Both translation endpoints return 400 for this ID.
           example: Google
         queryType:
           type: integer

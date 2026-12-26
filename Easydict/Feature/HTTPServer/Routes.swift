@@ -182,9 +182,7 @@ private func disabledServiceResponse(for id: String) throws -> Response {
     return response
 }
 
-/// Appends a completed /translate query to the vocabulary notebook when it has
-/// content. HTML-only dictionary results (Apple Dictionary, MDict) carry neither a word
-/// result nor translated text, so a non-empty `htmlString` counts as content too.
+/// Apple Dictionary can return HTML without a structured entry or translated text.
 private func recordVocabularyEntry(service: QueryService, result: QueryResult) {
     let text = result.queryText
     let shouldRecord = !service.isStream() || result.isStreamFinished

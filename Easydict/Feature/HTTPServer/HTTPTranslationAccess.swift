@@ -128,7 +128,10 @@ final class HTTPTranslationAccess: ObservableObject {
     private static func catalog(_ savedIDs: [String]) -> [String] {
         let factory = QueryServiceFactory.shared
         var seen = Set<String>()
-        let registered = factory.allServiceTypeIDs.filter { seen.insert($0).inserted }
+        // MDict returns a WebView page that the HTTP response cannot represent.
+        let registered = factory.allServiceTypeIDs.filter {
+            $0 != ServiceType.mDict.rawValue && seen.insert($0).inserted
+        }
         let instances = savedIDs.filter { id in
             guard let metadata = factory.metadata(withTypeId: id),
                   metadata.allowsMultipleInstances, !metadata.uuid.isEmpty,

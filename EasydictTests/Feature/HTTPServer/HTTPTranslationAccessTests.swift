@@ -53,7 +53,8 @@ struct HTTPTranslationAccessTests {
         defaults.set(enabled, forKey: "enableHTTPServer")
         let saved = ["CustomOpenAI#one", "CustomOpenAI#two", "CustomOpenAI#one"]
         let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: saved)
-        #expect(access.serviceIDs == QueryServiceFactory.shared.allServiceTypeIDs + saved.prefix(2))
+        let supported = QueryServiceFactory.shared.allServiceTypeIDs.filter { $0 != "MDict" }
+        #expect(access.serviceIDs == supported + saved.prefix(2))
         #expect(access.addedServiceIDs.isEmpty)
         #expect(access.allowedServiceIDs.isEmpty)
         #expect(!access.needsReset)
@@ -91,6 +92,27 @@ struct HTTPTranslationAccessTests {
         let cleared = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: [])
         #expect(cleared.addedServiceIDs.isEmpty)
         #expect(cleared.allowedServiceIDs.isEmpty)
+    }
+
+    @Test("MDict remains available to windows but cannot retain or regain HTTP access")
+    func mDictAccess() throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let record = """
+        {"version":2,"addedServiceIDs":["MDict","AppleDictionary"],"allowedServiceIDs":["MDict","AppleDictionary"]}
+        """
+        defaults.set(Data(record.utf8), forKey: "httpTranslationAccess")
+        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: ["MDict"])
+        #expect(QueryServiceFactory.shared.allServiceTypeIDs.contains("MDict"))
+        #expect(!access.serviceIDs.contains("MDict"))
+        #expect(access.addedServiceIDs == ["AppleDictionary"])
+        #expect(access.allowedServiceIDs == ["AppleDictionary"])
+
+        access.addServices(["MDict"])
+        access.setAllowed(true, for: "MDict")
+        #expect(access.addedServiceIDs == ["AppleDictionary"])
+        #expect(access.allowedServiceIDs == ["AppleDictionary"])
     }
 
     @Test("Removing unreviewed grants preserves manually added disabled services")
@@ -197,7 +219,7 @@ struct HTTPTranslationAccessTests {
         let app = try await Application.make(.testing)
         do {
             try routes(app, access: access)
-            for id in invalid + ["CustomOpenAI#missing"] {
+            for id in invalid + ["CustomOpenAI#missing", "MDict"] {
                 let response = try await post(id, path: path, app: app)
                 #expect(response.status == .badRequest)
             }
