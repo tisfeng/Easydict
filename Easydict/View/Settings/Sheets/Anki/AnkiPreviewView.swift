@@ -15,15 +15,15 @@ struct AnkiPreviewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            previewVariablesSection(preview.values)
-
             if !preview.fields.isEmpty {
-                Divider()
                 previewRenderedFieldsSection(preview.fields)
+                Divider()
             }
+
+            previewVariablesSection(preview.values)
         }
-        .frame(width: 430, alignment: .leading)
-        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
         .background(Color(NSColor.controlBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(
@@ -35,63 +35,60 @@ struct AnkiPreviewView: View {
     // MARK: Private
 
     private func previewVariablesSection(_ values: [AnkiVariablePreview]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("setting.advance.anki_preview_variables")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.headline)
             ForEach(values) { value in
-                previewVariableRow(value)
+                previewRow(
+                    title: value.field.templateToken,
+                    subtitle: Text(value.field.localizedTitle),
+                    value: value.value,
+                    isHTML: value.isHTML
+                )
             }
         }
     }
 
     private func previewRenderedFieldsSection(_ fields: [AnkiFieldPreview]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("setting.advance.anki_preview_rendered_fields")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.headline)
             ForEach(fields) { field in
-                previewRenderedFieldRow(field)
+                previewRow(
+                    title: field.ankiField,
+                    subtitle: Text(verbatim: field.template),
+                    value: field.value,
+                    isHTML: true
+                )
             }
         }
     }
 
-    private func previewVariableRow(_ value: AnkiVariablePreview) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: value.field.templateToken)
-                    .font(.caption)
-                Text(value.field.localizedTitle)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(width: 106, alignment: .leading)
-
-            Text(verbatim: displayPreviewText(value.value))
-                .font(.caption)
-                .lineLimit(4)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    @ViewBuilder
+    private func previewRow(title: String, subtitle: Text, value: String, isHTML: Bool) -> some View {
+        let label = VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: title)
+                .font(.callout.weight(.medium))
+            subtitle
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
-    }
 
-    private func previewRenderedFieldRow(_ field: AnkiFieldPreview) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: field.ankiField)
-                    .font(.caption)
-                Text(verbatim: field.template)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+        if isHTML, !value.trim().isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                label
+                AnkiHTMLPreview(html: value)
+                    .id(value)
             }
-            .frame(width: 106, alignment: .leading)
-
-            Text(verbatim: displayPreviewText(field.value))
-                .font(.caption)
-                .lineLimit(4)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                label.frame(width: 144, alignment: .leading)
+                Text(verbatim: displayPreviewText(value))
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 

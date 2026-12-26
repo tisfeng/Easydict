@@ -18,20 +18,34 @@ struct AnkiSettings: View {
     // MARK: Internal
 
     var body: some View {
-        let sheetSize = ModalSheetContainer<EmptyView>.clampedSize(width: 860, height: 620)
-        return contentBody
-            .frame(width: sheetSize.width, height: sheetSize.height)
-            .onAppear {
-                ensureMappings()
+        ModalSheetContainer(titleKey: "setting.advance.header.anki_connect", width: 860, height: 600) {
+            Form {
+                Section {
+                    Toggle(isOn: $enableAnkiConnect) {
+                        SettingRowLabel(titleKey: "setting.advance.enable_anki_connect")
+                    }
+                    endpointRow
+                } header: {
+                    Text("setting.advance.anki_connection_settings")
+                }
+
+                Section {
+                    cardRow
+                    mappingRow
+                } header: {
+                    Text("setting.advance.anki_card_settings")
+                }
+
+                Section {
+                    previewRow
+                }
             }
-            .onExitCommand {
-                dismiss()
-            }
+            .formStyle(.grouped)
+            .onAppear(perform: ensureMappings)
+        }
     }
 
     // MARK: Private
-
-    @Environment(\.dismiss) private var dismiss
 
     @State private var isFetchingFields = false
     @State private var isLoadingPreview = false
@@ -49,53 +63,6 @@ struct AnkiSettings: View {
     @Default(.ankiConnectBackField) private var backField
     @Default(.ankiConnectModelFields) private var modelFields
     @Default(.ankiConnectFieldMappings) private var mappings
-
-    private var contentBody: some View {
-        VStack(spacing: 0) {
-            Text("setting.advance.header.anki_connect")
-                .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
-
-            Divider()
-
-            Form {
-                Section {
-                    Toggle(isOn: $enableAnkiConnect) {
-                        SettingRowLabel(titleKey: "setting.advance.enable_anki_connect")
-                    }
-                    endpointRow
-                } header: {
-                    Text("setting.advance.anki_connection_settings")
-                }
-
-                Section {
-                    deckRow
-                    modelRow
-                    mappingRow
-                } header: {
-                    Text("setting.advance.anki_card_settings")
-                }
-
-                Section {
-                    previewRow
-                }
-            }
-            .formStyle(.grouped)
-
-            Divider()
-            HStack {
-                Spacer()
-                Button("setting.sheet.done") {
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            }
-            .padding()
-        }
-    }
 }
 
 extension AnkiSettings {
@@ -122,123 +89,117 @@ extension AnkiSettings {
         }
     }
 
-    private var deckRow: some View {
-        LabeledContent {
-            TextField(text: $ankiConnectDeck, prompt: Text(verbatim: "Default")) {
-                EmptyView()
-            }
-            .frame(width: 180)
-            .fixedSize(horizontal: true, vertical: false)
-        } label: {
-            SettingRowLabel(titleKey: "setting.advance.anki_deck")
+    private var cardRow: some View {
+        HStack(spacing: 8) {
+            Text("setting.advance.anki_deck")
+            TextField("setting.advance.anki_deck", text: $ankiConnectDeck, prompt: Text(verbatim: "Default"))
+                .labelsHidden()
+            Text("setting.advance.anki_model")
+                .padding(.leading, 12)
+            TextField("setting.advance.anki_model", text: $ankiConnectModel, prompt: Text(verbatim: "Basic"))
+                .labelsHidden()
         }
-    }
-
-    private var modelRow: some View {
-        LabeledContent {
-            TextField(text: $ankiConnectModel, prompt: Text(verbatim: "Basic")) {
-                EmptyView()
-            }
-            .frame(width: 180)
-            .fixedSize(horizontal: true, vertical: false)
-        } label: {
-            SettingRowLabel(titleKey: "setting.advance.anki_model")
-        }
+        .textFieldStyle(.roundedBorder)
     }
 
     private var mappingRow: some View {
-        LabeledContent {
-            VStack(alignment: .trailing, spacing: 8) {
-                AnkiFieldMappingView(mappings: $mappings, mappingConfig: mappingConfig)
-
-                HStack(spacing: 8) {
-                    Button {
-                        addMapping()
-                    } label: {
-                        Label("setting.advance.anki_add_mapping", systemSymbol: .plus)
-                    }
-                    .buttonStyle(.borderless)
-
-                    Button {
-                        fetchFields()
-                    } label: {
-                        if isFetchingFields {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemSymbol: .arrowClockwise)
-                        }
-                    }
-                    .disabled(isFetchingFields)
-                    .help(Text("setting.advance.anki_fetch_fields"))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                SettingRowLabel(
+                    titleKey: "setting.advance.anki_field_mapping",
+                    subtitleKey: "setting.advance.anki_field_mapping.description"
+                )
+                Spacer()
+                Button {
+                    addMapping()
+                } label: {
+                    Label("setting.advance.anki_add_mapping", systemSymbol: .plus)
                 }
+                .buttonStyle(.borderless)
+
+                Button {
+                    fetchFields()
+                } label: {
+                    if isFetchingFields {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Image(systemSymbol: .arrowClockwise)
+                    }
+                }
+                .disabled(isFetchingFields)
+                .help(Text("setting.advance.anki_fetch_fields"))
             }
-        } label: {
-            SettingRowLabel(
-                titleKey: "setting.advance.anki_field_mapping",
-                subtitleKey: "setting.advance.anki_field_mapping.description"
-            )
+
+            AnkiFieldMappingView(mappings: $mappings, mappingConfig: mappingConfig)
         }
     }
 
     private var previewRow: some View {
-        LabeledContent {
-            VStack(alignment: .trailing, spacing: 8) {
-                HStack(spacing: 8) {
-                    Picker(selection: $previewServiceID) {
-                        ForEach(previewServiceTypes, id: \.rawValue) { serviceType in
-                            Text(verbatim: previewServiceName(serviceType))
-                                .tag(serviceType.rawValue)
-                        }
-                    } label: {
-                        EmptyView()
-                    }
-                    .labelsHidden()
-                    .frame(width: 200)
-
-                    TextField(
-                        text: $previewTextInput,
-                        prompt: Text("setting.advance.anki_preview_word_prompt")
-                    ) {
-                        EmptyView()
-                    }
-                    .frame(width: 180)
-
-                    Button {
-                        Task {
-                            await loadPreview()
-                        }
-                    } label: {
-                        if isLoadingPreview {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Label("setting.advance.anki_preview_query", systemSymbol: .magnifyingglass)
-                        }
-                    }
-                    .disabled(isLoadingPreview)
-                }
-
-                if let previewError {
-                    Text(verbatim: previewError)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .frame(width: 430, alignment: .leading)
-                }
-
-                if let preview { AnkiPreviewView(preview: preview) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                SettingRowLabel(
+                    titleKey: "setting.advance.anki_preview",
+                    subtitleKey: "setting.advance.anki_preview.description"
+                )
+                Spacer(minLength: 0)
+                previewControls
             }
-        } label: {
-            SettingRowLabel(
-                titleKey: "setting.advance.anki_preview",
-                subtitleKey: "setting.advance.anki_preview.description"
-            )
+
+            if let previewError {
+                Text(verbatim: previewError)
+                    .font(.subheadline)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let preview { AnkiPreviewView(preview: preview) }
         }
         .onChange(of: previewTextInput) { _ in
             clearPreview()
         }
         .onChange(of: previewServiceID) { _ in
             clearPreview()
+        }
+    }
+
+    private var previewControls: some View {
+        HStack(spacing: 8) {
+            Picker(selection: $previewServiceID) {
+                ForEach(previewServiceTypes, id: \.rawValue) { serviceType in
+                    Text(verbatim: previewServiceName(serviceType))
+                        .tag(serviceType.rawValue)
+                }
+            } label: {
+                EmptyView()
+            }
+            .labelsHidden()
+            .frame(width: 152)
+
+            TextField(
+                text: $previewTextInput,
+                prompt: Text("setting.advance.anki_preview_word_prompt")
+            ) {
+                EmptyView()
+            }
+            .labelsHidden()
+            .frame(minWidth: 120, maxWidth: 180)
+            .textFieldStyle(.roundedBorder)
+
+            Button {
+                Task {
+                    await loadPreview()
+                }
+            } label: {
+                if isLoadingPreview {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Label("setting.advance.anki_preview_query", systemSymbol: .magnifyingglass)
+                }
+            }
+            .fixedSize()
+            .disabled(isLoadingPreview)
         }
     }
 
