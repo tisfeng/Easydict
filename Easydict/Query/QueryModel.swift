@@ -36,6 +36,9 @@ open class QueryModel {
     /// Audio URL generated for the current query.
     var audioURL: String?
 
+    /// Whether the current query text was formed by appending to existing input.
+    var isAppendedQuery: Bool = false
+
     /// User selected source language.
     var userSourceLanguage: TranslationLanguage = .auto {
         didSet {
@@ -65,6 +68,7 @@ open class QueryModel {
             if queryText.isEmpty {
                 detectedLanguageStorage = .auto
                 showAutoLanguage = false
+                isAppendedQuery = false
             }
         }
     }
@@ -129,6 +133,31 @@ open class QueryModel {
                 showAutoLanguage = false
             }
             detectedLanguage = detectedLanguageStorage
+        }
+    }
+
+    /// Resets inferred language state without applying a prior text's manual language override.
+    func resetDetectedLanguage() {
+        detectedLanguageStorage = .auto
+        needDetectLanguageStorage = true
+        showAutoLanguage = false
+    }
+
+    /// Updates input text during streamed OCR previews without applying cached language overrides.
+    func updateStreamingOCRPreviewText(_ text: String) {
+        if text != inputTextStorage {
+            audioURL = nil
+            queryText = text.handlingInputText()
+            needDetectLanguageStorage = true
+            showAutoLanguage = false
+        }
+
+        inputTextStorage = text
+
+        if queryText.isEmpty {
+            detectedLanguageStorage = .auto
+            showAutoLanguage = false
+            isAppendedQuery = false
         }
     }
 
@@ -227,7 +256,7 @@ open class QueryModel {
 
     /// Applies a user specified language override for the current query text.
     private func applySpecifiedLanguageOverride() {
-        guard let specifiedLanguage = specifiedTextLanguageDict[queryText] else {
+        guard ocrImage == nil, let specifiedLanguage = specifiedTextLanguageDict[queryText] else {
             return
         }
         detectedLanguageStorage = specifiedLanguage

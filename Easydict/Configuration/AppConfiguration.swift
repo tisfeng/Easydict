@@ -46,6 +46,7 @@ final class AppConfiguration {
     @DefaultsWrapper(.hideMainWindow) var hideMainWindow: Bool
 
     @DefaultsWrapper(.clearQueryWhenInputTranslate) var clearInput: Bool
+    @DefaultsWrapper(.enableAppendMode) var enableAppendMode: Bool
     @DefaultsWrapper(.keepPrevResultWhenSelectTranslateTextIsEmpty) var keepPrevResultWhenEmpty:
         Bool
     @DefaultsWrapper(.selectQueryTextWhenWindowActivate) var selectQueryTextWhenWindowActivate: Bool

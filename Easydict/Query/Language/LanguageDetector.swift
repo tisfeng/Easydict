@@ -30,6 +30,11 @@ public final class LanguageDetector {
 
     public var queryModel: QueryModel
 
+    /// Invalidates any in-flight text language detection so stale callbacks cannot mutate `queryModel`.
+    public func invalidatePendingDetection() {
+        textDetectionGeneration &+= 1
+    }
+
     /// Detects the language of the given text using Apple, Google, and/or Baidu services
     /// based on the configured language detection optimization setting.
     /// - Parameters:
@@ -43,12 +48,13 @@ public final class LanguageDetector {
             return
         }
 
+        let detectionGeneration = textDetectionGeneration
         appleService.detectText(queryText) { [weak self] appleDetectedLanguage, error in
             guard let self else {
                 completion(QueryModel(), error)
                 return
             }
-            guard canApplyDetectedLanguage(for: queryText) else {
+            guard canApplyDetectedLanguage(for: queryText, generation: detectionGeneration) else {
                 completion(queryModel, staleDetectionError())
                 return
             }
@@ -73,6 +79,7 @@ public final class LanguageDetector {
                 handleDetectedLanguage(
                     appleDetectedLanguage,
                     queryText: queryText,
+                    generation: detectionGeneration,
                     error: error,
                     completion: completion
                 )
@@ -83,6 +90,7 @@ public final class LanguageDetector {
             if languageDetectOptimize == .baidu {
                 baiduDetect(
                     queryText: queryText,
+                    generation: detectionGeneration,
                     fallbackLanguage: appleDetectedLanguage,
                     fallbackError: error,
                     completion: completion
@@ -93,6 +101,7 @@ public final class LanguageDetector {
             if languageDetectOptimize == .google {
                 googleDetect(
                     queryText: queryText,
+                    generation: detectionGeneration,
                     fallbackLanguage: appleDetectedLanguage,
                     fallbackError: error,
                     completion: completion
@@ -105,6 +114,7 @@ public final class LanguageDetector {
     // MARK: Private
 
     private var allowsDetachedDetection = false
+    private var textDetectionGeneration: UInt64 = 0
 
     private lazy var appleService: AppleService = .shared
 
@@ -114,8 +124,8 @@ public final class LanguageDetector {
 
     // MARK: - Private Methods
 
-    private func canApplyDetectedLanguage(for queryText: String) -> Bool {
-        allowsDetachedDetection || queryModel.queryText == queryText
+    private func canApplyDetectedLanguage(for queryText: String, generation: UInt64) -> Bool {
+        allowsDetachedDetection || (generation == textDetectionGeneration && queryModel.queryText == queryText)
     }
 
     private func staleDetectionError() -> QueryError {
@@ -130,10 +140,11 @@ public final class LanguageDetector {
     private func handleDetectedLanguage(
         _ language: TranslationLanguage,
         queryText: String,
+        generation: UInt64,
         error: Error?,
         completion: @escaping (QueryModel, Error?) -> ()
     ) {
-        guard canApplyDetectedLanguage(for: queryText) else {
+        guard canApplyDetectedLanguage(for: queryText, generation: generation) else {
             completion(queryModel, staleDetectionError())
             return
         }
@@ -153,6 +164,7 @@ public final class LanguageDetector {
     ///   - completion: Callback to invoke with the updated query model and error.
     private func baiduDetect(
         queryText: String,
+        generation: UInt64,
         fallbackLanguage: TranslationLanguage,
         fallbackError: Error?,
         completion: @escaping (QueryModel, Error?) -> ()
@@ -174,6 +186,7 @@ public final class LanguageDetector {
             handleDetectedLanguage(
                 detectedLanguage,
                 queryText: queryText,
+                generation: generation,
                 error: error ?? fallbackError,
                 completion: completion
             )
@@ -189,6 +202,7 @@ public final class LanguageDetector {
     ///   - completion: Callback to invoke with the updated query model and error.
     private func googleDetect(
         queryText: String,
+        generation: UInt64,
         fallbackLanguage: TranslationLanguage,
         fallbackError: Error?,
         completion: @escaping (QueryModel, Error?) -> ()
@@ -204,6 +218,7 @@ public final class LanguageDetector {
                 handleDetectedLanguage(
                     language,
                     queryText: queryText,
+                    generation: generation,
                     error: nil,
                     completion: completion
                 )
@@ -212,9 +227,15 @@ public final class LanguageDetector {
 
             logError("Google detect error: \(error?.localizedDescription ?? "unknown")")
 
+            guard canApplyDetectedLanguage(for: queryText, generation: generation) else {
+                completion(queryModel, staleDetectionError())
+                return
+            }
+
             // If Google detection failed, use Baidu detection.
             baiduDetect(
                 queryText: queryText,
+                generation: generation,
                 fallbackLanguage: fallbackLanguage,
                 fallbackError: fallbackError,
                 completion: completion

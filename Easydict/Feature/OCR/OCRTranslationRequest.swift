@@ -167,7 +167,7 @@ final class OCRTranslationRequest {
     private func publishSource(_ text: String, complete: Bool) {
         guard !sourceDelivered, !text.isEmpty else { return }
         expectedInput = complete ? text.trimmingCharacters(in: .whitespacesAndNewlines) : text
-        model.inputText = expectedInput
+        model.updateStreamingOCRPreviewText(expectedInput)
         sourceProgress(expectedInput)
         guard acceptsUpdates else { cancel(); return }
         if complete {

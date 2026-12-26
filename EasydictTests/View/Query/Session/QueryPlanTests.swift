@@ -128,4 +128,107 @@ struct QueryPlanTests {
         #expect(records.count == 1)
         #expect(records.first?.translatedResult == "こんにちは")
     }
+
+    @Test("Append mode combines text cleanly and hides Replace only for appended selections")
+    func appendModeCombineAndReplaceEligibility() throws {
+        #expect(QuerySession.combinePreviousText("", with: "Hello") == "Hello")
+        #expect(QuerySession.combinePreviousText("Hello", with: "") == "Hello")
+        #expect(QuerySession.combinePreviousText("  Hello  \n", with: " \n World ") == "Hello\nWorld")
+        #expect(QuerySession.combinePreviousText("Hello", with: "   \n  ") == "Hello")
+        #expect(QuerySession.combinePreviousText("   \n  ", with: "Hello") == "Hello")
+
+        let monitor = EventMonitor.shared
+        let previousEditable = monitor.isSelectedTextEditable
+        monitor.isSelectedTextEditable = true
+        defer { monitor.isSelectedTextEditable = previousEditable }
+
+        let session = QuerySession(windowType: .none, services: [AppleService()])
+        let row = try #require(session.results.rows.first)
+
+        session.model.actionType = .shortcutQuery
+        session.model.isAppendedQuery = false
+        session.results.reset()
+        #expect(row.showReplacement)
+
+        session.model.isAppendedQuery = true
+        session.results.reset()
+        #expect(!row.showReplacement)
+
+        session.start("standalone", action: .invokeQuery)
+        #expect(!session.model.isAppendedQuery)
+        #expect(row.showReplacement)
+    }
+
+    @Test("Streaming OCR preview skips cached manual language overrides")
+    func streamingOCRPreviewSkipsCachedManualLanguageOverride() {
+        let model = QueryModel()
+        model.userSourceLanguage = .auto
+        model.inputText = "Hello"
+        model.rememberSourceLanguage(.english)
+        model.detectedLanguage = .english
+
+        model.resetDetectedLanguage()
+        #expect(model.detectedLanguage == .auto)
+        #expect(model.needDetectLanguage)
+
+        model.updateStreamingOCRPreviewText("Hello")
+        #expect(model.detectedLanguage == .auto)
+        model.updateStreamingOCRPreviewText("Hello world")
+        #expect(model.detectedLanguage == .auto)
+    }
+
+    @Test(
+        "Deferred append clears stale results and hides Replace on pinned and unpinned windows",
+        arguments: [true, false]
+    )
+    func deferredAppendClearsStaleReplacement(pinned: Bool) throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevAutoQuery = config.autoQuerySelectedText
+        let prevPinOnDisplay = config.pinWindowWhenDisplayed
+        let prevAutoCopy = config.autoCopySelectedText
+        let monitor = EventMonitor.shared
+        let prevEditable = monitor.isSelectedTextEditable
+        config.enableAppendMode = true
+        config.autoQuerySelectedText = false
+        config.pinWindowWhenDisplayed = false
+        config.autoCopySelectedText = false
+        monitor.isSelectedTextEditable = true
+
+        let window = try #require(QueryWindowManager.shared.window(with: .fixed))
+        let controller = window.controller
+        let originalServices = controller.session.results.services
+        defer {
+            window.isPinned = false
+            window.orderOut(nil)
+            controller.cancelAutoQuery()
+            controller.session.results.install(originalServices)
+            controller.reset()
+            config.enableAppendMode = prevAppend
+            config.autoQuerySelectedText = prevAutoQuery
+            config.pinWindowWhenDisplayed = prevPinOnDisplay
+            config.autoCopySelectedText = prevAutoCopy
+            monitor.isSelectedTextEditable = prevEditable
+        }
+
+        controller.session.results.install([AppleService()])
+        let row = try #require(controller.session.results.rows.first)
+        controller.session.model.actionType = .shortcutQuery
+        controller.session.model.isAppendedQuery = false
+        controller.session.model.inputText = "A"
+        controller.session.results.reset()
+        #expect(row.showReplacement)
+        row.isExpanded = true
+        row.result.translatedResults = ["旧译文"]
+        window.isPinned = pinned
+
+        QueryWindowManager.shared.showFloating(.fixed, queryText: "B", autoQuery: false, actionType: .shortcutQuery)
+
+        #expect(controller.session.model.inputText == "A\nB")
+        #expect(controller.session.model.isAppendedQuery)
+        #expect(window.isPinned == pinned)
+        #expect(!row.isExpanded)
+        #expect(!row.showReplacement)
+        #expect(row.result.translatedText == nil)
+    }
 }

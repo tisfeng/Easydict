@@ -71,6 +71,7 @@ extension EasydictMainMenu {
         private let actions: [ShortcutAction] = [
             .clearInput,
             .clearAll,
+            .toggleAppendMode,
             .replaceNewlineWithSpace,
             .copy,
             .copyFirstResult,

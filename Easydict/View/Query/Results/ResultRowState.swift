@@ -86,7 +86,9 @@ final class ResultRowState {
         pendingCopy = false
         addedToAnki = false
         let actions: [ActionType] = [.autoSelectQuery, .shortcutQuery, .invokeQuery]
-        showReplacement = actions.contains(result.queryModel.actionType) && EventMonitor.shared.isSelectedTextEditable
+        showReplacement = actions.contains(result.queryModel.actionType)
+            && !result.queryModel.isAppendedQuery
+            && EventMonitor.shared.isSelectedTextEditable
     }
 
     func beginRequest() {

@@ -104,7 +104,7 @@ final class QueryViewController: NSViewController {
 
     func updateQueryTextAndParagraphStyle(_ text: String, actionType: ActionType) {
         if actionType != .ocrQuery, actionType != .pasteboardOCR, actionType != .screenshotOCR {
-            session.ocr.cancelOCR()
+            session.cancelOCRForNonOCRUpdate()
             table.input.startLoadingAnimation(false)
             table.input.resetFormulaPreview()
             model.ocrImage = nil

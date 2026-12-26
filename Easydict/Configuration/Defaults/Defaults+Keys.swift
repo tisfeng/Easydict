@@ -75,6 +75,9 @@ extension Defaults.Keys {
         "EZConfiguration_kDefaultTTSServiceTypeKey",
         default: TTSServiceType.youdao
     )
+    static let enableAppendMode = Key<Bool>(
+        "enableAppendMode", default: false
+    )
     /// When enabled, English words are spoken via Youdao TTS regardless of the
     /// configured default TTS service. Defaults to `true` to preserve the long
     /// standing behavior of using Youdao's high quality dictionary recordings.
