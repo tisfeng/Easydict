@@ -2,6 +2,7 @@
 //  MarkdownInlineRenderer.swift
 //  Easydict
 //
+//  Created by MoonMao on 2026/10/23.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

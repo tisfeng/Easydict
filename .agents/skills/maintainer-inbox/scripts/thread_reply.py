@@ -44,7 +44,7 @@ def snapshot(number, thread_id, head, token):
     thread = data["node"]
     if (not pr or pr["headRefOid"] != head or pr["state"] != "OPEN" or not thread
             or thread["id"] != thread_id or thread["pullRequest"]["id"] != pr["id"]):
-        raise ValueError("Review target changed")
+        raise policy.Blocked("Review target changed")
     return thread
 
 
@@ -80,7 +80,7 @@ def reply_action(thread, decision):
         for offset in range(index, 0):
             if review.thread_state_fingerprint(comments[:offset], total + offset) == expected:
                 return "reuse"
-    raise ValueError("Review thread changed")
+    raise policy.Blocked("Review thread changed")
 
 
 def apply(db, number, head, decision):
@@ -97,11 +97,11 @@ def apply(db, number, head, decision):
             comments = thread["comments"]["nodes"]
             url = comments[reply_index(comments)]["url"]
             if not resolved_by_bot(thread) or prior["url"] != url or reply_action(thread, decision) != "reuse":
-                raise ValueError("Reconcile resolved thread manually")
+                raise policy.Blocked("Reconcile resolved thread manually")
             outreach.reconcile(db, key, number, url)
         return dict(thread=tid, status=action)
     if action == "reply" and inbox.kv_get(db, "outreach:" + key):
-        raise ValueError("Reconcile earlier reply first")
+        raise policy.Blocked("Reconcile earlier reply first")
     # GitHub can report viewerCanResolve=false for an authorized installation.
     # Check the required grant before posting, then verify the actual resolver.
     resolver = comment_bot.resolution_token(inbox.api, inbox.ROOT)
@@ -109,9 +109,9 @@ def apply(db, number, head, decision):
         raise ValueError("Missing Bot resolution token")
     posted = None
     if action == "reply":
-        outreach.checked(db, "pullRequest", number, "threads")
+        outreach.checked(db, "pullRequest", number, "threads", decision=decision)
         if evaluate(snapshot(number, tid, head, token), decision) != "reply":
-            raise ValueError("Review thread changed before reply")
+            raise policy.Blocked("Review thread changed before reply")
         outreach.checkpoint(db, key, number, "pending")
         result = bot_graphql(token, """
           mutation($id:ID!, $body:String!) {
@@ -120,12 +120,12 @@ def apply(db, number, head, decision):
             }
           }""", id=tid, body=body)
         posted = result["addPullRequestReviewThreadReply"]["comment"]["id"]
-    outreach.checked(db, "pullRequest", number, "threads")
+    outreach.checked(db, "pullRequest", number, "threads", decision=decision)
     current = snapshot(number, tid, head, token)
     comments = current["comments"]["nodes"]
     last = comments[reply_index(comments)]
     if evaluate(current, decision) != "reuse" or (posted and last["id"] != posted):
-        raise ValueError("Cannot verify current reply")
+        raise policy.Blocked("Cannot verify current reply")
     outreach.checkpoint(db, key, number, "pending", last["url"])
     result = bot_graphql(resolver, """
       mutation($id:ID!) {
@@ -135,10 +135,10 @@ def apply(db, number, head, decision):
       }""", id=tid)
     receipt = result["resolveReviewThread"]["thread"]
     if receipt["id"] != tid or not resolved_by_bot(receipt):
-        raise ValueError("Unverified Bot resolution")
+        raise policy.Blocked("Unverified Bot resolution")
     final = snapshot(number, tid, head, token)
     if not resolved_by_bot(final) or reply_action(final, decision) != "reuse":
-        raise ValueError("Reconcile thread resolution")
+        raise policy.Blocked("Reconcile thread resolution")
     outreach.checkpoint(db, key, number, "verified", last["url"])
     return dict(thread=tid, status="resolved", reply=last["url"])
 
@@ -157,8 +157,13 @@ def main():
     for decision in plan["decisions"]:
         with outreach.locked() as db, policy.audit(db, "threads", number=number, head=plan["headRefOid"],
                                                    reviewThread=decision["thread_id"]) as log:
-            outreach.checked(db, "pullRequest", number, "threads")
-            result = apply(db, number, plan["headRefOid"], decision)
+            try:
+                outreach.checked(db, "pullRequest", number, "threads", decision=decision)
+            except outreach.ThreadNeedsUI as exc:
+                result = dict(thread=decision["thread_id"], status="deferred", reason=str(exc))
+                log.update(reason=str(exc), automationOnly=False)
+            else:
+                result = apply(db, number, plan["headRefOid"], decision)
             log.update(result=result["status"], receipt=result.get("reply"))
             print(inbox.encode(result), flush=True)
 

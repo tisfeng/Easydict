@@ -2,6 +2,7 @@
 //  MDictResources.swift
 //  Easydict
 //
+//  Created by flyisland on 2026/12/13.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

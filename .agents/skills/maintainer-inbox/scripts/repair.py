@@ -2,6 +2,7 @@
 import re
 
 import conflict
+import policy
 from maintenance_time import task_mode as mode
 
 
@@ -33,16 +34,14 @@ def candidate(head, base, tree):
 
 
 def require_evidence(req, ui_pending):
-    if ui_pending and req.get("uiRequired") is not True:
-        raise ValueError("Pending UI verification requires candidate evidence")
+    if reason := policy.ui_reason("repair", ui_pending, req):
+        raise policy.Blocked(reason)
     if req.get("risk") not in ("low", "medium") or not isinstance(req.get("uiRequired"), bool):
         raise ValueError("Assess risk and UI impact")
     if req["uiRequired"] and mode() != "normal":
         raise ValueError("Defer application verification until normal mode")
     keys = ["riskReason", "validation", "independentReview", "reproduction", "build"]
-    if req["uiRequired"]:
-        keys.append("uiVerification")
     for key in keys:
         if not isinstance(req.get(key), str) or not req[key].strip():
             raise ValueError(f"Missing {key}")
-    return {k: req[k] for k in keys + ["risk", "uiRequired"]}
+    return {k: req[k] for k in keys + ["risk", "uiRequired"] + (["uiVerification"] if req["uiRequired"] else [])}

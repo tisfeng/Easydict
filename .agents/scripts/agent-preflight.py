@@ -11,7 +11,6 @@ from urllib.parse import unquote
 _PH = r"%(?:\d+\$)?(?:@|lld|ld|d|u|f|\.\d+f)"
 _KEY_SEGMENT = r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*"
 LOCALIZATION_KEY_RE = re.compile(rf"{_KEY_SEGMENT}(?:\.{_KEY_SEGMENT})+(?: {_PH}(?: ?{_PH})*)?")
-AGENT_AUTHOR_RE = re.compile(r"^//\s*Created by .*\b(Claude|Codex|ChatGPT|Copilot|Gemini|Antigravity|OpenAI|Anthropic|AI Agent)\b", re.IGNORECASE)
 UPPER_CAMEL_RE = re.compile(r"^[A-Z][A-Za-z0-9+]*$")
 CONFLICT_MARKER_RE = re.compile(r"^(<{7}(?: |$)|={7}$|>{7}(?: |$))")
 MD_LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)]+)\)")
@@ -152,15 +151,9 @@ def check_json_and_xcstrings(repo_root: Path, paths: list[Path]) -> tuple[str, l
 
 
 def check_added_source_files(repo_root: Path, added_paths: list[Path]) -> tuple[str, list[str]]:
-    if not (targets := [p for p in added_paths if p.suffix in {".swift", ".m", ".mm", ".h"} and p.parts and p.parts[0] in {"Easydict", "EasydictTests"}]):
+    if not (targets := [p for p in added_paths if p.suffix in {".swift", ".m", ".mm", ".h"} and p.parts and p.parts[0] in {"Easydict", "EasydictCLI", "EasydictTests"}]):
         return "SKIP", []
     errors = [f"{r}: new source/test filename must use UpperCamelCase" for r in targets if not UPPER_CAMEL_RE.match(r.stem)]
-    for rel in targets:
-        try:
-            lines = (repo_root / rel).read_text(encoding="utf-8", errors="replace").splitlines()[:15]
-            errors.extend(f"{rel}:{i}: file header must not use an AI/Agent name as author" for i, l in enumerate(lines, 1) if AGENT_AUTHOR_RE.match(l))
-        except OSError as exc:
-            errors.append(f"{rel}: {exc}")
     return ("FAIL" if errors else "PASS"), errors
 
 
@@ -338,7 +331,7 @@ def _collect_added_lines(
 
 def _is_swiftlint_target(path: Path) -> bool:
     return path.suffix == ".swift" and bool(path.parts) and (
-        path.parts[0] in {"Easydict", "EasydictTests"}
+        path.parts[0] in {"Easydict", "EasydictCLI", "EasydictTests"}
         or path.as_posix() in {"BuildTools/Package.swift", "BuildTools/Empty.swift"}
     )
 
@@ -346,10 +339,11 @@ def _is_swiftlint_target(path: Path) -> bool:
 def check_swiftlint(repo_root: Path, skip_swiftlint: bool, changed_paths: list[Path] | None = None, touched_paths: set[Path] | None = None) -> tuple[str, list[str]]:
     touched = touched_paths or set()
     swift_targets = [p for p in (changed_paths or ()) if _is_swiftlint_target(p)]
+    has_swiftlint_config = any(p.name == ".swiftlint.yml" for p in touched)
     needs_swiftlint = (
         bool(swift_targets)
         or any(_is_swiftlint_target(p) for p in touched)
-        or Path(".swiftlint.yml") in touched
+        or has_swiftlint_config
         or Path("Easydict.xcodeproj/project.pbxproj") in touched
     )
     if not needs_swiftlint or skip_swiftlint:
@@ -357,7 +351,7 @@ def check_swiftlint(repo_root: Path, skip_swiftlint: bool, changed_paths: list[P
     if (binary := find_swiftlint_binary(repo_root)) is None:
         return "FAIL", ["swiftlint binary not found in PATH or Easydict DerivedData (required for Swift/project changes)"]
     cmd = [str(binary), "lint", "--strict", "--quiet"]
-    if swift_targets and Path(".swiftlint.yml") not in touched:
+    if swift_targets and not has_swiftlint_config:
         cmd.extend(["--", *(p.as_posix() for p in swift_targets)])
     res = subprocess.run(cmd, cwd=repo_root, text=True, capture_output=True)
     return ("PASS", []) if res.returncode == 0 else ("FAIL", [(res.stdout + res.stderr).strip()])

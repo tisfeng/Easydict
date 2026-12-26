@@ -36,6 +36,8 @@
 
 ## 标签与状态说明
 
+PR 仅初筛前用 `needs triage`。已开始修复、审查或测试用 `in progress`，就绪待审用 `needs review`，确有阻塞按责任方或决策状态标记。巡查核对 `classification.statusMismatch`，包括已排队验证却仍待分诊的 PR。按授权复用同帖说明或补充原因与下一步，用 `flow labels` 切换、回读后同步 `decide.expectedState`。从 `show` 或 `progress` 查 `manualProgress`，同 head 复用仍适用的结果，CI 和译文更新不要求重测；head 或基线变化核对增量，保留未完成验证。
+
 保留 `bug`、`enhancement`、`discussion`、`documentation`、`localization`、`dependencies` 等类型标签；每个开放项保持唯一处理状态与唯一优先级（P0 数据/隐私/崩溃/核心不可用，P1 高频故障/重要回归，P2 一般缺陷/明确改进）：
 
 | 分组 | 可选标签 | 说明时机 |

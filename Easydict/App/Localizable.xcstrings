@@ -35513,85 +35513,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit easydict im Terminal übersetzen und Text erkennen."
+            "value" : "Mit easydict / edict im Terminal übersetzen und Text erkennen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use easydict in Terminal for translation and OCR."
+            "value" : "Use easydict or edict in Terminal for translation and OCR."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usa easydict en Terminal para traducir y reconocer texto."
+            "value" : "Usa easydict / edict en Terminal para traducir y reconocer texto."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Utilisez easydict dans Terminal pour traduire et reconnaître du texte."
+            "value" : "Utilisez easydict / edict dans Terminal pour traduire et reconnaître du texte."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usa easydict in Terminale per tradurre e riconoscere il testo."
+            "value" : "Usa easydict / edict in Terminale per tradurre e riconoscere il testo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ターミナルで easydict を使って翻訳や文字認識を行います。"
+            "value" : "ターミナルで easydict / edict を使って翻訳や文字認識を行います。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "터미널에서 easydict로 번역 및 문자 인식을 수행합니다."
+            "value" : "터미널에서 easydict / edict로 번역 및 문자 인식을 수행합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use easydict no Terminal para traduzir e reconhecer texto."
+            "value" : "Use easydict / edict no Terminal para traduzir e reconhecer texto."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Используйте easydict в Терминале для перевода и распознавания текста."
+            "value" : "Используйте easydict / edict в Терминале для перевода и распознавания текста."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "V Termináli môžete pomocou easydict prekladať a rozpoznávať text."
+            "value" : "V Termináli môžete pomocou easydict / edict prekladať a rozpoznávať text."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Terminal’de easydict ile çeviri ve metin tanıma işlemleri yapın."
+            "value" : "Terminal’de easydict / edict ile çeviri ve metin tanıma işlemleri yapın."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ٹرمینل میں ترجمے اور متن کی شناخت کے لیے easydict استعمال کریں۔"
+            "value" : "ٹرمینل میں ترجمے اور متن کی شناخت کے لیے easydict / edict استعمال کریں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在终端中使用 easydict 进行翻译和 OCR。"
+            "value" : "在终端中使用 easydict 或 edict 进行翻译和 OCR。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在終端機中使用 easydict 進行翻譯和 OCR。"
+            "value" : "在終端機中使用 easydict 或 edict 進行翻譯和 OCR。"
           }
         }
       }

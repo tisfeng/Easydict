@@ -25,6 +25,7 @@
 ## 审查线程处理
 
 1. 已有 PR 推送并确认远端 `head` 后、手动审查或巡查复审作者更新时，按 [取证流程](../../review-pr/references/evidence-workflow.md) 执行 `collect`，检查全部开放线程（含过时线程）。只读任务仅报告不写入。
-2. 主会话按 [线程规则](../../review-pr/references/thread-resolution.md) 结合最新远端代码与验证证据逐条判定：仅确认 `fixed` 或 `not_applicable` 且无未答追问时列入解决计划（`no bot`、暂停、待 UI 验收或在途操作未核清时保留待办）。
+2. 主会话按 [线程规则](../../review-pr/references/thread-resolution.md) 结合最新远端代码与验证证据逐条判定：仅确认 `fixed` 或 `not_applicable` 且无未答追问时列入解决计划。保护禁令与未核清的在途操作始终保留待办。自动维护还需遵守暂停与整单 UI 等待。
+   - 手动处理时由执行者逐条在 decision 中填写 `uiRequired`。无关 UI 的线程填 `false` 并在原有 `evidence` 中说明依据；依赖 UI 的线程填 `true` 并提供当前 head 的 `uiVerification`。缺少实测时只暂留该条，其余照常处理。不为解决线程取消、完成或清空整单 UI 任务。
 3. 从可信 `dev` 本技能目录运行 `python3 scripts/thread_reply.py --plan PLAN --allow-reply --allow-resolve`（替代通用 `apply-threads`），在原线程简述依据、提交与验证边界，使用 `easydict-bot` 回复并解决线程。
 4. 核实回复作者、链接、`isResolved` 与 `resolvedBy`；无论有无写入均执行 `refresh` 核对新增活动，报告初始、回复、解决、剩余数量及合并阻塞。
