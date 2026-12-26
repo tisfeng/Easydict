@@ -28,7 +28,7 @@ struct PromptSettings: View {
         )
 
         if showCustomPromptTextEditor {
-            VStack(spacing: 5) {
+            VStack(spacing: 12) {
                 // system prompt
                 TextEditorCell(
                     titleKey: "service.configuration.openai.system_prompt.title",
