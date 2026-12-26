@@ -1,0 +1,68 @@
+name: fork-review-translator
+
+on:
+  workflow_run:
+    workflows: [issue-translator]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  identify:
+    if: >-
+      github.event.workflow_run.path == '.github/workflows/translate.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'pull_request_review' ||
+       github.event.workflow_run.event == 'pull_request_review_comment')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      pull_number: ${{ steps.review.outputs.pull_number }}
+      source_id: ${{ steps.review.outputs.source_id }}
+      comment_action: ${{ steps.review.outputs.comment_action }}
+    steps:
+      - name: Read IDs from this run and attempt without downloading fork content
+        id: review
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          KIND: ${{ github.event.workflow_run.event == 'pull_request_review' && 'summary' || 'comment' }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts" |
+            jq -sr --arg kind "$KIND" --arg prefix "fork-review-$KIND-$SOURCE_ATTEMPT-" '
+              [.[].artifacts[] | select(.expired == false) | .name |
+                select(startswith($prefix)) | ltrimstr($prefix)] |
+              if length == 0 then empty
+              elif length != 1 then error("Expected one review marker")
+              elif .[0] | test("^[1-9][0-9]*-[1-9][0-9]*(-edited)?\\z") then
+                .[0] | split("-") |
+                "pull_number=\(.[0])", "source_id=\(.[1])",
+                (if $kind == "comment" then "comment_action=\(.[2] // "created")"
+                 elif length > 2 then error("Invalid summary marker")
+                 else empty end)
+              else error("Invalid review marker")
+              end
+            ' >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: identify
+    if: needs.identify.outputs.source_id != ''
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: translate-${{ github.event.workflow_run.event }}-${{ needs.identify.outputs.source_id }}
+      cancel-in-progress: false
+    steps:
+      - uses: tisfeng/issues-translate-action@ecf82add5cb65830be132c179f8bb5884d19eee9 # v2.12.0
+        with:
+          REVIEW_ID: ${{ github.event.workflow_run.event == 'pull_request_review' && needs.identify.outputs.source_id || '' }}
+          REVIEW_COMMENT_ID: ${{ github.event.workflow_run.event == 'pull_request_review_comment' && needs.identify.outputs.source_id || '' }}
+          REVIEW_COMMENT_ACTION: ${{ needs.identify.outputs.comment_action }}
+          REVIEW_PULL_NUMBER: ${{ needs.identify.outputs.pull_number }}
+          PRIMARY_LANGUAGE: zh-CN
+          SECONDARY_LANGUAGE: en
+          CUSTOM_BOT_NOTE: Bot automatically translated this content.

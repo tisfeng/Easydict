@@ -1,8 +1,10 @@
 # AGENTS.md
 
-Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、划词翻译和 OCR 截图翻译。
+Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、划词翻译和 OCR 截图翻译。`AGENTS.md` 是 Agent 的唯一任务入口；专题规则只在对应文档维护。
 
-`AGENTS.md` 是 Agent 的唯一任务入口；详细规则只在对应专题文档维护。
+## 外部贡献
+
+协助外部贡献者前先阅读[贡献指南](CONTRIBUTING.md)。如果你不熟悉项目代码、缺少相关开发经验，或使用 AI Agent 时还不能独立审查和验证其改动，建议只提交详细的 Issue。只有理解并验证全部改动后才考虑提交 PR。
 
 ## 任务模式
 
@@ -14,39 +16,43 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 
 用户要求修改、修复、更新、实现或执行时，按以下顺序完成任务：
 
-1. **执行前**：首次写入前读取任务路由要求的专题规则；任何可能产生仓库差异的任务都必须读取
-   `exec-plans/README.md` 与 `histories/README.md`，并按其规则判断 plan 和 history。
-2. **实现与验证**：完成范围内的修改并运行风险匹配的验证；失败时修复并重新验证。
-3. **Review**：生产代码、复杂逻辑、跨模块或高风险变更在验证通过后使用
-   [`review`](.agents/skills/review/SKILL.md) 技能审查；修复有效 finding 后重新验证和审查。
-   纯文档及简单低风险变更除外。
-4. **交付**：更新 history，完成并归档已有 plan；必要验证和适用的 Review 通过后自动创建本地
-   提交，用户明确要求不提交或没有差异时除外。
+1. **执行前**：读取任务路由要求的专题规则；涉及重大架构/工程决策、复杂排障根因、跨模块大改动，或用户明确要求记录 history 时，读取 [`docs/histories/README.md`](docs/histories/README.md) 并按其规则执行。
+2. **实现与验证**：完成范围内修改并按[构建与测试](docs/agents/build-and-test.md#测试与验证原则)验证；涉及用户可见界面或交互时，按[界面验证与截图](docs/agents/build-and-test.md#界面验证与截图)实测并截图。
+3. **Review**：生产代码、复杂逻辑、跨模块或高风险变更验证通过后使用 [`review`](.agents/skills/review/SKILL.md) 审查（纯文档及简单低风险变更除外）；修复有效 finding 后重新验证和审查。
+4. **交付**：满足记录条件时更新 history；必要验证和 Review 通过后创建本地提交（用户明确要求不提交或无差异时除外）。
 
 ### 通用规则
 
-- 用户可能会出错；发现用户有明显错误或决策冲突时，应明确指出并说明原因。
-- 无法确认修改授权时保持只读；从计划模式转入执行模式后，从“执行前”开始。
-- 用户的禁止、范围和顺序要求优先；push、创建 Pull Request、发布及其他外部写入仅在用户明确
-  要求时执行。
-- 回复使用用户当前请求的语言；已有文档保持原语言；代码标识、API 名称、命令、路径、品牌名称
-  和固定输出契约保留原文。
-- 现行规则文档单一职责，跨职责使用链接，不复制条款；文档使用相对仓库路径，
-  不提交机器本地绝对路径。
-- 历史记录与设计文档只在被当前任务明确采用时才构成约束。
+- 发现用户指令有明显错误或决策冲突时明确指出原因；无法确认修改授权时保持只读。
+- 用户的禁止、范围和顺序要求优先；`push`、创建 Pull Request、发布及其他外部写入仅在用户明确要求时执行。
+- 回复使用用户当前请求的语言；已有文档保持原语言；代码标识、API 名称、命令、路径、品牌名称和固定输出契约保留原文。
+- 文档使用相对仓库路径，不提交机器本地绝对路径。
+- 历史记录与设计文档仅在被当前任务明确采用时构成约束。
+
+## Review guidelines
+
+- 提出、实现或审查新功能时，按[新功能的取舍](CONTRIBUTING.md#新功能的取舍)评估受益用户和对其他人的影响。新增常驻入口、设置项或改变默认行为时，检查必要性及更简洁的替代方案。
+- 仅影响旁白（VoiceOver）的变化暂不列为缺陷。
+
+## 手动 PR 协调
+
+用户指定单个 PR 审查、修复、更新或处理线程时，按[手动单个 PR](.agents/skills/maintainer-inbox/references/tasks-and-verification.md#手动单个-pr)先登记，完成后同步进度并交回。只读查询、方案和普通讨论不占用任务。
+
+## GitHub 评论身份
+
+Easydict 自动回复统一通过 [maintainer-inbox](.agents/skills/maintainer-inbox/references/outreach.md) 使用 easydict-bot。发布通知和 submit-pr 关联回帖沿用项目入口。更新已有 PR 推送后、手动审查和定时复审时，按[审查线程处理](.agents/skills/maintainer-inbox/references/outreach.md#审查线程处理)检查全部开放线程。仅由 easydict-bot 回复并解决已确认修复或不再适用且无追问的线程。禁止通用个人账号写入，Bot 不可用时保留待办。其他授权边界和人工发言不变。
 
 ## 任务路由
 
-- 只读取当前任务需要的专题规则。
-- Git 分支命名：统一遵循
-  [`git-commit` 分支命名规范](.agents/skills/git-commit/references/branch-naming.md)。
-- 构建、测试、工程文件与资源、Xcode 验证：[`build-and-test.md`](docs/agents/build-and-test.md)。
-- 跨语言代码质量、Swift、Objective-C、SwiftUI、API 和本地化：
-  [`coding-guidelines.md`](docs/agents/coding-guidelines.md)。
-- 计划与 history 记录：[`exec-plans/README.md`](docs/exec-plans/README.md) 与
-  [`histories/README.md`](docs/histories/README.md)。
-- 参考资料与外部证据：[`references/README.md`](docs/references/README.md)。
-- 外部 Skills 和同步边界：[`skills.md`](docs/agents/skills.md)。
-- 产品代码、跨功能行为或模块边界：
-  [`application-architecture.md`](docs/design-docs/application-architecture.md)。
-- 公共使用或贡献者文档：[`en/zh`](docs/user-docs/)。
+- 官网与发布工作流：[官网维护](website/AGENTS.md)。仅官网变动按官网指南验证，客户端与官网混合变动分别验证。
+
+- 构建、测试、工程文件与界面验证：[`build-and-test.md`](docs/agents/build-and-test.md)
+- 代码质量、Swift、API 与本地化：[`coding-guidelines.md`](docs/agents/coding-guidelines.md)
+- 重要任务 history 记录：[`histories/README.md`](docs/histories/README.md)
+- 外部 Skills 与同步边界：[`skills.md`](docs/agents/skills.md)
+- 产品与技术设计：[`design-docs/README.md`](docs/design-docs/README.md)
+- 通用 UI 设计与交互规范（含设置界面与功能显隐）：[`ui-design.md`](docs/design-docs/ui-design.md)（改动用户界面或用户可见选项时默认采用）
+- 修改或集成 maintainer-inbox 时，执行[技能部署与生效核验](.agents/skills/maintainer-inbox/SKILL.md#修改技能后的自动部署)，合入本地 dev 后自动收尾。
+- GitHub Issue/PR 维护、单项状态变更与已授权的合并：[`maintainer-inbox`](.agents/skills/maintainer-inbox/SKILL.md)
+- 基于社区反馈提交、创建或更新 PR、接手重写及合并时，配合 git-commit 和 submit-pr 执行[贡献署名](.agents/skills/maintainer-inbox/references/credits.md)。
+- Git 分支命名：[`branch-naming.md`](.agents/skills/git-commit/references/branch-naming.md)
