@@ -17,15 +17,15 @@
   - 自动维护中 2 小时内刚同步的非 P0 项进入 `cooldown`；结果不明用 `check-branch` 对账。更新后作废旧验收，复用原审查对话复查新 CI 与线程。
 - **冲突修复（标准 Git Merge + 保护边界 + CAS 推送）**：
   - 收件箱及派发的独立开发对话拥有常设授权，可在验证与独立复审通过后普通推送至原 PR 非默认分支（含允许维护者修改的 fork）。
-  - 先在独立隔离仓库拉取最新远端 `head` 与 `dev` tip（`base`），运行 `flow` `conflict-plan` 分流，再用标准 `git merge --no-commit --no-ff "$base"` 解决冲突并核对调用链、工程引用与无冲突标记（自动保护 `.github/` 与 `.agents/` 路径）。
-  - 冻结候选树（`git write-tree`），在隔离环境完成构建、测试与独立只读审查，随后传 `preview-conflict`（附 `credits`/`members`）核对变更清单，确认无误后传 `resolve-conflict`（`approved:true` 及 `riskReason`/`validation`/`independentReview`），由脚本执行带 CAS 校验的普通推送并回读远端双亲与本地收尾。
-  - 若需手动叠加翻译目录或复杂移植，先确认授权与原设计，在隔离工作树验证后走同一 `preview-conflict` / `resolve-conflict` 推送路径。确需作者提供权限、环境或设计意图时，记录阻塞一次告知并转 `needs author`。
+  - 先在独立任务工作树拉取最新远端 `head` 与 `dev` tip（`base`），运行 `flow` `conflict-plan` 分流，再用标准 `git merge --no-commit --no-ff "$base"` 解决冲突并核对调用链、工程引用与无冲突标记（自动保护 `.github/` 与 `.agents/` 路径）。
+  - 冻结候选树（`git write-tree`），按[信任矩阵](tasks-and-verification.md#信任矩阵)先审查候选，再完成构建、测试与独立只读审查，随后传 `preview-conflict`（附 `credits`/`members`）核对变更清单，确认无误后传 `resolve-conflict`（`approved:true` 及 `riskReason`/`validation`/`independentReview`），由脚本执行带 CAS 校验的普通推送并回读远端双亲与本地收尾。
+  - 若需手动叠加翻译目录或复杂移植，先确认授权与原设计，在独立任务工作树验证后走同一 `preview-conflict` / `resolve-conflict` 推送路径。确需作者提供权限、环境或设计意图时，记录阻塞一次告知并转 `needs author`。
 
 ## 3. 自动维护的小范围修复
 
 针对明确的小范围问题（编译错误、遗漏译文、简单适配、边界或布局缺陷），在获准维护范围内优先主动修复而非反复催作者：
 
-1. 在隔离工作树基于最新 `head` 修改常规源码、测试、本地化或文档文件（`Easydict/` 或 `EasydictTests/` 下的 `.swift`/`.m`/`.h`/`.xcstrings`/`.strings`/`.md`，允许新增测试文件），保持原设计且不顺手重构。
+1. 在独立任务工作树基于最新 `head` 修改常规源码、测试、本地化或文档文件（`Easydict/` 或 `EasydictTests/` 下的 `.swift`/`.m`/`.h`/`.xcstrings`/`.strings`/`.md`，允许新增测试文件），保持原设计且不顺手重构。
 2. 完成验证与独立只读复审：纯逻辑/非界面改动（`uiRequired:false`）在静默时段亦可执行；涉及界面（`uiRequired:true`）须在 `normal` 时段完成实测截图并附 `uiVerification`。
 3. 手动开发走[手动单个 PR](tasks-and-verification.md#手动单个-pr)，按当前改动判定 UI 影响。自动修复先交回已绑定的开发任务，再用 `git write-tree` 冻结树，运行 `preview-repair` 核对 diff，最后传 `apply-repair`（`approved:true`、`risk`、`riskReason`、`reproduction`、`build`、`validation`、`independentReview`、`uiRequired`）执行普通推送并核实远端 `head`、CI 与线程。
 
