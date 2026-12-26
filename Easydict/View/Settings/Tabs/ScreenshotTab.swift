@@ -32,7 +32,7 @@ struct ScreenshotTab: View {
                 LabeledContent("setting.advance.ocr_service") {
                     if selectedOption?.sendsImages == true {
                         Text("setting.advance.ocr_service.remote")
-                            .font(.footnote)
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                     Menu {
@@ -58,7 +58,7 @@ struct ScreenshotTab: View {
                 ) { _ in refreshOptions() }
 
                 Text("setting.advance.ocr_service.description")
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
