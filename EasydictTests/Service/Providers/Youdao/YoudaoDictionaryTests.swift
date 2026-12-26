@@ -12,6 +12,26 @@ import Testing
 
 @Suite("Youdao dictionary entries", .tags(.unit))
 struct YoudaoDictionaryTests {
+    @Test("Collins and bilingual examples survive decoding independently of display settings and reset together")
+    func optionalSections() throws {
+        let json = """
+        {
+          "collins":{"collins_entries":[{"entries":{"entry":[{"tran_entry":[
+            {"tran":"The number 5. 五","registr":{}},{"tran":"A decline. 下降"},{"tran":"Three."},{"tran":"Four."}
+          ]}]}}]},
+          "blng_sents_part":{"sentence-pair":[{"sentence-eng":"Count to <b>five</b>.","sentence-translation":"数到五。"}]}
+        }
+        """
+        let result = QueryResult()
+        result.update(dictV4: try JSONDecoder().decode(YoudaoDictResponseV4.self, from: Data(json.utf8)))
+        let sections = try #require(result.youdaoSections)
+        #expect(sections.collinsSenses?.map(\.definition) == ["The number 5.", "A decline.", "Three."])
+        #expect(sections.collinsSenses?.first?.meaning == "五")
+        #expect(sections.exampleSentences?.first?.translation == "数到五。")
+        result.reset()
+        #expect(result.youdaoSections == nil)
+    }
+
     @Test("Missing phonetics preserve the word in the US speech URL, including form delimiters")
     func fallbackVoice() throws {
         let json = #"{"ec":{"word":{"trs":[{"pos":"noun","tran":"语言"}]}}}"#
