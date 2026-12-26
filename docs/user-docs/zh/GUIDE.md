@@ -20,7 +20,21 @@ Easydict 是一款 macOS 词典和翻译应用，支持输入翻译、划词翻�
 | 静默截图 OCR | `Option + Shift + S` | 识别区域文字并复制到剪贴板 |
 | 显示迷你窗口 | `Option + F` | 打开迷你查询窗口 |
 
-可在“设置 → 翻译 → 更多快捷键”和“设置 → 截图 → 更多快捷键”中修改全局快捷键，或为剪贴板翻译、翻译并替换、润色并替换等操作设置快捷键。
+### 恢复默认快捷键
+
+在上表或[应用内快捷键](#应用内快捷键)中找到默认组合，点击对应操作的快捷键输入框，再按下该组合。
+Return 查询和 Shift + Return 换行是查询输入框的内置操作。
+
+- “设置 → 翻译”里有“输入翻译”“划词翻译”和“剪贴板翻译”。该页的“更多快捷键”里可以找到
+  其他翻译快捷键和应用内快捷键。
+- “设置 → 截图”里有“截图翻译”和“静默截图 OCR”。该页的“更多快捷键”里可以找到
+  “截图 OCR”“剪贴板 OCR”和“显示 OCR 窗口”。
+
+以下七个全局操作默认未设置快捷键：“剪贴板翻译”“划词翻译开关”“翻译并替换”“润色并替换”“截图 OCR”“剪贴板 OCR”和“显示 OCR 窗口”。应用内操作“将换行符替换为空格”默认也没有快捷键。
+
+要恢复这八项中任一项的初始设置，请点击对应快捷键输入框右侧的清除按钮。
+
+如果要恢复的组合已被 Easydict 中的其他操作占用，先清除或修改占用该组合的快捷键，再重新录入。
 
 ## 系统权限
 
@@ -81,6 +95,35 @@ AI 结果支持 Markdown。你可以复制结果、重试查询或折叠结果�
 - **设置未生效**：退出并重新打开 Easydict，确认未同时运行多个版本。
 
 ## 进阶使用
+
+### 命令行工具
+
+在 **Easydict → 设置 → 通用 → 应用集成** 中打开「启用命令行工具」。无需开启 HTTP 服务器。
+macOS 可能会要求管理员授权。关闭开关只会移除终端中的命令入口，不会卸载 Easydict。
+只要应用位置和链接目标不变，更新后仍可直接使用。
+
+打开终端，试试以下命令。识别图片时，请把 `example.png` 换成自己的图片路径。
+
+```sh
+easydict --version
+easydict translate 'Hello, world!' --to zh-Hans
+easydict detect "Bonjour tout le monde"
+easydict ocr example.png
+easydict query "hello"
+```
+
+`translate` 在终端输出译文，`query` 打开查词窗口。运行 `easydict --help` 查看所有命令。
+如果终端提示 `command not found`，请检查开关是否已打开，且 `PATH` 包含 `/usr/local/bin`。
+
+开关会在 `/usr/local/bin/easydict` 创建指向内置工具的软链接。如果你更喜欢手动配置，
+且 Easydict 位于「应用程序」文件夹、当前用户可写入 `/usr/local/bin`，也可以在终端执行以下命令。
+如果路径已被占用，命令会保留原有文件。
+
+```sh
+cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
+link="/usr/local/bin/easydict"
+[ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+```
 
 ### URL Scheme 与 PopClip
 

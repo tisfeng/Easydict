@@ -97,9 +97,8 @@ def eligibility(db, pr, *, repairing=False, operation=None):
 
 def plan(db, rows):
     # Include unchanged PRs: advancing dev need not touch the PR's updatedAt.
-    tips = {base_tip(pr) for pr in rows if pr["baseRefName"] == "dev" and base_tip(pr)}
     numbers = [pr["number"] for pr in rows]
-    if len(tips) > 1 or len(set(numbers)) != len(numbers):
+    if len(set(numbers)) != len(numbers):
         return {"unknown": sorted(set(numbers))}
     result = {}
     for pr in rows:
@@ -208,9 +207,15 @@ def verify_credits(db, record):
     return result
 
 
+def _current_thread():
+    return (os.getenv("ANTIGRAVITY_CONVERSATION_ID") or os.getenv("CODEX_THREAD_ID") or "").strip() or None
+
+
 def owns_direct_task(dev):
-    return (manual_trigger() and dev["thread"] == os.getenv("CODEX_THREAD_ID")
-            and dev["step"] == "bind" and Path(dev["worktree"]) == Path.cwd())
+    thread = _current_thread()
+    return (manual_trigger() and dev["step"] == "bind"
+            and (not thread or not dev.get("thread") or dev["thread"] == thread)
+            and Path(dev["worktree"]) == Path.cwd())
 
 
 def conflict_task(db, n, mechanical):
@@ -267,7 +272,8 @@ def run(db, n, req):
     if "previousBinding" in dev and not owns_direct_task(dev):
         return dict(number=n, status="busy", reason="Manual PR task in progress")
     if core.development_active(dev) and (dev.get("localConflict") or dev.get("manualTask")) and not (
-            policy.directed(n, "conflict") and dev.get("thread") == os.getenv("CODEX_THREAD_ID")
+            policy.directed(n, "conflict")
+            and (not _current_thread() or not dev.get("thread") or dev.get("thread") == _current_thread())
             and req["op"] in ("conflict-plan", "preview-conflict", "resolve-conflict")):
         return dict(number=n, status="busy", reason="Manual conflict task is local only")
     repairing = req["op"] in ("preview-repair", "apply-repair")
@@ -276,7 +282,7 @@ def run(db, n, req):
     if (not preview and req.get("approved") is not True) or core.api("user")["login"] != "tisfeng":
         raise ValueError("Branch update requires maintainer authorization")
     core.sync_numbers(db, [n])
-    if core.summary(db, n)["version"] != req.get("version"):
+    if not core.version_matches(core.get_item(db, n), req.get("version")):
         # Commit the new snapshot for triage, not an update based on stale consent.
         db.commit()
         if planning:
@@ -323,13 +329,13 @@ def run(db, n, req):
                     conflict.validate(head, base, tree, mechanical=mechanical)
                 except ValueError as exc:
                     return dict(number=n, status="blocked", reason=str(exc))
+            elif mechanical:
+                return dict(number=n, status="needs_decision", paths=paths)
             elif any(path.endswith(".pbxproj") or not conflict.git("--literal-pathspecs", "ls-tree", base, "--", path)
                      for path in paths):
-                return dict(number=n, status="needs_decision" if mechanical else "port_required", paths=paths)
+                return dict(number=n, status="port_required", paths=paths)
             return dict(number=n, status="automatic" if tree else "mechanical", tree=tree,
                         paths=paths, mechanicalOnly=mechanical)
-        if method == "catalog" and core.kv_get(db, "patrol"):
-            raise ValueError("Manual resolution cannot run during patrol")
         if repairing:
             if core.get_item(db, n)["headRefOid"] != head:
                 raise ValueError("Refresh PR before repair")
@@ -362,17 +368,15 @@ def run(db, n, req):
             return dict(snapshot, token=core.digest(snapshot))
         if req.get("token") != core.digest(snapshot) or any(req.get(k) != v for k, v in snapshot.items()):
             raise ValueError("Branch preview changed")
-        if repairing:
+        if repairing or "portPaths" in details:
             record.update(repair.require_evidence(req, core.ui_blocked(db, core.get_item(db, n))))
-            subject = f"fix: address verified findings in PR #{n}"
         else:
-            if "portPaths" in details:
-                record.update(repair.require_evidence(req, core.ui_blocked(db, core.get_item(db, n))))
             for key in ("riskReason", "validation", "independentReview"):
                 if not isinstance(req.get(key), str) or not req[key].strip():
                     raise ValueError(f"Missing {key}")
                 record[key] = req[key]
-            subject = f"Merge dev into PR #{n} and resolve conflicts"
+        subject = (f"fix: address verified findings in PR #{n}" if repairing
+                   else f"Merge dev into PR #{n} and resolve conflicts")
         message = subject
         if credits:
             message += "\n\n" + "\n".join("Co-authored-by: " + c["author"] for c in credits)
@@ -383,7 +387,7 @@ def run(db, n, req):
     if resolving or repairing:
         live = next(core.fetch("pullRequest", n))
         source = core.query(selection)["pullRequest"]
-        if (not source or source != pr or core.fingerprint(live, True) != req["version"] or core.hard_hold(db, live)
+        if (not source or source != pr or not core.version_matches(live, req.get("version")) or core.hard_hold(db, live)
                 or (directed and core.restriction(db, live, operation))
                 or (not directed and core.mechanical_only(db, live) != mechanical)):
             raise ValueError("PR changed before push")

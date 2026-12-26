@@ -38,7 +38,7 @@ def prepare(db, evidence):
     for credit in credits:
         n = core._parse_positive_number(credit["source"])
         source = core.get_item(db, n)
-        if (not source or not members or members.get(n) != core.fingerprint(source, True)
+        if (not source or not members or not core.version_matches(source, members.get(n))
                 or core.restriction(db, source, "credits", check_pause=False) or not credit.get("reason", "").strip()):
             raise ValueError("Missing or stale contribution source")
         login = contributor(source, credit)
@@ -55,11 +55,9 @@ def prepare(db, evidence):
             name = login
         address = f"{uid}+{login}@users.noreply.github.com"
         author = credit.get("author", f"{name} <{address}>")
-        prefix = rf"(?:{uid}\+)?" if credit.get("consent") else rf"{uid}\+"
-        pattern = rf"[^<>\r\n\x00]+ <{prefix}{re.escape(login)}@users\.noreply\.github\.com>"
         if (credit.get("userId", uid) != uid or credit.get("login", login) != login
-                or not re.fullmatch(pattern, author, re.I)):
-            raise ValueError("Invalid contributor noreply identity")
+                or not re.fullmatch(r"[^<>\r\n\x00]+ <[^<>\s\r\n\x00@]+@[^<>\s\r\n\x00@]+>", author)):
+            raise ValueError("Invalid contributor author identity")
         result.append(dict(credit, author=author, userId=uid, login=login))
     return result
 
@@ -72,9 +70,9 @@ def check_trailers(credits, message):
     authors = [line.partition(":")[2].strip() for line in trailers
                if line.partition(":")[0].casefold() == "co-authored-by"]
     for credit in credits:
-        login = re.escape(credit["login"])
-        pattern = rf"<(?:[0-9]+\+)?{login}@users\.noreply\.github\.com>$"
-        if credit["author"] not in authors or sum(bool(re.search(pattern, a, re.I)) for a in authors) != 1:
+        email = credit["author"].split("<")[-1].rstrip(">").lower()
+        matches = [a for a in authors if a.split("<")[-1].rstrip(">").lower() == email]
+        if credit["author"] not in authors or len(matches) != 1:
             raise ValueError("Missing, duplicate or invalid contributor trailer")
 
 
@@ -84,17 +82,18 @@ def verify(sha, credits):
         raise ValueError("Expected full commit SHA and prepared credits")
     commit = core.query(f'object(oid:"{sha}"){{... on Commit{{oid message authors(first:100){{'
                         'pageInfo{hasNextPage} nodes{email user{login databaseId}}}}}')["object"]
-    if not commit or commit["oid"] != sha or commit["authors"]["pageInfo"]["hasNextPage"]:
-        raise ValueError("Missing commit or incomplete GitHub authors")
+    if not commit or commit["oid"] != sha:
+        raise ValueError("Missing commit")
     check_trailers(credits, commit["message"])
     verified = {}
     for credit in credits:
         login, uid = credit["login"], credit["userId"]
         email = credit["author"].split("<")[-1][:-1].lower()
         matches = [a.get("user") or {} for a in commit["authors"]["nodes"][1:]
-                   if (a.get("email") or "").lower() == email]
-        if (not login or not uid or uid in verified.values() or len(matches) != 1
-                or matches[0].get("databaseId") != uid or matches[0].get("login") != login):
+                   if (a.get("email") or "").lower() == email
+                   or (a.get("user") or {}).get("databaseId") == uid]
+        if (not login or not uid or uid in verified.values() or not matches
+                or not any(m.get("databaseId") == uid and m.get("login") == login for m in matches)):
             raise ValueError(f"GitHub did not confirm co-author {login} on {sha}")
         verified[login] = uid
     return dict(commit=sha, verified=verified)
