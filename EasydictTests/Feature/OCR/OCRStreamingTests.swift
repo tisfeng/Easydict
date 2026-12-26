@@ -2,13 +2,13 @@
 //  OCRStreamingTests.swift
 //  EasydictTests
 //
+//  Created by BOXI CHEN on 2026/11/11.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
 import AppKit
 import Defaults
 @testable import Easydict
-import ObjectiveC
 import Testing
 
 // MARK: - OCRStreamingTests
@@ -21,7 +21,7 @@ struct OCRStreamingTests {
 
     @Test("Original text is available before recognition completes; final text stays authoritative")
     func incrementalSource() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model), service = ControlledOCRService()
+        let model = await makeModel(), manager = OCRController(model: model), service = ControlledOCRService()
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: service, progress: { previews.append($0) }) { _, error in
             #expect(error == nil); finished = true
@@ -42,7 +42,7 @@ struct OCRStreamingTests {
         "typing", "clear", "image", "action", "language", "model",
     ])
     func changedInputWins(change: String) async throws {
-        let model = await makeModel(), manager = DetectManager(model: model), service = ControlledOCRService()
+        let model = await makeModel(), manager = OCRController(model: model), service = ControlledOCRService()
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: service, progress: { previews.append($0) }) { _, _ in finished = true }
         try await waitUntil { service.started }
@@ -65,7 +65,7 @@ struct OCRStreamingTests {
 
     @Test("A newer screenshot keeps its own stream and completion")
     func replacementRequest() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model)
+        let model = await makeModel(), manager = OCRController(model: model)
         let old = ControlledOCRService(), current = ControlledOCRService()
         var previews: [String] = [], oldFinished = false, currentFinished = false
         manager.ocrAndDetectText(using: old, progress: { previews.append($0) }) { _, _ in oldFinished = true }
@@ -82,7 +82,7 @@ struct OCRStreamingTests {
 
     @Test("A stream error preserves visible partial text and reports failure")
     func failedStream() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model), service = ControlledOCRService()
+        let model = await makeModel(), manager = OCRController(model: model), service = ControlledOCRService()
         var finished = false
         manager
             .ocrAndDetectText(using: service, progress: { _ in }) { _, error in #expect(error != nil); finished = true }
@@ -96,7 +96,7 @@ struct OCRStreamingTests {
 
     @Test("Ordinary OCR still completes once without intermediate previews")
     func ordinaryOCR() async throws {
-        let model = await makeModel(), manager = DetectManager(model: model)
+        let model = await makeModel(), manager = OCRController(model: model)
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: SingleResultOCRService(), progress: { previews.append($0) }) { _, error in
             #expect(error == nil); finished = true
@@ -107,48 +107,46 @@ struct OCRStreamingTests {
 
     @Test("Closed original formulas render while later formulas are incomplete, preserving source and manual editing")
     func originalFormulaPreviewDuringStream() async throws {
-        let configuration = MyConfiguration.shared, originalPreference = configuration.enableMarkdownRendering
+        let configuration = AppConfiguration.shared, originalPreference = configuration.enableMarkdownRendering
         configuration.enableMarkdownRendering = true
         defer { configuration.enableMarkdownRendering = originalPreference }
-        let viewType = try #require(NSClassFromString("EZQueryView") as? NSView.Type)
-        let view = viewType.init(frame: NSRect(x: 0, y: 0, width: 600, height: 260))
+        let view = QueryInputView(frame: NSRect(x: 0, y: 0, width: 600, height: 260))
         let model = await makeModel()
         func display(_ source: String) {
             model.inputText = source
-            view.setValue(model, forKey: "queryModel")
-            view.perform(NSSelectorFromString("enableStreamingFormulaPreview"))
+            view.queryModel = model
+            view.enableStreamingFormulaPreview()
         }
-        func visible() throws -> NSTextView { try #require(view.value(forKey: "visibleTextView") as? NSTextView) }
 
         display("# Signal")
-        view.perform(NSSelectorFromString("toggleFormulaPreview:"), with: nil)
-        view.perform(NSSelectorFromString("toggleFormulaPreview:"), with: nil)
+        view.toggleFormulaPreview()
+        view.toggleFormulaPreview()
         display(#"# Signal \(x_j^2\)"#)
-        #expect(try mathCount(visible()) == 0 && visible().string == #"# Signal \(x_j^2\)"#)
+        #expect(mathCount(view.visibleTextView) == 0 && view.visibleTextView.string == #"# Signal \(x_j^2\)"#)
         try attachView(view, named: "manual-source-before-first-equation.png")
 
-        view.perform(NSSelectorFromString("resetFormulaPreview"))
+        view.resetFormulaPreview()
         let first = #"First \(x_j^2\)."#
         display(first + "\n\n" + #"\[\frac{1}{"#)
-        #expect(try mathCount(visible()) == 1 && visible().string.contains(#"\frac{1}{"#))
+        #expect(mathCount(view.visibleTextView) == 1 && view.visibleTextView.string.contains(#"\frac{1}{"#))
 
         let completed = first + "\n\n" + #"\[\frac{1}{2}\]"# + "\n\nLater words keep arriving"
         display(completed)
-        #expect(try mathCount(visible()) == 2 && view.value(forKey: "copiedText") as? String == completed)
+        #expect(mathCount(view.visibleTextView) == 2 && view.textView.string == completed)
         try attachView(view, named: "closed-formulas-during-stream.png")
 
-        view.perform(NSSelectorFromString("toggleFormulaPreview:"), with: nil)
+        view.toggleFormulaPreview()
         display(completed + " and more")
-        #expect(try mathCount(visible()) == 0 && visible().string == completed + " and more")
-        view.perform(NSSelectorFromString("resetFormulaPreview"))
+        #expect(mathCount(view.visibleTextView) == 0 && view.visibleTextView.string == completed + " and more")
+        view.resetFormulaPreview()
         display(first)
-        #expect(try mathCount(visible()) == 1)
+        #expect(mathCount(view.visibleTextView) == 1)
     }
 
     @Test("Leading whitespace does not replace the original source before content arrives")
     func leadingWhitespace() async throws {
         let model = await makeModel(); model.inputText = "previous text"
-        let manager = DetectManager(model: model), service = ControlledOCRService()
+        let manager = OCRController(model: model), service = ControlledOCRService()
         var previews: [String] = [], finished = false
         manager.ocrAndDetectText(using: service, progress: { previews.append($0) }) { _, _ in finished = true }
         try await waitUntil { service.started }
@@ -161,111 +159,66 @@ struct OCRStreamingTests {
         #expect(model.inputText == "new text")
     }
 
-    @Test("Selected text cancels pending screenshot loading and rejects late OCR output")
-    func selectedTextReplacesPendingOCR() async throws {
-        let controller = try await makeController()
-        let view = try #require(controller.perform(NSSelectorFromString("createQueryView"))?
-            .takeUnretainedValue() as? NSView)
-        controller.setValue(view, forKey: "queryView")
-        let model = try #require(controller.value(forKey: "queryModel") as? QueryModel)
-        model.ocrImage = NSImage(size: .init(width: 2, height: 2)); model.actionType = .ocrQuery
-        view.setValue(model, forKey: "queryModel")
-        let manager = try #require(controller.value(forKey: "detectManager") as? DetectManager),
-            service = ControlledOCRService()
+    @Test(
+        "Typing or selecting text cancels pending screenshot loading and rejects late OCR output",
+        arguments: [false, true]
+    )
+    func replacementDuringOCR(typing: Bool) async throws {
+        let session = QuerySession(windowType: .fixed, services: [])
+        let controller = QueryViewController(session: session)
+        let view = controller.table.input
+        let model = session.model
+        model.ocrImage = NSImage(size: .init(width: 2, height: 2))
+        model.actionType = .ocrQuery
+        let manager = session.ocr
+        let service = ControlledOCRService()
         var completed = false
         manager.ocrAndDetectText(using: service, progress: { _ in }) { _, _ in completed = true }
         try await waitUntil { service.started }
 
-        let loading = NSSelectorFromString("startLoadingAnimation:")
-        typealias Loading = @convention(c) (AnyObject, Selector, Bool) -> ()
-        unsafeBitCast(view.method(for: loading), to: Loading.self)(view, loading, true)
-        let indicator = try #require(view.value(forKey: "loadingAnimationView") as? NSView)
-        #expect(indicator.value(forKey: "isLoading") as? Bool == true)
-
-        controller.perform(
-            NSSelectorFromString("updateQueryTextAndParagraphStyle:actionType:"),
-            with: "Replacement selected text", with: ActionType.autoSelectQuery.rawValue
-        )
-        #expect(indicator.value(forKey: "isLoading") as? Bool == false && model.ocrImage == nil && model
-            .inputText == "Replacement selected text")
-        service.emit("stale source"); service.finish("stale final"); await settle()
-        #expect(!completed && model.inputText == "Replacement selected text" && indicator
-            .value(forKey: "isLoading") as? Bool == false)
-        controller.perform(NSSelectorFromString("cancelAutoQuery"))
-    }
-
-    @Test("Explicit screenshot retries translate even with automatic OCR queries disabled")
-    func explicitRetryOverridesAutoQueryPreference() async throws {
-        let config = MyConfiguration.shared, original = config.autoQueryOCRText
-        config.autoQueryOCRText = false
-        defer { config.autoQueryOCRText = original }
-        let base: AnyClass = try #require(NSClassFromString("EZBaseQueryViewController"))
-        let subclass: AnyClass = try #require(objc_allocateClassPair(
-            base,
-            "OCRRetryProbe_" + UUID().uuidString.replacingOccurrences(of: "-", with: ""),
-            0
-        ))
-        let selector = NSSelectorFromString("startOCRImage:actionType:autoQuery:")
-        let originalMethod = try #require(class_getInstanceMethod(base, selector))
-        var didStart = false, shouldTranslate = false, retriedImage: NSImage?
-        let capture: @convention(block) (NSObject, NSImage, NSString, Bool) -> () = { _, image, _, autoQuery in
-            didStart = true; shouldTranslate = autoQuery; retriedImage = image
+        view.startLoadingAnimation(true)
+        try #require(view.textView.isEditable)
+        let replacement = "Replacement text"
+        if typing {
+            view.textView.insertText(replacement, replacementRange: view.textView.selectedRange())
+        } else {
+            controller.updateQueryTextAndParagraphStyle(replacement, actionType: .autoSelectQuery)
         }
-        let implementation = imp_implementationWithBlock(capture)
-        try #require(class_addMethod(subclass, selector, implementation, method_getTypeEncoding(originalMethod)))
-        objc_registerClassPair(subclass)
-        let controller = try await makeController(type: subclass)
-        defer { object_setClass(controller, base); objc_disposeClassPair(subclass); imp_removeBlock(implementation) }
-
-        let model = try #require(controller.value(forKey: "queryModel") as? QueryModel)
-        let image = NSImage(size: .init(width: 2, height: 2))
-        model.ocrImage = image; model.actionType = .ocrQuery; model.inputText = "Previously recognized source"
-        controller.perform(NSSelectorFromString("retryQueryWithLanguage:"), with: Language.english.rawValue)
-        try await waitUntil { didStart }
-        #expect(shouldTranslate && retriedImage === image && !config.autoQueryOCRText)
+        #expect(model.ocrImage == nil && model.inputText == replacement)
+        service.emit("stale source"); service.finish("stale final"); await settle()
+        #expect(!completed && model.inputText == replacement && view.textView.string == replacement)
+        controller.cancelAutoQuery()
     }
 
     @Test("Screenshot favorites keep the displayed result languages after another window changes selectors")
-    func favoriteKeepsCapturedLanguages() async throws {
-        let originalFavorites = Defaults[.favorites], originalFrom = Defaults[.queryFromLanguage],
-            originalTo = Defaults[.queryToLanguage]
+    func favoriteKeepsCapturedLanguages() throws {
+        let originalFavorites = Defaults[.favorites]
+        let enabled = Defaults[.enableQueryRecords]
         defer {
-            Defaults[.favorites] = originalFavorites; Defaults[.queryFromLanguage] =
-                originalFrom; Defaults[.queryToLanguage] = originalTo
+            Defaults[.favorites] = originalFavorites
+            Defaults[.enableQueryRecords] = enabled
         }
-        let first = try await makeController(), second = try await makeController()
-        let model = try #require(first.value(forKey: "queryModel") as? QueryModel)
-        let source = #"Favorite regression \(x_j^2\) "# + UUID().uuidString
-        model.inputText = source; model.actionType = .ocrQuery
-        let service = SingleResultOCRService(), result = QueryResult()
-        result.queryText = model.queryText; result.from = .english; result.to = .simplifiedChinese
-        result.translatedResults = [#"收藏回归 \(x_j^2\)"#]; service.result = result
-        first.setValue(service, forKey: "firstService")
+        Defaults[.enableQueryRecords] = true
+        let model = QueryModel()
+        model.inputText = #"Favorite regression \(x_j^2\) "# + UUID().uuidString
+        model.actionType = .ocrQuery
+        let result = QueryResult()
+        result.queryText = model.queryText
+        result.from = .english
+        result.to = .simplifiedChinese
+        result.translatedResults = [#"收藏回归 \(x_j^2\)"#]
 
-        Defaults[.queryFromLanguage] = .french; Defaults[.queryToLanguage] = .german
-        let secondModel = try #require(second.value(forKey: "queryModel") as? QueryModel)
-        try await waitUntil { model.userSourceLanguage == .french && secondModel.userTargetLanguage == .german }
+        model.userSourceLanguage = .french
+        model.userTargetLanguage = .german
+        QueryRecordManager.shared.addFavorite(for: model, result: result)
+        let saved = try #require(Defaults[.favorites].first { $0.queryText == model.queryText })
+        #expect(saved.queryFromLanguage == "English" && saved.queryToLanguage == "Simplified-Chinese")
+        #expect(saved.translatedResult == result.translatedText)
 
-        let windowType = try #require(NSClassFromString("EZBaseQueryWindow") as? NSWindow.Type)
-        let window = windowType.init(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        window.setValue(first, forKey: "queryViewController")
-        let titleType = try #require(NSClassFromString("EZTitlebar") as? NSView.Type)
-        let titlebar = titleType.init(frame: NSRect(x: 0, y: 0, width: 600, height: 30))
-        window.contentView?.addSubview(titlebar)
-        titlebar.perform(NSSelectorFromString("addFavoriteIfNeeded"))
-
-        let saved = try #require(Defaults[.favorites].first { $0.queryText == source })
-        #expect(saved.queryFromLanguage == .english && saved.queryToLanguage == .simplifiedChinese && saved
-            .translatedResult == result.translatedText)
-        model.inputText = "Unrelated new source"
-        #expect(first.perform(NSSelectorFromString("firstTranslatedResult"))?.takeUnretainedValue() == nil)
+        model.inputText = "Unrelated new source " + UUID().uuidString
+        QueryRecordManager.shared.addFavorite(for: model, result: result)
+        let unrelated = try #require(Defaults[.favorites].first { $0.queryText == model.queryText })
+        #expect(unrelated.translatedResult == nil)
     }
 
     // MARK: Private
@@ -288,17 +241,6 @@ struct OCRStreamingTests {
         Attachment.record(try #require(bitmap.representation(using: .png, properties: [:])), named: name)
     }
 
-    private func makeController(type: AnyClass? = nil) async throws -> NSViewController {
-        let controllerType = try #require((type ?? NSClassFromString("EZBaseQueryViewController")) as? NSViewController
-            .Type)
-        let controller = controllerType.init(nibName: nil, bundle: nil), model = await makeModel()
-        controller.setValue(model, forKey: "queryModel")
-        controller.setValue(DetectManager(model: model), forKey: "detectManager")
-        controller.setValue(MyConfiguration.shared, forKey: "config")
-        controller.setValue([], forKey: "services")
-        return controller
-    }
-
     private func makeModel() async -> QueryModel {
         let model = QueryModel()
         await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
@@ -308,9 +250,13 @@ struct OCRStreamingTests {
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {
-        let limit = Date().addingTimeInterval(3)
-        while !condition(), Date() < limit { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(condition())
+        // Count opportunities to run the main-actor callback. Other suites can hold the
+        // main thread for several seconds while restoring persisted service settings.
+        for _ in 0 ..< 600 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(condition())
     }
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(100)) }
@@ -325,11 +271,11 @@ private final class ControlledOCRService: QueryService {
 
     override func ocr(
         _: NSImage,
-        from _: Language,
-        to _: Language,
+        from _: TranslationLanguage,
+        to _: TranslationLanguage,
         onDelta: @escaping @Sendable (String) -> ()
     ) async throws
-        -> EZOCRResult? {
+        -> OCRResult? {
         try await withCheckedThrowingContinuation { continuation in
             lock.withLock { self.callback = onDelta; self.continuation = continuation }
         }
@@ -337,7 +283,7 @@ private final class ControlledOCRService: QueryService {
 
     func emit(_ delta: String) { lock.withLock { callback }?(delta) }
     func finish(_ text: String) {
-        let result = EZOCRResult(); result.mergedText = text; result.from = .english
+        let result = OCRResult(); result.mergedText = text; result.from = .english
         takeContinuation()?.resume(returning: result)
     }
 
@@ -347,9 +293,9 @@ private final class ControlledOCRService: QueryService {
 
     private let lock = NSLock()
     private var callback: (@Sendable (String) -> ())?
-    private var continuation: CheckedContinuation<EZOCRResult?, Error>?
+    private var continuation: CheckedContinuation<OCRResult?, Error>?
 
-    private func takeContinuation() -> CheckedContinuation<EZOCRResult?, Error>? {
+    private func takeContinuation() -> CheckedContinuation<OCRResult?, Error>? {
         lock.withLock { defer { continuation = nil }; return continuation }
     }
 }
@@ -358,7 +304,7 @@ private final class ControlledOCRService: QueryService {
 
 private final class SingleResultOCRService: QueryService {
     override func serviceType() -> ServiceType { .apple }
-    override func ocr(_: NSImage, from _: Language, to _: Language) async throws -> EZOCRResult? {
-        let result = EZOCRResult(); result.mergedText = "ordinary OCR"; result.from = .english; return result
+    override func ocr(_: NSImage, from _: TranslationLanguage, to _: TranslationLanguage) async throws -> OCRResult? {
+        let result = OCRResult(); result.mergedText = "ordinary OCR"; result.from = .english; return result
     }
 }

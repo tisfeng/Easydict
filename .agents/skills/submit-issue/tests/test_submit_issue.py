@@ -136,7 +136,7 @@ class EasydictSubmitIssueTests(unittest.TestCase):
             )
         )
         self.assertIn("### 功能描述", zh_feat)
-        self.assertIn("### 使用场景", zh_feat)
+        self.assertIn("### 使用场景与影响", zh_feat)
         self.assertNotIn(" PR ", zh_feat)
         self.assertNotIn("### 截图", zh_feat)
 

@@ -1,6 +1,6 @@
 """Version bumping, compact DerivedData cache/LRU, Xcode archive/export, unified notarization, parallel packaging."""
 from __future__ import annotations
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import hashlib
 import json
@@ -14,9 +14,11 @@ import time
 from typing import Any, Callable
 import xml.etree.ElementTree as ET
 from .core import (
-    NONNEG_INT_RE, SPARKLE_NS, ReleaseContext, ReleaseError,
+    HEX40_RE, NONNEG_INT_RE, SPARKLE_NS, ReleaseContext, ReleaseError,
     atomic_write_text, file_lock, file_sha256, now_iso8601, resolve_lock_root,
 )
+SYMBOLS_DWARF = Path("dSYMs/Easydict.app.dSYM/Contents/Resources/DWARF/Easydict")
+PACKAGE_LOCK = "Easydict.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 MARKETING_VER_RE = re.compile(r"(MARKETING_VERSION\s*=\s*)[0-9.]+;")
 PROJECT_VER_RE = re.compile(r"(CURRENT_PROJECT_VERSION\s*=\s*)[0-9]+;")
 DEFAULT_POLL_SCHEDULE = (5.0, 10.0, 15.0, 15.0)
@@ -55,12 +57,13 @@ def compute_build_fingerprint(
     pbx = (root / "Easydict.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
     norm_pbx = PROJECT_VER_RE.sub(r"\1<build>;", MARKETING_VER_RE.sub(r"\1<version>;", pbx)).encode("utf-8")
     digest.update(b"pbxproj\x00" + norm_pbx + b"\x00")
-    pkg_res = root / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+    pkg_res = root / PACKAGE_LOCK
     if not pkg_res.is_file():
         raise ReleaseError(f"required build input missing: {pkg_res}")
     digest.update(b"pkg\x00" + pkg_res.read_bytes() + b"\x00")
     pod_lock, man_lock = root / "Podfile.lock", root / "Pods/Manifest.lock"
-    if pod_lock.exists() or (root / "Pods").exists():
+    # Ignored metadata can keep the directory alive after switching to a SwiftPM-only revision.
+    if (root / "Podfile").exists() or pod_lock.exists() or man_lock.exists():
         if not pod_lock.is_file() or not man_lock.is_file() or pod_lock.read_bytes() != man_lock.read_bytes():
             raise ReleaseError("Podfile.lock and Pods/Manifest.lock are missing or out of sync")
         digest.update(b"pods\x00" + pod_lock.read_bytes() + b"\x00")
@@ -154,6 +157,15 @@ def step_update_version(ctx: ReleaseContext) -> None:
     ctx.state.save()
     ctx.log(f"version commit: {vc}")
 
+def checkout_build_source(ctx: ReleaseContext, vc: str) -> None:
+    """Use the shared checkout only while holding the build-cache lock."""
+    if not ctx.build_worktree.exists():
+        ctx.git("worktree", "add", "--detach", str(ctx.build_worktree), vc)
+    else:
+        if not ctx.worktree_is_registered(ctx.build_worktree) or not ctx.git_clean(ctx.build_worktree):
+            raise ReleaseError(f"persistent build worktree invalid or dirty: {ctx.build_worktree}")
+        ctx.git("checkout", "--detach", vc, repo=ctx.build_worktree)
+
 def step_archive_application(ctx: ReleaseContext) -> None:
     ctx.ensure_layout()
     ctx.require_worktree()
@@ -162,12 +174,7 @@ def step_archive_application(ctx: ReleaseContext) -> None:
     keep_count = int(ctx.derived_data_keep_count)
     dd_root = ctx.build_cache_dir / "derived-data"
     with file_lock(resolve_lock_root(ctx.source_root, ctx.env), "build-cache", {"version": ctx.version, "action": "archive"}):
-        if not ctx.build_worktree.exists():
-            ctx.git("worktree", "add", "--detach", str(ctx.build_worktree), vc)
-        else:
-            if not ctx.worktree_is_registered(ctx.build_worktree) or not ctx.git_clean(ctx.build_worktree):
-                raise ReleaseError(f"persistent build worktree invalid or dirty: {ctx.build_worktree}")
-            ctx.git("checkout", "--detach", vc, repo=ctx.build_worktree)
+        checkout_build_source(ctx, vc)
         with ThreadPoolExecutor(max_workers=3) as pool:
             f_xc = pool.submit(lambda: ctx.run(["xcodebuild", "-version"]).stdout)
             f_sdk = pool.submit(lambda: ctx.run(["xcrun", "--sdk", "macosx", "--show-sdk-version"]).stdout)
@@ -183,8 +190,8 @@ def step_archive_application(ctx: ReleaseContext) -> None:
         derived_data.mkdir(parents=True, exist_ok=True)
         os.utime(derived_data, None)
         def prewarm() -> None:
-            script = ctx.build_worktree / ".agents/scripts/prewarm-source-packages.py"
-            lockfile = ctx.build_worktree / "Easydict.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+            script = ctx.build_worktree / ".agents/scripts/xcode_packages.py"
+            lockfile = ctx.build_worktree / PACKAGE_LOCK
             agent_root = Path.home() / "Library/Developer/Xcode/DerivedData/Easydict-Agent"
             if script.is_file():
                 with ctx.timed("dependency_seed"):
@@ -194,7 +201,7 @@ def step_archive_application(ctx: ReleaseContext) -> None:
                     ctx.log("warning: dependency prewarm failed; Xcode will resolve dependencies")
         prewarm()
         cmd = [
-            "asc", "xcode", "archive", "--workspace", str(ctx.build_worktree / "Easydict.xcworkspace"),
+            "asc", "xcode", "archive", "--project", str(ctx.build_worktree / "Easydict.xcodeproj"),
             "--scheme", "Easydict", "--configuration", "Release", "--archive-path", str(ctx.archive_path), "--overwrite",
             "--xcodebuild-flag=-onlyUsePackageVersionsFromResolvedFile",
             "--xcodebuild-flag=-destination", "--xcodebuild-flag=generic/platform=macOS",
@@ -203,7 +210,7 @@ def step_archive_application(ctx: ReleaseContext) -> None:
         ]
         if ctx.enable_cas == "1":
             cmd += [f"--xcodebuild-flag=COMPILATION_CACHE_CAS_PATH={ctx.build_cache_dir / 'CompilationCache.noindex'}", "--xcodebuild-flag=COMPILATION_CACHE_LIMIT_SIZE=16G"]
-        # Only this release runner uploads symbols after archive. Keep ordinary Xcode builds unchanged.
+        # Also suppress the Xcode upload phase when archiving older revisions.
         cmd += ["--xcodebuild-flag=EASYDICT_SKIP_SENTRY_UPLOAD=YES", "--output", "table"]
         if ctx.force_clean == "1":
             cmd.append("--clean")
@@ -223,45 +230,69 @@ def step_archive_application(ctx: ReleaseContext) -> None:
         ctx.require_dir(ctx.archive_path)
         os.utime(derived_data, None)
         prune_derived_data(dd_root, fp, keep_count)
-    ctx.state.section("build").update({"derived_data": str(derived_data), "fingerprint": fp, "version_commit": vc, "symbols_pending": True})
+    dwarf = ctx.archive_path / SYMBOLS_DWARF
+    ctx.state.section("build").update({
+        "derived_data": str(derived_data), "fingerprint": fp, "version_commit": vc,
+        "symbols_sha256": file_sha256(dwarf) if dwarf.is_file() else None,
+    })
     ctx.state.save()
 
-def upload_symbols(ctx: ReleaseContext) -> None:
-    """Use the archived dSYM and its matching source checkout under the build-cache lock."""
+def step_upload_symbols(ctx: ReleaseContext) -> None:
+    """Only a verified public release may send symbols and source context."""
+    state = ctx.state.data
+    if (state.get("run", {}).get("workflow") not in ("publish", "release")
+            or "verify_remote_release" not in state.get("completed_steps", [])):
+        raise ReleaseError("Sentry requires a verified public release")
+    build = ctx.state.section("build")
     if ctx.env.get("EASYDICT_SKIP_SENTRY_UPLOAD") == "YES":
         ctx.log("Sentry upload explicitly disabled")
         return
-    dsym = ctx.archive_path / "dSYMs/Easydict.app.dSYM"
-    if not dsym.is_dir() or not shutil.which("sentry-cli", path=ctx.env.get("PATH")):
-        raise ReleaseError("Sentry CLI or archived dSYM unavailable")
-    if ctx.git("rev-parse", "HEAD", repo=ctx.build_worktree).stdout.strip() != ctx.state.section("release")["version_commit"]:
-        raise ReleaseError("Sentry source checkout no longer matches the archive")
-    env = upload_env(ctx.env, "SENTRY", "sentry.io,.sentry.io")
-    env.update(SENTRY_ORG="izual", SENTRY_PROJECT="easydict")
-    with ctx.timed("sentry_upload"):
-        for attempt in range(3):
-            res = ctx.run(["sentry-cli", "debug-files", "upload", "--include-sources", str(dsym)],
-                          cwd=ctx.build_worktree, env=env, check=False, timeout=600)
-            if not res.returncode:
-                return
-            if attempt < 2:
-                time.sleep(2)
-        raise ReleaseError("Sentry upload failed after 3 attempts")
-
-def finish_symbols(ctx: ReleaseContext, symbols: Future[None]) -> None:
-    """Consume the result even when the concurrent export/notarization raised."""
+    if "symbols_sha256" not in build or build.get("symbols_status") in ("uploaded", "retained"):
+        ctx.log("Skipping legacy or already processed Sentry symbols")
+        return
+    vc = ctx.state.section("release").get("version_commit", "")
+    if not HEX40_RE.fullmatch(vc) or vc != build.get("version_commit"):
+        ctx.log("warning: Sentry archive commit mismatch; upload skipped")
+        return
+    dwarf = ctx.archive_path / SYMBOLS_DWARF
+    if not dwarf.is_file() or not build["symbols_sha256"] or file_sha256(dwarf) != build["symbols_sha256"]:
+        ctx.log("warning: missing or mismatched Sentry symbols; upload skipped")
+        return
     try:
-        symbols.result()
+        if build.get("symbols_status") == "started":
+            raise ReleaseError("previous Sentry upload outcome unknown; verify before retrying")
+        if not shutil.which("sentry-cli", path=ctx.env.get("PATH")):
+            raise ReleaseError("sentry-cli unavailable")
+        with file_lock(resolve_lock_root(ctx.source_root, ctx.env), "build-cache", {"version": ctx.version, "action": "symbols"}):
+            checkout_build_source(ctx, vc)
+            if ctx.resolve_local_ref("HEAD", ctx.build_worktree) != vc or not ctx.git_clean(ctx.build_worktree):
+                raise ReleaseError("Sentry source checkout no longer matches the archive")
+            env = upload_env(ctx.env, "SENTRY", "sentry.io,.sentry.io")
+            env.update(SENTRY_ORG="izual", SENTRY_PROJECT="easydict")
+            build["symbols_status"] = "started"
+            ctx.state.save()
+            for attempt in range(3):
+                res = ctx.run(["sentry-cli", "debug-files", "upload", "--include-sources", str(dwarf)],
+                              cwd=ctx.build_worktree, env=env, check=False, timeout=600)
+                if not res.returncode:
+                    build["symbols_status"] = "uploaded"
+                    ctx.state.save()
+                    ctx.log("Uploaded Sentry debug symbols")
+                    return
+                if res.returncode < 0 or res.returncode == 124:
+                    raise ReleaseError("Sentry upload interrupted or timed out; verify before retrying")
+                if attempt < 2:
+                    time.sleep(2)
+            raise ReleaseError("Sentry upload failed after 3 attempts")
     except (ReleaseError, OSError) as exc:
-        dsym = ctx.archive_path / "dSYMs/Easydict.app.dSYM"
         ctx.log(f"warning: {exc}")
-        if dsym.is_dir():
-            retry = ctx.release_root / "sentry-retry" / ctx.version / ctx.state.section("release")["version_commit"]
-            retry.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(dsym, retry / dsym.name, dirs_exist_ok=True)
-            ctx.log(f"retry symbols retained at {retry}")
-    ctx.state.section("build").pop("symbols_pending", None)
-    ctx.state.save()
+        retry = ctx.release_root / "sentry-retry" / ctx.version / vc
+        retry.mkdir(parents=True, exist_ok=True)
+        dsym = ctx.archive_path / "dSYMs/Easydict.app.dSYM"
+        shutil.copytree(dsym, retry / dsym.name, dirs_exist_ok=True)
+        build["symbols_status"] = "retained"
+        ctx.state.save()
+        ctx.log(f"retry symbols retained at {retry}")
 
 def step_export_application(ctx: ReleaseContext) -> None:
     ctx.ensure_layout()

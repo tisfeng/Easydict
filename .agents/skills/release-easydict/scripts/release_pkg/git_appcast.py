@@ -13,6 +13,7 @@ from typing import Any
 import xml.etree.ElementTree as ET
 import zipfile
 from .core import (
+    CHANGELOG_DIR,
     HEX40_RE, SPARKLE_NS, ReleaseContext, ReleaseError,
     check_active_publication, resolve_openssl_bin, serialize_appcast,
 )
@@ -395,7 +396,7 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
             ctx.git("worktree", "add", str(wt), ctx.release_branch)
     else:
         ctx.git("worktree", "add", "-b", ctx.release_branch, str(wt), src_commit)
-    notes_rel = f"changelog/{ctx.version}.md"
+    notes_rel = f"{CHANGELOG_DIR}/{ctx.version}.md"
     if not ctx.notes_file.is_file() or ctx.git("ls-files", "--error-unmatch", "--", notes_rel, repo=wt, check=False).returncode != 0:
         raise ReleaseError(f"release notes must be tracked on {ctx.dev_branch}: {notes_rel}")
     meta = notes.notes_metadata(ctx.notes_file, ctx.version, repo=ctx.repository)
@@ -532,7 +533,7 @@ def _reconcile_main_head(ctx: ReleaseContext, remote_main: str, appcast_head: st
     if not ctx.is_ancestor(pub["remote_main_base"], remote_main):
         raise ReleaseError(f"remote {ctx.main_branch} rewrote history after publication; manual reconciliation required")
     for p in ctx.run(["git", "-C", str(ctx.source_root), "diff-tree", "-z", "-r", "--no-renames", "--name-only", pub["remote_main_base"], remote_main]).stdout.split("\x00"):
-        if p and p != "appcast.xml" and not (p.startswith("changelog/") and p.endswith(".md") and p != f"changelog/{ctx.version}.md"):
+        if p and p != "appcast.xml" and not (p.startswith(f"{CHANGELOG_DIR}/") and p.endswith(".md") and p != f"{CHANGELOG_DIR}/{ctx.version}.md"):
             raise ReleaseError(f"remote {ctx.main_branch} diverged with disallowed changes ({p})")
     reconciled = _merge_tree_or_worktree(
         ctx, remote_main, appcast_head, f"Merge {ctx.release_branch} into {ctx.main_branch}", ctx.publish_main_integration_worktree, "publish-main-integration"
