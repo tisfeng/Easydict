@@ -2,7 +2,7 @@
 //  EventMonitorEngine.swift
 //  Easydict
 //
-//  Created by tisfeng on 2025/xx/xx.
+//  Created by tisfeng on 2026/01/06.
 //  Copyright © 2025 izual. All rights reserved.
 //
 

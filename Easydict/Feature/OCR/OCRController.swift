@@ -2,6 +2,7 @@
 //  OCRController.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/24.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -312,8 +313,13 @@ extension OCRController {
     /// Asynchronously performs OCR on the query model's image.
     /// - Returns: The OCR result with recognized text.
     func ocr() async throws -> OCRResult {
+        try await ocr(using: ocrService)
+    }
+
+    /// Asynchronously performs OCR on the query model's image using a specific OCR service.
+    func ocr(using service: QueryService) async throws -> OCRResult {
         try await withCheckedThrowingContinuation { continuation in
-            ocr { ocrResult, error in
+            performOCR(using: service) { ocrResult, error in
                 if let error {
                     continuation.resume(throwing: error)
                 } else if let ocrResult {

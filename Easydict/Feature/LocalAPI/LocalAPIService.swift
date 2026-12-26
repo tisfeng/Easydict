@@ -2,6 +2,7 @@
 //  LocalAPIService.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/25.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -167,7 +168,7 @@ final class LocalAPIService: @unchecked Sendable {
         onChunk: @Sendable (String) async throws -> ()
     ) async throws
         -> CLITranslateResult {
-        let resolvedType = resolveServiceTypeID(payload.serviceType)
+        let resolvedType = resolveServiceTypeID(payload.serviceTypes.first, window: payload.window)
         guard let service = QueryServiceFactory.shared.service(withTypeId: resolvedType) else {
             throw LocalAPIError(
                 code: .unsupportedService,
@@ -194,33 +195,36 @@ final class LocalAPIService: @unchecked Sendable {
             queryType: queryTextType(from: payload.queryMode)
         )
 
-        let output: LocalTranslationOutput
-        if let streamService = service as? StreamService, streamService.usesStreamingTransport {
-            output = try await streamTranslateAggregated(
-                streamService: streamService,
-                request: request,
-                recordVocabulary: payload.recordVocabulary,
-                onChunk: { chunk in
-                    if payload.stream {
-                        try await onChunk(chunk)
-                    }
-                }
-            )
-        } else {
-            let result = try await service.translate(request: request)
-            if payload.recordVocabulary {
-                recordVocabularyEntry(service: service, result: result)
+        let (output, queryResult) = try await executeTranslation(
+            service: service,
+            request: request,
+            stream: payload.stream,
+            recordVocabulary: payload.recordVocabulary,
+            onChunk: onChunk
+        )
+
+        var favoriteResult: CLIActionResult?
+        if payload.addToFavorites {
+            let insertedID = await MainActor.run {
+                QueryRecordManager.shared.addRecord(
+                    queryText: payload.text,
+                    fromLanguage: output.sourceLanguage,
+                    toLanguage: output.targetLanguage,
+                    translatedResult: output.translatedText,
+                    to: .favorites
+                )
             }
-            let html = service is MDictService ? result.htmlString : nil
-            let text = html.map(Self.dictionaryText) ?? result.translatedText ?? ""
-            output = LocalTranslationOutput(
-                translatedText: text,
-                sourceLanguage: result.from,
-                targetLanguage: resolvedTo,
-                serviceType: resolvedType,
-                htmlStrings: html.map { [$0] } ?? result.htmlStrings,
-                dictionaryEntry: result.dictionaryEntry
-            )
+            let message = insertedID != nil ? "Added to favorites" : "Already in favorites"
+            favoriteResult = CLIActionResult(ok: true, message: message)
+        }
+
+        var ankiResult: CLIActionResult?
+        if payload.addToAnki {
+            if let queryResult {
+                ankiResult = await addAnkiNote(result: queryResult)
+            } else {
+                ankiResult = CLIActionResult(ok: false, message: "No query result available for Anki")
+            }
         }
 
         return CLITranslateResult(
@@ -228,8 +232,11 @@ final class LocalAPIService: @unchecked Sendable {
             sourceLanguage: output.sourceLanguage.code,
             targetLanguage: output.targetLanguage.code,
             serviceType: output.serviceType,
+            serviceName: service.name(),
             htmlStrings: output.htmlStrings,
-            dictionaryEntry: encodeJSONValue(output.dictionaryEntry)
+            dictionaryEntry: encodeJSONValue(output.dictionaryEntry),
+            favoriteResult: favoriteResult,
+            ankiResult: ankiResult
         )
     }
 
@@ -304,7 +311,24 @@ final class LocalAPIService: @unchecked Sendable {
             image = try await captureScreenshotImage()
         }
 
-        return try await ocr(image: image, sourceLanguage: payload.sourceLanguage)
+        var result = try await ocr(image: image, sourceLanguage: payload.sourceLanguage, engine: payload.engine)
+        if payload.translate, !result.ocrText.isEmpty {
+            let translated = try await translateForCLI(
+                payload: CLITranslatePayload(
+                    text: result.ocrText,
+                    sourceLanguage: result.sourceLanguage,
+                    targetLanguage: payload.targetLanguage,
+                    serviceTypes: payload.serviceType.map { [$0] } ?? [],
+                    stream: false,
+                    recordVocabulary: false
+                ),
+                onChunk: { _ in }
+            )
+            result.translatedText = translated.translatedText
+            result.targetLanguage = translated.targetLanguage
+            result.serviceType = translated.serviceType
+        }
+        return result
     }
 
     // MARK: - Detect & Selected Text
@@ -321,11 +345,19 @@ final class LocalAPIService: @unchecked Sendable {
 
     // MARK: - Services & Status
 
-    func listServices(enabledOnly: Bool) -> [CLIServiceInfo] {
+    func listServices(
+        enabledOnly: Bool,
+        window: CLIWindowTarget? = nil,
+        ocrOnly: Bool = false,
+        ttsOnly: Bool = false
+    )
+        -> [CLIServiceInfo] {
+        let targetWindow = mapWindowType(window ?? .fixed)
         let storage = ServiceStore.shared
-        let enabledIDs = Set(storage.enabledServiceTypeIDs(.fixed))
+        let enabledIDs = Set(storage.enabledServiceTypeIDs(targetWindow))
+        let ocrIDs = Set(OCRController.ocrServiceOptions.map(\.id))
         var seen = Set<String>()
-        var orderedIDs = storage.allServiceTypes(.fixed).filter { seen.insert($0).inserted }
+        var orderedIDs = storage.allServiceTypes(targetWindow).filter { seen.insert($0).inserted }
 
         if !enabledOnly {
             for typeID in QueryServiceFactory.shared.allServiceTypeIDs where seen.insert(typeID).inserted {
@@ -341,6 +373,14 @@ final class LocalAPIService: @unchecked Sendable {
             if enabledOnly, !enabled {
                 return nil
             }
+            let supportsOCR = ocrIDs.contains(id)
+            let supportsTTS = TTSServiceType(rawValue: metadata.serviceType.rawValue) != nil
+            if ocrOnly, !supportsOCR {
+                return nil
+            }
+            if ttsOnly, !supportsTTS {
+                return nil
+            }
             return CLIServiceInfo(
                 id: id,
                 serviceType: metadata.serviceType.rawValue,
@@ -348,7 +388,9 @@ final class LocalAPIService: @unchecked Sendable {
                 name: metadata.title,
                 isStream: metadata.isStream,
                 allowsMultipleInstances: metadata.allowsMultipleInstances,
-                enabled: enabled
+                enabled: enabled,
+                supportsOCR: supportsOCR,
+                supportsTTS: supportsTTS
             )
         }
     }
@@ -393,6 +435,11 @@ final class LocalAPIService: @unchecked Sendable {
 
             manager.showFloating(windowType, queryText: nil, autoQuery: false, actionType: .ocrQuery)
             if let window = manager.window(with: windowType) {
+                applyLanguageOverrides(
+                    sourceLanguage: payload.sourceLanguage,
+                    targetLanguage: payload.targetLanguage,
+                    to: window
+                )
                 window.controller.startOCRImage(
                     image,
                     actionType: .ocrQuery,
@@ -404,12 +451,27 @@ final class LocalAPIService: @unchecked Sendable {
         }
 
         let text = payload.text ?? ""
+        let shouldAutoQuery = payload.autoQuery ?? !text.isEmpty
+        let hasLanguageOverride = (payload.sourceLanguage?.isEmpty == false)
+            || (payload.targetLanguage?.isEmpty == false)
+
         manager.showFloating(
             windowType,
             queryText: text.isEmpty ? nil : text,
-            autoQuery: payload.autoQuery ?? !text.isEmpty,
+            autoQuery: hasLanguageOverride ? false : shouldAutoQuery,
             actionType: .invokeQuery
         )
+
+        if hasLanguageOverride, let window = manager.window(with: windowType) {
+            applyLanguageOverrides(
+                sourceLanguage: payload.sourceLanguage,
+                targetLanguage: payload.targetLanguage,
+                to: window
+            )
+            if shouldAutoQuery, !text.isEmpty {
+                window.controller.startQueryText(text, actionType: .invokeQuery)
+            }
+        }
         return CLIActionResult(ok: true, message: "Triggered query window")
     }
 
@@ -426,12 +488,13 @@ final class LocalAPIService: @unchecked Sendable {
         return CLIActionResult(ok: true, message: "Executed action '\(name)'")
     }
 
-    func resolveServiceTypeID(_ requested: String?) -> String {
+    func resolveServiceTypeID(_ requested: String?, window: CLIWindowTarget? = nil) -> String {
         if let requested = requested?.trimmingCharacters(in: .whitespacesAndNewlines), !requested.isEmpty {
             return canonicalServiceTypeID(requested) ?? requested
         }
 
-        let enabled = ServiceStore.shared.enabledServices(.fixed)
+        let targetWindow = mapWindowType(window ?? .fixed)
+        let enabled = ServiceStore.shared.enabledServices(targetWindow)
         if let preferred = enabled.first(where: { $0.supportedQueryType().contains(.translation) }) {
             return preferred.serviceTypeWithUniqueIdentifier()
         }
@@ -460,21 +523,105 @@ extension LocalAPIService {
         "show-ocr-window",
     ]
 
-    fileprivate func canonicalServiceTypeID(_ requested: String) -> String? {
+    @MainActor
+    fileprivate func applyLanguageOverrides(
+        sourceLanguage: String?,
+        targetLanguage: String?,
+        to window: QueryWindow
+    ) {
+        let model = window.controller.session.model
+        if let source = sourceLanguage, !source.isEmpty {
+            model.userSourceLanguage = source.lowercased() == "auto"
+                ? .auto
+                : TranslationLanguage.language(fromCode: source)
+        }
+        if let target = targetLanguage, !target.isEmpty {
+            model.userTargetLanguage = target.lowercased() == "auto"
+                ? .auto
+                : TranslationLanguage.language(fromCode: target)
+        }
+        window.controller.table.language.queryModel = model
+    }
+
+    func canonicalServiceTypeID(_ requested: String) -> String? {
         if QueryServiceFactory.shared.metadata(withTypeId: requested) != nil {
             return requested
         }
         let parts = requested.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
         let typePrefix = String(parts[0]).lowercased()
-        guard let canonicalType = QueryServiceFactory.shared.allServiceTypeIDs.first(where: {
+        if let canonicalType = QueryServiceFactory.shared.allServiceTypeIDs.first(where: {
             $0.lowercased() == typePrefix
-        }) else {
-            return nil
+        }) {
+            if parts.count == 2 {
+                return "\(canonicalType)#\(parts[1])"
+            }
+            return canonicalType
         }
-        if parts.count == 2 {
-            return "\(canonicalType)#\(parts[1])"
+
+        // Fall back to matching configured or built-in service display names (case-insensitive).
+        let lowered = requested.lowercased()
+        let storage = ServiceStore.shared
+        var seen = Set<String>()
+        var candidates = [QueryWindowType.fixed, .main, .mini]
+            .flatMap { storage.allServiceTypes($0) }
+            .filter { seen.insert($0).inserted }
+        for typeID in QueryServiceFactory.shared.allServiceTypeIDs where seen.insert(typeID).inserted {
+            candidates.append(typeID)
         }
-        return canonicalType
+        for id in candidates {
+            if let metadata = QueryServiceFactory.shared.metadata(withTypeId: id),
+               metadata.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == lowered {
+                return id
+            }
+        }
+        return nil
+    }
+
+    func executeTranslation(
+        service: QueryService,
+        request: TranslationRequest,
+        stream: Bool,
+        recordVocabulary: Bool,
+        onChunk: @Sendable (String) async throws -> ()
+    ) async throws
+        -> (LocalTranslationOutput, QueryResult?) {
+        if let streamService = service as? StreamService, streamService.usesStreamingTransport {
+            let output = try await streamTranslateAggregated(
+                streamService: streamService,
+                request: request,
+                recordVocabulary: recordVocabulary,
+                onChunk: { chunk in
+                    if stream {
+                        try await onChunk(chunk)
+                    }
+                }
+            )
+            if let result = streamService.result,
+               (result.translatedText ?? "").isEmpty,
+               !output.translatedText.isEmpty {
+                result.translatedResults = output.translatedText
+                    .split(separator: "\n", omittingEmptySubsequences: false)
+                    .map(String.init)
+            }
+            return (output, streamService.result)
+        }
+
+        let result = try await service.translate(request: request)
+        if recordVocabulary {
+            recordVocabularyEntry(service: service, result: result)
+        }
+        let html = service is MDictService ? result.htmlString : nil
+        let text = html.map(Self.dictionaryText) ?? result.translatedText ?? ""
+        let resolvedTo = TranslationLanguage.language(fromCode: request.targetLanguage)
+        let output = LocalTranslationOutput(
+            translatedText: text,
+            sourceLanguage: result.from,
+            targetLanguage: resolvedTo,
+            serviceType: request.serviceType,
+            htmlStrings: html.map { [$0] } ?? result.htmlStrings,
+            dictionaryEntry: result.dictionaryEntry
+        )
+        return (output, result)
     }
 
     /// Extract readable entries without loading resources or running dictionary scripts.
@@ -528,7 +675,12 @@ extension LocalAPIService {
         )
     }
 
-    fileprivate func ocr(image: NSImage, sourceLanguage: String?) async throws -> CLIOCRResult {
+    fileprivate func ocr(
+        image: NSImage,
+        sourceLanguage: String?,
+        engine: String? = nil
+    ) async throws
+        -> CLIOCRResult {
         let queryModel = QueryModel()
         queryModel.ocrImage = image
         if let sourceLanguage, !sourceLanguage.isEmpty {
@@ -538,10 +690,50 @@ extension LocalAPIService {
         }
 
         let recognition = OCRController(model: queryModel)
-        let result = try await recognition.ocr()
+        let selectedService: QueryService
+        if let engine = engine?.trimmingCharacters(in: .whitespacesAndNewlines), !engine.isEmpty {
+            selectedService = try resolveOCRService(engine)
+        } else {
+            selectedService = recognition.ocrService
+        }
+
+        let result = try await recognition.ocr(using: selectedService)
         return CLIOCRResult(
             ocrText: result.mergedText,
-            sourceLanguage: result.from.code
+            sourceLanguage: result.from.code,
+            engine: selectedService.serviceTypeWithUniqueIdentifier()
+        )
+    }
+
+    fileprivate func resolveOCRService(_ requested: String) throws -> QueryService {
+        let lowered = requested.lowercased()
+        if lowered == "apple" || lowered == "vision" || lowered == ServiceType.apple.rawValue.lowercased() {
+            return AppleService.shared
+        }
+
+        let options = OCRController.ocrServiceOptions
+        if let match = options.first(where: {
+            $0.id.lowercased() == lowered || $0.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased() == lowered
+        }) {
+            if match.id == ServiceType.apple.rawValue {
+                return AppleService.shared
+            }
+            if let service = QueryServiceFactory.shared.service(withTypeId: match.id), service.supportsOCR() {
+                return service
+            }
+        }
+
+        if let canonical = canonicalServiceTypeID(requested),
+           let service = QueryServiceFactory.shared.service(withTypeId: canonical),
+           service.supportsOCR() {
+            return service
+        }
+
+        let available = options.map(\.id).joined(separator: ", ")
+        throw LocalAPIError(
+            code: .unsupportedService,
+            message: "Unsupported OCR engine '\(requested)'. Available engines: \(available)"
         )
     }
 
@@ -598,7 +790,7 @@ extension LocalAPIService {
         }
     }
 
-    fileprivate func resolveLanguages(
+    func resolveLanguages(
         text: String,
         sourceLanguage: String?,
         targetLanguage: String?
@@ -624,7 +816,7 @@ extension LocalAPIService {
         return (from, to)
     }
 
-    fileprivate func queryTextType(from mode: CLIQueryMode?) -> QueryTextType {
+    func queryTextType(from mode: CLIQueryMode?) -> QueryTextType {
         switch mode ?? .auto {
         case .auto:
             []
@@ -637,7 +829,7 @@ extension LocalAPIService {
         }
     }
 
-    fileprivate func mapWindowType(_ target: CLIWindowTarget?) -> QueryWindowType {
+    func mapWindowType(_ target: CLIWindowTarget?) -> QueryWindowType {
         switch target {
         case .mini:
             .mini
@@ -682,7 +874,7 @@ extension LocalAPIService {
         }
     }
 
-    fileprivate func encodeJSONValue<T: Encodable>(_ value: T?) -> CLIJSONValue? {
+    func encodeJSONValue<T: Encodable>(_ value: T?) -> CLIJSONValue? {
         guard let value,
               let data = try? JSONEncoder().encode(value),
               let decoded = try? JSONDecoder().decode(CLIJSONValue.self, from: data)
