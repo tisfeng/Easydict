@@ -1,7 +1,8 @@
 # 查询窗口定位与增长
 
-查询窗口的首次落点由 `EZWindowManager` 决定。`EZBaseQueryViewController` 根据输入和结果调整实际高度，
-`EZLayoutManager` 提供窗口的配置上限。定位使用 AppKit 坐标，目标屏的可见区域取 `NSScreen.visibleFrame`，
+`QueryWindowManager` 负责显示窗口，`QueryWindowPlacement` 计算首次落点。
+`QueryWindowLayout` 根据输入和结果调整实际高度，
+`QueryWindowMetrics` 提供窗口的配置上限。定位使用 AppKit 坐标，目标屏的可见区域取 `NSScreen.visibleFrame`，
 包括菜单栏和 Dock 造成的可用空间变化。
 
 ## 查询窗口的定位规则

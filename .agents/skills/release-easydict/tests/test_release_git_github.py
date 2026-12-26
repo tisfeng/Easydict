@@ -11,10 +11,44 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from helpers import FakeRunner, appcast_document, appcast_item_xml, build_assets_payload, build_signed_zip, commit_remote_branch, create_template_repo, run_cmd  # noqa: E402
-from release_pkg import git_appcast, github, promote  # noqa: E402
-from release_pkg.core import ReleaseContext, ReleaseError  # noqa: E402
+from release_pkg import build, git_appcast, github, promote  # noqa: E402
+from release_pkg.core import ReleaseContext, ReleaseError, file_sha256  # noqa: E402
 
 class ReleaseGitAndGitHubTests(unittest.TestCase):
+    def test_symbols_require_verified_publication_and_do_not_repeat(self) -> None:
+        for action, steps in github.WORKFLOW_STEPS.items():
+            names = [name for name, _ in steps]
+            if action in ("publish", "release"):
+                self.assertGreater(names.index("sentry_upload"), names.index("verify_remote_release"))
+            else:
+                self.assertNotIn("sentry_upload", names)
+        with tempfile.TemporaryDirectory() as td:
+            repo, _, _ = create_template_repo(Path(td))
+            ctx = ReleaseContext(repo, version="8.8.9", env={"PATH": os.environ["PATH"]})
+            vc = ctx.resolve_local_ref_or_raise("HEAD")
+            dwarf = ctx.archive_path / build.SYMBOLS_DWARF
+            dwarf.parent.mkdir(parents=True)
+            dwarf.write_bytes(b"symbols")
+            ctx.state.section("release")["version_commit"] = vc
+            ctx.state.section("build").update(version_commit=vc, symbols_sha256=file_sha256(dwarf))
+            ctx.state.section("run")["workflow"] = "publish"
+            with self.assertRaisesRegex(ReleaseError, "verified public release"):
+                build.step_upload_symbols(ctx)
+            ctx.state.data["completed_steps"] = ["verify_remote_release"]
+            # Run real local Git commands, intercept only the external upload.
+            uploads = FakeRunner(lambda _: (0, "", ""))
+            ctx.runner = lambda cmd, **kw: subprocess.run(cmd, **kw) if cmd[0] == "git" else uploads(cmd, **kw)
+            with patch.object(build.shutil, "which", return_value="sentry-cli"):
+                dwarf.write_bytes(b"other archive")
+                build.step_upload_symbols(ctx)
+                self.assertFalse(uploads.calls)
+                dwarf.write_bytes(b"symbols")
+                build.step_upload_symbols(ctx)
+                build.step_upload_symbols(ctx)
+            self.assertEqual(len(uploads.calls), 1)
+            self.assertEqual(uploads.calls[0][0], "sentry-cli")
+            self.assertEqual(uploads.calls[0][-1], str(dwarf))
+
     def test_completed_draft_preserves_run(self):
         with tempfile.TemporaryDirectory() as td:
             ctx = ReleaseContext(Path(td), version="7.8.9")
@@ -104,13 +138,13 @@ class ReleaseGitAndGitHubTests(unittest.TestCase):
     def test_sync_local_dev_fast_path_and_publish_unpushed_dev_guard(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo, remote, _ = create_template_repo(Path(td))
-            (repo / "changelog/7.8.9.md").parent.mkdir(parents=True, exist_ok=True)
-            (repo / "changelog/7.8.9.md").write_text(
+            (repo / "docs/changelog/7.8.9.md").parent.mkdir(parents=True, exist_ok=True)
+            (repo / "docs/changelog/7.8.9.md").write_text(
                 "<!-- release-notes:en:start -->\n# ✨ feat: new\n<!-- release-notes:en:end -->\n"
                 "<!-- release-notes:zh:start -->\n# ✨ 新功能：更新\n<!-- release-notes:zh:end -->\n",
                 encoding="utf-8",
             )
-            run_cmd(["git", "add", "changelog/7.8.9.md"], cwd=repo)
+            run_cmd(["git", "add", "docs/changelog/7.8.9.md"], cwd=repo)
             run_cmd(["git", "commit", "-m", "docs: add 7.8.9 changelog"], cwd=repo)
             # Fast-path when remote_dev == local_dev creates zero dev-sync worktree
             ctx = ReleaseContext(source_root=repo, version="7.8.9", channel="beta")
@@ -164,10 +198,10 @@ class ReleaseGitAndGitHubTests(unittest.TestCase):
                 self.assertEqual(ctx.remote_refs(rel_ref)[rel_ref], moved)
                 run_cmd(remote_git + [rel_ref, ctx.state.section("draft_refs")["appcast_commit"], moved])
                 # Simulate external commit landing on remote main AFTER prepare_publish_git
-                commit_remote_branch(remote, "main", {"changelog/7.8.8.md": "ok\n"}, "external changelog")
+                commit_remote_branch(remote, "main", {"docs/changelog/7.8.8.md": "ok\n"}, "external changelog")
                 git_appcast.step_push_published_refs(ctx)
                 self.assertEqual(
-                    run_cmd(["git", "--git-dir", str(remote), "cat-file", "-p", "refs/heads/main:changelog/7.8.8.md"]).stdout,
+                    run_cmd(["git", "--git-dir", str(remote), "cat-file", "-p", "refs/heads/main:docs/changelog/7.8.8.md"]).stdout,
                     "ok\n",
                 )
     def test_preview_recovery_pins_identity_and_only_uploads_missing_assets(self) -> None:
@@ -183,7 +217,7 @@ class ReleaseGitAndGitHubTests(unittest.TestCase):
             self.assertEqual(ctx.state.data["run"]["run_id"], "draft-1")
             ctx.worktree.mkdir()
             run_cmd(["git", "init", "-q"], cwd=ctx.worktree)
-            ctx.notes_file.parent.mkdir()
+            ctx.notes_file.parent.mkdir(parents=True)
             body = ("<!-- release-notes:en:start -->\n# 🐞 fix: results\n<!-- release-notes:en:end -->\n"
                     "<!-- release-notes:zh:start -->\n# 🐞 修复：查询结果\n<!-- release-notes:zh:end -->\n")
             ctx.notes_file.write_text(body, encoding="utf-8")
