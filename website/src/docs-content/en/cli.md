@@ -45,7 +45,7 @@ Available on every subcommand:
 Output format and file saving:
 
 - `--format <text|json|jsonl>`: choose output format (`text` default; shorthands: `--json`, `--jsonl`)
-- `-o, --output <path>`: write text or JSON output to a file path
+- `-o, --output <path>`: write text, streaming output, or JSON to a file path (`translate`/`polish` stream incrementally by default)
 
 ## Subcommands
 

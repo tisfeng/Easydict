@@ -45,7 +45,7 @@ done
 输出格式与文件保存：
 
 - `--format <text|json|jsonl>`：指定输出格式（默认 `text`，保留 `--json` / `--jsonl` 简写）
-- `-o, --output <path>`：将纯文本或 JSON 结果保存到指定文件
+- `-o, --output <path>`：将纯文本、流式内容或 JSON 结果保存到指定文件（`translate`/`polish` 默认流式实时写入）
 
 ## 子命令参考
 
