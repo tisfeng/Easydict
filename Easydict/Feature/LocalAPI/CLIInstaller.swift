@@ -253,10 +253,10 @@ final class CLIInstaller: ObservableObject {
         guard let aliasCommand = Self.optionalAliasInstallCommand(in: FileManager.default) else { return }
 
         isEnsuringAlias = true
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        DispatchQueue.global(qos: .utility).async {
             try? Self.run(aliasCommand, in: parentDir)
-            Task { @MainActor [weak self] in
-                self?.isEnsuringAlias = false
+            Task { @MainActor in
+                CLIInstaller.shared.isEnsuringAlias = false
             }
         }
     }
