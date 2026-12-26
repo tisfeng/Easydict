@@ -14,6 +14,10 @@ import AppKit
 class QueryMenuTextView: NSTextView {
     // MARK: Internal
 
+    var lineSpacing: CGFloat {
+        max(4, (font?.pointSize ?? 14) * 4 / 14)
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event)
         guard let menu, let text = selectedText()?.trim(), !text.isEmpty else { return menu }

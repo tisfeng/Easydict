@@ -43,7 +43,7 @@ struct CLIServiceSettings: View {
             .onChange(of: lifetime) { _ in CLIService.updateRuntimes() }
 
             Text("service.cli.idle.help \(service.name()) \(service.idleMemoryEstimateMB)")
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
 
@@ -77,11 +77,11 @@ private struct CLIInstallationStatusRow: View {
 
     var body: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: service.name())
                 if let path, !path.isEmpty {
                     Text(verbatim: path)
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -89,7 +89,7 @@ private struct CLIInstallationStatusRow: View {
                         .help(path)
                 } else if path != nil {
                     Text(service.cliNotInstalledKey)
-                        .font(.caption)
+                        .font(.subheadline)
                 }
             }
             Spacer()
@@ -102,7 +102,7 @@ private struct CLIInstallationStatusRow: View {
                     Text(path.isEmpty ? "service.cli.missing" : "service.cli.installed")
                         .foregroundStyle(.secondary)
                 }
-                .font(.caption)
+                .font(.subheadline)
                 .fixedSize()
                 .padding(.trailing, 4)
             }
@@ -137,12 +137,12 @@ private struct CLIInstallationStatusRow: View {
 
         if let elapsed {
             Label("service.cli.verified \(elapsed)", systemSymbol: .checkmarkCircleFill)
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.green)
         } else if let failure {
             DisclosureGroup("service.cli.failed") {
                 Text(verbatim: failure)
-                    .font(.caption)
+                    .font(.subheadline)
                     .textSelection(.enabled)
             }
         }
@@ -256,7 +256,7 @@ private struct CLIModelConfigurationRows: View {
 
         if let lastError = catalogStore.lastError, !lastError.isEmpty {
             Text(verbatim: lastError)
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
 
@@ -275,7 +275,7 @@ private struct CLIModelConfigurationRows: View {
                 Text("service.cli.speed.fast").tag(CLIResponseSpeed.fast)
             }
             fastModeDetails(for: model)
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
     }
