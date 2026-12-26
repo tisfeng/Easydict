@@ -150,7 +150,7 @@ class CLIService: StreamService {
     static func enabledServiceTypes() -> Set<ServiceType> {
         Set([QueryWindowType.fixed, .mini, .main].flatMap { window in
             ServiceStore.shared.enabledServiceTypeIDs(window).map { ServiceIdentifier($0).serviceType }
-        }).union(httpServiceTypes)
+        }).union(StreamSubscriptions.shared.httpCLIServiceTypes)
     }
 
     /// Use the published values directly: both publishers emit before their properties change.
@@ -158,7 +158,7 @@ class CLIService: StreamService {
     static func observeHTTPServices() -> AnyCancellable {
         HTTPTranslationAccess.shared.activeCLIServiceTypes(listening: VaporServer.shared.$listener.map { $0 != nil })
             .sink { types in
-                httpServiceTypes = types
+                StreamSubscriptions.shared.httpCLIServiceTypes = types
                 updateRuntimes()
             }
     }
@@ -226,8 +226,6 @@ class CLIService: StreamService {
     }
 
     // MARK: Private
-
-    @MainActor private static var httpServiceTypes = Set<ServiceType>()
 
     // Actor messages from successive settings changes can arrive out of order.
     @MainActor private static var runtimeRevision = 0

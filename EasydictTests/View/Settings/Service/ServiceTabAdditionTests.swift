@@ -160,6 +160,40 @@ struct ServiceTabAdditionTests {
         }
     }
 
+    @Test("HTTP CLI subscriptions follow window membership and active grants without duplication")
+    func httpCLISubscriptions() throws {
+        let snapshot = StorageSnapshot.captureAndReset()
+        let subscriptions = StreamSubscriptions.shared
+        let original = subscriptions.httpCLIServiceTypes
+        defer {
+            subscriptions.httpCLIServiceTypes = original
+            snapshot.restore()
+        }
+
+        subscriptions.reload()
+        let types: Set<ServiceType> = [.codexCLI, .claudeCode, .gitHubCopilot, .antigravityCLI]
+        subscriptions.httpCLIServiceTypes = types
+        #expect(Set(subscriptions.httpOnlyServices.keys) == types)
+        let codex = try #require(subscriptions.httpOnlyServices[.codexCLI])
+        let claude = try #require(subscriptions.httpOnlyServices[.claudeCode])
+
+        // Even a disabled window entry takes over the model subscription.
+        let storage = ServiceStore.shared
+        #expect(storage.addServiceType(ServiceType.codexCLI.rawValue, windowType: .mini))
+        subscriptions.reload()
+        #expect(subscriptions.httpOnlyServices[.codexCLI] == nil)
+        #expect(codex.cancellables.isEmpty)
+        #expect(subscriptions.httpOnlyServices[.claudeCode] === claude)
+
+        storage.setAllServiceTypes([], windowType: .mini)
+        subscriptions.reload()
+        let replacement = try #require(subscriptions.httpOnlyServices[.codexCLI])
+        #expect(replacement !== codex)
+        subscriptions.httpCLIServiceTypes = []
+        #expect(subscriptions.httpOnlyServices.isEmpty)
+        #expect(replacement.cancellables.isEmpty)
+    }
+
     @Test("ServiceTabViewModel suppresses serviceHasUpdated when adding disabled CLI service")
     func addDisabledServiceDoesNotPostUpdateNotification() {
         let snapshot = StorageSnapshot.captureAndReset()
@@ -282,6 +316,7 @@ struct ServiceTabAdditionTests {
             return StorageSnapshot(entries: allEntries)
         }
 
+        @MainActor
         func restore() {
             let defaults = UserDefaults.standard
             for key in defaults.dictionaryRepresentation().keys
