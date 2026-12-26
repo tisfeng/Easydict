@@ -1,221 +1,148 @@
-# Easydict Complete Usage Guide
+# Easydict Usage Guide
 
-Easydict is a macOS dictionary and translation app with typed input, text selection, OCR, speech,
-local dictionaries, and multiple online or AI services.
-
-## Feature overview
-
-- Automatic input-language detection and 52 selectable translation languages; availability varies
-  by service.
-- Typed input, mouse selection, selection shortcuts, screenshot translation, and silent OCR.
-- Apple Vision OCR with an optional Youdao OCR fallback.
-- Apple, Baidu, Bing, Google, and Youdao TTS.
-- 20+ dictionary, translation, AI, local-model, and CLI services; see the
-  [services overview](./SERVICES.md).
-- Separate service selections for the main, floating, and mini windows.
-- Query history, favorites, export and cleanup, plus Markdown rendering for AI results.
+Easydict is a macOS dictionary and translation app supporting typed input, text selection, screenshot OCR, text-to-speech, and a wide range of dictionary, translation, and AI services.
 
 ## Installation
 
-The latest version requires macOS 13.0 or later. Users on macOS 11/12 can install the older
-[2.7.2 release](https://github.com/tisfeng/Easydict/releases/tag/2.7.2), which does not include
-current features.
+Requires macOS 13.0 or later (macOS 11/12 users can use [2.7.2](https://github.com/tisfeng/Easydict/releases/tag/2.7.2)).
 
-### Homebrew (recommended)
+- **Homebrew (recommended)**: `brew install --cask easydict`
+- **Manual**: download the latest release from [GitHub Releases](https://github.com/tisfeng/Easydict/releases).
 
-```bash
-brew install --cask easydict
-```
+## Quick start
 
-### Manual installation
-
-Download the latest version from [GitHub Releases](https://github.com/tisfeng/Easydict/releases).
-
-### Developer build
-
-The current source requires macOS 13+, Xcode 16+, and CocoaPods.
-
-1. Clone the repository and switch to the `dev` branch.
-2. Run `pod install` in the repository directory.
-3. Open `Easydict.xcworkspace` in Xcode, not `Easydict.xcodeproj`.
-4. Select the Easydict scheme and press `Command + R` to build and run.
-
-When frequently debugging selection or OCR, use your own Apple Development certificate. Ad-hoc
-signing can cause macOS to reset permissions after each rebuild. The project script creates a local,
-Git-ignored signing configuration:
-
-```bash
-chmod +x scripts/setup-team.sh
-./scripts/setup-team.sh
-```
-
-If the Team ID cannot be detected, run `./scripts/setup-team.sh ABC123DE45`. Without a development
-certificate, use `./scripts/setup-team.sh --adhoc`. Remove the local configuration with
-`./scripts/setup-team.sh --uninstall`.
-
-## Basic usage
-
-| Action | Default shortcut | Result |
+| Action | Default shortcut | Description |
 | --- | --- | --- |
-| Input translation | `Option + A` | Opens the input window; press Return to query. |
-| Mouse selection | None | Select text, then hover over or click the lookup icon. |
-| Selection translation | `Option + D` | Queries the currently selected text. |
-| Screenshot translation | `Option + S` | Captures an area, recognizes its text, and translates it. |
-| Silent screenshot OCR | `Option + Shift + S` | Captures an area and copies recognized text to the clipboard. |
-| Show mini window | `Option + F` | Opens the mini query window. |
+| Input translation | `Option + A` | Open the input window and press Return to query |
+| Mouse selection | None | Select text, then hover over or click the lookup icon |
+| Selection translation | `Option + D` | Translate the currently selected text |
+| Screenshot translation | `Option + S` | Capture an area, recognize text, and translate |
+| Silent screenshot OCR | `Option + Shift + S` | Recognize text from an area and copy to clipboard |
+| Show mini window | `Option + F` | Open the mini query window |
 
-Settings → Shortcuts also lets you assign global shortcuts for clipboard translation, screenshot
-OCR, clipboard OCR, the OCR window, translate-and-replace, polish-and-replace, and other actions.
-Some of these actions have no default shortcut.
+### Restore a shortcut
+
+Use the default combinations in the table above and in [In-app shortcuts](#in-app-shortcuts) to
+restore a shortcut you changed. Click its shortcut field and press the default combination.
+Return to query and Shift + Return to insert a new line are built into the query input.
+
+- **Settings → Translation** has **Type to Translate**, **Translate Selection**, and **Translate Clipboard Contents**.
+  Open **More Shortcuts** on that page for the other translation shortcuts and the in-app shortcuts.
+- **Settings → Screenshot** has the screenshot translation and silent screenshot OCR shortcuts.
+  Open **More Shortcuts** on that page for **Screenshot OCR**, **Clipboard OCR**, and **Show OCR Window**.
+
+Seven global actions have no default shortcut: **Translate Clipboard Contents**, **Toggle Selection Translation**,
+**Translate and Replace**, **Polish and Replace**, **Screenshot OCR**, **Clipboard OCR**, and
+**Show OCR Window**. The in-app action **Replace newline with space** also has no default shortcut.
+
+To restore any of these eight actions, click the clear button at the right end of its shortcut field.
+
+If another Easydict action already uses the combination you want, clear or reassign that action
+first. Then record the combination for the action you are restoring.
 
 ## Permissions
 
-macOS requests permissions according to the features you use:
+Grant permissions as needed under System Settings → Privacy & Security (reinstalling the app may require re-granting):
 
-- **Accessibility**: reads selected text in other apps and performs replacement actions.
-- **Screen Recording**: captures screenshots for translation and OCR.
-- **Automation**: controls browsers, Shortcuts, or other apps when required.
+- **Accessibility**: read selected text and perform text replacement.
+- **Screen Recording**: screenshot translation and OCR.
+- **Automation**: control browsers or Shortcuts when used.
 
-Grant them under System Settings → Privacy & Security. After changing the app signature, moving the
-app, or rebuilding it, macOS may treat it as a new app and ask again.
+## Selection translation
 
-## Selection and input
+By default, the lookup icon can appear for any language. To hide it for one or more languages, check them under Settings → Selection → Icon Trigger Conditions → **Excluded languages**. Choose **No exclusions** to clear the list. The language and minimum length filters apply only to the icon. The selection shortcut ignores both filters.
 
-Easydict chooses an appropriate text-selection method for the frontmost app. If it cannot read a
-selection:
+## OCR and text to speech
 
-1. Check Accessibility permission.
-2. Use `Command + C` to verify that the text can be copied.
-3. Use the input window or clipboard translation instead.
-4. Use OCR for images, scanned PDFs, or text that cannot be selected.
+- **OCR**: uses Apple Vision OCR by default (including QR codes). In Settings → Screenshot, you can enable Youdao fallback or switch to a vision-capable OpenAI / Codex model (math formulas are kept as editable LaTeX).
+- **TTS**: supports Apple, Baidu, Bing, Google, and Youdao; configure default voice and auto-play in TTS settings.
 
-General settings include automatic queries while typing and reverse translation. Select the source
-language manually when automatic detection is inaccurate.
-
-## OCR
-
-Easydict uses Apple Vision OCR by default. If Youdao OCR fallback is enabled, it tries Youdao when
-system recognition fails. Available recognition languages depend on your macOS version; newer
-systems generally offer more languages.
-
-- **Screenshot translation**: runs enabled query services after OCR.
-- **Silent screenshot OCR**: recognizes and copies text without showing translation results.
-- **Screenshot/clipboard OCR and OCR window**: use them from the menu or assign global shortcuts.
-
-System OCR also extracts QR code payloads. When an image contains both text and QR codes, the QR code content is appended after the recognized text.
-
-For better results, capture a smaller area, improve text/background contrast, and select the correct
-recognition language in settings.
-
-## Text to speech
-
-Easydict supports Apple, Baidu, Bing, Google, and Youdao TTS, with Youdao selected by default. TTS
-settings control the service and automatic playback. You can also disable the preference that uses
-Youdao first for English words.
-
-Online TTS depends on the network and upstream service. System voices and languages depend on voices
-installed in macOS.
+Silent Screenshot OCR uses the default source language. Changing the source language in the translation window’s language bar updates this default. If OCR misses text, switch the source language back to automatic detection there and capture the same area again.
 
 ## Service settings
 
-New installations enable Youdao, DeepL, and Built-in AI by default. Open Settings → Services to:
+Open Settings → Services to add, enable, reorder, and assign services separately for the main, floating, and mini windows. See [Services Overview](./SERVICES.md) for the full list.
 
-- add, remove, enable, disable, and reorder services;
-- see whether a service uses no key, built-in access, a user key, or a CLI;
-- enter an API key, App ID, or secret where required;
-- select services separately for the main, floating, and mini windows;
-- add multiple custom OpenAI-compatible services.
+Setup guides: [Apple Dictionary](./How-to-use-macOS-system-dictionary-in-Easydict.md) · [MDict](./How-to-use-MDict-in-Easydict.md) · [Apple Translate](./How-to-use-macOS-system-translation-in-Easydict.md)
 
-See the [services overview](./SERVICES.md) for the complete list, access requirements, and guidance.
-Focused setup guides:
+[Set up CLI services](./SERVICES.md#cli)
 
-- [Apple Dictionary](./How-to-use-macOS-system-dictionary-in-Easydict.md)
-- [MDict](./How-to-use-MDict-in-Easydict.md)
-- [Apple Translate](./How-to-use-macOS-system-translation-in-Easydict.md)
+## Results and favorites
 
-### GitHub Copilot translate
+AI results support Markdown. You can copy a result, retry a query, or collapse a result card. To save entries, turn on Favorites & History in Settings → General.
 
-The GitHub Copilot service uses the official `copilot` CLI installed on your machine, so install and
-sign in to it first:
+## Privacy
 
-1. Install it via Homebrew (`brew install --cask copilot-cli`) or another official method.
-2. Run `copilot login` in a terminal to authorize GitHub.
-3. In Settings → Services, add GitHub Copilot and confirm the status row shows the detected CLI path.
-
-This service does not use OAuth, private endpoints, or proxy workarounds, and it never reads, stores,
-or logs your Copilot token. The official CLI keeps your credentials in the system keychain, and your
-available usage depends on your Copilot plan.
-
-Each translation spawns an independent CLI process, so no conversation state carries over. To reduce
-risk, Easydict runs it with isolation flags: no tools are available, built-in MCP is disabled, custom
-instructions from the working directory are not loaded, remote control is off, and CLI auto-update is
-disabled. It also runs with a disposable configuration directory, so translated text does not remain
-in the session records under `~/.copilot`. That directory holds only this request's temporary data
-and is deleted once the process exits.
-
-Use the refresh button in GitHub Copilot service settings to retrieve and save the available models
-and their reasoning levels. When Copilot is enabled in any query window, Easydict also refreshes
-in the background about five seconds after launch, then every 24 hours while the app is running.
-Settings and query windows use the saved list immediately, including after restarting Easydict;
-opening a menu or starting a translation does not refresh it. You can refresh manually after
-upgrading the CLI or changing accounts. A failed refresh keeps the previous list until the next
-scheduled or manual refresh. Quitting the app stops the timer; the next launch schedules it again.
-
-Selecting "CLI default model" uses the model saved in the CLI's current local settings. The reasoning
-picker offers the levels saved for the selected model; "Default" leaves the choice to the CLI.
-If a model or reasoning level is no longer available, refresh the list in settings. If the service
-reports that the CLI is missing or not signed in, complete the install and login steps above.
-
-If the CLI requests a tool during a translation, Easydict aborts that request immediately and reports
-an error. That indicates the isolation guarantee no longer holds, which usually means the CLI changed
-its behavior, so please report it.
-
-## History and results
-
-- Query history keeps recent items for re-querying, favoriting, exporting, or clearing.
-- Favorites keep entries you want to revisit.
-- Markdown returned by AI services is rendered as rich text; copied content remains available as text.
-- Service cards can be retried, copied, or collapsed depending on the current window and state.
+- **Query history** is off by default. Turning on Favorites & History also records your queries.
+- **Diagnostic screenshots** are saved separately in the app log folder by default. Easydict keeps the last 10. Check for sensitive information before sharing logs.
 
 ## In-app shortcuts
 
-These shortcuts work while an Easydict window is in the foreground:
+Active when an Easydict window is focused:
 
 | Shortcut | Action |
 | --- | --- |
-| `Return` / `Shift + Return` | Query / insert a line break. |
-| `Command + K` | Clear the input. |
-| `Command + Shift + K` | Clear the input and results. |
-| `Command + Shift + C` | Copy the query text. |
-| `Command + Shift + J` | Copy the first query result. |
-| `Command + I` | Focus the input field. |
-| `Command + S` | Speak the query text. |
-| `Command + R` | Run the query again. |
-| `Command + T` | Swap source and target languages. |
-| `Command + P` | Pin or unpin the window. |
-| `Command + Y` | Hide the window. |
-| `Command + Keypad +` / `Command + Keypad -` | Increase / decrease result text size. |
-| `Command + Return` | Search the input with Google. |
-| `Command + Shift + Return` | Look up the input in Eudic. |
-| `Command + Shift + D` | Look up the input with Apple Dictionary. |
+| `Return` / `Shift + Return` | Query / insert newline |
+| `Command + K` / `Command + Shift + K` | Clear input / clear input and results |
+| `Command + Shift + C` / `Command + Shift + J` | Copy query / copy first result |
+| `Command + I` / `Command + S` / `Command + R` | Focus input / speak query / re-query |
+| `Command + T` / `Command + P` / `Command + Y` | Swap languages / pin window / hide window |
+| `Command + Keypad +/-` | Adjust result font size |
+| `Command + Return` / `Command + Shift + Return` / `Command + Shift + D` | Look up in Google / Eudic / Apple Dictionary |
 
-Change global shortcuts under Settings → Shortcuts. If a shortcut does not respond, check for a
-conflict with another app or a macOS shortcut.
+## Troubleshooting
 
-## URL scheme
+- **The selection shortcut works but no icon appears**. Check the [language and length filters](#selection-translation). Languages you previously excluded stay excluded after an upgrade.
+- **Selection or screenshot not working**: check Accessibility / Screen Recording permission and restart Easydict; use screenshot OCR when an app blocks copying.
+- **Single service failing**: check that it is enabled, along with its API key, CLI login, or network.
+- **Unsupported language**: language coverage varies by provider; try another service.
+- **Settings not applying**: quit and reopen Easydict, and ensure only one copy is running.
 
-Use this URL to start a query from another app. The `text` value must be URL-encoded:
+## Advanced usage
+
+### Command line tool
+
+In **Easydict → Settings → General → Integrations**, turn on **Enable command line tool**.
+macOS may ask for administrator authorization. The HTTP server can stay off. Turning the
+switch off removes the command and leaves Easydict installed. Updates keep working as long
+as the app location and link target stay the same.
+
+Try these commands in Terminal. Replace `example.png` with the path to your image.
+
+```sh
+edict --version
+edict translate 'Hello, world!' --to zh-Hans
+edict t "hello" -s deepl -s google
+edict t -i article.txt --to zh-Hans --format json -o result.json
+edict polish "This sentence need better grammar."
+edict ocr example.png --translate --to zh-Hans
+edict speak "Hello, world!"
+edict services --enabled
+edict query "hello"
+```
+
+The switch creates symbolic links at `/usr/local/bin/easydict` and the short alias `/usr/local/bin/edict`. `translate` prints the translation in Terminal. `query` opens the lookup window.
+Run `edict --help` or `edict help <subcommand>` for details, or see the [Command Line Tool Reference](./CLI.md) for all subcommands and options. If you see `command not found`, check that the switch is on and your `PATH` includes `/usr/local/bin`.
+
+For manual setup, run the following command if Easydict is in Applications and you can write to `/usr/local/bin`. It leaves any existing file or link in place.
+
+```sh
+cli="/Applications/Easydict.app/Contents/MacOS/easydict-cli"
+for name in easydict edict; do
+  link="/usr/local/bin/$name"
+  [ -x "$cli" ] && [ ! -e "$link" ] && [ ! -L "$link" ] && ln -sh "$cli" "$link"
+done
+```
+
+### URL scheme and PopClip
+
+Trigger a query from another app (`text` must be URL-encoded):
 
 ```text
 easydict://query?text=hello%20world
 ```
 
-The older `easydict://text` form can fail in some contexts, so always prefer the complete
-`query?text=` form.
-
-### Use with PopClip
-
-After installing [PopClip](https://www.popclip.app/), install this AppleScript action as an extension:
+[PopClip](https://www.popclip.app/) AppleScript extension:
 
 ```applescript
 -- #popclip
@@ -227,20 +154,3 @@ tell application "Easydict"
   open location "easydict://query?text={popclip text}"
 end tell
 ```
-
-## Troubleshooting
-
-- **Selection does not work**: check Accessibility permission and confirm that the target app lets
-  you select or copy text.
-- **Screenshot capture does not work**: check Screen Recording permission and restart Easydict.
-- **Only one service fails**: check whether it is enabled, then verify credentials, CLI login, local
-  URL, and network status.
-- **A language is unsupported**: switch services; translation, OCR, and TTS coverage differ.
-- **A setting does not apply**: quit and reopen Easydict, then check whether multiple versions are
-  running.
-
-## Contributing
-
-- See the [contribution guide](../../../CONTRIBUTING.md) for development and code contributions.
-- See [How to translate Easydict](./How-to-translate-Easydict.md) for localization contributions.
-- Report bugs and ideas in [GitHub Issues](https://github.com/tisfeng/Easydict/issues).

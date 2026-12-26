@@ -1,0 +1,358 @@
+"""Mac-side webhook consumer. All messages to Codex are fixed local text."""
+import fcntl
+import hashlib
+import http.client
+import json
+import os
+import sqlite3
+import subprocess
+import time
+from pathlib import Path
+from contextlib import contextmanager
+from datetime import datetime
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+from inbox import (ROOT, active_tasks, branch_check_due, current_task, get_item,
+                   hard_hold, init_db, kv_get, kv_put, pause_reason, verification_candidates)
+from webhook_relay import EVENTS
+from maintenance_time import mode, shanghai_day
+
+WAKE_RESERVATION = 1800
+QUEUE_TIMEOUT = 60
+# Only the standalone listener runs from the deployed copy. CLI commands run from dev.
+LISTENER_FILES = (
+    "comment_bot.py", "coordination.py", "inbox.py", "issue_quality.py",
+    "maintenance_time.py", "policy.py", "webhook_listener.py", "webhook_relay.py",
+)
+
+
+def listener_version(directory):
+    files = {name: hashlib.sha256((directory / name).read_bytes()).hexdigest() for name in LISTENER_FILES}
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+MESSAGE = ("Easydict 自动事件。核对 relay.json 会话绑定和上海时间，所有进程及派工传 "
+           "EASYDICT_MAINTENANCE=1、EASYDICT_MAINTENANCE_TRIGGER=webhook。"
+           "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
+           "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
+           "按 PR 流程推进 status 的 conflictReady，复核旧限制，记录实际进度或当前阻塞。无待办时静默结束。")
+
+
+def request(config, action, payload=None):
+    url = urlsplit(config["endpoint"])
+    if url.scheme != "https" or not url.hostname or url.username or url.query or url.fragment:
+        raise ValueError("Invalid HTTPS endpoint")
+    conn = http.client.HTTPSConnection(url.hostname, url.port, timeout=35)
+    try:
+        conn.request("POST", url.path.rstrip("/") + "/" + action, json.dumps(payload),
+                     {"Authorization": "Bearer " + config["token"], "Content-Type": "application/json"})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise RuntimeError("Relay HTTP " + str(response.status))
+        return json.loads(response.read(1024 * 1024))
+    finally:
+        conn.close()
+
+
+@contextmanager
+def locked():
+    with (ROOT / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        db = sqlite3.connect(ROOT / "inbox.sqlite3")
+        try:
+            with db:
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kv'").fetchone():
+                    init_db(db)
+                yield db
+        finally:
+            db.close()
+
+
+def batch(rows):
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
+        raise ValueError("Invalid relay batch")
+    ids, numbers = [], set()
+    for row in rows:
+        ids.append(str(UUID(row["id"])))
+        if row["event"] not in EVENTS | {"ping"}:
+            raise ValueError("Invalid event")
+        for n in row["numbers"]:
+            if type(n) is not int or not 0 <= n < 2**31:
+                raise ValueError("Invalid event number")
+            if row["event"] != "ping":
+                numbers.add(n)
+    pushes = [key for key, row in zip(ids, rows) if row["event"] == "push" and 0 in row["numbers"]]
+    return dict(ids=ids, numbers=sorted(numbers - {0}), scan=0 in numbers, pushes=pushes)
+
+
+def allowed(config, now):
+    days = config.get("days", list(range(7)))
+    start = config.get("start", 0)
+    stop = config.get("stop", 24)
+    return now.weekday() in days and start <= now.hour < stop
+
+
+def _parse_iso_ts(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def overdue_active_task(db, now, threshold=3600):
+    for n in active_tasks(db):
+        task = current_task(db, n)
+        timestamps = [ts for ts in (_parse_iso_ts(task.get("at")), _parse_iso_ts(task.get("lastActiveAt"))) if ts is not None]
+        if not timestamps or now - max(timestamps) >= threshold:
+            return True
+    return False
+
+
+def mail_pending_due(db, now):
+    pending = kv_get(db, "mailPending")
+    if not pending:
+        return False
+    if isinstance(pending, dict):
+        return now >= pending.get("retryAfter", pending.get("nextCheck", 0))
+    return True
+
+
+def follow_due(db, now, fallback=1800):
+    for key, raw in db.execute("SELECT key, value FROM kv WHERE key GLOB 'follow:*'"):
+        try:
+            number = int(key.split(":", 1)[1])
+        except ValueError:
+            continue
+        item = get_item(db, number)
+        if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
+            continue
+        record = json.loads(raw)
+        next_check = record.get("nextCheck")
+        if next_check is not None:
+            if next_check <= now:
+                return True
+            continue
+        at = record.get("at")
+        if not at:
+            continue
+        try:
+            ts = datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        if ts + fallback <= now:
+            return True
+    return False
+
+
+def gmail_due(db, now):
+    for raw, in db.execute(
+            "SELECT value FROM kv WHERE key GLOB 'gmail:*' AND json_extract(value,'$.status') IN ('new','processed')"):
+        record = json.loads(raw)
+        next_check = record.get("nextCheck")
+        if next_check is None or next_check > now:
+            continue
+        number = record.get("number")
+        if number is not None:
+            try:
+                item = get_item(db, int(number))
+            except (TypeError, ValueError):
+                continue
+            if not item or item.get("state") != "OPEN" or hard_hold(db, item) or pause_reason(db, item):
+                continue
+        return True
+    return False
+
+
+def due(db, now):
+    local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
+    if mode(local) == "normal" and any(verification_candidates(db)):
+        return True
+    if (overdue_active_task(db, now) or mail_pending_due(db, now)
+            or branch_check_due(db, now) or follow_due(db, now) or gmail_due(db, now)):
+        return True
+    return bool(db.execute("""
+        SELECT 1 FROM kv WHERE
+           (key GLOB 'codex:*' AND json_extract(value,'$.waiting')=1
+            AND coalesce(json_extract(value,'$.nextCheck'), json_extract(value,'$.deadline')) <= ?)
+        OR (key GLOB 'notice:*' AND json_extract(value,'$.deadline') <= ?)
+        OR (key GLOB 'branch:*' AND json_extract(value,'$.status')='pending'
+            AND coalesce(json_extract(value,'$.nextCheck'), 0) <= ?)
+        LIMIT 1""", (now, now, now)).fetchone())
+
+
+def enabled(config):
+    if config.get("enabled", True) is not True:
+        return False
+    path = ROOT / "relay.json"
+    return path.is_file() and json.loads(path.read_text()) == config
+
+
+def authorized_event_thread(config):
+    """Authorize event dispatch directly from local relay.json (2-conversation model)."""
+    if config.get("enabled", True) is not True:
+        return None
+    raw_thread = config.get("thread")
+    if not raw_thread:
+        return None
+    event = str(UUID(raw_thread))
+    daily = config.get("dailyThread")
+    if daily and str(UUID(daily)) == event:
+        return None
+    return event
+
+
+PATROL_TTL = 7200
+
+
+def patrol_active(db, now=None, ttl=PATROL_TTL):
+    patrol = kv_get(db, "patrol")
+    if not patrol:
+        return False
+    now = time.time() if now is None else now
+    activity = patrol.get("started", 0)
+    last_active = _parse_iso_ts(patrol.get("lastActiveAt"))
+    if last_active is not None:
+        activity = max(activity, last_active)
+    return now - activity < ttl
+
+
+def daily_full_due(db, now):
+    """Trigger at most one daily full scan per Shanghai day in normal mode."""
+    local = datetime.fromtimestamp(now, ZoneInfo("Asia/Shanghai"))
+    if mode(local) != "normal":
+        return False
+    if kv_get(db, "lastFullDay") == shanghai_day(now):
+        return False
+    if patrol_active(db, now):
+        return False
+    return now >= kv_get(db, "dailyFullRetry", 0)
+
+
+def dispatch(config):
+    with locked() as db:
+        if not enabled(config):
+            print("Event dispatch skipped: disabled or relay.json changed", flush=True)
+            return False
+        if not allowed(config, datetime.now(ZoneInfo("Asia/Shanghai"))):
+            print("Event dispatch skipped: outside allowed schedule window", flush=True)
+            return None
+        thread = authorized_event_thread(config)
+        if not thread:
+            print("Event dispatch suspended: invalid thread binding in relay.json", flush=True)
+            return False
+        current_mode = mode()
+        message = MESSAGE + " 当前模式=" + current_mode + "。执行前复核，quiet 禁止启动应用、Xcode、Computer Use 和前台操作，实测延期。"
+        now = time.time()
+        daily_full = daily_full_due(db, now)
+        if patrol_active(db, now):
+            print("Event dispatch deferred: patrol already active", flush=True)
+            return None
+        pending = kv_get(db, "webhook")
+        if pending and not pending.get("completed") and pending.get("batched") and now >= pending["after"]:
+            wake = uuid4().hex
+            kv_put(db, "webhook", dict(pending, wake=wake, after=now + WAKE_RESERVATION))
+            message += " 本轮 flow begin 须传 wake=" + wake + "，按 patrol-and-ops.md 核验回执。"
+        elif daily_full and kv_get(db, "webhookVerified"):
+            message += " 本轮为每日例行完整扫描，flow begin 须传 full=true，不传 wake。"
+            kv_put(db, "dailyFullRetry", now + WAKE_RESERVATION)
+        elif pending and not pending.get("completed"):
+            print("Event dispatch waiting: webhook batch settling", flush=True)
+            return None
+        elif not kv_get(db, "webhookVerified") or now < kv_get(db, "wakeAfter", 0) or not due(db, now):
+            return None
+        # Only a completed patrol clears the reservation before its retry deadline.
+        kv_put(db, "wakeAfter", now + WAKE_RESERVATION)
+    env = {**os.environ, "EASYDICT_MAINTENANCE": "1", "EASYDICT_MAINTENANCE_TRIGGER": "webhook"}
+    if current_mode == "quiet":
+        env["EASYDICT_QUIET_HOURS"] = "1"
+    result = subprocess.run([config["cli"], "queue", "--thread", thread, "--message", message, "--resume"],
+                            env=env, timeout=QUEUE_TIMEOUT, capture_output=True)
+    print("queue attempted", result.returncode, "warning", bool(result.stderr), flush=True)
+    return result.returncode == 0
+
+
+def acknowledge(config, ids):
+    if request(config, "ack", ids) != {"acked": ids}:
+        raise ValueError("Unconfirmed batch")
+
+
+def tick(config):
+    if not enabled(config):
+        time.sleep(30)
+        return
+    with locked() as db:
+        pending = kv_get(db, "webhook")
+    if pending and pending.get("completed"):
+        acknowledge(config, pending["ids"])
+        with locked() as db:
+            if kv_get(db, "webhook") == pending:
+                if pending.get("wake"):
+                    kv_put(db, "webhookVerified", dict(ids=pending["ids"], at=int(time.time())))
+                kv_put(db, "webhook", None)
+        print("ack", len(pending["ids"]), flush=True)
+        return
+    response = request(config, "pull", {"schedule": 1})
+    if isinstance(response, dict):
+        rows = response["ready"]
+        waiting = response["waiting"]
+        if not isinstance(waiting, dict) or not all(k.isdecimal() and type(v) is int
+                                                   for k, v in waiting.items()):
+            raise ValueError("Invalid schedule")
+        with locked() as db:
+            if enabled(config) and kv_get(db, "settling", {}) != waiting:
+                kv_put(db, "settling", waiting)
+        if not pending and not rows and waiting:
+            time.sleep(5)
+    else:
+        rows = response  # older relay during rollback
+    if pending and (pending.get("batched") or time.time() < pending["after"]):
+        time.sleep(5)
+        return
+    if not rows:
+        return
+    event = batch(rows)
+    print("received", len(rows), event["numbers"], flush=True)
+    if not event["numbers"] and not event["scan"]:
+        acknowledge(config, event["ids"])
+        print("ping acknowledged", flush=True)
+        return
+    event.update(batched=True, received=time.time(), after=time.time() if isinstance(response, dict) else time.time() + 120)
+    with locked() as db:
+        if enabled(config) and not patrol_active(db) and kv_get(db, "webhook") == pending:
+            kv_put(db, "webhook", event)
+            return
+    # Ready rows are returned immediately until acknowledged. Do not spin during a patrol.
+    time.sleep(5)
+
+
+def main():
+    os.umask(0o077)
+    with (ROOT / "listener.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        version = listener_version(Path(__file__).resolve().parent)
+        confirmed = False
+        while True:
+            try:
+                config = json.loads((ROOT / "relay.json").read_text())
+                try:
+                    tick(config)
+                finally:
+                    queued = dispatch(config)
+                if not confirmed and queued is not False and enabled(config):
+                    lock.seek(0)
+                    lock.truncate()
+                    json.dump(dict(pid=os.getpid(), version=version, at=int(time.time())), lock)
+                    lock.flush()
+                    confirmed = True
+            except (OSError, ValueError, AttributeError, TypeError, KeyError, RuntimeError,
+                    http.client.HTTPException, sqlite3.Error, subprocess.TimeoutExpired) as exc:
+                print(f"retry {type(exc).__name__}: {exc}", flush=True)
+                time.sleep(60)
+
+
+if __name__ == "__main__":
+    main()
