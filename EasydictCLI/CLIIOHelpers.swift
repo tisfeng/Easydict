@@ -271,7 +271,11 @@ final class CLIStreamOutput {
     private var streamed = false
 
     private func jsonLine(_ frame: CLIResponseFrame) throws -> String {
-        try String(decoding: JSONEncoder().encode(frame), as: UTF8.self)
+        let data = try JSONEncoder().encode(frame)
+        guard let line = String(data: data, encoding: .utf8) else {
+            throw ValidationError("JSON response is not valid UTF-8.")
+        }
+        return line
     }
 
     private func write(_ text: String) throws {
