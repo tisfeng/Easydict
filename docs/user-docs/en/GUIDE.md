@@ -98,6 +98,13 @@ Active when an Easydict window is focused:
 - **Unsupported language**: language coverage varies by provider; try another service.
 - **Settings not applying**: quit and reopen Easydict, and ensure only one copy is running.
 
+### Paragraphs run together after selection
+
+Select two paragraphs separated by a blank line, press `Option + D` and check the **original text** in Easydict.
+
+- **The blank line is missing from the input.** Copy the same selection and paste it into a plain text editor. If the blank line survives, return to Easydict. If the input window is closed, press `Option + A` (**Type to Translate**) to open it. Paste over the previous text, then press `Return` if translation does not start automatically. When reporting the problem, include the source app and version, and say whether direct copying preserved the break.
+- **The input still has the blank line.** In Settings → Translation → Query Behavior & Text Processing, look for **Replace line breaks with spaces** under **Query Text Processing**. It changes the text sent for translation while leaving the input intact. If it's on, turn it off and clear the input in the query window before selecting and translating the same passage again. A pinned window can otherwise reuse text processed with the previous setting. Translation services may also reformat the result.
+
 ## Advanced usage
 
 ### Command line tool
