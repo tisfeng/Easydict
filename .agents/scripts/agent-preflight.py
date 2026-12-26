@@ -128,23 +128,62 @@ def check_python_syntax(repo_root: Path, paths: list[Path]) -> tuple[str, list[s
     return ("FAIL" if errors else "PASS"), errors
 
 
-def check_json_and_xcstrings(repo_root: Path, paths: list[Path]) -> tuple[str, list[str]]:
-    if not (targets := [p for p in paths if p.suffix in {".json", ".xcstrings"}]):
-        return "SKIP", []
+APP_CATALOGS = {Path("Easydict/App/Localizable.xcstrings"), Path("Easydict/App/InfoPlist.xcstrings")}
+
+
+def catalog_errors(rel: Path, catalog: dict, regions: set[str]) -> list[str]:
+    strings = catalog.get("strings") if isinstance(catalog, dict) else None
+    if not isinstance(strings, dict) or not strings or catalog.get("sourceLanguage") not in regions:
+        return [f"{rel}: expected nonempty strings and a project source language"]
     errors = []
-    for rel in targets:
+    for key, entry in strings.items():
+        label = f"{rel}: {key!r}"
+        if rel.stem == "Localizable" and not LOCALIZATION_KEY_RE.fullmatch(key):
+            errors.append(f"{label} must use dot-separated lower_snake_case, e.g. common.cancel")
+        if not isinstance(entry, dict):
+            errors.append(f"{label}: invalid entry")
+            continue
+        if entry.get("shouldTranslate") is False:
+            continue
+        localizations = entry.get("localizations")
+        if not isinstance(localizations, dict):
+            errors.append(f"{label}: missing localizations")
+            continue
+        for language in sorted(regions):
+            translation = localizations.get(language)
+            unit = translation.get("stringUnit") if isinstance(translation, dict) else None
+            if not isinstance(unit, dict):
+                errors.append(f"{label} [{language}]: missing stringUnit")
+                continue
+            value = unit.get("value")
+            if not isinstance(value, str) or not value.strip():
+                errors.append(f"{label} [{language}]: empty translation")
+            # Xcode extracts the original Info.plist values with state "new".
+            extracted = (rel.stem == "InfoPlist" and language == catalog["sourceLanguage"]
+                         and entry.get("extractionState") == "extracted_with_value")
+            state = unit.get("state")
+            if state != "translated" and not (extracted and state == "new"):
+                errors.append(f"{label} [{language}]: expected translated, got {state!r}")
+    return errors
+
+
+def check_json_and_xcstrings(repo_root: Path, paths: list[Path]) -> tuple[str, list[str]]:
+    targets = APP_CATALOGS.union(p for p in paths if p.suffix in {".json", ".xcstrings"})
+    try:
+        raw = subprocess.check_output(["plutil", "-convert", "json", "-o", "-", "--", repo_root / PBXPROJ_REL_PATH])
+        project = json.loads(raw)
+        regions = set(project["objects"][project["rootObject"]]["knownRegions"]) - {"Base"}
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as exc:
+        return "FAIL", [f"{PBXPROJ_REL_PATH}: cannot read knownRegions ({exc})"]
+    errors = []
+    for rel in sorted(targets):
         try:
             parsed = json.loads((repo_root / rel).read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             errors.append(f"{rel}: invalid JSON ({exc})")
             continue
-        if rel == Path("Easydict/App/Localizable.xcstrings"):
-            if not isinstance(parsed, dict) or not isinstance(parsed.get("strings"), dict):
-                errors.append(f"{rel}: expected a strings object")
-                continue
-            for key in parsed["strings"]:
-                if not LOCALIZATION_KEY_RE.fullmatch(key):
-                    errors.append(f"{rel}: {key!r} must use dot-separated lower_snake_case, e.g. common.cancel")
+        if rel in APP_CATALOGS:
+            errors.extend(catalog_errors(rel, parsed, regions))
         elif not isinstance(parsed, (dict, list)):
             errors.append(f"{rel}: expected JSON object or array")
     return ("FAIL" if errors else "PASS"), errors
@@ -524,10 +563,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", help="Base Git ref to include committed changes (<base>..HEAD).")
     parser.add_argument("--skip-swiftlint", action="store_true", help="Skip SwiftLint strict check.")
     parser.add_argument("--skip-skill-tests", action="store_true", help="Skip project skill test suites.")
-    parser.add_argument("--only", choices=("debug_signing",), help="Run only the debug_signing check.")
+    parser.add_argument("--only", choices=("debug_signing", "json_xcstrings"), help="Run only the specified check.")
     args = parser.parse_args(argv)
     repo_root = Path(__file__).resolve().parents[2]
-    if args.only == "debug_signing":
+    if args.only == "json_xcstrings":
+        specs = [("json_xcstrings", check_json_and_xcstrings, (repo_root, []), {})]
+    elif args.only == "debug_signing":
         specs = [("debug_signing", check_debug_signing, (repo_root,), {})]
     else:
         changed, added, touched, untracked, has_working, has_staged = _collect_git_state(repo_root, args.base)
