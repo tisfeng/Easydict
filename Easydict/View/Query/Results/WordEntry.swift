@@ -44,13 +44,14 @@ struct WordEntry: Equatable {
             lines.append(.etymology(etymology))
         }
         if let senses = sections?.visibleCollinsSenses, !senses.isEmpty {
-            lines.append(.heading(DictionaryRichText.collinsTitle(star: sections?.collinsStar ?? 0)))
+            lines.append(.sectionHeading(DictionaryRichText.collinsTitle(star: sections?.collinsStar ?? 0)))
             for (index, sense) in senses.enumerated() {
                 lines.append(.richText(DictionaryRichText.collinsSense(sense, number: index + 1)))
             }
         }
         if let examples = sections?.visibleExampleSentences, !examples.isEmpty {
-            lines.append(.heading(NSLocalizedString("youdao.examples.title", comment: "")))
+            let title = NSLocalizedString("youdao.examples.title", comment: "")
+            lines.append(.sectionHeading(NSAttributedString(string: title)))
             for (index, example) in examples.enumerated() {
                 lines.append(.richText(DictionaryRichText.exampleSentence(example, number: index + 1)))
             }
@@ -69,6 +70,7 @@ struct WordEntry: Equatable {
         case related(part: String, words: [String])
         case phrase(part: String?, word: String, meaning: String)
         case etymology(String)
+        case sectionHeading(NSAttributedString)
         case richText(NSAttributedString)
     }
 

@@ -13,6 +13,7 @@ extension NSAttributedString.Key {
     static let dictionaryEmphasis = NSAttributedString.Key("EZDictionaryEmphasis")
     /// Marks secondary text drawn in gray, such as grammar codes and translations.
     static let dictionarySecondary = NSAttributedString.Key("EZDictionarySecondary")
+    static let dictionaryRating = NSAttributedString.Key("EZDictionaryRating")
     /// Indents a paragraph by the width of two prefixes, `[firstLine, otherLines]`, so wrapped
     /// lines and translations align with the text after a number or bullet.
     static let dictionaryIndent = NSAttributedString.Key("EZDictionaryIndent")
@@ -46,6 +47,10 @@ final class DictionaryRichTextLabel: ResultTextLabel {
             if attributes[.dictionarySecondary] != nil {
                 textStorage.addAttribute(.foregroundColor, value: secondaryColor, range: range)
             }
+            if attributes[.dictionaryRating] != nil {
+                let ratingFont = NSFont.systemFont(ofSize: font.pointSize * 12 / 15)
+                textStorage.addAttribute(.font, value: ratingFont, range: range)
+            }
             if let prefixes = attributes[.dictionaryIndent] as? [String], prefixes.count == 2 {
                 let base = textStorage.attribute(.paragraphStyle, at: range.location, effectiveRange: nil)
                 let style = (base as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle
@@ -74,10 +79,14 @@ class DictionaryRichText: NSObject {
     // MARK: Internal
 
     /// The section title of Collins senses, such as `柯林斯 ★★★★`.
-    static func collinsTitle(star: Int) -> String {
-        let title = NSLocalizedString("youdao.collins.title", comment: "")
+    static func collinsTitle(star: Int) -> NSAttributedString {
+        let title = NSMutableAttributedString(string: NSLocalizedString("youdao.collins.title", comment: ""))
         guard star > 0 else { return title }
-        return "\(title)  " + String(repeating: "★", count: min(star, 5))
+        title.append(NSAttributedString(
+            string: "  " + String(repeating: "★", count: min(star, 5)),
+            attributes: [.dictionarySecondary: true, .dictionaryRating: true]
+        ))
+        return title
     }
 
     /// One Collins sense: number, grammar code, register and gloss, then the
