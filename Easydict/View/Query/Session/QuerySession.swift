@@ -66,18 +66,19 @@ final class QuerySession {
     }
 
     func cancelOCRForNonOCRUpdate() {
-        isOCRStreamingInProgress = false
-        ocrRestoreSnapshot = nil
-        ocr.cancelOCR()
+        cancelPendingOCR()
     }
 
     func edit(_ text: String) {
+        // Same-text user edits (.inputQuery) cancel pending OCR; streamed previews arrive as .ocrQuery.
+        if isOCRStreamingInProgress, model.actionType == .inputQuery {
+            cancelPendingOCR()
+            onLoading?(false)
+        }
         guard model.inputText != text else { return }
         let previous = model.inputText.trim()
         if isOCRStreamingInProgress || model.actionType == .inputQuery {
-            isOCRStreamingInProgress = false
-            ocrRestoreSnapshot = nil
-            ocr.cancelOCR()
+            cancelPendingOCR()
             onLoading?(false)
             if model.actionType != .inputQuery {
                 model.ocrImage = nil
@@ -98,10 +99,8 @@ final class QuerySession {
 
     func clearInput() {
         cancelDetection()
-        isOCRStreamingInProgress = false
         ocrPrefixText = nil
-        ocrRestoreSnapshot = nil
-        ocr.cancelOCR()
+        cancelPendingOCR()
         onLoading?(false)
         player.stop()
         model.ocrImage = nil
@@ -117,16 +116,17 @@ final class QuerySession {
 
     func start(_ text: String, action: ActionType, continuingOCR: Bool = false) {
         guard !text.trim().isEmpty, !QueryURL.isAppURL(text) else { return }
+        let cancelledInFlightOCR = !continuingOCR && isOCRStreamingInProgress
+        let resolvedAction: ActionType = (cancelledInFlightOCR && (action == .ocrQuery || action == .pasteboardOCR))
+            ? .inputQuery : action
         cancelDetection()
-        isOCRStreamingInProgress = false
-        ocrRestoreSnapshot = nil
-        ocr.cancelOCR()
+        cancelPendingOCR()
         onLoading?(false)
         if !continuingOCR { onReset?(text != model.inputText) }
         model.inputText = text
-        model.actionType = action
-        if action == .invokeQuery { model.isAppendedQuery = false }
-        if action != .ocrQuery, action != .pasteboardOCR { model.ocrImage = nil }
+        model.actionType = resolvedAction
+        if resolvedAction == .invokeQuery { model.isAppendedQuery = false }
+        if resolvedAction != .ocrQuery, resolvedAction != .pasteboardOCR { model.ocrImage = nil }
         onInput?(.none)
         results.reset()
         afterDetection { [weak self] in self?.run() }
@@ -154,14 +154,21 @@ final class QuerySession {
             if config.enableAppendMode, !isOCRStreamingInProgress, ocrRestoreSnapshot == nil {
                 ocrRestoreSnapshot = makeOCRRestoreSnapshot()
             }
+            let hasAppendRetry = config.enableAppendMode && !(ocrPrefixText?.trim().isEmpty ?? true)
+            let preservedText = hasAppendRetry ? committedInputText : ""
             isOCRStreamingInProgress = false
+            ocrRequestToken &+= 1
             ocr.cancelOCR()
-            model.inputText = ""
+            model.inputText = preservedText
         } else {
             ocr.cancelOCR()
         }
-        model.detectedLanguage = language
-        model.needDetectLanguage = language == .auto
+        if language == .auto, model.ocrImage != nil {
+            model.resetDetectedLanguage()
+        } else {
+            model.detectedLanguage = language
+            model.needDetectLanguage = language == .auto
+        }
         if let image = model.ocrImage, model.actionType == .ocrQuery || model.actionType == .pasteboardOCR {
             recognize(image, action: model.actionType, autoQuery: true)
         } else if model.inputText.trim().isEmpty {
@@ -284,10 +291,7 @@ final class QuerySession {
     func reload(_ services: [QueryService], autoQuery: Bool) {
         cancelDetection()
         let pendingAppendSnapshot = isOCRStreamingInProgress ? ocrRestoreSnapshot : nil
-        isOCRStreamingInProgress = false
-        ocrRestoreSnapshot = nil
-        ocrRequestToken &+= 1
-        ocr.cancelOCR()
+        cancelPendingOCR()
         onLoading?(false)
         if let pendingAppendSnapshot {
             restoreOCRAppendState(from: pendingAppendSnapshot)
@@ -306,6 +310,8 @@ final class QuerySession {
         let ocrImage: NSImage?
         let prefixText: String?
         let detectedLanguage: TranslationLanguage
+        let needDetectLanguage: Bool
+        let showAutoLanguage: Bool
         let actionType: ActionType
         let isAppendedQuery: Bool
     }
@@ -323,12 +329,21 @@ final class QuerySession {
         isOCRStreamingInProgress || ocr.isPerformingStandaloneOCR || ocr.isAwaitingCombinedOCRSource
     }
 
+    private func cancelPendingOCR() {
+        isOCRStreamingInProgress = false
+        ocrRestoreSnapshot = nil
+        ocrRequestToken &+= 1
+        ocr.cancelOCR()
+    }
+
     private func makeOCRRestoreSnapshot() -> OCRRestoreSnapshot {
         OCRRestoreSnapshot(
             inputText: committedInputText,
             ocrImage: model.ocrImage,
             prefixText: ocrPrefixText,
             detectedLanguage: model.detectedLanguage,
+            needDetectLanguage: model.needDetectLanguage,
+            showAutoLanguage: model.showAutoLanguage,
             actionType: model.actionType,
             isAppendedQuery: model.isAppendedQuery
         )
@@ -341,9 +356,10 @@ final class QuerySession {
         model.actionType = snapshot.actionType
         model.ocrImage = snapshot.ocrImage
         model.isAppendedQuery = snapshot.isAppendedQuery
-        if model.detectedLanguage == .auto, snapshot.detectedLanguage != .auto {
-            model.detectedLanguage = snapshot.detectedLanguage
-        }
+        model.detectedLanguage = snapshot.detectedLanguage
+        // Restore showAutoLanguage last because setting needDetectLanguage resets it when true.
+        model.needDetectLanguage = snapshot.needDetectLanguage
+        model.showAutoLanguage = snapshot.showAutoLanguage
         onInput?(.none)
     }
 

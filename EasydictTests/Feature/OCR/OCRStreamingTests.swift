@@ -250,6 +250,40 @@ struct OCRStreamingTests {
         #expect(model.inputText == "Hello world")
     }
 
+    // MARK: Private
+
+    private func mathCount(_ textView: NSTextView) -> Int {
+        var count = 0
+        textView.textStorage?.enumerateAttribute(
+            .attachment,
+            in: NSRange(location: 0, length: textView.string.utf16.count)
+        ) { value, _, _ in
+            if value is NSTextAttachment { count += 1 }
+        }
+        return count
+    }
+
+    private func attachView(_ view: NSView, named name: String) throws {
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        Attachment.record(try #require(bitmap.representation(using: .png, properties: [:])), named: name)
+    }
+
+    private func makeModel() async -> QueryModel {
+        let model = QueryModel()
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        model.userSourceLanguage = .english; model.userTargetLanguage = .simplifiedChinese
+        model.actionType = .ocrQuery; model.ocrImage = NSImage(size: .init(width: 1, height: 1))
+        return model
+    }
+}
+
+// MARK: - AppendModeOCRTests
+
+@MainActor
+@Suite("Append mode OCR", .serialized, .tags(.unit))
+struct AppendModeOCRTests {
     @Test("Pending text detection callback is cancelled when entering appended OCR")
     func pendingTextDetectionInvalidatedWhenEnteringOCR() async throws {
         let config = AppConfiguration.shared
@@ -273,8 +307,6 @@ struct OCRStreamingTests {
         session.detect {
             detectCompletionCalled = true
         }
-        // Entering OCR immediately must invalidate the queued async detect completion
-        // even though Append Mode preserves the existing prefix text "Hello".
         session.recognize(makeTextImage(""), action: .ocrQuery, autoQuery: false)
         await settle()
         #expect(!detectCompletionCalled)
@@ -304,6 +336,8 @@ struct OCRStreamingTests {
         session.model.inputText = "A\nB"
         session.model.isAppendedQuery = true
         session.model.detectedLanguage = .english
+        session.model.needDetectLanguage = false
+        session.model.showAutoLanguage = true
         row.isExpanded = true
         row.result.translatedResults = ["原有译文"]
 
@@ -323,6 +357,8 @@ struct OCRStreamingTests {
         #expect(session.model.actionType == .shortcutQuery)
         #expect(session.model.isAppendedQuery)
         #expect(session.model.detectedLanguage == .english)
+        #expect(!session.model.needDetectLanguage)
+        #expect(session.model.showAutoLanguage)
         #expect(row.isExpanded)
         #expect(row.result.translatedText == "原有译文")
     }
@@ -358,7 +394,6 @@ struct OCRStreamingTests {
             if !loading { loadingFinishedCount += 1 }
         }
 
-        // 1. Append a new capture onto English prefix and verify inferred language resets to auto before OCR.
         let firstCaptureImage = makeTextImage("Second line")
         let countBeforeFirstCapture = loadingFinishedCount
         session.recognize(firstCaptureImage, action: .ocrQuery, autoQuery: false)
@@ -369,7 +404,6 @@ struct OCRStreamingTests {
         #expect(appendedAB.contains("Second"))
         #expect(session.model.ocrImage === firstCaptureImage)
 
-        // 2. Chained screenshot: start B, interrupt mid-flight with blank C -> restores A+B (firstCaptureImage), not B.
         let englishImage = makeTextImage("Third capture text")
         let blankImage = makeTextImage("")
         let countBeforeChain = loadingFinishedCount
@@ -379,7 +413,6 @@ struct OCRStreamingTests {
         #expect(session.model.inputText == appendedAB)
         #expect(session.model.ocrImage === firstCaptureImage)
 
-        // 3. Retry B interrupted mid-flight by blank C -> preserves full A+B, not just A.
         let countBeforeRetry = loadingFinishedCount
         session.retry(language: .auto)
         session.recognize(blankImage, action: .ocrQuery, autoQuery: false)
@@ -387,7 +420,6 @@ struct OCRStreamingTests {
         #expect(session.model.inputText == appendedAB)
         #expect(session.model.ocrImage === firstCaptureImage)
 
-        // 4. Reloading services mid-stream cancels OCR and restores committed A+B (discarding partial preview).
         session.recognize(englishImage, action: .ocrQuery, autoQuery: false)
         session.model.updateStreamingOCRPreviewText("\(appendedAB)\nPartial preview")
         session.reload([AppleService()], autoQuery: false)
@@ -396,7 +428,6 @@ struct OCRStreamingTests {
         await settle()
         #expect(session.model.inputText == appendedAB)
 
-        // 5. Titlebar edit cancels in-flight OCR and keeps edited text.
         session.recognize(englishImage, action: .ocrQuery, autoQuery: false)
         controller.receiveTitlebarAction(.replaceNewlineWithSpace)
         let editedText = appendedAB.replacingNewlinesWithWhitespace()
@@ -430,7 +461,6 @@ struct OCRStreamingTests {
         #expect(textView.string == "Hello")
 
         session.recognize(makeTextImage("Second line"), action: .ocrQuery, autoQuery: false)
-        // Committed prefix remains visible while waiting for the first OCR segment.
         #expect(textView.string == "Hello")
 
         let end = NSRange(location: textView.string.utf16.count, length: 0)
@@ -482,63 +512,107 @@ struct OCRStreamingTests {
         #expect(session.model.inputText.contains("Second"))
     }
 
-    // MARK: Private
-
-    private func makeTextImage(_ text: String) -> NSImage {
-        let size = NSSize(width: 480, height: 120)
-        let image = NSImage(size: size)
-        image.lockFocus()
-        NSColor.white.setFill()
-        NSRect(origin: .zero, size: size).fill()
-        if !text.isEmpty {
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 42, weight: .regular),
-                .foregroundColor: NSColor.black,
-            ]
-            (text as NSString).draw(at: NSPoint(x: 24, y: 36), withAttributes: attributes)
+    @Test("Enter, same-text paste, and explicit-language retry rollback stay consistent during appended OCR")
+    func appendModeEnterSameTextPasteAndRetryLanguageRollback() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
+        config.enableAppendMode = true
+        Defaults[.enableYoudaoOCR] = false
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        defer {
+            config.enableAppendMode = prevAppend
+            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
+            Defaults[.ocrServiceID] = prevOCRService
         }
-        image.unlockFocus()
-        return image
-    }
 
-    private func mathCount(_ textView: NSTextView) -> Int {
-        var count = 0
-        textView.textStorage?.enumerateAttribute(
-            .attachment,
-            in: NSRange(location: 0, length: textView.string.utf16.count)
-        ) { value, _, _ in
-            if value is NSTextAttachment { count += 1 }
+        let session = QuerySession(windowType: .fixed, services: [])
+        let controller = QueryViewController(session: session)
+        let textView = controller.table.input.textView
+
+        session.edit("Hello")
+        let pendingImage = makeTextImage("Second line")
+        session.recognize(pendingImage, action: .ocrQuery, autoQuery: false)
+        controller.startQueryText(textView.string, actionType: session.model.actionType)
+        #expect(session.model.inputText == "Hello")
+        #expect(session.model.actionType == .inputQuery)
+        #expect(session.model.ocrImage == nil)
+        await settle()
+        #expect(session.model.inputText == "Hello")
+
+        session.recognize(pendingImage, action: .ocrQuery, autoQuery: false)
+        textView.insertText("Hello", replacementRange: NSRange(location: 0, length: textView.string.utf16.count))
+        #expect(session.model.actionType == .inputQuery)
+        #expect(session.model.ocrImage == nil)
+        #expect(session.committedInputText == "Hello")
+        await settle()
+        #expect(session.model.inputText == "Hello")
+
+        var isLoading = false
+        var loadingFinishedCount = 0
+        let existingLoading = session.onLoading
+        session.onLoading = { loading in
+            existingLoading?(loading)
+            isLoading = loading
+            if !loading { loadingFinishedCount += 1 }
         }
-        return count
-    }
+        let countBeforeAppend = loadingFinishedCount
+        session.recognize(pendingImage, action: .ocrQuery, autoQuery: false)
+        try await waitUntil(iterations: 3000) { loadingFinishedCount > countBeforeAppend && !isLoading }
+        let appendedAB = session.model.inputText
+        #expect(appendedAB.hasPrefix("Hello\n"))
+        session.model.ocrImage = nil
+        session.model.rememberSourceLanguage(.french)
+        session.model.ocrImage = pendingImage
+        session.model.detectedLanguage = .english
+        session.model.needDetectLanguage = false
+        session.model.showAutoLanguage = true
 
-    private func attachView(_ view: NSView, named name: String) throws {
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        Attachment.record(try #require(bitmap.representation(using: .png, properties: [:])), named: name)
+        let blankImage = makeTextImage("")
+        let countBeforeRetry = loadingFinishedCount
+        session.retry(language: .japanese)
+        #expect(textView.string == appendedAB)
+        #expect(session.model.queryFromLanguage == .japanese)
+        session.recognize(blankImage, action: .ocrQuery, autoQuery: false)
+        try await waitUntil(iterations: 3000) { loadingFinishedCount > countBeforeRetry && !isLoading }
+        #expect(session.model.inputText == appendedAB)
+        #expect(session.model.ocrImage === pendingImage)
+        #expect(session.model.detectedLanguage == .english)
+        #expect(!session.model.needDetectLanguage)
+        #expect(session.model.showAutoLanguage)
+        controller.cancelAutoQuery()
     }
-
-    private func makeModel() async -> QueryModel {
-        let model = QueryModel()
-        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
-        model.userSourceLanguage = .english; model.userTargetLanguage = .simplifiedChinese
-        model.actionType = .ocrQuery; model.ocrImage = NSImage(size: .init(width: 1, height: 1))
-        return model
-    }
-
-    private func waitUntil(iterations: Int = 600, _ condition: () -> Bool) async throws {
-        // Count opportunities to run the main-actor callback. Other suites can hold the
-        // main thread for several seconds while restoring persisted service settings.
-        for _ in 0 ..< iterations {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        try #require(condition())
-    }
-
-    private func settle() async { try? await Task.sleep(for: .milliseconds(100)) }
 }
+
+private func makeTextImage(_ text: String) -> NSImage {
+    let size = NSSize(width: 480, height: 120)
+    let image = NSImage(size: size)
+    image.lockFocus()
+    NSColor.white.setFill()
+    NSRect(origin: .zero, size: size).fill()
+    if !text.isEmpty {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 42, weight: .regular),
+            .foregroundColor: NSColor.black,
+        ]
+        (text as NSString).draw(at: NSPoint(x: 24, y: 36), withAttributes: attributes)
+    }
+    image.unlockFocus()
+    return image
+}
+
+private func waitUntil(iterations: Int = 600, _ condition: () -> Bool) async throws {
+    // Count opportunities to run the main-actor callback. Other suites can hold the
+    // main thread for several seconds while restoring persisted service settings.
+    for _ in 0 ..< iterations {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(condition())
+}
+
+private func settle() async { try? await Task.sleep(for: .milliseconds(100)) }
 
 // MARK: - ControlledOCRService
 

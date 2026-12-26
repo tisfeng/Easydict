@@ -256,7 +256,7 @@ open class QueryModel {
 
     /// Applies a user specified language override for the current query text.
     private func applySpecifiedLanguageOverride() {
-        guard let specifiedLanguage = specifiedTextLanguageDict[queryText] else {
+        guard ocrImage == nil, let specifiedLanguage = specifiedTextLanguageDict[queryText] else {
             return
         }
         detectedLanguageStorage = specifiedLanguage

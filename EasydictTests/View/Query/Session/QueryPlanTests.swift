@@ -153,7 +153,6 @@ struct QueryPlanTests {
         session.results.reset()
         #expect(!row.showReplacement)
 
-        // Standalone in-app invoke query clears the append marker.
         session.start("standalone", action: .invokeQuery)
         #expect(!session.model.isAppendedQuery)
         #expect(row.showReplacement)

@@ -127,10 +127,11 @@ final class QueryWindowManager {
         let baseText = controller.session.committedInputText
         let shouldAppend = config.enableAppendMode && isSelection && !query.isEmpty && !baseText.trim().isEmpty
         let shouldSkipReset = window.isPinned
-            || (config.enableAppendMode && isSelection && !query.isEmpty && window.isVisible && shouldAutoQuery)
+            || (shouldAppend && window.isVisible && shouldAutoQuery)
         let targetText = shouldAppend ? QuerySession.combinePreviousText(baseText, with: query) : query
 
         if shouldSkipReset {
+            selection.dismissIcon()
             controller.session.model.isAppendedQuery = shouldAppend
             controller.updateQueryTextAndParagraphStyle(targetText, actionType: action)
             focus(window)
