@@ -25,7 +25,7 @@ struct AnkiFieldMappingView: View {
 
     private func mappingControl(_ mapping: Binding<AnkiFieldMapping>) -> some View {
         let mappingID = mapping.wrappedValue.id
-        return HStack(alignment: .top, spacing: 8) {
+        return HStack(spacing: 10) {
             Picker(selection: mapping.ankiField) {
                 ForEach(mappingConfig.options(including: mapping.wrappedValue.ankiField), id: \.self) { field in
                     Text(verbatim: field)
@@ -35,11 +35,11 @@ struct AnkiFieldMappingView: View {
                 EmptyView()
             }
             .labelsHidden()
-            .frame(width: 140)
+            .frame(width: 132)
+            .pickerStyle(.menu)
 
             Image(systemSymbol: .arrowRight)
                 .foregroundStyle(.secondary)
-                .padding(.top, 8)
 
             TextEditorWithPlaceholder(
                 text: mapping.template,
@@ -47,8 +47,7 @@ struct AnkiFieldMappingView: View {
                 font: .body,
                 lineSpacing: 3
             )
-            .frame(width: 260)
-            .frame(minHeight: 48, maxHeight: 88)
+            .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 88)
             .padding(.horizontal, 3)
             .padding(.vertical, 4)
             .overlay(
@@ -73,7 +72,6 @@ struct AnkiFieldMappingView: View {
             }
             .buttonStyle(.borderless)
             .help(Text("setting.advance.anki_insert_variable"))
-            .padding(.top, 6)
 
             Button {
                 removeMapping(id: mappingID)
@@ -83,7 +81,6 @@ struct AnkiFieldMappingView: View {
             .buttonStyle(.borderless)
             .disabled(mappings.count <= 1)
             .help(Text("setting.advance.anki_remove_mapping"))
-            .padding(.top, 6)
         }
     }
 
