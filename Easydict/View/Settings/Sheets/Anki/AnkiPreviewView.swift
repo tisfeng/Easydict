@@ -54,8 +54,8 @@ struct AnkiPreviewView: View {
             ForEach(fields) { field in
                 previewRow(
                     title: field.ankiField,
-                    subtitle: Text(verbatim: field.template).lineLimit(2),
-                    value: field.value
+                    subtitle: Text(verbatim: field.template),
+                    value: field.displayText
                 )
             }
         }
@@ -74,10 +74,10 @@ struct AnkiPreviewView: View {
 
             Text(verbatim: displayPreviewText(value))
                 .font(.body)
-                .lineLimit(4)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func displayPreviewText(_ text: String) -> String {
