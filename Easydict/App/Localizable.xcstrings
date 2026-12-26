@@ -11624,6 +11624,94 @@
         }
       }
     },
+    "selection.accessibility_required.description" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube Easydict in den Systemeinstellungen unter „Bedienungshilfen“ den Zugriff, um ausgewählten Text zu übersetzen. Falls Easydict fehlt, klicke auf +, um es hinzuzufügen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To translate selected text, allow Easydict to use Accessibility in System Settings. If Easydict isn’t listed, click + to add it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para traducir el texto seleccionado, permite que Easydict use Accesibilidad en Ajustes del Sistema. Si Easydict no aparece en la lista, haz clic en + para añadirlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour traduire le texte sélectionné, autorisez Easydict dans la rubrique Accessibilité des Réglages Système. Si Easydict ne figure pas dans la liste, cliquez sur + pour l’ajouter."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per tradurre il testo selezionato, autorizza Easydict in Accessibilità nelle Impostazioni di Sistema. Se Easydict non è nell’elenco, fai clic su + per aggiungerlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したテキストを翻訳するには、システム設定の「アクセシビリティ」で Easydict を許可してください。一覧にない場合は、＋をクリックして追加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 텍스트를 번역하려면 시스템 설정의 손쉬운 사용에서 Easydict를 허용하세요. 목록에 Easydict가 없으면 +를 클릭하여 추가하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para traduzir o texto selecionado, permita o acesso do Easydict em Acessibilidade nos Ajustes do Sistema. Se o Easydict não estiver na lista, clique em + para adicioná-lo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы переводить выделенный текст, разрешите Easydict доступ в разделе «Универсальный доступ» в Системных настройках. Если Easydict нет в списке, нажмите +, чтобы добавить его."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ak chcete prekladať vybraný text, povoľte aplikácii Easydict prístup v časti Prístupnosť v Systémových nastaveniach. Ak v zozname chýba, pridajte ju kliknutím na +."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçili metni çevirmek için Sistem Ayarları’nda Erişilebilirlik bölümünden Easydict’e izin verin. Easydict listede yoksa eklemek için + düğmesini tıklayın."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "منتخب متن کا ترجمہ کرنے کے لیے سسٹم کی ترتیبات میں رسائی پذیری کے تحت Easydict کو اجازت دیں۔ اگر Easydict فہرست میں نہیں ہے تو اسے شامل کرنے کے لیے + پر کلک کریں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在系统设置的「辅助功能」中允许 Easydict 读取所选文本。如果列表中没有 Easydict，请点击「+」添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在系統設定的「輔助使用」中允許 Easydict 讀取所選文字。如果列表中沒有 Easydict，請按一下「+」加入。"
+          }
+        }
+      }
+    },
     "service.ali.name" : {
       "extractionState" : "manual",
       "localizations" : {
