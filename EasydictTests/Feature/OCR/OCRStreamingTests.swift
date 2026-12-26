@@ -664,6 +664,59 @@ struct AppendModeOCRTests {
         #expect(session.model.ocrImage === freshImage)
         controller.cancelAutoQuery()
     }
+
+    @Test("Explicit OCR retry language survives append merge while auto retry still detects the aggregate")
+    func explicitOCRRetryLanguageSurvivesAppendMerge() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
+        let prevRecords = config.enableQueryRecords
+        config.enableAppendMode = true
+        config.enableQueryRecords = false
+        Defaults[.enableYoudaoOCR] = false
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        defer {
+            config.enableAppendMode = prevAppend
+            config.enableQueryRecords = prevRecords
+            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
+            Defaults[.ocrServiceID] = prevOCRService
+        }
+
+        let translator = RecordingTranslationService()
+        let session = QuerySession(windowType: .fixed, services: [translator])
+        let controller = QueryViewController(session: session)
+        session.model.userSourceLanguage = .auto
+        session.model.userTargetLanguage = .japanese
+
+        let chinesePrefix = "这是一段用于测试混合语言检测的中文前文"
+        session.edit(chinesePrefix)
+
+        let englishImage = makeTextImage("Second line")
+        session.recognize(englishImage, action: .ocrQuery, autoQuery: true)
+        try await waitUntil(iterations: 3000) { translator.recordedRequests.count == 1 }
+        let appendedText = session.model.inputText
+        #expect(appendedText.hasPrefix("\(chinesePrefix)\n"))
+        #expect(appendedText.contains("Second"))
+        #expect(session.model.detectedLanguage == .simplifiedChinese)
+        #expect(translator.recordedRequests[0].from == .simplifiedChinese)
+
+        session.retry(language: .english)
+        try await waitUntil(iterations: 3000) { translator.recordedRequests.count == 2 }
+        #expect(session.model.inputText == appendedText)
+        #expect(session.model.detectedLanguage == .english)
+        #expect(!session.model.needDetectLanguage)
+        #expect(session.model.showAutoLanguage)
+        #expect(translator.recordedRequests[1].text == appendedText)
+        #expect(translator.recordedRequests[1].from == .english)
+
+        session.retry(language: .auto)
+        try await waitUntil(iterations: 3000) { translator.recordedRequests.count == 3 }
+        #expect(session.model.inputText == appendedText)
+        #expect(session.model.detectedLanguage == .simplifiedChinese)
+        #expect(translator.recordedRequests[2].from == .simplifiedChinese)
+        controller.cancelAutoQuery()
+    }
 }
 
 private func makeTextImage(_ text: String) -> NSImage {
@@ -740,4 +793,43 @@ private final class SingleResultOCRService: QueryService {
     override func ocr(_: NSImage, from _: TranslationLanguage, to _: TranslationLanguage) async throws -> OCRResult? {
         let result = OCRResult(); result.mergedText = "ordinary OCR"; result.from = .english; return result
     }
+}
+
+// MARK: - RecordingTranslationService
+
+private final class RecordingTranslationService: QueryService {
+    // MARK: Internal
+
+    override var enabledAutoQuery: Bool {
+        get { true }
+        set {}
+    }
+
+    var recordedRequests: [(text: String, from: TranslationLanguage)] {
+        lock.withLock { requests }
+    }
+
+    override func serviceType() -> ServiceType { .apple }
+    override func name() -> String { "Recording" }
+    override func apiKeyRequirement() -> ServiceAPIKeyRequirement { .none }
+
+    override func translate(
+        _ text: String,
+        from: TranslationLanguage,
+        to: TranslationLanguage
+    ) async throws
+        -> QueryResult {
+        lock.withLock { requests.append((text, from)) }
+        let result = result ?? QueryResult()
+        result.queryText = text
+        result.from = from
+        result.to = to
+        result.translatedResults = ["[\(from.rawValue)] \(text)"]
+        return result
+    }
+
+    // MARK: Private
+
+    private let lock = NSLock()
+    private var requests: [(text: String, from: TranslationLanguage)] = []
 }

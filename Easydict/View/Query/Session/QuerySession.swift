@@ -212,6 +212,11 @@ final class QuerySession {
         let combined = (autoQuery && !hasAppendPrefix) ? ocr.combinedOCRService(in: results.services) : nil
         let source = model.queryFromLanguage
         let detect = model.needDetectLanguage
+        let explicitLanguage: TranslationLanguage? = (!detect && !model.hasUserSourceLanguage && source != .auto)
+            ? source : nil
+        let appendContext = hasAppendPrefix
+            ? AppendOCRContext(snapshot: restoreSnapshot, explicitLanguage: explicitLanguage)
+            : nil
         if !hasAppendPrefix {
             results.reset()
             model.inputText = ""
@@ -241,7 +246,7 @@ final class QuerySession {
                 growth: growth,
                 autoQuery: autoQuery,
                 combined: combined,
-                appendSnapshot: hasAppendPrefix ? restoreSnapshot : nil
+                appendContext: appendContext
             )
         }
         guard let combined, let row = results.rows.first(where: { $0.service === combined }) else {
@@ -319,6 +324,11 @@ final class QuerySession {
         let isAppendedQuery: Bool
     }
 
+    private struct AppendOCRContext {
+        let snapshot: OCRRestoreSnapshot
+        let explicitLanguage: TranslationLanguage?
+    }
+
     private let detector: LanguageDetector
     private let config = AppConfiguration.shared
     private var pendingDetection: Task<(), Never>?
@@ -394,14 +404,14 @@ final class QuerySession {
         growth: ResultGrowth,
         autoQuery: Bool,
         combined: StreamService?,
-        appendSnapshot: OCRRestoreSnapshot?
+        appendContext: AppendOCRContext?
     ) {
         isOCRStreamingInProgress = false
         ocrRestoreSnapshot = nil
         onLoading?(false)
         if (error as? CocoaError)?.code == .userCancelled {
-            if let appendSnapshot {
-                restoreOCRAppendState(from: appendSnapshot)
+            if let appendContext {
+                restoreOCRAppendState(from: appendContext.snapshot)
             }
             return
         }
@@ -409,19 +419,23 @@ final class QuerySession {
             "detectedLanguage": model.detectedLanguage.rawValue, "actionType": model.actionType.rawValue,
         ])
         if let error {
-            if let appendSnapshot {
-                restoreOCRAppendState(from: appendSnapshot)
+            if let appendContext {
+                restoreOCRAppendState(from: appendContext.snapshot)
             }
             AppToast.showOCRError(error, on: screen)
             return
         }
         let ocrText = model.inputText
-        if let appendSnapshot, ocrText.trim().isEmpty {
-            restoreOCRAppendState(from: appendSnapshot)
+        if let appendContext, ocrText.trim().isEmpty {
+            restoreOCRAppendState(from: appendContext.snapshot)
             return
         }
-        if appendSnapshot != nil, let prefix = ocrPrefixText, !prefix.isEmpty {
+        if let appendContext, let prefix = ocrPrefixText, !prefix.isEmpty {
             model.inputText = Self.combinePreviousText(prefix, with: ocrText)
+            if let explicitLanguage = appendContext.explicitLanguage {
+                model.detectedLanguage = explicitLanguage
+                model.needDetectLanguage = false
+            }
         }
         model.showAutoLanguage = true
         onOCRText?(growth, true)
@@ -432,7 +446,7 @@ final class QuerySession {
             return
         }
         guard autoQuery else {
-            if appendSnapshot != nil { results.reset() }
+            if appendContext != nil { results.reset() }
             return
         }
         if let combined, combined.canReuseOCRTranslation(for: model) {
