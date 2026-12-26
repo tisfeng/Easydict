@@ -125,7 +125,7 @@ struct AboutTab: View {
                 Text("setting.about.community_and_support")
             } footer: {
                 Text(AboutInfo.copyrightInfo)
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.top, 12)

@@ -494,6 +494,7 @@
 		CF6AEE1BE2AE4C2C91811949 /* MDictDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30215FF66EE44A0F932E70CF /* MDictDictionary.swift */; };
 		A1B51B3F328ECC40001DA532 /* MDictResources.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B51B3E328ECC40001DA532 /* MDictResources.swift */; };
 		FA93EF9E8D0C018910BE027E /* MDictMarkup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3F7F9CD5BB7DDE7ECD15F7B /* MDictMarkup.swift */; };
+		C40B43BBBAE24991B4D93002 /* MDictAnkiExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C40B43BBBAE24991B4D93003 /* MDictAnkiExporter.swift */; };
 		1BB3214FCB12E1931709EDA5 /* MDictEntryRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5B82448B461A1F94AF49246 /* MDictEntryRenderer.swift */; };
 		62FEE7995F6F41E883A35050 /* MDictScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4006DFB7C5D40CF8676AEC4 /* MDictScript.swift */; };
 		D23021661771647D86AC37F4 /* MDictResourceAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = D325ACFD4E2FAF64D2860C46 /* MDictResourceAccess.swift */; };
@@ -576,6 +577,7 @@
 		C0AEB498608B44F389687687 /* AddServiceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC10499479604888891F1778 /* AddServiceSheet.swift */; };
 		C137392B1F0742A4B1C1C09D /* AnkiFieldMappingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB517B9775940B0B1DD7D24 /* AnkiFieldMappingView.swift */; };
 		5DE0149F7D8C497EB4FF65EB /* AnkiPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64451A4BFB5A4CAA8BB060E5 /* AnkiPreviewView.swift */; };
+		FC123A6BB2B3C4094B61ADC8 /* AnkiHTMLPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4685135824F14B1184C1E919 /* AnkiHTMLPreview.swift */; };
 		AC209CB346294F3DAA3C2998 /* IntegrationsSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EB94AC91C9B4CB597E3AC67 /* IntegrationsSettingsSheet.swift */; };
 		85C0BA4858934FF194D324E5 /* MenuBarSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE87CECEE784A9FAFCA1BFC /* MenuBarSettingsSheet.swift */; };
 		1C674CFC32D346E9A42B34EB /* UpdatesSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D75590EC6E484F5EBAE78D5C /* UpdatesSheet.swift */; };
@@ -966,6 +968,7 @@
 		30215FF66EE44A0F932E70CF /* MDictDictionary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictDictionary.swift; sourceTree = "<group>"; };
 		A1B51B3E328ECC40001DA532 /* MDictResources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictResources.swift; sourceTree = "<group>"; };
 		F3F7F9CD5BB7DDE7ECD15F7B /* MDictMarkup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictMarkup.swift; sourceTree = "<group>"; };
+		C40B43BBBAE24991B4D93003 /* MDictAnkiExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictAnkiExporter.swift; sourceTree = "<group>"; };
 		A5B82448B461A1F94AF49246 /* MDictEntryRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictEntryRenderer.swift; sourceTree = "<group>"; };
 		F4006DFB7C5D40CF8676AEC4 /* MDictScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictScript.swift; sourceTree = "<group>"; };
 		D325ACFD4E2FAF64D2860C46 /* MDictResourceAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MDictResourceAccess.swift; sourceTree = "<group>"; };
@@ -1194,6 +1197,7 @@
 		DC10499479604888891F1778 /* AddServiceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AddServiceSheet.swift"; sourceTree = "<group>"; };
 		5EB517B9775940B0B1DD7D24 /* AnkiFieldMappingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnkiFieldMappingView.swift"; sourceTree = "<group>"; };
 		64451A4BFB5A4CAA8BB060E5 /* AnkiPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnkiPreviewView.swift"; sourceTree = "<group>"; };
+		4685135824F14B1184C1E919 /* AnkiHTMLPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnkiHTMLPreview.swift"; sourceTree = "<group>"; };
 		2EB94AC91C9B4CB597E3AC67 /* IntegrationsSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "IntegrationsSettingsSheet.swift"; sourceTree = "<group>"; };
 		0FE87CECEE784A9FAFCA1BFC /* MenuBarSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MenuBarSettingsSheet.swift"; sourceTree = "<group>"; };
 		D75590EC6E484F5EBAE78D5C /* UpdatesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UpdatesSheet.swift"; sourceTree = "<group>"; };
@@ -2068,6 +2072,7 @@
 				30215FF66EE44A0F932E70CF /* MDictDictionary.swift */,
 				A1B51B3E328ECC40001DA532 /* MDictResources.swift */,
 				F3F7F9CD5BB7DDE7ECD15F7B /* MDictMarkup.swift */,
+				C40B43BBBAE24991B4D93003 /* MDictAnkiExporter.swift */,
 				A5B82448B461A1F94AF49246 /* MDictEntryRenderer.swift */,
 				F4006DFB7C5D40CF8676AEC4 /* MDictScript.swift */,
 				D325ACFD4E2FAF64D2860C46 /* MDictResourceAccess.swift */,
@@ -3136,6 +3141,7 @@
 				71E61BD21DF447CDB6B01D74 /* AnkiSettings.swift */,
 				5EB517B9775940B0B1DD7D24 /* AnkiFieldMappingView.swift */,
 				64451A4BFB5A4CAA8BB060E5 /* AnkiPreviewView.swift */,
+				4685135824F14B1184C1E919 /* AnkiHTMLPreview.swift */,
 			);
 			path = Anki;
 			sourceTree = "<group>";
@@ -3628,6 +3634,7 @@
 				CF6AEE1BE2AE4C2C91811949 /* MDictDictionary.swift in Sources */,
 				A1B51B3F328ECC40001DA532 /* MDictResources.swift in Sources */,
 				FA93EF9E8D0C018910BE027E /* MDictMarkup.swift in Sources */,
+				C40B43BBBAE24991B4D93002 /* MDictAnkiExporter.swift in Sources */,
 				1BB3214FCB12E1931709EDA5 /* MDictEntryRenderer.swift in Sources */,
 				62FEE7995F6F41E883A35050 /* MDictScript.swift in Sources */,
 				D23021661771647D86AC37F4 /* MDictResourceAccess.swift in Sources */,
@@ -3772,6 +3779,7 @@
 				85C0BA4858934FF194D324E5 /* MenuBarSettingsSheet.swift in Sources */,
 				AC209CB346294F3DAA3C2998 /* IntegrationsSettingsSheet.swift in Sources */,
 				5DE0149F7D8C497EB4FF65EB /* AnkiPreviewView.swift in Sources */,
+				FC123A6BB2B3C4094B61ADC8 /* AnkiHTMLPreview.swift in Sources */,
 				C137392B1F0742A4B1C1C09D /* AnkiFieldMappingView.swift in Sources */,
 				C0AEB498608B44F389687687 /* AddServiceSheet.swift in Sources */,
 				3B9EC7A175064C0781A555DE /* QueryRecordCSV.swift in Sources */,
