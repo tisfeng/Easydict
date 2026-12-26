@@ -9508,6 +9508,94 @@
         }
       }
     },
+    "query.input.placeholder.enter_inserts_newline" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` zum Suchen, `Enter` für eine neue Zeile"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` to query, `Enter` to newline"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` para consultar, `Enter` para nueva línea"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` pour rechercher, `Enter` pour aller à la ligne"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` per cercare, `Enter` per andare a capo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` でクエリ、`Enter` で改行"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter`로 검색, `Enter`로 줄바꿈"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` para consultar, `Enter` para inserir uma nova linha"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "`Shift + Enter` — поиск, `Enter` — новая строка"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"Shift + Enter\" pre prekladanie, \"Enter\" pre nový riadok"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgulamak için `Shift + Enter` tuşuna, yeni satıra geçmek için `Enter` tuşlarına basın"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تلاش کے لیے `Shift + Enter`، نئی سطر کے لیے `Enter`"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入内容，Shift + Enter 查询，Enter 换行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 Shift + Enter 查詢，Enter 換行"
+          }
+        }
+      }
+    },
     "query.no_results_found" : {
       "localizations" : {
         "de" : {
@@ -45260,6 +45348,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟輸入翻譯視窗時清空輸入欄"
+          }
+        }
+      }
+    },
+    "setting.translation.enter_inserts_newline" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter für eine neue Zeile, Shift + Enter zum Suchen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter inserts a new line, Shift + Enter queries"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter inserta una nueva línea, Shift + Enter consulta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter pour aller à la ligne, Shift + Enter pour rechercher"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter per andare a capo, Shift + Enter per cercare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter で改行、Shift + Enter でクエリ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter로 줄바꿈, Shift + Enter로 검색"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter para inserir uma nova linha, Shift + Enter para consultar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter — новая строка, Shift + Enter — поиск"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter vloží nový riadok, Shift + Enter prekladá"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter ile yeni satır, Shift + Enter ile sorgulama"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter سے نئی سطر، Shift + Enter سے تلاش"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter 换行，Shift + Enter 查询"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter 換行，Shift + Enter 查詢"
           }
         }
       }

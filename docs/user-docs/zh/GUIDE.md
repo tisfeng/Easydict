@@ -23,7 +23,7 @@ Easydict 是一款 macOS 词典和翻译应用，支持输入翻译、划词翻�
 ### 恢复默认快捷键
 
 在上表或[应用内快捷键](#应用内快捷键)中找到默认组合，点击对应操作的快捷键输入框，再按下该组合。
-Return 查询和 Shift + Return 换行是查询输入框的内置操作。
+默认按 Return 查询，按 Shift + Return 换行。
 
 - “设置 → 翻译”里有“输入翻译”“划词翻译”和“剪贴板翻译”。该页的“更多快捷键”里可以找到
   其他翻译快捷键和应用内快捷键。
@@ -78,7 +78,7 @@ AI 结果支持 Markdown。你可以复制结果、重试查询或折叠结果�
 
 | 快捷键 | 操作 |
 | --- | --- |
-| `Return` / `Shift + Return` | 查询 / 换行 |
+| `Return` / `Shift + Return` | 查询 / 换行。在“翻译”→“查询行为与文本处理”中开启“Enter 换行，Shift + Enter 查询”后，两者对调。 |
 | `Command + K` / `Command + Shift + K` | 清空输入 / 清空输入和结果 |
 | `Command + Shift + C` / `Command + Shift + J` | 复制原文 / 复制第一条结果 |
 | `Command + I` / `Command + S` / `Command + R` | 聚焦输入 / 朗读原文 / 重新查询 |
