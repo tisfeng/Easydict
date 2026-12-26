@@ -59,9 +59,19 @@ final class QueryInputToolbar: NSView {
     }
 
     func updateArrow(collapsed: Bool) {
-        arrow.image = NSImage(named: collapsed ? "arrow-left" : "arrow-down")?
+        let image = NSImage(named: "arrow-left")?
             .queryImage(size: NSSize(width: 22, height: 22))
             .imageWithTintColor(.color(withHexString: "#868686"))
+        arrow.image = collapsed ? image : image.map { icon in
+            NSImage(size: icon.size, flipped: false) { rect in
+                var transform = AffineTransform()
+                transform.translate(x: rect.maxX, y: 0)
+                transform.rotate(byDegrees: 90)
+                (transform as NSAffineTransform).concat()
+                icon.draw(in: rect)
+                return true
+            }
+        }
         arrow.toolTip = collapsed ? NSLocalizedString("common.show", comment: "") : NSLocalizedString(
             "common.hide",
             comment: ""
