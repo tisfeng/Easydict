@@ -115,10 +115,12 @@ def ledger(db):
             uncertain.append(record["number"])
         elif record["status"] == "verified" and record.get("url"):
             replies.append((record["at"], record["url"]))
-    return dict(schedule=workflow.patrol_status(db), patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
+    audit = workflow.audit(db)
+    return dict(conflictReady=[v["number"] for v in audit["conflictReady"]],
+                schedule=workflow.patrol_status(db), patrolSeconds=int(now - patrol["started"]) if patrol else None, activeTasks=tasks,
                 webhookCount=len(pending.get("ids", [])), retryDue=pending.get("after", now+1) <= now,
                 lastAck=verified.get("at"), uncertain=sorted(set(uncertain)), lastBotReceipt=max(replies, default=None),
-                **workflow.audit(db)["classification"], needsAssessment=len(review))
+                **audit["classification"], needsAssessment=len(review))
 
 
 def read_ledger(root):
