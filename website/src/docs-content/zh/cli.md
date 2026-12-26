@@ -82,52 +82,52 @@ edict t --clipboard --copy
 
 ### `polish`（别名 `p`）— 静默文本润色
 
-默认调用内置 `Polishing` 服务润色文本，也可用 `-s` 指定其他 AI 服务。支持 `--clipboard`、`--selected`、`-f/--from`、`--stream`/`--no-stream`、`--copy`、`--json`、`--jsonl`。
+默认调用内置 `Polishing` 服务润色文本，也可用 `-s` 指定其他 AI 服务。支持 `-i/--input`、`--clipboard`、`--selected`、`-f/--from`、`-o/--output`、`--format <text|json|jsonl>`、`--stream`/`--no-stream`、`--copy`、`--json`、`--jsonl`。
 
 ```sh
-easydict polish "This sentence need better grammar."
-easydict p --clipboard --copy
+edict polish "This sentence need better grammar."
+edict p -i draft.md -o polished.md
 ```
 
 ### `ocr` — 图片与截图文字识别
 
-支持本地图片、stdin 字节流、`--clipboard` 或 `--screenshot`，支持 `-f/--from`、`--engine <id|name>`、`--translate`（配合 `-t/--to`、`-s/--service`）、`--copy`、`--json`。
+支持本地图片、stdin 字节流、`--clipboard` 或 `--screenshot`，支持 `-f/--from`、`--engine <id|name>`、`--translate`（配合 `-t/--to`、`-s/--service`）、`-o/--output`、`--format <text|json>`、`--copy`、`--json`。
 
 ```sh
-easydict ocr example.png
-easydict ocr --clipboard --copy
-easydict ocr --screenshot --translate --to zh-Hans -s deepl
-easydict ocr formula.png --engine openai --json
+edict ocr example.png
+edict ocr --clipboard --copy
+edict ocr --screenshot --translate --to zh-Hans -s deepl -o translated.txt
+edict ocr formula.png --engine openai --format json -o formula.json
 ```
 
 ### `detect` — 语言检测
 
-检测文本语言并返回 BCP-47 代码。支持 `--clipboard`、`--selected`、`--json`。
+检测文本语言并返回 BCP-47 代码。支持 `-i/--input`、`--clipboard`、`--selected`、`-o/--output`、`--format <text|json>`、`--json`。
 
 ```sh
-easydict detect "Bonjour tout le monde"
+edict detect "Bonjour tout le monde"
 ```
 
 ### `selected-text` — 获取当前选中文本
 
-读取前台应用当前选中的文本（需授予辅助功能权限）。支持 `--json`。
+读取前台应用当前选中的文本（需授予辅助功能权限）。支持 `-o/--output`、`--format <text|json>`、`--json`。
 
 ### `speak`（别名 `tts`）— 语音朗读
 
-调用 Easydict 的朗读引擎播放语音，支持 `-l/--lang`、`-s/--service`（`apple`/`youdao`/`google`/`bing`/`baidu`）、`--accent`、`--clipboard`、`--selected`、`--no-wait`、`--json`。
+调用 Easydict 的朗读引擎播放语音，支持 `-i/--input`、`-l/--lang`、`-s/--service`（`apple`/`youdao`/`google`/`bing`/`baidu`）、`--accent`、`--clipboard`、`--selected`、`--no-wait`、`--json`。
 
 ```sh
-easydict speak "Hello, world!"
-easydict speak "ephemeral" -l en -s youdao --accent us
+edict speak "Hello, world!"
+edict speak "ephemeral" -l en -s youdao --accent us
 ```
 
 ### `query`（别名 `q`）— 打开查词窗口
 
-唤起 Easydict 查词窗口并填入文本或图片，支持 `--image <path>`、`-f/--from`、`-t/--to`、`--window <fixed|mini|main>`、`--clipboard`、`--selected`、`--no-auto-query`、`--json`。
+唤起 Easydict 查词窗口并填入文本或图片，支持 `-i/--input`、`--image <path>`、`-f/--from`、`-t/--to`、`--window <fixed|mini|main>`、`--clipboard`、`--selected`、`--no-auto-query`、`--json`。
 
 ```sh
-easydict query "hello"
-easydict q "bonjour" --from fr --to en --window mini
+edict query "hello"
+edict q "bonjour" --from fr --to en --window mini
 ```
 
 ### `action` — 触发全局快捷动作
@@ -136,22 +136,26 @@ easydict q "bonjour" --from fr --to en --window mini
 
 ### `services` — 查看可用服务
 
-列出所有或已启用的服务 ID、启停状态、是否流式与显示名称，支持 `--enabled`、`--window <fixed|mini|main>`、`--json`。
+列出所有或已启用的服务 ID、启停状态、是否流式与显示名称，支持 `--enabled`、`--window <fixed|mini|main>`、`-o/--output`、`--format <text|json>`、`--json`。
 
 ### `history` 与 `favorites`（别名 `fav`）
 
-- `easydict history [list] [-s/--search <keyword>] [-l/--limit <n>] [--json]`
-- `easydict history export [--json]`（默认 CSV） / `easydict history clear`
-- `easydict favorites [list|add|remove|export|clear]`
+- `edict history [list] [-s/--search <keyword>] [-l/--limit <n>] [--format <text|json>] [-o/--output <path>]`
+- `edict history export [--json] [-o/--output <path>]`（默认 CSV） / `edict history clear`
+- `edict favorites [list|add|remove|export|clear]`
 
 ### `anki` — 发送词条到 Anki
 
+支持 `-i/--input`、`--clipboard`、`--selected`、`-s/--service`、`-f/--from`、`-t/--to`、`-o/--output`、`--format <text|json>`、`--json`。
+
 ```sh
-easydict anki add "ephemeral" -s apple
+edict anki add "ephemeral" -s apple
 ```
 
 ### `status` — 查看应用与连接状态
 
+支持 `-o/--output`、`--format <text|json>`、`--json`。
+
 ```sh
-easydict status --json
+edict status --json
 ```

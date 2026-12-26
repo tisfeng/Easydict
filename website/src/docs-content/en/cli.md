@@ -82,52 +82,52 @@ edict t --clipboard --copy
 
 ### `polish` (alias `p`) — Silent text polishing
 
-Polishes text using the built-in `Polishing` service by default, or another AI service via `-s`. Supports `--clipboard`, `--selected`, `-f/--from`, `--stream`/`--no-stream`, `--copy`, `--json`, and `--jsonl`.
+Polishes text using the built-in `Polishing` service by default, or another AI service via `-s`. Supports `-i/--input`, `--clipboard`, `--selected`, `-f/--from`, `-o/--output`, `--format <text|json|jsonl>`, `--stream`/`--no-stream`, `--copy`, `--json`, and `--jsonl`.
 
 ```sh
-easydict polish "This sentence need better grammar."
-easydict p --clipboard --copy
+edict polish "This sentence need better grammar."
+edict p -i draft.md -o polished.md
 ```
 
 ### `ocr` — Image and screenshot OCR
 
-Recognizes text from a file, stdin, `--clipboard`, or `--screenshot`. Supports `-f/--from`, `--engine <id|name>`, `--translate` (with `-t/--to`, `-s/--service`), `--copy`, and `--json`.
+Recognizes text from a file, stdin, `--clipboard`, or `--screenshot`. Supports `-f/--from`, `--engine <id|name>`, `--translate` (with `-t/--to`, `-s/--service`), `-o/--output`, `--format <text|json>`, `--copy`, and `--json`.
 
 ```sh
-easydict ocr example.png
-easydict ocr --clipboard --copy
-easydict ocr --screenshot --translate --to zh-Hans -s deepl
-easydict ocr formula.png --engine openai --json
+edict ocr example.png
+edict ocr --clipboard --copy
+edict ocr --screenshot --translate --to zh-Hans -s deepl -o translated.txt
+edict ocr formula.png --engine openai --format json -o formula.json
 ```
 
 ### `detect` — Language detection
 
-Detects the language of input text and returns its BCP-47 code. Supports `--clipboard`, `--selected`, and `--json`.
+Detects the language of input text and returns its BCP-47 code. Supports `-i/--input`, `--clipboard`, `--selected`, `-o/--output`, `--format <text|json>`, and `--json`.
 
 ```sh
-easydict detect "Bonjour tout le monde"
+edict detect "Bonjour tout le monde"
 ```
 
 ### `selected-text` — Read selected text
 
-Reads the currently selected text from the frontmost application (requires Accessibility permission). Supports `--json`.
+Reads the currently selected text from the frontmost application (requires Accessibility permission). Supports `-o/--output`, `--format <text|json>`, and `--json`.
 
 ### `speak` (alias `tts`) — Text-to-speech
 
-Speaks text aloud using Easydict's TTS configuration. Supports `-l/--lang`, `-s/--service` (`apple`/`youdao`/`google`/`bing`/`baidu`), `--accent`, `--clipboard`, `--selected`, `--no-wait`, and `--json`.
+Speaks text aloud using Easydict's TTS configuration. Supports `-i/--input`, `-l/--lang`, `-s/--service` (`apple`/`youdao`/`google`/`bing`/`baidu`), `--accent`, `--clipboard`, `--selected`, `--no-wait`, and `--json`.
 
 ```sh
-easydict speak "Hello, world!"
-easydict speak "ephemeral" -l en -s youdao --accent us
+edict speak "Hello, world!"
+edict speak "ephemeral" -l en -s youdao --accent us
 ```
 
 ### `query` (alias `q`) — Open a query window
 
-Opens an Easydict window pre-filled with text or an image. Supports `--image <path>`, `-f/--from`, `-t/--to`, `--window <fixed|mini|main>`, `--clipboard`, `--selected`, `--no-auto-query`, and `--json`.
+Opens an Easydict window pre-filled with text or an image. Supports `-i/--input`, `--image <path>`, `-f/--from`, `-t/--to`, `--window <fixed|mini|main>`, `--clipboard`, `--selected`, `--no-auto-query`, and `--json`.
 
 ```sh
-easydict query "hello"
-easydict q "bonjour" --from fr --to en --window mini
+edict query "hello"
+edict q "bonjour" --from fr --to en --window mini
 ```
 
 ### `action` — Trigger global shortcut actions
@@ -136,22 +136,26 @@ Supports `input-translate`, `snip-translate`, `select-translate`, `pasteboard-tr
 
 ### `services` — List services
 
-Lists available or enabled services with their IDs, status, streaming support, and display names. Supports `--enabled`, `--window <fixed|mini|main>`, and `--json`.
+Lists available or enabled services with their IDs, status, streaming support, and display names. Supports `--enabled`, `--window <fixed|mini|main>`, `-o/--output`, `--format <text|json>`, and `--json`.
 
 ### `history` and `favorites` (alias `fav`)
 
-- `easydict history [list] [-s/--search <keyword>] [-l/--limit <n>] [--json]`
-- `easydict history export [--json]` (CSV by default) / `easydict history clear`
-- `easydict favorites [list|add|remove|export|clear]`
+- `edict history [list] [-s/--search <keyword>] [-l/--limit <n>] [--format <text|json>] [-o/--output <path>]`
+- `edict history export [--json] [-o/--output <path>]` (CSV by default) / `edict history clear`
+- `edict favorites [list|add|remove|export|clear]`
 
 ### `anki` — Send lookup results to Anki
 
+Supports `-i/--input`, `--clipboard`, `--selected`, `-s/--service`, `-f/--from`, `-t/--to`, `-o/--output`, `--format <text|json>`, and `--json`.
+
 ```sh
-easydict anki add "ephemeral" -s apple
+edict anki add "ephemeral" -s apple
 ```
 
 ### `status` — App and socket status
 
+Supports `-o/--output`, `--format <text|json>`, and `--json`.
+
 ```sh
-easydict status --json
+edict status --json
 ```
