@@ -32,9 +32,9 @@
 .agents/scripts/agent-preflight.py --skip-skill-tests   # 跳过项目专属 Skill 测试
 ```
 
-预检涵盖空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与变更的 `Localizable.xcstrings` 全量 key 命名、新增源码命名与文件头、Markdown 相对链接与锚点、[PR 模板](../../docs/agents/skills.md#pr-模板同步)二级标题及顺序（`pr_templates`）、Debug 签名（`debug_signing`：同时校验工作树与暂存区）、增量测试控制策略（`test_policy`：拦截生产测试 hook、运行时方法替换、`URLProtocol` / 本地 HTTP 服务替身及临时测试残留），以及受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict` / `submit-issue`）。
+预检涵盖空白与冲突标记、Shell/Python 语法、JSON/`.xcstrings` 合法性与变更的 `Localizable.xcstrings` 全量 key 命名、新增源码命名、Markdown 相对链接与锚点、[PR 模板](../../docs/agents/skills.md#pr-模板同步)二级标题及顺序（`pr_templates`）、Debug 签名（`debug_signing`：同时校验工作树与暂存区）、增量测试控制策略（`test_policy`：拦截生产测试 hook、运行时方法替换、`URLProtocol` / 本地 HTTP 服务替身及临时测试残留），以及受影响的项目专属 Skill 测试（`maintainer-inbox` / `release-easydict` / `submit-issue`）。
 
-`swiftlint lint --strict` 仅在涉及 `Easydict/`、`EasydictTests/`、`BuildTools/Package.swift`、`BuildTools/Empty.swift`、`.swiftlint.yml` 或 `Easydict.xcodeproj/project.pbxproj` 变更时运行；若此时找不到 `swiftlint` 二进制将直接失败（仅文档或构建图外脚本变更会跳过）。涉及 Swift 变更且 `.swiftlint.yml` 未变更时定向检查变更的 Swift 文件，否则全仓检查。
+`swiftlint lint --strict` 仅在涉及 `Easydict/`、`EasydictCLI/`、`EasydictTests/`、`BuildTools/Package.swift`、`BuildTools/Empty.swift`、`.swiftlint.yml` 或 `Easydict.xcodeproj/project.pbxproj` 变更时运行；若此时找不到 `swiftlint` 二进制将直接失败（仅文档或构建图外脚本变更会跳过）。涉及 Swift 变更且 `.swiftlint.yml` 未变更时定向检查变更的 Swift 文件，否则全仓检查。
 
 ## Debug 实例管理（`agent-debug-app.py`）
 

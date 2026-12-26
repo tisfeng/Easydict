@@ -2,6 +2,7 @@
 //  TranslationResultLabel.swift
 //  Easydict
 //
+//  Created by Ali Nawaz on 2026/10/26.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

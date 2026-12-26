@@ -26,6 +26,21 @@ class BranchUpdateTests(unittest.TestCase):
         inbox._upsert_item(self.db, self.pr)
         self.req = dict(op="update-branch", number=1, head=self.head, base=self.base, version=inbox.discussion_version(self.pr), approved=True)
 
+    def test_manual_retry_respects_active_tasks_and_fork_permissions(self):
+        inbox.kv_put(self.db, "branch:1", dict(status="rejected", at=inbox.now_iso(),
+                                               head=self.head, base=self.base))
+        self.assertEqual(branch_update.eligibility(self.db, self.pr), "rejected")
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+        self.assertEqual(branch_update.eligibility(self.db, self.pr), "eligible")
+        self.assertEqual(branch_update.eligibility(self.db, dict(self.pr, isCrossRepository=True)), "no_permission")
+        inbox.kv_put(self.db, "task:1", dict(issue=2))
+        clean = dict(self.pr, mergeStateStatus="CLEAN")
+        self.assertEqual(branch_update.eligibility(self.db, clean, repairing=True), "eligible")
+        for n in (1, 2):
+            inbox.kv_put(self.db, "heavy", [n])
+            self.assertEqual(branch_update.eligibility(self.db, self.pr), "busy")
+            self.assertEqual(branch_update.eligibility(self.db, clean, repairing=True), "busy")
+
     def test_only_repeat_clean_sync_on_verified_head_is_deferred(self):
         inbox.kv_put(self.db, f"verifiedBranch:1:{self.head}", dict(verifiedAt=inbox.now_iso()))
         report = workflow.branch_report(self.db, [self.pr])
@@ -213,6 +228,12 @@ class ConflictTests(unittest.TestCase):
             pr["maintainerCanModify"] = True
             self.assertEqual(branch_update.plan(db, [pr])["conflict"][0]["base"], "2" * 40)
             db.execute("UPDATE items SET decision_state='deferred' WHERE number=1")
+            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+            self.addCleanup(os.environ.pop, "EASYDICT_MAINTENANCE_TRIGGER", None)
+            self.assertEqual(branch_update.eligibility(db, pr), "paused")
+            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+            self.assertEqual(branch_update.eligibility(db, pr), "conflict")
+            db.execute("UPDATE items SET inflight_token='pending' WHERE number=1")
             self.assertEqual(branch_update.eligibility(db, pr), "paused")
 
     def test_contribution_prepare_accepts_discussion_version_with_updated_at(self):

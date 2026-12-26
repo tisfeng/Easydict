@@ -2,6 +2,7 @@
 //  TokenHubService.swift
 //  Easydict
 //
+//  Created by Jerry Zhang on 2026/10/28.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

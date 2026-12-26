@@ -5,6 +5,7 @@ import argparse
 from contextlib import ExitStack
 from functools import wraps
 import policy
+from maintenance_time import manual_trigger
 import comment_bot
 import issue_quality as quality
 import coordination as coord
@@ -524,17 +525,14 @@ def manual_review(db, item):
         return None
     n = item["number"]
     state = kv_get(db, f"manualReview:{n}", {})
-    if state.get("active"):
+    # Old, unpublished count-based holds must never create a label on retry.
+    if state.get("active") and (state.get("labeled") or state.get("reason") == "taken-over"):
         return state
     reason = None
     if manual_label(item):
         reason = "label"
     elif kv_get(db, f"direction:{n}", {}).get("action") == "taken-over":
         reason = "taken-over"
-    elif item["state"] == "OPEN":
-        counts = coord.review_counts(item)
-        reason = next((k for k, limit in coord.LIMITS.items()
-                       if counts[k] >= limit > state.get("releasedCounts", {}).get(k, 0)), None)
     if reason:
         return dict(state, active=True, reason=reason, since=now_iso())
     return None
@@ -556,18 +554,39 @@ def protect_review(db, item):
         db.execute("UPDATE items SET evidence_json=NULL WHERE number=?", (n,))
     kv_put(db, f"manualReview:{n}", state)
     _invalidate_pending_actions(db, n, "Manual review")
-    for prefix in ("follow", "notice", "codex", "uiPending", "conflictFollowup"):
+    for prefix in ("follow", "notice", "codex", "conflictFollowup"):
         db.execute("DELETE FROM kv WHERE key=?", (f"{prefix}:{n}",))
 
 
-def restriction(db, item, operation, *, check_pause=True):
+def direct_task(db, item):
+    if item["kind"] == "pullRequest":
+        task = kv_get(db, f"prDevelopment:{item['number']}", {})
+        if "previousBinding" in task:
+            return task
+
+
+def direct_task_busy(db, item):
+    task = direct_task(db, item)
+    thread = os.getenv("CODEX_THREAD_ID") or os.getenv("ANTIGRAVITY_CONVERSATION_ID")
+    if not task:
+        return False
+    if not manual_trigger():
+        return True
+    return task["thread"] != thread if thread else Path(task["worktree"]) != Path.cwd()
+
+
+def restriction(db, item, operation, *, check_pause=True, ui=None, inflight=False):
+    if direct_task_busy(db, item):
+        policy.note(blockingRule="manual-task")
+        return "Manual PR task in progress"
     return policy.decide(item["number"], operation, hard_hold(db, item), manual_review(db, item),
-                         pause_reason(db, item, directed=policy.directed(item["number"], operation)) if check_pause else None)
+                         pause_reason(db, item, directed=manual_trigger()) if check_pause else None,
+                         ui=ui, inflight=inflight)
 
 
 def protected(db, item):
     """Automation discovery only. Explicit actions go through restriction()."""
-    return bool(hard_hold(db, item) or manual_review(db, item))
+    return bool(hard_hold(db, item) or manual_review(db, item) or direct_task(db, item))
 
 
 def codex_label_needed(db, item):
@@ -690,7 +709,7 @@ def conflict_allowed(db, item):
 
 
 def mechanical_only(db, item):
-    return bool(manual_review(db, item) or attention(db, item) == "human-hold")
+    return bool(manual_review(db, item) or kv_get(db, f"direction:{item['number']}", {}).get("action") == "human-hold")
 
 
 def ui_blocked(db, item):
@@ -731,12 +750,12 @@ def guard(db, item, action, *, matched=False, operation=None):
         raise ValueError("Use the verified quality workflow")
     if label in ("no bot", coord.MANUAL):
         raise ValueError("Manual-only label")
-    if label and action["value"] == CONFLICT and not policy.scope() and conflict_allowed(db, item):
+    if label and action["value"] == CONFLICT and not direct_task(db, item) and conflict_allowed(db, item):
         return  # preview and apply both verify the live head and mergeability
     auxiliary = label == coord.LABEL.casefold()
     operation = operation or op
     reason = restriction(db, item, operation, check_pause=bool(op and not matched)
-                         or policy.directed(item["number"], operation))
+                         or manual_trigger())
     if reason in ("no bot/manualHold", "manual review"):
         raise ValueError("Manual-only: " + reason)
     if reason and not (reason == "await-codex" and auxiliary):
@@ -755,6 +774,9 @@ def guard(db, item, action, *, matched=False, operation=None):
         added = set(action["add"])
     elif op == "intake":
         added = set(action["labels"])
+    if item["kind"] == "pullRequest" and "needs triage" in added and (
+            classification(item)[0] - {"needs triage"} or kv_get(db, f"uiPending:{item['number']}")):
+        raise ValueError("Do not return an assessed PR to triage")
     if op == "unlabel":
         states, priorities = classification(item)
         if label.upper() in PRIORITY and not priorities - {label.upper()}:
@@ -768,7 +790,7 @@ def guard(db, item, action, *, matched=False, operation=None):
         if needs_quality_check(db, item):
             checking = op in ("ui-pending", "ui-defer") or (op == "reserve" and action.get("purpose") == "reproduction")
             if not checking or not quality.is_bug(item) or kv_get(db, f"qualityWarning:{item['number']}"):
-                raise ValueError("Review evidence and verify Bug logs or confirm the problem first")
+                raise policy.Blocked("Review evidence and verify Bug logs or confirm the problem first")
 
 
 def latest_label_event(n, label):
@@ -798,22 +820,44 @@ def maintainer_removal(n, label):
     return last
 
 
-def check_release(db, item):
-    """Never clear a hold on absence alone. Verify latest label event and actor."""
+def release_local_review(db, item):
+    """Only an explicit manual release can undo an unlabelled local takeover."""
+    key = f"manualReview:{item['number']}"
+    state = kv_get(db, key, {})
+    if state.get("reason") == "taken-over" and not state.get("labeled") and not manual_label(item):
+        kv_put(db, key, dict(state, active=False, releasedAt=now_iso()))
+
+
+def check_release(db, item, label="no bot"):
+    """A missing label is only a hint. Verify the last event and reread the live item."""
     n = item["number"]
-    key = f"manualHold:{n}"
-    if not kv_get(db, key) or any(l["name"].casefold() == "no bot" for l in item["labels"]):
+    review = label == coord.MANUAL
+    key = f"manualReview:{n}" if review else f"manualHold:{n}"
+    state = kv_get(db, key)
+    if not state or any(l["name"].casefold() == label for l in item["labels"]):
         return False
-    last = maintainer_removal(n, "no bot")
-    if not last:
+    if review and (not state.get("active") or not state.get("labeled")):
         return False
-    actor = last["actor"]
+    event = maintainer_removal(n, label)
+    last = state.get("releaseEvent") if review else kv_get(db, f"releaseHold:{n}", {}).get("event")
+    if not event or event["id"] == last:
+        return False
     live = next(fetch(item["kind"], n))
-    if discussion_version(live) != discussion_version(item):
+    if (discussion_version(live) != discussion_version(item)
+            or any(l["name"].casefold() == label for l in live["labels"])):
         return False
-    db.execute("DELETE FROM kv WHERE key=?", (key,))
+    actor = event["actor"]["login"]
+    if review:
+        state.update(active=False, labeled=False,
+                     releaseEvent=event["id"], releasedBy=actor, releasedAt=now_iso())
+        kv_put(db, key, state)
+        prior = kv_get(db, f"direction:{n}", {})
+        if prior.get("action") == "taken-over":
+            kv_put(db, f"direction:{n}", dict(prior, action="assessed", releaseEvent=event["id"]))
+    else:
+        db.execute("DELETE FROM kv WHERE key=?", (key,))
+        kv_put(db, f"releaseHold:{n}", dict(actor=actor, event=event["id"]))
     db.execute("UPDATE items SET wake=1 WHERE number=?", (n,))
-    kv_put(db, f"releaseHold:{n}", dict(actor=actor["login"], event=last["id"]))
     return True
 
 
@@ -912,7 +956,7 @@ def _upsert_item(db, item, fetched=False):
             pending.pop("retryAfter")
             pending.pop("blocker", None)
             kv_put(db, f"uiPending:{number}", pending)
-    if fetched and (item["state"] != "OPEN" or protected(db, item)):
+    if fetched and item["state"] != "OPEN":
         db.execute("DELETE FROM kv WHERE key=?", (f"uiPending:{number}",))
     if fetched and any(l["name"].casefold() == "no bot" for l in item.get("labels", [])):
         kv_put(db, f"manualHold:{number}", "label")
@@ -923,7 +967,7 @@ def _upsert_item(db, item, fetched=False):
         protect_review(db, item)
         key = f"codex:{number}"
         clock = coord.clock_for(item, kv_get(db, key), time.time())
-        if clock and not protected(db, item):
+        if clock and not hard_hold(db, item) and not manual_review(db, item):
             clock["waiting"] = coord.review(item, clock) == "waiting"
             clock["nextCheck"] = clock["deadline"]
             if clock["waiting"] and time.time() < coord.label_due(clock) and not any(
@@ -991,15 +1035,36 @@ def refresh_items(db, numbers, changed, gone, *, require_existing=False):
             gone.append(n)
 
 
-def sync_result(db, changed, gone):
+def sync_result(db, changed, gone, targets=None):
+    pending = []
+    # Retry missing-label checks even when a prior sync already stored the new version.
+    for n, raw, key in db.execute("""
+            SELECT number, item_json, key FROM items JOIN kv
+            ON key='manualHold:' || number OR key='manualReview:' || number
+            WHERE state='OPEN' AND (key LIKE 'manualHold:%' OR
+                (json_extract(value,'$.active') AND json_extract(value,'$.labeled')))"""):
+        if targets is not None and n not in targets:
+            continue
+        label = coord.MANUAL if key.startswith("manualReview:") else "no bot"
+        item = json.loads(raw)
+        if any(l["name"].casefold() == label for l in item["labels"]):
+            continue
+        try:
+            if check_release(db, item, label):
+                changed.append(n)
+                continue
+        except (ApiError, OSError, StopIteration):
+            pass  # Retain protection until a subsequent sync can verify removal.
+        pending.append(dict(number=n, label=label))
     count = db.execute("SELECT count(*) FROM items WHERE state='OPEN'").fetchone()[0]
-    return dict(open=count, changed=sorted(changed), gone=sorted(gone))
+    return dict(open=count, changed=sorted(set(changed)), gone=sorted(gone), releasePending=pending)
 
 
-def sync_numbers(db, numbers):
+def sync_numbers(db, numbers, *, all_holds=False):
+    numbers = list(numbers)
     changed, gone = [], []
     refresh_items(db, numbers, changed, gone)
-    return sync_result(db, changed, gone)
+    return sync_result(db, changed, gone, None if all_holds else set(numbers))
 
 
 def evidence_members(evidence):
@@ -1272,6 +1337,8 @@ def record(db, command, entries):
             if "pending_manual" in entry and not isinstance(entry["pending_manual"], bool):
                 raise ValueError("pending_manual must be boolean")
             if info["kind"] == "pullRequest":
+                if state == "test" and entry.get("expectedState") == "needs triage":
+                    raise ValueError("Testing requires an assessed PR status")
                 blocker = entry.get("authorBlocker")
                 if state == "author" and not item.get("isDraft"):
                     if not isinstance(blocker, str) or not blocker.strip():
@@ -1593,7 +1660,7 @@ def preview(db, entries):
                 action[field] = discussion_body(db, item, action[field])
         guard(db, item, action)
         verify_review_transition(item, action)
-        if policy.directed(num, op):
+        if manual_trigger():
             action["manualScope"] = op
         if (op in ("label", "unlabel", "labels") or (op == "comment" and action.get("purpose") in ("answer", "request", "result"))):
             action["discussionVersion"] = discussion_version(item)
@@ -1618,7 +1685,7 @@ def apply_one(db, token):
         raise ValueError(f"Unknown item {num}")
     if cached.get("state") == "GONE" or rec["status"] == "invalidated":
         raise ValueError(f"Action invalidated because item #{num} was marked GONE; re-sync and re-approve.")
-    if action.get("manualScope") and not policy.directed(num, action["op"]):
+    if action.get("manualScope") and not manual_trigger():
         raise ValueError("Manual preview requires fresh matching authority")
     kind = cached["kind"]
     try:
@@ -1763,13 +1830,26 @@ def apply_one(db, token):
     finish_action(db, rec)
     return rec
 
+def manual_progress(db, item):
+    """Reuse the latest direct delivery as context, never as merge evidence."""
+    if item["kind"] != "pullRequest":
+        return None
+    row = db.execute("""SELECT value FROM kv WHERE key GLOB ? AND json_extract(value,'$.current')
+                        AND json_extract(value,'$.head') IS NOT NULL ORDER BY rowid DESC LIMIT 1""",
+                     (f"delivery:{item['number']}:*",)).fetchone()
+    if row:
+        delivery = json.loads(row[0])
+        return dict(head=delivery["head"], sameHead=delivery["head"] == item["headRefOid"],
+                    result=delivery["result"], at=delivery["at"])
+
+
 def _show_item(db, number):
     num = _parse_positive_number(number)
     info = summary(db, num)
     ev, mf, inf, raw = db.execute("SELECT evidence_json, mail_failure_json, inflight_token, item_json FROM items WHERE number=?", (num,)).fetchone()
     item = json.loads(raw)
     return dict(
-        summary=info,
+        summary=info, manualProgress=manual_progress(db, item),
         updates=[json.loads(r[0]) for r in db.execute("SELECT entry_json FROM updates WHERE number=? ORDER BY id", (num,))],
         mail_failure=json.loads(mf) if mf else None, item=item, context=direction_context(db, item),
         history=[json.loads(r[0]) for r in db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id", (num,))],
@@ -1873,7 +1953,7 @@ def audited_run(db, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scope", help="Manual grants, e.g. 123:labels,123:comment")
+    parser.add_argument("--scope", help="Deprecated, ignored. Use EASYDICT_MAINTENANCE_TRIGGER.")
     cmds = parser.add_subparsers(dest="command", required=True)
     cmds.add_parser("history", help="Recent local maintenance decisions").add_argument("number", nargs="?", type=int)
     cmds.add_parser("flow", help="Maintenance workflow operation (JSON object on stdin)")
@@ -1895,8 +1975,6 @@ def main():
     cmds.add_parser("apply").add_argument("--approved", nargs="+", required=True)
     cmds.add_parser("reconcile").add_argument("--confirmed-unsent", required=True)
     args = parser.parse_args()
-    if args.scope is not None:
-        policy.set_scope(args.scope)
     os.umask(0o077)
     ROOT.mkdir(parents=True, exist_ok=True)
     db_path = ROOT / "inbox.sqlite3"

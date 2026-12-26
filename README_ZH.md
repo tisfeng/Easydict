@@ -85,6 +85,7 @@ brew install --cask easydict
 ## 文档
 
 - 📖 [完整使用指南](./docs/user-docs/zh/GUIDE.md) - 详细功能说明和配置方法
+- 💻 [命令行工具（CLI）](./docs/user-docs/zh/CLI.md) - 终端翻译、润色、OCR、朗读、收藏与 Anki 集成
 - 🌐 [服务总览](./docs/user-docs/zh/SERVICES.md) - 完整服务清单和配置条件
 - 🍎 [如何使用 macOS 系统词典](./docs/user-docs/zh/How-to-use-macOS-system-dictionary-in-Easydict.md)
 - 📚 [如何使用 MDict](./docs/user-docs/zh/How-to-use-MDict-in-Easydict.md)
