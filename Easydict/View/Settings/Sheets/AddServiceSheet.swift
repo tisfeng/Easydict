@@ -14,6 +14,9 @@ import SwiftUI
 struct AddServiceSheet: View {
     // MARK: Internal
 
+    let availableServiceItems: [ServiceListItem]
+    let addServices: ([ServiceListItem]) -> ()
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("setting.service.add")
@@ -22,7 +25,7 @@ struct AddServiceSheet: View {
 
             Divider()
 
-            if viewModel.availableServiceItems.isEmpty {
+            if availableServiceItems.isEmpty {
                 Text("setting.service.add.empty")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -63,7 +66,7 @@ struct AddServiceSheet: View {
                 .frame(width: 76)
 
                 Button("common.ok") {
-                    viewModel.addServices(selectedServiceItems)
+                    addServices(selectedServiceItems)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -81,21 +84,19 @@ struct AddServiceSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    @EnvironmentObject private var viewModel: ServiceTabViewModel
-
     private var gridColumns: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
     }
 
     private var selectedServiceItems: [ServiceListItem] {
-        viewModel.availableServiceItems.filter {
+        availableServiceItems.filter {
             selectedTypeIds.contains($0.id)
         }
     }
 
     private var requirementGroups: [ServiceGroup] {
         ServiceAPIKeyRequirement.addSheetOrder.compactMap { requirement in
-            let items = viewModel.availableServiceItems.filter {
+            let items = availableServiceItems.filter {
                 $0.requirement == requirement
             }
             guard !items.isEmpty else {
@@ -133,12 +134,20 @@ private struct AddServiceTile: View {
                     ServiceIcon(type: item.type, iconSize: 22, containerSize: 24)
                 }
 
-                Text(verbatim: item.name)
-                    .font(.callout)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    if item.type == .customOpenAI, item.id.contains("#") {
+                        CustomServiceInstanceName(
+                            id: item.id, name: item.name, shortID: ServiceIdentifier(item.id).shortID
+                        )
+                    } else {
+                        Text(verbatim: item.name)
+                    }
+                }
+                .font(.callout)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 if isSelected {
                     Image(systemSymbol: .checkmarkCircleFill)

@@ -63,13 +63,24 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         }
     }
 
+    @MainActor var tabItemLabel: some View {
+        Label {
+            Text(titleKey)
+        } icon: {
+            Image(nsImage: toolbarIcon)
+        }
+    }
+
     @MainActor @ViewBuilder
-    var content: some View {
+    func content(showHTTP: Binding<Bool>, selectServices: @escaping () -> ()) -> some View {
         switch self {
         case .general:
-            GeneralTab()
+            GeneralTab {
+                showHTTP.wrappedValue = true
+                selectServices()
+            }
         case .service:
-            ServiceTab()
+            ServiceTab(showHTTP: showHTTP)
         case .translation:
             TranslationTab()
         case .selection:
@@ -78,14 +89,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
             ScreenshotTab()
         case .about:
             AboutTab()
-        }
-    }
-
-    @MainActor var tabItemLabel: some View {
-        Label {
-            Text(titleKey)
-        } icon: {
-            Image(nsImage: toolbarIcon)
         }
     }
 
@@ -112,7 +115,7 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: selection) {
             ForEach(SettingsTab.allCases) { tab in
-                tab.content
+                tab.content(showHTTP: $showHTTP) { selection.wrappedValue = .service }
                     .tabItem { tab.tabItemLabel }
                     .tag(tab)
             }
@@ -143,6 +146,7 @@ struct SettingsView: View {
     private static let screenEdgeInset: CGFloat = 20
     private static let maxHeightScreenRatio: CGFloat = 0.88
 
+    @State private var showHTTP = false
     @State private var window: NSWindow?
 
     @Default(.settingsSelectedTab) private var settingsSelectedTab

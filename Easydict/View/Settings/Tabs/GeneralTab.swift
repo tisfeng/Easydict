@@ -17,6 +17,8 @@ import SwiftUI
 struct GeneralTab: View {
     // MARK: Internal
 
+    var manageHTTPServices: () -> () = {}
+
     var body: some View {
         Form {
             Section {
@@ -82,7 +84,7 @@ struct GeneralTab: View {
                 }
 
                 SheetChevronRow("setting.general.integrations") {
-                    IntegrationsSettingsSheet()
+                    IntegrationsSettingsSheet(manageHTTPServices: manageHTTPServices)
                 }
 
                 SheetChevronRow {

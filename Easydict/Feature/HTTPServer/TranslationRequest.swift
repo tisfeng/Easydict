@@ -20,7 +20,9 @@ struct TranslationRequest: Content {
         targetLanguage: String,
         serviceType: String,
         appleDictionaryNames: [String]? = nil,
-        queryType: QueryTextType = []
+        queryType: QueryTextType = [],
+        recordVocabulary: Bool = true,
+        context: String? = nil
     ) {
         self.text = text
         self.sourceLanguage = sourceLanguage
@@ -28,19 +30,23 @@ struct TranslationRequest: Content {
         self.serviceType = serviceType
         self.appleDictionaryNames = appleDictionaryNames
         self.queryType = queryType
+        self.recordVocabulary = recordVocabulary
+        self.context = context
     }
 
-    /// Custom initializer to handle optional queryType in JSON
+    /// Preserve the defaults for clients that omit optional request fields.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.text = try container.decode(String.self, forKey: .text)
-        self.sourceLanguage = try container.decodeIfPresent(String.self, forKey: .sourceLanguage)
-        self.targetLanguage = try container.decode(String.self, forKey: .targetLanguage)
-        self.serviceType = try container.decode(String.self, forKey: .serviceType)
-        self.appleDictionaryNames = try container.decodeIfPresent(
-            [String].self, forKey: .appleDictionaryNames
+        try self.init(
+            text: container.decode(String.self, forKey: .text),
+            sourceLanguage: container.decodeIfPresent(String.self, forKey: .sourceLanguage),
+            targetLanguage: container.decode(String.self, forKey: .targetLanguage),
+            serviceType: container.decode(String.self, forKey: .serviceType),
+            appleDictionaryNames: container.decodeIfPresent([String].self, forKey: .appleDictionaryNames),
+            queryType: container.decodeIfPresent(QueryTextType.self, forKey: .queryType) ?? [],
+            recordVocabulary: container.decodeIfPresent(Bool.self, forKey: .recordVocabulary) ?? true,
+            context: container.decodeIfPresent(String.self, forKey: .context)
         )
-        self.queryType = try container.decodeIfPresent(QueryTextType.self, forKey: .queryType) ?? []
     }
 
     // MARK: Internal
@@ -52,24 +58,11 @@ struct TranslationRequest: Content {
     var appleDictionaryNames: [String]?
     var queryType: QueryTextType // [] means auto detect query type.
 
-    // MARK: - Custom encode method to handle optional fields properly
+    /// False skips the notebook for this request. True still respects the user's settings.
+    var recordVocabulary: Bool
 
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(text, forKey: .text)
-        try container.encodeIfPresent(sourceLanguage, forKey: .sourceLanguage)
-        try container.encode(targetLanguage, forKey: .targetLanguage)
-        try container.encode(serviceType, forKey: .serviceType)
-        try container.encodeIfPresent(appleDictionaryNames, forKey: .appleDictionaryNames)
-        try container.encode(queryType, forKey: .queryType)
-    }
-
-    // MARK: Private
-
-    // Custom Codable implementation to handle optional queryType in JSON
-    private enum CodingKeys: String, CodingKey {
-        case text, sourceLanguage, targetLanguage, serviceType, appleDictionaryNames, queryType
-    }
+    /// Background for disambiguating the source text in AI translation prompts.
+    var context: String?
 }
 
 // MARK: - TranslationResponse
@@ -125,5 +118,41 @@ extension QueryTextType: Codable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(rawValue)
+    }
+}
+
+// MARK: - HTTPTranslationExample
+
+/// Build only from the local listener and the public ID. Never serialize service configuration.
+struct HTTPTranslationExample {
+    let address: String
+    let serviceID: String
+    let isStream: Bool
+
+    var url: String { address + "/translate" }
+
+    var json: String {
+        let isMDict = serviceID == ServiceType.mDict.rawValue
+        let request = TranslationRequest(
+            text: isMDict ? "orchard" : "They have long trunks.",
+            sourceLanguage: "en",
+            targetLanguage: "zh-Hans",
+            serviceType: serviceID,
+            queryType: isMDict ? .dictionary : .translation,
+            recordVocabulary: false,
+            context: isStream ? "We are watching elephants." : nil
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(request) else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    func curl(stream: Bool) -> String {
+        let endpoint = stream ? address + "/streamTranslate" : url
+        func quote(_ value: String) -> String {
+            "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        return "curl \(stream ? "-N " : "")-sS \(quote(endpoint)) -H 'Content-Type: application/json' --data-raw \(quote(json))"
     }
 }

@@ -6,19 +6,29 @@
 //  Copyright © 2024 izual. All rights reserved.
 //
 
+import Combine
 import SFSafeSymbols
 import SwiftUI
 
 // MARK: - SecureTextField
 
 struct SecureTextField: View {
+    // MARK: Lifecycle
+
+    init(title: LocalizedStringKey, placeholder: String, text: Binding<String>, isSecret: Bool = true) {
+        self.title = title
+        self.placeholder = placeholder
+        self._text = text
+        self.isSecret = isSecret
+        self._showText = State(initialValue: !isSecret)
+    }
+
     // MARK: Internal
+
+    @Binding var text: String
 
     let title: LocalizedStringKey
     let placeholder: String
-
-    @Binding var text: String
-    @State var showText: Bool = false
 
     var body: some View {
         HStack {
@@ -45,8 +55,12 @@ struct SecureTextField: View {
                 focus = showText ? .text : .secure
             }
         }
+        // A settings window can remain visible without a scene phase change.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+            if isSecret { showText = false }
+        }
         .onChange(of: scenePhase) { newValue in
-            if newValue != .active {
+            if isSecret, newValue != .active {
                 showText = false
             }
         }
@@ -66,10 +80,12 @@ struct SecureTextField: View {
         case secure, text
     }
 
+    @State private var showText: Bool
     @FocusState private var focus: Focus?
-
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.lineLimit) private var lineLimit
+
+    private let isSecret: Bool
 }
 
 // MARK: - SecureInput_Previews

@@ -34,6 +34,12 @@ struct ModelSettings: View {
                 maxHeight: 100
             )
             .disabled(!isEditable)
+            .onReceive(Defaults.publisher(service.supportedModelsKey, options: []).removeDuplicates()) { change in
+                // Window services already observe this preference via StreamSubscriptions.
+                let id = service.serviceTypeWithUniqueIdentifier()
+                guard !ServiceStore.shared.savedServiceIDs.contains(id) else { return }
+                service.supportedModelsTextDidChanged(change.newValue)
+            }
 
             if canFetchModels {
                 Button {

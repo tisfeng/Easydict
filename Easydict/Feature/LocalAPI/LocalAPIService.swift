@@ -39,9 +39,6 @@ struct LocalStreamTranslation {
     let streamService: StreamService
     let chatStream: AsyncThrowingStream<ChatStreamResult, Error>
     let fallbackModel: String
-    let sourceLanguage: TranslationLanguage
-    let targetLanguage: TranslationLanguage
-    let serviceType: String
 }
 
 // MARK: - LocalAPIService
@@ -52,112 +49,57 @@ final class LocalAPIService: @unchecked Sendable {
 
     // MARK: - Translation
 
-    /// Executes a non-streaming translation request for HTTP callers.
-    /// Rejects empty or unsupported service types and streaming-only transports before language detection.
-    func translate(
-        request: TranslationRequest,
-        recordVocabulary: Bool,
-        allowStreamAggregation: Bool = false
-    ) async throws
-        -> LocalTranslationOutput {
-        let trimmedType = request.serviceType.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedType.isEmpty,
-              let resolvedType = canonicalServiceTypeID(trimmedType),
-              let service = QueryServiceFactory.shared.service(withTypeId: resolvedType)
-        else {
-            throw QueryError(type: .unsupportedServiceType, message: request.serviceType)
-        }
-
+    /// HTTP resolves the exact authorized service before entering the shared API.
+    func translate(request: TranslationRequest, service: QueryService) async throws -> LocalTranslationOutput {
         if let appleDictionary = service as? AppleDictionary, let names = request.appleDictionaryNames {
             appleDictionary.appleDictionaryNames = names
         }
 
-        if let streamService = service as? StreamService, streamService.usesStreamingTransport {
-            guard allowStreamAggregation else {
-                let message =
-                    "\(request.serviceType) is stream service, which does not support 'translate'. Please use 'streamTranslate instead."
-                throw QueryError(type: .api, message: message)
+        let request = try await resolvingLanguages(in: request)
+        // StreamService.translate also waits for the final result on streaming transports.
+        let result = try await service.translate(request: request)
+        try Task.checkCancellation()
+        if let error = result.error { throw error }
+
+        if service is MDictService, let html = result.htmlString {
+            guard let entry = Self.dictionaryText(html, entriesOnly: true) else {
+                throw QueryError(type: .noResult)
             }
-
-            let (resolvedFrom, resolvedTo) = try await resolveLanguages(
-                text: request.text,
-                sourceLanguage: request.sourceLanguage,
-                targetLanguage: request.targetLanguage.isEmpty ? nil : request.targetLanguage
-            )
-            var resolvedRequest = request
-            resolvedRequest.sourceLanguage = resolvedFrom.code
-            resolvedRequest.targetLanguage = resolvedTo.code
-            resolvedRequest.serviceType = resolvedType
-
-            return try await streamTranslateAggregated(
-                streamService: streamService,
-                request: resolvedRequest,
-                recordVocabulary: recordVocabulary,
-                onChunk: { _ in }
-            )
+            // Both the response and the vocabulary notebook read the same plain text.
+            result.translatedResults = [entry]
         }
-
-        let (resolvedFrom, resolvedTo) = try await resolveLanguages(
-            text: request.text,
-            sourceLanguage: request.sourceLanguage,
-            targetLanguage: request.targetLanguage.isEmpty ? nil : request.targetLanguage
-        )
-
-        var resolvedRequest = request
-        resolvedRequest.sourceLanguage = resolvedFrom.code
-        resolvedRequest.targetLanguage = resolvedTo.code
-        resolvedRequest.serviceType = resolvedType
-
-        let result = try await service.translate(request: resolvedRequest)
-        if recordVocabulary {
+        if request.recordVocabulary {
             recordVocabularyEntry(service: service, result: result)
         }
 
         return LocalTranslationOutput(
             translatedText: result.translatedText ?? "",
             sourceLanguage: result.from,
-            targetLanguage: resolvedTo,
-            serviceType: resolvedType,
+            targetLanguage: result.to,
+            serviceType: request.serviceType,
             htmlStrings: service is AppleDictionary ? result.htmlStrings : nil,
             dictionaryEntry: result.dictionaryEntry
         )
     }
 
     /// Starts a streaming translation for a `StreamService` (used by Vapor SSE).
-    func startStreamTranslate(request: TranslationRequest) async throws -> LocalStreamTranslation {
-        let trimmedType = request.serviceType.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedType.isEmpty,
-              let resolvedType = canonicalServiceTypeID(trimmedType),
-              let service = QueryServiceFactory.shared.service(withTypeId: resolvedType)
-        else {
-            throw QueryError(type: .unsupportedServiceType, message: request.serviceType)
-        }
-
+    func startStreamTranslate(
+        request: TranslationRequest,
+        service: QueryService
+    ) async throws
+        -> LocalStreamTranslation {
         guard let streamService = service as? StreamService else {
             let message =
                 "\(request.serviceType) is not stream service, which does not support 'streamTranslate'. Please use 'translate' instead."
             throw QueryError(type: .api, message: message)
         }
 
-        let (resolvedFrom, resolvedTo) = try await resolveLanguages(
-            text: request.text,
-            sourceLanguage: request.sourceLanguage,
-            targetLanguage: request.targetLanguage.isEmpty ? nil : request.targetLanguage
-        )
-
-        var resolvedRequest = request
-        resolvedRequest.sourceLanguage = resolvedFrom.code
-        resolvedRequest.targetLanguage = resolvedTo.code
-        resolvedRequest.serviceType = resolvedType
-
-        let chatStream = try await streamService.streamTranslate(request: resolvedRequest)
+        let request = try await resolvingLanguages(in: request)
+        let chatStream = try await streamService.streamTranslate(request: request)
         return LocalStreamTranslation(
             streamService: streamService,
             chatStream: chatStream,
-            fallbackModel: streamService.model,
-            sourceLanguage: resolvedFrom,
-            targetLanguage: resolvedTo,
-            serviceType: resolvedType
+            fallbackModel: streamService.model
         )
     }
 
@@ -611,7 +553,7 @@ extension LocalAPIService {
             recordVocabularyEntry(service: service, result: result)
         }
         let html = service is MDictService ? result.htmlString : nil
-        let text = html.map(Self.dictionaryText) ?? result.translatedText ?? ""
+        let text = html.map { Self.dictionaryText($0, entriesOnly: false) ?? $0 } ?? result.translatedText ?? ""
         let resolvedTo = TranslationLanguage.language(fromCode: request.targetLanguage)
         let output = LocalTranslationOutput(
             translatedText: text,
@@ -625,20 +567,22 @@ extension LocalAPIService {
     }
 
     /// Extract readable entries without loading resources or running dictionary scripts.
-    fileprivate static func dictionaryText(_ html: String) -> String {
+    static func dictionaryText(_ html: String, entriesOnly: Bool) -> String? {
         guard let document = try? XMLDocument(
                   xmlString: html,
                   options: [.documentTidyHTML, .nodeLoadExternalEntitiesNever]
               ),
-              let body = try? document.nodes(forXPath: "//body").first else { return html }
+              let body = try? document.nodes(forXPath: "//body").first else { return nil }
         for node in (try? body.nodes(forXPath: ".//script | .//style")) ?? [] {
             node.detach()
         }
-        let text = (try? body.nodes(forXPath: ".//text()"))?
+        // A dictionary name in <summary> is not a definition, e.g. for an image-only entry.
+        let path = entriesOnly ? ".//div[@class='mdict-entry']//text()" : ".//text()"
+        let text = (try? body.nodes(forXPath: path))?
             .compactMap { $0.stringValue?.trim() }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        guard let text, !text.isEmpty else { return html }
+        guard let text, !text.isEmpty else { return nil }
         return text
     }
 
@@ -788,6 +732,18 @@ extension LocalAPIService {
                 }
             }
         }
+    }
+
+    private func resolvingLanguages(in request: TranslationRequest) async throws -> TranslationRequest {
+        let (from, to) = try await resolveLanguages(
+            text: request.text,
+            sourceLanguage: request.sourceLanguage,
+            targetLanguage: request.targetLanguage
+        )
+        var resolved = request
+        resolved.sourceLanguage = from.code
+        resolved.targetLanguage = to.code
+        return resolved
     }
 
     func resolveLanguages(

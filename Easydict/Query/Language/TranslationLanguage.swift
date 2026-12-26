@@ -79,7 +79,22 @@ public enum TranslationLanguage: String, CaseIterable, Codable, Sendable {
     public var localizedName: String { localizedName(in: AppLanguage.current.locale) }
 
     public static func language(fromCode code: String) -> Self {
-        allCases.first { $0.code == code } ?? .auto
+        if let exact = languagesByCode[code] {
+            return exact
+        }
+
+        let tag = Locale.Language(identifier: code)
+        guard let base = tag.languageCode?.identifier else { return .auto }
+
+        // Preserve regional variants such as pt-BR before falling back to pt.
+        if let region = tag.region?.identifier, let language = languagesByCode["\(base)-\(region)"] {
+            return language
+        }
+        // Foundation infers a likely script from the region when the tag omits it.
+        if let script = tag.script?.identifier, let language = languagesByCode["\(base)-\(script)"] {
+            return language
+        }
+        return languagesByCode[base] ?? .auto
     }
 
     // MARK: Internal
@@ -96,6 +111,8 @@ public enum TranslationLanguage: String, CaseIterable, Codable, Sendable {
     }
 
     // MARK: Private
+
+    private static let languagesByCode = Dictionary(uniqueKeysWithValues: allCases.map { ($0.code, $0) })
 
     private var metadata: (code: String, flag: String) {
         switch self {
