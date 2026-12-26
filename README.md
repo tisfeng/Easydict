@@ -85,6 +85,7 @@ brew install --cask easydict
 ## Documentation
 
 - 📖 [Complete Usage Guide](./docs/user-docs/en/GUIDE.md) - Detailed features, configuration and tips
+- 💻 [Command Line Tool (CLI)](./docs/user-docs/en/CLI.md) - Terminal translation, polishing, OCR, TTS, favorites, and Anki
 - 🌐 [Services Overview](./docs/user-docs/en/SERVICES.md) - Complete service list and access requirements
 - 🍎 [How to use Apple Dictionary](./docs/user-docs/en/How-to-use-macOS-system-dictionary-in-Easydict.md)
 - 📚 [How to use MDict](./docs/user-docs/en/How-to-use-MDict-in-Easydict.md)

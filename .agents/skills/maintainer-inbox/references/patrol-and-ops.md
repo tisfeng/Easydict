@@ -28,11 +28,12 @@
 
 ## 人工意见与协调
 
-- **提示型人工复核标志**：`owner-review` / `human-review` 为提示信号（提醒阅读最新原文与上下文），不再硬性卡死日常推进。
-- **协调记录（`flow direction`）**：支持简洁动作 `ack`（已评估/常规意见，兼容 `assessed`）、`hold`（暂停或人工介入，兼容 `human-hold`/`paused`/`taken-over`）、`release`（解除等待），以及 `accepted`（明确同意实现）。为兼容 `release-easydict`，发布关闭前继续在 `direction` 中保留 `releaseVersion` 字段。
-  - 自动任务解除已有 `hold` 需依据维护者的新评论；**`manual` 触发可直接在本地解除 `hold`**。
+- 普通评论（如“确认”“我看看”）、评审及编辑只产生 `owner-review` / `human-review` 提示。读原文，吸收技术信息，无实质问题不回复。不要从自然语言推断接管或授权。历史“暂缓开发”“欢迎 PR”仅用于排期与技术复核，不暂停整帖维护。明确“不要合并”“先别关闭”等限制时仅暂缓对应操作，核实后再执行，其他工作继续。
+- 自动会话只用 `flow direction` 的 `ack`（已读评估）或 `accepted`（已核实技术决定）记录意见，不建立、修改或解除持续暂停。保留发布核验所需的 `releaseVersion`。
+- 维护者直接在 Codex 明确要求暂停或恢复时，用手动来源的 `direction hold` / `release` 记录原因；兼容旧 `paused`、`human-hold`、`taken-over`。PR 接手可用手动 `owner-takeover`。普通手动操作不改变后续自动权限。
+- GitHub 上主动接手 PR 用 `manual review`；Issue 或 PR 完全停止维护机器人写入用 `no bot`。移除后同步核对最后一次撤标事件、操作者写权限和最新快照，核验成功恢复对应维护，独立限制仍然有效。核验失败保留原保护，检查同步返回的 `releasePending`，下次同步重试。不要因普通评论移除、恢复或反复补标签。
 - **PR 自动审查（Codex Bot）**：开放非草稿目标 `dev` 的 PR 等待当前 `head` 的 Codex 审查结果（满 10 分钟加辅助标签 `awaiting Codex review`，完成即撤标；超过 30 分钟或失败由 Agent 接手完整审查）。
-- **人工评审（`manual review`）**：命中 `manual review` 标签、累计提交 ≥50、AI 审查覆盖 ≥10 个提交或 ≥30 条独立行内意见，或维护者明确接手（`owner-takeover`）时，自动维护停止常规推进，仅保留冲突标记同步、机械冲突与晚报只读汇总。手动指定任务按用户指令执行。
+- **人工评审（`manual review`）**：仅在已有 `manual review` 标签或维护者明确接手（`owner-takeover`）时，自动维护停止常规推进，仅保留冲突标记同步、机械冲突与晚报只读汇总。手动指定任务按用户指令执行。
 - **人工介入分级**：紧急、高风险、安全隐私、不可逆操作或无法自行恢复的阻塞，立即在绑定对话私下汇报维护者（不公开敏感细节）；普通且仅维护者可决定的问题在主讨论由 `easydict-bot` 提问一次并汇入晚报。
 
 ## 发布跟进
@@ -54,6 +55,7 @@
 
 1. 读取 `flow` `{"op":"digest"}`、`status`、`list --queue`、`list --daily`、`list --all`；若当天（北京时间）已 `reported` 则跳过。
 2. 汇总当日 Bot 已验证成果（去除预览、观察项与人工操作）、冲突积压与分类覆盖率、`autoClosedPRs` 邀请制关闭摘要、已修复待发布列表及任何未完成缺口。
+   - 检查 `digest.reviewRisks` 中跨版本未解决的审查线程，结合当前代码和作者回复，只报告仍有实际风险或长期未收敛的事项并附依据。不得因提交数、评审版本数、意见数或晚报提示自动交接、加标或停止跟进。
 3. 从待决人工项中按风险与影响精选最多 **3 项**需维护者亲自处理的事项（首项附证据、取舍与推荐；无待办时明确说明）。
 4. 原子写入 `daily/YYYY-MM-DD.md` 后调用 `flow` `{"op":"reported","autoClosedReceipts":[…]}` 收尾。
 

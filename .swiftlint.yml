@@ -28,6 +28,7 @@ disabled_rules:
 
 opt_in_rules:
   - convenience_type
+  - file_header
   # - no_magic_numbers
   # - force_unwrapping
 
@@ -69,6 +70,11 @@ trailing_comma:
   severity: warning
   mandatory_comma: true
 
+file_header:
+  severity: error
+  required_pattern: '//\s+Created by \S.+ on \d{4}[/-]\d{1,2}[/-]\d{1,2}\.?|Copyright \(c\) 2014 Mattt Thompson'
+  forbidden_pattern: '(?i)//\s*Created by .*\b(?:Claude|Codex|ChatGPT|Copilot|Gemini|Antigravity|OpenAI|Anthropic|AI Agent)\b'
+
 custom_rules:
   no_foreground_color:
     name: "No Deprecated foregroundColor"
@@ -86,6 +92,7 @@ custom_rules:
 # make SwiftLint 0.62.2 traverse large generated directories even with `included`.
 included:
   - Easydict
+  - EasydictCLI
   - EasydictTests
   - BuildTools/Package.swift
   - BuildTools/Empty.swift

@@ -58,9 +58,6 @@ class TriggerPolicyTests(unittest.TestCase):
             self.assertEqual(maintenance_time.task_mode(quiet_time), "quiet")
 
     def test_manual_overrides_soft_gates_but_keeps_hard_walls(self):
-        # Deprecated --scope is a no-op and does not crash or restrict manual runs.
-        policy.set_scope("1:threads")
-        self.assertEqual(policy.scope(), set())
         self.assertIsNone(inbox.restriction(self.db, self.pr, "threads"))
         self.assertIsNone(inbox.restriction(self.db, self.pr, "close"))
         self.assertTrue(inbox.protected(self.db, self.pr))
@@ -80,6 +77,63 @@ class TriggerPolicyTests(unittest.TestCase):
         os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
         inbox.kv_put(self.db, "manualHold:1", True)
         self.assertEqual(inbox.restriction(self.db, self.pr, "threads"), "no bot/manualHold")
+
+    def test_thread_ui_scope_does_not_consume_pr_queue(self):
+        inbox.kv_put(self.db, "uiPending:1", dict(reason="verify on external display"))
+        inbox._upsert_item(self.db, self.pr, fetched=True)
+        self.assertTrue(inbox.kv_get(self.db, "uiPending:1"))
+        self.assertNotIn(1, inbox.verification_candidates(self.db))
+
+        def check(**decision):
+            ui = policy.ui_reason("threads", inbox.ui_blocked(self.db, self.pr), decision)
+            return inbox.restriction(self.db, self.pr, "threads", ui=ui)
+        with policy.audit(self.db, "threads"):
+            self.assertIsNone(check(uiRequired=False))
+        self.assertEqual(policy.history(self.db, 1)[0]["checks"][0]["effect"], "warn")
+        self.assertTrue(check())
+        self.assertTrue(check(uiRequired=True))
+        self.assertIsNone(check(uiRequired=True, uiVerification="verified new head"))
+        self.assertTrue(inbox.ui_blocked(self.db, self.pr))
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+        self.assertEqual(policy.ui_reason("threads", True, dict(uiRequired=False)), "UI verification")
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+        inbox.kv_put(self.db, "manualHold:1", True)
+        self.assertEqual(check(uiRequired=False), "no bot/manualHold")
+        self.assertIsNone(inbox.restriction(self.db, self.pr, "development"))
+
+    def test_manual_followup_reuses_delivery_and_keeps_bot_protection(self):
+        issue = make_item(2)
+        issue["labels"] = [dict(name="no bot")]
+        inbox._upsert_item(self.db, issue, fetched=True)
+        inbox.kv_put(self.db, "task:2", dict(pr=1, step="finish", thread="dev"))
+        inbox.kv_put(self.db, "task:1", dict(issue=2, step="finish", thread="review"))
+        reserve = dict(op="reserve", number=2)
+        self.assertEqual(workflow.run(self.db, reserve)["thread"], "dev")
+        with self.assertRaisesRegex(ValueError, "already active"):
+            workflow.run(self.db, dict(reserve, number=1))
+        workflow.run(self.db, dict(reserve, op="cancel-reservation"))
+        self.assertEqual(inbox.restriction(self.db, issue, "comment"), "no bot/manualHold")
+        inbox.kv_put(self.db, "follow:1", dict(stage="fix"))
+        self.assertEqual(workflow.run(self.db, dict(reserve, number=1))["thread"], "review")
+
+    def test_prior_delivery_blocks_only_automation_and_explains_why(self):
+        inbox._upsert_item(self.db, make_item(2))
+        inbox.kv_put(self.db, "task:2", dict(pr=1, step="finish", thread="dev"))
+        self.db.commit()
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+        with self.assertRaisesRegex(policy.Blocked, "No repair"):
+            with policy.audit(self.db, "reserve", number=2):
+                workflow.run(self.db, dict(op="reserve", number=2))
+        row = policy.history(self.db, 2)[0]
+        self.assertEqual((row["result"], row["schedulingRule"]), ("blocked", "delivered-issue"))
+        self.assertTrue(row["automationOnly"])
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+        inbox.kv_put(self.db, "task:1", dict(issue=2))
+        inbox.kv_put(self.db, "follow:1", dict(stage="merge"))
+        self.assertEqual(workflow.run(self.db, dict(op="reserve", number=2))["dispatch"], "resume")
+        self.assertEqual(workflow.next_action(self.db, self.pr)[0], "inflight")
+        workflow.run(self.db, dict(op="finish", number=2, result="checked"))
+        self.assertEqual(inbox.kv_get(self.db, "follow:1")["stage"], "merge")
 
     def test_failed_operation_keeps_decision_but_rolls_back_work(self):
         inbox.kv_put(self.db, "manualHold:1", True)
@@ -144,6 +198,8 @@ class TriggerPolicyTests(unittest.TestCase):
         old_ts = (datetime.now(maintenance_time.SHANGHAI) - timedelta(seconds=workflow.TASK_TTL + 60)).isoformat(timespec="seconds")
         inbox.kv_put(self.db, "heavy", [99])
         inbox.kv_put(self.db, "task:99", dict(step="bind", at=old_ts))
+        self.assertEqual(workflow.run(self.db, dict(op="status"))["active"], [])
+        self.assertEqual(inbox.active_tasks(self.db), [99])
         self.assertEqual(workflow.prune_active_tasks(self.db), [])
         # Reserve -> bind -> cancel-reservation succeeds without confirmed_not_started.
         workflow.run(self.db, dict(op="reserve", number=2))
