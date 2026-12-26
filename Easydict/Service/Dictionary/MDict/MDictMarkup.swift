@@ -71,25 +71,12 @@ enum MDictMarkup {
         visit(html, export: false, transform: transform)
     }
 
-    /// Export formatting and text only. Never copy a page script, URL, style or event attribute.
-    static func exportFragment(_ html: String) -> String {
-        visit(html, export: true) { element in
-            // Card readers need the definition immediately, even without interactive disclosure.
-            if element.name == "details" { return element.closing ? "</div>" : "<div>" }
-            if element.name == "summary" { return element.closing ? "</strong><br>" : "<strong>" }
-            let name = element.name
-            guard formatting.contains(name) else { return "" }
-            return element.closing ? "</\(name)>" : "<\(name)>"
-        }.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Strip markup that the card exporter does not explicitly reconstruct.
+    static func export(_ html: String, transform: (Element) -> String?) -> String {
+        visit(html, export: true, transform: transform)
     }
 
     // MARK: Private
-
-    private static let formatting: Set<String> = [
-        "div", "span", "p", "br", "hr", "em", "strong", "i", "b", "u", "s", "small", "sup", "sub",
-        "ol", "ul", "li", "dl", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre",
-        "code", "table", "thead", "tbody", "tr", "th", "td", "ruby", "rt", "rp",
-    ]
 
     // Keep quoted > inside tags. Consume raw text together with its opening and closing tags.
     private static let pattern: NSRegularExpression = {

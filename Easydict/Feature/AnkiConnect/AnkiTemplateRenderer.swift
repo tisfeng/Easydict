@@ -174,7 +174,7 @@ enum AnkiTemplateRenderer {
                 result.htmlStrings?.joined(separator: "\n\n"),
             ])
             guard result.serviceTypeWithUniqueIdentifier == ServiceType.mDict.rawValue else { return html }
-            return html.map(MDictMarkup.exportFragment)?.nonEmpty
+            return html.map(MDictAnkiExporter.fragment)?.nonEmpty
         }
 
         return firstNonEmpty([
