@@ -23,6 +23,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         addSubview(loading)
         scroll.frame = bounds
         textView.delegate = self
+        textView.onCompositionStart = { [weak self] in self?.setCollapsed(false) }
         textView.updateTextBlock = { [weak self] _ in self?.inputChanged() }
         textView.pasteTextBlock = { [weak self] text in
             guard let self else { return }
@@ -42,6 +43,13 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         toolbar.clear.clickBlock = { [weak self] _ in
             guard let self else { return }
             clearBlock?(textView.string)
+        }
+        toolbar.arrow.clickBlock = { [weak self] _ in
+            guard let self else { return }
+            setCollapsed(!isCollapsed)
+            if remembersCollapse {
+                AppConfiguration.shared.setInputFieldCollapsed(isCollapsed, windowType: windowType)
+            }
         }
         toolbar.markdown.clickAction = { [weak self] in self?.toggleFormulaPreview() }
         toolbar.language.onLanguageChange = { [weak self] language in
@@ -71,6 +79,9 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     var selectedLanguageBlock: ((TranslationLanguage) -> ())?
     var updateInputTextBlock: ((String, CGFloat) -> ())?
 
+    private(set) var isCollapsed = false
+    var onHeightChange: ((CGFloat) -> ())?
+
     var windowType: QueryWindowType = .fixed {
         didSet { textView.customParagraphSpacing = windowType == .mini ? CGFloat(Float.leastNormalMagnitude) : 0 }
     }
@@ -78,6 +89,10 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     var queryModel: QueryModel? {
         didSet {
             guard let model = queryModel else { return }
+            if model.actionType != lastModelAction {
+                lastModelAction = model.actionType
+                restoreCollapse(for: model.actionType)
+            }
             if model !== oldValue || model.inputText.isEmpty { scroll.resetPreview() }
             if model.inputText != textView.string, loading.isHidden,
                model.inputText.isEmpty || !textView.hasMarkedText() {
@@ -97,6 +112,7 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     var clearButtonHidden = true { didSet { toolbar.clear.setFaded(clearButtonHidden) } }
 
     var heightOfQueryView: CGFloat {
+        if isCollapsed { return Self.toolbarHeight }
         let layout = QueryWindowMetrics.shared
         let height = visibleTextView.measuredHeight(width: bounds.width)
         return ceil(min(max(height, layout.inputViewMinHeight(windowType)), layout.inputViewMaxHeight(windowType))) +
@@ -107,8 +123,12 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         super.layout()
         let barHeight = Self.toolbarHeight
         toolbar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
-        scroll.frame = NSRect(x: 0, y: barHeight, width: bounds.width, height: max(0, bounds.height - barHeight))
-        loading.frame = NSRect(x: 10, y: bounds.height - 35, width: 52, height: 30)
+        // Keep the editor in the responder chain while the toolbar is the only visible row content.
+        let height = isCollapsed ? 0 : max(0, bounds.height - barHeight)
+        scroll.frame = NSRect(x: 0, y: barHeight, width: bounds.width, height: height)
+        loading.frame = isCollapsed
+            ? NSRect(x: bounds.width - 105, y: 1, width: 52, height: 30)
+            : NSRect(x: 10, y: bounds.height - 35, width: 52, height: 30)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -116,10 +136,21 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         updateBackground()
     }
 
+    func restoreCollapse(for action: ActionType) {
+        currentAction = action
+        switch action {
+        case .ocrQuery, .pasteboardOCR, .screenshotOCR:
+            return
+        default:
+            setCollapsed(remembersCollapse && AppConfiguration.shared.inputFieldCollapsed(windowType: windowType))
+        }
+    }
+
     func startLoadingAnimation(_ active: Bool) {
         // Typing or pasting while the first OCR segment is pending supersedes the request.
         textView.placeholder = active ? "" : placeholderText
         loading.startLoading(active)
+        toolbar.loadingWidth = isCollapsed && active ? loading.intrinsicContentSize.width : 0
         if active {
             cancelAutoQuery()
             scroll.resetPreview()
@@ -192,6 +223,8 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     func textDidChange(_ notification: Notification) {
         if queryModel?.ocrImage != nil { startLoadingAnimation(false) }
         queryModel?.actionType = .inputQuery
+        currentAction = .inputQuery
+        setCollapsed(false)
         queryModel?.needDetectLanguage = true
         inputChanged()
         cancelAutoQuery()
@@ -216,6 +249,22 @@ final class QueryInputView: NSView, NSTextViewDelegate {
     private let loading = LoadingDotsView(frame: .zero)
     private var pendingQuery: Task<(), Never>?
     private var markdownObserver: Defaults.Observation?
+
+    private var lastModelAction: ActionType = .none
+    private var currentAction: ActionType = .none
+
+    private var remembersCollapse: Bool {
+        currentAction == .autoSelectQuery || currentAction == .shortcutQuery || currentAction == .invokeQuery
+    }
+
+    private func setCollapsed(_ collapsed: Bool) {
+        guard collapsed != isCollapsed else { return }
+        isCollapsed = collapsed
+        toolbar.updateArrow(collapsed: collapsed)
+        toolbar.loadingWidth = collapsed && !loading.isHidden ? loading.intrinsicContentSize.width : 0
+        needsLayout = true
+        onHeightChange?(heightOfQueryView)
+    }
 
     private func refreshPresentation() {
         scroll.updateContent()

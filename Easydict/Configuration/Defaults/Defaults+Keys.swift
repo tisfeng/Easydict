@@ -265,4 +265,9 @@ extension Defaults.Keys {
         let key = "EZConfiguration_kWindowFrameKey_EZWindowType(rawValue: \(windowType.rawValue))"
         return .init(key, default: .zero)
     }
+
+    static func inputFieldCollapsed(for windowType: QueryWindowType) -> Key<Bool> {
+        let key = "EZConfiguration_kInputFieldCollapsedKey_\(windowType.rawValue)"
+        return .init(key, default: false)
+    }
 }

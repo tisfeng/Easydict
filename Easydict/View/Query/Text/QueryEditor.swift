@@ -39,6 +39,7 @@ final class QueryEditor: QueryMenuTextView {
 
     // MARK: Internal
 
+    var onCompositionStart: (() -> ())?
     var pasteTextBlock: ((String) -> ())?
     var updateTextBlock: ((String) -> ())?
 
@@ -48,6 +49,12 @@ final class QueryEditor: QueryMenuTextView {
 
     var customParagraphSpacing: CGFloat = 0 {
         didSet { updateParagraphStyle() }
+    }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        // IMEs display marked text before textDidChange delivers the committed edit.
+        if !hasMarkedText() { onCompositionStart?() }
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
     }
 
     override func paste(_ sender: Any?) {
