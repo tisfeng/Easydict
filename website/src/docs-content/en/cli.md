@@ -69,6 +69,7 @@ Prints translations directly to stdout, with incremental streaming for single-se
 | `--format <text\|json\|jsonl>` | Output format (`text` default; shorthands: `--json`, `--jsonl`) |
 | `--copy` | Copy the translated output to the macOS clipboard |
 | `--record` | Record the translation into the vocabulary notebook |
+| `--favorite` / `--fav` | Save the translation directly to Easydict favorites (single-service mode) |
 | `--anki` | Add the translation result to Anki via AnkiConnect (single-service mode) |
 
 ```sh
@@ -87,6 +88,15 @@ Polishes text using the built-in `Polishing` service by default, or another AI s
 ```sh
 edict polish "This sentence need better grammar."
 edict p -i draft.md -o polished.md
+```
+
+### `summary` (alias `sum`) & `explain` (alias `exp`) — AI summarization and explanation
+
+Uses the built-in `Summary` and `Explain` services with the same streaming, file I/O, clipboard, and format options as `polish`.
+
+```sh
+edict summary -i article.md -o summary.md
+edict explain "spill the tea"
 ```
 
 ### `ocr` — Image and screenshot OCR
@@ -136,7 +146,11 @@ Supports `input-translate`, `snip-translate`, `select-translate`, `pasteboard-tr
 
 ### `services` — List services
 
-Lists available or enabled services with their IDs, status, streaming support, and display names. Supports `--enabled`, `--window <fixed|mini|main>`, `-o/--output`, `--format <text|json>`, and `--json`.
+Lists available or enabled services with IDs, status, streaming support, display names, and `[ocr,tts]` capability tags. Supports `--enabled`, `--window <fixed|mini|main>`, `--ocr`, `--tts`, `-o/--output`, `--format <text|json>`, and `--json`.
+
+### `languages` (alias `lang`) — List supported language codes
+
+Lists all supported BCP-47 language codes and names. Supports `-s/--search`, `-o/--output`, `--format <text|json>`, and `--json`.
 
 ### `history` and `favorites` (alias `fav`)
 

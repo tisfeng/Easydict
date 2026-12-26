@@ -69,6 +69,7 @@ done
 | `--format <text\|json\|jsonl>` | 输出格式（默认 `text`，等价简写 `--json` / `--jsonl`） |
 | `--copy` | 将译文同步复制到剪贴板 |
 | `--record` | 将本次翻译记入生词本 |
+| `--favorite` / `--fav` | 将本次翻译直接保存到应用内收藏（单服务模式） |
 | `--anki` | 单服务翻译后通过 AnkiConnect 添加卡片到 Anki |
 
 ```sh
@@ -87,6 +88,15 @@ edict t --clipboard --copy
 ```sh
 edict polish "This sentence need better grammar."
 edict p -i draft.md -o polished.md
+```
+
+### `summary`（别名 `sum`）与 `explain`（别名 `exp`）— AI 总结与解释
+
+分别调用内置 `Summary` 与 `Explain` 服务，支持与 `polish` 相同的流式、文件输入输出、剪贴板与格式参数。
+
+```sh
+edict summary -i article.md -o summary.md
+edict explain "spill the tea"
 ```
 
 ### `ocr` — 图片与截图文字识别
@@ -136,7 +146,11 @@ edict q "bonjour" --from fr --to en --window mini
 
 ### `services` — 查看可用服务
 
-列出所有或已启用的服务 ID、启停状态、是否流式与显示名称，支持 `--enabled`、`--window <fixed|mini|main>`、`-o/--output`、`--format <text|json>`、`--json`。
+列出所有或已启用的服务 ID、启停状态、流式状态、显示名称及 `[ocr,tts]` 能力标记，支持 `--enabled`、`--window <fixed|mini|main>`、`--ocr`、`--tts`、`-o/--output`、`--format <text|json>`、`--json`。
+
+### `languages`（别名 `lang`）— 查看支持的语言代码
+
+列出全部支持的 BCP-47 语言代码与名称，支持 `-s/--search`、`-o/--output`、`--format <text|json>`、`--json`。
 
 ### `history` 与 `favorites`（别名 `fav`）
 
