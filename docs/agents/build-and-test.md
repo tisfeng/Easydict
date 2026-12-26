@@ -7,7 +7,7 @@
 ### 必跑交付门禁
 
 - **源码、测试、工程配置、依赖或运行时资源变更（以及 rebase/merge 合入后）**：交付前须基于最终代码树通过以下两项：
-  1. **Xcode 零项目警告构建**：可信本地代码优先运行 `.agents/scripts/xcode-build.sh verify`（[复用条件](../../.agents/scripts/README.md#验证复用)）。强制重验用 `verify --force`。需自定义构建或隔离外部代码时运行 `.agents/scripts/xcode-build.sh build-for-testing`（覆盖同一最终代码的 `test` 可替代；无本机签名配置时传 `CODE_SIGNING_ALLOWED=NO`），退出码须为 `0` 且 `Project warnings: 0`（涵盖项目编译警告与内嵌 SwiftLint 警告；禁止传 `EASYDICT_RELEASE_PACKAGING=YES` 绕过）。第三方依赖或工具链提示记为 `Other warnings`，可归属我方配置的新增问题一并处理。
+  1. **Xcode 零项目警告构建**：外部 PR 按[信任矩阵](../../.agents/skills/maintainer-inbox/references/tasks-and-verification.md#信任矩阵)审查后默认视为可信本地代码，有具体安全风险时隔离。可信本地代码优先运行 `.agents/scripts/xcode-build.sh verify`（[复用条件](../../.agents/scripts/README.md#验证复用)）。强制重验用 `verify --force`。需自定义构建或隔离风险代码时运行 `.agents/scripts/xcode-build.sh build-for-testing`（覆盖同一最终代码的 `test` 可替代；无本机签名配置时传 `CODE_SIGNING_ALLOWED=NO`），退出码须为 `0` 且 `Project warnings: 0`（涵盖项目编译警告与内嵌 SwiftLint 警告；禁止传 `EASYDICT_RELEASE_PACKAGING=YES` 绕过）。第三方依赖或工具链提示记为 `Other warnings`，可归属我方配置的新增问题一并处理。
   2. **静态预检**：运行 `.agents/scripts/agent-preflight.py`（包含已提交范围时传 `--base <ref>`），`debug_signing` 与脚本适用范围内的检查须全部通过。
 - **仅修改文档或构建图外脚本**：免除 `xcodebuild` 与 `swiftlint`，只须通过 `.agents/scripts/agent-preflight.py`；脚本路径、参数或行为有变时额外运行受影响脚本入口或单元测试。
 
@@ -37,7 +37,7 @@
 
 #### Release 复用 Debug 权限
 
-- 可信代码需要录屏、辅助功能等已有授权时，优先用 Release 编译配置和 Debug 应用身份复现。该构建共享 Debug 偏好、数据和权限，先确认不会影响日常数据、数据库及钥匙串。外部 PR 等未受信任代码禁止使用此身份、签名和授权。
+- 可信代码需要录屏、辅助功能等已有授权时，优先用 Release 编译配置和 Debug 应用身份复现。该构建共享 Debug 偏好、数据和权限，先确认不会影响日常数据、数据库及钥匙串。未完成审查的外部代码及需隔离的代码禁止使用此身份、签名和授权。
 - 在仓库外复制本次待测源码及工程，使用独立 DerivedData。仅在副本的 Easydict 应用 target 的 Release 设置中采用 Debug 的 `PRODUCT_NAME`、`PRODUCT_BUNDLE_IDENTIFIER`、`INFOPLIST_FILE`、`CODE_SIGN_ENTITLEMENTS` 和本机 Debug 的开发团队与签名，检查并替换 macOS SDK 专属的 Developer ID 覆盖。不要向依赖全局传入应用的 entitlements。保留 Release 优化和编译条件，禁用发布上传，不改受跟踪工程或日常 Scheme。
 - 使用 `Easydict.xcodeproj`、`Easydict` scheme 和 `-configuration Release` 构建。取得队首后，比对日常 Debug 和产物的 Bundle ID、签名证书及指定要求（`codesign -dr -`）。通过实例脚本 `launch --app-path "$DD/Build/Products/Release/Easydict-debug.app"` 启动，`DD` 为独立 DerivedData 绝对路径。仅管理 `com.izual.Easydict-debug`，按下方规则恢复会话及设置后释放队列。
 - 验证目标进程中相应的 `CGPreflightScreenCaptureAccess()`、`AXIsProcessTrusted()` 返回值，不自动申请或更改授权。缺权限时记录环境阻塞，不能算作未复现或据此判定反馈质量低。若问题本身涉及签名、授权流程、URL Scheme 或分发渠道，须另用对应身份和渠道验证。
@@ -46,7 +46,7 @@
 
 1. **真实服务边界**：
    - 直接调用产品使用的函数和真实可用 endpoint，断言实际返回的译文或识图结果。禁止构造假登录、网络拦截桩或用模拟响应充当真实服务验收。
-   - 禁止在测试代码中写入真实密钥或伪造凭据；本机密钥或 CLI 登录态仅用于可信本地验证（外部 PR 沿用 [维护收件箱](../../.agents/skills/maintainer-inbox/SKILL.md#验收与合并) 的隔离与限额边界）。
+   - 禁止在测试代码中写入真实密钥或伪造凭据；本机密钥或 CLI 登录态仅用于可信本地验证，按信任矩阵核对服务及凭据用途。
    - 新增服务须补齐真实服务验证并在本机运行通过；修改已有服务时优先运行覆盖改动路径的现有真实用例；请求、鉴权、解析或流式路径未运行或缺少覆盖时须列为未验证缺口。
 2. **本地环境计划**：需要本机凭据、本地 CLI 登录态或修改本机系统状态的 suite / `@Test` 加上 `.tags(.requiresLocalEnvironment)`（如 [千帆用例](../../EasydictTests/Service/Providers/Qianfan/QianfanServiceTests.swift)）。在 Xcode 中切到 **LocalEnvironment** 计划运行后记得切回 **Default**，或通过 `.agents/scripts/xcode-build.sh test -testPlan LocalEnvironment` 定向运行（用法见脚本 README）。
 3. **实机核对**：核对测试报告中目标用例已执行通过（缺少凭据或语言包跳过计为未验证），随后在查询窗口用同一服务、输入和语言对核对译文（涉及流式输出、取消或错误提示时一并验证）。
