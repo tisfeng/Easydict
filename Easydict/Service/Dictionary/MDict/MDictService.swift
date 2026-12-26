@@ -80,6 +80,54 @@ class MDictService: QueryService, @unchecked Sendable {
         }
     }
 
+    /// Shared geometry for the query page and scoped Anki fields.
+    static func sectionStyle(root: String) -> String {
+        """
+        \(root) .mdict-section {
+          display: block;
+          width: auto;
+          height: auto;
+          margin: 8px 6px 16px;
+          padding: 0;
+          border: 1px solid var(--mdict-border);
+          border-radius: 7px;
+          overflow: hidden;
+          position: static;
+          background-color: var(--mdict-bg);
+          background-image: none;
+        }
+        \(root) .mdict-section + .mdict-section {
+          margin-top: 18px;
+        }
+        \(root) .mdict-summary {
+          display: block;
+          width: auto;
+          height: auto;
+          margin: 0;
+          padding: 7px 10px;
+          border: 0;
+          border-bottom: 1px solid var(--mdict-border);
+          color: var(--mdict-text);
+          background-color: var(--mdict-summary-bg);
+          background-image: none;
+          text-align: center;
+          font-size: 13px;
+          font-weight: 400;
+          line-height: normal;
+          position: static;
+          text-transform: none;
+          letter-spacing: normal;
+          text-shadow: none;
+        }
+        \(root) .mdict-entry {
+          padding: 8px;
+          color: var(--mdict-text);
+          background-color: var(--mdict-bg);
+          overflow-wrap: anywhere;
+        }
+        """
+    }
+
     // MARK: Private
 
     private static let scriptNames = [
@@ -131,48 +179,7 @@ class MDictService: QueryService, @unchecked Sendable {
             --mdict-summary-bg: rgba(255, 255, 255, 0.04);
           }
         }
-        html body .mdict-section {
-          display: block;
-          width: auto;
-          height: auto;
-          margin: 8px 6px 16px;
-          padding: 0;
-          border: 1px solid var(--mdict-border);
-          border-radius: 7px;
-          overflow: hidden;
-          position: static;
-          background-color: var(--mdict-bg);
-          background-image: none;
-        }
-        html body .mdict-section + .mdict-section {
-          margin-top: 18px;
-        }
-        html body .mdict-summary {
-          display: block;
-          width: auto;
-          height: auto;
-          margin: 0;
-          padding: 7px 10px;
-          border: 0;
-          border-bottom: 1px solid var(--mdict-border);
-          color: var(--mdict-text);
-          background-color: var(--mdict-summary-bg);
-          background-image: none;
-          text-align: center;
-          font-size: 13px;
-          font-weight: 400;
-          line-height: normal;
-          position: static;
-          text-transform: none;
-          letter-spacing: normal;
-          text-shadow: none;
-        }
-        html body .mdict-entry {
-          padding: 8px;
-          color: var(--mdict-text);
-          background-color: var(--mdict-bg);
-          overflow-wrap: anywhere;
-        }
+        \(sectionStyle(root: "html body"))
         html body .mdict-entry :is(img, svg, video) {
           max-width: 100%;
           height: auto;

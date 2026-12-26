@@ -101,7 +101,7 @@ struct WindowDisplaySheet: View {
                 Text("setting.general.display.header")
             } footer: {
                 Text("setting.general.display.enable_markdown_rendering.description")
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
 
@@ -264,7 +264,7 @@ struct TranslationBehaviorSheet: View {
                 Text("setting.advance.header.query_text_processing")
             } footer: {
                 Text("setting.advance.footer.query_text_processing.description")
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
         }

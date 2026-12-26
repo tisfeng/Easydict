@@ -36,7 +36,7 @@ final class ResultCardView: NSView {
 
     // MARK: Internal
 
-    static let headerHeight: CGFloat = 30
+    static let headerHeight: CGFloat = 28
 
     override var isFlipped: Bool { true }
 
