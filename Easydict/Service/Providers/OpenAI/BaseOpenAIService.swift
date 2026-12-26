@@ -164,7 +164,9 @@ public class BaseOpenAIService: StreamService {
 
     override func recognizeImage(_ imageURL: String, prompt: String) async throws -> String {
         let url = try validateChatStreamRequest()
-        return try await requestChatText(query: imageQuery(imageURL, prompt: prompt), url: url, apiKey: apiKey)
+        return try await requestChatText(
+            body: imageQuery(imageURL, prompt: prompt, stream: false), url: url, apiKey: apiKey
+        )
     }
 
     override func recognizeImage(
@@ -174,17 +176,21 @@ public class BaseOpenAIService: StreamService {
         guard usesStreamingTransport else { return try await recognizeImage(imageURL, prompt: prompt) }
         let url = try validateChatStreamRequest()
         let transport = OpenAIStreamTransport()
-        let request = try transport.makeRequest(query: imageQuery(imageURL, prompt: prompt), url: url, apiKey: apiKey)
+        let request = try transport.makeRequest(
+            body: imageQuery(imageURL, prompt: prompt, stream: true), url: url, apiKey: apiKey
+        )
         return try await transport.stream(request: request) { result in
             if let delta = result.choices.first?.delta.content { onDelta(delta) }
         }
     }
 
-    func openAIChatQuery(messages: [OpenAIChatMessage]) -> ChatQuery {
-        ChatQuery(
+    func openAIChatQuery(messages: [OpenAIChatMessage], stream: Bool) -> ChatQueryBody {
+        ChatQueryBody(
             messages: messages,
             model: model,
-            reasoningEffort: reasoningEffort
+            reasoningEffort: reasoningEffort,
+            stream: stream,
+            extraBody: extraBody
         )
     }
 
@@ -206,19 +212,19 @@ public class BaseOpenAIService: StreamService {
         return url
     }
 
-    /// Builds the OpenAI-compatible query used by both streaming and fallback transports.
-    func makeChatQuery(messages: [OpenAIChatMessage]) -> ChatQuery {
-        openAIChatQuery(messages: messages)
+    /// Builds the OpenAI-compatible request body used by both streaming and fallback transports.
+    func makeChatQuery(messages: [OpenAIChatMessage], stream: Bool) -> ChatQueryBody {
+        openAIChatQuery(messages: messages, stream: stream)
     }
 
     /// Sends a streaming query through the configured OpenAI-compatible transport.
     func performChatResultStream(
-        query: ChatQuery,
+        body: ChatQueryBody,
         endpoint: URL,
         onResult: @escaping @Sendable (ChatStreamResult) -> ()
     ) async throws {
         try await OpenAIStreamTransport().stream(
-            query: query,
+            body: body,
             url: endpoint,
             apiKey: apiKey,
             onResult: onResult
@@ -228,8 +234,8 @@ public class BaseOpenAIService: StreamService {
     /// Lets specialized stream transports retain provider-specific error side effects.
     func handleChatStreamError(_: Error) async {}
 
-    func requestChatText(query: ChatQuery, url: URL, apiKey: String) async throws -> String {
-        let request = try makeNonStreamingChatRequest(query: query, url: url, apiKey: apiKey)
+    func requestChatText(body: ChatQueryBody, url: URL, apiKey: String) async throws -> String {
+        let request = try makeNonStreamingChatRequest(body: body, url: url, apiKey: apiKey)
         let (data, response) = try await URLSession.shared.data(for: request)
         try Task.checkCancellation()
         if let http = response as? HTTPURLResponse, !(200 ... 299).contains(http.statusCode) {
@@ -285,12 +291,12 @@ public class BaseOpenAIService: StreamService {
 
     private let streamTaskControl = OpenAIStreamTaskControl()
 
-    private func imageQuery(_ imageURL: String, prompt: String) -> ChatQuery {
+    private func imageQuery(_ imageURL: String, prompt: String, stream: Bool) -> ChatQueryBody {
         let message: OpenAIChatMessage = .user(.init(content: .contentParts([
             .text(.init(text: prompt)),
             .image(.init(imageUrl: .init(url: imageURL, detail: nil))),
         ])))
-        return makeChatQuery(messages: [message])
+        return makeChatQuery(messages: [message], stream: stream)
     }
 
     private func contentStream(
@@ -301,11 +307,10 @@ public class BaseOpenAIService: StreamService {
             let endpoint = try validateChatStreamRequest()
             result.isStreamFinished = false
 
-            let query = makeChatQuery(messages: messages)
             if usesStreamingTransport {
-                return contentStream(for: query, endpoint: endpoint)
+                return contentStream(messages: messages, endpoint: endpoint)
             }
-            return nonStreamingTranslate(query: query, url: endpoint)
+            return nonStreamingTranslate(messages: messages, url: endpoint)
         } catch {
             return failedContentStream(error: error)
         }
@@ -317,11 +322,13 @@ public class BaseOpenAIService: StreamService {
         }
     }
 
+    /// Streams chat deltas over the OpenAI-compatible streaming transport, which requires `stream: true`.
     private func contentStream(
-        for query: ChatQuery,
+        messages: [OpenAIChatMessage],
         endpoint: URL
     )
         -> AsyncThrowingStream<String, any Error> {
+        let body = makeChatQuery(messages: messages, stream: true)
         let taskControl = streamTaskControl
 
         return AsyncThrowingStream { continuation in
@@ -332,7 +339,7 @@ public class BaseOpenAIService: StreamService {
                 defer { taskControl.finish(identifier: identifier) }
 
                 do {
-                    try await self.performChatResultStream(query: query, endpoint: endpoint) { result in
+                    try await self.performChatResultStream(body: body, endpoint: endpoint) { result in
                         if let content = result.choices.first?.delta.content {
                             continuation.yield(content)
                         }
@@ -380,12 +387,13 @@ public class BaseOpenAIService: StreamService {
         }
     }
 
-    /// Perform a non-streaming chat completion, yielding the full response as a single chunk.
+    /// Perform a non-streaming chat completion (`stream: false`), yielding the full response as a single chunk.
     private func nonStreamingTranslate(
-        query: ChatQuery,
+        messages: [OpenAIChatMessage],
         url: URL
     )
         -> AsyncThrowingStream<String, Error> {
+        let body = makeChatQuery(messages: messages, stream: false)
         let apiKey = apiKey
 
         return AsyncThrowingStream(String.self) { [weak self] continuation in
@@ -398,7 +406,7 @@ public class BaseOpenAIService: StreamService {
                 defer { self.nonStreamingTask = nil }
 
                 do {
-                    let content = try await self.requestChatText(query: query, url: url, apiKey: apiKey)
+                    let content = try await self.requestChatText(body: body, url: url, apiKey: apiKey)
                     continuation.yield(content)
                     continuation.finish()
                 } catch let urlError as URLError where urlError.code == .cancelled {
@@ -423,19 +431,16 @@ public class BaseOpenAIService: StreamService {
 
     /// Builds the HTTP request for a non-streaming OpenAI-compatible chat completion.
     /// - Parameters:
-    ///   - query: The chat completion query to encode.
+    ///   - body: The chat completion request body to encode.
     ///   - url: The provider endpoint URL.
     ///   - apiKey: The API token used by OpenAI-compatible providers.
     /// - Returns: A configured `URLRequest` ready for `URLSession`.
     private func makeNonStreamingChatRequest(
-        query: ChatQuery,
+        body: ChatQueryBody,
         url: URL,
         apiKey: String
     ) throws
         -> URLRequest {
-        var query = query
-        query.stream = false
-
         var request = URLRequest(
             url: url, timeoutInterval: AppConstants.llmRequestTimeoutInterval
         )
@@ -445,7 +450,7 @@ public class BaseOpenAIService: StreamService {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
             request.setValue(apiKey, forHTTPHeaderField: "api-key")
         }
-        request.httpBody = try JSONEncoder().encode(query)
+        request.httpBody = try body.encoded()
         return request
     }
 

@@ -24,12 +24,12 @@ struct OpenAIStreamTransport: Sendable {
     // MARK: Internal
 
     func stream(
-        query: ChatQuery,
+        body: ChatQueryBody,
         url: URL,
         apiKey: String,
         onResult: @escaping @Sendable (ChatStreamResult) -> ()
     ) async throws {
-        let request = try makeRequest(query: query, url: url, apiKey: apiKey)
+        let request = try makeRequest(body: body, url: url, apiKey: apiKey)
         _ = try await stream(request: request, onResult: onResult)
     }
 
@@ -77,10 +77,7 @@ struct OpenAIStreamTransport: Sendable {
         return text
     }
 
-    func makeRequest(query: ChatQuery, url: URL, apiKey: String) throws -> URLRequest {
-        var query = query
-        query.stream = true
-
+    func makeRequest(body: ChatQueryBody, url: URL, apiKey: String) throws -> URLRequest {
         var request = URLRequest(
             url: url, timeoutInterval: AppConstants.llmRequestTimeoutInterval
         )
@@ -90,7 +87,7 @@ struct OpenAIStreamTransport: Sendable {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
             request.setValue(apiKey, forHTTPHeaderField: "api-key")
         }
-        request.httpBody = try JSONEncoder().encode(query)
+        request.httpBody = try body.encoded()
         return request
     }
 

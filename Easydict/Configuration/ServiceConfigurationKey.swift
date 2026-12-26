@@ -56,8 +56,13 @@ enum ServiceConfigurationKey: String {
     case userPrompt
     case thinkTag
     case enableStreaming
+    case extraBody
     case responseSpeed = "ResponseSpeed"
     case reasoningEffort = "ReasoningEffort"
+    // Free-form reasoning effort value for providers that accept arbitrary
+    // `reasoning_effort` strings. Distinct from `reasoningEffort`, whose slot
+    // the StreamService base class claims with the `ReasoningEffort` enum.
+    case reasoningEffortText = "ReasoningEffortText"
     // Effort level for agent CLI services using raw String storage.
     case cliEffort = "CLIEffort"
 }

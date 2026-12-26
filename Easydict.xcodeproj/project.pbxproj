@@ -45,6 +45,7 @@
 		031C66DF2EDA1A400025D190 /* String+HandleInputText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 031C66DE2EDA1A400025D190 /* String+HandleInputText.swift */; };
 		031C66E02EDB00010025D190 /* DictionaryHTMLRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 031C66E12EDB00010025D190 /* DictionaryHTMLRenderer.swift */; };
 		031CBA642CD76F1500364437 /* ChatMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 031CBA632CD76F1500364437 /* ChatMessage.swift */; };
+		A2C0FF010000000000000B01 /* ChatQueryBody.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2C0FF010000000000000B02 /* ChatQueryBody.swift */; };
 		0320411A2E43BEB50065A05B /* ocr-en-text-4.png in Resources */ = {isa = PBXBuildFile; fileRef = 032041192E43BEB50065A05B /* ocr-en-text-4.png */; };
 		0320411C2E44989D0065A05B /* PoetryStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0320411B2E44989D0065A05B /* PoetryStatistics.swift */; };
 		0320411E2E44DABA0065A05B /* ocr-ja-text-3.png in Resources */ = {isa = PBXBuildFile; fileRef = 0320411D2E44DABA0065A05B /* ocr-ja-text-3.png */; };
@@ -682,6 +683,7 @@
 		031C66E12EDB00010025D190 /* DictionaryHTMLRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryHTMLRenderer.swift; sourceTree = "<group>"; };
 		031C66ED2EDB02000025D190 /* mdict-reader-overview.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "mdict-reader-overview.md"; sourceTree = "<group>"; };
 		031CBA632CD76F1500364437 /* ChatMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMessage.swift; sourceTree = "<group>"; };
+		A2C0FF010000000000000B02 /* ChatQueryBody.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatQueryBody.swift; sourceTree = "<group>"; };
 		032041192E43BEB50065A05B /* ocr-en-text-4.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-en-text-4.png"; sourceTree = "<group>"; };
 		0320411B2E44989D0065A05B /* PoetryStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoetryStatistics.swift; sourceTree = "<group>"; };
 		0320411D2E44DABA0065A05B /* ocr-ja-text-3.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ocr-ja-text-3.png"; sourceTree = "<group>"; };
@@ -1968,6 +1970,7 @@
 				FDA48718FC17AD76132B1F8F /* StreamService+OCRTranslation.swift */,
 				9C77AE8FD6A94FA8AFD77011 /* Prompt */,
 				031CBA632CD76F1500364437 /* ChatMessage.swift */,
+				A2C0FF010000000000000B02 /* ChatQueryBody.swift */,
 				0DEEFE010002000000000015 /* ReasoningEffort.swift */,
 				AA60EAF1EBD54D93919B28ED /* SSEEventParser.swift */,
 			);
@@ -3741,6 +3744,7 @@
 				278540342B3DE04F004E9488 /* GeneralTab.swift in Sources */,
 				AA0000012E00000000000001 /* QueryRecord.swift in Sources */,
 				031CBA642CD76F1500364437 /* ChatMessage.swift in Sources */,
+				A2C0FF010000000000000B01 /* ChatQueryBody.swift in Sources */,
 				032864DA2E532AF800CB85BF /* OCRDebugViewModel.swift in Sources */,
 				0340D3912C8EEEE3004C9910 /* Data+UTF8.swift in Sources */,
 				6A8C98952BAE841600DB835A /* LocalizedBundle.swift in Sources */,
