@@ -11,7 +11,9 @@ python3 "<worktree-skill-dir>/scripts/collect-integration-facts.py" \
   --source <source-path> [--target <target-branch>] [--source-branch <detached-candidate>]
 ```
 
-核对 `schema_version`、`mode`、源/目标 OID、`status`、进行中操作、`target.selected`/`checkouts`、`source_branch` 与 `range`。本地目标分支必须存在；多个干净目标 worktree 选第一个，全部为脏时记录路径与 status 并按下方暂停。
+核对 `schema_version`、`mode`、源/目标 OID、`status`、进行中操作、`target.selected`/`checkouts`、`source_branch` 与 `range`。
+
+本地目标分支必须存在；多个干净目标 worktree 选第一个，全部为脏时记录路径与 status 并按下方暂停。
 
 ## 挂接 Detached HEAD
 
@@ -29,7 +31,13 @@ python3 "<worktree-skill-dir>/scripts/collect-integration-facts.py" \
 
 ## Rebase 与 Merge
 
-1. **冻结范围**：核对 `git log --oneline <target>..<source>` 与 `git diff --stat <target>...<source>`；路径限制须检查范围内每个提交触及的路径（含后续撤销者），范围不符时停止（不用 `reset`/交互式 rebase/`cherry-pick` 静默改写）。
-2. **执行 rebase**：在源 worktree 运行 `git -c rebase.updateRefs=false rebase <frozen-target-oid>`；遇冲突仅处理允许路径上的机械冲突并只暂存已解决文件，其余停止并保留现场。
-3. **rebase 后复核**：确认源干净并运行 `git diff --check <frozen-target-oid>...HEAD`；线性范围用 `git range-diff` 复核补丁，预检 `merge_commits` 非空时确认原手工冲突解决未丢失；构建/测试按仓库规则执行并记录。
-4. **执行 merge**：在干净目标 worktree 运行 `git merge <source>`；无现有目标 worktree 时在仓库外创建临时目录 `git worktree add <temporary-path> <target>` 并复验干净后合并。合并后删除临时 worktree；冲突/失败时保留现场与路径并停止（除非明确要求，不强制 `--no-ff`、squash 或 push）。
+1. **冻结范围**：核对 `git log --oneline <target>..<source>` 与 `git diff --stat <target>...<source>`。
+   - 路径限制须检查范围内每个提交触及的路径（含后续撤销者），范围不符时停止（不用 `reset`/交互式 rebase/`cherry-pick` 静默改写）。
+2. **执行 rebase**：在源 worktree 运行 `git -c rebase.updateRefs=false rebase <frozen-target-oid>`。
+   - 遇冲突仅处理允许路径上的机械冲突并只暂存已解决文件，其余停止并保留现场。
+3. **rebase 后复核**：确认源干净并运行 `git diff --check <frozen-target-oid>...HEAD`。
+   - 线性范围用 `git range-diff` 复核补丁，预检 `merge_commits` 非空时确认原手工冲突解决未丢失。
+   - 构建/测试按仓库规则执行并记录。
+4. **执行 merge**：在干净目标 worktree 运行 `git merge <source>`。
+   - 无现有目标 worktree 时在仓库外创建临时目录 `git worktree add <temporary-path> <target>` 并复验干净后合并。合并后删除临时 worktree。
+   - 冲突/失败时保留现场与路径并停止（除非明确要求，不强制 `--no-ff`、squash 或 push）。

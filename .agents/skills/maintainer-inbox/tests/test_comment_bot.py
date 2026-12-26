@@ -33,6 +33,18 @@ class BotIdentityTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 comment_bot.installation_token(api, None, "pullRequest")
 
+    def test_resolution_requires_both_write_grants_for_easydict_only(self):
+        installation = dict(id=123, app_id=42, app_slug="easydict-bot", account=dict(login="tisfeng"))
+        grants = dict(pull_requests="write", contents="write")
+        with patch.object(comment_bot, "_jwt", return_value=(42, "jwt")):
+            for missing in grants:
+                partial = dict(grants, **{missing: "read"})
+                api = Mock(side_effect=[installation, dict(token="partial", permissions=partial)])
+                with self.assertRaises(ValueError):
+                    comment_bot.resolution_token(api, None)
+                api.assert_called_with("app/installations/123/access_tokens",
+                                       {"repositories": ["Easydict"], "permissions": grants}, bearer="jwt")
+
     def test_missing_key_never_posts(self):
         api = Mock()
         with tempfile.TemporaryDirectory() as directory, self.assertRaises(ValueError):
