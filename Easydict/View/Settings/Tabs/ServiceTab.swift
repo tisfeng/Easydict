@@ -18,15 +18,19 @@ struct ServiceTab: View {
     // MARK: Internal
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: 12) {
-                if visibleWindowTypes.count > 1 {
-                    WindowTypePicker(
-                        windowType: $viewModel.windowType,
-                        windowTypes: visibleWindowTypes
-                    )
-                }
+        VStack(spacing: 0) {
+            if visibleWindowTypes.count > 1 {
+                WindowTypePicker(
+                    windowType: $viewModel.windowType,
+                    windowTypes: visibleWindowTypes
+                )
+                .fixedSize()
+                .padding(.vertical)
 
+                Divider()
+            }
+
+            HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
                     VStack(spacing: 0) {
                         WindowConfigurationRow(
@@ -59,16 +63,16 @@ struct ServiceTab: View {
                     ServiceListControls()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }
-            .frame(width: 272)
-            .frame(maxHeight: .infinity)
-            .padding(.vertical, 20)
+                .frame(width: 272)
+                .frame(maxHeight: .infinity)
+                .padding(.vertical, 20)
 
-            ServiceDetailView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ServiceDetailView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(.leading, 40)
+            .padding(.trailing, 20)
         }
-        .padding(.leading, 40)
-        .padding(.trailing, 20)
         .environmentObject(viewModel)
         .onAppear {
             viewModel.syncVisibleWindowTypes(visibleWindowTypes)
