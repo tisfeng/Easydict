@@ -68,11 +68,14 @@ extension StreamService {
 
     func ocrTranslationPrompt(from: TranslationLanguage, to: TranslationLanguage) -> String {
         let preferred = LanguagePreferences.userPair
-        let first = preferred.first ?? .simplifiedChinese
-        let second = preferred.dropFirst().first ?? .english
-        let targetHint = to == .auto
-            ? "Translate into \(first.queryLanguageName), unless the image is already in that language; then use \(second.queryLanguageName)."
-            : "Translate into \(to.queryLanguageName)."
+        let first = preferred[0]
+        let targetHint: String
+        if to == .auto, let second = preferred.dropFirst().first {
+            targetHint = "Translate into \(first.queryLanguageName), unless the image is already in that language; then use \(second.queryLanguageName)."
+        } else {
+            let target = to == .auto ? first : to
+            targetHint = "Translate into \(target.queryLanguageName)."
+        }
         let sourceHint = from == .auto ? "Detect the original language." : "The original language is \(from.queryLanguageName)."
         return #"""
         Read the attached image and return its complete original text and a faithful translation.
@@ -102,18 +105,8 @@ extension StreamService {
         _ final: OCRTranslationResponse, from: TranslationLanguage, to: TranslationLanguage
     )
         -> (OCRResult, QueryResult) {
-        let preferred = LanguagePreferences.userPair
-        let first = preferred.first ?? .simplifiedChinese
-        let second = preferred.dropFirst().first ?? .english
         let actualFrom = from == .auto ? AppleLanguageDetector().detectLanguage(text: final.original) : from
-        let actualTo: TranslationLanguage
-        if to != .auto {
-            actualTo = to
-        } else {
-            let preferredTo = actualFrom == first ? second : first
-            actualTo = preferredTo == actualFrom ? (actualFrom == .english ? .simplifiedChinese : .english) :
-                preferredTo
-        }
+        let actualTo = to == .auto ? LanguagePreferences.target(for: actualFrom) : to
         let original = OCRResult()
         original.mergedText = final.original
         original.from = actualFrom

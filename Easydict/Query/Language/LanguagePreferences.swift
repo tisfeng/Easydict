@@ -28,7 +28,9 @@ enum LanguagePreferences {
     }()
 
     static var userPair: [TranslationLanguage] {
-        [AppConfiguration.shared.firstLanguage, AppConfiguration.shared.secondLanguage]
+        let first = AppConfiguration.shared.firstLanguage
+        let second = AppConfiguration.shared.secondLanguage
+        return second == .auto ? [first] : [first, second]
     }
 
     static var preferred: [TranslationLanguage] {
@@ -39,6 +41,8 @@ enum LanguagePreferences {
 
     static func target(for source: TranslationLanguage) -> TranslationLanguage {
         let pair = userPair
+        // Without a second language, keep the first even when it matches the source.
+        guard pair.count > 1 else { return pair[0] }
         let target = source == pair[0] ? pair[1] : pair[0]
         return target == source ? fallback(for: source) : target
     }

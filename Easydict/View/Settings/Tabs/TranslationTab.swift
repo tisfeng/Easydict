@@ -78,6 +78,8 @@ private struct PreferredLanguagesView: View {
                 }
             }
             Picker("setting.general.language.second_language", selection: $secondLanguage) {
+                Text("setting.general.language.second_language.none")
+                    .tag(TranslationLanguage.auto)
                 ForEach(TranslationLanguage.allAvailableOptions, id: \.rawValue) { option in
                     Text(verbatim: "\(option.flagEmoji) \(option.localizedName(in: locale))")
                         .tag(option)
@@ -93,9 +95,12 @@ private struct PreferredLanguagesView: View {
                 )
             }
         }
-        .onChange(of: secondLanguage) { [secondLanguage] newValue in
-            let oldValue = secondLanguage
+        .onChange(of: secondLanguage) { [oldValue = secondLanguage] newValue in
             if newValue == firstLanguage {
+                guard oldValue != .auto else {
+                    secondLanguage = .auto
+                    return
+                }
                 firstLanguage = oldValue
                 languageDuplicatedAlert = .init(
                     duplicatedLanguage: newValue, setField: .first, setLanguage: oldValue
