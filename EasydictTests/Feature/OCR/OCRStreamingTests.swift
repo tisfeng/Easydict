@@ -717,6 +717,61 @@ struct AppendModeOCRTests {
         #expect(translator.recordedRequests[2].from == .simplifiedChinese)
         controller.cancelAutoQuery()
     }
+
+    @Test("Preserving selection rows on OCR append disables and refreshes Replace without clearing translations")
+    func preservingRowsOnOCRAppendDisablesAndRefreshesReplace() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
+        let monitor = EventMonitor.shared
+        let prevEditable = monitor.isSelectedTextEditable
+        config.enableAppendMode = true
+        Defaults[.enableYoudaoOCR] = false
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        monitor.isSelectedTextEditable = true
+        defer {
+            config.enableAppendMode = prevAppend
+            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
+            Defaults[.ocrServiceID] = prevOCRService
+            monitor.isSelectedTextEditable = prevEditable
+        }
+
+        let session = QuerySession(windowType: .none, services: [AppleService()])
+        let row = try #require(session.results.rows.first)
+        session.model.actionType = .shortcutQuery
+        session.model.isAppendedQuery = false
+        session.model.inputText = "A"
+        session.results.reset()
+        #expect(row.showReplacement)
+        row.isExpanded = true
+        row.result.translatedResults = ["A的译文"]
+
+        var refreshedRows: [ResultRowState] = []
+        session.results.onRefresh = { refreshed, _ in
+            refreshedRows.append(refreshed)
+        }
+        var isLoading = false
+        var finished = false
+        session.onLoading = { loading in
+            isLoading = loading
+            if !loading { finished = true }
+        }
+
+        session.recognize(makeTextImage(""), action: .ocrQuery, autoQuery: true)
+        #expect(!row.showReplacement)
+        #expect(refreshedRows.contains { $0 === row })
+        #expect(row.isExpanded)
+        #expect(row.result.translatedText == "A的译文")
+
+        try await waitUntil(iterations: 3000) { finished && !isLoading }
+        #expect(session.model.inputText == "A")
+        #expect(session.model.actionType == .shortcutQuery)
+        #expect(!session.model.isAppendedQuery)
+        #expect(row.isExpanded)
+        #expect(row.result.translatedText == "A的译文")
+        #expect(!row.showReplacement)
+    }
 }
 
 private func makeTextImage(_ text: String) -> NSImage {

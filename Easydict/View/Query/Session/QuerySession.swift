@@ -222,6 +222,8 @@ final class QuerySession {
             model.inputText = ""
             if !detect { model.detectedLanguage = source }
             model.needDetectLanguage = detect
+        } else {
+            disableRowReplacements()
         }
         model.ocrImage = image
         onInput?(.none)
@@ -462,11 +464,7 @@ final class QuerySession {
             start(text, action: model.actionType)
         }
         row.onReplace = { [weak self] in
-            guard let self else { return }
-            for row in results.rows {
-                row.disableReplacement()
-                results.onRefresh?(row, .none)
-            }
+            self?.disableRowReplacements()
         }
         row.onRetry = { [weak self, weak row] in
             guard let self, let row, results.contains(row) else { return }
@@ -480,6 +478,13 @@ final class QuerySession {
         }
         row.onToggle = { [weak self, weak row] in
             if let row { self?.toggle(row) }
+        }
+    }
+
+    private func disableRowReplacements() {
+        for row in results.rows where row.showReplacement {
+            row.disableReplacement()
+            results.onRefresh?(row, .none)
         }
     }
 
