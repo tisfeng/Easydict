@@ -200,8 +200,7 @@ final class ServiceModelButton: QueryButton {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         style = .model
-        cornerRadius = 3
-        lineBreakMode = .byClipping
+        lineBreakMode = .byTruncatingMiddle
     }
 
     // MARK: Internal
@@ -211,9 +210,13 @@ final class ServiceModelButton: QueryButton {
         set {
             attributedTitle = NSAttributedString(string: newValue, attributes: [
                 .font: NSFont.systemFont(ofSize: 10),
-                .foregroundColor: NSColor.color(withHexString: queryColors.isDark ? "#6D6D6D" : "#666666"),
+                .foregroundColor: queryColors.text.withAlphaComponent(0.7),
             ])
         }
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: ceil(attributedTitle.size().width) + 2 * 5, height: 18)
     }
 
     override func updateAppearance() {
