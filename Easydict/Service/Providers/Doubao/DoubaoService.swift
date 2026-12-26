@@ -107,7 +107,7 @@ public final class DoubaoService: StreamService {
                     let urlRequest = try createURLRequest(body: requestBody)
 
                     let (asyncBytes, response) = try await URLSession.shared.bytes(for: urlRequest)
-                    try validateHTTPResponse(response)
+                    try await validateHTTPResponse(response, bytes: asyncBytes)
 
                     try await SSEEventParser.consume(asyncBytes) { event in
                         if let content = self.parseSSEEvent(event) { continuation.yield(content) }
@@ -213,9 +213,9 @@ public final class DoubaoService: StreamService {
     }
 
     /// Validates HTTP response status
-    /// - Parameter response: The URLResponse to validate
+    /// Only failed responses consume bytes here. Successful streams are read by the SSE parser.
     /// - Throws: QueryError if response is not HTTPURLResponse or status code is not in 200-299 range
-    private func validateHTTPResponse(_ response: URLResponse) throws {
+    private func validateHTTPResponse(_ response: URLResponse, bytes: URLSession.AsyncBytes) async throws {
         guard let httpResponse = response as? HTTPURLResponse else {
             throw QueryError(
                 type: .api,
@@ -234,7 +234,11 @@ public final class DoubaoService: StreamService {
                 ),
                 httpResponse.statusCode
             )
-            throw QueryError(type: .api, message: errorMessage)
+            // Keep the HTTP status even if the error body is missing or unreadable.
+            let body = try? await bytes.prefix(8192).reduce(into: Data()) { $0.append($1) }
+            try Task.checkCancellation()
+            let code = body.flatMap { try? JSONDecoder().decode(DoubaoErrorResponse.self, from: $0).providerCode }
+            throw QueryError(type: .api, message: errorMessage, errorDataMessage: code)
         }
     }
 
@@ -289,4 +293,23 @@ public final class DoubaoService: StreamService {
 struct DoubaoStreamEvent: Codable {
     /// The incremental translation text chunk
     let delta: String?
+}
+
+// MARK: - DoubaoErrorResponse
+
+/// Keep the provider code for troubleshooting. The free-form message may repeat user input.
+struct DoubaoErrorResponse: Decodable {
+    struct Detail: Decodable {
+        let code: String
+    }
+
+    let error: Detail
+
+    var providerCode: String? {
+        let code = error.code
+        guard code.range(of: #"^[A-Za-z][A-Za-z0-9_.-]{0,95}\z"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        return code
+    }
 }
