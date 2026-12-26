@@ -14,6 +14,11 @@ from helpers import appcast_document, appcast_item_xml, commit_remote_branch, cr
 from release_pkg import notes  # noqa: E402
 
 class ReleaseNotesAndSyncTests(unittest.TestCase):
+    def test_release_highlight_without_bullet(self):
+        text = "Fix DeepL by @author in [#1468](https://github.com/tisfeng/Easydict/pull/1468)"
+        parsed = notes.parse_release_notes_entries(text, "tisfeng/Easydict")
+        self.assertEqual([row["pr_number"] for row in parsed["entries"]], [1468])
+
     def test_strict_bilingual_headings(self) -> None:
         def validate(en: str, zh: str, shared: str = "Screenshot") -> None:
             notes.parse_notes_sections(
@@ -127,14 +132,14 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             app_xml = appcast_document(appcast_item_xml("7.8.8", "40", "", "10", "prev"))
             notes_body = "# ✨ feat: improve\n\n* Improve OCR by @tisfeng in [#10](https://github.com/tisfeng/Easydict/pull/10)\n"
             for br in ("main", "dev"):
-                commit_remote_branch(remote, br, {"appcast.xml": app_xml, "changelog/7.8.8.md": notes_body}, "seed 7.8.8")
+                commit_remote_branch(remote, br, {"appcast.xml": app_xml, "docs/changelog/7.8.8.md": notes_body}, "seed 7.8.8")
             run_cmd(["git", "fetch", "origin"], cwd=repo)
             run_cmd(["git", "merge", "--ff-only", "origin/dev"], cwd=repo)
             run_cmd(["git", "branch", "-f", "main", "origin/main"], cwd=repo)
-            (repo / "changelog/7.8.8.md").write_text("# ✨ feat: improve!\n\n* Updated notes by @tisfeng in [#10](https://github.com/tisfeng/Easydict/pull/10)\n", encoding="utf-8")
+            (repo / "docs/changelog/7.8.8.md").write_text("# ✨ feat: improve!\n\n* Updated notes by @tisfeng in [#10](https://github.com/tisfeng/Easydict/pull/10)\n", encoding="utf-8")
             rel_payload = {"databaseId": 77, "tagName": "7.8.8", "isDraft": False, "isPrerelease": False, "body": notes_body, "url": "https://github.com/tisfeng/Easydict/releases/tag/7.8.8"}
             with patch.object(notes, "_gh_json", return_value=rel_payload):
-                prev = notes.sync_notes("7.8.8", notes_file=repo / "changelog/7.8.8.md", execute=False, source_root=repo)
+                prev = notes.sync_notes("7.8.8", notes_file=repo / "docs/changelog/7.8.8.md", execute=False, source_root=repo)
                 self.assertTrue(prev["release_body_changed"])
                 self.assertTrue(prev["branches"]["main"]["changed"])
             # Fail-closed if local dev is ahead of origin/dev on --execute
@@ -143,7 +148,7 @@ class ReleaseNotesAndSyncTests(unittest.TestCase):
             run_cmd(["git", "commit", "-m", "unpushed"], cwd=repo)
             with patch.object(notes, "_gh_json", return_value=rel_payload), patch.object(notes, "validate_remote_url_matches_repository"):
                 with self.assertRaises(notes.NotesSyncError):
-                    notes.sync_notes("7.8.8", notes_file=repo / "changelog/7.8.8.md", execute=True, source_root=repo)
+                    notes.sync_notes("7.8.8", notes_file=repo / "docs/changelog/7.8.8.md", execute=True, source_root=repo)
             # Reset local dev to origin/dev, pass clean updated notes file, and execute plumbing sync
             run_cmd(["git", "reset", "--hard", "origin/dev"], cwd=repo)
             ext_notes = Path(td) / "7.8.8.md"

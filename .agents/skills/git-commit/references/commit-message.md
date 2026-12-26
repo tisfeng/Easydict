@@ -1,21 +1,26 @@
 # 提交信息契约
 
-起草或创建提交前核对真实 staged diff；[`validate-commit-message.py`](../scripts/validate-commit-message.py) 强制校验格式、区块、分隔线、`References:` 与 `Co-authored-by:` 语法。
+起草或创建提交前核对真实 diff（创建提交时以对应批次真实 staged diff 为准）。
+
+[`validate-commit-message.py`](../scripts/validate-commit-message.py) 强制校验格式、区块、分隔线、`References:` 与 `Co-authored-by:` 语法。
 
 ## 语言与结构
 
 - **语言优先级**：1) 用户明确指定；2) 当前对话主要自然语言；3) 英语。
 - **模式**：英语使用 `english`（仅英文区块）；非英语使用 `bilingual`（本地语言区块 + 空行 + 70 个 `-` + 空行 + 英文区块，不加 `Chinese:`/`English:` 标签）。
 - **正文标签**：中文用 `背景：`、`变更：`、`影响：`（紧接正文）；英文及其他语言用 `context: `、`change: `、`impact: `，每段通常 1–3 句。
-- **标题**：`type(scope): subject`（`<= 80` 字符，无句末标点），英文 subject 用祈使式小写；双语区块的 `type`、`scope`、`!`、`BREAKING CHANGE:` 及 `References:` URL 列表与顺序须一致。仅不兼容变更使用 `!` 或区块末尾 `BREAKING CHANGE:` footer。
+- **标题**：`type(scope): subject`（`<= 80` 字符，无句末标点），英文 subject 用祈使式小写。
+  - 双语区块的 `type`、`scope`、`!`、`BREAKING CHANGE:` 及 `References:` URL 列表与顺序须一致。
+  - 仅不兼容变更使用 `!` 或区块末尾 `BREAKING CHANGE:` footer。
 
 ## 外部引用与共同作者
 
-- **外部引用（`References:`）**：
+- **外部引用（`References:`）**：若有 `BREAKING CHANGE:`，先写该 footer，再空一行写 `References:`。
   - 仅当请求、已采纳调查或 staged 内容包含直接影响本次动机、诊断、设计或验证的外部 PR、Issue、thread、文档或网页时，在每个语言区块末尾添加 `References:`（双语两区块各 1 份相同 URL）。
   - 优先按首个语言区块正文的首次出现顺序去重排列；正文未提及时按已采纳证据的首次出现顺序排列。
   - 使用精确 canonical URL（不用仓库首页、搜索页或裸编号；目标无法唯一确认时不猜测，先报告缺失信息），不使用 `Closes:`/`Fixes:`/`Resolves:`；正文须说明引用关系及证据边界。
-- **共同作者（`Co-authored-by:`）**：采纳他人定位/原型另行实现或共同完成同一提交时，可在整条消息最末尾附加全局 `Co-authored-by: <Name> <<email>>`（双语只放英文区块之后，不跨区块重复）。优先使用原 PR 公开 `Author` 与邮箱（含 `users.noreply.github.com`），不得猜测或暴露私人邮箱。
+- **共同作者（`Co-authored-by:`）**：采纳他人定位/原型另行实现或共同完成同一提交时，可在整条消息最末尾附加全局 `Co-authored-by: <Name> <<email>>`（双语只放英文区块之后，不跨区块重复）。
+  - 优先使用原 PR 公开 `Author` 与邮箱（含 `users.noreply.github.com`），不得猜测或暴露私人邮箱。
 
 完整双语示例（单语仅保留英文区块及可选末尾全局 trailer）：
 
@@ -49,7 +54,20 @@ Co-authored-by: Alice <12345678+alice@users.noreply.github.com>
 
 ## Type 指南
 
-- `feat`：新能力或行为；`fix`：缺陷/回归修复；`docs`：仅文档；`style`：仅格式；`refactor`：保行为重构；`perf`：性能优化；`test`：仅测试；`build`：构建/依赖/打包；`ci`：CI 工作流；`chore`：其他维护；`revert`：回滚。
+| Type | 用途 |
+| --- | --- |
+| `feat` | 新能力或行为 |
+| `fix` | 缺陷/回归修复 |
+| `docs` | 仅文档 |
+| `style` | 仅格式 |
+| `refactor` | 保行为重构 |
+| `perf` | 性能优化 |
+| `test` | 仅测试 |
+| `build` | 构建/依赖/打包 |
+| `ci` | CI 工作流 |
+| `chore` | 其他维护 |
+| `revert` | 回滚 |
+
 - `scope` 优先具体模块名（如 `parser`、`api`、`settings`），避免 `app`、`misc` 等宽泛词。
 
 ## 提交前校验

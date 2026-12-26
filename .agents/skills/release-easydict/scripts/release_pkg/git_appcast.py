@@ -13,6 +13,7 @@ from typing import Any
 import xml.etree.ElementTree as ET
 import zipfile
 from .core import (
+    CHANGELOG_DIR,
     HEX40_RE, SPARKLE_NS, ReleaseContext, ReleaseError,
     check_active_publication, resolve_openssl_bin, serialize_appcast,
 )
@@ -125,8 +126,9 @@ def find_previous_beta(appcast_path: Path, version: str, build: str, channel: st
     all_items = tree.getroot().findall("./channel/item")
     for item in all_items[all_items.index(cur) + 1 :]:
         v = _item_val(item, "shortVersionString")
-        if v != version and _item_val(item, "channel") == "beta":
-            return v
+        # Never cross a newer stable release to promote a stale Beta.
+        if v != version:
+            return v if _item_val(item, "channel") == "beta" else ""
     return ""
 
 def promote_previous_beta(appcast_path: Path, version: str, build: str, previous_version: str) -> None:
@@ -186,7 +188,6 @@ def validate_appcast(
     release_notes_url: str, notes_file: Path, download_url: str, expected_public_key: str,
     previous_beta_version: str = "", env: dict[str, str] | None = None,
 ) -> None:
-    from . import notes
     orig_items = items_by_key(parse_appcast(original))
     cand_items = items_by_key(parse_appcast(appcast))
     target_key = (version, build)
@@ -211,7 +212,13 @@ def validate_appcast(
             _req_eq(_canonical_item(cand_item), _canonical_item(orig_item), f"unexpected change to old appcast item {key}")
     if previous_beta_version:
         _req_eq(len(promoted_keys), 1, f"promoted appcast item count for {previous_beta_version}")
-    item = cand_items[target_key]
+    validate_item(cand_items[target_key], version=version, channel=channel, archive=archive,
+                  release_notes_url=release_notes_url, notes_file=notes_file, download_url=download_url,
+                  expected_public_key=expected_public_key, env=env)
+
+def validate_item(item: ET.Element, *, version: str, channel: str, archive: Path, release_notes_url: str,
+                  notes_file: Path, download_url: str, expected_public_key: str, env: dict[str, str] | None = None) -> None:
+    from . import notes
     _req_eq(_plain_val(item, "title"), version, "item title")
     if not _plain_val(item, "pubDate"):
         raise ReleaseError("target appcast item has no publication date")
@@ -318,6 +325,19 @@ def _guarded_ff_local_dev(ctx: ReleaseContext, target_head: str, expected_base: 
     return "checked-out-fast-forward"
 
 # MARK: - Workflow Git & Appcast Steps
+def _equivalent_appcast_sync(ctx: ReleaseContext, dev: str, main: str) -> bool:
+    """sync-notes can write the same feed on different parents. Check every main-only change."""
+    commits = f"{dev}..{main}"
+    if ctx.git("merge-base", dev, main, check=False).returncode != 0:
+        return False
+    if ctx.git("rev-list", "--merges", "-1", commits).stdout.strip():
+        return False
+    paths = ctx.git("log", "--format=", "--name-only", "--no-renames", "-z", commits).stdout
+    if set(paths.rstrip("\0").split("\0")) != {"appcast.xml"}:
+        return False
+    entry = ctx.git("ls-tree", main, "--", "appcast.xml").stdout
+    return entry.startswith("100644 blob ") and entry == ctx.git("ls-tree", dev, "--", "appcast.xml").stdout
+
 def step_sync_local_dev(ctx: ReleaseContext) -> None:
     ctx.require_version()
     ctx.ensure_layout()
@@ -329,17 +349,21 @@ def step_sync_local_dev(ctx: ReleaseContext) -> None:
     local_dev = ctx.resolve_local_ref_or_raise(f"refs/heads/{ctx.dev_branch}")
     remote_dev = ctx.resolve_local_ref_or_raise(_remote_ref(ctx, ctx.dev_branch))
     remote_main = ctx.resolve_local_ref_or_raise(_remote_ref(ctx, ctx.main_branch))
-    if not ctx.is_ancestor(remote_main, remote_dev):
+    isolated_sync = not ctx.is_ancestor(remote_main, remote_dev)
+    if isolated_sync and not _equivalent_appcast_sync(ctx, remote_dev, remote_main):
         raise ReleaseError(f"{ctx.remote}/{ctx.dev_branch} does not contain {ctx.remote}/{ctx.main_branch}")
     if ctx.dev_sync_worktree.exists():
         _require_clean_wt(ctx, ctx.dev_sync_worktree, "dev-sync worktree")
         sync_head = ctx.resolve_local_ref_or_raise("HEAD", repo=ctx.dev_sync_worktree)
     else:
         sync_head = _merge_tree_or_worktree(ctx, local_dev, remote_dev, f"Merge {ctx.remote}/{ctx.dev_branch} into {ctx.dev_branch}", ctx.dev_sync_worktree, "dev-sync")
-        sync_head = _merge_tree_or_worktree(ctx, sync_head, remote_main, f"Merge {ctx.remote}/{ctx.main_branch} into {ctx.dev_branch}", ctx.dev_sync_worktree, "dev-sync")
     if not ctx.is_ancestor(local_dev, sync_head) or not ctx.is_ancestor(remote_dev, sync_head):
         raise ReleaseError("synced source does not contain both local and remote dev")
-    local_update = _guarded_ff_local_dev(ctx, sync_head, expected_base=local_dev)
+    # A resumed dev-sync worktree may only contain the resolution of the first merge.
+    sync_head = _merge_tree_or_worktree(ctx, sync_head, remote_main, f"Merge {ctx.remote}/{ctx.main_branch} into {ctx.dev_branch}", ctx.dev_sync_worktree, "dev-sync")
+    if not ctx.is_ancestor(remote_main, sync_head):
+        raise ReleaseError("synced source does not contain remote main")
+    local_update = "isolated-appcast-sync" if isolated_sync else _guarded_ff_local_dev(ctx, sync_head, expected_base=local_dev)
     ctx.state.section("source").update({
         "commit": sync_head, "local_base": local_dev, "remote_dev": remote_dev, "remote_main": remote_main, "local_update": local_update,
     })
@@ -372,7 +396,7 @@ def step_prepare_release_worktree(ctx: ReleaseContext) -> None:
             ctx.git("worktree", "add", str(wt), ctx.release_branch)
     else:
         ctx.git("worktree", "add", "-b", ctx.release_branch, str(wt), src_commit)
-    notes_rel = f"changelog/{ctx.version}.md"
+    notes_rel = f"{CHANGELOG_DIR}/{ctx.version}.md"
     if not ctx.notes_file.is_file() or ctx.git("ls-files", "--error-unmatch", "--", notes_rel, repo=wt, check=False).returncode != 0:
         raise ReleaseError(f"release notes must be tracked on {ctx.dev_branch}: {notes_rel}")
     meta = notes.notes_metadata(ctx.notes_file, ctx.version, repo=ctx.repository)
@@ -509,7 +533,7 @@ def _reconcile_main_head(ctx: ReleaseContext, remote_main: str, appcast_head: st
     if not ctx.is_ancestor(pub["remote_main_base"], remote_main):
         raise ReleaseError(f"remote {ctx.main_branch} rewrote history after publication; manual reconciliation required")
     for p in ctx.run(["git", "-C", str(ctx.source_root), "diff-tree", "-z", "-r", "--no-renames", "--name-only", pub["remote_main_base"], remote_main]).stdout.split("\x00"):
-        if p and p != "appcast.xml" and not (p.startswith("changelog/") and p.endswith(".md") and p != f"changelog/{ctx.version}.md"):
+        if p and p != "appcast.xml" and not (p.startswith(f"{CHANGELOG_DIR}/") and p.endswith(".md") and p != f"{CHANGELOG_DIR}/{ctx.version}.md"):
             raise ReleaseError(f"remote {ctx.main_branch} diverged with disallowed changes ({p})")
     reconciled = _merge_tree_or_worktree(
         ctx, remote_main, appcast_head, f"Merge {ctx.release_branch} into {ctx.main_branch}", ctx.publish_main_integration_worktree, "publish-main-integration"
