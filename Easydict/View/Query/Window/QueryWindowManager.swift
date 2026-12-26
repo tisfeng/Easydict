@@ -2,6 +2,7 @@
 //  QueryWindowManager.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -236,7 +237,7 @@ final class QueryWindowManager {
 
     // MARK: Private
 
-    private let config = MyConfiguration.shared
+    private let config = AppConfiguration.shared
     private lazy var selection = QuerySelection(placement: placement)
     private var windows: [QueryWindowType: QueryWindow] = [:]
     private var focusOrder: [QueryWindowType] = []

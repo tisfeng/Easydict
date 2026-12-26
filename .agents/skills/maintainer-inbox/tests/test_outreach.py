@@ -5,7 +5,6 @@ import unittest
 from test_inbox import inbox, make_item
 import coordination
 import outreach
-import introductions
 import thread_reply
 
 
@@ -42,41 +41,23 @@ class OutreachTests(unittest.TestCase):
         self.assertTrue(inbox.discussion_body(db, item, "notice").startswith(coordination.INTRO))
         note["author"]["login"] = "easydict-bot"
         self.assertEqual(outreach.send(db, item, marker, marker)["id"], 77)
-        with self.assertRaisesRegex(ValueError, "first Bot introduction"):
-            inbox.discussion_body(db, item, "notice")
+        self.assertEqual(inbox.discussion_body(db, item, "notice"), coordination.INTRO + "notice")
 
-    def test_repair_first_bot_comment_preserves_legacy_receipt(self):
+    def test_discussion_body_intro_and_observed_comment_prefix(self):
         url = "https://github.com/tisfeng/Easydict/pull/3#issuecomment-8"
         body = "原文\n\n<!-- maintainer-inbox:old -->"
         first = dict(author={"login": "easydict-bot", "__typename": "Bot"},
-                     body=body, url=url, updatedAt="now")
-        translation = dict(first, author={"login": "github-actions", "__typename": "Bot"},
-                           body=coordination.INTRO + body)
-        second = dict(first, url=url[:-1] + "9", body="后续")
-        item = make_item(3, kind="pullRequest", comments=[translation, first, second])
-        plan = introductions.target(item)
-        self.assertEqual(plan["url"], url)
-        self.assertEqual(plan["after"], coordination.INTRO + body)
-        remote = dict(id=8, html_url=url, issue_url="https://api.github.com/repos/tisfeng/Easydict/issues/3",
-                      user=dict(type="Bot", login="easydict-bot[bot]"), body=body, updated_at="now")
-        introductions.verify(remote, plan, "before")
-        for change in [dict(body="edited"), dict(updated_at="later"), dict(id=9),
-                       dict(user=dict(type="User", login="easydict-bot[bot]"))]:
-            with self.assertRaises(ValueError):
-                introductions.verify(dict(remote, **change), plan, "before")
-        first["body"] = plan["after"]
-        self.assertIsNone(introductions.target(item))
+                     body=coordination.INTRO + body, url=url, updatedAt="now")
+        item = make_item(3, kind="pullRequest", comments=[first])
         self.assertEqual(inbox.discussion_body(None, item, "新回复"), "新回复")
         action = dict(sender="easydict-bot", value="原文")
         self.assertEqual(inbox._observed_comment(item, "old", action), url)
-        first["body"] = coordination.LEGACY_INTRO + body
-        self.assertIsNone(introductions.target(item))
-        self.assertEqual(inbox._observed_comment(item, "old", action), url)
-        self.assertEqual(inbox.discussion_body(None, item, "新回复"), "新回复")
+        for prefix in (coordination.PREVIOUS_INTRO, coordination.LEGACY_INTRO):
+            first["body"] = prefix + body
+            self.assertEqual(inbox._observed_comment(item, "old", action), url)
+            self.assertEqual(inbox.discussion_body(None, item, "新回复"), "新回复")
         first["body"] += "改动"
         self.assertIsNone(inbox._observed_comment(item, "old", action))
-        first["body"], second["body"] = body, plan["after"]
-        self.assertIsNone(introductions.target(item))
 
     def test_bot_review_retry_stops_on_any_new_discussion(self):
         comments = [dict(id="a", body="question", state="SUBMITTED")]

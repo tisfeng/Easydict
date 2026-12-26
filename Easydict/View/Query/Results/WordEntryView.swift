@@ -2,6 +2,7 @@
 //  WordEntryView.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -38,8 +39,19 @@ final class WordEntryView: NSView {
                 let spacing: CGFloat = if case .phrase = previous { 2 } else { 8 }
                 if let part { addHeading(part, spacing: 6) }
                 addPhrase(word, meaning: meaning, spacing: part == nil ? spacing : 2)
+            case let .sectionHeading(title):
+                if previous != nil { addSeparator() }
+                addRichText(title, font: .systemFont(ofSize: 15 * scale, weight: .semibold), spacing: 10)
+            case let .richText(text):
+                let spacing: CGFloat = if case .sectionHeading = previous { 8 } else { 10 }
+                addRichText(text, font: .systemFont(ofSize: 14 * scale), spacing: spacing)
             case let .etymology(text):
-                addDefinition(NSLocalizedString("etymology", comment: ""), text: text, gap: 0, spacing: 12)
+                addDefinition(
+                    NSLocalizedString("query.dictionary.etymology", comment: ""),
+                    text: text,
+                    gap: 0,
+                    spacing: 12
+                )
             }
             previous = line
         }
@@ -84,7 +96,7 @@ final class WordEntryView: NSView {
         view.markdownEnabled = false
         view.textContainer?.lineFragmentPadding = padding
         view.font = caption ? .systemFont(ofSize: 13 * scale, weight: .medium) : .systemFont(ofSize: 14 * scale)
-        if caption { view.textForegroundColor = .color(withHexString: "#7A7A7A") }
+        if caption { view.textForegroundColor = .secondaryLabelColor }
         view.text = text
         addSubview(view)
         return view
@@ -103,7 +115,7 @@ final class WordEntryView: NSView {
         let title = label(phonetic.name ?? "", caption: true)
         let value = phonetic.value?.trim() ?? ""
         let sound = value.isEmpty ? nil : label("/ \(value) /", padding: 0)
-        sound?.font = .systemFont(ofSize: 13 * scale * scale)
+        sound?.font = .systemFont(ofSize: 13 * scale)
         let button = AudioButton(frame: .zero)
         let player = PronunciationPlayer()
         button.audioPlayer = player
@@ -112,14 +124,15 @@ final class WordEntryView: NSView {
         let size = title.oneLineSize()
         let soundSize = sound?.oneLineSize() ?? .zero
         rows.append(Row(spacing: first ? 12 : 6, isFirstPronunciation: first) { _, y in
-            title.frame = NSRect(origin: NSPoint(x: 8, y: y), size: size)
-            let center = title.frame.midY
+            let height = max(size.height, soundSize.height)
+            let center = y + height / 2
+            title.frame = NSRect(origin: NSPoint(x: 8, y: center - size.height / 2), size: size)
             sound?.frame = NSRect(
                 origin: NSPoint(x: title.frame.maxX + 8, y: center - soundSize.height / 2), size: soundSize
             )
             let x = (sound ?? title).frame.maxX + 5
             button.frame = NSRect(x: x, y: center - 11.5, width: 23, height: 23)
-            return size.height
+            return height
         })
     }
 
@@ -139,6 +152,30 @@ final class WordEntryView: NSView {
         rows.append(Row(spacing: spacing) { _, y in
             title.frame = NSRect(origin: NSPoint(x: 8, y: y), size: size)
             return size.height
+        })
+    }
+
+    private func addSeparator() {
+        let separator = NSBox()
+        separator.boxType = .separator
+        addSubview(separator)
+        rows.append(Row(spacing: 14) { width, y in
+            separator.frame = NSRect(x: 10, y: y, width: max(0, width - 20), height: 1)
+            return 1
+        })
+    }
+
+    private func addRichText(_ text: NSAttributedString, font: NSFont, spacing: CGFloat) {
+        let content = DictionaryRichTextLabel(frame: .zero)
+        content.font = font
+        content.styledText = text
+        content.delegate = delegate
+        addSubview(content)
+        rows.append(Row(spacing: spacing) { width, y in
+            let available = max(1, width - 16)
+            let height = content.measuredHeight(width: available)
+            content.frame = NSRect(x: 8, y: y, width: available, height: height)
+            return height
         })
     }
 

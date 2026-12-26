@@ -2,6 +2,7 @@
 //  DictionaryDocument.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -32,7 +33,7 @@ final class DictionaryDocument: NSObject, WKNavigationDelegate {
     var onFailure: (() -> ())?
 
     func render(_ html: String, width: CGFloat, needsText: Bool) {
-        let scale = MyConfiguration.shared.fontSizeRatio
+        let scale = AppConfiguration.shared.fontSizeRatio
         let changed = content != html
         let needsStyle = changed || scale != fontScale || abs(view.frame.width - width) >= 0.5 || styleInvalid
         fontScale = scale
@@ -96,9 +97,10 @@ final class DictionaryDocument: NSObject, WKNavigationDelegate {
         case "x-dictionary":
             decisionHandler(.cancel)
             followDictionaryLink(url)
-        case "mdict-entry":
+        // Scripts can create entry links after the original markup was rendered.
+        case "entry", "mdict-entry":
             decisionHandler(.cancel)
-            var target = String(url.absoluteString.dropFirst("mdict-entry:".count))
+            var target = String(url.absoluteString.dropFirst((url.scheme?.count ?? 0) + 1))
             if target.hasPrefix("//") { target.removeFirst(2) }
             if let hashIndex = target.firstIndex(of: "#") {
                 target = String(target[..<hashIndex])

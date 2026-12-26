@@ -2,6 +2,7 @@
 //  QueryInputToolbar.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -15,17 +16,17 @@ final class QueryInputToolbar: NSView {
         super.init(frame: frameRect)
         [audio, copyButton, markdown, language, clear].forEach { addSubview($0) }
         audio.playStatus = { playing, button in
-            let action = playing ? NSLocalizedString("stop_play_audio", comment: "") : NSLocalizedString(
-                "play_audio",
+            let action = playing ? NSLocalizedString("query.stop_play_audio", comment: "") : NSLocalizedString(
+                "query.play_audio",
                 comment: ""
             )
             button.toolTip = "\(action), ⌘+S"
         }
-        copyButton.toolTip = NSLocalizedString("copy_text", comment: "") + ", ⌘+⇧+C"
+        copyButton.toolTip = NSLocalizedString("query.copy_text", comment: "") + ", ⌘+⇧+C"
         markdown.isHidden = true
         markdown.markdownEnabled = false
         clear.image = NSImage.querySymbol(.xmarkCircleFill)?.imageWithTintColor(.color(withHexString: "#868686"))
-        clear.toolTip = NSLocalizedString("clear_all", comment: "") + ", ⌘+⇧+K"
+        clear.toolTip = NSLocalizedString("common.clear_all", comment: "") + ", ⌘+⇧+K"
     }
 
     @available(*, unavailable)

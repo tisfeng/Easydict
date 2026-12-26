@@ -1,5 +1,5 @@
 //
-//  WindowConfiguration.swift
+//  WindowConfigurationView.swift
 //  Easydict
 //
 //  Created by tisfeng on 2024/10/24.
@@ -67,8 +67,7 @@ struct NotifyingToggle: View {
     var body: some View {
         Toggle(title, isOn: $isOn)
             .onChange(of: isOn) { _ in
-                let info = UpdateNotificationInfo(windowType: windowType)
-                NotificationCenter.default.post(name: .didChangeWindowConfiguration, object: info)
+                NotificationCenter.default.post(name: .didChangeWindowConfiguration, object: windowType)
             }
     }
 }

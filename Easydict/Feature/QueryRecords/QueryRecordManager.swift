@@ -2,7 +2,7 @@
 //  QueryRecordManager.swift
 //  Easydict
 //
-//  Created on 2025/11/19.
+//  Created by tisfeng on 2025/11/19.
 //  Copyright © 2025 izual. All rights reserved.
 //
 
@@ -81,7 +81,7 @@ class QueryRecordManager {
     /// Use the displayed translation's language pair even if another window has since changed the selectors.
     func addFavorite(for model: QueryModel, result: QueryResult?) {
         let text = model.queryText
-        guard MyConfiguration.shared.enableQueryRecords, !text.isEmpty else { return }
+        guard AppConfiguration.shared.enableQueryRecords, !text.isEmpty else { return }
         let current = result?.queryText == text ? result : nil
         let translation = current?.textForQueryAction
         let displayed = translation?.isEmpty == false ? current : nil
