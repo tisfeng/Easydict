@@ -3,17 +3,24 @@ name: macOS Build
 on:
   pull_request:
     branches: [dev, main]
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-macos-pr-${{ github.event.pull_request.number }}
+  # Ordinary label changes must never cancel a running build.
+  group: build-macos-pr-${{ github.event.action == 'labeled' && github.event.label.name != 'PR admitted' && github.run_id || github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   scope:
     name: Check build scope
+    if: >-
+      (github.event.action != 'labeled' || github.event.label.name == 'PR admitted') &&
+      (!vars.PR_INVITATIONS || fromJSON(vars.PR_INVITATIONS).mode == 'open' ||
+       github.event.pull_request.number < fromJSON(vars.PR_INVITATIONS).from ||
+       contains(github.event.pull_request.labels.*.name, 'PR admitted'))
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
@@ -40,6 +47,7 @@ jobs:
               diff = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"])
               paths = diff.split(b"\0")[:-1]
               docs = re.compile(
+                  rb"website/[\s\S]+|\.github/workflows/website\.yml|"
                   rb"README(?:_ZH)?\.md|CONTRIBUTING\.md|"
                   rb"docs/user-docs/(?:en|zh)/(?!AGENTS\.md)[\w.-]+\.md|"
                   rb"docs/histories/\d{4}-\d{2}/\d{4}-\d{2}-\d{2}-[\w-]+\.md"
@@ -50,9 +58,9 @@ jobs:
 
   build:
     # Keep the required check on every PR. Unknown scope falls back to the full build.
-    name: Build (macOS)
+    name: ${{ needs.scope.result == 'skipped' && 'No build requested' || 'Build (macOS)' }}
     needs: scope
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.scope.result != 'skipped' }}
     runs-on: ${{ needs.scope.outputs.docs_only == 'true' && 'ubuntu-latest' || 'xcode-27' }}
     timeout-minutes: 90
     steps:
@@ -80,7 +88,7 @@ jobs:
         if: needs.scope.outputs.docs_only != 'true'
         run: |
           xcodebuild build \
-            -workspace Easydict.xcworkspace \
+            -project Easydict.xcodeproj \
             -scheme Easydict \
             -configuration Debug \
             -destination 'generic/platform=macOS' \

@@ -10,6 +10,7 @@ import sys
 
 import comment_bot
 import inbox
+import policy
 from issue_refs import extract_text_references
 
 
@@ -29,19 +30,24 @@ class Protected(ValueError):
     """A maintainer explicitly excluded this thread from automation."""
 
 
-def checked(db, kind, number):
+class ThreadNeedsUI(ValueError):
+    """Only this manual thread lacks evidence. Other decisions remain independent."""
+
+
+def checked(db, kind, number, operation="comment", *, decision=None):
     item = next(inbox.fetch(kind, inbox._parse_positive_number(number)))
-    if inbox.protected(db, item):
+    row = db.execute("SELECT inflight_token FROM items WHERE number=?", (number,)).fetchone()
+    ui = policy.ui_reason(operation, inbox.ui_blocked(db, item), decision or {})
+    reason = inbox.restriction(db, item, operation, ui=ui, inflight=bool(row and row[0]))
+    if reason in ("manual review", "no bot/manualHold"):
         if any(label["name"].casefold() == "no bot" for label in item["labels"]):
             inbox.kv_put(db, f"manualHold:{number}", "label")
             db.commit()
-        raise Protected("Manual-only thread")
-    reason = inbox.pause_reason(db, item)
-    if reason or inbox.ui_blocked(db, item):
-        raise ValueError(f"{item['url']} paused: {reason or 'UI verification'}")
-    row = db.execute("SELECT inflight_token FROM items WHERE number=?", (number,)).fetchone()
-    if row and row[0]:
-        raise ValueError("Reconcile pending inbox action first")
+        raise Protected("Manual-only thread: " + reason)
+    if reason:
+        if operation == "threads" and reason == ui and policy.manual_trigger():
+            raise ThreadNeedsUI(reason)
+        raise ValueError(f"{item['url']} paused: {reason}")
     return item
 
 
@@ -94,7 +100,7 @@ def reconcile(db, marker, number, url):
 def release_notice(repo, number, body, marker, kind):
     if repo != inbox.REPO:
         raise ValueError("Unexpected repository")
-    with locked() as db:
+    with locked() as db, policy.audit(db, "release-comment", number=number):
         item = checked(db, kind, number)
         if kind == "pullRequest" and item["state"] != "MERGED":
             raise ValueError("PR is not merged")
@@ -105,10 +111,10 @@ def close_released(repo, number, receipt, transition, require_label, verify, ver
     """Only the release executor calls this after verifying the release decision."""
     if repo != inbox.REPO or not receipt:
         raise ValueError("Invalid release closure")
-    with locked() as db:
+    with locked() as db, policy.audit(db, "release-close", number=number):
         verify()
         transition()
-        item = checked(db, "issue", number)
+        item = checked(db, "issue", number, "close")
         decision = inbox.kv_get(db, f"direction:{number}", {})
         if decision.get("releaseVersion") != version:
             raise ValueError("Assess current feedback for this release before closing")
@@ -122,7 +128,7 @@ def close_released(repo, number, receipt, transition, require_label, verify, ver
 def linked(db, req):
     issue = checked(db, "issue", req["issue"])
     pr = next(inbox.fetch("pullRequest", inbox._parse_positive_number(req["pr"])))
-    if inbox.attention(db, pr) not in (None, "accepted", "assessed"):
+    if inbox.pause_reason(db, pr, manual=True):
         raise ValueError("Review human feedback on the source PR first")
     if (pr["state"] != "OPEN" or inbox.protected(db, pr) or pr["headRefOid"] != req["head"]
             or not re.search(re.escape(pr["url"]) + r"(?![\w/])", req["body"])
@@ -155,5 +161,5 @@ if __name__ == "__main__":
     parser.parse_args()
     if os.getenv("EASYDICT_MAINTENANCE") == "1":
         raise SystemExit("Manual new-PR follow-up only")
-    with locked() as connection:
+    with locked() as connection, policy.audit(connection, "linked"):
         print(inbox.encode(linked(connection, json.load(sys.stdin))))

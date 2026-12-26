@@ -11,7 +11,7 @@
   - 重大架构或工程配置决策与取舍；
   - 复杂根因排障、macOS/外部协议限制与性能基准对照；
   - 跨模块大改动，或用户明确要求记录 history 的任务。
-- **不创建 history**：常规功能微调、单点 bug 修复、本地化/文案/样式调整、PR 冲突解决、常规 Skill 升级及版本发布流水（统一由结构化 Git commit message 或 `changelog/` 承载）。
+- **不创建 history**：常规功能微调、单点 bug 修复、本地化/文案/样式调整、PR 冲突解决、常规 Skill 升级及版本发布流水（统一由结构化 Git commit message 或 `docs/changelog/` 承载）。
 - **跨多天/多会话任务**：可在动工前先在 `YYYY-MM/` 新建对应 history 并标注 `- 状态：in-progress` 记录未完待办；完工后清理过程草稿并收口为最终结果。
 
 ## 命名与 slug
