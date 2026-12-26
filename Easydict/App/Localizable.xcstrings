@@ -25371,6 +25371,12 @@
     },
     "service.mdict.resources.allow" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugriff erlauben"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -25383,16 +25389,52 @@
             "value" : "Permitir acceso"
           }
         },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser l’accès"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti accesso"
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "アクセスを許可"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접근 허용"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir acesso"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить доступ"
+          }
+        },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Povoliť prístup"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erişime İzin Ver"
           }
         },
         "ur" : {
@@ -25417,6 +25459,12 @@
     },
     "service.mdict.resources.choose" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien oder Ordner auswählen…"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -25429,16 +25477,52 @@
             "value" : "Elegir archivos o carpetas…"
           }
         },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir des fichiers ou des dossiers…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli file o cartelle…"
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ファイルまたはフォルダを選択…"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 또는 폴더 선택…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolher arquivos ou pastas…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбрать файлы или папки…"
+          }
+        },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vybrať súbory alebo priečinky…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya veya Klasör Seç…"
           }
         },
         "ur" : {
@@ -25463,6 +25547,12 @@
     },
     "service.mdict.resources.hint" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlauben Sie nur den Zugriff auf vertrauenswürdige Begleitdateien. Skripte anderer Wörterbücher auf derselben Seite können eingebettete Inhalte lesen."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -25475,16 +25565,52 @@
             "value" : "Autoriza solo archivos de confianza. Los scripts de otros diccionarios de la misma página pueden leer el contenido incrustado."
           }
         },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’autorisez l’accès qu’aux fichiers annexes de confiance. Les scripts des autres dictionnaires affichés sur la même page peuvent lire le contenu intégré."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti l’accesso solo a file di supporto affidabili. Gli script degli altri dizionari visualizzati sulla stessa pagina possono leggere i contenuti incorporati."
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "信頼できる関連ファイルにのみアクセスを許可してください。同じページに表示される他の辞書のスクリプトも、埋め込まれた内容を読み取れます。"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "신뢰할 수 있는 보조 파일에만 접근을 허용하세요. 같은 페이지에 표시되는 다른 사전의 스크립트도 페이지에 삽입된 콘텐츠를 읽을 수 있습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permita o acesso apenas a arquivos auxiliares confiáveis. Os scripts de outros dicionários exibidos na mesma página podem ler o conteúdo incorporado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешайте доступ только к проверенным вспомогательным файлам. Скрипты других словарей на той же странице могут читать встроенное содержимое."
+          }
+        },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Povoľte len dôveryhodné súbory. Skripty iných slovníkov zobrazených na tej istej stránke môžu čítať vložený obsah."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca güvendiğiniz yardımcı dosyalara erişim izni verin. Aynı sayfada gösterilen diğer sözlüklerin betikleri gömülü içeriği okuyabilir."
           }
         },
         "ur" : {
@@ -25509,6 +25635,12 @@
     },
     "service.mdict.resources.invalid" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wählen Sie unterstützte Dateien oder Ordner innerhalb des MDX-Ordners aus."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -25521,16 +25653,52 @@
             "value" : "Elige archivos compatibles o carpetas dentro de la carpeta del MDX."
           }
         },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez des fichiers ou des dossiers pris en charge dans le dossier du fichier MDX."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli file o cartelle supportati all’interno della cartella del file MDX."
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "MDX の保存先にある対応ファイルまたはフォルダを選択してください。"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MDX 파일이 있는 폴더 안에서 지원되는 파일이나 폴더를 선택하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha arquivos ou pastas compatíveis dentro da pasta do arquivo MDX."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите поддерживаемые файлы или папки в папке с файлом MDX."
+          }
+        },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vyberte podporované súbory alebo priečinky v priečinku súboru MDX."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MDX dosyasının bulunduğu klasörden desteklenen dosya veya klasörleri seçin."
           }
         },
         "ur" : {
@@ -25555,6 +25723,12 @@
     },
     "service.mdict.resources.message" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wählen Sie Begleitdateien oder einen eigenen Ordner für das Wörterbuch aus. Das Wörterbuch kann alle unterstützten Dateien in den ausgewählten Ordnern und deren Unterordnern lesen. Diese Auswahl ersetzt die bisherige."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -25567,16 +25741,52 @@
             "value" : "Elige archivos complementarios o una carpeta exclusiva del diccionario. El diccionario podrá leer todos los archivos compatibles de las carpetas y subcarpetas elegidas. Se reemplazará la selección anterior."
           }
         },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez des fichiers annexes ou un dossier réservé au dictionnaire. Le dictionnaire peut lire tous les fichiers pris en charge dans les dossiers sélectionnés et leurs sous-dossiers. Cette sélection remplace la précédente."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli i file di supporto o una cartella dedicata al dizionario. Il dizionario può leggere tutti i file supportati nelle cartelle selezionate e nelle relative sottocartelle. Questa selezione sostituisce la precedente."
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "付属ファイルまたは辞書専用のフォルダを選択してください。辞書は選択したフォルダとサブフォルダ内のすべての対応ファイルを読み取れます。以前の選択は置き換えられます。"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보조 파일이나 사전 전용 폴더를 선택하세요. 사전은 선택한 폴더와 하위 폴더에 있는 모든 지원 파일을 읽을 수 있습니다. 이번 선택으로 이전 선택을 대체합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha arquivos auxiliares ou uma pasta exclusiva para o dicionário. O dicionário pode ler todos os arquivos compatíveis nas pastas selecionadas e em suas subpastas. Esta seleção substitui a anterior."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите вспомогательные файлы или отдельную папку для словаря. Словарь сможет читать все поддерживаемые файлы в выбранных папках и их подпапках. Новый выбор заменит предыдущий."
+          }
+        },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vyberte sprievodné súbory alebo samostatný priečinok slovníka. Slovník môže čítať všetky podporované súbory vo vybraných priečinkoch a podpriečinkoch. Táto voľba nahradí predošlý výber."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yardımcı dosyaları veya sözlüğe ayrılmış bir klasörü seçin. Sözlük, seçilen klasörlerde ve alt klasörlerinde desteklenen tüm dosyaları okuyabilir. Bu seçim önceki seçimin yerini alır."
           }
         },
         "ur" : {
@@ -25601,6 +25811,12 @@
     },
     "service.mdict.resources.reuse" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Darf das neue Wörterbuch auf die zuvor ausgewählten Dateien und Ordner zugreifen?"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -25613,16 +25829,52 @@
             "value" : "¿Permitir que el nuevo diccionario acceda a los archivos y carpetas seleccionados anteriormente?"
           }
         },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser le nouveau dictionnaire à accéder aux fichiers et dossiers sélectionnés précédemment ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consentire al nuovo dizionario di accedere ai file e alle cartelle selezionati in precedenza?"
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "辞書ファイルが置き換えられました。以前選択したファイルとフォルダへのアクセスを新しい辞書に許可しますか？"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 사전이 이전에 선택한 파일과 폴더에 접근하도록 허용하겠습니까?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir que o novo dicionário acesse os arquivos e as pastas selecionados anteriormente?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить новому словарю доступ к ранее выбранным файлам и папкам?"
+          }
+        },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Povoliť novému slovníku prístup k predtým vybratým súborom a priečinkom?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni sözlüğün daha önce seçilen dosya ve klasörlere erişmesine izin verilsin mi?"
           }
         },
         "ur" : {
@@ -25647,6 +25899,12 @@
     },
     "service.mdict.resources.revoke" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugriff auf zusätzliche Dateien widerrufen"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -25659,16 +25917,52 @@
             "value" : "Revocar el acceso a archivos adicionales"
           }
         },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Révoquer l’accès aux fichiers supplémentaires"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoca l’accesso ai file aggiuntivi"
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "追加ファイルへのアクセスを取り消す"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가 파일 접근 권한 취소"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revogar acesso a arquivos adicionais"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отозвать доступ к дополнительным файлам"
+          }
+        },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Odobrať prístup k ďalším súborom"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ek Dosyalara Erişimi Kaldır"
           }
         },
         "ur" : {
@@ -25693,6 +25987,12 @@
     },
     "service.mdict.resources.title" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wörterbuchressourcen"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -25705,16 +26005,52 @@
             "value" : "Recursos del diccionario"
           }
         },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ressources du dictionnaire"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Risorse del dizionario"
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "辞書リソース"
           }
         },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사전 리소스"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recursos do dicionário"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ресурсы словаря"
+          }
+        },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zdroje slovníka"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sözlük Kaynakları"
           }
         },
         "ur" : {
@@ -28264,7 +28600,7 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Endpoint"
+            "value" : "Koncový bod"
           }
         },
         "tr" : {
@@ -28905,6 +29241,270 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "預覽"
+          }
+        }
+      }
+    },
+    "service.configuration.youdao.sections.footer" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unter den Definitionen erscheinen bis zu drei Collins-Bedeutungen und drei Beispielsätze."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shown below the definitions when looking up a word: up to three Collins senses and three example sentences."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se muestran debajo de las definiciones al buscar una palabra: hasta tres acepciones de Collins y tres oraciones de ejemplo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jusqu’à trois sens du dictionnaire Collins et trois exemples sont affichés sous les définitions."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sotto le definizioni vengono mostrati fino a tre significati del dizionario Collins e tre frasi di esempio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "単語を調べると語義の下に表示されます。コリンズの語義と例文はそれぞれ最大 3 件です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단어 뜻 아래에 콜린스 사전의 뜻과 예문이 각각 최대 3개까지 표시됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abaixo das definições, são exibidos até três significados do dicionário Collins e três frases de exemplo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Под определениями показываются до трёх значений из словаря Collins и до трёх примеров."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobrazujú sa pod definíciami pri vyhľadaní slova: najviac tri významy Collins a tri príkladové vety."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanımların altında en fazla üç Collins anlamı ve üç örnek cümle gösterilir."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لفظ تلاش کرنے پر تعریفوں کے نیچے دکھائے جاتے ہیں: کولنز کے زیادہ سے زیادہ تین معنی اور تین مثالی جملے۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查单词时显示在释义下方，柯林斯释义和双语例句各最多 3 条。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查單字時顯示在釋義下方，柯林斯釋義和雙語例句各最多 3 條。"
+          }
+        }
+      }
+    },
+    "service.configuration.youdao.show_collins.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins-Einträge anzeigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Collins entries"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar entradas de Collins"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les entrées Collins"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra voci Collins"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コリンズの語義を表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "콜린스 사전 뜻 표시"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar verbetes do Collins"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать статьи Collins"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobraziť heslá Collins"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins maddelerini göster"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کولنز اندراجات دکھائیں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示柯林斯释义"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示柯林斯釋義"
+          }
+        }
+      }
+    },
+    "service.configuration.youdao.show_examples.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beispielsätze anzeigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show example sentences"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar oraciones de ejemplo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les exemples"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra frasi di esempio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対訳例文を表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예문 표시"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar frases de exemplo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать примеры"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobraziť príkladové vety"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Örnek cümleleri göster"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مثالی جملے دکھائیں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示双语例句"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示雙語例句"
           }
         }
       }
@@ -30200,7 +30800,7 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Minimum character length"
+            "value" : "Minimálny počet znakov"
           }
         },
         "tr" : {
@@ -32048,7 +32648,7 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HTTP Server"
+            "value" : "Server HTTP"
           }
         },
         "tr" : {
@@ -32576,7 +33176,7 @@
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HTTP Port"
+            "value" : "Port HTTP"
           }
         },
         "tr" : {
@@ -35599,16 +36199,76 @@
     },
     "setting.cli.error.binary_missing" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Befehlszeilenprogramm easydict wurde im App-Paket nicht gefunden."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bundled easydict CLI binary was not found inside the application bundle."
           }
         },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró el ejecutable de línea de comandos easydict en el paquete de la aplicación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’exécutable en ligne de commande easydict est introuvable dans le paquet de l’application."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’eseguibile da riga di comando easydict non è stato trovato nel pacchetto dell’app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリケーションバンドル内に easydict コマンドの実行ファイルが見つかりません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 번들에서 easydict 명령어 실행 파일을 찾을 수 없습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O executável de linha de comando easydict não foi encontrado no pacote do aplicativo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В пакете приложения не найден исполняемый файл утилиты командной строки easydict."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V balíku aplikácie sa nenašiel spustiteľný súbor nástroja príkazového riadka easydict."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uygulama paketinde easydict komut satırı aracının çalıştırılabilir dosyası bulunamadı."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ایپ بنڈل میں easydict کمانڈ لائن ٹول کی قابلِ اجرا فائل نہیں ملی۔"
           }
         },
         "zh-Hans" : {
@@ -35627,16 +36287,76 @@
     },
     "setting.cli.error.regular_file_exists" : {
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unter %@ gibt es bereits eine Datei, die kein symbolischer Link ist. Entfernen oder verschieben Sie sie, bevor Sie das Easydict-Befehlszeilenprogramm installieren."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "A non-symlink file already exists at %@. Remove or move it first before installing the Easydict CLI."
           }
         },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya existe un archivo que no es un enlace simbólico en %@. Elimínalo o muévelo antes de instalar la herramienta de línea de comandos de Easydict."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un fichier qui n’est pas un lien symbolique existe déjà à l’emplacement %@. Supprimez-le ou déplacez-le avant d’installer l’outil en ligne de commande d’Easydict."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In %@ esiste già un file che non è un collegamento simbolico. Rimuovilo o spostalo prima di installare lo strumento da riga di comando di Easydict."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ にシンボリックリンクではないファイルが既にあります。Easydict コマンドラインツールをインストールする前に、このファイルを削除または移動してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 경로에 심볼릭 링크가 아닌 파일이 이미 있습니다. Easydict 명령어 도구를 설치하기 전에 해당 파일을 삭제하거나 이동하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já existe um arquivo que não é um link simbólico em %@. Remova ou mova esse arquivo antes de instalar a ferramenta de linha de comando do Easydict."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "По пути %@ уже есть файл, который не является символической ссылкой. Удалите или переместите его перед установкой утилиты командной строки Easydict."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na ceste %@ už existuje súbor, ktorý nie je symbolickým odkazom. Pred inštaláciou nástroja príkazového riadka Easydict ho odstráňte alebo presuňte."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ konumunda sembolik bağlantı olmayan bir dosya zaten var. Easydict komut satırı aracını kurmadan önce bu dosyayı kaldırın veya başka bir konuma taşıyın."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ پر پہلے سے ایک فائل موجود ہے جو علامتی لنک نہیں ہے۔ Easydict کمانڈ لائن ٹول انسٹال کرنے سے پہلے اسے حذف کریں یا کسی اور جگہ منتقل کریں۔"
           }
         },
         "zh-Hans" : {
@@ -47093,6 +47813,182 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "快速鍵"
+          }
+        }
+      }
+    },
+    "youdao.collins.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コリンズ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "콜린스"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collins"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کولنز"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "柯林斯"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "柯林斯"
+          }
+        }
+      }
+    },
+    "youdao.examples.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beispielsätze"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Examples"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejemplos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exemples"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esempi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "例文"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예문"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exemplos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Примеры"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Príklady"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Örnekler"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مثالیں"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "双语例句"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "雙語例句"
           }
         }
       }
