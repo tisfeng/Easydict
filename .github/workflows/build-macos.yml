@@ -77,6 +77,10 @@ jobs:
         if: needs.scope.outputs.docs_only != 'true'
         run: python3 .agents/scripts/agent-preflight.py --only debug_signing
 
+      - name: Check localization coverage
+        if: needs.scope.outputs.docs_only != 'true'
+        run: python3 .agents/scripts/agent-preflight.py --only json_xcstrings
+
       - name: Show build environment
         if: needs.scope.outputs.docs_only != 'true'
         run: |
