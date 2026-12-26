@@ -1,6 +1,8 @@
 //
 //  QueryUsageStore.swift
 //  Easydict
+//  Created by tisfeng on 2026/11/18.
+//  Copyright © 2026 izual. All rights reserved.
 //
 
 import Foundation

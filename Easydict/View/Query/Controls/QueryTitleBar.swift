@@ -2,6 +2,7 @@
 //  QueryTitleBar.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -199,6 +200,8 @@ final class QueryTitleBar: NSView {
 
     @objc
     private func openSettings() {
+        // Floating query panels do not activate the app, so Settings can open behind other windows.
+        NSApplication.shared.activateApp()
         NotificationCenter.default.post(name: .openSettings, object: nil)
     }
 }

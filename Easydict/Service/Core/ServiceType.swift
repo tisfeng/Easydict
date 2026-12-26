@@ -2,6 +2,7 @@
 //  ServiceType.swift
 //  Easydict
 //
+//  Created by Lava on 2024/01/14.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

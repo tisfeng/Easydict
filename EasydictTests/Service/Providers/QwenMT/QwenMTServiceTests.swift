@@ -2,6 +2,7 @@
 //  QwenMTServiceTests.swift
 //  EasydictTests
 //
+//  Created by nu11b1ade on 2026/11/16.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

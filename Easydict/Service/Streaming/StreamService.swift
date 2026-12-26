@@ -214,6 +214,10 @@ public class StreamService: QueryService {
 
     var hideThinkTagContent: Bool = true
 
+    /// Optional per-instance prompt override used when a CLI AI tool (polish/summary/explain)
+    /// runs on a user-selected `StreamService` provider.
+    var overrideChatMessageBuilder: ((ChatQueryParam) -> [ChatMessage])?
+
     /// Dedicated translation providers return literal content.
     var preservesResponseContent: Bool { false }
 
@@ -514,6 +518,9 @@ public class StreamService: QueryService {
     /// Base on chat query, convert prompt dict to LLM service prompt model.
     /// If enableCustomPrompt is true, we will use custom prompt, otherwise use system prompt.
     func chatMessageDicts(_ chatQuery: ChatQueryParam) -> [ChatMessage] {
+        if let overrideChatMessageBuilder {
+            return overrideChatMessageBuilder(chatQuery)
+        }
         if enableCustomPrompt {
             var chatMessages: [ChatMessage] = []
             let systemPrompt = replaceCustomPromptWithVariable(systemPrompt)

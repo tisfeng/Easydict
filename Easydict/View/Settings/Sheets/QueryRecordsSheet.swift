@@ -2,7 +2,7 @@
 //  QueryRecordsSheet.swift
 //  Easydict
 //
-//  Created on 2025/11/19.
+//  Created by tisfeng on 2025/11/19.
 //  Copyright © 2025 izual. All rights reserved.
 //
 

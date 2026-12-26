@@ -2,6 +2,7 @@
 //  OCRStreamingTests.swift
 //  EasydictTests
 //
+//  Created by BOXI CHEN on 2026/11/11.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

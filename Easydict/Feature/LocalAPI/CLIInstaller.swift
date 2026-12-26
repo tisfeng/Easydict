@@ -2,6 +2,7 @@
 //  CLIInstaller.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/25.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -89,6 +90,7 @@ final class CLIInstaller: ObservableObject {
     // MARK: Private
 
     private static let linkPath = "/usr/local/bin/easydict"
+    private static let aliasLinkPath = "/usr/local/bin/edict"
 
     private static let authorizationScript = """
     on run argv
@@ -123,9 +125,9 @@ final class CLIInstaller: ObservableObject {
         return .installedElsewhere
     }
 
-    /// Creates or updates the `/usr/local/bin/easydict` symlink pointing to the bundled binary.
-    /// Refuses to overwrite a non-symlink file or directory, and falls back to administrator
-    /// authorization when `/usr/local/bin` is not writable.
+    /// Creates or updates `/usr/local/bin/easydict` (and optional short alias `/usr/local/bin/edict`)
+    /// pointing to the bundled binary. Refuses to overwrite non-Easydict files or symlinks, and falls
+    /// back to administrator authorization when `/usr/local/bin` is not writable.
     private static func install() throws {
         let fm = FileManager.default
         guard fm.isExecutableFile(atPath: bundledCLIURL.path) else {
@@ -133,36 +135,56 @@ final class CLIInstaller: ObservableObject {
         }
 
         let parentDir = (linkPath as NSString).deletingLastPathComponent
-        let link = shellQuoted(linkPath)
-        var command = "/bin/mkdir -p \(shellQuoted(parentDir))"
-        if let previous = try? fm.destinationOfSymbolicLink(atPath: linkPath) {
-            if previous == bundledCLIURL.path { return }
-            guard isCLIPath(previous) else {
-                throw CocoaError(.fileWriteFileExists)
-            }
-            command += " && " + removalCommand(link: link, destination: previous)
-        } else if fm.fileExists(atPath: linkPath) {
-            throw CLIInstallError.regularFileExists(linkPath)
+        var commands: [String] = []
+
+        if let primary = try installCommand(at: linkPath, in: fm) {
+            commands.append(primary)
         }
-        command += " && [ ! -e \(link) ] && [ ! -L \(link) ] && /bin/ln -sh \(shellQuoted(bundledCLIURL.path)) \(link)"
-        try run(command, in: parentDir)
+        if let alias = try? installCommand(at: aliasLinkPath, in: fm) {
+            commands.append("{ ( \(alias) ) || true; }")
+        }
+        guard !commands.isEmpty else { return }
+
+        let fullCommand = "/bin/mkdir -p \(shellQuoted(parentDir)) && " + commands.joined(separator: " && ")
+        try run(fullCommand, in: parentDir)
     }
 
     private static func uninstall() throws {
-        guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: linkPath),
-              destination == bundledCLIURL.path else { return }
+        let fm = FileManager.default
+        var commands: [String] = []
+
+        for path in [linkPath, aliasLinkPath] {
+            if let destination = try? fm.destinationOfSymbolicLink(atPath: path),
+               destination == bundledCLIURL.path {
+                commands.append(removalCommand(link: shellQuoted(path), destination: destination))
+            }
+        }
+        guard !commands.isEmpty else { return }
 
         try run(
-            removalCommand(link: shellQuoted(linkPath), destination: destination),
+            commands.joined(separator: " && "),
             in: (linkPath as NSString).deletingLastPathComponent
         )
     }
 
+    private static func installCommand(at path: String, in fm: FileManager) throws -> String? {
+        let link = shellQuoted(path)
+        var steps: [String] = []
+        if let previous = try? fm.destinationOfSymbolicLink(atPath: path) {
+            if previous == bundledCLIURL.path { return nil }
+            guard isCLIPath(previous) else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            steps.append(removalCommand(link: link, destination: previous))
+        } else if fm.fileExists(atPath: path) {
+            throw CLIInstallError.regularFileExists(path)
+        }
+        steps.append("[ ! -e \(link) ] && [ ! -L \(link) ] && /bin/ln -sh \(shellQuoted(bundledCLIURL.path)) \(link)")
+        return steps.joined(separator: " && ")
+    }
+
     private static func isCLIPath(_ path: String) -> Bool {
-        // Also recognize links created by earlier CLI builds.
         path.hasSuffix(".app/Contents/MacOS/easydict-cli")
-            || path.hasSuffix(".app/Contents/MacOS/EasydictCLI")
-            || path.hasSuffix(".app/Contents/MacOS/easydict")
     }
 
     // Recheck after authorization, in the same process that removes the link.
