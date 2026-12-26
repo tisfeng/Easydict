@@ -120,6 +120,9 @@ struct AnkiTemplateRendererTests {
         <details class="mdict-section"><div class="mdict-entry">
         <style>
           /* example */ .pos, #level {color:Navy; background:url(https://invalid)}
+          body > .pos {font-style:italic}
+          body>#level {font-weight:bold}
+          body > .pos + .card {font-size:999px}
           .pos::before { content:'n.' }
           @media all { body { color:leak } }
           @import "remote";
@@ -139,6 +142,8 @@ struct AnkiTemplateRendererTests {
         let output = MDictAnkiExporter.fragment(html)
         #expect(output
             .contains(".ez-md-1 .mdict-entry .pos,.ez-md-card .ez-md-1 .mdict-entry #ez-md-1-level{color:Navy}"))
+        #expect(output.contains(".ez-md-1 .mdict-entry > .pos{font-style:italic}"))
+        #expect(output.contains(".ez-md-1 .mdict-entry > #ez-md-1-level{font-weight:bold}"))
         #expect(output.contains(".ez-md-2 .mdict-entry .pos{color:green}"))
         #expect(output.contains(".pos::before{content:'n.'}"))
         #expect(output.contains("id=\"ez-md-1-level\""))

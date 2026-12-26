@@ -36,7 +36,8 @@ def listener_version(directory):
 MESSAGE = ("Easydict 自动事件。核对 relay.json 会话绑定和上海时间，所有进程及派工传 "
            "EASYDICT_MAINTENANCE=1、EASYDICT_MAINTENANCE_TRIGGER=webhook。"
            "从可信本地 dev 读取 maintainer-inbox 的 SKILL.md、references/patrol-and-ops.md 和 outreach.md，"
-           "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。无待办时静默结束。")
+           "执行 flow begin 与事件处理，优先核对 no bot 限制、在途任务与审查线程。"
+           "按 PR 流程推进 status 的 conflictReady，复核旧限制，记录实际进度或当前阻塞。无待办时静默结束。")
 
 
 def request(config, action, payload=None):

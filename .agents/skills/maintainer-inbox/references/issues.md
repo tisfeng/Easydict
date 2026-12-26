@@ -48,5 +48,6 @@ PR 仅初筛前用 `needs triage`。已开始修复、审查或测试用 `in pro
 | 关闭原因标签 | `insufficient information`、`cannot reproduce` | 互斥，仅通过质量流程随 `not_planned` 添加，重开时撤销 |
 
 - 使用 `flow` 的 `{"op":"labels","number":123,"version":"…","state":"…","priority":"…"}` 一次预览先补后删并回读（省略字段保持原值）。
+- 添加 `needs maintainer` 前，必须在同一 PR 主讨论说明为什么需要维护者、由维护者完成哪项操作。用两行「介入原因：…」「维护者任务：…」，例如「介入原因：原查询控制器已移除，作者的补丁无法直接合入。」「维护者任务：把例句移到 Swift 词条视图，验证开关后更新原分支。」按当前事实填写，不照抄示例。已有等价且仍适用的两行说明可复用，否则由 Bot 先说明并回读。所有入口传 `explanation` 评论链接；已接手开发用 `in progress`。
 - 公开主讨论 `preview comment` 传 `purpose`（`answer`/`request`/`decision`/`result`/`notice`）；纯内部进展在 `decide` 记 `progress:"unchanged"`，不发阶段播报。
 - 已合入 `dev` 但尚未发正式版的完整修复：**保持 Issue 开放**，先发说明附 PR 链接与下版发布计划，再标 `fixed in next release`（见[发布跟进](patrol-and-ops.md#发布跟进)）。

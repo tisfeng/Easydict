@@ -202,9 +202,17 @@ private struct CardCSS {
         var selector = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let root = ".ez-md-card .\(scope) .mdict-entry"
         guard selector.utf8.count <= 256 else { return nil }
-        for prefix in ["html", "body", ":root"] {
-            if selector == prefix { return root }
-            if selector.hasPrefix(prefix + " ") { selector = String(selector.dropFirst(prefix.count + 1)) }
+        var combinator = " "
+        for prefix in ["html", "body", ":root"] where selector.hasPrefix(prefix) {
+            let suffix = selector.dropFirst(prefix.count)
+            guard let first = suffix.first else { return root }
+            guard first.isWhitespace || first == ">" else { continue }
+            selector = suffix.trimmingCharacters(in: .whitespacesAndNewlines)
+            if selector.hasPrefix(">") {
+                combinator = " > "
+                selector = selector.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
         }
         guard selector
             .wholeMatch(
@@ -212,6 +220,6 @@ private struct CardCSS {
             ) !=
             nil
         else { return nil }
-        return root + " " + selector.replacingOccurrences(of: "#", with: "#\(scope)-")
+        return root + combinator + selector.replacingOccurrences(of: "#", with: "#\(scope)-")
     }
 }
