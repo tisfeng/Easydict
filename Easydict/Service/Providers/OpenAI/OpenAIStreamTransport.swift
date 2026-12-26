@@ -133,7 +133,18 @@ struct OpenAIStreamTransport: Sendable {
             if let apiError = try? JSONDecoder().decode(APIErrorResponse.self, from: data) {
                 throw apiError
             }
-            throw error
+            // Some compatible gateways omit the top-level ID. It is not used for
+            // stream routing. Keep SDK validation of the delta and finish reason.
+            guard case let DecodingError.keyNotFound(key, context) = error,
+                  key.stringValue == "id", context.codingPath.isEmpty,
+                  var chunk = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  chunk["object"] as? String == "chat.completion.chunk",
+                  chunk["error"] == nil
+            else {
+                throw error
+            }
+            chunk["id"] = ""
+            return try JSONDecoder().decode(ChatStreamResult.self, from: JSONSerialization.data(withJSONObject: chunk))
         }
     }
 
