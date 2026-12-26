@@ -23,9 +23,9 @@ The Services settings use these access types:
 
 With the server running, open Settings → Services → HTTP. New installations start with an empty list. Click + to add one or more services, then turn on each service you want to allow. Turning a service off keeps it in the list. Click − to remove it and revoke access. Adding it again leaves it off.
 
-Upgrades start with an empty list unless you already added services manually. The old server switch and legacy permissions no longer add services. Unreviewed automatic grants are removed. Manually added services that still support HTTP keep their switch settings. Window switches control only that window. You can allow Codex (`CodexCLI`) over HTTP without adding it to any window.
+Upgrades start with an empty list unless you already added services manually. The old server switch and legacy permissions no longer add services. Unreviewed automatic grants are removed. Manually added services keep their switch settings. Window switches control only that window. You can allow Codex (`CodexCLI`) over HTTP without adding it to any window.
 
-MDict entries are displayed in the app and are currently unavailable over HTTP. Upgrading removes MDict from the HTTP list and revokes its HTTP access. Imported dictionaries and window settings are unaffected.
+To look up local entries, [import and enable an MDict dictionary](./How-to-use-MDict-in-Easydict.md), then add and enable MDict in the HTTP list. Use `POST /translate` with `serviceType: "MDict"` and `queryType: 2`. The `translatedText` field contains plain entry text without dictionary titles or raw HTML. Missing entries and entries without readable text, such as image-only definitions, return `400`. MDict does not support SSE.
 
 The same instance shares account and model settings. CLI default uses the CLI configuration. New requests use the current settings in the app listening on that port. Cached subtitles are not automatically retranslated. If an allowed service fails, check sign-in or validate its key.
 

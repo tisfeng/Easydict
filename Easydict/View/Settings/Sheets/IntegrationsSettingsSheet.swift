@@ -2,6 +2,7 @@
 //  IntegrationsSettingsSheet.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/24.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -61,6 +62,15 @@ struct IntegrationsSettingsSheet: View {
             }
 
             Section {
+                Toggle(isOn: Binding(get: { cliInstaller.status == .installed }, set: setCLIEnabled)) {
+                    SettingRowLabel(titleKey: "setting.cli.enable", subtitleKey: cliDescription)
+                }
+                .disabled(!cliInstaller.canChange)
+            } header: {
+                Text("setting.cli.header")
+            }
+
+            Section {
                 Toggle(isOn: $enableVocabularyNotebook) {
                     SettingRowLabel(
                         titleKey: "setting.advance.vocabulary_notebook",
@@ -88,6 +98,12 @@ struct IntegrationsSettingsSheet: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            cliInstaller.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            cliInstaller.refresh()
+        }
     }
 
     // MARK: Private
@@ -95,17 +111,52 @@ struct IntegrationsSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var server = VaporServer.shared
     @ObservedObject private var access = HTTPTranslationAccess.shared
+    @ObservedObject private var cliInstaller = CLIInstaller.shared
 
     @Default(.enableHTTPServer) private var enableHTTPServer
     @Default(.httpPort) private var httpPort
     @Default(.enableVocabularyNotebook) private var enableVocabularyNotebook
     @Default(.vocabularyNotebookDirectory) private var vocabularyNotebookDirectory
 
+    private var cliDescription: LocalizedStringKey {
+        switch cliInstaller.status {
+        case .installed, .notInstalled:
+            "setting.cli.enable.description"
+        case .installedElsewhere:
+            "setting.cli.status.other_version"
+        case .conflictWithFile:
+            "setting.cli.status.conflict"
+        case .binaryMissing:
+            "setting.cli.status.unavailable"
+        }
+    }
+
     /// The directory path shown in the picker row, or a placeholder when unset.
     private var displayedVocabularyNotebookDirectory: String {
         vocabularyNotebookDirectory.isEmpty
             ? I18nHelper.localizedString("setting.advance.vocabulary_notebook_directory_placeholder")
             : vocabularyNotebookDirectory
+    }
+
+    private func setCLIEnabled(_ enabled: Bool) {
+        Task { @MainActor in
+            do {
+                try await cliInstaller.setEnabled(enabled)
+            } catch CocoaError.userCancelled {
+                return
+            } catch {
+                showCLIErrorAlert(error)
+            }
+        }
+    }
+
+    private func showCLIErrorAlert(_ error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "setting.cli.header")
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: I18nHelper.localizedString("common.ok"))
+        alert.runModal()
     }
 
     /// Presents an `NSOpenPanel` for choosing the vocabulary notebook directory.

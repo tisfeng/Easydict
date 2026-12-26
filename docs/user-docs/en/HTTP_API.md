@@ -56,6 +56,8 @@ curl -sS http://127.0.0.1:8080/translate \
 {"translatedText":"早上好。","sourceLanguage":"en"}
 ```
 
+For MDict, import a dictionary and grant HTTP access first. Use `serviceType: "MDict"` and `queryType: 2`. The `translatedText` field contains plain entry text without dictionary titles or raw HTML. Missing entries and entries without readable text, such as image-only definitions, return HTTP 400.
+
 `translatedText` and `sourceLanguage` always contain strings for the translation and the resolved source language code. Dictionary results can have an empty `translatedText`. Check these optional fields as well.
 
 - `HTMLStrings` is an array of HTML strings from Apple Dictionary. Preserve the capitalization.

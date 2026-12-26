@@ -2,6 +2,7 @@
 //  HTTPTranslationAccessTests.swift
 //  EasydictTests
 //
+//  Created by choykarl on 2026/12/19.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -53,8 +54,7 @@ struct HTTPTranslationAccessTests {
         defaults.set(enabled, forKey: "enableHTTPServer")
         let saved = ["CustomOpenAI#one", "CustomOpenAI#two", "CustomOpenAI#one"]
         let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: saved)
-        let supported = QueryServiceFactory.shared.allServiceTypeIDs.filter { $0 != "MDict" }
-        #expect(access.serviceIDs == supported + saved.prefix(2))
+        #expect(access.serviceIDs == QueryServiceFactory.shared.allServiceTypeIDs + saved.prefix(2))
         #expect(access.addedServiceIDs.isEmpty)
         #expect(access.allowedServiceIDs.isEmpty)
         #expect(!access.needsReset)
@@ -94,25 +94,18 @@ struct HTTPTranslationAccessTests {
         #expect(cleared.allowedServiceIDs.isEmpty)
     }
 
-    @Test("MDict remains available to windows but cannot retain or regain HTTP access")
-    func mDictAccess() throws {
-        let domain = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let record = """
-        {"version":2,"addedServiceIDs":["MDict","AppleDictionary"],"allowedServiceIDs":["MDict","AppleDictionary"]}
+    @Test("MDict exports entry text without the WebView shell or executable content")
+    func mDictText() {
+        let html = """
+        <html><body><details open><summary>Dictionary</summary>
+        <div class="mdict-entry"><style>hidden</style><b>fruit</b> &amp; trees<script>ignored()</script></div>
+        </details><details><summary>Other</summary><div class="mdict-entry">果园</div></details></body></html>
         """
-        defaults.set(Data(record.utf8), forKey: "httpTranslationAccess")
-        let access = HTTPTranslationAccess(defaults: defaults, domain: domain, savedIDs: ["MDict"])
-        #expect(QueryServiceFactory.shared.allServiceTypeIDs.contains("MDict"))
-        #expect(!access.serviceIDs.contains("MDict"))
-        #expect(access.addedServiceIDs == ["AppleDictionary"])
-        #expect(access.allowedServiceIDs == ["AppleDictionary"])
-
-        access.addServices(["MDict"])
-        access.setAllowed(true, for: "MDict")
-        #expect(access.addedServiceIDs == ["AppleDictionary"])
-        #expect(access.allowedServiceIDs == ["AppleDictionary"])
+        #expect(LocalAPIService.dictionaryText(html, entriesOnly: true) == "fruit & trees 果园")
+        #expect(LocalAPIService.dictionaryText(html, entriesOnly: false) == "Dictionary fruit & trees Other 果园")
+        let image = #"<body><summary>Title</summary><div class="mdict-entry"><img src="a.png"></div></body>"#
+        #expect(LocalAPIService.dictionaryText(image, entriesOnly: true) == nil)
+        #expect(LocalAPIService.dictionaryText("", entriesOnly: true) == nil)
     }
 
     @Test("Removing unreviewed grants preserves manually added disabled services")
@@ -219,11 +212,11 @@ struct HTTPTranslationAccessTests {
         let app = try await Application.make(.testing)
         do {
             try routes(app, access: access)
-            for id in invalid + ["CustomOpenAI#missing", "MDict"] {
+            for id in invalid + ["CustomOpenAI#missing"] {
                 let response = try await post(id, path: path, app: app)
                 #expect(response.status == .badRequest)
             }
-            for id in ["BuiltInAI", "CodexCLI", "CustomOpenAI", instance] {
+            for id in ["BuiltInAI", "CodexCLI", "MDict", "CustomOpenAI", instance] {
                 let response = try await post(id, path: path, app: app)
                 try checkDenied(response, serviceType: id)
             }
@@ -276,6 +269,13 @@ struct HTTPTranslationAccessTests {
 
     @Test("Examples encode public fields and quote service IDs for the shell")
     func examples() throws {
+        let mdict = HTTPTranslationExample(address: "http://127.0.0.1:18080", serviceID: "MDict", isStream: false)
+        let lookup = try JSONDecoder().decode(TranslationRequest.self, from: Data(mdict.json.utf8))
+        #expect(lookup.text == "orchard")
+        #expect(lookup.queryType == .dictionary)
+        #expect(!lookup.recordVocabulary)
+        #expect(lookup.context == nil)
+
         let id = "CustomOpenAI#it's-a-test"
         let example = HTTPTranslationExample(address: "http://127.0.0.1:18080", serviceID: id, isStream: true)
         let body = try JSONDecoder().decode(TranslationRequest.self, from: Data(example.json.utf8))

@@ -56,6 +56,8 @@ curl -sS http://127.0.0.1:8080/translate \
 {"translatedText":"早上好。","sourceLanguage":"en"}
 ```
 
+MDict 需先导入词典并授权。使用 `serviceType: "MDict"` 和 `queryType: 2` 查询，`translatedText` 只包含词条正文，不包含词典标题和原始 HTML。未命中或词条只有图片等无法提取文字的内容时，返回 HTTP 400。
+
 `translatedText` 和 `sourceLanguage` 始终存在，分别为译文和实际使用的源语言代码。查词时译文可能为空字符串，请同时检查以下可选字段。
 
 - `HTMLStrings` 是 Apple Dictionary 返回的 HTML 字符串数组，字段名区分大小写。

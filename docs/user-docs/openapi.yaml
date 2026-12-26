@@ -56,6 +56,14 @@ paths:
                   serviceType: AppleDictionary
                   queryType: 2
                   recordVocabulary: false
+              mdict:
+                value:
+                  text: orchard
+                  sourceLanguage: en
+                  targetLanguage: zh-Hans
+                  serviceType: MDict
+                  queryType: 2
+                  recordVocabulary: false
       responses:
         '200':
           description: Complete result. Dictionary data depends on the service.
@@ -73,6 +81,10 @@ paths:
                     translatedText: ''
                     sourceLanguage: en
                     HTMLStrings: ['<p>apple</p>']
+                mdict:
+                  value:
+                    translatedText: Garden of fruit trees
+                    sourceLanguage: en
                 structuredEntry:
                   value:
                     translatedText: ''
@@ -285,7 +297,7 @@ components:
           description: |
             Exact ID copied from the HTTP settings, such as Google, BuiltInAI or CodexCLI.
             CustomOpenAI and each CustomOpenAI#instanceID require separate grants.
-            MDict is unavailable over HTTP. Both translation endpoints return 400 for this ID.
+            MDict supports /translate only. Import and enable a dictionary before use.
           example: Google
         queryType:
           type: integer
@@ -317,7 +329,10 @@ components:
       properties:
         translatedText:
           type: string
-          description: Complete translation. May be empty for dictionary results.
+          description: |
+            Complete translation. May be empty for structured or Apple Dictionary results.
+            MDict returns plain entry text without raw HTML or dictionary titles.
+            Missing entries and entries without readable text return HTTP 400.
         sourceLanguage:
           $ref: '#/components/schemas/LanguageCode'
         HTMLStrings:

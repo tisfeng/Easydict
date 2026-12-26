@@ -2,6 +2,7 @@
 //  HTTPTranslationAccess.swift
 //  Easydict
 //
+//  Created by choykarl on 2026/12/19.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -128,10 +129,7 @@ final class HTTPTranslationAccess: ObservableObject {
     private static func catalog(_ savedIDs: [String]) -> [String] {
         let factory = QueryServiceFactory.shared
         var seen = Set<String>()
-        // MDict returns a WebView page that the HTTP response cannot represent.
-        let registered = factory.allServiceTypeIDs.filter {
-            $0 != ServiceType.mDict.rawValue && seen.insert($0).inserted
-        }
+        let registered = factory.allServiceTypeIDs.filter { seen.insert($0).inserted }
         let instances = savedIDs.filter { id in
             guard let metadata = factory.metadata(withTypeId: id),
                   metadata.allowsMultipleInstances, !metadata.uuid.isEmpty,

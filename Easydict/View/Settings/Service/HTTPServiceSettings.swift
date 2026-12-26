@@ -2,6 +2,7 @@
 //  HTTPServiceSettings.swift
 //  Easydict
 //
+//  Created by choykarl on 2026/12/19.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

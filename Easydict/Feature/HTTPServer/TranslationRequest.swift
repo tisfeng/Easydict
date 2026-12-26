@@ -132,12 +132,13 @@ struct HTTPTranslationExample {
     var url: String { address + "/translate" }
 
     var json: String {
+        let isMDict = serviceID == ServiceType.mDict.rawValue
         let request = TranslationRequest(
-            text: "They have long trunks.",
+            text: isMDict ? "orchard" : "They have long trunks.",
             sourceLanguage: "en",
             targetLanguage: "zh-Hans",
             serviceType: serviceID,
-            queryType: .translation,
+            queryType: isMDict ? .dictionary : .translation,
             recordVocabulary: false,
             context: isStream ? "We are watching elephants." : nil
         )

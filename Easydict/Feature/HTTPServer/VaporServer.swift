@@ -47,13 +47,20 @@ final class VaporServer: ObservableObject {
     // MARK: Internal
 
     struct Listener: Equatable {
-        let address: String
+        let host: String
+        let port: Int
         let requestedPort: String
+
+        var address: String { "http://\(host):\(port)" }
     }
 
     static let shared = VaporServer()
 
     @Published private(set) var listener: Listener?
+
+    var httpPort: Int {
+        listener?.port ?? Int(Defaults[.httpPort]) ?? 8080
+    }
 
     /// Serialize shutdown and startup even if the switch changes while Vapor is binding.
     func startServer(isOn: Bool) async {
@@ -109,7 +116,7 @@ final class VaporServer: ObservableObject {
             }
             app = server
             if wantsServer {
-                listener = Listener(address: "http://\(host):\(boundPort)", requestedPort: port)
+                listener = Listener(host: host, port: boundPort, requestedPort: port)
             }
         } catch {
             try? await server.asyncShutdown()
