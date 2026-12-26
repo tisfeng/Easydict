@@ -2,6 +2,7 @@
 //  CLIEnvironment.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/04.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

@@ -2,6 +2,7 @@
 //  UDSClient.swift
 //  EasydictCLI
 //
+//  Created by tisfeng on 2026/12/25.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -214,7 +215,7 @@ final class UDSClient {
 
     func send(
         _ request: CLIRequest,
-        onChunk: (String) -> () = { _ in }
+        onChunk: (String) throws -> () = { _ in }
     ) throws
         -> CLIResponseFrame {
         let fd = try connectOrLaunch()
@@ -370,7 +371,7 @@ final class UDSClient {
 
     private func readResponses(
         fd: Int32,
-        onChunk: (String) -> ()
+        onChunk: (String) throws -> ()
     ) throws
         -> CLIResponseFrame {
         var buffer = Data()
@@ -398,7 +399,7 @@ final class UDSClient {
                     switch frame.type {
                     case .chunk:
                         if let content = frame.content {
-                            onChunk(content)
+                            try onChunk(content)
                         }
                     case .result:
                         return frame

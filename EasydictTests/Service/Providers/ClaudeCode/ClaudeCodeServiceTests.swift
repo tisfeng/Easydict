@@ -2,6 +2,7 @@
 //  ClaudeCodeServiceTests.swift
 //  EasydictTests
 //
+//  Created by choykarl on 2026/04/08.
 //  Copyright © 2026 izual. All rights reserved.
 //
 

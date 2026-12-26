@@ -1,3 +1,11 @@
+//
+//  OCRFormulaImageTests.swift
+//  EasydictTests
+//
+//  Created by tisfeng on 2026/11/11.
+//  Copyright © 2026 izual. All rights reserved.
+//
+
 import AppKit
 @testable import Easydict
 import Testing
