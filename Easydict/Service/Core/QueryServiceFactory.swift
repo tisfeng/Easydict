@@ -6,7 +6,6 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
-import Defaults
 import Foundation
 
 // MARK: - ServiceIdentifier
@@ -131,17 +130,17 @@ final class QueryServiceFactory {
     // MARK: Private
 
     private let serviceRegistrations: [ServiceRegistration] = [
-        .init(.appleDictionary, AppleDictionary.self, "apple_dictionary", apiKeyRequirement: .none),
+        .init(.appleDictionary, AppleDictionary.self, "service.apple_dictionary.name", apiKeyRequirement: .none),
         .init(.mDict, MDictService.self, "service.mdict.name", apiKeyRequirement: .none),
-        .init(.youdao, YoudaoService.self, "youdao_dict", apiKeyRequirement: .none),
-        .init(.openAI, OpenAIService.self, "openai_translate"),
+        .init(.youdao, YoudaoService.self, "service.youdao.name", apiKeyRequirement: .none),
+        .init(.openAI, OpenAIService.self, "service.openai.name"),
         .init(.qianfan, QianfanService.self, "service.qianfan.name"),
-        .init(.deepSeek, DeepSeekService.self, "deepseek_translate"),
-        .init(.groq, GroqService.self, "groq_translate"),
-        .init(.zhipu, ZhipuService.self, "zhipu_translate"),
-        .init(.miniMax, MiniMaxService.self, "minimax_translate"),
-        .init(.tokenHub, TokenHubService.self, "tokenhub_translate"),
-        .init(.builtInAI, BuiltInAIService.self, "built_in_ai", apiKeyRequirement: .builtIn),
+        .init(.deepSeek, DeepSeekService.self, "service.deepseek.name"),
+        .init(.groq, GroqService.self, "service.groq.name"),
+        .init(.zhipu, ZhipuService.self, "service.zhipu.name"),
+        .init(.miniMax, MiniMaxService.self, "service.minimax.name"),
+        .init(.tokenHub, TokenHubService.self, "service.tokenhub.name"),
+        .init(.builtInAI, BuiltInAIService.self, "service.built_in_ai.name", apiKeyRequirement: .builtIn),
         .init(.claudeCode, ClaudeCodeService.self, "service.claude_code.name", apiKeyRequirement: .agentCLI),
         .init(.codexCLI, CodexService.self, "service.codex_cli.name", apiKeyRequirement: .agentCLI),
         .init(.gitHubCopilot, GitHubCopilotService.self, "service.github_copilot.name", apiKeyRequirement: .agentCLI),
@@ -151,23 +150,23 @@ final class QueryServiceFactory {
             "service.antigravity_cli.name",
             apiKeyRequirement: .agentCLI
         ),
-        .init(.gemini, GeminiService.self, "gemini_translate"),
-        .init(.claude, ClaudeService.self, "claude_translate"),
-        .init(.ollama, OllamaService.self, "ollama_translate", apiKeyRequirement: .none),
-        .init(.polishing, PolishingService.self, "polishing_service", apiKeyRequirement: .builtIn),
-        .init(.summary, SummaryService.self, "summary_service", apiKeyRequirement: .builtIn),
-        .init(.explain, ExplainService.self, "explain_service", apiKeyRequirement: .builtIn),
-        .init(.customOpenAI, CustomOpenAIService.self, "custom_openai", allowsMultipleInstances: true),
-        .init(.deepL, DeepLService.self, "deepL_translate", apiKeyRequirement: .none),
-        .init(.google, GoogleService.self, "google_translate", apiKeyRequirement: .none),
-        .init(.apple, AppleService.self, "apple_translate", apiKeyRequirement: .none),
-        .init(.baidu, BaiduService.self, "baidu_translate"),
-        .init(.bing, BingService.self, "bing_translate", apiKeyRequirement: .none),
-        .init(.volcano, VolcanoService.self, "volcano_translate"),
-        .init(.niuTrans, NiuTransService.self, "niuTrans_translate", apiKeyRequirement: .builtIn),
-        .init(.caiyun, CaiyunService.self, "caiyun_translate", apiKeyRequirement: .builtIn),
-        .init(.alibaba, AliService.self, "ali_translate"),
-        .init(.doubao, DoubaoService.self, "doubao_translate"),
+        .init(.gemini, GeminiService.self, "service.gemini.name"),
+        .init(.claude, ClaudeService.self, "service.claude.name"),
+        .init(.ollama, OllamaService.self, "service.ollama.name", apiKeyRequirement: .none),
+        .init(.polishing, PolishingService.self, "service.polishing.name", apiKeyRequirement: .builtIn),
+        .init(.summary, SummaryService.self, "service.summary.name", apiKeyRequirement: .builtIn),
+        .init(.explain, ExplainService.self, "service.explain.name", apiKeyRequirement: .builtIn),
+        .init(.customOpenAI, CustomOpenAIService.self, "service.custom_openai.name", allowsMultipleInstances: true),
+        .init(.deepL, DeepLService.self, "service.deepl.name", apiKeyRequirement: .none),
+        .init(.google, GoogleService.self, "service.google.name", apiKeyRequirement: .none),
+        .init(.apple, AppleService.self, "service.apple.name", apiKeyRequirement: .none),
+        .init(.baidu, BaiduService.self, "service.baidu.name"),
+        .init(.bing, BingService.self, "service.bing.name", apiKeyRequirement: .none),
+        .init(.volcano, VolcanoService.self, "service.volcano.name"),
+        .init(.niuTrans, NiuTransService.self, "service.niutrans.name", apiKeyRequirement: .builtIn),
+        .init(.caiyun, CaiyunService.self, "service.caiyun.name", apiKeyRequirement: .builtIn),
+        .init(.alibaba, AliService.self, "service.ali.name"),
+        .init(.doubao, DoubaoService.self, "service.doubao.name"),
     ]
 
     private func registration(for serviceType: ServiceType) -> ServiceRegistration? {
@@ -176,16 +175,7 @@ final class QueryServiceFactory {
 
     private func title(for serviceType: ServiceType, uuid: String, fallbackKey: String) -> String {
         if serviceType == .customOpenAI {
-            let nameKey = serivceConfigurationKey(
-                .name,
-                serviceType: serviceType,
-                id: uuid,
-                defaultValue: ""
-            )
-            let customName = Defaults[nameKey]
-            if !customName.isEmpty {
-                return customName
-            }
+            return CustomOpenAIService.displayName(for: uuid)
         }
         return I18nHelper.shared.localizedBundle.localizedString(forKey: fallbackKey, value: nil, table: nil)
     }

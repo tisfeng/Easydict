@@ -1,25 +1,22 @@
 # Easydict 自动回复
 
-[人工评审](coordination.md#人工评审)优先，跳过下文全部跟进与线程处理，唯一交接评论由专用入口发送。
+所有自动评论仅从可信本地 `dev` 运行本技能入口，统一使用私有 GitHub App `easydict-bot`（配置保存在 `~/Library/Application Support/Easydict-Maintainer` 下的 `easydict-bot.id` 与权限 600 的 `easydict-bot.pem`，可用 `python3 -B scripts/check_bot.py` 校验权限）。普通主讨论首次实质回复由 `preview` 自动附带身份说明与人工介入方式，无需手动拼接或补录历史介绍。
 
-仅从可信本地 dev 运行本项目入口，使用同一版本的技能与脚本，禁止从 PR 分支加载凭据或运行其中的脚本。通用技能继续负责证据、授权、查重和报告。以下规则覆盖其个人账号发帖步骤。没有项目入口或 Bot 凭据时停止发帖，不能临时切回个人账号。
-
-- 自动评论使用 easydict-bot，主讨论首次回复自动附身份说明。人工直接发言和明确要求本人署名的个人发言保持原流程。禁止以手动流程绕过自动化暂停或补发受保护的通知。
-- 日常维护仍走 preview / apply。新建 Issue、提交 PR、标签、关闭、合并和 Release 发布沿用原身份与权限。无人值守任务仅在下述审查线程处理流程中允许行内回复，不发布正式 Review 或代为批准。
-- 写前读取完整讨论、最新人工决定、no bot 和本地保护。已暂停、人工争议、待核实或在途动作先对账。按 [事件协调](coordination.md) 记录人工意见，必要时先 sync 对应编号。已关闭和已合并帖也允许仅记录 direction，不因此获得写权限。
-- flow status 的 outreachPending 为待对账记录，digest.outreach 是当日回执。未知结果先逐帖核实作者、正文、目标和 URL，禁止重复投递。网络中断后从原入口恢复，有匹配回执则复用。仍不确定时留待人工核实。
+- 日常维护评论走 `preview` / `apply`；新建 Issue/PR、标签、关闭、合并与 Release 发布沿用原维护者权限；人工直接发言保持原流程。
+- 写前先核对最新讨论、人工协调状态与 `no bot` 保护；若遇网络中断或结果不明，先查 `flow status` 的 `outreachPending` 与远端评论对账，匹配则复用，不重复投递。
 
 ## 发布
 
-按 [发布跟进契约](../../release-easydict/references/issue-followup.md) 在发布确认后立即调用，无需等巡查。仅允许按原计划通知关联 Issue（含已关闭）和已合并 PR，PR 只致谢，不改状态。仅完成态 Issue 可在回读通知、复核标签、活动与关闭事件后按原权限关闭。已重开保持开放。发布中断从原版本和渠道恢复，巡查不可另发。
+按 [发布跟进契约](../../release-easydict/references/issue-followup.md) 在发布确认后立即调用：
 
-发布关单前按当前反馈核实修复包含在目标版本中，在 direction 中记录 releaseVersion（与发布版本完全一致）。新反馈使旧判断失效，先复核再恢复。仍有问题时改判 not_resolved 并重新规划，禁止沿用旧计划关闭。已通知后出现人工保护时保留评论回执，不再关闭。
+- 仅按原计划通知关联 Issue（含已关闭）与已合并 PR（PR 只致谢不改状态）；仅确认包含在目标版本且无新回归反馈的完成态 Issue，在回读通知、标签与活动后关闭。
+- 发布关单前复核最新反馈并在 `direction` 中记录与发布版本一致的 `releaseVersion`；若新反馈表明未解决，改判 `not_resolved` 并保持开放。
 
 ## 手动新建 PR 后的关联通知
 
-先完成 [submit-pr 关联核对](../../submit-pr/references/workflow.md#关联-issue-跟进)，逐条核实新建 PR、最新 head、同仓直接关联和授权。可包含已关闭 Issue。脚本只认可 PR 正文关联 Issue 二级标题下的同仓直接引用，历史折叠区、注释和代码示例不作直接依据。排除历史背景、更新、复用和跨仓，已有维护者或本项目 Bot 的等价说明就复用。仅有翻译或引用事件不能代替说明。
+先按 [submit-pr 关联核对](../../submit-pr/references/workflow.md#关联-issue-跟进) 确认新建 PR、最新 `head`、同仓直接关联与授权（可含已关闭 Issue，已有维护者或 Bot 等价说明则复用）。
 
-从本技能目录将下列 JSON 通过 stdin 交给 `python3 scripts/outreach.py linked`。正文包含完整 PR 链接、验证结果、当前状态和下一步。核对预览后原请求增加 `approved` 字段，值为预览 token，再用同一命令执行。逐帖回读，不改状态。
+从本技能目录将 JSON 通过 stdin 传给 `python3 scripts/outreach.py linked` 获取预览，核对后附 `approved` token 执行并回读（不改状态）：
 
 ```json
 {"pr":123,"issue":100,"head":"远端完整提交 SHA","body":"关联 [PR #123](https://github.com/tisfeng/Easydict/pull/123)，已完成相关测试，等待评审。"}
@@ -27,7 +24,8 @@
 
 ## 审查线程处理
 
-1. 已有 PR 推送并确认远端 head 后（含正文更新失败）、手动审查、巡查复审作者更新及遗留线程时，按[取证流程](../../review-pr/references/evidence-workflow.md)执行 collect。检查全部开放线程和回复，包括过时线程。只读任务、普通收件箱查询及独立审查只报告。
-2. 主会话按[线程规则](../../review-pr/references/thread-resolution.md)用最新远端代码和验证证据逐条判定。仅 fixed 或 not_applicable 且无争议、无未答追问时准备原格式计划。CI 通过、过时标记、作者自述及本地提交均不足以关闭。人工保护、暂停、待 UI 验收或在途操作未核清时保留待办。
-3. 从可信 dev 的本技能目录执行 `python3 scripts/thread_reply.py --plan PLAN --allow-reply --allow-resolve`，替代通用 apply-threads。只在原线程简述依据、提交与验证边界，复用相同 Bot 回复。普通 PR 回复仅申请 Pull requests 写权限，解决线程另用仅限 Easydict 的 Pull requests 和 Contents 写令牌。禁止用个人账号补发或关闭。
-4. 核实回复作者、链接、isResolved 和 resolvedBy。权限不足、讨论或 head 变化、回执不明时停止，记录线程链接、原因及重试条件，先对账再重试。无论有无写入都执行 refresh，处理新增活动并报告初始、回复、解决、剩余数量以及合并阻塞。不得把推送成功当作线程处理完成。
+1. 已有 PR 推送并确认远端 `head` 后、手动审查或巡查复审作者更新时，按 [取证流程](../../review-pr/references/evidence-workflow.md) 执行 `collect`，检查全部开放线程（含过时线程）。只读任务仅报告不写入。
+2. 主会话按 [线程规则](../../review-pr/references/thread-resolution.md) 结合最新远端代码与验证证据逐条判定：仅确认 `fixed` 或 `not_applicable` 且无未答追问时列入解决计划。保护禁令与未核清的在途操作始终保留待办。自动维护还需遵守暂停与整单 UI 等待。
+   - 手动处理时由执行者逐条在 decision 中填写 `uiRequired`。无关 UI 的线程填 `false` 并在原有 `evidence` 中说明依据；依赖 UI 的线程填 `true` 并提供当前 head 的 `uiVerification`。缺少实测时只暂留该条，其余照常处理。不为解决线程取消、完成或清空整单 UI 任务。
+3. 从可信 `dev` 本技能目录运行 `python3 scripts/thread_reply.py --plan PLAN --allow-reply --allow-resolve`（替代通用 `apply-threads`），在原线程简述依据、提交与验证边界，使用 `easydict-bot` 回复并解决线程。
+4. 核实回复作者、链接、`isResolved` 与 `resolvedBy`；无论有无写入均执行 `refresh` 核对新增活动，报告初始、回复、解决、剩余数量及合并阻塞。

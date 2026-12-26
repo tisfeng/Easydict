@@ -2,6 +2,7 @@
 //  ResultContentView.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -21,7 +22,7 @@ final class ResultContentView: NSView, NSTextViewDelegate {
         hint.isBordered = false
         hint.isEditable = false
         hint.backgroundColor = .clear
-        hint.stringValue = NSLocalizedString("please_look", comment: "")
+        hint.stringValue = NSLocalizedString("query.result.see_also", comment: "")
     }
 
     @available(*, unavailable)
@@ -79,7 +80,7 @@ final class ResultContentView: NSView, NSTextViewDelegate {
         width: CGFloat
     )
         -> CGFloat {
-        let scale = MyConfiguration.shared.fontSizeRatio
+        let scale = AppConfiguration.shared.fontSizeRatio
         let available = max(1, width - 16)
         var y: CGFloat = 0
         headword.isHidden = content.headword == nil
@@ -104,7 +105,7 @@ final class ResultContentView: NSView, NSTextViewDelegate {
             translation.markdownEnabled = content.markdown
             translation.text = text
             let height = translation.measuredHeight(width: available)
-            y += (content.headword == nil ? 9 : 14) + content.inset
+            y += (content.headword == nil ? 8 : 14) + content.inset
             translation.frame = NSRect(x: 8, y: y, width: available, height: height)
             y += height
         }

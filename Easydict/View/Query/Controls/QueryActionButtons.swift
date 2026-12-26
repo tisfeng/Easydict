@@ -2,6 +2,7 @@
 //  QueryActionButtons.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -56,8 +57,8 @@ final class AudioButton: QueryButton {
         let playing = audioPlayer?.isPlaying == true
         let icon = playing ? NSImage.querySymbol(.pauseCircle) : NSImage(named: "audio")
         image = icon?.imageWithTintColor(queryColors.tint)
-        toolTip = playing ? NSLocalizedString("stop_play_audio", comment: "") : NSLocalizedString(
-            "play_audio",
+        toolTip = playing ? NSLocalizedString("query.stop_play_audio", comment: "") : NSLocalizedString(
+            "query.play_audio",
             comment: ""
         )
         playStatus?(playing, self)
@@ -71,7 +72,7 @@ final class CopyButton: QueryButton {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        toolTip = NSLocalizedString("copy_text", comment: "")
+        toolTip = NSLocalizedString("query.copy_text", comment: "")
     }
 
     // MARK: Internal
@@ -165,7 +166,7 @@ final class ReplaceTextButton: QueryButton {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        toolTip = NSLocalizedString("replace_text", comment: "")
+        toolTip = NSLocalizedString("query.replace_text", comment: "")
     }
 
     // MARK: Internal
@@ -185,7 +186,7 @@ final class ReplaceTextButton: QueryButton {
             "app_name": app?.localizedName ?? "",
             "bundle_id": app?.bundleIdentifier ?? "",
             "text_length": AnalyticsService.textLengthRange(text),
-            "use_compatibility_mode": MyConfiguration.shared.enableCompatibilityReplace,
+            "use_compatibility_mode": AppConfiguration.shared.enableCompatibilityReplace,
         ])
         Task { await SystemUtility.shared.insertText(text) }
     }
@@ -199,8 +200,7 @@ final class ServiceModelButton: QueryButton {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         style = .model
-        cornerRadius = 3
-        lineBreakMode = .byClipping
+        lineBreakMode = .byTruncatingMiddle
     }
 
     // MARK: Internal
@@ -210,9 +210,13 @@ final class ServiceModelButton: QueryButton {
         set {
             attributedTitle = NSAttributedString(string: newValue, attributes: [
                 .font: NSFont.systemFont(ofSize: 10),
-                .foregroundColor: NSColor.color(withHexString: queryColors.isDark ? "#6D6D6D" : "#666666"),
+                .foregroundColor: queryColors.text.withAlphaComponent(0.7),
             ])
         }
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: ceil(attributedTitle.size().width) + 2 * 5, height: 18)
     }
 
     override func updateAppearance() {

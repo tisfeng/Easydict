@@ -2,6 +2,7 @@
 //  QueryWindowMetrics.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -14,7 +15,7 @@ final class QueryWindowMetrics {
 
     private init() {
         guard let screen else { return }
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         for type in [QueryWindowType.main, .fixed, .mini] where config.windowFrameWithType(type) == .zero {
             let scale = 1727 / max(1, screen.frame.width)
             let frame = NSRect(
@@ -39,12 +40,13 @@ final class QueryWindowMetrics {
     func maximum(on display: NSScreen?) -> CGSize {
         guard let display = display ?? screen ?? NSScreen.main else { return minimum }
         let size = display.visibleFrame.size
-        let fraction = CGFloat(MyConfiguration.shared.maxWindowHeightPercentage) / 100
+        let fraction = CGFloat(AppConfiguration.shared.maxWindowHeightPercentage) / 100
         return CGSize(width: size.width, height: min(size.height, max(minimum.height, size.height * fraction)))
     }
 
     func inputViewMinHeight(_ type: QueryWindowType) -> CGFloat {
-        guard MyConfiguration.shared.showInputTextField(key: .inputFieldCellVisible, windowType: type) else { return 0 }
+        guard AppConfiguration.shared.showInputTextField(key: .inputFieldCellVisible, windowType: type)
+        else { return 0 }
         switch type {
         case .main: return 75
         case .fixed: return 65
@@ -53,17 +55,18 @@ final class QueryWindowMetrics {
     }
 
     func inputViewMaxHeight(_ type: QueryWindowType) -> CGFloat {
-        guard MyConfiguration.shared.showInputTextField(key: .inputFieldCellVisible, windowType: type) else { return 0 }
+        guard AppConfiguration.shared.showInputTextField(key: .inputFieldCellVisible, windowType: type)
+        else { return 0 }
         if type == .main || type == .fixed, let main = NSScreen.main { return main.frame.height * 0.3 }
         return 75
     }
 
     func frame(for type: QueryWindowType) -> CGRect {
-        MyConfiguration.shared.windowFrameWithType(type)
+        AppConfiguration.shared.windowFrameWithType(type)
     }
 
     func save(_ window: QueryWindow) {
-        let config = MyConfiguration.shared
+        let config = AppConfiguration.shared
         let type = window.windowType
         let frame = window.frame
         config.setWindowFrame(frame, windowType: type)

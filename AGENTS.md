@@ -34,6 +34,10 @@ Easydict 是一款 macOS 词典和翻译应用，支持查词、文本翻译、�
 - 提出、实现或审查新功能时，按[新功能的取舍](CONTRIBUTING.md#新功能的取舍)评估受益用户和对其他人的影响。新增常驻入口、设置项或改变默认行为时，检查必要性及更简洁的替代方案。
 - 仅影响旁白（VoiceOver）的变化暂不列为缺陷。
 
+## 手动 PR 协调
+
+用户指定单个 PR 审查、修复、更新或处理线程时，按[手动单个 PR](.agents/skills/maintainer-inbox/references/tasks-and-verification.md#手动单个-pr)先登记，完成后同步进度并交回。只读查询、方案和普通讨论不占用任务。
+
 ## GitHub 评论身份
 
 Easydict 自动回复统一通过 [maintainer-inbox](.agents/skills/maintainer-inbox/references/outreach.md) 使用 easydict-bot。发布通知和 submit-pr 关联回帖沿用项目入口。更新已有 PR 推送后、手动审查和定时复审时，按[审查线程处理](.agents/skills/maintainer-inbox/references/outreach.md#审查线程处理)检查全部开放线程。仅由 easydict-bot 回复并解决已确认修复或不再适用且无追问的线程。禁止通用个人账号写入，Bot 不可用时保留待办。其他授权边界和人工发言不变。

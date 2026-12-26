@@ -100,9 +100,9 @@ struct ScreenshotOverlayView: View {
     private var tipLayer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if state.isKeyboardAvailable {
-                Text("screenshot.tip.capture_last_area_desc")
+                Text("screenshot.tip.capture_last_area.description")
                 Divider()
-                Text("screenshot.tip.cancel_capture_desc")
+                Text("screenshot.tip.cancel_capture.description")
             } else {
                 Text("screenshot.tip.keyboard_unavailable")
                     .frame(maxWidth: 420, alignment: .leading)

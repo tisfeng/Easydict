@@ -2,6 +2,7 @@
 //  ResultHeaderView.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -30,8 +31,8 @@ final class ResultHeaderView: NSView {
         stop.clickBlock = { [weak self] _ in self?.row?.stop() }
         retry.clickBlock = { [weak self] _ in self?.row?.onRetry?() }
         stop.image = NSImage.querySymbol(.stopCircle)?.imageWithTintColor(.color(withHexString: "#707070"))
-        stop.toolTip = NSLocalizedString("stop", comment: "")
-        retry.toolTip = NSLocalizedString("retry", comment: "")
+        stop.toolTip = NSLocalizedString("common.stop", comment: "")
+        retry.toolTip = NSLocalizedString("common.retry", comment: "")
         self.modelSubscription = NotificationCenter.default.publisher(for: .cliModelsDidChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] notification in self?.modelsChanged(notification) }
@@ -54,15 +55,25 @@ final class ResultHeaderView: NSView {
         guard row != nil else { return }
         let minimum = QueryWindowMetrics.shared.minimum.width
         let ratio = bounds.width / max(1, minimum - 20)
-        icon.frame = NSRect(x: 8, y: 7, width: 16, height: 16)
+        let center = bounds.midY
+        icon.frame = NSRect(x: 8, y: center - 8, width: 16, height: 16)
         let size = name.intrinsicContentSize
         let titleWidth = min(size.width, 127 * ratio)
-        name.frame = NSRect(x: 26, y: (bounds.height - size.height) / 2, width: titleWidth, height: size.height)
-        let width = model.isHidden ? 0 : min(model.intrinsicContentSize.width, 120 * ratio)
-        model.frame = NSRect(x: name.frame.maxX, y: 8, width: width, height: 14)
-        error.frame = NSRect(x: model.frame.maxX + 5, y: 7, width: 16, height: 16)
-        loading.frame = NSRect(x: model.frame.maxX + 3, y: 0, width: 52, height: bounds.height)
-        let arrowFrame = NSRect(x: bounds.width - 27, y: 4, width: 22, height: 22)
+        let nameSpacing: CGFloat = 4
+        name.frame = NSRect(
+            x: icon.frame.maxX + nameSpacing, y: center - size.height / 2, width: titleWidth, height: size.height
+        )
+        let arrowFrame = NSRect(x: bounds.width - 27, y: center - 11, width: 22, height: 22)
+        let modelX = name.frame.maxX + (model.isHidden ? 0 : nameSpacing)
+        let controlsX = arrowFrame.minX - (stop.isHidden && retry.isHidden ? 0 : 22)
+        let dotsWidth = loading.intrinsicContentSize.width
+        let statusWidth: CGFloat = if !loading.isHidden { dotsWidth + 3 } else { error.isHidden ? 0 : 21 }
+        let available = max(0, controlsX - statusWidth - modelX - 4)
+        let modelSize = model.intrinsicContentSize
+        let width = model.isHidden ? 0 : min(modelSize.width, available)
+        model.frame = NSRect(x: modelX, y: center - modelSize.height / 2, width: width, height: modelSize.height)
+        error.frame = NSRect(x: model.frame.maxX + 5, y: center - 8, width: 16, height: 16)
+        loading.frame = NSRect(x: model.frame.maxX + 3, y: 0, width: dotsWidth, height: bounds.height)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let savedTransform = arrow.layer?.transform ?? CATransform3DIdentity
@@ -85,10 +96,7 @@ final class ResultHeaderView: NSView {
         self.row = row
         let service = row.service
         icon.image = NSImage(named: service.iconName())
-        name.attributedStringValue = NSAttributedString(
-            string: service.name(),
-            attributes: [.font: NSFont.systemFont(ofSize: 13)]
-        )
+        name.stringValue = service.name()
         name.toolTip = name.stringValue
         updateModel()
         updateStatus()
@@ -108,9 +116,10 @@ final class ResultHeaderView: NSView {
             .isHidden =
             !(streaming && (result.isCombinedOCRInProgress || result.hasTranslatedResult && !result.isStreamFinished))
         retry.isHidden = !stop.isHidden || (!row.dictionaryFailed && (result.error == nil || result.isWarningErrorType))
+        needsLayout = true
         let expanded = row.showsContent
-        arrow.toolTip = expanded ? NSLocalizedString("hide", comment: "") : NSLocalizedString(
-            "show",
+        arrow.toolTip = expanded ? NSLocalizedString("common.hide", comment: "") : NSLocalizedString(
+            "common.show",
             comment: ""
         )
         updateArrow(expanded: expanded, rowID: ObjectIdentifier(row))
@@ -138,7 +147,7 @@ final class ResultHeaderView: NSView {
 
     private func updateColors() {
         layer?.backgroundColor = queryColors.header.cgColor
-        name.textColor = queryColors.text
+        name.textColor = queryColors.text.withAlphaComponent(0.85)
         retry.image = NSImage.querySymbol(.arrowClockwiseCircle)?
             .imageWithTintColor(queryColors.tint)
         updateArrowImage()

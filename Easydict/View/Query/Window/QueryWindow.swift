@@ -2,6 +2,7 @@
 //  QueryWindow.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/20.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -91,7 +92,7 @@ final class QueryWindow: NSPanel, NSWindowDelegate {
         discardTask?.cancel()
         discardTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
-            guard let self, !isVisible, !isPinned, !MyConfiguration.shared.keepPrevResultWhenEmpty else { return }
+            guard let self, !isVisible, !isPinned, !AppConfiguration.shared.keepPrevResultWhenEmpty else { return }
             controller.discardDictionaryWebViews()
         }
     }
