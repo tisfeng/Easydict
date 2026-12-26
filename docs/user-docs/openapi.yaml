@@ -291,7 +291,11 @@ components:
         sourceLanguage:
           $ref: '#/components/schemas/OptionalSourceLanguage'
         targetLanguage:
-          $ref: '#/components/schemas/LanguageCode'
+          type: string
+          description: |
+            A supported BCP 47 tag. Pass "auto" or an empty string to select the target
+            from the source language and Easydict's language preferences.
+          example: zh-Hans
         serviceType:
           type: string
           description: |

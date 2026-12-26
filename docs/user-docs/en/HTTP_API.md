@@ -30,7 +30,7 @@ Choose one service per request. Send `text` as a single string. You can separate
 | Field | JSON type | Required or default | Meaning |
 | --- | --- | --- | --- |
 | `text` | string | Required | Text to translate or look up. |
-| `targetLanguage` | string | Required | Use a specific language the service supports, such as `zh-Hans`. Required even for dictionary lookups. |
+| `targetLanguage` | string | Required | Use a supported language code such as `zh-Hans`. Pass `"auto"` or an empty string to choose the target from the source language and Easydict’s language preferences. Required even for dictionary lookups. |
 | `serviceType` | string | Required | Full service ID authorized for HTTP. |
 | `sourceLanguage` | string | Auto-detect | Specify a known source language such as `en` to skip detection. |
 | `queryType` | integer | `0` | Choose one mode. `0` selects automatically, `1` translates, `2` looks up words, and `4` analyzes sentences. Support varies by service. |
@@ -38,7 +38,7 @@ Choose one service per request. Send `text` as a single string. You can separate
 | `context` | string | None | Background for word choice in the default AI translation prompt, such as a page title or adjacent sentence. |
 | `appleDictionaryNames` | string[] | Active system dictionaries | Only used by `AppleDictionary` on `/translate`. Supply macOS dictionary names. Unrecognized names are skipped. |
 
-- Languages use BCP 47 tags. Easydict checks the full code, then region, script, and base language. For example, `pt-BR` retains its region, `en-US` resolves to `en`, and `zh-TW` to `zh-Hant`. Unrecognized codes fall back to automatic mode (`und`). Supply a valid target code.
+- Languages use BCP 47 tags. Easydict checks the full code, then region, script, and base language. For example, `pt-BR` retains its region, `en-US` resolves to `en`, and `zh-TW` to `zh-Hant`. Unrecognized codes map to `und`, which a service may reject as a target language.
 - For short titles and subtitles, use `"queryType": 1` to avoid automatic AI dictionary lookups. `context` applies only to this request and stays out of the notebook. Blank context has no effect. Custom prompts, dictionary lookups, sentence analysis, and services without context support ignore it.
 - With `recordVocabulary: true`, recording still depends on settings and result content. A stream must finish normally with translated text to qualify.
 

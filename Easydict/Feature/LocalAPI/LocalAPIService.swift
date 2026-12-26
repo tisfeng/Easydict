@@ -55,6 +55,7 @@ final class LocalAPIService: @unchecked Sendable {
             appleDictionary.appleDictionaryNames = names
         }
 
+        let request = try await resolvingLanguages(in: request)
         // StreamService.translate also waits for the final result on streaming transports.
         let result = try await service.translate(request: request)
         try Task.checkCancellation()
@@ -93,6 +94,7 @@ final class LocalAPIService: @unchecked Sendable {
             throw QueryError(type: .api, message: message)
         }
 
+        let request = try await resolvingLanguages(in: request)
         let chatStream = try await streamService.streamTranslate(request: request)
         return LocalStreamTranslation(
             streamService: streamService,
@@ -730,6 +732,18 @@ extension LocalAPIService {
                 }
             }
         }
+    }
+
+    private func resolvingLanguages(in request: TranslationRequest) async throws -> TranslationRequest {
+        let (from, to) = try await resolveLanguages(
+            text: request.text,
+            sourceLanguage: request.sourceLanguage,
+            targetLanguage: request.targetLanguage
+        )
+        var resolved = request
+        resolved.sourceLanguage = from.code
+        resolved.targetLanguage = to.code
+        return resolved
     }
 
     func resolveLanguages(

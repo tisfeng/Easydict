@@ -12,6 +12,8 @@ import Foundation
 import Testing
 import Vapor
 
+// MARK: - HTTPTranslationAccessTests
+
 @Suite("HTTP translation access")
 @MainActor
 struct HTTPTranslationAccessTests {
@@ -227,6 +229,30 @@ struct HTTPTranslationAccessTests {
         try await app.asyncShutdown()
     }
 
+    @Test(
+        "JSON and SSE resolve automatic targets and preserve explicit regions",
+        arguments: ["auto", "", "Auto", "pt-BR"]
+    )
+    func targetLanguage(code: String) async {
+        let request = TranslationRequest(
+            text: "I drink water every day.",
+            sourceLanguage: "en-US",
+            targetLanguage: code,
+            serviceType: "BuiltInAI",
+            recordVocabulary: false
+        )
+        let target = code == "pt-BR" ? TranslationLanguage.brazilianPortuguese : LanguagePreferences
+            .target(for: .english)
+        let expected = LanguageProbe.Pair(from: .english, to: target)
+
+        await #expect(throws: expected) {
+            _ = try await LocalAPIService.shared.translate(request: request, service: LanguageProbe())
+        }
+        await #expect(throws: expected) {
+            _ = try await LocalAPIService.shared.startStreamTranslate(request: request, service: LanguageProbe())
+        }
+    }
+
     @Test("Running server checks each new grant before JSON or SSE", .tags(.requiresLocalEnvironment))
     func liveRevocation() async throws {
         let domain = UUID().uuidString
@@ -314,5 +340,26 @@ struct HTTPTranslationAccessTests {
         #expect(body.reason == "http_service_disabled")
         #expect(body.serviceType == serviceType)
         #expect(body.message == "HTTP access is disabled for \(serviceType). Enable it in Settings > Services > HTTP.")
+    }
+}
+
+// MARK: - LanguageProbe
+
+/// Stop both adapters at the provider boundary, before any network request.
+private final class LanguageProbe: StreamService {
+    struct Pair: Error, Equatable {
+        let from: TranslationLanguage
+        let to: TranslationLanguage
+    }
+
+    override func serviceType() -> ServiceType { .builtInAI }
+
+    override func prehandleQueryText(
+        _ text: String,
+        from: TranslationLanguage,
+        to: TranslationLanguage
+    ) async throws
+        -> (Bool, QueryResult) {
+        throw Pair(from: from, to: to)
     }
 }

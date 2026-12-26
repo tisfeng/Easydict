@@ -30,7 +30,7 @@ POST 请求使用 `Content-Type: application/json`。翻译和语言识别的整
 | 字段 | JSON 类型 | 必填或默认值 | 含义 |
 | --- | --- | --- | --- |
 | `text` | string | 必填 | 待翻译或查询的原文。 |
-| `targetLanguage` | string | 必填 | 明确指定服务支持的目标语言，如 `zh-Hans`。查词也要传。 |
+| `targetLanguage` | string | 必填 | 传服务支持的语言代码（如 `zh-Hans`），或传 `"auto"`、空字符串，按原文语言和 Easydict 的语言偏好自动选择目标语言。查词也要传。 |
 | `serviceType` | string | 必填 | 已获 HTTP 授权的完整服务标识。 |
 | `sourceLanguage` | string | 自动识别 | 已知原文语言时可直接传，如 `en`。 |
 | `queryType` | integer | `0` | `0` 自动判断，`1` 翻译，`2` 查词，`4` 句子分析。每次选一个，具体能力取决于服务。 |
@@ -38,7 +38,7 @@ POST 请求使用 `Content-Type: application/json`。翻译和语言识别的整
 | `context` | string | 无 | 默认 AI 翻译提示词用它辅助选词，例如网页标题或相邻句子。 |
 | `appleDictionaryNames` | string[] | 系统已启用的词典 | 仅 `/translate` 的 `AppleDictionary` 使用。按 macOS 词典名称选择，找不到的名称会跳过。 |
 
-- 语言使用 BCP 47 标签。按完整代码、地区、文字系统、基础语言的顺序匹配。例如 `pt-BR` 保留地区，`en-US` 解析为 `en`，`zh-TW` 解析为 `zh-Hant`。无法匹配时回退到自动模式（`und`），目标语言请传有效代码。
+- 语言使用 BCP 47 标签。按完整代码、地区、文字系统、基础语言的顺序匹配。例如 `pt-BR` 保留地区，`en-US` 解析为 `en`，`zh-TW` 解析为 `zh-Hant`。无法识别的代码会映射为 `und`，服务可能拒绝该目标语言。
 - 网页标题、字幕等短文本建议指定 `"queryType": 1`，避免 AI 自动进入查词模式。`context` 只对本次请求生效，生词本不保存它。空白上下文、自定义提示词、查词、句子分析及不支持上下文的服务不会用它辅助翻译。
 - `recordVocabulary: true` 仍受用户设置和结果内容限制。流式请求只有正常结束且有译文时才尝试记录。
 
