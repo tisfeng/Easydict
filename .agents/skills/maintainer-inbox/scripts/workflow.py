@@ -499,10 +499,31 @@ def audit(db):
             if conflicting and "needs review" in states:
                 gaps["conflictReview"].append(n)
     pending = [int(n) for n, v in entries(db, "mergeIssues:") if not v.get("verifiedAt")]
-    verify_first = list(core.verification_candidates(db)) if mode() == "normal" else []
+    candidates = list(core.verification_candidates(db))
+    verify_first = candidates if mode() == "normal" else []
+    # Pending foreground checks do not prevent preparing a merge candidate in quiet hours.
+    ready = []
+    for n in candidates:
+        row = snapshot.get("rows", {}).get(str(n))
+        age = kv_get(db, f"conflictAge:{n}")
+        if (not row or not age or age.get("route") != "conflict" or n in gaps["conflictUnknown"]
+                or row["mergeable"] != "CONFLICTING" or age["head"] != row["head"]):
+            continue
+        task = kv_get(db, f"task:{n}", {})
+        item = core.get_item(db, n)
+        if task.get("issue") in active or core.classification(item)[0] & {"needs author", "needs decision"}:
+            continue
+        development = kv_get(db, f"prDevelopment:{n}") or {}
+        if not development and task.get("issue"):
+            source = kv_get(db, f"task:{task['issue']}") or {}
+            if source.get("pr") == n:
+                development = source
+        ready.append(dict(number=n, head=row["head"], base=row["base"], since=age["since"],
+                          developmentThread=development.get("thread")))
+    ready.sort(key=lambda row: (row["since"], row["number"]))
     return dict(pendingMergeChecks=pending, classification=gaps, classificationComplete=not any(gaps.values()),
                 coverage=counts, reviewDue=review_due, backlogBatch=[r[-1] for r in sorted(backlog)[:5]],
-                branchesAsOf=snapshot.get("at"), verifyFirst=verify_first)
+                branchesAsOf=snapshot.get("at"), verifyFirst=verify_first, conflictReady=ready)
 
 
 def conflict_backlog(db):
@@ -1166,7 +1187,8 @@ def run(db, req):
         if op == "ui-clear":
             db.execute("DELETE FROM kv WHERE key IN (?,?)", (f"uiPending:{n}", f"uiResult:{n}"))
             return n
-        if req.get("version") and not core.version_matches(item, req.get("version")):
+        updating_pr = item["kind"] == "pullRequest" and op in ("ui-pending", "ui-defer")
+        if (updating_pr or req.get("version")) and not core.version_matches(item, req.get("version")):
             raise ValueError("Stale verification")
         reason = (req.get("reason") or "").strip()
         if not reason:
@@ -1189,10 +1211,22 @@ def run(db, req):
             return n
         if item["state"] != "OPEN":
             raise ValueError("Closed item")
-        pending = kv_get(db, f"uiPending:{n}", {})
+        previous = kv_get(db, f"uiPending:{n}", {})
+        # A renewed assessment replaces the old deferral, including legacy review fields.
+        pending = dict(since=previous.get("since"), head=item["headRefOid"]) if updating_pr else previous
         pending.update(reason=reason, version=ver, since=pending.get("since") or now_iso())
         if req.get("retryAfter") is not None:
-            pending["retryAfter"] = req["retryAfter"]
+            retry = req["retryAfter"]
+            if updating_pr:
+                blocker = req.get("blocker")
+                now = time.time()
+                if (not isinstance(blocker, str) or not blocker.strip()
+                        or not isinstance(retry, (float, int)) or not now < retry <= now + 86400):
+                    raise ValueError("Provide a current blocker and a recheck within 24 hours")
+                pending["blocker"] = blocker
+            pending["retryAfter"] = retry
+        if updating_pr and previous and previous != pending:
+            kv_put(db, f"previousVerification:{n}", previous)
         kv_put(db, f"uiPending:{n}", pending)
         return n
     if op in ("reviewers", "invite", "remind", "backup"):
