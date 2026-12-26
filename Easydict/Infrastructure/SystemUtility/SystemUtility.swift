@@ -6,9 +6,231 @@
 //  Copyright © 2025 izual. All rights reserved.
 //
 
+import AppKit
+import AXSwift
+import Carbon
 import Defaults
 import Foundation
 import SelectedTextKit
+
+// MARK: - PasteboardSelectionCapture
+
+/// Serializes pasteboard-backed force-copy operations and yields clipboard ownership
+/// whenever a real user copy shortcut overlaps the backup -> copy -> poll -> restore window.
+@MainActor
+final class PasteboardSelectionCapture {
+    // MARK: Lifecycle
+
+    init(
+        pasteboard: NSPasteboard = .general,
+        pollingIntervalNanoseconds: UInt64 = 5_000_000,
+        pollingTimeoutProvider: @escaping @MainActor () -> TimeInterval = PasteboardSelectionCapture
+            .defaultPollingTimeout,
+        physicalUserCopyActive: @escaping @MainActor () -> Bool = PasteboardSelectionCapture
+            .isPhysicalUserCopyKeyActive
+    ) {
+        self.pasteboard = pasteboard
+        self.pollingIntervalNanoseconds = pollingIntervalNanoseconds
+        self.pollingTimeoutProvider = pollingTimeoutProvider
+        self.physicalUserCopyActive = physicalUserCopyActive
+    }
+
+    // MARK: Internal
+
+    static let shared = PasteboardSelectionCapture()
+
+    /// Marks the active capture as interrupted by a real user copy shortcut so it
+    /// stops polling immediately and skips restoring the pre-copy backup.
+    func notifyUserCopyObserved() {
+        guard activeCaptureID != nil else { return }
+        userCopyObservedForActiveCapture = true
+        activeWaitTask?.cancel()
+    }
+
+    /// Captures selected text written to the pasteboard by `action`, restoring the original
+    /// pasteboard contents only when no user copy shortcut or concurrent external write occurred.
+    func captureText(
+        isSimulatedShortcut: Bool = false,
+        afterPerform action: @escaping @MainActor () throws -> ()
+    ) async
+        -> String? {
+        guard !Task.isCancelled else { return nil }
+
+        nextCaptureID &+= 1
+        let captureID = nextCaptureID
+
+        let previousTask = lastCaptureTask
+        activeWaitTask?.cancel()
+        previousTask?.cancel()
+
+        let currentTask = Task<String?, Never> { @MainActor in
+            if let previousTask {
+                _ = await previousTask.value
+            }
+            guard !Task.isCancelled else { return nil }
+            return await self.performCapture(
+                captureID: captureID,
+                isSimulatedShortcut: isSimulatedShortcut,
+                afterPerform: action
+            )
+        }
+        lastCaptureTask = currentTask
+
+        return await withTaskCancellationHandler {
+            let result = await currentTask.value
+            if lastCaptureTask == currentTask {
+                lastCaptureTask = nil
+            }
+            return result
+        } onCancel: {
+            currentTask.cancel()
+            Task { @MainActor in
+                if self.activeCaptureID == captureID {
+                    self.activeWaitTask?.cancel()
+                }
+            }
+        }
+    }
+
+    // MARK: Private
+
+    private enum PollingTimeout {
+        static let `default`: TimeInterval = 0.2
+        static let safari: TimeInterval = 0.4
+    }
+
+    private let pasteboard: NSPasteboard
+    private let pollingIntervalNanoseconds: UInt64
+    private let pollingTimeoutProvider: @MainActor () -> TimeInterval
+    private let physicalUserCopyActive: @MainActor () -> Bool
+
+    private var nextCaptureID: UInt64 = 0
+    private var activeCaptureID: UInt64?
+    private var lastCaptureTask: Task<String?, Never>?
+    private var activeWaitTask: Task<(), Never>?
+    private var userCopyObservedForActiveCapture = false
+
+    private static func defaultPollingTimeout() -> TimeInterval {
+        let frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        return frontmostBundleID == AppBundleIDs.safari ? PollingTimeout.safari : PollingTimeout.default
+    }
+
+    private static func isPhysicalUserCopyKeyActive() -> Bool {
+        let flags = CGEventSource.flagsState(.hidSystemState)
+        guard flags.contains(.maskCommand) else { return false }
+        return CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_ANSI_C))
+            || CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_ANSI_X))
+    }
+
+    private static func isEffectivelyEmpty(_ pasteboard: NSPasteboard) -> Bool {
+        guard let types = pasteboard.types, !types.isEmpty else { return true }
+        guard types.count == 1, types.contains(.string) else { return false }
+        return pasteboard.string.isEmpty
+    }
+
+    private func performCapture(
+        captureID: UInt64,
+        isSimulatedShortcut: Bool,
+        afterPerform action: @MainActor () throws -> ()
+    ) async
+        -> String? {
+        activeCaptureID = captureID
+        userCopyObservedForActiveCapture = false
+        defer {
+            if activeCaptureID == captureID {
+                activeCaptureID = nil
+                activeWaitTask = nil
+                userCopyObservedForActiveCapture = false
+            }
+        }
+
+        // Sample changeCount before backupItems() so writes arriving during cross-process
+        // promised-data IPC invalidate the snapshot instead of being overwritten later.
+        let countBeforeBackup = pasteboard.changeCount
+        let savedItems = pasteboard.backupItems()
+        guard !Task.isCancelled,
+              !userCopyObservedForActiveCapture,
+              pasteboard.changeCount == countBeforeBackup
+        else {
+            logInfo("Abort force copy: pasteboard changed or cancelled during backup")
+            return nil
+        }
+
+        let initialChangeCount = countBeforeBackup
+        var lastObservedChangeCount = initialChangeCount
+        var newContent: String?
+
+        do {
+            try action()
+        } catch {
+            logError("Failed to execute force-copy trigger action: \(error)")
+            return nil
+        }
+
+        let deadline = ProcessInfo.processInfo.systemUptime + pollingTimeoutProvider()
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            if Task.isCancelled || userCopyObservedForActiveCapture {
+                break
+            }
+
+            let currentCount = pasteboard.changeCount
+            if currentCount != initialChangeCount {
+                let text = pasteboard.string
+                if !text.isEmpty {
+                    newContent = text
+                    lastObservedChangeCount = currentCount
+                    break
+                }
+            }
+
+            let waitTask = Task<(), Never> {
+                _ = try? await Task.sleep(nanoseconds: pollingIntervalNanoseconds)
+            }
+            activeWaitTask = waitTask
+            await waitTask.value
+            if activeWaitTask == waitTask {
+                activeWaitTask = nil
+            }
+        }
+
+        if newContent == nil, !userCopyObservedForActiveCapture {
+            let currentCount = pasteboard.changeCount
+            if currentCount != initialChangeCount {
+                let text = pasteboard.string
+                if !text.isEmpty {
+                    newContent = text
+                    lastObservedChangeCount = currentCount
+                }
+            }
+        }
+
+        let userCopied = userCopyObservedForActiveCapture
+            || (!isSimulatedShortcut && physicalUserCopyActive())
+        if userCopied {
+            logInfo("Skip restoring pasteboard: user copy shortcut detected during force copy")
+            return nil
+        }
+
+        let shouldRestore: Bool
+        if lastObservedChangeCount != initialChangeCount,
+           pasteboard.changeCount == lastObservedChangeCount {
+            shouldRestore = true
+        } else if pasteboard.changeCount != initialChangeCount,
+                  Self.isEffectivelyEmpty(pasteboard) {
+            logInfo("Restore pasteboard: changed by action but left effectively empty")
+            shouldRestore = true
+        } else {
+            logInfo("Skip restoring pasteboard: unchanged or changed by others")
+            shouldRestore = false
+        }
+
+        if shouldRestore {
+            pasteboard.restoreItems(savedItems)
+        }
+
+        return Task.isCancelled ? nil : newContent
+    }
+}
 
 // MARK: - SystemUtility
 
@@ -16,7 +238,14 @@ class SystemUtility {
     // MARK: Public
 
     public func getSelectedText(strategy: TextStrategy) async throws -> String? {
-        try await selectedTextManager.getSelectedText(strategy: strategy)
+        switch strategy {
+        case .menuAction:
+            try await getSelectedTextByMenuActionSafely()
+        case .shortcut:
+            try await getSelectedTextByShortcutSafely()
+        case .accessibility, .appleScript, .auto:
+            try await selectedTextManager.getSelectedText(strategy: strategy)
+        }
     }
 
     // MARK: Internal
@@ -158,6 +387,46 @@ class SystemUtility {
     }
 
     // MARK: Private
+
+    private static func postSimulatedCopyShortcut() {
+        let source = CGEventSource(stateID: .privateState)
+        let tag = PopButtonController.simulatedCopyEventUserData
+        for keyDown in [true, false] {
+            guard let event = CGEvent(
+                keyboardEventSource: source,
+                virtualKey: CGKeyCode(kVK_ANSI_C),
+                keyDown: keyDown
+            ) else { continue }
+            event.flags = .maskCommand
+            event.setIntegerValueField(.eventSourceUserData, value: tag)
+            event.post(tap: .cghidEventTap)
+        }
+    }
+
+    @MainActor
+    private func getSelectedTextByMenuActionSafely() async throws -> String? {
+        let copyItem = try axManager.findEnabledMenuItem(.copy)
+        guard !Task.isCancelled else { return nil }
+        return await PasteboardSelectionCapture.shared.captureText {
+            try copyItem.performAction(.press)
+        }
+    }
+
+    private func getSelectedTextByShortcutSafely() async throws -> String? {
+        guard !Task.isCancelled else { return nil }
+        guard AXIsProcessTrustedWithOptions([
+            kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true,
+        ] as CFDictionary) else {
+            throw AXError.apiDisabled
+        }
+
+        return try await AppleScriptManager.shared.withMutedAlertVolume {
+            guard !Task.isCancelled else { return nil }
+            return await PasteboardSelectionCapture.shared.captureText(isSimulatedShortcut: true) {
+                Self.postSimulatedCopyShortcut()
+            }
+        }
+    }
 
     /// Get text strategies based on user preferences and system capabilities
     private func textStrategies(

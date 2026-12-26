@@ -16,12 +16,37 @@ import Foundation
 final class PopButtonController {
     // MARK: Internal
 
+    /// Tag stamped onto synthetic `Cmd+C` events posted by Easydict so global key monitors
+    /// can distinguish them from physical user copy shortcuts even if delivered asynchronously
+    /// after the capture task has already returned.
+    static let simulatedCopyEventUserData: Int64 = 0x455A_4350 // "EZCP"
+
     var dismissHandler: (() -> ())?
 
     var lastEvent: NSEvent?
 
     var isPopButtonVisible = false {
         didSet { mouseMovedThrottleGate.reset() }
+    }
+
+    static func isSimulatedCopyEvent(_ event: NSEvent) -> Bool {
+        guard isCmdCEvent(event) else { return false }
+        return event.cgEvent?.getIntegerValueField(.eventSourceUserData) == simulatedCopyEventUserData
+    }
+
+    /// Returns `true` for user copy/cut shortcuts (`Cmd+C`, `Cmd+Shift+C`, `Cmd+X`)
+    /// so active force-copy sessions immediately yield clipboard ownership.
+    static func isUserCopyShortcutEvent(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags
+    )
+        -> Bool {
+        let modifiers = modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let disallowedModifiers: NSEvent.ModifierFlags = [.option, .control, .function]
+        guard modifiers.contains(.command), modifiers.isDisjoint(with: disallowedModifiers) else {
+            return false
+        }
+        return keyCode == UInt16(kVK_ANSI_C) || keyCode == UInt16(kVK_ANSI_X)
     }
 
     func resetScrollState() {
@@ -52,7 +77,7 @@ final class PopButtonController {
 
     func shouldIgnoreDismiss() -> Bool {
         guard let event = lastEvent else { return false }
-        return isCmdCEvent(event)
+        return Self.isSimulatedCopyEvent(event)
     }
 
     func shouldShowAutoQueryIcon(for text: String) -> Bool {
@@ -117,6 +142,15 @@ final class PopButtonController {
     private var mouseMovedThrottleGate = ThrottleGate(interval: Constants.mouseMovedThrottleInterval)
     private var movedY: CGFloat = 0
 
+    private static func isCmdCEvent(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown || event.type == .keyUp else {
+            return false
+        }
+        let isCmdPressed = event.modifierFlags.contains(.command)
+        let isCPressed = event.keyCode == kVK_ANSI_C
+        return isCmdPressed && isCPressed
+    }
+
     /// Checks whether the key code belongs to a modifier key.
     private func isModifierKeyCode(_ keyCode: Int) -> Bool {
         let modifierKeyCodes: Set<Int> = [
@@ -131,14 +165,5 @@ final class PopButtonController {
             Int(kVK_Function),
         ]
         return modifierKeyCodes.contains(keyCode)
-    }
-
-    private func isCmdCEvent(_ event: NSEvent) -> Bool {
-        guard event.type == .keyDown || event.type == .keyUp else {
-            return false
-        }
-        let isCmdPressed = event.modifierFlags.contains(.command)
-        let isCPressed = event.keyCode == kVK_ANSI_C
-        return isCmdPressed && isCPressed
     }
 }

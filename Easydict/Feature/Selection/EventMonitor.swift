@@ -76,7 +76,7 @@ final class EventMonitor {
     /// Fetches selected text using the active strategy pipeline.
     /// - Important: Completion is not guaranteed to be called on main thread.
     func getSelectedTextWithCompletion(_ completion: @escaping (String?) -> ()) {
-        autoSelection.invalidate()
+        invalidateAutoSelection()
         selectionWorkflow.getSelectedTextSnapshot { [weak self] snapshot in
             guard let self else {
                 completion(snapshot?.text)
@@ -108,7 +108,7 @@ final class EventMonitor {
         selectionEventScope = nil
         isAutoSelectTextMonitoringEnabled = isAutoSelectTextEnabled
         if isAutoSelectTextEnabled {
-            autoSelection.invalidate()
+            invalidateAutoSelection()
         } else {
             forceDismissPopButton()
         }
@@ -250,7 +250,7 @@ extension EventMonitor {
         case .leftMouseUp:
             handleLeftMouseUp(at: mouseLocation)
         case .leftMouseDown:
-            autoSelection.invalidate()
+            invalidateAutoSelection()
             selectionEventScope = scope
             dragStartWindowOwnerPID = scope == .global && isAutoSelectTextMonitoringEnabled
                 ? windowOwnerPID(at: mouseLocation)
@@ -261,7 +261,7 @@ extension EventMonitor {
             triggerEvaluator.updateRecordedEvents(event)
             endPoint = mouseLocation
         case .rightMouseDown:
-            autoSelection.invalidate()
+            invalidateAutoSelection()
             selectionEventScope = nil
             onPointerLocation?(mouseLocation)
         case .keyDown:
@@ -309,17 +309,24 @@ extension EventMonitor {
             return
         }
 
-        // Simulated Cmd+C must not cancel the selection request that sent it.
-        if !popButtonController.shouldIgnoreDismiss() {
-            autoSelection.invalidate()
-            selectionEventScope = nil
+        // Simulated Cmd+C must not cancel or dismiss the selection request that sent it.
+        if popButtonController.shouldIgnoreDismiss() {
+            return
         }
+
+        let effectiveModifiers = event.modifierFlags.union(currentModifierFlags)
+        let isUserCopy = PopButtonController.isUserCopyShortcutEvent(
+            keyCode: event.keyCode,
+            modifierFlags: effectiveModifiers
+        )
+        invalidateAutoSelection(causedByUserCopy: isUserCopy)
+        selectionEventScope = nil
 
         if popButtonController.shouldDismissForKeyCombination(
             keyCode: Int(event.keyCode),
-            modifierFlags: event.modifierFlags.union(currentModifierFlags)
+            modifierFlags: effectiveModifiers
         ) {
-            forceDismissPopButton()
+            forceDismissPopButton(causedByUserCopy: isUserCopy)
             return
         }
 
@@ -375,7 +382,7 @@ extension EventMonitor {
         // Wait until the frontmost app applies Cmd+A; reading immediately can
         // capture the previous, empty, or partial selection.
         popButtonController.cancelDismissal()
-        autoSelection.invalidate()
+        invalidateAutoSelection()
         selectionEventScope = scope
         scheduleSelection()
 
@@ -551,6 +558,11 @@ extension EventMonitor {
         }
     }
 
+    private func invalidateAutoSelection(causedByUserCopy: Bool = false) {
+        autoSelection.invalidate()
+        selectionWorkflow.cancelActiveSelection(causedByUserCopy: causedByUserCopy)
+    }
+
     private func dismissPopButton() {
         guard !popButtonController.shouldIgnoreDismiss() else { return }
         forceDismissPopButton()
@@ -558,26 +570,31 @@ extension EventMonitor {
 
     /// Handles CGEventTap key-down callbacks for global key combinations.
     private func handleEventTapKeyDown(keyCode: CGKeyCode, flags: CGEventFlags) {
+        let modifiers = flags.toNSEventModifierFlags()
         if popButtonController.shouldDismissForKeyCombination(
-            keyCode: Int(keyCode), modifierFlags: flags.toNSEventModifierFlags()
+            keyCode: Int(keyCode), modifierFlags: modifiers
         ) {
-            forceDismissPopButton()
+            let isUserCopy = PopButtonController.isUserCopyShortcutEvent(
+                keyCode: keyCode,
+                modifierFlags: modifiers
+            )
+            forceDismissPopButton(causedByUserCopy: isUserCopy)
         } else {
             popButtonController.scheduleDismissal()
         }
     }
 
     /// Cancels pending selection work even before its pop button becomes visible.
-    private func forceDismissPopButton() {
+    private func forceDismissPopButton(causedByUserCopy: Bool = false) {
         let wasVisible = popButtonController.isPopButtonVisible
-        resetPopButtonState()
+        resetPopButtonState(causedByUserCopy: causedByUserCopy)
         if wasVisible {
             dismissPopButtonBlock?()
         }
     }
 
-    private func resetPopButtonState() {
-        autoSelection.invalidate()
+    private func resetPopButtonState(causedByUserCopy: Bool = false) {
+        invalidateAutoSelection(causedByUserCopy: causedByUserCopy)
         popButtonController.cancelDismissal()
         popButtonController.isPopButtonVisible = false
         stopHighFrequencyEventMonitor()

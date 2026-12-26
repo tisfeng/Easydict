@@ -6,7 +6,9 @@
 //  Copyright © 2026 izual. All rights reserved.
 //
 
+import ApplicationServices
 import Foundation
+import SelectedTextKit
 
 /// Applies the configured copy order for a single forced selection request.
 final class SelectionCopy {
@@ -22,40 +24,59 @@ final class SelectionCopy {
 
     private(set) var isEditable: Bool?
 
-    func read(preference: ForceGetSelectedTextType, completion: @escaping (SelectedTextSnapshot?) -> ()) {
+    /// Returns `true` only when the frontmost app exposes no Copy menu item.
+    /// A disabled Copy menu item indicates there is no copyable selection, so falling back
+    /// to simulated `Cmd+C` (+ AppleScript alert-volume muting) would only create a stale
+    /// pasteboard window.
+    static func shouldFallbackToSimulatedKey(afterMenuActionError error: Error) -> Bool {
+        (error as? AXError) == .noMenuItem
+    }
+
+    func read(preference: ForceGetSelectedTextType) async -> SelectedTextSnapshot? {
+        guard isCurrent(), !Task.isCancelled else { return nil }
         logInfo("Selection copy preference: \(preference)")
         if preference == .menuBarActionCopy {
             guard allows(.menuBarActionCopy) else {
-                completion(nil)
-                return
+                return nil
             }
-            Task {
-                if let selection = await menuCopy(trim: true) {
-                    completion(selection)
-                } else if isCurrent(), !utility.hasEnabledCopyMenuItem(), allows(.simulatedShortcutCopy) {
-                    logInfo("No enabled copy menu item, trying shortcut")
-                    completion(await shortcutCopy())
-                } else {
-                    completion(nil)
+            switch await menuCopy(trim: true) {
+            case let .selected(selection):
+                return selection
+            case .empty:
+                return nil
+            case let .failed(error):
+                guard isCurrent(),
+                      !Task.isCancelled,
+                      Self.shouldFallbackToSimulatedKey(afterMenuActionError: error),
+                      allows(.simulatedShortcutCopy)
+                else {
+                    return nil
                 }
+                logInfo("No copy menu item, trying shortcut")
+                return await shortcutCopy()
             }
         } else {
             let canCopy = allows(.simulatedShortcutCopy)
-            Task {
-                let selection = canCopy ? await shortcutCopy() : nil
-                if let text = selection?.text, !text.isEmpty {
-                    completion(selection)
-                } else if isCurrent() {
-                    logInfo("Shortcut unavailable or empty, trying menu copy")
-                    completion(await menuCopy(trim: false))
-                } else {
-                    completion(nil)
-                }
+            let selection = canCopy ? await shortcutCopy() : nil
+            if let text = selection?.text, !text.isEmpty {
+                return selection
             }
+            guard isCurrent(), !Task.isCancelled else { return nil }
+            logInfo("Shortcut unavailable or empty, trying menu copy")
+            if case let .selected(menuSelection) = await menuCopy(trim: false) {
+                return menuSelection
+            }
+            return nil
         }
     }
 
     // MARK: Private
+
+    private enum MenuCopyOutcome {
+        case selected(SelectedTextSnapshot)
+        case empty
+        case failed(Error)
+    }
 
     private let context: AppContextProvider
     private let utility: SystemUtility
@@ -66,10 +87,10 @@ final class SelectionCopy {
     }
 
     private func shortcutCopy() async -> SelectedTextSnapshot? {
-        guard isCurrent() else { return nil }
+        guard isCurrent(), !Task.isCancelled else { return nil }
         do {
             let text = try await utility.getSelectedText(strategy: .shortcut)
-            guard isCurrent() else { return nil }
+            guard isCurrent(), !Task.isCancelled else { return nil }
             return snapshot(text, method: .simulatedKey)
         } catch {
             logError("Shortcut copy failed: \((error as NSError).code)")
@@ -77,20 +98,20 @@ final class SelectionCopy {
         }
     }
 
-    private func menuCopy(trim: Bool) async -> SelectedTextSnapshot? {
-        guard isCurrent() else { return nil }
+    private func menuCopy(trim: Bool) async -> MenuCopyOutcome {
+        guard isCurrent(), !Task.isCancelled else { return .empty }
         do {
             let text = try await utility.getSelectedText(strategy: .menuAction) ?? ""
-            guard isCurrent() else { return nil }
+            guard isCurrent(), !Task.isCancelled else { return .empty }
             let value = trim ? text.trim() : text
             guard !value.isEmpty else {
                 logInfo("Menu copy returned no text")
-                return nil
+                return .empty
             }
-            return snapshot(value, method: .menuBarActionCopy)
+            return .selected(snapshot(value, method: .menuBarActionCopy))
         } catch {
             logError("Menu copy failed: \((error as NSError).code)")
-            return nil
+            return .failed(error)
         }
     }
 
