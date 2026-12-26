@@ -557,6 +557,7 @@
 		C11026122200000000000022 /* CLIProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000002 /* CLIProtocol.swift */; };
 		C11026122200000000000023 /* EasydictCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000006 /* EasydictCLI.swift */; };
 		C11026122200000000000026 /* CLIRecordsAndAnkiCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1102612220000000000000A /* CLIRecordsAndAnkiCommands.swift */; };
+		C11026122200000000000027 /* CLIIOHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1102612220000000000000B /* CLIIOHelpers.swift */; };
 		C11026122200000000000024 /* UDSClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000007 /* UDSClient.swift */; };
 		C11026122200000000000025 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = C11026122200000000000049 /* ArgumentParser */; };
 		C11026122200000000000062 /* CLIServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11026122200000000000061 /* CLIServerTests.swift */; };
@@ -1173,6 +1174,7 @@
 		C11026122200000000000005 /* CLIInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIInstaller.swift; sourceTree = "<group>"; };
 		C11026122200000000000006 /* EasydictCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EasydictCLI.swift; sourceTree = "<group>"; };
 		C1102612220000000000000A /* CLIRecordsAndAnkiCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIRecordsAndAnkiCommands.swift; sourceTree = "<group>"; };
+		C1102612220000000000000B /* CLIIOHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIIOHelpers.swift; sourceTree = "<group>"; };
 		C11026122200000000000007 /* UDSClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UDSClient.swift; sourceTree = "<group>"; };
 		C11026122200000000000008 /* easydict-cli */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "easydict-cli"; sourceTree = BUILT_PRODUCTS_DIR; };
 		C11026122200000000000061 /* CLIServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIServerTests.swift; sourceTree = "<group>"; };
@@ -2654,6 +2656,7 @@
 			children = (
 				C11026122200000000000006 /* EasydictCLI.swift */,
 				C1102612220000000000000A /* CLIRecordsAndAnkiCommands.swift */,
+				C1102612220000000000000B /* CLIIOHelpers.swift */,
 				C11026122200000000000007 /* UDSClient.swift */,
 			);
 			path = EasydictCLI;
@@ -3940,6 +3943,7 @@
 			files = (
 				C11026122200000000000023 /* EasydictCLI.swift in Sources */,
 				C11026122200000000000026 /* CLIRecordsAndAnkiCommands.swift in Sources */,
+				C11026122200000000000027 /* CLIIOHelpers.swift in Sources */,
 				C11026122200000000000024 /* UDSClient.swift in Sources */,
 				C11026122200000000000021 /* CLISocketPath.swift in Sources */,
 				C11026122200000000000022 /* CLIProtocol.swift in Sources */,

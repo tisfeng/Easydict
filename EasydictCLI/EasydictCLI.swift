@@ -121,15 +121,15 @@ struct EasydictCLI: ParsableCommand {
           edict t "hello" -s deepl -s google
           edict t -i article.txt --to zh-Hans -o article_zh.txt
           edict t -i article.txt -s deepl --format json -o result.json
-          edict t --clipboard --all
-          echo "Bonjour" | edict t --to en --copy
+          edict t "serendipity" --favorite --anki
           edict polish -i draft.md -o polished.md
+          edict summary -i article.md -o summary.md
+          edict explain "spill the tea"
           edict ocr screenshot.png --translate --to zh-Hans --format json -o ocr.json
           edict speak "Hello, world!" --lang en
           edict query "ephemeral" --window mini
           edict services --enabled
-          edict history --limit 10
-          edict favorites add "serendipity"
+          edict languages --search chinese
 
         Both 'easydict' and its short alias 'edict' invoke the same CLI.
         Run 'easydict help <subcommand>' or 'edict <subcommand> -h' for full options.
@@ -138,6 +138,8 @@ struct EasydictCLI: ParsableCommand {
         subcommands: [
             TranslateCommand.self,
             PolishCommand.self,
+            SummaryCommand.self,
+            ExplainCommand.self,
             OCRCommand.self,
             DetectCommand.self,
             SelectedTextCommand.self,
@@ -145,6 +147,7 @@ struct EasydictCLI: ParsableCommand {
             QueryCommand.self,
             ActionCommand.self,
             ServicesCommand.self,
+            LanguagesCommand.self,
             HistoryCommand.self,
             FavoritesCommand.self,
             AnkiCommand.self,
@@ -206,6 +209,11 @@ struct TranslateCommand: ParsableCommand {
 
     @Flag(name: .long, help: "Record the translation into the vocabulary notebook.") var record = false
 
+    @Flag(
+        name: [.customLong("favorite"), .customLong("fav")],
+        help: "Save the translation to Easydict favorites (single-service mode)."
+    ) var favorite = false
+
     @Flag(name: .long, help: "Add the translation result to Anki via AnkiConnect (single-service mode).")
     var anki = false
 
@@ -219,6 +227,9 @@ struct TranslateCommand: ParsableCommand {
         let isBatch = all || service.count > 1
         if isBatch, anki {
             throw ValidationError("--anki is only supported in single-service mode.")
+        }
+        if isBatch, favorite {
+            throw ValidationError("--favorite is only supported in single-service mode.")
         }
 
         let resolvedFormat = try output.resolveFormat()
@@ -240,6 +251,7 @@ struct TranslateCommand: ParsableCommand {
             queryMode: type,
             stream: shouldStream,
             recordVocabulary: record,
+            addToFavorites: favorite ? true : nil,
             addToAnki: anki ? true : nil
         )
 
@@ -326,6 +338,12 @@ struct TranslateCommand: ParsableCommand {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
 
+        if let favoriteResult = result.favoriteResult, resolvedFormat == .text {
+            if let message = favoriteResult.message, !message.isEmpty {
+                CLIOutput.writeStderrLine("Favorites: \(message)")
+            }
+        }
+
         if let ankiResult = result.ankiResult, resolvedFormat == .text {
             let prefix = ankiResult.ok ? "Anki" : "Anki error"
             if let message = ankiResult.message, !message.isEmpty {
@@ -364,9 +382,7 @@ struct PolishCommand: ParsableCommand {
     )
 
     @OptionGroup var global: GlobalOptions
-
     @OptionGroup var source: TextSourceOptions
-
     @OptionGroup var output: StreamOutputOptions
 
     @Argument(help: "Text to polish. Reads from stdin when omitted or '-'.") var text: [String] = []
@@ -383,17 +399,127 @@ struct PolishCommand: ParsableCommand {
     @Flag(name: .long, help: "Copy the polished text to the macOS clipboard.") var copy = false
 
     func run() throws {
+        try AIToolRunner.run(
+            command: .polish,
+            global: global,
+            source: source,
+            output: output,
+            params: AIToolParams(text: text, service: service, from: from, stream: stream, copy: copy)
+        )
+    }
+}
+
+// MARK: - SummaryCommand
+
+struct SummaryCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "summary",
+        abstract: "Summarize text silently using Easydict's Summary service or another AI service.",
+        discussion: """
+        EXAMPLES:
+          edict summary -i article.md -o summary.md
+          edict sum --clipboard --copy
+          cat notes.txt | edict summary --format json -o summary.json
+        """,
+        aliases: ["sum"]
+    )
+
+    @OptionGroup var global: GlobalOptions
+    @OptionGroup var source: TextSourceOptions
+    @OptionGroup var output: StreamOutputOptions
+
+    @Argument(help: "Text to summarize. Reads from stdin when omitted or '-'.") var text: [String] = []
+
+    @Option(name: [.short, .long], help: "Summary or AI service ID/name (defaults to Summary).") var service: String?
+
+    @Option(name: [.short, .long], help: "Source language BCP-47 code (default: auto).") var from: String?
+
+    @Flag(inversion: .prefixedNo, help: "Stream output incrementally.") var stream = true
+
+    @Flag(name: .long, help: "Copy the summary to the macOS clipboard.") var copy = false
+
+    func run() throws {
+        try AIToolRunner.run(
+            command: .summary,
+            global: global,
+            source: source,
+            output: output,
+            params: AIToolParams(text: text, service: service, from: from, stream: stream, copy: copy)
+        )
+    }
+}
+
+// MARK: - ExplainCommand
+
+struct ExplainCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "explain",
+        abstract: "Explain phrases, idioms, code, or errors using Easydict's Explain service.",
+        discussion: """
+        EXAMPLES:
+          edict explain "spill the tea"
+          edict exp -i error.log -o explanation.md
+          edict exp --selected --copy
+        """,
+        aliases: ["exp"]
+    )
+
+    @OptionGroup var global: GlobalOptions
+    @OptionGroup var source: TextSourceOptions
+    @OptionGroup var output: StreamOutputOptions
+
+    @Argument(help: "Text to explain. Reads from stdin when omitted or '-'.") var text: [String] = []
+
+    @Option(name: [.short, .long], help: "Explain or AI service ID/name (defaults to Explain).") var service: String?
+
+    @Option(name: [.short, .long], help: "Source language BCP-47 code (default: auto).") var from: String?
+
+    @Flag(inversion: .prefixedNo, help: "Stream output incrementally.") var stream = true
+
+    @Flag(name: .long, help: "Copy the explanation to the macOS clipboard.") var copy = false
+
+    func run() throws {
+        try AIToolRunner.run(
+            command: .explain,
+            global: global,
+            source: source,
+            output: output,
+            params: AIToolParams(text: text, service: service, from: from, stream: stream, copy: copy)
+        )
+    }
+}
+
+// MARK: - AIToolParams
+
+private struct AIToolParams {
+    let text: [String]
+    let service: String?
+    let from: String?
+    let stream: Bool
+    let copy: Bool
+}
+
+// MARK: - AIToolRunner
+
+private enum AIToolRunner {
+    static func run(
+        command: CLICommand,
+        global: GlobalOptions,
+        source: TextSourceOptions,
+        output: StreamOutputOptions,
+        params: AIToolParams
+    ) throws {
         let resolvedFormat = try output.resolveFormat()
         let outputPath = try output.output.map(CLIOutput.validateOutputPath)
 
         let client = global.makeClient()
-        let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
-        let shouldStream = stream && (resolvedFormat != .json)
+        let inputText = try CLIInput.resolveText(arguments: params.text, source: source, client: client)
+        let shouldStream = params.stream && (resolvedFormat != .json)
 
         let payload = CLIPolishPayload(
             text: inputText,
-            sourceLanguage: from,
-            serviceType: service,
+            sourceLanguage: params.from,
+            serviceType: params.service,
             stream: shouldStream
         )
 
@@ -406,7 +532,7 @@ struct PolishCommand: ParsableCommand {
 
         var streamedAnyChunk = false
         let response = try runClient {
-            try client.send(CLIRequest(cmd: .polish, polish: payload)) { chunk in
+            try client.send(CLIRequest(cmd: command, polish: payload)) { chunk in
                 streamedAnyChunk = true
                 if resolvedFormat == .jsonl {
                     if let streamWriter {
@@ -426,7 +552,7 @@ struct PolishCommand: ParsableCommand {
             throw ExitCode(CLIExitCode.generalError.rawValue)
         }
 
-        if copy {
+        if params.copy {
             CLIOutput.copyToClipboard(result.polishedText)
         }
 
@@ -613,280 +739,3 @@ extension CLIQueryMode: ExpressibleByArgument {}
 // MARK: - CLIWindowTarget + ExpressibleByArgument
 
 extension CLIWindowTarget: ExpressibleByArgument {}
-
-func runClient<T>(_ body: () throws -> T) throws -> T {
-    do {
-        return try body()
-    } catch let error as UDSClientError {
-        CLIOutput.writeStderrLine("easydict: \(error.localizedDescription)")
-        throw ExitCode(error.exitCode.rawValue)
-    } catch let error as ExitCode {
-        throw error
-    } catch {
-        CLIOutput.writeStderrLine("easydict: \(error.localizedDescription)")
-        throw ExitCode(CLIExitCode.generalError.rawValue)
-    }
-}
-
-// MARK: - CLIInput
-
-enum CLIInput {
-    // MARK: Internal
-
-    static func resolveText(
-        arguments: [String],
-        source: TextSourceOptions,
-        client: UDSClient
-    ) throws
-        -> String {
-        let activeSources = [source.input != nil, source.clipboard, source.selected, !arguments.isEmpty]
-            .filter { $0 }.count
-        if activeSources > 1 {
-            throw ValidationError("Specify only one text source: <text>, --input, --clipboard, or --selected.")
-        }
-
-        if let inputPath = source.input {
-            return try readTextFile(at: inputPath)
-        }
-
-        if source.clipboard {
-            let text = try readClipboard()
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else {
-                throw ValidationError("Clipboard does not contain text.")
-            }
-            return trimmed
-        }
-
-        if source.selected {
-            let response = try runClient {
-                try client.send(CLIRequest(cmd: .selectedText))
-            }
-            let selected = response.selectedText?.selectedText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !selected.isEmpty else {
-                throw ValidationError("No text is currently selected.")
-            }
-            return selected
-        }
-
-        if arguments == ["-"] || (arguments.isEmpty && isatty(STDIN_FILENO) == 0) {
-            let data = FileHandle.standardInput.readDataToEndOfFile()
-            guard let text = String(data: data, encoding: .utf8) else {
-                throw ValidationError("Stdin is not valid UTF-8 text.")
-            }
-            let trimmed = text.trimmingCharacters(in: .newlines)
-            guard !trimmed.isEmpty else {
-                throw ValidationError("Input text from stdin is empty.")
-            }
-            return trimmed
-        }
-
-        let joined = arguments.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !joined.isEmpty else {
-            throw ValidationError("Provide input text as an argument, --input, --clipboard, --selected, or stdin.")
-        }
-        return joined
-    }
-
-    // MARK: Private
-
-    private static func readTextFile(at path: String) throws -> String {
-        let url = URL(fileURLWithPath: path).standardizedFileURL
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw ValidationError("Input file not found: \(path)")
-        }
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch {
-            throw ValidationError("Failed to read input file '\(path)': \(error.localizedDescription)")
-        }
-        guard let text = String(data: data, encoding: .utf8) else {
-            throw ValidationError("Input file is not valid UTF-8 text: \(path)")
-        }
-        let trimmed = text.trimmingCharacters(in: .newlines)
-        guard !trimmed.isEmpty else {
-            throw ValidationError("Input file is empty: \(path)")
-        }
-        return trimmed
-    }
-
-    private static func readClipboard() throws -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/pbpaste")
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        try process.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(data: data, encoding: .utf8) ?? ""
-    }
-}
-
-// MARK: - CLIOutput
-
-enum CLIOutput {
-    // MARK: Internal
-
-    @discardableResult
-    static func validateOutputPath(_ path: String) throws -> String {
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            throw ValidationError("Output path cannot be empty.")
-        }
-        let url = URL(fileURLWithPath: trimmed).standardizedFileURL
-        var targetIsDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: url.path, isDirectory: &targetIsDir), targetIsDir.boolValue {
-            throw ValidationError("Output path is a directory: \(url.path)")
-        }
-        let parentDir = url.deletingLastPathComponent().path
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: parentDir, isDirectory: &isDir), isDir.boolValue else {
-            throw ValidationError("Output directory does not exist: \(parentDir)")
-        }
-        return url.path
-    }
-
-    static func writeStdout(_ text: String) {
-        if let data = text.data(using: .utf8) {
-            FileHandle.standardOutput.write(data)
-        }
-    }
-
-    static func writeStdoutLine(_ text: String) {
-        writeStdout(text + "\n")
-    }
-
-    static func writeStderrLine(_ text: String) {
-        if let data = (text + "\n").data(using: .utf8) {
-            FileHandle.standardError.write(data)
-        }
-    }
-
-    static func writeText(_ text: String, to outputPath: String?) throws {
-        guard let outputPath else {
-            if !text.isEmpty {
-                writeStdoutLine(text)
-            }
-            return
-        }
-        let content = text.isEmpty ? "" : (text.hasSuffix("\n") ? text : text + "\n")
-        try writeFile(content, to: outputPath)
-    }
-
-    static func writePrettyJSON<T: Encodable>(_ value: T, to outputPath: String? = nil) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(value)
-        guard let text = String(data: data, encoding: .utf8) else { return }
-        if let outputPath {
-            try writeFile(text + "\n", to: outputPath)
-        } else {
-            writeStdoutLine(text)
-        }
-    }
-
-    static func writePrettyJSON<T: Encodable>(_ value: T) {
-        try? writePrettyJSON(value, to: nil)
-    }
-
-    static func writeJSONLine<T: Encodable>(_ value: T) {
-        let encoder = JSONEncoder()
-        if let data = try? encoder.encode(value),
-           let text = String(data: data, encoding: .utf8) {
-            writeStdoutLine(text)
-        }
-    }
-
-    static func copyToClipboard(_ text: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/pbcopy")
-        let pipe = Pipe()
-        process.standardInput = pipe
-        do {
-            try process.run()
-            if let data = text.data(using: .utf8) {
-                pipe.fileHandleForWriting.write(data)
-            }
-            pipe.fileHandleForWriting.closeFile()
-            process.waitUntilExit()
-        } catch {
-            writeStderrLine("easydict: Failed to copy to clipboard: \(error.localizedDescription)")
-        }
-    }
-
-    // MARK: Private
-
-    private static func writeFile(_ text: String, to path: String) throws {
-        let url = URL(fileURLWithPath: path).standardizedFileURL
-        guard let data = text.data(using: .utf8) else { return }
-        do {
-            try data.write(to: url, options: .atomic)
-        } catch {
-            throw ValidationError("Failed to write output file '\(path)': \(error.localizedDescription)")
-        }
-    }
-}
-
-// MARK: - CLIStreamFileWriter
-
-/// Lazily opens and streams UTF-8 text or NDJSON lines incrementally to a file.
-/// Opening on the first write avoids clobbering existing files when a request fails before output starts.
-final class CLIStreamFileWriter {
-    // MARK: Lifecycle
-
-    init(path: String) {
-        self.url = URL(fileURLWithPath: path).standardizedFileURL
-    }
-
-    deinit {
-        close()
-    }
-
-    // MARK: Internal
-
-    private(set) var failed = false
-
-    func writeText(_ text: String) {
-        guard let data = text.data(using: .utf8), !data.isEmpty else { return }
-        writeData(data)
-    }
-
-    func writeJSONLine<T: Encodable>(_ value: T) {
-        let encoder = JSONEncoder()
-        if var data = try? encoder.encode(value) {
-            data.append(UInt8(ascii: "\n"))
-            writeData(data)
-        }
-    }
-
-    func close() {
-        try? handle?.close()
-        handle = nil
-    }
-
-    // MARK: Private
-
-    private let url: URL
-    private var handle: FileHandle?
-
-    private func writeData(_ data: Data) {
-        guard !failed else { return }
-        if handle == nil {
-            guard FileManager.default.createFile(atPath: url.path, contents: Data()),
-                  let opened = try? FileHandle(forWritingTo: url)
-            else {
-                failed = true
-                CLIOutput.writeStderrLine("easydict: Failed to open output file: \(url.path)")
-                return
-            }
-            handle = opened
-        }
-        do {
-            try handle?.write(contentsOf: data)
-        } catch {
-            failed = true
-            CLIOutput.writeStderrLine("easydict: Failed to write output file: \(error.localizedDescription)")
-        }
-    }
-}

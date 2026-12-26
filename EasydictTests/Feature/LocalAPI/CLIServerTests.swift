@@ -85,13 +85,27 @@ struct CLIServerTests {
         #expect(statusResponse.type == .result)
         #expect(statusResponse.status?.socketPath == socketPath)
 
-        // 2. Services list request
+        // 2. Services list request (including OCR/TTS capability flags)
         let servicesResponse = try sendRequest(
             CLIRequest(cmd: .services, services: CLIServicesPayload(enabledOnly: false)),
             to: socketPath
         )
         #expect(servicesResponse.type == .result)
         #expect(!(servicesResponse.services ?? []).isEmpty)
+
+        let ttsServicesResponse = try sendRequest(
+            CLIRequest(cmd: .services, services: CLIServicesPayload(enabledOnly: false, ttsOnly: true)),
+            to: socketPath
+        )
+        #expect(ttsServicesResponse.type == .result)
+        #expect(!(ttsServicesResponse.services ?? []).isEmpty)
+        #expect((ttsServicesResponse.services ?? []).allSatisfy { $0.supportsTTS == true })
+
+        // 2b. Languages list request
+        let languagesResponse = try sendRequest(CLIRequest(cmd: .languages), to: socketPath)
+        #expect(languagesResponse.type == .result)
+        #expect((languagesResponse.languages ?? []).contains { $0.code == "zh-Hans" })
+        #expect((languagesResponse.languages ?? []).contains { $0.code == "en" })
 
         // 3. Unsupported protocol version returns structured error frame
         let badVersionResponse = try sendRequest(

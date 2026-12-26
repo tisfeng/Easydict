@@ -21,6 +21,8 @@ enum CLIProtocol {
 enum CLICommand: String, Codable, Sendable {
     case translate
     case polish
+    case summary
+    case explain
     case ocr
     case detect
     case selectedText = "selected_text"
@@ -28,6 +30,7 @@ enum CLICommand: String, Codable, Sendable {
     case query
     case action
     case services
+    case languages
     case records
     case anki
     case status
@@ -94,6 +97,7 @@ struct CLITranslatePayload: Codable, Sendable {
     var queryMode: CLIQueryMode?
     var stream: Bool
     var recordVocabulary: Bool
+    var addToFavorites: Bool?
     var addToAnki: Bool?
 }
 
@@ -164,6 +168,8 @@ struct CLIActionPayload: Codable, Sendable {
 struct CLIServicesPayload: Codable, Sendable {
     var enabledOnly: Bool
     var window: CLIWindowTarget?
+    var ocrOnly: Bool?
+    var ttsOnly: Bool?
 }
 
 // MARK: - CLIRecordCategory
@@ -224,6 +230,7 @@ struct CLIResponseFrame: Codable, Sendable {
     var detect: CLIDetectResult?
     var selectedText: CLISelectedTextResult?
     var services: [CLIServiceInfo]?
+    var languages: [CLILanguageInfo]?
     var records: CLIRecordsResult?
     var anki: CLIAnkiResult?
     var status: CLIStatusInfo?
@@ -256,6 +263,7 @@ struct CLITranslateResult: Codable, Sendable {
     var serviceName: String?
     var htmlStrings: [String]?
     var dictionaryEntry: CLIJSONValue?
+    var favoriteResult: CLIActionResult?
     var ankiResult: CLIActionResult?
 }
 
@@ -343,6 +351,17 @@ struct CLIServiceInfo: Codable, Sendable {
     var isStream: Bool
     var allowsMultipleInstances: Bool
     var enabled: Bool
+    var supportsOCR: Bool?
+    var supportsTTS: Bool?
+}
+
+// MARK: - CLILanguageInfo
+
+struct CLILanguageInfo: Codable, Sendable {
+    var code: String
+    var id: String
+    var name: String
+    var englishName: String
 }
 
 // MARK: - CLIStatusInfo

@@ -69,6 +69,7 @@ Prints translations directly to stdout, with incremental streaming for single-se
 | `--format <text\|json\|jsonl>` | Output format (`text` default; shorthands: `--json`, `--jsonl`) |
 | `--copy` | Copy the translated output to the macOS clipboard |
 | `--record` | Record the translation into the vocabulary notebook |
+| `--favorite` / `--fav` | Save the translation directly to Easydict favorites (single-service mode) |
 | `--anki` | Add the translation result to Anki via AnkiConnect (single-service mode) |
 
 Examples:
@@ -103,8 +104,18 @@ Polishes text using the built-in `Polishing` service by default, or another AI s
 Examples:
 
 ```sh
-easydict polish "This sentence need better grammar."
-easydict p --clipboard --copy
+edict polish "This sentence need better grammar."
+edict p --clipboard --copy
+```
+
+### `summary` (alias `sum`) & `explain` (alias `exp`) — AI summarization and explanation
+
+Uses the built-in `Summary` and `Explain` services (or another AI service via `-s`), with the same options as `polish`: `-i/--input`, `--clipboard`, `--selected`, `-f/--from`, `-o/--output` (streaming by default), `--format <text|json|jsonl>`, `--stream`/`--no-stream`, and `--copy`.
+
+```sh
+edict summary -i article.md -o summary.md
+edict explain "spill the tea"
+cat error.log | edict exp --copy
 ```
 
 ### `ocr` — Image and screenshot OCR
@@ -218,12 +229,24 @@ Lists available or enabled services with their IDs, status, streaming support, a
 | --- | --- |
 | `--enabled` | Only show services enabled in the target window |
 | `--window <fixed\|mini\|main>` | Window profile to inspect (default: `fixed`) |
+| `--ocr` / `--tts` | Filter to services supporting OCR (`ocr --engine`) or TTS (`speak -s`) |
 | `-o, --output <path>` | Write list or JSON to a file path |
 | `--format <text\|json>` | Output format (`text` default; shorthand: `--json`) |
 
 ```sh
-easydict services --enabled
-easydict services --enabled --window mini --json
+edict services --enabled
+edict services --ocr
+edict services --tts
+edict services --enabled --window mini --json
+```
+
+### `languages` (alias `lang`) — List supported language codes
+
+Lists all supported BCP-47 language codes and names. Supports `-s/--search <keyword>`, `-o/--output`, `--format <text|json>`, and `--json`:
+
+```sh
+edict languages
+edict lang --search chinese
 ```
 
 ### `history` — Query history

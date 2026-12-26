@@ -324,17 +324,8 @@ final class CLIServer: @unchecked Sendable {
                     _ = connection.sendFrame(CLIResponseFrame(type: .result, translate: result))
                 }
 
-            case .polish:
-                guard let payload = request.polish else {
-                    throw LocalAPIError(code: .invalidRequest, message: "Missing polish payload")
-                }
-                let result = try await apiService.polishForCLI(payload: payload) { chunk in
-                    try Task.checkCancellation()
-                    if !connection.sendFrame(.chunk(chunk)) {
-                        throw CancellationError()
-                    }
-                }
-                _ = connection.sendFrame(CLIResponseFrame(type: .result, polish: result))
+            case .explain, .polish, .summary:
+                try await handleAIToolRequest(request, on: connection)
 
             case .ocr:
                 guard let payload = request.ocr else {
@@ -381,9 +372,15 @@ final class CLIServer: @unchecked Sendable {
                 let enabledOnly = request.services?.enabledOnly ?? false
                 let services = apiService.listServices(
                     enabledOnly: enabledOnly,
-                    window: request.services?.window
+                    window: request.services?.window,
+                    ocrOnly: request.services?.ocrOnly ?? false,
+                    ttsOnly: request.services?.ttsOnly ?? false
                 )
                 _ = connection.sendFrame(CLIResponseFrame(type: .result, services: services))
+
+            case .languages:
+                let languages = apiService.listLanguages()
+                _ = connection.sendFrame(CLIResponseFrame(type: .result, languages: languages))
 
             case .records:
                 guard let payload = request.records else {
@@ -422,6 +419,27 @@ final class CLIServer: @unchecked Sendable {
             let message = queryError?.localizedDescription ?? error.localizedDescription
             _ = connection.sendFrame(.error(code: .serviceError, message: message))
         }
+    }
+
+    private func handleAIToolRequest(_ request: CLIRequest, on connection: ActiveConnection) async throws {
+        guard let payload = request.polish else {
+            throw LocalAPIError(code: .invalidRequest, message: "Missing \(request.cmd.rawValue) payload")
+        }
+        let sendChunk: @Sendable (String) async throws -> () = { chunk in
+            try Task.checkCancellation()
+            if !connection.sendFrame(.chunk(chunk)) {
+                throw CancellationError()
+            }
+        }
+        let result: CLIPolishResult = switch request.cmd {
+        case .summary:
+            try await apiService.summaryForCLI(payload: payload, onChunk: sendChunk)
+        case .explain:
+            try await apiService.explainForCLI(payload: payload, onChunk: sendChunk)
+        default:
+            try await apiService.polishForCLI(payload: payload, onChunk: sendChunk)
+        }
+        _ = connection.sendFrame(CLIResponseFrame(type: .result, polish: result))
     }
 
     private func isOwnedSocket(_ info: stat) -> Bool {

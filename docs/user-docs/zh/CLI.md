@@ -69,6 +69,7 @@ done
 | `--format <text\|json\|jsonl>` | 输出格式（默认 `text`，等价简写 `--json` / `--jsonl`） |
 | `--copy` | 将译文同步复制到剪贴板 |
 | `--record` | 将本次翻译记入生词本 |
+| `--favorite` / `--fav` | 将本次翻译直接保存到应用内收藏（单服务模式） |
 | `--anki` | 单服务翻译后通过 AnkiConnect 添加卡片到 Anki |
 
 示例：
@@ -103,8 +104,18 @@ echo "Bonjour" | edict t -f fr -t en --json
 示例：
 
 ```sh
-easydict polish "This sentence need better grammar."
-easydict p --clipboard --copy
+edict polish "This sentence need better grammar."
+edict p --clipboard --copy
+```
+
+### `summary`（别名 `sum`）与 `explain`（别名 `exp`）— AI 总结与解释
+
+分别调用内置 `Summary` 与 `Explain` 服务（也支持 `-s` 指定其他 AI 服务），参数与 `polish` 一致：支持 `-i/--input`、`--clipboard`、`--selected`、`-f/--from`、`-o/--output`（默认流式写入）、`--format <text|json|jsonl>`、`--stream`/`--no-stream`、`--copy`。
+
+```sh
+edict summary -i article.md -o summary.md
+edict explain "spill the tea"
+cat error.log | edict exp --copy
 ```
 
 ### `ocr` — 图片与截图文字识别
@@ -218,12 +229,24 @@ easydict action silent-screenshot-ocr
 | --- | --- |
 | `--enabled` | 仅显示目标窗口已启用的服务 |
 | `--window <fixed\|mini\|main>` | 指定要查看的窗口（默认 `fixed`） |
+| `--ocr` / `--tts` | 仅显示支持 OCR（`ocr --engine`）或 TTS（`speak -s`）的服务 |
 | `-o, --output <path>` | 将列表或 JSON 保存到指定文件 |
 | `--format <text\|json>` | 输出格式（默认 `text`，简写 `--json`） |
 
 ```sh
-easydict services --enabled
-easydict services --enabled --window mini --json
+edict services --enabled
+edict services --ocr
+edict services --tts
+edict services --enabled --window mini --json
+```
+
+### `languages`（别名 `lang`）— 查看支持的语言代码
+
+列出 Easydict 支持的全部 BCP-47 语言代码与名称，支持 `-s/--search <keyword>`、`-o/--output`、`--format <text|json>`、`--json`。
+
+```sh
+edict languages
+edict lang --search chinese
 ```
 
 ### `history` — 查询历史记录

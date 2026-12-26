@@ -279,13 +279,15 @@ struct ActionCommand: ParsableCommand {
 struct ServicesCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "services",
-        abstract: "List available Easydict translation and dictionary services.",
+        abstract: "List available Easydict translation, dictionary, OCR, and TTS services.",
         discussion: """
         EXAMPLES:
-          easydict services
-          easydict services --enabled
-          easydict services --enabled --window mini
-          easydict services --json
+          edict services
+          edict services --enabled
+          edict services --enabled --window mini
+          edict services --ocr
+          edict services --tts
+          edict services --format json -o services.json
         """
     )
 
@@ -298,6 +300,10 @@ struct ServicesCommand: ParsableCommand {
     @Option(name: .long, help: "Window profile to inspect: fixed (default), mini, or main.")
     var window: CLIWindowTarget?
 
+    @Flag(name: .long, help: "Only show services that support OCR (--engine).") var ocr = false
+
+    @Flag(name: .long, help: "Only show services that support TTS (speak -s).") var tts = false
+
     func run() throws {
         let resolvedFormat = try output.resolveFormat()
         let outputPath = try output.output.map(CLIOutput.validateOutputPath)
@@ -307,7 +313,12 @@ struct ServicesCommand: ParsableCommand {
             try client.send(
                 CLIRequest(
                     cmd: .services,
-                    services: CLIServicesPayload(enabledOnly: enabled, window: window)
+                    services: CLIServicesPayload(
+                        enabledOnly: enabled,
+                        window: window,
+                        ocrOnly: ocr ? true : nil,
+                        ttsOnly: tts ? true : nil
+                    )
                 )
             )
         }
@@ -324,8 +335,65 @@ struct ServicesCommand: ParsableCommand {
         let lines = services.map { item in
             let state = item.enabled ? "enabled" : "disabled"
             let streamTag = item.isStream ? "stream" : "sync"
-            return "\(item.id)\t\(state)\t\(streamTag)\t\(item.name)"
+            var caps: [String] = []
+            if item.supportsOCR == true { caps.append("ocr") }
+            if item.supportsTTS == true { caps.append("tts") }
+            let capText = caps.isEmpty ? "" : "\t[\(caps.joined(separator: ","))]"
+            return "\(item.id)\t\(state)\t\(streamTag)\t\(item.name)\(capText)"
         }.joined(separator: "\n")
+        try CLIOutput.writeText(lines, to: outputPath)
+    }
+}
+
+// MARK: - LanguagesCommand
+
+struct LanguagesCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "languages",
+        abstract: "List supported BCP-47 language codes and names.",
+        discussion: """
+        EXAMPLES:
+          edict languages
+          edict lang --search chinese
+          edict languages --format json -o languages.json
+        """,
+        aliases: ["lang"]
+    )
+
+    @OptionGroup var global: GlobalOptions
+
+    @OptionGroup var output: StandardOutputOptions
+
+    @Option(name: [.short, .long], help: "Filter languages by code or name substring.") var search: String?
+
+    func run() throws {
+        let resolvedFormat = try output.resolveFormat()
+        let outputPath = try output.output.map(CLIOutput.validateOutputPath)
+
+        let client = global.makeClient()
+        let response = try runClient {
+            try client.send(CLIRequest(cmd: .languages))
+        }
+
+        guard var languages = response.languages else {
+            throw ExitCode(CLIExitCode.generalError.rawValue)
+        }
+
+        if let query = search?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !query.isEmpty {
+            languages = languages.filter { item in
+                item.code.lowercased().contains(query)
+                    || item.id.lowercased().contains(query)
+                    || item.name.lowercased().contains(query)
+                    || item.englishName.lowercased().contains(query)
+            }
+        }
+
+        if resolvedFormat == .json {
+            try CLIOutput.writePrettyJSON(languages, to: outputPath)
+            return
+        }
+
+        let lines = languages.map { "\($0.code)\t\($0.name)\t\($0.englishName)" }.joined(separator: "\n")
         try CLIOutput.writeText(lines, to: outputPath)
     }
 }

@@ -10,6 +10,22 @@ import Defaults
 import Foundation
 
 extension LocalAPIService {
+    // MARK: - Languages
+
+    func listLanguages() -> [CLILanguageInfo] {
+        let englishLocale = Locale(identifier: "en")
+        return TranslationLanguage.allCases
+            .filter { $0 != .auto }
+            .map { language in
+                CLILanguageInfo(
+                    code: language.code,
+                    id: language.rawValue,
+                    name: language.localizedName,
+                    englishName: language.localizedName(in: englishLocale)
+                )
+            }
+    }
+
     // MARK: - Batch Translation
 
     /// Runs translation concurrently across multiple services and returns results in requested order.
@@ -122,10 +138,53 @@ extension LocalAPIService {
         return orderedResults
     }
 
-    // MARK: - Polishing
+    // MARK: - AI Tools (Polish, Summary, Explain)
 
     /// Polishes text using `PolishingService` by default or a user-specified AI service.
     func polishForCLI(
+        payload: CLIPolishPayload,
+        onChunk: @Sendable (String) async throws -> ()
+    ) async throws
+        -> CLIPolishResult {
+        try await runAIToolForCLI(
+            defaultServiceType: .polishing,
+            toolLabel: "polishing",
+            payload: payload,
+            onChunk: onChunk
+        )
+    }
+
+    /// Summarizes text using `SummaryService` by default or a user-specified AI service.
+    func summaryForCLI(
+        payload: CLIPolishPayload,
+        onChunk: @Sendable (String) async throws -> ()
+    ) async throws
+        -> CLIPolishResult {
+        try await runAIToolForCLI(
+            defaultServiceType: .summary,
+            toolLabel: "summary",
+            payload: payload,
+            onChunk: onChunk
+        )
+    }
+
+    /// Explains text using `ExplainService` by default or a user-specified AI service.
+    func explainForCLI(
+        payload: CLIPolishPayload,
+        onChunk: @Sendable (String) async throws -> ()
+    ) async throws
+        -> CLIPolishResult {
+        try await runAIToolForCLI(
+            defaultServiceType: .explain,
+            toolLabel: "explanation",
+            payload: payload,
+            onChunk: onChunk
+        )
+    }
+
+    private func runAIToolForCLI(
+        defaultServiceType: ServiceType,
+        toolLabel: String,
         payload: CLIPolishPayload,
         onChunk: @Sendable (String) async throws -> ()
     ) async throws
@@ -135,20 +194,21 @@ extension LocalAPIService {
             !requested.isEmpty {
             canonicalServiceTypeID(requested) ?? requested
         } else {
-            ServiceType.polishing.rawValue
+            defaultServiceType.rawValue
         }
 
         guard let service = QueryServiceFactory.shared.service(withTypeId: resolvedType) else {
             throw LocalAPIError(
                 code: .unsupportedService,
-                message: "Unsupported polishing service type: \(resolvedType)"
+                message: "Unsupported \(toolLabel) service type: \(resolvedType)"
             )
         }
 
         guard service is StreamService else {
             throw LocalAPIError(
                 code: .unsupportedService,
-                message: "Service '\(resolvedType)' does not support text polishing. Use 'Polishing' or an AI service."
+                message: "Service '\(resolvedType)' does not support \(toolLabel). "
+                    + "Use '\(defaultServiceType.rawValue)' or an AI service."
             )
         }
 
@@ -160,10 +220,14 @@ extension LocalAPIService {
             sourceLanguage = detected.detectedLanguage
         }
 
+        let targetLanguage: TranslationLanguage = defaultServiceType == .polishing
+            ? sourceLanguage
+            : AppConfiguration.shared.firstLanguage
+
         let request = TranslationRequest(
             text: payload.text,
             sourceLanguage: sourceLanguage.code,
-            targetLanguage: sourceLanguage.code,
+            targetLanguage: targetLanguage.code,
             serviceType: resolvedType,
             queryType: .translation
         )

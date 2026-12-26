@@ -203,6 +203,21 @@ final class LocalAPIService: @unchecked Sendable {
             onChunk: onChunk
         )
 
+        var favoriteResult: CLIActionResult?
+        if payload.addToFavorites == true {
+            let insertedID = await MainActor.run {
+                QueryRecordManager.shared.addRecord(
+                    queryText: payload.text,
+                    fromLanguage: output.sourceLanguage,
+                    toLanguage: output.targetLanguage,
+                    translatedResult: output.translatedText,
+                    to: .favorites
+                )
+            }
+            let message = insertedID != nil ? "Added to favorites" : "Already in favorites"
+            favoriteResult = CLIActionResult(ok: true, message: message)
+        }
+
         var ankiResult: CLIActionResult?
         if payload.addToAnki == true {
             if let queryResult {
@@ -220,6 +235,7 @@ final class LocalAPIService: @unchecked Sendable {
             serviceName: service.name(),
             htmlStrings: output.htmlStrings,
             dictionaryEntry: encodeJSONValue(output.dictionaryEntry),
+            favoriteResult: favoriteResult,
             ankiResult: ankiResult
         )
     }
@@ -329,10 +345,18 @@ final class LocalAPIService: @unchecked Sendable {
 
     // MARK: - Services & Status
 
-    func listServices(enabledOnly: Bool, window: CLIWindowTarget? = nil) -> [CLIServiceInfo] {
+    func listServices(
+        enabledOnly: Bool,
+        window: CLIWindowTarget? = nil,
+        ocrOnly: Bool = false,
+        ttsOnly: Bool = false
+    )
+        -> [CLIServiceInfo] {
         let targetWindow = mapWindowType(window ?? .fixed)
         let storage = ServiceStore.shared
         let enabledIDs = Set(storage.enabledServiceTypeIDs(targetWindow))
+        let ocrIDs = Set(OCRController.ocrServiceOptions.map(\.id))
+        let ttsTypes = Set(TTSServiceType.allCases.map(\.rawValue))
         var seen = Set<String>()
         var orderedIDs = storage.allServiceTypes(targetWindow).filter { seen.insert($0).inserted }
 
@@ -350,6 +374,14 @@ final class LocalAPIService: @unchecked Sendable {
             if enabledOnly, !enabled {
                 return nil
             }
+            let supportsOCR = ocrIDs.contains(id)
+            let supportsTTS = ttsTypes.contains(metadata.serviceType.rawValue)
+            if ocrOnly, !supportsOCR {
+                return nil
+            }
+            if ttsOnly, !supportsTTS {
+                return nil
+            }
             return CLIServiceInfo(
                 id: id,
                 serviceType: metadata.serviceType.rawValue,
@@ -357,7 +389,9 @@ final class LocalAPIService: @unchecked Sendable {
                 name: metadata.title,
                 isStream: metadata.isStream,
                 allowsMultipleInstances: metadata.allowsMultipleInstances,
-                enabled: enabled
+                enabled: enabled,
+                supportsOCR: supportsOCR,
+                supportsTTS: supportsTTS
             )
         }
     }
