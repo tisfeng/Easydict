@@ -228,8 +228,7 @@ struct TranslateCommand: ParsableCommand {
 
         let client = global.makeClient()
         let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
-        let writingTextToFile = output.output != nil && resolvedFormat == .text
-        let shouldStream = !isBatch && stream && !writingTextToFile && (resolvedFormat != .json)
+        let shouldStream = !isBatch && stream && (resolvedFormat != .json)
 
         let payload = CLITranslatePayload(
             text: inputText,
@@ -246,23 +245,25 @@ struct TranslateCommand: ParsableCommand {
             addToAnki: anki ? true : nil
         )
 
-        let jsonlWriter: CLIJSONLFileWriter? = if resolvedFormat == .jsonl, let path = output.output {
-            try CLIJSONLFileWriter(path: path)
+        let streamWriter: CLIStreamFileWriter? = if let path = output.output, shouldStream || resolvedFormat == .jsonl {
+            CLIStreamFileWriter(path: path)
         } else {
             nil
         }
-        defer { jsonlWriter?.close() }
+        defer { streamWriter?.close() }
 
         var streamedAnyChunk = false
         let response = try runClient {
             try client.send(CLIRequest(cmd: .translate, translate: payload)) { chunk in
                 streamedAnyChunk = true
                 if resolvedFormat == .jsonl {
-                    if let jsonlWriter {
-                        jsonlWriter.write(CLIResponseFrame.chunk(chunk))
+                    if let streamWriter {
+                        streamWriter.writeJSONLine(CLIResponseFrame.chunk(chunk))
                     } else {
                         CLIOutput.writeJSONLine(CLIResponseFrame.chunk(chunk))
                     }
+                } else if let streamWriter {
+                    streamWriter.writeText(chunk)
                 } else {
                     CLIOutput.writeStdout(chunk)
                 }
@@ -276,8 +277,8 @@ struct TranslateCommand: ParsableCommand {
             }
             switch resolvedFormat {
             case .jsonl:
-                if let jsonlWriter {
-                    jsonlWriter.write(response)
+                if let streamWriter {
+                    streamWriter.writeJSONLine(response)
                 } else {
                     CLIOutput.writeJSONLine(response)
                 }
@@ -285,6 +286,9 @@ struct TranslateCommand: ParsableCommand {
                 try CLIOutput.writePrettyJSON(batch, to: output.output)
             case .text:
                 try CLIOutput.writeText(formatted, to: output.output)
+            }
+            if streamWriter?.failed == true {
+                throw ExitCode(CLIExitCode.generalError.rawValue)
             }
             return
         }
@@ -299,8 +303,8 @@ struct TranslateCommand: ParsableCommand {
 
         switch resolvedFormat {
         case .jsonl:
-            if let jsonlWriter {
-                jsonlWriter.write(response)
+            if let streamWriter {
+                streamWriter.writeJSONLine(response)
             } else {
                 CLIOutput.writeJSONLine(response)
             }
@@ -309,11 +313,19 @@ struct TranslateCommand: ParsableCommand {
         case .text:
             if streamedAnyChunk {
                 if !result.translatedText.hasSuffix("\n") {
-                    CLIOutput.writeStdout("\n")
+                    if let streamWriter {
+                        streamWriter.writeText("\n")
+                    } else {
+                        CLIOutput.writeStdout("\n")
+                    }
                 }
             } else {
                 try CLIOutput.writeText(result.translatedText, to: output.output)
             }
+        }
+
+        if streamWriter?.failed == true {
+            throw ExitCode(CLIExitCode.generalError.rawValue)
         }
 
         if let ankiResult = result.ankiResult, resolvedFormat == .text {
@@ -380,8 +392,7 @@ struct PolishCommand: ParsableCommand {
 
         let client = global.makeClient()
         let inputText = try CLIInput.resolveText(arguments: text, source: source, client: client)
-        let writingTextToFile = output.output != nil && resolvedFormat == .text
-        let shouldStream = stream && !writingTextToFile && (resolvedFormat != .json)
+        let shouldStream = stream && (resolvedFormat != .json)
 
         let payload = CLIPolishPayload(
             text: inputText,
@@ -390,23 +401,25 @@ struct PolishCommand: ParsableCommand {
             stream: shouldStream
         )
 
-        let jsonlWriter: CLIJSONLFileWriter? = if resolvedFormat == .jsonl, let path = output.output {
-            try CLIJSONLFileWriter(path: path)
+        let streamWriter: CLIStreamFileWriter? = if let path = output.output, shouldStream || resolvedFormat == .jsonl {
+            CLIStreamFileWriter(path: path)
         } else {
             nil
         }
-        defer { jsonlWriter?.close() }
+        defer { streamWriter?.close() }
 
         var streamedAnyChunk = false
         let response = try runClient {
             try client.send(CLIRequest(cmd: .polish, polish: payload)) { chunk in
                 streamedAnyChunk = true
                 if resolvedFormat == .jsonl {
-                    if let jsonlWriter {
-                        jsonlWriter.write(CLIResponseFrame.chunk(chunk))
+                    if let streamWriter {
+                        streamWriter.writeJSONLine(CLIResponseFrame.chunk(chunk))
                     } else {
                         CLIOutput.writeJSONLine(CLIResponseFrame.chunk(chunk))
                     }
+                } else if let streamWriter {
+                    streamWriter.writeText(chunk)
                 } else {
                     CLIOutput.writeStdout(chunk)
                 }
@@ -423,8 +436,8 @@ struct PolishCommand: ParsableCommand {
 
         switch resolvedFormat {
         case .jsonl:
-            if let jsonlWriter {
-                jsonlWriter.write(response)
+            if let streamWriter {
+                streamWriter.writeJSONLine(response)
             } else {
                 CLIOutput.writeJSONLine(response)
             }
@@ -433,11 +446,18 @@ struct PolishCommand: ParsableCommand {
         case .text:
             if streamedAnyChunk {
                 if !result.polishedText.hasSuffix("\n") {
-                    CLIOutput.writeStdout("\n")
+                    if let streamWriter {
+                        streamWriter.writeText("\n")
+                    } else {
+                        CLIOutput.writeStdout("\n")
+                    }
                 }
             } else {
                 try CLIOutput.writeText(result.polishedText, to: output.output)
             }
+        }
+        if streamWriter?.failed == true {
+            throw ExitCode(CLIExitCode.generalError.rawValue)
         }
     }
 }
@@ -808,17 +828,15 @@ enum CLIOutput {
     }
 }
 
-// MARK: - CLIJSONLFileWriter
+// MARK: - CLIStreamFileWriter
 
-final class CLIJSONLFileWriter {
+/// Lazily opens and streams UTF-8 text or NDJSON lines incrementally to a file.
+/// Opening on the first write avoids clobbering existing files when a request fails before output starts.
+final class CLIStreamFileWriter {
     // MARK: Lifecycle
 
-    init(path: String) throws {
-        let url = URL(fileURLWithPath: path).standardizedFileURL
-        guard FileManager.default.createFile(atPath: url.path, contents: Data()) else {
-            throw ValidationError("Failed to create output file: \(path)")
-        }
-        self.handle = try FileHandle(forWritingTo: url)
+    init(path: String) {
+        self.url = URL(fileURLWithPath: path).standardizedFileURL
     }
 
     deinit {
@@ -827,12 +845,18 @@ final class CLIJSONLFileWriter {
 
     // MARK: Internal
 
-    func write<T: Encodable>(_ value: T) {
-        guard let handle else { return }
+    private(set) var failed = false
+
+    func writeText(_ text: String) {
+        guard let data = text.data(using: .utf8), !data.isEmpty else { return }
+        writeData(data)
+    }
+
+    func writeJSONLine<T: Encodable>(_ value: T) {
         let encoder = JSONEncoder()
         if var data = try? encoder.encode(value) {
             data.append(UInt8(ascii: "\n"))
-            try? handle.write(contentsOf: data)
+            writeData(data)
         }
     }
 
@@ -843,5 +867,26 @@ final class CLIJSONLFileWriter {
 
     // MARK: Private
 
+    private let url: URL
     private var handle: FileHandle?
+
+    private func writeData(_ data: Data) {
+        guard !failed else { return }
+        if handle == nil {
+            guard FileManager.default.createFile(atPath: url.path, contents: Data()),
+                  let opened = try? FileHandle(forWritingTo: url)
+            else {
+                failed = true
+                CLIOutput.writeStderrLine("easydict: Failed to open output file: \(url.path)")
+                return
+            }
+            handle = opened
+        }
+        do {
+            try handle?.write(contentsOf: data)
+        } catch {
+            failed = true
+            CLIOutput.writeStderrLine("easydict: Failed to write output file: \(error.localizedDescription)")
+        }
+    }
 }

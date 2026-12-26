@@ -43,7 +43,7 @@ done
 输出格式与文件保存（适用于 `translate`、`polish`、`ocr`、`detect`、`selected-text`、`services`、`history`、`favorites`、`anki`、`status`）：
 
 - `--format <text|json|jsonl>`：指定输出格式（默认 `text`；`jsonl` 适用于 `translate`/`polish`；保留 `--json` / `--jsonl` 简写）
-- `-o, --output <path>`：将结果保存到指定文件（非流式采用原子写入；支持与 `--format json` 组合保存 JSON 文件）
+- `-o, --output <path>`：将结果保存到指定文件（`translate` / `polish` 在默认 `--stream` 下支持实时流式写入文件，`--no-stream` 或 `--format json` 完成后原子写入）
 
 ---
 

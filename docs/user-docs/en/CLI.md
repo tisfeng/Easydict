@@ -43,7 +43,7 @@ Available on every subcommand:
 Output format and file saving (supported on `translate`, `polish`, `ocr`, `detect`, `selected-text`, `services`, `history`, `favorites`, `anki`, and `status`):
 
 - `--format <text|json|jsonl>`: choose output format (`text` by default; `jsonl` on `translate`/`polish`; `--json` and `--jsonl` remain available as shorthands)
-- `-o, --output <path>`: write output to a file path (atomic write for non-streaming outputs; combine with `--format json` to save structured JSON)
+- `-o, --output <path>`: write output to a file path (`translate`/`polish` stream incrementally to the file by default under `--stream` for `text` and `jsonl`; `--no-stream` and `--format json` write atomically on completion)
 
 ---
 
