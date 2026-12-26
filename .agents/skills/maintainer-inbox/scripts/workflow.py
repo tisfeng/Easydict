@@ -348,6 +348,13 @@ def pending_mail(db):
     return mail
 
 
+def pending_pr_write(db, n, locked, wait, invite, backup):
+    return (locked or wait.get("progress") == "pending"
+            or kv_get(db, f"branch:{n}", {}).get("status") == "pending"
+            or any(v.get("status") in ("pending", "failed") or ("reminder" in v and not v["reminder"].get("receipt"))
+                   for v in (invite, backup)))
+
+
 def next_action(db, pr, branch=None, *, unknown=False):
     """Route work only. No transition here grants permission to write or merge."""
     n = pr["number"]
@@ -358,10 +365,7 @@ def next_action(db, pr, branch=None, *, unknown=False):
     wait = kv_get(db, f"waiting:{n}", {})
     invite = kv_get(db, f"invitation:{n}", {})
     backup = kv_get(db, f"backup:{n}", {})
-    if (locked or wait.get("progress") == "pending"
-            or kv_get(db, f"branch:{n}", {}).get("status") == "pending"
-            or any(v.get("status") in ("pending", "failed") or ("reminder" in v and not v["reminder"].get("receipt"))
-                   for v in (invite, backup))):
+    if pending_pr_write(db, n, locked, wait, invite, backup):
         return "reconcile", "bot"
     if {n, task.get("issue")}.intersection(active_tasks(db)):
         return "inflight", "bot"
@@ -462,7 +466,9 @@ def audit(db):
                 gaps[("missing" if not values else "conflicting") + name].append(n)
         if kv_get(db, f"conflictFollowup:{n}"):
             gaps["conflictFollowup"].append(n)
-        if decision.get("expectedState") and states != {decision["expectedState"]}:
+        if ((decision.get("expectedState") and states != {decision["expectedState"]})
+                or (item["kind"] == "pullRequest" and "needs triage" in states
+                    and (n in queued or decision.get("state") == "test"))):
             gaps["statusMismatch"].append(n)
 
         # A review cue only. Waiting for someone never authorizes a reminder.
@@ -582,6 +588,8 @@ def progress(db, branches=None, *, unknown=()):
             continue
         action, owner = next_action(db, item, by_number.get(n), unknown=n in unknown)
         result[n] = dict(action=action, owner=owner)
+        if delivery := core.manual_progress(db, item):
+            result[n]["manualProgress"] = delivery
     return result
 
 
@@ -622,6 +630,8 @@ def status(db):
                 manualHolds=dict(entries(db, "manualHold:")), uiPending=dict(entries(db, "uiPending:")), mode=mode(), issueProgress=issue_progress(db), progress=progress(db), webhookVerified=kv_get(db, "webhookVerified"), mail=mail, backups=dict(entries(db, "backup:")), invitations={n: v for n, v in entries(db, "invitation:") if int(n) not in manual}, patrol=kv_get(db, "patrol"), notices=notices, branches=branches, active=active_tasks(db),
                 followups=dict(entries(db, "follow:")), tasks=dict(entries(db, "task:")),
                 prDevelopment=dict(entries(db, "prDevelopment:")),
+                staleManualTasks=[n for n in active_tasks(db) if "previousBinding" in (task := core.current_task(db, n))
+                                  and time.time() - (_last_activity_ts(task) or 0) >= TASK_TTL],
                 gitThrough=kv_get(db, "gitThrough"), report=kv_get(db, "report"))
 
 
@@ -755,7 +765,8 @@ def prune_active_tasks(db, now=None, *, persist=True):
     for n in active:
         rec = core.current_task(db, n)
         last_ts = _last_activity_ts(rec)
-        if last_ts is not None and now - last_ts < TASK_TTL:
+        # A lost heartbeat is not permission to write over a maintainer.
+        if "previousBinding" in rec or (last_ts is not None and now - last_ts < TASK_TTL):
             kept.append(n)
             continue
         if not persist:
@@ -787,6 +798,8 @@ def task(db, req, number):
     old, counterpart = (dev, review) if developing else (review, dev)
     operation = "development" if developing or item["kind"] == "issue" else "review"
     directed = manual_trigger()
+    if core.direct_task_busy(db, item) and not (req["op"] == "force-release" and directed and developing):
+        raise policy.Blocked("Manual PR task in progress")
     if req["op"] != "reserve" and old.get("manualTask") and not directed:
         raise policy.Blocked("Do not take over a user-directed task")
     if req["op"] == "touch":
@@ -796,6 +809,8 @@ def task(db, req, number):
         kv_put(db, key, old)
         return old
     if req["op"] == "force-release":
+        if developing != core.development_active(dev):
+            raise policy.Blocked("Task role mismatch")
         old.update(at=now_iso(), step="force-release", result=req.get("result") or "released")
         previous = old.pop("previousBinding", old)
         release(db, number, old)
@@ -831,7 +846,12 @@ def task(db, req, number):
             raise policy.Blocked("No repair requested for delivered issue")
         if direct:
             # Keep the inbox's inactive dispatch intact for the next patrol.
-            old = dict(previousBinding=dev, thread=thread, worktree=str(Path.cwd().resolve()))
+            if pending_pr_write(db, number, core.summary(db, number)["inflight"],
+                                kv_get(db, f"waiting:{number}", {}), kv_get(db, f"invitation:{number}", {}),
+                                kv_get(db, f"backup:{number}", {})):
+                raise policy.Blocked("Reconcile pending PR writes first")
+            old = dict(previousBinding=dev, thread=thread, worktree=str(Path.cwd().resolve()),
+                       head=item["headRefOid"])
             if shares_workspace(review, old):
                 raise policy.Blocked("Independent reviewer required")
         related = {number, review.get("issue"), old.get("pr")}
@@ -870,6 +890,10 @@ def task(db, req, number):
         if developing:
             if not old.get("thread") or req.get("thread") != old["thread"] or req.get("stage"):
                 raise policy.Blocked("Development cannot deliver a review")
+            if direct:
+                if req.get("head") != item["headRefOid"]:
+                    raise policy.Blocked("Sync and confirm the delivered PR head")
+                old.update(current=True, head=req["head"], base=item["baseRefOid"])
         elif core.manual_review(db, item):
             if req.get("stage") or req.get("thread") != old.get("thread"):
                 raise policy.Blocked("Stop the existing review without scheduling follow-up")

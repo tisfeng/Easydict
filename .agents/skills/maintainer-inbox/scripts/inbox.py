@@ -558,7 +558,27 @@ def protect_review(db, item):
         db.execute("DELETE FROM kv WHERE key=?", (f"{prefix}:{n}",))
 
 
+def direct_task(db, item):
+    if item["kind"] == "pullRequest":
+        task = kv_get(db, f"prDevelopment:{item['number']}", {})
+        if "previousBinding" in task:
+            return task
+
+
+def direct_task_busy(db, item):
+    task = direct_task(db, item)
+    thread = os.getenv("CODEX_THREAD_ID") or os.getenv("ANTIGRAVITY_CONVERSATION_ID")
+    if not task:
+        return False
+    if not manual_trigger():
+        return True
+    return task["thread"] != thread if thread else Path(task["worktree"]) != Path.cwd()
+
+
 def restriction(db, item, operation, *, check_pause=True, ui=None, inflight=False):
+    if direct_task_busy(db, item):
+        policy.note(blockingRule="manual-task")
+        return "Manual PR task in progress"
     return policy.decide(item["number"], operation, hard_hold(db, item), manual_review(db, item),
                          pause_reason(db, item, directed=manual_trigger()) if check_pause else None,
                          ui=ui, inflight=inflight)
@@ -566,7 +586,7 @@ def restriction(db, item, operation, *, check_pause=True, ui=None, inflight=Fals
 
 def protected(db, item):
     """Automation discovery only. Explicit actions go through restriction()."""
-    return bool(hard_hold(db, item) or manual_review(db, item))
+    return bool(hard_hold(db, item) or manual_review(db, item) or direct_task(db, item))
 
 
 def codex_label_needed(db, item):
@@ -730,7 +750,7 @@ def guard(db, item, action, *, matched=False, operation=None):
         raise ValueError("Use the verified quality workflow")
     if label in ("no bot", coord.MANUAL):
         raise ValueError("Manual-only label")
-    if label and action["value"] == CONFLICT and conflict_allowed(db, item):
+    if label and action["value"] == CONFLICT and not direct_task(db, item) and conflict_allowed(db, item):
         return  # preview and apply both verify the live head and mergeability
     auxiliary = label == coord.LABEL.casefold()
     operation = operation or op
@@ -754,6 +774,9 @@ def guard(db, item, action, *, matched=False, operation=None):
         added = set(action["add"])
     elif op == "intake":
         added = set(action["labels"])
+    if item["kind"] == "pullRequest" and "needs triage" in added and (
+            classification(item)[0] - {"needs triage"} or kv_get(db, f"uiPending:{item['number']}")):
+        raise ValueError("Do not return an assessed PR to triage")
     if op == "unlabel":
         states, priorities = classification(item)
         if label.upper() in PRIORITY and not priorities - {label.upper()}:
@@ -944,7 +967,7 @@ def _upsert_item(db, item, fetched=False):
         protect_review(db, item)
         key = f"codex:{number}"
         clock = coord.clock_for(item, kv_get(db, key), time.time())
-        if clock and not protected(db, item):
+        if clock and not hard_hold(db, item) and not manual_review(db, item):
             clock["waiting"] = coord.review(item, clock) == "waiting"
             clock["nextCheck"] = clock["deadline"]
             if clock["waiting"] and time.time() < coord.label_due(clock) and not any(
@@ -1314,6 +1337,8 @@ def record(db, command, entries):
             if "pending_manual" in entry and not isinstance(entry["pending_manual"], bool):
                 raise ValueError("pending_manual must be boolean")
             if info["kind"] == "pullRequest":
+                if state == "test" and entry.get("expectedState") == "needs triage":
+                    raise ValueError("Testing requires an assessed PR status")
                 blocker = entry.get("authorBlocker")
                 if state == "author" and not item.get("isDraft"):
                     if not isinstance(blocker, str) or not blocker.strip():
@@ -1805,13 +1830,26 @@ def apply_one(db, token):
     finish_action(db, rec)
     return rec
 
+def manual_progress(db, item):
+    """Reuse the latest direct delivery as context, never as merge evidence."""
+    if item["kind"] != "pullRequest":
+        return None
+    row = db.execute("""SELECT value FROM kv WHERE key GLOB ? AND json_extract(value,'$.current')
+                        AND json_extract(value,'$.head') IS NOT NULL ORDER BY rowid DESC LIMIT 1""",
+                     (f"delivery:{item['number']}:*",)).fetchone()
+    if row:
+        delivery = json.loads(row[0])
+        return dict(head=delivery["head"], sameHead=delivery["head"] == item["headRefOid"],
+                    result=delivery["result"], at=delivery["at"])
+
+
 def _show_item(db, number):
     num = _parse_positive_number(number)
     info = summary(db, num)
     ev, mf, inf, raw = db.execute("SELECT evidence_json, mail_failure_json, inflight_token, item_json FROM items WHERE number=?", (num,)).fetchone()
     item = json.loads(raw)
     return dict(
-        summary=info,
+        summary=info, manualProgress=manual_progress(db, item),
         updates=[json.loads(r[0]) for r in db.execute("SELECT entry_json FROM updates WHERE number=? ORDER BY id", (num,))],
         mail_failure=json.loads(mf) if mf else None, item=item, context=direction_context(db, item),
         history=[json.loads(r[0]) for r in db.execute("SELECT entry_json FROM decisions WHERE number=? ORDER BY id", (num,))],

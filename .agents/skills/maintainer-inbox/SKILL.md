@@ -19,7 +19,7 @@ description: 查询、分诊和维护 tisfeng/Easydict 的 Issue 与 PR，跟进
 
 直接指令及其派生开发、复审、验证任务沿用根来源。每次派工显式传 `EASYDICT_MAINTENANCE_TRIGGER`、唯一 `EASYDICT_MAINTENANCE_TASK`、父任务 `EASYDICT_MAINTENANCE_PARENT` 和根会话 `EASYDICT_MAINTENANCE_ORIGIN`。复用会话时按本轮指令重新确定来源，禁止把 Webhook 任务改为手动。
 
-手动指定的 [PR 更新](references/tasks-and-verification.md#手动单个-pr) 和 [线程处理](references/outreach.md#审查线程处理) 不受自动等待、冷却、配额或人工评审标签限制。保留原标签和无关待办，授权明确时直接推进。用 `history 编号` 查来源、操作、策略判定和阻塞原因。普通讨论仅提示复核；[人工接管与恢复](references/patrol-and-ops.md#人工意见与协调)依据维护者明确指令和保护标签。历史评论与评审次数仅供参考，不触发暂停。
+手动指定的 [PR 审查与更新](references/tasks-and-verification.md#手动单个-pr) 和 [线程处理](references/outreach.md#审查线程处理) 不受自动等待、冷却、配额或人工评审标签限制。先登记当前任务，交回时核对主状态，保留保护标签和无关待办。用 `history 编号` 查来源、操作、策略判定和阻塞原因。普通讨论仅提示复核；[人工接管与恢复](references/patrol-and-ops.md#人工意见与协调)依据维护者明确指令和保护标签。历史评论与评审次数仅供参考，不触发暂停。
 
 ## 硬性红线
 

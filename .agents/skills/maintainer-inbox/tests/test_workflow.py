@@ -269,7 +269,20 @@ class MaintenanceWorkflow(unittest.TestCase):
         with patch.dict(os.environ, EASYDICT_MAINTENANCE_TRIGGER="auto"):
             with self.assertRaises(ValueError):
                 run("reserve", current=True)
+        pr = inbox.get_item(self.db, 2)
+        inbox._upsert_item(self.db, dict(pr, labels=[dict(name=inbox.UI_LABEL)]))
+        inbox.kv_put(self.db, "branch:2", dict(status="pending"))
+        with self.assertRaisesRegex(ValueError, "Reconcile"):
+            run("reserve", current=True)
+        inbox.kv_put(self.db, "branch:2", {})
         run("reserve", current=True)
+        with patch.dict(os.environ, CODEX_THREAD_ID="", ANTIGRAVITY_CONVERSATION_ID=""):
+            with tempfile.TemporaryDirectory() as other:
+                os.chdir(other)
+                with self.assertRaises(ValueError):
+                    run("cancel-reservation")
+                os.chdir(repo.name)
+            run("touch")
         run("cancel-reservation", confirmed_not_started=True)
         self.assertEqual(inbox.kv_get(self.db, "prDevelopment:2"), prior)
         state = run("reserve", current=True)
@@ -285,7 +298,23 @@ class MaintenanceWorkflow(unittest.TestCase):
                 run("finish", thread="here", result="done")
             with self.assertRaises(ValueError):
                 run("reserve")
-        run("finish", thread="here", result="verified")
+            for operation in ("threads", "labels", "decide", "ui-clear"):
+                self.assertTrue(inbox.restriction(self.db, inbox.get_item(self.db, 2), operation))
+            with self.assertRaisesRegex(ValueError, "Manual PR task"):
+                inbox.guard(self.db, inbox.get_item(self.db, 2), dict(op="label", value=inbox.CONFLICT))
+            with self.assertRaises(ValueError):
+                flow.run(self.db, dict(op="force-release", number=2))
+            self.assertEqual(flow.prune_active_tasks(self.db, now=10**10), [2])
+        with patch.dict(os.environ, CODEX_THREAD_ID="other"):
+            with self.assertRaises(ValueError):
+                run("touch")
+        pr = inbox.get_item(self.db, 2)
+        with self.assertRaisesRegex(ValueError, "head"):
+            run("finish", thread="here", result="verified", head="stale")
+        run("finish", thread="here", result="verified", head=pr["headRefOid"])
+        self.assertTrue(flow.progress(self.db)[2]["manualProgress"]["sameHead"])
+        inbox._upsert_item(self.db, dict(pr, headRefOid="next"))
+        self.assertFalse(inbox._show_item(self.db, 2)["manualProgress"]["sameHead"])
         self.assertEqual(inbox.kv_get(self.db, "prDevelopment:2"), prior)
         self.assertEqual(run("reserve")["dispatch"], "resume")
 
@@ -630,6 +659,19 @@ class MaintenancePolicy(unittest.TestCase):
         self.assertIn(98, flow.audit(self.db)["classification"]["conflictingStatus"])
         with self.assertRaises(ValueError):
             inbox.intake_labels(pr, "P1", "needs review")
+
+    def test_pending_ui_is_past_pr_triage(self):
+        pr = make_item(97, kind="pullRequest")
+        pr["labels"] = [dict(name="needs triage"), dict(name="P2")]
+        inbox._upsert_item(self.db, pr)
+        self.assertNotIn(97, flow.audit(self.db)["classification"]["statusMismatch"])
+        flow.run(self.db, dict(op="ui-pending", number=97, reason="settings toggle"))
+        self.assertIn(97, flow.audit(self.db)["classification"]["statusMismatch"])
+        with self.assertRaisesRegex(ValueError, "assessed"):
+            inbox.record(self.db, "decide", [dict(number=97, version=inbox.discussion_version(pr),
+                         state="test", reason="settings", expectedState="needs triage")])
+        with self.assertRaisesRegex(ValueError, "triage"):
+            inbox.guard(self.db, pr, dict(op="label", value="needs triage"))
 
     def test_audit_tracks_disagreed_state_without_stealing_patrol(self):
         pr = make_item(97, kind="pullRequest")
