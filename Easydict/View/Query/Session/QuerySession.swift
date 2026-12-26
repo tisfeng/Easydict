@@ -135,11 +135,11 @@ final class QuerySession {
     func detect(_ completion: (() -> ())? = nil) {
         pendingDetection?.cancel()
         pendingDetection = nil
-        guard model.canQueryText else { return }
+        guard !isOCROwningModel, model.canQueryText else { return }
         let text = model.queryText
         detector.detectText(text) { [weak self, revision] _, _ in
             Task { @MainActor [weak self] in
-                guard let self, self.revision == revision, model.queryText == text else { return }
+                guard let self, self.revision == revision, !isOCROwningModel, model.queryText == text else { return }
                 model.showAutoLanguage = !text.isEmpty
                 onInput?(.none)
                 completion?()
@@ -272,6 +272,8 @@ final class QuerySession {
     func toggleAudio() {
         if player.isPlaying {
             player.stop()
+        } else if isOCROwningModel {
+            return
         } else if model.hasQueryFromLanguage {
             playAudio()
         } else {
@@ -316,6 +318,10 @@ final class QuerySession {
     private var ocrRestoreSnapshot: OCRRestoreSnapshot?
     private var isOCRStreamingInProgress = false
     private var ocrRequestToken: UInt64 = 0
+
+    private var isOCROwningModel: Bool {
+        isOCRStreamingInProgress || ocr.isPerformingStandaloneOCR || ocr.isAwaitingCombinedOCRSource
+    }
 
     private func makeOCRRestoreSnapshot() -> OCRRestoreSnapshot {
         OCRRestoreSnapshot(
@@ -443,7 +449,7 @@ final class QuerySession {
     private func toggle(_ row: ResultRowState) {
         guard results.contains(row) else { return }
         row.service.enabledQuery = row.isExpanded
-        let needsQuery = row.isExpanded && !ocr.isAwaitingCombinedOCRSource
+        let needsQuery = row.isExpanded && !isOCROwningModel
             && !row.result.isCombinedOCRInProgress && results.prepareExpansion(row)
         results.onRefresh?(row, .none)
         onToggle?()
@@ -451,7 +457,7 @@ final class QuerySession {
         let generation = row.result.revision
         afterDetection { [weak self, weak row] in
             guard let self, let row, row.isExpanded, results.contains(row), row.result.revision == generation,
-                  !ocr.isAwaitingCombinedOCRSource, !row.result.isCombinedOCRInProgress,
+                  !isOCROwningModel, !row.result.isCombinedOCRInProgress,
                   !row.result.hasShowingResult, !row.result.isLoading else { return }
             results.start(row)
         }

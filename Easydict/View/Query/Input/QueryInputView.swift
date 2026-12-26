@@ -122,7 +122,10 @@ final class QueryInputView: NSView, NSTextViewDelegate {
         if active {
             cancelAutoQuery()
             scroll.resetPreview()
-            textView.replaceInput("")
+            let preservedText = (queryModel?.inputText.trim().isEmpty == false) ? (queryModel?.inputText ?? "") : ""
+            if textView.string != preservedText {
+                textView.replaceInput(preservedText)
+            }
             refreshPresentation()
         }
     }

@@ -408,6 +408,80 @@ struct OCRStreamingTests {
         controller.cancelAutoQuery()
     }
 
+    @Test("Typing before the first appended OCR preview keeps the committed prefix")
+    func appendModeTypingBeforeFirstOCRUpdatePreservesPrefix() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
+        config.enableAppendMode = true
+        Defaults[.enableYoudaoOCR] = false
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        defer {
+            config.enableAppendMode = prevAppend
+            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
+            Defaults[.ocrServiceID] = prevOCRService
+        }
+
+        let session = QuerySession(windowType: .fixed, services: [])
+        let controller = QueryViewController(session: session)
+        let textView = controller.table.input.textView
+        session.edit("Hello")
+        #expect(textView.string == "Hello")
+
+        session.recognize(makeTextImage("Second line"), action: .ocrQuery, autoQuery: false)
+        // Committed prefix remains visible while waiting for the first OCR segment.
+        #expect(textView.string == "Hello")
+
+        let end = NSRange(location: textView.string.utf16.count, length: 0)
+        textView.insertText(" world", replacementRange: end)
+        #expect(session.model.inputText == "Hello world")
+        #expect(session.model.ocrImage == nil)
+        #expect(session.model.actionType == .inputQuery)
+        await settle()
+        #expect(session.model.inputText == "Hello world")
+        controller.cancelAutoQuery()
+    }
+
+    @Test("Clicking Play during appended OCR does not mutate language or cancel recognition")
+    func appendModePlayDuringOCRDoesNotMutateLanguageOrCancelCapture() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
+        config.enableAppendMode = true
+        Defaults[.enableYoudaoOCR] = false
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        defer {
+            config.enableAppendMode = prevAppend
+            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
+            Defaults[.ocrServiceID] = prevOCRService
+        }
+
+        let session = QuerySession(windowType: .none, services: [AppleService()])
+        session.model.userSourceLanguage = .auto
+        session.model.inputText = "Hello"
+        session.model.detectedLanguage = .english
+
+        var isLoading = false
+        var finished = false
+        session.onLoading = { loading in
+            isLoading = loading
+            if !loading { finished = true }
+        }
+
+        session.recognize(makeTextImage("Second line"), action: .ocrQuery, autoQuery: false)
+        var detectCompleted = false
+        session.toggleAudio()
+        session.detect { detectCompleted = true }
+        #expect(session.model.queryFromLanguage == .auto)
+
+        try await waitUntil(iterations: 3000) { finished && !isLoading }
+        #expect(!detectCompleted)
+        #expect(session.model.inputText.hasPrefix("Hello\n"))
+        #expect(session.model.inputText.contains("Second"))
+    }
+
     // MARK: Private
 
     private func makeTextImage(_ text: String) -> NSImage {
