@@ -103,31 +103,17 @@ def without_intro(text):
 
 MANUAL = "manual review"
 HANDOFF = "感谢贡献！该 PR 已进入人工评审模式，后续将由维护者审查。机器人暂停自动评审和跟进，仅保留简单的分支冲突处理。"
-AI_REVIEWERS = (CODEX, "copilot-pull-request-reviewer", "coderabbitai", "gemini-code-assist")
-LIMITS = {"commits": 50, "versions": 10, "findings": 30}
 
 
-def review_counts(pr):
-    """Count reviewed revisions once, and only distinct root findings, never summaries."""
-    versions = set()
-    findings = set()
-    for review in pr.get("reviews", []):
-        if bot(review, *AI_REVIEWERS) and review.get("state") != "PENDING":
-            if sha := (review.get("commit") or {}).get("oid"):
-                versions.add(sha)
-    for thread in pr.get("reviewThreads", []):
-        if not thread.get("comments"):
-            continue
-        root = thread["comments"][0]
-        if root.get("replyTo") or not bot(root, *AI_REVIEWERS):
-            continue
-        if sha := (root.get("originalCommit") or {}).get("oid"):
-            versions.add(sha)
-        body = re.sub(r"<!--.*?-->", "", root.get("body") or "", flags=re.S)
-        if body.strip():
-            findings.add((root.get("path"), " ".join(body.split())))
-    return dict(commits=(pr.get("commits") or {}).get("totalCount", 0),
-                versions=len(versions), findings=len(findings))
+def review_risk(pr):
+    """Daily evidence only. Ignore resolved threads and repeated replies."""
+    roots = [t["comments"][0] for t in pr.get("reviewThreads", [])
+             if not t.get("isResolved") and t.get("comments")]
+    revisions = {(root.get("originalCommit") or {}).get("oid") for root in roots}
+    revisions.discard(None)
+    if len(revisions) > 1:
+        return dict(openThreads=len(roots), originalRevisions=len(revisions),
+                    examples=[root["url"] for root in roots if root.get("url")][:3])
 
 
 def record_direction(db, item, req, control):
@@ -146,34 +132,21 @@ def record_direction(db, item, req, control):
         raise ValueError("Unknown direction action")
     if control and canonical not in ("paused", "human-hold", "assessed", "taken-over"):
         raise ValueError("Only record human restrictions during manual review")
-    context = core.direction_context(db, item)
-    notes = context["signals"]
-    prior = context["prior"] or {}
-    source = next((v for v in notes if v["url"] == req.get("source")), None) if req.get("source") else (notes[-1] if notes else None)
-    if action == "taken-over" and item["kind"] == "pullRequest":
-        state = core.kv_get(db, f"manualReview:{n}", {})
-        if source and not state.get("active") and core.digest(source) in state.get("takeovers", []):
-            raise ValueError("Already released takeover")
-        if source:
-            state["takeovers"] = sorted(set(state.get("takeovers", [])) | {core.digest(source)})
-        core.kv_put(db, f"manualReview:{n}", state)
-    easing = (canonical == prior.get("action") == "human-hold" and req.get("decisionOnly") is True
-              and not prior.get("decisionOnly"))
-    # Automated runs still require a newer maintainer comment to release an active hold;
-    # manual runs may clear or override holds locally.
-    if (policy.trigger() != "manual"
-            and prior.get("action") in ("paused", "taken-over", "human-hold")
-            and (canonical != prior["action"] or easing or releasing)
-            and not (control and prior["action"] == "taken-over")):
-        if (not source or source["kind"] not in ("owner", "maintainer")
-                or source in prior.get("inputs", [])
-                or not source.get("updated") or not prior.get("at")
-                or datetime.fromisoformat(source["updated"].replace("Z", "+00:00"))
-                <= datetime.fromisoformat(prior["at"].replace("Z", "+00:00"))):
-            raise ValueError("Keep hold until new maintainer confirmation")
+    prior = core.kv_get(db, f"direction:{n}", {})
+    holds = {"human-hold", "paused", "taken-over"}
+    manual = policy.manual_trigger()
+    if prior.get("action") in holds and not (manual and (releasing or canonical in holds)):
+        raise policy.Blocked("Keep hold until explicit maintainer release")
+    if not manual and (canonical in holds or releasing):
+        policy.note(automationOnly=True)
+        raise policy.Blocked("Manual direction required")
+    notes = core.human_inputs(db, item)
+    source = next((v for v in notes if v["url"] == req.get("source")), None)
+    if releasing and item["kind"] == "pullRequest":
+        core.release_local_review(db, item)
     reason = (req.get("reason") or ("Released hold" if releasing else "Acknowledged")).strip()
     record = dict(
-        action=canonical,
+        action=canonical, trigger=policy.trigger(),
         intent=(req.get("intent") or reason).strip(),
         responsible=req.get("responsible") if req.get("responsible") in ("bot", "author", "maintainer") else "bot",
         version=req.get("version") or core.discussion_version(item),

@@ -2,6 +2,7 @@
 //  CLIServer.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/25.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -310,13 +311,21 @@ final class CLIServer: @unchecked Sendable {
                 guard let payload = request.translate else {
                     throw LocalAPIError(code: .invalidRequest, message: "Missing translate payload")
                 }
-                let result = try await apiService.translateForCLI(payload: payload) { chunk in
-                    try Task.checkCancellation()
-                    if !connection.sendFrame(.chunk(chunk)) {
-                        throw CancellationError()
+                if payload.isBatch {
+                    let items = try await apiService.translateBatchForCLI(payload: payload)
+                    _ = connection.sendFrame(CLIResponseFrame(type: .result, translateBatch: items))
+                } else {
+                    let result = try await apiService.translateForCLI(payload: payload) { chunk in
+                        try Task.checkCancellation()
+                        if !connection.sendFrame(.chunk(chunk)) {
+                            throw CancellationError()
+                        }
                     }
+                    _ = connection.sendFrame(CLIResponseFrame(type: .result, translate: result))
                 }
-                _ = connection.sendFrame(CLIResponseFrame(type: .result, translate: result))
+
+            case .explain, .polish, .summary:
+                try await handleAIToolRequest(request, on: connection)
 
             case .ocr:
                 guard let payload = request.ocr else {
@@ -336,6 +345,13 @@ final class CLIServer: @unchecked Sendable {
                 let result = try await apiService.selectedText()
                 _ = connection.sendFrame(CLIResponseFrame(type: .result, selectedText: result))
 
+            case .speak:
+                guard let payload = request.speak else {
+                    throw LocalAPIError(code: .invalidRequest, message: "Missing speak payload")
+                }
+                let result = try await apiService.speak(payload: payload)
+                _ = connection.sendFrame(CLIResponseFrame(type: .result, action: result))
+
             case .query:
                 let payload = request.query ?? CLIQueryPayload()
                 let result = try await MainActor.run {
@@ -354,8 +370,33 @@ final class CLIServer: @unchecked Sendable {
 
             case .services:
                 let enabledOnly = request.services?.enabledOnly ?? false
-                let services = apiService.listServices(enabledOnly: enabledOnly)
+                let services = apiService.listServices(
+                    enabledOnly: enabledOnly,
+                    window: request.services?.window,
+                    ocrOnly: request.services?.ocrOnly ?? false,
+                    ttsOnly: request.services?.ttsOnly ?? false
+                )
                 _ = connection.sendFrame(CLIResponseFrame(type: .result, services: services))
+
+            case .languages:
+                let languages = apiService.listLanguages()
+                _ = connection.sendFrame(CLIResponseFrame(type: .result, languages: languages))
+
+            case .records:
+                guard let payload = request.records else {
+                    throw LocalAPIError(code: .invalidRequest, message: "Missing records payload")
+                }
+                let result = try await MainActor.run {
+                    try apiService.handleRecords(payload: payload)
+                }
+                _ = connection.sendFrame(CLIResponseFrame(type: .result, records: result))
+
+            case .anki:
+                guard let payload = request.anki else {
+                    throw LocalAPIError(code: .invalidRequest, message: "Missing anki payload")
+                }
+                let result = try await apiService.addToAnki(payload: payload)
+                _ = connection.sendFrame(CLIResponseFrame(type: .result, anki: result))
 
             case .status:
                 let status = await MainActor.run {
@@ -378,6 +419,20 @@ final class CLIServer: @unchecked Sendable {
             let message = queryError?.localizedDescription ?? error.localizedDescription
             _ = connection.sendFrame(.error(code: .serviceError, message: message))
         }
+    }
+
+    private func handleAIToolRequest(_ request: CLIRequest, on connection: ActiveConnection) async throws {
+        guard let payload = request.aiTool else {
+            throw LocalAPIError(code: .invalidRequest, message: "Missing \(request.cmd.rawValue) payload")
+        }
+        let sendChunk: @Sendable (String) async throws -> () = { chunk in
+            try Task.checkCancellation()
+            if !connection.sendFrame(.chunk(chunk)) {
+                throw CancellationError()
+            }
+        }
+        let result = try await apiService.runAIToolForCLI(command: request.cmd, payload: payload, onChunk: sendChunk)
+        _ = connection.sendFrame(CLIResponseFrame(type: .result, aiTool: result))
     }
 
     private func isOwnedSocket(_ info: stat) -> Bool {

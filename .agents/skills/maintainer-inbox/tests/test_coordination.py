@@ -152,7 +152,34 @@ class CoordinationTests(unittest.TestCase):
         note.update(updatedAt="2026-12-01T03:00:00Z", body="可以继续")
         inbox._upsert_item(self.db, item, True)
         req["version"] = workflow.run(self.db, dict(op="context", number=8))["version"]
+        with self.assertRaisesRegex(ValueError, "Keep hold"):
+            workflow.run(self.db, req)
+        workflow.run(self.db, dict(req, action="release"))
         self.assertEqual(workflow.run(self.db, req)["action"], "accepted")
+
+    @patch.dict(os.environ)
+    def test_owner_feedback_cannot_suspend_or_release_automation(self):
+        for n, kind in enumerate(("issue", "pullRequest"), 20):
+            item = make_item(n, kind=kind)
+            item["comments"].append(dict(author=dict(login="tisfeng", __typename="User"),
+                                         url="owner", body="确认", updatedAt=inbox.now_iso()))
+            inbox._upsert_item(self.db, item, True)
+            req = dict(op="direction", number=n, version=inbox.discussion_version(item), source="owner")
+            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+            self.assertEqual(inbox.attention(self.db, item), "owner-review")
+            for action in ("hold", "paused", "taken-over", "human-hold", "release"):
+                with self.assertRaisesRegex(ValueError, "Manual direction"):
+                    workflow.run(self.db, dict(req, action=action))
+            with self.assertRaisesRegex(ValueError, "Manual takeover"):
+                workflow.run(self.db, dict(req, op="owner-takeover", reason="确认"))
+            workflow.run(self.db, dict(req, action="ack"))
+            self.assertIsNone(inbox.pause_reason(self.db, item))
+            os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+            workflow.run(self.db, dict(req, action="taken-over", reason="explicit"))
+            self.assertTrue(inbox.pause_reason(self.db, item))
+            workflow.run(self.db, dict(req, action="release"))
+            self.assertIsNone(inbox.pause_reason(self.db, item))
+            self.assertFalse(inbox.protected(self.db, item))
 
     def test_ordinary_feedback_needs_context_not_escalation(self):
         data = dict(sender={"login": "user"}, comment={"body": "请维护者介入"})

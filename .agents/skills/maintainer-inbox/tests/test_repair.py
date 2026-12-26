@@ -53,8 +53,16 @@ class RepairTests(unittest.TestCase):
                 os.chdir(original)
 
     def test_pending_ui_cannot_be_waived_by_request(self):
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "webhook"
+        self.addCleanup(os.environ.pop, "EASYDICT_MAINTENANCE_TRIGGER", None)
         with self.assertRaisesRegex(ValueError, "Pending UI"):
             repair.require_evidence({"uiRequired": False}, True)
+        os.environ["EASYDICT_MAINTENANCE_TRIGGER"] = "manual"
+        req = dict(uiRequired=False, risk="low", riskReason="logic only", validation="unit tests",
+                   independentReview="reviewed", reproduction="reproduced", build="passed")
+        self.assertFalse(repair.require_evidence(req, True)["uiRequired"])
+        with self.assertRaisesRegex(ValueError, "uiVerification"):
+            repair.require_evidence(dict(req, uiRequired=True), True)
 
     def test_quiet_hours_allows_non_ui_repair_and_blocks_ui_repair(self):
         base_req = dict(
