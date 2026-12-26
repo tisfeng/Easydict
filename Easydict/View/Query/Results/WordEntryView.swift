@@ -39,6 +39,12 @@ final class WordEntryView: NSView {
                 let spacing: CGFloat = if case .phrase = previous { 2 } else { 8 }
                 if let part { addHeading(part, spacing: 6) }
                 addPhrase(word, meaning: meaning, spacing: part == nil ? spacing : 2)
+            case let .sectionHeading(title):
+                if previous != nil { addSeparator() }
+                addRichText(title, font: .systemFont(ofSize: 15 * scale, weight: .semibold), spacing: 10)
+            case let .richText(text):
+                let spacing: CGFloat = if case .sectionHeading = previous { 8 } else { 10 }
+                addRichText(text, font: .systemFont(ofSize: 14 * scale), spacing: spacing)
             case let .etymology(text):
                 addDefinition(
                     NSLocalizedString("query.dictionary.etymology", comment: ""),
@@ -146,6 +152,30 @@ final class WordEntryView: NSView {
         rows.append(Row(spacing: spacing) { _, y in
             title.frame = NSRect(origin: NSPoint(x: 8, y: y), size: size)
             return size.height
+        })
+    }
+
+    private func addSeparator() {
+        let separator = NSBox()
+        separator.boxType = .separator
+        addSubview(separator)
+        rows.append(Row(spacing: 14) { width, y in
+            separator.frame = NSRect(x: 10, y: y, width: max(0, width - 20), height: 1)
+            return 1
+        })
+    }
+
+    private func addRichText(_ text: NSAttributedString, font: NSFont, spacing: CGFloat) {
+        let content = DictionaryRichTextLabel(frame: .zero)
+        content.font = font
+        content.styledText = text
+        content.delegate = delegate
+        addSubview(content)
+        rows.append(Row(spacing: spacing) { width, y in
+            let available = max(1, width - 16)
+            let height = content.measuredHeight(width: available)
+            content.frame = NSRect(x: 8, y: y, width: available, height: height)
+            return height
         })
     }
 
