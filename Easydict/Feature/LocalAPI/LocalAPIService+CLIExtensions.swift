@@ -182,6 +182,27 @@ extension LocalAPIService {
         )
     }
 
+    func configureAIToolPromptOverride(
+        for streamService: StreamService,
+        toolServiceType: ServiceType
+    ) {
+        guard streamService.serviceType() != toolServiceType else { return }
+        let toolService: AIToolService? = switch toolServiceType {
+        case .polishing:
+            PolishingService()
+        case .summary:
+            SummaryService()
+        case .explain:
+            ExplainService()
+        default:
+            nil
+        }
+        guard let toolService else { return }
+        streamService.overrideChatMessageBuilder = { chatQuery in
+            toolService.chatMessageDicts(chatQuery)
+        }
+    }
+
     private func runAIToolForCLI(
         defaultServiceType: ServiceType,
         toolLabel: String,
@@ -204,13 +225,15 @@ extension LocalAPIService {
             )
         }
 
-        guard service is StreamService else {
+        guard let streamService = service as? StreamService else {
             throw LocalAPIError(
                 code: .unsupportedService,
                 message: "Service '\(resolvedType)' does not support \(toolLabel). "
                     + "Use '\(defaultServiceType.rawValue)' or an AI service."
             )
         }
+
+        configureAIToolPromptOverride(for: streamService, toolServiceType: defaultServiceType)
 
         let sourceLanguage: TranslationLanguage
         if let raw = payload.sourceLanguage, !raw.isEmpty, raw.lowercased() != "auto" {

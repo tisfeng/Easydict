@@ -304,6 +304,34 @@ struct CLIServerTests {
         #expect(Defaults[.favorites].isEmpty)
     }
 
+    @Test("AI tool prompt override preserves polishing, summary, and explain prompts on other AI providers")
+    func aiToolPromptOverridePreservesToolInstructions() throws {
+        let api = LocalAPIService.shared
+        let query = ChatQueryParam(
+            text: "This sentence need better grammar.",
+            sourceLanguage: .english,
+            targetLanguage: .simplifiedChinese,
+            queryType: .translation,
+            enableSystemPrompt: true
+        )
+
+        let cases: [(ServiceType, String)] = [
+            (.polishing, "Polish the following"),
+            (.summary, "summarize the following"),
+            (.explain, "explain the following"),
+        ]
+
+        for (toolType, expectedFragment) in cases {
+            let provider = try #require(
+                QueryServiceFactory.shared.service(withTypeId: ServiceType.openAI.rawValue) as? StreamService
+            )
+            api.configureAIToolPromptOverride(for: provider, toolServiceType: toolType)
+            let messages = provider.chatMessageDicts(query)
+            #expect(messages.count >= 2)
+            #expect(messages.last?.content.contains(expectedFragment) == true)
+        }
+    }
+
     @Test("CLIServer still returns response when client half-closes write side with SHUT_WR")
     func halfCloseWriteSideDoesNotCancelRequest() throws {
         let socketPath = "/tmp/ed-halfclose-\(UUID().uuidString.prefix(8)).sock"
