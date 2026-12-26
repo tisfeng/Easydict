@@ -584,6 +584,86 @@ struct AppendModeOCRTests {
         #expect(session.model.showAutoLanguage)
         controller.cancelAutoQuery()
     }
+
+    @Test("Disabling append mode preserves the current OCR aggregate on retry or language change")
+    func disablingAppendModePreservesExistingOCRAggregateOnRetryAndLanguageChange() async throws {
+        let config = AppConfiguration.shared
+        let prevAppend = config.enableAppendMode
+        let prevOCRService = Defaults[.ocrServiceID]
+        let prevYoudaoOCR = Defaults[.enableYoudaoOCR]
+        config.enableAppendMode = true
+        Defaults[.enableYoudaoOCR] = false
+        Defaults[.ocrServiceID] = ServiceType.apple.rawValue
+        defer {
+            config.enableAppendMode = prevAppend
+            Defaults[.enableYoudaoOCR] = prevYoudaoOCR
+            Defaults[.ocrServiceID] = prevOCRService
+        }
+
+        let session = QuerySession(windowType: .fixed, services: [])
+        let controller = QueryViewController(session: session)
+        let textView = controller.table.input.textView
+        session.model.userSourceLanguage = .auto
+
+        var isLoading = false
+        var loadingFinishedCount = 0
+        let existingLoading = session.onLoading
+        session.onLoading = { loading in
+            existingLoading?(loading)
+            isLoading = loading
+            if !loading { loadingFinishedCount += 1 }
+        }
+
+        let firstImage = makeTextImage("First line")
+        let countBeforeFirst = loadingFinishedCount
+        session.recognize(firstImage, action: .ocrQuery, autoQuery: false)
+        try await waitUntil(iterations: 3000) { loadingFinishedCount > countBeforeFirst && !isLoading }
+        let firstText = session.model.inputText
+        #expect(firstText.contains("First"))
+        #expect(session.model.ocrImage === firstImage)
+
+        let secondImage = makeTextImage("Second line")
+        let countBeforeSecond = loadingFinishedCount
+        session.recognize(secondImage, action: .ocrQuery, autoQuery: false)
+        try await waitUntil(iterations: 3000) { loadingFinishedCount > countBeforeSecond && !isLoading }
+        let appendedAB = session.model.inputText
+        #expect(appendedAB.hasPrefix("\(firstText)\n"))
+        #expect(appendedAB.contains("Second"))
+        #expect(session.model.ocrImage === secondImage)
+
+        config.enableAppendMode = false
+
+        let countBeforeRetry = loadingFinishedCount
+        session.retry(language: .auto)
+        #expect(textView.string == appendedAB)
+        try await waitUntil(iterations: 3000) { loadingFinishedCount > countBeforeRetry && !isLoading }
+        #expect(session.model.inputText.hasPrefix("\(firstText)\n"))
+        #expect(session.model.inputText.contains("Second"))
+        #expect(session.model.ocrImage === secondImage)
+
+        let countBeforeLanguageChange = loadingFinishedCount
+        session.model.userTargetLanguage = .japanese
+        session.retry(language: .auto)
+        #expect(textView.string == appendedAB)
+        try await waitUntil(iterations: 3000) { loadingFinishedCount > countBeforeLanguageChange && !isLoading }
+        #expect(session.model.inputText.hasPrefix("\(firstText)\n"))
+        #expect(session.model.inputText.contains("Second"))
+        #expect(session.model.ocrImage === secondImage)
+
+        session.retry(language: .english)
+        session.reload([], autoQuery: false)
+        #expect(session.model.inputText == appendedAB)
+        #expect(session.model.ocrImage === secondImage)
+
+        let freshImage = makeTextImage("Fresh capture")
+        let countBeforeFresh = loadingFinishedCount
+        session.recognize(freshImage, action: .ocrQuery, autoQuery: false)
+        try await waitUntil(iterations: 3000) { loadingFinishedCount > countBeforeFresh && !isLoading }
+        #expect(!session.model.inputText.hasPrefix("\(firstText)\n"))
+        #expect(session.model.inputText.contains("Fresh"))
+        #expect(session.model.ocrImage === freshImage)
+        controller.cancelAutoQuery()
+    }
 }
 
 private func makeTextImage(_ text: String) -> NSImage {
