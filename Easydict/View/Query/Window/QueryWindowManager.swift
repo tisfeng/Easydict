@@ -151,8 +151,9 @@ final class QueryWindowManager {
         }
         if shouldAutoQuery {
             controller.startQueryText(targetText, actionType: action)
-        } else if !targetText.isEmpty {
-            controller.session.detect()
+        } else {
+            if shouldAppend { controller.session.results.reset() }
+            if !targetText.isEmpty { controller.session.detect() }
         }
         if config.autoCopySelectedText { query.copyToPasteboard() }
     }
