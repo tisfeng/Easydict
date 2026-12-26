@@ -17,64 +17,72 @@ The Services settings use these access types:
 
 > [!NOTE]
 > New installations enable Youdao, DeepL, and Built-in AI by default. Open Settings → Services to
-> add, remove, enable, disable, or reorder services. `CustomOpenAI` supports multiple instances.
+> add, remove, enable, disable, or reorder services.
 
 ## Dictionaries
 
 | Service | Access | Notes |
 | --- | --- | --- |
-| Apple Dictionary (`AppleDictionary`) | No key | Queries dictionaries enabled in the macOS Dictionary app. |
-| MDict (`MDict`) | No key | Queries user-imported MDX/MDD dictionaries directly. |
-| Youdao (`Youdao`) | No key | Online dictionary lookup and the default TTS service. |
+| Apple Dictionary | No key | Queries dictionaries enabled in the macOS Dictionary app. |
+| MDict | No key | Queries user-imported MDX/MDD dictionaries directly. |
+| Youdao | No key | Online dictionary lookup and the default TTS service. |
 
-## AI models and local/CLI services
+## AI translation
 
-| Service | Access | Notes |
+| Service | Access | Setup |
 | --- | --- | --- |
-| OpenAI (`OpenAI`) | User key | Uses the official OpenAI service through OpenAI-compatible settings. |
-| DeepSeek (`DeepSeek`) | User key | Uses the DeepSeek API. |
-| Groq (`Groq`) | User key | Uses the Groq API. |
-| Zhipu AI (`Zhipu`) | User key | Uses the Zhipu open platform API. |
-| MiniMax (`MiniMax`) | User key | Uses the MiniMax API. |
-| Tencent TokenHub (`TokenHub`) | User key | Uses Tencent TokenHub API |
-| Built-in AI (`BuiltInAI`) | Built in | AI queries without a separately configured API key. |
-| Claude Code (`ClaudeCode`) | CLI | Calls an installed and authenticated Claude Code CLI. |
-| Codex (`CodexCLI`) | Local CLI or ChatGPT sign-in | Use an installed and authenticated Codex CLI, or download the component in Easydict and sign in with ChatGPT. See [Codex translation](./GUIDE.md#codex-translation). |
-| GitHub Copilot (`GitHubCopilot`) | CLI | Uses the locally installed and authenticated Copilot CLI. See [GitHub Copilot setup](./GUIDE.md#github-copilot-translate). |
-| Gemini (`Gemini`) | User key | Uses the Gemini API. |
-| Claude (`Claude`) | User key | Uses the Anthropic Claude API. |
-| Ollama (`Ollama`) | No key | Calls Ollama on this Mac or at a custom server URL. |
-| Custom OpenAI (`CustomOpenAI`) | User key | Configures an OpenAI-compatible endpoint; supports multiple instances. |
-| Baidu Qianfan (`Qianfan`) | User key | Uses Baidu Qianfan's Chat V2 API and available chat models. |
+| Built-in AI | Built in | Enabled by default and ready to use. |
+| OpenAI, DeepSeek, Groq, Zhipu AI, MiniMax, Tencent TokenHub, Gemini, Claude, Baidu Qianfan | User key | Enter the provider’s API key and choose a model available to your account. Qianfan uses the Chat V2 API. |
+| Custom OpenAI | User key | Enter an OpenAI-compatible endpoint and key. You can add multiple configurations. |
+| Ollama | No key | Run Ollama on this Mac or enter a server URL. |
+
+### Proofread with a local Ollama model
+
+To keep translation and proofreading separate, leave Ollama configured for translation. In Settings → Services, add a Custom OpenAI service and name it “Ollama Proofreading”.
+
+1. Set the endpoint to `http://localhost:11434/v1/chat/completions` and enter the exact name of an installed model, such as `llama3.2:latest`. The default local Ollama server needs no authentication. Enter `ollama` as a placeholder in the API key field.
+2. Enable custom prompts. Set the system prompt to “Rewrite the text in its original language for clarity and fluency. Preserve its meaning. Return only the revised text.” Leave the user prompt blank to send the original input.
+3. Enable proofreading in the windows where you want it. For proofreading alone, disable the other services in that window.
+
+## CLI
+
+If you already use one of these command-line tools, you can translate with the same account without entering a separate API key.
+
+| Service | Setup in Terminal |
+| --- | --- |
+| Claude Code | Install Claude Code, run `claude`, and sign in. |
+| Codex | Install the Codex CLI and run `codex login`. |
+| GitHub Copilot | Install a version with ACP support (for example, `brew install --cask copilot-cli`) and run `copilot login`. |
+| Antigravity | Install an ACP-compatible version of `agy` and run `agy` or `agy acp --login`. |
+
+1. Open Settings → Services and add the service.
+2. Check the detected CLI path and click Validate.
+3. Refresh the model list if needed, then choose a model and a reasoning level where available.
+
+GitHub Copilot and Antigravity run translations separately from your regular chats and keep them out of your chat history.
 
 ## AI tools
 
 | Service | Access | Notes |
 | --- | --- | --- |
-| Polishing (`Polishing`) | Built in | Polishes the input text with AI. |
-| Summary (`Summary`) | Built in | Summarizes the input text with AI. |
-| Explain (`Explain`) | Built in | Explains unfamiliar text in your preferred language. |
+| Polishing | Built in | Polishes the input text with AI. |
+| Summary | Built in | Summarizes the input text with AI. |
+| Explain | Built in | Explains unfamiliar text in your preferred language. |
 
 ## General translation
 
 | Service | Access | Notes |
 | --- | --- | --- |
-| DeepL (`DeepL`) | No key | Uses Easydict's built-in DeepL query method. |
-| Google Translate (`Google`) | No key | Uses Google Translate. |
-| Apple Translate (`Apple`) | No key | Can use system offline translation on macOS 15+ and otherwise fall back to a Shortcut. |
-| Baidu Translate (`Baidu`) | User key | Requires Baidu Translate platform credentials. |
-| Bing Translate (`Bing`) | No key | Uses Bing Translate. |
-| Volcano Translate (`Volcano`) | User key | Requires Volcano translation credentials. |
-| NiuTrans (`NiuTrans`) | Built in | Uses access provided by the project. |
-| Caiyun (`Caiyun`) | Built in | Uses access provided by the project. |
-| Alibaba Translate (`Alibaba`) | User key | Requires Alibaba translation credentials. |
-| Doubao Translate (`Doubao`) | User key | Requires Doubao translation credentials. |
+| DeepL, Google Translate, Bing Translate | No key | Requires an internet connection. |
+| Apple Translate | No key | Enable offline translation on macOS 15 or later. If it’s off or you use macOS 13/14, [install the Shortcut](./How-to-use-macOS-system-translation-in-Easydict.md). |
+| Baidu Translate, Volcano Translate, Alibaba Translate, Doubao Translate | User key | Enter credentials from the translation provider. |
+| NiuTrans, Caiyun | Built in | No personal API key required. |
 
 ## Configuration tips
 
 1. Keep only a few frequently used services enabled to avoid unnecessary requests for each query.
 2. For private or offline workflows, consider Apple Dictionary, MDict, Apple offline translation,
-   or Ollama.
+   or Ollama running on this Mac. Disable online services that would query the same text.
 3. Check the target language, model, and prompt settings for AI services. Language coverage differs
    between services.
 4. If a query fails, first confirm that the service is enabled, then check credentials, CLI login,

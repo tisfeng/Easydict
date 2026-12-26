@@ -1,6 +1,6 @@
 ## 2026-12-06 | 任务：加速 Easydict 发布归档与公证
 
-**Links:** [执行计划](../../exec-plans/completed/2026-12/2026-12-05-release-archive-performance.md) · [Sparkle 签名文档](https://sparkle-project.org/documentation/)
+**Links:** [Sparkle 签名文档](https://sparkle-project.org/documentation/)
 
 ### 执行上下文
 
@@ -37,7 +37,6 @@
 - `.agents/skills/release-easydict/`
 - `Easydict.xcodeproj/project.pbxproj`
 - `docs/releases/easydict.md`
-- `docs/exec-plans/completed/2026-12/2026-12-05-release-archive-performance.md`
 
 ### 后续事项
 

@@ -1,6 +1,6 @@
 ## 2026-12-03 | 任务：使用原生 .ips 归档与 Sentry 替换 MMCrash
 
-**Links:** [调查背景 #1194](https://github.com/tisfeng/Easydict/issues/1194) · [执行计划](../../exec-plans/completed/2026-12/2026-12-03-replace-mmcrash-with-ips-archiver.md)
+**Links:** [调查背景 #1194](https://github.com/tisfeng/Easydict/issues/1194)
 
 ### 执行上下文
 
@@ -14,7 +14,7 @@
 
 ### 变更
 
-- 移除 `Easydict/objc/MMKit/Crash/` 全部 8 个文件、桥接头文件中的 `#import "MMCrash.h"` 及工程引用，并更新 `docs/exec-plans/active/swift-migration.md` 第 17 项状态。
+- 移除 `Easydict/objc/MMKit/Crash/` 全部 8 个文件、桥接头文件中的 `#import "MMCrash.h"` 及工程引用，并更新当时的 Swift 迁移计划第 17 项状态。
 - 在 `EasydictApp.swift` 入口早期（先于 `AnalyticsService.setupCrashService()`）调用 `signal(SIGPIPE, SIG_IGN)`，并在启动后立即及延迟 20 秒触发后台 `.ips` 归档。
 - 在 `AppPathManager+Logs.swift` 新增 `crashLogDirectory`（保持 `logs/app/Crash/` 路径不变，保留历史 `.log`）；新增 `CrashReportArchiver.swift` 扫描系统 `DiagnosticReports/` 与 `Retired/`，仅读取第一行 JSON 头的 `bundleID` 精确过滤，结合可信根下的父级符号链接检查与目标合并排序取最近 30 份 `.ips` 后通过 `.itemReplacementDirectory` 同卷暂存原子归档，并在复制失败时记录 `NSLog`。
 - 在 `MenuItemView.swift` 的「日志目录」与「导出日志」动作中改为后台队列异步归档与打包 ZIP，完成后回 `MainActor` 呼起 Finder。
@@ -45,8 +45,6 @@ Sentry Cocoa 8.44.0 底层已包含 KSCrash 能力，移除阻塞系统 `.ips` �
 - `Easydict/objc/MMKit/Crash/*`（已删除）
 - `EasydictTests/Utility/CrashReportArchiverTests.swift`
 - `Easydict.xcodeproj/project.pbxproj`
-- `docs/exec-plans/active/swift-migration.md`
-- `docs/exec-plans/completed/2026-12/2026-12-03-replace-mmcrash-with-ips-archiver.md`
 - `docs/histories/2026-12/2026-12-03-replace-mmcrash-with-ips-archiver.md`
 
 ### 后续事项

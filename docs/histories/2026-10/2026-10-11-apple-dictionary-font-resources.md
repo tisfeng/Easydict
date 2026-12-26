@@ -1,6 +1,6 @@
 ## 2026-10-11 | 任务：修复 Apple Dictionary 图标字体资源
 
-**Links:** [PR #1351](https://github.com/tisfeng/Easydict/pull/1351)、[计划](../../exec-plans/completed/2026-10/2026-10-11-apple-dictionary-font-resources.md)
+**Links:** [PR #1351](https://github.com/tisfeng/Easydict/pull/1351)
 
 ### 执行上下文
 
@@ -54,7 +54,6 @@ WebView 的本地文件访问权限；字体类型限制只应用于新字体路
 ### 受影响文件
 
 - `Easydict/Swift/Service/Dictionary/AppleDictionary/AppleDictionary.swift`
-- `docs/exec-plans/completed/2026-10/2026-10-11-apple-dictionary-font-resources.md`
 - `docs/histories/2026-10/2026-10-11-apple-dictionary-font-resources.md`
 - `EasydictTests/Service/AppleDictionaryTests.swift`
 

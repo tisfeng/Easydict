@@ -1,6 +1,6 @@
 ## 2026-11-06 | 任务：截图期间保留前台焦点
 
-**Links:** [执行计划](../../exec-plans/completed/2026-11/2026-11-06-screenshot-foreground-focus.md)
+**Links:** None
 
 ### 执行上下文
 

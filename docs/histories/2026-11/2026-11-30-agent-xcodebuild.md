@@ -1,6 +1,6 @@
 ## 2026-11-30 | 任务：统一 Agent 构建入口并验证 IDE 缓存复用
 
-**Links:** [执行计划](../../exec-plans/completed/2026-11/2026-11-30-agent-xcodebuild.md)
+**Links:** None
 
 ### 执行上下文
 

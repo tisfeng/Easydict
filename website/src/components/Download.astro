@@ -1,0 +1,41 @@
+---
+import { copy, dmg, guideFor, repo, type Locale } from '../content';
+import Shell from './Shell.astro';
+import Icon from './Icon.astro';
+import BrewCommand from './BrewCommand.astro';
+
+const { locale } = Astro.props as { locale: Locale };
+const t = copy[locale];
+---
+<Shell locale={locale} page="download">
+  <section class="wrap download-page" aria-labelledby="download-title">
+    <div class="download-heading">
+      <p class="overline"><span class="dot"></span>{t.eyebrow}</p>
+      <h1 id="download-title">{t.downloadHeading}<em>{locale === 'zh' ? '。' : '.'}</em></h1>
+      <p>{t.downloadIntro}</p>
+    </div>
+    <div class="install-grid">
+      <article class="install-card">
+        <span class="feature-icon"><Icon name="download" size={22} /></span>
+        <h2>{t.dmgTitle}</h2>
+        <p>{t.dmgText}</p>
+        <a class="button primary" href={dmg}><Icon name="download" size={19} />{t.dmg}</a>
+      </article>
+      <article class="install-card" id="homebrew">
+        <span class="feature-icon"><Icon name="terminal" size={22} /></span>
+        <h2>Homebrew</h2>
+        <p>{t.brewText}</p>
+        <BrewCommand locale={locale} />
+      </article>
+    </div>
+    <p class="legacy">{t.legacy} <a class="text-link" href={`${repo}/releases/tag/2.7.2`}>{t.legacyLink}<Icon name="external" size={15} /></a></p>
+    <section class="permissions" aria-labelledby="permissions-title">
+      <h2 id="permissions-title">{t.firstRun}</h2>
+      <dl>
+        {t.permissions.map(([name, detail]) => <div><dt>{name}</dt><dd>{detail}</dd></div>)}
+      </dl>
+      <p>{t.privacy}</p>
+      <a class="text-link" href={guideFor(locale)}>{t.fullGuide}<Icon name="arrow" size={17} /></a>
+    </section>
+  </section>
+</Shell>
