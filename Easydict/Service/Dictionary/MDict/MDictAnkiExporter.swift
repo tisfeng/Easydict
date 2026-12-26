@@ -2,6 +2,7 @@
 //  MDictAnkiExporter.swift
 //  Easydict
 //
+//  Created by tisfeng on 2026/12/26.
 //  Copyright © 2026 izual. All rights reserved.
 //
 
@@ -124,6 +125,10 @@ private struct CardCSS {
             let key = item[..<colon].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let value = item[item.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines)
             guard properties.contains(key), value.utf8.count <= 1024 else { return nil }
+            // Passive cards cannot run dictionary scripts to reveal collapsed definitions.
+            if key == "display", value.wholeMatch(of: #/(?i)none(?:\s*!\s*important)?/#) != nil {
+                return nil
+            }
             if key == "content" {
                 guard !value.contains(where: \.isNewline),
                       value.wholeMatch(of: #/("[^"\\<>&;\[\]]*"|'[^'\\<>&;\[\]]*')/#) != nil else { return nil }

@@ -85,7 +85,11 @@ struct AnkiTemplateRendererTests {
         <!doctype html><html><head><script>helper()</script></head><body>\
         <details class="mdict-section" open><summary>Book</summary><div onclick="play()">\
         <html><head><title>Hidden</title><template><b>Hidden</b></template><body>\
-        <b>word</b><img src="data:image/png;base64,YQ=="><style>p{color:red}</style>\
+        <style>.definition { display: none; color: navy }</style>
+        <div class="definition" onclick="show()">meaning</div>
+        <span style="display:NoNe ! IMPORTANT; font-style:italic">example</span>
+        <script>function show() {}</script>
+        <b>word</b><img src="data:image/png;base64,YQ=="><style>p{display:block;color:red}</style>\
         <script>external()</script><a href="javascript:play()">sound</a></div></details></body></html>
         """
         let mappings = [
@@ -96,8 +100,12 @@ struct AnkiTemplateRendererTests {
         let preview = AnkiTemplateRenderer.preview(from: result, mappings: mappings)
         let expected = try #require(fields["Back"])
         #expect(expected.contains("<summary>Book</summary>"))
+        #expect(expected.contains(".definition{color:navy}"))
+        #expect(expected.contains(#"<div class="definition">meaning</div>"#))
+        #expect(expected.contains(#"<span style="font-style:italic">example</span>"#))
+        #expect(!expected.contains("show()"))
         #expect(expected.contains("<b>word</b>sound"))
-        #expect(expected.contains(".mdict-entry p{color:red}"))
+        #expect(expected.contains(".mdict-entry p{display:block;color:red}"))
         for forbidden in ["Hidden", "external()", "javascript:", "play()", "data:image", "helper()"] {
             #expect(!expected.contains(forbidden))
         }
