@@ -142,6 +142,14 @@ Trigger a query from another app (`text` must be URL-encoded):
 easydict://query?text=hello%20world
 ```
 
+By default, Easydict uses the **Window for Keyboard Shortcuts** setting under Settings → Selection → Selection Window. To choose a window for one query, put `windowType=mini` or `windowType=fixed` before `text`:
+
+```text
+easydict://query?windowType=mini&text=hello%20world
+```
+
+To configure translators for the mini window, select it in Settings → Services.
+
 [PopClip](https://www.popclip.app/) AppleScript extension:
 
 ```applescript

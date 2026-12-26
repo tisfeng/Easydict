@@ -47,23 +47,9 @@ class ServiceTabViewModel: ObservableObject {
         return selectedCount > 0 && selectedCount < serviceItems.count
     }
 
-    /// Computes which window types should appear in the service settings sidebar.
-    /// Fixed window is always available; mini appears when selected for mouse or shortcut
-    /// translation; main appears only when the main window is enabled.
-    static func visibleWindowTypes(
-        hideMainWindow: Bool,
-        mouseWindowType: QueryWindowType,
-        shortcutWindowType: QueryWindowType
-    )
-        -> [QueryWindowType] {
-        var types: [QueryWindowType] = [.fixed]
-        if mouseWindowType == .mini || shortcutWindowType == .mini {
-            types.append(.mini)
-        }
-        if !hideMainWindow {
-            types.append(.main)
-        }
-        return types
+    /// A query URL can open either floating window regardless of selection preferences.
+    static func visibleWindowTypes(hideMainWindow: Bool) -> [QueryWindowType] {
+        hideMainWindow ? [.fixed, .mini] : [.fixed, .mini, .main]
     }
 
     /// Ensures `windowType` stays within `visibleTypes`, falling back to `.fixed` when hidden.
